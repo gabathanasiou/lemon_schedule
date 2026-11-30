@@ -823,6 +823,10 @@ export interface ReportBlock {
   excludedCategories?: string[]; // for 'categories' — categories to omit
   counterStart?: number;         // 0 or 1 — where the Document Counter starts
   scopedToParent?: boolean;      // nested repeats/tables: only items in the parent's context — on unless explicitly off
+  /** Element repeats/tables (elements / elementsOfCategory / cast): list ONLY
+   *  elements with ≥1 stripboard scene row ("Only scheduled elements",
+   *  roadmap 381). Off by default — the full catalogue stays the default. */
+  scheduledOnly?: boolean;
   /** Filter rows to items whose `field` value is one of `values` (item 100).
    *  Applies to repeats/tables in the shared resolution path. */
   itemFilter?: { field: string; values: string[] };

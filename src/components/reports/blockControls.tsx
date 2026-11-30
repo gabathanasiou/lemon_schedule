@@ -36,6 +36,10 @@ import DropdownDivider from '../DropdownDivider';
 import { BUILTIN_BLOCK_STYLES, blockStyleMatches, blockStylePatch, blockStyleFromBlock, blockSurfaceOf } from '../../lib/reportBlockStyles';
 // ---- shared block-editor controls (toolbar + floating chrome) -----------------
 
+/** Collections whose items are elements — the only ones the "Only scheduled
+ *  elements" filter applies to (roadmap 381). */
+const ELEMENT_LIST_COLLECTIONS = new Set<ReportCollection>(['elements', 'elementsOfCategory', 'cast']);
+
 export const BLOCK_TYPE_META: Record<string, { label: string; icon: React.ReactNode }> = {
   text: { label: 'Text', icon: <Type className="w-3 h-3" /> },
   field: { label: 'Attribute', icon: <AlignLeft className="w-3 h-3" /> },
@@ -1010,6 +1014,11 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
     const skipEmpty = block.collection ? SKIP_EMPTY_TEST[block.collection] : undefined;
     if (block.collection) {
       push('Filters',
+        ELEMENT_LIST_COLLECTIONS.has(effective) ? (
+          <ContentRow key="scheduledOnly" label="Scheduled">
+            <EditorCheckbox checked={!!block.scheduledOnly} disabled={disabled} onChange={on => onPatch({ scheduledOnly: on })} label="Only scheduled elements" />
+          </ContentRow>
+        ) : null,
         skipEmpty ? (
           <ContentRow key="skipEmpty" label="Empty">
             <EditorCheckbox checked={block.skipEmptyCategories !== false} disabled={disabled} onChange={on => onPatch({ skipEmptyCategories: on })} label={block.collection ? (SKIP_EMPTY_LABEL[block.collection] || 'Skip empty items') : 'Skip empty items'} />

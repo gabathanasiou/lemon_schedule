@@ -195,6 +195,74 @@ describe('duplicate custom category keys resolve one category row', () => {
   });
 });
 
+describe('Only scheduled elements (roadmap 381)', () => {
+  const project = seedProject((p: any) => {
+    p.breakdownElements = {
+      ...(p.breakdownElements || {}),
+      props: [...(p.breakdownElements?.props || []), { id: 'el-unused-sched', name: 'UNUSED CATALOG PROP', boardId: '999' }],
+    };
+    p.castMembers = [...(p.castMembers || []), { id: 'cast-unused-sched', name: 'UNUSED ACTOR' }];
+  });
+  const ctx = buildCtx(project);
+  const fieldMap = getReportFieldMap(project);
+  const props = catByKey(ctx, 'props');
+  const block = (extra: Partial<ReportBlock>): ReportBlock =>
+    ({ id: 'b', type: 'table', collection: 'elementsOfCategory', ...extra });
+
+  it('drops catalogue entries with no scene row; keeps them by default', () => {
+    const all = resolveCollectionItems(ctx, 'elementsOfCategory', undefined, props, undefined, block({}), [props]) as any[];
+    expect(all.map(e => e.name)).toContain('UNUSED CATALOG PROP');
+    const scheduled = resolveCollectionItems(ctx, 'elementsOfCategory', undefined, props, undefined, block({ scheduledOnly: true }), [props]) as any[];
+    expect(scheduled.map(e => e.name)).not.toContain('UNUSED CATALOG PROP');
+    expect(scheduled.length).toBeGreaterThan(0);
+    expect(scheduled.every(e => e.sceneIds.length > 0)).toBe(true);
+  });
+
+  it('applies to the flat elements and cast collections', () => {
+    const els = resolveCollectionItems(ctx, 'elements', 'props', undefined, undefined, block({ collection: 'elements', scheduledOnly: true })) as any[];
+    expect(els.map(e => e.name)).not.toContain('UNUSED CATALOG PROP');
+    expect(els.every(e => e.sceneIds.length > 0)).toBe(true);
+    const allCast = resolveCollectionItems(ctx, 'cast', undefined, undefined, undefined, block({ collection: 'cast' })) as any[];
+    expect(allCast.some(e => e.name === 'UNUSED ACTOR')).toBe(true);
+    const cast = resolveCollectionItems(ctx, 'cast', undefined, undefined, undefined, block({ collection: 'cast', scheduledOnly: true })) as any[];
+    expect(cast.some(e => e.name === 'UNUSED ACTOR')).toBe(false);
+    expect(cast.every((e: any) => e.sceneIds.length > 0)).toBe(true);
+  });
+
+  it('still narrows inside a scene scope', () => {
+    const scene = ctx.sceneInfos.find(si => ctx.sceneFieldItems(si.scene, 'props').length > 0)!;
+    const rows = resolveCollectionItems(ctx, 'elementsOfCategory', undefined, props, undefined, block({ scheduledOnly: true }), [props, scene]) as any[];
+    const sceneProps = new Set(ctx.sceneFieldItems(scene.scene, 'props').map(v => v.trim().toLowerCase()));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every(e => sceneProps.has(String(e.name).toLowerCase()))).toBe(true);
+  });
+
+  it('the Element List (scheduled) field excludes unused elements and respects the scene scope', () => {
+    expect(reportFieldValueByKey(ctx, fieldMap, 'categoryItems', props)).toContain('UNUSED CATALOG PROP');
+    const scheduled = reportFieldValueByKey(ctx, fieldMap, 'categoryScheduledItems', props);
+    expect(scheduled).not.toContain('UNUSED CATALOG PROP');
+    const nums = scheduled.split(', ').map(l => parseInt(l, 10)).filter(n => !Number.isNaN(n));
+    expect(nums).toEqual([...nums].sort((a, b) => a - b)); // Board-ID order
+    const scene = ctx.sceneInfos.find(si => ctx.sceneFieldItems(si.scene, 'props').length === 1)!;
+    const only = ctx.sceneFieldItems(scene.scene, 'props')[0];
+    const scoped = reportFieldValueByKey(ctx, fieldMap, 'categoryScheduledItems', props, { outerSceneScope: ancestorSceneScope(ctx, [scene]) });
+    expect(scoped.toLowerCase()).toContain(String(only).toLowerCase());
+  });
+
+  it('a table with the flag renders without the unused row', () => {
+    const table: ReportBlock = {
+      id: 't', type: 'table', collection: 'elementsOfCategory',
+      columns: [{ id: 'c', field: 'elementName', width: 100 }],
+    };
+    const render = (extra: Partial<ReportBlock>) => renderToStaticMarkup(React.createElement(ReportBlockView, {
+      block: { ...table, ...extra }, ctx, fieldMap, hint: false,
+      item: props, parentCategory: props.key, parentCollection: 'categories', ancestors: [props],
+    }));
+    expect(render({})).toContain('UNUSED CATALOG PROP');
+    expect(render({ scheduledOnly: true })).not.toContain('UNUSED CATALOG PROP');
+  });
+});
+
 describe('a category without a label still carries typed-parent membership', () => {
   // reportData.ts:611-615 `isCategoryItem` requires `label !== undefined`, while
   // ruleBearingAncestor (1694) accepts the same item. The category is then

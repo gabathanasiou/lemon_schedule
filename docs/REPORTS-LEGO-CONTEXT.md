@@ -70,6 +70,16 @@ category **Element List** field (`categoryItems`) follows the same rule through
 catalog; inside a scene/day chain = only that scene's/day's elements. An EMPTY
 scope set is an empty chain (renders nothing) — never "unscoped".
 
+**Only scheduled elements (roadmap 381).** An element repeat/table over
+`elements` / `elementsOfCategory` / `cast` can opt into `block.scheduledOnly`
+(**Filters → Only scheduled elements**) to keep only elements with ≥1 scene row
+on the stripboard — the pre-2026-11-27 "used elements" behaviour, on demand.
+Default OFF (the full catalogue stays the default; filtering happens after
+resolution/scoping and before `itemFilter`/print scope). The category field
+**Element List (scheduled)** (`categoryScheduledItems`) is the text/list
+flavour: same `outerSceneScope` rule, unused elements dropped, labels in
+Board-ID order.
+
 **A table row is an ITEM of the block**, not the block's own item. Row reads use
 the block's full ancestor scope (`rowScopeAux`), so a Categories table inside a
 Scenes/Days repeat narrows each row's Element List to that scene/day. Per-item

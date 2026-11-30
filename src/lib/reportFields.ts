@@ -186,29 +186,38 @@ const CAST_FIELDS: ReportFieldDef[] = [
 
 // ---- categories (one item per element category) ------------------------------
 
-const CATEGORY_FIELDS: ReportFieldDef[] = [
-  { key: 'categoryLabel', label: 'Category Name', group: 'Categories', scope: 'categories', defaultWidth: 20, get: (_c, it: ReportCategoryInfo) => s(it.label) },
-  { key: 'categoryItems', label: 'Element List', group: 'Categories', scope: 'categories', multiValue: true, defaultWidth: 30, separator: true, get: (ctx, it: ReportCategoryInfo, aux) => {
-    /* In a day/scene chain list only the elements present there (a scene's
-       props, not the whole category catalog). The category's OWN scenes are its
-       membership, not a Lego constraint — top level stays the full list. */
-    const scope = aux?.outerSceneScope;
-    if (scope == null) return it.items.join(', ');
-    const present = new Set<string>();
+/** A category's element labels. Top level = the full catalogue (`info.items`);
+ *  a day/scene chain lists only the elements present there (a scene's props,
+ *  not the whole catalog — the category's OWN scenes are its membership, not a
+ *  Lego constraint). `scheduledOnly` additionally drops elements with no
+ *  stripboard scene row (roadmap 381) and always prints Board-ID order. */
+function categoryElementList(ctx: ReportCtx, info: ReportCategoryInfo, aux: FieldAux | undefined, scheduledOnly: boolean): string {
+  const scope = aux?.outerSceneScope;
+  if (scope == null && !scheduledOnly) return info.items.join(', ');
+  const present = new Set<string>();
+  if (scope != null) {
     for (const si of ctx.sceneInfos) {
       if (!scope.has(si.scene.id)) continue;
-      for (const v of ctx.sceneFieldItems(si.scene, it.key)) present.add(v.trim().toLowerCase());
+      for (const v of ctx.sceneFieldItems(si.scene, info.key)) present.add(v.trim().toLowerCase());
     }
-    const labels: string[] = [];
-    const seen = new Set<string>();
-    for (const e of getElementsFor(ctx, it.key)) {
-      const match = elementMatchId(e, it.key).toLowerCase();
-      if (!present.has(match) || seen.has(match)) continue;
-      seen.add(match);
-      labels.push(boardLabel(e.boardId, e.name));
-    }
-    return labels.join(', ');
-  } },
+  }
+  const labels: string[] = [];
+  const seen = new Set<string>();
+  for (const e of getElementsFor(ctx, info.key)) {
+    if (scheduledOnly && e.sceneIds.length === 0) continue;
+    const match = elementMatchId(e, info.key).toLowerCase();
+    if (scope != null && !present.has(match)) continue;
+    if (seen.has(match)) continue;
+    seen.add(match);
+    labels.push(boardLabel(e.boardId, e.name));
+  }
+  return labels.join(', ');
+}
+
+const CATEGORY_FIELDS: ReportFieldDef[] = [
+  { key: 'categoryLabel', label: 'Category Name', group: 'Categories', scope: 'categories', defaultWidth: 20, get: (_c, it: ReportCategoryInfo) => s(it.label) },
+  { key: 'categoryItems', label: 'Element List', group: 'Categories', scope: 'categories', multiValue: true, defaultWidth: 30, separator: true, get: (ctx, it: ReportCategoryInfo, aux) => categoryElementList(ctx, it, aux, false) },
+  { key: 'categoryScheduledItems', label: 'Element List (scheduled)', group: 'Categories', scope: 'categories', multiValue: true, defaultWidth: 30, separator: true, get: (ctx, it: ReportCategoryInfo, aux) => categoryElementList(ctx, it, aux, true) },
   { key: 'categoryElementCount', label: 'Element Count', group: 'Categories', scope: 'categories', align: 'center', defaultWidth: 10, separator: true, get: (_c, it: ReportCategoryInfo) => s(it.elementCount) },
   { key: 'categorySceneCount', label: 'Scene Count', group: 'Categories', scope: 'categories', align: 'center', defaultWidth: 10, get: (_c, it: ReportCategoryInfo) => s(it.sceneCount) },
   { key: 'categoryOccurrences', label: 'Total Occurrences', group: 'Categories', scope: 'categories', align: 'center', defaultWidth: 12, get: (_c, it: ReportCategoryInfo) => s(it.occurrences) },

@@ -1695,6 +1695,12 @@ export function resolveCollectionItems(
   // future database plugs in here + its resolveCollection branch and both the
   // filter and the block-chrome checkbox light up automatically).
   if (block && collection) {
+    // "Only scheduled elements" (roadmap 381): keep elements with ≥1 scene row
+    // on the stripboard. Element-list collections only; the full catalogue
+    // stays the default.
+    if (block.scheduledOnly && (collection === 'elements' || collection === 'elementsOfCategory' || collection === 'cast')) {
+      items = items.filter(it => ((it as ReportElementInfo).sceneIds?.length ?? 0) > 0);
+    }
     const skipEmpty = SKIP_EMPTY_TEST[collection];
     if (skipEmpty && block.skipEmptyCategories !== false) {
       items = items.filter(it => skipEmpty(it));
