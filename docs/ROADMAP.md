@@ -1418,16 +1418,3 @@ Name-typed cast is already 228 — referenced, not duplicated.
 
 **Relations:** `relates to` 377 (table pagination), 195/196.
 
-## 381. Reports — scheduled-only element lists (`[ ]`)
-
-**Asked 2026-11-27 (user):** restore the pre-fix “used elements” behavior *on demand*: list only elements that are actually scheduled (≥1 scene row on the stripboard). Per-category lists are enough; no flat all-categories collection. Label: **“Only scheduled elements.”**
-
-**Approach:**
-- `ReportBlock.scheduledOnly?: boolean`; in `resolveCollectionItems`, for `elements` / `elementsOfCategory` / `cast`, keep only items with `sceneIds.length > 0` (after resolution, before `itemFilter`/print scope). Default **off** (all elements stays today’s default).
-- Inspector: a **Filters → “Only scheduled elements”** checkbox for element tables/repeats (effective collection is one of the three). Hint: “Has at least one scene row on the stripboard.”
-- Text/list path: new category field **Element List (scheduled)** (`categoryScheduledItems`) — token `{{categoryScheduledItems}}`, lookup chip `@Props.Element List (scheduled)`. No new token grammar; it respects `outerSceneScope` and prints Board-ID-ordered labels.
-- Docs `docs/REPORTS-LEGO-CONTEXT.md` §2; tests (top level drops unused; scene/day still narrows; field matches the old behavior; table toggle).
-
-**Verify:** unit for both paths; `npm run lint` + `test:smart`; manual Category Breakdown + Scene Breakdown with a deliberately unused element.
-
-**Relations:** explicitly restores the pre-2026-11-27 behavior (the membership fix made “all” the default); `relates to` 228 (name-typed cast), 305/321 (labels), 201 (collections), 377/378 (element-list semantics).
