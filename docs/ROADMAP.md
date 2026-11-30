@@ -1418,21 +1418,6 @@ Name-typed cast is already 228 — referenced, not duplicated.
 
 **Relations:** `relates to` 377 (table pagination), 195/196.
 
-## 380. Reports — residual canvas/print context parity (`[ ]`)
-
-**Found 2026-11-27 (Lego bug-hunt swarm).**
-
-- **Call Sheet header/footer zones:** print/preview resolves `aux.callSheetBlocks` with no day item (`ReportBlockView` `pageAux`), while Edit passes `dayItem` — day tokens blank in print unless the zone sits inside a `days` repeat. Thread the day item for single-day prints (or define the zone as day-scoped everywhere).
-- **Designer repeat titles** pass `aux={{ index: 0, pageSize }}` without `sceneScope`/`outerSceneScope`/`dayDate`/`counterStart` — scoped tokens can differ from preview/print.
-- **Columns children on the designer** drop `parentItems`/`itemIndex`, so a `relative` inside columns inside a repeat uses the approximate fallback.
-- **`skipEmpty` / per-column `skipEmpty`** are evaluated with no aux, so a scoped Element List can render blank without being skipped.
-
-**Approach:** share the blockAux builder between the canvas and the renderer; thread `parentItems`/`itemIndex` through `columns`; evaluate skip-empty with the row aux; pass the selected day into `callSheetBlocks` at print/preview.
-
-**Verify:** unit/render checks (designer vs preview values), `e2e/call-sheet-day.spec.ts`, manual title/relative parity.
-
-**Relations:** `relates to` 142/212/213/222 (Call Sheet), 27 (relative), 377.
-
 ## 381. Reports — scheduled-only element lists (`[ ]`)
 
 **Asked 2026-11-27 (user):** restore the pre-fix “used elements” behavior *on demand*: list only elements that are actually scheduled (≥1 scene row on the stripboard). Per-category lists are enough; no flat all-categories collection. Label: **“Only scheduled elements.”**
