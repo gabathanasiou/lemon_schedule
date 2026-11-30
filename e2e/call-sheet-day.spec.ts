@@ -399,4 +399,42 @@ test.describe('Call Sheet Designer (roadmap 10)', () => {
     await expect(page.locator('[data-call-sheet-page]').getByText(/^ZONE \d+/)).toBeVisible({ timeout: 8000 });
     await expect(page.getByText('ZONE {{dayNumber}}')).toHaveCount(0);
   });
+
+  // Roadmap 380 — the printed/previewed page resolves header/footer blocks and
+  // zone content against the SAME day the editor shows. These blocks sit
+  // OUTSIDE the days repeat, so before the fix their day tokens printed blank.
+  test('header/footer zones resolve the scoped day in preview (roadmap 380)', async ({ page }) => {
+    await openDayManager(page, project => {
+      project.reportDesigns = [{
+        id: 'cs-parity', name: 'Call Sheet', createdAt: Date.now(), page: 'portrait',
+        blocks: [{ id: 'p-days', type: 'repeat', collection: 'days', children: [{ id: 'p-body', type: 'text', text: 'BODY DAY {{dayNumber}}' }] }],
+        header: [
+          { id: 'p-hdr', type: 'text', text: 'HEADER DAY {{dayNumber}}' },
+          { id: 'p-zone', type: 'callSheetEdit', children: [{ id: 'p-zt', type: 'text', text: 'ZONE DAY {{dayNumber}}' }] },
+        ],
+        footer: [{ id: 'p-ftr', type: 'text', text: 'FOOTER DAY {{dayNumber}}' }],
+      }];
+      project.activeReportId = 'cs-parity';
+    });
+
+    await openCallSheetEdit(page);
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(page.locator('[data-call-sheet-edit] .report-page').first()).toBeAttached({ timeout: 8000 });
+    const preview = page.locator('[data-call-sheet-edit]');
+    await expect(preview.getByText(/^HEADER DAY 1\b/).first()).toBeVisible({ timeout: 8000 });
+    await expect(preview.getByText(/^FOOTER DAY 1\b/).first()).toBeVisible({ timeout: 8000 });
+    await expect(preview.getByText(/^ZONE DAY 1\b/).first()).toBeVisible({ timeout: 8000 });
+    await expect(preview.getByText('{{dayNumber}}')).toHaveCount(0);
+
+    // Picking another day re-scopes the page context.
+    const dayCount = await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      return (b.getRows().sections || []).filter((s: any) => !s.isPinned).length;
+    });
+    test.skip(dayCount < 2, 'needs 2+ production days');
+    await page.getByRole('button', { name: /Select day/ }).first().click();
+    await page.getByPlaceholder('Search days…').first().fill('day 2');
+    await page.getByRole('option').filter({ hasText: /^DAY 2/ }).first().click();
+    await expect(preview.getByText(/^HEADER DAY 2\b/).first()).toBeVisible({ timeout: 8000 });
+  });
 });

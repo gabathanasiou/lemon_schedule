@@ -10,7 +10,7 @@ import {
   resolveCollectionItems,
   type ReportCtx,
 } from '../reportData';
-import { getReportFieldMap } from '../reportFields';
+import { getReportFieldMap, blockAuxFor } from '../reportFields';
 import { contextualCollectionsFor, tableItemCollection } from '../reportBlocks';
 import type { ReportBlock } from '../../types';
 
@@ -56,6 +56,52 @@ const render = (block: ReportBlock, extra: Record<string, any> = {}) =>
   renderToStaticMarkup(React.createElement(ReportBlockView, { block, ctx, fieldMap, hint: false, ...extra }));
 
 const countRows = (html: string) => (html.match(/class="rm-row"/g) || []).length;
+
+// ---------------------------------------------------------------------------
+// 0. blockAuxFor — the ONE render-time aux (roadmap 380): block overrides on
+//    top of the host aux, ancestor scopes and the nearest day date derived in
+//    one place so canvas, preview and print agree.
+// ---------------------------------------------------------------------------
+describe('blockAuxFor (roadmap 380)', () => {
+  const day = ctx.dayInfos[0];
+  const block: ReportBlock = { id: 'aux', type: 'text', counterStart: 0, dayFormat: 'dayNum', locationChoice: 'unitBase' };
+
+  it('applies block overrides over the host aux and derives the ancestor context', () => {
+    const aux = blockAuxFor(ctx, block, undefined, [day], { index: 2, pageSize: 'portrait' });
+    expect(aux).toMatchObject({ index: 2, pageSize: 'portrait', counterStart: 0, dayFormat: 'dayNum', locationChoice: 'unitBase', dayDate: day.date });
+    expect(aux.sceneScope?.size).toBeGreaterThan(0);
+    expect(aux.outerSceneScope).toEqual(aux.sceneScope); // no item to exclude
+  });
+
+  it('excludes the item itself from the outer scope', () => {
+    const aux = blockAuxFor(ctx, block, day, [day]);
+    expect(aux.sceneScope?.size).toBeGreaterThan(0);
+    expect(aux.outerSceneScope).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 0b. Table skipEmpty (roadmap 380): the emptiness test uses the SAME row aux
+//     the cell renders with — a scoped Element List that resolves empty in the
+//     context must be skipped, not printed blank.
+// ---------------------------------------------------------------------------
+describe('table skipEmpty uses the row aux (roadmap 380)', () => {
+  const project = seedProject(p => {
+    p.customCategories = [...(p.customCategories || []), { key: 'radios', label: 'Radios', multiValue: true }];
+    p.breakdownElements = { ...(p.breakdownElements || {}), radios: [{ id: 'radio-unused', name: 'WALKIE TALKIE', boardId: '777' }] };
+  });
+  const c = buildCtx(project);
+  const day = c.dayInfos[0];
+  const table: ReportBlock = {
+    id: 'skip', type: 'table', collection: 'categories', scopedToParent: false,
+    columns: [{ id: 'items', field: 'categoryItems', width: 100, skipEmpty: true }],
+  };
+
+  it('drops rows whose SCOPED Element List is empty, keeps the unscoped list', () => {
+    expect(render(table, { ctx: c })).toContain('WALKIE TALKIE');
+    expect(render(table, { ctx: c, ancestors: [day] })).not.toContain('WALKIE TALKIE');
+  });
+});
 
 // ---------------------------------------------------------------------------
 // 1. Once-table summary through the renderer: every category element lists,

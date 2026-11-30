@@ -7,7 +7,7 @@ import { sunWeatherFieldValue, reportLocationLabel, reportLocationLinkLabel, rep
 import {
   ReportCtx, ReportSceneInfo, ReportDayInfo, ReportElementInfo, ReportElementCallItem, ReportDepartmentCallItem, ReportDepartmentInfo, ReportCategoryInfo, ReportCrewItem, ReportViolationTypeInfo, flaggedIdsOf,
   ReportLocationInfo, ReportLocationTypeInfo, ReportDayTypeInfo, ReportCollectionItem, locationsOfItem, pickLocation, resolveCollection, reportItemKey, reportItemLabel, reportSceneInfoFor, crewLinkWarningsForReportDay, getElementsFor,
-  ReportBudgetAccountItem, ReportBudgetCategoryItem,
+  ReportBudgetAccountItem, ReportBudgetCategoryItem, ancestorSceneScope,
 } from './reportData';
 import { boardLabel, elementMatchId } from './elements';
 import type { ComputedBudgetLine } from './budget/calc';
@@ -79,6 +79,34 @@ export interface FieldAux {
 }
 
 const s = (v: unknown): string => (v == null ? '' : String(v));
+
+/**
+ * The render-time aux every surface shares (roadmap 380) — canvas, preview and
+ * print. Block-level overrides ride on top of the host aux; the Lego ancestor
+ * scopes and the nearest in-scope DAY date are derived in ONE place, so a
+ * scoped token renders the same value everywhere. Never re-derive this in a
+ * host (`ReportBlockView` and the designer's repeat titles both call it).
+ */
+export function blockAuxFor(
+  ctx: ReportCtx,
+  block: ReportBlock,
+  item: ReportCollectionItem | undefined,
+  ancestors: ReportCollectionItem[] | undefined,
+  aux?: FieldAux,
+): FieldAux {
+  return {
+    ...aux,
+    counterStart: block.counterStart ?? aux?.counterStart,
+    dayFormat: block.dayFormat ?? aux?.dayFormat,
+    sceneScope: ancestorSceneScope(ctx, ancestors),
+    // Lego scope ABOVE the item itself — membership fields (a category's
+    // Element List) narrow to the outer day/scene chain, not the item's own
+    // scene union.
+    outerSceneScope: ancestorSceneScope(ctx, ancestors?.filter(a => a !== item)),
+    locationChoice: block.locationChoice ?? aux?.locationChoice,
+    dayDate: aux?.dayDate ?? (ancestors?.find(a => typeof (a as any).section?.index === 'number') as any)?.date,
+  };
+}
 
 /** The project's global date format (Production tab) — source of truth for report dates. */
 const dateKey = (ctx: ReportCtx) => ctx.project.productionInfo?.dateFormat;

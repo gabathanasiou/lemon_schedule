@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ReportBlock, ReportCollection, ReportTextStyle, ReportViewMode } from '../../types';
-import { ReportCtx, ReportCollectionItem, ReportScopeFilter, filterItemsByScope, applyItemFilter, resolveCollectionItems, resolveRelativeItems, ancestorSceneScope, RibbonPrintOptions } from '../../lib/reportData';
-import { reportFieldValueByKey, resolveReportTokens, applyItemAffixes, ReportFieldDef, FieldAux } from '../../lib/reportFields';
+import { ReportCtx, ReportCollectionItem, ReportScopeFilter, filterItemsByScope, applyItemFilter, resolveCollectionItems, resolveRelativeItems, scopedDayItem, RibbonPrintOptions } from '../../lib/reportData';
+import { reportFieldValueByKey, resolveReportTokens, applyItemAffixes, blockAuxFor, ReportFieldDef, FieldAux } from '../../lib/reportFields';
 import CustomTable from './CustomTable';
 import { CustomCellSelection } from './useCustomTableCells';
 import { RichTextEditorHandle, RichTextState } from './RichTextEditor';
@@ -176,18 +176,8 @@ export const ReportBlockView: React.FC<ReportRenderProps> = React.memo(
     // and print omit the mode (always values).
     const showKeys = mode === 'fields';
     const baseStyle = getReportBlockBaseStyle(block, ctx.project);
-    const blockAux: FieldAux = {
-      ...aux,
-      counterStart: block.counterStart ?? aux?.counterStart,
-      dayFormat: block.dayFormat ?? aux?.dayFormat,
-      sceneScope: ancestorSceneScope(ctx, ancestors),
-      // Lego scope ABOVE the item itself — membership fields (a category's
-      // Element List) narrow to the outer day/scene chain, not the item's
-      // own scene union.
-      outerSceneScope: ancestorSceneScope(ctx, ancestors?.filter(a => a !== item)),
-      locationChoice: block.locationChoice ?? aux?.locationChoice,
-      dayDate: aux?.dayDate ?? (ancestors?.find(a => typeof (a as any).section?.index === 'number') as any)?.date,
-    };
+    // ONE aux builder for every surface (canvas / preview / print) — roadmap 380.
+    const blockAux: FieldAux = blockAuxFor(ctx, block, item, ancestors, aux);
 
     // The optional title node (item 140) — a real text block (one renderer,
     // one chrome). `visible` is the pagination fragment flag for splittable
@@ -563,13 +553,18 @@ export const ReportChunkPage: React.FC<{
   callSheetBlocks?: ReportBlock[];
 }> = ({ chunk, ctx, fieldMap, scopeFilter, hint, mode, pageIndex = 0, pageCount = 1, headerBlocks, footerBlocks, previewLimit, ribbonOverrides, callSheetBlocks }) => {
   const pageAux: FieldAux = { pageIndex, pageCount, callSheetBlocks };
+  // Call-sheet parity (roadmap 380): the page day resolves the header/footer
+  // and the zone content exactly like the edit canvas. The ITEM only — adding
+  // it to `ancestors` would scene-scope a `days` repeat and drop an EMPTY day.
+  const zoneItem = callSheetBlocks ? scopedDayItem(ctx, scopeFilter) : undefined;
+  const zoneProps = zoneItem ? { item: zoneItem, parentCollection: 'days' as const } : {};
   return (
     <div className="report-page-body" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       {chunk.header && headerBlocks && headerBlocks.length > 0 && (
         <div className="report-page-header">
           {headerBlocks.map((b, bi) => (
             <div key={b.id} style={{ marginTop: blockGapMargin(b, bi === 0) }}>
-              <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} />
+              <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} />
             </div>
           ))}
         </div>
@@ -578,13 +573,13 @@ export const ReportChunkPage: React.FC<{
         {chunk.body.map((ci, i) => {
           switch (ci.kind) {
             case 'block':
-              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} /></div>;
+              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} /></div>;
             case 'repeat':
-              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} itemRange={[ci.itemStart, ci.itemEnd]} partChildren={ci.perItemParts} showOnce={ci.showOnce} showBlockTitle={ci.showTitle} /></div>;
+              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} itemRange={[ci.itemStart, ci.itemEnd]} partChildren={ci.perItemParts} showOnce={ci.showOnce} showBlockTitle={ci.showTitle} {...zoneProps} /></div>;
             case 'table':
-              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} rowRange={[ci.rowStart, ci.rowEnd]} repeatTableHeader={ci.repeatHeader} showBlockTitle={ci.showTitle} /></div>;
+              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} rowRange={[ci.rowStart, ci.rowEnd]} repeatTableHeader={ci.repeatHeader} showBlockTitle={ci.showTitle} {...zoneProps} /></div>;
             case 'ribbon':
-              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} unitRange={[ci.unitStart, ci.unitEnd]} /></div>;
+              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} unitRange={[ci.unitStart, ci.unitEnd]} {...zoneProps} /></div>;
             default:
               return null;
           }
@@ -594,7 +589,7 @@ export const ReportChunkPage: React.FC<{
         <div className="report-page-footer">
           {footerBlocks.map((b, bi) => (
             <div key={b.id} style={{ marginTop: blockGapMargin(b, bi === 0) }}>
-              <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} />
+              <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} />
             </div>
           ))}
         </div>
@@ -862,7 +857,9 @@ const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Repo
         const def = fieldMap[c.field];
         if (def?.scope === 'document') return true;
         if (!c.skipEmpty && !block.skipEmptyRows) return true;
-        return reportFieldValueByKey(ctx, fieldMap, c.field, it).trim() !== '';
+        // Same row aux the cell will render with — a scoped list must be
+        // skipped exactly when the scoped VALUE is empty (roadmap 380).
+        return reportFieldValueByKey(ctx, fieldMap, c.field, it, rowScopeAux(aux)).trim() !== '';
       }))
     : filtered;
   if (shown.length === 0) {

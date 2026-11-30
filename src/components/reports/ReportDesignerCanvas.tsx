@@ -3,7 +3,7 @@ import { TB_BTN_ICON } from '@gabriel/ui-kit';
 import { InspectorAction } from '../inspector';
 import { ReportBlock, ReportCollection, Project, ReportTextStyle, ReportViewMode, ReportBlockStyle } from '../../types';
 import { ReportCtx, resolveCollectionItems, resolveRelativeItems, reportItemLabel, locationsOfItem, filterItemsByScope, ReportCollectionItem, type RibbonPrintOptions } from '../../lib/reportData';
-import { FieldAux, ReportFieldDef } from '../../lib/reportFields';
+import { FieldAux, ReportFieldDef, blockAuxFor } from '../../lib/reportFields';
 import { sampleRepeatItem } from '../../lib/reportSampling';
 import { COLLECTION_LABELS, findBlock, parentCollectionOf, insideColumnsBlock, listOwnerOf, tableItemCollection, summaryTableIds, scopedCollectionLabel, supportsTitle } from '../../lib/reportBlocks';
 import { normalizeColWidths } from '../../lib/ribbonDefaults';
@@ -752,7 +752,9 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
                     ctx={ctx}
                     fieldMap={fieldMap}
                     item={parentItem}
-                    aux={{ index: 0, pageSize }}
+                    // The SAME aux print resolves (scopes + day date + the
+                    // parent item's index) — roadmap 380.
+                    aux={blockAuxFor(ctx, b, parentItem, ancestors, { index: parentItemIndex ?? 0, pageSize })}
                     mode={mode}
                     onPatchBlock={p => onPatch(b.id, p)}
                     showUnresolved
@@ -808,7 +810,7 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
                     endDrag={endDrag}
                   />
                 ) : (
-                  <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} item={parentItem} parentCategory={parentCategory} parentCollection={parentCollection} hint mode={mode} showUnresolved aux={{ index: 0, pageSize }} onceTable={onceIds?.has(b.id)} ancestors={ancestors} editorTableLimit ribbonOverrides={ribbonOverrides} onColumnSelect={isTable ? (ci => onSelectCol({ colsId: b.id, colIndex: ci })) : undefined} onColumnContextMenu={isTable ? ((e, ci) => onMenu(e, b.id, ci)) : undefined} onMoveColumn={isTable ? ((from, to) => onMoveTableColumn(b.id, from, to)) : undefined} selectedColumn={selectedTableCol?.colIndex ?? null} onPatchBlock={p => onPatch(b.id, p)} selected={selected} {...cellPropsFor(b)} {...textEditProps} />
+                  <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} item={parentItem} parentCategory={parentCategory} parentCollection={parentCollection} hint mode={mode} showUnresolved aux={{ index: parentItemIndex ?? 0, pageSize }} onceTable={onceIds?.has(b.id)} ancestors={ancestors} editorTableLimit ribbonOverrides={ribbonOverrides} onColumnSelect={isTable ? (ci => onSelectCol({ colsId: b.id, colIndex: ci })) : undefined} onColumnContextMenu={isTable ? ((e, ci) => onMenu(e, b.id, ci)) : undefined} onMoveColumn={isTable ? ((from, to) => onMoveTableColumn(b.id, from, to)) : undefined} selectedColumn={selectedTableCol?.colIndex ?? null} onPatchBlock={p => onPatch(b.id, p)} selected={selected} {...cellPropsFor(b)} {...textEditProps} />
                 )}
               </div>
             ) : b.type === 'pageBreak' ? (
@@ -877,9 +879,10 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
                                 />
                               )}
                               <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                {/* onceIds threads through columns so a summary table
-                                    wrapped in one is still marked onceTable. */}
-                                {renderBlocks(col.blocks || [], depth, parentCollection, parentItem, parentCategory, onceIds, ancestors)}
+                                {/* onceIds threads through columns (a wrapped summary
+                                    table is still onceTable); parentItems/itemIndex keep a
+                                    `relative` inside columns on the exact parent list. */}
+                                {renderBlocks(col.blocks || [], depth, parentCollection, parentItem, parentCategory, onceIds, ancestors, parentItems, parentItemIndex)}
                               </div>
                               {(col.blocks || []).length === 0 && (
                                 <div
@@ -943,7 +946,7 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
                     {b.type === 'callTimes' && b.category ? ` · ${getLabel(b.category, b.category, project.categoryLabels)}` : null}
                   </div>
                 )}
-                <ReportBlockView imageBoxed={b.type === "image" && !!b.imageDataUrl} block={b} ctx={ctx} fieldMap={fieldMap} item={parentItem} parentCategory={parentCategory} parentCollection={parentCollection} hint mode={mode} showUnresolved previewLimit aux={{ index: 0, pageSize }} ancestors={ancestors} ribbonOverrides={ribbonOverrides} onColumnSelect={isTable ? (ci => onSelectCol({ colsId: b.id, colIndex: ci })) : undefined} onColumnContextMenu={isTable ? ((e, ci) => onMenu(e, b.id, ci)) : undefined} onMoveColumn={isTable ? ((from, to) => onMoveTableColumn(b.id, from, to)) : undefined} selectedColumn={selectedTableCol?.colIndex ?? null} onPatchBlock={p => onPatch(b.id, p)} selected={selected} {...cellPropsFor(b)} {...textEditProps} />
+                <ReportBlockView imageBoxed={b.type === "image" && !!b.imageDataUrl} block={b} ctx={ctx} fieldMap={fieldMap} item={parentItem} parentCategory={parentCategory} parentCollection={parentCollection} hint mode={mode} showUnresolved previewLimit aux={{ index: parentItemIndex ?? 0, pageSize }} ancestors={ancestors} ribbonOverrides={ribbonOverrides} onColumnSelect={isTable ? (ci => onSelectCol({ colsId: b.id, colIndex: ci })) : undefined} onColumnContextMenu={isTable ? ((e, ci) => onMenu(e, b.id, ci)) : undefined} onMoveColumn={isTable ? ((from, to) => onMoveTableColumn(b.id, from, to)) : undefined} selectedColumn={selectedTableCol?.colIndex ?? null} onPatchBlock={p => onPatch(b.id, p)} selected={selected} {...cellPropsFor(b)} {...textEditProps} />
               </div>
             )}
           </div>

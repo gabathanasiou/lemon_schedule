@@ -58,7 +58,10 @@ marker start the whole container on a new page (`breakBefore`).
 sheet print) substitutes the template zone children with the day's stored blocks
 (`aux.callSheetBlocks`). The override is part of the paginator's signature
 (`useReportPaginator` `sig`), so switching days re-measures; the template
-children render whenever no override is supplied (multi-day prints).
+children render whenever no override is supplied (multi-day prints). The host
+also resolves the page against that day — `scopedDayItem(ctx, scopeFilter)`
+supplies the item for header/footer and zone renders (roadmap 380), so day
+tokens match the editor instead of printing blank.
 
 **Chunk granularity (universal — any block can flow to the next page, at any
 nesting depth):**

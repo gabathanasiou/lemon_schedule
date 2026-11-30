@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ThemeScope } from '@gabriel/ui-kit';
 import { useProject } from '../../../store';
 import { useReportCtx } from '../../../lib/useReportCtx';
-import { getReportFieldMap } from '../../../lib/reportFields';
+import { getReportFieldMap, blockAuxFor } from '../../../lib/reportFields';
 import { useSunWeather } from '../../../lib/useSunWeather';
 import type { ReportBlock, ReportDesign, DayMeta } from '../../../types';
 import { findDesignCallSheetZone, ribbonTimeOverrides } from '../../../lib/reportBlocks';
@@ -119,7 +119,8 @@ const CallSheetCanvas: React.FC<CallSheetCanvasProps> = ({
       fieldMap={fieldMap}
       item={dayItem}
       parentCollection="days"
-      aux={{ callSheetBlocks: zoneBlocks }}
+      // Same aux builder the print/read-only title uses (roadmap 380).
+      aux={blockAuxFor(ctx!, b, dayItem, dayItem ? [dayItem] : undefined, { callSheetBlocks: zoneBlocks })}
     />
   );
 

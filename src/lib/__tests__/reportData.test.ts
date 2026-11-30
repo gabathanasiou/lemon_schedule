@@ -7,6 +7,7 @@ import {
   flaggedIdsOf,
   sortReportElements,
   todayIso,
+  scopedDayItem,
 } from '../reportData';
 
 describe('reportItemKey', () => {
@@ -28,6 +29,21 @@ describe('reportItemLabel', () => {
   });
   it('labels elements by name', () => {
     expect(reportItemLabel('elements' as any, { name: 'gun' } as any)).toBe('gun');
+  });
+});
+
+describe('scopedDayItem (roadmap 380)', () => {
+  const ctx = { dayInfos: [{ section: { index: 3 } }, { section: { index: 5 } }] } as any;
+
+  it('returns the one day a print/preview is scoped to', () => {
+    expect(scopedDayItem(ctx, { scopes: [{ collection: 'days', include: [5] }] })?.section.index).toBe(5);
+    expect(scopedDayItem(ctx, { scopes: [{ collection: 'days', include: ['5'] }] })?.section.index).toBe(5);
+  });
+
+  it('returns undefined without exactly one scoped day', () => {
+    expect(scopedDayItem(ctx, undefined)).toBeUndefined();
+    expect(scopedDayItem(ctx, { scopes: [{ collection: 'days', include: [3, 5] }] })).toBeUndefined();
+    expect(scopedDayItem(ctx, { scopes: [{ collection: 'scenes', include: ['s1'] }] })).toBeUndefined();
   });
 });
 

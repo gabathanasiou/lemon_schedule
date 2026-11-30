@@ -596,6 +596,18 @@ export function filterItemsByScope(
   });
 }
 
+/** The ONE production day a print/preview is scoped to (`days` include with a
+ *  single entry) — the call-sheet host's page day. Hosts use it so header/
+ *  footer and per-day zone content resolve the SAME day tokens Edit shows
+ *  (roadmap 380). A multi-day selection returns undefined (one zone can't pick
+ *  a day). */
+export function scopedDayItem(ctx: ReportCtx, scopeFilter?: ReportScopeFilter): ReportDayInfo | undefined {
+  const daysScope = scopeFilter?.scopes.find(s => s.collection === 'days');
+  if (!daysScope || daysScope.include.length !== 1) return undefined;
+  const sectionIndex = Number(daysScope.include[0]);
+  return ctx.dayInfos.find(d => d.section.index === sectionIndex);
+}
+
 // ---- Lego context: scopedToParent --------------------------------------------
 //
 // A nested repeat/table can scope its collection to the parent's context

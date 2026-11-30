@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { ReportBlock } from '../../types';
-import { ReportCtx, ReportScopeFilter, RibbonPrintOptions } from '../../lib/reportData';
+import { ReportCtx, ReportScopeFilter, RibbonPrintOptions, scopedDayItem } from '../../lib/reportData';
 import { ReportFieldDef } from '../../lib/reportFields';
 import { BodyChunk, FragmentPartUnit, PageChunk, splittableKind } from '../../lib/reportPagination';
 import { REPORT_PAGE_METRICS, blockGapMargin } from './reportStyle';
@@ -653,6 +653,11 @@ export const ReportMeasureContainer = React.forwardRef<HTMLDivElement, {
 }>((props, ref) => {
   const { pages, headerBlocks, footerBlocks, headerSkipFirst, footerSkipFirst, page, ctx, fieldMap, scopeFilter, ribbonOverrides, previewLimit, callSheetBlocks } = props;
   const metrics = REPORT_PAGE_METRICS[page];
+  // Mirror ReportChunkPage exactly (measurement must match the render):
+  // a call-sheet page resolves against its single scoped day (roadmap 380).
+  // ITEM only — ancestors would scene-scope a `days` repeat (empty-day drop).
+  const zoneItem = callSheetBlocks ? scopedDayItem(ctx, scopeFilter) : undefined;
+  const zoneProps = zoneItem ? { item: zoneItem, parentCollection: 'days' as const } : {};
   return (
     <div ref={ref} aria-hidden data-rm-container="true" style={{ position: 'absolute', left: -99999, top: 0, width: metrics.contentWidth, visibility: 'hidden', pointerEvents: 'none' }}>
       {pages.map((items, pi) => (
@@ -661,7 +666,7 @@ export const ReportMeasureContainer = React.forwardRef<HTMLDivElement, {
             <div className="rm-header-zone" style={{ marginBottom: '8pt' }}>
               {headerBlocks.map((b, i) => (
                 <div key={b.id} className="rm-block" data-rm-kind="block" data-rm-block-id={b.id} style={{ marginTop: blockGapMargin(b, i === 0) }}>
-                  <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} aux={{ pageIndex: pi, pageCount: pages.length, callSheetBlocks }} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} />
+                  <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} aux={{ pageIndex: pi, pageCount: pages.length, callSheetBlocks }} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} />
                 </div>
               ))}
             </div>
@@ -669,7 +674,7 @@ export const ReportMeasureContainer = React.forwardRef<HTMLDivElement, {
           <div className="rm-body">
             {items.map((it, k) => (
               <div key={it.id} className="rm-block" data-rm-kind={splittableKind(it.type)} data-rm-block-id={it.id} data-rm-gap={it.type === 'repeat' ? (it.gap ?? 8) : 0} data-rm-title-repeat={it.titleRepeat ? '1' : undefined} data-rm-header-repeat={it.repeatHeader === false ? '0' : undefined} style={{ marginTop: blockGapMargin(it, k === 0) }}>
-                <ReportBlockView block={it} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} aux={{ pageIndex: pi, pageCount: pages.length, callSheetBlocks }} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} />
+                <ReportBlockView block={it} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} aux={{ pageIndex: pi, pageCount: pages.length, callSheetBlocks }} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} />
               </div>
             ))}
           </div>
@@ -677,7 +682,7 @@ export const ReportMeasureContainer = React.forwardRef<HTMLDivElement, {
             <div className="rm-footer-zone" style={{ paddingTop: "8pt" }}>
               {footerBlocks.map((b, i) => (
                 <div key={b.id} className="rm-block" data-rm-kind="block" data-rm-block-id={b.id} style={{ marginTop: blockGapMargin(b, i === 0) }}>
-                  <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} aux={{ pageIndex: pi, pageCount: pages.length, callSheetBlocks }} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} />
+                  <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} aux={{ pageIndex: pi, pageCount: pages.length, callSheetBlocks }} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} />
                 </div>
               ))}
             </div>
