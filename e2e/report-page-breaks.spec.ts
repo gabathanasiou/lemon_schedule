@@ -29,6 +29,11 @@ const field = (id: string, f: string, extra: any = {}): any => ({ id, type: 'fie
 const pageBreak = (id: string): any => ({ id, type: 'pageBreak' });
 const spacer = (id: string, height: number): any => ({ id, type: 'spacer', height });
 const repeat = (id: string, collection: string, children: any[], extra: any = {}): any => ({ id, type: 'repeat', collection, gap: 8, children, ...extra });
+const table = (id: string, collection: string, extra: any = {}): any => ({
+  id, type: 'table', collection, showHeader: true,
+  columns: [{ id: `${id}-c`, field: 'elementName', width: 100 }],
+  ...extra,
+});
 
 function design(name: string = 'Page Breaks Test', blocks: any[]): any {
   return { id: 'pb-test-design', name, createdAt: Date.now(), page: 'portrait', blocks };
@@ -42,6 +47,46 @@ function withDesign(design: any, patch?: (project: any) => void) {
     project.activeReportId = design.id;
     patch?.(project);
   };
+}
+
+/** Two controlled categories (props + wardrobe) and no cast. The design below
+ *  never prints element names per item, so a summary table is the ONLY place
+ *  they can appear — a dropped summary is visible in the page text. */
+function summarySeed(p: any) {
+  p.customCategories = [];
+  p.hiddenCategories = [];
+  p.castMembers = [];
+  const el = (id: string, name: string, boardId: string) => ({ id, name, boardId });
+  // Clear every scene category field so scene-derived elements can't widen the
+  // lists (the stores are the controlled source of truth here).
+  for (const k of Object.keys(p.breakdownElements || {})) {
+    p.breakdownElements[k] = [];
+    for (const s of p.scenes || []) s[k] = '';
+  }
+  p.breakdownElements.props = [el('pb-sum-a', 'PB PROP ALPHA', '701'), el('pb-sum-b', 'PB PROP BETA', '702')];
+  p.breakdownElements.wardrobe = [el('pb-sum-c', 'PB WARD COAT', '703'), el('pb-sum-d', 'PB WARD HAT', '704')];
+  for (const s of p.scenes || []) s.cast = '';
+}
+
+/** Categories → elements cascade: every element item is taller than one page,
+ *  so each category's LAST item always splits across a page — the roadmap 377
+ *  regression trigger. `wrapped` puts the summary table inside a `columns`
+ *  block (a transparent layout wrapper). */
+function summaryDesign(name: string, wrapped = false): any {
+  const summary = table('pb-sum', 'elementsOfCategory');
+  return design(name, [
+    repeat('pb-cats', 'categories', [
+      text('pb-cat', 'CATEGORY {{categoryLabel}}'),
+      repeat('pb-els', 'elementsOfCategory', [
+        spacer('pb-s1', 500),
+        text('pb-it', 'ITEM'),
+        spacer('pb-s2', 500),
+        wrapped
+          ? { id: 'pb-sumcol', type: 'columns', cols: [{ id: 'pb-sumcol-c', width: 1, blocks: [summary] }] }
+          : summary,
+      ]),
+    ]),
+  ]);
 }
 
 /** Production day count straight from the store's debug bridge (the
@@ -334,4 +379,29 @@ test('crew table repeats its column header on a continuation page (roadmap 298)'
   expect(p2).toContain('PERSON');
   expect(p2).toContain('Phone');
   expect(p2.indexOf('Phone')).toBeLessThan(p2.indexOf('PERSON'));
+});
+
+// Roadmap 377 — a summary table (`onceTable`) folds its height into the last
+// repeat item's final unit. When that item SPLITS across a page, the old
+// "last item whole" test dropped the table on every chunk and left its gap.
+test('summary table survives a SPLIT last repeat item (roadmap 377)', async ({ page }) => {
+  await openSeededReportsDesigner(page, withDesign(summaryDesign('PB Summary Split'), summarySeed), { stubPrint: true });
+  const pages = await openReportPrintView(page);
+  const text = (await pageTexts(pages)).join('\n');
+  // One summary per category: the category's element names print ONLY there.
+  expect(text).toContain('PB PROP ALPHA');
+  expect(text).toContain('PB WARD COAT');
+  expect(await page.locator('.report-root .rm-once').count()).toBe(2);
+});
+
+// Roadmap 377 — a summary table inside a transparent `columns` wrapper is
+// still a summary: the whole wrapper moves to the once-per-category area
+// (before: it rendered one table per element, never as `.rm-once`).
+test('summary table wrapped in a columns block renders once per category (roadmap 377)', async ({ page }) => {
+  await openSeededReportsDesigner(page, withDesign(summaryDesign('PB Summary Columns', true), summarySeed), { stubPrint: true });
+  const pages = await openReportPrintView(page);
+  const text = (await pageTexts(pages)).join('\n');
+  expect(text).toContain('PB PROP ALPHA');
+  expect(text).toContain('PB WARD COAT');
+  expect(await page.locator('.report-root .rm-once').count()).toBe(2);
 });

@@ -16,7 +16,7 @@ import ReportBudgetTable from './ReportBudgetTable';
 import { ImageBlockView } from './ImageBlockView';
 import ReportBlockTitle from './ReportBlockTitle';
 import { ReportLocationLink } from './ReportLocationLink';
-import { defaultIdentityField, tableItemCollection } from '../../lib/reportBlocks';
+import { defaultIdentityField, summaryTableIds, tableItemCollection } from '../../lib/reportBlocks';
 import { CellRef } from '../../lib/reportTableMerges';
 import { PageChunk, FragmentPartUnit, splittableKind } from '../../lib/reportPagination';
 import { imageAlignStyle } from '../../lib/reportImageLayout';
@@ -72,6 +72,10 @@ export interface ReportRenderProps {
    *  [itemRange[0], itemRange[1]) a parts list (which children render and how
    *  far) or null (whole item). */
   partChildren?: (FragmentPartUnit[] | null)[];
+  /** Measured pagination (roadmap 377): this fragment holds the repeat's
+   *  summary tables (`.rm-once`) — the chunk carrying its last content unit.
+   *  Undefined outside the paginator (designer / whole blocks → always shown). */
+  showOnce?: boolean;
   /** Designer only: patch THIS block (free-table cell edits, item 10). */
   onPatchBlock?: (patch: Partial<ReportBlock>) => void;
   /** Designer canvas only: this block is the selected one (free tables
@@ -167,7 +171,7 @@ function dropTrailingBreaks(list: ReportBlock[]): ReportBlock[] {
 }
 
 export const ReportBlockView: React.FC<ReportRenderProps> = React.memo(
-  ({ block, ctx, fieldMap, item, parentCategory, parentCollection, scopeFilter, hint, imageBoxed, mode, showUnresolved, aux, onceTable, ancestors, onColumnSelect, onColumnContextMenu, onMoveColumn, selectedColumn, previewLimit, editorTableLimit, ribbonOverrides, itemRange, rowRange, repeatTableHeader, showBlockTitle, unitRange, parentItems, itemIndex, partChildren, onPatchBlock, selected, cellSelection, onCellSelectionChange, cellEditorRef, onCellRtStateChange, cellDocked, onToggleEditorMode, onCellSaveTextStyles, editing, textAutoFocus, textEditorRef, onTextStateChange, onTextSelectionChange, onTextEditEnd, onTextFocusChange, tableEditing, focusCell, onEnterTableEdit }) => {
+  ({ block, ctx, fieldMap, item, parentCategory, parentCollection, scopeFilter, hint, imageBoxed, mode, showUnresolved, aux, onceTable, ancestors, onColumnSelect, onColumnContextMenu, onMoveColumn, selectedColumn, previewLimit, editorTableLimit, ribbonOverrides, itemRange, rowRange, repeatTableHeader, showBlockTitle, unitRange, parentItems, itemIndex, partChildren, showOnce, onPatchBlock, selected, cellSelection, onCellSelectionChange, cellEditorRef, onCellRtStateChange, cellDocked, onToggleEditorMode, onCellSaveTextStyles, editing, textAutoFocus, textEditorRef, onTextStateChange, onTextSelectionChange, onTextEditEnd, onTextFocusChange, tableEditing, focusCell, onEnterTableEdit }) => {
     // One mode → key seam: Fields drives today's key↔value behavior; preview
     // and print omit the mode (always values).
     const showKeys = mode === 'fields';
@@ -264,7 +268,7 @@ export const ReportBlockView: React.FC<ReportRenderProps> = React.memo(
         return <div style={st}>{text || '\u00A0'}</div>;
       }
       case 'repeat': {
-        return <ReportRepeatView block={block} ctx={ctx} fieldMap={fieldMap} item={item} parentCategory={parentCategory} scopeFilter={scopeFilter} hint={hint} mode={mode} showUnresolved={showUnresolved} aux={blockAux} ancestors={ancestors} ribbonOverrides={ribbonOverrides} itemRange={itemRange} partChildren={partChildren} parentItems={parentItems} itemIndex={itemIndex} title={renderTitle(block, showBlockTitle)} />;
+        return <ReportRepeatView block={block} ctx={ctx} fieldMap={fieldMap} item={item} parentCategory={parentCategory} scopeFilter={scopeFilter} hint={hint} mode={mode} showUnresolved={showUnresolved} aux={blockAux} ancestors={ancestors} ribbonOverrides={ribbonOverrides} itemRange={itemRange} partChildren={partChildren} showOnce={showOnce} parentItems={parentItems} itemIndex={itemIndex} title={renderTitle(block, showBlockTitle)} />;
       }
       case 'relative': {
         return <ReportRelativeView block={block} ctx={ctx} fieldMap={fieldMap} item={item} parentCategory={parentCategory} parentCollection={parentCollection} scopeFilter={scopeFilter} hint={hint} mode={mode} showUnresolved={showUnresolved} aux={blockAux} ancestors={ancestors} ribbonOverrides={ribbonOverrides} itemRange={itemRange} partChildren={partChildren} parentItems={parentItems} itemIndex={itemIndex} />;
@@ -281,7 +285,7 @@ export const ReportBlockView: React.FC<ReportRenderProps> = React.memo(
               <div key={col.id} style={{ flex: `${total > 0 ? col.width / total : 1 / cols.length} 1 0%`, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                 { (col.blocks || []).map((cb, cbi) => (
                   <div key={cb.id} style={{ marginTop: blockGapMargin(cb, cbi === 0) }}>
-                    <ReportBlockView block={cb} ctx={ctx} fieldMap={fieldMap} item={item} parentCategory={parentCategory} parentCollection={parentCollection} scopeFilter={scopeFilter} hint={hint} mode={mode} showUnresolved={showUnresolved} aux={blockAux} ancestors={ancestors} ribbonOverrides={ribbonOverrides} parentItems={parentItems} itemIndex={itemIndex} />
+                    <ReportBlockView block={cb} ctx={ctx} fieldMap={fieldMap} item={item} parentCategory={parentCategory} parentCollection={parentCollection} scopeFilter={scopeFilter} hint={hint} mode={mode} showUnresolved={showUnresolved} aux={blockAux} onceTable={onceTable} ancestors={ancestors} ribbonOverrides={ribbonOverrides} parentItems={parentItems} itemIndex={itemIndex} />
                   </div>
                 ))}
               </div>
@@ -455,6 +459,7 @@ export const ReportBlockView: React.FC<ReportRenderProps> = React.memo(
     a.parentItems === b.parentItems &&
     a.itemIndex === b.itemIndex &&
     a.partChildren === b.partChildren &&
+    a.showOnce === b.showOnce &&
     a.selected === b.selected &&
     a.onPatchBlock === b.onPatchBlock &&
     a.cellSelection === b.cellSelection &&
@@ -531,6 +536,7 @@ const RepeatItemChildren: React.FC<{
               showBlockTitle={part?.showTitle}
               itemRange={part?.itemRange}
               partChildren={part?.itemParts}
+              showOnce={part?.showOnce}
             />
           </div>
         );
@@ -574,7 +580,7 @@ export const ReportChunkPage: React.FC<{
             case 'block':
               return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} /></div>;
             case 'repeat':
-              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} itemRange={[ci.itemStart, ci.itemEnd]} partChildren={ci.perItemParts} showBlockTitle={ci.showTitle} /></div>;
+              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} itemRange={[ci.itemStart, ci.itemEnd]} partChildren={ci.perItemParts} showOnce={ci.showOnce} showBlockTitle={ci.showTitle} /></div>;
             case 'table':
               return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} rowRange={[ci.rowStart, ci.rowEnd]} repeatTableHeader={ci.repeatHeader} showBlockTitle={ci.showTitle} /></div>;
             case 'ribbon':
@@ -599,7 +605,7 @@ export const ReportChunkPage: React.FC<{
 
 // ---- repeat (vertical stack of children) ------------------------------------
 
-const ReportRepeatView: React.FC<Omit<ReportRenderProps, 'block'> & { block: ReportBlock; title?: React.ReactNode }> = ({ block, ctx, fieldMap, item, parentCategory, scopeFilter, hint, mode, showUnresolved, aux, ancestors, ribbonOverrides, itemRange, partChildren, previewLimit, parentItems, itemIndex, title }) => {
+const ReportRepeatView: React.FC<Omit<ReportRenderProps, 'block'> & { block: ReportBlock; title?: React.ReactNode }> = ({ block, ctx, fieldMap, item, parentCategory, scopeFilter, hint, mode, showUnresolved, aux, ancestors, ribbonOverrides, itemRange, partChildren, showOnce, previewLimit, parentItems, itemIndex, title }) => {
   const items = resolveCollectionItems(ctx, block.collection, block.category, item, parentCategory, block, ancestors) as ReportCollectionItem[];
   const scoped = filterItemsByScope(items, block.collection, block.collection === 'elements' ? block.category : undefined, scopeFilter);
   const filtered = applyItemFilter(scoped, block.itemFilter, (it, field) => String(reportFieldValueByKey(ctx, fieldMap, field, it, rowScopeAux(aux)) ?? ''));
@@ -612,9 +618,11 @@ const ReportRepeatView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Rep
   const collection = block.collection as ReportCollection | undefined;
   // A table nested in an elementsOfCategory repeat is a SUMMARY table: it
   // renders ONCE per category, listing all of the category's elements — not
-  // once per element. Any other same-collection nesting stays per-item.
-  const onceTables = children.filter(cb => cb.type === 'table' && collection === 'elementsOfCategory' && tableItemCollection(cb, collection) === collection);
-  const onceIds = new Set(onceTables.map(t => t.id));
+  // once per element. Transparent `columns` wrappers keep the summary (the
+  // whole wrapper moves once); any other same-collection nesting stays
+  // per-item. ONE detection shared with the designer canvas.
+  const onceIds = summaryTableIds(children, collection);
+  const onceTables = children.filter(cb => onceIds.has(cb.id));
   const perItemChildren = children.filter(cb => !onceIds.has(cb.id));
   const hasContent = perItemChildren.some(cb => cb.type !== 'pageBreak');
 
@@ -652,12 +660,16 @@ const ReportRepeatView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Rep
 
   const total = filtered.length;
   const shown = itemRange ? filtered.slice(itemRange[0], itemRange[1]) : filtered;
-  // Summary tables (`.rm-once`) render after the LAST item only — and only on
-  // the chunk that holds the last item WHOLE (a split last item moves them to
-  // its final fragment's chunk, where their height was measured).
-  const renderOnce = itemRange
-    ? itemRange[1] === total && (partChildren ? partChildren[partChildren.length - 1] === null : true)
-    : true;
+  // Summary tables (`.rm-once`) render after the LAST item only, on the chunk
+  // that holds the repeat's last CONTENT unit — the unit their height was
+  // measured into. `showOnce` is the paginator's explicit signal, so a SPLIT
+  // last item keeps its summary tables on the final fragment's chunk
+  // (roadmap 377). Undefined outside the paginator → the whole repeat renders.
+  const renderOnce = showOnce !== undefined
+    ? showOnce
+    : itemRange
+      ? itemRange[1] === total && (partChildren ? partChildren[partChildren.length - 1] === null : true)
+      : true;
 
   return (
     <>

@@ -90,6 +90,40 @@ describe('summary table (onceTable)', () => {
     expect(html.includes('class="rm-once"')).toBe(true);
     expect(html.includes('UNUSED CATALOG PROP')).toBe(true);
   });
+
+  it('keeps the summary on the chunk holding a SPLIT last item (showOnce, roadmap 377)', () => {
+    const category = c.categoryInfos.find(ci => ci.key === 'props' && ci.elementCount > 1)!;
+    const fragment = {
+      ctx: c,
+      item: category,
+      parentCollection: 'categories' as const,
+      ancestors: [category],
+      itemRange: [1, 2] as [number, number],
+      partChildren: [[{ childIndex: 0 }]], // the last item is a fragment, not whole
+    };
+    // The old heuristic ("last item whole") drops the summary on every chunk…
+    expect(render(repeat, fragment).includes('class="rm-once"')).toBe(false);
+    // …the paginator's explicit signal renders it on the final fragment.
+    expect(render(repeat, { ...fragment, showOnce: true }).includes('class="rm-once"')).toBe(true);
+  });
+
+  it('detects a summary table inside a transparent columns wrapper (roadmap 377)', () => {
+    const wrapped: ReportBlock = {
+      ...repeat,
+      id: 'rep-cols',
+      children: [
+        { id: 'name', type: 'field', field: 'elementName' },
+        {
+          id: 'colwrap',
+          type: 'columns',
+          cols: [{ id: 'cw', width: 1, blocks: [summary] }],
+        },
+      ],
+    };
+    const html = render(wrapped, { ctx: c, item: category, parentCollection: 'categories', ancestors: [category] });
+    expect(html.includes('class="rm-once"')).toBe(true);
+    expect(html.includes('UNUSED CATALOG PROP')).toBe(true);
+  });
 });
 // ---------------------------------------------------------------------------
 // 2. Per-item tables under a parent with no contextual collections ignore an

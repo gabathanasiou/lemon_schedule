@@ -849,6 +849,34 @@ export function tableItemCollection(block: ReportBlock, parentCollection?: Repor
   return contextual[0] || parentCollection;
 }
 
+/**
+ * Summary tables of a repeat (`docs/REPORTS-LEGO-CONTEXT.md` §4): a same-
+ * collection table nested in an `elementsOfCategory` repeat renders ONCE per
+ * category, not once per element. `columns` is a layout-only wrapper, so a
+ * summary table inside it keeps the summary semantics — the WHOLE columns
+ * child moves to the once area with it.
+ *
+ * Returns the ids of the top-level children that belong to the once area,
+ * plus every summary-table/columns id inside them, so a renderer can mark the
+ * nested table itself (`onceTable`). The ONE detection used by the renderer
+ * (`ReportRepeatView`) and the designer canvas.
+ */
+export function summaryTableIds(children: ReportBlock[] | undefined, collection: ReportCollection | undefined): Set<string> {
+  const ids = new Set<string>();
+  if (collection !== 'elementsOfCategory') return ids;
+  const isSummary = (b: ReportBlock) => b.type === 'table' && tableItemCollection(b, collection) === collection;
+  const scan = (b: ReportBlock): boolean => {
+    if (isSummary(b)) { ids.add(b.id); return true; }
+    if (b.type !== 'columns') return false;
+    let found = false;
+    for (const col of b.cols || []) for (const cb of col.blocks || []) found = scan(cb) || found;
+    if (found) ids.add(b.id);
+    return found;
+  };
+  for (const cb of children || []) scan(cb);
+  return ids;
+}
+
 /** The field scope for a table's attribute list (column/row field options) —
  *  the block's EFFECTIVE item collection (`tableItemCollection`: contextual
  *  defaults resolved, explicit picks respected) mapped through the ONE

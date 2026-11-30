@@ -88,6 +88,12 @@ interface FlatUnit {
    *  the last row on a page — fillPages carries it to the next page with the
    *  row it introduces (`data-rm-keep-with-next`). */
   keepWithNext?: boolean;
+  /** Repeat levels whose summary tables (`.rm-once`) folded their height into
+   *  THIS unit, keyed by the repeat's path prefix (JSON of its `FlatStep[]`;
+   *  `[]` for a top-level repeat). The chunk holding the unit renders that
+   *  repeat's once tables — even when the unit is a split last item's final
+   *  fragment (roadmap 377). */
+  onceTail?: string[];
 }
 
 function marginTopOf(el: HTMLElement): number {
@@ -241,7 +247,9 @@ function flattenRepeatContent(scope: HTMLElement, blockEl: HTMLElement, prefix: 
   };
   if (items.length === 0) return [{ ...wholeUnit(scope, { blockEl, path: prefix, unitKind: 'repeat' }) } as FlatUnit];
   const gap = parseFloat(getComputedStyle(col).rowGap || '') || 8;
-  const once = scope.querySelector('.rm-once') as HTMLElement | null;
+  // Only THIS repeat's summary tables — a nested repeat inside an item has its
+  // own `.rm-once`, whose height must not be folded into the outer repeat too.
+  const once = scope.querySelector(':scope > .rm-repeat-col > .rm-once') as HTMLElement | null;
   // The scope wrapper's marginTop is the block's gap (roadmap 33) — paid
   // before the repeat's FIRST content unit so it budgets its spacing too.
   // A nested scope reads its own `.rm-frag-child` wrapper margin.
@@ -265,8 +273,15 @@ function flattenRepeatContent(scope: HTMLElement, blockEl: HTMLElement, prefix: 
   // last item: they render once after the final item (renderOnce logic).
   if (once) {
     const lastUnit = [...units].reverse().find(u => u.unitKind !== 'break');
-    if (lastUnit) lastUnit.h += once.offsetHeight + gap;
-    else units.push(wholeUnit(scope, { blockEl, path: prefix, unitKind: 'repeat' }));
+    if (lastUnit) {
+      lastUnit.h += once.offsetHeight + gap;
+      // Remember which repeat level folded its summary tables into this unit:
+      // the chunk HOLDING the unit renders that level's `.rm-once` — also when
+      // the unit is a split last item's final fragment (roadmap 377).
+      (lastUnit.onceTail ||= []).push(JSON.stringify(prefix));
+    } else {
+      units.push(wholeUnit(scope, { blockEl, path: prefix, unitKind: 'repeat' }));
+    }
   }
   if (titleRepeat) for (const u of units) u.pageStartExtra += titleH;
   return foldTitle(units);
@@ -400,7 +415,11 @@ function buildChildPart(
   if (nodeFull(childKey, totals, present)) return { childIndex: child, showTitle };
   if (childUnits.some(u => u.path!.length > depth + 1)) {
     const nested = buildRepeatLevel(childUnits, totals, present, depth + 1, [...prefix, { item, child }]);
-    return { childIndex: child, itemRange: [nested.itemStart, nested.itemEnd], itemParts: nested.perItemParts, showTitle };
+    // The nested repeat's summary tables ride its own LAST content unit — show
+    // them on the fragment holding that unit (roadmap 377).
+    const onceKey = JSON.stringify([...prefix, { item, child }]);
+    const showOnce = childUnits.some(u => u.onceTail?.includes(onceKey));
+    return { childIndex: child, itemRange: [nested.itemStart, nested.itemEnd], itemParts: nested.perItemParts, showTitle, showOnce };
   }
   const locals = childUnits.filter(u => u.local >= 0).map(u => u.local);
   const kind = childUnits[0]?.unitKind || 'whole';
@@ -497,7 +516,10 @@ function assembleChunks(page: number[], flat: FlatUnit[], blockById: Map<string,
       const totals = countByPrefix(blockUnits);
       const present = countByPrefix(pageUnits);
       const built = buildRepeatLevel(pageUnits, totals, present, 0, []);
-      if (block) out.push({ kind: 'repeat', block, itemStart: built.itemStart, itemEnd: built.itemEnd, perItemParts: built.perItemParts, showTitle });
+      // The chunk holding the repeat's last content unit renders its summary
+      // tables — the same unit their height was folded into (roadmap 377).
+      const showOnce = pageUnits.some(u => u.onceTail?.includes('[]'));
+      if (block) out.push({ kind: 'repeat', block, itemStart: built.itemStart, itemEnd: built.itemEnd, perItemParts: built.perItemParts, showTitle, showOnce });
       continue;
     }
     const total = flat.filter(u => u.blockEl === blockEl && u.unitKind !== 'break').length;
@@ -599,7 +621,7 @@ function chunkSigEq(a: PageChunk[], b: PageChunk[]): boolean {
       const y = cb.body[j] as any;
       if (x.kind !== y.kind) return false;
       if (x.kind === 'repeat') {
-        if (x.block.id !== y.block.id || x.itemStart !== y.itemStart || x.itemEnd !== y.itemEnd || x.showTitle !== y.showTitle) return false;
+        if (x.block.id !== y.block.id || x.itemStart !== y.itemStart || x.itemEnd !== y.itemEnd || x.showTitle !== y.showTitle || x.showOnce !== y.showOnce) return false;
         if (JSON.stringify(x.perItemParts) !== JSON.stringify(y.perItemParts)) return false;
       } else if (x.kind === 'table') {
         if (x.block.id !== y.block.id || x.rowStart !== y.rowStart || x.rowEnd !== y.rowEnd || x.repeatHeader !== y.repeatHeader || x.showTitle !== y.showTitle) return false;

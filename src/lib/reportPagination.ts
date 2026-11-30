@@ -26,6 +26,10 @@ export type BodyChunk =
       perItemParts: (FragmentPartUnit[] | null)[];
       /** This fragment holds the title unit (item 140). */
       showTitle?: boolean;
+      /** This fragment holds the repeat's summary tables (`.rm-once`, roadmap
+       *  377): true on the chunk carrying the repeat's LAST content unit —
+       *  including when that unit is a fragment of a split last item. */
+      showOnce?: boolean;
     }
   | { kind: 'table'; block: ReportBlock; rowStart: number; rowEnd: number; repeatHeader: boolean; /** This fragment holds the title unit (item 140). */ showTitle?: boolean }
   | { kind: 'ribbon'; block: ReportBlock; unitStart: number; unitEnd: number };
@@ -46,6 +50,9 @@ export interface FragmentPartUnit {
    *  (relative to `itemRange[0]`; a `null` entry = whole item). */
   itemRange?: [number, number];
   itemParts?: (FragmentPartUnit[] | null)[];
+  /** Nested repeat child: this fragment holds the child repeat's summary
+   *  tables (its `.rm-once` tail, roadmap 377). */
+  showOnce?: boolean;
 }
 
 export interface PageChunk {

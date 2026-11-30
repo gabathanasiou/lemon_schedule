@@ -5,7 +5,7 @@ import { ReportBlock, ReportCollection, Project, ReportTextStyle, ReportViewMode
 import { ReportCtx, resolveCollectionItems, resolveRelativeItems, reportItemLabel, locationsOfItem, filterItemsByScope, ReportCollectionItem, type RibbonPrintOptions } from '../../lib/reportData';
 import { FieldAux, ReportFieldDef } from '../../lib/reportFields';
 import { sampleRepeatItem } from '../../lib/reportSampling';
-import { COLLECTION_LABELS, findBlock, parentCollectionOf, insideColumnsBlock, listOwnerOf, tableItemCollection, scopedCollectionLabel, supportsTitle } from '../../lib/reportBlocks';
+import { COLLECTION_LABELS, findBlock, parentCollectionOf, insideColumnsBlock, listOwnerOf, tableItemCollection, summaryTableIds, scopedCollectionLabel, supportsTitle } from '../../lib/reportBlocks';
 import { normalizeColWidths } from '../../lib/ribbonDefaults';
 import { IS_COARSE } from '../../lib/device';
 import { useColumnResize, ColumnResizeStrip, splitBoundaryEven } from '../columnResize';
@@ -773,8 +773,10 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
                   <div className="repeat-children" style={{ display: 'flex', flexDirection: 'column' }}>
                     {(() => {
                       const coll = b.collection as ReportCollection | undefined;
-                      const onceTables = (b.children || []).filter(cb => cb.type === 'table' && coll === 'elementsOfCategory' && tableItemCollection(cb, coll) === coll);
-                      const onceIds = new Set(onceTables.map(cb => cb.id));
+                      // ONE summary-table detection (columns wrappers are
+                      // transparent) shared with the print/preview renderer.
+                      const onceIds = summaryTableIds(b.children, coll);
+                      const onceTables = (b.children || []).filter(cb => onceIds.has(cb.id));
                       const regular = (b.children || []).filter(cb => !onceIds.has(cb.id));
                       const childItem = sampleRepeatItem(ctx, b, fieldMap, parentItem, parentCategory, ancestors, previewSectionIndex);
                       const parentList = coll ? filterItemsByScope(resolveCollectionItems(ctx, coll, b.category, parentItem, parentCategory, b, ancestors) as ReportCollectionItem[], coll, coll === 'elements' ? b.category : undefined, undefined) : [];
@@ -875,7 +877,9 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
                                 />
                               )}
                               <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                {renderBlocks(col.blocks || [], depth, parentCollection, parentItem, parentCategory, undefined, ancestors)}
+                                {/* onceIds threads through columns so a summary table
+                                    wrapped in one is still marked onceTable. */}
+                                {renderBlocks(col.blocks || [], depth, parentCollection, parentItem, parentCategory, onceIds, ancestors)}
                               </div>
                               {(col.blocks || []).length === 0 && (
                                 <div

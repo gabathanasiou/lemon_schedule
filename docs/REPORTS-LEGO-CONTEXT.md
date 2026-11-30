@@ -118,6 +118,15 @@ matches the parent is a SUMMARY: it renders ONCE per category, listing all of
 the category's elements. This is the only `onceTable` case — do not broaden it
 (a same-collection table in a scenes/crew repeat is per-item).
 
+`columns` is a transparent layout wrapper: a summary table inside one keeps the
+summary semantics and the WHOLE columns child moves to the once area (its table
+is still marked `onceTable`). Detection lives in ONE helper — `summaryTableIds`
+(`lib/reportBlocks.ts`) — used by `ReportRepeatView` (print/preview) and
+`ReportDesignerCanvas` (canvas). Pagination: the summary's height folds into the
+repeat's LAST content unit, and `showOnce` (chunk body / nested
+`FragmentPartUnit`) tells the chunk holding that unit to render it — so a SPLIT
+last item keeps its summary (roadmap 377).
+
 ## 5. Ribbon block (context-driven, no modes)
 
 The ribbon has NO mode dropdown — it renders from the Lego context:

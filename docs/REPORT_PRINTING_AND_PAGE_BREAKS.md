@@ -78,8 +78,10 @@ nesting depth):**
   `.report-table-cols`/`.rm-row` classes, so they split between rows identically;
 - ribbons split between STRIPS, never mid-strip (split day boxes drop the box
   border on fragments — `unitRange` on `ReportRibbonView`);
-- summary tables (`rm-once`) fold into the last item's final unit and render
-  only on the chunk holding the last item WHOLE (no duplication on split pages).
+- summary tables (`rm-once`) fold into the repeat's LAST content unit
+  (`onceTail`) and render on the chunk holding that unit — including when it is
+  a SPLIT last item's final fragment (`showOnce` on the chunk / nested part, so
+  they never duplicate and are never dropped — roadmap 377).
 
 **Opening a continuation page mid-fragment:** the fill never charges the first
 unit's `gapBefore` (the top-level mount margin is CSS-zeroed). Nested fragment

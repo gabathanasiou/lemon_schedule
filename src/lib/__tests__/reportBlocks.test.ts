@@ -21,6 +21,7 @@ import {
   collectBudgetBlocks,
   tableMenuCollections,
   tableFieldScope,
+  summaryTableIds,
   blockAllowedIn,
   blockPlacementHint,
   countCallSheetZones,
@@ -119,6 +120,28 @@ describe('collectRibbonBlocks', () => {
       b('cols', 'columns', { cols: [{ id: 'c1', blocks: [b('r3', 'ribbon')] } as any] }),
     ];
     expect(collectRibbonBlocks(design).map(x => x.id)).toEqual(['r1', 'r2', 'r3']);
+  });
+});
+
+describe('summaryTableIds (roadmap 377)', () => {
+  const table = (id: string): ReportBlock => b(id, 'table', { collection: 'elementsOfCategory' });
+  const columns = (id: string, ...blocks: ReportBlock[]): ReportBlock =>
+    b(id, 'columns', { cols: [{ id: `${id}-col`, width: 1, blocks }] });
+
+  it('finds a direct summary table in an elementsOfCategory repeat', () => {
+    expect([...summaryTableIds([b('x'), table('t')], 'elementsOfCategory')]).toEqual(['t']);
+  });
+
+  it('moves a columns wrapper containing a summary table as a whole', () => {
+    const ids = summaryTableIds([b('x'), columns('col', b('txt'), table('t'))], 'elementsOfCategory');
+    expect(ids.has('col')).toBe(true);   // the wrapper joins the once area
+    expect(ids.has('t')).toBe(true);     // its table is marked onceTable
+    expect(ids.has('x')).toBe(false);
+  });
+
+  it('is a no-op outside elementsOfCategory and for columns without a summary', () => {
+    expect(summaryTableIds([table('t')], 'elements').size).toBe(0);
+    expect(summaryTableIds([columns('col', b('txt'))], 'elementsOfCategory').size).toBe(0);
   });
 });
 
