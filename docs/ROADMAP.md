@@ -1390,18 +1390,6 @@ no console errors; the checklist signed off by the user.
 **Relations:** `depends on` 374 (studio); `relates to` 375 (dummy scenarios /
 light-theme cleanup), 302 (component theming), 333 (modal theme).
 
-## 377. Reports — summary tables survive pagination and Columns wrappers (`[ ]`)
-
-**Found 2026-11-27 (Lego bug-hunt swarm):**
-- A summary table (`onceTable` — the `elementsOfCategory` table that renders once per category) disappears when the LAST repeat item splits across a page. `renderOnce` requires `partChildren[last] === null`; a split last item is never “whole” on any chunk, including the final fragment chunk where its height was reserved — the table is dropped on every page and leaves a gap.
-- A summary table wrapped in a `columns` block is not detected (only DIRECT children are scanned): it is not marked `onceTable`, becomes per-item, and renders one table per element instead of once per category.
-
-**Approach:** give the paginator an explicit “last item complete” signal on the final fragment chunk (or emit the summary tables as their own body chunk after the repeat) so measurement and rendering agree; detect summary tables through transparent `columns` wrappers with one shared helper (`ReportRepeatView` + `ReportDesignerCanvas`). Keep `onceTable` the only summary case (`docs/REPORTS-LEGO-CONTEXT.md` §4). Files: `src/components/reports/ReportBlockView.tsx` (`onceTables`/`renderOnce`), `src/components/reports/useReportPaginator.tsx` (`rm-once` height), `src/lib/reportPagination.ts` (chunk parts).
-
-**Verify:** unit/render repros for both cases; `e2e/report-pagination.spec.ts` + `e2e/report-page-breaks.spec.ts`; `npm run lint`; manual print of a Category Breakdown whose last element splits.
-
-**Relations:** read `docs/REPORT_PRINTING_AND_PAGE_BREAKS.md` §2-3; `relates to` 201/215 (designer collections/chains) and the 2026-11-27 scoping fix.
-
 ## 378. Reports — element-list scoping semantics decisions (`[ ]`, NEEDS DECISION)
 
 **Found 2026-11-27 (Lego bug-hunt swarm).** These are product decisions, not crashes:
