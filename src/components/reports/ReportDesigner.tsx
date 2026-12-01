@@ -721,6 +721,7 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
     const blob = new Blob([JSON.stringify({
       name: activeDesign.name,
       page: activeDesign.page,
+      pageSetup: activeDesign.pageSetup,
       blocks: activeDesign.blocks,
       header: activeDesign.header || [],
       footer: activeDesign.footer || [],
@@ -748,6 +749,7 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
             header: parsed.header || [],
             footer: parsed.footer || [],
             page: parsed.page === 'landscape' ? 'landscape' : 'portrait',
+            pageSetup: parsed.pageSetup,
           },
         });
         flushPendingText();

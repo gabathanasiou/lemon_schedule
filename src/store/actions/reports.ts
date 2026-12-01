@@ -1,6 +1,7 @@
 import { Project, ReportDesign, ReportTrashItem, CrewRole, CrewPerson, CrewTrashItem, ProductionInfo, ProjectLocation, LocationTrashItem, DayTypeDef } from '../../types';
 import { generateUUID } from '../../lib/utils';
 import { getDefaultReportDesign } from '../../lib/reportTemplates';
+import { designPageSetup, normalizeReportPageSetup } from '../../lib/reportPage';
 import { sanitizeReportBlocks } from '../../lib/reportSanitize';
 import type { Action, State } from '../reducer';
 
@@ -29,11 +30,20 @@ export function caseAddReportDesign(state: State, action: Action, applyChange: A
     : source?.footer
       ? sanitizeReportBlocks(source.footer)
       : [];
+  // Page geometry: an explicit payload wins, a clone carries the source's
+  // geometry (a legacy source is normalised into a full setup), a brand-new
+  // design stays legacy until the user changes something.
+  const pageSetup = action.payload.pageSetup
+    ? normalizeReportPageSetup(action.payload.pageSetup)
+    : source
+      ? designPageSetup(source)
+      : undefined;
   const newDesign: ReportDesign = {
     id: action.payload.id || generateUUID(),
     name: action.payload.name,
     createdAt: Date.now(),
-    page: action.payload.page ?? source?.page ?? 'portrait',
+    page: pageSetup?.orientation ?? action.payload.page ?? source?.page ?? 'portrait',
+    ...(pageSetup ? { pageSetup } : {}),
     blocks,
     header,
     footer,
@@ -66,14 +76,35 @@ export function caseUpdateReportDesign(state: State, action: Action, applyChange
   });
 }
 
-export function caseUpdateReportPage(state: State, action: Action, applyChange: ApplyChange): State {
-  if (action.type !== 'UPDATE_REPORT_PAGE') return state;
+/** ONE write path for page geometry. Stores the full setup and mirrors the
+ *  legacy `page` field. Normalises on ingest. */
+export function caseUpdateReportPageSetup(state: State, action: Action, applyChange: ApplyChange): State {
+  if (action.type !== 'UPDATE_REPORT_PAGE_SETUP') return state;
+  const pageSetup = normalizeReportPageSetup(action.payload.pageSetup);
   return applyChange({
     ...state.present,
     reportDesigns: (state.present.reportDesigns || []).map(d =>
-      d.id === action.payload.id ? { ...d, page: action.payload.page } : d
+      d.id === action.payload.id ? { ...d, pageSetup, page: pageSetup.orientation } : d
     ),
   });
+}
+
+/** API compatibility: swaps the current setup's orientation and delegates. */
+export function caseUpdateReportPage(state: State, action: Action, applyChange: ApplyChange): State {
+  if (action.type !== 'UPDATE_REPORT_PAGE') return state;
+  const target = (state.present.reportDesigns || []).find(d => d.id === action.payload.id);
+  if (!target) return state;
+  return caseUpdateReportPageSetup(
+    state,
+    {
+      type: 'UPDATE_REPORT_PAGE_SETUP',
+      payload: {
+        id: action.payload.id,
+        pageSetup: { ...designPageSetup(target), orientation: action.payload.page },
+      },
+    },
+    applyChange,
+  );
 }
 
 export function caseRenameReportDesign(state: State, action: Action, applyChange: ApplyChange): State {

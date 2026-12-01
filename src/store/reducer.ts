@@ -1,4 +1,4 @@
-import { Project, Scene, ScheduleVersion, CalendarVersion, ScheduleRow, ProjectRule, CastMember, SceneRibbonColumn, SCENE_RIBBON_DEFAULTS, RibbonDesign, RibbonRow, CustomCategoryDef, SceneColorPalette, ColorRule, ReportBlock, CrewRole, CrewPerson, ProductionInfo, ReportTextStyle, ProjectLocation, DayTypeDef, ScriptDocument, ScriptAnnotation, Budget, BudgetCategory, BudgetAccount, BudgetLine, BudgetSettings, BudgetLineSource, Expense, PurchaseOrder } from '../types';
+import { Project, Scene, ScheduleVersion, CalendarVersion, ScheduleRow, ProjectRule, CastMember, SceneRibbonColumn, SCENE_RIBBON_DEFAULTS, RibbonDesign, RibbonRow, CustomCategoryDef, SceneColorPalette, ColorRule, ReportBlock, ReportPageSetup, CrewRole, CrewPerson, ProductionInfo, ReportTextStyle, ProjectLocation, DayTypeDef, ScriptDocument, ScriptAnnotation, Budget, BudgetCategory, BudgetAccount, BudgetLine, BudgetSettings, BudgetLineSource, Expense, PurchaseOrder } from '../types';
 import { generateUUID, makeBlankCalendarVersion } from '../lib/utils';
 import { getBrowserTimeZone } from '../lib/timezones';
 import { getDefaultRibbonRows, getDefaultColWidths, DEFAULT_COLOR_PALETTE } from '../lib/ribbonUtils';
@@ -29,7 +29,7 @@ import {
   caseRestoreColorRuleFromTrash, caseReorderColorRules,
 } from './actions/design';
 import {
-  caseAddReportDesign, caseUpdateReportDesign, caseUpdateReportPage, caseRenameReportDesign,
+  caseAddReportDesign, caseUpdateReportDesign, caseUpdateReportPage, caseUpdateReportPageSetup, caseRenameReportDesign,
   caseSetActiveReport, caseDeleteReportDesign, caseRestoreReportFromTrash,
   caseSetProductionInfo, caseAddCrewRole, caseRenameCrewRole, caseSetCrewRoleCategories, caseDeleteCrewRole,
   caseAddCrewPerson, caseUpdateCrewPerson, caseDeleteCrewPerson, caseReorderCrewPerson,
@@ -236,9 +236,10 @@ export type Action =
   | { type: 'RESTORE_COLOR_RULE_FROM_TRASH'; payload: string }
   | { type: 'REORDER_COLOR_RULES'; payload: ColorRule[] }
   // Reports Designer + Production Info
-  | { type: 'ADD_REPORT_DESIGN'; payload: { name: string; cloneFromId?: string; blocks?: ReportBlock[]; page?: 'portrait' | 'landscape'; id?: string; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean } }
+  | { type: 'ADD_REPORT_DESIGN'; payload: { name: string; cloneFromId?: string; blocks?: ReportBlock[]; page?: 'portrait' | 'landscape'; pageSetup?: ReportPageSetup; id?: string; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean } }
   | { type: 'UPDATE_REPORT_DESIGN'; payload: { id: string; blocks?: ReportBlock[]; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean } }
   | { type: 'UPDATE_REPORT_PAGE'; payload: { id: string; page: 'portrait' | 'landscape' } }
+  | { type: 'UPDATE_REPORT_PAGE_SETUP'; payload: { id: string; pageSetup: ReportPageSetup } }
   | { type: 'RENAME_REPORT_DESIGN'; payload: { id: string; name: string } }
   | { type: 'SET_ACTIVE_REPORT'; payload: string }
   | { type: 'DELETE_REPORT_DESIGN'; payload: string }
@@ -332,7 +333,7 @@ export const ACTION_TYPES = new Set<string>([
   'RESTORE_RIBBON_FROM_TRASH', 'SET_RIBBON_CELL_PADDING_V', 'SET_RIBBON_CELL_PADDING_H',
   'SET_RIBBON_EDGE_PADDING', 'SET_RIBBON_TEXT_SIZE', 'SET_COLOR_PALETTE', 'ADD_COLOR_RULE', 'UPDATE_COLOR_RULE',
   'DELETE_COLOR_RULE', 'RESTORE_COLOR_RULE_FROM_TRASH', 'REORDER_COLOR_RULES',
-  'ADD_REPORT_DESIGN', 'UPDATE_REPORT_DESIGN', 'UPDATE_REPORT_PAGE',
+  'ADD_REPORT_DESIGN', 'UPDATE_REPORT_DESIGN', 'UPDATE_REPORT_PAGE', 'UPDATE_REPORT_PAGE_SETUP',
   'RENAME_REPORT_DESIGN', 'SET_ACTIVE_REPORT', 'DELETE_REPORT_DESIGN',
   'RESTORE_REPORT_FROM_TRASH', 'SET_PRODUCTION_INFO', 'SET_REPORT_TEXT_STYLES',
   'ADD_CREW_ROLE', 'RENAME_CREW_ROLE', 'SET_CREW_ROLE_CATEGORIES', 'DELETE_CREW_ROLE',
@@ -635,6 +636,7 @@ export function reducer(state: State, action: Action): State {
     case 'ADD_REPORT_DESIGN': return caseAddReportDesign(state, action, applyChange);
     case 'UPDATE_REPORT_DESIGN': return caseUpdateReportDesign(state, action, applyChange);
     case 'UPDATE_REPORT_PAGE': return caseUpdateReportPage(state, action, applyChange);
+    case 'UPDATE_REPORT_PAGE_SETUP': return caseUpdateReportPageSetup(state, action, applyChange);
     case 'RENAME_REPORT_DESIGN': return caseRenameReportDesign(state, action, applyChange);
     case 'SET_ACTIVE_REPORT': return caseSetActiveReport(state, action, applyChange);
     case 'DELETE_REPORT_DESIGN': return caseDeleteReportDesign(state, action, applyChange);

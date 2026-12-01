@@ -412,7 +412,7 @@ export function BudgetView({
     const design = costReportDesign();
     dispatch({
       type: 'ADD_REPORT_DESIGN',
-      payload: { name: design.name, blocks: design.blocks, page: design.page, header: design.header, footer: design.footer },
+      payload: { name: design.name, blocks: design.blocks, page: design.page, pageSetup: design.pageSetup, header: design.header, footer: design.footer },
     });
   }, [dispatch]);
 
@@ -494,7 +494,7 @@ export function BudgetView({
             onOpenReview={() => setReviewOpen(true)}
             printDesigns={printDesigns}
             onPrintDesign={onPrintDesign}
-            onSaveDesign={(design) => dispatch({ type: 'ADD_REPORT_DESIGN', payload: { name: design.name, blocks: design.blocks, page: design.page, header: design.header, footer: design.footer } })}
+            onSaveDesign={(design) => dispatch({ type: 'ADD_REPORT_DESIGN', payload: { name: design.name, blocks: design.blocks, page: design.page, pageSetup: design.pageSetup, header: design.header, footer: design.footer } })}
             onExportCsv={exportCsv}
             onExportJson={exportJson}
             onImport={() => fileRef.current?.click()}
