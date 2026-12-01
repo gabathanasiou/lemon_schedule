@@ -949,11 +949,34 @@ export interface ReportBlock {
   mapInheritLocation?: boolean;  // resolve via getReportLocation(ctx, item) instead of own pin
 }
 
+export type ReportPaperSize = 'A4' | 'Letter' | 'Legal' | 'A3';
+
+export interface ReportPageMargins {
+  top: number;    // mm
+  right: number;  // mm
+  bottom: number; // mm
+  left: number;   // mm
+}
+
+/** Per-design page geometry (item 160). Persisted on ReportDesign; all reads
+ *  go through `designPageSetup()` in lib/reportPage.ts. */
+export interface ReportPageSetup {
+  size: ReportPaperSize;
+  orientation: 'portrait' | 'landscape';
+  margins: ReportPageMargins;
+  /** Percent; 100 = 1:1. Clamped 50–200. */
+  scale: number;
+}
+
 export interface ReportDesign {
   id: string;
   name: string;
   createdAt: number;
+  /** Legacy orientation mirror — still written for old readers; never read
+   *  directly. All reads go through `designPageSetup()`. */
   page: 'portrait' | 'landscape';
+  /** Lazy migration: absent = legacy defaults. */
+  pageSetup?: ReportPageSetup;
   blocks: ReportBlock[];
   header?: ReportBlock[];        // rendered at the top of every page
   footer?: ReportBlock[];        // rendered at the bottom of every page
