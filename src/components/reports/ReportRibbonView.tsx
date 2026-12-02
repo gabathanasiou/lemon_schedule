@@ -319,7 +319,7 @@ const StaticNoteRow: React.FC<{ row: ComputedRow; ctx: ReportCtx; design: NonNul
   const pad = `${getNoteBreakPad(cpv, design.rows.length)}px ${cph}px`;
 
   return (
-    <div style={{ background: bg, color, paddingLeft: edge, paddingRight: edge, borderTop: '1px solid #000' }}>
+    <div style={{ background: bg, color, paddingLeft: edge, paddingRight: edge, border: '1px solid #000' }}>
       <div style={{ display: 'grid', gridTemplateColumns: cw.map(w => `${w}%`).join(' ') }}>
         {cells.map((cell, ci) => {
           if (ci === mainCellIdx) {
@@ -368,7 +368,7 @@ const StaticBreakRow: React.FC<{ row: ComputedRow; ctx: ReportCtx; design: NonNu
   const caption = formatElapsedCaption(row);
 
   return (
-    <div style={{ background: bg, color, paddingLeft: edge, paddingRight: edge, borderTop: '1px solid #000' }}>
+    <div style={{ background: bg, color, paddingLeft: edge, paddingRight: edge, border: '1px solid #000' }}>
       <div style={{ display: 'grid', gridTemplateColumns: cw.map(w => `${w}%`).join(' ') }}>
         {cells.map((cell, ci) => {
           if (ci === mainCellIdx) {
