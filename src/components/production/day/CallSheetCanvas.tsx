@@ -120,13 +120,13 @@ const CallSheetCanvas: React.FC<CallSheetCanvasProps> = ({
       item={dayItem}
       parentCollection="days"
       // Same aux builder the print/read-only title uses (roadmap 380).
-      aux={blockAuxFor(ctx!, b, dayItem, dayItem ? [dayItem] : undefined, { callSheetBlocks: zoneBlocks, pageSize: design.page })}
+      aux={blockAuxFor(ctx!, b, dayItem, dayItem ? [dayItem] : undefined, { callSheetBlocks: zoneBlocks })}
     />
   );
 
   const readOnlyView = (b: ReportBlock, i: number, item?: any, parentCollection?: string) => (
     <div key={`${b.id}:${weatherTick}`} style={{ marginTop: i === 0 ? 0 : 6 }}>
-      <ReportBlockView block={b} ctx={ctx!} fieldMap={fieldMap} item={item} parentCollection={parentCollection as any} ancestors={item ? [item] : undefined} aux={{ callSheetBlocks: zoneBlocks, pageSize: design.page }} ribbonOverrides={ribbonOverrides} />
+      <ReportBlockView block={b} ctx={ctx!} fieldMap={fieldMap} item={item} parentCollection={parentCollection as any} ancestors={item ? [item] : undefined} aux={{ callSheetBlocks: zoneBlocks }} ribbonOverrides={ribbonOverrides} />
     </div>
   );
 

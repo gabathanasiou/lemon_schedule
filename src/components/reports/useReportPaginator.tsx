@@ -666,7 +666,7 @@ export const ReportMeasureContainer = React.forwardRef<HTMLDivElement, {
             <div className="rm-header-zone" style={{ marginBottom: '8pt' }}>
               {headerBlocks.map((b, i) => (
                 <div key={b.id} className="rm-block" data-rm-kind="block" data-rm-block-id={b.id} style={{ marginTop: blockGapMargin(b, i === 0) }}>
-                  <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} aux={{ pageIndex: pi, pageCount: pages.length, pageSize: page, callSheetBlocks }} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} />
+                  <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} aux={{ pageIndex: pi, pageCount: pages.length, callSheetBlocks }} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} />
                 </div>
               ))}
             </div>
@@ -674,7 +674,7 @@ export const ReportMeasureContainer = React.forwardRef<HTMLDivElement, {
           <div className="rm-body">
             {items.map((it, k) => (
               <div key={it.id} className="rm-block" data-rm-kind={splittableKind(it.type)} data-rm-block-id={it.id} data-rm-gap={it.type === 'repeat' ? (it.gap ?? 8) : 0} data-rm-title-repeat={it.titleRepeat ? '1' : undefined} data-rm-header-repeat={it.repeatHeader === false ? '0' : undefined} style={{ marginTop: blockGapMargin(it, k === 0) }}>
-                <ReportBlockView block={it} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} aux={{ pageIndex: pi, pageCount: pages.length, pageSize: page, callSheetBlocks }} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} />
+                <ReportBlockView block={it} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} aux={{ pageIndex: pi, pageCount: pages.length, callSheetBlocks }} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} />
               </div>
             ))}
           </div>
@@ -682,7 +682,7 @@ export const ReportMeasureContainer = React.forwardRef<HTMLDivElement, {
             <div className="rm-footer-zone" style={{ paddingTop: "8pt" }}>
               {footerBlocks.map((b, i) => (
                 <div key={b.id} className="rm-block" data-rm-kind="block" data-rm-block-id={b.id} style={{ marginTop: blockGapMargin(b, i === 0) }}>
-                  <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} aux={{ pageIndex: pi, pageCount: pages.length, pageSize: page, callSheetBlocks }} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} />
+                  <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} aux={{ pageIndex: pi, pageCount: pages.length, callSheetBlocks }} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} />
                 </div>
               ))}
             </div>

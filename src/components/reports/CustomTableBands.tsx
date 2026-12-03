@@ -33,9 +33,6 @@ export interface CustomTableShared {
   baseStyle: React.CSSProperties;
   cellPad: React.CSSProperties;
   border: string;
-  /** Whole-pixel, border-box grid tracks (one per column) summing to the
-   *  table container's content box — see lib/reportTableWidths. */
-  colWidths: number[];
   editable: boolean;
   /** Designer (hint + patch) — the cell context menu works even while the
    *  table is Values-static (right-click enters editing via the host). */
@@ -216,7 +213,6 @@ const CellShell: React.FC<{
       className={`${band === 'header' && editable ? 'report-ct-hcell' : ''}${picking ? ' report-cell-pick' : ''}` || undefined}
       style={{
         ...style,
-        boxSizing: 'border-box',
         gridColumn: `${colPos + 1} / span ${colSpan}`,
         gridRow: `${gridRow + 1} / span ${rowSpan}`,
         position: 'relative',
@@ -258,14 +254,14 @@ export const HeaderBand: React.FC<{
   duplicateColumn: (ci: number) => void;
   startColumnDrag: (e: React.PointerEvent, ci: number) => void;
 }> = ({ shared, show, setHeader, insertColumnAfter, removeColumn, duplicateColumn, startColumnDrag }) => {
-  const { columns, merges, baseStyle, cellPad, border, editable, colOutline, colWidths } = shared;
+  const { columns, merges, baseStyle, cellPad, border, editable, colOutline } = shared;
   if (!show) return null;
   const headerStyle = { ...baseStyle, ...cellPad, fontWeight: 700, background: REPORT_TABLE_HEADER_BG } as React.CSSProperties;
   const headerMerged = merges.some(m => m.rowId === HEADER_ROW_ID);
   return (
     <div
       className="rm-header"
-      style={{ display: 'grid', gridTemplateColumns: colWidths.map(w => `${w}px`).join(' '), pageBreakInside: 'avoid', breakInside: 'avoid' }}
+      style={{ display: 'grid', gridTemplateColumns: columns.map(c => `${c.width}%`).join(' '), pageBreakInside: 'avoid', breakInside: 'avoid' }}
     >
       {columns.map((c, ci) => {
         if (isCovered(merges, [], columns, HEADER_ROW_ID, c.id)) return null;
@@ -347,14 +343,14 @@ export const BodyBand: React.FC<{
   startRowResize: (ri: number, e: React.PointerEvent) => void;
   setRowHeight: (ri: number, height: number | undefined) => void;
 }> = ({ shared, band, rowCount, commitCell, insertRowBelow, removeRow, duplicateRow, startRowResize, setRowHeight }) => {
-  const { columns, merges, baseStyle, cellPad, border, editable, resizable, colOutline, colWidths } = shared;
+  const { columns, merges, baseStyle, cellPad, border, editable, resizable, colOutline } = shared;
   const [hoverRow, setHoverRow] = React.useState<string | null>(null);
   return (
     <div
       className={`rm-row${editable ? ' report-ct-band' : ''}`}
       style={{
         display: 'grid',
-        gridTemplateColumns: colWidths.map(w => `${w}px`).join(' '),
+        gridTemplateColumns: columns.map(c => `${c.width}%`).join(' '),
         gridTemplateRows: band.rows.map(r => (r.height ? `minmax(${r.height}px, auto)` : 'auto')).join(' '),
         pageBreakInside: 'avoid',
         breakInside: 'avoid',
@@ -430,7 +426,7 @@ export const BodyBand: React.FC<{
             // swallow clicks aimed at the cells).
             const offsets: number[] = [];
             let acc = 0;
-            for (const w of colWidths) { offsets.push(acc); acc += w; }
+            for (const c of columns) { offsets.push(acc); acc += c.width; }
             const continues = (rowId: string, ci: number) => {
               const anchor = mergeAnchorAt(merges, rowId, columns[ci].id);
               if (!anchor || !(anchor.rowSpan > 1)) return false;
@@ -443,7 +439,7 @@ export const BodyBand: React.FC<{
                 <div
                   key={c.id}
                   className="report-ct-rowborder"
-                  style={{ left: offsets[ci], width: colWidths[ci], right: 'auto' }}
+                  style={{ left: `${offsets[ci]}%`, width: `${c.width}%`, right: 'auto' }}
                 />
               );
             });

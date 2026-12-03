@@ -3,8 +3,6 @@ import { ReportBlock, ReportCollection, ReportTextStyle, ReportViewMode } from '
 import { ReportCtx } from '../../lib/reportData';
 import { ReportFieldDef, FieldAux, buildLookupTokens, fieldsForScope, getReportFieldDefs, composeCellRefKey, composeRelativeCellRefKey, parseCellRefKey, cellRefChain } from '../../lib/reportFields';
 import { normalizeColWidths } from '../../lib/ribbonDefaults';
-import { integerColumnWidths } from '../../lib/reportTableWidths';
-import { useReportTableInnerWidth } from './useReportTableWidth';
 import { IS_COARSE } from '../../lib/device';
 import { isImeConfirm } from '../../lib/keys';
 import { useTableColumnReorder } from './useTableColumnReorder';
@@ -317,12 +315,6 @@ const CustomTable: React.FC<CustomTableProps> = ({ block, ctx, fieldMap, item, a
   // row above the boundary changes). Heights are measured from the per-row
   // overlay grid items (`data-row-id`) inside each band.
   const rootRef = React.useRef<HTMLDivElement>(null);
-  // Whole-pixel grid tracks (see lib/reportTableWidths): the free table's cells
-  // are border-box, so the tracks must sum EXACTLY to the container's content
-  // box — fractional percentage tracks put the shared 1px borders on half
-  // pixels and Chromium print / the PDF engine then draw them differently.
-  const innerWidth = useReportTableInnerWidth(rootRef, aux?.pageSize, border);
-  const colWidths = integerColumnWidths(columns.map(c => c.width), innerWidth);
   // Values entry (roadmap 203): when the table goes live, select the cell the
   // double-click/tap-again landed on and focus its editor (or the header
   // input). Consumed per request object so a later re-render can't refocus.
@@ -425,7 +417,6 @@ const CustomTable: React.FC<CustomTableProps> = ({ block, ctx, fieldMap, item, a
   const shownBands = rowRange ? bands.slice(rowRange[0], rowRange[1]) : bands;
   const shared = {
     block, columns, merges, cellStyles: cells.cellStyles, baseStyle, cellPad, border, editable, resizable, cellMenuEnabled: designer,
-    colWidths,
     selection, selectionRect, focusKey, focusedEditorRef, rtState, onRtStateChange: handleRtState,
     onSelectCell: selectCell, onCellContextMenu: handleCellContextMenu,
     activeCol, colOutline,
@@ -450,7 +441,7 @@ const CustomTable: React.FC<CustomTableProps> = ({ block, ctx, fieldMap, item, a
           />
         </div>
       )}
-      <div ref={rootRef} className="report-table-cols" style={{ borderTop: border, borderLeft: border, boxSizing: 'border-box' }}>
+      <div ref={rootRef} className="report-table-cols" style={{ borderTop: border, borderLeft: border }}>
         <HeaderBand
           shared={shared}
           show={!!(block.showHeader && (rowRange ? rowRange[0] === 0 || repeatTableHeader : true))}

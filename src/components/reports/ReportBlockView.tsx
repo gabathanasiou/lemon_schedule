@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ReportBlock, ReportCollection, ReportTextStyle, ReportViewMode } from '../../types';
 import { ReportCtx, ReportCollectionItem, ReportScopeFilter, filterItemsByScope, applyItemFilter, resolveCollectionItems, resolveRelativeItems, scopedDayItem, RibbonPrintOptions } from '../../lib/reportData';
 import { reportFieldValueByKey, resolveReportTokens, applyItemAffixes, blockAuxFor, ReportFieldDef, FieldAux } from '../../lib/reportFields';
@@ -15,8 +15,6 @@ import ReportGridBlock from './ReportGridBlock';
 import ReportBudgetTable from './ReportBudgetTable';
 import { ImageBlockView } from './ImageBlockView';
 import ReportBlockTitle from './ReportBlockTitle';
-import { integerColumnWidths } from '../../lib/reportTableWidths';
-import { useReportTableInnerWidth } from './useReportTableWidth';
 import { ReportLocationLink } from './ReportLocationLink';
 import { defaultIdentityField, summaryTableIds, tableItemCollection } from '../../lib/reportBlocks';
 import { CellRef } from '../../lib/reportTableMerges';
@@ -368,12 +366,12 @@ export const ReportBlockView: React.FC<ReportRenderProps> = React.memo(
       case 'callTimes':
       case 'crewTable':
       case 'precalls': {
-        return <ReportGridBlock block={block} ctx={ctx} fieldMap={fieldMap} dayItem={item} hint={hint} mode={mode} showKeys={showKeys} rowRange={rowRange} repeatTableHeader={repeatTableHeader} onPatchBlock={onPatchBlock} showUnresolved={showUnresolved} parentCollection={parentCollection} aux={blockAux} title={renderTitle(block, showBlockTitle)} />;
+        return <ReportGridBlock block={block} ctx={ctx} fieldMap={fieldMap} dayItem={item} hint={hint} mode={mode} showKeys={showKeys} rowRange={rowRange} repeatTableHeader={repeatTableHeader} onPatchBlock={onPatchBlock} showUnresolved={showUnresolved} parentCollection={parentCollection} title={renderTitle(block, showBlockTitle)} />;
       }
       case 'budgetTable': {
         // Project-wide budget table (roadmap 334). Rows/columns/totals come
         // from ctx.budget (computeBudget) via the lib/reportBudget read model.
-        return <ReportBudgetTable block={block} ctx={ctx} hint={hint} showKeys={showKeys} rowRange={rowRange} repeatTableHeader={repeatTableHeader} aux={blockAux} title={renderTitle(block, showBlockTitle)} />;
+        return <ReportBudgetTable block={block} ctx={ctx} hint={hint} showKeys={showKeys} rowRange={rowRange} repeatTableHeader={repeatTableHeader} title={renderTitle(block, showBlockTitle)} />;
       }
       case 'callSheetEdit': {
         // The per-day editable region of a call-sheet template. A host scoped
@@ -547,15 +545,14 @@ export const ReportChunkPage: React.FC<{
   mode?: ReportViewMode;
   pageIndex?: number;
   pageCount?: number;
-  pageSize?: 'portrait' | 'landscape';
   headerBlocks?: ReportBlock[];
   footerBlocks?: ReportBlock[];
   previewLimit?: boolean;
   ribbonOverrides?: Record<string, RibbonPrintOptions>;
   /** Per-day call-sheet zone content (item 10). */
   callSheetBlocks?: ReportBlock[];
-}> = ({ chunk, ctx, fieldMap, scopeFilter, hint, mode, pageIndex = 0, pageCount = 1, pageSize, headerBlocks, footerBlocks, previewLimit, ribbonOverrides, callSheetBlocks }) => {
-  const pageAux: FieldAux = { pageIndex, pageCount, pageSize, callSheetBlocks };
+}> = ({ chunk, ctx, fieldMap, scopeFilter, hint, mode, pageIndex = 0, pageCount = 1, headerBlocks, footerBlocks, previewLimit, ribbonOverrides, callSheetBlocks }) => {
+  const pageAux: FieldAux = { pageIndex, pageCount, callSheetBlocks };
   // Call-sheet parity (roadmap 380): the page day resolves the header/footer
   // and the zone content exactly like the edit canvas. The ITEM only — adding
   // it to `ancestors` would scene-scope a `days` repeat and drop an EMPTY day.
@@ -880,7 +877,7 @@ const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Repo
     return withTitle(
       <>
         {renderTable(shown.slice(0, TABLE_PREVIEW_LIMIT))}
-        <div className="report-table-cols" style={{ border: 'none', borderLeft: border, borderRight: border, borderBottom: border, boxSizing: 'border-box' }}>
+        <div className="report-table-cols" style={{ border: 'none', borderLeft: border, borderRight: border, borderBottom: border }}>
           <div style={{ padding: '4px 8px', textAlign: 'center', fontStyle: 'italic', color: '#8f8f8f', fontSize: 10, background: '#fafafa' }}>
             +{more} more
           </div>
@@ -927,14 +924,6 @@ const TableColumnsGrid: React.FC<{
     onSelect: onColumnSelect,
     onMove: onMoveColumn,
   });
-  // Whole-pixel cell widths (border-box): a report table stores relative
-  // weights, and fractional widths put its 1px borders on half-pixel edges —
-  // Chromium and the WASM PDF engine then disagree about where a shared edge
-  // is (the "doubled" border look). The container's content box is the exact
-  // sum the cells fill; `boxSizing` makes the cells' own borders stay inside it.
-  const tableRef = useRef<HTMLDivElement>(null);
-  const innerWidth = useReportTableInnerWidth(tableRef, aux?.pageSize, border);
-  const colWidths = integerColumnWidths(attributes.map(c => c.width), innerWidth);
 
   const cellHandlers = (ci: number) => ({
     onPointerDown: editable ? ((e: React.PointerEvent) => startDrag(e, ci)) : undefined,
@@ -942,11 +931,11 @@ const TableColumnsGrid: React.FC<{
   });
 
   return (
-    <div ref={tableRef} className="report-table-cols" style={{ borderTop: border, borderLeft: border, boxSizing: 'border-box' }}>
+    <div className="report-table-cols" style={{ borderTop: border, borderLeft: border }}>
       {block.showHeader && (rowRange ? rowRange[0] === 0 || repeatTableHeader : true) && (
         <div className="rm-header" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
           {attributes.map((c, ci) => (
-            <div key={c.id} data-col-ci={c.id} data-table-col-ci={ci} {...cellHandlers(ci)} style={{ ...headerStyle, width: colWidths[ci], flex: '0 0 auto', boxSizing: 'border-box', minWidth: 0, textAlign: c.align || 'left', borderRight: border, borderBottom: border, cursor: editable ? 'pointer' : undefined, ...colOutline(ci) }}>
+            <div key={c.id} data-col-ci={c.id} data-table-col-ci={ci} {...cellHandlers(ci)} style={{ ...headerStyle, width: `${c.width}%`, minWidth: 0, textAlign: c.align || 'left', borderRight: border, borderBottom: border, cursor: editable ? 'pointer' : undefined, ...colOutline(ci) }}>
               {fieldMap[c.field]?.label || c.field || ''}
               {editable && <span style={{ float: 'right', opacity: 0.35, fontSize: 9, lineHeight: '14px' }}>⠿</span>}
             </div>
@@ -956,7 +945,7 @@ const TableColumnsGrid: React.FC<{
       {skeleton ? (
         <div className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
           {attributes.map((c, ci) => (
-            <div key={c.id} data-col-ci={c.id} data-table-col-ci={ci} {...cellHandlers(ci)} style={{ ...baseStyle, ...cellPad, width: colWidths[ci], flex: '0 0 auto', boxSizing: 'border-box', minWidth: 0, textAlign: c.align || 'left', borderRight: border, borderBottom: border, cursor: editable ? 'pointer' : undefined, ...colOutline(ci) }}>
+            <div key={c.id} data-col-ci={c.id} data-table-col-ci={ci} {...cellHandlers(ci)} style={{ ...baseStyle, ...cellPad, width: `${c.width}%`, minWidth: 0, textAlign: c.align || 'left', borderRight: border, borderBottom: border, cursor: editable ? 'pointer' : undefined, ...colOutline(ci) }}>
               {keyCell(c.field)}
             </div>
           ))}
@@ -964,7 +953,7 @@ const TableColumnsGrid: React.FC<{
       ) : items.map((it, i) => (
         <div key={i} className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
           {attributes.map((c, ci) => (
-            <div key={c.id} data-col-ci={c.id} data-table-col-ci={ci} {...cellHandlers(ci)} style={{ ...baseStyle, ...cellPad, ...(c.bold ? { fontWeight: 700 } : {}), ...(c.italic ? { fontStyle: 'italic' } : {}), width: colWidths[ci], flex: '0 0 auto', boxSizing: 'border-box', minWidth: 0, textAlign: c.align || 'left', borderRight: border, borderBottom: border, cursor: editable ? 'pointer' : undefined, ...colOutline(ci) }}>
+            <div key={c.id} data-col-ci={c.id} data-table-col-ci={ci} {...cellHandlers(ci)} style={{ ...baseStyle, ...cellPad, ...(c.bold ? { fontWeight: 700 } : {}), ...(c.italic ? { fontStyle: 'italic' } : {}), width: `${c.width}%`, minWidth: 0, textAlign: c.align || 'left', borderRight: border, borderBottom: border, cursor: editable ? 'pointer' : undefined, ...colOutline(ci) }}>
               {showKeys
                 ? keyCell(c.field)
                 : (fieldValueNode(ctx, fieldMap, c.field, it, { ...rowScopeAux(aux), index: perItemIndex ?? i, counterStart: block.counterStart ?? aux?.counterStart }) || '\u00A0')}
@@ -995,17 +984,16 @@ const TableRowsMatrix: React.FC<{
   selectedColumn?: number | null;
 }> = ({ block, ctx, fieldMap, items, itemCollection, baseStyle, cellPad, border, showKeys, aux, perItemIndex, rowOffset = 0, skeleton, onColumnSelect, onColumnContextMenu, selectedColumn }) => {
   const ref = useRef<HTMLDivElement>(null);
-  // The wrapper fills the available row width (no border of its own):
-  // `clientWidth` is the row's content budget, whole pixels. Each group table
-  // inside it spends 1px on its left border; the rest splits between the fixed
-  // label and equal item columns — all border-box, so the cells meet the
-  // container edge exactly (no fractional/doubled borders in print).
-  const width = useReportTableInnerWidth(ref, aux?.pageSize, 'none');
-  const borderPx = border === 'none' ? 0 : 1;
-  const rowInner = Math.max(0, width - borderPx);
-  const itemSpace = Math.max(0, rowInner - TABLE_LABEL_W);
-  const chunk = Math.max(1, Math.floor(itemSpace / TABLE_ITEM_W));
-  const itemWidthsFor = (count: number) => integerColumnWidths(Array.from({ length: count }, () => 1), itemSpace);
+  const [chunk, setChunk] = useState(() => Math.max(1, Math.floor((800 - TABLE_LABEL_W) / TABLE_ITEM_W)));
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setChunk(Math.max(1, Math.floor((el.clientWidth - TABLE_LABEL_W) / TABLE_ITEM_W)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const attributes = block.columns || [];
   const identityField = block.headerField || defaultIdentityField(itemCollection);
@@ -1031,21 +1019,21 @@ const TableRowsMatrix: React.FC<{
   if (skeleton) {
     return (
       <div ref={ref} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div className="report-table-cols" style={{ borderTop: border, borderLeft: border, boxSizing: 'border-box', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+        <div className="report-table-cols" style={{ borderTop: border, borderLeft: border, pageBreakInside: 'avoid', breakInside: 'avoid' }}>
           <div style={{ display: 'flex' }}>
-            <div style={{ ...labelStyle, width: TABLE_LABEL_W, flex: '0 0 auto', boxSizing: 'border-box', borderRight: border, borderBottom: border }}>
+            <div style={{ ...labelStyle, width: TABLE_LABEL_W, borderRight: border, borderBottom: border }}>
               {fieldMap[identityField]?.label || identityField || ''}
             </div>
-            <div style={{ ...labelStyle, width: itemSpace, flex: '0 0 auto', boxSizing: 'border-box', minWidth: 0, textAlign: 'center', borderRight: border, borderBottom: border }}>
+            <div style={{ ...labelStyle, flex: '1 1 0%', minWidth: 0, textAlign: 'center', borderRight: border, borderBottom: border }}>
               {keySpan(identityField)}
             </div>
           </div>
           {attributes.map((a, ai) => (
             <div key={a.id} style={{ display: 'flex' }}>
-              <div {...cellHandlers(ai)} style={{ ...labelStyle, width: TABLE_LABEL_W, flex: '0 0 auto', boxSizing: 'border-box', textAlign: 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
+              <div {...cellHandlers(ai)} style={{ ...labelStyle, width: TABLE_LABEL_W, textAlign: 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
                 {fieldMap[a.field]?.label || a.field || ''}
               </div>
-              <div {...cellHandlers(ai)} style={{ ...baseStyle, ...cellPad, width: itemSpace, flex: '0 0 auto', boxSizing: 'border-box', minWidth: 0, textAlign: a.align || 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
+              <div {...cellHandlers(ai)} style={{ ...baseStyle, ...cellPad, flex: '1 1 0%', minWidth: 0, textAlign: a.align || 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
                 {keySpan(a.field)}
               </div>
             </div>
@@ -1057,45 +1045,42 @@ const TableRowsMatrix: React.FC<{
 
   return (
     <div ref={ref} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {groups.map((g, gi) => {
-        const itemWidths = itemWidthsFor(g.length);
-        return (
-          <div key={gi} className="report-table-cols rm-row" style={{ borderTop: border, borderLeft: border, boxSizing: 'border-box', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-            {g.length > 1 && (
-              <div style={{ display: 'flex' }}>
-                <div style={{ ...labelStyle, width: TABLE_LABEL_W, flex: '0 0 auto', boxSizing: 'border-box', borderRight: border, borderBottom: border }}>&nbsp;</div>
-                {g.map((it, ii) => {
-                  const gIndex = perItemIndex ?? rowOffset + gi * chunk + ii;
-                  return (
-                    <div key={ii} style={{ ...labelStyle, width: itemWidths[ii], flex: '0 0 auto', boxSizing: 'border-box', minWidth: 0, textAlign: 'center', borderRight: border, borderBottom: border }}>
-                      {showKeys
-                        ? keySpan(identityField)
-                        : (fieldValueNode(ctx, fieldMap, identityField, it, { ...rowScopeAux(aux), index: gIndex, counterStart: block.counterStart ?? aux?.counterStart }) || '\u00A0')}
-                    </div>
-                  );
-                })}
+      {groups.map((g, gi) => (
+        <div key={gi} className="report-table-cols rm-row" style={{ borderTop: border, borderLeft: border, pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+          {g.length > 1 && (
+            <div style={{ display: 'flex' }}>
+              <div style={{ ...labelStyle, width: TABLE_LABEL_W, borderRight: border, borderBottom: border }}>&nbsp;</div>
+              {g.map((it, ii) => {
+                const gIndex = perItemIndex ?? rowOffset + gi * chunk + ii;
+                return (
+                  <div key={ii} style={{ ...labelStyle, flex: '1 1 0%', minWidth: 0, textAlign: 'center', borderRight: border, borderBottom: border }}>
+                    {showKeys
+                      ? keySpan(identityField)
+                      : (fieldValueNode(ctx, fieldMap, identityField, it, { ...rowScopeAux(aux), index: gIndex, counterStart: block.counterStart ?? aux?.counterStart }) || '\u00A0')}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {attributes.map((a, ai) => (
+            <div key={a.id} style={{ display: 'flex' }}>
+              <div {...cellHandlers(ai)} style={{ ...labelStyle, width: TABLE_LABEL_W, textAlign: 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
+                {fieldMap[a.field]?.label || a.field || ''}
               </div>
-            )}
-            {attributes.map((a, ai) => (
-              <div key={a.id} style={{ display: 'flex' }}>
-                <div {...cellHandlers(ai)} style={{ ...labelStyle, width: TABLE_LABEL_W, flex: '0 0 auto', boxSizing: 'border-box', textAlign: 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
-                  {fieldMap[a.field]?.label || a.field || ''}
-                </div>
-                {g.map((it, ii) => {
-                  const gIndex = perItemIndex ?? rowOffset + gi * chunk + ii;
-                  return (
-                    <div key={ii} {...cellHandlers(ai)} style={{ ...baseStyle, ...cellPad, ...(a.bold ? { fontWeight: 700 } : {}), ...(a.italic ? { fontStyle: 'italic' } : {}), width: itemWidths[ii], flex: '0 0 auto', boxSizing: 'border-box', minWidth: 0, textAlign: a.align || 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
-                      {showKeys
-                        ? keySpan(a.field)
-                        : (fieldValueNode(ctx, fieldMap, a.field, it, { ...rowScopeAux(aux), index: gIndex, counterStart: block.counterStart ?? aux?.counterStart }) || '\u00A0')}
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        );
-      })}
+              {g.map((it, ii) => {
+                const gIndex = perItemIndex ?? rowOffset + gi * chunk + ii;
+                return (
+                  <div key={ii} {...cellHandlers(ai)} style={{ ...baseStyle, ...cellPad, ...(a.bold ? { fontWeight: 700 } : {}), ...(a.italic ? { fontStyle: 'italic' } : {}), flex: '1 1 0%', minWidth: 0, textAlign: a.align || 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
+                    {showKeys
+                      ? keySpan(a.field)
+                      : (fieldValueNode(ctx, fieldMap, a.field, it, { ...rowScopeAux(aux), index: gIndex, counterStart: block.counterStart ?? aux?.counterStart }) || '\u00A0')}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 };

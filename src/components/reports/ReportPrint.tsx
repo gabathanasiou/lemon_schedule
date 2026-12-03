@@ -87,7 +87,7 @@ ${BASE_PRINT_RESET}
               <div key={pi} className="report-page" style={pi > 0 ? { pageBreakBefore: 'always', breakBefore: 'page' } : undefined}>
                 {chunk.body.length === 0
                   ? <div style={{ height: 1 }} aria-hidden />
-                  : <ReportChunkPage chunk={chunk} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} pageIndex={pi} pageCount={chunks.length} pageSize={page} headerBlocks={design.header} footerBlocks={design.footer} ribbonOverrides={printOptions?.ribbonOverrides} callSheetBlocks={callSheetBlocks} />}
+                  : <ReportChunkPage chunk={chunk} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} pageIndex={pi} pageCount={chunks.length} headerBlocks={design.header} footerBlocks={design.footer} ribbonOverrides={printOptions?.ribbonOverrides} callSheetBlocks={callSheetBlocks} />}
               </div>
             ))}
           </div>
