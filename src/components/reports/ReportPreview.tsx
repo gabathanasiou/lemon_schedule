@@ -76,6 +76,7 @@ const ReportPreview: React.FC<ReportPreviewProps> = ({ design, ctx, fieldMap, sc
                   scopeFilter={scopeFilter}
                   pageIndex={pi}
                   pageCount={chunks.length}
+                  pageSize={design.page}
                   headerBlocks={design.header}
                   footerBlocks={design.footer}
                   previewLimit

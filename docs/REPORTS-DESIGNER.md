@@ -170,3 +170,18 @@ signals `onReady` and only then `window.print()` fires.
   `normalizeColWidths` sanitizes negative/NaN/zero-sum input. Report table cells carry `minWidth: 0`,
   and the columns block renders percent flex-grow (the unit the live drag writes) — columns can never
   collapse when the pointer is released.
+- **Whole-pixel table widths (print/PDF parity):** every report TABLE row
+  (collection tables, grid blocks, budget tables, free tables) converts its
+  relative column weights to INTEGER px widths through
+  `lib/reportTableWidths.ts` (`integerColumnWidths` over the measured
+  `.report-table-cols` content box; `reports/useReportTableWidth.ts` feeds the
+  measured width, falling back to `REPORT_PAGE_METRICS`). Weights are NOT
+  assumed to sum to 100 — real designs do not (seeded Cast List 105%, Element
+  Breakdown 88%) — the helper divides by the actual weight sum, so the cells
+  always fill the exact content box. Cells are explicitly
+  `box-sizing: border-box`, so the widths — borders included — sum exactly to
+  the container's content box. Never render `width: n%` for a table cell:
+  fractional edges put shared 1px borders on half pixels, where Chromium print
+  and the WASM PDF engine draw them differently (thick/doubled rules, ragged
+  right edge). The ribbon's stacked daybox + scene 1px borders are deliberate
+  and NOT part of this rule.

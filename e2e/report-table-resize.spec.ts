@@ -120,7 +120,8 @@ test('table resize: multi-row table — header + all rows track live, commit lan
 
   // REGRESSION (item 23): unchanged columns keep their inline widths after
   // the commit re-render — every header cell must still have an explicit
-  // width style and the header must still fill the table.
+  // whole-pixel width (the table serializer emits border-box px, not %), and
+  // the cells must sum exactly to the row's content box.
   const headerInfo = await table.evaluate((el) => {
     const cells = Array.from(el.querySelectorAll('.rm-header [data-table-col-ci]')) as HTMLElement[];
     const widths = cells.map(c => c.style.width);
@@ -128,7 +129,10 @@ test('table resize: multi-row table — header + all rows track live, commit lan
     const tableW = Math.round(el.getBoundingClientRect().width);
     return { widths, headerW, tableW };
   });
-  expect(headerInfo.widths.every(w => w.endsWith('%'))).toBe(true);
+  expect(headerInfo.widths.every(w => w.endsWith('px'))).toBe(true);
+  const pxWidths = headerInfo.widths.map(w => Number.parseFloat(w));
+  expect(pxWidths.every(Number.isInteger)).toBe(true);
+  expect(pxWidths.reduce((sum, w) => sum + w, 0)).toBe(headerInfo.headerW);
   expect(headerInfo.headerW).toBeCloseTo(headerInfo.tableW, -1);
 });
 

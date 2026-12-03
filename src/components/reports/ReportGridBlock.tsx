@@ -1,13 +1,16 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import type { ReportBlock, ReportCollection, ReportViewMode } from '../../types';
 import type { ReportCollectionItem, ReportCtx } from '../../lib/reportData';
-import { reportFieldValueByKey, type ReportFieldDef } from '../../lib/reportFields';
+import { reportFieldValueByKey, type FieldAux, type ReportFieldDef } from '../../lib/reportFields';
 import { getReportBorder, REPORT_TABLE_HEADER_BG } from '../../lib/reportLook';
 import { getReportBlockBaseStyle } from './reportStyle';
+import { integerColumnWidths } from '../../lib/reportTableWidths';
+import { useReportTableInnerWidth } from './useReportTableWidth';
 import {
   isReportGridCollection,
   resolveReportGridGroups,
   skeletonReportGridGroups,
+  type ReportGridColumn,
   type ReportGridGroup,
 } from '../../lib/reportGrids';
 
@@ -35,6 +38,8 @@ interface ReportGridBlockProps {
   onPatchBlock?: (patch: Partial<ReportBlock>) => void;
   showUnresolved?: boolean;
   parentCollection?: ReportCollection;
+  /** Render-time aux (page size for the whole-pixel column fallback). */
+  aux?: FieldAux;
   /** The title node (item 140), built by `ReportBlockView`. */
   title?: React.ReactNode;
 }
@@ -45,13 +50,19 @@ type FlatRow =
   | { kind: 'key'; group: ReportGridGroup }
   | { kind: 'data'; group: ReportGridGroup; item: ReportCollectionItem };
 
-const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap, dayItem, hint, mode, showKeys, rowRange, repeatTableHeader, onPatchBlock, showUnresolved, parentCollection, title }) => {
+const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap, dayItem, hint, mode, showKeys, rowRange, repeatTableHeader, onPatchBlock, showUnresolved, parentCollection, aux, title }) => {
   const collection = isReportGridCollection(block.collection) ? block.collection : null;
   const baseStyle = getReportBlockBaseStyle(block, ctx.project);
   const cellPad = { padding: `${block.paddingV ?? 2}px ${block.paddingH ?? 4}px` };
   const border = getReportBorder(block.showBorders !== false);
   const headerStyle = { ...baseStyle, ...cellPad, fontWeight: 700, background: REPORT_TABLE_HEADER_BG } as React.CSSProperties;
   const keyStyle: React.CSSProperties = { color: '#8f8f8f', fontStyle: 'italic' };
+  // Whole-pixel column widths (see lib/reportTableWidths): the same measured
+  // table content box feeds every header/key/data row so the grid's 1px
+  // borders land on whole pixels in Chromium print and the PDF engine.
+  const tableRef = useRef<HTMLDivElement>(null);
+  const innerWidth = useReportTableInnerWidth(tableRef, aux?.pageSize, border);
+  const widthsFor = (columns: ReportGridColumn[]) => integerColumnWidths(columns.map(c => c.width), innerWidth);
 
   const groups = useMemo(() => {
     if (!collection) return [];
@@ -68,24 +79,24 @@ const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap,
   // designer, preview, print and the paginator stay on one path.
   if (collection === 'departmentCallsOfDay' && (block.precallsLayout ?? 'horizontal') === 'horizontal') {
     const items = (groups[0]?.items ?? []) as unknown as { label: string }[];
-    const w = `${100 / Math.max(1, items.length)}%`;
+    const widths = integerColumnWidths(Array.from({ length: items.length }, () => 1), innerWidth);
     // Department names WRAP inside their column (never clipped/abbreviated) —
     // the same treatment the editor's wrapped glide headers give (item 159).
     const wrap: React.CSSProperties = { wordBreak: 'break-word', lineHeight: 1.15 };
     const head = items.length > 0
       ? items.map((it, i) => (
-          <div key={`gh${i}`} style={{ ...headerStyle, ...wrap, textAlign: 'center', width: w, borderRight: border, borderBottom: border }}>{it.label}</div>
+          <div key={`gh${i}`} style={{ ...headerStyle, ...wrap, flex: '0 0 auto', boxSizing: 'border-box', textAlign: 'center', width: widths[i], borderRight: border, borderBottom: border }}>{it.label}</div>
         ))
-      : [<div key="gh0" style={{ ...headerStyle, textAlign: 'center', width: '100%', borderRight: border, borderBottom: border }}><span style={keyStyle}>{'{{departmentLabel}}'}</span></div>];
+      : [<div key="gh0" style={{ ...headerStyle, flex: '0 0 auto', boxSizing: 'border-box', textAlign: 'center', width: innerWidth, borderRight: border, borderBottom: border }}><span style={keyStyle}>{'{{departmentLabel}}'}</span></div>];
     const data = items.length > 0
       ? items.map((it, i) => (
-          <div key={`gd${i}`} style={{ ...baseStyle, ...cellPad, ...wrap, textAlign: 'center', width: w, borderRight: border, borderBottom: border }}>
+          <div key={`gd${i}`} style={{ ...baseStyle, ...cellPad, ...wrap, flex: '0 0 auto', boxSizing: 'border-box', textAlign: 'center', width: widths[i], borderRight: border, borderBottom: border }}>
             {showKeys
               ? <span style={keyStyle}>{'{{departmentCallTime}}'}</span>
               : (reportFieldValueByKey(ctx, fieldMap, 'departmentCallTime', it) || '\u00A0')}
           </div>
         ))
-      : [<div key="gd0" style={{ ...baseStyle, ...cellPad, textAlign: 'center', width: '100%', borderRight: border, borderBottom: border }}><span style={keyStyle}>{'{{departmentCallTime}}'}</span></div>];
+      : [<div key="gd0" style={{ ...baseStyle, ...cellPad, flex: '0 0 auto', boxSizing: 'border-box', textAlign: 'center', width: innerWidth, borderRight: border, borderBottom: border }}><span style={keyStyle}>{'{{departmentCallTime}}'}</span></div>];
     const rows = [
       <div key="hrow" className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>{head}</div>,
       <div key="drow" className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>{data}</div>,
@@ -94,7 +105,7 @@ const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap,
     return (
       <>
         {title}
-        <div className="report-table-cols" style={{ borderTop: border, borderLeft: border }}>{shownRows}</div>
+        <div ref={tableRef} className="report-table-cols" style={{ borderTop: border, borderLeft: border, boxSizing: 'border-box' }}>{shownRows}</div>
       </>
     );
   }
@@ -119,20 +130,21 @@ const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap,
   const rowsToRender = headUnit ? [headUnit, ...shown] : shown;
 
   const table = (
-    <div className="report-table-cols" style={{ borderTop: border, borderLeft: border }}>
+    <div ref={tableRef} className="report-table-cols" style={{ borderTop: border, borderLeft: border, boxSizing: 'border-box' }}>
       {rowsToRender.map((row, i) => {
         if (row.kind === 'group') {
           return (
             <div key={`g${i}`} className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid', marginTop: row.gap }}>
-              <div style={{ ...headerStyle, width: '100%', borderRight: border, borderBottom: border }}>{row.group.label}</div>
+              <div style={{ ...headerStyle, flex: '0 0 auto', boxSizing: 'border-box', width: innerWidth, borderRight: border, borderBottom: border }}>{row.group.label}</div>
             </div>
           );
         }
+        const colWidths = widthsFor(row.group.columns);
         if (row.kind === 'head') {
           return (
             <div key={`h${i}`} className="rm-row" data-rm-header={block.type === 'crewTable' ? '1' : undefined} style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-              {row.group.columns.map(c => (
-                <div key={c.field} style={{ ...headerStyle, width: `${c.width}%`, textAlign: c.align || 'left', borderRight: border, borderBottom: border }}>
+              {row.group.columns.map((c, ci) => (
+                <div key={c.field} style={{ ...headerStyle, flex: '0 0 auto', boxSizing: 'border-box', width: colWidths[ci], textAlign: c.align || 'left', borderRight: border, borderBottom: border }}>
                   {c.label}
                 </div>
               ))}
@@ -142,8 +154,8 @@ const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap,
         if (row.kind === 'key') {
           return (
             <div key={`k${i}`} className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-              {row.group.columns.map(c => (
-                <div key={c.field} style={{ ...baseStyle, ...cellPad, width: `${c.width}%`, textAlign: c.align || 'left', borderRight: border, borderBottom: border }}>
+              {row.group.columns.map((c, ci) => (
+                <div key={c.field} style={{ ...baseStyle, ...cellPad, flex: '0 0 auto', boxSizing: 'border-box', width: colWidths[ci], textAlign: c.align || 'left', borderRight: border, borderBottom: border }}>
                   <span style={keyStyle}>{`{{${c.field}}}`}</span>
                 </div>
               ))}
@@ -152,8 +164,8 @@ const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap,
         }
         return (
           <div key={`d${i}`} className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-            {row.group.columns.map(c => (
-              <div key={c.field} style={{ ...baseStyle, ...cellPad, width: `${c.width}%`, textAlign: c.align || 'left', borderRight: border, borderBottom: border }}>
+            {row.group.columns.map((c, ci) => (
+              <div key={c.field} style={{ ...baseStyle, ...cellPad, flex: '0 0 auto', boxSizing: 'border-box', width: colWidths[ci], textAlign: c.align || 'left', borderRight: border, borderBottom: border }}>
                 {showKeys
                   ? <span style={keyStyle}>{`{{${c.field}}}`}</span>
                   : (reportFieldValueByKey(ctx, fieldMap, c.field, row.item) || '\u00A0')}

@@ -1,10 +1,13 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import type { ReportBlock } from '../../types';
 import type { ReportCtx } from '../../lib/reportData';
+import type { FieldAux } from '../../lib/reportFields';
 import { budgetReportMode, buildBudgetReport, buildComparisonReport, buildCostReportReport, type BudgetReportColumn, type BudgetReportRow } from '../../lib/reportBudget';
 import { formatMoney, formatPercent } from '../../lib/budget/format';
 import { getReportBorder, REPORT_TABLE_HEADER_BG } from '../../lib/reportLook';
 import { getReportBlockBaseStyle } from './reportStyle';
+import { integerColumnWidths } from '../../lib/reportTableWidths';
+import { useReportTableInnerWidth } from './useReportTableWidth';
 
 /**
  * Static renderer for the `budgetTable` block (`docs/BUDGETING-SURFACES.md`
@@ -24,6 +27,8 @@ interface ReportBudgetTableProps {
   rowRange?: [number, number];
   /** This fragment is a continuation page — repeat the column header. */
   repeatTableHeader?: boolean;
+  /** Render-time aux (page size for the whole-pixel column fallback). */
+  aux?: FieldAux;
   /** The title node (item 140), built by `ReportBlockView`. */
   title?: React.ReactNode;
 }
@@ -32,7 +37,7 @@ type FlatRow = { kind: 'header' } | { kind: 'row'; row: BudgetReportRow };
 
 const depthPadding = (row: BudgetReportRow): number => (row.kind === 'line' ? 16 : row.kind === 'category' ? 0 : 6);
 
-const ReportBudgetTable: React.FC<ReportBudgetTableProps> = ({ block, ctx, hint, showKeys, rowRange, repeatTableHeader, title }) => {
+const ReportBudgetTable: React.FC<ReportBudgetTableProps> = ({ block, ctx, hint, showKeys, rowRange, repeatTableHeader, aux, title }) => {
   const mode = budgetReportMode(block.budgetMode);
   const model = useMemo(() => {
     if (mode === 'costReport') {
@@ -79,6 +84,12 @@ const ReportBudgetTable: React.FC<ReportBudgetTableProps> = ({ block, ctx, hint,
   const cellPad = { padding: `${block.paddingV ?? 2}px ${block.paddingH ?? 4}px` };
   const border = getReportBorder(block.showBorders !== false);
   const headerStyle: React.CSSProperties = { ...baseStyle, ...cellPad, fontWeight: 700, background: REPORT_TABLE_HEADER_BG };
+  // Whole-pixel, border-box column widths (lib/reportTableWidths) so every
+  // shared cell edge lands on a whole CSS pixel in browser print AND the WASM
+  // PDF engine. The measured container content box is the exact sum of cells.
+  const tableRef = useRef<HTMLDivElement>(null);
+  const innerWidth = useReportTableInnerWidth(tableRef, aux?.pageSize, border);
+  const colWidths = integerColumnWidths((model?.columns ?? []).map(c => c.width), innerWidth);
 
   if (!model || model.rows.length === 0) {
     if (!hint) return null;
@@ -142,13 +153,13 @@ const ReportBudgetTable: React.FC<ReportBudgetTableProps> = ({ block, ctx, hint,
   return (
     <>
       {title}
-      <div className="report-table-cols" style={{ borderTop: border, borderLeft: border }}>
+      <div ref={tableRef} className="report-table-cols" style={{ borderTop: border, borderLeft: border, boxSizing: 'border-box' }}>
         {rowsToRender.map((flatRow, i) => {
           if (flatRow.kind === 'header') {
             return (
               <div key="header" className="rm-row" data-rm-header="1" data-rm-keep-with-next={flat.length > 1 ? '1' : undefined} style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-                {model.columns.map(c => (
-                  <div key={c.key} style={{ ...headerStyle, width: `${c.width}%`, textAlign: c.align, borderRight: border, borderBottom: border }}>
+                {model.columns.map((c, ci) => (
+                  <div key={c.key} style={{ ...headerStyle, flex: '0 0 auto', boxSizing: 'border-box', width: colWidths[ci], textAlign: c.align, borderRight: border, borderBottom: border }}>
                     {showKeys ? <span style={{ color: '#8f8f8f', fontStyle: 'italic' }}>{`{{${c.key}}}`}</span> : c.label}
                   </div>
                 ))}
@@ -163,12 +174,14 @@ const ReportBudgetTable: React.FC<ReportBudgetTableProps> = ({ block, ctx, hint,
               data-rm-keep-with-next={row.keepWithNext ? '1' : undefined}
               style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}
             >
-              {model.columns.map(c => (
+              {model.columns.map((c, ci) => (
                 <div
                   key={c.key}
                   style={{
                     ...rowStyle(row),
-                    width: `${c.width}%`,
+                    flex: '0 0 auto',
+                    boxSizing: 'border-box',
+                    width: colWidths[ci],
                     textAlign: c.align,
                     paddingLeft: c.align === 'center' ? undefined : (block.paddingH ?? 4) + depthPadding(row),
                     borderRight: border,

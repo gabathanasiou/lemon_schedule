@@ -31,7 +31,8 @@ export interface ReportGridColumn {
   /** Field-registry key (never a raw scene property). */
   field: string;
   label: string;
-  /** Percentage width (normalized to sum to 100). */
+  /** Relative width (normalized to sum to 100); the renderer converts it to
+   *  whole-pixel border-box cell widths. */
   width: number;
   align?: 'left' | 'center' | 'right';
 }
@@ -58,8 +59,8 @@ function fieldColumn(fieldMap: Record<string, ReportFieldDef>, field: string, fa
   return { field, label: def?.label || field, width: def?.defaultWidth ?? fallbackWidth, align: def?.align };
 }
 
-/** Rescale the registry widths to percentages summing to 100 (the shared table
- *  recipe renders `width: n%`). */
+/** Rescale the registry widths to relative weights summing to 100 (the shared
+ *  table renderer turns them into whole-pixel border-box widths). */
 function normalize(cols: ReportGridColumn[]): ReportGridColumn[] {
   const total = cols.reduce((a, c) => a + c.width, 0) || 1;
   return cols.map(c => ({ ...c, width: Math.round((c.width / total) * 10000) / 100 }));
