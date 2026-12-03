@@ -39,7 +39,7 @@ test.describe('Seeded Project Smoke Tests', () => {
     if (isDevServer) {
       expect(scriptSrc).toContain("'unsafe-inline'"); // react-refresh preamble
     } else {
-      expect(scriptSrc).toBe("script-src 'self' https://accounts.google.com");
+      expect(scriptSrc).toBe("script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com");
     }
     expect(csp!).toContain("object-src 'none'");
     expect(csp!).not.toContain('frame-ancestors'); // meta can't carry it — docs/SECURITY.md §7

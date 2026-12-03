@@ -189,9 +189,10 @@ clash refused; purge).
   `Content-Security-Policy` — policy in `src/lib/csp.ts` (ONE source), injected
   by the `csp` plugin in `vite.config.ts`; the dev server gets a relaxed variant
   (react-refresh preamble + local websockets). `default-src 'self'`; script-src
-  has NO `'unsafe-inline'`/`'unsafe-eval'` in production (the stored-XSS
-  inline-handler class stays inert — item 274's defense-in-depth), with an
-  explicit allowlist: GIS (`accounts.google.com` in script/frame/connect),
+  has NO `'unsafe-inline'` and no JS `'unsafe-eval'` in production (the
+  stored-XSS inline-handler class stays inert — item 274's defense-in-depth).
+  It does allow **`'wasm-unsafe-eval'`**, which permits WebAssembly compilation
+  for the client-side PDF export but not JS eval. The explicit allowlist is: GIS (`accounts.google.com` in script/frame/connect),
   Drive + userinfo (`www.googleapis.com`), Google geocoding
   (`places.googleapis.com`, roadmap 297), Nominatim fallback +
   Open-Meteo, the gstatic probe, Supabase (`https`/`wss://*.supabase.co`), the

@@ -22,7 +22,7 @@ describe('buildCsp', () => {
   });
 
   it('keeps production scripts strict — no inline, no eval (item 274 defense-in-depth)', () => {
-    expect(directive(prod, 'script-src')).toBe("script-src 'self' https://accounts.google.com");
+    expect(directive(prod, 'script-src')).toBe("script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com");
   });
 
   it('allows the inline styles the app actually uses (React/Leaflet/Glide)', () => {

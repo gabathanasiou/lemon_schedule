@@ -27,6 +27,9 @@ export interface CspOptions {
 // with the call sites. The full walk-through lives in docs/SECURITY.md §7.
 const SCRIPT_SRC = [
   "'self'",
+  // WebAssembly compilation for the client-side PDF export (item 160).
+  // This is NOT JS eval: it only allows WebAssembly.instantiate.
+  "'wasm-unsafe-eval'",
   'https://accounts.google.com', // Google Identity Services (gsi/client) — Drive sign-in
 ];
 const IMG_SRC = [
