@@ -61,10 +61,25 @@ const DEV_CONNECT_EXTRA = [
   'ws://127.0.0.1:*', // local rooms worker (tools/rooms-dev.mjs)
 ];
 
+// Temporary LAN telemetry for the iPad PDF export — only when the build sets
+// VITE_PDF_DEBUG_URL. Normal builds never include this origin.
+const PDF_DEBUG_ORIGIN = (() => {
+  try {
+    const url = process.env.VITE_PDF_DEBUG_URL;
+    return url ? new URL(url).origin : null;
+  } catch {
+    return null;
+  }
+})();
+
 /** Serialise the policy for a `<meta http-equiv="Content-Security-Policy">`. */
 export function buildCsp({ dev }: CspOptions): string {
   const scriptSrc = [...SCRIPT_SRC, ...(dev ? ["'unsafe-inline'"] : [])];
-  const connectSrc = [...CONNECT_SRC, ...(dev ? DEV_CONNECT_EXTRA : [])];
+  const connectSrc = [
+    ...CONNECT_SRC,
+    ...(PDF_DEBUG_ORIGIN ? [PDF_DEBUG_ORIGIN] : []),
+    ...(dev ? DEV_CONNECT_EXTRA : []),
+  ];
   return [
     "default-src 'self'",
     `script-src ${scriptSrc.join(' ')}`,

@@ -3,6 +3,7 @@ import { designPageSetup } from '../reportPage';
 import type { PdfEngineStage } from './engine';
 import { savePdf, type SavePdfResult } from './save';
 import { serializeReportHtml } from './serialize';
+import { pdfDebug } from './debug';
 
 /** The engine path is text/table/ribbon first. Maps need a static snapshot;
  *  only embedded PNG/JPEG/GIF/SVG images have a decoder. */
@@ -29,39 +30,82 @@ export function assertPdfEngineSupported(design: ReportDesign): void {
   assertBlocks(design.footer);
 }
 
-/** Serialize the already-paginated print view and save the PDF. */
 export type PdfExportStage = 'serialize' | PdfEngineStage | 'save';
 
-/** Render the serialized report in a Worker; abort on a hard timeout. */
+// Keep ONE worker: the wasm module + Liberation fonts stay compiled/loaded
+// in it, so a second export skips the cold start that made iPad feel stuck.
+let pdfWorker: Worker | null = null;
+
+function getPdfWorker(): Worker {
+  if (!pdfWorker) {
+    pdfDebug('worker:create');
+    pdfWorker = new Worker(new URL('./pdfWorker.ts', import.meta.url), { type: 'module' });
+  }
+  return pdfWorker;
+}
+
+function disposePdfWorker(): void {
+  pdfWorker?.terminate();
+  pdfWorker = null;
+}
+
+/** Render the serialized report in the shared Worker; abort on a hard timeout. */
 function renderInWorker(html: string, onStage?: (stage: PdfExportStage) => void): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./pdfWorker.ts', import.meta.url), { type: 'module' });
+    const worker = getPdfWorker();
     const timer = setTimeout(() => {
-      worker.terminate();
+      pdfDebug('worker:timeout');
+      disposePdfWorker();
       reject(new Error('PDF export timed out'));
     }, 60_000);
 
-    const finish = (fn: () => void) => {
-      clearTimeout(timer);
-      worker.terminate();
-      fn();
-    };
+    const done = () => clearTimeout(timer);
 
     worker.onmessage = (event: MessageEvent<{ type: string; stage?: PdfExportStage; bytes?: ArrayBuffer; message?: string }>) => {
       const message = event.data;
       if (message.type === 'stage' && message.stage) {
+        pdfDebug('worker:stage', { stage: message.stage });
         onStage?.(message.stage);
       } else if (message.type === 'done' && message.bytes) {
-        finish(() => resolve(new Uint8Array(message.bytes!)));
+        pdfDebug('worker:done', { bytes: message.bytes.byteLength });
+        done();
+        resolve(new Uint8Array(message.bytes!));
       } else if (message.type === 'error') {
-        finish(() => reject(new Error(message.message || 'PDF rendering failed')));
+        pdfDebug('worker:error', { message: message.message || 'PDF rendering failed' });
+        done();
+        disposePdfWorker();
+        reject(new Error(message.message || 'PDF rendering failed'));
       }
     };
     worker.onerror = (event) => {
-      finish(() => reject(new Error(event.message || 'PDF worker failed')));
+      pdfDebug('worker:onerror', { message: event.message || 'PDF worker failed' });
+      done();
+      disposePdfWorker();
+      reject(new Error(event.message || 'PDF worker failed'));
     };
     worker.postMessage({ html });
   });
+}
+
+export async function renderReportPdf(
+  root: HTMLElement,
+  design: ReportDesign,
+  setup: ReportPageSetup = designPageSetup(design),
+  onStage?: (stage: PdfExportStage) => void,
+): Promise<Uint8Array> {
+  assertPdfEngineSupported(design);
+  pdfDebug('export:start', { pages: root.querySelectorAll('.report-page').length });
+  onStage?.('serialize');
+  const html = serializeReportHtml(root, setup);
+  pdfDebug('export:serialized', { htmlBytes: html.length, pages: root.querySelectorAll('.report-page').length });
+  try {
+    const bytes = await renderInWorker(html, onStage);
+    pdfDebug('export:rendered', { pdfBytes: bytes.length });
+    return bytes;
+  } catch (error) {
+    pdfDebug('export:error', { message: error instanceof Error ? error.message : String(error) });
+    throw error;
+  }
 }
 
 export async function exportReportPdf(
@@ -72,10 +116,9 @@ export async function exportReportPdf(
   setup: ReportPageSetup = designPageSetup(design),
   onStage?: (stage: PdfExportStage) => void,
 ): Promise<SavePdfResult> {
-  assertPdfEngineSupported(design);
-  onStage?.('serialize');
-  const html = serializeReportHtml(root, setup);
-  const bytes = await renderInWorker(html, onStage);
+  const bytes = await renderReportPdf(root, design, setup, onStage);
   onStage?.('save');
-  return savePdf(bytes, filename);
+  const result = await savePdf(bytes, filename);
+  pdfDebug('export:saved', { pdfBytes: bytes.length, result });
+  return result;
 }

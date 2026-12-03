@@ -39,6 +39,7 @@ import BudgetTab, { type BudgetSubTab } from './components/budget/BudgetTab';
 import ReportPrint from './components/reports/ReportPrint';
 import ReportPrintDialog from './components/reports/ReportPrintDialog';
 import { exportReportPdf, UnsupportedReportContentError } from './lib/pdf/exportReport';
+import { pdfDebug } from './lib/pdf/debug';
 import { ReportScopeFilter, ReportPrintOptions } from './lib/reportData';
 import DropdownMenu from './components/DropdownMenu';
 import { ItemManagerDropdown } from './components/DropdownMenu';
@@ -1187,6 +1188,7 @@ function AppContent() {
     const filename = `${title}_${(design.name || 'Report').replace(/[^a-z0-9-_ ]/gi, '')}.pdf`;
     setReportExportReady(false);
     setPdfExportStatus(null);
+    pdfDebug('export:queued', { filename, paper: setup.size, orientation: setup.orientation, scale: setup.scale });
     setReportExport({ design, daybreak: { sections, computedRows }, scopeFilter, printOptions, callSheetBlocks, setup, filename });
   };
 
@@ -1263,7 +1265,7 @@ function AppContent() {
       {showElementBreakdownDialog && <ElementBreakdownDialog selectedCategory={printDialogCategory} onPrint={(opts) => { setShowElementBreakdownDialog(false); setPrintDialogCategory(undefined); setElementBreakdownOptions(opts); }} onClose={() => { setShowElementBreakdownDialog(false); setPrintDialogCategory(undefined); }} />}
       {reportExport && version && activeCalendarVersion && (
         <div aria-hidden style={{ position: 'fixed', left: -100000, top: 0, width: 1400, pointerEvents: 'none' }}>
-          <ReportPrint project={project} version={version} calendarVersion={activeCalendarVersion} design={reportExport.design} daybreak={reportExport.daybreak} scopeFilter={reportExport.scopeFilter} printOptions={reportExport.printOptions} callSheetBlocks={reportExport.callSheetBlocks} onReady={() => setReportExportReady(true)} />
+          <ReportPrint project={project} version={version} calendarVersion={activeCalendarVersion} design={reportExport.design} daybreak={reportExport.daybreak} scopeFilter={reportExport.scopeFilter} printOptions={reportExport.printOptions} callSheetBlocks={reportExport.callSheetBlocks} onReady={() => { pdfDebug('export:ready'); setReportExportReady(true); }} />
         </div>
       )}
       {pdfExportStatus && (
