@@ -254,11 +254,11 @@ export default function ReportPageSetupModal({ open, design, locked = false, onC
         <section className="space-y-2">
           <div className="flex items-center gap-1.5 border-b border-[color:var(--ui-border)] pb-1.5">
             <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">Margins</h3>
-            <Tooltip content="Keep margins at 10 mm or more — most printers can’t reach the paper edge.">
+            <Tooltip content="10 mm+ keeps clear of most printer edges.">
               <button
                 type="button"
                 aria-label="Margin guidance"
-                className="text-[color:var(--ui-text-faint)] transition-colors hover:text-[color:var(--ui-text-muted)]"
+                className="cursor-help text-[color:var(--ui-text-faint)] transition-colors hover:text-[color:var(--ui-text-muted)]"
               >
                 <CircleHelp className="w-3.5 h-3.5" />
               </button>
@@ -269,7 +269,7 @@ export default function ReportPageSetupModal({ open, design, locked = false, onC
               {MARGIN_SIDES.map(({ key, label }) => (
                 <div key={key} className="flex items-center gap-2">
                   <span
-                    className={`${FIELD_LABEL} w-14 select-none text-right`}
+                    className={`${FIELD_LABEL} w-14 cursor-pointer select-none text-right`}
                     title="Double-click to reset"
                     onDoubleClick={() => resetMargin(key)}
                   >
