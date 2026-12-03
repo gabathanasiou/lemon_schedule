@@ -169,8 +169,12 @@ export function ribbonCellDisplayValue(
   const real = scene ? getFieldValue(cell.field, scene) : '';
   if (real) return { text: formatCellText(cell.prefix, real, cell.suffix), isValue: true };
   if (opts?.sample) {
+    // Sample data is a layout placeholder, never real project content. Mark
+    // it `isValue: false` so the designer renders it italic/50% — otherwise a
+    // fake cast ("1, 2, 4") looks exactly like a real value and the print
+    // (which correctly omits the real empty field) seems to be missing it.
     const sampleVal = getFieldValueFromSample(cell.field);
-    if (sampleVal) return { text: formatCellText(cell.prefix, sampleVal, cell.suffix), isValue: true };
+    if (sampleVal) return { text: formatCellText(cell.prefix, sampleVal, cell.suffix), isValue: false };
     const label = FIELD_MAP[cell.field]?.label || opts.customFieldLabels?.[cell.field] || '';
     if (label) return { text: label, isValue: false };
   }
