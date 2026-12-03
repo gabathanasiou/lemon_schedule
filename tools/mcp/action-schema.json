@@ -271,7 +271,7 @@
     },
     {
       "type": "ADD_REPORT_DESIGN",
-      "payload": "{ name: string; cloneFromId?: string; blocks?: ReportBlock[]; page?: 'portrait' | 'landscape'; id?: string; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean }"
+      "payload": "{ name: string; cloneFromId?: string; blocks?: ReportBlock[]; page?: 'portrait' | 'landscape'; pageSetup?: ReportPageSetup; id?: string; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean }"
     },
     {
       "type": "UPDATE_REPORT_DESIGN",
@@ -280,6 +280,10 @@
     {
       "type": "UPDATE_REPORT_PAGE",
       "payload": "{ id: string; page: 'portrait' | 'landscape' }"
+    },
+    {
+      "type": "UPDATE_REPORT_PAGE_SETUP",
+      "payload": "{ id: string; pageSetup: ReportPageSetup }"
     },
     {
       "type": "RENAME_REPORT_DESIGN",
@@ -1415,6 +1419,11 @@
           "type": "'portrait' | 'landscape'"
         },
         {
+          "name": "pageSetup",
+          "optional": true,
+          "type": "ReportPageSetup"
+        },
+        {
           "name": "blocks",
           "optional": false,
           "type": "ReportBlock[]"
@@ -2218,8 +2227,8 @@
     }
   },
   "consistency": {
-    "unionCount": 132,
-    "mirrorCount": 132,
+    "unionCount": 133,
+    "mirrorCount": 133,
     "missingInMirror": [],
     "extraInMirror": []
   }
