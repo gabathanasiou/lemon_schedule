@@ -48,7 +48,7 @@ import DelegatedTooltip from '../DelegatedTooltip';
 import CustomCellControls, { cellStructureOps } from './CustomCellControls';
 import { CustomCellSelection, useCustomTableCells } from './useCustomTableCells';
 import { RichTextEditorHandle, RICH_TEXT_STATE_IDLE, RichTextState } from './RichTextEditor';
-import { Printer, Download, Eye, EyeOff, ChevronDown, Check, ArrowRightLeft, PanelLeftClose, PanelLeftOpen, CalendarDays, Clock, FileCog } from 'lucide-react';
+import { Printer, Eye, EyeOff, ChevronDown, Check, ArrowRightLeft, PanelLeftClose, PanelLeftOpen, CalendarDays, Clock, FileCog } from 'lucide-react';
 import Button from '../Button';
 import { TB_BTN_ICON, ThemeScope } from '@gabriel/ui-kit';
 import { InspectorAction } from '../inspector';
@@ -108,12 +108,10 @@ interface ReportDesignerProps {
   /** `daySectionIndex` = the day picker's choice for a day-scoped design
    *  (roadmap 198) — the print dialog preselects it. */
   onPrint?: (design: ReportDesign, daySectionIndex?: number) => void;
-  /** One-tap client-side PDF export (item 160 follow-on); no dialog. */
-  onExportPdf?: (design: ReportDesign, daySectionIndex?: number) => void;
   zone?: ReportDesignerZone;
 }
 
-export default function ReportDesigner({ headerTarget, onPrint, onExportPdf, zone }: ReportDesignerProps) {
+export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDesignerProps) {
   const { state, dispatch, locked } = useProject();
   const dialog = useDialog();
   const project = state.present;
@@ -901,23 +899,10 @@ export default function ReportDesigner({ headerTarget, onPrint, onExportPdf, zon
         {preview ? 'Edit' : 'Preview'}
       </button>
       <button
-        onClick={() => {
-          if (!activeDesign || !onExportPdf) return;
-          flushPendingText();
-          onExportPdf(activeDesign, dayScoped && scopedDay != null ? scopedDay : undefined);
-        }}
-        disabled={!onExportPdf}
-        data-presence-anchor="toolbar:designer:export-pdf"
-        title="Build a PDF without the print dialog"
-        className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs bg-[var(--ui-text-strong)] text-[color:var(--ui-panel-bg)] font-medium hover:bg-[var(--ui-text)] disabled:opacity-30"
-      >
-        <Download className="w-3.5 h-3.5" /> Export PDF
-      </button>
-      <button
         onClick={() => activeDesign && onPrint?.(activeDesign, dayScoped && scopedDay != null ? scopedDay : undefined)}
         disabled={!onPrint}
         data-presence-anchor="toolbar:designer:print"
-        className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-item-hover-bg)] disabled:opacity-30"
+        className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs bg-[var(--ui-text-strong)] text-[color:var(--ui-panel-bg)] font-medium hover:bg-[var(--ui-text)] disabled:opacity-30"
       >
         <Printer className="w-3.5 h-3.5" /> Print
       </button>

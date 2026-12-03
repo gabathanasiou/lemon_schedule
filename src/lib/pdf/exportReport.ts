@@ -1,4 +1,4 @@
-import type { ReportBlock, ReportDesign } from '../../types';
+import type { ReportBlock, ReportDesign, ReportPageSetup } from '../../types';
 import { designPageSetup } from '../reportPage';
 import { renderPdf } from './engine';
 import { savePdf, type SavePdfResult } from './save';
@@ -34,9 +34,11 @@ export async function exportReportPdf(
   root: HTMLElement,
   design: ReportDesign,
   filename: string,
+  /** The print dialog's one-run orientation override, when present. */
+  setup: ReportPageSetup = designPageSetup(design),
 ): Promise<SavePdfResult> {
   assertPdfEngineSupported(design);
-  const html = serializeReportHtml(root, designPageSetup(design));
+  const html = serializeReportHtml(root, setup);
   const bytes = await renderPdf(html);
   return savePdf(bytes, filename);
 }

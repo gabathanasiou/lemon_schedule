@@ -93,8 +93,9 @@ import { useStatusBarTheme } from './lib/useStatusBarTheme';
 import { usePersistState } from './lib/persist';
 import { projectAccentNameOf } from './lib/projectTheme';
 import { useLaggingValue } from './lib/useLaggingValue';
-import { ReportBlock, ReportDesign } from './types';
+import { ReportBlock, ReportDesign, ReportPageSetup } from './types';
 import { dayScopeFilter } from './components/reports/DayReportPreview';
+import { designPageSetup } from './lib/reportPage';
 import { ReportDaybreakData } from './lib/reportData';
 import { prepareSunWeatherForDesign } from './lib/reportWeather';
 import OfflineStatus from './components/OfflineStatus';
@@ -753,12 +754,23 @@ function AppContent() {
   const [doodOptions, setDoodOptions] = useState<DoodOptions | null>(null);
   const [breakdownSheetOptions, setBreakdownSheetOptions] = useState<BreakdownSheetOptions | null>(null);
   const [elementBreakdownOptions, setElementBreakdownOptions] = useState<ElementBreakdownOptions | null>(null);
-  const [reportPrint, setReportPrint] = useState<{ design: ReportDesign; daybreak: ReportDaybreakData; scopeFilter?: ReportScopeFilter; printOptions?: ReportPrintOptions; callSheetBlocks?: ReportBlock[]; mode?: 'print' | 'pdf' } | null>(null);
+  const [reportPrint, setReportPrint] = useState<{ design: ReportDesign; daybreak: ReportDaybreakData; scopeFilter?: ReportScopeFilter; printOptions?: ReportPrintOptions; callSheetBlocks?: ReportBlock[] } | null>(null);
   // ReportPrint measures content and paginates in a layout effect; it signals
   // readiness so window.print() never fires against un-paginated content
   // (slow iPads/iPhone).
   const [reportPrintReady, setReportPrintReady] = useState(false);
-  // Client-side PDF export progress/fallback notice (report print view only).
+  // Client-side PDF export: rendered off-screen, never in the app's visible
+  // print view. The status toast stays in the current screen.
+  const [reportExport, setReportExport] = useState<{
+    design: ReportDesign;
+    daybreak: ReportDaybreakData;
+    scopeFilter?: ReportScopeFilter;
+    printOptions?: ReportPrintOptions;
+    callSheetBlocks?: ReportBlock[];
+    setup: ReportPageSetup;
+    filename: string;
+  } | null>(null);
+  const [reportExportReady, setReportExportReady] = useState(false);
   const [pdfExportStatus, setPdfExportStatus] = useState<'building' | 'unsupported' | 'failed' | null>(null);
   // Reports-designer Print hand-off. `daySectionIndex` rides along for a
   // day-scoped design so the dialog preselects the designer's picked day
@@ -975,40 +987,37 @@ function AppContent() {
     const title = (project.title || 'Report').replace(/[<>:"/\\|?*]/g, '');
     const fileName = `${title}_${(reportPrint.design.name || 'Report').replace(/[^a-z0-9-_ ]/gi, '')}`;
     const oldTitle = document.title;
-
-    if (reportPrint.mode === 'pdf') {
-      let cancelled = false;
-      setPdfExportStatus('building');
-      (async () => {
-        try {
-          const root = document.querySelector<HTMLElement>('.report-root');
-          if (!root) throw new Error('Report view is not ready');
-          await exportReportPdf(root, reportPrint.design, `${fileName}.pdf`);
-          if (!cancelled) {
-            setReportPrint(null);
-            setPdfExportStatus(null);
-          }
-        } catch (error) {
-          if (cancelled) return;
-          setPdfExportStatus(error instanceof UnsupportedReportContentError ? 'unsupported' : 'failed');
-          // Fall back to the print dialog on the same button. The mode flip
-          // re-runs this effect on the print branch below.
-          setReportPrint(prev => prev ? { ...prev, mode: 'print' } : prev);
-        }
-      })();
-      return () => { cancelled = true; };
-    }
-
     document.title = fileName;
     const onAfterPrint = () => {
       document.title = oldTitle;
       setReportPrint(null);
-      setPdfExportStatus(null);
     };
     window.addEventListener('afterprint', onAfterPrint);
     setTimeout(() => window.print(), 50);
     return () => window.removeEventListener('afterprint', onAfterPrint);
   }, [reportPrint, reportPrintReady, project.title]);
+
+  useEffect(() => {
+    if (!reportExport || !reportExportReady) return;
+    let cancelled = false;
+    setPdfExportStatus('building');
+    (async () => {
+      try {
+        const root = document.querySelector<HTMLElement>('.report-root');
+        if (!root) throw new Error('Report view is not ready');
+        await exportReportPdf(root, reportExport.design, reportExport.filename, reportExport.setup);
+        if (!cancelled) {
+          setReportExport(null);
+          setPdfExportStatus(null);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        setPdfExportStatus(error instanceof UnsupportedReportContentError ? 'unsupported' : 'failed');
+        setReportExport(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [reportExport, reportExportReady]);
 
   useEffect(() => {
     if (!doodOptions) return;
@@ -1105,18 +1114,6 @@ function AppContent() {
     return (
       <div>
         <ReportPrint project={project} version={version} calendarVersion={activeCalendarVersion!} design={reportPrint.design} daybreak={reportPrint.daybreak} scopeFilter={reportPrint.scopeFilter} printOptions={reportPrint.printOptions} callSheetBlocks={reportPrint.callSheetBlocks} onReady={() => setReportPrintReady(true)} />
-        {reportPrint.mode === 'pdf' && pdfExportStatus && (
-          <div className="fixed bottom-6 right-6 z-[60] print:hidden flex items-center gap-2.5 rounded-lg bg-zinc-900 px-4 py-3 text-xs text-white shadow-2xl">
-            {pdfExportStatus === 'building' && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>
-              {pdfExportStatus === 'building'
-                ? 'Building PDF…'
-                : pdfExportStatus === 'unsupported'
-                  ? 'This report uses maps or images the PDF engine cannot export — opening Print instead.'
-                  : 'PDF engine unavailable — opening Print instead.'}
-            </span>
-          </div>
-        )}
       </div>
     );
   }
@@ -1154,28 +1151,34 @@ function AppContent() {
   // print state is set (window.print() fires 200ms later) so {{weather}} /
   // {{sunrise}} / {{sunset}} never print empty. Best-effort — a network miss
   // just leaves the fields as "—".
-  const handleReportPrint = async (design: ReportDesign, scopeFilter?: ReportScopeFilter, printOptions?: ReportPrintOptions, callSheetBlocks?: ReportBlock[], mode: 'print' | 'pdf' = 'print') => {
+  const handleReportPrint = async (design: ReportDesign, scopeFilter?: ReportScopeFilter, printOptions?: ReportPrintOptions, callSheetBlocks?: ReportBlock[]) => {
     if (version && activeCalendarVersion) {
       try {
         await prepareSunWeatherForDesign(project, version, activeCalendarVersion, { sections, computedRows }, design);
       } catch { /* best-effort */ }
     }
     setReportPrintReady(false);
-    setPdfExportStatus(null);
-    setReportPrint({ design, daybreak: { sections, computedRows }, scopeFilter, printOptions, callSheetBlocks, mode });
+    setReportPrint({ design, daybreak: { sections, computedRows }, scopeFilter, printOptions, callSheetBlocks });
   };
 
-  /** One-tap Export PDF: the same report print hand-off, without the dialog. */
-  const handleReportExportPdf = (design: ReportDesign, daySectionIndex?: number) => {
-    void handleReportPrint(
-      design,
-      daySectionIndex != null ? dayScopeFilter(daySectionIndex) : undefined,
-      undefined,
-      undefined,
-      'pdf',
-    );
+  /** The print dialog's Export PDF: same scope/options, rendered off-screen. */
+  const handleReportExportPdf = async (design: ReportDesign, scopeFilter?: ReportScopeFilter, printOptions?: ReportPrintOptions, callSheetBlocks?: ReportBlock[]) => {
+    if (!version || !activeCalendarVersion) return;
+    try {
+      await prepareSunWeatherForDesign(project, version, activeCalendarVersion, { sections, computedRows }, design);
+    } catch { /* best-effort */ }
+    // The dialog's one-run orientation override travels with the export; paper,
+    // margins and scale always come from the design.
+    const setup = printOptions?.page
+      ? { ...designPageSetup(design), orientation: printOptions.page }
+      : designPageSetup(design);
+    const title = (project.title || 'Report').replace(/[<>:"/\\|?*]/g, '');
+    const filename = `${title}_${(design.name || 'Report').replace(/[^a-z0-9-_ ]/gi, '')}.pdf`;
+    setReportExportReady(false);
+    setPdfExportStatus(null);
+    setReportExport({ design, daybreak: { sections, computedRows }, scopeFilter, printOptions, callSheetBlocks, setup, filename });
   };
-  
+
   const handleExportCSV = () => {
     exportBreakdownCSV(project);
   };
@@ -1247,6 +1250,23 @@ function AppContent() {
       {showDoodDialog && <DoodDialog selectedCategory={printDialogCategory} onPrint={(opts) => { setShowDoodDialog(false); setPrintDialogCategory(undefined); setDoodOptions(opts); }} onClose={() => { setShowDoodDialog(false); setPrintDialogCategory(undefined); }} />}
       {showBreakdownSheetDialog && <BreakdownSheetDialog onPrint={(opts) => { setShowBreakdownSheetDialog(false); setBreakdownSheetOptions(opts); }} onClose={() => setShowBreakdownSheetDialog(false)} />}
       {showElementBreakdownDialog && <ElementBreakdownDialog selectedCategory={printDialogCategory} onPrint={(opts) => { setShowElementBreakdownDialog(false); setPrintDialogCategory(undefined); setElementBreakdownOptions(opts); }} onClose={() => { setShowElementBreakdownDialog(false); setPrintDialogCategory(undefined); }} />}
+      {reportExport && version && activeCalendarVersion && (
+        <div aria-hidden style={{ position: 'fixed', left: -100000, top: 0, width: 1400, pointerEvents: 'none' }}>
+          <ReportPrint project={project} version={version} calendarVersion={activeCalendarVersion} design={reportExport.design} daybreak={reportExport.daybreak} scopeFilter={reportExport.scopeFilter} printOptions={reportExport.printOptions} callSheetBlocks={reportExport.callSheetBlocks} onReady={() => setReportExportReady(true)} />
+        </div>
+      )}
+      {pdfExportStatus && (
+        <div className="fixed bottom-6 right-6 z-[60] print:hidden flex items-center gap-2.5 rounded-lg bg-zinc-900 px-4 py-3 text-xs text-white shadow-2xl">
+          {pdfExportStatus === 'building' && <Loader2 className="w-4 h-4 animate-spin" />}
+          <span>
+            {pdfExportStatus === 'building'
+              ? 'Building PDF…'
+              : pdfExportStatus === 'unsupported'
+                ? 'This report cannot be exported as PDF — use Print.'
+                : 'PDF export failed — use Print.'}
+          </span>
+        </div>
+      )}
       {customReportPrint && (
         <ReportPrintDialog
           design={customReportPrint.design}
@@ -1254,6 +1274,10 @@ function AppContent() {
           onPrint={(scopes, printOptions, budget) => {
             setCustomReportPrint(null);
             handleReportPrint(customReportPrint.design, { scopes, budget }, printOptions);
+          }}
+          onExportPdf={(scopes, printOptions, budget) => {
+            setCustomReportPrint(null);
+            handleReportExportPdf(customReportPrint.design, { scopes, budget }, printOptions);
           }}
           onClose={() => setCustomReportPrint(null)}
         />
@@ -1337,7 +1361,7 @@ function AppContent() {
       )}
       {poppedOutTabs.has('design') && popoutWindowsRef.current.get('design') && (
         <PopoutFrame title={`${project.title || 'Untitled'} - Design`} win={popoutWindowsRef.current.get('design')!} onClose={() => closePopout('design')} tabName="Design" projectTitle={project.title} onProjectTitleChange={v => renameProject(currentProjectId!, v, projectList.find(p => p.id === currentProjectId)?.driveFileId)} bg="bg-[var(--ui-modal-header-base)]">
-          <DesignTab subTab={designSubTab} onSubTabChange={setDesignSubTab} onReportPrint={(design, daySectionIndex) => setCustomReportPrint({ design, daySectionIndex })} onReportExportPdf={handleReportExportPdf} poppedOutSubTabs={poppedOutSubTabs.design || new Set()} onToggleSubPopout={(id) => toggleSubPopout('design', id)} onCloseSubPopout={(id) => closeSubPopout('design', id)} />
+          <DesignTab subTab={designSubTab} onSubTabChange={setDesignSubTab} onReportPrint={(design, daySectionIndex) => setCustomReportPrint({ design, daySectionIndex })} poppedOutSubTabs={poppedOutSubTabs.design || new Set()} onToggleSubPopout={(id) => toggleSubPopout('design', id)} onCloseSubPopout={(id) => closeSubPopout('design', id)} />
         </PopoutFrame>
       )}
       {poppedOutTabs.has('rules') && popoutWindowsRef.current.get('rules') && (
@@ -1394,7 +1418,7 @@ function AppContent() {
       )}
       {poppedOutSubTabs.design?.has('designer') && popoutSubWindowsRef.current.get('sub_design_designer') && (
         <SubTabPopoutFrame title={`${project.title || 'Untitled'} - Reports Designer`} win={popoutSubWindowsRef.current.get('sub_design_designer')!} onClose={() => closeSubPopout('design', 'designer')} tabName="Design" subTabId="designer" tabLabel="Reports Designer" projectTitle={project.title} onProjectTitleChange={v => renameProject(currentProjectId!, v, projectList.find(p => p.id === currentProjectId)?.driveFileId)} headerTarget={subHeaderTargets['sub_design_designer']} setHeaderTarget={el => setSubHeaderTargets(prev => ({ ...prev, sub_design_designer: el }))} theme="dark" bg="bg-[var(--ui-modal-header-base)]">
-          <ReportDesigner headerTarget={subHeaderTargets['sub_design_designer']} onPrint={(design, daySectionIndex) => setCustomReportPrint({ design, daySectionIndex })} onExportPdf={handleReportExportPdf} />
+          <ReportDesigner headerTarget={subHeaderTargets['sub_design_designer']} onPrint={(design, daySectionIndex) => setCustomReportPrint({ design, daySectionIndex })} />
         </SubTabPopoutFrame>
       )}
       {poppedOutSubTabs.reports?.has('doods') && popoutSubWindowsRef.current.get('sub_reports_doods') && (
@@ -1491,7 +1515,7 @@ function AppContent() {
         {poppedOutTabs.has(view.tab) ? (
           <PopoutPlaceholder title={tabLabels[view.tab]} onBringBack={() => closePopout(view.tab)} />
         ) : (
-          view.tab === 'breakdown' ? <BreakdownTab phone={phonePortrait} subTab={view.br} onSubTabChange={goBrSubTab} savedCat={brCategory} onCategoryChange={setBrCategory} savedSheetIdx={brSheetIdx} onSheetIdxChange={setBrSheetIdx} onOpenSheet={handleOpenSheet} onOpenSchedule={handleOpenScheduleAtScene} onOpenSheetInPopout={handleOpenSheetInPopout} onOpenScheduleInPopout={handleOpenScheduleInPopout} poppedOutSubTabs={poppedOutSubTabs.breakdown || new Set()} onToggleSubPopout={(id) => toggleSubPopout('breakdown', id)} onCloseSubPopout={(id) => closeSubPopout('breakdown', id)} onUpdateScript={() => updateScriptFileRef.current?.click()} onCutScene={handleCutScene} /> : view.tab === 'schedule' ? <ScheduleTab phone={phonePortrait} onOpenScene={handleOpenScene} onOpenSceneInPopout={handleOpenSceneInPopout} onOpenDayManager={handleOpenDayManager} onPrint={() => setShowPrintDialog(true)} targetSceneId={scheduleTargetScene} onSceneTargetSeen={handleClearScheduleTarget} savedScrollTop={scheduleScrollTop} onScrollChange={setScheduleScrollTop} /> :           view.tab === 'calendar' ? <CalendarTab onOpenScene={handleOpenScene} onOpenSceneInPopout={handleOpenSceneInPopout} onOpenDayManager={handleOpenDayManager} subTab={view.calendar} onSubTabChange={goCalSubTab} poppedOutSubTabs={poppedOutSubTabs.calendar || new Set()} onToggleSubPopout={(id) => toggleSubPopout('calendar', id)} onCloseSubPopout={(id) => closeSubPopout('calendar', id)} /> :           view.tab === 'design' ? <DesignTab subTab={view.design} onSubTabChange={goDesignSubTab} onReportPrint={(design, daySectionIndex) => setCustomReportPrint({ design, daySectionIndex })} onReportExportPdf={handleReportExportPdf} poppedOutSubTabs={poppedOutSubTabs.design || new Set()} onToggleSubPopout={(id) => toggleSubPopout('design', id)} onCloseSubPopout={(id) => closeSubPopout('design', id)} /> :           view.tab === 'budget' ? <BudgetTab subTab={view.budget} onSubTabChange={goBudgetSubTab} onPrintDesign={(design) => setCustomReportPrint({ design })} /> :           view.tab === 'reports' ? <ReportsTab subTab={view.reports} onSubTabChange={goReportsSubTab} selectedCategory={reportsCategory} onCategoryChange={setReportsCategory} onPrint={() => { setPrintDialogCategory(reportsCategory); if (view.reports === 'doods') setShowDoodDialog(true); else setShowElementBreakdownDialog(true); }} poppedOutSubTabs={poppedOutSubTabs.reports || new Set()} onToggleSubPopout={(id) => toggleSubPopout('reports', id)} onCloseSubPopout={(id) => closeSubPopout('reports', id)} /> :           view.tab === 'production' ? <ProductionTab subTab={view.production} onSubTabChange={goProdSubTab} views={mountedProdViews} onViewChange={goProdView} dayTab={dayManagerTab} onDayTabChange={(tab) => go({ tab: 'production', sub: 'days', mode: 'manager', dayTab: tab })} poppedOutSubTabs={poppedOutSubTabs.production || new Set()} onToggleSubPopout={(id) => toggleSubPopout('production', id)} onCloseSubPopout={(id) => closeSubPopout('production', id)} crewRoleTarget={prodCrewRole} onCrewRoleTargetChange={setProdCrewRole} locationTypeTarget={prodLocationType} onLocationTypeTargetChange={setProdLocationType} dayTarget={dayManagerTarget} onDayTargetSeen={() => setDayManagerTarget(null)} onOpenScene={handleOpenScene} onPrintCallSheet={(day, design, zoneBlocks) => handleReportPrint(design, dayScopeFilter(day.sectionIndex), undefined, zoneBlocks)} onPopOutDay={handlePopOutDay} onOpenBudget={() => go({ tab: 'budget', sub: 'budget' })} /> : <RulesTab />
+          view.tab === 'breakdown' ? <BreakdownTab phone={phonePortrait} subTab={view.br} onSubTabChange={goBrSubTab} savedCat={brCategory} onCategoryChange={setBrCategory} savedSheetIdx={brSheetIdx} onSheetIdxChange={setBrSheetIdx} onOpenSheet={handleOpenSheet} onOpenSchedule={handleOpenScheduleAtScene} onOpenSheetInPopout={handleOpenSheetInPopout} onOpenScheduleInPopout={handleOpenScheduleInPopout} poppedOutSubTabs={poppedOutSubTabs.breakdown || new Set()} onToggleSubPopout={(id) => toggleSubPopout('breakdown', id)} onCloseSubPopout={(id) => closeSubPopout('breakdown', id)} onUpdateScript={() => updateScriptFileRef.current?.click()} onCutScene={handleCutScene} /> : view.tab === 'schedule' ? <ScheduleTab phone={phonePortrait} onOpenScene={handleOpenScene} onOpenSceneInPopout={handleOpenSceneInPopout} onOpenDayManager={handleOpenDayManager} onPrint={() => setShowPrintDialog(true)} targetSceneId={scheduleTargetScene} onSceneTargetSeen={handleClearScheduleTarget} savedScrollTop={scheduleScrollTop} onScrollChange={setScheduleScrollTop} /> :           view.tab === 'calendar' ? <CalendarTab onOpenScene={handleOpenScene} onOpenSceneInPopout={handleOpenSceneInPopout} onOpenDayManager={handleOpenDayManager} subTab={view.calendar} onSubTabChange={goCalSubTab} poppedOutSubTabs={poppedOutSubTabs.calendar || new Set()} onToggleSubPopout={(id) => toggleSubPopout('calendar', id)} onCloseSubPopout={(id) => closeSubPopout('calendar', id)} /> :           view.tab === 'design' ? <DesignTab subTab={view.design} onSubTabChange={goDesignSubTab} onReportPrint={(design, daySectionIndex) => setCustomReportPrint({ design, daySectionIndex })} poppedOutSubTabs={poppedOutSubTabs.design || new Set()} onToggleSubPopout={(id) => toggleSubPopout('design', id)} onCloseSubPopout={(id) => closeSubPopout('design', id)} /> :           view.tab === 'budget' ? <BudgetTab subTab={view.budget} onSubTabChange={goBudgetSubTab} onPrintDesign={(design) => setCustomReportPrint({ design })} /> :           view.tab === 'reports' ? <ReportsTab subTab={view.reports} onSubTabChange={goReportsSubTab} selectedCategory={reportsCategory} onCategoryChange={setReportsCategory} onPrint={() => { setPrintDialogCategory(reportsCategory); if (view.reports === 'doods') setShowDoodDialog(true); else setShowElementBreakdownDialog(true); }} poppedOutSubTabs={poppedOutSubTabs.reports || new Set()} onToggleSubPopout={(id) => toggleSubPopout('reports', id)} onCloseSubPopout={(id) => closeSubPopout('reports', id)} /> :           view.tab === 'production' ? <ProductionTab subTab={view.production} onSubTabChange={goProdSubTab} views={mountedProdViews} onViewChange={goProdView} dayTab={dayManagerTab} onDayTabChange={(tab) => go({ tab: 'production', sub: 'days', mode: 'manager', dayTab: tab })} poppedOutSubTabs={poppedOutSubTabs.production || new Set()} onToggleSubPopout={(id) => toggleSubPopout('production', id)} onCloseSubPopout={(id) => closeSubPopout('production', id)} crewRoleTarget={prodCrewRole} onCrewRoleTargetChange={setProdCrewRole} locationTypeTarget={prodLocationType} onLocationTypeTargetChange={setProdLocationType} dayTarget={dayManagerTarget} onDayTargetSeen={() => setDayManagerTarget(null)} onOpenScene={handleOpenScene} onPrintCallSheet={(day, design, zoneBlocks) => handleReportPrint(design, dayScopeFilter(day.sectionIndex), undefined, zoneBlocks)} onPopOutDay={handlePopOutDay} onOpenBudget={() => go({ tab: 'budget', sub: 'budget' })} /> : <RulesTab />
         )}
       </main>
 

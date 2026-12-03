@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Printer, ChevronDown, Check } from 'lucide-react';
+import { Printer, Download, ChevronDown, Check } from 'lucide-react';
 import { ReportBlock, ReportCollection, ReportDesign, RibbonDesign, BudgetGroupKind } from '../../types';
 import { ReportScope, reportItemKey, reportItemLabel, resolveCollectionItems, RibbonPrintOptions, ReportPrintOptions } from '../../lib/reportData';
 import type { BudgetFilter } from '../../lib/budget/calc';
@@ -59,10 +59,12 @@ interface ReportPrintDialogProps {
    *  (the user can re-check others). */
   initialDaySectionIndex?: number;
   onPrint: (scopes: ReportScope[], printOptions: ReportPrintOptions, budget?: BudgetFilter) => void;
+  /** One-tap PDF download using the same scope/options as Print. */
+  onExportPdf?: (scopes: ReportScope[], printOptions: ReportPrintOptions, budget?: BudgetFilter) => void;
   onClose: () => void;
 }
 
-const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDaySectionIndex, onPrint, onClose }) => {
+const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDaySectionIndex, onPrint, onExportPdf, onClose }) => {
   const ctx = useReportCtx();
   const [currentCellBorders] = useCellBorders();
 
@@ -269,7 +271,8 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
     if (pageKey) { try { localStorage.removeItem(pageKey); } catch { /* ignore */ } }
   };
 
-  const doPrint = () => {
+  // The Print and Export PDF actions share exactly this scope/settings recipe.
+  const outputSettings = () => {
     // Only pass lists that actually narrow: all categories/accounts = no
     // restriction; all groups = no group restriction (ungrouped lines stay in).
     const budgetFilter: BudgetFilter | undefined = hasBudgetContent
@@ -279,14 +282,24 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
         groups: budgetGroups.length === 0 || budgetSel.groups.length === budgetGroups.length ? undefined : budgetSel.groups,
       }
       : undefined;
-    onPrint(
-      resolved.map(r => ({ collection: r.scope.collection, category: r.scope.category, include: include[r.block.id] ?? [] })),
-      {
+    return {
+      scopes: resolved.map(r => ({ collection: r.scope.collection, category: r.scope.category, include: include[r.block.id] ?? [] })),
+      printOptions: {
         ribbonOverrides,
         page: page === 'inherit' ? undefined : page,
-      },
+      } as ReportPrintOptions,
       budgetFilter,
-    );
+    };
+  };
+
+  const doPrint = () => {
+    const { scopes, printOptions, budgetFilter } = outputSettings();
+    onPrint(scopes, printOptions, budgetFilter);
+  };
+
+  const doExport = () => {
+    const { scopes, printOptions, budgetFilter } = outputSettings();
+    onExportPdf?.(scopes, printOptions, budgetFilter);
   };
 
   const ribbonDesigns = project?.ribbonDesigns || [];
@@ -296,10 +309,23 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
       footer={
         <ModalFooter>
           <ModalFooterButton variant="ghost" onClick={onClose}>Cancel</ModalFooterButton>
-          <ModalFooterButton onClick={doPrint}>
-            <Printer className="w-3.5 h-3.5" />
-            Print / Save PDF
-          </ModalFooterButton>
+          {onExportPdf ? (
+            <>
+              <ModalFooterButton variant="ghost" onClick={doPrint}>
+                <Printer className="w-3.5 h-3.5" />
+                Print…
+              </ModalFooterButton>
+              <ModalFooterButton onClick={doExport}>
+                <Download className="w-3.5 h-3.5" />
+                Export PDF
+              </ModalFooterButton>
+            </>
+          ) : (
+            <ModalFooterButton onClick={doPrint}>
+              <Printer className="w-3.5 h-3.5" />
+              Print / Save PDF
+            </ModalFooterButton>
+          )}
         </ModalFooter>
       }
     >
