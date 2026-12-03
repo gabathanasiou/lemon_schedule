@@ -43,7 +43,10 @@ const ReportScaledContent: React.FC<{
         // pin the outer wrapper to the content box and clip so the oversized
         // layout box never creates a scrollbar or spills into the margins.
         width: geometry.contentWidth,
-        overflow: 'hidden',
+        // Editor surfaces (designer / Call Sheet) draw a 1px outline exactly
+        // on the content edge; clipping here shaved it off. Fixed pages
+        // (preview/print) keep the hard content-box clip.
+        overflow: auto ? 'visible' : 'hidden',
         ...(logicalHeight > 0 ? { height: logicalHeight * geometry.scale } : {}),
       }}
     >
