@@ -3,15 +3,16 @@ import { ReportBlock, ReportDesign } from '../../types';
 import { ReportCtx, ReportScopeFilter } from '../../lib/reportData';
 import { ReportFieldDef } from '../../lib/reportFields';
 import { ReportChunkPage } from './ReportBlockView';
-import { REPORT_PAGE_METRICS, REPORT_PAGE_PADDING } from './reportStyle';
+import { designPageSetup, pageGeometry, reportPageStyle } from '../../lib/reportPage';
 import { paginateBlocks } from '../../lib/reportPagination';
 import { useReportPaginator, ReportMeasureContainer } from './useReportPaginator';
+import ReportScaledContent from './ReportScaledContent';
 import { X } from 'lucide-react';
 
 // Paginated preview — pages mirror print pagination exactly (same measured
-// chunks). A card's content box is the canonical page: contentWidth wide and
-// contentHeight tall, with the same 14mm/12mm padding the print stylesheet
-// applies via @page margins.
+// chunks). The card is the design's paper with its margins; content lays out at
+// the LOGICAL box and the shared scale wrapper maps it to the physical content
+// box (item 160).
 
 interface ReportPreviewProps {
   design: ReportDesign;
@@ -28,7 +29,8 @@ interface ReportPreviewProps {
 
 const ReportPreview: React.FC<ReportPreviewProps> = ({ design, ctx, fieldMap, scopeFilter, onExit, embedded = false, callSheetBlocks }) => {
   const pages = React.useMemo(() => paginateBlocks(design.blocks || []), [design.blocks]);
-  const metrics = REPORT_PAGE_METRICS[design.page];
+  const setup = designPageSetup(design);
+  const geometry = pageGeometry(setup);
   const measureRef = React.useRef<HTMLDivElement>(null);
   const { chunks, measured } = useReportPaginator({
     measureRef,
@@ -37,7 +39,7 @@ const ReportPreview: React.FC<ReportPreviewProps> = ({ design, ctx, fieldMap, sc
     footerBlocks: design.footer,
     headerSkipFirst: design.headerSkipFirst,
     footerSkipFirst: design.footerSkipFirst,
-    page: design.page,
+    setup,
     ctx,
     fieldMap,
     scopeFilter,
@@ -64,23 +66,30 @@ const ReportPreview: React.FC<ReportPreviewProps> = ({ design, ctx, fieldMap, sc
               <div
                 key={pi}
                 className={`report-page mx-auto bg-white relative ${embedded ? 'shadow-md border border-zinc-200' : 'shadow-2xl'}`}
-                style={{ width: metrics.width, height: metrics.contentHeight + REPORT_PAGE_PADDING.v * 2, padding: `${REPORT_PAGE_PADDING.v}px ${REPORT_PAGE_PADDING.h}px`, display: 'flex', flexDirection: 'column' }}
+                style={{
+                  ...reportPageStyle(setup),
+                  height: geometry.contentHeight + geometry.margins.top + geometry.margins.bottom,
+                  display: 'flex',
+                  flexDirection: 'column',
+                }}
               >
                 {pi > 0 && (
                   <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-[color:var(--ui-text-muted)]">Page {pi + 1}</span>
                 )}
-                <ReportChunkPage
-                  chunk={chunk}
-                  ctx={ctx}
-                  fieldMap={fieldMap}
-                  scopeFilter={scopeFilter}
-                  pageIndex={pi}
-                  pageCount={chunks.length}
-                  headerBlocks={design.header}
-                  footerBlocks={design.footer}
-                  previewLimit
-                  callSheetBlocks={callSheetBlocks}
-                />
+                <ReportScaledContent setup={setup} fixedHeight={geometry.budgetHeight}>
+                  <ReportChunkPage
+                    chunk={chunk}
+                    ctx={ctx}
+                    fieldMap={fieldMap}
+                    scopeFilter={scopeFilter}
+                    pageIndex={pi}
+                    pageCount={chunks.length}
+                    headerBlocks={design.header}
+                    footerBlocks={design.footer}
+                    previewLimit
+                    callSheetBlocks={callSheetBlocks}
+                  />
+                </ReportScaledContent>
               </div>
             ))
           : (
@@ -90,7 +99,7 @@ const ReportPreview: React.FC<ReportPreviewProps> = ({ design, ctx, fieldMap, sc
             </div>
           )}
       </div>
-      {!measured && <ReportMeasureContainer ref={measureRef} pages={pages} headerBlocks={design.header} footerBlocks={design.footer} headerSkipFirst={design.headerSkipFirst} footerSkipFirst={design.footerSkipFirst} page={design.page} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} previewLimit callSheetBlocks={callSheetBlocks} />}
+      {!measured && <ReportMeasureContainer ref={measureRef} pages={pages} headerBlocks={design.header} footerBlocks={design.footer} headerSkipFirst={design.headerSkipFirst} footerSkipFirst={design.footerSkipFirst} setup={setup} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} previewLimit callSheetBlocks={callSheetBlocks} />}
     </div>
   );
 };

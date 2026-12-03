@@ -8,6 +8,7 @@ import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
 import { useReportCtx } from '../../lib/useReportCtx';
 import { COLLECTION_LABELS, collectRibbonBlocks, collectBudgetBlocks, isBudgetPrintCollection } from '../../lib/reportBlocks';
+import { designPageSetup, PAPER_SIZES } from '../../lib/reportPage';
 import { useCellBorders, CellBorders } from '../../lib/persist';
 import Modal, { ModalFooter } from '../Modal';
 import ModalFooterButton from '../ModalFooterButton';
@@ -21,9 +22,10 @@ import { RibbonDummyPreview } from './ReportRibbonView';
 // always print ALL their items — no controls.
 // Every ribbon block in the design (top-level or nested inside a repeat) gets
 // its own option panel (design, cell borders, visibility toggles) plus a live
-// dummy preview; a page-size override applies to the whole run. Ribbon options
-// always START from the block's own properties; only the page-size override
-// persists per project.
+// dummy preview; an ORIENTATION override applies to the whole run (item 160:
+// paper/margins/scale always come from the design). Ribbon options always START
+// from the block's own properties; only the orientation override persists per
+// project.
 
 const TOP_LEVEL_COLLECTIONS: ReportCollection[] = [
   'scenes', 'days', 'cast', 'elements', 'categories', 'crew', 'locations', 'locationTypes',
@@ -65,6 +67,13 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
   const [currentCellBorders] = useCellBorders();
 
   const project = ctx?.project;
+  const setup = designPageSetup(design);
+  const marginSummary = (() => {
+    const { top, right, bottom, left } = setup.margins;
+    if (top === right && top === bottom && top === left) return `${top} mm margins`;
+    if (top === bottom && left === right) return `${top}/${left} mm margins`;
+    return `${top}/${right}/${bottom}/${left} mm margins`;
+  })();
   const ribbonBlocks = useMemo(() => collectRibbonBlocks([
     ...(design.blocks || []),
     ...(design.header || []),
@@ -297,7 +306,7 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
       <div className="px-6 py-4 space-y-4">
         <div className="flex items-center border-b border-[color:var(--ui-border)] pb-1.5">
           <div className="flex items-center gap-2 flex-1">
-            <span className="text-[10px] font-semibold text-[color:var(--ui-text-faint)] uppercase tracking-wider">Page Size</span>
+            <span className="text-[10px] font-semibold text-[color:var(--ui-text-faint)] uppercase tracking-wider">Orientation</span>
             <DropdownMenu
               open={pageOpen}
               onOpenChange={setPageOpen}
@@ -323,6 +332,9 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
               ))}
             </DropdownMenu>
           </div>
+          <span className="text-[10px] text-[color:var(--ui-text-faint)] tabular-nums">
+            {PAPER_SIZES[setup.size].label} · {marginSummary} · {setup.scale}%
+          </span>
         </div>
 
         {hasBudgetContent && (

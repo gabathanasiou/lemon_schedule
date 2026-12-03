@@ -1,9 +1,10 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { ReportBlock } from '../../types';
+import { ReportBlock, ReportPageSetup } from '../../types';
 import { ReportCtx, ReportScopeFilter, RibbonPrintOptions, scopedDayItem } from '../../lib/reportData';
 import { ReportFieldDef } from '../../lib/reportFields';
 import { BodyChunk, FragmentPartUnit, PageChunk, splittableKind } from '../../lib/reportPagination';
-import { REPORT_PAGE_METRICS, blockGapMargin } from './reportStyle';
+import { pageGeometry } from '../../lib/reportPage';
+import { blockGapMargin } from './reportStyle';
 import { ReportBlockView } from './ReportBlockView';
 
 // Measured pagination for reports. The structural pages from paginateBlocks
@@ -39,7 +40,9 @@ interface PaginatorParams {
   footerBlocks?: ReportBlock[];
   headerSkipFirst?: boolean;
   footerSkipFirst?: boolean;
-  page: 'portrait' | 'landscape';
+  /** Page geometry (item 160) — the paginator measures at the LOGICAL width
+   *  and budgets the LOGICAL height (`content / scale`). */
+  setup: ReportPageSetup;
   ctx: ReportCtx;
   fieldMap: Record<string, ReportFieldDef>;
   scopeFilter?: ReportScopeFilter;
@@ -643,7 +646,7 @@ export const ReportMeasureContainer = React.forwardRef<HTMLDivElement, {
   footerBlocks?: ReportBlock[];
   headerSkipFirst?: boolean;
   footerSkipFirst?: boolean;
-  page: 'portrait' | 'landscape';
+  setup: ReportPageSetup;
   ctx: ReportCtx;
   fieldMap: Record<string, ReportFieldDef>;
   scopeFilter?: ReportScopeFilter;
@@ -651,15 +654,15 @@ export const ReportMeasureContainer = React.forwardRef<HTMLDivElement, {
   previewLimit?: boolean;
   callSheetBlocks?: ReportBlock[];
 }>((props, ref) => {
-  const { pages, headerBlocks, footerBlocks, headerSkipFirst, footerSkipFirst, page, ctx, fieldMap, scopeFilter, ribbonOverrides, previewLimit, callSheetBlocks } = props;
-  const metrics = REPORT_PAGE_METRICS[page];
+  const { pages, headerBlocks, footerBlocks, headerSkipFirst, footerSkipFirst, setup, ctx, fieldMap, scopeFilter, ribbonOverrides, previewLimit, callSheetBlocks } = props;
+  const geometry = pageGeometry(setup);
   // Mirror ReportChunkPage exactly (measurement must match the render):
   // a call-sheet page resolves against its single scoped day (roadmap 380).
   // ITEM only — ancestors would scene-scope a `days` repeat (empty-day drop).
   const zoneItem = callSheetBlocks ? scopedDayItem(ctx, scopeFilter) : undefined;
   const zoneProps = zoneItem ? { item: zoneItem, parentCollection: 'days' as const } : {};
   return (
-    <div ref={ref} aria-hidden data-rm-container="true" style={{ position: 'absolute', left: -99999, top: 0, width: metrics.contentWidth, visibility: 'hidden', pointerEvents: 'none' }}>
+    <div ref={ref} aria-hidden data-rm-container="true" style={{ position: 'absolute', left: -99999, top: 0, width: geometry.budgetWidth, visibility: 'hidden', pointerEvents: 'none' }}>
       {pages.map((items, pi) => (
         <div key={pi} className="rm-page" data-rm-page={pi}>
           {!(headerSkipFirst && pi === 0) && headerBlocks && headerBlocks.length > 0 && (
@@ -706,7 +709,7 @@ export function useReportPaginator({
   footerBlocks,
   headerSkipFirst,
   footerSkipFirst,
-  page,
+  setup,
   ctx,
   fieldMap,
   scopeFilter,
@@ -715,12 +718,17 @@ export function useReportPaginator({
   callSheetBlocks,
   onReady,
 }: PaginatorParams): { chunks: PageChunk[] | null; measured: boolean } {
-  const metrics = REPORT_PAGE_METRICS[page];
+  // Geometry is part of the memo signature: paper/orientation, margins, scale
+  // and the resulting logical box all re-measure (item 160).
+  const geometry = pageGeometry(setup);
   const [chunks, setChunks] = useState<PageChunk[] | null>(null);
   const [measured, setMeasured] = useState(false);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
-  const sig = JSON.stringify([pages, ctx, fieldMap, scopeFilter, ribbonOverrides, headerSkipFirst, footerSkipFirst, previewLimit, callSheetBlocks, page, metrics.contentHeight]);
+  const sig = JSON.stringify([
+    pages, ctx, fieldMap, scopeFilter, ribbonOverrides, headerSkipFirst, footerSkipFirst, previewLimit, callSheetBlocks,
+    setup.size, setup.orientation, setup.margins, setup.scale, geometry.budgetWidth, geometry.budgetHeight,
+  ]);
   const lastSigRef = useRef<string | null>(null);
   const lastChunksRef = useRef<PageChunk[] | null>(null);
 
@@ -733,7 +741,7 @@ export function useReportPaginator({
     }
     const el = measureRef.current;
     if (!el) return;
-    const next = computeChunks(el, pages, !!headerSkipFirst, !!footerSkipFirst, metrics.contentHeight);
+    const next = computeChunks(el, pages, !!headerSkipFirst, !!footerSkipFirst, geometry.budgetHeight);
     lastChunksRef.current = next;
     if (!chunks || !chunkSigEq(chunks, next)) setChunks(next);
     setMeasured(true);

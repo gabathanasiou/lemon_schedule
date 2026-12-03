@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback, useLayoutEffect } from 'react';
 import { TB_BTN_ICON } from '@gabriel/ui-kit';
 import { InspectorAction } from '../inspector';
-import { ReportBlock, ReportCollection, Project, ReportTextStyle, ReportViewMode, ReportBlockStyle } from '../../types';
+import { ReportBlock, ReportCollection, Project, ReportTextStyle, ReportViewMode, ReportBlockStyle, ReportPageSetup } from '../../types';
 import { ReportCtx, resolveCollectionItems, resolveRelativeItems, reportItemLabel, locationsOfItem, filterItemsByScope, ReportCollectionItem, type RibbonPrintOptions } from '../../lib/reportData';
 import { FieldAux, ReportFieldDef, blockAuxFor } from '../../lib/reportFields';
 import { sampleRepeatItem } from '../../lib/reportSampling';
@@ -14,7 +14,8 @@ import { hasCalculatedContent, CALCULATED_CONTENT_TIP } from '../../lib/reportTi
 import { getLabel } from '../../lib/categories';
 import { ReportBlockView } from './ReportBlockView';
 import ReportBlockTitle from './ReportBlockTitle';
-import { REPORT_PAGE_METRICS } from './reportStyle';
+import { pageGeometry } from '../../lib/reportPage';
+import ReportScaledContent from './ReportScaledContent';
 import { imageAlignStyle } from '../../lib/reportImageLayout';
 import { ReportTextStyleRules } from './ReportTextStyleRules';
 import { CustomCellSelection } from './useCustomTableCells';
@@ -116,8 +117,10 @@ export interface ReportDesignerCanvasProps {
   onTextSelectionChange?: (sel: { key: string; pos: number } | null) => void;
   onInsertIntoZone: (zone: 'header' | 'body' | 'footer', payload: PaletteDropPayload) => void;
   editorMode: 'floating' | 'toolbar';
-  viewWidth?: number | null;
-  pageSize?: 'portrait' | 'landscape';
+  /** Display fit: fill the canvas (may upscale). Fit mode never upscales. */
+  fullWidth?: boolean;
+  /** The design's page geometry (item 160) — the ONE source for the page. */
+  pageSetup: ReportPageSetup;
   /** Bare embed (Call Sheet zone editor, roadmap 10): render ONLY the editable
    *  block list — no Header/Footer zones, no page-width/scroll wrapper — so the
    *  same DnD + floating-chrome canvas can sit inside another surface. */
@@ -222,7 +225,7 @@ const EmptyDropZone: React.FC<{
   </div>
 );
 
-const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, headerBlocks, footerBlocks, skipFirstHeader, skipFirstFooter, onToggleHeaderSkipFirst, onToggleFooterSkipFirst, selId, selCol, ctx, fieldMap, readOnly, mode, autoEditId, onAutoEditHandled, project, parentCollection, parentCategory, rootItem, onSaveTextStyles, onSaveBlockStyles, viewWidth, pageSize, onSelect, onSelectCol, onPatch, onInsertAfter, onInsertBefore, onInsertInto, onMoveInto, onDuplicateInto, onMoveTo, onDuplicateTo, onWrap, onInsertIntoColumn, onMoveIntoColumn, onDuplicateIntoColumn, onInsertNewColumn, onMoveToNewColumn, onDuplicateToNewColumn, onRemoveColumn, onMoveColumn, onDuplicate, onRemove, onMove, onMenu, onToggleEditorMode, onInsertTableColumnAt, onRemoveTableColumn, onMoveTableColumn, onInsertIntoZone, editorMode, bare, previewSectionIndex, cellSel, onCellSel, cellEditorRef, onCellRtStateChange, textEditorRef: textEditorRefProp, textRtState: textRtStateProp, onTextRtStateChange: onTextRtStateChangeProp, textChipKey: textChipKeyProp, onTextSelectionChange: onTextSelectionChangeProp, presenceAnchorPrefix, ribbonOverrides }) => {
+const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, headerBlocks, footerBlocks, skipFirstHeader, skipFirstFooter, onToggleHeaderSkipFirst, onToggleFooterSkipFirst, selId, selCol, ctx, fieldMap, readOnly, mode, autoEditId, onAutoEditHandled, project, parentCollection, parentCategory, rootItem, onSaveTextStyles, onSaveBlockStyles, fullWidth, pageSetup, onSelect, onSelectCol, onPatch, onInsertAfter, onInsertBefore, onInsertInto, onMoveInto, onDuplicateInto, onMoveTo, onDuplicateTo, onWrap, onInsertIntoColumn, onMoveIntoColumn, onDuplicateIntoColumn, onInsertNewColumn, onMoveToNewColumn, onDuplicateToNewColumn, onRemoveColumn, onMoveColumn, onDuplicate, onRemove, onMove, onMenu, onToggleEditorMode, onInsertTableColumnAt, onRemoveTableColumn, onMoveTableColumn, onInsertIntoZone, editorMode, bare, previewSectionIndex, cellSel, onCellSel, cellEditorRef, onCellRtStateChange, textEditorRef: textEditorRefProp, textRtState: textRtStateProp, onTextRtStateChange: onTextRtStateChangeProp, textChipKey: textChipKeyProp, onTextSelectionChange: onTextSelectionChangeProp, presenceAnchorPrefix, ribbonOverrides }) => {
 
   const allBlocks = React.useMemo(() => [...headerBlocks, ...blocks, ...footerBlocks], [headerBlocks, blocks, footerBlocks]);
   const [dragging, setDragging] = useState(false);
@@ -315,11 +318,12 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
   const pendingRef = useRef<{ id: string; pos: 'before' | 'after' } | null>(null);
   const performRef = useRef<(id: string, pos: 'before' | 'after', payload: PaletteDropPayload) => void>(() => {});
   const containerRef = useRef<HTMLDivElement>(null);
-  // Roadmap 214: the designer page renders at the TRUE print content width
-  // (REPORT_PAGE_METRICS — the same source as preview/print/paginator). The
-  // View modes are a display-only fit: A4 modes fit the page to the canvas
-  // (never upscaled), Full Width fills it. CSS zoom changes what you see,
-  // never the layout units, so text wraps exactly as it prints.
+  // Roadmap 214 + item 160: the designer page renders at the design's TRUE
+  // print content width (`pageGeometry` — the same source as preview/print/
+  // paginator). The document scale is a transform on the content wrapper;
+  // the View modes are a SEPARATE display-only fit (fit never upscales, Full
+  // Width fills the canvas). CSS zoom changes what you see, never the layout
+  // units, so text wraps exactly as it prints.
   const [canvasWidth, setCanvasWidth] = useState(0);
   useLayoutEffect(() => {
     if (bare) return;
@@ -754,7 +758,7 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
                     item={parentItem}
                     // The SAME aux print resolves (scopes + day date + the
                     // parent item's index) — roadmap 380.
-                    aux={blockAuxFor(ctx, b, parentItem, ancestors, { index: parentItemIndex ?? 0, pageSize })}
+                    aux={blockAuxFor(ctx, b, parentItem, ancestors, { index: parentItemIndex ?? 0, pageSize: pageSetup.orientation })}
                     mode={mode}
                     onPatchBlock={p => onPatch(b.id, p)}
                     showUnresolved
@@ -810,7 +814,7 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
                     endDrag={endDrag}
                   />
                 ) : (
-                  <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} item={parentItem} parentCategory={parentCategory} parentCollection={parentCollection} hint mode={mode} showUnresolved aux={{ index: parentItemIndex ?? 0, pageSize }} onceTable={onceIds?.has(b.id)} ancestors={ancestors} editorTableLimit ribbonOverrides={ribbonOverrides} onColumnSelect={isTable ? (ci => onSelectCol({ colsId: b.id, colIndex: ci })) : undefined} onColumnContextMenu={isTable ? ((e, ci) => onMenu(e, b.id, ci)) : undefined} onMoveColumn={isTable ? ((from, to) => onMoveTableColumn(b.id, from, to)) : undefined} selectedColumn={selectedTableCol?.colIndex ?? null} onPatchBlock={p => onPatch(b.id, p)} selected={selected} {...cellPropsFor(b)} {...textEditProps} />
+                  <ReportBlockView block={b} ctx={ctx} fieldMap={fieldMap} item={parentItem} parentCategory={parentCategory} parentCollection={parentCollection} hint mode={mode} showUnresolved aux={{ index: parentItemIndex ?? 0, pageSize: pageSetup.orientation }} onceTable={onceIds?.has(b.id)} ancestors={ancestors} editorTableLimit ribbonOverrides={ribbonOverrides} onColumnSelect={isTable ? (ci => onSelectCol({ colsId: b.id, colIndex: ci })) : undefined} onColumnContextMenu={isTable ? ((e, ci) => onMenu(e, b.id, ci)) : undefined} onMoveColumn={isTable ? ((from, to) => onMoveTableColumn(b.id, from, to)) : undefined} selectedColumn={selectedTableCol?.colIndex ?? null} onPatchBlock={p => onPatch(b.id, p)} selected={selected} {...cellPropsFor(b)} {...textEditProps} />
                 )}
               </div>
             ) : b.type === 'pageBreak' ? (
@@ -946,7 +950,7 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
                     {b.type === 'callTimes' && b.category ? ` · ${getLabel(b.category, b.category, project.categoryLabels)}` : null}
                   </div>
                 )}
-                <ReportBlockView imageBoxed={b.type === "image" && !!b.imageDataUrl} block={b} ctx={ctx} fieldMap={fieldMap} item={parentItem} parentCategory={parentCategory} parentCollection={parentCollection} hint mode={mode} showUnresolved previewLimit aux={{ index: parentItemIndex ?? 0, pageSize }} ancestors={ancestors} ribbonOverrides={ribbonOverrides} onColumnSelect={isTable ? (ci => onSelectCol({ colsId: b.id, colIndex: ci })) : undefined} onColumnContextMenu={isTable ? ((e, ci) => onMenu(e, b.id, ci)) : undefined} onMoveColumn={isTable ? ((from, to) => onMoveTableColumn(b.id, from, to)) : undefined} selectedColumn={selectedTableCol?.colIndex ?? null} onPatchBlock={p => onPatch(b.id, p)} selected={selected} {...cellPropsFor(b)} {...textEditProps} />
+                <ReportBlockView imageBoxed={b.type === "image" && !!b.imageDataUrl} block={b} ctx={ctx} fieldMap={fieldMap} item={parentItem} parentCategory={parentCategory} parentCollection={parentCollection} hint mode={mode} showUnresolved previewLimit aux={{ index: parentItemIndex ?? 0, pageSize: pageSetup.orientation }} ancestors={ancestors} ribbonOverrides={ribbonOverrides} onColumnSelect={isTable ? (ci => onSelectCol({ colsId: b.id, colIndex: ci })) : undefined} onColumnContextMenu={isTable ? ((e, ci) => onMenu(e, b.id, ci)) : undefined} onMoveColumn={isTable ? ((from, to) => onMoveTableColumn(b.id, from, to)) : undefined} selectedColumn={selectedTableCol?.colIndex ?? null} onPatchBlock={p => onPatch(b.id, p)} selected={selected} {...cellPropsFor(b)} {...textEditProps} />
               </div>
             )}
           </div>
@@ -1016,13 +1020,13 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
   }
 
   // True print page: the canonical content width plus the 28px designer gutter
-  // each side. Portrait/landscape fit inside their View width and never
-  // upscale; Full Width fills the available canvas (display zoom only).
-  const pageMetrics = REPORT_PAGE_METRICS[pageSize ?? 'portrait'];
-  const pageOuterWidth = pageMetrics.contentWidth + 56;
+  // each side. Fit mode never upscales; Full Width fills the available canvas
+  // (display zoom only — document scale lives on the content wrapper).
+  const geometry = pageGeometry(pageSetup);
+  const pageOuterWidth = geometry.contentWidth + 56;
   const availableWidth = Math.max(0, canvasWidth - 64); // the scroller's p-8
   const pageZoom = availableWidth > 0
-    ? (viewWidth != null ? Math.min(1, availableWidth / pageOuterWidth) : availableWidth / pageOuterWidth)
+    ? (fullWidth ? availableWidth / pageOuterWidth : Math.min(1, availableWidth / pageOuterWidth))
     : 1;
 
   return (
@@ -1042,41 +1046,43 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
     >
       <ReportTextStyleRules project={ctx.project} />
       <div data-testid={TEST_IDS.reportPage} className="mx-auto" style={{ width: pageOuterWidth, ...(pageZoom !== 1 ? { zoom: pageZoom } : {}), minHeight: '80vh', background: '#e4e4e7', borderRadius: 10, padding: 28 }}>
-        <ReportZone
-          label="Header"
-          hint="Appears at the top of every page"
-          skipFirst={skipFirstHeader}
-          onToggleSkipFirst={onToggleHeaderSkipFirst}
-          readOnly={readOnly}
-          zone="header"
-          empty={headerBlocks.length === 0}
-          onInsert={onInsertIntoZone}
-          isDrag={isDrag}
-          pendingRef={pendingRef}
-          endDrag={endDrag}
-          gap="after"
-        >
-          {headerBlocks.length === 0 && <ZoneEmptyHint />}
-          {renderBlocks(headerBlocks, 0)}
-        </ReportZone>
-        {bodyBlocks}
-        <ReportZone
-          label="Footer"
-          hint="Appears at the bottom of every page"
-          skipFirst={skipFirstFooter}
-          onToggleSkipFirst={onToggleFooterSkipFirst}
-          readOnly={readOnly}
-          zone="footer"
-          empty={footerBlocks.length === 0}
-          onInsert={onInsertIntoZone}
-          isDrag={isDrag}
-          pendingRef={pendingRef}
-          endDrag={endDrag}
-          gap="before"
-        >
-          {footerBlocks.length === 0 && <ZoneEmptyHint />}
-          {renderBlocks(footerBlocks, 0)}
-        </ReportZone>
+        <ReportScaledContent setup={pageSetup}>
+          <ReportZone
+            label="Header"
+            hint="Appears at the top of every page"
+            skipFirst={skipFirstHeader}
+            onToggleSkipFirst={onToggleHeaderSkipFirst}
+            readOnly={readOnly}
+            zone="header"
+            empty={headerBlocks.length === 0}
+            onInsert={onInsertIntoZone}
+            isDrag={isDrag}
+            pendingRef={pendingRef}
+            endDrag={endDrag}
+            gap="after"
+          >
+            {headerBlocks.length === 0 && <ZoneEmptyHint />}
+            {renderBlocks(headerBlocks, 0)}
+          </ReportZone>
+          {bodyBlocks}
+          <ReportZone
+            label="Footer"
+            hint="Appears at the bottom of every page"
+            skipFirst={skipFirstFooter}
+            onToggleSkipFirst={onToggleFooterSkipFirst}
+            readOnly={readOnly}
+            zone="footer"
+            empty={footerBlocks.length === 0}
+            onInsert={onInsertIntoZone}
+            isDrag={isDrag}
+            pendingRef={pendingRef}
+            endDrag={endDrag}
+            gap="before"
+          >
+            {footerBlocks.length === 0 && <ZoneEmptyHint />}
+            {renderBlocks(footerBlocks, 0)}
+          </ReportZone>
+        </ReportScaledContent>
       </div>
     </div>
   );

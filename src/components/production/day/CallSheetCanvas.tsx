@@ -7,7 +7,9 @@ import { useSunWeather } from '../../../lib/useSunWeather';
 import type { ReportBlock, ReportDesign, DayMeta } from '../../../types';
 import { findDesignCallSheetZone, ribbonTimeOverrides } from '../../../lib/reportBlocks';
 import type { RibbonPrintOptions } from '../../../lib/reportData';
-import { REPORT_PAGE_METRICS, REPORT_PAGE_PADDING, CALL_SHEET_EDIT_ZONE_STYLE } from '../../reports/reportStyle';
+import { CALL_SHEET_EDIT_ZONE_STYLE } from '../../reports/reportStyle';
+import { designPageSetup, reportPageStyle } from '../../../lib/reportPage';
+import ReportScaledContent from '../../reports/ReportScaledContent';
 import { ReportBlockView } from '../../reports/ReportBlockView';
 import ReportBlockTitle from '../../reports/ReportBlockTitle';
 import type { ReportZonePageArgs } from '../../reports/ReportDesigner';
@@ -87,7 +89,11 @@ const CallSheetCanvas: React.FC<CallSheetCanvasProps> = ({
 
   const dayItem = ctx?.dayInfos.find(d => d.section.index === day.sectionIndex);
   const dayBlocks = useMemo(() => callSheetPageBlocks(design), [design]);
-  const metrics = REPORT_PAGE_METRICS[design.page];
+  // Page geometry from the design (item 160): the card is content + margins;
+  // the content inside is the LOGICAL box under the shared scale wrapper — the
+  // old extra inner padding made the sheet narrower than print.
+  const setup = designPageSetup(design);
+  const cardStyle = reportPageStyle(setup);
   // The ONE editable zone (roadmap 212): the page swaps exactly this block for
   // the live canvas; any other zone renders the day's content read-only, like
   // print (a legacy design with two zones must not mount two editors).
@@ -160,34 +166,36 @@ const CallSheetCanvas: React.FC<CallSheetCanvasProps> = ({
   return (
     <SceneHighlightContext.Provider value={highlightScene}>
       <div className="flex-1 min-h-0 min-w-0 overflow-auto p-6 bg-[var(--ui-modal-header-base)] text-[color:var(--ui-text)] select-none" data-call-sheet-canvas>
-        <ThemeScope mode="light" surface="neutral" className="mx-auto" style={{ width: metrics.contentWidth }}>
+        <ThemeScope mode="light" surface="neutral" className="mx-auto" style={{ width: cardStyle.width }}>
         <div
           className="bg-[var(--ui-panel-bg)] shadow-2xl text-[color:var(--ui-text)]"
-          style={{ padding: `${REPORT_PAGE_PADDING.v}px ${REPORT_PAGE_PADDING.h}px` }}
+          style={cardStyle}
           data-call-sheet-page
         >
-          {!ctx || !dayItem ? (
-            <div className="py-16 text-center text-xs text-[color:var(--ui-text-faint)]">Loading day…</div>
-          ) : (
-            <>
-              {renderTemplateRegion(design.header || [])}
-              {(dayBlocks || []).map((b, i) => {
-                if (b.type === 'pageBreak') return null;
-                if (b.type === 'callTimes' || b.type === 'crewTable' || b.type === 'precalls') {
-                  return (
-                    <div key={b.id} className="my-3">
-                      <InteractiveGridBlock block={b} day={day} project={project} patchMeta={patchMeta} readOnly={readOnly} onEditCallTimesSettings={onEditCallTimesSettings} onHighlightScene={setHighlightScene} showTimes={showRibbonTimes} openAddCrewMember={openAddCrewMember} onCreateLocation={onCreateLocation} title={gridTitle(b)} />
-                    </div>
-                  );
-                }
-                if (b.type === 'callSheetEdit') {
-                  return isEditableZone(b) ? zoneSlot(b) : readOnlyView(b, i, dayItem, 'days');
-                }
-                return readOnlyView(b, i, dayItem, 'days');
-              })}
-              {renderTemplateRegion(design.footer || [])}
-            </>
-          )}
+          <ReportScaledContent setup={setup}>
+            {!ctx || !dayItem ? (
+              <div className="py-16 text-center text-xs text-[color:var(--ui-text-faint)]">Loading day…</div>
+            ) : (
+              <>
+                {renderTemplateRegion(design.header || [])}
+                {(dayBlocks || []).map((b, i) => {
+                  if (b.type === 'pageBreak') return null;
+                  if (b.type === 'callTimes' || b.type === 'crewTable' || b.type === 'precalls') {
+                    return (
+                      <div key={b.id} className="my-3">
+                        <InteractiveGridBlock block={b} day={day} project={project} patchMeta={patchMeta} readOnly={readOnly} onEditCallTimesSettings={onEditCallTimesSettings} onHighlightScene={setHighlightScene} showTimes={showRibbonTimes} openAddCrewMember={openAddCrewMember} onCreateLocation={onCreateLocation} title={gridTitle(b)} />
+                      </div>
+                    );
+                  }
+                  if (b.type === 'callSheetEdit') {
+                    return isEditableZone(b) ? zoneSlot(b) : readOnlyView(b, i, dayItem, 'days');
+                  }
+                  return readOnlyView(b, i, dayItem, 'days');
+                })}
+                {renderTemplateRegion(design.footer || [])}
+              </>
+            )}
+          </ReportScaledContent>
         </div>
         </ThemeScope>
       </div>

@@ -23,7 +23,8 @@ import { makeBudgetHierarchyBlock } from '../../lib/budget/reportPresets';
 import { fieldScopeFor } from '../../lib/reportLookup';
 import { getDefaultReportDesigns } from '../../lib/reportTemplates';
 import { useDayViews } from '../../lib/dayView';
-import { useViewMode, usePersistState, useActiveDesignId, useReportViewMode, REPORT_ACTIVE_DESIGN_KEY } from '../../lib/persist';
+import { usePersistState, useActiveDesignId, useReportViewMode, REPORT_ACTIVE_DESIGN_KEY } from '../../lib/persist';
+import { designPageSetup, PAPER_SIZES } from '../../lib/reportPage';
 import { generateUUID } from '../../lib/utils';
 import { usePaneResize } from '../../lib/usePaneResize';
 import { ItemManagerDropdown } from '../DropdownMenu';
@@ -116,7 +117,10 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
   const ctx = useReportCtx();
   const fieldMap = useMemo(() => getReportFieldMap(project), [project]);
   const currentWin = useCurrentWindow();
-  const [viewMode, setViewMode, viewWidth] = useViewMode();
+  // Full Width is a per-user CANVAS view pref (item 160) — never document
+  // geometry. Orientation/paper come from the design itself.
+  const [canvasView, setCanvasView] = usePersistState('lemon_schedule_report_canvas_view', { fullWidth: false });
+  const fullWidth = canvasView.fullWidth;
   const zoneMode = !!zone;
 
   // The design being EDITED is a per-user pref (roadmap 233) — the design
@@ -128,6 +132,12 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
     REPORT_ACTIVE_DESIGN_KEY, project.reportDesigns || [], project.activeReportId,
   );
   const activeDesign: ReportDesign | undefined = project.reportDesigns?.find(d => d.id === (zone?.designId || editingDesignId)) || project.reportDesigns?.[0];
+  // ONE read path for page geometry in the render path (item 160) — the
+  // designer never reads the raw `pageSetup` field or the legacy `page` mirror
+  // to lay out the page.
+  const pageSetup = useMemo(() => designPageSetup(activeDesign), [activeDesign]);
+  const paperLabel = PAPER_SIZES[pageSetup.size].label;
+  const pageOrientationLabel = pageSetup.orientation === 'portrait' ? 'Portrait' : 'Landscape';
 
   const [blocks, setBlocks] = useState<ReportBlock[]>(() => (zone?.blocks ? JSON.parse(JSON.stringify(zone.blocks)) : activeDesign?.blocks || []));
   const [headerBlocks, setHeaderBlocks] = useState<ReportBlock[]>(() => activeDesign?.header || []);
@@ -808,27 +818,36 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
         trigger={
           <button data-presence-anchor="toolbar:designer:view" className="flex items-center gap-1.5 px-2 py-1 rounded text-xs text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-item-hover-bg)] transition-colors">
             <span className="font-semibold text-[color:var(--ui-text-faint)]">View:</span>
-            <span className="text-[color:var(--ui-input-text)]">{viewMode === 'portrait' ? 'A4 Portrait' : viewMode === 'landscape' ? 'A4 Landscape' : 'Full Width'}</span>
+            <span className="text-[color:var(--ui-input-text)]">{fullWidth ? 'Full Width' : `${paperLabel} ${pageOrientationLabel}`}</span>
             {scopedDayLabel != null && <span className="text-[color:var(--ui-text-muted)]" title="This report day is pinned — canvas sample and Preview/Print resolve it">· Day {scopedDayLabel}</span>}
             <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-faint)]" />
           </button>
         }
       >
-        {(['portrait', 'landscape', 'full'] as const).map(m => (
-          <DropdownItem
-            key={m}
-            onClick={() => {
-              setViewMode(m);
-              setViewMenuOpen(false);
-              if (m !== 'full' && activeDesign && activeDesign.page !== m && !locked) {
-                dispatch({ type: 'UPDATE_REPORT_PAGE', payload: { id: activeDesign.id, page: m } });
-              }
-            }}
-            icon={viewMode === m ? <Check className="w-3.5 h-3.5" /> : undefined}
-          >
-            {m === 'portrait' ? 'A4 Portrait' : m === 'landscape' ? 'A4 Landscape' : 'Full Width'}
-          </DropdownItem>
-        ))}
+        {([
+          { mode: 'portrait' as const, label: `${paperLabel} Portrait` },
+          { mode: 'landscape' as const, label: `${paperLabel} Landscape` },
+          { mode: 'full' as const, label: 'Full Width' },
+        ]).map(({ mode, label }) => {
+          const selected = mode === 'full' ? fullWidth : !fullWidth && pageSetup.orientation === mode;
+          return (
+            <DropdownItem
+              key={mode}
+              onClick={() => {
+                setCanvasView({ fullWidth: mode === 'full' });
+                setViewMenuOpen(false);
+                // Quick orientation shortcut = ONE geometry write (the store
+                // swaps orientation and keeps paper/margins/scale).
+                if (mode !== 'full' && activeDesign && pageSetup.orientation !== mode && !locked) {
+                  dispatch({ type: 'UPDATE_REPORT_PAGE', payload: { id: activeDesign.id, page: mode } });
+                }
+              }}
+              icon={selected ? <Check className="w-3.5 h-3.5" /> : undefined}
+            >
+              {label}
+            </DropdownItem>
+          );
+        })}
         {dayScoped && dayOptions.length > 0 && (
           <>
             <DropdownDivider />
@@ -1060,8 +1079,8 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
       onSaveTextStyles={styles => dispatch({ type: 'SET_REPORT_TEXT_STYLES', payload: styles })}
       onSaveBlockStyles={styles => dispatch({ type: 'UPDATE_PROJECT', payload: { reportBlockStyles: styles } })}
       onToggleEditorMode={toggleEditorMode}
-      viewWidth={zoneMode ? null : viewWidth}
-              pageSize={activeDesign?.page}
+      fullWidth={zoneMode ? false : fullWidth}
+              pageSetup={pageSetup}
               presenceAnchorPrefix={designId && !zoneMode ? `report:${designId}:block:` : undefined}
               onSelect={selectBlock}
               onSelectCol={selectCol}
