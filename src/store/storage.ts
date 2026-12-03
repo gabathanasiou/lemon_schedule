@@ -1,6 +1,6 @@
 import { Project, ScheduleVersion, TrashItem, VersionTrashItem, CalendarVersionTrashItem, RuleTrashItem, RibbonTrashItem, ElementTrashItem, CategoryTrashItem, ColorRuleTrashItem, ReportTrashItem, CrewTrashItem } from '../types';
 import { cid } from '../lib/ribbonUtils';
-import { migrateLegacyProject, migrateLegacyCastMirror, migrateCrewSlots, migrateElementBoardIds, LegacyMigrationResult } from '../lib/legacyMigration';
+import { migrateLegacyProject, migrateLegacyCastMirror, migrateCrewSlots, migrateElementBoardIds, migrateLegacyLocationLinks, LegacyMigrationResult } from '../lib/legacyMigration';
 import { migrateProjectLinks } from '../lib/links';
 import { serializeProject, deserializeProject } from '../lib/projectCodec';
 
@@ -260,6 +260,7 @@ export function loadProjectFromStorage(id: string): Project | null {
         migrateCrewSlots(parsed);
         migrateElementBoardIds(parsed);
         migrateProjectLinks(parsed);
+        migrateLegacyLocationLinks(parsed);
         if (migrationResult.migrated) {
           _pendingLegacyMigrationNotice = migrationResult;
         }

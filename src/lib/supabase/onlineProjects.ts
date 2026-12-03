@@ -4,7 +4,7 @@ import { pruneReportTrash } from '../../store/storage';
 import { supabase } from './client';
 import { fetchAllPages } from './pagination';
 import { serializeProject, deserializeProject } from '../projectCodec';
-import { migrateElementBoardIds } from '../legacyMigration';
+import { migrateElementBoardIds, migrateLegacyLocationLinks } from '../legacyMigration';
 import { migrateProjectLinks } from '../links';
 
 /**
@@ -87,6 +87,7 @@ export async function readOnlineProject(id: string): Promise<OnlineReadResult> {
   // Roadmap 257: shared projects saved before Board IDs get their numbers.
   migrateElementBoardIds(project);
   migrateProjectLinks(project);
+  migrateLegacyLocationLinks(project);
   // Roadmap 275: report-design trash is pruned on read, same retention as
   // local loads and Drive reads (shared projects used to accumulate it).
   if (Array.isArray(project.reportTrash)) {

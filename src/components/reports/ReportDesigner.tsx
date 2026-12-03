@@ -120,8 +120,9 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
   const currentWin = useCurrentWindow();
   // Full Width is a per-user CANVAS view pref (item 160) — never document
   // geometry. Orientation/paper come from the design itself.
-  const [canvasView, setCanvasView] = usePersistState('lemon_schedule_report_canvas_view', { fullWidth: false });
+  const [canvasView, setCanvasView] = usePersistState('lemon_schedule_report_canvas_view', { fullWidth: false, showSamples: false });
   const fullWidth = canvasView.fullWidth;
+  const showSamples = !!canvasView.showSamples;
   const zoneMode = !!zone;
 
   // The design being EDITED is a per-user pref (roadmap 233) — the design
@@ -838,7 +839,7 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
               key={mode}
               disabled={mode !== 'full' && locked}
               onClick={() => {
-                setCanvasView({ fullWidth: mode === 'full' });
+                setCanvasView({ ...canvasView, fullWidth: mode === 'full' });
                 setViewMenuOpen(false);
                 // Quick orientation shortcut = ONE geometry write (the store
                 // swaps orientation and keeps paper/margins/scale).
@@ -852,6 +853,15 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
             </DropdownItem>
           );
         })}
+        <DropdownItem
+          onClick={() => {
+            setCanvasView({ ...canvasView, showSamples: !showSamples });
+            setViewMenuOpen(false);
+          }}
+          icon={showSamples ? <Check className="w-3.5 h-3.5" /> : undefined}
+        >
+          Sample values
+        </DropdownItem>
         <DropdownDivider />
         <DropdownItem
           disabled={locked}
@@ -1094,6 +1104,7 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
       onSaveBlockStyles={styles => dispatch({ type: 'UPDATE_PROJECT', payload: { reportBlockStyles: styles } })}
       onToggleEditorMode={toggleEditorMode}
       fullWidth={zoneMode ? false : fullWidth}
+              showSamples={zoneMode ? false : showSamples}
               pageSetup={pageSetup}
               presenceAnchorPrefix={designId && !zoneMode ? `report:${designId}:block:` : undefined}
               onSelect={selectBlock}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { migrateLegacyCastMirror, migrateLegacyProject, migrateCrewSlots, migrateElementBoardIds } from '../legacyMigration';
+import { migrateLegacyCastMirror, migrateLegacyProject, migrateCrewSlots, migrateElementBoardIds, migrateLegacyLocationLinks } from '../legacyMigration';
 
 /** Minimal cast-bearing project shape (the functions only touch these fields). */
 function castProject(castMembers: any[], mirror: any): any {
@@ -174,5 +174,34 @@ describe('migrateElementBoardIds', () => {
     expect(p.breakdownElements.props.map((e: any) => e.boardId)).toEqual(['1', '2']);
     expect(migrateElementBoardIds(p)).toBe(false);
     expect(p.breakdownElements.props.map((e: any) => e.boardId)).toEqual(['1', '2']);
+  });
+});
+
+describe('migrateLegacyLocationLinks', () => {
+  const legacyLink = { id: 'link', type: 'link', text: '{{locationName}}', url: '{{locationMapLink}}' };
+  const design = (blocks: any[], header: any[] = [], footer: any[] = []) => ({ id: 'd', blocks, header, footer });
+
+  it('removes the legacy location link and keeps other blocks', () => {
+    const p: any = { reportDesigns: [design([legacyLink, { id: 'keep', type: 'text', text: 'Keep' }])] };
+    expect(migrateLegacyLocationLinks(p)).toBe(true);
+    expect(p.reportDesigns[0].blocks).toEqual([{ id: 'keep', type: 'text', text: 'Keep' }]);
+  });
+
+  it('recurses into repeat children and title blocks', () => {
+    const p: any = { reportDesigns: [design([
+      { id: 'repeat', type: 'repeat', children: [legacyLink, { id: 'child', type: 'text', text: 'Child' }] },
+      { id: 'title', type: 'text', text: 'Title', titleBlock: legacyLink },
+    ])] };
+    migrateLegacyLocationLinks(p);
+    expect(p.reportDesigns[0].blocks[0].children).toEqual([{ id: 'child', type: 'text', text: 'Child' }]);
+    expect(p.reportDesigns[0].blocks[1].titleBlock).toBeUndefined();
+  });
+
+  it('is idempotent and preserves custom link blocks', () => {
+    const custom = { id: 'custom', type: 'link', text: 'Open', url: 'https://example.com' };
+    const p: any = { reportDesigns: [design([legacyLink, custom])] };
+    expect(migrateLegacyLocationLinks(p)).toBe(true);
+    expect(p.reportDesigns[0].blocks).toEqual([custom]);
+    expect(migrateLegacyLocationLinks(p)).toBe(false);
   });
 });

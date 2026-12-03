@@ -1,14 +1,14 @@
 import { test, expect } from '@playwright/test';
 import { loadSeedProject } from './helpers';
 
-// Roadmap 29 Part B — reports ribbon block sample fallbacks:
-//  - every cell always shows something on the designer canvas: real value →
-//    sample value (PREVIEW_SAMPLES trio) → field label in italic + dimmed;
-//  - an empty project (no days) renders the sample trio instead of the
-//    "schedule is empty" hint so the design stays visible;
+// Roadmap 29 Part B — reports ribbon block sample fallbacks (OPT-IN):
+//  - the designer shows REAL project data by default; empty fields stay empty;
+//  - View → Sample values opts into the sample value / PREVIEW_SAMPLES trio /
+//    italic field-label fallbacks for layout preview;
+//  - an empty project with samples on renders the sample trio instead of the
+//    "schedule is empty" hint;
 //  - custom category cells fall back to their label in italics.
-// Print never renders samples (previewLimit=false) — covered by
-// report-pagination.spec.ts which asserts print output stays budgeted.
+// Print never renders samples — covered by report-pagination.spec.ts.
 
 function sampleRibbonDesign(extraCells: any[] = []) {
   return {
@@ -46,7 +46,7 @@ function sampleReportDesign() {
   };
 }
 
-async function seedWithRibbon(page: any, mutateProject: (p: any) => void, extraCells: any[] = []) {
+async function seedWithRibbon(page: any, mutateProject: (p: any) => void, extraCells: any[] = [], samples = true) {
   const seed = loadSeedProject();
   const project = JSON.parse(seed.raw);
   mutateProject(project);
@@ -65,7 +65,11 @@ async function seedWithRibbon(page: any, mutateProject: (p: any) => void, extraC
   await page.getByText(project.title, { exact: true }).first().click({ timeout: 8000 });
     await page.getByRole('button', { name: 'Design', exact: true }).click();
   await page.getByRole('button', { name: 'Reports Designer', exact: true }).click();
+  if (samples) {
+    await page.getByRole('button', { name: /View:/ }).click({ timeout: 8000 });
+    await page.getByText('Sample values', { exact: true }).click();
   }
+}
 
 function emptySchedule(p: any) {
   p.scenes = [];
@@ -73,7 +77,14 @@ function emptySchedule(p: any) {
   v.rows = []; // no days — the pinned daybreak is re-seeded by LOAD, never a production day
 }
 
-test('empty project: ribbon block renders the PREVIEW_SAMPLES trio on the canvas (no empty hint)', async ({ page }) => {
+test('sample values are OFF by default: empty schedule shows the hint, not fake data', async ({ page }) => {
+  await seedWithRibbon(page, emptySchedule, [], false);
+  await expect(page.getByText(/schedule is empty/i).first()).toBeVisible({ timeout: 5000 });
+  // No PREVIEW_SAMPLES scene numbers.
+  await expect(page.getByText(/^Sc 5$/)).toHaveCount(0);
+});
+
+test('empty project + sample values on: ribbon block renders the PREVIEW_SAMPLES trio (no empty hint)', async ({ page }) => {
   await seedWithRibbon(page, emptySchedule);
 
   const ribbon = page.locator('.block-type-ribbon');

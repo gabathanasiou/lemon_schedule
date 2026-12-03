@@ -344,7 +344,9 @@ export const ReportBlockView: React.FC<ReportRenderProps> = React.memo(
         return <ReportMapView block={block} ctx={ctx} item={item} hint={hint} caption={renderTitle(block)} />;
       }
       case 'link': {
-        const label = block.text || '';
+        // Resolve tokens in the visible label as well as the URL — otherwise a
+        // link block with `{{locationName}}` prints the literal token.
+        const label = resolveReportTokens(ctx, fieldMap, block.text || '', item, blockAux, { showUnresolved: hint });
         const rawUrl = resolveReportTokens(ctx, fieldMap, block.url || '', item, blockAux, { showUnresolved: hint });
         // Only real web/mail links — tokens can't inject javascript: URLs.
         const safeUrl = /^(https?:\/\/|mailto:)/i.test(rawUrl) ? rawUrl : '';

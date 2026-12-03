@@ -195,7 +195,6 @@ function callSheet(): ReportDesign {
         children: [
           textBlock('CALL SHEET — Day {{dayNumber}} · {{dayDate}} · Call {{dayCallTime}}', { fontSize: 15, bold: true, align: 'center' }),
           textBlock('Weather: {{weather}} · Sunrise: {{sunrise}} · Sunset: {{sunset}} · Location: {{locationName}}', { fontSize: 9, align: 'center', paddingV: 1 }),
-          { id: cid(), type: 'link', text: '{{locationName}}', url: '{{locationMapLink}}', fontSize: 9, align: 'center', paddingV: 1 },
           { id: cid(), type: 'ribbon' },
           textBlock('SCENES', { fontSize: 10, bold: true, paddingV: 3 }),
           tableBlock('scenesOfDay', [

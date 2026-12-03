@@ -1,7 +1,7 @@
 import type { ProjectMeta } from '../store';
 import type { Project } from '../types';
 import { pruneVersionTrash, pruneCalendarVersionTrash, pruneReportTrash } from '../store/storage';
-import { migrateCrewSlots, migrateCrewNamesToUpper, migrateElementBoardIds } from './legacyMigration';
+import { migrateCrewSlots, migrateCrewNamesToUpper, migrateElementBoardIds, migrateLegacyLocationLinks } from './legacyMigration';
 import { migrateProjectLinks } from './links';
 
 export function getDriveErrorStatus(err: unknown): number | null {
@@ -291,6 +291,7 @@ export async function readDriveProject(
   // Roadmap 257: projects saved before Board IDs get their per-category numbers.
   migrateElementBoardIds(project);
   migrateProjectLinks(project);
+  migrateLegacyLocationLinks(project);
   return project;
 }
 

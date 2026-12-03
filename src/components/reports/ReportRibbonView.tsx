@@ -10,6 +10,7 @@ import {
 import { formatDuration, formatPageCount } from '../../lib/utils';
 import { formatElapsedCaption, ComputedRow } from '../../lib/daybreakUtils';
 import { RibbonCellText } from '../RibbonCellText';
+import { useReportSamples } from './ReportSampleContext';
 import { useHighlightedScene } from './sceneHighlight';
 
 // Ribbon block: renders real scene strips with the chosen RibbonDesign.
@@ -640,10 +641,9 @@ export const ReportRibbonView: React.FC<{ block: ReportBlock; ctx: ReportCtx; it
     showBreaks: overrides ? overrides.showBreaks === true : block.ribbonBreaks === true,
   });
 
-  // Sample-value / field-label fallbacks are a designer-canvas + preview
-  // affordance only (previewLimit is true there, false in print) — print
-  // NEVER renders samples.
-  const sample = !!previewLimit;
+  // Sample values are an explicit designer view option (View → Sample
+  // values), never automatic; print/preview always show real data.
+  const sample = useReportSamples();
 
   if (any?.scene) {
     return (

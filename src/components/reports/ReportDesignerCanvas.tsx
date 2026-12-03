@@ -13,6 +13,7 @@ import { CellRef } from '../../lib/reportTableMerges';
 import { hasCalculatedContent, CALCULATED_CONTENT_TIP } from '../../lib/reportTips';
 import { getLabel } from '../../lib/categories';
 import { ReportBlockView } from './ReportBlockView';
+import { ReportSampleContext } from './ReportSampleContext';
 import ReportBlockTitle from './ReportBlockTitle';
 import { pageGeometry } from '../../lib/reportPage';
 import ReportScaledContent from './ReportScaledContent';
@@ -119,6 +120,9 @@ export interface ReportDesignerCanvasProps {
   editorMode: 'floating' | 'toolbar';
   /** Display fit: fill the canvas (may upscale). Fit mode never upscales. */
   fullWidth?: boolean;
+  /** Opt-in sample values in the canvas (View → Sample values). Off = real
+   *  project data only; empty fields stay blank. */
+  showSamples?: boolean;
   /** The design's page geometry (item 160) — the ONE source for the page. */
   pageSetup: ReportPageSetup;
   /** Bare embed (Call Sheet zone editor, roadmap 10): render ONLY the editable
@@ -225,7 +229,7 @@ const EmptyDropZone: React.FC<{
   </div>
 );
 
-const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, headerBlocks, footerBlocks, skipFirstHeader, skipFirstFooter, onToggleHeaderSkipFirst, onToggleFooterSkipFirst, selId, selCol, ctx, fieldMap, readOnly, mode, autoEditId, onAutoEditHandled, project, parentCollection, parentCategory, rootItem, onSaveTextStyles, onSaveBlockStyles, fullWidth, pageSetup, onSelect, onSelectCol, onPatch, onInsertAfter, onInsertBefore, onInsertInto, onMoveInto, onDuplicateInto, onMoveTo, onDuplicateTo, onWrap, onInsertIntoColumn, onMoveIntoColumn, onDuplicateIntoColumn, onInsertNewColumn, onMoveToNewColumn, onDuplicateToNewColumn, onRemoveColumn, onMoveColumn, onDuplicate, onRemove, onMove, onMenu, onToggleEditorMode, onInsertTableColumnAt, onRemoveTableColumn, onMoveTableColumn, onInsertIntoZone, editorMode, bare, previewSectionIndex, cellSel, onCellSel, cellEditorRef, onCellRtStateChange, textEditorRef: textEditorRefProp, textRtState: textRtStateProp, onTextRtStateChange: onTextRtStateChangeProp, textChipKey: textChipKeyProp, onTextSelectionChange: onTextSelectionChangeProp, presenceAnchorPrefix, ribbonOverrides }) => {
+const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, headerBlocks, footerBlocks, skipFirstHeader, skipFirstFooter, onToggleHeaderSkipFirst, onToggleFooterSkipFirst, selId, selCol, ctx, fieldMap, readOnly, mode, autoEditId, onAutoEditHandled, project, parentCollection, parentCategory, rootItem, onSaveTextStyles, onSaveBlockStyles, fullWidth, pageSetup, showSamples, onSelect, onSelectCol, onPatch, onInsertAfter, onInsertBefore, onInsertInto, onMoveInto, onDuplicateInto, onMoveTo, onDuplicateTo, onWrap, onInsertIntoColumn, onMoveIntoColumn, onDuplicateIntoColumn, onInsertNewColumn, onMoveToNewColumn, onDuplicateToNewColumn, onRemoveColumn, onMoveColumn, onDuplicate, onRemove, onMove, onMenu, onToggleEditorMode, onInsertTableColumnAt, onRemoveTableColumn, onMoveTableColumn, onInsertIntoZone, editorMode, bare, previewSectionIndex, cellSel, onCellSel, cellEditorRef, onCellRtStateChange, textEditorRef: textEditorRefProp, textRtState: textRtStateProp, onTextRtStateChange: onTextRtStateChangeProp, textChipKey: textChipKeyProp, onTextSelectionChange: onTextSelectionChangeProp, presenceAnchorPrefix, ribbonOverrides }) => {
 
   const allBlocks = React.useMemo(() => [...headerBlocks, ...blocks, ...footerBlocks], [headerBlocks, blocks, footerBlocks]);
   const [dragging, setDragging] = useState(false);
@@ -1030,6 +1034,7 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
     : 1;
 
   return (
+    <ReportSampleContext.Provider value={!!showSamples}>
     <div
       ref={containerRef}
       data-testid={TEST_IDS.reportCanvas}
@@ -1085,6 +1090,7 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
         </ReportScaledContent>
       </div>
     </div>
+    </ReportSampleContext.Provider>
   );
 };
 

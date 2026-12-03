@@ -1,4 +1,4 @@
-import { Project, ScheduleVersion, ScheduleRow } from '../types';
+import { Project, ReportBlock, ScheduleVersion, ScheduleRow } from '../types';
 import { generateUUID } from './utils';
 import { crewPeopleById } from './dayCrew';
 import { nextBoardId } from './boardIds';
@@ -289,4 +289,45 @@ export function migrateLegacyProject(project: Project): LegacyMigrationResult {
   }
 
   return { project, migrated, dayCount, versionCount };
+}
+
+/**
+ * Item 160 follow-on: the old Call Sheet template carried a `<link>` block
+ * under the weather line (`{{locationName}}` → `{{locationMapLink}}`). Link
+ * blocks are no longer offered; the weather line already names the location.
+ * Remove that legacy location-link block on every read path so existing
+ * projects stop printing the raw token. Other link blocks (imports/custom)
+ * are preserved.
+ */
+export function migrateLegacyLocationLinks(project: Project): boolean {
+  const isLegacyLocationLink = (block: ReportBlock) =>
+    block.type === 'link'
+    && (block.text === '{{locationName}}' || block.url === '{{locationMapLink}}');
+
+  let changed = false;
+  const clean = (blocks: ReportBlock[] | undefined): ReportBlock[] | undefined => {
+    if (!blocks) return blocks;
+    const out: ReportBlock[] = [];
+    for (const block of blocks) {
+      if (isLegacyLocationLink(block)) { changed = true; continue; }
+      let next = block;
+      if (block.children) {
+        const children = clean(block.children);
+        if (children !== block.children) next = { ...next, children };
+      }
+      if (block.titleBlock) {
+        const title = clean([block.titleBlock]);
+        if (title?.[0] !== block.titleBlock) next = { ...next, titleBlock: title?.[0] };
+      }
+      out.push(next);
+    }
+    return out;
+  };
+
+  for (const design of project.reportDesigns || []) {
+    design.blocks = clean(design.blocks) || [];
+    design.header = clean(design.header);
+    design.footer = clean(design.footer);
+  }
+  return changed;
 }
