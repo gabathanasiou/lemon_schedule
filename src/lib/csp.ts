@@ -68,6 +68,7 @@ export function buildCsp({ dev }: CspOptions): string {
   return [
     "default-src 'self'",
     `script-src ${scriptSrc.join(' ')}`,
+    "worker-src 'self'", // the PDF engine runs in a module Worker
     "style-src 'self' 'unsafe-inline'", // React / Leaflet / Glide inline styles
     `img-src ${IMG_SRC.join(' ')}`,
     "font-src 'self' data:", // bundled fonts only

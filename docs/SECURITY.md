@@ -192,7 +192,8 @@ clash refused; purge).
   has NO `'unsafe-inline'` and no JS `'unsafe-eval'` in production (the
   stored-XSS inline-handler class stays inert — item 274's defense-in-depth).
   It does allow **`'wasm-unsafe-eval'`**, which permits WebAssembly compilation
-  for the client-side PDF export but not JS eval. The explicit allowlist is: GIS (`accounts.google.com` in script/frame/connect),
+  for the client-side PDF export but not JS eval, and **`worker-src 'self'`**
+  for the PDF renderer's same-origin Worker. The explicit allowlist is: GIS (`accounts.google.com` in script/frame/connect),
   Drive + userinfo (`www.googleapis.com`), Google geocoding
   (`places.googleapis.com`, roadmap 297), Nominatim fallback +
   Open-Meteo, the gstatic probe, Supabase (`https`/`wss://*.supabase.co`), the

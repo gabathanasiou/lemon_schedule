@@ -39,9 +39,15 @@ async function loadFonts(): Promise<Uint8Array[]> {
   return fontsPromise;
 }
 
+export type PdfEngineStage = 'engine' | 'fonts' | 'render';
+
 /** Render a self-contained report HTML string to PDF bytes. */
-export async function renderPdf(html: string): Promise<Uint8Array> {
-  const [mod, fonts] = await Promise.all([loadModule(), loadFonts()]);
+export async function renderPdf(html: string, onStage?: (stage: PdfEngineStage) => void): Promise<Uint8Array> {
+  onStage?.('engine');
+  const mod = await loadModule();
+  onStage?.('fonts');
+  const fonts = await loadFonts();
+  onStage?.('render');
   const engine = new mod.Engine();
   try {
     for (const bytes of fonts) engine.add_font(bytes);

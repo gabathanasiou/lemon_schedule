@@ -14,7 +14,7 @@ describe('buildCsp', () => {
 
   it('ships every required directive', () => {
     for (const name of [
-      'default-src', 'script-src', 'style-src', 'img-src', 'font-src',
+      'default-src', 'script-src', 'worker-src', 'style-src', 'img-src', 'font-src',
       'connect-src', 'frame-src', 'object-src', 'base-uri', 'form-action',
     ]) {
       expect(directive(prod, name), name).toBeTruthy();

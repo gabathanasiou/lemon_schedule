@@ -122,6 +122,9 @@ const cacheDir = argvPort ? `node_modules/.vite-${argvPort}` : 'node_modules/.vi
 export default defineConfig(() => {
   return {
     base: '/lemon_schedule/',
+    // The PDF engine runs in a module Worker (src/lib/pdf/pdfWorker.ts) that
+    // imports the engine chunk + wasm asset; IIFE workers cannot code-split.
+    worker: { format: 'es' },
     plugins: [csp(), react(), tailwindcss(), hubStorageBridge(), menuTraceIngest(), roomsDev()],
     define: {
       // Build-time app version for the boot-screen lockup (roadmap 80).

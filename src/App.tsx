@@ -771,7 +771,7 @@ function AppContent() {
     filename: string;
   } | null>(null);
   const [reportExportReady, setReportExportReady] = useState(false);
-  const [pdfExportStatus, setPdfExportStatus] = useState<'building' | 'unsupported' | 'failed' | null>(null);
+  const [pdfExportStatus, setPdfExportStatus] = useState<'engine' | 'fonts' | 'serialize' | 'render' | 'save' | 'timeout' | 'unsupported' | 'failed' | null>(null);
   // Reports-designer Print hand-off. `daySectionIndex` rides along for a
   // day-scoped design so the dialog preselects the designer's picked day
   // (roadmap 198).
@@ -1000,19 +1000,30 @@ function AppContent() {
   useEffect(() => {
     if (!reportExport || !reportExportReady) return;
     let cancelled = false;
-    setPdfExportStatus('building');
+    setPdfExportStatus('engine');
     (async () => {
       try {
         const root = document.querySelector<HTMLElement>('.report-root');
         if (!root) throw new Error('Report view is not ready');
-        await exportReportPdf(root, reportExport.design, reportExport.filename, reportExport.setup);
+        await exportReportPdf(
+          root,
+          reportExport.design,
+          reportExport.filename,
+          reportExport.setup,
+          (stage) => { if (!cancelled) setPdfExportStatus(stage); },
+        );
         if (!cancelled) {
           setReportExport(null);
           setPdfExportStatus(null);
         }
       } catch (error) {
         if (cancelled) return;
-        setPdfExportStatus(error instanceof UnsupportedReportContentError ? 'unsupported' : 'failed');
+        const timedOut = error instanceof Error && /timed out/i.test(error.message);
+        setPdfExportStatus(
+          timedOut ? 'timeout'
+            : error instanceof UnsupportedReportContentError ? 'unsupported'
+              : 'failed',
+        );
         setReportExport(null);
       }
     })();
@@ -1257,13 +1268,23 @@ function AppContent() {
       )}
       {pdfExportStatus && (
         <div className="fixed bottom-6 right-6 z-[60] print:hidden flex items-center gap-2.5 rounded-lg bg-zinc-900 px-4 py-3 text-xs text-white shadow-2xl">
-          {pdfExportStatus === 'building' && <Loader2 className="w-4 h-4 animate-spin" />}
+          {pdfExportStatus !== 'unsupported' && pdfExportStatus !== 'failed' && pdfExportStatus !== 'timeout' && (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          )}
           <span>
-            {pdfExportStatus === 'building'
-              ? 'Building PDF…'
-              : pdfExportStatus === 'unsupported'
-                ? 'This report cannot be exported as PDF — use Print.'
-                : 'PDF export failed — use Print.'}
+            {pdfExportStatus === 'engine'
+              ? 'Loading PDF engine…'
+              : pdfExportStatus === 'fonts'
+                ? 'Loading PDF fonts…'
+                : pdfExportStatus === 'serialize'
+                  ? 'Preparing report…'
+                  : pdfExportStatus === 'save'
+                    ? 'Saving PDF…'
+                    : pdfExportStatus === 'timeout'
+                      ? 'PDF export took too long — try one day or use Print.'
+                      : pdfExportStatus === 'unsupported'
+                        ? 'This report cannot be exported as PDF — use Print.'
+                        : 'Building PDF…'}
           </span>
         </div>
       )}
