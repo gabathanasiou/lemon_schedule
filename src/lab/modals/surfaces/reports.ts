@@ -19,6 +19,14 @@ export const meta = [
     sources: ['src/components/reports/ReportPrintDialog.tsx'],
   },
   {
+    id: 'page-setup',
+    title: 'Report page setup',
+    group: 'Reports & Print',
+    note: 'Paper, orientation, margins and document scale for one report design.',
+    kind: 'modal',
+    sources: ['src/components/reports/ReportPageSetupModal.tsx'],
+  },
+  {
     id: 'dood',
     title: 'Day Out of Days',
     group: 'Reports & Print',

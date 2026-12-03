@@ -39,6 +39,7 @@ import { reportSelectionItems, resolveReportItem } from '../../lib/reportSelecti
 import { useFollowView } from '../../lib/supabase/useFollowView';
 import ReportContextMenu, { MenuState } from './ReportContextMenu';
 import ReportPreview from './ReportPreview';
+import ReportPageSetupModal from './ReportPageSetupModal';
 import { dayScopeFilter } from './DayReportPreview';
 import { DayPickerList } from '../production/day/DayPicker';
 import DropdownSubmenu from '../DropdownSubmenu';
@@ -47,7 +48,7 @@ import DelegatedTooltip from '../DelegatedTooltip';
 import CustomCellControls, { cellStructureOps } from './CustomCellControls';
 import { CustomCellSelection, useCustomTableCells } from './useCustomTableCells';
 import { RichTextEditorHandle, RICH_TEXT_STATE_IDLE, RichTextState } from './RichTextEditor';
-import { Printer, Eye, EyeOff, ChevronDown, Check, ArrowRightLeft, PanelLeftClose, PanelLeftOpen, CalendarDays, Clock } from 'lucide-react';
+import { Printer, Download, Eye, EyeOff, ChevronDown, Check, ArrowRightLeft, PanelLeftClose, PanelLeftOpen, CalendarDays, Clock, FileCog } from 'lucide-react';
 import Button from '../Button';
 import { TB_BTN_ICON, ThemeScope } from '@gabriel/ui-kit';
 import { InspectorAction } from '../inspector';
@@ -107,10 +108,12 @@ interface ReportDesignerProps {
   /** `daySectionIndex` = the day picker's choice for a day-scoped design
    *  (roadmap 198) — the print dialog preselects it. */
   onPrint?: (design: ReportDesign, daySectionIndex?: number) => void;
+  /** One-tap client-side PDF export (item 160 follow-on); no dialog. */
+  onExportPdf?: (design: ReportDesign, daySectionIndex?: number) => void;
   zone?: ReportDesignerZone;
 }
 
-export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDesignerProps) {
+export default function ReportDesigner({ headerTarget, onPrint, onExportPdf, zone }: ReportDesignerProps) {
   const { state, dispatch, locked } = useProject();
   const dialog = useDialog();
   const project = state.present;
@@ -220,6 +223,8 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
   const [previewDay, setPreviewDay] = useState<number | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  // Page setup modal (item 160) — draft + Done; one geometry write on Done.
+  const [pageSetupOpen, setPageSetupOpen] = useState(false);
   // Item 114 — the Call Sheet's "Times" aid, ported to the designer (roadmap
   // 212): force call times + durations visible on every ribbon block in the
   // canvas WITHOUT mutating the design. Off by default (the designer shows the
@@ -833,6 +838,7 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
           return (
             <DropdownItem
               key={mode}
+              disabled={mode !== 'full' && locked}
               onClick={() => {
                 setCanvasView({ fullWidth: mode === 'full' });
                 setViewMenuOpen(false);
@@ -848,9 +854,19 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
             </DropdownItem>
           );
         })}
+        <DropdownDivider />
+        <DropdownItem
+          disabled={locked}
+          icon={<FileCog className="w-3.5 h-3.5" />}
+          onClick={() => {
+            setViewMenuOpen(false);
+            setPageSetupOpen(true);
+          }}
+        >
+          Page setup…
+        </DropdownItem>
         {dayScoped && dayOptions.length > 0 && (
           <>
-            <DropdownDivider />
             <DropdownSubmenu id="report-day" label="Report day" icon={<CalendarDays className="w-3.5 h-3.5" />} width="w-64">
               <DayPickerList
                 options={dayOptions}
@@ -885,10 +901,23 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
         {preview ? 'Edit' : 'Preview'}
       </button>
       <button
+        onClick={() => {
+          if (!activeDesign || !onExportPdf) return;
+          flushPendingText();
+          onExportPdf(activeDesign, dayScoped && scopedDay != null ? scopedDay : undefined);
+        }}
+        disabled={!onExportPdf}
+        data-presence-anchor="toolbar:designer:export-pdf"
+        title="Build a PDF without the print dialog"
+        className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs bg-[var(--ui-text-strong)] text-[color:var(--ui-panel-bg)] font-medium hover:bg-[var(--ui-text)] disabled:opacity-30"
+      >
+        <Download className="w-3.5 h-3.5" /> Export PDF
+      </button>
+      <button
         onClick={() => activeDesign && onPrint?.(activeDesign, dayScoped && scopedDay != null ? scopedDay : undefined)}
         disabled={!onPrint}
         data-presence-anchor="toolbar:designer:print"
-        className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs bg-[var(--ui-text-strong)] text-[color:var(--ui-panel-bg)] font-medium hover:bg-[var(--ui-text)] disabled:opacity-30"
+        className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-item-hover-bg)] disabled:opacity-30"
       >
         <Printer className="w-3.5 h-3.5" /> Print
       </button>
@@ -1336,6 +1365,18 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
             setSelCol(null);
             setMenu(null);
           }}
+        />
+      )}
+
+      {/* Page setup (item 160): draft + Done in ONE geometry write. Never in
+          zone mode — the Call Sheet editor's host owns the design. */}
+      {!zoneMode && (
+        <ReportPageSetupModal
+          open={pageSetupOpen}
+          design={activeDesign}
+          locked={locked}
+          onClose={() => setPageSetupOpen(false)}
+          onDone={pageSetup => dispatch({ type: 'UPDATE_REPORT_PAGE_SETUP', payload: { id: activeDesign.id, pageSetup } })}
         />
       )}
       </div>

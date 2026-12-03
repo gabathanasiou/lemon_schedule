@@ -11,12 +11,13 @@ interface DesignTabProps {
   subTab: 'colors' | 'ribbons' | 'designer';
   onSubTabChange: (t: 'colors' | 'ribbons' | 'designer') => void;
   onReportPrint?: (design: ReportDesign, daySectionIndex?: number) => void;
+  onReportExportPdf?: (design: ReportDesign, daySectionIndex?: number) => void;
   poppedOutSubTabs: Set<string>;
   onToggleSubPopout: (id: string) => void;
   onCloseSubPopout: (id: string) => void;
 }
 
-export default function DesignTab({ subTab, onSubTabChange, onReportPrint, poppedOutSubTabs, onToggleSubPopout, onCloseSubPopout }: DesignTabProps) {
+export default function DesignTab({ subTab, onSubTabChange, onReportPrint, onReportExportPdf, poppedOutSubTabs, onToggleSubPopout, onCloseSubPopout }: DesignTabProps) {
   const [portalTarget, setPortalTarget] = useState<HTMLDivElement | null>(null);
 
   const subTabLabels: Record<string, string> = {
@@ -44,7 +45,7 @@ export default function DesignTab({ subTab, onSubTabChange, onReportPrint, poppe
           <ColorsTab headerTarget={portalTarget} />
         ) : subTab === 'designer' ? (
           <div className="flex-1 flex overflow-hidden bg-[var(--ui-modal-header-base)] min-h-0">
-            <ReportDesigner headerTarget={portalTarget} onPrint={onReportPrint} />
+            <ReportDesigner headerTarget={portalTarget} onPrint={onReportPrint} onExportPdf={onReportExportPdf} />
           </div>
         ) : (
           <div className="flex-1 flex overflow-hidden bg-[var(--ui-modal-header-base)]"><RibbonTab headerTarget={portalTarget} /></div>

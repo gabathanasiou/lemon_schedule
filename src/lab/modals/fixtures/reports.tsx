@@ -6,6 +6,7 @@ import DoodDialog from '../../../components/print/DoodDialog';
 import BreakdownSheetDialog from '../../../components/print/BreakdownSheetDialog';
 import ElementBreakdownDialog from '../../../components/print/ElementBreakdownDialog';
 import ReportPrintDialog from '../../../components/reports/ReportPrintDialog';
+import ReportPageSetupModal from '../../../components/reports/ReportPageSetupModal';
 import { TextStylesModal } from '../../../components/reports/TextStyleMenu';
 import ImportDialog from '../../../components/ImportDialog';
 import HeadingValueMapper from '../../../components/import/HeadingValueMapper';
@@ -63,6 +64,33 @@ const PrintReportPreview: React.FC<{ ctx: FixtureContext }> = ({ ctx }) => {
   return <ReportPrintDialog design={design} onPrint={ctx.close} onClose={ctx.close} />;
 };
 
+/** Page setup (item 160) — the designer's geometry editor against the picked
+ *  design. Done writes ONE UPDATE_REPORT_PAGE_SETUP, exactly like the real
+ *  View menu; the modal's own draft/Cancel behaviour is the real one. */
+const PageSetupPreview: React.FC<{ ctx: FixtureContext }> = ({ ctx }) => {
+  const project = ctx.project!;
+  const design = useMemo(
+    () => project.reportDesigns?.find(d => d.id === ctx.picks.reportDesign?.id) ?? project.reportDesigns?.[0],
+    [project.reportDesigns, ctx.picks.reportDesign],
+  );
+  useEffect(() => {
+    if (!design) return;
+    ctx.select({ kind: 'report', id: design.id, label: design.name });
+    // Select is the studio's publisher, not project state — never a dep.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [design?.id]);
+
+  if (!design) return <PreviewNote text="This project has no report designs yet — open Design → Reports to create one." />;
+  return (
+    <ReportPageSetupModal
+      open
+      design={design}
+      onClose={ctx.close}
+      onDone={pageSetup => ctx.dispatch({ type: 'UPDATE_REPORT_PAGE_SETUP', payload: { id: design.id, pageSetup } })}
+    />
+  );
+};
+
 /** Import preview — parse a tiny sample CSV through the real parser, then open
  *  the review stage exactly as File → Import does. */
 const ImportPreview: React.FC<{ ctx: FixtureContext }> = ({ ctx }) => {
@@ -118,6 +146,7 @@ function pickedCategory(ctx: FixtureContext, project: Project): string | undefin
 export const render: Record<Id, SurfaceRender> = {
   'print-schedule': (ctx) => <PrintDialog onPrint={ctx.close} onClose={ctx.close} />,
   'print-report': (ctx) => <PrintReportPreview ctx={ctx} />,
+  'page-setup': (ctx) => <PageSetupPreview ctx={ctx} />,
   dood: (ctx) => (
     <DoodDialog
       selectedCategory={pickedCategory(ctx, ctx.project!)}
