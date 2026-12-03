@@ -2,6 +2,43 @@
 
 What's new in Lemon Schedule — one section per day, newest first: **Features**, **Bug fixes** and **Changes**, in plain language.
 
+## 2026-12-03 — Page setup and a one-tap PDF
+
+**Features**
+- **Reports Designer** — **View → Page setup** sets the paper (A4, US Letter, A3 or Legal), orientation, margins and scale for each design, and the setting is saved with the design. The canvas, preview, print and Call Sheet all use the same page.
+- **Print** — the report print dialog now shows the design's paper, margins and scale. Its one-run page control is simply **Orientation**, so a quick landscape print never changes the saved design.
+- **Export PDF** — the print dialog now has one **Export PDF** action. It builds the PDF in the background and downloads it, keeping the designer on screen, and uses the same selected days, ribbon options and orientation as Print.
+- **Reports Designer** — the canvas shows real project data only. **View → Sample values** opts into faded placeholder values when you want to preview a layout with empty fields.
+
+**Bug fixes**
+- **Reports Designer** — block cards keep their full outline at the page edges instead of being shaved off.
+- **Call Sheet** — the old duplicate location link is gone; the weather line carries the location.
+
+**Changes**
+- **Reports Designer** — link blocks are no longer offered in the palette. The margin help moved into a **?** tooltip, and double-clicking a margin label restores that side's default.
+- **Print** — if a report contains a live map or an image format the PDF engine can't handle, **Export PDF** asks you to use Print instead of producing a blank area.
+
+## 2026-12-02 — Notes match the scene strips
+
+**Bug fixes**
+- **Reports** — note and break rows now use the same border weight as the scene strips above them.
+
+## 2026-11-30 — Scheduled-only lists, steadier previews
+
+**Features**
+- **Reports** — element and cast lists can show only scheduled people and elements, using the **Only scheduled elements** option in the block settings.
+
+**Bug fixes**
+- **Reports Designer** — the canvas, preview and print now resolve the same selected values, so a preview matches its printout.
+- **Reports** — summary tables stay intact when a report spans pages or sits inside a columns block.
+
+## 2026-11-27 — Reports keep their columns
+
+**Bug fixes**
+- **Reports Designer** — Shift-resizing a table keeps every column you didn't touch; only the boundary you drag changes.
+- **Reports** — element lists, lookups and crew lists now respect their parent scene, cast or crew instead of pulling in unrelated people.
+- **Breakdown** — a custom category marked as a single value now stays single-value when you edit an element.
+
 ## 2026-11-26 — Reports get a box, grids get a glow
 
 **Features**
