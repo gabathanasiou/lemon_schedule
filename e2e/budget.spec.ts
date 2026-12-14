@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { ensureProject, waitForPersistedProject, glideCellId, waitForGlideCellSelected } from './helpers';
+import { ensureProject, waitForPersistedProject, glideCellId, waitForGlideCellSelected, openGlideCellEditor } from './helpers';
 
 /**
  * Budgeting phase 1 (roadmap 334) — the authoring loop end to end: the empty
@@ -495,5 +495,247 @@ test.describe('Budget', () => {
       const afterReload = await page.evaluate(() => (window as any).__lemonSchedule.overtimeSummary());
       expect(afterReload[0].costCents).toBe(5000);
     });
+  });
+
+  test('linked quantity shows the effective count, pins at 12 then 14, follows again and respects reload/undo/lock', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+
+    // 30 production days × $500, linked line with a stale stored qty snapshot.
+    const seeded = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const maxOrder = Math.max(0, ...v.rows.map((r: any) => Number(r.order) || 0));
+      const days = Array.from({ length: 30 }, (_, i) => ({
+        id: b.newId(), type: 'DAYBREAK', containerId: 1, order: maxOrder + i + 1, daybreakCallTime: '08:00',
+      }));
+      b.dispatch({ type: 'UPDATE_VERSION', payload: { id: v.id, rows: [...v.rows, ...days] } });
+      const account = p.budget.accounts[0];
+      const line = b.makeBudgetLine({
+        accountId: account.id,
+        description: 'Set operations day rate',
+        qty: 1,
+        rateCents: 50000,
+        unit: 'unit-day',
+        source: { kind: 'shootDays' },
+      });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return { lineId: line.id, summary: b.budgetSummary() };
+    });
+    expect(seeded.summary.lines).toBe(1);
+    expect(seeded.summary.linkedLines).toBe(1);
+    expect(seeded.summary.lineItems[0].qty).toBe(30);
+    expect(seeded.summary.lineItems[0].totalCents).toBe(1500000);
+    expect(seeded.summary.totals.baseCents).toBe(1500000);
+
+    const symbol = await page.evaluate(() => (window as any).__lemonSchedule.getProject().budget?.settings?.currencySymbol || '$');
+    const readState = () => page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      const stored = v.lines.find((l: any) => l.id === id);
+      const summary = b.budgetSummary();
+      const item = summary.lineItems.find((l: any) => l.id === id);
+      return {
+        storedQty: stored?.qty,
+        qtyOverride: stored?.qtyOverride ?? null,
+        qty: item?.qty,
+        linked: item?.linked,
+        pinned: item?.pinned,
+        totalCents: item?.totalCents,
+        baseCents: summary.totals.baseCents,
+        locked: summary.locked,
+        linkedLines: summary.linkedLines,
+        pinnedLines: summary.pinnedLines,
+      };
+    }, seeded.lineId);
+    const addDaybreak = () => page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const maxOrder = Math.max(0, ...v.rows.map((r: any) => Number(r.order) || 0));
+      b.dispatch({
+        type: 'UPDATE_VERSION',
+        payload: { id: v.id, rows: [...v.rows, { id: b.newId(), type: 'DAYBREAK', containerId: 1, order: maxOrder + 1, daybreakCallTime: '08:00' }] },
+      });
+    });
+    const openLineModal = async () => {
+      const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+      expect(box).toBeTruthy();
+      const widths = await renderedWidths(page, '[data-budget-grid]');
+      const contentW = widths.slice(0, -2).reduce((s, w) => s + w, 0);
+      const infoX = box!.x + contentW + widths[widths.length - 2] / 2;
+      await page.mouse.click(infoX, box!.y + 30 + 2 * 26 + 13);
+      await expect(page.getByRole('heading', { name: 'Line — Set operations day rate' })).toBeVisible({ timeout: 5000 });
+      return page.getByRole('dialog').last();
+    };
+
+    // The sheet and the modal both display the effective 30, not stored qty 1.
+    await expect(page.locator('#glide-cell-2-2')).toContainText('30');
+    let modal = await openLineModal();
+    const qtyField = modal.getByRole('spinbutton', { name: 'Quantity' });
+    await expect(qtyField).toHaveValue('30');
+    const qtyStatus = () => modal.locator('[data-budget-qty-state]');
+    await expect(qtyStatus()).toHaveAttribute('data-budget-qty-state', 'linked');
+    await expect(qtyStatus()).toHaveAttribute('data-budget-effective-qty', '30');
+    await expect(qtyStatus()).toHaveAttribute('data-budget-schedule-qty', '30');
+    await expect(modal).toContainText('Following the schedule');
+    await expect(modal).toContainText(`${symbol}15,000`);
+
+    // Edit to 12 → pins the override at 12 and charges $6,000.
+    await qtyField.fill('12');
+    await qtyField.blur();
+    await expect.poll(async () => (await readState()).qtyOverride).toBe(12);
+    let state = await readState();
+    expect(state.storedQty).toBe(1);
+    expect(state.qty).toBe(12);
+    expect(state.pinned).toBe(true);
+    expect(state.baseCents).toBe(600000);
+    await expect(qtyField).toHaveValue('12');
+    await expect(qtyStatus()).toHaveAttribute('data-budget-qty-state', 'pinned');
+    await expect(modal).toContainText(`${symbol}6,000`);
+
+    // Edit to 14 → the EXISTING pin updates to 14 (the original bug left it at 12).
+    await qtyField.fill('14');
+    await qtyField.blur();
+    await expect.poll(async () => (await readState()).qtyOverride).toBe(14);
+    state = await readState();
+    expect(state.qty).toBe(14);
+    expect(state.pinned).toBe(true);
+    expect(state.baseCents).toBe(700000);
+    await expect(qtyField).toHaveValue('14');
+    await expect(modal).toContainText(`${symbol}7,000`);
+
+    // Undo/redo step the quantity history one edit at a time.
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => (await readState()).qtyOverride).toBe(12);
+    await expect(qtyField).toHaveValue('12');
+    await expect.poll(async () => (await readState()).baseCents).toBe(600000);
+    await page.evaluate(() => (window as any).__lemonSchedule.redo());
+    await expect.poll(async () => (await readState()).qtyOverride).toBe(14);
+    await expect(qtyField).toHaveValue('14');
+    await expect.poll(async () => (await readState()).baseCents).toBe(700000);
+
+    // Follow again → live schedule count 30 and $15,000.
+    await modal.getByRole('button', { name: 'Unpin' }).click();
+    await expect.poll(async () => (await readState()).qtyOverride).toBeNull();
+    state = await readState();
+    expect(state.linked).toBe(true);
+    expect(state.pinned).toBe(false);
+    expect(state.qty).toBe(30);
+    expect(state.baseCents).toBe(1500000);
+    await expect(qtyField).toHaveValue('30');
+    await expect(qtyStatus()).toHaveAttribute('data-budget-qty-state', 'linked');
+    await expect(modal).toContainText(`${symbol}15,000`);
+
+    // While following, a schedule change moves the quantity and total live.
+    await addDaybreak();
+    await expect.poll(async () => (await readState()).qty).toBe(31);
+    await expect.poll(async () => (await readState()).baseCents).toBe(1550000);
+    expect((await readState()).qtyOverride).toBeNull();
+    await expect(qtyField).toHaveValue('31');
+    await expect(modal).toContainText(`${symbol}15,500`);
+
+    // Explicit Pin freezes 31; a further schedule change cannot move it.
+    await modal.getByRole('button', { name: 'Pin', exact: true }).click();
+    await expect.poll(async () => (await readState()).qtyOverride).toBe(31);
+    await addDaybreak();
+    await expect(qtyStatus()).toHaveAttribute('data-budget-schedule-qty', '32');
+    state = await readState();
+    expect(state.qty).toBe(31);
+    expect(state.baseCents).toBe(1550000);
+    await expect(qtyField).toHaveValue('31');
+    await expect(qtyStatus()).toHaveAttribute('data-budget-qty-state', 'pinned');
+    await expect(qtyStatus()).toHaveAttribute('data-budget-effective-qty', '31');
+    // Unpin → follows the new schedule count 32.
+    await modal.getByRole('button', { name: 'Unpin' }).click();
+    await expect.poll(async () => (await readState()).qty).toBe(32);
+    await expect.poll(async () => (await readState()).baseCents).toBe(1600000);
+    await expect(qtyField).toHaveValue('32');
+    await modal.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // The grid shares the same commit path: edit a linked cell 32 → 12 → 14.
+    const gridBox = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(gridBox).toBeTruthy();
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    const qtyX = widths.slice(0, 2).reduce((s, w) => s + w, 0) + widths[2] / 2;
+    const qtyPoint = { x: gridBox!.x + qtyX, y: gridBox!.y + 30 + 2 * 26 + 13 };
+    await expect(page.locator('#glide-cell-2-2')).toContainText('32');
+    const commitGridQty = async (value: string) => {
+      const editor = await openGlideCellEditor(page, qtyPoint, glideCellId(2, 2));
+      await editor.fill(value);
+      // Glide's overlay needs a beat to register the last keystroke before
+      // Enter commits (the editor is a React island over the canvas).
+      const typedAt = await page.evaluate(() => Date.now());
+      await page.waitForFunction((t) => Date.now() - t >= 250, typedAt);
+      await page.keyboard.press('Enter');
+    };
+    await commitGridQty('12');
+    await expect.poll(async () => (await readState()).qtyOverride).toBe(12);
+    state = await readState();
+    expect(state.qty).toBe(12);
+    expect(state.pinned).toBe(true);
+    expect(state.baseCents).toBe(600000);
+    await expect(page.locator('#glide-cell-2-2')).toContainText('12');
+
+    await commitGridQty('14');
+    await expect.poll(async () => (await readState()).qtyOverride).toBe(14);
+    state = await readState();
+    expect(state.qty).toBe(14);
+    expect(state.pinned).toBe(true);
+    expect(state.baseCents).toBe(700000);
+    await expect(page.locator('#glide-cell-2-2')).toContainText('14');
+
+    // Reload keeps the pinned override and effective total.
+    await waitForPersistedProject(page, 'p.budget && p.budget.versions.some(v => v.lines.some(l => l.source && l.qtyOverride === 14))');
+    await page.reload();
+    await page.waitForFunction(() => !!(window as any).__lemonSchedule, undefined, { timeout: 10000 });
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    state = await readState();
+    expect(state.qtyOverride).toBe(14);
+    expect(state.qty).toBe(14);
+    expect(state.pinned).toBe(true);
+    expect(state.baseCents).toBe(700000);
+    await expect(page.locator('#glide-cell-2-2')).toContainText('14');
+
+    // Lock the version while following: the lock pins the effective count and
+    // makes the quantity non-editable while still displaying it.
+    modal = await openLineModal();
+    const qtyField2 = modal.getByRole('spinbutton', { name: 'Quantity' });
+    await expect(qtyField2).toHaveValue('14');
+    await modal.getByRole('button', { name: 'Unpin' }).click();
+    await expect.poll(async () => (await readState()).qty).toBe(32);
+    await expect.poll(async () => (await readState()).baseCents).toBe(1600000);
+    await modal.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Lock budget version' }).click();
+    await page.getByText('Lock version…').click();
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect.poll(async () => (await readState()).locked).toBe(true);
+    state = await readState();
+    expect(state.qtyOverride).toBe(32);
+    expect(state.qty).toBe(32);
+    expect(state.baseCents).toBe(1600000);
+
+    modal = await openLineModal();
+    const lockedQtyField = modal.getByRole('spinbutton', { name: 'Quantity' });
+    await expect(lockedQtyField).toHaveValue('32');
+    await expect(lockedQtyField).not.toBeEditable();
+    await expect(modal.locator('[data-budget-qty-state]')).toHaveAttribute('data-budget-effective-qty', '32');
+    // A locked version does not drift when the schedule changes.
+    await addDaybreak();
+    await expect(modal.locator('[data-budget-qty-state]')).toHaveAttribute('data-budget-schedule-qty', '33');
+    state = await readState();
+    expect(state.qty).toBe(32);
+    expect(state.baseCents).toBe(1600000);
+    await expect(lockedQtyField).toHaveValue('32');
   });
 });
