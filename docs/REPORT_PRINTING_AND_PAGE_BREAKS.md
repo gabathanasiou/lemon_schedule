@@ -1,286 +1,122 @@
 # Report Printing & Page Breaks — Spec
 
-How reports print, how pagination works, and how to keep it working in **Safari**
-(where we've repeatedly broken it). Read this before touching anything in the
-print/pagination pipeline.
+Status: read before touching report print, pagination, page geometry or PDF export. Preview, native print and direct PDF share ONE pipeline (`ReportPrint` → `useReportPaginator` → `ReportChunkPage` + `reportPage.ts` geometry); never add a second layout engine or hardcoded metrics (`REPORT_PAGE_METRICS` caps retired). Oversize flow splits measured DOM ranges for rich paragraphs and classic columns table rows only; other atomic containers stay whole.
 
-## 1. Print flow (how a report gets to paper)
+## 1. Output flows (native print + direct PDF)
 
-```
-Designer Print button
-  → ReportDesigner.onPrint(activeDesign)          ReportDesigner.tsx
-  → ReportsTab.onReportPrint(design)              ReportsTab.tsx
-  → App: setReportPrint({ design, daybreak })     App.tsx
-  → App early-returns <ReportPrint/> (full page)  App.tsx (mirrors printOptions/doodOptions)
-  → effect: document.title = file name,
-    window.print(), afterprint restores UI
-```
+- **Native print:** custom-report entry points open `ReportPrintDialog` (`components/reports/ReportPrintDialog.tsx`) first (Designer Print, File → Print → Custom Reports, Budget print design); call-sheet/day hosts invoke `handleReportPrint` with a day scope + zone blocks. `handleReportPrint` (`App.tsx`) snapshots project/version/calendar/daybreak, prefetches weather best-effort, renders `<ReportPrint onReady=…/>` alone → paginator measures offscreen → after ready checks zero `.report-page`s AND page overflow (`findReportPageOverflow`, `lib/reportOverflow.ts`) before handoff → sets the shared title → `window.print()`; `afterprint` clears state/restores UI. Dialog orientation override is this-run only; paper/margins/scale come from `designPageSetup`. Shared name `reportOutputBaseName` (`lib/reportOutputName.ts`) = `project_design` plus `Day N (date)` only for one explicitly scoped production day.
+- **Direct PDF:** dialog **Export PDF** → `useReportPdfExport` renders the SAME `<ReportPrint>` offscreen (`exportHostRef`, `aria-hidden`) with the same snapshot/scope/options/orientation → `onReady` → checks zero pages and page overflow before serialization → `serializeReportHtmlForExport` (`lib/pdf/serialize.ts`) clones `.report-page`s, pins ribbon/image geometry (`lib/pdf/ribbonGeometry.ts`, `reportImages.ts`), rasterizes embedded SVGs, appends app CSS + `pageCss(setup)` + Liberation Sans → shared module Worker (`lib/pdf/exportReport.ts`, 60 s timeout) → `savePdf` (`lib/pdf/save.ts`, native share then download). Maps/unsupported images throw `UnsupportedReportContentError`; zero pages and overflow fail before handoff; filename is `reportPdfFilename` (same base + `.pdf`).
+- **Preview (final output):** `ReportPreview` renders the full report, not designer sampling: full-schedule ribbons, shared chunks/geometry, selected scope/budget, ribbon overrides and one-run orientation (`reportOutputSetup`). It carries full preview metadata (`data-report-preview` markers, final-output marker, `reportSetupSummary` paper · orientation · margins · scale, page count); Esc/Exit preview returns. The dialog's **Preview** renders this with the current draft; exiting restores the exact draft. Preview/Print…/Export PDF disable when `noPrintableContent` (no independent body block besides pageBreak and every scoped repeat empty); an independent body block keeps output enabled even with optional repeat sections empty. The designer canvas keeps its own sampling.
+- **Missing glyph fallback:** `missingReportGlyphs` (`lib/pdf/fontCoverage.ts`) scans rendered `.report-page` text against the bundled Liberation Sans cmap (raw `textContent` fast path, then rendered `innerText`; ignores non-rendered/default-ignorable/whitespace/control chars). Any missing glyph throws `UnsupportedReportContentError` (“Some characters are unavailable in the PDF font. Use Print instead.”) before serialization → `unsupported` feedback with Print… fallback (no Retry); never emit `.notdef`/blank boxes.
+- **Export lifecycle (`useReportPdfExport` + `exportReport.ts`):** ONE job from weather prep through cleanup — synchronous in-flight guard blocks overlap; busy Export PDF shows progress + design · scope summary + filename; snapshot (project, versions, daybreak, design, scope/options/orientation/setup, filename) is reused by Retry and Print… even after switching design/project. Offscreen host wait rejects after 15 s (`REPORT_EXPORT_READY_TIMEOUT_MS`) or if the host closes; late results/ready signals are ignored by `runId`/mounted checks. Worker boundary allows one render in flight (`renderInFlight`), keeps one warm worker, clears handlers per job, disposes on timeout/error, releases the job in `finally`. Errors classify `timeout | unsupported | empty | overflow | failed`; **Retry is never offered for `empty`, `unsupported` or `overflow`**; Print… is hidden for `empty`/`overflow` and shown for `unsupported`/`timeout`/`failed` (replays the job snapshot through native print); Dismiss clears. Success clears feedback.
+- **Page overflow warning:** `findReportPageOverflow` (`lib/reportOverflow.ts`) inspects each `.report-page` fixed-height logical inner box (`[data-report-scale]` first child) and flags `scrollHeight - clientHeight > REPORT_PAGE_OVERFLOW_TOLERANCE_PX` (1px) for the first clipped page; `ReportPageOverflowError` classifies as `overflow` error kind with page-numbered message `Page N has content taller than the printable area. Reduce scale or split the block.` Checked before EITHER handoff (native print ready check and PDF before serialization); no `window.print()`/PDF handoff happens on overflow. Overflow feedback has no Retry and no Print… (Dismiss only).
+- **Zero-page / overflow draft recovery:** if a dialog-origin submission produces zero pages (native ready check or PDF `empty`) or page overflow (`overflow`), the dialog reopens with its `ReportPrintDraft` (`initialDraft`: repeat scopes, budget selections, ribbon overrides, orientation) and the corresponding notice (`No pages match your selection.` or the page-numbered overflow message); the next edit clears the notice. A newer already-open dialog is never overwritten; missing design/project falls back to the non-blocking print issue toast.
+- `daybreak` comes from `useDaybreakSections()` at App level (canonical); `ReportPrint` builds `ReportCtx` via `buildReportCtx` and renders blocks through `ReportBlockView`.
 
-- `daybreak` (sections + computed rows) comes from `useDaybreakSections()` at
-  App level — the canonical daybreak computation, never re-derived.
-- `ReportPrint` builds the report context via `buildReportCtx(project, version, daybreak)`
-  and renders `design.blocks` with `ReportBlockView`.
-- `@page { size: portrait|landscape; margin: 10mm 8mm }` + `BASE_PRINT_RESET` are injected
-  as an inline `<style>` in the print view.
+## 2. Pagination model (source of truth)
 
-## 2. Pagination model (the source of truth)
+Two layers, shared by print, preview and direct PDF:
 
-TWO layers, used by BOTH print and preview so the preview always equals the
-print:
+- **Layer 1 — structural pages:** `paginateBlocks` (`lib/reportBlocks.ts`) splits top-level blocks at each `pageBreak`; leading = no-op, consecutive = blank pages, trailing dropped. No per-item expansion.
+- **Layer 2 — measured chunks:** `useReportPaginator` (`components/reports/useReportPaginator.tsx`) is the React composition root (`ReportMeasureContainer`, measured state); DOM flatten/measurement lives in `components/reports/reportPaginatorFlatten.ts` (`FlatUnit`, fractional logical heights, `flattenBlock`), page fill + chunk assembly in `components/reports/reportPaginatorChunks.ts` (`computeChunks`, `tableHeaderDecision`), and flow-slice ids/parts in `components/reports/reportPaginatorFlow.ts`. Pure fill rules live in `lib/reportPaginator.ts`, measured flow planning in `lib/reportFlow.ts`, chunk/flow types in `lib/reportPagination.ts`. `ReportPrint`/`ReportPreview` render the SAME chunks via `ReportChunkPage` (`ReportBlockView.tsx`).
 
-### Layer 1 — structural pages
-- `paginateBlocks(blocks)` (`src/lib/reportBlocks.ts:20`): splits the design's
-  **top-level** blocks at each `pageBreak` block. Leading break → no-op;
-  consecutive breaks → blank pages; trailing break → dropped.
-- There is NO per-item expansion anymore (`buildReportPages`/`hasItemBreaks`
-  were deleted, roadmap 30). A `pageBreak` block forces a page break AT ITS
-  POSITION in the render at any nesting depth — nested breaks are handled by
-  Layer 2 (chunk boundaries), never by nested CSS.
+**Breaks:** a `pageBreak` anywhere renders a zero-height `data-rm-pagebreak` marker; the walker emits a `break` unit and fill closes the non-empty page there (page-start break no-op; empty items make no blank page). Unsplittable containers (`columns`/`callSheetEdit`) with a break get `breakBefore` (start new page whole). Blank pages only from consecutive top-level breaks (1px filler div). A trailing `pageBreak` per repeat item makes one page per item naturally.
 
-### Layer 2 — measured chunks (`useReportPaginator`)
-Structural pages alone cannot paginate overflowing content (a huge table) nor
-repeat header/footer per PHYSICAL page. `useReportPaginator`
-(`src/components/reports/useReportPaginator.tsx`) renders the structural pages
-offscreen ONCE (`ReportMeasureContainer`), reads real element heights, and
-splits content into page-sized `PageChunk`s (types in
-`src/lib/reportPagination.ts`). BOTH print (`ReportPrint.tsx`) and preview
-(`ReportPreview.tsx`) render the SAME chunks via `ReportChunkPage`
-(`ReportBlockView.tsx`) — never one without the other.
+**Call-sheet zones:** day-scoped hosts substitute the template zone with the day's stored blocks (`aux.callSheetBlocks`, in paginator signature); header/footer + zone resolve that day (`scopedDayItem`, roadmap 380); template children render without an override.
 
-**The universal page-break rule:** a `pageBreak` block renders an invisible
-zero-height `<div data-rm-pagebreak>` marker. The walker emits a `break` unit
-for it and the fill CLOSES the current page there. A break at the START of a
-page is a NO-OP — an item whose content renders nothing never produces a blank
-page (roadmap 32). Unsplittable containers (columns/callSheetEdit) containing a
-marker start the whole container on a new page (`breakBefore`).
+**Chunk granularity (recursive, any depth):** whole blocks (`text`/`field`/`link`/`image`/`map`/`columns`/`spacer`) move whole; repeat/relative items dissolve into children; ribbons split between strips (never mid-strip; day-box fragments drop border); tables/grids/free tables split between rows with repeated headers; nested repeats recurse (`FragmentPartUnit.itemRange`/`itemParts`, roadmap 120); summary tables (`rm-once`) fold into the repeat's last content unit (`onceTail`/`showOnce`, roadmap 377).
 
-**Per-day call-sheet zones:** a day-scoped host (Day Manager preview, day call-
-sheet print) substitutes the template zone children with the day's stored blocks
-(`aux.callSheetBlocks`). The override is part of the paginator's signature
-(`useReportPaginator` `sig`), so switching days re-measures; the template
-children render whenever no override is supplied (multi-day prints). The host
-also resolves the page against that day — `scopedDayItem(ctx, scopeFilter)`
-supplies the item for header/footer and zone renders (roadmap 380), so day
-tokens match the editor instead of printing blank.
+**Oversize flow (measured DOM ranges, measured once):** only units taller than a fresh page body after `pageStartExtra` — `h > freshBodyBudget(unit, budget) + 1e-6` (`freshBodyBudget = budget − pageStartExtra`) — are atomized by `expandOversizedFlowUnits` (`lib/reportFlow.ts`) during measurement; normal units skip DOM work. Rich-text blocks split into paragraph/div atoms (residual padding/border = `fragmentOverhead`); when a paragraph box plus overhead exceeds the fresh body, or for a single-paragraph / inline-root block, `measureTextBlockFlow(root, freshBodyBudget(unit, budgetFor(1)))` falls back to complete visual-line atoms (`lineAtomsForScope`/`planVisualLineAtoms`) preserving BR/newline breaks and never splitting a line. Classic columns table rows split into per-cell visual-line bands (per-character Range line grouping; spans never split a line; residual cell padding/border overhead). Each page merges its atoms into one measured text slice (`cloneFlowSlice`/`sliceTextNode` trim preserving inline wrappers) or row slice (`sliceRowCellNodes` per-cell ranges), rendered by `ReportFlowFragment` from already-sanitized clones — no HTML string parsing or token resolving. Flow ids include nested repeat item/child paths so slices stay on the right nested item; repeated headers/titles/outer borders stay reserved via `pageStartExtra` on every slice (`tableHeaderDecision` in `reportPaginatorChunks.ts`: `showHeader` + grid-repeat policy, repeated when header/sliced rows/minRow>0 require it). Single-atom/unbreakable plans stay whole; **this is not a promise that all atomic containers split** (grid/budget/free rows, columns/callSheetEdit, images/maps/spacers etc. remain atomic, and a contained overflowing atomic unit is caught by `lib/reportOverflow.ts` before handoff).
 
-**Chunk granularity (universal — any block can flow to the next page, at any
-nesting depth):**
-- whole blocks (text/field/link/image/map/columns/spacer) move WHOLE;
-- repeat/relative items DISSOLVE into their children — whole children move
-  whole, ribbons split between strips, tables split between rows (header
-  repeats), and a pageBreak child splits the item at that position
-  (perItemParts chunks). The fragment path RECURSES to any depth: a nested
-  repeat child carries its own `itemRange` + `itemParts`, so a tall
-  `(cast, day)` item dissolves into its `(day, scene)` items and those into
-  their rows/strips — `cast → days → scenes → elements` paginates at
-  row/strip granularity instead of overflowing on one intermediate item
-  (roadmap 120). `assembleChunks` stays ONE flat walker; each unit carries a
-  `{ item, child }` path and the parts tree is rebuilt by grouping on it.
-- tables split between ROWS — the column header REPEATS on continuation chunks;
-  free tables (`block.custom`) render with the same
-  `.report-table-cols`/`.rm-row` classes, so they split between rows identically;
-- ribbons split between STRIPS, never mid-strip (split day boxes drop the box
-  border on fragments — `unitRange` on `ReportRibbonView`);
-- summary tables (`rm-once`) fold into the repeat's LAST content unit
-  (`onceTail`) and render on the chunk holding that unit — including when it is
-  a SPLIT last item's final fragment (`showOnce` on the chunk / nested part, so
-  they never duplicate and are never dropped — roadmap 377).
+### Page geometry, margins & scale (`src/lib/reportPage.ts`)
 
-**Opening a continuation page mid-fragment:** the fill never charges the first
-unit's `gapBefore` (the top-level mount margin is CSS-zeroed). Nested fragment
-wrappers are zeroed too (`.rm-item > .rm-frag-child:first-child`), so a split
-item's continuation starts flush and the budget stays honest. A table row that
-opens a page still renders its column header (`rowRange[0] === 0` OR
-`repeatTableHeader`); `pageStartExtra` reserves the header height for row 0 as
-well, covering the orphaned-header case.
+- **Stored:** `ReportDesign.pageSetup` — fixed `PAPER_SIZES` A4 210×297 / Letter 215.9×279.4 / A3 297×420 / Legal 215.9×355.6 mm, `orientation`, `margins` mm, `scale` %. Defaults: margins 14 mm top/bottom, 12 mm left/right; scale 100. `normalizeReportPageSetup` clamps margins 0–60 mm and scale 50–200 (per-field fallback). Legacy design without real `pageSetup` = A4 + legacy `page` orientation + defaults. `UPDATE_REPORT_PAGE_SETUP` is the ONE write path (normalized; mirrors legacy `page`).
+- **Page setup modal:** `ReportPageSetupModal` (`reports/ReportPageSetupModal.tsx`; Designer View → Page setup…) edits a local draft — Cancel/Escape discards, Done commits ONE `UPDATE_REPORT_PAGE_SETUP` if changed (one undo), Reset restores defaults, locked Close only.
+- **Read/derived:** `designPageSetup(design)` is the ONE read; renderers never read raw `pageSetup`/`page`. `pageGeometry(setup)` at 96 dpi (`MM_TO_PX = 96 / 25.4`): `pageWidth/pageHeight` oriented paper px; margins px; `contentWidth/contentHeight = floor(paper − margins)` (FULL physical box, no safety caps; 1e-9 roundoff guard only); `scale = percent / 100`; `budgetWidth/budgetHeight = max(1, floor(content / scale))` logical box; `pageCss(setup)` emits exact `@page { size: Wmm Hmm; margin: top right bottom left }`.
 
-**Block gap:** `.rm-block` wrappers carry the block-gap `marginTop`, read into
-`gapBefore` by `wholeUnit` and the first-unit reads
-(`flattenRepeatContent`/`flattenTable`/ribbon); `.rm-body > :first-child` /
-`.report-page-content > :first-child` zero the first block's margin on each
-page, and `.rm-item > .rm-frag-child:first-child` zeroes a split item's
-continuation. PageBreak markers never consume gap.
+| Setup (default margins) | Physical content px | Logical budget px |
+|---|---:|---:|
+| A4 portrait 100% | 702 × 1016 | 702 × 1016 |
+| A4 landscape 100% | 1031 × 687 | 1031 × 687 |
+| A4 portrait 90% | 702 × 1016 | 780 × 1128 |
+| A4 portrait 200% | 702 × 1016 | 351 × 508 |
 
-**Canonical geometry:** `REPORT_PAGE_METRICS` (`reportStyle.ts:45`) —
-contentWidth = A4 minus 12mm side margins (697px portrait / 960px landscape);
-contentHeight conservative so one chunk fits EVERY common sheet in Safari
-(880px portrait / 620px landscape — bound by US Letter portrait and A4
-landscape under the print dialog's 0.5in margins). The measurement budget
-subtracts header + footer + the 8pt header margin, so a chunk never exceeds
-the box. Oversize: a single unit taller than a page stays put and overflows
-(slices at the sheet boundary — the pre-measurement browser behavior).
+- **Scale wrapper:** `ReportScaledContent` (`components/reports/ReportScaledContent.tsx`) is the ONE wrapper for print/preview/designer/Call Sheet: content lays out at logical `budgetWidth`, `scale(scale)` top-left into physical content box (`reportContentStyle`). Paginated pages pass `fixedHeight={budgetHeight}` (flex column; footer pinned `margin-top:auto`; wrapper height = logical × scale; `overflow:hidden` clip). Auto-height editor sheets measure content, overflow visible (keeps 1px outlines). `reportPageStyle(setup)` = preview/Call-Sheet paper card (content + margins, margin padding).
+- **Print CSS (`ReportPrint`):** `.report-page` = `contentWidth × contentHeight`, `overflow:hidden`, white paper even in dark chrome; `.report-page-body` flex column `flex:1`; `.report-page-header` `margin-bottom:8pt`; `.report-page-footer` `margin-top:auto; padding-top:8pt`; `@page` from `pageCss(setup)`. Designer canvas page = `contentWidth + 56` px (28 px gutters each side) with display-only CSS zoom fit; View modes never change layout units.
 
-**Empty pages:** a structural page whose blocks render NOTHING measurable
-(empty table/repeat at top level, header/footer-only pages) is dropped;
-blank pages exist only for `[]` pages from consecutive top-level pageBreaks.
+### Per-physical-page skip-first
 
-**Why structural + measured?** Safari only honors forced breaks at the TOP
-level (`break-before: page` on the `.report-page` divs, `ReportPrint.tsx`).
-The measured chunks guarantee each div's content fits its sheet, so the
-browser never auto-splits mid-chunk — header/footer repeat per physical page
-instead of only the first/last.
+`design.headerSkipFirst`/`footerSkipFirst` (Designer zone checkbox "Skip first page") hide that zone ONLY on physical page 1 (global chunk index 0), not each structural page. Measurement always renders both zones so continuation heights are known. `computeChunks` budgets per physical page: `budgetHeight − (showHeader ? headerH + headerMargin : 0) − (showFooter ? footerH : 0)`. Each `PageChunk` carries `header`/`footer` booleans rendered by `ReportChunkPage`; blank pages apply the same flags.
 
-## 3. The rules (hard-won)
+### Header keep rules (no stranded headings)
 
-1. **Forced breaks (`break-before: page`) may only live on top-level block
-   containers** — the `.report-page` divs. Never inside:
-   - `break-inside: avoid` wrappers (Safari ignores them)
-   - flex/grid containers (Chrome AND Safari are both unreliable)
-   Nested pageBreaks are real breaks, but they become CHUNK BOUNDARIES in the
-   measured walker — never nested CSS.
-2. **Blank pages need real height.** An empty page div won't materialize in
-   Chrome/Safari — the empty-page filler is `<div style={{ height: 1 }} />`.
-3. **Always emit both properties** — legacy `page-break-before: always` AND
-   modern `break-before: page` (React: `pageBreakBefore` + `breakBefore`).
-4. **Trailing breaks print a blank page — drop them.** Top-level: `paginateBlocks`.
-   Repeat/relative items: `dropTrailingBreaks` on the LAST item only
-   (`ReportBlockView.tsx`). MID-item breaks are kept — they split the item's
-   children across pages. Never render a pageBreak as visible content
-   (the marker div is zero-height/invisible in print and preview).
-5. **`break-inside: avoid` is honored only when the content fits one page** — a
-   taller element still splits. Use it on rows/cards/items, never on page-sized things.
-6. **A `pageBreak` is a POSITIONAL break at any nesting depth.** The block
-   renders a `data-rm-pagebreak` marker; `fillPages` closes the current page at
-   it (a break at a page START is a no-op — empty items produce no pages).
-   A trailing pageBreak per repeat item yields one page per item NATURALLY —
-   do NOT add break-before divs inside repeat items.
-7. **Preview must use the same pagination as print** — otherwise the preview
-   lies. Both render the measured `useReportPaginator` chunks via
-   `ReportChunkPage`; if you change chunking, change it once.
-8. **Chunk budget = contentHeight − header − footer − 8pt header margin.**
-   The measurement container must mirror the render's margins exactly
-   (header margin-bottom, footer padding-top — see `ReportMeasureContainer`).
-9. **An oversized single unit stays and overflows** — never auto-split mid-strip/
-   mid-row beyond the walker's units; document the slice instead (measurement is
-   engine-local, so the chunk list itself is always consistent).
-10. **Only content closes a page.** Zero-height units (invisible children) never
-    close a page — a break after all-nothing content is a no-op; `breakBefore`
-    (columns/callSheetEdit with a break inside) only forces the next page when
-    the current one holds content.
-11. **Block gap (roadmap 33) rides on wrapper margins, not units.** Preview and
-    print give every stacked block an 8px `marginTop` (`blockGapMargin` in
-    `reportStyle.ts`; canvas stays flush per the item 26 veto). The measure
-    container's `.rm-block` wrappers, the fragment children (`.rm-frag-child`),
-    once tables and columns children all carry the same inline margin as the
-    chunk-page mounts, and the walker reads wrapper `marginTop` into
-    `gapBefore` (`wholeUnit` + the first unit of splittable blocks — tables
-    ride it on the header unit, repeats on the first item's first content unit,
-    ribbons on the first strip). First-child margins are suppressed per stack
-    (`.rm-body > :first-child`, `.report-page-content > :first-child`), so a
-    page-opening unit never pays a `gapBefore` — mirrors the CSS. Repeat ITEM
-    spacing stays the flex `gap` on `.rm-repeat-col`; pageBreak and spacer
-    blocks get no margin.
+`fillPages` (`lib/reportPaginator.ts`) is the pure DOM-free filler; `useReportPaginator` only measures/assembles.
+
+- Exact fits use `PAGE_FIT_EPSILON` tolerance for fractional CSS heights.
+- `pageStartExtra` is charged only when a unit OPENS a fresh page: repeated table header + outer top border, repeated block title, grid header. `titleOn` folds a title into its first content unit; `reserveRepeatedTitles` reserves continuation title height without double-counting.
+- `keepWithNext`: classic table header unit (`local -1`) always; grid/budget header/group rows, budget category/account rows and precalls headers via `data-rm-keep-with-next="1"`; a whole heading block right before a table in the same stack/repeat item via `markHeadingBeforeTable`; repeat-child metadata via `shouldKeepRepeatChildWithNext` (`lib/reportPaginator.ts`) — Category Breakdown `categoryLabel → elementsOfCategory` table only when the table rendered data rows; Element Breakdown `elementName` label → summary text → `scenesOfElement` table (label keeps with summary even when the table is empty; summary keeps with the table only when it rendered real rows).
+- On overflow, `fillPages` carries the trailing keep chain (or longest feasible suffix) with the overflowing unit to the next page; at least the first content unit stays (never blank/loop). If no suffix fits the next page, current page stays and the unit starts fresh. A classic table header never strands when header + first row fit one page.
+- Table fragments render a column header only when `rowRange[0] === 0` or `repeatTableHeader`; header-only fragments render only their budgeted header, never an unbudgeted repeated header.
+- **Ribbons:** report print/preview wraps every ribbon cell's full text via `wrapReportCell` (`wrap: true`, no stripboard ellipsis/line-clamp/no-wrap clip) for descriptions, notes, scene numbers and instructions. Daybreak header halves carry `data-rm-keep-with-next="1"`; END OF DAY footers carry `data-rm-keep-with-previous="1"`; `applyRibbonKeepFlags` folds them into `keepWithNext` within that ribbon block (header keeps the next content unit; footer keeps the preceding content unit; never across blocks, header/footer boundaries or empty days).
+
+### Measurements
+
+- `ReportMeasureContainer` renders offscreen (`aria-hidden`, absolute left -99999, top 0, width `geometry.budgetWidth`, visibility hidden, pointer-events none) with the same `.rm-page`/`.rm-body`/header/footer markup, margins and `ReportBlockView` props as `ReportChunkPage` (header margin 8pt, footer padding 8pt, block gaps, fragments, call-sheet day props). **Measurement MUST mirror render.**
+- Heights are logical CSS px at `budgetWidth`: fractional layout heights (`getBoundingClientRect`, ancestor zoom/transform divided out via `logicalScale`) so sub-pixel rows do not accumulate rounding that pushes pages over.
+- Budget per physical page in logical px (`geometry.budgetHeight` minus shown zones). Classic table rows include container outer top border (first row + each continuation container), each row's own `marginTop` stays in height, block gap rides the block's first unit only (except after a leading zero-height wrapper — see rule 8), repeat gap `0` stays `0`, rows-matrix group `rowGap` budgeted.
+- **Signature-bound measured state:** `useReportPaginator` stores `measuredState = { sig, chunks }` where `sig` is the JSON signature of pages/header/footer, ctx, fieldMap, scope, overrides, skip flags, previewLimit, callSheetBlocks and setup `size/orientation/margins/scale` + `budgetWidth/budgetHeight`. Chunks are exposed ONLY while `measuredState.sig === sig`; stale chunks are never shown — callers re-mount `ReportMeasureContainer` while unmeasured, `commit` always stores the fresh measurement (no `chunkSigEq`/deep comparison; the signature covers all inputs including same-length text edits in flow nodes), and `onReady` fires once per sig (`readySigRef`). Print/PDF wait `onReady`; measurement container unmounts once measured.
+- **Embedded image readiness:** before measuring, `useReportPaginator` waits (bounded 10 s, `EMBEDDED_IMAGE_WAIT_MS`) only for unresolved embedded `data:image/*` `<img>` images (load/decode). Already-loaded, broken (complete + zero natural size), image-free and remote images do not block; errors/timeouts settle so measurement proceeds and PDF export reports its own decisive image error. Remote map/Leaflet tile requests are never awaited — pagination does not wait on map network requests.
+- **Empty pages:** structural page with nothing measurable is dropped; blank pages only from consecutive top-level breaks. **Why measured:** Safari honors forced breaks only at top level; chunks guarantee each div fits so the browser never auto-splits.
+
+## 3. Rules (hard-won)
+
+1. **Forced breaks only on top-level `.report-page` divs** — never inside `break-inside: avoid` wrappers or flex/grid containers (Safari ignores them); nested breaks are chunk boundaries.
+2. **Blank pages need real height** (1px filler). Emit both `pageBreakBefore` and `breakBefore`. Drop trailing breaks (top-level and last repeat item); keep mid-item breaks; never render a pageBreak visibly.
+3. **`break-inside: avoid` works only when content fits one page**; never put it on page-sized elements.
+4. **Page breaks are positional at any depth** (`data-rm-pagebreak` → fill close); a break at page start is a no-op.
+5. **Share pagination + geometry across preview/print/direct PDF** — same chunks, same `pageGeometry`/`pageCss`; change once.
+6. **Budget per physical page** — `budgetHeight` minus zones actually shown that page; never subtract unconditionally or only per structural page.
+7. **Oversize flow is narrow** — only rich-text blocks (paragraph atoms; inline/single-paragraph/oversized-paragraph fallback to complete visual-line atoms with `freshBodyBudget`) and classic columns table rows (cell visual-line ranges) split, with repeated headers/titles/outer borders reserved via `pageStartExtra` (`tableHeaderDecision`) and nested repeat paths preserved (`lib/reportFlow.ts`, `reportPaginatorFlow.ts`, `ReportFlowFragment.tsx`). Other atomic containers (grid/budget/free rows, columns/callSheetEdit, images/maps/spacers, unbreakable single-atom units) stay whole — never promise all atomic containers split. Embedded `data:image/*` readiness is awaited (10 s bound) before measurement; map/tile requests are never awaited. Any remaining clipped `.report-page` is caught by `lib/reportOverflow.ts` and reported page-numbered before either handoff.
+8. **Only content closes a page** — zero-height units never create/close pages; `breakBefore` only forces after content. Zero-height units still render their wrapper: a leading zero-height unit on a fresh page prevents `:first-child` margin suppression, so the following content unit pays its `gapBefore`; inside a page a zero-height structural unit with `gapBefore` charges that margin (and moves to the next page if it cannot fit, where the leading wrapper suppresses it).
+9. **Block gap rides wrapper margins** — `.rm-block` marginTop 8px read into `gapBefore`; first-child margins suppressed per stack except after a leading zero-height wrapper (rule 8); pageBreak/spacer get none; repeat item gap is flex gap.
+10. **ONE geometry source** — never hardcode metrics, reintroduce safety caps, or read raw `pageSetup`/`page` in renderers; write geometry only via `UPDATE_REPORT_PAGE_SETUP`.
+11. **Skip-first = physical page 1 only**; always render zones in measurement and reserve heights only where shown.
+12. **Keep headings with first row when feasible**; never render a repeated header/title on a fragment unless budgeted (`pageStartExtra`/`repeatHeader`/`titleOn`).
 
 ## 4. Safari specifics
 
-- ✅ **Forced top-level breaks work** (verified in WebKit via Playwright).
-- ❌ **`@page { size }` is ignored** — the user must pick paper size/orientation
-  in Safari's print dialog (the design's Portrait/Landscape does not auto-apply).
-- ❌ **`@page { margin }` is ignored** — margins come from the dialog.
-- ⚠️ **"Print backgrounds" must be checked** in Safari's dialog or gray table
-  headers / spacer lines / colors silently disappear
-  (`-webkit-print-color-adjust: exact` is set, but Safari still requires the checkbox).
-- Forced breaks **do not shift** with paper size — a page break always starts a
-  new page regardless of how much fits.
+- ✅ Forced top-level breaks work (verified in WebKit via Playwright).
+- ❌ `@page { size }` / `@page { margin }` are ignored — user picks paper/orientation/margins in Safari's print dialog.
+- ⚠️ "Print backgrounds" must be checked in Safari or gray table headers / spacer lines / colors silently disappear (`-webkit-print-color-adjust: exact` is set, but Safari still requires the checkbox).
+- Forced breaks do not shift with paper size — a break always starts a new page.
 
-## 5. Testing (before claiming print works)
+## 5. Testing
 
-The automated spec is `e2e/report-pagination.spec.ts` (run with
-`npx playwright test --config=playwright.ipad.config.ts report-pagination` —
-every project in the config runs it: Desktop Chrome + iPad WebKit, print AND
-preview). It injects a stress design (header/footer + a scenes table that
-splits + a full-schedule ribbon), clicks through the print dialog, then asserts
-on BOTH engines:
-- header/footer text on EVERY `.report-page` (the original bug: footer only on
-  the last physical page);
-- the table's column header repeats on continuation pages;
-- no page's CONTENT exceeds the budget (measure `.report-page-content`
-  children, NOT `scrollHeight` — the page div is `min-height: 100vh`);
-- Chromium-only: `page.pdf({ format: 'A4' })` page count == `.report-page`
-  count (measured pagination == what reaches paper);
-- WebKit-only: `getComputedStyle(page2).pageBreakBefore === 'always'`.
+Automated contract:
+- `e2e/report-pagination.spec.ts` (configured projects: Desktop Chromium + iPad WebKit, print + preview) derives expected values from `pageGeometry(designPageSetup({ page: 'portrait' }))` and asserts: `.report-page` box = content box in print / paper in preview; `.report-page-body` = contentWidth × contentHeight inside paper; header/footer presence matches skip-first (absent only page 1); header/footer/content rects inside content box, header/footer not clipped (`scrollHeight - clientHeight <= 1`), content above footer/page edges, body not overflowing; all scene rows + full-schedule ribbon units survive; table fragments repeat their header and never have a header with zero rows (spacer sized to fit header but not first row); oversized rich-text print keeps all paragraph markers, final bold link once, later block after it, and page boxes; Chromium `page.pdf({ preferCSSPageSize: true, printBackground: true })` page count == `.report-page` count and `/MediaBox` matches setup paper (CSS px × 0.75 pt); WebKit later-page `pageBreakBefore === 'always'`.
+- `e2e/report-designer-move.spec.ts`: designer page width == `pageGeometry(designPageSetup({ page })).contentWidth + 56` across Page setup orientation changes; zoom fit ≤ 1; Full Width is display zoom only.
+- `e2e/report-filters.spec.ts`: two identically labelled day repeats keep disjoint selections forward/reverse, an empty optional section still prints, and direct PDF downloads one `%PDF-` with pages; `e2e/report-pagination.spec.ts` also delays the cold engine (503) to prove overlap is blocked and Retry downloads one real PDF; `src/lib/pdf/__tests__/fontCoverage.test.ts` pins covered/missing glyphs.
+- Unit: `reportPage.test.ts` (all paper/orientation content boxes, margins, scale budgets, clamping, legacy defaults, `@page` CSS), `reportPaginator.test.ts` (exact fit, `pageStartExtra`, keep chains, per-page budgets, breaks), `reportPageStore.test.ts` (one write path), `fontCoverage.test.ts`.
+- Manual: Chromium — seed project + inject design (`e2e/helpers.ts`), stub `window.print` in init script, click Designer Print, `page.pdf({ printBackground: true, preferCSSPageSize: true })`, count `/Type /Page`, check MediaBox/text per page; direct Export PDF must match native print pages/size/content and maps/unsupported images/missing glyphs must show the actionable Print fallback (no Retry for unsupported, no silent success). An unsplittable clipped block must trigger the page-numbered overflow notice before print/PDF and restore the dialog draft. Dialog Preview must show full output with the draft settings and return to the same draft; WebKit — count `.report-page`, assert `getComputedStyle(page2).pageBreakBefore === 'always'` (also under `emulateMedia({ media: 'print' })`), screenshot pages.
+- **Acceptance & limits:** 55-case PDF/print fidelity acceptance sweep recorded. Known limits: 50% scale can leave a subpixel hairline at a flush content/page edge; physical iPad verification (Share/cancel/retry, paper output) remains outstanding beyond emulated WebKit/Chromium.
 
-Manual/one-off checks:
+## 6. Custom reports from the header Print menu
 
-**Chromium** (can count real pages):
-1. Seed a project + inject the design (see `e2e/helpers.ts`).
-2. Stub `window.print` in an init script (the print view stays rendered).
-3. Click the designer **Print** button (through the dialog), `page.pdf({ printBackground: true })`.
-4. Count PDF pages (`/Type /Page` matches) and decode text per page
-   (ToUnicode CMaps — see past debug specs) to confirm which content landed where.
-
-Expected for the Call Sheet pattern: `N` pages, exactly one day per page,
-no trailing blank page; oversized days SPLIT between strips with header/footer
-repeating on each continuation page.
-
-**WebKit / Safari engine** (`page.pdf()` is Chromium-only — you CANNOT count pages):
-1. Same setup, `browserName: 'webkit'`.
-2. Assert `.report-page` div count == expected pages and
-   `getComputedStyle(page2).pageBreakBefore === 'always'`
-   (also under `page.emulateMedia({ media: 'print' })`).
-3. Screenshot each `.report-page` div to eyeball the output.
-
-## 6. Custom reports from the app header Print menu
-
-A custom report is printable straight from the header — `File → Print →
-Custom Reports` — or from inside the Reports Designer (Designer Print button).
-Both entry points open `ReportPrintDialog` first (never a direct print) and
-then reuse `ReportPrint`.
-
-### Menu structure — `AppHeader.tsx` + `App.tsx`
+Custom reports print from `File → Print → Custom Reports` or Designer Print; both open `ReportPrintDialog` then reuse `ReportPrint`. `AppHeader.tsx` maps **all** `project.reportDesigns` entries, and `getDefaultReportDesigns()` (`lib/reportTemplates.ts`) seeds an **Element Breakdown report design** (block-based: `elementName` field → summary text → `scenesOfElement` table) alongside the other seeded designs, so it prints through the normal header/`ReportPrintDialog`/`ReportPrint` route; its heading keep follows `shouldKeepRepeatChildWithNext`. Keep this distinct from the **Reports-tab hand-built Element Breakdown tool** (`ElementBreakdownView`/`ElementBreakdownDialog`/`ElementBreakdown`), which has its own view/dialog/print path and is not a report design. `customReportPrint` state → dialog → `ReportPrint` early return + print/afterprint flow.
 
 ```
 File → Print
-  ├─ Schedule…
-  ├─ Day Out of Days…
-  ├─ Scene Breakdown…
-  └─ Custom Reports          ← nested DropdownSubmenu inside Print
-       ├─ <report design name>…   (sibling of Print before roadmap 268)
-       ├─ <report design name>…
-       └─ …                  ← one entry per project.reportDesigns; none yet →
-                                the "create one in Design" hint
+  ├─ Schedule… / Day Out of Days… / Scene Breakdown…
+  └─ Custom Reports → <report design name>…  (none yet → create one in Design)
 ```
 
-- **`AppHeader.tsx`**: `onPrintReport(design)` is the single seam from the menu
-  to `App.tsx`; `Element Breakdown…` is never a header item (it lives in the
-  Reports tab).
-- **`App.tsx`**: `customReportPrint` state → `ReportPrintDialog` → the existing
-  `ReportPrint` early-return + `window.print()`/`afterprint` effect.
-
-### Scope options dialog
-
-When a report is picked from the header menu, show a small print-options modal
-(modeled on `PrintDialog`/`DoodDialog`) BEFORE `window.print()`:
-
-- For **every top-level repeat/table**, a scope section:
-  - `Repeat over <Collection>` / `Table over <Collection>` label
-  - **All items** (default) vs **Selected…** — a checklist of the resolved items
-    (whatever the block iterates: days, scenes, elements, categories, crew)
-- Generic, not day-specific: `ReportScopeFilter` (`src/lib/reportData.ts`) holds
-  per-collection include lists keyed by `reportItemKey` (scene id / day index /
-  element id / category key / crew position). Missing scope = include all;
-  `[]` = include nothing.
-
-### Plumbing
-
-- `filterItemsByScope(items, collection, category, scopeFilter)` is the single
-  filter point, applied in `ReportRepeatView`, `ReportTableView` and
-  `ReportPrintDialog`'s checklist builder — there is no per-item page expansion
-  to filter (structural pages are plain `paginateBlocks` output; scoping lives
-  inside the block views).
-- `ReportPrint` / `ReportPreview` / `ReportPageItems` thread the filter through;
-  `ReportPrintDialog` builds the checklists via `resolveCollectionItems` (so
-  categories skip-empty/exclude filters apply to the list too).
+- **Scope options:** `scopeFor` builds checklists for actual top-level `block.type === 'repeat'` blocks only (label `Repeat over <Collection>`); tables/free tables get no checklist controls. All items default vs explicit include list (`ReportScopeFilter`; `reportItemKey`; crew by position). `ReportScope` carries optional `blockId`; dialog scopes are keyed by repeat block id, so independent repeats of the same collection/category keep separate selections (missing scope = all; `[]` = none). The same scope flows to dialog Preview, Print… and Export PDF. **Item 379** (whether tables honor the print scope) remains open — do not claim it resolved.
+- **Plumbing:** `filterItemsByScope(items, collection, category, scopeFilter, blockId?)` (`lib/reportData.ts`) is the single filter point. `ReportRepeatView` passes `block.id`; a keyed block uses only its own keyed scope (or legacy unkeyed fallback), never another block's keyed scope. Unkeyed callers keep first collection/category match (table contract still item 379). Dialog builds checklists via `resolveCollectionItems` from those repeat blocks.
+- **Independent settings:** each top-level repeat checklist, budget scope card and ribbon panel is independent; ribbon panels reset from each block's own props on open (overrides keyed by block id, never persisted); orientation is dialog-local (default From design, Cancel discards, no localStorage); Reset restores all draft settings; paper/margins/scale only change through design Page setup. Dialog Preview keeps the dialog mounted so the draft survives return; Esc exits preview first.
 
 ## 7. Future-work checklist
 
-- [x] Page breaks split only top-level blocks; nested breaks become chunk boundaries in the measured walker.
-- [x] A `pageBreak` is a positional break at any nesting depth (data-rm-pagebreak marker → fill close); trailing per item = one page per item naturally.
-- [ ] Any NEW container block type that can hold `pageBreak` children, or any new
-      splittable content inside repeat fragments: decide its chunk semantics in
-      `useReportPaginator.tsx` (`flattenBlock` + `assembleChunks`) — never rely
-      on nested CSS breaks. Unsplittable containers get the `breakBefore` rule
-      (columns/callSheetEdit today); splittable ones dissolve like repeat items.
-- [ ] Re-run both engine checks above after touching `ReportPrint`, `ReportPreview`,
-      `useReportPaginator.tsx`, `reportPagination.ts`, or `ReportBlockView`'s
-      repeat/table/fragment rendering.
+- [x] Page breaks split only top-level blocks; nested breaks become chunk boundaries.
+- [x] PageBreak positional at any depth; trailing break per repeat item = one page per item naturally.
+- [ ] NEW container block type holding pageBreak children or splittable content inside repeat fragments: decide chunk semantics in `useReportPaginator.tsx` (`flattenBlock` + `assembleChunks`) — never rely on nested CSS breaks.
+- [ ] Re-run engine checks after touching `ReportPrint`, `ReportPreview`, `useReportPaginator.tsx`, `reportPaginator.ts`, `reportPage.ts`, `reportPagination.ts`, `ReportBlockView.tsx`, PDF serializer/worker, or `ReportScaledContent.tsx`.

@@ -1489,21 +1489,7 @@ B's note must remain recoverable, including after retry. Check room saves separa
 
 **Relations:** `relates to` 279, 286, 382.
 
-## 384. Reports — keep each section's day selection independent (`[ ]`, P0)
-
-**Evidence:** printing §2 reproduced FIRST 1 / SECOND 1 after choosing days 1 and 2.
-
-**Approach:** retain repeat block identity from `ReportPrintDialog.tsx` through
-scope resolution in `src/lib/reportData.ts` and pagination. Do not match two
-independent selections solely by collection/category.
-
-**Verify:** extend report filter coverage with two identically labelled day
-repeats. Assert FIRST 1 / SECOND 2 in native print and downloaded PDF text;
-reverse the choices and test an empty optional section.
-
-**Relations:** `relates to` 379 (separate table decision), 385, 386.
-
-## 385. Reports — prevent lost PDF requests, empty output and stuck progress (`[ ]`, P0)
+## 385. Reports — prevent lost PDF requests, empty output and stuck progress (`[~]`, P0)
 
 **Evidence:** printing §2 reproduced a dropped second export, permanent
 “Building PDF…” after engine failure and a native print request with zero pages.
@@ -1518,24 +1504,28 @@ Release the job on every exit; ignore late results.
 Check real download contents, blocked engine, timeout, late completion, empty
 output, cancellation and successful retry. Repeat cold Share/cancel/retry on iPad.
 
+**Additional acceptance (image reliability + QA):** embedded PNG/JPEG/GIF and
+SVG images export reliably (SVG rasterized at measured logical size, boxes
+pinned, no stretched/missing image); decode, dimension/measure failures,
+unsupported formats and maps produce actionable errors rather than silent
+output. QA checks assert real downloaded PDF bytes/text, not just page-div
+counts, and cover delayed/late jobs plus zero-page rejection.
+
+**Completed desktop + emulation checks (2026-12-14):** final suite passed —
+1,237 unit tests; 296 Playwright passed plus 1 unrelated flaky that passed on
+retry; 16 skipped. Verified on desktop and emulated Chromium/WebKit: one
+in-flight snapshot job + blocked overlap; busy design/scope/filename;
+timeout/failed retry and real PDF downloads (bytes/pages/sheet size); zero-page
+`empty` + page-overflow rejection with dialog draft recovery; late-result
+ignoring; image/SVG reliability + missing-glyph guard; native print zero-page/
+overflow checks; independent keyed day selections across preview/print/PDF;
+shared geometry/margins/preview/ribbon checks.
+
+**Remaining (only physical iPad):** run cold Share, cancel, reopen Share,
+rejected-share fallback and timeout/retry on physical iPad; keep `[~]` P0
+until those device steps pass.
+
 **Relations:** `relates to` 384, 386, 393.
-
-## 386. Reports — honour Cancel and reconcile preview, print and PDF (`[ ]`, P1)
-
-**Evidence:** printing §2 found a cancelled portrait override changed a later
-seven-page landscape preview into a six-page portrait PDF. Both output paths
-also truncated a long call-sheet description.
-
-**Approach:** keep temporary orientation in `ReportPrintDialog.tsx` until
-handoff. Show effective paper settings and distinguish sampled ribbons from
-final output in `ReportPreview.tsx`. Use shared output geometry; wrap or flag
-clipped instructions before distribution.
-
-**Verify:** cancel an orientation change, switch designs and compare paper,
-page count, selected day and first/last scenes across final preview, native
-print and PDF. Include a long note and more than four ribbons.
-
-**Relations:** `relates to` 160, 384, 385.
 
 ## 387. Schedule — keep call times and scene numbers readable on phones (`[ ]`, P1)
 

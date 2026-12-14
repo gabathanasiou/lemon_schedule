@@ -86,13 +86,13 @@ Never re-derive them.
 - Nested `elementsOfCategory` repeats render their same-collection tables **once per category** (summary tables — ONE detection, `summaryTableIds` in `lib/reportBlocks.ts`, shared by `ReportRepeatView` and the canvas; a transparent `columns` wrapper moves with its table). Don't "fix" this; it's intentional. Pagination keeps them on the chunk holding the repeat's last content unit (`showOnce`/`onceTail`), including a split last item.
 - Table axis: `columns` = attributes as columns (one row per item), `rows` = matrix (attributes as rows). `tableItemCollection`/`tableFieldScope` derive the effective collection/field scope — use them, don't inline.
 - **Canvas/print context parity (roadmap 380):** `blockAuxFor` (`lib/reportFields.ts`) is the ONE render-time aux builder — block overrides (`counterStart`/`dayFormat`/`locationChoice`) over the host aux plus `sceneScope`/`outerSceneScope`/`dayDate` from the ancestors. `ReportBlockView` and the designer's repeat titles both call it (never re-derive). The designer passes the parent item's index and threads `parentItems`/`itemIndex` through `columns` (a `relative` inside columns stays exact); table/column `skipEmpty` evaluates with the same row aux the cell renders with. A call-sheet print/preview resolves header/footer + zone content against its single scoped day (`scopedDayItem`, `lib/reportData.ts`) — the day Edit shows.
-- Pagination (`useReportPaginator` + `lib/reportPagination.ts`): structural pages split at TOP-LEVEL `pageBreak` blocks (`paginateBlocks` — leading no-op, consecutive → blank pages, trailing dropped); no per-item expansion. A `pageBreak` ANYWHERE in the render (repeat/relative children included) is a hard chunk boundary: the block renders an invisible `data-rm-pagebreak` marker, the walker emits a `break` unit and the fill closes the page there — a trailing pageBreak per repeat item gives one page per item. Repeat/relative items DISSOLVE into their children (whole blocks, ribbons by strips, tables by rows with repeated headers, nested repeats recursively — `FragmentPartUnit.itemRange`/`itemParts` carry the path to any depth); items that render nothing produce no pages (a break at a page start is a no-op); unsplittable containers (columns/callSheetEdit) containing a break start on a new page as a whole unit; explicit blank pages survive only from consecutive top-level breaks. Splitting/geometry/budget rules: `docs/REPORT_PRINTING_AND_PAGE_BREAKS.md` §2-3. Design changes → `UPDATE_REPORT_DESIGN` (store `actions/reports.ts`); designs are versioned and trashed like other entities.
+- Pagination (`useReportPaginator` + `lib/reportPagination.ts`): structural pages split at TOP-LEVEL `pageBreak` blocks (`paginateBlocks` — leading no-op, consecutive → blank pages, trailing dropped); no per-item expansion. A `pageBreak` ANYWHERE in the render (repeat/relative children included) is a hard chunk boundary: the block renders an invisible `data-rm-pagebreak` marker, the walker emits a `break` unit and the fill closes the page there — a trailing pageBreak per repeat item gives one page per item. Repeat/relative items DISSOLVE into their children (whole blocks, ribbons by strips, tables by rows with repeated headers, nested repeats recursively — `FragmentPartUnit.itemRange`/`itemParts` carry the path to any depth); items that render nothing produce no pages (a break at a page start is a no-op); unsplittable containers (columns/callSheetEdit) containing a break start on a new page as a whole unit; explicit blank pages survive only from consecutive top-level breaks. Splitting/geometry/budget/oversize-flow/image-readiness/ribbon rules: `docs/REPORT_PRINTING_AND_PAGE_BREAKS.md` §2-3. Design changes → `UPDATE_REPORT_DESIGN` (store `actions/reports.ts`); designs are versioned and trashed like other entities.
 - **Per-block item filter (roadmap 100)**: `ReportBlock.itemFilter { field, values }` on repeat/table blocks — `applyItemFilter` (`lib/reportData.ts`) runs beside `filterItemsByScope` in `ReportRepeatView`/`ReportTableView`, so designer, preview and print agree. The block chrome's **Filters → Add filter** row (field picker + values; free-text fields commit a draft on blur/Enter) writes it, and the element-list **Scope** picker sits in the same section (`docs/REPORTS-LEGO-CONTEXT.md` §2); a filtered block shows an amber **Filtered** badge in the repeat/table canvas header.
 - **Canvas sampling + day picker (roadmaps 197/198)**: a repeat's template preview renders ONE item. Day-scoped designs (`days`/`daysOfCast` repeat or a `callSheetEdit` zone anywhere in the tree — `designIsDayScoped`, `lib/reportBlocks.ts`) get a **View → Report day** submenu (`ReportDesigner.tsx`; options from `useDayViews` — the Day Manager's source, violation counts included), persisted per design (`lemon_schedule_report_preview_day_{designId}`). Two states: **All days** (default; stale stored days fall back here) = canvas samples the FIRST production day of the ACTIVE schedule/calendar and Preview/Print render the WHOLE report (roadmap 197 parity — canvas matches preview/print page 1); **Day N** (pinned — shows as `· Day N` on the View trigger) = the day threads into `sampleRepeatItem` (`lib/reportSampling.ts`; items from `ctx.dayInfos`, never re-derived) AND scopes Preview/Print to it (`dayScopeFilter`, `DayReportPreview.tsx`; the print dialog preselects that day's checklist row — the user can re-check others). This submenu keeps the plain `DayPickerList` body (`src/components/production/day/DayPicker.tsx`) — the standalone `DayPicker` (Days page / Call Sheet edit) uses the kit `SearchMenu` accordion instead (roadmap 324 follow-up), while a submenu has no search field; the list's optional `allLabel` row + `selectedIndex` with no matching option = All days, picking it calls `onSelect(-1)`. Other collections pick the first item resolving the most item-scoped tokens (a data-less first row must never show raw `{{tokens}}`). Designer text/free-table editing is mode-gated (roadmap 203 — see the Fields/Values bullet). Day-scoped breakdown tokens (`{{wardrobe}}` …) resolve the same consolidated, de-duplicated day union in text blocks and cells (`dayBreakdownValue`, `reportTokens.ts`).
 - **Item lookup tokens / free-table cells** (`#REF!`/`#VALUE!` semantics,
   picker grammar): `docs/REPORTS-TOKENS-AND-TABLES.md`.
 - **Skip-empty filter**: `SKIP_EMPTY_TEST`/`SKIP_EMPTY_LABEL` (`lib/reportData.ts`) — per-collection emptiness tests for typed-parent rollups (categories → `elementCount > 0`, locationTypes → `count > 0`; counts built once in `buildReportCtx`). `resolveCollectionItems` applies it when `skipEmptyCategories !== false` (default ON); the repeat/table "Filters" checkbox renders per registered collection ("Skip types with no locations" etc.). A future database registers its test + item count here and both the filter and the chrome follow — no per-collection code.
-- Print scoping: `ReportScopeFilter`/`filterItemsByScope` — repeat views MUST apply it after `resolveCollectionItems` (see `ReportRepeatView`). Scopes cover top-level REPEATS only; TABLES always print all items.
+- Print scoping: `ReportScopeFilter`/`filterItemsByScope` — repeat views MUST apply it after `resolveCollectionItems` (see `ReportRepeatView`). Dialog checklists exist only for actual top-level `block.type === 'repeat'` blocks (`scopeFor`); TABLES get no checklist controls. Whether tables honor the print scope remains open item 379 — do not claim it resolved.
 - **Context menus (roadmap 219)**: the block/column menu is the kit `ContextMenu` (`reports/ReportContextMenu.tsx`). Pickers are SUBMENUS using the chrome pickers' item bodies: table column + field block → **Attribute** (`FieldPickerItems`), repeat/table → **Repeat over** / **Table over** (`CollectionMenuItems`) — never a forked list (the collection builders `repeatMenuCollections`/`tableMenuCollections`/`collectionPickPatch`/`selfRepeatDisabledCategories` live in `lib/reportBlocks.ts`). "Add block inside" exists ONLY for `repeat`/`relative`, labelled with the EFFECTIVE scope (`insertScope`: a repeat's items / an Advance's parent repeat). Tables are leaves — `insertInto` never descends into one (an insert aimed at a table lands as its sibling; descending created invisible orphans). Impossible actions are `disabled`, not no-ops: Move row/column at the first/last position, Delete row/column with one left (`canMovePrev`/`canMoveNext`/`canDeleteColumn` — the free-table cell menu's `canDeleteRows`/`canDeleteColumns` precedent). `useTableColumnReorder.startDrag` ignores non-left buttons — a right-click's pointerup used to re-select the column, clear `selId` and unmount the open menu. Image ("Remove image") and map ("Use the day's location" / "Clear pin") quick actions patch through `onPatch`; `callSheetEdit` has no Duplicate (hosts honour only the first zone). Free-table cells own their right-click whenever `designer` (`hint` + `onPatchBlock`) — Values-static also opens the cell menu, entering editing at that cell first (`onEnterTableEdit`).
 - Empty collections: render `emptyHint` in designer, nothing in print/preview.
 - The canvas editor (`ReportDesignerCanvas.tsx`) uses `elementFromPoint` behind a `pointer-events: none` backdrop for right-click targeting — same pattern as the ribbon context menu.
@@ -107,61 +107,45 @@ The rich-text controls are ONE shared body — `reports/RichTextControls.tsx` (F
 - **Stored rich text is sanitized at every boundary (roadmap 274, audit F1)**: `lib/reportSanitize.ts` is the ONE module. It runs the kit `sanitizeRichText` allowlist over every stored-HTML field (`text`, table `titleBlock`, `children`, `cols[].blocks`, `customRows[].cells`) at the two render sinks BEFORE `resolveReportTokensHtml` (`TextBlockView.tsx`, `CustomTableBands.tsx` — never after: token chips carry styles outside the kit's allowlist), on ingest (`UPDATE_REPORT_DESIGN`/`ADD_REPORT_DESIGN` in `store/actions/reports.ts`; report fields via `UPDATE_PROJECT` in `store/actions/schedule.ts`) and at the single decode entrance (`loadBaseline` in `store/provider.tsx` — local/Drive/online/room welcome). Any new stored-markup render path MUST route through it. The memoized string cache keeps render-time identity stable (the `htmlProp` pattern); the module is browser-only (DOM parse) — node tests mock it, e2e coverage lives in `report-xmlns.spec.ts`.
 - **The room worker folds this same reducer and has NO DOM**: `sanitizeStoredReportHtml` passes markup through when `typeof document === 'undefined'`. Throwing there made the S4 room reject every report edit on a design holding formatted text ("delete a block → it comes back"); clients still sanitize every path in (room `welcome` via `loadBaseline`, room `remote` actions via the reducer). Do not "fix" this by removing the reducer seam — the no-DOM passthrough is the contract (`reportSanitizeNoDom.test.ts`).
 
-## Printing flow (custom reports)
+## Printing flow & page setup
 
-Print NEVER fires directly — every entry point opens `ReportPrintDialog`
-(`components/reports/ReportPrintDialog.tsx`) first: designer toolbar Print
-(`ReportDesigner.tsx:351`) and File → Print → Custom Reports
-(`onPrintReport` in `AppHeader.tsx`) call `setCustomReportPrint(design)` in `App.tsx`.
-The dialog calls `onPrint(scopes, printOptions)` → `handleReportPrint`
-(`App.tsx:624`) → `ReportPrint` renders via the measured paginator; it
-signals `onReady` and only then `window.print()` fires.
+Custom-report entry points open `ReportPrintDialog` first (call-sheet/day hosts call `handleReportPrint` with day scope + zone blocks); Preview, Print… and Export PDF share scope/options and render the SAME `ReportPrint`/`ReportPreview` via `useReportPaginator` + `reportPage.ts` geometry — never a second engine. `getDefaultReportDesigns()` seeds an **Element Breakdown report design** (`elementName` → summary → `scenesOfElement`, kept via `shouldKeepRepeatChildWithNext`); `AppHeader.tsx` maps every `project.reportDesigns` entry, so it uses the normal header/`ReportPrintDialog` route. The separate **Reports-tab hand-built Element Breakdown tool** (`ElementBreakdownView`/`ElementBreakdownDialog`/`ElementBreakdown`) keeps its own dialog/print path. Canonical pipeline, geometry, preview, PDF/glyph/overflow, draft-recovery and pagination rules are in `docs/REPORT_PRINTING_AND_PAGE_BREAKS.md` §1–5.
+
+- **Page setup (160, 384–386):** `lib/reportPage.ts` ONE source — A4/Letter/A3/Legal, orientation, margins 0–60 mm (14/12 default), scale 50–200% (100), full content `floor(paper − margins)` (old caps retired), logical budget `floor(content / scale)`, `pageCss`; `designPageSetup` ONE read, `UPDATE_REPORT_PAGE_SETUP` normalized write (mirrors `page`); `ReportPageSetupModal` (View → Page setup…) draft/Cancel/Done one undo; `ReportScaledContent` wraps all surfaces (designer page `contentWidth + 56` px zoom fit). Dialog orientation is per-run; paper/margins/scale come from design.
+- **Outputs:** `ReportPreview` renders full output with full preview metadata; dialog Preview uses the draft and keeps it on exit/Esc. Print…/Export PDF lifecycle, glyph guard, page-numbered overflow warning (`lib/reportOverflow.ts`) and zero-page/overflow draft recovery follow the canonical manual §1–5 (overflow and unsupported never Retry; unsupported offers Print… fallback).
 
 ### Dialog invariants (MUST NOT)
 
-1. **Never print without the dialog** — `handleReportPrint(design)` called
-   straight from a button was the direct-print bug (main-window DesignTab);
-   every entry point goes via `setCustomReportPrint`.
-2. **Scopes cover top-level REPEATS only** — `scopeFor` in
-   `ReportPrintDialog.tsx` matches `block.type === 'repeat'`; TABLES always
-   print all items — never add table controls to the dialog.
-3. **Ribbon overrides are print-only** — `RibbonPrintOptions`/`ReportPrintOptions`
-   (`reportData.ts:123`) never mutate the `ReportDesign`. Keyed by block id,
-   they apply to every ribbon block anywhere in the design (nested in repeats/
-   columns/header/footer — `collectRibbonBlocks`).
-4. **Ribbon defaults come from the block's own props every time the dialog
-   opens** — ribbon settings are never persisted; only `page` persists
-   (`lemon_schedule_report_print_page_{projectId}`).
-5. **Overrides flow through `ReportRibbonView`'s `overrides` prop**
-   (`ReportRibbonView.tsx:544`) and replace the block's flags entirely when
-   present. The modal preview is `RibbonDummyPreview` (`ReportRibbonView.tsx:635`)
-   — dummy daybreak + strips + note/break rows rendered with the REAL row
-   renderers and the override flags, so every toggle is visible.
+1. No print without dialog for custom reports (`setCustomReportPrint`; no direct `handleReportPrint` button); call-sheet day host is the explicit exception.
+2. Scope checklists: actual top-level `block.type === 'repeat'` blocks only (`scopeFor`, keyed `ReportScope.blockId`); TABLES get no checklist controls (item 379 remains open); independent repeats keep independent selections in Preview/Print/PDF.
+3. Ribbon overrides print-only (`ReportPrintOptions`, `reportData.ts:123`), keyed by block id, independent panel per ribbon block across repeats/columns/header/footer (`collectRibbonBlocks`).
+4. No print-dialog settings persist: ribbon defaults reset each open from block props; orientation is dialog-local (default From design); Reset clears all draft settings; dialog Preview returns with draft intact; Cancel discards.
+5. Overrides replace flags via `ReportRibbonView` (`:544`); `RibbonDummyPreview` uses real rows.
+6. Page setup writes geometry only on Done (`UPDATE_REPORT_PAGE_SETUP`); renderers never read raw `pageSetup`/`page`; paper/margins/scale come from design, not dialog.
+7. Handoff guard/recovery details follow the canonical manual; do not claim oversize flow splits every atomic container or offer Retry for unsupported/overflow.
 
 ## Verify
 
-- `npm run lint` after every change (tsc --noEmit).
-- `npx playwright test` — `seeded-smoke.spec.ts` exercises the designer with the seeded "IT'S A WONDERFUL LIFE" project; perf harness in `docs/PERF-DIAGNOSIS.md`.
-- Manual: Design → Reports Designer → Print (toolbar) or File → Print → Custom Reports → the modal MUST open first — never a direct print.
+- `npm run lint`; `seeded-smoke.spec.ts`; perf `docs/PERF-DIAGNOSIS.md`.
+- Focused coverage/commands: `docs/REPORT_PRINTING_AND_PAGE_BREAKS.md` §5 (`e2e/report-pagination`, `report-filters`, `report-designer-move`; unit `reportFlow`, `reportPaginator`, `fontCoverage`). Manual: dialog Preview round-trip + draft; Page setup Cancel/Done undo; Print…/Export PDF fallback + zero-page/overflow draft recovery.
+- Acceptance & limits (canonical §5): 55-case sweep recorded; 50% flush-edge hairline; physical iPad checks outstanding beyond emulated WebKit/Chromium.
 
 ## Image & column resizing
 
 - **Image blocks (roadmaps 214/366/368)**: `imageWidth` is a PERCENT of the content width (unset = 100), so
   the same design renders at the same proportions on any page geometry. `reports/ImageBlockView.tsx`
   renders the image and the designer-only resize handle (aspect-locked; Shift = free stretch; one
-  `onPatchBlock` on release, live DOM during the drag). The chrome's compact **Anchor** grid
-  (`components/AnchorGrid.tsx` — generic columns × rows, reusable) sets `imageAlign` (columns: box
-  alignment, and therefore the anchored edge — right-aligned images drag from the left) and
-  `imageAnchorY` (rows: `object-position` inside an explicit-height box; Cover picks the crop,
-  Contain moves the letterbox). The image block's CARD is its box in the designer
-  (`ReportDesignerCanvas` sizes it to `imageWidth`/`imageAlign`, padding 0; `ImageBlockView` fills it
-  100% and the caption follows the box). Width/Height share one line and use the kit `LiveNumberInput`
-  (drag-to-scrub); Width clamps to 100% (never past the content column), choosing Cover/Fill with
-  Height Auto freezes the current rendered height into a box once so the mode has something to fill
-  (the Height row's **Auto** button clears it), and the resize handle is inset inside the box. The docked rail defaults to 300 (480 cap, one-time
-  360→300 migration). The designer's grey page renders at `REPORT_PAGE_METRICS[page].contentWidth`
-  (+28px gutters) — the SAME metrics as preview, print and the paginator — with a display-only CSS
-  `zoom` fit; View modes never change layout units. Pure math: `lib/reportImageResize.ts` (drag) +
+  `onPatchBlock` on release, live DOM during drag). The chrome's compact **Anchor** grid
+  (`components/AnchorGrid.tsx`, reusable columns × rows) sets `imageAlign` (columns: box alignment/anchored
+  edge — right-aligned images drag from left) and `imageAnchorY` (rows: `object-position` inside an
+  explicit-height box; Cover picks crop, Contain letterboxes). The designer CARD is the image box
+  (`ReportDesignerCanvas` sizes to `imageWidth`/`imageAlign`, padding 0; `ImageBlockView` fills 100%,
+  caption follows box). Width/Height share one kit `LiveNumberInput` line (drag-to-scrub); Width clamps
+  to 100% (never past content column); Cover/Fill with Height Auto freezes rendered height once
+  (Height **Auto** clears it); resize handle inset inside box. Docked rail defaults to 300 (480 cap,
+  one-time 360→300 migration). The designer's grey page uses `pageGeometry(pageSetup).contentWidth + 56` px
+  (28 px gutters) via `ReportScaledContent` — SAME geometry as preview/print/PDF/paginator —
+  display-only CSS `zoom` fit; View modes never change layout units. Pure math: `lib/reportImageResize.ts` (drag) +
   `lib/reportImageLayout.ts` (anchor/handle) with units.
 - **Column/row resize (roadmap 367)**: ONE live pill `lib/resizeBadge.ts` — columns get a percentage
   pill ABOVE each affected column (`columnRects` provider; Shift covers the tail), rows get the
