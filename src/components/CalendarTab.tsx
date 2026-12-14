@@ -27,6 +27,10 @@ import { RemoteDragGhostLayer } from './RemoteDragGhosts';
 import { HeldItemHint } from './HeldItemHint';
 import { PeerItemOutlines } from './PeerItemOutlines';
 import { itemsByAttribute } from '../lib/itemSelection';
+import LiveStatus from './LiveStatus';
+import { announce } from '../lib/a11yAnnounce';
+import { rowLabel } from '../lib/a11yLabels';
+import { moveRowsToAdjacentDay } from '../lib/rowDayMove';
 import { dayDragItemId, parseDayDragItemId } from '../lib/supabase/presence';
 import { getLabel, ELEMENT_CATEGORIES, CAT_ICONS, getCustomIcon } from '../lib/categories';
 import DropdownMenu from './DropdownMenu';
@@ -82,9 +86,10 @@ export const CalendarTab: React.FC<{
   onToggleSubPopout?: (id: string) => void;
   onCloseSubPopout?: (id: string) => void;
 }> = ({ onOpenScene, onOpenSceneInPopout, onOpenDayManager, subTab = 'calendar', onSubTabChange, poppedOutSubTabs = new Set(), onToggleSubPopout, onCloseSubPopout }) => {
-  const { state, dispatch } = useProject();
+  const { state, dispatch, locked } = useProject();
   const dialog = useDialog();
   const currentWindow = useCurrentWindow();
+  const currentDocument = useCurrentDocument();
   const project = state.present;
   const activeVersion = project.versions.find(v => v.id === project.activeVersionId);
   const activeCalendarVersion = project.calendarVersions.find(v => v.id === project.activeCalendarVersionId);
@@ -725,7 +730,7 @@ export const CalendarTab: React.FC<{
   const dayGhost = (dayIdx: number) => (
     <div className="bg-zinc-900 text-white rounded px-3 py-2 shadow-xl opacity-90">
       <div className="text-[11px] font-bold uppercase tracking-wider">DAY {chronoDayMap.get(dayIdx) ?? 0}</div>
-      <div className="text-[9px] text-[color:var(--ui-text-faint)]">{sections[dayIdx]?.rows.length ?? 0} strips</div>
+      <div className="text-[9px] text-[color:var(--ui-text-muted)]">{sections[dayIdx]?.rows.length ?? 0} strips</div>
     </div>
   );
   const cardGhost = (ghostRows: ScheduleRow[]) => (
@@ -733,7 +738,7 @@ export const CalendarTab: React.FC<{
       {ghostRows.slice(0, 3).map(r => (
         <SceneCardContent key={r.id} row={r} scene={project.scenes.find(s => s.id === r.sceneId)} displayField={displayField} />
       ))}
-      {ghostRows.length > 3 && <div className="text-[9px] text-center text-[color:var(--ui-text-faint)]">+{ghostRows.length - 3} more</div>}
+      {ghostRows.length > 3 && <div className="text-[9px] text-center text-[color:var(--ui-text-muted)]">+{ghostRows.length - 3} more</div>}
     </div>
   );
   const resolveHeldRows = (itemIds: string[]): ScheduleRow[] =>
@@ -832,6 +837,34 @@ export const CalendarTab: React.FC<{
     }
   }, [calendarMonths]);
 
+  const moveSelectedByDay = useCallback((direction: -1 | 1) => {
+    if (!activeVersion || selectedRowIdsRef.current.size === 0 || locked) return;
+    const selectedIds = [...selectedRowIdsRef.current].filter(id => activeVersion.rows.some(r => r.id === id));
+    if (selectedIds.length === 0) return;
+    const primary = lastClickedIdRef.current && selectedIds.includes(lastClickedIdRef.current)
+      ? lastClickedIdRef.current
+      : selectedIds[selectedIds.length - 1];
+    const orderedIds = [primary, ...selectedIds.filter(id => id !== primary)];
+    const blockedIds = new Set(heldBy ? [...heldBy.keys()] : []);
+    const result = moveRowsToAdjacentDay(activeVersion.rows, orderedIds, direction, sections, blockedIds);
+    if (!result) {
+      const primaryRow = activeVersion.rows.find(r => r.id === primary);
+      if (primaryRow) announce(`${rowLabel(primaryRow, project.scenes)} cannot move further in that direction.`, currentDocument);
+      return;
+    }
+    dispatch({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: result.rows } });
+    setSelectedRowIds(new Set(result.movedIds));
+    setLastClickedId(result.movedIds[0]);
+    scrollToRow(result.movedIds[0]);
+    if (result.movedIds.length === 1) {
+      const row = activeVersion.rows.find(r => r.id === result.movedIds[0]);
+      const label = row ? rowLabel(row, project.scenes) : 'Ribbon';
+      announce(`Moved ${label} to ${result.targetLabel}.`, currentDocument);
+    } else {
+      announce(`Moved ${result.movedIds.length} ribbons to ${result.targetLabel}.`, currentDocument);
+    }
+  }, [activeVersion, selectedRowIdsRef, locked, lastClickedIdRef, heldBy, sections, currentDocument, project.scenes, dispatch, scrollToRow]);
+
   useCalendarKeyboard({
     currentWindow,
     setSelectedRowIds,
@@ -851,6 +884,7 @@ export const CalendarTab: React.FC<{
     onOpenSceneInPopout,
     enabled: viewMode === 'strips',
     heldBy,
+    moveSelectedByDay,
   });
 
   /* ---- Events mode (roadmap 45) ---- */
@@ -933,7 +967,7 @@ export const CalendarTab: React.FC<{
     onOpenEvents: (dateKey) => setTravelHoldModal({ dateKey }),
   });
 
-  if (!activeVersion) return <div className="p-8 text-[color:var(--ui-text-faint)]">No active version</div>;
+  if (!activeVersion) return <div className="p-8 text-[color:var(--ui-text-muted)]">No active version</div>;
 
   return (
     <ThemeScope mode="light" surface="neutral" className="flex flex-col h-full bg-[var(--ui-panel-bg)] overflow-hidden">
@@ -997,9 +1031,9 @@ export const CalendarTab: React.FC<{
           itemLabel="Calendar"
           trigger={
             <Button theme="light" data-presence-anchor="toolbar:calendar:versions">
-              <span className="text-xs font-semibold text-[color:var(--ui-text-faint)]">Calendar:</span>
+              <span className="text-xs font-semibold text-[color:var(--ui-text-muted)]">Calendar:</span>
               <span className="text-xs font-semibold text-[color:var(--ui-text-strong)]">{activeCalendarVersion?.name || 'Select Calendar'}</span>
-              <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-faint)]" />
+              <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-muted)]" />
             </Button>
           }
         />
@@ -1043,10 +1077,10 @@ export const CalendarTab: React.FC<{
                 {viewMode === 'strips' && boneyardCollapsed && (
                   <BoneyardToggle collapsed onToggle={() => setBoneyardCollapsed(false)} />
                 )}
-                <button onClick={() => { follow.noteUserChange(); goPrevMonth(); }} title="Previous month" data-presence-anchor="toolbar:calendar:prev" className="p-1 hover:bg-[var(--ui-card-band)] rounded"><ChevronLeft className="w-4 h-4" /></button>
+                <button onClick={() => { follow.noteUserChange(); goPrevMonth(); }} title="Previous month" aria-label="Previous month" data-presence-anchor="toolbar:calendar:prev" className="p-1 hover:bg-[var(--ui-card-band)] rounded"><ChevronLeft className="w-4 h-4" aria-hidden="true" /></button>
                 <h2 className="font-semibold text-sm whitespace-nowrap">{rangeLabel}</h2>
-                <button onClick={() => { follow.noteUserChange(); goNextMonth(); }} title="Next month" data-presence-anchor="toolbar:calendar:next" className="p-1 hover:bg-[var(--ui-card-band)] rounded"><ChevronRight className="w-4 h-4" /></button>
-                <button onClick={() => { follow.noteUserChange(); goToday(); }} title="Jump to today" data-presence-anchor="toolbar:calendar:today" className="px-2 py-1 rounded text-[10px] font-semibold text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-band)] transition-colors">
+                <button onClick={() => { follow.noteUserChange(); goNextMonth(); }} title="Next month" aria-label="Next month" data-presence-anchor="toolbar:calendar:next" className="p-1 hover:bg-[var(--ui-card-band)] rounded"><ChevronRight className="w-4 h-4" aria-hidden="true" /></button>
+                <button onClick={() => { follow.noteUserChange(); goToday(); }} title="Jump to today" aria-label="Jump to today" data-presence-anchor="toolbar:calendar:today" className="px-2 py-1 rounded text-[10px] font-semibold text-[color:var(--ui-text-muted)] hover:bg-[var(--ui-card-band)] transition-colors">
                   Today
                 </button>
               </div>
@@ -1088,20 +1122,20 @@ export const CalendarTab: React.FC<{
                     <>
                       <DropdownItem keepOpen onClick={() => updateCal({ showBreaks: !showBreaks })}>
                         <span className="flex items-center justify-between w-full gap-2">
-                          <span className="flex items-center gap-2"><StickyNote className="w-3.5 h-3.5 text-[color:var(--ui-text-faint)] shrink-0" /> Breaks &amp; Notes</span>
+                          <span className="flex items-center gap-2"><StickyNote className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" /> Breaks &amp; Notes</span>
                           {showBreaks && <Check className="w-3.5 h-3.5 shrink-0" />}
                         </span>
                       </DropdownItem>
                       <DropdownItem keepOpen onClick={() => updateCal({ showConflicts: !showConflicts })}>
                         <span className="flex items-center justify-between w-full gap-2">
-                          <span className="flex items-center gap-2"><Flag className="w-3.5 h-3.5 text-[color:var(--ui-text-faint)] shrink-0" /> Conflicts</span>
+                          <span className="flex items-center gap-2"><Flag className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" /> Conflicts</span>
                           {showConflicts && <Check className="w-3.5 h-3.5 shrink-0" />}
                         </span>
                       </DropdownItem>
                     </>
                   ) : (
                     <>
-                    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">Events</div>
+                    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]">Events</div>
                     <DropdownItem keepOpen onClick={() => updateCal({ eventsFilter: { ...eventsFilter, statuses: eventsFilter.statuses == null ? [] : null } })} className="font-semibold">
                       <span className="flex items-center justify-between w-full gap-2">All Events{eventsFilter.statuses == null && <Check className="w-3.5 h-3.5 shrink-0" />}</span>
                     </DropdownItem>
@@ -1122,7 +1156,7 @@ export const CalendarTab: React.FC<{
                       );
                     })}
                     <DropdownDivider />
-                    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">Rules</div>
+                    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]">Rules</div>
                     <DropdownItem keepOpen onClick={() => updateCal({ eventsFilter: { ...eventsFilter, rules: eventsFilter.rules == null ? [] : null } })} className="font-semibold">
                       <span className="flex items-center justify-between w-full gap-2">All Rule Types{eventsFilter.rules == null && <Check className="w-3.5 h-3.5 shrink-0" />}</span>
                     </DropdownItem>
@@ -1173,8 +1207,8 @@ export const CalendarTab: React.FC<{
                     <DropdownDivider />
                     <DropdownItem keepOpen onClick={() => updateCal({ expandDays: !expandDays })}>
                       <span className="flex items-center justify-between w-full gap-2">
-                        <span className="flex items-center gap-2"><Maximize2 className="w-3.5 h-3.5 text-[color:var(--ui-text-faint)] shrink-0" /> Expand Day Cells</span>
-                        {expandDays ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Minimize2 className="w-3.5 h-3.5 text-[color:var(--ui-text-faint)] shrink-0" />}
+                        <span className="flex items-center gap-2"><Maximize2 className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" /> Expand Day Cells</span>
+                        {expandDays ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Minimize2 className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" />}
                       </span>
                     </DropdownItem>
                     </>
@@ -1183,7 +1217,7 @@ export const CalendarTab: React.FC<{
               </div>
             }
           />
-          <div ref={calendarGridRef} data-marquee-container onClick={(e) => {
+          <div ref={calendarGridRef} tabIndex={0} aria-label="Calendar days" data-marquee-container onClick={(e) => {
             if (marqueeJustEndedRef.current || (e.target as HTMLElement).closest('[data-row-id]') || (e.target as HTMLElement).closest('[data-event-key]')) return;
             setSelectedRowIds(new Set());
             setViewMenuOpen(false);
@@ -1191,7 +1225,7 @@ export const CalendarTab: React.FC<{
             setContextMenu(null);
           }} onScroll={() => { updateViewAnchor(); if (calendarGridRef.current) saveScrollPos(calendarGridRef.current.scrollTop); presenceScroll.notify(); }} className="flex-1 overflow-y-auto min-h-0 relative overscroll-contain" data-cal-grid style={{ touchAction: IS_COARSE ? 'pan-y pan-x' : undefined }}>
             <div className="grid grid-cols-7 sticky top-0 z-10 border-l border-t border-[color:var(--ui-border)] bg-[var(--ui-card-bg)]" data-cal-sticky>
-              {DAY_NAMES.map(n => <div key={n} className="text-center text-[10px] font-semibold text-[color:var(--ui-text-faint)] py-1.5 border-r border-b border-[color:var(--ui-border)] bg-[var(--ui-card-bg)]">{n}</div>)}
+              {DAY_NAMES.map(n => <div key={n} className="text-center text-[10px] font-semibold text-[color:var(--ui-text-muted)] py-1.5 border-r border-b border-[color:var(--ui-border)] bg-[var(--ui-card-bg)]">{n}</div>)}
             </div>
             <MarqueeOverlay box={marqueeBox} />
             {calendarMonths.map((m, mi) => {
@@ -1201,7 +1235,7 @@ export const CalendarTab: React.FC<{
                 : undefined;
               return (
                 <div key={key} data-cal-month>
-                  <div className="text-[10px] font-bold text-[color:var(--ui-text-faint)] uppercase tracking-wider px-2 py-1 border-l border-t border-r border-[color:var(--ui-border)] bg-[var(--ui-card-band)]">
+                  <div className="text-[10px] font-bold text-[color:var(--ui-text)] uppercase tracking-wider px-2 py-1 border-l border-t border-r border-[color:var(--ui-border)] bg-[var(--ui-card-band)]">
                     {monthTitle(m.year, m.month)}
                   </div>
                   {viewMode === 'events' ? (
@@ -1358,7 +1392,7 @@ export const CalendarTab: React.FC<{
                   return idx != null ? `DAY ${chronoDayMap.get(idx) ?? 0}` : '';
                 })()}
               </div>
-              <div className="text-[9px] text-[color:var(--ui-text-faint)]">{countMovableEvents(eventsByDate.get(activeEventMeta.dateKey) || [])} events</div>
+              <div className="text-[9px] text-[color:var(--ui-text-muted)]">{countMovableEvents(eventsByDate.get(activeEventMeta.dateKey) || [])} events</div>
             </div>
           ) : (
             (() => {
@@ -1490,6 +1524,7 @@ export const CalendarTab: React.FC<{
       )}
       {/* "X is moving this" — shown instead of the menu on a peer-held card */}
       <HeldItemHint hint={heldHint} />
+      <LiveStatus />
       <CustomOrderSortModal
         open={customOrderModal?.open ?? false}
         onClose={closeCustomOrderModal}

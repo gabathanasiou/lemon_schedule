@@ -4,13 +4,14 @@ import { sceneStyle, getFallbackStripColors, computeMergeGroups } from '../../li
 import { RibbonCell } from '../../types';
 import { Scene } from '../../types';
 import { CellInput } from '../CellInput';
-import { EntityDropdown } from '../EntityDropdown';
 import { RowRenderCtx } from './rowRenderTypes';
+import { ensureReadableText } from '../../lib/contrast';
+import { sceneFieldLabel } from '../../lib/a11yLabels';
 
 export default function SortableRowScene({ row, scene, ctx }: { row: ComputedRowInput; scene: Scene | null; ctx: RowRenderCtx }) {
   const {
     isSelected, isFaded, isCompact, ribbon, colWidths, cellPaddingV, cellPaddingH, edgePadding,
-    palette, violationBadge, renderCellFlex, updateScene, inputClass, sel, castItems,
+    palette, violationBadge, renderCellFlex, updateScene, inputClass, sel,
   } = ctx;
 
   if (!scene) return null;
@@ -20,6 +21,7 @@ export default function SortableRowScene({ row, scene, ctx }: { row: ComputedRow
     rowStyle.background = sel.background;
     rowStyle.color = sel.color;
   }
+  rowStyle.color = ensureReadableText(String(rowStyle.background), String(rowStyle.color));
 
   // ── Ribbon-based rendering (non-compact) ──
   if (ribbon && ribbon.length > 0 && !isCompact) {
@@ -79,6 +81,7 @@ export default function SortableRowScene({ row, scene, ctx }: { row: ComputedRow
                   <td className="col-sc relative">
                     <CellInput
                       value={scene.sceneNumber}
+                      ariaLabel={sceneFieldLabel(scene, 'Scene number')}
                       onChange={val => updateScene({sceneNumber: val})}
                       className={`${inputClass} text-center`}
                       readOnly
@@ -87,10 +90,10 @@ export default function SortableRowScene({ row, scene, ctx }: { row: ComputedRow
                   </td>
                   <td colSpan={3} className="col-set">
                     <span className="uppercase truncate block">{scene.intExt}. {scene.set} - {scene.dayNight}</span>
-                    {scene.description && <span className="opacity-60 truncate block">{scene.description}</span>}
+                    {scene.description && <span className="truncate block">{scene.description}</span>}
                   </td>
                   <td className="col-cast">
-                    <EntityDropdown value={scene.cast} onChange={val => updateScene({cast: val})} className="text-right w-full" readOnly displayMode="id" items={castItems} />
+                    <span className="block truncate text-right">{scene.cast || ''}</span>
                 </td>
               </tr>
               </tbody>

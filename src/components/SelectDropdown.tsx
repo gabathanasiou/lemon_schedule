@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { PickerField, type PickerItem } from '@gabriel/ui-kit';
 import { useAmbientKitMode } from '../lib/useAmbientKitMode';
+import { useDelegatedAriaLabel } from '../lib/useDelegatedAriaLabel';
 
 /**
  * Strict single-choice picker for ribbon cells and a few form fields
@@ -28,6 +29,8 @@ export interface SelectDropdownProps {
   /** Commit typed text that is not in `options`. Default true (the Location
    *  picker creates new location types); INT/EXT and D/N pass false. */
   allowFreeText?: boolean;
+  /** Accessible name stamped onto the PickerField input. */
+  ariaLabel?: string;
 }
 
 export const SelectDropdown: React.FC<SelectDropdownProps> = ({
@@ -43,9 +46,11 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   style,
   theme,
   allowFreeText = true,
+  ariaLabel,
 }) => {
   const ambient = useAmbientKitMode();
   const resolvedTheme = theme ?? (standalone ? ambient : 'light');
+  const labelRef = useDelegatedAriaLabel(ariaLabel);
   const items = useMemo<PickerItem[]>(
     () => options.map(option => ({ id: option, label: option })),
     [options],
@@ -53,25 +58,27 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   const values = useMemo(() => (value.trim() ? [value.trim()] : []), [value]);
 
   return (
-    <PickerField
-      values={values}
-      onChange={next => onChange(next[0] ?? '')}
-      items={items}
-      resolveBy="label"
-      mode="single"
-      appearance={standalone ? 'chip' : 'inline'}
-      display="names"
-      allowFreeText={allowFreeText}
-      uppercase
-      keepAllRows
-      placeholder={placeholder}
-      readOnly={readOnly}
-      defaultOpen={autoFocus}
-      theme={resolvedTheme}
-      className={className}
-      style={style}
-      panelMinWidth={120}
-      onTabExit={onTabExit}
-    />
+    <span ref={labelRef} className="contents">
+      <PickerField
+        values={values}
+        onChange={next => onChange(next[0] ?? '')}
+        items={items}
+        resolveBy="label"
+        mode="single"
+        appearance={standalone ? 'chip' : 'inline'}
+        display="names"
+        allowFreeText={allowFreeText}
+        uppercase
+        keepAllRows
+        placeholder={placeholder}
+        readOnly={readOnly}
+        defaultOpen={autoFocus}
+        theme={resolvedTheme}
+        className={className}
+        style={style}
+        panelMinWidth={120}
+        onTabExit={onTabExit}
+      />
+    </span>
   );
 };

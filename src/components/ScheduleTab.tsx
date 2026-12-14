@@ -59,6 +59,10 @@ import { usePresenceScrollSurface } from '../lib/supabase/usePresenceScrollSurfa
 import { HeldItemHint } from './HeldItemHint';
 import { PeerItemOutlines } from './PeerItemOutlines';
 import { itemsByAttribute } from '../lib/itemSelection';
+import LiveStatus from './LiveStatus';
+import { announce } from '../lib/a11yAnnounce';
+import { rowLabel } from '../lib/a11yLabels';
+import { moveRowsToAdjacentDay } from '../lib/rowDayMove';
 
 /** Peer-selection items (roadmap 234) resolve to the row elements
  *  (`data-row-id`) — stripboard and boneyard alike. Module-level: a fresh
@@ -1144,6 +1148,34 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
   const lastSelectedRef = useRef<LastSelectedByContainer>({ boneyard: null, stripboard: null, clipboard: null });
   const sidebarCollapsedRef = useRef(false);
 
+  const moveSelectedByDay = useCallback((direction: -1 | 1) => {
+    if (locked || !activeVersion || selectedRowIds.size === 0) return;
+    const selectedIds = [...selectedRowIds].filter(id => activeVersion.rows.some(r => r.id === id));
+    if (selectedIds.length === 0) return;
+    const primary = lastClickedIdRef.current && selectedIds.includes(lastClickedIdRef.current)
+      ? lastClickedIdRef.current
+      : selectedIds[selectedIds.length - 1];
+    const orderedIds = [primary, ...selectedIds.filter(id => id !== primary)];
+    const blockedIds = new Set(heldBy ? [...heldBy.keys()] : []);
+    const result = moveRowsToAdjacentDay(activeVersion.rows, orderedIds, direction, sections, blockedIds);
+    if (!result) {
+      const primaryRow = activeVersion.rows.find(r => r.id === primary);
+      if (primaryRow) announce(`${rowLabel(primaryRow, project.scenes)} cannot move further in that direction.`, currentDocument);
+      return;
+    }
+    dispatch({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: result.rows } });
+    setSelectedRowIds(new Set(result.movedIds));
+    setLastClickedId(result.movedIds[0]);
+    scrollToRow(result.movedIds[0]);
+    if (result.movedIds.length === 1) {
+      const row = activeVersion.rows.find(r => r.id === result.movedIds[0]);
+      const label = row ? rowLabel(row, project.scenes) : 'Ribbon';
+      announce(`Moved ${label} to ${result.targetLabel}.`, currentDocument);
+    } else {
+      announce(`Moved ${result.movedIds.length} ribbons to ${result.targetLabel}.`, currentDocument);
+    }
+  }, [locked, activeVersion, selectedRowIds, sections, heldBy, project.scenes, currentDocument, dispatch, scrollToRow]);
+
   useScheduleKeyboard({
     currentWindow,
     currentDocument,
@@ -1167,6 +1199,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
     scrollToRow,
     existingDays,
     heldBy,
+    moveSelectedByDay,
   });
 
 
@@ -1568,6 +1601,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
       />
       {prodDatesOpen && <ProductionDatesModal onClose={() => setProdDatesOpen(false)} />}
       <HelpModal open={showHelp} onClose={() => setShowHelp(false)} />
+      <LiveStatus />
     </DndContext>
   </div>
     </ThemeScope>

@@ -30,6 +30,8 @@ export interface ScheduleKeyboardConfig {
   existingDays: number[];
   /** Live peer-held items (roadmap 235): Backspace/Delete skips them. */
   heldBy?: Map<string, PresenceHeldItem>;
+  /** Keyboard move to the previous/next production day (Alt+Arrow). */
+  moveSelectedByDay?: (direction: -1 | 1) => void;
 }
 
 export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
@@ -39,7 +41,7 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
     textEditingEnabled, activeVersion, dispatch,
     containerIdsRef, flatRowIdsRef, lastSelectedRef, sidebarCollapsedRef, scheduleScrollRef,
     cutSelected, pasteClipboard, selectNextAfterRemove, scrollToRow, existingDays,
-    heldBy,
+    heldBy, moveSelectedByDay,
   } = config;
   const dialog = useDialog();
 
@@ -90,6 +92,14 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
           setLastClickedId(ids[0]);
           scrollToRow(ids[0]);
         }
+        return;
+      }
+      if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !textEditingEnabled && selectedRowIds.size > 0) {
+        const target = e.target as HTMLElement;
+        if ((target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && !(target as HTMLInputElement).readOnly) return;
+        e.preventDefault();
+        e.stopPropagation();
+        moveSelectedByDay?.(e.key === 'ArrowLeft' ? -1 : 1);
         return;
       }
       if ((e.key === 'Backspace' || e.key === 'Delete') && selectedRowIds.size > 0 && !textEditingEnabled) {
@@ -159,9 +169,9 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
       const isNoteOrBreak = rowType === 'NOTE' || rowType === 'BREAK';
       const colSelector = isNoteOrBreak ? (e.shiftKey ? 'text' : 'duration') : 'duration';
       const selector = `[data-row-id="${selectedId}"] [data-col="${colSelector}"]`;
-      const input = scheduleScrollRef.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
+      const input = scheduleScrollRef.current?.querySelector<HTMLElement>(selector);
       input?.focus();
-      input?.select();
+      if (input && typeof (input as HTMLInputElement).select === 'function') (input as HTMLInputElement).select();
     }
       }
       if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !textEditingEnabled && selectedRowIds.size > 0) {
@@ -274,7 +284,7 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
     };
     currentWindow.addEventListener('keydown', handler);
     return () => currentWindow.removeEventListener('keydown', handler);
-  }, [selectedRowIds, textEditingEnabled, activeVersion, dispatch, currentWindow, existingDays, scrollToRow, dialog, heldBy]);
+  }, [selectedRowIds, textEditingEnabled, activeVersion, dispatch, currentWindow, existingDays, scrollToRow, dialog, heldBy, moveSelectedByDay]);
 
   // Clear selection when entering text-edit mode
   useEffect(() => {

@@ -6,16 +6,18 @@ import { RibbonCellText } from '../RibbonCellText';
 import { CellInput } from '../CellInput';
 import DurationKeypad from '../DurationKeypad';
 import { RowRenderCtx } from './rowRenderTypes';
+import { ensureReadableText } from '../../lib/contrast';
 
 export default function SortableRowNote({ row, ctx }: { row: ComputedRowInput; ctx: RowRenderCtx }) {
   const {
     isSelected, isFaded, isCompact, focusedRowId, onRowNavigate, ribbon, colWidths,
     cellPaddingV, cellPaddingH, textSize, edgePadding, palette, nb, sel,
-    updateRow, inputClass, noteBreakPadPx, fmt, isTouchMode, alignTextClass,
+    updateRow, inputClass, noteBreakPadPx, fmt, isTouchMode, alignTextClass, rowAriaLabel,
   } = ctx;
 
   const noteStyle: React.CSSProperties = { background: row.noteColor || nb.background, color: row.noteTextColor || nb.color };
   if (isSelected && !isFaded) { noteStyle.background = sel.background; noteStyle.color = sel.color; }
+  noteStyle.color = ensureReadableText(String(noteStyle.background), String(noteStyle.color));
 
   const cellBase = (cell, span = 1) => getRibbonCellBaseStyle(cell, cellPaddingV, cellPaddingH, span, ribCellTextSize(textSize, cell));
   const captionTs = (cell) => {
@@ -56,6 +58,7 @@ export default function SortableRowNote({ row, ctx }: { row: ComputedRowInput; c
                 }}>
                   <CellInput
                     value={row.noteText || ''}
+                    ariaLabel={`${rowAriaLabel} — Text`}
                     onChange={val => updateRow({noteText: val.toUpperCase()})}
                     className={`${inputClass} text-center`}
                     placeholder="Enter note here..."
@@ -82,10 +85,12 @@ export default function SortableRowNote({ row, ctx }: { row: ComputedRowInput; c
                       className={`${inputClass} ${alignTextClass(cell)}`}
                       autoFocus={focusedRowId === row.id}
                       onOpen={() => onRowNavigate?.(row.id)}
+                      ariaLabel={`${rowAriaLabel} — Duration`}
                     />
                   ) : (
                     <CellInput
                       value={row.estimatedDuration === 0 || !row.estimatedDuration ? '' : formatDuration(row.estimatedDuration || 0)}
+                      ariaLabel={`${rowAriaLabel} — Duration`}
                       onChange={val => updateRow({estimatedDuration: parseDuration(val)})}
                       clearOnType
                       col="duration"
@@ -138,10 +143,12 @@ export default function SortableRowNote({ row, ctx }: { row: ComputedRowInput; c
                         className={`${inputClass} text-center`}
                         autoFocus={focusedRowId === row.id}
                         onOpen={() => onRowNavigate?.(row.id)}
+                        ariaLabel={`${rowAriaLabel} — Duration`}
                       />
                     ) : (
                       <CellInput
                         value={row.estimatedDuration === 0 || !row.estimatedDuration ? '' : formatDuration(row.estimatedDuration || 0)}
+                        ariaLabel={`${rowAriaLabel} — Duration`}
                         onChange={val => updateRow({estimatedDuration: parseDuration(val)})}
                         clearOnType
                         col="duration"
@@ -155,6 +162,7 @@ export default function SortableRowNote({ row, ctx }: { row: ComputedRowInput; c
                   <td className="col-set" style={{textAlign: 'center'}}>
                     <CellInput
                       value={row.noteText || ''}
+                      ariaLabel={`${rowAriaLabel} — Text`}
                       onChange={val => updateRow({noteText: val.toUpperCase()})}
                       className={`${inputClass} text-center`}
                       placeholder="Enter note here..."
@@ -170,6 +178,7 @@ export default function SortableRowNote({ row, ctx }: { row: ComputedRowInput; c
                 <td colSpan={4} className="col-set">
                   <CellInput
                     value={row.noteText || ''}
+                    ariaLabel={`${rowAriaLabel} — Text`}
                     onChange={val => updateRow({noteText: val.toUpperCase()})}
                     className={inputClass}
                     placeholder="Enter note here..."

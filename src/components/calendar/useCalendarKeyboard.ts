@@ -35,6 +35,8 @@ interface UseCalendarKeyboardConfig {
   enabled?: boolean;
   /** Live peer-held items (roadmap 235): Backspace/Delete skips them. */
   heldBy?: Map<string, PresenceHeldItem>;
+  /** Keyboard move to the previous/next production day (Alt+Arrow). */
+  moveSelectedByDay?: (direction: -1 | 1) => void;
 }
 
 export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
@@ -43,7 +45,7 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
     selectedRowIdsRef, lastClickedIdRef, boneyardFlatRef, scrollToRow,
     activeVersion, dispatch, cutSelected, pasteClipboard, selectNextAfterRemove,
     setColorPicker, palette, onOpenScene, onOpenSceneInPopout,
-    enabled = true, heldBy,
+    enabled = true, heldBy, moveSelectedByDay,
   } = config;
 
   // Selection navigation: Escape clears, Cmd+A selects the boneyard, ArrowUp/Down moves the cursor
@@ -135,6 +137,14 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
       return (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) && !(t as HTMLInputElement).readOnly;
     };
     const handler = (e: KeyboardEvent) => {
+      if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        if (isInEditable(e.target)) return;
+        if (selectedRowIdsRef.current.size === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        moveSelectedByDay?.(e.key === 'ArrowLeft' ? -1 : 1);
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'x' || e.key === 'X')) {
         if (isInEditable(e.target)) return;
         e.preventDefault();
@@ -213,5 +223,5 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
     };
     currentWindow.addEventListener('keydown', handler);
     return () => currentWindow.removeEventListener('keydown', handler);
-  }, [currentWindow, activeVersion, dispatch, cutSelected, pasteClipboard, selectNextAfterRemove, setColorPicker, onOpenScene, onOpenSceneInPopout, enabled, heldBy]);
+  }, [currentWindow, activeVersion, dispatch, cutSelected, pasteClipboard, selectNextAfterRemove, setColorPicker, onOpenScene, onOpenSceneInPopout, enabled, heldBy, moveSelectedByDay]);
 }

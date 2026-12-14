@@ -9,6 +9,7 @@ import { Flag } from 'lucide-react';
 import { ViolationTooltip } from '../ViolationTooltip';
 import { avatarColor } from '../../lib/avatarIdentity';
 import type { PresenceHeldItem } from '../../lib/supabase/presence';
+import { ensureReadableText } from '../../lib/contrast';
 
 export const SceneCardContent: React.FC<{ row: ScheduleRow; scene?: Scene; displayField: string; violations?: RuleViolation[]; isSelected?: boolean; selBg?: string; selColor?: string }> = ({ row, scene, displayField, violations, isSelected, selBg, selColor }) => {
   const { state } = useProject();
@@ -22,7 +23,7 @@ export const SceneCardContent: React.FC<{ row: ScheduleRow; scene?: Scene; displ
     const rawBg = row.type === 'DAYBREAK' ? df.background : row.noteColor || nb.background;
     const rawFg = row.type === 'DAYBREAK' ? df.color : row.noteTextColor || nb.color;
     const bg = isSelected && selBg ? selBg : rawBg;
-    const fg = isSelected && selColor ? selColor : rawFg;
+    const fg = ensureReadableText(bg, isSelected && selColor ? selColor : rawFg);
     return (
       <div style={{ background: bg, color: fg }} className={`${sz} font-semibold truncate border-b border-black select-none cursor-grab ${row.type === 'NOTE' ? 'italic' : ''}`}>
         {label}
@@ -40,7 +41,7 @@ export const SceneCardContent: React.FC<{ row: ScheduleRow; scene?: Scene; displ
   };
   const c = resolveSceneColor(scene.intExt || '', scene.dayNight || '', palette?.sceneColors, getFallbackStripColors(palette), scene, palette?.colorRules);
   const bg = isSelected && selBg ? selBg : c.background;
-  const fg = isSelected && selColor ? selColor : c.color;
+  const fg = ensureReadableText(bg, isSelected && selColor ? selColor : c.color);
   const vFlag = violations && violations.length > 0 ? (
     <ViolationTooltip violations={violations}>
       <Flag className="w-2 h-2 text-red-500 fill-red-500 shrink-0" />
@@ -58,7 +59,7 @@ export const SceneCard: React.FC<{ row: ScheduleRow; scene?: Scene; displayField
   const { state, locked } = useProject();
   const sel = getSelectedStripColors(state.present.colorPalette);
   const held = heldBy ?? null;
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({
+  const { listeners, setNodeRef, transform, isDragging } = useSortable({
     id: row.id,
     data: { type: 'SCENE_CARD', row, scene },
     disabled: locked || !!held,
@@ -71,8 +72,8 @@ export const SceneCard: React.FC<{ row: ScheduleRow; scene?: Scene; displayField
     WebkitUserSelect: 'none' as const,
     WebkitTouchCallout: 'none' as const,
   };
-    return (
-    <div ref={setNodeRef} style={style} {...listeners} {...attributes}
+  return (
+    <div ref={setNodeRef} style={style} {...listeners}
       onClick={(e) => onToggle?.(row.id, e)}
       onDoubleClick={(e) => { e.preventDefault(); onDoubleClick?.(row.id, e.shiftKey); }}
       onContextMenu={(e) => { if (onContextMenu) { e.preventDefault(); e.stopPropagation(); onContextMenu(e); } }}

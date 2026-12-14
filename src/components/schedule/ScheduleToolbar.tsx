@@ -140,9 +140,9 @@ export default function ScheduleToolbar(props: ScheduleToolbarProps) {
       itemLabel="Version"
       trigger={
         <Button theme="light" data-presence-anchor="toolbar:schedule:versions">
-          <span className="text-xs font-semibold text-[color:var(--ui-text-faint)]">Schedule:</span>
+          <span className="text-xs font-semibold text-[color:var(--ui-text-muted)]">Schedule:</span>
           <span className="text-xs font-semibold text-[color:var(--ui-text-strong)]">{version?.name || 'Select Version'}</span>
-          <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-faint)]" />
+          <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-muted)]" />
         </Button>
       }
     />
@@ -206,10 +206,10 @@ export default function ScheduleToolbar(props: ScheduleToolbarProps) {
       {shootViolations.length > 0 && (
         <button
           onClick={onShowViolations}
-          aria-label="View All Violations"
+          aria-label={`${shootViolations.length} Violations`}
           data-presence-anchor="toolbar:schedule:violations"
-          className="group flex items-center justify-center gap-1 h-7 px-2 rounded-full text-xs font-semibold transition-colors cursor-pointer select-none bg-red-100 text-red-600 hover:bg-red-200"
-          title="View All Violations"
+          className="group flex items-center justify-center gap-1 h-7 px-2 rounded-full text-xs font-semibold transition-colors cursor-pointer select-none bg-red-100 text-red-700 hover:bg-red-200"
+          title={`View all ${shootViolations.length} Violations`}
         >
           <Flag className="w-3.5 h-3.5 text-red-500" />
           <span className="flex shrink-0 items-center">
@@ -313,6 +313,7 @@ export default function ScheduleToolbar(props: ScheduleToolbarProps) {
         iconRoll={textEditingEnabled ? 'down' : 'up'}
         active={textEditingEnabled}
         activeTone="info"
+        className={textEditingEnabled ? 'schedule-edit-active' : undefined}
         onClick={() => !readOnly && onToggleEdit()}
         disabled={readOnly}
         title={textEditingEnabled ? 'Done' : 'Edit'}

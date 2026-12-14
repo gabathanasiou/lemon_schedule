@@ -94,6 +94,7 @@ export default function HelpModal({ open, onClose }: HelpModalProps) {
           <Row keys={<><Kbd>0</Kbd> - <Kbd>9</Kbd></>} action="Quick-schedule: type section number for selected boneyard ribbons" />
           <Row keys={<><Kbd>⏎</Kbd> Enter</>} action="Commit digit buffer immediately (during quick-schedule)" />
           <Row keys={<>Drag & drop</>} action="Move ribbons between days or reorder within a day" />
+          <Row keys={<><Kbd>⌥</Kbd> + <Kbd>←</Kbd> / <Kbd>→</Kbd></>} action="Move the selected ribbon(s) to the previous / next day without dragging (new day is announced)" />
         </Section>
 
         <Section title="Cut, Paste & Delete">

@@ -55,7 +55,7 @@ export const DayCell: React.FC<{
 
   const dayHeld = (sectionIndex != null ? heldBy?.get(dayDragItemId(sectionIndex)) : undefined) ?? null;
 
-  const { setNodeRef: setDragRef, attributes: dragAttributes, listeners: dragListeners, isDragging } = useDraggable({
+  const { setNodeRef: setDragRef, listeners: dragListeners, isDragging } = useDraggable({
     id: `day-section-${sectionIndex ?? -1}`,
     data: { type: 'DAY', sectionIndex },
     disabled: !sectionLabel || locked || !!dayHeld,
@@ -100,7 +100,7 @@ export const DayCell: React.FC<{
     : nonShootStatus === 'travel' ? 'bg-purple-600 text-white'
     : nonShootStatus === 'holiday' ? 'bg-[var(--ui-border-strong)] text-[color:var(--ui-text-strong)]'
     : sectionLabel ? ''
-    : 'bg-[var(--ui-card-count-bg)] text-[color:var(--ui-text-muted)]';
+    : 'bg-[var(--ui-card-count-bg)] text-[color:var(--ui-text)]';
   const headerStyle = statusHeaderStyle || (sectionLabel && !nonShootStatus ? { background: hdr.background, color: hdr.color } : undefined);
 
   const headerLabel = visual ? visual.label.toUpperCase() : sectionLabel || '';
@@ -114,7 +114,7 @@ export const DayCell: React.FC<{
     <div ref={setNodeRef} data-date-key={dateKey}
       className={`min-h-[80px] h-full border-r flex flex-col relative
         ${!isWorking && !nonShootStatus ? 'border-b border-dashed border-[color:var(--ui-border)]' : 'border-b border-[color:var(--ui-border)]'}
-        ${!isWorking && !nonShootStatus ? 'bg-[var(--ui-card-bg)] text-[color:var(--ui-text-faint)]' : statusBg || 'bg-[var(--ui-card-bg)]'}
+        ${!isWorking && !nonShootStatus ? 'bg-[var(--ui-card-bg)] text-[color:var(--ui-text-muted)]' : statusBg || 'bg-[var(--ui-card-bg)]'}
         ${!drop && isOver && !isNonShoot ? '!bg-blue-50' : ''}`}
       style={statusBgStyle}
     >
@@ -133,7 +133,6 @@ export const DayCell: React.FC<{
         <div
           ref={setDragRef}
           {...dragListeners}
-          {...dragAttributes}
           data-no-longpress
           onDoubleClick={(e) => { e.stopPropagation(); }}
           onClick={(e) => { e.stopPropagation(); onEditTravelHold?.(dateKey); }}
@@ -155,7 +154,7 @@ export const DayCell: React.FC<{
             onEdit={onEditTravelHold}
           />
           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none leading-none gap-[3px]">
-            <span className="text-[8px] font-semibold uppercase tracking-wider whitespace-nowrap opacity-60">{formatFullDate(date)}</span>
+            <span className="text-[8px] font-semibold uppercase tracking-wider whitespace-nowrap">{formatFullDate(date)}</span>
             {headerLabel && (
               <span className="text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">{headerLabel}</span>
             )}
@@ -183,7 +182,7 @@ export const DayCell: React.FC<{
             if (groups.length === 0) {
               return (
                 <div
-                  className="px-0.5 pb-1 text-[8px] text-[color:var(--ui-text-faint)] italic cursor-pointer select-none"
+                  className="px-0.5 pb-1 text-[8px] text-[color:var(--ui-text-muted)] italic cursor-pointer select-none"
                   onDoubleClick={(e) => { e.stopPropagation(); onEditTravelHold?.(dateKey); }}
                   title="Double click to set up travel/hold"
                 >
@@ -226,7 +225,7 @@ export const DayCell: React.FC<{
                   {activeDragRows.slice(0, 3).map(dr => (
                     <SceneCardContent key={dr.id} row={dr} scene={scenes.find(s => s.id === dr.sceneId)} displayField={displayField} />
                   ))}
-                  {activeDragRows.length > 3 && <div className="text-[8px] text-[color:var(--ui-text-faint)] text-center">+{activeDragRows.length - 3} more</div>}
+                  {activeDragRows.length > 3 && <div className="text-[8px] text-[color:var(--ui-text-muted)] text-center">+{activeDragRows.length - 3} more</div>}
                 </div>
               )}
 <SceneCard row={r} scene={scenes.find(s => s.id === r.sceneId)} displayField={displayField} violations={sceneViolationMap.get(r.sceneId || '')} isSelected={selectedIds?.has(r.id) ?? false} isFaded={activeDragIds?.has(r.id) ?? false} heldBy={heldBy?.get(r.id) ?? null} onToggle={onRowClick} onDoubleClick={onRowDoubleClick} onContextMenu={onRowContextMenu} />
@@ -235,7 +234,7 @@ export const DayCell: React.FC<{
                   {activeDragRows.slice(0, 3).map(dr => (
                     <SceneCardContent key={dr.id} row={dr} scene={scenes.find(s => s.id === dr.sceneId)} displayField={displayField} />
                   ))}
-                  {activeDragRows.length > 3 && <div className="text-[8px] text-[color:var(--ui-text-faint)] text-center">+{activeDragRows.length - 3} more</div>}
+                  {activeDragRows.length > 3 && <div className="text-[8px] text-[color:var(--ui-text-muted)] text-center">+{activeDragRows.length - 3} more</div>}
                 </div>
               )}
             </React.Fragment>

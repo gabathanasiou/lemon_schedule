@@ -62,3 +62,37 @@ test('calendar view: day cells expand by default; Expand Day Cells toggle restor
   const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('lemon_schedule_calendar_view') || '{}').expandDays);
   expect(persisted).toBe(true);
 });
+
+test('calendar cards stay compact (pixel-equal to content) with no added buttons/handles; scroll grid is keyboard focusable', async ({ page }) => {
+  await openSeededProject(page);
+  await page.getByRole('button', { name: 'Calendar' }).click();
+  await page.locator('[data-cal-grid]').waitFor({ timeout: 15000 });
+
+  const state = await page.evaluate(() => {
+    const cards = Array.from(document.querySelectorAll('[data-row-id]')) as HTMLElement[];
+    const cardsCompact = cards.every(el => {
+      const r = el.getBoundingClientRect();
+      const child = el.firstElementChild?.getBoundingClientRect();
+      return !!child && Math.abs(r.height - child.height) < 0.6 && Math.abs(r.width - child.width) < 0.6;
+    });
+    const grid = document.querySelector('[data-cal-grid]');
+    return {
+      cardCount: cards.length,
+      cardsCompact,
+      cardButtons: cards.filter(el => el.tagName === 'BUTTON').length,
+      cardRoleButtons: cards.filter(el => el.getAttribute('role') === 'button').length,
+      handles: document.querySelectorAll('[data-row-drag-handle]').length,
+      gridButtons: document.querySelectorAll('[data-cal-grid] button').length,
+      gridTabIndex: grid?.getAttribute('tabindex'),
+      gridLabel: grid?.getAttribute('aria-label'),
+    };
+  });
+  expect(state.cardCount).toBeGreaterThan(0);
+  expect(state.cardsCompact).toBe(true);
+  expect(state.cardButtons).toBe(0);
+  expect(state.cardRoleButtons).toBe(0);
+  expect(state.handles).toBe(0);
+  expect(state.gridButtons).toBe(0);
+  expect(state.gridTabIndex).toBe('0');
+  expect(state.gridLabel).toBe('Calendar days');
+});

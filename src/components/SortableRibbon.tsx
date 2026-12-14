@@ -15,6 +15,10 @@ import { CellInput } from './CellInput';
 import { advanceRibbonFocus } from '../lib/ribbonEditNav';
 import { Flag } from 'lucide-react';
 import { useAddMode, useTouchMode } from '../lib/useMarquee';
+import { useCurrentDocument } from '../lib/popoutTarget';
+import { announce } from '../lib/a11yAnnounce';
+import { rowLabel, sceneFieldLabel } from '../lib/a11yLabels';
+import { ensureReadableText } from '../lib/contrast';
 import { EntityDropdown } from './EntityDropdown';
 import DurationKeypad from './DurationKeypad';
 import { SelectDropdown } from './SelectDropdown';
@@ -94,6 +98,7 @@ const SortableRowContent: React.FC<{
   elementLinks?: Link[],
 }> = React.memo(({ row, scenes, scene: sceneProp, isSelected, isFaded, isCompact, isEditable, focusField, sceneViolations, nextSectionViolations, focusedRowId, onRowNavigate, ribbon, colWidths, cellPaddingV, cellPaddingH, textSize, edgePadding, cellBorders, nextDaybreakCallTime, onUpdateNextDaybreak, nextDateStr, dispatch, activeVersionId, palette, castMembers, breakdownElements, customCategories, hiddenCategories, elementLinks }) => {
   const portalTarget = usePortalTarget();
+  const currentDocument = useCurrentDocument();
 
   const isTouchMode = useTouchMode();
 
@@ -122,9 +127,31 @@ const SortableRowContent: React.FC<{
     };
   }, [scene, row.computedCallTime, row.estimatedDuration, scenes]);
 
+  const truncateAnnouncement = (value: string): string =>
+    value.length > 60 ? `${value.slice(0, 60)}…` : value;
+
+  const fieldDisplayLabel = (key: string): string => {
+    if (key === 'sceneNumber') return 'Scene number';
+    if (key === 'intExt') return 'INT/EXT';
+    if (key === 'dayNight') return 'Day/Night';
+    return FIELD_MAP[key]?.label || customCategories?.find(c => c.key === key)?.label || key;
+  };
+
   const updateRow = (updates: Partial<ScheduleRow>) => {
     if (!activeVersionId) return;
     dispatch({ type: 'UPDATE_ROW', payload: { versionId: activeVersionId, rowId: row.id, updates } });
+    const keys = Object.keys(updates);
+    if (keys.length === 0) return;
+    const key = keys[0];
+    const nextRow = { ...row, ...updates } as ScheduleRow;
+    if (key === 'estimatedDuration' || key === 'breakDuration') {
+      const minutes = Number((updates as Record<string, unknown>)[key]) || 0;
+      announce(`${rowLabel(nextRow, scenes)} — Duration set to ${minutes > 0 ? formatDuration(minutes) : 'not set'}.`, currentDocument);
+    } else if (key === 'noteText' || key === 'breakLabel') {
+      announce(`${rowLabel(nextRow, scenes)} — Text updated to ${truncateAnnouncement(String((updates as Record<string, unknown>)[key] ?? '').trim() || 'blank')}.`, currentDocument);
+    } else if (key === 'daybreakCallTime') {
+      announce(`${rowLabel(row, scenes)} — Call time set to ${String((updates as Record<string, unknown>)[key] ?? '')}.`, currentDocument);
+    }
   };
 
   const updateScene = (updates: Partial<Scene>) => {
@@ -152,6 +179,12 @@ const SortableRowContent: React.FC<{
     }
     if (setCapitalized && oldSet && oldSet.toUpperCase() === processed.set) {
       dispatch({ type: 'UPDATE_ELEMENT', payload: { category: 'set', id: oldSet, updates: { id: processed.set, name: processed.set } } });
+    }
+    const changedKey = Object.keys(processed).find(k => k !== 'pageCountDecimal');
+    if (changedKey) {
+      const rawValue = processed[changedKey];
+      const value = truncateAnnouncement(String(rawValue ?? '').trim() || 'blank');
+      announce(`${sceneFieldLabel(scene, fieldDisplayLabel(changedKey))} updated to ${value}.`, currentDocument);
     }
   };
 
@@ -299,6 +332,7 @@ const SortableRowContent: React.FC<{
     }
     const val = sceneData ? getFieldValue(field, sceneData) : getFieldValueFromSample(field);
     const displayText = `${prefix || ''}${val}${suffix || ''}`;
+    const fieldAriaLabel = scene ? sceneFieldLabel(scene, fieldDisplayLabel(field)) : (fieldLabels[field] || field);
 
     if (field === 'intExt') {
       return (
@@ -308,6 +342,7 @@ const SortableRowContent: React.FC<{
             onChange={val => updateScene({intExt: val as any})}
             options={getIntExtOptions(palette)}
             allowFreeText={false}
+            ariaLabel={fieldAriaLabel}
             className="text-left w-full"
             readOnly={!isEditable}
             style={cellFont(cell)}
@@ -323,6 +358,7 @@ const SortableRowContent: React.FC<{
             onChange={val => updateScene({dayNight: val as any})}
             options={getDayNightOptions(palette)}
             allowFreeText={false}
+            ariaLabel={fieldAriaLabel}
             className="text-left w-full"
             readOnly={!isEditable}
             style={cellFont(cell)}
@@ -339,7 +375,7 @@ const SortableRowContent: React.FC<{
             className="text-left w-full text-xs"
             readOnly={!isEditable}
             mode="multi"
-           
+            ariaLabel={fieldAriaLabel}
             placeholder="Cast"
             displayMode="id"
             items={castItems}
@@ -356,6 +392,7 @@ const SortableRowContent: React.FC<{
               value={scene!.pageCount}
               prefix={prefix}
               suffix={suffix || 'pgs'}
+              ariaLabel={fieldAriaLabel}
               onChange={val => {
                 if (val === '') { updateScene({ pageCount: '', pageCountDecimal: 0 }); } else { const decimal = parsePageCount(val); updateScene({ pageCount: formatPageCount(decimal), pageCountDecimal: decimal }); }
               }}
@@ -384,6 +421,7 @@ const SortableRowContent: React.FC<{
               onOpen={() => onRowNavigate?.(row.id)}
               sceneNumber={scene?.sceneNumber}
               pageCount={scene?.pageCount}
+              ariaLabel={fieldAriaLabel}
             />
           ) : (
             <CellInput
@@ -391,6 +429,7 @@ const SortableRowContent: React.FC<{
               onChange={val => updateRow({estimatedDuration: parseDuration(val)})}
               clearOnType
               col="duration"
+              ariaLabel={fieldAriaLabel}
               className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`}
               autoFocus={focusedRowId === row.id}
               onRowNavigate={onRowNavigate}
@@ -406,6 +445,7 @@ const SortableRowContent: React.FC<{
             value={scene!.sceneNumber}
             prefix={prefix}
             suffix={suffix}
+            ariaLabel={fieldAriaLabel}
             onChange={val => updateScene({sceneNumber: val})}
             className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`}
             readOnly={!isEditable}
@@ -427,7 +467,7 @@ const SortableRowContent: React.FC<{
       const entityItems = entityItemsMap[field] || [];
       return (
         <td key={cellId} style={{ width: `10%`, padding: '3pt 1pt', verticalAlign: 'top', textAlign: a as any, borderBottom: '1px solid #000', overflow: 'hidden' }}>
-          <EntityDropdown value={v} onChange={val => updateEntityField(field, val)} items={entityItems} mode={isMultiValue(field, customCategories) ? 'multi' : 'single'} uppercase={field === 'set'} keepAlphabetical={field === 'set'} className="text-left w-full text-xs" readOnly={!isEditable} placeholder={fieldLabels[field] || field} anchoredKeys={anchoredByCategory.get(field)} />
+          <EntityDropdown value={v} onChange={val => updateEntityField(field, val)} items={entityItems} mode={isMultiValue(field, customCategories) ? 'multi' : 'single'} uppercase={field === 'set'} keepAlphabetical={field === 'set'} ariaLabel={fieldAriaLabel} className="text-left w-full text-xs" readOnly={!isEditable} placeholder={fieldLabels[field] || field} anchoredKeys={anchoredByCategory.get(field)} />
         </td>
       );
     }
@@ -436,6 +476,7 @@ const SortableRowContent: React.FC<{
       <td key={cellId} style={{ width: `10%`, padding: '3pt 1pt', verticalAlign: 'top', textAlign: a as any, borderBottom: '1px solid #000', overflow: 'hidden' }}>
         <CellInput
           value={displayText}
+          ariaLabel={fieldAriaLabel}
           onChange={val => updateScene({[field]: val})}
           className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`}
           readOnly={!isEditable}
@@ -517,14 +558,15 @@ const SortableRowContent: React.FC<{
 
     const val = sceneData ? getFieldValue(field, sceneData) : getFieldValueFromSample(field);
     const fieldLabel = fieldLabels[field] || field;
-    const emptyStyle: React.CSSProperties = { fontStyle: 'italic', opacity: 0.5 };
+    const fieldAriaLabel = scene ? sceneFieldLabel(scene, fieldDisplayLabel(field)) : fieldLabel;
+    const emptyStyle: React.CSSProperties = { fontStyle: 'italic' };
 
     if (field === 'intExt') {
       const v = scene!.intExt || '';
       return (
         <div key={cellId} data-ribbon-field={field} style={style}>
           {isEditable ? (
-            <SelectDropdown autoFocus={focusField === field} onTabExit={(el) => advanceRibbonFocus(el, onRowNavigate)} value={v} onChange={val => updateScene({intExt: val as any})} options={getIntExtOptions(palette)} allowFreeText={false} className="text-left w-full" readOnly={!isEditable} placeholder={fieldLabel} />
+            <SelectDropdown autoFocus={focusField === field} onTabExit={(el) => advanceRibbonFocus(el, onRowNavigate)} value={v} onChange={val => updateScene({intExt: val as any})} options={getIntExtOptions(palette)} allowFreeText={false} ariaLabel={fieldAriaLabel} className="text-left w-full" readOnly={!isEditable} placeholder={fieldLabel} />
           ) : (
             <RibbonCellText cell={cell} span={span || 1} cellPadding={cellPaddingV} textSize={textSize} style={!v ? emptyStyle : undefined}>{v ? fmt(prefix, v, suffix) : fieldLabel}</RibbonCellText>
           )}
@@ -536,7 +578,7 @@ const SortableRowContent: React.FC<{
       return (
         <div key={cellId} data-ribbon-field={field} style={style}>
           {isEditable ? (
-            <SelectDropdown autoFocus={focusField === field} onTabExit={(el) => advanceRibbonFocus(el, onRowNavigate)} value={v} onChange={val => updateScene({dayNight: val as any})} options={getDayNightOptions(palette)} allowFreeText={false} className="text-left w-full" readOnly={!isEditable} placeholder={fieldLabel} />
+            <SelectDropdown autoFocus={focusField === field} onTabExit={(el) => advanceRibbonFocus(el, onRowNavigate)} value={v} onChange={val => updateScene({dayNight: val as any})} options={getDayNightOptions(palette)} allowFreeText={false} ariaLabel={fieldAriaLabel} className="text-left w-full" readOnly={!isEditable} placeholder={fieldLabel} />
           ) : (
             <RibbonCellText cell={cell} span={span || 1} cellPadding={cellPaddingV} textSize={textSize} style={!v ? emptyStyle : undefined}>{v ? fmt(prefix, v, suffix) : fieldLabel}</RibbonCellText>
           )}
@@ -548,7 +590,7 @@ const SortableRowContent: React.FC<{
       return (
         <div key={cellId} data-ribbon-field={field} style={style}>
           {isEditable ? (
-            <EntityDropdown autoFocus={focusField === field} defaultOpen={focusField === field} onTabExit={(el) => advanceRibbonFocus(el, onRowNavigate)} value={v} onChange={val => updateScene({cast: val})} items={castItems} className="text-left w-full" readOnly={!isEditable} mode="multi" placeholder="Cast" displayMode="id" anchoredKeys={anchoredByCategory.get('cast')} />
+            <EntityDropdown autoFocus={focusField === field} defaultOpen={focusField === field} onTabExit={(el) => advanceRibbonFocus(el, onRowNavigate)} value={v} onChange={val => updateScene({cast: val})} items={castItems} className="text-left w-full" readOnly={!isEditable} mode="multi" ariaLabel={fieldAriaLabel} placeholder="Cast" displayMode="id" anchoredKeys={anchoredByCategory.get('cast')} />
           ) : (
             <RibbonCellText cell={cell} span={span || 1} cellPadding={cellPaddingV} textSize={textSize} style={!v ? emptyStyle : undefined}>{v ? fmt(prefix, v, suffix) : fieldLabel}</RibbonCellText>
           )}
@@ -560,7 +602,7 @@ const SortableRowContent: React.FC<{
       return (
         <div key={cellId} data-ribbon-field={field} style={style}>
           {isEditable ? (
-            <CellInput autoFocus={focusField === field} value={scene!.pageCount} prefix={prefix} suffix={suffix || 'pgs'} onChange={val => { if (val === '') { updateScene({ pageCount: '', pageCountDecimal: 0 }); } else { const decimal = parsePageCount(val); updateScene({ pageCount: formatPageCount(decimal), pageCountDecimal: decimal }); } }} className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`} readOnly={!isEditable} placeholder={fieldLabel} />
+            <CellInput autoFocus={focusField === field} value={scene!.pageCount} prefix={prefix} suffix={suffix || 'pgs'} ariaLabel={fieldAriaLabel} onChange={val => { if (val === '') { updateScene({ pageCount: '', pageCountDecimal: 0 }); } else { const decimal = parsePageCount(val); updateScene({ pageCount: formatPageCount(decimal), pageCountDecimal: decimal }); } }} className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`} readOnly={!isEditable} placeholder={fieldLabel} />
           ) : (
             <RibbonCellText cell={cell} span={span || 1} cellPadding={cellPaddingV} textSize={textSize} className={inputClass} style={!val ? emptyStyle : undefined}>{val ? displayText : fieldLabel}</RibbonCellText>
           )}
@@ -580,6 +622,7 @@ const SortableRowContent: React.FC<{
                 onOpen={() => onRowNavigate?.(row.id)}
                 sceneNumber={scene?.sceneNumber}
                 pageCount={scene?.pageCount}
+                ariaLabel={fieldAriaLabel}
               />
             ) : (
               <CellInput 
@@ -587,6 +630,7 @@ const SortableRowContent: React.FC<{
                 onChange={val => updateRow({estimatedDuration: parseDuration(val)})} 
                 clearOnType
                 col="duration"
+                ariaLabel={fieldAriaLabel}
                 className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`} 
                 autoFocus={focusField === field || focusedRowId === row.id} 
                 onRowNavigate={onRowNavigate}
@@ -601,7 +645,7 @@ const SortableRowContent: React.FC<{
       return (
         <div key={cellId} data-ribbon-field={field} style={{ ...style, position: 'relative' }}>
           {isEditable ? (
-            <CellInput autoFocus={focusField === field} value={sv} prefix={prefix} suffix={suffix} onChange={val => updateScene({sceneNumber: val})} className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`} readOnly={!isEditable} placeholder={fieldLabel} />
+            <CellInput autoFocus={focusField === field} value={sv} prefix={prefix} suffix={suffix} ariaLabel={fieldAriaLabel} onChange={val => updateScene({sceneNumber: val})} className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`} readOnly={!isEditable} placeholder={fieldLabel} />
           ) : (
             <RibbonCellText cell={cell} span={span || 1} cellPadding={cellPaddingV} textSize={textSize} className={inputClass} style={!sv ? emptyStyle : undefined}>{sv ? displayText : fieldLabel}</RibbonCellText>
           )}
@@ -629,7 +673,7 @@ const SortableRowContent: React.FC<{
       return (
         <div key={cellId} data-ribbon-field={field} style={style}>
           {isEditable ? (
-            <EntityDropdown autoFocus={focusField === field} defaultOpen={focusField === field} onTabExit={(el) => advanceRibbonFocus(el, onRowNavigate)} value={v} onChange={val => updateScene({[field]: val})} items={entityItems} mode={isMultiValue(field, customCategories) ? 'multi' : 'single'} uppercase={field === 'set'} keepAlphabetical={field === 'set'} className="text-left w-full" readOnly={!isEditable} placeholder={fieldLabel} anchoredKeys={anchoredByCategory.get(field)} />
+            <EntityDropdown autoFocus={focusField === field} defaultOpen={focusField === field} onTabExit={(el) => advanceRibbonFocus(el, onRowNavigate)} value={v} onChange={val => updateScene({[field]: val})} items={entityItems} mode={isMultiValue(field, customCategories) ? 'multi' : 'single'} uppercase={field === 'set'} keepAlphabetical={field === 'set'} ariaLabel={fieldAriaLabel} className="text-left w-full" readOnly={!isEditable} placeholder={fieldLabel} anchoredKeys={anchoredByCategory.get(field)} />
           ) : (
             <RibbonCellText cell={cell} span={span || 1} cellPadding={cellPaddingV} textSize={textSize} style={!v ? emptyStyle : undefined}>{v ? fmt(prefix, v, suffix) : fieldLabel}</RibbonCellText>
           )}
@@ -640,7 +684,7 @@ const SortableRowContent: React.FC<{
     return (
       <div key={cellId} data-ribbon-field={field} style={style}>
         {isEditable ? (
-          <CellInput autoFocus={focusField === field} onRowNavigate={onRowNavigate} value={val} prefix={prefix} suffix={suffix} onChange={val => updateScene({[field]: val})} className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`} readOnly={!isEditable} placeholder={fieldLabels[field] || field} multiline={!!wrap} />
+          <CellInput autoFocus={focusField === field} onRowNavigate={onRowNavigate} value={val} prefix={prefix} suffix={suffix} ariaLabel={fieldAriaLabel} onChange={val => updateScene({[field]: val})} className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`} readOnly={!isEditable} placeholder={fieldLabels[field] || field} multiline={!!wrap} />
         ) : (
           <RibbonCellText cell={cell} span={span || 1} cellPadding={cellPaddingV} textSize={textSize} style={!val ? emptyStyle : undefined}>{val ? displayText : fieldLabel}</RibbonCellText>
         )}
@@ -659,6 +703,7 @@ const SortableRowContent: React.FC<{
     violationBadge, nextViolationBadge,
     renderCellContent, renderCellFlex,
     ENTITY_FIELDS, fieldLabels, entityItemsMap, castItems,
+    rowAriaLabel: rowLabel(row, scenes),
   };
 
   if (row.type === 'NOTE') return <SortableRowNote row={row} ctx={ctx} />;
@@ -796,7 +841,6 @@ export const SortableRibbon = React.memo(({
   const held = heldBy ?? null;
 
   const {
-    attributes,
     listeners,
     setNodeRef,
     transform,
@@ -824,7 +868,6 @@ export const SortableRibbon = React.memo(({
       ref={setNodeRef}
       style={style}
       {...(ctrlOrCmdHeld ? {} : listeners)}
-      {...attributes}
       onClick={onSelectToggle}
       onDoubleClick={(e) => onDoubleClick?.(row.id, e.shiftKey)}
       data-row-id={row.id}

@@ -102,6 +102,37 @@ test.describe('Schedule Tab Toolbar & Context Menu', () => {
     await expect(page.locator('text=days').first()).toBeVisible();
   });
 
+  test('violations button accessible name includes the visible dynamic count', async ({ page }) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Schedule' }).click();
+    await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+
+    const violations = page.locator('[data-presence-anchor="toolbar:schedule:violations"]');
+    const originalRules = await page.evaluate(() => (window as any).__lemonSchedule.getProject().rules || []);
+    const activeRules = originalRules.length > 0
+      ? originalRules
+      : [{ id: 'a11y-test-rule', type: 'CAST_SCENE_FLAG', castIds: ['1'] }];
+    if (originalRules.length === 0) {
+      // Seed-agnostic: add a rule that flags cast scenes so the button renders.
+      await page.evaluate((rules) => (window as any).__lemonSchedule.dispatch({ type: 'UPDATE_PROJECT', payload: { rules } }), activeRules);
+    }
+    await expect(violations).toBeVisible();
+    const name = (await violations.getAttribute('aria-label')) || '';
+    const match = name.match(/^(\d+) Violations$/);
+    expect(match, `accessible name exposes the visible count (got "${name}")`).not.toBeNull();
+    const count = Number(match![1]);
+    expect(count).toBeGreaterThan(0);
+    await expect(violations).toContainText(String(count));
+    await expect(violations).toContainText('Violations');
+
+    // Removing the rules removes the button; restoring them restores the named count.
+    await page.evaluate(() => (window as any).__lemonSchedule.dispatch({ type: 'UPDATE_PROJECT', payload: { rules: [] } }));
+    await expect(violations).toHaveCount(0);
+    await page.evaluate((restored) => (window as any).__lemonSchedule.dispatch({ type: 'UPDATE_PROJECT', payload: { rules: restored } }), activeRules);
+    await expect(violations).toBeVisible();
+    await expect(violations).toHaveAttribute('aria-label', `${count} Violations`);
+  });
+
   test('context menu opens on right-click of a strip', async ({ page }) => {
     await openSeededProject(page);
     await page.getByRole('button', { name: 'Schedule' }).click();

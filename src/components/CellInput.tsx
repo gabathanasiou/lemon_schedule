@@ -23,7 +23,9 @@ export const CellInput: React.FC<{
    *  Sheet) that are always editable, where the fill belongs to toggleable
    *  edit-mode cells (stripboard). */
   noFill?: boolean,
-}> = ({ value, onChange, className = '', placeholder, clearOnType, col, readOnly, onBlur, autoFocus, multiline, navigateOnEnter = true, onRowNavigate, suffix, prefix, noTruncate, style, noFill = false }) => {
+  /** Accessible name (e.g. "Scene 12. DRUGSTORE — Duration"). */
+  ariaLabel?: string,
+}> = ({ value, onChange, className = '', placeholder, clearOnType, col, readOnly, onBlur, autoFocus, multiline, navigateOnEnter = true, onRowNavigate, suffix, prefix, noTruncate, style, noFill = false, ariaLabel }) => {
   const inputRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   const rawValue = value?.toString() || '';
   const [localVal, setLocalVal] = useState(rawValue);
@@ -179,6 +181,7 @@ export const CellInput: React.FC<{
           <textarea
             ref={inputRef as React.RefObject<HTMLTextAreaElement>}
             data-col={col}
+            aria-label={ariaLabel}
             value={localVal}
             onChange={handleChange}
             onFocus={handleFocus}
@@ -202,6 +205,7 @@ export const CellInput: React.FC<{
           <input
             ref={inputRef as React.RefObject<HTMLInputElement>}
             data-col={col}
+            aria-label={ariaLabel}
             value={localVal}
             onChange={handleChange}
             onFocus={handleFocus}

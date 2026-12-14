@@ -61,7 +61,7 @@ export const EventDayCell: React.FC<{
     data: { type: 'EVENT_DAY_CELL', date: dateKey },
   });
 
-  const { setNodeRef: setHeaderRef, attributes, listeners, isDragging } = useDraggable({
+  const { setNodeRef: setHeaderRef, listeners, isDragging } = useDraggable({
     id: `ev-day-${dateKey}`,
     data: { type: 'EVENT_DAY', dateKey },
     disabled: readOnly || !hasEvents,
@@ -72,7 +72,7 @@ export const EventDayCell: React.FC<{
   const statusHeaderStyle = visual?.color ? { background: visual.color, color: dayTypeTextColor(visual.color) } : undefined;
   const headerColor = statusHeaderStyle ? ''
     : sectionLabel ? ''
-    : 'bg-[var(--ui-card-count-bg)] text-[color:var(--ui-text-muted)]';
+    : 'bg-[var(--ui-card-count-bg)] text-[color:var(--ui-text)]';
   const headerStyle = statusHeaderStyle || (sectionLabel ? { background: hdr.background, color: hdr.color } : undefined);
   const headerLabel = visual ? visual.label.toUpperCase() : sectionLabel || '';
 
@@ -106,7 +106,6 @@ export const EventDayCell: React.FC<{
       <div
         ref={setHeaderRef}
         {...listeners}
-        {...attributes}
         onDoubleClick={(e) => { e.stopPropagation(); onOpenEvents(dateKey); }}
         onClick={(e) => {
           if ((e.target as HTMLElement).closest('button')) return;
@@ -122,7 +121,7 @@ export const EventDayCell: React.FC<{
           onEdit={(dk) => onOpenEvents(dk)}
         />
         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none leading-none gap-[3px]">
-          <span className="text-[8px] font-semibold uppercase tracking-wider whitespace-nowrap opacity-60">{formatFullDate(date)}</span>
+          <span className="text-[8px] font-semibold uppercase tracking-wider whitespace-nowrap">{formatFullDate(date)}</span>
           {headerLabel && (
             <span className="text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">{headerLabel}</span>
           )}
@@ -147,7 +146,7 @@ export const EventDayCell: React.FC<{
         ))}
         <button
           onClick={(e) => { e.stopPropagation(); if (onAddEvent) onAddEvent(dateKey); else onOpenEvents(dateKey); }}
-          className={`w-full grow flex items-center justify-center gap-1 rounded border border-dashed border-[color:var(--ui-border-strong)] text-[9px] font-semibold text-[color:var(--ui-text-faint)] hover:text-[color:var(--ui-text-muted)] hover:border-[color:var(--ui-text-faint)] transition-colors whitespace-nowrap overflow-hidden ${IS_COARSE ? 'py-1.5' : 'py-1'}`}
+          className={`w-full grow flex items-center justify-center gap-1 rounded border border-dashed border-[color:var(--ui-border-strong)] text-[9px] font-semibold text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text)] hover:border-[color:var(--ui-text-muted)] transition-colors whitespace-nowrap overflow-hidden ${IS_COARSE ? 'py-1.5' : 'py-1'}`}
           title="Add event"
         >
           <Plus className="w-2.5 h-2.5 shrink-0" />
@@ -283,13 +282,13 @@ const DraggableEventCard: React.FC<{
       : card.kind === 'rule'
         ? { type: 'EVENT_CARD', dateKey: card.dateKey, cardKind: 'rule' as const, ruleId: card.rule.id }
         : undefined;
-  const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
+  const { setNodeRef, listeners, isDragging } = useDraggable({
     id: card.id,
     data: dragData,
     disabled: !dragData,
   });
   return (
-    <div ref={setNodeRef} {...listeners} {...attributes} data-event-key={card.id}
+    <div ref={setNodeRef} {...listeners} data-event-key={card.id}
       {...(card.kind === 'rule' ? {
         'data-card-kind': 'rule',
         'data-card-rule': card.rule.id,

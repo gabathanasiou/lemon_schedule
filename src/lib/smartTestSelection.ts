@@ -200,6 +200,15 @@ const RULES: Rule[] = [
   { g: 'src/lib/ribbon*.ts', s: RIBBON },
   { g: 'src/lib/sceneColors.ts', s: [...RIBBON, ...SCHED] },
   { g: 'src/lib/mergeGroups.ts', s: [...RIBBON, ...ELEM] },
+  // shared accessibility helpers (roadmap 391): semantic labels, live
+  // announcements, contrast correction and keyboard day moves.
+  { g: 'src/lib/a11y*.ts', s: [...SCHED, ...CAL] },
+  { g: 'src/lib/contrast.ts', s: [...SCHED, ...CAL, ...RIBBON] },
+  { g: 'src/lib/rowDayMove.ts', s: [...SCHED, ...CAL] },
+  { g: 'src/lib/useDelegatedAriaLabel.ts', s: [...SCHED, ...CAL, ...RIBBON] },
+  { g: 'src/components/LiveStatus.tsx', s: [...SCHED, ...CAL] },
+  { g: 'src/components/CellInput.tsx', s: [...SCHED, ...RIBBON, ...GLIDE, ...SHEET, ...ENTITY_CTX] },
+  { g: 'src/components/DurationKeypad.tsx', s: [...SCHED, ...RIBBON] },
   // schedule stripboard
   { g: 'src/components/schedule/**', s: SCHED },
   { g: 'src/components/ScheduleTab.tsx', s: SCHED },

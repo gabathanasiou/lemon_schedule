@@ -6,16 +6,18 @@ import { RibbonCellText } from '../RibbonCellText';
 import { CellInput } from '../CellInput';
 import DurationKeypad from '../DurationKeypad';
 import { RowRenderCtx } from './rowRenderTypes';
+import { ensureReadableText } from '../../lib/contrast';
 
 export default function SortableRowBreak({ row, ctx }: { row: ComputedRowInput; ctx: RowRenderCtx }) {
   const {
     isSelected, isFaded, isCompact, focusedRowId, onRowNavigate, ribbon, colWidths,
     cellPaddingV, cellPaddingH, textSize, edgePadding, palette, nb, sel,
-    updateRow, inputClass, noteBreakPadPx, fmt, elapsedCaption, isTouchMode, alignTextClass,
+    updateRow, inputClass, noteBreakPadPx, fmt, elapsedCaption, isTouchMode, alignTextClass, rowAriaLabel,
   } = ctx;
 
   const breakStyle: React.CSSProperties = { background: nb.background, color: nb.color };
   if (isSelected && !isFaded) { breakStyle.background = sel.background; breakStyle.color = sel.color; }
+  breakStyle.color = ensureReadableText(String(breakStyle.background), String(breakStyle.color));
 
   const cellBase = (cell, span = 1) => getRibbonCellBaseStyle(cell, cellPaddingV, cellPaddingH, span, ribCellTextSize(textSize, cell));
   const captionTs = (cell) => {
@@ -57,6 +59,7 @@ export default function SortableRowBreak({ row, ctx }: { row: ComputedRowInput; 
                 }}>
                   <CellInput
                     value={row.breakLabel || ''}
+                    ariaLabel={`${rowAriaLabel} — Text`}
                     onChange={val => updateRow({breakLabel: val.toUpperCase()})}
                     className={`${inputClass} text-center`}
                     placeholder="ENTER BREAK TEXT"
@@ -82,10 +85,12 @@ export default function SortableRowBreak({ row, ctx }: { row: ComputedRowInput; 
                       className={`${inputClass} ${alignTextClass(cell)}`}
                       autoFocus={focusedRowId === row.id}
                       onOpen={() => onRowNavigate?.(row.id)}
+                      ariaLabel={`${rowAriaLabel} — Duration`}
                     />
                   ) : (
                     <CellInput
                       value={formatDuration(row.breakDuration || 0)}
+                      ariaLabel={`${rowAriaLabel} — Duration`}
                       onChange={val => updateRow({breakDuration: parseDuration(val)})}
                       clearOnType
                       col="duration"
@@ -155,10 +160,12 @@ export default function SortableRowBreak({ row, ctx }: { row: ComputedRowInput; 
                           className={`${inputClass} text-center`}
                           autoFocus={focusedRowId === row.id}
                           onOpen={() => onRowNavigate?.(row.id)}
+                          ariaLabel={`${rowAriaLabel} — Duration`}
                         />
                       ) : (
                         <CellInput
                           value={formatDuration(row.breakDuration || 0)}
+                          ariaLabel={`${rowAriaLabel} — Duration`}
                           onChange={val => updateRow({breakDuration: parseDuration(val)})}
                           clearOnType
                           col="duration"
@@ -176,6 +183,7 @@ export default function SortableRowBreak({ row, ctx }: { row: ComputedRowInput; 
                   <td className="col-set" style={{textAlign: 'center'}}>
                     <CellInput
                       value={row.breakLabel || ''}
+                      ariaLabel={`${rowAriaLabel} — Text`}
                       onChange={val => updateRow({breakLabel: val.toUpperCase()})}
                       className={`${inputClass} text-center`}
                       placeholder="ENTER BREAK TEXT"
@@ -190,6 +198,7 @@ export default function SortableRowBreak({ row, ctx }: { row: ComputedRowInput; 
                 <td colSpan={4} className="col-set">
                   <CellInput
                     value={row.breakLabel || ''}
+                    ariaLabel={`${rowAriaLabel} — Text`}
                     onChange={val => updateRow({breakLabel: val.toUpperCase()})}
                     className={inputClass}
                     placeholder="ENTER BREAK TEXT"
