@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildElementBreakdownRows } from '../elementBreakdown';
 import {
   buildElementRows,
   buildElementSearchRecords,
@@ -150,6 +151,54 @@ describe('Element Manager occurrence memoization', () => {
     expect(propsChanged.get('map')).toBe(1);
     expect(counter.countsFor({ scenes: propsEdit }, 'cast')).toBe(castFirst);
     expect(sceneCategorySignature(scenes, 'props')).not.toBe(sceneCategorySignature(propsEdit, 'props'));
+  });
+});
+
+describe('Element Manager single-value custom categories', () => {
+  it('agrees with element breakdown and recomputes when multiValue is toggled', () => {
+    const scenes: any[] = [
+      { id: 's1', unit: 'Main Unit, Splinter' },
+      { id: 's2', unit: 'Main Unit' },
+    ];
+    const single = [{ key: 'unit', label: 'Unit', icon: 'Tag', multiValue: false }];
+    const multi = [{ key: 'unit', label: 'Unit', icon: 'Tag', multiValue: true }];
+    const stored = { unit: [{ id: 'Main Unit, Splinter', name: 'Main Unit, Splinter', boardId: '3' }, { id: 'Main Unit', name: 'Main Unit', boardId: '4' }] };
+    const counter = createOccurrenceCounter();
+
+    const singleCounts = counter.countsFor({ scenes, customCategories: single }, 'unit');
+    expect([...singleCounts.entries()]).toEqual([['main unit, splinter', 1], ['main unit', 1]]);
+    const singleRows = buildElementRows({ scenes, breakdownElements: stored, customCategories: single } as any, 'unit', singleCounts);
+    expect(singleRows.find(r => r.name === 'Main Unit, Splinter')!.occ).toBe(1);
+
+    const singleBreakdown = buildElementBreakdownRows({
+      scenes,
+      category: 'unit',
+      project: { breakdownElements: stored, customCategories: single },
+      placement: { sceneToSection: new Map([['s1', 0], ['s2', 0]]), formatSectionDate: () => 'Day 1' },
+    });
+    expect(singleBreakdown.map(r => [r.key, r.sceneCount])).toEqual([
+      ['MAIN UNIT, SPLINTER', 1],
+      ['MAIN UNIT', 1],
+    ]);
+
+    // Same scenes + same mode must stay cached; flipping multiValue must not.
+    const sameRef = counter.countsFor({ scenes: scenes.map(s => ({ ...s, description: 'edit' })), customCategories: single }, 'unit');
+    expect(sameRef).toBe(singleCounts);
+    expect(sceneCategorySignature(scenes, 'unit', single)).not.toBe(sceneCategorySignature(scenes, 'unit', multi));
+
+    const multiCounts = counter.countsFor({ scenes, customCategories: multi }, 'unit');
+    expect(multiCounts).not.toBe(singleCounts);
+    expect([...multiCounts.entries()]).toEqual([['main unit', 2], ['splinter', 1]]);
+    const multiBreakdown = buildElementBreakdownRows({
+      scenes,
+      category: 'unit',
+      project: { breakdownElements: stored, customCategories: multi },
+      placement: { sceneToSection: new Map([['s1', 0], ['s2', 0]]), formatSectionDate: () => 'Day 1' },
+    });
+    expect(multiBreakdown.map(r => [r.key, r.sceneCount])).toEqual([
+      ['MAIN UNIT', 2],
+      ['SPLINTER', 1],
+    ]);
   });
 });
 
