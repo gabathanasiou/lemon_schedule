@@ -203,8 +203,8 @@ const RULES: Rule[] = [
   // shared accessibility helpers (roadmap 391): semantic labels, live
   // announcements, contrast correction and keyboard day moves.
   { g: 'src/lib/a11y*.ts', s: [...SCHED, ...CAL] },
+  { g: 'src/lib/keyboardGuards.ts', s: [...SCHED, ...CAL] },
   { g: 'src/lib/contrast.ts', s: [...SCHED, ...CAL, ...RIBBON] },
-  { g: 'src/lib/rowDayMove.ts', s: [...SCHED, ...CAL] },
   { g: 'src/lib/paneSelection.ts', s: [...SCHED, ...CAL] },
   { g: 'src/lib/spatialRowMove.ts', s: [...SCHED, ...CAL] },
   { g: 'src/lib/calendarSelectionNav.ts', s: CAL },
