@@ -4,6 +4,7 @@ import {
   createLocalRevisionTracker,
   hasPendingLocalRevision,
   isLocalProject,
+  loadedProjectNeedsPersist,
   LOCAL_MISSING_META_FAILURE,
   localFlushDecision,
   localLoadMode,
@@ -108,6 +109,26 @@ describe('localLoadMode (guarded/bridge LOAD semantics)', () => {
     expect(localLoadMode('cloud', { driveFileId: 'd1' }, 'cloud')).toBe('baseline');
     expect(localLoadMode('online', { onlineId: 'o1' }, 'other')).toBe('baseline');
     expect(localLoadMode(null, {}, 'p1')).toBe('baseline');
+  });
+});
+
+describe('loadedProjectNeedsPersist (roadmap 382)', () => {
+  it('ignores catalog order-only normalization', () => {
+    const before = JSON.stringify({ id: 'p', crewRoles: [{ key: 'b' }, { key: 'a' }], name: 'X' });
+    const loaded = { id: 'p', crewRoles: [{ key: 'a' }, { key: 'b' }], name: 'X' };
+    expect(loadedProjectNeedsPersist(before, loaded)).toBe(false);
+  });
+
+  it('detects real LOAD repairs such as a stale activeRibbonId', () => {
+    const before = JSON.stringify({ id: 'p', activeRibbonId: 'gone', ribbonDesigns: [{ id: 'design-1' }] });
+    const loaded = { id: 'p', activeRibbonId: 'design-1', ribbonDesigns: [{ id: 'design-1' }] };
+    expect(loadedProjectNeedsPersist(before, loaded)).toBe(true);
+  });
+
+  it('detects missing catalog entries even after sorting', () => {
+    const before = JSON.stringify({ id: 'p', dayTypes: [{ key: 'work' }] });
+    const loaded = { id: 'p', dayTypes: [{ key: 'work' }, { key: 'hold' }] };
+    expect(loadedProjectNeedsPersist(before, loaded)).toBe(true);
   });
 });
 

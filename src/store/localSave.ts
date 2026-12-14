@@ -54,6 +54,32 @@ export function createLocalRevisionTracker(): LocalRevisionTracker {
   return { projectId: null, revision: 0, persistedRevision: 0 };
 }
 
+/* LOAD always normalizes these catalogs into their canonical built-in order;
+   order-only reordering alone is not a user-content change worth rewriting a
+   clean stored project for. Missing/added entries still differ after sorting. */
+const ORDER_NORMALIZED_KEYS = ['crewRoles', 'locationTypes', 'dayTypes'];
+
+function canonicalLoadContent(value: unknown): string {
+  const parsed = typeof value === 'string'
+    ? JSON.parse(value)
+    : JSON.parse(JSON.stringify(value));
+  for (const key of ORDER_NORMALIZED_KEYS) {
+    if (Array.isArray(parsed?.[key])) {
+      parsed[key].sort((a: any, b: any) => String(a?.key ?? '').localeCompare(String(b?.key ?? '')));
+    }
+  }
+  return JSON.stringify(parsed);
+}
+
+/** True when LOAD normalization changed persisted project content (e.g. a
+ *  stale activeRibbonId / missing rows / sanitized report markup) rather than
+ *  only reordering a normalized catalog. */
+export function loadedProjectNeedsPersist(beforeJson: string, loaded: unknown): boolean {
+  const afterJson = JSON.stringify(loaded);
+  if (beforeJson === afterJson) return false;
+  return canonicalLoadContent(beforeJson) !== canonicalLoadContent(loaded);
+}
+
 /** Only plain local projects have a localStorage copy. */
 export function isLocalProject(meta: LocalMetaLike | null | undefined): boolean {
   return !!meta && !meta.driveFileId && !meta.onlineId;

@@ -44,6 +44,7 @@ import {
   classifyLocalSaveFailure,
   createLocalRevisionTracker,
   isLocalProject,
+  loadedProjectNeedsPersist,
   LOCAL_MISSING_META_FAILURE,
   LOCAL_SAVE_OK,
   localFlushDecision,
@@ -464,7 +465,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   // A project-change is a clean baseline; a retained project keeps its pending
   // revision and failure banner (its id did not change).
   useEffect(() => {
-    localRevisionRef.current = reanchorLocalRevision(localRevisionRef.current, currentProjectId);
+    // A project switch starts from a clean baseline unless the open path
+    // already marked the newly loaded local project pending (normalized LOAD
+    // content — e.g. activeRibbonId repair — must still persist).
+    if (localRevisionRef.current.projectId !== currentProjectId) {
+      localRevisionRef.current = reanchorLocalRevision(localRevisionRef.current, currentProjectId);
+    }
     setLocalSaveError(null);
     setStorageQuotaError(false);
   }, [currentProjectId]);
@@ -1504,7 +1510,29 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       const project = loadProjectFromStorage(id);
       if (!project) return false;
       openRequestSeqRef.current++;
-      loadBaseline(project);
+      // LOAD normalization (stale activeRibbonId / row repair / codec defaults)
+      // must persist for local projects, as the pre-382 debounced save did —
+      // but only when it actually changed the stored content.
+      const beforeJson = JSON.stringify(project);
+      const loaded = reducer(
+        { past: [], present: project, future: [], _batchDepth: 0 },
+        { type: 'LOAD', payload: sanitizeProjectReportHtml(project) },
+      ).present;
+      const normalizedChanged = loadedProjectNeedsPersist(beforeJson, loaded);
+      if (normalizedChanged) {
+        // Persist LOAD normalization immediately (pre-382 behaviour without
+        // leaving a delayed clean-baseline write hanging after open). If the
+        // write fails, queue the revision so the shared owner retries/surfaces.
+        try {
+          saveProjectToStorage(id, loaded);
+        } catch (e) {
+          localRevisionRef.current = noteLocalCommit(localRevisionRef.current, id);
+          const failure = classifyLocalSaveFailure(e);
+          setStorageQuotaError(failure.kind === 'quota');
+          setLocalSaveError(failure);
+        }
+      }
+      loadBaseline(loaded);
       setCurrentProjectId(id);
       return true;
     }
