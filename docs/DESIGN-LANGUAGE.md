@@ -395,14 +395,14 @@ Modal property panels: `docs/MODAL-PROPERTY-PANELS.md` (pilot: Element View → 
 
 | Surface | Decision | Why |
 |---|---|---|
-| Budget toolbar Print / Save as / Export / Import | **Adopt** icon-first action buttons (`BudgetActionButton` / `BudgetMenuButton`) | Separate actions, never one Edit menu; glyph at rest, label on hover/focus/open. No chevron or arrow animation (user decision 2026-11-13) — the glyph names the action. |
+| Budget toolbar Add / Reports / More | **Adopt** primary `Add line` + contextual Add menu, template-first `Reports` menu and `More` (Import/Export) | Separate actions, never one Edit menu; Reports/More are icon-first reveal buttons (glyph at rest, label on hover/focus/open; no chevron animation — user decision 2026-11-13). Add menu holds category/account/multiple lines/markup; Reports picks a template then Print or Save as design (deterministic unique name / explicit replace). |
 | Budget toolbar row filter | **Adopt** `GlideFilter` + kit `MorphSearchField` | Button → field, term survives, `shown/total`; no inline search in the toolbar. |
 | Expenses → account filter | **Adopt** kit `SearchMenu` (`expandable`, `expandableGroups`, `groupExpandMode="single"`, `leadingActions` for All/Unallocated) | A grouped catalogue: accordion categories + morph trigger, replacing an always-inline searchable `DropdownMenu`. |
 | Expenses → day filter | **Adopt** `DayPickerList` inside a light `DropdownMenu` (`allLabel`) | The shared day list (week groups) — no second day selector. |
 | BudgetGrid unit/currency/fringe/group | **Keep** in-cell `EntityDropdown` through the shared Glide editor | Cell editors are `EntityDropdown`/`PickerField` by contract, never `SearchMenu`; the fringe editor is a per-row config. |
 | Budget category rail | **Keep** bespoke navigator + kit `ContextMenu` | It is a category navigator, not a record picker (same call as the Reports sidebar); right-click menu + trailing New category. |
 | ExpenseModal account/line/PO + method/status | **Keep** the shared `DropdownMenu` faces (entity pickers via `EntityDropdown`) | Short in-modal value fields; `SearchMenu` is a catalogue picker, not a modal field. |
-| ExpenseModal sections | **Keep** labelled field groups | They are not collapsible; adopting `CardSection` would add chrome with nothing to fold. New collapsible sections MUST use `CardSection`/`DaySectionCard`. |
+| ExpenseModal sections | **Keep** labelled field groups inside the Spend / Allocation / Receipt & Notes tabs (409) | Groups are not collapsible; adopting `CardSection` would add chrome with nothing to fold. New collapsible sections MUST use `CardSection`/`DaySectionCard`. |
 | Formula inputs | **New shared** `FormulaField` (app) | A caret editor with autocomplete cannot be a morph action field; the book is a kit `Modal`; ONE registry (`lib/budget/formulaBook.ts`) feeds both. |
 | Library “Sync rates” | **Keep** a kit `Button` | An action, not a control face. |
 
@@ -451,13 +451,22 @@ Add to the rail; keep `npm run icons:audit` open when swapping any of these. NEV
 |---|---|---|
 | Manager table rows | grid `border-b` / `border-r border-zinc-200` (lines must stay readable under the hover tint), zebra `bg-white` / `bg-zinc-50/30`, **row hover `hover:bg-zinc-100`** (gray — no blue), `transition-colors` | `managerShell.tsx:452`, `ElementManager.tsx:602` |
 
-**Grid cell colour = affordance (shared `InlineGlideTable` rule).** Editable cells are the
-**white input surface** at rest (near-white hover only — they read as fields, not chips);
-read-only cells are the **neutral grey disabled surface** (`#f4f4f5` light / `#1c1c1f` dark; a
-touch deeper on hover). A caller's own `themeOverride.bgCell` band (budget category/account
-rows) wins over the disabled tint. Never tint an editable cell blue and never paint a read-only
-cell white — the colour is the affordance, not decoration. Canvas glyphs (`infoGlyphCell`,
-`colorSwatchCell`) draw on the canvas, never as DOM cells.
+**Grid cell colour = semantic role (shared `InlineGlideTable` rule, roadmap 400).** Roles come
+from `resolveGlideCellRole` (`lib/glideRoles.ts` / kit): **editable** = white input surface at rest
+(near-white hover only — reads as a field, not a chip; thin accent focus outline, same weight while
+editing); **calculated** = quiet persistent surface even idle (`#eef3f8` light / `#1f2a36` dark;
+hover `#e3ebf3` / `#283646`) plus a header `ƒ` cue and ARIA description — never a blue cell;
+**read-only/locked** = neutral grey disabled surface (`#f4f4f5` light / `#1c1c1f` dark; a touch
+deeper on hover) with muted focus, still copyable/selectable and no fill handle; **structural**
+(band headings) preserves its band, never takes the range tint, and a directly focused merged
+heading gets ONE outline around its span; **action** glyphs (disclosure/info/trash) get press
+feedback only — no persistent data rectangle or fill handle. A caller's `themeOverride.bgCell`
+band wins over the disabled tint. **Selected/range column headers** use the quiet
+`bgHeaderHasFocus` + `textDark` contrast rule (never a bright accent slab/same-colour title).
+**Hover policy** is per grid (`none | cell | row`; `none` removes paint only — focus/clicks/
+tooltips/touch keep working); current default is `row` until roadmap 416 switches it to `cell`.
+Never hand-tint editable cells blue or paint read-only white — the colour is the affordance.
+Canvas glyphs (`infoGlyphCell`, `colorSwatchCell`) draw on the canvas, never as DOM cells.
 
 ### Item cards & rows (dark modals)
 

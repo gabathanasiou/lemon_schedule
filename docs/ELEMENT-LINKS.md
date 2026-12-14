@@ -112,7 +112,8 @@ The tag is element-owned only (there is no person anchor for a department), so
 the Crew Manager's person cards do not show it.
 
 - **Link Manager** (`elements/LinkManagerModal.tsx`, Element Manager → Links):
-  grouped anchor cards; each card = anchor picker + linked rows. Linked rows may
+  one shared Links button serves both the portaled header and the no-header
+  pop-out fallback; grouped anchor cards; each card = anchor picker + linked rows. Linked rows may
   target element categories **plus Crew (with department tags) and Locations**
   — the shared `LinkRow` renders the grouped pickers, so names show and ids
   stay in the store.

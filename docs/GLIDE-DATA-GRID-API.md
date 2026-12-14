@@ -301,10 +301,8 @@ which includes the row-marker gutter. With markers, `dataCol = col - 1`.
   `@glideapps/glide-data-grid` (and its CSS) to `vendor/glide-data-grid/dist/…`,
   pinned `6.0.4-alpha24`. The npm entry stays only for the kit's peer contract;
   nothing resolves to it.
-- **Fork deltas** (full list: `vendor/glide-data-grid/README.md`):
-  `DataEditorWithDomCells` with `getDomCell`/`getDomHeaderCell`; same-frame
-  scroll paint; `getContentBounds`; editor chrome matching the cell; header
-  selection tint across a range; source maps stripped.
+- **Fork deltas** (full list + hashes: `vendor/glide-data-grid/README.md`, `FORK-MANIFEST.json`; patches 1–10): `DataEditorWithDomCells` with `getDomCell`/`getDomHeaderCell`; same-frame scroll paint; `getContentBounds`; editor chrome matching the cell; header selection tint across a range; source maps stripped; zero-height header; `openCellEditor` column offset; patch 9 StrictMode-safe `useDebouncedMemo` (keeps hidden a11y cells alive in dev); **patch 10 semantic roles** — cells carry `glideRole` (`editable`, `calculated`, `read-only`, `structural`, `action`): structural/action skip selection tint, calculated gets a quiet surface + column `ƒ` cue + ARIA description, non-editable focus is muted, fill handle only on editable cells, headers keep readable contrast, and `theme.glideHoverMode` (`none`/`cell`/`row`) controls decorative hover. Kit owns the drift script (`scripts/glide-fork-drift.mjs --check` = kit `npm run lint:glide`; `--verify`/`--sync` Lemon; `--update-hashes`; kit-side only).
+- **Roles & hover helpers:** `@gabriel/ui-kit/glide-controls` exports `resolveGlideCellRole`, `withGlideCellRole`, `glideRoleAcceptsWrites`, `glideRoleShowsDataFocus`, `glideRoleAllowsFill`, `glideRoleDescription`, `withGlideHoverMode`, `GLIDE_HOVER_MODES`, `DEFAULT_GLIDE_HOVER_MODE` (`row` here; roadmap 416 switches to `cell`). Lemon adapts them in `src/lib/glideRoles.ts` / `src/lib/glideTheme.ts`.
 - **Wrapper choice** — do not add a fourth:
   - full-page database grids → `GlideShell` (`src/lib/glideShell.tsx`);
   - the Breakdown → `BreakdownTabGlide.tsx`;

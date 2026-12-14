@@ -9,10 +9,25 @@ Upstream API: `docs/GLIDE-DATA-GRID-API.md`. Feature catalogue + storybook tour:
 
 ## Kit runtime + painted control cells (experiment branch `experiment/kit-glide`)
 
-- **One grid runtime:** every grid resolves `@glideapps/glide-data-grid` to the kit's vendored fork
+- **One grid runtime (roadmap 399):** every grid resolves `@glideapps/glide-data-grid` to the kit's vendored fork
   (`vendor/glide-data-grid`, aliased in `vite.config.ts` + `tsconfig.json`). The npm package stays in
   `package.json` for the kit's peer contract, but NOTHING resolves to it. The fork carries the DOM
-  cells, same-frame scroll paint and content-space bounds from kit `docs/GLIDE.md`.
+  cells, same-frame scroll paint and content-space bounds from kit `docs/GLIDE.md`. The kit tree
+  (`ui-kit/vendor/glide-data-grid`) is the authoritative baseline; Lemon's vendor directory is a
+  byte-identical distribution target verified by `FORK-MANIFEST.json` (hashes + patch markers).
+  Patches 1–8 are DOM cells/scroll paint/content bounds/editor chrome/header range/source maps/
+  zero-height header/openCellEditor offset; **patch 9** re-arms `mountedRef` in `useDebouncedMemo`
+  so React StrictMode dev double-mount keeps the hidden a11y `#glide-cell-*` table alive; **patch 10**
+  (roadmap 400) paints semantic roles/calculated cues/muted focus/no fill handle outside editable
+  cells/quiet headers/hover policy (see below). Never maintain independent fixes in the two vendor
+  copies, edit `node_modules`, or overwrite the vendored build from a stock upstream checkout
+  (`vendor/glide-data-grid/README.md` explains why a clean rebuild is not parity-proven).
+- **Drift tooling (kit-side):** `scripts/glide-fork-drift.mjs` lives in the **ui-kit** repo
+  (`--check` = ui-kit `npm run lint:glide`; `--verify <lemon-checkout>` checks Lemon's copy;
+  `--sync <lemon-checkout>` copies the verified manifest/fork into Lemon; `--update-hashes` is for
+  a deliberate patch refresh). Lemon has no separate copy of the script — its manifest/README are
+  synced from the kit, and never hand-edit a vendored file without updating the manifest via the
+  kit workflow.
 - **Row actions are painted, not DOM:** `kitGlyphCell` from
   `@gabriel/ui-kit/glide-controls` (the lean subpath; it keeps Glide EXTERNAL so the app owns the one
   runtime). The Breakdown's action column is **trash only**; adding a row is Glide's **trailing
@@ -40,10 +55,50 @@ Upstream API: `docs/GLIDE-DATA-GRID-API.md`. Feature catalogue + storybook tour:
   matches nothing, so a stray key can't clear Element Categories. A lowercased stored value
   ("night") highlights its catalogue row (NIGHT) on open and Enter commits/normalises it, never the
   first row (DAY).
-- **Kit dependency:** `@gabriel/ui-kit` is the released **v0.2.2** GitHub tag (the kit's Glide
-  branch merged into kit main; `./glide-controls` built with Glide external).
+- **Kit dependency:** `@gabriel/ui-kit` is the released **v0.2.22** GitHub tag (`./glide-controls`
+  built with Glide external; its published dist lags repo exports — when running lint locally from a
+  worktree, use the kit's built dist). The kit `glide-controls` entry publishes the semantic
+  role/hover helpers (`resolveGlideCellRole`, `withGlideCellRole`, `glideRoleAllowsFill`,
+  `glideRoleDescription`, `withGlideHoverMode`, `GLIDE_HOVER_MODES`, `DEFAULT_GLIDE_HOVER_MODE`)
+  and the kit playground demonstrates roles/hover modes on its own `GlideSheet`.
 - **Verify:** `e2e/glide-breakdown`, `crew-glide`, `day-times-glide`, `locations`,
-  `glide-clipboard`, `glide-first-edit` (the last one catches the type-to-open first-key swallow).
+  `glide-clipboard`, `glide-first-edit` (the last one catches the type-to-open first-key swallow);
+  budget/expense dialog/role work runs through `e2e/budget.spec.ts`.
+
+## Semantic cell roles & hover (roadmap 400)
+
+ONE model drives paint, keyboard, writes and fill across every wrapper:
+
+- **Kit role helpers → Lemon adapter** `src/lib/glideRoles.ts` (thin re-export of
+  `@gabriel/ui-kit/glide-controls`; `stampGlideCellRole`, `isWritableGlideCell`). Roles:
+  `editable | calculated | read-only | structural | action`, derived by `resolveGlideCellRole(cell,
+  { columnEditable, gridReadOnly })` from the SAME editability rules as writes, plus explicit cell roles
+  (`textCell({ role })`, `kitGlyphCell`, app glyphs). `InlineGlideTable`, `GlideShell` and
+  `BreakdownTabGlide` stamp every cell; `applyEdits`/paste/fill/cut/clear gate on
+  `isGlideCellEditable`, so structural headings/calculated/read-only/action cells never accept writes.
+  App glyphs (`infoGlyphCell`, `disclosureGlyphCell` in `lib/glideCells.ts`) carry `action`; a
+  disclosure/info/trash cell gets press feedback only (no persistent selection rectangle), while
+  keyboard navigation can still reach it.
+- **Paint** (fork patch 10 reads `cell.glideRole` / column `glideRole`): editable white input (hover
+  near-white); calculated quiet persistent surface (`#eef3f8`/`#1f2a36`, hover `#e3ebf3`/`#283646`) +
+  header `ƒ` cue on a `calculated` column + ARIA description (`Calculated value`); read-only neutral grey
+  with muted focus (`textMedium`) and no fill handle; structural bands preserved with ONE outline around a
+  directly focused merged heading and no range tint; action press-only. `InlineGlideTable` keeps the role
+  palette per `gridMode` (`dark`/`light`) and still lets caller bands win.
+- **Header contrast**: selected/covered column headers paint quiet `bgHeaderHasFocus` + `textDark`
+  (no bright accent slab or same-colour title); a range's header tint matches the range.
+- **Hover policy**: `hoverMode?: 'none' | 'cell' | 'row'` on `InlineGlideTable`, `GlideShellConfig` and
+  `BreakdownTabGlide`; `normalizeGlideHoverMode` guards unknown values and `applyGlideHoverMode`
+  (`lib/glideTheme.ts`) writes `theme.glideHoverMode` from kit `withGlideHoverMode`. `none` suppresses
+  only decorative hover paint (focus, clicks/activation, tooltips, host `onRowHover`, touch keep
+  working); the current default is **`row`** (`DEFAULT_GLIDE_HOVER_MODE`), roadmap 416 will switch the
+  default to `cell` and adds in-cell info actions.
+- **Lemon adapters/surfaces**: `lib/glideCells.ts` `textCell` accepts `role`; `BudgetGrid` marks band
+  headings `structural`, band fringes/groups `calculated` and the Total column `calculated`; `CostReportGrid`
+  marks all money columns `calculated`; `InlineGlideTable` resolves every cell/action lane; `glideShell`
+  and `BreakdownTabGlide` stamp cells and forward hover mode; the Day Manager Overtime grids use
+  `createDayTimesTheme` (via `InlineGlideTable.createTheme`) so their palette matches Day Times.
+  Changing a cell's role still goes through the shared resolver — never paint editability locally.
 
 ## Glide breakdown grid (`src/components/BreakdownTabGlide.tsx`)
 
@@ -260,51 +315,54 @@ a funnel (no accent tint); the expanded field's leading icon matches.
   `e2e/crew-glide.spec.ts` "row filter" cases (counts change, smart term stays
   below the substring count, clearing restores, project ids unchanged).
 
-## Peer selection highlights (roadmap 234)
+## Peer selection highlights (roadmaps 234 + 401)
 
 Every Glide grid participates in peer-selection presence through ONE shared seam — never per-surface
 copies:
 
-- **`useGlidePeerSelection({ scope, selection, rowKeys, colKeys, editing })`**
-  (`src/lib/useGlidePeerSelection.ts`) publishes this instance's selection (via the presence
-  channel's throttled/idle-skipped `selection` broadcast) and resolves the peers' selections for the
-  same scope into `GlidePeerSelectionTags` (peer-colour border; the name tag appears only while
-  they edit). No canvas fill: the dedicated DOM overlay draws a 2px border in the peer's colour;
-  the name tag + animated editing dots appear only while the peer has a cell editor open, when
-  their live pointer is hidden (`editing` rides the selection frame). Geometry lives in
-  `src/lib/glideSelection.ts`
-  (`effectiveGridRange` — also the shared copy/cut/clear rectangle — plus the wire encode/decode
-  and `withAlpha`); wire shapes + parsers in `src/lib/supabase/presence.ts`
-  (`PresenceGridSelection`, `parseSelectionPayload`, `selectionKey`).
+- **`useGlidePeerSelection({ scope, selection, rowKeys, colKeys, knownColKeys?, collapsedRowAnchor?,
+  editing })`** (`src/lib/useGlidePeerSelection.ts`) publishes this instance's selection (throttled/
+  idle-skipped `selection` broadcast; wire format unchanged) and resolves peers on the same scope
+  into `GlidePeerSelectionTags` (peer-colour border; name tag + editing dots only while they edit).
+  **No background fill.** Geometry/pure helpers live in `src/lib/glideSelection.ts`:
+  `effectiveGridRange` (also copy/cut/clear), `selectionRangeToWire`, `resolveGlideSelection` (returns
+  `{ range, activity, fullColumn }`), `resolveKeyIndex`/`indexOfKey`, `reconcileGlideSelection`.
+- **Exact key resolution (401):** known targets resolve by stable row + column KEY only — a missing key
+  NEVER falls back to the sender's index/neighbour. Legacy positional fallback is restricted to genuinely
+  unkeyed wire frames AND a genuinely positional local key list. A range resolves both corners by key and
+  must be an exact visible span (or the exact visible intersection); if the receiver's span would cover
+  more cells than the sender selected, suppress it. A missing row hidden by a collapsed ancestor maps to a
+  quiet activity marker on that heading (`collapsedRowAnchorLookup` in `lib/budget/gridRows.ts`); a known
+  hidden column (`knownColKeys`) gets a quiet header activity/dot; filtered/deleted rows, unknown columns
+  and different versions produce nothing. `fullColumn` adds a quiet header tick/mark.
+- **Local reconciliation:** `reconcileGlideSelection` runs on layout changes (collapse/filter/reorder/
+  hide column) BEFORE clipboard actions and rebroadcast — surviving keys move, a hidden/filtered/deleted
+  target clears, a collapsed descendant focuses the collapsed heading (single cell, never a sibling),
+  and a reorder that would expand the rectangle clears. The hook also skips publishing on the frame the
+  layout keys changed, so peers never see a transient wrong cell.
+- **Overlapping peers** keep every colour visible: identical rectangles nest their rings by 2px and
+  stack name tags above one another; hidden-column activities render as per-peer dots in the header.
 - **`scope` names the LOGICAL grid, never the instance** — `breakdown-glide`, `crew-glide`,
   `locations-glide`, `day:<sectionIndex>:times:<category>`, `day:<sectionIndex>:crew:<dept>`,
-  `callsheet:<sectionIndex>:…`, `budget:detail` / `budget:cost` / `budget:expenses` /
-  `budget:library:<key>`. It must match across clients; the day/place identity in the scope is
-  what keeps the highlight off a different day's table (there is no separate same-view gate).
-- **Every mounted instance renders its own border/tag with its own geometry**, so the highlight is
-  correct through differing scroll/column widths/font scale and shows in pop-out windows and
-  portalled canvases too; a selection made in ANY instance publishes (newest window wins per user).
-- **Lifecycle**: deselect, `window.blur`, a hidden document and unmount all publish the clear edge;
-  only the instance that last held a non-empty selection may clear (owner check in the presence
-  provider), so closing one window never wipes another window's live selection. A closed window's
-  selection is pruned by clientId on the next presence sync.
-- **Opt-out**: omit `presenceScope` (`InlineGlideTable`) / `GlideShellConfig.presenceScope`
-  (required there) — used for grids that live in a modal (template editors). Every PAGE-level Glide
-  grid carries a scope (Budget Library tables included, `budget:library:<key>`).
-- Ranges are GRID/data coordinates; never add the row-marker offset yourself (`DataEditorRef.getBounds`
-  handles it for the overlay).
-- **Scroll follow** rides the same scope: `InlineGlideTable` and `GlideShell` publish their
-  top-left visible cell under `presenceScope` and apply a followed peer's sample through
-  `DataEditorRef.scrollTo` (keys, never pixels).
-- Verify: pure helpers are Vitest (`src/lib/__tests__/glideSelection.test.ts`,
-  `presence.test.ts`); the two-window harness (`workers/rooms/test/two-window-repro.mjs`, the
-  selection section) drives a real drag-select in one window and asserts the other receives the
-  frame and shows the editing name tag/dots while the first window edits (clears on the tab
-  switch); the visual look is a rule-7 manual pass (docs/PRESENCE.md).
+  `callsheet:<sectionIndex>:…`, **`budget:detail:<versionId>` / `budget:cost:<versionId>`** (version-scoped:
+  duplicate versions share line ids), `budget:expenses`, `budget:library:<key>`, `day:<chronoDay>:expenses`.
+  It must match across clients; place identity in the scope keeps highlights off other days/versions.
+- **Every mounted instance renders its own border/tag with its own geometry** (differing scroll/column
+  widths/font scale; pop-out/portalled canvases); any instance publishes (newest window wins per user).
+- **Lifecycle**: deselect, `window.blur`, hidden document and unmount publish the clear edge; only the
+  last non-empty owner may clear. A closed window's selection is pruned by clientId on the next sync.
+- **Opt-out**: omit `presenceScope` (`InlineGlideTable`) / `GlideShellConfig.presenceScope` (required
+  there) for modal-owned grids; every PAGE-level Glide grid carries a scope.
+- Ranges are GRID/data coordinates; never add the row-marker offset yourself.
+- **Scroll follow** rides the same scope: publish top-left visible cell; apply a followed peer's sample
+  through `DataEditorRef.scrollTo` (keys, never pixels).
+- Verify: pure helpers are Vitest (`src/lib/__tests__/glideSelection.test.ts`, `presence.test.ts`); the
+  two-window harness (`workers/rooms/test/two-window-repro.mjs`, selection section) checks the protocol
+  and geometry; **two-client physical/hardware verification is still outstanding** (carry forward in
+  presence). The visual look is a rule-7 manual pass (docs/PRESENCE.md).
 - DOM surfaces (stripboard rows, Calendar cards, Report Designer blocks/columns, Ribbon Designer
-  cells — roadmap 234 stage 2) ride the SAME `selection` frame with an item-id list and their own
-  renderer (`PeerItemOutlines`, `src/lib/itemSelection.ts`); this hook owns the grid rectangle half
-  only — see docs/PRESENCE.md §Peer selection highlights (DOM surfaces).
+  cells — stage 2) ride the SAME `selection` frame with item ids and `PeerItemOutlines` — see
+  docs/PRESENCE.md §Peer selection highlights (DOM surfaces).
 
 
 ## Change flash — what just changed (roadmap 364)
@@ -325,5 +383,11 @@ changed, using Glide's native `lastUpdated` fade (the theme's `bgSearchResult` u
   no echo.
 - **Cells keep their own `themeOverride`/band**; `lastUpdated` is added only while the stamp is
   live, and a second repaint ~60 ms after the TTL clears it (Glide's fade is paint-time only).
-- The kit `GlideSheet` is out of scope; roadmap 330 inherits this helper when the Element Manager
-  moves onto the kit runtime.
+- The kit `GlideSheet` is out of scope; roadmap 330 inherits this helper, plus the role/hover helpers
+  (`lib/glideRoles.ts`) and selection reconciliation, when the Element Manager moves onto the kit
+  runtime.
+
+## Element Manager & Element Breakdown notes (roadmaps 404/412 — ready for 330)
+
+- **Element Manager is still the DOM table** (`src/components/ElementManager.tsx`), not a Glide grid. Its pure row/sort/search logic lives in `src/lib/elementManagerData.ts` — the single comparator the sort indicator and rows share (`defaultElementSortMode`: Cast Board ID, other categories By Name; deterministic ties; pending rows survive); `rowBuffer` takes `sortForScope(scopeKey)` so a category switch uses that scope's default and never leaks a stale cast comparator. Occurrence counts are memoized per category scene signature + single/multi-value mode (`createOccurrenceCounter`); element deep search is built directly from elements (`buildElementSearchRecords`) without occurrence counts across every category; day stats are memoized. One shared Links button renders in both the portaled header and the no-header pop-out fallback. Roadmap 330 should reuse these pure helpers rather than re-derive sorting/counts/search.
+- **Element Breakdown** (`src/lib/elementBreakdown.ts`) is the ONE builder for the Reports-tab table and detailed print: compact rows show element / scenes / pages / unique shoot days / unscheduled; expanding one or all shows scene chips/detail; search and sort use the pure helpers. Unplaced scenes still count toward scenes and pages, fractional pages use `formatPageCount` ("1 3/8"), and placement is explicit (`Unscheduled` / `Not on the schedule` — never `?`). Cast names resolve through `castMembers` via `elementDisplayName`, never `breakdownElements.cast`.
