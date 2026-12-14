@@ -14,8 +14,26 @@ import { paginateBlocks } from './reportBlocks';
 // content into page-sized chunks. Whole blocks stay whole (BlockChunk) — a
 // block is only chunked when it actually splits across pages.
 
+/** Measured oversized-flow payloads (item 386). Nodes are detached cloned
+ *  fragments of the already-sanitized measurement DOM; renderer mounts clones
+ *  through ReportFlowFragment. */
+export interface FlowTextSlice {
+  /** Stable identity for chunk equality (`${flowId}:${rangeStart}`). */
+  key: string;
+  nodes: Node[];
+}
+
+export interface FlowRowSlice {
+  key: string;
+  cellNodes: Record<string, Node[]>;
+  first: boolean;
+  last: boolean;
+}
+
+export type FlowRowPart = { rowIndex: number } | { rowIndex: number; slice: FlowRowSlice };
+
 export type BodyChunk =
-  | { kind: 'block'; block: ReportBlock }
+  | { kind: 'block'; block: ReportBlock; flow?: FlowTextSlice }
   | {
       kind: 'repeat';
       block: ReportBlock;
@@ -31,7 +49,7 @@ export type BodyChunk =
        *  including when that unit is a fragment of a split last item. */
       showOnce?: boolean;
     }
-  | { kind: 'table'; block: ReportBlock; rowStart: number; rowEnd: number; repeatHeader: boolean; /** This fragment holds the title unit (item 140). */ showTitle?: boolean }
+  | { kind: 'table'; block: ReportBlock; rowStart: number; rowEnd: number; repeatHeader: boolean; /** This fragment holds the title unit (item 140). */ showTitle?: boolean; /** Oversized row parts (item 386): authoritative row order when present. */ rowParts?: FlowRowPart[]; /** Explicit header decision overrides the rowRange heuristic. */ showTableHeader?: boolean }
   | { kind: 'ribbon'; block: ReportBlock; unitStart: number; unitEnd: number };
 
 /** A slice of one child of a split repeat-item fragment. No range = the whole
@@ -53,6 +71,11 @@ export interface FragmentPartUnit {
   /** Nested repeat child: this fragment holds the child repeat's summary
    *  tables (its `.rm-once` tail, roadmap 377). */
   showOnce?: boolean;
+  /** Oversized text child slice (item 386). */
+  flow?: FlowTextSlice;
+  /** Oversized table-row fragments inside a repeated child table (item 386). */
+  rowParts?: FlowRowPart[];
+  showTableHeader?: boolean;
 }
 
 export interface PageChunk {

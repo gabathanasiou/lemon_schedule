@@ -44,6 +44,13 @@ function sceneDataFor(it: ReportSceneInfo) {
   };
 }
 
+/** Reports must show full scene descriptions, notes, scene numbers and
+ *  instructions: force every ribbon cell through the normal wrap branch
+ *  instead of the stripboard's ellipsis / line-clamp / no-wrap clip. */
+const wrapReportCell = (cell: RibbonCell): RibbonCell => ({
+  ...cell, wrap: true, truncation: true, overflowVisible: false,
+});
+
 const formatLongDate = (iso: string): string => {
   const d = new Date(iso + 'T00:00:00');
   if (isNaN(d.getTime())) return '';
@@ -169,7 +176,7 @@ const Strip: React.FC<{ it: ReportSceneInfo; ctx: ReportCtx; design: NonNullable
                 ...getCellBorderProps(cellBorders, style.color, lastInRow, lastRow),
               }}
             >
-              <RibbonCellText cell={cell} span={vSpan} cellPadding={cpv} textSize={ts} style={{ fontStyle: d.isValue ? 'normal' : 'italic', opacity: d.isValue ? 1 : 0.5 }}>
+              <RibbonCellText cell={wrapReportCell(cell)} span={vSpan} cellPadding={cpv} textSize={ts} style={{ fontStyle: d.isValue ? 'normal' : 'italic', opacity: d.isValue ? 1 : 0.5 }}>
                 {d.text || '\u00A0'}
               </RibbonCellText>
             </div>
@@ -215,7 +222,7 @@ const DaybreakFooterHalf: React.FC<DaybreakProps> = ({ day, ctx, design, showCal
           if (ci === mainCellIdx) {
             return (
               <div key={cell.id} style={{ gridColumn: ci + 1, gridRow: 1, ...getRibbonCellBaseStyle(cell, cpv, cph, 1, ribCellTextSize(ts, cell)), padding: pad, overflow: 'visible', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1 }}>
-                <RibbonCellText cell={cell} textSize={ts}>{day.label ? `End of ${day.label}` : 'End of Day'}</RibbonCellText>
+                <RibbonCellText cell={wrapReportCell(cell)} textSize={ts}>{day.label ? `End of ${day.label}` : 'End of Day'}</RibbonCellText>
                 {day.date && <span style={{ fontSize: '7pt', opacity: 0.8 }}>{formatLongDate(day.date)}</span>}
               </div>
             );
@@ -233,7 +240,7 @@ const DaybreakFooterHalf: React.FC<DaybreakProps> = ({ day, ctx, design, showCal
             return (
               <div key={cell.id} style={{ gridColumn: ci + 1, gridRow: 1, ...getRibbonCellBaseStyle(pageCountCell, cpv, cph, 1, ribCellTextSize(ts, pageCountCell)), padding: pad, overflow: 'visible', display: 'flex', flexDirection: 'column', alignItems: pcAlign, justifyContent: 'center', gap: 1 }}>
                 <span style={{ fontSize: '7pt', opacity: 0.8 }}>Total:</span>
-                <RibbonCellText cell={pageCountCell} textSize={ts}>{formatPageCount(day.totalPages)} {pageCountCell.suffix || 'pgs'}</RibbonCellText>
+                <RibbonCellText cell={wrapReportCell(pageCountCell)} textSize={ts}>{formatPageCount(day.totalPages)} {pageCountCell.suffix || 'pgs'}</RibbonCellText>
               </div>
             );
           }
@@ -241,7 +248,7 @@ const DaybreakFooterHalf: React.FC<DaybreakProps> = ({ day, ctx, design, showCal
             const d = ribbonCellDisplayValue(cell, { computedCallTime: day.endTime }, { sample });
             return (
               <div key={cell.id} style={{ gridColumn: ci + 1, gridRow: 1, ...getRibbonCellBaseStyle(cell, cpv, cph, 1, ribCellTextSize(ts, cell)), padding: pad, overflow: 'visible' }}>
-                {showCall && d.text ? <RibbonCellText cell={cell} textSize={ts} style={{ fontStyle: d.isValue ? 'normal' : 'italic', opacity: d.isValue ? 1 : 0.5 }}>{d.text}</RibbonCellText> : ''}
+                {showCall && d.text ? <RibbonCellText cell={wrapReportCell(cell)} textSize={ts} style={{ fontStyle: d.isValue ? 'normal' : 'italic', opacity: d.isValue ? 1 : 0.5 }}>{d.text}</RibbonCellText> : ''}
               </div>
             );
           }
@@ -275,7 +282,7 @@ const DaybreakHeaderHalf: React.FC<DaybreakProps> = ({ day, ctx, design, showCal
           if (ci === mainCellIdx) {
             return (
               <div key={cell.id} style={{ gridColumn: ci + 1, gridRow: 1, ...getRibbonCellBaseStyle(cell, cpv, cph, 1, ribCellTextSize(ts, cell)), padding: pad, overflow: 'visible', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1 }}>
-                <RibbonCellText cell={cell}><strong>{startLabel}</strong></RibbonCellText>
+                <RibbonCellText cell={wrapReportCell(cell)}><strong>{startLabel}</strong></RibbonCellText>
                 {day.date && <span style={{ fontSize: '7pt', opacity: 0.8 }}>{formatLongDate(day.date)}</span>}
               </div>
             );
@@ -284,7 +291,7 @@ const DaybreakHeaderHalf: React.FC<DaybreakProps> = ({ day, ctx, design, showCal
             const d = ribbonCellDisplayValue(cell, { computedCallTime: day.callTime }, { sample });
             return (
               <div key={cell.id} style={{ gridColumn: ci + 1, gridRow: 1, ...getRibbonCellBaseStyle(cell, cpv, cph, 1, ribCellTextSize(ts, cell)), padding: pad, overflow: 'visible' }}>
-                {showCall && d.text ? <RibbonCellText cell={cell} textSize={ts} style={{ fontStyle: d.isValue ? 'normal' : 'italic', opacity: d.isValue ? 1 : 0.5 }}>{d.text}</RibbonCellText> : ''}
+                {showCall && d.text ? <RibbonCellText cell={wrapReportCell(cell)} textSize={ts} style={{ fontStyle: d.isValue ? 'normal' : 'italic', opacity: d.isValue ? 1 : 0.5 }}>{d.text}</RibbonCellText> : ''}
               </div>
             );
           }
@@ -326,7 +333,7 @@ const StaticNoteRow: React.FC<{ row: ComputedRow; ctx: ReportCtx; design: NonNul
           if (ci === mainCellIdx) {
             return (
               <div key={cell.id} style={{ gridColumn: ci + 1, gridRow: 1, ...getRibbonCellBaseStyle(cell, cpv, cph, 1, ribCellTextSize(ts, cell)), textAlign: 'center', padding: pad, overflow: 'visible', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.4 }}>
-                <RibbonCellText cell={cell} textSize={ts}>{row.noteText || '\u00A0'}</RibbonCellText>
+                <RibbonCellText cell={wrapReportCell(cell)} textSize={ts}>{row.noteText || '\u00A0'}</RibbonCellText>
               </div>
             );
           }
@@ -337,7 +344,7 @@ const StaticNoteRow: React.FC<{ row: ComputedRow; ctx: ReportCtx; design: NonNul
             const text = v ? formatCellText(cell.prefix, v, cell.suffix) : '';
             return (
               <div key={cell.id} style={{ gridColumn: ci + 1, gridRow: 1, ...getRibbonCellBaseStyle(cell, cpv, cph, 1, ribCellTextSize(ts, cell)), padding: pad, overflow: 'visible', display: 'flex', alignItems: 'center', justifyContent: cell.align === 'right' ? 'flex-end' : cell.align === 'left' ? 'flex-start' : 'center' }}>
-                <RibbonCellText cell={cell} textSize={ts}>{text}</RibbonCellText>
+                <RibbonCellText cell={wrapReportCell(cell)} textSize={ts}>{text}</RibbonCellText>
               </div>
             );
           }
@@ -345,7 +352,7 @@ const StaticNoteRow: React.FC<{ row: ComputedRow; ctx: ReportCtx; design: NonNul
             const d = ribbonCellDisplayValue(cell, { computedCallTime: row.computedCallTime }, { sample });
             return (
               <div key={cell.id} style={{ gridColumn: ci + 1, gridRow: 1, ...getRibbonCellBaseStyle(cell, cpv, cph, 1, ribCellTextSize(ts, cell)), padding: pad, overflow: 'visible' }}>
-                {d.text ? <RibbonCellText cell={cell} textSize={ts} style={{ fontStyle: d.isValue ? 'normal' : 'italic', opacity: d.isValue ? 1 : 0.5 }}>{d.text}</RibbonCellText> : ''}
+                {d.text ? <RibbonCellText cell={wrapReportCell(cell)} textSize={ts} style={{ fontStyle: d.isValue ? 'normal' : 'italic', opacity: d.isValue ? 1 : 0.5 }}>{d.text}</RibbonCellText> : ''}
               </div>
             );
           }
@@ -375,7 +382,7 @@ const StaticBreakRow: React.FC<{ row: ComputedRow; ctx: ReportCtx; design: NonNu
           if (ci === mainCellIdx) {
             return (
               <div key={cell.id} style={{ gridColumn: ci + 1, gridRow: 1, ...getRibbonCellBaseStyle(cell, cpv, cph, 1, ribCellTextSize(ts, cell)), textAlign: 'center', padding: pad, overflow: 'visible', whiteSpace: 'normal', wordBreak: 'break-word' }}>
-                <RibbonCellText cell={cell} textSize={ts}>{row.breakLabel || 'BREAK'}</RibbonCellText>
+                <RibbonCellText cell={wrapReportCell(cell)} textSize={ts}>{row.breakLabel || 'BREAK'}</RibbonCellText>
               </div>
             );
           }
@@ -385,7 +392,7 @@ const StaticBreakRow: React.FC<{ row: ComputedRow; ctx: ReportCtx; design: NonNu
             const text = v ? formatCellText(cell.prefix, v, cell.suffix) : '';
             return (
               <div key={cell.id} style={{ gridColumn: ci + 1, gridRow: 1, ...getRibbonCellBaseStyle(cell, cpv, cph, 1, ribCellTextSize(ts, cell)), padding: pad, overflow: 'visible', display: 'flex', flexDirection: 'column', alignItems: cell.align === 'right' ? 'flex-end' : cell.align === 'left' ? 'flex-start' : 'center', gap: 1, justifyContent: 'center' }}>
-                <RibbonCellText cell={cell} textSize={ts}>{text}</RibbonCellText>
+                <RibbonCellText cell={wrapReportCell(cell)} textSize={ts}>{text}</RibbonCellText>
                 {ci === estColIdx && caption && <span style={{ fontSize: ribCellTextSize(ts, cell) ?? 8 }}>{caption}</span>}
               </div>
             );
@@ -402,7 +409,7 @@ const StaticBreakRow: React.FC<{ row: ComputedRow; ctx: ReportCtx; design: NonNu
             const d = ribbonCellDisplayValue(cell, { computedCallTime: row.computedCallTime }, { sample });
             return (
               <div key={cell.id} style={{ gridColumn: ci + 1, gridRow: 1, ...getRibbonCellBaseStyle(cell, cpv, cph, 1, ribCellTextSize(ts, cell)), padding: pad, overflow: 'visible' }}>
-                {d.text ? <RibbonCellText cell={cell} textSize={ts} style={{ fontStyle: d.isValue ? 'normal' : 'italic', opacity: d.isValue ? 1 : 0.5 }}>{d.text}</RibbonCellText> : ''}
+                {d.text ? <RibbonCellText cell={wrapReportCell(cell)} textSize={ts} style={{ fontStyle: d.isValue ? 'normal' : 'italic', opacity: d.isValue ? 1 : 0.5 }}>{d.text}</RibbonCellText> : ''}
               </div>
             );
           }
@@ -456,7 +463,7 @@ const DaySectionView: React.FC<SectionRenderProps> = ({ day, ctx, design, sceneF
   const units: React.ReactNode[] = [];
   if (flags.showDayBreaks) {
     units.push(
-      <div key="h" className="rm-ribbon-unit" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+      <div key="h" className="rm-ribbon-unit" data-rm-keep-with-next="1" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
         <DaybreakHeaderHalf {...daybreakProps} showCall={flags.showCall} showDurations={flags.showDurations} />
       </div>,
     );
@@ -478,7 +485,7 @@ const DaySectionView: React.FC<SectionRenderProps> = ({ day, ctx, design, sceneF
   }
   if (flags.showDayBreaks && day.section.daybreakRow) {
     units.push(
-      <div key="f" className="rm-ribbon-unit" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+      <div key="f" className="rm-ribbon-unit" data-rm-keep-with-previous="1" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
         <DaybreakFooterHalf {...daybreakProps} showCall={flags.showCall} showDurations={flags.showDurations} />
       </div>,
     );
@@ -519,7 +526,7 @@ const FullSchedule: React.FC<{
 
     if (flags.showDayBreaks) {
       out.push(
-        <div key={`h-${day.section.index}`} className="rm-ribbon-unit" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+        <div key={`h-${day.section.index}`} className="rm-ribbon-unit" data-rm-keep-with-next="1" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
           <DaybreakHeaderHalf {...daybreakProps} showCall={flags.showCall} showDurations={flags.showDurations} />
         </div>,
       );
@@ -560,7 +567,7 @@ const FullSchedule: React.FC<{
 
     if (flags.showDayBreaks && day.section.daybreakRow) {
       out.push(
-        <div key={`f-${day.section.index}`} className="rm-ribbon-unit" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+        <div key={`f-${day.section.index}`} className="rm-ribbon-unit" data-rm-keep-with-previous="1" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
           <DaybreakFooterHalf {...daybreakProps} showCall={flags.showCall} showDurations={flags.showDurations} />
         </div>,
       );

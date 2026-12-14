@@ -3,7 +3,7 @@ import type { ReportBlock, ReportCollection, ReportViewMode } from '../../types'
 import type { ReportCollectionItem, ReportCtx } from '../../lib/reportData';
 import { reportFieldValueByKey, type ReportFieldDef } from '../../lib/reportFields';
 import { getReportBorder, REPORT_TABLE_HEADER_BG } from '../../lib/reportLook';
-import { getReportBlockBaseStyle } from './reportStyle';
+import { getReportBlockBaseStyle, TABLE_CELL_WRAP } from './reportStyle';
 import {
   isReportGridCollection,
   resolveReportGridGroups,
@@ -50,7 +50,7 @@ const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap,
   const baseStyle = getReportBlockBaseStyle(block, ctx.project);
   const cellPad = { padding: `${block.paddingV ?? 2}px ${block.paddingH ?? 4}px` };
   const border = getReportBorder(block.showBorders !== false);
-  const headerStyle = { ...baseStyle, ...cellPad, fontWeight: 700, background: REPORT_TABLE_HEADER_BG } as React.CSSProperties;
+  const headerStyle = { ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, fontWeight: 700, background: REPORT_TABLE_HEADER_BG } as React.CSSProperties;
   const keyStyle: React.CSSProperties = { color: '#8f8f8f', fontStyle: 'italic' };
 
   const groups = useMemo(() => {
@@ -71,7 +71,7 @@ const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap,
     const w = `${100 / Math.max(1, items.length)}%`;
     // Department names WRAP inside their column (never clipped/abbreviated) —
     // the same treatment the editor's wrapped glide headers give (item 159).
-    const wrap: React.CSSProperties = { wordBreak: 'break-word', lineHeight: 1.15 };
+    const wrap: React.CSSProperties = { ...TABLE_CELL_WRAP, wordBreak: 'break-word', lineHeight: 1.15 };
     const head = items.length > 0
       ? items.map((it, i) => (
           <div key={`gh${i}`} style={{ ...headerStyle, ...wrap, textAlign: 'center', width: w, borderRight: border, borderBottom: border }}>{it.label}</div>
@@ -85,9 +85,9 @@ const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap,
               : (reportFieldValueByKey(ctx, fieldMap, 'departmentCallTime', it) || '\u00A0')}
           </div>
         ))
-      : [<div key="gd0" style={{ ...baseStyle, ...cellPad, textAlign: 'center', width: '100%', borderRight: border, borderBottom: border }}><span style={keyStyle}>{'{{departmentCallTime}}'}</span></div>];
+      : [<div key="gd0" style={{ ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, textAlign: 'center', width: '100%', borderRight: border, borderBottom: border }}><span style={keyStyle}>{'{{departmentCallTime}}'}</span></div>];
     const rows = [
-      <div key="hrow" className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>{head}</div>,
+      <div key="hrow" className="rm-row" data-rm-keep-with-next={items.length > 0 ? '1' : undefined} style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>{head}</div>,
       <div key="drow" className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>{data}</div>,
     ];
     const shownRows = rowRange ? rows.slice(rowRange[0], rowRange[1]) : rows;
@@ -123,14 +123,14 @@ const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap,
       {rowsToRender.map((row, i) => {
         if (row.kind === 'group') {
           return (
-            <div key={`g${i}`} className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid', marginTop: row.gap }}>
+            <div key={`g${i}`} className="rm-row" data-rm-keep-with-next={row.group.items.length > 0 ? '1' : undefined} style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid', marginTop: row.gap }}>
               <div style={{ ...headerStyle, width: '100%', borderRight: border, borderBottom: border }}>{row.group.label}</div>
             </div>
           );
         }
         if (row.kind === 'head') {
           return (
-            <div key={`h${i}`} className="rm-row" data-rm-header={block.type === 'crewTable' ? '1' : undefined} style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+            <div key={`h${i}`} className="rm-row" data-rm-header={block.type === 'crewTable' ? '1' : undefined} data-rm-keep-with-next={row.group.items.length > 0 ? '1' : undefined} style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
               {row.group.columns.map(c => (
                 <div key={c.field} style={{ ...headerStyle, width: `${c.width}%`, textAlign: c.align || 'left', borderRight: border, borderBottom: border }}>
                   {c.label}
@@ -143,7 +143,7 @@ const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap,
           return (
             <div key={`k${i}`} className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
               {row.group.columns.map(c => (
-                <div key={c.field} style={{ ...baseStyle, ...cellPad, width: `${c.width}%`, textAlign: c.align || 'left', borderRight: border, borderBottom: border }}>
+                <div key={c.field} style={{ ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, width: `${c.width}%`, textAlign: c.align || 'left', borderRight: border, borderBottom: border }}>
                   <span style={keyStyle}>{`{{${c.field}}}`}</span>
                 </div>
               ))}
@@ -153,7 +153,7 @@ const ReportGridBlock: React.FC<ReportGridBlockProps> = ({ block, ctx, fieldMap,
         return (
           <div key={`d${i}`} className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
             {row.group.columns.map(c => (
-              <div key={c.field} style={{ ...baseStyle, ...cellPad, width: `${c.width}%`, textAlign: c.align || 'left', borderRight: border, borderBottom: border }}>
+              <div key={c.field} style={{ ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, width: `${c.width}%`, textAlign: c.align || 'left', borderRight: border, borderBottom: border }}>
                 {showKeys
                   ? <span style={keyStyle}>{`{{${c.field}}}`}</span>
                   : (reportFieldValueByKey(ctx, fieldMap, c.field, row.item) || '\u00A0')}

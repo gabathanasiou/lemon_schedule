@@ -7,7 +7,7 @@ import { CustomCellSelection } from './useCustomTableCells';
 import { RichTextEditorHandle, RichTextState } from './RichTextEditor';
 import TextBlockView, { isEmptyValue, visibleFor } from './TextBlockView';
 import { useTableColumnReorder } from './useTableColumnReorder';
-import { getReportBlockBaseStyle, blockGapMargin, CALL_SHEET_EDIT_ZONE_STYLE } from './reportStyle';
+import { getReportBlockBaseStyle, blockGapMargin, CALL_SHEET_EDIT_ZONE_STYLE, TABLE_CELL_WRAP } from './reportStyle';
 import { getReportBorder, REPORT_TABLE_HEADER_BG } from '../../lib/reportLook';
 import { ReportRibbonView } from './ReportRibbonView';
 import { ReportMapView } from './ReportMapView';
@@ -18,7 +18,8 @@ import ReportBlockTitle from './ReportBlockTitle';
 import { ReportLocationLink } from './ReportLocationLink';
 import { defaultIdentityField, summaryTableIds, tableItemCollection } from '../../lib/reportBlocks';
 import { CellRef } from '../../lib/reportTableMerges';
-import { PageChunk, FragmentPartUnit, splittableKind } from '../../lib/reportPagination';
+import { PageChunk, FragmentPartUnit, FlowRowPart, FlowTextSlice, splittableKind } from '../../lib/reportPagination';
+import ReportFlowFragment from './ReportFlowFragment';
 import { imageAlignStyle } from '../../lib/reportImageLayout';
 
 // Pure block renderer for reports (designer canvas + print). All data comes
@@ -76,6 +77,10 @@ export interface ReportRenderProps {
    *  summary tables (`.rm-once`) — the chunk carrying its last content unit.
    *  Undefined outside the paginator (designer / whole blocks → always shown). */
   showOnce?: boolean;
+  /** Measured oversize-flow slices (item 386): cloned sanitized DOM. */
+  flow?: FlowTextSlice;
+  rowParts?: FlowRowPart[];
+  showTableHeader?: boolean;
   /** Designer only: patch THIS block (free-table cell edits, item 10). */
   onPatchBlock?: (patch: Partial<ReportBlock>) => void;
   /** Designer canvas only: this block is the selected one (free tables
@@ -171,7 +176,7 @@ function dropTrailingBreaks(list: ReportBlock[]): ReportBlock[] {
 }
 
 export const ReportBlockView: React.FC<ReportRenderProps> = React.memo(
-  ({ block, ctx, fieldMap, item, parentCategory, parentCollection, scopeFilter, hint, imageBoxed, mode, showUnresolved, aux, onceTable, ancestors, onColumnSelect, onColumnContextMenu, onMoveColumn, selectedColumn, previewLimit, editorTableLimit, ribbonOverrides, itemRange, rowRange, repeatTableHeader, showBlockTitle, unitRange, parentItems, itemIndex, partChildren, showOnce, onPatchBlock, selected, cellSelection, onCellSelectionChange, cellEditorRef, onCellRtStateChange, cellDocked, onToggleEditorMode, onCellSaveTextStyles, editing, textAutoFocus, textEditorRef, onTextStateChange, onTextSelectionChange, onTextEditEnd, onTextFocusChange, tableEditing, focusCell, onEnterTableEdit }) => {
+  ({ block, ctx, fieldMap, item, parentCategory, parentCollection, scopeFilter, hint, imageBoxed, mode, showUnresolved, aux, onceTable, ancestors, onColumnSelect, onColumnContextMenu, onMoveColumn, selectedColumn, previewLimit, editorTableLimit, ribbonOverrides, itemRange, rowRange, repeatTableHeader, showBlockTitle, unitRange, parentItems, itemIndex, partChildren, showOnce, flow, rowParts, showTableHeader, onPatchBlock, selected, cellSelection, onCellSelectionChange, cellEditorRef, onCellRtStateChange, cellDocked, onToggleEditorMode, onCellSaveTextStyles, editing, textAutoFocus, textEditorRef, onTextStateChange, onTextSelectionChange, onTextEditEnd, onTextFocusChange, tableEditing, focusCell, onEnterTableEdit }) => {
     // One mode → key seam: Fields drives today's key↔value behavior; preview
     // and print omit the mode (always values).
     const showKeys = mode === 'fields';
@@ -209,6 +214,7 @@ export const ReportBlockView: React.FC<ReportRenderProps> = React.memo(
 
     switch (block.type) {
       case 'text': {
+        if (flow) return <ReportFlowFragment nodes={flow.nodes} />;
         // ONE text renderer (roadmap 191/203/140): the live inline editor in
         // the designer, resolved HTML everywhere else.
         return (
@@ -264,7 +270,7 @@ export const ReportBlockView: React.FC<ReportRenderProps> = React.memo(
         return <ReportRelativeView block={block} ctx={ctx} fieldMap={fieldMap} item={item} parentCategory={parentCategory} parentCollection={parentCollection} scopeFilter={scopeFilter} hint={hint} mode={mode} showUnresolved={showUnresolved} aux={blockAux} ancestors={ancestors} ribbonOverrides={ribbonOverrides} itemRange={itemRange} partChildren={partChildren} parentItems={parentItems} itemIndex={itemIndex} />;
       }
       case 'table': {
-        return <ReportTableView block={block} ctx={ctx} fieldMap={fieldMap} item={item} parentCategory={parentCategory} parentCollection={parentCollection} scopeFilter={scopeFilter} hint={hint} mode={mode} showKeys={showKeys} aux={blockAux} showUnresolved={showUnresolved} onceTable={onceTable} ancestors={ancestors} onColumnSelect={onColumnSelect} onColumnContextMenu={onColumnContextMenu} onMoveColumn={onMoveColumn} selectedColumn={selectedColumn} rowRange={rowRange} repeatTableHeader={repeatTableHeader} editorTableLimit={editorTableLimit} onPatchBlock={onPatchBlock} selected={selected} cellSelection={cellSelection} onCellSelectionChange={onCellSelectionChange} cellEditorRef={cellEditorRef} onCellRtStateChange={onCellRtStateChange} cellDocked={cellDocked} onToggleEditorMode={onToggleEditorMode} onCellSaveTextStyles={onCellSaveTextStyles} tableEditing={tableEditing} focusCell={focusCell} onEnterTableEdit={onEnterTableEdit} title={renderTitle(block, showBlockTitle)} />;
+        return <ReportTableView block={block} ctx={ctx} fieldMap={fieldMap} item={item} parentCategory={parentCategory} parentCollection={parentCollection} scopeFilter={scopeFilter} hint={hint} mode={mode} showKeys={showKeys} aux={blockAux} showUnresolved={showUnresolved} onceTable={onceTable} ancestors={ancestors} onColumnSelect={onColumnSelect} onColumnContextMenu={onColumnContextMenu} onMoveColumn={onMoveColumn} selectedColumn={selectedColumn} rowRange={rowRange} repeatTableHeader={repeatTableHeader} rowParts={rowParts} showTableHeader={showTableHeader} editorTableLimit={editorTableLimit} onPatchBlock={onPatchBlock} selected={selected} cellSelection={cellSelection} onCellSelectionChange={onCellSelectionChange} cellEditorRef={cellEditorRef} onCellRtStateChange={onCellRtStateChange} cellDocked={cellDocked} onToggleEditorMode={onToggleEditorMode} onCellSaveTextStyles={onCellSaveTextStyles} tableEditing={tableEditing} focusCell={focusCell} onEnterTableEdit={onEnterTableEdit} title={renderTitle(block, showBlockTitle)} />;
       }
       case 'columns': {
         const cols = block.cols || [];
@@ -452,6 +458,9 @@ export const ReportBlockView: React.FC<ReportRenderProps> = React.memo(
     a.itemIndex === b.itemIndex &&
     a.partChildren === b.partChildren &&
     a.showOnce === b.showOnce &&
+    a.flow === b.flow &&
+    a.rowParts === b.rowParts &&
+    a.showTableHeader === b.showTableHeader &&
     a.selected === b.selected &&
     a.onPatchBlock === b.onPatchBlock &&
     a.cellSelection === b.cellSelection &&
@@ -526,6 +535,9 @@ const RepeatItemChildren: React.FC<{
               rowRange={part?.tableRowRange}
               repeatTableHeader={part?.repeatTableHeader}
               showBlockTitle={part?.showTitle}
+              flow={part?.flow}
+              rowParts={part?.rowParts}
+              showTableHeader={part?.showTableHeader}
               itemRange={part?.itemRange}
               partChildren={part?.itemParts}
               showOnce={part?.showOnce}
@@ -575,11 +587,11 @@ export const ReportChunkPage: React.FC<{
         {chunk.body.map((ci, i) => {
           switch (ci.kind) {
             case 'block':
-              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} {...zoneProps} /></div>;
+              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} flow={ci.flow} {...zoneProps} /></div>;
             case 'repeat':
               return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} itemRange={[ci.itemStart, ci.itemEnd]} partChildren={ci.perItemParts} showOnce={ci.showOnce} showBlockTitle={ci.showTitle} {...zoneProps} /></div>;
             case 'table':
-              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} rowRange={[ci.rowStart, ci.rowEnd]} repeatTableHeader={ci.repeatHeader} showBlockTitle={ci.showTitle} {...zoneProps} /></div>;
+              return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} rowRange={[ci.rowStart, ci.rowEnd]} repeatTableHeader={ci.repeatHeader} rowParts={ci.rowParts} showTableHeader={ci.showTableHeader} showBlockTitle={ci.showTitle} {...zoneProps} /></div>;
             case 'ribbon':
               return <div key={ci.block.id} style={{ marginTop: blockGapMargin(ci.block, false) }}><ReportBlockView block={ci.block} ctx={ctx} fieldMap={fieldMap} scopeFilter={scopeFilter} hint={hint} mode={mode} aux={pageAux} previewLimit={previewLimit} ribbonOverrides={ribbonOverrides} unitRange={[ci.unitStart, ci.unitEnd]} {...zoneProps} /></div>;
             default:
@@ -768,7 +780,7 @@ const TABLE_ITEM_W = 72;
 /** Preview surfaces cap tables at this many item rows (+N more indicator). */
 const TABLE_PREVIEW_LIMIT = 6;
 
-const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: ReportBlock; showKeys?: boolean; title?: React.ReactNode }> = ({ block, ctx, fieldMap, item, parentCategory, parentCollection, scopeFilter, hint, mode, showKeys, showUnresolved, aux, onceTable, ancestors, onColumnSelect, onColumnContextMenu, onMoveColumn, selectedColumn, editorTableLimit, rowRange, repeatTableHeader, onPatchBlock, selected, cellSelection, onCellSelectionChange, cellEditorRef, onCellRtStateChange, cellDocked, onToggleEditorMode, onCellSaveTextStyles, tableEditing, focusCell, onEnterTableEdit, title }) => {
+const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: ReportBlock; showKeys?: boolean; title?: React.ReactNode }> = ({ block, ctx, fieldMap, item, parentCategory, parentCollection, scopeFilter, hint, mode, showKeys, showUnresolved, aux, onceTable, ancestors, onColumnSelect, onColumnContextMenu, onMoveColumn, selectedColumn, editorTableLimit, rowRange, repeatTableHeader, rowParts, showTableHeader, onPatchBlock, selected, cellSelection, onCellSelectionChange, cellEditorRef, onCellRtStateChange, cellDocked, onToggleEditorMode, onCellSaveTextStyles, tableEditing, focusCell, onEnterTableEdit, title }) => {
   const nested = !!parentCollection;
   const itemCollection = tableItemCollection(block, parentCollection);
   // Per-item only when the effective collection IS the parent item type
@@ -840,7 +852,7 @@ const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Repo
   const renderTable = (items: ReportCollectionItem[], skeleton = false) =>
     (block.axis ?? 'columns') === 'rows'
       ? <TableRowsMatrix block={block} ctx={ctx} fieldMap={fieldMap} items={items} itemCollection={itemCollection} baseStyle={baseStyle} cellPad={cellPad} border={border} showKeys={showKeys} aux={aux} perItemIndex={perItemIndex} rowOffset={rowRange?.[0]} skeleton={skeleton} onColumnSelect={onColumnSelect} onColumnContextMenu={onColumnContextMenu} selectedColumn={selectedColumn} />
-      : <TableColumnsGrid block={block} ctx={ctx} fieldMap={fieldMap} items={items} attributes={attributes} baseStyle={baseStyle} cellPad={cellPad} border={border} showKeys={showKeys} aux={aux} perItemIndex={perItemIndex} skeleton={skeleton} onColumnSelect={onColumnSelect} onColumnContextMenu={onColumnContextMenu} onMoveColumn={onMoveColumn} selectedColumn={selectedColumn} rowRange={rowRange} repeatTableHeader={repeatTableHeader} />;
+      : <TableColumnsGrid block={block} ctx={ctx} fieldMap={fieldMap} items={items} attributes={attributes} baseStyle={baseStyle} cellPad={cellPad} border={border} showKeys={showKeys} aux={aux} perItemIndex={perItemIndex} skeleton={skeleton} onColumnSelect={onColumnSelect} onColumnContextMenu={onColumnContextMenu} onMoveColumn={onMoveColumn} selectedColumn={selectedColumn} rowRange={rowRange} repeatTableHeader={repeatTableHeader} rowParts={rowParts} showTableHeader={showTableHeader} />;
 
   // Designer canvas: an empty collection still shows the table skeleton
   // (header + field-key row) so the layout is visible without data.
@@ -888,7 +900,7 @@ const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Repo
     );
   }
 
-  return withTitle(renderTable(rowRange ? shown.slice(rowRange[0], rowRange[1]) : shown));
+  return withTitle(renderTable(rowParts ? shown : rowRange ? shown.slice(rowRange[0], rowRange[1]) : shown));
 };
 
 // ---- free table (item 10) ---------------------------------------------
@@ -914,8 +926,10 @@ const TableColumnsGrid: React.FC<{
   selectedColumn?: number | null;
   rowRange?: [number, number];
   repeatTableHeader?: boolean;
-}> = ({ block, ctx, fieldMap, items, attributes, baseStyle, cellPad, border, showKeys, aux, perItemIndex, skeleton, onColumnSelect, onColumnContextMenu, onMoveColumn, selectedColumn, rowRange, repeatTableHeader }) => {
-  const headerStyle = { ...baseStyle, ...cellPad, fontWeight: 700, background: REPORT_TABLE_HEADER_BG } as React.CSSProperties;
+  rowParts?: FlowRowPart[];
+  showTableHeader?: boolean;
+}> = ({ block, ctx, fieldMap, items, attributes, baseStyle, cellPad, border, showKeys, aux, perItemIndex, skeleton, onColumnSelect, onColumnContextMenu, onMoveColumn, selectedColumn, rowRange, repeatTableHeader, rowParts, showTableHeader }) => {
+  const headerStyle = { ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, fontWeight: 700, background: REPORT_TABLE_HEADER_BG } as React.CSSProperties;
   const keyCell = (field: string) => (
     <span style={{ color: '#8f8f8f', fontStyle: 'italic' }}>{`{{${field}}}`}</span>
   );
@@ -934,10 +948,10 @@ const TableColumnsGrid: React.FC<{
 
   return (
     <div className="report-table-cols" style={{ borderTop: border, borderLeft: border }}>
-      {block.showHeader && (rowRange ? rowRange[0] === 0 || repeatTableHeader : true) && (
+      {block.showHeader && (showTableHeader !== undefined ? showTableHeader : rowRange ? rowRange[0] === 0 || repeatTableHeader : true) && (
         <div className="rm-header" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
           {attributes.map((c, ci) => (
-            <div key={c.id} data-col-ci={c.id} data-table-col-ci={ci} {...cellHandlers(ci)} style={{ ...headerStyle, width: `${c.width}%`, minWidth: 0, textAlign: c.align || 'left', borderRight: border, borderBottom: border, cursor: editable ? 'pointer' : undefined, ...colOutline(ci) }}>
+            <div key={c.id} data-col-ci={c.id} data-table-col-ci={ci} {...cellHandlers(ci)} style={{ ...headerStyle, width: `${c.width}%`, textAlign: c.align || 'left', borderRight: border, borderBottom: border, cursor: editable ? 'pointer' : undefined, ...colOutline(ci) }}>
               {fieldMap[c.field]?.label || c.field || ''}
               {editable && <span style={{ float: 'right', opacity: 0.35, fontSize: 9, lineHeight: '14px' }}>⠿</span>}
             </div>
@@ -947,22 +961,30 @@ const TableColumnsGrid: React.FC<{
       {skeleton ? (
         <div className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
           {attributes.map((c, ci) => (
-            <div key={c.id} data-col-ci={c.id} data-table-col-ci={ci} {...cellHandlers(ci)} style={{ ...baseStyle, ...cellPad, width: `${c.width}%`, minWidth: 0, textAlign: c.align || 'left', borderRight: border, borderBottom: border, cursor: editable ? 'pointer' : undefined, ...colOutline(ci) }}>
+            <div key={c.id} data-col-ci={c.id} data-table-col-ci={ci} {...cellHandlers(ci)} style={{ ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, width: `${c.width}%`, textAlign: c.align || 'left', borderRight: border, borderBottom: border, cursor: editable ? 'pointer' : undefined, ...colOutline(ci) }}>
               {keyCell(c.field)}
             </div>
           ))}
         </div>
-      ) : items.map((it, i) => (
-        <div key={i} className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-          {attributes.map((c, ci) => (
-            <div key={c.id} data-col-ci={c.id} data-table-col-ci={ci} {...cellHandlers(ci)} style={{ ...baseStyle, ...cellPad, ...(c.bold ? { fontWeight: 700 } : {}), ...(c.italic ? { fontStyle: 'italic' } : {}), width: `${c.width}%`, minWidth: 0, textAlign: c.align || 'left', borderRight: border, borderBottom: border, cursor: editable ? 'pointer' : undefined, ...colOutline(ci) }}>
-              {showKeys
-                ? keyCell(c.field)
-                : (fieldValueNode(ctx, fieldMap, c.field, it, { ...rowScopeAux(aux), index: perItemIndex ?? i, counterStart: block.counterStart ?? aux?.counterStart }) || '\u00A0')}
-            </div>
-          ))}
-        </div>
-      ))}
+      ) : (rowParts ?? items.map((_, i) => ({ rowIndex: i }))).map((part, pi) => {
+        const i = part.rowIndex;
+        const it = items[i];
+        if (!it) return null;
+        const slice = 'slice' in part ? part.slice : undefined;
+        return (
+          <div key={slice?.key ?? i} className="rm-row" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+            {attributes.map((c, ci) => (
+              <div key={c.id} data-col-ci={c.id} data-table-col-ci={ci} {...cellHandlers(ci)} style={{ ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, ...(c.bold ? { fontWeight: 700 } : {}), ...(c.italic ? { fontStyle: 'italic' } : {}), width: `${c.width}%`, textAlign: c.align || 'left', borderRight: border, borderBottom: border, cursor: editable ? 'pointer' : undefined, ...colOutline(ci) }}>
+                {slice
+                  ? <ReportFlowFragment nodes={slice.cellNodes[c.id] ?? []} />
+                  : showKeys
+                    ? keyCell(c.field)
+                    : (fieldValueNode(ctx, fieldMap, c.field, it, { ...rowScopeAux(aux), index: perItemIndex ?? i, counterStart: block.counterStart ?? aux?.counterStart }) || '\u00A0')}
+              </div>
+            ))}
+          </div>
+        );
+      })}
     </div>
   );
 };
@@ -1005,7 +1027,7 @@ const TableRowsMatrix: React.FC<{
   const groups: ReportCollectionItem[][] = [];
   for (let i = 0; i < items.length; i += chunk) groups.push(items.slice(i, i + chunk));
 
-  const labelStyle = { ...baseStyle, ...cellPad, fontWeight: 700, background: REPORT_TABLE_HEADER_BG } as React.CSSProperties;
+  const labelStyle = { ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, fontWeight: 700, background: REPORT_TABLE_HEADER_BG } as React.CSSProperties;
   // Designer-only: a `block.columns` entry is the row label here, so the same
   // selection/context-menu affordances as a columns-mode column apply — every
   // cell of the row is clickable, not just the label.
@@ -1026,7 +1048,7 @@ const TableRowsMatrix: React.FC<{
             <div style={{ ...labelStyle, width: TABLE_LABEL_W, borderRight: border, borderBottom: border }}>
               {fieldMap[identityField]?.label || identityField || ''}
             </div>
-            <div style={{ ...labelStyle, flex: '1 1 0%', minWidth: 0, textAlign: 'center', borderRight: border, borderBottom: border }}>
+            <div style={{ ...labelStyle, flex: '1 1 0%', textAlign: 'center', borderRight: border, borderBottom: border }}>
               {keySpan(identityField)}
             </div>
           </div>
@@ -1035,7 +1057,7 @@ const TableRowsMatrix: React.FC<{
               <div {...cellHandlers(ai)} style={{ ...labelStyle, width: TABLE_LABEL_W, textAlign: 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
                 {fieldMap[a.field]?.label || a.field || ''}
               </div>
-              <div {...cellHandlers(ai)} style={{ ...baseStyle, ...cellPad, flex: '1 1 0%', minWidth: 0, textAlign: a.align || 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
+              <div {...cellHandlers(ai)} style={{ ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, flex: '1 1 0%', textAlign: a.align || 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
                 {keySpan(a.field)}
               </div>
             </div>
@@ -1055,7 +1077,7 @@ const TableRowsMatrix: React.FC<{
               {g.map((it, ii) => {
                 const gIndex = perItemIndex ?? rowOffset + gi * chunk + ii;
                 return (
-                  <div key={ii} style={{ ...labelStyle, flex: '1 1 0%', minWidth: 0, textAlign: 'center', borderRight: border, borderBottom: border }}>
+                  <div key={ii} style={{ ...labelStyle, flex: '1 1 0%', textAlign: 'center', borderRight: border, borderBottom: border }}>
                     {showKeys
                       ? keySpan(identityField)
                       : (fieldValueNode(ctx, fieldMap, identityField, it, { ...rowScopeAux(aux), index: gIndex, counterStart: block.counterStart ?? aux?.counterStart }) || '\u00A0')}
@@ -1072,7 +1094,7 @@ const TableRowsMatrix: React.FC<{
               {g.map((it, ii) => {
                 const gIndex = perItemIndex ?? rowOffset + gi * chunk + ii;
                 return (
-                  <div key={ii} {...cellHandlers(ai)} style={{ ...baseStyle, ...cellPad, ...(a.bold ? { fontWeight: 700 } : {}), ...(a.italic ? { fontStyle: 'italic' } : {}), flex: '1 1 0%', minWidth: 0, textAlign: a.align || 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
+                  <div key={ii} {...cellHandlers(ai)} style={{ ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, ...(a.bold ? { fontWeight: 700 } : {}), ...(a.italic ? { fontStyle: 'italic' } : {}), flex: '1 1 0%', textAlign: a.align || 'left', borderRight: border, borderBottom: border, cursor: selectable ? 'pointer' : undefined, ...cellOutline(ai) }}>
                     {showKeys
                       ? keySpan(a.field)
                       : (fieldValueNode(ctx, fieldMap, a.field, it, { ...rowScopeAux(aux), index: gIndex, counterStart: block.counterStart ?? aux?.counterStart }) || '\u00A0')}

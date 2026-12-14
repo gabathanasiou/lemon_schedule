@@ -40,6 +40,10 @@ export function getReportBlockBaseStyle(b: ReportBlock, project?: Project): CSSP
 
 export const DEFAULT_BLOCK_GAP = 8;
 
+/** Table cells honor their percentage width (flex/grid children default to
+ *  min-width:auto) and wrap long unbroken emails/URLs + narrow header labels. */
+export const TABLE_CELL_WRAP: CSSProperties = { minWidth: 0, overflowWrap: 'break-word' };
+
 /** Designer-only dashed chrome for the `callSheetEdit` zone (item 10). ONE
  *  recipe shared by the reports designer (`ReportBlockView`) and the Call Sheet
  *  editor (`CallSheetCanvas`) so the zone looks identical in both. */

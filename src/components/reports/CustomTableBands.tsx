@@ -4,6 +4,7 @@ import { ReportBlock, ReportCellMerge, ReportCellStyle, ReportTableColumn } from
 import { ReportCtx } from '../../lib/reportData';
 import { FieldAux, LookupTokenItem, ReportFieldDef, resolveReportTokensHtml } from '../../lib/reportFields';
 import { REPORT_TABLE_HEADER_BG } from '../../lib/reportLook';
+import { TABLE_CELL_WRAP } from './reportStyle';
 import { CellRef, MergeRect, TableBand, HEADER_ROW_ID, isCovered, mergeAnchorAt } from '../../lib/reportTableMerges';
 import { getTextStyleById } from '../../lib/reportTextStyles';
 import { htmlProp } from '../../lib/richText';
@@ -216,6 +217,7 @@ const CellShell: React.FC<{
         gridColumn: `${colPos + 1} / span ${colSpan}`,
         gridRow: `${gridRow + 1} / span ${rowSpan}`,
         position: 'relative',
+        ...TABLE_CELL_WRAP,
         ...selectionEdges(selectionRect, band, rowPos, colPos, colSpan, rowSpan),
         ...(hovered ? { backgroundColor: 'rgba(59, 130, 246, 0.16)' } : {}),
       }}

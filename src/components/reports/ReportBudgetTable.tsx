@@ -4,7 +4,7 @@ import type { ReportCtx } from '../../lib/reportData';
 import { budgetReportMode, buildBudgetReport, buildComparisonReport, buildCostReportReport, type BudgetReportColumn, type BudgetReportRow } from '../../lib/reportBudget';
 import { formatMoney, formatPercent } from '../../lib/budget/format';
 import { getReportBorder, REPORT_TABLE_HEADER_BG } from '../../lib/reportLook';
-import { getReportBlockBaseStyle } from './reportStyle';
+import { getReportBlockBaseStyle, TABLE_CELL_WRAP } from './reportStyle';
 
 /**
  * Static renderer for the `budgetTable` block (`docs/BUDGETING-SURFACES.md`
@@ -78,7 +78,7 @@ const ReportBudgetTable: React.FC<ReportBudgetTableProps> = ({ block, ctx, hint,
   const baseStyle = getReportBlockBaseStyle(block, ctx.project);
   const cellPad = { padding: `${block.paddingV ?? 2}px ${block.paddingH ?? 4}px` };
   const border = getReportBorder(block.showBorders !== false);
-  const headerStyle: React.CSSProperties = { ...baseStyle, ...cellPad, fontWeight: 700, background: REPORT_TABLE_HEADER_BG };
+  const headerStyle: React.CSSProperties = { ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, fontWeight: 700, background: REPORT_TABLE_HEADER_BG };
 
   if (!model || model.rows.length === 0) {
     if (!hint) return null;
@@ -168,6 +168,7 @@ const ReportBudgetTable: React.FC<ReportBudgetTableProps> = ({ block, ctx, hint,
                   key={c.key}
                   style={{
                     ...rowStyle(row),
+                    ...TABLE_CELL_WRAP,
                     width: `${c.width}%`,
                     textAlign: c.align,
                     paddingLeft: c.align === 'center' ? undefined : (block.paddingH ?? 4) + depthPadding(row),
