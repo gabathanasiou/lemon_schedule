@@ -4,7 +4,9 @@ import {
   createLocalRevisionTracker,
   hasPendingLocalRevision,
   isLocalProject,
+  LOCAL_MISSING_META_FAILURE,
   localFlushDecision,
+  localLoadMode,
   noteLocalCommit,
   reanchorLocalRevision,
   recordLocalPersisted,
@@ -70,9 +72,11 @@ describe('local revision tracker (roadmap 382)', () => {
     expect(isLocalProject({ driveFileId: 'drive-1' })).toBe(false);
     expect(isLocalProject({ onlineId: 'online-1' })).toBe(false);
     expect(isLocalProject(null)).toBe(false);
-    expect(localFlushDecision(t, 'cloud', { driveFileId: 'drive-1' })).toBe('not-local');
-    expect(localFlushDecision(t, 'cloud', { onlineId: 'online-1' })).toBe('not-local');
-    expect(localFlushDecision(t, 'p1', null)).toBe('not-local');
+    expect(localFlushDecision(t, 'cloud', { driveFileId: 'drive-1' })).toBe('cloud');
+    expect(localFlushDecision(t, 'cloud', { onlineId: 'online-1' })).toBe('cloud');
+    expect(localFlushDecision(t, 'p1', null)).toBe('missing-meta');
+    expect(localFlushDecision(t, null, null)).toBe('clean');
+    expect(LOCAL_MISSING_META_FAILURE.kind).toBe('missing-meta');
   });
 
   it('separates committed revisions per project and ignores null project commits', () => {
@@ -87,11 +91,39 @@ describe('local revision tracker (roadmap 382)', () => {
   });
 });
 
+describe('localLoadMode (guarded/bridge LOAD semantics)', () => {
+  it('commits local loaded content under the current project id', () => {
+    expect(localLoadMode('p1', {}, 'p1')).toBe('commit');
+    // Missing meta stays fail-closed (still pending, flush will fail visibly).
+    expect(localLoadMode('p1', undefined, 'p1')).toBe('commit');
+  });
+
+  it('rejects a LOAD whose payload belongs to a different project', () => {
+    expect(localLoadMode('p1', {}, 'p2')).toBe('reject');
+    expect(localLoadMode('p1', {}, null)).toBe('reject');
+    expect(localLoadMode('p1', undefined, 'p2')).toBe('reject');
+  });
+
+  it('keeps cloud/shared LOADs as a clean baseline (no echo) and no-project loads baseline', () => {
+    expect(localLoadMode('cloud', { driveFileId: 'd1' }, 'cloud')).toBe('baseline');
+    expect(localLoadMode('online', { onlineId: 'o1' }, 'other')).toBe('baseline');
+    expect(localLoadMode(null, {}, 'p1')).toBe('baseline');
+  });
+});
+
 describe('classifyLocalSaveFailure', () => {
-  it('recognises quota failures from DOMException-style errors', () => {
-    const failure = classifyLocalSaveFailure({ name: 'QuotaExceededError', message: 'The quota has been exceeded.' });
-    expect(failure.kind).toBe('quota');
-    expect(failure.message).toBeTruthy();
+  it('recognises quota failures from DOMException-style names and messages', () => {
+    const byName = classifyLocalSaveFailure({ name: 'QuotaExceededError', message: 'The quota has been exceeded.' });
+    expect(byName.kind).toBe('quota');
+    expect(byName.message).toBeTruthy();
+    expect(classifyLocalSaveFailure({ name: 'NS_ERROR_DOM_QUOTA_REACHED', message: '' }).kind).toBe('quota');
+    expect(classifyLocalSaveFailure({ name: 'QUOTA_EXCEEDED_ERR', message: '' }).kind).toBe('quota');
+    expect(classifyLocalSaveFailure({ message: 'quota hit' }).kind).toBe('quota');
+  });
+
+  it('recognises legacy DOMException numeric quota codes 22 and 1014', () => {
+    expect(classifyLocalSaveFailure({ name: 'DOMException', code: 22, message: 'Storage limit' }).kind).toBe('quota');
+    expect(classifyLocalSaveFailure({ name: 'Error', code: 1014, message: 'Reached' }).kind).toBe('quota');
   });
 
   it('classifies other storage exceptions as write failures with a detail', () => {

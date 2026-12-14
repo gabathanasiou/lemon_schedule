@@ -7,7 +7,7 @@
  * projects are never selected for a local flush.
  */
 
-export type LocalSaveErrorKind = 'quota' | 'write';
+export type LocalSaveErrorKind = 'quota' | 'write' | 'missing-meta';
 
 export interface LocalSaveFailure {
   kind: LocalSaveErrorKind;
@@ -15,11 +15,20 @@ export interface LocalSaveFailure {
   message: string;
 }
 
-export type LocalSaveResult =
-  | { ok: true }
-  | { ok: false; failure: LocalSaveFailure };
+export interface LocalSaveResult {
+  ok: boolean;
+  /** Present when ok is false. */
+  failure?: LocalSaveFailure;
+}
 
-export type LocalFlushDecision = 'write' | 'clean' | 'not-local';
+export type LocalFlushDecision = 'write' | 'clean' | 'cloud' | 'missing-meta';
+
+/** How a LOAD through the guarded/bridge dispatch seam must behave for the
+ *  open project: cloud/S3.5 keeps a clean baseline (no echo), a local project
+ *  commits its loaded content as a pending revision, and a LOAD for a
+ *  different project is rejected so content can never be saved under the
+ *  wrong project id or silently dropped. */
+export type LocalLoadMode = 'baseline' | 'commit' | 'reject';
 
 export interface LocalRevisionTracker {
   /** The open project whose local revision is being tracked. */
@@ -36,6 +45,10 @@ export interface LocalMetaLike {
 }
 
 export const LOCAL_SAVE_OK: LocalSaveResult = { ok: true };
+export const LOCAL_MISSING_META_FAILURE: LocalSaveFailure = {
+  kind: 'missing-meta',
+  message: 'Project details are unavailable — could not confirm the local save target.',
+};
 
 export function createLocalRevisionTracker(): LocalRevisionTracker {
   return { projectId: null, revision: 0, persistedRevision: 0 };
@@ -55,7 +68,7 @@ export function noteLocalCommit(tracker: LocalRevisionTracker, projectId: string
   return { ...tracker, revision: tracker.revision + 1 };
 }
 
-/** A LOAD/open/create/import establishes a clean baseline for the project. */
+/** A project switch/open/create/import establishes a clean baseline. */
 export function reanchorLocalRevision(
   tracker: LocalRevisionTracker,
   projectId: string | null,
@@ -84,22 +97,47 @@ export function hasPendingLocalRevision(
 }
 
 /** What a flush should do for `projectId`: write the pending local revision,
- *  nothing (clean / untracked), or never persist a cloud/shared project. */
+ *  clean/no project, skip cloud/shared writes, or fail closed when the open
+ *  project has no metadata (never report a missing target as saved). */
 export function localFlushDecision(
   tracker: LocalRevisionTracker,
   projectId: string | null,
   meta: LocalMetaLike | null | undefined,
 ): LocalFlushDecision {
-  if (!projectId || !isLocalProject(meta)) return 'not-local';
+  if (!projectId) return 'clean';
+  if (!meta) return 'missing-meta';
+  if (!isLocalProject(meta)) return 'cloud';
   return hasPendingLocalRevision(tracker, projectId) ? 'write' : 'clean';
+}
+
+/** Decide how a guarded/bridge LOAD applies to local persistence. Cloud
+ *  projects keep the pre-S382 clean-baseline semantics; a local project's
+ *  loaded content becomes a pending committed revision; a mismatched payload
+ *  id is rejected. */
+export function localLoadMode(
+  currentProjectId: string | null,
+  meta: LocalMetaLike | null | undefined,
+  payloadId: string | null | undefined,
+): LocalLoadMode {
+  if (!currentProjectId) return 'baseline';
+  if (meta && !isLocalProject(meta)) return 'baseline';
+  if (!payloadId || payloadId !== currentProjectId) return 'reject';
+  return 'commit';
 }
 
 /** Normalise a localStorage write exception into the persistent UI failure. */
 export function classifyLocalSaveFailure(err: unknown): LocalSaveFailure {
-  const e = err as { name?: unknown; message?: unknown } | null;
+  const e = err as { name?: unknown; message?: unknown; code?: unknown } | null;
   const name = typeof e?.name === 'string' ? e.name : '';
+  const code = typeof e?.code === 'number' ? e.code : NaN;
   const raw = typeof e?.message === 'string' ? e.message.trim() : String(err ?? '').trim();
-  const quota = name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' || /quota/i.test(raw);
+  const quota =
+    name === 'QuotaExceededError' ||
+    name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    name === 'QUOTA_EXCEEDED_ERR' ||
+    code === 22 ||
+    code === 1014 ||
+    /quota/i.test(raw);
   const detail = raw.slice(0, 140);
   return quota
     ? { kind: 'quota', message: detail || 'Storage is full' }

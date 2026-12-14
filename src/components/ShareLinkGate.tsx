@@ -28,6 +28,7 @@ export function ShareLinkGate() {
   const [token, setToken] = useState<string | null>(() => parseShareTokenFromHash(window.location.hash));
   const [dismissed, setDismissed] = useState(false);
   const [redeeming, setRedeeming] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [guestFailed, setGuestFailed] = useState(false);
   // One redemption per captured token: provider state changes after
   // openProject re-create its callback identity, which would restart (and
@@ -69,7 +70,15 @@ export function ShareLinkGate() {
       try {
         const projectId = await redeemShareLink(token);
         if (!projectId) throw new Error('This invite link is no longer valid — ask for a new one.');
-        await openProject(projectId, undefined, projectId);
+        const opened = await openProject(projectId, undefined, projectId);
+        if (!opened) {
+          // Local flush aborted the switch (pending save failed): keep the
+          // invite token intact and leave the user's current project open —
+          // and drop the non-closable opening overlay so the persistent save
+          // failure banner + export remain reachable.
+          setBlocked(true);
+          return;
+        }
         refetchOnlineProjects();
         setToken(null);
       } catch (e: any) {
@@ -82,6 +91,7 @@ export function ShareLinkGate() {
   }, [token, auth.isReady, auth.account, openProject, refetchOnlineProjects, dialog]);
 
   if (!token || !auth.isConfigured) return null;
+  if (blocked) return null;
 
   const waitingForGuest = !auth.account && anonymousEnabled && !guestFailed;
 

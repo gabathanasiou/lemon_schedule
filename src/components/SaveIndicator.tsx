@@ -120,7 +120,7 @@ function useSustained(flag: boolean, ms: number): boolean {
 
 function SaveIndicatorStatus({ isCloudProject }: { isCloudProject?: boolean }) {
   const { status, lastSavedAt } = useSaveIndicator();
-  const { canEdit, readOnly, roomStatus, roomPending, driveSaveError, driveErrorMsg, driveRetryPending, storageQuotaError, retryDriveSync } = useProject();
+  const { canEdit, readOnly, roomStatus, roomPending, driveSaveError, driveErrorMsg, driveRetryPending, storageQuotaError, localSaveError, retryDriveSync } = useProject();
   const isOnlineProject = useIsOnlineProject();
   const auth = useGoogleAuth();
   const [pinned, setPinned] = useState(false);
@@ -219,6 +219,25 @@ function SaveIndicatorStatus({ isCloudProject }: { isCloudProject?: boolean }) {
     );
   }
 
+  if (!isCloudProject && (storageQuotaError || localSaveError)) {
+    return (
+      <div
+        className="relative"
+        ref={tip.ref}
+        {...tip.bind}
+      >
+        <HardDrive className="w-3.5 h-3.5 text-rose-400" />
+        {tip.show && (
+          <div className="absolute top-full left-0 mt-1.5 bg-[var(--ui-panel-bg)] text-[color:var(--ui-text)] text-[11px] px-2 py-1 rounded border border-[color:var(--ui-card-border)] whitespace-nowrap z-50">
+            {storageQuotaError || localSaveError?.kind === 'quota'
+              ? 'Storage full - changes not saved'
+              : 'Could not save changes in this browser'}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (status === 'saving') {
     return (
       <div
@@ -237,23 +256,6 @@ function SaveIndicatorStatus({ isCloudProject }: { isCloudProject?: boolean }) {
   }
 
   const ago = lastSavedAt ? formatTimeAgo(Date.now() - lastSavedAt) : '';
-
-  if (!isCloudProject && storageQuotaError) {
-    return (
-      <div
-        className="relative"
-        ref={tip.ref}
-        {...tip.bind}
-      >
-        <HardDrive className="w-3.5 h-3.5 text-rose-400" />
-        {tip.show && (
-          <div className="absolute top-full left-0 mt-1.5 bg-[var(--ui-panel-bg)] text-[color:var(--ui-text)] text-[11px] px-2 py-1 rounded border border-[color:var(--ui-card-border)] whitespace-nowrap z-50">
-            Storage full - changes not saved
-          </div>
-        )}
-      </div>
-    );
-  }
 
   if (isCloudProject && auth.needsReauth) {
     return (

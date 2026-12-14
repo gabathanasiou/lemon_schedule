@@ -299,6 +299,7 @@ const ModalsLab: React.FC = () => {
       const seed = await import('../../../e2e/fixtures/seed.lemon?raw');
       const data = JSON.parse(seed.default);
       const id = importProjectFromData(data);
+      if (!id) throw new Error('Could not import the demo project — the current project could not be saved.');
       markLabSandboxProject(id);
     } catch (error) {
       setDemoError(error instanceof Error ? error.message : 'Could not load the demo project');
@@ -309,7 +310,8 @@ const ModalsLab: React.FC = () => {
 
   const onOpenProject = useCallback(async (id: string) => {
     try {
-      await openProject(id);
+      const opened = await openProject(id);
+      if (!opened) throw new Error('Could not open the selected project — the current project could not be saved.');
     } catch (error) {
       setGateNote(error instanceof Error ? error.message : 'Could not open that project');
     }

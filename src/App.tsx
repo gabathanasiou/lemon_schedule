@@ -1313,7 +1313,7 @@ function AppContent() {
           mode="new-project"
           initialResult={pendingNewProjectScript.result}
           initialFileName={pendingNewProjectScript.fileName}
-          onCreateProject={(p) => { importProjectFromData(p); }}
+          onCreateProject={(p) => importProjectFromData(p) !== null}
           onClose={() => setPendingNewProjectScript(null)}
         />
       )}
@@ -1564,7 +1564,9 @@ function AppContent() {
             try {
               const projectsToImport: Project[] = showRestoreModal.projects.map(p => JSON.parse(p.data));
               for (const proj of projectsToImport) {
-                try { importProjectFromData(proj); } catch (e) { console.error('Failed to import', proj.id, e); }
+                try {
+                  if (!importProjectFromData(proj)) break;
+                } catch (e) { console.error('Failed to import', proj.id, e); break; }
               }
               setShowRestoreModal(null);
             } catch (e) { console.error(e); }

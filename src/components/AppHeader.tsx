@@ -92,7 +92,7 @@ interface HeaderTabItem {
 }
 
 export default function AppHeader(props: AppHeaderProps) {
-  const { state, dispatch, projectList, currentProjectId, renameProject, locked, driveSaveError, driveRetryPending, driveErrorMsg, localSaveError, roomPending } = useProject();
+  const { state, dispatch, projectList, currentProjectId, renameProject, locked, driveSaveError, driveRetryPending, driveErrorMsg, localSaveError, retryLocalSave, roomPending } = useProject();
   const dialog = useDialog();
 
   const project = state.present;
@@ -421,13 +421,22 @@ export default function AppHeader(props: AppHeaderProps) {
               : `This project isn’t being saved in this browser${localSaveError.message ? ` (${localSaveError.message})` : ''}. Your edits are still open here.`}
           </span>
         </span>
-        <button
-          type="button"
-          onClick={() => exportProjectData(JSON.stringify(project), project.title || 'Export')}
-          className="ml-3 shrink-0 rounded bg-rose-800 px-2.5 py-1 font-semibold transition-colors hover:bg-rose-600"
-        >
-          Export copy
-        </button>
+        <span className="ml-3 flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => retryLocalSave()}
+            className="rounded bg-rose-800 px-2.5 py-1 font-semibold transition-colors hover:bg-rose-600"
+          >
+            Retry save
+          </button>
+          <button
+            type="button"
+            onClick={() => exportProjectData(JSON.stringify(project), project.title || 'Export')}
+            className="rounded bg-rose-800 px-2.5 py-1 font-semibold transition-colors hover:bg-rose-600"
+          >
+            Export copy
+          </button>
+        </span>
       </div>
     )}
     </ProjectChromeScope>

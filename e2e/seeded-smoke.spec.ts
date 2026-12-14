@@ -7,6 +7,7 @@ import {
   APP_URL,
   APP_BOOT_ANCHOR,
   loadSeedProject,
+  writeTempFile,
 } from './helpers';
 
 test.describe('Seeded Project Smoke Tests', () => {
@@ -331,6 +332,41 @@ test.describe('Local saves (roadmap 382)', () => {
 
   const seedCopy = () => JSON.parse(loadSeedProject().raw);
 
+  /** Force every local project-storage write to fail from this point on
+   *  (quota DOMException vs a generic write error). Counts attempts so tests
+   *  can wait for a deterministic failed flush without sleeps. */
+  async function forceProjectWriteFailure(page: import('@playwright/test').Page, mode: 'quota' | 'write') {
+    await page.evaluate((failureMode) => {
+      const orig = Storage.prototype.setItem;
+      (window as any).__origSetItem = orig;
+      (window as any).__projectWriteAttempts = 0;
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (String(key).startsWith('lemon_schedule_project_v1_')) {
+          (window as any).__projectWriteAttempts += 1;
+          if (failureMode === 'quota') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+          throw new Error('Simulated write failure');
+        }
+        return orig.call(this, key, value);
+      };
+    }, mode);
+  }
+
+  async function restoreProjectStorage(page: import('@playwright/test').Page) {
+    await page.evaluate(() => {
+      if ((window as any).__origSetItem) Storage.prototype.setItem = (window as any).__origSetItem;
+    });
+  }
+
+  async function persistedSceneField(page: import('@playwright/test').Page, sceneId: string, field: string) {
+    return page.evaluate(({ id, field: f }) => {
+      const b: any = (window as any).__lemonSchedule;
+      const key = Object.keys(localStorage).find(k => k.startsWith('lemon_schedule_project_v1_'));
+      if (!key) return null;
+      const project = b.decodeProject(localStorage.getItem(key)!);
+      return project.scenes.find((s: any) => s.id === id)?.[f] ?? null;
+    }, { id: sceneId, field });
+  }
+
   test('committed field and bridge edits survive immediate reload without sleeps', async ({ page }) => {
     const seed = seedCopy();
     await seedOnce(page, [seed], seed.id);
@@ -342,11 +378,17 @@ test.describe('Local saves (roadmap 382)', () => {
     const noteText = `Immediate reload note ${Date.now()}`;
     await notes.fill(noteText);
     await page.keyboard.press('Tab');
-    const notedSceneId = await page.evaluate((text) => {
+    const committed = await page.evaluate((text) => {
       const b: any = (window as any).__lemonSchedule;
-      return b.getProject().scenes.find((s: any) => s.notes === text)?.id ?? null;
+      const live = b.getProject().scenes.find((s: any) => s.notes === text);
+      const key = Object.keys(localStorage).find(k => k.startsWith('lemon_schedule_project_v1_'));
+      const persisted = key ? b.decodeProject(localStorage.getItem(key)!) : null;
+      return { id: live?.id ?? null, persisted: persisted?.scenes.find((s: any) => s.id === live?.id)?.notes ?? null };
     }, noteText);
-    expect(notedSceneId).toBeTruthy();
+    expect(committed.id).toBeTruthy();
+    // Debounced write has not run yet — only the unload flush can save it.
+    expect(committed.persisted).not.toBe(noteText);
+    const notedSceneId = committed.id;
 
     await reloadProject(page);
     expect(await page.evaluate((id) => {
@@ -356,17 +398,58 @@ test.describe('Local saves (roadmap 382)', () => {
 
     // Bridge edit to a scene description + immediate reload (no sleeps).
     const description = `Immediate bridge description ${Date.now()}`;
-    const sceneId = await page.evaluate((d) => {
+    const edited = await page.evaluate((d) => {
       const b: any = (window as any).__lemonSchedule;
       const s = b.getProject().scenes[0];
       b.dispatch({ type: 'UPDATE_SCENE', payload: { id: s.id, description: d } });
-      return s.id;
+      const key = Object.keys(localStorage).find(k => k.startsWith('lemon_schedule_project_v1_'));
+      const persisted = key ? b.decodeProject(localStorage.getItem(key)!) : null;
+      return { id: s.id, persisted: persisted?.scenes.find((x: any) => x.id === s.id)?.description ?? null };
     }, description);
+    expect(edited.persisted).not.toBe(description);
     await reloadProject(page);
     expect(await page.evaluate(({ id }) => {
       const b: any = (window as any).__lemonSchedule;
       return b.getProject().scenes.find((s: any) => s.id === id)?.description;
-    }, { id: sceneId })).toBe(description);
+    }, { id: edited.id })).toBe(description);
+  });
+
+  test('bridge LOAD commits local content, survives reload, and rejects mismatched ids', async ({ page }) => {
+    const seed = seedCopy();
+    await seedOnce(page, [seed], seed.id);
+
+    const loadDescription = `Immediate LOAD description ${Date.now()}`;
+    const result = await page.evaluate((d) => {
+      const b: any = (window as any).__lemonSchedule;
+      const s = b.getProject().scenes[0];
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id: s.id, description: 'pending before load' } });
+      const p = b.getProject();
+      p.scenes[0].description = d;
+      b.dispatch({ type: 'LOAD', payload: p });
+      const key = Object.keys(localStorage).find(k => k.startsWith('lemon_schedule_project_v1_'));
+      const persisted = key ? b.decodeProject(localStorage.getItem(key)!) : null;
+      let mismatchError = '';
+      try {
+        b.dispatch({ type: 'LOAD', payload: { ...p, id: '00000000-0000-4000-8000-000000000999' } });
+      } catch (e) {
+        mismatchError = String(e);
+      }
+      return {
+        sceneId: s.id,
+        persisted: persisted?.scenes.find((x: any) => x.id === s.id)?.description ?? null,
+        live: b.getProject().scenes.find((x: any) => x.id === s.id)?.description,
+        mismatchError,
+      };
+    }, loadDescription);
+    expect(result.persisted).not.toBe(loadDescription);
+    expect(result.live).toBe(loadDescription);
+    expect(result.mismatchError).toMatch(/Cannot LOAD/);
+
+    await reloadProject(page);
+    expect(await page.evaluate(({ id }) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.id === id)?.description;
+    }, { id: result.sceneId })).toBe(loadDescription);
   });
 
   test('committed edit survives switching projects away and back without waits', async ({ page }) => {
@@ -403,25 +486,14 @@ test.describe('Local saves (roadmap 382)', () => {
       const seed = seedCopy();
       await seedOnce(page, [seed], seed.id);
 
+      const sceneId = await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes[0].id);
+      // Patch BEFORE the dispatch so the very first local write fails.
+      await forceProjectWriteFailure(page, mode);
       const description = `Unsaveable ${mode} description ${Date.now()}`;
-      const sceneId = await page.evaluate((d) => {
+      await page.evaluate(({ id, d }) => {
         const b: any = (window as any).__lemonSchedule;
-        const s = b.getProject().scenes[0];
-        b.dispatch({ type: 'UPDATE_SCENE', payload: { id: s.id, description: d } });
-        return s.id;
-      }, description);
-
-      // Force the next local project write to fail (quota vs generic write).
-      await page.evaluate((failureMode) => {
-        const orig = Storage.prototype.setItem;
-        Storage.prototype.setItem = function (key: string, value: string) {
-          if (String(key).startsWith('lemon_schedule_project_v1_')) {
-            if (failureMode === 'quota') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
-            throw new Error('Simulated write failure');
-          }
-          return orig.call(this, key, value);
-        };
-      }, mode);
+        b.dispatch({ type: 'UPDATE_SCENE', payload: { id, description: d } });
+      }, { id: sceneId, d: description });
 
       await page.getByRole('button', { name: 'File' }).click();
       await page.getByRole('menuitem', { name: 'Close project' }).click();
@@ -451,4 +523,102 @@ test.describe('Local saves (roadmap 382)', () => {
       expect(exported.scenes.find((s: any) => s.id === sceneId)?.description).toBe(description);
     });
   }
+
+  test('failed local save blocks project switch and import without wrong-project mutation', async ({ page }) => {
+    const seed = seedCopy();
+    const other = { ...seedCopy(), id: '00000000-0000-4000-8000-000000000383', title: `${seed.title} Three` };
+    await seedOnce(page, [seed, other], seed.id);
+
+    const sceneId = await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes[0].id);
+    await forceProjectWriteFailure(page, 'quota');
+    const description = `Blocked switch ${Date.now()}`;
+    await page.evaluate(({ id, d }) => {
+      const b: any = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id, description: d } });
+    }, { id: sceneId, d: description });
+
+    // Attempted project switch aborts; Project Manager stays open.
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Project Manager' }).click();
+    await page.getByText(other.title, { exact: true }).first().click();
+    const alert = page.getByTestId('local-save-error');
+    await expect(alert).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+    await expect(page.getByRole('button', { name: 'New Project', exact: true })).toBeVisible();
+
+    // Attempted import also aborts; no new project appears and the open
+    // project is not treated as the new id.
+    const listBefore = await page.evaluate(() => (window as any).__lemonSchedule.getProjectList().length);
+    await page.evaluate(() => { (window as any).__projectWriteAttempts = 0; });
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: 'Import', exact: true }).click(),
+    ]);
+    await chooser.setFiles(writeTempFile('lemon-blocked-import.lemon', JSON.stringify(seedCopy())));
+    await expect.poll(() => page.evaluate(() => (window as any).__projectWriteAttempts)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getProjectList().length)).toBe(listBefore);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+    await expect(page.getByRole('button', { name: 'New Project', exact: true })).toBeVisible();
+    await expect(alert).toBeVisible();
+  });
+
+  test('retry save persists pending edits and clears the error', async ({ page }) => {
+    const seed = seedCopy();
+    await seedOnce(page, [seed], seed.id);
+
+    const sceneId = await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes[0].id);
+    await forceProjectWriteFailure(page, 'quota');
+    const description = `Retry recovery ${Date.now()}`;
+    await page.evaluate(({ id, d }) => {
+      const b: any = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id, description: d } });
+    }, { id: sceneId, d: description });
+
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Close project' }).click();
+    const alert = page.getByTestId('local-save-error');
+    await expect(alert).toBeVisible();
+
+    await restoreProjectStorage(page);
+    await page.getByRole('button', { name: 'Retry save' }).click();
+    await expect(alert).toHaveCount(0);
+    await expect.poll(() => persistedSceneField(page, sceneId, 'description')).toBe(description);
+
+    await reloadProject(page);
+    expect(await page.evaluate(({ id }) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.id === id)?.description;
+    }, { id: sceneId })).toBe(description);
+  });
+
+  test('failed local save guards page unload with a beforeunload confirmation', async ({ page }) => {
+    const seed = seedCopy();
+    await seedOnce(page, [seed], seed.id);
+    // User activation so Chromium raises the beforeunload confirmation.
+    await page.getByRole('button', { name: 'Sheet', exact: true }).click();
+
+    const sceneId = await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes[0].id);
+    await forceProjectWriteFailure(page, 'write');
+    await page.evaluate(({ id }) => {
+      const b: any = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id, description: 'Unload guard edit' } });
+    }, { id: sceneId });
+
+    let dialogType = '';
+    let dismissDialog: () => void = () => {};
+    const dialogHandled = new Promise<void>((resolve) => { dismissDialog = resolve; });
+    page.once('dialog', async (dialog) => {
+      dialogType = dialog.type();
+      await dialog.dismiss();
+      dismissDialog();
+    });
+    // Trigger the reload from inside the page so Playwright is not left
+    // awaiting a navigation that the dismissed beforeunload cancels.
+    void page.evaluate(() => { window.location.reload(); }).catch(() => {});
+    await expect.poll(() => dialogType).toBe('beforeunload');
+    await dialogHandled;
+
+    await expect(page.getByTestId('local-save-error')).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+  });
 });
