@@ -4,6 +4,10 @@ import type { Expense, ExpenseMethod, ExpenseStatus, Project } from '../../types
 import type { Action } from '../../store/reducer';
 import { activeBudgetVersion, EXPENSE_METHODS, EXPENSE_METHOD_LABELS, EXPENSE_STATUSES, EXPENSE_STATUS_LABELS } from '../../lib/budget/model';
 import { formatMoney } from '../../lib/budget/format';
+import {
+  isExpenseAllocationFailure, planExpenseAccountChange, planExpenseLineChange,
+  type ExpenseAccountIntent,
+} from '../../lib/budget/expenseAllocation';
 import Modal, { ModalFooter } from '../Modal';
 import ModalFooterButton from '../ModalFooterButton';
 import Button from '../Button';
@@ -99,16 +103,32 @@ export function ExpenseModal({ expenseId, project, dispatch, readOnly, onClose }
     ? `${expense.currency}${currencies.find(c => c.code === expense.currency)?.symbol ? ` (${currencies.find(c => c.code === expense.currency)!.symbol})` : ''}`
     : `Base (${settings.currency})`;
 
-  const chooseAccount = (accountId: string | undefined) => {
-    const nextLine = accountId && expense.lineId && lines.find(l => l.id === expense.lineId)?.accountId === accountId
-      ? expense.lineId
-      : undefined;
-    patch({ accountId, lineId: nextLine });
+  const chooseAccount = async (intent: ExpenseAccountIntent) => {
+    const plan = planExpenseAccountChange(project, expense, intent);
+    if (!plan.ok) return;
+    if (plan.unchanged || Object.keys(plan.patch).length === 0) return;
+    if (plan.requiresConfirmation) {
+      const ok = await dialog.confirm({
+        title: 'Clear the budget line allocation?',
+        message: plan.message,
+      });
+      if (!ok) return;
+    }
+    patch(plan.patch);
   };
 
   const chooseLine = (lineId: string | undefined) => {
-    const target = lineId ? lines.find(l => l.id === lineId) : undefined;
-    patch(target ? { lineId, accountId: target.accountId } : { lineId: undefined });
+    const plan = planExpenseLineChange(
+      project,
+      expense,
+      lineId ? { kind: 'line', lineId } : { kind: 'account-level' },
+    );
+    if (isExpenseAllocationFailure(plan)) {
+      void dialog.alert({ title: 'Cannot allocate that line', message: plan.error });
+      return;
+    }
+    if (plan.unchanged || Object.keys(plan.patch).length === 0) return;
+    patch(plan.patch);
   };
 
   const commitReceipt = (value: string) => {
@@ -268,7 +288,7 @@ export function ExpenseModal({ expenseId, project, dispatch, readOnly, onClose }
                 trigger={<LabelButton label={accountLabel} disabled={!!readOnly || accounts.length === 0} />}
               >
                 <DropdownItem
-                  onClick={() => { setAccountOpen(false); chooseAccount(undefined); }}
+                  onClick={() => { setAccountOpen(false); void chooseAccount({ kind: 'unallocated' }); }}
                   icon={!expense.accountId ? <span className="text-[10px]">✓</span> : undefined}
                   group="Unallocated"
                 >
@@ -280,7 +300,7 @@ export function ExpenseModal({ expenseId, project, dispatch, readOnly, onClose }
                     <DropdownItem
                       key={item.id}
                       group={cat ? `${cat.number} ${cat.name}`.trim() : 'Accounts'}
-                      onClick={() => { setAccountOpen(false); chooseAccount(item.id); }}
+                      onClick={() => { setAccountOpen(false); void chooseAccount({ kind: 'account', accountId: item.id }); }}
                       icon={item.id === expense.accountId ? <span className="text-[10px]">✓</span> : undefined}
                     >
                       {item.number} {item.name}
