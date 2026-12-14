@@ -310,10 +310,12 @@ const DataEditorImpl = (p, forwardedRef) => {
             });
         }
         /* fork: role-aware focus + range outline. Look up the focused cell's
-           semantic Glide role (and span): read-only/calculated/structural focus
-           is muted but legible, editable focus is the accent; a focused merged
-           heading draws ONE outline around its span; action controls get no
-           persistent data rectangle; no fill handle is not drawn here. */
+           semantic Glide role (and span): read-only/calculated/structural and
+           action focus is muted but legible, editable focus is the accent; a
+           focused merged heading draws ONE outline around its span; action
+           controls keep a muted focus outline but never receive a data fill,
+           range tint or fill handle (roadmap 400/416); no fill handle is not
+           drawn here. */
         let focusCell;
         if (highlightFocusCol !== undefined && highlightFocusRow !== undefined && highlightFocusRow >= 0 && highlightFocusRow < rows) {
             const outerFocusCol = highlightFocusCol - rowMarkerOffset;
@@ -343,7 +345,8 @@ const DataEditorImpl = (p, forwardedRef) => {
                 style: "solid-outline",
             });
         }
-        if (highlightFocusCol !== undefined && highlightFocusRow !== undefined && focusRole !== "action") {
+        /* fork: action controls keep a muted keyboard focus outline (roadmap 416). */
+        if (highlightFocusCol !== undefined && highlightFocusRow !== undefined) {
             const focusSpan = focusCell?.span;
             const focusRange = focusSpan !== undefined && focusSpan[1] > focusSpan[0]
                 ? { x: focusSpan[0], y: highlightFocusRow, width: focusSpan[1] - focusSpan[0] + 1, height: 1 }
@@ -807,6 +810,35 @@ const DataEditorImpl = (p, forwardedRef) => {
         const [col, row] = pos;
         return mergeAndRealizeTheme(mergedTheme, mangledCols[col]?.themeOverride, getRowThemeOverride?.(row), cell.themeOverride);
     }, [getRowThemeOverride, mangledCols, mergedTheme]);
+    /* fork: renderer click coordinates cover a merged span cell (roadmap 416).
+       Stock passed the clicked column's single-cell bounds/localX, so a painted
+       action lane at the right edge of a span hit-tested somewhere in the
+       middle of the first column. Expand the bounds + localEventX to the full
+       span so custom renderers hit-test the lane they actually painted. */
+    const rendererSpanArgs = React.useCallback((cell, a) => {
+        const span = cell?.span;
+        if (span === undefined || span[1] <= span[0] || a?.bounds === undefined || a?.location === undefined)
+            return a;
+        const clickedCol = a.location[0];
+        if (clickedCol < span[0] || clickedCol > span[1])
+            return a;
+        const clickedWidth = mangledCols[clickedCol]?.width ?? a.bounds.width;
+        const scale = clickedWidth > 0 ? a.bounds.width / clickedWidth : 1;
+        let before = 0;
+        for (let c = span[0]; c < clickedCol; c++)
+            before += mangledCols[c]?.width ?? 0;
+        let total = 0;
+        for (let c = span[0]; c <= span[1]; c++)
+            total += mangledCols[c]?.width ?? 0;
+        before *= scale;
+        total *= scale;
+        const localX = a.localEventX ?? 0;
+        return {
+            ...a,
+            bounds: { ...a.bounds, x: a.bounds.x - before, width: total },
+            localEventX: localX + before,
+        };
+    }, [mangledCols]);
     const { mapper } = useRowGrouping(rowGrouping, rowsIn);
     const rowGroupingNavBehavior = rowGrouping?.navigationBehavior;
     const handleSelect = React.useCallback((args) => {
@@ -887,12 +919,13 @@ const DataEditorImpl = (p, forwardedRef) => {
                     const renderer = getCellRenderer(cell);
                     if (renderer?.onSelect !== undefined) {
                         let prevented = false;
+                        const selectArgs = rendererSpanArgs(cell, args);
                         renderer.onSelect({
-                            ...args,
+                            ...selectArgs,
                             cell,
-                            posX: args.localEventX,
-                            posY: args.localEventY,
-                            bounds: args.bounds,
+                            posX: selectArgs.localEventX,
+                            posY: selectArgs.localEventY,
+                            bounds: selectArgs.bounds,
                             preventDefault: () => (prevented = true),
                             theme: themeForCell(cell, args.location),
                         });
@@ -1273,12 +1306,13 @@ const DataEditorImpl = (p, forwardedRef) => {
                 const c = getMangledCellContent(args.location);
                 const r = getCellRenderer(c);
                 if (r !== undefined && r.onClick !== undefined && isValidClick) {
+                    const clickArgs = rendererSpanArgs(c, a);
                     const newVal = r.onClick({
-                        ...a,
+                        ...clickArgs,
                         cell: c,
-                        posX: a.localEventX,
-                        posY: a.localEventY,
-                        bounds: a.bounds,
+                        posX: clickArgs.localEventX,
+                        posY: clickArgs.localEventY,
+                        bounds: clickArgs.bounds,
                         theme: themeForCell(c, args.location),
                         preventDefault,
                     });

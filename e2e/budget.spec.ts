@@ -89,22 +89,27 @@ test.describe('Budget', () => {
       await page.locator('[data-presence-anchor="nav:subtab:budget"]').click();
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
-      // Item 362: the sheet fills the page; the info lane follows the RENDERED
-      // data columns, and the actions lane (56px) follows it (30px).
+      // Item 416: the dedicated info column is gone; the info action is the
+      // trailing lane INSIDE the Account / Description cell (col 1). The
+      // trailing actions lane (56px) is the only synthetic column.
       const widths = await renderedWidths(page, '[data-budget-grid]');
-      expect(widths.length).toBe(12);
+      expect(widths.length).toBe(11);
       // Item 362: fill — the rendered columns consume the measured width.
       expect(widths.reduce((s, w) => s + w, 0)).toBeGreaterThanOrEqual(Math.floor(box!.width) - 2);
-      const contentW = widths.slice(0, -2).reduce((s, w) => s + w, 0);
-      const infoX = box!.x + contentW + widths[widths.length - 2] / 2;
+      // Band headings (category/account) span cols 1..6, so their info lane is
+      // at the right edge of the SPAN; a line's Description cell is col 1.
+      const bandInfoX = box!.x + widths.slice(0, 7).reduce((s, w) => s + w, 0) - 12;
+      const lineInfoX = box!.x + widths[0] + widths[1] - 12;
       const rowY = (row: number) => box!.y + 30 + row * 26 + 13;
       const linesBefore = (await page.evaluate(() => (window as any).__lemonSchedule.budgetSummary())).lines;
 
-      await page.mouse.click(infoX, rowY(0));
+      await page.mouse.click(bandInfoX, rowY(0));
+      await waitForGlideCellSelected(page, glideCellId(1, 0));
       await expect(page.getByRole('heading', { name: /^Category —/ })).toBeVisible({ timeout: 5000 });
       await page.getByRole('button', { name: 'Done', exact: true }).click();
 
-      await page.mouse.click(infoX, rowY(1));
+      await page.mouse.click(bandInfoX, rowY(1));
+      await waitForGlideCellSelected(page, glideCellId(1, 1));
       await expect(page.getByRole('heading', { name: /^Account —/ })).toBeVisible({ timeout: 5000 });
       await page.getByRole('button', { name: 'Done', exact: true }).click();
 
@@ -116,7 +121,8 @@ test.describe('Budget', () => {
         b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
         return line.id;
       });
-      await page.mouse.click(infoX, rowY(2));
+      await page.mouse.click(lineInfoX, rowY(2));
+      await waitForGlideCellSelected(page, glideCellId(1, 2));
       await expect(page.getByRole('heading', { name: 'Line — Info row proof' })).toBeVisible({ timeout: 5000 });
       await page.getByRole('button', { name: 'Done', exact: true }).click();
 
@@ -421,8 +427,11 @@ test.describe('Budget', () => {
       await section.locator('[data-expenses-grid] .dvn-scroller').first().scrollIntoViewIfNeeded();
       const box = await section.locator('[data-expenses-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
-      // Trailing lanes: info 30px, then actions 56px; 30px header, 26px rows.
-      await page.mouse.click(box!.x + box!.width - 56 - 15, box!.y + 30 + 13);
+      // Item 416: the info action is the trailing lane inside the Description
+      // cell (first column); the trailing actions lane (56px) is the trash.
+      const expenseWidths = await renderedWidths(page, '[data-expenses-section]');
+      const descInfoX = box!.x + expenseWidths[0] - 12;
+      await page.mouse.click(descInfoX, box!.y + 30 + 13);
       await expect(page.getByRole('heading', { name: /^Expense —/ })).toBeVisible({ timeout: 5000 });
 
       await page.getByRole('textbox', { name: 'What was bought' }).fill('Craft service');
@@ -435,8 +444,8 @@ test.describe('Budget', () => {
       await expect(section).toContainText(`${symbol}750`);
       expect((await page.evaluate(() => (window as any).__lemonSchedule.getProject().expenses)).find((e: any) => e.id === attributed.id).description).toBe('Craft service');
 
-      // Re-open the same row through (i) and edit it.
-      await page.mouse.click(box!.x + box!.width - 56 - 15, box!.y + 30 + 13);
+      // Re-open the same row through its info lane and edit it.
+      await page.mouse.click(descInfoX, box!.y + 30 + 13);
       const editAmount = page.getByRole('spinbutton', { name: 'Expense amount' });
       await editAmount.fill('800');
       await editAmount.blur();
@@ -680,9 +689,8 @@ test.describe('Budget', () => {
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
-      const contentW = widths.slice(0, -2).reduce((s, w) => s + w, 0);
-      const infoX = box!.x + contentW + widths[widths.length - 2] / 2;
-      await page.mouse.click(infoX, box!.y + 30 + 2 * 26 + 13);
+      const lineInfoX = box!.x + widths[0] + widths[1] - 12;
+      await page.mouse.click(lineInfoX, box!.y + 30 + 2 * 26 + 13);
       await expect(page.getByRole('heading', { name: 'Line — Set operations day rate' })).toBeVisible({ timeout: 5000 });
       return page.getByRole('dialog').last();
     };

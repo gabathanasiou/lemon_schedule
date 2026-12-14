@@ -30,10 +30,13 @@ import {
   kitGlyphGroupCell,
   kitPickerCell,
   controlCellRenderers,
+  actionFieldCellText,
   isControlCell,
+  isKitActionFieldCell,
   isKitGlyphCell,
   isKitGlyphGroupCell,
   pressControlCell,
+  wrapActionFieldActivation,
 } from '@gabriel/ui-kit/glide-controls';
 import { useGlideFill } from '../lib/glideFill';
 import { textCell, buildCopyText, buildCutPlan, infoGlyphCell, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer } from '../lib/glideCells';
@@ -46,7 +49,7 @@ import { useGlideFlash } from '../lib/useGlideFlash';
 import { usePresenceScrollSurface } from '../lib/supabase/usePresenceScrollSurface';
 import { registerPresenceGridScope, type PresenceGridScope } from '../lib/presenceResolvers';
 import { GlidePeerSelectionTags } from './GlidePeerSelectionTags';
-import { effectiveGridRange, reconcileGlideSelection, resolveKeyIndex } from '../lib/glideSelection';
+import { effectiveGridRange, reconcileGlideSelection, resolveGlideScopeSelection, resolveKeyIndex } from '../lib/glideSelection';
 import { clipboardRead, clipboardWrite } from '../lib/utils';
 import { ContextMenu, ContextMenuItem, ContextMenuDivider } from './ContextMenu';
 import { FloatingTooltip } from './FloatingTooltip';
@@ -107,7 +110,7 @@ export interface InlineGlideTableProps {
   readOnly?: boolean;
   /** Theme factory (defaults to the standard Glide theme). */
   createTheme?: (fontSize: number) => ReturnType<typeof createGlideTheme>;
-  /** Decorative hover policy: `none` | `cell` | `row` (default `row`). Off
+  /** Decorative hover policy: `none` | `cell` | `row` (default `cell`). Off
    *  removes only hover paint — focus, clicks, tooltips and touch still work. */
   hoverMode?: GlideHoverMode;
   /** Empty-state text when `rows` is empty. */
@@ -488,14 +491,20 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // A different day/table is a different logical grid — adopt its cached
   // selection instead of carrying the old one across. Render-phase sync so
   // the peer-selection publisher never sees the old grid's cell under the new
-  // scope (e.g. a duplicate Budget version with the same line ids).
-  const [syncedSelectionKey, setSyncedSelectionKey] = useState(selectionKey);
-  if (syncedSelectionKey !== selectionKey) {
-    setSyncedSelectionKey(selectionKey);
-    setGridSelection(selectionKey ? SELECTION_CACHE.get(selectionKey) ?? EMPTY_SELECTION : EMPTY_SELECTION);
-  }
+  // scope (e.g. a duplicate Budget version with the same line ids). The ref is
+  // updated synchronously with the cache adoption: the layout effect below
+  // runs against the NEW grid's selection, never the previous grid's, so the
+  // row-key remap can never pollute the new scope's cache (R1 #3).
   const gridSelectionRef = useRef(gridSelection);
-  gridSelectionRef.current = gridSelection;
+  const [syncedSelectionKey, setSyncedSelectionKey] = useState(selectionKey);
+  const adopted = resolveGlideScopeSelection(syncedSelectionKey, selectionKey, gridSelection, SELECTION_CACHE, EMPTY_SELECTION);
+  if (adopted.changed) {
+    setSyncedSelectionKey(adopted.state.selectionKey);
+    gridSelectionRef.current = adopted.state.selection;
+    setGridSelection(adopted.state.selection);
+  } else {
+    gridSelectionRef.current = gridSelection;
+  }
 
   // Layout changes (roadmap 401, extending 400's row reconciliation):
   // collapse/expand/filter/delete/reorder rows AND hide/reorder/restore
@@ -881,6 +890,27 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const getCellContentRef = useRef(getCellContent);
   getCellContentRef.current = getCellContent;
 
+  /** Select one cell (used by in-cell action lanes + keyboard activation):
+   *  updates the controlled selection + ref + cache before the host action
+   *  runs, so a modal opens "from" that row/cell and focus returns to it. */
+  const selectGridCell = useCallback((row: number, colIndex: number) => {
+    if (row < 0 || colIndex < 0 || colIndex >= COLUMNS.length) return;
+    const next: GridSelection = {
+      columns: CompactSelection.empty(),
+      rows: CompactSelection.empty(),
+      current: {
+        cell: [colIndex, row],
+        range: { x: colIndex, y: row, width: 1, height: 1 },
+        rangeStack: [],
+      },
+    };
+    gridSelectionRef.current = next;
+    setGridSelection(next);
+    if (selectionKey) SELECTION_CACHE.set(selectionKey, next);
+    gridRef.current?.focus();
+    emitViewChange();
+  }, [COLUMNS.length, selectionKey, emitViewChange]);
+
   const getCell = useCallback(([col, row]: Item): GridCell => {
     const colDef = COLUMNS[col];
     const r = rowsRef.current[row];
@@ -919,7 +949,14 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         ? kitGlyphGroupCell({ lane: 'full', buttons })
         : kitGlyphCell({ lane: 'full', ...buttons[0] })), { columnEditable: false, gridReadOnly });
     }
-    const cell = withBand(getCellContent(colDef, r, row));
+    let cell = withBand(getCellContent(colDef, r, row));
+    if (isKitActionFieldCell(cell) && cell.data.action) {
+      // Shared contract: an action-lane click selects this row/cell FIRST, then
+      // opens its details (the modal's opener / focus fallback is the grid).
+      // A merged span selects its FIRST column (the Account / Description cell).
+      const selectCol = cell.span ? cell.span[0] : col;
+      cell = wrapActionFieldActivation(cell, () => selectGridCell(row, selectCol)) as GridCell;
+    }
     const columnEditable = editableKeys.has(colDef.key);
     const roleCtx = { columnEditable, gridReadOnly };
     // Roadmap 364: a changed cell carries Glide's fade stamp; theme/bands and
@@ -981,7 +1018,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     }
     // Structural / action: preserve bands, no disabled tint, no data wash.
     return flash(stamped);
-  }, [COLUMNS, getCellContent, getEditor, editors, rowActions, rowInfo, EDITABLE_HOVER_BG, READONLY_BG, READONLY_HOVER_BG, CALCULATED_BG, CALCULATED_HOVER_BG, flashStamp, rowKeyFor, effectiveHoverMode]);
+  }, [COLUMNS, getCellContent, getEditor, editors, rowActions, rowInfo, selectGridCell, EDITABLE_HOVER_BG, READONLY_BG, READONLY_HOVER_BG, CALCULATED_BG, CALCULATED_HOVER_BG, flashStamp, rowKeyFor, effectiveHoverMode]);
 
   /** Glide draws header text left-aligned only; repaint centered columns so
    *  each title lines up with its (centered) cells. `wrapHeaders` wraps the
@@ -1050,11 +1087,18 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     escapeCancel.onFinishedEditing(...args);
   }, [escapeCancel]);
 
-  /** Painted control cells own their clicks; repaint so the press flash runs. */
+  /** Painted control cells + in-cell action lanes own their clicks; repaint so
+   *  the press flash runs. */
   const onCellClicked = useCallback((cell: Item) => {
-    if (!rowActions) return;
-    if (isControlCell(getCell(cell))) requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
-  }, [rowActions, getCell]);
+    const content = getCell(cell);
+    if (!isControlCell(content) && !isKitActionFieldCell(content)) return;
+    // A merged span is painted from its first column; damage that cell so a
+    // lane press flash on a later span column actually repaints the glyph.
+    const target: Item = isKitActionFieldCell(content) && content.span
+      ? [content.span[0], cell[1]]
+      : cell;
+    requestAnimationFrame(() => gridRef.current?.updateCells([{ cell: target }]));
+  }, [getCell]);
 
   /** Enter/Space on a painted control or app glyph fires it once. The custom
    *  canvas cells (info, colour swatch, pencil picker) are REAL grid cells, so
@@ -1075,6 +1119,17 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     // edit-on-type); controls/actions/calculated/read-only cells open their own
     // affordance instead and never arm the editing indicator.
     if (role === 'editable' && !isControlCell(content)) setCellEditing(true);
+    // A non-editable action-field cell (structural heading / locked / markup)
+    // opens its details on Enter/Space/double-click — details viewing is a
+    // read-only-safe operation, so it stays live when the grid is locked. An
+    // editable description keeps Enter/double-click for text editing; use
+    // Alt+Enter (or its lane click) for details.
+    if (isKitActionFieldCell(content) && role !== 'editable' && content.data.action) {
+      pressControlCell(cell, content.data.action.label);
+      content.data.action.onActivate?.();
+      requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
+      return;
+    }
     const data = (content as any).data as { kind?: string; onActivate?: () => void; onOpen?: () => void } | undefined;
     // View-only toggles (the budget band disclosure) stay live in read-only.
     if (data?.kind === 'lemon-disclosure') {
@@ -1139,14 +1194,23 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
 
   const onCellsEdited = useCallback((edits: readonly { location: Item; value: EditableGridCell }[]) => {
     if (readOnlyRef.current) return false;
+    // Action-field cells stay CUSTOM while typing; their payload carries the
+    // edited text (never the action lane).
+    const editText = (value: EditableGridCell): string | null => {
+      if (value.kind === GridCellKind.Text) return value.data;
+      const actionText = actionFieldCellText(value);
+      if (actionText !== undefined) return actionText;
+      return null;
+    };
     // Range fill (roadmap 139): a single edit committed while a multi-cell
     // selection is active writes that value to every writable cell in the
     // selection — ONE commit / undo entry. Paste arrives as many edits, so it
     // is never expanded here (fill-handle copies the same value anyway).
-    if (edits.length === 1 && edits[0].value.kind === GridCellKind.Text) {
+    const firstText = edits.length === 1 ? editText(edits[0].value) : null;
+    if (firstText !== null) {
       const range = getEffectiveRange();
       if (range && range.width * range.height > 1) {
-        const spread = expandRangeFill(range, COLUMNS, edits[0].value.data);
+        const spread = expandRangeFill(range, COLUMNS, firstText);
         if (spread.length > 1) {
           applyEdits(spread, true);
           return true;
@@ -1156,11 +1220,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     applyEdits(edits.map(e => ({
       row: e.location[1],
       colKey: COLUMNS[e.location[0]]?.key || '',
-      val: e.value.kind === GridCellKind.Text
-        ? e.value.data
-        : e.value.kind === GridCellKind.Boolean
-          ? String(e.value.data)
-          : '',
+      val: editText(e.value) ?? (e.value.kind === GridCellKind.Boolean ? String(e.value.data) : ''),
     })), edits.length > 1);
     return true;
   }, [COLUMNS, applyEdits, getEffectiveRange]);
@@ -1305,6 +1365,23 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       data-column-widths={JSON.stringify(COLUMNS.map(c => c.width))}
       data-presence-grid={presenceScope}
       onKeyDownCapture={(e) => {
+        // Alt+Enter (Option+Enter) on an action-field cell opens its in-cell
+        // action (details) without stealing plain Enter/double-click/type-to-
+        // edit from the text editor. Non-editable action-field cells also open
+        // on plain Enter/Space via onCellActivated.
+        if (e.key === 'Enter' && !isImeConfirm(e) && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+          const sel = gridSelectionRef.current?.current?.cell;
+          if (sel) {
+            const content = getCell(sel);
+            if (isKitActionFieldCell(content) && content.data.action) {
+              e.preventDefault();
+              e.stopPropagation();
+              content.data.action.onActivate?.();
+              requestAnimationFrame(() => gridRef.current?.updateCells([{ cell: sel }]));
+              return;
+            }
+          }
+        }
         // Shift+Enter = quick-add (roadmap 337). Captured BEFORE Glide's
         // activate-cell handler so plain Enter keeps committing/activating and
         // the modified chord never opens an editor first.
@@ -1381,7 +1458,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
             rowHeight={rowH}
             headerHeight={headerH}
             drawHeader={drawHeader}
-            onCellClicked={rowActions ? onCellClicked : undefined}
+            onCellClicked={onCellClicked}
             onItemHovered={onItemHovered}
             onCellContextMenu={onCellContextMenu}
             onHeaderContextMenu={onHeaderContextMenu}

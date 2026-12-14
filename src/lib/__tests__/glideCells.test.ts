@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell } from '../glideCells';
-import { resolveGlideCellRole, stampGlideCellRole, isGlideCellHovered, DEFAULT_GLIDE_HOVER_MODE } from '../glideRoles';
+import { resolveGlideCellRole, isGlideCellEditable, stampGlideCellRole, isGlideCellHovered, DEFAULT_GLIDE_HOVER_MODE } from '../glideRoles';
 import { applyGlideHoverMode, createGlideTheme, createDayTimesTheme } from '../glideTheme';
 
 /**
@@ -53,14 +53,25 @@ describe('glideRoles / theme — shared roles, hover policy and header contrast'
     expect((infoGlyphCell({ label: 'Info' }) as any).glideRole).toBe('action');
     expect((disclosureGlyphCell({ expanded: false, label: 'Expand' }) as any).glideRole).toBe('action');
     expect((stampGlideCellRole(editable, { columnEditable: true }) as any).glideRole).toBe('editable');
+    // R1 #5: explicit non-editable roles win before any writable check.
+    const explicitReadOnly = textCell('locked', { role: 'read-only' }) as any;
+    expect(resolveGlideCellRole(explicitReadOnly, { columnEditable: true })).toBe('read-only');
+    expect(isGlideCellEditable(explicitReadOnly, { columnEditable: true })).toBe(false);
+    // Formula/override cells are readonly cells in an editable column.
+    const formulaRate = textCell('100', { readonly: true }) as any;
+    expect(resolveGlideCellRole(formulaRate, { columnEditable: true })).toBe('read-only');
+    expect(isGlideCellEditable(formulaRate, { columnEditable: true })).toBe(false);
   });
 
-  it('defaults hover to row and honours off/cell', () => {
-    expect(DEFAULT_GLIDE_HOVER_MODE).toBe('row');
+  it('defaults hover to cell and honours off/row opt-ins', () => {
+    expect(DEFAULT_GLIDE_HOVER_MODE).toBe('cell');
     expect(isGlideCellHovered('row', [1, 2], 4, 2)).toBe(true);
     expect(isGlideCellHovered('cell', [1, 2], 4, 2)).toBe(false);
     expect(isGlideCellHovered('none', [1, 2], 1, 2)).toBe(false);
+    expect(isGlideCellHovered(undefined, [1, 2], 1, 2)).toBe(true);
+    expect(isGlideCellHovered(undefined, [1, 2], 1, 3)).toBe(false);
     expect((applyGlideHoverMode(createGlideTheme(12), 'none') as any).glideHoverMode).toBe('none');
+    expect((applyGlideHoverMode(createGlideTheme(12), undefined) as any).glideHoverMode).toBe('cell');
   });
 
   it('keeps selected/range headers quiet and high contrast in light and dark', () => {
