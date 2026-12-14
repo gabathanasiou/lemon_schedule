@@ -65,8 +65,16 @@ export const Checkmark = (props) => {
 export function useDebouncedMemo(factory, deps, time) {
     const [state, setState] = React.useState(factory);
     const mountedRef = React.useRef(true);
-    React.useEffect(() => () => {
-        mountedRef.current = false;
+    /* fork: re-arm mountedRef on the Effect setup. Stock only ever set it false
+       in the cleanup, so React StrictMode's dev double-mount (setup → cleanup →
+       setup) left it false forever: the debounced setState never ran and the
+       grid's hidden accessibility tree stayed at its initial null (no
+       `glide-cell-*` nodes in dev; production never runs the double-mount). */
+    React.useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
     }, []);
     const debouncedSetState = React.useRef(debounce(x => {
         if (mountedRef.current) {

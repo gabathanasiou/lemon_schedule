@@ -5,80 +5,227 @@ vendored so the kit owns the runtime instead of depending on an upstream
 release. MIT licensed; copyright typeguard, Inc. (see `LICENSE`).
 
 - **Upstream fork:** https://github.com/gabathanasiou/glide-data-grid
-- **Pinned version:** `6.0.4-alpha24` (see `upstream-package.json`)
+- **Pinned version:** `6.0.4-alpha24` (`upstream-package.json`; npm tarball
+  integrity `sha512-o3hq7n5XKS1R7lXZ5vGyTG6O/11qPmu9DQyxPnqOej3UMuQDEe4bJth75pcnYueLCAoffpa8vTB2hz5Q0qZLHg==`)
+- **Authoritative baseline:** **this kit tree** (`ui-kit/vendor/glide-data-grid`).
+  Lemon's `vendor/glide-data-grid` is a byte-identical distribution target of it
+  (verified by the manifest below). Never maintain independent fixes in the two
+  copies and never edit `node_modules`.
 - **What is here:** the published build — `dist/esm` (readable ESM; TypeScript
-  output, unminified), `dist/dts` (types) and `dist/index.css`. The original
-  sources are **not** copied here; they live in the fork above.
+  output, unminified), `dist/dts` (types) and `dist/index.css`, plus our local
+  patches. Upstream sources are **not** copied here; they live in the fork above.
+- **Manifest:** `FORK-MANIFEST.json` — exact file hashes (194 files), pinned
+  version/integrity and the machine-checked patch list (markers + files).
 
 ## How it is wired
 
-`vite.config.ts` aliases the bare import `@glideapps/glide-data-grid` to
-`vendor/glide-data-grid/dist/esm/index.js`, and the kit `tsconfig.json` maps the
-same specifier to `dist/dts/index.d.ts`. Nothing resolves upstream — deleting
-the npm package has no effect. CSS consumers import
-`vendor/glide-data-grid/dist/index.css` (or the package path when published).
+- **Kit:** `vite.config.ts` / `playground/vite.config.ts` / `vitest.config.ts`
+  alias the bare import `@glideapps/glide-data-grid` to
+  `vendor/glide-data-grid/dist/esm/index.js` via `scripts/glide-fork.mjs`;
+  `tsconfig.json` maps the same specifier to `dist/dts/index.d.ts`. The kit's
+  `./glide-controls` entry keeps Glide **external** (the host owns the runtime).
+- **Lemon:** `vite.config.ts` aliases `@glideapps/glide-data-grid` to
+  `vendor/glide-data-grid/dist/esm/index.js`, its CSS import to
+  `vendor/glide-data-grid/dist/index.css`, and `@glide-overlay-editor` to the
+  vendored overlay editor module (The lazy chunk preload). `tsconfig.json` maps
+  the types to `dist/dts/index.d.ts`.
+- **npm package:** `@glideapps/glide-data-grid@6.0.4-alpha24` stays installed as
+  the kit's peer/dev dependency for the host contract, but **nothing resolves to
+  it at runtime or typecheck** — deleting `node_modules/@glideapps/glide-data-grid`
+  has no effect.
+
+## Source checkout vs vendored build — not rebuild-equivalent
+
+The sibling source checkout `../glide-data-grid` (observed at `main` `0875d78`,
+version `6.0.4-alpha25`) is a **stock upstream** tree. It contains none of the
+local patches below (`dom-cells`, `getContentBounds`, `flushSync` scroll paint,
+editor chrome, header range tint, overscroll flatten, `openCellEditor` offset,
+StrictMode `useDebouncedMemo` fix), and its `dist/` is not committed; it also has
+no installed build toolchain (its `build.sh` requires Bash 4 + workspace deps).
+A clean rebuild from it therefore **does not reproduce** the vendored
+runtime/types/CSS and is **not parity-proven**. Keep the kit vendored tree as the
+authoritative baseline and **never overwrite local patches with a clean upstream
+build**. If a source rebuild becomes proven later: apply the patches in the fork
+source, build there, re-vendor `dist/`, diff against this manifest, and only then
+promote it.
 
 ## Local patches in this vendored build
 
-1. **`dom-cells/`** — new module exporting `DataEditorWithDomCells` (+
-   `GetDomCell`/`DomCellEditorProps` types): mounts a click-through DOM layer
-   over the canvas and keeps one box glued to each requested cell. Boxes are
-   positioned in CONTENT space (`getContentBounds`) and scrolling moves four
-   clipped bands (frozen headers / headers / frozen cells / body cells) with one
-   compositor `translate3d` each, so controls track the canvas on both axes with
-   no scroll heuristic. Frozen columns, the row-marker gutter and headers pin per
-   axis; the sticky trailing add row is a band inset (`domCellBottomInset`).
-   Boxes are inset by the cell padding and vertically centred; `bleed` drops
-   both so a full-cell control (button/link) fills the rect edge to edge.
-   Enter/Space on the selected cell activates its control when the DOM cell
-   holds exactly one focusable element. `getDomHeaderCell` pins real controls
-   over column headers; headers expose `data-glide-header-focused` when the
-   selection range covers their column and `data-glide-header-selected` when the
-   column itself is selected. The overscroll band past the last row is flattened
-   to the cell background (stock painted phantom row lines there).
-2. **Scroll pass paints the grid** (`internal/scrolling-data-grid/infinite-scroller`)
-   — the visible-region update is committed inside `flushSync`, so the canvas
-   repaints on the same offsets the scroll applied. Stock defers it to React's
-   next commit (a frame late; fast flicks left the paint behind the scroll).
-   The scroller is `overflow: auto` in Safari too (stock forces `scroll`, which
-   reserves a gutter with always-visible scrollbars); a content-height sheet
-   (`data-glide-fit`) additionally pins `overflow-y: hidden`, because its rows
+Each patch carries `// fork:` / `/* fork:` markers in the vendored files; the
+manifest verifies those markers and every file hash. Patch numbers are stable
+(docs reference patches 7 and 8).
+
+1. **`dom-cells` layer + overscroll flattening** — `dist/esm/dom-cells/index.js`
+   (new) and `dist/dts/dom-cells/index.d.ts` (new), exported from
+   `dist/esm/index.js` + `dist/dts/index.d.ts`; overscroll flattening in
+   `dist/esm/internal/data-grid/render/data-grid-render.js`.
+   `DataEditorWithDomCells` (+ `GetDomCell`/`DomCellEditorProps`/`DomCellEntry`)
+   mounts a click-through DOM layer over the canvas and keeps one box glued to
+   each requested cell. Boxes are positioned in CONTENT space (`getContentBounds`)
+   and scrolling moves four clipped bands (frozen headers / headers / frozen
+   cells / body cells) with one compositor `translate3d` each, so controls track
+   the canvas on both axes with no scroll heuristic. Frozen columns, the
+   row-marker gutter and headers pin per axis; the sticky trailing add row is a
+   band inset (`domCellBottomInset`). Boxes are inset by the cell padding and
+   vertically centred; `bleed` drops both so a full-cell control fills the rect
+   edge to edge. Enter/Space on the selected cell activates its control when the
+   DOM cell holds exactly one focusable element. `getDomHeaderCell` pins real
+   controls over column headers; headers expose `data-glide-header-focused` when
+   the selection range covers their column and `data-glide-header-selected` when
+   the column itself is selected. The overscroll band past the last row is
+   flattened to the cell background (stock painted phantom row lines there).
+   Markers: `/* fork: DOM cells`, `/* fork: OVERSCROLL BAND`. (The render patch
+   retains the opt-in `window.__glideBandDebug` console hook.)
+2. **Scroll pass paints the grid + Safari `overflow: auto`** —
+   `dist/esm/internal/scrolling-data-grid/infinite-scroller.js` and the
+   `[data-glide-fit]` rule in `dist/index.css`. The visible-region update is
+   committed inside `flushSync`, so the canvas repaints on the same offsets the
+   scroll applied (stock deferred it to React's next commit — a frame late; fast
+   flicks left the paint behind). The scroller uses `overflow: auto` in Safari
+   too (stock forced `scroll`, reserving a gutter); a content-height sheet
+   (`data-glide-fit`) additionally pins `overflow-y: hidden` because its rows
    always fit — otherwise Safari latches both scrollbars on after a row is added.
-3. **`getContentBounds`** (`internal/data-grid`) — a cell's rect in content
-   space (canvas-relative, scroll independent), exposed through the editor ref.
-   This is what the DOM-cell layer pins from; `getBounds` answers with the last
-   PAINTED offsets and is stale for a frame during a scroll.
-4. **Editor chrome** (`dist/index.css`, "fork: the overlay editor must look
-   like the cell") — square corners, a crisp 1px inset accent rectangle, no
-   drop shadow/fade, the cell's exact box/height/padding/font/line rhythm, and
-   no inner scrollbar (stock's growing-entry top margin + sub-pixel rounding).
-5. **Header selection range** (`dist/esm/internal/data-grid/render/`) — stock
-   tinted only the focused cell's column header; every column covered by the
-   selection range now tints (`rangeStack` included), matching the range.
-6. **Source maps stripped** — `*.map` files and their `sourceMappingURL`
-   comments are removed to keep the vendored tree small (Vite then logs no
-   missing-map errors).
-7. **Zero-height header** (`dist/index.css`) — `data-glide-no-header` (a sheet
-   with `headerHeight: 0`, the one-cell shape) hides the 1px header canvas
-   Glide still creates, so the element is literally the cell.
-8. **Imperative `openCellEditor` column offset** (`dist/esm/data-editor`) — the
-   API takes a DATA column, while `getMangledCellContent` and the overlay's
-   `cell` are RAW (the row-marker gutter is column 0). Stock mixed the two: on
-   a grid with row markers it opened the PREVIOUS column's content in the
-   clicked cell's box. The fork adds `rowMarkerOffset` for both, matching the
-   double-click path (painted picker lanes call this API).
+   Markers: `/* fork: stock forces`, `/* fork: paint the grid in the scroll pass`,
+   `/* fork: a content-height sheet`.
+3. **`getContentBounds`** — `dist/esm/internal/data-grid/data-grid.js` +
+   `dist/dts/internal/data-grid/data-grid.d.ts`, exposed through the editor ref
+   (`dist/esm/data-editor/data-editor.js` +
+   `dist/dts/data-editor/data-editor.d.ts`). A cell's rect in content space
+   (canvas-relative, scroll independent). The DOM-cell layer pins from this;
+   `getBounds` answers with the last PAINTED offsets and is stale for a frame
+   during a scroll. Markers: `/* fork: a cell's rect in CONTENT space`,
+   `/** fork: content-space bounds`, `/* fork: content-space geometry`,
+   `* fork: gets the CONTENT-space bounds`.
+4. **Editor chrome** — `dist/index.css` ("fork: the overlay editor must look
+   like the cell it replaces" + DOM-cell focused/button rules) and
+   `dist/esm/internal/data-grid-overlay-editor/data-grid-overlay-editor.js`.
+   Square corners, a crisp 1px inset accent rectangle, no drop shadow/fade, the
+   cell's exact box/height/padding/font/line rhythm, vertical centring computed
+   from the theme line rhythm, exact cell rect (no bloom offset), and no inner
+   scrollbar (stock's growing-entry top margin + sub-pixel rounding). Markers:
+   `/* fork: the overlay editor must look like the cell it replaces`,
+   `/* fork: a DOM cell`, `/* fork: exact vertical centring`,
+   `/* fork: exactly the cell rect`.
+5. **Header selection range** — `dist/esm/internal/data-grid/render/data-grid-render.header.js`.
+   Stock tinted only the focused cell's column header; every column covered by
+   the selection range now tints (`rangeStack` included), matching the range.
+   Marker: `/* fork: stock lit ONLY`.
+6. **Source maps stripped** — every `*.map` file and `sourceMappingURL`
+   comment is removed to keep the vendored tree small (Vite then logs no
+   missing-map errors). Enforced by the manifest check; do not add `.map` files.
+7. **Zero-height header** — `dist/index.css`. `data-glide-no-header` (a sheet
+   with `headerHeight: 0`, the one-cell shape) hides the 1px header canvas Glide
+   still creates, so the element is literally the cell. Marker:
+   `/* fork: a zero-height header`.
+8. **Imperative `openCellEditor` column offset** —
+   `dist/esm/data-editor/data-editor.js` +
+   `dist/dts/data-editor/data-editor.d.ts`. The API takes a DATA column, while
+   `getMangledCellContent` and the overlay's `cell` are RAW (the row-marker
+   gutter is column 0). Stock mixed the two: on a grid with row markers it
+   opened the PREVIOUS column's content in the clicked cell's box. The fork adds
+   `rowMarkerOffset` for both, matching the double-click path (painted picker
+   lanes call this API). Markers: `/* fork: open a cell's overlay editor
+   imperatively`, `// fork: the imperative API takes a DATA column`,
+   `/** fork: open the overlay editor`.
+9. **StrictMode-safe `useDebouncedMemo`** — `dist/esm/common/utils.js`.
+   Stock only set `mountedRef.current = false` in the Effect cleanup; React
+   StrictMode's dev double-mount (setup → cleanup → setup) left it false
+   forever, so the debounced `setState` never ran and the grid's hidden
+   accessibility table stayed at its initial `null` — no `#glide-cell-*` nodes
+   in dev (production never double-mounts, so reruns passed). The fork re-arms
+   `mountedRef.current = true` in the Effect setup. Marker:
+   `/* fork: re-arm mountedRef`. This is what the roadmap 399 "dev-only missing
+   `glide-cell-*` signals" investigation found.
 
-## Patching
+## Commands
 
-- **Small change:** edit the file in `dist/esm/**` directly (the code is plain
-  ESM, names intact). Keep the change minimal and add a `// fork:` comment so a
-  re-vendor diff surfaces it.
-- **Structural change / new feature:** patch the real TypeScript in the fork
-  (`github.com/gabathanasiou/glide-data-grid`), build it with its own toolchain
-  (`./build.sh` needs the monorepo's `config/build-util.sh`; a standalone
-  checkout usually needs that script copied in), then re-vendor `dist/`.
-- **Re-vendor:** copy `dist/esm`, `dist/dts`, `dist/index.css`, `LICENSE`,
-  `README.md` and `package.json` from the built package into this folder
-  (drop `*.map`).
+Run from the **ui-kit** root (dependencies: Node only; no sibling repos needed
+for kit checks).
+
+### Drift check (also wired into `npm run lint`)
+
+```bash
+node scripts/glide-fork-drift.mjs --check   # = npm run lint:glide
+```
+
+Verifies the exact file set + sha256 against `FORK-MANIFEST.json`, that
+`upstream-package.json` matches the pinned version, that every patch's `fork:`
+markers are present, and that no source maps or `sourceMappingURL` comments
+exist. Exits non-zero with the exact drifted file list. Deterministic and local
+— never reads `../glide-data-grid` or Lemon, safe for CI.
+
+### Verify kit ↔ Lemon parity
+
+```bash
+node scripts/glide-fork-drift.mjs --verify ../lemon_schedule
+# or with a Lemon worktree/absolute path:
+node scripts/glide-fork-drift.mjs --verify /abs/path/to/lemon_schedule
+```
+
+Accepts the Lemon repo root or its `vendor/glide-data-grid` directory. First
+checks the canonical kit tree, then compares every file byte-for-byte. Read-only;
+exits non-zero on any missing/extra/changed file. From a Lemon checkout with a
+sibling ui-kit, the same matching check is:
+
+```bash
+node ../ui-kit/scripts/glide-fork-drift.mjs --verify .
+```
+
+### Sync canonical kit vendor tree → Lemon
+
+```bash
+node scripts/glide-fork-drift.mjs --sync ../lemon_schedule
+```
+
+Runs `--check` first (refuses to distribute a drifted kit tree), validates the
+target is a `lemon-schedule` checkout whose `vite.config.ts` aliases
+`vendor/glide-data-grid` (refuses foreign targets, symlink escapes and anything
+under `node_modules` — never edits `node_modules`), then copies the whole
+`vendor/glide-data-grid` tree (including `README.md` and `FORK-MANIFEST.json`)
+with an all-or-nothing staging/backup swap and re-verifies parity. Never edit
+Lemon's vendor copy by hand: edit here, update the manifest, commit, then sync.
+
+### Intentional vendored edit / manifest refresh
+
+```bash
+# 1. Edit the vendored file (keep it minimal; add/keep a "// fork:" or "/* fork:" marker).
+# 2. Update the patch list in this README + FORK-MANIFEST.json "patches" if the
+#    patch files/markers changed, then regenerate the hash map:
+node scripts/glide-fork-drift.mjs --update-hashes
+# 3. Review both diffs, then verify:
+git diff -- vendor/glide-data-grid
+node scripts/glide-fork-drift.mjs --check
+```
+
+### Build
+
+```bash
+npm run build   # kit lib build: esm/cjs + tsc types + controls + css copy
+```
+
+The kit build consumes this vendored runtime via the alias but does **not**
+write to `vendor/`; it only emits `dist/` and `dist/glide/`. A clean build must
+leave `vendor/glide-data-grid/` untouched (`--check` proves it). For
+**structural** changes patch the real TypeScript in
+`github.com/gabathanasiou/glide-data-grid`, build there, re-vendor
+`dist/esm`, `dist/dts`, `dist/index.css`, `LICENSE`, `UPSTREAM-README.md` and
+`upstream-package.json` (renamed from `README.md`/`package.json`), drop `*.map`,
+re-apply/verify our local patches, and update the manifest — only after parity
+is proven.
+
+### Rollback
+
+- **Kit (after a bad vendored change):** prefer `git revert <commit>` (it
+  restores both files and `FORK-MANIFEST.json`). Single-file undo:
+  `git checkout -- vendor/glide-data-grid/<file>` and
+  `node scripts/glide-fork-drift.mjs --check`; if you restored from another
+  revision, restore `FORK-MANIFEST.json` from that same revision and run
+  `--check` before committing. Never hand-edit the manifest's hashes except
+  through `--update-hashes`.
+- **Lemon (bad sync):** restore the committed baseline with
+  `git -C <lemon-checkout> checkout -- vendor/glide-data-grid`, or (after
+  reverting the kit change) re-run
+  `node scripts/glide-fork-drift.mjs --sync <lemon-checkout>`. Confirm with
+  `--verify <lemon-checkout>`.
 
 Vendored edits are part of our code review. Do not add `.map` files.
