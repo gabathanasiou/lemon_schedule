@@ -1,11 +1,11 @@
 import React from 'react';
 import { Seg } from '@gabriel/ui-kit';
 import { Plus } from 'lucide-react';
-import type { BudgetFringe, BudgetGroup, BudgetLine, BudgetMarkup, Project, ReportDesign } from '../../types';
+import type { BudgetFringe, BudgetGroup, BudgetLine, BudgetMarkup, MoneyCents, Project, ReportDesign } from '../../types';
 import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
 import { isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeBudgetMarkup } from '../../lib/budget/model';
-import { formatMoney, formatPercent, parseMoney } from '../../lib/budget/format';
+import { formatMoney, formatPercent, isMoneyInputBatchError, parseMoneyInputs } from '../../lib/budget/format';
 import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, parseBudgetJson } from '../../lib/budget/export';
 import { computeCostReport } from '../../lib/budget/costReport';
 import { periodRange, type PeriodKey } from '../../lib/budget/period';
@@ -24,6 +24,7 @@ import { CostReportToolbar, type CostPeriodState } from './CostReportToolbar';
 import { clearBudgetCollapse } from './sheetCollapse';
 import { BudgetLineModal } from './BudgetLineModal';
 import { BudgetNodeModal } from './BudgetNodeModal';
+import { BudgetErrorBanner } from './fields';
 import { ScheduleReviewModal } from './ScheduleReviewModal';
 import { ContextMenu, ContextMenuItem, ContextMenuDivider } from '../ContextMenu';
 
@@ -49,6 +50,7 @@ export function BudgetView({
   const [railMenu, setRailMenu] = React.useState<{ x: number; y: number; categoryId?: string } | null>(null);
   const [rowFilter, setRowFilter] = React.useState('');
   const [filterCounts, setFilterCounts] = React.useState({ shown: 0, total: 0 });
+  const [moneyError, setMoneyError] = React.useState<string | null>(null);
   // Rail picks unfold every band; the epoch forces a grid re-render even when
   // the focused category id does not change (e.g. "All categories" again).
   const [railEpoch, setRailEpoch] = React.useState(0);
@@ -321,6 +323,31 @@ export function BudgetView({
   }, [dispatch, budget.markups]);
 
   const commitEdits = React.useCallback((commits: BudgetGridCommit[]) => {
+    // Roadmap 396: validate every money cell in the operation before starting
+    // the batch. One bad rate rejects the whole commit (no partial paste) and
+    // leaves the grid showing its prior model values.
+    const rateCommits = commits
+      .map((commit, index) => ({ commit, index }))
+      .filter(({ commit }) => commit.kind === 'line' && commit.colKey === 'rate');
+    const rateResult = parseMoneyInputs(rateCommits.map(({ commit }) => commit.value), 'error');
+    if (isMoneyInputBatchError(rateResult)) {
+      const first = rateResult.failures[0];
+      const failed = rateCommits[first.index].commit;
+      const line = linesById.get(failed.id)?.line;
+      const where = line?.description ? ` for “${line.description}”` : '';
+      const more = rateResult.failures.length > 1
+        ? ` (${rateResult.failures.length} rate cells rejected — nothing was changed)`
+        : ' The previous rate was kept.';
+      setMoneyError(`Rate “${first.input}” rejected${where}: ${first.error}${more}`);
+      return;
+    }
+    const rateCentsByCommit = new Map<number, MoneyCents>();
+    rateCommits.forEach(({ index }, i) => {
+      const cents = rateResult.cents[i];
+      if (cents != null) rateCentsByCommit.set(index, cents);
+    });
+    setMoneyError(null);
+
     const lineUpdates = new Map<string, Partial<BudgetLine>>();
     const newFringes: BudgetFringe[] = [];
     const newGroups: BudgetGroup[] = [];
@@ -343,7 +370,8 @@ export function BudgetView({
 
     dispatch({ type: 'BATCH_START' });
     try {
-      for (const c of commits) {
+      for (let index = 0; index < commits.length; index++) {
+        const c = commits[index];
         if (c.kind === 'line') {
           const current = linesById.get(c.id)?.line;
           if (!current) continue;
@@ -355,7 +383,8 @@ export function BudgetView({
             if (current.source && current.qtyOverride == null) patch.qtyOverride = qty;
             else patch.qty = qty;
           } else if (c.colKey === 'rate') {
-            patch.rateCents = parseMoney(c.value);
+            const cents = rateCentsByCommit.get(index);
+            if (cents != null) patch.rateCents = cents;
           } else if (c.colKey === 'x') {
             const n = Number(c.value.replace(/[^0-9.\-]/g, ''));
             if (Number.isFinite(n)) patch.multiplier = n;
@@ -537,6 +566,9 @@ export function BudgetView({
         />
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
+          {mode === 'budget' && (
+            <BudgetErrorBanner message={moneyError} onDismiss={() => setMoneyError(null)} />
+          )}
           {mode === 'cost' ? (
             costReport ? (
               <CostReportGrid

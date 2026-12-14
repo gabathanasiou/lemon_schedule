@@ -7,8 +7,9 @@ import {
 import { textCell } from '../../lib/glideCells';
 import { EXPENSE_METHOD_LABELS, EXPENSE_METHODS, EXPENSE_STATUS_LABELS, EXPENSE_STATUSES } from '../../lib/budget/model';
 import { expenseStatusTone } from '../../lib/budget/statusTones';
-import { formatMoney, parseMoney } from '../../lib/budget/format';
+import { formatMoney, isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
 import { expenseAccountLabel } from '../../lib/budget/costReport';
+import { BudgetErrorBanner } from './fields';
 
 /** One semantic commit from the expense grid (the view maps it to UPDATE_EXPENSE). */
 export interface ExpenseGridCommit {
@@ -100,12 +101,40 @@ export function ExpensesGrid({
   }), [expenses, purchaseOrders, project, settings]);
 
   const rowMeta = React.useMemo(() => new Map(rows.map((row, i) => [i, expenses[i]])), [rows, expenses]);
+  const [moneyError, setMoneyError] = React.useState<string | null>(null);
 
   const commit = React.useCallback((edits: InlineGlideEdit[]) => {
-    const byId = new Map<string, Partial<Expense>>();
-    for (const edit of edits) {
+    // Roadmap 396: validate all amount cells before dispatching anything. One
+    // invalid amount rejects the whole paste/edit; the row keeps its prior
+    // value and the error banner names the rejected cell.
+    const amountByEdit = new Map<number, number>();
+    const failures: string[] = [];
+    edits.forEach((edit, index) => {
+      if (edit.colKey !== 'amount') return;
       const expense = rowMeta.get(edit.row);
-      if (!expense) continue;
+      if (!expense) return;
+      const parsed = parseMoneyInput(edit.value);
+      if (isMoneyParseError(parsed)) {
+        failures.push(`Amount “${edit.value}” rejected for “${expense.description || 'expense'}”: ${parsed.error}`);
+        return;
+      }
+      if (parsed.blank) {
+        failures.push(`Amount “${edit.value}” rejected for “${expense.description || 'expense'}”: Enter an amount — use 0 for zero.`);
+        return;
+      }
+      amountByEdit.set(index, parsed.cents);
+    });
+    if (failures.length > 0) {
+      setMoneyError(failures.length === 1
+        ? `${failures[0]} Nothing was changed.`
+        : `${failures[0]} (${failures.length} cells rejected — nothing was changed.)`);
+      return;
+    }
+    setMoneyError(null);
+    const byId = new Map<string, Partial<Expense>>();
+    edits.forEach((edit, index) => {
+      const expense = rowMeta.get(edit.row);
+      if (!expense) return;
       const patch = byId.get(expense.id) || {};
       switch (edit.colKey) {
         case 'date':
@@ -133,9 +162,11 @@ export function ExpensesGrid({
           if (status) patch.status = status as ExpenseStatus;
           break;
         }
-        case 'amount':
-          patch.amountCents = parseMoney(edit.value);
+        case 'amount': {
+          const cents = amountByEdit.get(index);
+          if (cents != null) patch.amountCents = cents;
           break;
+        }
         case 'po': {
           const text = edit.value.trim();
           const po = purchaseOrders.find(p => p.number.toLowerCase() === text.toLowerCase());
@@ -145,7 +176,7 @@ export function ExpensesGrid({
         default: break;
       }
       byId.set(expense.id, patch);
-    }
+    });
     if (byId.size > 0) {
       onCommit([...byId.entries()].map(([id, updates]) => ({ id, updates })));
     }
@@ -238,25 +269,28 @@ export function ExpensesGrid({
   }, [readOnly, settings]);
 
   return (
-    <div className={fill ? 'flex-1 min-h-0 overflow-hidden' : ''} data-expenses-grid>
-      <InlineGlideTable
-        columns={hideDate ? COLUMNS.filter(c => c.key !== 'date') : COLUMNS}
-        rows={rows}
-        getCellContent={getCellContent}
-        onCommit={commit}
-        editableKeys={EDITABLE}
-        readOnly={readOnly}
-        rowActions={rowActions}
-        rowInfo={rowInfo}
-        rowMenuItems={rowMenuItems}
-        editors={editors}
-        emptyLabel={emptyLabel}
-        baseRowHeight={26}
-        baseHeaderHeight={30}
-        presenceScope={presenceScope}
-        presenceRowKey={row => row.key}
-      />
-    </div>
+    <>
+      <BudgetErrorBanner message={moneyError} onDismiss={() => setMoneyError(null)} />
+      <div className={fill ? 'flex-1 min-h-0 overflow-hidden' : ''} data-expenses-grid>
+        <InlineGlideTable
+          columns={hideDate ? COLUMNS.filter(c => c.key !== 'date') : COLUMNS}
+          rows={rows}
+          getCellContent={getCellContent}
+          onCommit={commit}
+          editableKeys={EDITABLE}
+          readOnly={readOnly}
+          rowActions={rowActions}
+          rowInfo={rowInfo}
+          rowMenuItems={rowMenuItems}
+          editors={editors}
+          emptyLabel={emptyLabel}
+          baseRowHeight={26}
+          baseHeaderHeight={30}
+          presenceScope={presenceScope}
+          presenceRowKey={row => row.key}
+        />
+      </div>
+    </>
   );
 }
 

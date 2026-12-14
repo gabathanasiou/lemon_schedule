@@ -141,7 +141,18 @@ export function ExpensesView({
 
   const importCsv = async (file: File) => {
     const text = await file.text();
-    const { expenses, skipped } = parseExpensesCsv(text, project);
+    const { expenses, skipped, errors } = parseExpensesCsv(text, project);
+    if (errors.length > 0) {
+      const details = errors.slice(0, 5)
+        .map(err => `Row ${err.line} (${err.column} “${err.value}”): ${err.message}`)
+        .join(' · ');
+      const more = errors.length > 5 ? ` · …and ${errors.length - 5} more row${errors.length - 5 === 1 ? '' : 's'}` : '';
+      await dialog.alert({
+        title: errors.length === 1 ? '1 CSV row needs correction' : `${errors.length} CSV rows need correction`,
+        message: `${details}${more}. Nothing was imported — fix the amounts and import again.`,
+      });
+      return;
+    }
     if (expenses.length === 0) {
       await dialog.alert({ title: 'No expenses found', message: 'The CSV needs a header row with at least Date, Description and Amount.' });
       return;

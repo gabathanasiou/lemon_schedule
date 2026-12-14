@@ -14,8 +14,9 @@ import {
   makeBudgetFringe, makeBudgetGlobal, makeBudgetGroup, makeBudgetMarkup,
   makeBudgetUnit,
 } from '../../lib/budget/model';
-import { formatMoney, parseMoney } from '../../lib/budget/format';
+import { formatMoney, isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
 import { applyRatesToCurrencies, fetchDailyRates, formatRatesSyncedAt } from '../../lib/budget/rates';
+import { BudgetErrorBanner } from './fields';
 import { SYSTEM_GLOBAL_KEYS } from '../../lib/budget/scheduleSync';
 import { useProject } from '../../store';
 import { useDialog } from '../Dialog';
@@ -41,6 +42,7 @@ interface LibraryRow extends Record<string, string> {
 function LibraryTable({
   title, scopeKey, hint, columns, rows, readOnly, onCommit, onAdd, onDelete, addLabel, editors, onEdit,
   headerActions, footerNote, collapsed, onToggleCollapsed, closedSummary, gridHeightClass,
+  error, onDismissError,
 }: {
   title: string;
   /** Stable presence scope for this library table (`budget:library:<key>`). */
@@ -66,6 +68,9 @@ function LibraryTable({
   onToggleCollapsed?: () => void;
   closedSummary?: React.ReactNode;
   gridHeightClass?: string;
+  /** Inline rejection message for an invalid money edit in this table. */
+  error?: string | null;
+  onDismissError?: () => void;
 }) {
   const editable = React.useMemo(() => new Set(columns.filter(c => c.editable).map(c => c.key)), [columns]);
   const getCellContent = React.useCallback((col: InlineGlideColumn & { swatch?: boolean }, row: LibraryRow): GridCell => {
@@ -121,6 +126,7 @@ function LibraryTable({
           </Button>
         </div>
       </header>
+      <BudgetErrorBanner message={error} onDismiss={onDismissError} />
       {onToggleCollapsed && collapsed ? (
         <div className="px-3 py-2 text-[11px] text-[color:var(--ui-text-muted)]" data-library-collapsed-summary>
           {closedSummary}
@@ -206,6 +212,18 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   const [rateError, setRateError] = React.useState<string | null>(null);
   const [currenciesOpen, setCurrenciesOpen] = React.useState(false);
   const [overtimeKind, setOvertimeKind] = React.useState<'crew' | 'cast' | null>(null);
+  const [libraryErrors, setLibraryErrors] = React.useState<Partial<Record<LibraryKey, string>>>({});
+  const setLibraryError = React.useCallback((key: LibraryKey, message: string) => {
+    setLibraryErrors(prev => ({ ...prev, [key]: message }));
+  }, []);
+  const clearLibraryError = React.useCallback((key: LibraryKey) => {
+    setLibraryErrors(prev => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
   const editingGroup = editingGroupId ? (budget.groups || []).find(g => g.id === editingGroupId) : undefined;
   const editingGlobal = editingGlobalId ? (budget.globals || []).find(g => g.id === editingGlobalId) : undefined;
 
@@ -259,24 +277,45 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   }));
   const groupIdByName = new Map((budget.groups || []).map(g => [g.name.trim().toLowerCase(), g.id]));
   const commitFringes = (edits: InlineGlideEdit[]) => {
-    const next = (budget.fringes || []).map(f => {
-      const e = edits.find(x => x.row === fringeRows.findIndex(r => r.id === f.id));
-      if (!e) return f;
+    const next = (budget.fringes || []).map(f => ({ ...f }));
+    const byId = new Map(next.map(f => [f.id, f]));
+    const failures: string[] = [];
+    for (const e of edits) {
+      const row = fringeRows[e.row];
+      const f = row ? byId.get(row.id) : undefined;
+      if (!f) continue;
       switch (e.colKey) {
-        case 'name': return { ...f, name: e.value };
-        case 'calc': return { ...f, calc: (CALC_OPTIONS.find(o => o.l === e.value)?.v || f.calc) as BudgetFringe['calc'] };
-        case 'percent': return { ...f, percent: Number(e.value.replace(/[^0-9.\-]/g, '')) || 0 };
-        case 'amount': return { ...f, amountCents: parseMoney(e.value) };
-        case 'cutoff': return { ...f, cutoffCents: e.value.trim() ? parseMoney(e.value) : undefined };
-        case 'posting': return { ...f, posting: (POSTING_OPTIONS.find(o => o.l === e.value)?.v || f.posting) as BudgetFringe['posting'] };
-        case 'groups': return {
-          ...f,
-          groups: e.value.split(',').map(x => x.trim()).filter(Boolean)
-            .map(name => groupIdByName.get(name.toLowerCase())).filter(Boolean) as string[],
-        };
-        default: return f;
+        case 'name': f.name = e.value; break;
+        case 'calc': f.calc = (CALC_OPTIONS.find(o => o.l === e.value)?.v || f.calc) as BudgetFringe['calc']; break;
+        case 'percent': f.percent = Number(e.value.replace(/[^0-9.\-]/g, '')) || 0; break;
+        case 'amount': {
+          const parsed = parseMoneyInput(e.value);
+          if (isMoneyParseError(parsed)) failures.push(`Amount “${e.value}” rejected for “${f.name}”: ${parsed.error}`);
+          else if (parsed.blank) failures.push(`Amount “${e.value}” rejected for “${f.name}”: Enter an amount — use 0 for zero.`);
+          else f.amountCents = parsed.cents;
+          break;
+        }
+        case 'cutoff': {
+          if (e.value.trim() === '') { f.cutoffCents = undefined; break; }
+          const parsed = parseMoneyInput(e.value);
+          if (isMoneyParseError(parsed)) failures.push(`Cutoff “${e.value}” rejected for “${f.name}”: ${parsed.error}`);
+          else if (parsed.blank) f.cutoffCents = undefined;
+          else f.cutoffCents = parsed.cents;
+          break;
+        }
+        case 'posting': f.posting = (POSTING_OPTIONS.find(o => o.l === e.value)?.v || f.posting) as BudgetFringe['posting']; break;
+        case 'groups': f.groups = e.value.split(',').map(x => x.trim()).filter(Boolean)
+          .map(name => groupIdByName.get(name.toLowerCase())).filter(Boolean) as string[]; break;
+        default: break;
       }
-    });
+    }
+    if (failures.length > 0) {
+      setLibraryError('fringes', failures.length === 1
+        ? `${failures[0]} Nothing was changed.`
+        : `${failures[0]} (${failures.length} cells rejected — nothing was changed.)`);
+      return;
+    }
+    clearLibraryError('fringes');
     setLibrary('fringes', next);
   };
 
@@ -376,18 +415,31 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     compound: m.compound ? 'Yes' : 'No',
   }));
   const commitMarkups = (edits: InlineGlideEdit[]) => {
-    const next = (budget.markups || []).map(m => {
-      const idx = markupRows.findIndex(r => r.id === m.id);
-      const e = edits.find(x => x.row === idx);
-      if (!e) return m;
-      if (e.colKey === 'name') return { ...m, name: e.value };
-      if (e.colKey === 'kind') return { ...m, kind: (MARKUP_KINDS.find(k => k.l === e.value)?.v || m.kind) as BudgetMarkup['kind'] };
-      if (e.colKey === 'calc') return { ...m, calc: e.value.toLowerCase() === 'flat' ? 'flat' as const : 'percent' as const };
-      if (e.colKey === 'percent') return { ...m, percent: Number(e.value.replace(/[^0-9.\-]/g, '')) || 0 };
-      if (e.colKey === 'amount') return { ...m, amountCents: parseMoney(e.value) };
-      if (e.colKey === 'compound') return { ...m, compound: e.value.trim().toLowerCase() === 'yes' };
-      return m;
-    });
+    const next = (budget.markups || []).map(m => ({ ...m }));
+    const byId = new Map(next.map(m => [m.id, m]));
+    const failures: string[] = [];
+    for (const e of edits) {
+      const row = markupRows[e.row];
+      const m = row ? byId.get(row.id) : undefined;
+      if (!m) continue;
+      if (e.colKey === 'name') m.name = e.value;
+      else if (e.colKey === 'kind') m.kind = (MARKUP_KINDS.find(k => k.l === e.value)?.v || m.kind) as BudgetMarkup['kind'];
+      else if (e.colKey === 'calc') m.calc = e.value.toLowerCase() === 'flat' ? 'flat' as const : 'percent' as const;
+      else if (e.colKey === 'percent') m.percent = Number(e.value.replace(/[^0-9.\-]/g, '')) || 0;
+      else if (e.colKey === 'amount') {
+        const parsed = parseMoneyInput(e.value);
+        if (isMoneyParseError(parsed)) failures.push(`Amount “${e.value}” rejected for “${m.name}”: ${parsed.error}`);
+        else if (parsed.blank) failures.push(`Amount “${e.value}” rejected for “${m.name}”: Enter an amount — use 0 for zero.`);
+        else m.amountCents = parsed.cents;
+      } else if (e.colKey === 'compound') m.compound = e.value.trim().toLowerCase() === 'yes';
+    }
+    if (failures.length > 0) {
+      setLibraryError('markups', failures.length === 1
+        ? `${failures[0]} Nothing was changed.`
+        : `${failures[0]} (${failures.length} cells rejected — nothing was changed.)`);
+      return;
+    }
+    clearLibraryError('markups');
     setLibrary('markups', next);
   };
 
@@ -578,6 +630,8 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
           addLabel="Fringe"
           rows={fringeRows}
           readOnly={readOnly}
+          error={libraryErrors.fringes}
+          onDismissError={() => clearLibraryError('fringes')}
           onCommit={commitFringes}
           onAdd={() => setLibrary('fringes', [...(budget.fringes || []), makeBudgetFringe({ name: 'New Fringe', calc: 'percent', percent: 10 })])}
           onDelete={section('fringes')}
@@ -696,6 +750,8 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
           addLabel="Markup"
           rows={markupRows}
           readOnly={readOnly}
+          error={libraryErrors.markups}
+          onDismissError={() => clearLibraryError('markups')}
           onCommit={commitMarkups}
           onAdd={() => setLibrary('markups', [...(budget.markups || []), makeBudgetMarkup({ name: 'New Markup', sort: (budget.markups || []).length })])}
           onDelete={section('markups')}

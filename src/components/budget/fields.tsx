@@ -1,6 +1,8 @@
 import React from 'react';
 import { NumberInput, inputCls } from '@gabriel/ui-kit';
 import { CommitInput } from '../CommitInput';
+import { isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
+import { isImeConfirm } from '../../lib/keys';
 
 /** Modal text input on the kit's tokenized field (never a raw white box). */
 export function BudgetInput({ value, onCommit, readOnly, placeholder, autoFocus, onEscape }: {
@@ -57,7 +59,22 @@ export function NumberField({
   );
 }
 
-/** Money in whole display units: value is dollars, commits cents. */
+/** Format integer cents as an editable plain decimal string without float
+ *  drift (whole = exact integer division; fraction = exact remainder). */
+function centsToInput(cents: number): string {
+  const n = Number.isFinite(cents) ? Math.round(cents) : 0;
+  const abs = Math.abs(n);
+  const whole = Math.floor(abs / 100);
+  const frac = String(abs % 100).padStart(2, '0');
+  return `${n < 0 ? '-' : ''}${whole}.${frac}`;
+}
+
+/**
+ * Modal money field — the ONE validated money input (roadmap 396). Accepts
+ * decimal/grouping conventions and currency symbols via `parseMoneyInput`;
+ * invalid/blank input keeps the prior amount and shows an inline error.
+ * Commits integer cents on blur/Enter; Escape reverts.
+ */
 export function MoneyField({
   cents, onCommit, readOnly, symbol, ariaLabel,
 }: {
@@ -67,18 +84,114 @@ export function MoneyField({
   symbol?: string;
   ariaLabel?: string;
 }) {
+  const priorCents = Number.isFinite(cents) ? Math.round(cents) : 0;
+  const [draft, setDraft] = React.useState(() => centsToInput(priorCents));
+  const [active, setActive] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const cancelRef = React.useRef(false);
+
+  const commit = () => {
+    setActive(false);
+    const parsed = parseMoneyInput(draft);
+    if (isMoneyParseError(parsed)) {
+      setError(parsed.error);
+      setDraft(centsToInput(priorCents));
+      return;
+    }
+    if (parsed.blank) {
+      setError('Enter an amount — use 0 for zero.');
+      setDraft(centsToInput(priorCents));
+      return;
+    }
+    setError(null);
+    setDraft(centsToInput(parsed.cents));
+    if (parsed.cents !== priorCents) onCommit(parsed.cents);
+  };
+
   return (
-    <div className="flex items-center gap-1 min-w-0">
-      {symbol && <span className="text-xs text-[color:var(--ui-text-faint)] shrink-0">{symbol}</span>}
-      <NumberField
-        value={Math.round(cents) / 100}
-        step={1}
-        min={-1_000_000_000}
-        max={1_000_000_000}
-        readOnly={readOnly}
-        ariaLabel={ariaLabel}
-        onCommit={v => onCommit(Math.round(v * 100))}
-      />
+    <div className="min-w-0">
+      <div className="flex items-center gap-1 min-w-0">
+        {symbol && <span className="text-xs text-[color:var(--ui-text-faint)] shrink-0">{symbol}</span>}
+        <input
+          type="text"
+          role="spinbutton"
+          inputMode="decimal"
+          autoComplete="off"
+          aria-label={ariaLabel}
+          aria-valuenow={priorCents / 100}
+          aria-invalid={error ? true : undefined}
+          disabled={readOnly}
+          value={active ? draft : centsToInput(priorCents)}
+          className={`${inputCls('md')} w-full min-w-0`}
+          onFocus={e => {
+            setDraft(centsToInput(priorCents));
+            setActive(true);
+            e.currentTarget.select();
+          }}
+          onChange={e => {
+            setDraft(e.target.value);
+            setActive(true);
+            if (error) setError(null);
+          }}
+          onBlur={() => {
+            if (cancelRef.current) {
+              cancelRef.current = false;
+              setActive(false);
+              setDraft(centsToInput(priorCents));
+              return;
+            }
+            commit();
+          }}
+          onKeyDown={e => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              cancelRef.current = true;
+              setError(null);
+              setDraft(centsToInput(priorCents));
+              e.currentTarget.blur();
+              return;
+            }
+            if (e.key === 'Enter' && !isImeConfirm(e)) {
+              e.currentTarget.blur();
+              return;
+            }
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              const parsed = parseMoneyInput(draft);
+              const base = parsed.ok && !parsed.blank ? parsed.cents : priorCents;
+              const next = base + (e.key === 'ArrowUp' ? 100 : -100);
+              if (!Number.isSafeInteger(next)) return;
+              setError(null);
+              setDraft(centsToInput(next));
+              if (next !== priorCents) onCommit(next);
+            }
+          }}
+        />
+      </div>
+      {error && <p role="alert" className="text-[10px] text-rose-600 mt-1">{error}</p>}
+    </div>
+  );
+}
+
+/** Shared inline error strip for rejected grid money edits (never silent). */
+export function BudgetErrorBanner({ message, onDismiss }: {
+  message: string | null | undefined;
+  onDismiss?: () => void;
+}) {
+  if (!message) return null;
+  return (
+    <div role="alert" className="flex items-start gap-2 border-b border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] text-rose-700 shrink-0">
+      <span className="min-w-0 flex-1">{message}</span>
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss error"
+          className="shrink-0 rounded px-1 text-rose-500 hover:bg-rose-100 hover:text-rose-700"
+        >
+          ✕
+        </button>
+      )}
     </div>
   );
 }

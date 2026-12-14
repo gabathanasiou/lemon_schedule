@@ -11,8 +11,9 @@ import {
 } from '../../lib/budget/gridRows';
 import type { CostReportModel } from '../../lib/budget/costReport';
 import type { BudgetLine } from '../../types';
-import { parseMoney } from '../../lib/budget/format';
+import { isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
 import { budgetBandTheme } from './budgetBandTheme';
+import { BudgetErrorBanner } from './fields';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
 import {
   collapsedAccountIds, collapsedCategoryIds, isAccountCollapsed, isCategoryCollapsed,
@@ -89,6 +90,7 @@ export function CostReportGrid({
     [filteredRows, viewRev, viewEpoch],
   );
   const rowMeta = React.useMemo(() => new Map(rows.map((r, i) => [i, r])), [rows]);
+  const [moneyError, setMoneyError] = React.useState<string | null>(null);
 
   const onFilterCountsRef = React.useRef(onFilterCounts);
   onFilterCountsRef.current = onFilterCounts;
@@ -97,22 +99,50 @@ export function CostReportGrid({
   }, [filteredRows.length, allRows.length]);
 
   const commit = React.useCallback((edits: InlineGlideEdit[]) => {
-    const byId = new Map<string, Partial<BudgetLine>>();
-    for (const edit of edits) {
+    // Roadmap 396: validate every ETC edit first. Blank clears an explicit
+    // override; malformed/ambiguous input rejects the whole operation and the
+    // cell reverts to the resolved value.
+    const etcValues = new Map<number, number | null>(); // null = clear to automatic
+    const failures: string[] = [];
+    edits.forEach((edit, index) => {
+      if (edit.colKey !== 'etc') return;
       const row = rowMeta.get(edit.row);
-      if (!row || row.kind !== 'line' || !row.lineId) continue;
+      if (!row || row.kind !== 'line' || !row.lineId) return;
+      const raw = edit.value.trim();
+      if (raw === '') {
+        if (row.hasEtc) etcValues.set(index, null);
+        return;
+      }
+      const parsed = parseMoneyInput(raw);
+      if (isMoneyParseError(parsed)) {
+        failures.push(`ETC “${edit.value}” rejected for “${row.item}”: ${parsed.error}`);
+        return;
+      }
+      if (parsed.blank) return;
+      etcValues.set(index, parsed.cents);
+    });
+    if (failures.length > 0) {
+      setMoneyError(failures.length === 1
+        ? `${failures[0]} Nothing was changed.`
+        : `${failures[0]} (${failures.length} cells rejected — nothing was changed.)`);
+      return;
+    }
+    setMoneyError(null);
+    const byId = new Map<string, Partial<BudgetLine>>();
+    edits.forEach((edit, index) => {
+      const row = rowMeta.get(edit.row);
+      if (!row || row.kind !== 'line' || !row.lineId) return;
       if (edit.colKey === 'etc') {
-        const raw = edit.value.trim();
-        if (raw === '' && !row.hasEtc) continue;
-        const cents = raw === '' ? undefined : parseMoney(raw);
-        if (cents !== undefined && cents === Number(row.etcCents)) continue;
+        if (!etcValues.has(index)) return;
+        const cents = etcValues.get(index) ?? undefined;
+        if (cents !== undefined && cents === Number(row.etcCents)) return;
         byId.set(row.lineId, { ...byId.get(row.lineId), etcCents: cents });
       } else if (edit.colKey === 'reason') {
         const reason = edit.value.trim();
-        if (reason === row.reason) continue;
+        if (reason === row.reason) return;
         byId.set(row.lineId, { ...byId.get(row.lineId), etcReason: reason || undefined });
       }
-    }
+    });
     if (byId.size > 0) {
       onLineUpdates([...byId.entries()].map(([id, updates]) => ({ id, updates })));
     }
@@ -188,6 +218,7 @@ export function CostReportGrid({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col" data-cost-report>
+      <BudgetErrorBanner message={moneyError} onDismiss={() => setMoneyError(null)} />
       <InlineGlideTable
         columns={COLUMNS}
         rows={rows}

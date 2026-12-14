@@ -1,6 +1,6 @@
 import type { Expense, ExpenseMethod, ExpenseStatus, Project } from '../../types';
 import { makeExpense, EXPENSE_METHODS, EXPENSE_STATUSES } from './model';
-import { parseMoney } from './format';
+import { isMoneyParseError, parseMoneyInput } from './format';
 import { downloadFile } from './export';
 
 /**
@@ -124,28 +124,44 @@ function normalizeStatus(raw: string): ExpenseStatus | undefined {
   return EXPENSE_STATUSES.find(s => s === value);
 }
 
+export interface ExpenseCsvRowError {
+  /** 1-based CSV row/line number (header = row 1, first data row = 2). */
+  line: number;
+  column: 'amount';
+  value: string;
+  message: string;
+}
+
 export interface ExpenseCsvImportResult {
+  /** Valid parsed expenses; empty whenever `errors` is non-empty — nothing is
+   *  committed when any row has a bad amount. */
   expenses: Expense[];
   /** Rows that carried no description/amount — skipped, never silently zeroed. */
   skipped: number;
+  /** Bad amount cells identified before import (roadmap 396). */
+  errors: ExpenseCsvRowError[];
 }
 
 /**
  * Parse an expense CSV exported from (or compatible with) this app. Header
  * names are case-insensitive aliases; missing columns are blank. Account and
  * PO columns match by number or name/number-prefixed label; unmatched values
- * stay Unallocated (no auto-created chart entries).
+ * stay Unallocated (no auto-created chart entries). Amounts go through the
+ * validated money parser; any missing/invalid amount reports its row and
+ * rejects the whole import instead of silently writing 0 or a wrong amount.
  */
 export function parseExpensesCsv(text: string, project: Project): ExpenseCsvImportResult {
   const lines = parseCsvLines(text);
-  if (lines.length < 2) return { expenses: [], skipped: 0 };
+  if (lines.length < 2) return { expenses: [], skipped: 0, errors: [] };
   const keys = lines[0].map(headerKey);
   const accounts = project.budget?.accounts || [];
   const purchaseOrders = project.purchaseOrders || [];
   const expenses: Expense[] = [];
+  const errors: ExpenseCsvRowError[] = [];
   let skipped = 0;
 
-  for (const row of lines.slice(1)) {
+  for (const [rowIndex, row] of lines.slice(1).entries()) {
+    const line = rowIndex + 2;
     const cell = (key: string): string => {
       const index = keys.indexOf(key);
       return index >= 0 ? (row[index] || '').trim() : '';
@@ -154,6 +170,22 @@ export function parseExpensesCsv(text: string, project: Project): ExpenseCsvImpo
     const amountText = cell('amount');
     if (!description && !amountText) { skipped++; continue; }
     if (!description) { skipped++; continue; }
+
+    let amountCents = 0;
+    if (amountText === '') {
+      errors.push({ line, column: 'amount', value: amountText, message: 'Amount is required — enter 0 for zero.' });
+      continue;
+    }
+    const parsedAmount = parseMoneyInput(amountText);
+    if (isMoneyParseError(parsedAmount)) {
+      errors.push({ line, column: 'amount', value: amountText, message: parsedAmount.error });
+      continue;
+    }
+    if (parsedAmount.blank) {
+      errors.push({ line, column: 'amount', value: amountText, message: 'Amount is required — enter 0 for zero.' });
+      continue;
+    }
+    amountCents = parsedAmount.cents;
 
     const accountText = cell('account');
     const account = accountText
@@ -175,7 +207,7 @@ export function parseExpensesCsv(text: string, project: Project): ExpenseCsvImpo
       vendor: cell('vendor') || undefined,
       method: normalizeMethod(cell('method')) ?? 'card',
       status: normalizeStatus(cell('status')) ?? 'actual',
-      amountCents: parseMoney(amountText),
+      amountCents,
       currency: cell('currency') || undefined,
       poId: po?.id,
       dayNumber,
@@ -184,5 +216,6 @@ export function parseExpensesCsv(text: string, project: Project): ExpenseCsvImpo
       receiptUrl: receiptUrl && /^https?:\/\//i.test(receiptUrl) ? receiptUrl : undefined,
     }));
   }
-  return { expenses, skipped };
+  if (errors.length > 0) return { expenses: [], skipped, errors };
+  return { expenses, skipped, errors };
 }
