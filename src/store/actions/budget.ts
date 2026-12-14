@@ -34,7 +34,18 @@ function activeVersion(budget: Budget): BudgetVersion | undefined {
   return budget.versions.find(v => v.id === budget.activeVersionId) || budget.versions[0];
 }
 
+/** A locked active version is frozen: content mutations are refused at the
+ *  reducer as defense-in-depth (the UI/stores hide those surfaces too). Lock
+ *  management (lock/unlock, switch, rename, duplicate, delete, restore) stays
+ *  allowed so the version can still be managed. */
+export function isActiveBudgetVersionLocked(state: State): boolean {
+  const budget = state.present.budget;
+  if (!budget) return false;
+  return !!activeVersion(budget)?.locked;
+}
+
 function withActiveVersion(state: State, applyChange: ApplyChange, fn: (v: BudgetVersion) => BudgetVersion): State {
+  if (isActiveBudgetVersionLocked(state)) return state;
   return withBudget(state, applyChange, b => {
     const active = activeVersion(b);
     if (!active) return b;
@@ -53,6 +64,7 @@ function updateActiveLines(state: State, applyChange: ApplyChange, fn: (lines: B
 
 export function caseAddBudgetCategory(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'ADD_BUDGET_CATEGORY') return state;
+  if (isActiveBudgetVersionLocked(state)) return state;
   return withBudget(state, applyChange, b => {
     const category: BudgetCategory = {
       ...action.payload,
@@ -65,6 +77,7 @@ export function caseAddBudgetCategory(state: State, action: Action, applyChange:
 
 export function caseUpdateBudgetCategory(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'UPDATE_BUDGET_CATEGORY') return state;
+  if (isActiveBudgetVersionLocked(state)) return state;
   const { id, updates } = action.payload;
   return withBudget(state, applyChange, b => ({
     ...b,
@@ -74,6 +87,7 @@ export function caseUpdateBudgetCategory(state: State, action: Action, applyChan
 
 export function caseDeleteBudgetCategory(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'DELETE_BUDGET_CATEGORY') return state;
+  if (isActiveBudgetVersionLocked(state)) return state;
   const id = action.payload;
   return withBudget(state, applyChange, b => {
     const accountIds = new Set(b.accounts.filter(a => a.categoryId === id).map(a => a.id));
@@ -91,6 +105,7 @@ export function caseDeleteBudgetCategory(state: State, action: Action, applyChan
 
 export function caseAddBudgetAccount(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'ADD_BUDGET_ACCOUNT') return state;
+  if (isActiveBudgetVersionLocked(state)) return state;
   return withBudget(state, applyChange, b => {
     const siblings = b.accounts.filter(a => a.categoryId === action.payload.categoryId);
     const account: BudgetAccount = {
@@ -104,6 +119,7 @@ export function caseAddBudgetAccount(state: State, action: Action, applyChange: 
 
 export function caseUpdateBudgetAccount(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'UPDATE_BUDGET_ACCOUNT') return state;
+  if (isActiveBudgetVersionLocked(state)) return state;
   const { id, updates } = action.payload;
   return withBudget(state, applyChange, b => ({
     ...b,
@@ -115,6 +131,7 @@ export function caseUpdateBudgetAccount(state: State, action: Action, applyChang
  *  deletes them explicitly — lines are never left orphaned. */
 export function caseDeleteBudgetAccount(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'DELETE_BUDGET_ACCOUNT') return state;
+  if (isActiveBudgetVersionLocked(state)) return state;
   const { id, reassignToId } = action.payload;
   return withBudget(state, applyChange, b => {
     const target = reassignToId && reassignToId !== id && b.accounts.some(a => a.id === reassignToId)
@@ -202,6 +219,7 @@ export function caseUnpinBudgetLine(state: State, action: Action, applyChange: A
 
 export function caseSetBudgetLibrary(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'SET_BUDGET_LIBRARY') return state;
+  if (isActiveBudgetVersionLocked(state)) return state;
   const payload = action.payload;
   return withBudget(state, applyChange, b => {
     switch (payload.key) {
@@ -219,12 +237,14 @@ export function caseSetBudgetLibrary(state: State, action: Action, applyChange: 
 
 export function caseUpdateBudgetSettings(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'UPDATE_BUDGET_SETTINGS') return state;
+  if (isActiveBudgetVersionLocked(state)) return state;
   const updates: Partial<BudgetSettings> = action.payload;
   return withBudget(state, applyChange, b => ({ ...b, settings: { ...b.settings, ...updates } }));
 }
 
 export function caseApplyBudgetTemplate(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'APPLY_BUDGET_TEMPLATE') return state;
+  if (isActiveBudgetVersionLocked(state)) return state;
   // A template generates ids — the ACTOR builds it once and ships the whole
   // budget. Rebuilding it from `key` on every room client would give each
   // peer different category/account/line ids (edits then target nothing).
@@ -236,6 +256,7 @@ export function caseApplyBudgetTemplate(state: State, action: Action, applyChang
 
 export function caseImportBudget(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'IMPORT_BUDGET') return state;
+  if (isActiveBudgetVersionLocked(state)) return state;
   const budget = action.payload.budget;
   if (!budget || !Array.isArray(budget.versions) || budget.versions.length === 0) return state;
   return applyChange({ ...state.present, budget });
