@@ -2,6 +2,27 @@
 
 What's new in Lemon Schedule — one section per day, newest first: **Features**, **Bug fixes** and **Changes**, in plain language.
 
+## 2026-12-14 — Help menus, safer saves and pages
+
+**Features**
+- **Help** — the **?** button in the Schedule, Calendar and Budget toolbars now opens that tab's own **Help & Shortcuts** window, organised into short section tabs and cards with only the useful shortcuts. A **Dictionary** tab explains terms like boneyard, day break, fringe, ETC and EFC in plain language.
+- **Schedule** — move ribbons without dragging: **Option + ↑/↓** reorders them and crosses into the next or previous day, **Option + ←/→** sends them to or from the Boneyard, and a selected day break moves the same way. The stripboard and Boneyard also each remember where you left off.
+- **Calendar** — full keyboard control: arrow keys move between days, ribbons, day headers and the Boneyard, Option + arrows move ribbons or a whole day, Enter opens a day's events, and Tab switches between the calendar and the Boneyard.
+- **Reports Designer** — block settings are easier to find: content comes first, then appearance, then block title; table settings start with source, layout and filters. Source and attribute pickers now search as you type, and the floating inspector gets direct move, duplicate and delete buttons.
+- **Reports** — long reports now flow cleanly across pages: oversized text and table rows split by height with their headers repeated, embedded images finish loading before pages are measured, and day-break headers and footers stay with the content they belong to.
+- **Reports** — each repeated section keeps its own day selection when printing, and PDF export runs one job at a time with clear messages when it times out or a page cannot be produced, keeping your draft.
+- **Sharing** — if a collaborator saved a newer version of a shared project, your copy is no longer overwritten. A banner lets you export your copy, export their copy, refresh, or load the latest version to continue.
+
+**Bug fixes**
+- **Projects** — edits waiting to be saved are kept when you reload, switch projects, or closing fails, with retry and export options if saving keeps failing.
+- **Schedule** — shortcuts no longer fire while you are typing in a field, the collapsed Boneyard behaves correctly, and the caret stays in the duration field.
+- **Calendar** — dragging a day header works again, and day headers, the red violation flag and moving down through days work reliably.
+- **Reports** — customised location links are kept when older projects are opened.
+
+**Changes**
+- Dialogs and pickers are friendlier to keyboards and screen readers: Close buttons are larger and named, focus returns to where you opened a dialog, collapsed pickers let Tab move on, and radio choices and date-picker days are announced. Ribbon fields and grids now expose their names to screen readers too.
+- **Sharing** — saves waiting in the queue are no longer lost when an earlier save finishes late.
+
 ## 2026-12-03 — Page setup and a one-tap PDF
 
 **Features**

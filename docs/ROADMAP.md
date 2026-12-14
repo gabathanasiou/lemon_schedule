@@ -1662,6 +1662,38 @@ and request a specific example before changing behaviour.
 
 **Relations:** `relates to` 400, 401 and 387.
 
+## 415. Global Help search — macOS-style help search in the header (`[ ]`, P2)
+
+**Request (user 2026-12-14):** a macOS Help-style field in the top header — a button
+that morphs into a text box; typing (e.g. "schedule" while in Schedule) finds every
+matching help and dictionary entry for that context. When the header is too narrow,
+the entry moves into File → Help.
+
+**Approach:**
+- **One index, no duplicate copy:** make `help/*Help.tsx` cards/rows and
+  `help/dictionaryData.ts` structured data (row `{ keys, action }`, card title,
+  owning modal + section tab) rendered by the same `HelpCard`/`HelpRow`; feed a pure
+  `src/lib/helpSearch.ts` (`buildHelpIndex`, `searchHelp`) matching keys/action/card/
+  term (prefix + substring ranking, current tab grouped first); unit tests.
+- **Header control:** reuse the kit `SearchMenu` / `MorphActionField` recipe (no new
+  primitive) for a `Help` trigger next to File that morphs into the search field and a
+  results panel grouped Help modal → section tab → card (↑/↓, Enter, Esc; combobox/
+  listbox semantics, visible focus, result count). Picking an entry opens that tab's
+  help modal on the owning section tab and scrolls/highlights the card or row.
+- **Responsive fallback:** measure available header space (chrome spacing, tab-dock
+  measurement rules); when tight hide the inline field and add "Search Help…" to the
+  File → Help submenu (alongside What's New) opening the same search. Phone/coarse
+  always uses the menu path.
+
+**Verify:** unit `helpSearch.test.ts` (ranking, dictionary + help results, current-tab
+weighting); e2e header search opens the right help tab/card and the File → Help
+fallback; manual desktop morph + narrow-viewport fallback + iPad keyboard; docs
+`docs/HELP-MODALS.md` search-index section; `npm run lint`; version bump on ship.
+
+**Relations:** builds on 394/395 (per-tab Help & Shortcuts modals + Dictionary);
+extends 260/262 (File → Help); reuses 172/319 (`SearchMenu` / `MorphActionField`) and
+header chrome from 258.
+
 ## 361. Overtime — the Crew card's second lens, computed not posted (`[ ]`)
 
 **Asked 2026-11-05 (user):** the 358 standalone Day Manager **Overtime** card is wrong. OT must integrate into the existing **Crew** card as a **toggle between Timings and OT** — for crew **and** cast — with **no new card, section, modal or tab**. The department/crew organisation per day is already right and stays the one grouping. **Simplicity wins over accounting ceremony:** OT is computed, never posted as expenses.
