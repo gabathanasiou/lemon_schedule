@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useMemo } from 'react';
 import type { DragStartEvent, DragOverEvent, DragEndEvent } from '@dnd-kit/core';
 import { ScheduleRow, ScheduleVersion, NonShootDate, DayMeta } from '../../types';
 import { isAddModeActive } from '../../lib/useMarquee';
-import { DayDropState, DayBlock, buildDayBlocks, rebuildRowsFromBlocks } from './calendarUtils';
-import { applyNonShootDateMapping } from '../../lib/events';
+import { DayDropState } from './calendarUtils';
+import { moveProductionDay } from '../../lib/calendarDayMove';
 import { usePresenceActions } from '../../lib/supabase/presenceContext';
 import { usePopoutWindow } from '../../lib/popoutTarget';
 import { dayDragItemId, type PresenceHeldItem } from '../../lib/supabase/presence';
@@ -177,117 +177,33 @@ export function useCalendarDrag(config: UseCalendarDragConfig) {
       const sourceIdx = activeData.sectionIndex as number;
       if (sourceIdx < 0 || sourceIdx >= sections.length) return;
 
-      const allRows = activeVersion.rows.map(r => ({ ...r }));
-      const boneyard = allRows.filter(r => r.containerId == null);
-      const scheduled = allRows.filter(r => r.containerId != null).sort((a, b) => a.order - b.order);
-      const { blocks, tail } = buildDayBlocks(scheduled);
-
       // The drop target is the pointer-tracked drop zone (the highlighted
       // cell the user sees) — dnd-kit's `over` lands on whatever nested
       // droppable (a scene card) sits under the pointer and is unreliable.
       const drop = dayDropState;
       if (!drop || drop.sectionIndex == null) return;
       const targetIdx = drop.sectionIndex;
+      const mode = drop.zone === 'swap'
+        ? 'swap'
+        : (drop.side === 'after' ? 'insert-after' : 'insert-before');
+      const result = moveProductionDay({
+        rows: activeVersion.rows,
+        sections,
+        sectionDateMap,
+        nonShootDates,
+        sourceIndex: sourceIdx,
+        targetIndex: targetIdx,
+        mode,
+      });
+      if (!result) return;
 
-      const applyRowsAndStatus = (nextBlocks: DayBlock[], nextTail: ScheduleRow[], mapping: Map<string, string>) => {
-        const updates: { type: string; payload: any }[] = [];
-        updates.push({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: rebuildRowsFromBlocks(nextBlocks, nextTail, boneyard) } });
-        const nextNonShoot = applyNonShootDateMapping(nonShootDates, mapping);
-        if (activeCalendarVersionId && JSON.stringify(nextNonShoot) !== JSON.stringify(nonShootDates)) {
-          updates.push({ type: 'UPDATE_CALENDAR_VERSION', payload: { id: activeCalendarVersionId, nonShootDates: nextNonShoot } });
-        }
-        dispatch({ type: 'BATCH_START' });
-        for (const u of updates) dispatch(u);
-        dispatch({ type: 'BATCH_COMMIT' });
-      };
-
-      if (drop.zone === 'insert') {
-        let insertT = drop.side === 'after' ? targetIdx + 1 : targetIdx;
-        insertT = Math.max(1, Math.min(blocks.length, insertT));
-        if (sourceIdx === insertT || sourceIdx + 1 === insertT) return;
-
-        // Snapshot each production day's call time + day properties (the
-        // governing daybreak above it) so they travel with the day as it moves.
-        const callTimeOfDay = new Map<number, string>();
-        const metaOfDay = new Map<number, DayMeta | undefined>();
-        for (let i = 1; i < blocks.length; i++) {
-          callTimeOfDay.set(i, blocks[i - 1].daybreakRow?.daybreakCallTime || '08:00');
-          metaOfDay.set(i, blocks[i - 1].daybreakRow?.daybreakMeta);
-        }
-
-        const moved = blocks.splice(sourceIdx, 1)[0];
-        const targetIndex = insertT > sourceIdx ? insertT - 1 : insertT;
-        blocks.splice(targetIndex, 0, moved);
-
-        // Rotate call times + day meta so every day keeps its own as it shifts
-        for (let i = 1; i < blocks.length; i++) {
-          const gov = blocks[i - 1].daybreakRow;
-          if (gov) {
-            gov.daybreakCallTime = callTimeOfDay.get(blocks[i].origIdx) || '08:00';
-            const meta = metaOfDay.get(blocks[i].origIdx);
-            if (meta) gov.daybreakMeta = meta;
-            else delete gov.daybreakMeta;
-          }
-        }
-
-        // The same rotation applies to each day's status/cards: a date-to-date
-        // mapping built from where every block's original date landed.
-        const lo = Math.min(sourceIdx, targetIndex);
-        const hi = Math.max(sourceIdx, targetIndex);
-        const mapping = new Map<string, string>();
-        for (let p = lo; p <= hi; p++) {
-          const before = sectionDateMap.get(p);
-          const after = sectionDateMap.get(blocks[p].origIdx);
-          if (before && after) mapping.set(before, after);
-        }
-
-        applyRowsAndStatus(blocks, tail, mapping);
-        flashDays([[targetIndex, 'a']]);
-        return;
+      dispatch({ type: 'BATCH_START' });
+      dispatch({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: result.rows } });
+      if (activeCalendarVersionId && JSON.stringify(result.nonShootDates) !== JSON.stringify(nonShootDates)) {
+        dispatch({ type: 'UPDATE_CALENDAR_VERSION', payload: { id: activeCalendarVersionId, nonShootDates: result.nonShootDates } });
       }
-
-      // Swap: drop on the center of a day cell
-      if (sourceIdx === targetIdx) return;
-      if (targetIdx < 0 || targetIdx >= sections.length) return;
-
-      const sourceBlock = blocks[sourceIdx];
-      const targetBlock = blocks[targetIdx];
-      if (!sourceBlock || !targetBlock) return;
-
-      const swapContent = [...targetBlock.content];
-      targetBlock.content = [...sourceBlock.content];
-      sourceBlock.content = swapContent;
-
-      // Exchange the days' call times AND day properties. Index 0 is the
-      // pinned section (never a production day) so a swap touching it leaves
-      // the pinned daybreak's meta in place — same edge case as call times.
-      if (sourceIdx > 0 && targetIdx > 0) {
-        const srcAbove = blocks[sourceIdx - 1].daybreakRow;
-        const tgtAbove = blocks[targetIdx - 1].daybreakRow;
-        if (srcAbove && tgtAbove) {
-          const a = srcAbove.daybreakCallTime;
-          const b = tgtAbove.daybreakCallTime;
-          srcAbove.daybreakCallTime = b;
-          tgtAbove.daybreakCallTime = a;
-
-          const srcMeta = srcAbove.daybreakMeta;
-          const tgtMeta = tgtAbove.daybreakMeta;
-          if (tgtMeta) srcAbove.daybreakMeta = tgtMeta;
-          else delete srcAbove.daybreakMeta;
-          if (srcMeta) tgtAbove.daybreakMeta = srcMeta;
-          else delete tgtAbove.daybreakMeta;
-        }
-      }
-
-      const sourceDate = sectionDateMap.get(sourceIdx);
-      const targetDate = sectionDateMap.get(targetIdx);
-      const mapping = new Map<string, string>();
-      if (sourceDate && targetDate) {
-        mapping.set(sourceDate, targetDate);
-        mapping.set(targetDate, sourceDate);
-      }
-      applyRowsAndStatus(blocks, tail, mapping);
-      flashDays([[sourceIdx, 'a'], [targetIdx, 'b']]);
+      dispatch({ type: 'BATCH_COMMIT' });
+      flashDays(mode === 'swap' ? [[sourceIdx, 'a'], [targetIdx, 'b']] : [[result.targetIndex, 'a']]);
       return;
     }
 

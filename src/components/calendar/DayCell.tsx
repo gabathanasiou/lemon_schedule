@@ -3,7 +3,8 @@ import { useDroppable, useDraggable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useProject } from '../../store';
 import { ScheduleRow, Scene, RuleViolation, SceneColorPalette, NonShootDate } from '../../types';
-import { getDayHeaderColors } from '../../lib/ribbonUtils';
+import { getDayHeaderColors, getSelectedStripColors } from '../../lib/ribbonUtils';
+import { ensureReadableText } from '../../lib/contrast';
 import { ViolationTooltip } from '../ViolationTooltip';
 import { getTravelHoldGroups, isAllKeys, resolveElementName } from '../../lib/nonShootHelpers';
 import { getLabel, DEFAULT_CATEGORY_LABELS } from '../../lib/categories';
@@ -28,6 +29,8 @@ export const DayCell: React.FC<{
   sectionIndex?: number;
   sectionLabel?: string;
   selectedIds?: Set<string>;
+  /** Keyboard day-header selection: non-geometric outline (no layout change). */
+  isHeaderSelected?: boolean;
   activeDragIds?: Set<string>;
   onRowClick?: (id: string, e: React.MouseEvent) => void;
   insertBeforeId?: string | null;
@@ -45,7 +48,7 @@ export const DayCell: React.FC<{
   /** Live peer-held items (roadmap 235): item id → holder; the day header's
    *  claim marker (`dayDragItemId`) locks a whole-day drag. */
   heldBy?: Map<string, PresenceHeldItem>;
-}> = ({ dateKey, date, isToday, rows, scenes, displayField, violations, sceneViolationMap, onContextMenu, nonShootStatus, dayTypeVisual, travelHoldEntry, onEditTravelHold, sectionIndex, sectionLabel, selectedIds, activeDragIds, onRowClick, insertBeforeId, activeDragRow, activeDragRows = [], activeRowId, onRowDoubleClick, onRowContextMenu, onBodyContextMenu, bodyTargetRowId, palette, activeDragDay, dropState, flashColor, heldBy }) => {
+}> = ({ dateKey, date, isToday, rows, scenes, displayField, violations, sceneViolationMap, onContextMenu, nonShootStatus, dayTypeVisual, travelHoldEntry, onEditTravelHold, sectionIndex, sectionLabel, selectedIds, isHeaderSelected, activeDragIds, onRowClick, insertBeforeId, activeDragRow, activeDragRows = [], activeRowId, onRowDoubleClick, onRowContextMenu, onBodyContextMenu, bodyTargetRowId, palette, activeDragDay, dropState, flashColor, heldBy }) => {
   const { locked, state } = useProject();
   const project = state.present;
   const { setNodeRef, isOver } = useDroppable({
@@ -94,6 +97,10 @@ export const DayCell: React.FC<{
     : '';
   const statusBgStyle = visual?.color ? { background: `${visual.color}1A` } : undefined;
   const hdr = getDayHeaderColors(palette);
+  const sel = getSelectedStripColors(palette);
+  const selectedHeaderStyle = isHeaderSelected
+    ? { background: sel.background, color: ensureReadableText(sel.background, sel.color) }
+    : undefined;
   const statusHeaderStyle = visual?.color ? { background: visual.color, color: dayTypeTextColor(visual.color) } : undefined;
   const headerColor = statusHeaderStyle ? ''
     : nonShootStatus === 'hold' ? 'bg-red-600 text-white'
@@ -101,7 +108,7 @@ export const DayCell: React.FC<{
     : nonShootStatus === 'holiday' ? 'bg-[var(--ui-border-strong)] text-[color:var(--ui-text-strong)]'
     : sectionLabel ? ''
     : 'bg-[var(--ui-card-count-bg)] text-[color:var(--ui-text)]';
-  const headerStyle = statusHeaderStyle || (sectionLabel && !nonShootStatus ? { background: hdr.background, color: hdr.color } : undefined);
+  const headerStyle = selectedHeaderStyle || statusHeaderStyle || (sectionLabel && !nonShootStatus ? { background: hdr.background, color: hdr.color } : undefined);
 
   const headerLabel = visual ? visual.label.toUpperCase() : sectionLabel || '';
 
@@ -144,6 +151,8 @@ export const DayCell: React.FC<{
             ...headerStyle,
           }}
           data-day-header
+          data-day-header-selected={isHeaderSelected ? 'true' : undefined}
+          data-section-index={sectionIndex ?? undefined}
           data-held-by={dayHeld ? dayHeld.userId : undefined}
           title={dayHeld ? `${dayHeld.name} is moving this day` : undefined}
           className={`relative flex items-center justify-between mx-0.5 my-0.5 px-1.5 py-1 select-none min-h-[34px] ${headerColor} ${isToday ? 'ring-2 ring-blue-400' : ''}`}

@@ -176,7 +176,7 @@ export function useMarquee(
       const targetAttr = targetSelector.replace(/^\[|\]$/g, '');
 
       if (isTouchLike(e.pointerType) && !_addMode && getMarqueeMode() === 'off') {
-        if (target.closest('button, input, select, textarea, [role="button"]')) return;
+        if (target.closest('button, input, select, textarea, [role="button"], [data-day-header]')) return;
         return;
       }
 
@@ -188,7 +188,7 @@ export function useMarquee(
           const id = onTarget.getAttribute(targetAttr) || '';
           if (!id.startsWith('empty-')) return;
         }
-        if (target.closest('button, input, select, textarea, [role="button"]')) return;
+        if (target.closest('button, input, select, textarea, [role="button"], [data-day-header]')) return;
         e.stopPropagation();
       }
 

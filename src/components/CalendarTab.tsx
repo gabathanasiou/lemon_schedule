@@ -30,8 +30,28 @@ import { itemsByAttribute } from '../lib/itemSelection';
 import LiveStatus from './LiveStatus';
 import { announce } from '../lib/a11yAnnounce';
 import { rowLabel } from '../lib/a11yLabels';
-import { moveRowsToAdjacentDay } from '../lib/rowDayMove';
-import type { CalendarNavWeek } from '../lib/calendarSelectionNav';
+import {
+  DAY_HEADER_SELECTION_PREFIX,
+  dayHeaderSelectionId,
+  findCalendarLocationByDateKey,
+  findCalendarLocationBySection,
+  findHorizontalCalendarTarget,
+  findVerticalCalendarTarget,
+  parseDayHeaderSelectionId,
+  productionCalendarLocations,
+  resolveCalendarSelectionRegion,
+  type CalendarNavWeek,
+  type CalendarPaneMemory,
+} from '../lib/calendarSelectionNav';
+import type { CalendarArrowKey } from './calendar/useCalendarKeyboard';
+import {
+  moveRowBlockToBoneyard,
+  moveRowBlockToSection,
+  orderMovableSelection,
+  reorderRowBlock,
+  rowMoveAnnouncement,
+} from '../lib/spatialRowMove';
+import { moveProductionDay } from '../lib/calendarDayMove';
 import { dayDragItemId, parseDayDragItemId } from '../lib/supabase/presence';
 import { getLabel, ELEMENT_CATEGORIES, CAT_ICONS, getCustomIcon } from '../lib/categories';
 import DropdownMenu from './DropdownMenu';
@@ -39,7 +59,7 @@ import DropdownItem from './DropdownItem';
 import DropdownDivider from './DropdownDivider';
 import { compareByCustomOrder, getLockedTiebreakerResult } from './SortDropdown';
 import { CustomOrderSortModal, useCustomOrderSort } from './CustomOrderSortModal';
-import { useDaybreakSections } from '../lib/useDaybreakSections';
+import { useDaybreakSections, type SectionInfo } from '../lib/useDaybreakSections';
 import PageToolbar from './PageToolbar';
 import BannerColorModal from './schedule/BannerColorModal';
 import { DayCell, FillerCell } from './calendar/DayCell';
@@ -228,6 +248,7 @@ export const CalendarTab: React.FC<{
   selectedRowIdsRef.current = selectedRowIds;
   const lastClickedIdRef = useRef(lastClickedId);
   lastClickedIdRef.current = lastClickedId;
+  const calendarPaneMemoryRef = useRef<CalendarPaneMemory>({ scheduled: null, boneyard: null });
   const boneyardFlatRef = useRef<string[]>([]);
 
   const collisionDetection = useCallback<CollisionDetection>((args) => {
@@ -392,7 +413,7 @@ export const CalendarTab: React.FC<{
 
   const sectionDateMap = hookSectionDateMap;
   const chronoDayMap = productionChronoDayMap;
-  const sections = productionDays;
+  const sections: SectionInfo[] = productionDays as SectionInfo[];
   const calendarSections = productionSections;
 
   const availableFields = useMemo(() => {
@@ -436,9 +457,18 @@ export const CalendarTab: React.FC<{
   const [colorPicker, setColorPicker] = useState<{ rowId: string; bg: string; text: string; noteText: string; originalBg: string; originalText: string; originalNoteText: string } | null>(null);
 
   const scrollToRow = useCallback((rowId: string) => {
+    if (rowId.startsWith(DAY_HEADER_SELECTION_PREFIX)) {
+      const sectionIndex = parseDayHeaderSelectionId(rowId);
+      const dateKey = sectionIndex != null ? sectionDateMap.get(sectionIndex) : undefined;
+      const header = dateKey
+        ? document.querySelector(`[data-cal-grid] [data-date-key="${dateKey}"] [data-day-header]`)
+        : null;
+      header?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     const el = document.querySelector(`[data-row-id="${rowId}"]`);
     el?.scrollIntoView({ block: 'nearest' });
-  }, []);
+  }, [sectionDateMap]);
 
   const {
     contextMenu,
@@ -838,34 +868,6 @@ export const CalendarTab: React.FC<{
     }
   }, [calendarMonths]);
 
-  const moveSelectedByDay = useCallback((direction: -1 | 1) => {
-    if (!activeVersion || selectedRowIdsRef.current.size === 0 || locked) return;
-    const selectedIds = [...selectedRowIdsRef.current].filter(id => activeVersion.rows.some(r => r.id === id));
-    if (selectedIds.length === 0) return;
-    const primary = lastClickedIdRef.current && selectedIds.includes(lastClickedIdRef.current)
-      ? lastClickedIdRef.current
-      : selectedIds[selectedIds.length - 1];
-    const orderedIds = [primary, ...selectedIds.filter(id => id !== primary)];
-    const blockedIds = new Set(heldBy ? [...heldBy.keys()] : []);
-    const result = moveRowsToAdjacentDay(activeVersion.rows, orderedIds, direction, sections, blockedIds);
-    if (!result) {
-      const primaryRow = activeVersion.rows.find(r => r.id === primary);
-      if (primaryRow) announce(`${rowLabel(primaryRow, project.scenes)} cannot move further in that direction.`, currentDocument);
-      return;
-    }
-    dispatch({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: result.rows } });
-    setSelectedRowIds(new Set(result.movedIds));
-    setLastClickedId(result.movedIds[0]);
-    scrollToRow(result.movedIds[0]);
-    if (result.movedIds.length === 1) {
-      const row = activeVersion.rows.find(r => r.id === result.movedIds[0]);
-      const label = row ? rowLabel(row, project.scenes) : 'Ribbon';
-      announce(`Moved ${label} to ${result.targetLabel}.`, currentDocument);
-    } else {
-      announce(`Moved ${result.movedIds.length} ribbons to ${result.targetLabel}.`, currentDocument);
-    }
-  }, [activeVersion, selectedRowIdsRef, locked, lastClickedIdRef, heldBy, sections, currentDocument, project.scenes, dispatch, scrollToRow]);
-
   const calendarNavWeeks = useMemo<CalendarNavWeek[]>(() => {
     const weeks: CalendarNavWeek[] = [];
     for (let mi = 0; mi < calendarMonths.length; mi++) {
@@ -878,14 +880,202 @@ export const CalendarTab: React.FC<{
         const week: CalendarNavWeek = slots.slice(i, i + 7).map(slot => {
           if (slot.filler) return null;
           const cell = slot as Extract<MonthSlot, { filler: false }>;
-          return { dateKey: cell.dateKey, rowIds: (rowsByDate.get(cell.dateKey) || []).map(r => r.id) };
+          return {
+            dateKey: cell.dateKey,
+            rowIds: (rowsByDate.get(cell.dateKey) || []).map(r => r.id),
+            sectionIndex: dateSectionMap.get(cell.dateKey) ?? null,
+          };
         });
         while (week.length < 7) week.push(null);
         weeks.push(week);
       }
     }
     return weeks;
-  }, [calendarMonths, startDate, lastProductionDate, rowsByDate]);
+  }, [calendarMonths, startDate, lastProductionDate, rowsByDate, dateSectionMap]);
+
+  const moveSelectedByArrow = useCallback((key: CalendarArrowKey) => {
+    if (!activeVersion || locked) return;
+    const selected = Array.from(selectedRowIdsRef.current);
+    if (selected.length === 0) return;
+    const blockedIds = new Set(heldBy ? [...heldBy.keys()] : []);
+    const activeRows = activeVersion.rows;
+    const boneyardIds = boneyardFlatRef.current;
+    const anchorCandidate = lastClickedIdRef.current && selected.includes(lastClickedIdRef.current)
+      ? lastClickedIdRef.current
+      : selected[0];
+
+    const commitRowMove = (
+      nextRows: ScheduleRow[],
+      movedIds: string[],
+      target: Parameters<typeof rowMoveAnnouncement>[0]['target'],
+    ) => {
+      if (movedIds.length === 0) return;
+      const anchor = anchorCandidate && movedIds.includes(anchorCandidate) ? anchorCandidate : movedIds[0];
+      dispatch({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: nextRows } });
+      setSelectedRowIds(new Set(movedIds));
+      setLastClickedId(anchor);
+      scrollToRow(anchor);
+      announce(rowMoveAnnouncement({ rows: activeRows, scenes: project.scenes, movedIds, target }), currentDocument);
+    };
+
+    // ----- Day header selected -----
+    const headerSection = selected.map(parseDayHeaderSelectionId).find(n => n != null) ?? null;
+    if (headerSection != null) {
+      const section = sections.find(s => s.index === headerSection);
+      if (!section || section.isPinned) return;
+      const dayHeld = heldBy?.get(dayDragItemId(headerSection))
+        || section.rows.some(r => heldBy?.has(r.id));
+      if (dayHeld) return;
+      const prodSections = sections.filter(s => !s.isPinned).sort((a, b) => a.index - b.index);
+      const pos = prodSections.findIndex(s => s.index === headerSection);
+      if (pos === -1) return;
+      let mode: 'swap' | 'insert-before' | 'insert-after';
+      let targetIndex: number;
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        const neighbor = prodSections[pos + (key === 'ArrowRight' ? 1 : -1)];
+        if (!neighbor) return;
+        mode = key === 'ArrowLeft' ? 'insert-before' : 'insert-after';
+        targetIndex = neighbor.index;
+      } else {
+        const loc = findCalendarLocationBySection(calendarNavWeeks, headerSection);
+        if (!loc) return;
+        const vertical = findVerticalCalendarTarget(calendarNavWeeks, loc, key === 'ArrowDown' ? 1 : -1, 'production');
+        if (!vertical || vertical.cell.sectionIndex == null) return;
+        mode = 'swap';
+        targetIndex = vertical.cell.sectionIndex;
+      }
+      const result = moveProductionDay({
+        rows: activeRows,
+        sections,
+        sectionDateMap,
+        nonShootDates,
+        sourceIndex: headerSection,
+        targetIndex,
+        mode,
+      });
+      if (!result) return;
+      dispatch({ type: 'BATCH_START' });
+      dispatch({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: result.rows } });
+      if (activeCalendarVersion && JSON.stringify(result.nonShootDates) !== JSON.stringify(nonShootDates)) {
+        dispatch({ type: 'UPDATE_CALENDAR_VERSION', payload: { id: activeCalendarVersion.id, nonShootDates: result.nonShootDates } });
+      }
+      dispatch({ type: 'BATCH_COMMIT' });
+      flashDays(mode === 'swap' ? [[headerSection, 'a'], [targetIndex, 'b']] : [[result.targetIndex, 'a']]);
+      const nextSentinel = dayHeaderSelectionId(result.targetIndex);
+      setSelectedRowIds(new Set([nextSentinel]));
+      setLastClickedId(nextSentinel);
+      scrollToRow(nextSentinel);
+      const sourceLabel = section.label?.trim() || `Day ${section.index}`;
+      const targetSectionAfter = sections.find(s => s.index === result.targetIndex);
+      const targetLabel = targetSectionAfter?.label?.trim() || `Day ${result.targetIndex}`;
+      announce(`Moved ${sourceLabel} to ${targetLabel}.`, currentDocument);
+      return;
+    }
+
+    // ----- Row selection -----
+    const region = resolveCalendarSelectionRegion(calendarNavWeeks, boneyardIds, selected, lastClickedIdRef.current);
+    if (!region) return;
+
+    if (region.region === 'boneyard') {
+      const ordered = orderMovableSelection(activeRows, selected, boneyardIds, blockedIds);
+      if (ordered.length === 0) return;
+      if (key === 'ArrowLeft') return;
+      if (key === 'ArrowUp' || key === 'ArrowDown') {
+        const reordered = reorderRowBlock(activeRows, boneyardIds, ordered, key === 'ArrowDown' ? 1 : -1, 'boneyard', blockedIds);
+        if (!reordered) return;
+        commitRowMove(reordered.rows, reordered.movedIds, {
+          kind: 'within', label: 'Boneyard', direction: key === 'ArrowDown' ? 'down' : 'up', position: reordered.position,
+        });
+        return;
+      }
+      // Alt+Right: schedule back into the remembered/target day cell at its visual index.
+      const remembered = calendarPaneMemoryRef.current.scheduled;
+      let targetSection = null as typeof sections[number] | null;
+      if (remembered?.dateKey) {
+        const loc = findCalendarLocationByDateKey(calendarNavWeeks, remembered.dateKey);
+        const secIdx = loc?.cell.sectionIndex ?? dateSectionMap.get(remembered.dateKey) ?? null;
+        if (secIdx != null) targetSection = sections.find(s => s.index === secIdx && !s.isPinned) ?? null;
+      }
+      if (!targetSection && remembered?.dayHeaderSection != null) {
+        targetSection = sections.find(s => s.index === remembered.dayHeaderSection && !s.isPinned) ?? null;
+      }
+      if (!targetSection) {
+        const firstLoc = productionCalendarLocations(calendarNavWeeks)[0];
+        if (firstLoc?.cell.sectionIndex != null) {
+          targetSection = sections.find(s => s.index === firstLoc.cell.sectionIndex && !s.isPinned) ?? null;
+        }
+      }
+      if (!targetSection) targetSection = sections.find(s => !s.isPinned) ?? null;
+      if (!targetSection) return;
+      const insertIndex = remembered?.rowIndex != null ? remembered.rowIndex : 0;
+      const result = moveRowBlockToSection(activeRows, ordered, sections, targetSection.index, insertIndex, blockedIds);
+      if (!result) return;
+      commitRowMove(result.rows, result.movedIds, { kind: 'section', label: result.targetLabel });
+      return;
+    }
+
+    if (!region.location) return;
+    const sourceSectionIndex = region.location.cell.sectionIndex ?? dateSectionMap.get(region.location.cell.dateKey) ?? null;
+    if (sourceSectionIndex == null) return;
+    const sourceSection = sections.find(s => s.index === sourceSectionIndex);
+    if (!sourceSection || sourceSection.isPinned) return;
+    const sourceRowIds = sourceSection.rows.map(r => r.id);
+    const ordered = orderMovableSelection(activeRows, selected, sourceRowIds, blockedIds);
+    if (ordered.length === 0) return;
+    const sourceIndices = ordered.map(id => sourceRowIds.indexOf(id)).filter(i => i >= 0);
+    const sourceIndex = sourceIndices.length > 0 ? Math.min(...sourceIndices) : 0;
+    const dayLabel = sourceSection.label?.trim() || `Day ${sourceSection.index}`;
+
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const targetLoc = findHorizontalCalendarTarget(calendarNavWeeks, region.location, key === 'ArrowRight' ? 1 : -1, 'production');
+      if (targetLoc && targetLoc.cell.sectionIndex != null) {
+        const targetIdx = targetLoc.cell.sectionIndex;
+        if (targetIdx === sourceSection.index) return;
+        const result = moveRowBlockToSection(activeRows, ordered, sections, targetIdx, sourceIndex, blockedIds);
+        if (!result) return;
+        commitRowMove(result.rows, result.movedIds, { kind: 'section', label: result.targetLabel });
+        return;
+      }
+      if (key === 'ArrowLeft') {
+        const result = moveRowBlockToBoneyard(activeRows, ordered, boneyardIds, sourceIndex, blockedIds);
+        if (!result) return;
+        commitRowMove(result.rows, result.movedIds, { kind: 'boneyard', position: result.insertIndex });
+      }
+      return;
+    }
+
+    const dir: -1 | 1 = key === 'ArrowDown' ? 1 : -1;
+    const reordered = reorderRowBlock(
+      activeRows,
+      sourceRowIds,
+      ordered,
+      dir,
+      'section',
+      blockedIds,
+      sourceSection.daybreakRow?.id,
+    );
+    if (reordered) {
+      commitRowMove(reordered.rows, reordered.movedIds, {
+        kind: 'within', label: dayLabel, direction: dir > 0 ? 'down' : 'up', position: reordered.position,
+      });
+      return;
+    }
+    const vertical = findVerticalCalendarTarget(calendarNavWeeks, region.location, dir, 'production');
+    if (vertical && vertical.cell.sectionIndex != null) {
+      const targetIdx = vertical.cell.sectionIndex;
+      if (targetIdx === sourceSection.index) return;
+      const targetSection = sections.find(s => s.index === targetIdx && !s.isPinned);
+      if (!targetSection) return;
+      const insertIndex = dir > 0 ? 0 : targetSection.rows.length;
+      const result = moveRowBlockToSection(activeRows, ordered, sections, targetSection.index, insertIndex, blockedIds);
+      if (!result) return;
+      commitRowMove(result.rows, result.movedIds, { kind: 'section', label: result.targetLabel });
+      return;
+    }
+    const result = moveRowBlockToBoneyard(activeRows, ordered, boneyardIds, sourceIndex, blockedIds);
+    if (!result) return;
+    commitRowMove(result.rows, result.movedIds, { kind: 'boneyard', position: result.insertIndex });
+  }, [activeVersion, locked, selectedRowIdsRef, lastClickedIdRef, heldBy, boneyardFlatRef, calendarNavWeeks, sections, dateSectionMap, sectionDateMap, nonShootDates, activeCalendarVersion, project.scenes, currentDocument, dispatch, scrollToRow, setSelectedRowIds, setLastClickedId, flashDays]);
 
   useCalendarKeyboard({
     currentWindow,
@@ -906,8 +1096,9 @@ export const CalendarTab: React.FC<{
     onOpenSceneInPopout,
     enabled: viewMode === 'strips',
     heldBy,
-    moveSelectedByDay,
+    moveSelectedByArrow,
     calendarWeeks: calendarNavWeeks,
+    paneMemoryRef: calendarPaneMemoryRef,
   });
 
   /* ---- Events mode (roadmap 45) ---- */
@@ -1368,6 +1559,7 @@ export const CalendarTab: React.FC<{
                           violations={violationMap.get(day.dateKey) || []}
                           sceneViolationMap={sceneViolationMap}
                           selectedIds={selectedRowIds}
+                          isHeaderSelected={dateSectionIdx != null && selectedRowIds.has(dayHeaderSelectionId(dateSectionIdx))}
                           activeDragIds={activeDragIds}
                           heldBy={heldBy}
                           onRowClick={handleRowClick}
