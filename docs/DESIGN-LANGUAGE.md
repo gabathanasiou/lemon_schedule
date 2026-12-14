@@ -48,7 +48,7 @@ Glide canvas internals, reports-designer canvas (`docs/REPORTS-DESIGNER.md`).
 | Flexibility & efficiency | Shortcuts (Help & Shortcuts modals), long-press context menu on touch, Shift+click pop-out tabs | `AppHeader.tsx`, `LongPressMenuProvider` |
 | Aesthetic & minimalist | Base `text-[12px]` (`index.css:77`), dense rows, no decorative fluff, no brand colors | `index.css:75-79` |
 | Recognize/diagnose/recover errors | Severity ladder in §Feedback: inline text → banner → modal | §Feedback |
-| Help & documentation | One tabbed Help & Shortcuts modal (`HelpModal.tsx`; tabs `help/*Help.tsx`, glossary `help/DictionaryHelp.tsx`); `text-[10px]` micro-copy under fields explains domain terms | `DayTypeModals.tsx:61` |
+| Help & documentation | Per-tab Help & Shortcuts modal with internal section tabs + cards (`HelpModal.tsx`, `budget/BudgetHelpModal.tsx`, `calendar/CalendarHelpModal.tsx`; content `help/*Help.tsx`, glossary `help/dictionaryData.ts`); `text-[10px]` micro-copy under fields explains domain terms | `DayTypeModals.tsx:61` |
 
 ## The two-layer surface model
 
@@ -951,9 +951,10 @@ Radix primitives supply focus traps, `role=menu/menuitem`, arrow/typeahead, Esc.
 `aria-label` on every icon-only button (`LinkManagerModal.tsx:252,262`), `aria-pressed` on toggles
 (`SelectionModeButton.tsx:15-16`), decorative icons `aria-hidden`. Never communicate state by color
 alone — pair red with icons/text (violation `Flag`, error icon + message). Keyboard parity: every
-pointer action must have a keyboard path (documented in the tabbed Help & Shortcuts modal:
-`HelpModal.tsx` tabs `help/*Help.tsx` — Schedule, Calendar, Budget, Dictionary). New
-shortcuts/controls MUST be added to the matching tab's content (AGENTS.md rule).
+pointer action must have a keyboard path (documented in that tab's own Help & Shortcuts modal:
+Schedule `HelpModal.tsx`, Calendar `calendar/CalendarHelpModal.tsx`, Budget `budget/BudgetHelpModal.tsx`
+— internal section tabs + cards via `help/HelpShell.tsx`). New shortcuts/controls MUST be added to
+the matching card (AGENTS.md rule).
 
 **Platform obligations** (audit `docs/audits/2026-11-13-modern-web-guidance-ui.md`, all landed):
 

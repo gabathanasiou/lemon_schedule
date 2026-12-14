@@ -1,10 +1,13 @@
 /**
- * Shared Help & Shortcuts modal chrome + primitives (Schedule, Budget,
- * Calendar). One recipe — never copy the Modal/Kbd/Section/Row markup into a
+ * Shared Help & Shortcuts modal chrome + primitives (Schedule, Calendar,
+ * Budget). One recipe — never copy the Modal/Kbd/Card/Row markup into a
  * second help surface.
  *
- * When adding new controls, shortcuts or interactions to a tab, update that
- * tab's help modal (and `HelpGeneralSection` for app-wide shortcuts).
+ * Each tab keeps its OWN help modal (`HelpModal.tsx`, `BudgetHelpModal.tsx`,
+ * `CalendarHelpModal.tsx`), whose internal Seg tab bar switches between its
+ * own section groups. When adding new controls, shortcuts or interactions to a
+ * tab, update that tab's content module (and `HelpGeneralCard` for app-wide
+ * shortcuts).
  */
 
 import React from 'react';
@@ -12,31 +15,33 @@ import { CircleHelp } from 'lucide-react';
 import { IS_COARSE } from '../../lib/device';
 import Modal, { ModalFooter } from '../Modal';
 import ModalFooterButton from '../ModalFooterButton';
+import Seg from '../Seg';
 import Button from '../Button';
 
 const HM_KBD = IS_COARSE ? 'inline-flex items-center justify-center min-w-[2rem] h-6 px-1.5 rounded bg-[var(--ui-input-bg)] border border-[color:var(--ui-border-strong)] text-xs font-medium text-[color:var(--ui-input-text)] font-sans' : 'inline-flex items-center justify-center min-w-[1.5rem] h-5 px-1 rounded bg-[var(--ui-input-bg)] border border-[color:var(--ui-border-strong)] text-[10px] font-medium text-[color:var(--ui-input-text)] font-sans';
-const HM_SECTION_TITLE = IS_COARSE ? 'text-xs' : 'text-[10px]';
-const HM_TABLE_CELL = IS_COARSE ? 'text-sm py-2' : 'text-xs py-1.5';
-const HM_CONTENT = IS_COARSE ? 'px-7 py-5 space-y-6' : 'px-6 py-4 space-y-5';
+const HM_TITLE = IS_COARSE ? 'text-xs' : 'text-[10px]';
+const HM_TEXT = IS_COARSE ? 'text-sm leading-6' : 'text-xs leading-5';
+const HM_ROW_COLS = IS_COARSE ? 'grid-cols-[168px_minmax(0,1fr)]' : 'grid-cols-[140px_minmax(0,1fr)]';
+const HM_CONTENT = IS_COARSE ? 'px-7 py-5 space-y-4' : 'px-6 py-4 space-y-3';
 
 export const HelpKbd: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <kbd className={HM_KBD}>{children}</kbd>
 );
 
-export const HelpSection: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <div>
-    <h3 className={`${HM_SECTION_TITLE} font-semibold text-[color:var(--ui-text-muted)] uppercase tracking-wider border-b border-[color:var(--ui-border)] pb-1.5 mb-2`}>{title}</h3>
-    <table className={`w-full ${IS_COARSE ? 'text-sm' : 'text-xs'}`}>
-      <tbody>{children}</tbody>
-    </table>
-  </div>
+/** One distinct section card — surface, border, header and separated rows. */
+export const HelpCard: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
+  <section className="rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] overflow-hidden">
+    <h3 className={`${HM_TITLE} font-semibold text-[color:var(--ui-text-muted)] uppercase tracking-wider px-3 pt-2.5 pb-2 border-b border-[color:var(--ui-border)]`}>{title}</h3>
+    <div>{children}</div>
+  </section>
 );
 
+/** One aligned help row: fixed key column + flexible description column. */
 export const HelpRow: React.FC<{ keys: React.ReactNode; action: string }> = ({ keys, action }) => (
-  <tr className="border-b border-[color:var(--ui-border)] last:border-b-0">
-    <td className={`${HM_TABLE_CELL} pr-3 text-[color:var(--ui-text)] whitespace-nowrap align-top w-[130px]`}>{keys}</td>
-    <td className={`${HM_TABLE_CELL} text-[color:var(--ui-text-muted)]`}>{action}</td>
-  </tr>
+  <div className={`grid ${HM_ROW_COLS} items-start gap-3 px-3 py-2 border-b border-[color:var(--ui-border)] last:border-b-0`}>
+    <div className={`flex flex-wrap items-center gap-1 font-medium text-[color:var(--ui-text-strong)] ${HM_TEXT}`}>{keys}</div>
+    <div className={`text-[color:var(--ui-text-muted)] ${HM_TEXT}`}>{action}</div>
+  </div>
 );
 
 /** The one Help & Shortcuts modal shell — title, tab bar, footer, scroll + key legend. */
@@ -70,7 +75,7 @@ export function HelpModalShell({
       {tabs && <div className={IS_COARSE ? 'px-7 pt-5 pb-2' : 'px-6 pt-4 pb-2'}>{tabs}</div>}
       <div ref={scrollRef} className={`${HM_CONTENT} overflow-y-auto max-h-[65vh]`}>
         {children}
-        <div className="text-[10px] text-[color:var(--ui-text-faint)] pt-2 border-t border-[color:var(--ui-border)]">
+        <div className={`text-[10px] text-[color:var(--ui-text-faint)] pt-1 px-1`}>
           <HelpKbd>⌘</HelpKbd> = Command (Mac) / Ctrl (Win) · <HelpKbd>⌥</HelpKbd> = Option (Mac) / Alt (Win) · <HelpKbd>⇧</HelpKbd> = Shift
         </div>
       </div>
@@ -78,15 +83,37 @@ export function HelpModalShell({
   );
 }
 
-/** App-wide shortcuts shared by every Help & Shortcuts modal. */
-export function HelpGeneralSection() {
+/** Shared internal section tab bar (one active section group at a time). */
+export function HelpTabBar({
+  value, options, onChange, ariaLabel,
+}: {
+  value: string;
+  options: { v: string; l: string }[];
+  onChange: (value: string) => void;
+  ariaLabel: string;
+}) {
   return (
-    <HelpSection title="App & General">
-      <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>1</HelpKbd>…<HelpKbd>8</HelpKbd></>} action="Jump to a header tab (Breakdown → Reports, left to right)" />
-      <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>[</HelpKbd> / browser back</>} action="Back to the previous tab or sub-tab — browser forward (⌘]) goes the other way; the Day Manager and Call Sheet are separate steps" />
-      <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>Z</HelpKbd> / <HelpKbd>⌘</HelpKbd> + <HelpKbd>⇧</HelpKbd> + <HelpKbd>Z</HelpKbd></>} action="Undo / redo the last change (works in pop-out windows too)" />
-      <HelpRow keys={<>Leave a field</>} action="Enter, Tab or clicking away commits the edit — every edit saves, there is no Save button" />
-    </HelpSection>
+    <Seg
+      variant="track"
+      stretch
+      tablist
+      ariaLabel={ariaLabel}
+      value={value}
+      options={options}
+      onChange={onChange}
+    />
+  );
+}
+
+/** App-wide shortcuts shared by every help modal. */
+export function HelpGeneralCard() {
+  return (
+    <HelpCard title="App & General">
+      <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>1</HelpKbd>…<HelpKbd>8</HelpKbd></>} action="Jump to a header tab (Breakdown → Reports)" />
+      <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>[</HelpKbd> / back</>} action="Previous tab or sub-tab (⌘] goes forward)" />
+      <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>Z</HelpKbd> / <HelpKbd>⇧</HelpKbd> + <HelpKbd>Z</HelpKbd></>} action="Undo / redo the last change" />
+      <HelpRow keys={<>Leave a field</>} action="Saves — Enter, Tab or click away; there is no Save button" />
+    </HelpCard>
   );
 }
 

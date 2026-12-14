@@ -74,4 +74,12 @@ export const meta = [
     kind: 'modal',
     sources: ['src/components/budget/FormulaField.tsx', 'src/components/budget/FormulaBookModal.tsx'],
   },
+  {
+    id: 'budget-help',
+    title: 'Budget Help & Shortcuts',
+    group: 'Budget',
+    note: 'The Budget help modal: Sheet, Cost & Expenses, Library and Dictionary tabs.',
+    kind: 'modal',
+    sources: ['src/components/budget/BudgetHelpModal.tsx'],
+  },
 ] as const satisfies readonly ModalSurfaceMeta[];

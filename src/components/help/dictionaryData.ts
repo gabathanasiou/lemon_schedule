@@ -1,0 +1,79 @@
+/**
+ * The ONE glossary for the Help & Shortcuts Dictionary tabs. Each help modal
+ * shows the groups relevant to its surface (`schedule` in Schedule/Calendar
+ * help, `budget` in Budget help, `reports` everywhere) — never copy-paste
+ * definitions into a second list.
+ *
+ * Keep entries film-plain, one short sentence, accurate to the canonical docs
+ * (`docs/BUDGETING.md`, `docs/DAY-TYPES-AND-CALENDAR.md`, `AGENTS.md`).
+ */
+
+export interface GlossaryTerm {
+  term: string;
+  def: string;
+}
+
+export interface GlossaryGroup {
+  title: string;
+  terms: GlossaryTerm[];
+}
+
+export type GlossaryGroupKey = 'schedule' | 'budget' | 'reports';
+
+export const GLOSSARY: Record<GlossaryGroupKey, GlossaryGroup> = {
+  schedule: {
+    title: 'Schedule & Calendar',
+    terms: [
+      { term: 'Stripboard', def: 'The main schedule: scene, note and break ribbons in shooting order, split into days by day breaks' },
+      { term: 'Ribbon', def: 'One row on the stripboard: a scene, note, break or day break' },
+      { term: 'Boneyard', def: 'The sidebar of unscheduled ribbons waiting to be dragged or quick-scheduled onto a day' },
+      { term: 'Day break', def: 'The divider that starts a shooting day and carries its call time and day details' },
+      { term: 'Section', def: 'One shooting day\u2019s block of rows between two day breaks' },
+      { term: 'Call time', def: 'When a day starts; a ribbon\u2019s call time is that start plus the durations above it' },
+      { term: 'Day type', def: 'A day\u2019s status: Work (default), Hold, Travel, Day Off or a custom type' },
+      { term: 'Schedule version', def: 'A saved cut of the stripboard order; switch it in the Schedule toolbar' },
+      { term: 'Calendar version', def: 'An independent calendar: production window, non-shoot dates and events' },
+      { term: 'Scene split', def: 'A cut scene gets a letter suffix (12A, 12B) and lands in the Boneyard' },
+      { term: 'Board ID', def: 'An element\u2019s number in its category (e.g. 2. MARY); scenes reference cast by ID' },
+      { term: 'Element', def: 'Anything in the breakdown: cast, sets, props, wardrobe, vehicles, SFX\u2026' },
+      { term: 'Link', def: 'A stored relationship; only element \u2192 element links propagate into scenes' },
+    ],
+  },
+  budget: {
+    title: 'Budget & Cost',
+    terms: [
+      { term: 'Budget version', def: 'A saved cut of the budget lines and settings; Lock freezes it' },
+      { term: 'Chart', def: 'The budget tree: categories group accounts, accounts hold lines; shared by versions' },
+      { term: 'Line', def: 'One cost row: description, qty, unit, rate, X, currency, fringes, groups' },
+      { term: 'Qty × Rate × X', def: 'Quantity × rate × multiplier = base cost, rolled into account and category totals' },
+      { term: 'Fringe', def: 'A cost added on top of a line: percent, fixed per unit or flat' },
+      { term: 'Markup', def: 'A signed adjustment after category totals: markup, discount, charge or credit' },
+      { term: 'Linked line', def: 'A line whose quantity comes live from the schedule; editing Qty pins it' },
+      { term: 'Pin', def: 'Freezes a linked line\u2019s quantity; Lock pins every linked line' },
+      { term: 'Actual', def: 'Money spent: actual or paid expenses up to the as-of date' },
+      { term: 'Committed', def: 'Committed expenses without a PO plus open PO remainders' },
+      { term: 'ETC', def: 'Estimate to Complete \u2014 max(0, budget \u2212 actual \u2212 committed) or a manual override' },
+      { term: 'EFC', def: 'Estimate at Final Cost \u2014 actual + committed + ETC' },
+      { term: 'Variance', def: 'Budget (+ approved overage) minus EFC; positive means under budget' },
+      { term: '% Used', def: '(Actual + Committed) \u00f7 budget (+ approved overage)' },
+      { term: 'Formula', def: 'An expression on Qty, Rate, X or globals: system and project globals + ROUND, MIN, MAX, ABS, CLAMP' },
+      { term: 'System global', def: 'A read-only value from the schedule and calendar (e.g. SHOOT_DAYS, PREP_DAYS)' },
+      { term: 'Project global', def: 'Your own named formula value in Library \u2192 Globals' },
+      { term: 'Schedule review', def: 'The manual, reviewed sync of schedule quantities; nothing syncs automatically' },
+      { term: 'Overtime policy', def: 'Overtime rules in Library \u2192 Overtime; the Day Manager records actuals' },
+    ],
+  },
+  reports: {
+    title: 'Reports & App',
+    terms: [
+      { term: 'Breakdown', def: 'The Sheet / Glide grid of every scene and its elements' },
+      { term: 'Report design', def: 'A saved report layout built in Design → Reports Designer' },
+      { term: 'Call sheet', def: 'The printable day sheet; the Call Sheet editor is the Reports Designer' },
+      { term: 'DOOD', def: 'Day Out of Days \u2014 the grid of which days each element works' },
+      { term: 'Violation', def: 'A Rules-tab rule broken on a day or scene; the red flag shows details' },
+      { term: 'Edit mode', def: 'The Schedule toolbar toggle that makes ribbon fields editable' },
+      { term: 'Presence', def: 'Live cursors, outlines and rings from collaborators; held items can\u2019t be grabbed' },
+      { term: 'Undo step', def: 'Bulk actions (paste, fill, schedule review, copy-from-day) apply as one undo' },
+    ],
+  },
+};

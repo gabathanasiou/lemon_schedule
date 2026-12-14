@@ -8,6 +8,7 @@ import { BudgetNodeModal } from '../../../components/budget/BudgetNodeModal';
 import { BudgetTrashModal } from '../../../components/budget/BudgetTrashModal';
 import { ExpenseModal } from '../../../components/budget/ExpenseModal';
 import { FormulaBookModal } from '../../../components/budget/FormulaBookModal';
+import { BudgetHelpModal } from '../../../components/budget/BudgetHelpModal';
 import { OvertimePolicyModal } from '../../../components/budget/OvertimePolicyModal';
 import { ScheduleReviewModal } from '../../../components/budget/ScheduleReviewModal';
 import { activeBudgetVersion, makeBlankBudget, makeBudgetLine, makeExpense } from '../../../lib/budget/model';
@@ -265,4 +266,5 @@ export const render: Record<Id, SurfaceRender> = {
   'schedule-review': ctx => <ScheduleReviewFixture ctx={ctx} />,
   'budget-trash': ctx => <BudgetTrashFixture ctx={ctx} />,
   'formula-book': ctx => <FormulaBookFixture ctx={ctx} />,
+  'budget-help': ctx => <BudgetHelpModal open onClose={ctx.close} />,
 };

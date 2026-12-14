@@ -1,57 +1,65 @@
 /**
- * Calendar tab content for the Help & Shortcuts modal (Strips and Events
- * views).
+ * Calendar help modal content — internal section tabs: Strips, Events. Shared
+ * by `CalendarHelpModal.tsx`.
  *
  * IMPORTANT: When adding new controls, shortcuts, or interactions to the
- * Calendar tab, update these sections to reflect them.
+ * Calendar tab, update these cards to reflect them.
  */
 
 import React from 'react';
-import { HelpGeneralSection, HelpKbd, HelpRow, HelpSection } from './HelpShell';
+import { HelpCard, HelpGeneralCard, HelpKbd, HelpRow } from './HelpShell';
 
-export function CalendarHelpSections() {
+export function CalendarStripsSections() {
   return (
     <>
-      <HelpGeneralSection />
+      <HelpGeneralCard />
 
-      <HelpSection title="Calendar — Strips view">
-        <HelpRow keys={<><HelpKbd>←</HelpKbd> <HelpKbd>→</HelpKbd></>} action="Move selection to the previous / next day cell (empty days skipped). ← at the left edge moves into the Boneyard; → returns to the remembered place" />
-        <HelpRow keys={<><HelpKbd>↑</HelpKbd> <HelpKbd>↓</HelpKbd></>} action="Move through the ribbons of the day cell; ↑ from the first ribbon selects the day header; ↓ from the last ribbon jumps to the next production day's header (or the Boneyard when none below); ↑ from a header jumps to the ribbon above, ↓ returns to its first ribbon" />
-        <HelpRow keys={<><HelpKbd>⇧</HelpKbd> + <HelpKbd>↑</HelpKbd>/<HelpKbd>↓</HelpKbd></>} action="Extend / contract the selection within the day cell (or the Boneyard)" />
-        <HelpRow keys={<><HelpKbd>↹</HelpKbd> Tab / <HelpKbd>⇧</HelpKbd> + <HelpKbd>Tab</HelpKbd></>} action="Toggle selection between Calendar and the Boneyard sidebar, restoring each side's remembered place and scroll" />
+      <HelpCard title="Strips Navigation">
+        <HelpRow keys={<><HelpKbd>←</HelpKbd> <HelpKbd>→</HelpKbd></>} action="Previous / next day cell (← at the edge enters the Boneyard)" />
+        <HelpRow keys={<><HelpKbd>↑</HelpKbd> <HelpKbd>↓</HelpKbd></>} action="Move through ribbons; ↑ from the first selects the day header" />
+        <HelpRow keys={<><HelpKbd>↓</HelpKbd> from last ribbon</>} action="Jump to the next production day’s header" />
+        <HelpRow keys={<><HelpKbd>⇧</HelpKbd> + <HelpKbd>↑</HelpKbd>/<HelpKbd>↓</HelpKbd></>} action="Extend or contract the selection" />
+        <HelpRow keys={<><HelpKbd>↹</HelpKbd> Tab / <HelpKbd>⇧</HelpKbd> + <HelpKbd>Tab</HelpKbd></>} action="Toggle between Calendar and Boneyard" />
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>A</HelpKbd></>} action="Select all Boneyard ribbons" />
         <HelpRow keys={<><HelpKbd>⎋</HelpKbd> Esc</>} action="Clear the selection" />
-        <HelpRow keys={<><HelpKbd>⌥</HelpKbd> + <HelpKbd>↑</HelpKbd> / <HelpKbd>↓</HelpKbd></>} action="Move selected ribbon(s) up / down spatially, crossing into the adjacent day cell at the edge (or the Boneyard when none). With a day header selected, swaps it with the adjacent production day" />
-        <HelpRow keys={<><HelpKbd>⌥</HelpKbd> + <HelpKbd>←</HelpKbd> / <HelpKbd>→</HelpKbd></>} action="Move selected ribbon(s) to the adjacent day cell left / right, inserting at the matching position (⌥← at the left edge unschedules into the Boneyard; ⌥→ schedules back). With a day header selected, moves the whole production day — call times, details, status and events travel with it" />
-      </HelpSection>
+        <HelpRow keys={<><HelpKbd>⌥</HelpKbd> + <HelpKbd>↑</HelpKbd> / <HelpKbd>↓</HelpKbd></>} action="Move ribbons across day cells; on a day header, swap days" />
+        <HelpRow keys={<><HelpKbd>⌥</HelpKbd> + <HelpKbd>←</HelpKbd> / <HelpKbd>→</HelpKbd></>} action="Move ribbons to the adjacent day; on a day header, move the whole day" />
+      </HelpCard>
 
-      <HelpSection title="Cut, paste & open">
-        <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>X</HelpKbd> / <HelpKbd>⌘</HelpKbd> + <HelpKbd>V</HelpKbd></>} action="Cut and paste ribbons — the same clipboard as the Schedule tab" />
-        <HelpRow keys={<><HelpKbd>⌫</HelpKbd> Delete / Backspace</>} action="Calendar: send selected ribbons to the Boneyard. Boneyard: schedule them back onto the stripboard" />
-        <HelpRow keys={<><HelpKbd>⏎</HelpKbd> Enter</>} action="With 1 ribbon selected: open the scene in Breakdown (⇧⏎ opens it in a new window) or edit a note's banner. With a day header selected: open that day's events" />
-      </HelpSection>
+      <HelpCard title="Cut, Paste & Open">
+        <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>X</HelpKbd> / <HelpKbd>V</HelpKbd></>} action="Cut and paste ribbons (same clipboard as Schedule)" />
+        <HelpRow keys={<><HelpKbd>⌫</HelpKbd> Delete / Backspace</>} action="Same as Schedule: to Boneyard, or back to the stripboard" />
+        <HelpRow keys={<><HelpKbd>⏎</HelpKbd> Enter</>} action="Open the scene in Breakdown, a note’s banner or the selected day’s events" />
+        <HelpRow keys={<><HelpKbd>⇧</HelpKbd> + <HelpKbd>⏎</HelpKbd></>} action="Open the scene in a new window" />
+      </HelpCard>
 
-      <HelpSection title="Day headers & dragging">
-        <HelpRow keys={<>Drag day header</>} action="Drop on another day's centre to swap the two days' content and call times; drop on its left or right edge to insert before / after, pushing the other days — call times travel with each day" />
-        <HelpRow keys={<>Double-click / Enter day header</>} action="Open that day's events (Events for that day)" />
-        <HelpRow keys={<>Right-click day header</>} action="Set a day type (Hold, Travel, Day Off, custom…), Open Day Manager, Add Events…, Manage Travel/Hold…, Clear Status" />
-        <HelpRow keys={<>Click the red flag</>} action="Open that day's Conflicts" />
-        <HelpRow keys={<>“Double click to set up”</>} action="On a Travel / Hold day: double-click to edit its travel/hold details" />
-      </HelpSection>
+      <HelpCard title="Day Headers & Dragging">
+        <HelpRow keys={<>Drag day header</>} action="Centre: swap days. Left / right edge: insert before / after" />
+        <HelpRow keys={<>Double-click / Enter</>} action="Open that day’s events" />
+        <HelpRow keys={<>Right-click day header</>} action="Day type, Open Day Manager, Add Events…, Manage Travel/Hold…, Clear Status" />
+        <HelpRow keys={<>Red flag</>} action="Open that day’s Conflicts" />
+        <HelpRow keys={<>“Double click to set up”</>} action="Edit Travel / Hold details" />
+      </HelpCard>
 
-      <HelpSection title="Events view">
-        <HelpRow keys={<><HelpKbd>←</HelpKbd> <HelpKbd>→</HelpKbd> <HelpKbd>↑</HelpKbd> <HelpKbd>↓</HelpKbd></>} action="Move across event cards and chips; ⇧ + arrows extends the range; ⌘A selects all; Esc clears" />
-        <HelpRow keys={<><HelpKbd>⏎</HelpKbd> Enter</>} action="With 1 event selected: open that day's events" />
-        <HelpRow keys={<>Double-click a card</>} action="A single-element event opens its editor; status, category and rule cards open that day's events" />
-      </HelpSection>
-
-      <HelpSection title="Toolbar">
-        <HelpRow keys={<>Month arrows + Today</>} action="Jump to the previous / next month block, or today's week (clamped to the production range)" />
-        <HelpRow keys={<>Strips | Events</>} action="Switch between the stripboard calendar and the events calendar" />
-        <HelpRow keys={<>Filter</>} action="Strips: Breaks &amp; Notes, Conflicts. Events: event day types and rule types" />
-        <HelpRow keys={<>View</>} action="Display Field and Expand Day Cells (Strips)" />
-        <HelpRow keys={<>Production Dates / Calendar picker</>} action="Set the production window; the Calendar picker manages calendar versions (new, rename, duplicate, delete). Day Types is its own sub-tab" />
-      </HelpSection>
+      <HelpCard title="Toolbar">
+        <HelpRow keys={<>Month arrows + Today</>} action="Previous / next month, or today’s week" />
+        <HelpRow keys={<>Strips | Events</>} action="Switch calendars" />
+        <HelpRow keys={<>Filter</>} action="Strips: Breaks &amp; Notes, Conflicts. Events: day and rule types" />
+        <HelpRow keys={<>View</>} action="Display field and Expand Day Cells" />
+        <HelpRow keys={<>Production Dates</>} action="Set the production window" />
+        <HelpRow keys={<>Calendar picker</>} action="Create, rename, duplicate or delete calendar versions" />
+      </HelpCard>
     </>
+  );
+}
+
+export function CalendarEventsSections() {
+  return (
+    <HelpCard title="Events View">
+      <HelpRow keys={<><HelpKbd>←</HelpKbd> <HelpKbd>→</HelpKbd> <HelpKbd>↑</HelpKbd> <HelpKbd>↓</HelpKbd></>} action="Move across event cards; ⇧ extends; ⌘A selects all; Esc clears" />
+      <HelpRow keys={<><HelpKbd>⏎</HelpKbd> Enter</>} action="Open that day’s events" />
+      <HelpRow keys={<>Double-click a card</>} action="Single-element events open their editor; others open the day’s events" />
+      <HelpRow keys={<>Right-click a rule card</>} action="Remove from this day" />
+    </HelpCard>
   );
 }

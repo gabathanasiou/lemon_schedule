@@ -1,69 +1,57 @@
 /**
- * HelpModal — the ONE tabbed Help & Shortcuts modal (Schedule, Calendar,
- * Budget, Dictionary). Every `?` button opens it on its own tab
- * (`initialTab`), and the Seg tab bar switches between them in place.
+ * HelpModal — the Schedule tab's own Help & Shortcuts modal. Its internal Seg
+ * tab bar switches between section groups: Editing, Moving, Scheduling, Tools
+ * and Dictionary. Each tab keeps its OWN help modal; shared chrome/primitives
+ * live in `help/HelpShell.tsx`.
  *
- * Shared chrome/primitives live in `help/HelpShell.tsx`; each tab's content
- * lives in `help/*Help.tsx`. When adding controls, shortcuts or interactions
- * to a tab, update that tab's content module (and the shared General section
- * for app-wide shortcuts).
+ * When adding controls, shortcuts or interactions to the stripboard, update
+ * the matching card in `help/ScheduleHelp.tsx` (and `help/dictionaryData.ts`
+ * for new terms).
  */
 
 import React from 'react';
-import Seg from './Seg';
-import { HelpModalShell } from './help/HelpShell';
-import { ScheduleHelpSections } from './help/ScheduleHelp';
-import { CalendarHelpSections } from './help/CalendarHelp';
-import { BudgetHelpSections } from './help/BudgetHelp';
-import { DictionaryHelpSections } from './help/DictionaryHelp';
+import { HelpModalShell, HelpTabBar } from './help/HelpShell';
+import { ScheduleEditingSections, ScheduleMovingSections, ScheduleSchedulingSections, ScheduleToolsSections } from './help/ScheduleHelp';
+import { DictionaryHelp } from './help/DictionaryHelp';
 
-export type HelpTab = 'schedule' | 'calendar' | 'budget' | 'dictionary';
+export type ScheduleHelpTab = 'editing' | 'moving' | 'scheduling' | 'tools' | 'dictionary';
 
-export const HELP_TABS: { v: HelpTab; l: string }[] = [
-  { v: 'schedule', l: 'Schedule' },
-  { v: 'calendar', l: 'Calendar' },
-  { v: 'budget', l: 'Budget' },
+const SCHEDULE_HELP_TABS: { v: ScheduleHelpTab; l: string }[] = [
+  { v: 'editing', l: 'Editing' },
+  { v: 'moving', l: 'Moving' },
+  { v: 'scheduling', l: 'Scheduling' },
+  { v: 'tools', l: 'Tools' },
   { v: 'dictionary', l: 'Dictionary' },
 ];
 
 interface HelpModalProps {
   open: boolean;
   onClose: () => void;
-  /** Tab shown when the modal opens — each toolbar's `?` passes its own. */
-  initialTab?: HelpTab;
 }
 
-export default function HelpModal({ open, onClose, initialTab = 'schedule' }: HelpModalProps) {
-  const [tab, setTab] = React.useState<HelpTab>(initialTab);
+export default function HelpModal({ open, onClose }: HelpModalProps) {
+  const [tab, setTab] = React.useState<ScheduleHelpTab>('editing');
   React.useEffect(() => {
-    if (open) setTab(initialTab);
-  }, [open, initialTab]);
+    if (open) setTab('editing');
+  }, [open]);
 
   return (
     <HelpModalShell
       open={open}
       onClose={onClose}
       scrollKey={tab}
-      tabs={
-        <Seg
-          variant="track"
-          stretch
-          tablist
-          ariaLabel="Help sections"
-          value={tab}
-          options={HELP_TABS}
-          onChange={v => setTab(v as HelpTab)}
-        />
-      }
+      tabs={<HelpTabBar value={tab} options={SCHEDULE_HELP_TABS} onChange={v => setTab(v as ScheduleHelpTab)} ariaLabel="Schedule help sections" />}
     >
-      {tab === 'schedule' ? (
-        <ScheduleHelpSections />
-      ) : tab === 'calendar' ? (
-        <CalendarHelpSections />
-      ) : tab === 'budget' ? (
-        <BudgetHelpSections />
+      {tab === 'editing' ? (
+        <ScheduleEditingSections />
+      ) : tab === 'moving' ? (
+        <ScheduleMovingSections />
+      ) : tab === 'scheduling' ? (
+        <ScheduleSchedulingSections />
+      ) : tab === 'tools' ? (
+        <ScheduleToolsSections />
       ) : (
-        <DictionaryHelpSections />
+        <DictionaryHelp groups={['schedule', 'reports']} />
       )}
     </HelpModalShell>
   );

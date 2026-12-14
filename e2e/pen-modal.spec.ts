@@ -34,9 +34,9 @@ test.describe('Apple Pencil in modals', () => {
         await page.getByTitle('Help & Shortcuts').click();
     await page.waitForTimeout(400);
 
-    const table = page.locator('[role="dialog"] table').first();
-    await expect(table).toBeVisible();
-    const tb = await table.boundingBox();
+    const card = page.locator('[role="dialog"] section').first();
+    await expect(card).toBeVisible();
+    const tb = await card.boundingBox();
     await penTapAt(page, tb!.x + 50, tb!.y + 20);
     await expect.poll(() => dialogVisible(page), { timeout: 5000 }).toBe(true);
 

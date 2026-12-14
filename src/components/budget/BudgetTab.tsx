@@ -16,7 +16,7 @@ import { parseBudgetJson } from '../../lib/budget/export';
 import { useDialog } from '../Dialog';
 import PageToolbar from '../PageToolbar';
 import { BudgetVersionMenu } from './BudgetVersionMenu';
-import HelpModal from '../HelpModal';
+import { BudgetHelpModal } from './BudgetHelpModal';
 import { HelpButton } from '../help/HelpShell';
 import { BudgetEmptyState } from './BudgetEmptyState';
 import { BudgetView } from './BudgetView';
@@ -161,7 +161,7 @@ export default function BudgetTab({
       ) : (
         <BudgetView model={model} project={project} readOnly={locked} onPrintDesign={onPrintDesign} mode="budget" onModeChange={onSubTabChange} />
       )}
-      <HelpModal open={showHelp} onClose={() => setShowHelp(false)} initialTab="budget" />
+      <BudgetHelpModal open={showHelp} onClose={() => setShowHelp(false)} />
     </ThemeScope>
   );
 }

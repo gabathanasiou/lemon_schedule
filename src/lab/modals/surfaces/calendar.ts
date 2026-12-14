@@ -84,4 +84,12 @@ export const meta = [
     sources: ['src/components/rules/ColorRuleFormParts.tsx', 'src/components/colors/SceneCellEditModal.tsx'],
     width: 'sm',
   },
+  {
+    id: 'calendar-help',
+    title: 'Calendar Help & Shortcuts',
+    group: 'Calendar',
+    note: 'The Calendar help modal: Strips, Events and Dictionary tabs.',
+    kind: 'modal',
+    sources: ['src/components/calendar/CalendarHelpModal.tsx'],
+  },
 ] as const satisfies readonly ModalSurfaceMeta[];

@@ -6,16 +6,9 @@ export const meta = [
     id: 'help',
     title: 'Help & Shortcuts',
     group: 'App & Account',
-    note: 'The tabbed Help & Shortcuts modal: Schedule, Calendar, Budget and Dictionary.',
+    note: 'The Schedule help modal: Editing, Moving, Scheduling, Tools and Dictionary tabs.',
     kind: 'modal',
-    sources: [
-      'src/components/HelpModal.tsx',
-      'src/components/help/HelpShell.tsx',
-      'src/components/help/ScheduleHelp.tsx',
-      'src/components/help/CalendarHelp.tsx',
-      'src/components/help/BudgetHelp.tsx',
-      'src/components/help/DictionaryHelp.tsx',
-    ],
+    sources: ['src/components/HelpModal.tsx', 'src/components/help/HelpShell.tsx'],
     projectless: true,
   },
   {
