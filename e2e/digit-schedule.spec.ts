@@ -189,9 +189,10 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
     await expect.poll(async () => (await sectionOf(rowId)).label).toBe(before.nextLabel);
     await expect.poll(async () => (await page.evaluate(() => (window as any).__a11yAnnouncements)) as string[])
       .toContain(`Moved ${sceneIdentity} to ${before.nextLabel}.`);
-    // Focus lands on the moved scene's existing duration field (focus continuity).
-    await expect.poll(async () => page.evaluate(() => document.activeElement?.getAttribute('aria-label')))
-      .toBe(durationLabel);
+    // Selection stays on the moved row; focus is not stolen into an editable field.
+    await expect.poll(async () => page.evaluate((id) =>
+      !!document.querySelector(`[data-testid="stripboard-day"] [data-row-id="${id}"].z-10`), rowId)).toBe(true);
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
     await expect.poll(async () => (await page.evaluate(() => (window as any).__a11yAnnouncements)) as string[], { timeout: 4000 })
       .toContain('Saved.');
     // No drag handle was introduced.
@@ -458,6 +459,171 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
     await page.keyboard.press('Alt+ArrowDown');
     await announced('pinned day break cannot be moved');
     expect((await readRaw()).strip.map(r => r.id)).toEqual(beforePinned);
+  });
+
+  test('keyboard guards: Help modal and toolbar controls own Tab/Alt+Arrow shortcuts; selection/moves stay untouched', async ({ page }) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+
+    const stripRaw = () => page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      return v.rows
+        .filter((r: any) => r.containerId != null && r.containerId !== -1)
+        .sort((a: any, c: any) => (a.containerId || 0) - (c.containerId || 0) || a.order - c.order)
+        .map((r: any) => ({ id: r.id, type: r.type, order: r.order }));
+    });
+    const selectedStrip = () => page.evaluate(() =>
+      Array.from(document.querySelectorAll('[data-testid="stripboard-day"] [data-row-id]'))
+        .filter(el => el.classList.contains('z-10')).map(el => el.getAttribute('data-row-id') || ''),
+    );
+    const initial = await stripRaw();
+    const sceneRow = initial.find(r => r.type === 'SCENE')!;
+    await page.locator(`[data-testid="stripboard-day"] [data-row-id="${sceneRow.id}"]`).first().click();
+    await expect.poll(selectedStrip).toEqual([sceneRow.id]);
+    const orderBefore = initial.map(r => r.id);
+
+    // Open Help modal: Tab stays in the modal, selection and order untouched.
+    await page.getByRole('button', { name: 'Keyboard Shortcuts & Help' }).click();
+    await expect(page.getByText('Stripboard Controls', { exact: true })).toBeVisible();
+    const dialog = page.locator('[role="dialog"]').last();
+    const closeBtn = dialog.getByRole('button', { name: 'Close' }).first();
+    await closeBtn.focus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[data-modal-stack]'))).toBe(true);
+    await expect.poll(selectedStrip).toEqual([sceneRow.id]);
+    await page.keyboard.press('Alt+ArrowDown');
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect((await stripRaw()).map(r => r.id)).toEqual(orderBefore);
+    await expect.poll(selectedStrip).toEqual([sceneRow.id]);
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('Stripboard Controls', { exact: true })).toBeHidden();
+
+    // A focused toolbar button blocks row shortcuts and keeps normal Tab focus movement.
+    const helpBtn = page.getByRole('button', { name: 'Keyboard Shortcuts & Help' });
+    await helpBtn.focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect((await stripRaw()).map(r => r.id)).toEqual(orderBefore);
+    await expect.poll(selectedStrip).toEqual([sceneRow.id]);
+    const beforeTag = await page.evaluate(() => document.activeElement?.getAttribute('data-presence-anchor') || '');
+    await page.keyboard.press('Tab');
+    const afterFocus = await page.evaluate(() => document.activeElement?.getAttribute('data-presence-anchor') || document.activeElement?.tagName || '');
+    expect(afterFocus).not.toBe(beforeTag);
+    await expect.poll(selectedStrip).toEqual([sceneRow.id]);
+  });
+
+  test('schedule keyboard: persisted collapsed boneyard is skipped and works after expand/collapse', async ({ page }) => {
+    await page.addInitScript(() => { try { localStorage.setItem('lemon_schedule_sidebar_collapsed', 'true'); } catch { /* noop */ } });
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+    await expect(page.locator('#boneyard_rows_container')).toHaveCount(0);
+
+    const selectedStrip = () => page.evaluate(() =>
+      Array.from(document.querySelectorAll('[data-testid="stripboard-day"] [data-row-id]'))
+        .filter(el => el.classList.contains('z-10')).map(el => el.getAttribute('data-row-id') || ''),
+    );
+    const firstScene = await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      return v.rows.find((r: any) => r.type === 'SCENE' && r.containerId === 1)?.id as string;
+    });
+    expect(firstScene).toBeTruthy();
+    await page.locator(`[data-testid="stripboard-day"] [data-row-id="${firstScene}"]`).first().click();
+    await expect.poll(selectedStrip).toEqual([firstScene]);
+
+    // Collapsed on load: Left/Tab never select a hidden boneyard row.
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(selectedStrip).toEqual([firstScene]);
+    await page.keyboard.press('Tab');
+    await expect.poll(selectedStrip).toEqual([firstScene]);
+
+    // Expand: Left/Right and Tab now reach the visible boneyard, restoring memory.
+    await page.locator('[data-presence-anchor="toolbar:boneyard:toggle"]').click();
+    await expect(page.locator('#boneyard_rows_container')).toBeVisible();
+    await page.locator(`[data-testid="stripboard-day"] [data-row-id="${firstScene}"]`).first().click();
+    await page.keyboard.press('ArrowLeft');
+    const selectedAll = () => page.evaluate(() =>
+      Array.from(document.querySelectorAll('[data-row-id]')).filter(el => el.classList.contains('z-10')).map(el => el.getAttribute('data-row-id') || ''),
+    );
+    await expect.poll(async () => (await selectedAll()).length).toBe(1);
+    const boneId = (await selectedAll())[0];
+    expect(await page.evaluate((id) => {
+      const p = (window as any).__lemonSchedule.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      return v.rows.find((r: any) => r.id === id)?.containerId;
+    }, boneId)).toBeNull();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(selectedStrip).toEqual([firstScene]);
+
+    // Collapse via toolbar toggle: hidden boneyard selection is dropped; expand restores Tab.
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(async () => (await selectedAll()).length).toBe(1);
+    await page.locator('[data-presence-anchor="toolbar:boneyard:toggle"]').click();
+    await expect(page.locator('#boneyard_rows_container')).toHaveCount(0);
+    await expect.poll(selectedAll).toEqual([]);
+    await page.locator('[data-presence-anchor="toolbar:boneyard:toggle"]').click();
+    await expect(page.locator('#boneyard_rows_container')).toBeVisible();
+    await page.locator(`[data-testid="stripboard-day"] [data-row-id="${firstScene}"]`).first().click();
+    await page.keyboard.press('Tab');
+    await expect.poll(async () => (await selectedAll()).length).toBe(1);
+    expect(await page.evaluate((id) => {
+      const p = (window as any).__lemonSchedule.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      return v.rows.find((r: any) => r.id === id)?.containerId;
+    }, (await selectedAll())[0])).toBeNull();
+  });
+
+  test('schedule keyboard: Alt+Arrow inside duration input moves the caret, not the row; Alt move works outside input', async ({ page }) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+    const target = await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const snap = b.getRows();
+      for (const sec of snap.sections.filter((s: any) => !s.isPinned)) {
+        const idx = sec.rows.findIndex((id: string) => {
+          const p = b.getProject();
+          const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+          return v.rows.find((r: any) => r.id === id)?.type === 'SCENE';
+        });
+        if (idx >= 0 && idx < sec.rows.length - 1) return { rowId: sec.rows[idx], index: idx };
+      }
+      return null;
+    });
+    expect(target).toBeTruthy();
+    const rowId = target!.rowId;
+    const positionOf = () => page.evaluate((id) => {
+      const snap = (window as any).__lemonSchedule.getRows();
+      const si = snap.sections.findIndex((s: any) => s.rows.includes(id));
+      return { si, ri: si >= 0 ? snap.sections[si].rows.indexOf(id) : -1 };
+    }, rowId);
+    await page.locator(`[data-testid="stripboard-day"] [data-row-id="${rowId}"]`).first().click();
+    await expect.poll(async () => page.evaluate((id) =>
+      Array.from(document.querySelectorAll('[data-testid="stripboard-day"] [data-row-id]'))
+        .filter(el => el.classList.contains('z-10')).map(el => el.getAttribute('data-row-id')),
+    rowId)).toEqual([rowId]);
+
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => page.evaluate(() => {
+      const ae = document.activeElement as HTMLElement | null;
+      return { tag: ae?.tagName || '', col: ae?.getAttribute('data-col') || '' };
+    })).toEqual({ tag: 'INPUT', col: 'duration' });
+    const before = await positionOf();
+    await page.keyboard.press('Alt+ArrowDown');
+    await page.keyboard.press('Alt+ArrowRight');
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect(await positionOf()).toEqual(before);
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('data-col'))).toBe('duration');
+
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect.poll(async () => (await positionOf()).ri).toBe(before.ri + 1);
   });
 });
 

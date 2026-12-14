@@ -1154,7 +1154,8 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
     clipboard: activeVersion?.rows.filter(r => r.containerId === -1).map(r => r.id) || [],
   };
   const lastSelectedRef = useRef<LastSelectedByContainer>({ boneyard: null, stripboard: null, clipboard: null });
-  const sidebarCollapsedRef = useRef(false);
+  const sidebarCollapsedRef = useRef(effectiveBoneyardCollapsed);
+  sidebarCollapsedRef.current = effectiveBoneyardCollapsed;
   const schedulePaneMemoryRef = useRef<SchedulePaneMemory>({ scheduled: null, boneyard: null });
 
   const sectionLabelForRow = useCallback((rows: ScheduleRow[], rowId: string): string => {
@@ -1207,19 +1208,11 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
     ) => {
       if (movedIds.length === 0) return;
       const anchor = anchorCandidate && movedIds.includes(anchorCandidate) ? anchorCandidate : movedIds[0];
+      setFocusedRowId(null);
       dispatch({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: nextRows } });
       setSelectedRowIds(new Set(movedIds));
       setLastClickedId(anchor);
       scrollToRow(anchor);
-      // Keep focus on the moved row's duration field when keyboard focus was
-      // already on that row (Enter-to-edit continuity across the move).
-      if (focusedRowId === anchor) {
-        setFocusedRowId(anchor);
-        requestAnimationFrame(() => {
-          const input = scheduleScrollRef.current?.querySelector<HTMLElement>(`[data-row-id="${anchor}"] [data-col="duration"]`);
-          input?.focus();
-        });
-      }
       announce(rowMoveAnnouncement({ rows: activeRows, scenes: project.scenes, movedIds, target }), currentDocument);
     };
 
@@ -1288,7 +1281,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
     const result = moveRowBlockToBoneyard(activeRows, ordered, boneyardIds, sourceIndex, blockedIds);
     if (!result) return;
     commit(result.rows, result.movedIds, { kind: 'boneyard', position: result.insertIndex });
-  }, [locked, activeVersion, selectedRowIds, containerIdsRef, lastClickedIdRef, heldBy, project.scenes, currentDocument, dispatch, scrollToRow, sectionLabelForRow, focusedRowId, scheduleScrollRef]);
+  }, [locked, activeVersion, selectedRowIds, containerIdsRef, lastClickedIdRef, heldBy, project.scenes, currentDocument, dispatch, scrollToRow, sectionLabelForRow, setFocusedRowId]);
 
   useScheduleKeyboard({
     currentWindow,

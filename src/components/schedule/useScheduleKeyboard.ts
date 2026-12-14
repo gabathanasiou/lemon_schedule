@@ -6,6 +6,7 @@ import { isImeConfirm } from '../../lib/keys';
 import { useDialog } from '../Dialog';
 import type { PresenceHeldItem } from '../../lib/supabase/presence';
 import { restorePaneSelection, type SchedulePaneMemory } from '../../lib/paneSelection';
+import { isModalOrMenuTarget, isNavigationBlockedTarget, isShortcutBlockedTarget, isTabBlockedTarget } from '../../lib/keyboardGuards';
 
 export type ScheduleArrowKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 
@@ -130,7 +131,9 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
   // Escape clears the selection
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedRowIds(new Set());
+      if (e.key !== 'Escape') return;
+      if (isModalOrMenuTarget(e.target)) return;
+      setSelectedRowIds(new Set());
     };
     currentWindow.addEventListener('keydown', handler);
     return () => currentWindow.removeEventListener('keydown', handler);
@@ -163,9 +166,10 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
   useEffect(() => {
     const handler = async (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      const isEditableTarget = (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && !(target as HTMLInputElement).readOnly;
+      const blockedForAlt = isShortcutBlockedTarget(e.target);
+      const blockedForNav = isNavigationBlockedTarget(e.target);
       if ((e.metaKey || e.ctrlKey) && (e.key === 'a' || e.key === 'A') && !textEditingEnabled) {
-        if (isEditableTarget) return;
+        if (blockedForNav) return;
         if (!activeVersion) return;
         e.preventDefault();
         const isBoneyard = selectedRowIds.size > 0
@@ -180,15 +184,14 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
         return;
       }
       if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') && !textEditingEnabled && selectedRowIds.size > 0) {
-        const inDurationField = target?.getAttribute?.('data-col') === 'duration';
-        if (isEditableTarget && !inDurationField) return;
+        if (blockedForAlt) return;
         e.preventDefault();
         e.stopPropagation();
         moveSelectedByArrow?.(e.key);
         return;
       }
       if ((e.key === 'Backspace' || e.key === 'Delete') && selectedRowIds.size > 0 && !textEditingEnabled) {
-        if (isEditableTarget) return;
+        if (blockedForAlt) return;
         e.preventDefault();
         if (!activeVersion) return;
         const mutableRows = activeVersion.rows.map(r => ({ ...r }));
@@ -241,7 +244,7 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
         selectNextAfterRemove(new Set(ids as string[]));
       }
       if (e.key === 'Enter' && !isImeConfirm(e) && selectedRowIds.size === 1 && !textEditingEnabled) {
-        if (isEditableTarget) return;
+        if (blockedForNav) return;
         const selectedId = [...selectedRowIds][0] as string;
         const selectedRow = activeVersion.rows.find(r => r.id === selectedId);
         if ((selectedRow && (selectedRow.type === 'NOTE' || selectedRow.type === 'BREAK' || selectedRow.type === 'SCENE' || selectedRow.type === 'DAYBREAK')) || selectedId.startsWith('empty-')) {
@@ -257,7 +260,7 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
         }
       }
       if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !textEditingEnabled && !e.altKey && !e.shiftKey && selectedRowIds.size > 0) {
-        if (isEditableTarget) return;
+        if (blockedForNav) return;
         const ids = Array.from(selectedRowIds).filter(id => !id.startsWith('empty-'));
         if (ids.length === 0) return;
         const boneyardIds = containerIdsRef.current.boneyard;
@@ -272,7 +275,7 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
         return;
       }
       if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !textEditingEnabled && !e.altKey) {
-        if (isEditableTarget) return;
+        if (blockedForNav) return;
         if (!activeVersion) return;
         e.preventDefault();
         const isShift = e.shiftKey;
@@ -394,9 +397,8 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
   // remembered row/range/anchor and scroll position.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab' || textEditingEnabled) return;
-      const target = e.target as HTMLElement;
-      if ((target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && !(target as HTMLInputElement).readOnly) return;
+      if (e.key !== 'Tab' || e.metaKey || e.ctrlKey || e.altKey || textEditingEnabled) return;
+      if (isTabBlockedTarget(e.target)) return;
       if (!activeVersion) return;
       if (sidebarCollapsedRef.current) return;
       const ids = Array.from(selectedRowIds).filter(id => !id.startsWith('empty-'));
