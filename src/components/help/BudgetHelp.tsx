@@ -20,7 +20,7 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Reports / More</>} action="Pick a report template to Print or Save as design (unique name or explicit replace); More groups Import JSON and CSV/JSON exports" />
         <HelpRow keys={<><HelpKbd>⇧</HelpKbd> + <HelpKbd>⏎</HelpKbd></>} action="Add a line in the focused row’s account (or append to the sheet)" />
         <HelpRow keys={<>Right-click row</>} action="Add line…, Edit, Duplicate or Delete" />
-        <HelpRow keys={<><HelpKbd>(i)</HelpKbd></>} action="Open Line details, Edit category or Edit account" />
+        <HelpRow keys={<><HelpKbd>(i)</HelpKbd> lane</>} action="The info glyph in the Account / Description cell opens Line details, Edit category or Edit account (click it, Alt+Enter on an editable line, or Enter on a heading; available read-only)" />
         <HelpRow keys={<>Chevron</>} action="Fold / unfold a band (Enter / Space on the chevron too)" />
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>C</HelpKbd> / <HelpKbd>X</HelpKbd> / <HelpKbd>V</HelpKbd></>} action="Copy, cut, paste cells; paste fills the selection" />
         <HelpRow keys={<><HelpKbd>⏎</HelpKbd> / <HelpKbd>⎋</HelpKbd></>} action="Commit / cancel an edit; type or double-click to edit" />
@@ -63,7 +63,7 @@ export function BudgetCostSections() {
       <HelpCard title="Expenses">
         <HelpRow keys={<>Filters</>} action="From / To, Status, Method, Account and Day; Clear resets" />
         <HelpRow keys={<>Import CSV</>} action="Unmatched accounts / POs stay blank; reported rows are skipped" />
-        <HelpRow keys={<>Ledger row</>} action="Edit inline; (i) opens the expense editor; right-click duplicates" />
+        <HelpRow keys={<>Ledger row</>} action="Edit inline; the Description cell's (i) lane (or Alt+Enter) opens the expense editor; right-click duplicates" />
       </HelpCard>
     </>
   );

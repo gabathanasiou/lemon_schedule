@@ -1,5 +1,6 @@
 import React from 'react';
 import type { GridCell } from '@glideapps/glide-data-grid';
+import { kitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import {
   InlineGlideTable, type InlineGlideColumn, type InlineGlideEdit, type InlineGlideRowAction,
 } from '../InlineGlideTable';
@@ -255,12 +256,13 @@ export function BudgetGrid({
     ];
   }, [readOnly, model, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onOpenLine, onDuplicateLine, onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup, onBulkAddLines]);
 
-  /** The (i) glyph is INSPECT/EDIT only (roadmap 335): its target is explicit
-   *  per row kind, never the first context-menu action. Category/account rows
-   *  open their node editor, line rows open the line editor; markup rows open
-   *  the shared markup editor (roadmap 410). Quick-add lives on the + glyph
-   *  and the right-click menu. */
-  const rowInfo = React.useCallback((rowIndex: number) => {
+  /** The in-cell info lane is INSPECT/EDIT only (roadmap 335/416): its target
+   *  is explicit per row kind, never the first context-menu action.
+   *  Category/account rows open their node editor, line rows open the line
+   *  editor; markup rows open the shared markup editor (roadmap 410). It lives
+   *  in the item/description cell's trailing lane — there is no info column.
+   *  Viewing details stays available in read-only (the modal opens read-only). */
+  const infoForRow = React.useCallback((rowIndex: number) => {
     const row = rowMeta.get(rowIndex);
     if (!row) return null;
     if (row.kind === 'category') return { title: 'Edit category', onClick: () => onOpenNode('category', row.id) };
@@ -331,18 +333,32 @@ export function BudgetGrid({
     );
   }, [rowMeta, actionsFor]);
 
-  const getCellContent = React.useCallback((col: InlineGlideColumn, row: BudgetGridRow): GridCell => {
+  const getCellContent = React.useCallback((col: InlineGlideColumn, row: BudgetGridRow, rowIndex: number): GridCell => {
     const kind = row.kind;
     const isHeader = kind === 'category' || kind === 'account';
     const editable = !readOnly && kind === 'line' && EDITABLE.has(col.key);
-    // Item 355: a band label flows across the empty cells to its right.
+    const lineState = kind === 'line' ? computedByLineId.get(row.id)?.line : undefined;
+    const formulaQty = !!lineState?.qtyFormula;
+    // R1 #4: formula/override lines render their effective value; the raw
+    // stored Rate/X is inert, so the grid cell is read-only exactly like the
+    // line modal (LineGeneralPanel rateLocked / multiplierFormulaNote).
+    const rateLocked = !!lineState?.rateFormula || lineState?.rateOverride != null;
+    const xLocked = !!lineState?.multiplierFormula;
+    const info = infoForRow(rowIndex);
+    const infoAction = info ? { icon: 'info' as const, label: info.title, onActivate: info.onClick } : undefined;
+    // Item 355: a band label flows across the empty cells to its right. Every
+    // cell in the merged span reports the SAME action-field cell/range, so a
+    // click anywhere on the heading (including the info lane at the span's
+    // right edge) resolves the action and selects the span's first column.
     if (isHeader && HEADER_SPAN_KEYS.has(col.key)) {
-      return textCell(col.key === 'item' ? row.item : '', {
+      return kitActionFieldCell({
+        value: row.item,
         readonly: true,
         allowOverlay: false,
-        align: col.key === 'item' ? 'left' : col.align,
+        align: 'left',
         span: HEADER_SPAN,
         role: 'structural',
+        action: infoAction,
       });
     }
     switch (col.key) {
@@ -365,19 +381,24 @@ export function BudgetGrid({
         }
         return textCell('', { readonly: true, allowOverlay: false });
       case 'item':
-        return textCell(row.item, {
+        return kitActionFieldCell({
+          value: row.item,
           readonly: !editable,
+          allowOverlay: editable,
           align: 'left',
+          action: infoAction,
           themeOverride: kind === 'markup' ? { textDark: '#71717a', textLight: '#71717a' } : undefined,
         });
-      case 'qty': {
-        const formulaQty = kind === 'line' && !!computedByLineId.get(row.id)?.line.qtyFormula;
+      case 'qty':
         return textCell(row.qty, { readonly: !editable || formulaQty, align: 'center' });
-      }
       case 'rate':
-        return textCell(row.rate, { readonly: !editable, align: 'right', displayData: row.rate ? formatMoney(Math.round(Number(row.rate) * 100), { ...settings, decimals: 2, currencySymbol: row.curSymbol || settings.currencySymbol }) : '' });
+        return textCell(row.rate, {
+          readonly: !editable || rateLocked,
+          align: 'right',
+          displayData: row.rate ? formatMoney(Math.round(Number(row.rate) * 100), { ...settings, decimals: 2, currencySymbol: row.curSymbol || settings.currencySymbol }) : '',
+        });
       case 'x':
-        return textCell(row.x, { readonly: !editable, align: 'center' });
+        return textCell(row.x, { readonly: !editable || xLocked, align: 'center' });
       case 'cur':
         return textCell(row.cur, {
           readonly: !editable,
@@ -397,7 +418,7 @@ export function BudgetGrid({
       default:
         return textCell(row[col.key] ?? '', { readonly: true });
     }
-  }, [readOnly, settings, toggleCategory, toggleAccount, computedByLineId]);
+  }, [readOnly, settings, toggleCategory, toggleAccount, computedByLineId, infoForRow]);
 
   if (model.categories.length === 0) {
     return (
@@ -420,7 +441,6 @@ export function BudgetGrid({
         editableKeys={EDITABLE}
         readOnly={readOnly}
         rowActions={rowActions}
-        rowInfo={rowInfo}
         rowThemeOverride={rowTheme}
         heightMode="fill"
         columnSizing="fill"
