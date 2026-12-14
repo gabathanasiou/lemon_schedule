@@ -13,6 +13,8 @@ import {
 
 interface U extends FlowUnitLike { id: string; blockEl?: string }
 
+const tuple = (a: number, b: number): FlowRange => [a, b];
+
 const unit = (o: Partial<U> & { id: string; h: number }): U => ({
   gapBefore: 0, pageStartExtra: 0, local: 0, unitKind: 'whole', ...o,
 });
@@ -35,7 +37,7 @@ describe('reportFlow expansion (flatten → fill)', () => {
     const u = unit({ id: 'notes', h: 244, gapBefore: 8, blockEl: 'b' });
     const plan: MeasuredFlowPlan = {
       kind: 'text', sourceHeight: 244, fragmentOverhead: 4,
-      atoms: Array.from({ length: 6 }, (_, i) => ({ range: [i * 10, i * 10 + 9] as FlowRange, h: 40 })),
+      atoms: Array.from({ length: 6 }, (_, i) => ({ range: tuple(i * 10, i * 10 + 9), h: 40 })),
     };
     const out = expandOversizedFlowUnits([u], { budget: 100, flowIdOf: () => 'notes', getPlan: () => plan });
     expect(out).toHaveLength(6);
@@ -97,7 +99,7 @@ describe('reportFlow expansion (flatten → fill)', () => {
 
 
 describe('planVisualLineAtoms — single paragraph / inline root line fallback', () => {
-  const group = (a: number, b: number, top = 0) => ({ range: [a, b] as FlowRange, top, bottom: top + 10 });
+  const group = (a: number, b: number, top = 0) => ({ range: tuple(a, b), top, bottom: top + 10 });
 
   it('slices wrapped lines with no breaks and preserves summed content height', () => {
     const atoms = planVisualLineAtoms(

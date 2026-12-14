@@ -220,7 +220,14 @@ function locate(map: TextMap, offset: number, side: 'start' | 'end'): FlowPoint 
       }
     } else {
       if (n <= e.start) return pointStart(i, 'start');
-      return pointEnd(i, 'end');
+      if (n === e.start + e.len) {
+        if (side === 'start' && i + 1 < map.entries.length && map.entries[i + 1]!.start === n) {
+          return pointStart(i + 1, 'start');
+        }
+        return pointEnd(i, 'end');
+      }
+      if (n > e.start + e.len) continue;
+      return side === 'end' ? pointEnd(i, 'end') : pointStart(i, 'start');
     }
   }
   return pointEnd(map.entries.length - 1, side);
