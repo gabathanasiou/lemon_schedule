@@ -20,7 +20,9 @@ interface ImportDialogProps {
    *  `new-project` builds a brand-new project from them (roadmap 129/131). */
   mode?: 'append' | 'new-project';
   /** new-project mode: receives the finished Project (the caller loads it). */
-  onCreateProject?: (project: Project) => void | Promise<void>;
+  /** Return false (or resolve false) when the project was not created (e.g. the
+   *  current project's pending local save failed) — the dialog stays open. */
+  onCreateProject?: (project: Project) => boolean | void | Promise<boolean | void>;
 }
 
 /** Plain import review. **Append** mode adds every parsed scene to the open
@@ -164,18 +166,30 @@ export default function ImportDialog({ initialResult, initialFileName, onClose, 
         newCustomCategories: [...selectedCategories],
       });
       if (appliedMapping) built = { ...built, ...buildHeadingMappingUpdate(base, appliedMapping) };
-      void onCreateProject?.(built);
-    } else {
-      commitImport({
-        dispatch,
-        result,
-        castIdMap: castAssignments,
-        newCustomCategories: [...selectedCategories],
-        existingCastMembers: project.castMembers || [],
-        projectTitle: projectTitle.trim() || undefined,
-        reEnableCategories: [...selectedHidden],
-      });
+      const outcome = onCreateProject?.(built);
+      if (outcome && typeof (outcome as Promise<boolean | void>).then === 'function') {
+        void Promise.resolve(outcome).then(ok => {
+          if (ok === false) setStage('review');
+          else onClose();
+        }).catch(() => setStage('review'));
+        return;
+      }
+      if (outcome === false) {
+        setStage('review');
+        return;
+      }
+      onClose();
+      return;
     }
+    commitImport({
+      dispatch,
+      result,
+      castIdMap: castAssignments,
+      newCustomCategories: [...selectedCategories],
+      existingCastMembers: project.castMembers || [],
+      projectTitle: projectTitle.trim() || undefined,
+      reEnableCategories: [...selectedHidden],
+    });
 
     onClose();
   }, [result, mode, castAssignments, selectedCategories, selectedHidden, dispatch, project.castMembers, projectTitle, base, appliedMapping, onCreateProject, initialFileName, fileLabel, onClose]);

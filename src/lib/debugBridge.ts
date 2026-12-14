@@ -89,6 +89,22 @@ export interface AgentBridgeConnectivitySnapshot {
   presence: PresenceDiagnostics;
   /** S3.5 — a peer save is waiting behind unsaved local edits. */
   onlineChangesAvailable: boolean;
+  /** Roadmap 383 — unresolved shared-save conflict (summary; server copy is
+   *  kept in provider state for review/export). */
+  onlineConflict: {
+    projectId: string;
+    expectedRevision: number;
+    currentRevision: number | null;
+    hasServerCopy: boolean;
+    serverFetchError: string | null;
+  } | null;
+}
+
+export interface AgentBridgeOnlineConflictParams {
+  expectedRevision?: number;
+  currentRevision?: number | null;
+  serverProject?: Project;
+  serverFetchError?: string | null;
 }
 
 interface AgentBridgeApi {
@@ -98,6 +114,9 @@ interface AgentBridgeApi {
   getProjectList: () => ProjectMeta[];
   getCurrentProjectId: () => string | null;
   getConnectivity: () => AgentBridgeConnectivitySnapshot;
+  /** Dev-tooling seam: inject/clear the roadmap-383 conflict state for UI
+   *  evidence (no Supabase configured in the default e2e suite). */
+  simulateOnlineConflict?: (params: AgentBridgeOnlineConflictParams | null) => boolean;
 }
 
 export interface AgentBridgeRowSnapshot {
@@ -293,6 +312,7 @@ export interface LemonAgentBridge {
   getSceneValues: () => { columns: string[]; rows: AgentBridgeSceneSnapshot[] };
   getSceneScript: (sceneNumber: string) => AgentBridgeSceneScriptSnapshot | null;
   diagnostics: () => AgentBridgeConnectivitySnapshot;
+  simulateOnlineConflict: (params?: AgentBridgeOnlineConflictParams | null) => boolean;
   decodeProject: (raw: string) => Project;
   auditScript: () => ScriptIntegrityReport;
   repairScript: () => RepairResult;
@@ -477,6 +497,7 @@ function buildBridge(): LemonAgentBridge {
     '  getSceneScript(num)          → ONE scene: breakdown row + retained screenplay blocks (matched by scene number; null if unknown)',
     '  decodeProject(raw)           → decode a persisted localStorage/Drive project string (gzip/base64 OR legacy plain JSON)',
     '  diagnostics()                → connectivity/sync snapshot (probe result, Drive save error, payload size, retries, readOnly)',
+    '  simulateOnlineConflict(params|null) → DEV/test seam: inject or clear the shared-save conflict state (roadmap 383 UI evidence)',
     '  presenceAnchorAt(x, y)       → the cursor anchor that WOULD be published at a viewport point (pointer-anchor coverage inspector)',
     '  auditChrome()                → chrome bar geometry vs the 16/8 spacing scale (roadmap 264); [] = every bar aligned',
     '  auditScript()                → project↔scriptDocument integrity report (duplicate numbers, orphan/dangling bodies, missing rows)',
@@ -743,6 +764,11 @@ function buildBridge(): LemonAgentBridge {
     getSceneScript,
     decodeProject: (raw: string) => deserializeProject(raw),
     diagnostics: () => deepClone(api().getConnectivity()),
+    simulateOnlineConflict: (params) => {
+      const fn = api().simulateOnlineConflict;
+      if (!fn) throw new Error('[lemon bridge] simulateOnlineConflict is not available');
+      return fn(params ?? null);
+    },
     getLabState: () => deepClone(getLabState()),
     getLabSurfaces: () => deepClone(getLabControls()?.list() ?? []),
     showLabSurface: (params) => getLabControls()?.show(params.surfaceId, { theme: params.theme, width: params.width, scale: params.scale }) ?? false,

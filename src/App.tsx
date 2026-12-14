@@ -79,6 +79,7 @@ import AppHeader, { AppTabId } from './components/AppHeader';
 import { AccountModal } from './components/AccountModal';
 import { useSupabaseAuth } from './lib/supabase/auth';
 import { ShareLinkGate } from './components/ShareLinkGate';
+import OnlineConflictGuardDialog from './components/OnlineConflictGuardDialog';
 import { SharingModal } from './components/sharing/SharingModal';
 import { PasswordRecoveryModal } from './components/PasswordRecoveryModal';
 import ProductionTab, { ProductionSubTab, ProdViews } from './components/ProductionTab';
@@ -972,8 +973,18 @@ function AppContent() {
       const parsed = await parseNewProjectFile(file);
       // Scripts get the shared review (rename, cast IDs, categories, heading
       // mapping) before a project is built; projects/schedules load directly.
-      if (parsed.kind === 'project') importProjectFromData(parsed.project);
-      else setPendingNewProjectScript({ result: parsed.result, fileName: parsed.fileName });
+      if (parsed.kind === 'project') {
+        const importedId = await importProjectFromData(parsed.project);
+        if (importedId === 'cancelled') return;
+        if (!importedId) {
+          await dialog.alert({
+            title: 'Import Error',
+            message: 'Could not save the imported project in this browser. Your current project is still open.',
+          });
+        }
+      } else {
+        setPendingNewProjectScript({ result: parsed.result, fileName: parsed.fileName });
+      }
     } catch (err: any) {
       dialog.alert({ title: 'Import Error', message: err?.message || 'Failed to import file' });
     }
@@ -1378,7 +1389,16 @@ function AppContent() {
           mode="new-project"
           initialResult={pendingNewProjectScript.result}
           initialFileName={pendingNewProjectScript.fileName}
-          onCreateProject={(p) => { importProjectFromData(p); }}
+          onCreateProject={async (p) => {
+            const importedId = await importProjectFromData(p);
+            if (importedId === 'cancelled') return false;
+            if (importedId) return true;
+            await dialog.alert({
+              title: 'Import Error',
+              message: 'Could not save the imported project in this browser. Your current project is still open.',
+            });
+            return false;
+          }}
           onClose={() => setPendingNewProjectScript(null)}
         />
       )}
@@ -1625,13 +1645,18 @@ function AppContent() {
           entries={showRestoreModal.entries}
           restorableCount={showRestoreModal.projects.length}
           onClose={() => setShowRestoreModal(null)}
-          onRestore={() => {
+          onRestore={async () => {
             try {
               const projectsToImport: Project[] = showRestoreModal.projects.map(p => JSON.parse(p.data));
+              let cancelled = false;
               for (const proj of projectsToImport) {
-                try { importProjectFromData(proj); } catch (e) { console.error('Failed to import', proj.id, e); }
+                try {
+                  const importedId = await importProjectFromData(proj);
+                  if (importedId === 'cancelled') { cancelled = true; break; }
+                  if (!importedId) break;
+                } catch (e) { console.error('Failed to import', proj.id, e); break; }
               }
-              setShowRestoreModal(null);
+              if (!cancelled) setShowRestoreModal(null);
             } catch (e) { console.error(e); }
           }}
         />
@@ -1669,6 +1694,7 @@ export default function App() {
               <React.Suspense fallback={null}>
                 <ModalsLab />
               </React.Suspense>
+              <OnlineConflictGuardDialog />
             </SceneDuplicateProvider>
           </NewCastNamingProvider>
         </ProjectDialogProvider>
@@ -1687,6 +1713,7 @@ export default function App() {
               {/* After AppContent so invite modals stack ON TOP of the boot
                   Project Manager (Radix stack order = DOM order). */}
               <ShareLinkGate />
+              <OnlineConflictGuardDialog />
             </SceneDuplicateProvider>
           </NewCastNamingProvider>
         </PresenceProvider>

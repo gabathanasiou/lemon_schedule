@@ -33,7 +33,7 @@ interface UserPresenceClusterProps {
   driveCtx: DriveAuth;
   /** The open project is Drive-backed — disconnecting Drive must close it. */
   driveBacked: boolean;
-  closeProject: () => void;
+  closeProject: (reason?: import('../store/onlineConflict').OnlineConflictDiscardReason) => Promise<boolean>;
   /** Opens the app-level AccountModal (sign in / create account). */
   onOpenAccount: () => void;
   /** Opens the User & sharing panel for the open shared project (S2). */
@@ -137,7 +137,7 @@ export function UserPresenceCluster({ driveCtx, driveBacked, closeProject, onOpe
 
   const driveItem = driveCtx.isSignedIn ? (
     <DropdownItem
-      onClick={() => { setMenuOpen(false); if (driveBacked) closeProject(); driveCtx.signOut(); }}
+      onClick={async () => { setMenuOpen(false); if (driveBacked) { const closed = await closeProject(); if (!closed) return; } driveCtx.signOut(); }}
       icon={<Cloud className="w-3.5 h-3.5" />}
     >
       Disconnect Google Drive{driveCtx.user?.name ? ` (${driveCtx.user.name})` : ''}
@@ -244,13 +244,17 @@ export function UserPresenceCluster({ driveCtx, driveBacked, closeProject, onOpe
               </DropdownItem>
             )}
             <DropdownItem
-              onClick={() => {
+              onClick={async () => {
                 setMenuOpen(false);
                 // Signing out with a shared project open returns to the
                 // opening page — parity with disconnecting Drive closing a
                 // Drive project. (A silent session expiry only locks the
                 // project read-only; the user can sign back in and resume.)
-                if (currentMeta?.onlineId) closeProject();
+                // An unresolved conflict asks before discarding local edits.
+                if (currentMeta?.onlineId) {
+                  const closed = await closeProject('sign-out');
+                  if (!closed) return;
+                }
                 void auth.signOut();
               }}
               icon={<LogOut className="w-3.5 h-3.5" />}

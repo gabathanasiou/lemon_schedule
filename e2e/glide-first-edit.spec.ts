@@ -54,14 +54,16 @@ test.describe('Glide first-edit keystrokes (roadmap 63)', () => {
     // a11y col 6 (marker + actions + sceneNumber + pageCount + scriptDay +
     // intExt precede it), row 0.
     await selectGlideCell(page, { x: setX, y: firstRowY }, glideCellId(6, 0));
-    await page.keyboard.type('MARY', { delay: 250 });
+    // The first key opens the overlay editor; wait for its focused input
+    // before sending the remaining keys (the preloaded chunk still resolves
+    // asynchronously, and typing into the grid meanwhile re-opens/replaces).
+    await page.keyboard.press('M');
+    const editorInput = page.locator('#portal input').first();
+    await expect(editorInput).toBeAttached({ timeout: 5000 });
+    await page.keyboard.type('ARY', { delay: 250 });
 
     // Every keystroke must land in the entity dropdown's input.
-    const inputValue = await page.evaluate(() => {
-      const p = document.getElementById('portal');
-      const input = p?.querySelector('input');
-      return input ? input.value : null;
-    });
+    const inputValue = await editorInput.inputValue();
     expect(inputValue).toBe('MARY');
 
     // Commit (Enter) and assert it lands in the store — the edit is real.

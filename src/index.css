@@ -936,3 +936,13 @@ html [data-mode="light"][data-accent="zinc"].ui-modal {
 html [data-mode="light"].ui-modal [class*="text-[color:var(--ui-label)]"] { color: #52525b !important; }
 html [data-mode="light"].ui-modal .text-zinc-500 { color: #52525b !important; }
 html [data-mode="light"].ui-modal .text-zinc-400 { color: #52525b !important; }
+
+/* Schedule Edit/Done active state: darken the kit info blue so white text
+   clears 4.5:1 while keeping the same strong-blue ON look (roadmap 391). */
+@layer utilities {
+  button.schedule-edit-active,
+  button.schedule-edit-active:hover {
+    background-color: #1d4ed8 !important;
+    color: #ffffff !important;
+  }
+}

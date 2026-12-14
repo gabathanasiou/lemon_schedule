@@ -66,6 +66,7 @@ export default function SceneDuplicateModal({ scene, onConfirm, onClose }: {
       <div className="space-y-5 p-6" data-testid={TEST_IDS.sceneDuplicateModal}>
         <RadioList
           value={mode}
+          aria-label="Duplicate mode"
           onChange={id => setMode(id as DuplicateMode)}
           items={MODES.map(m => ({
             id: m.mode,

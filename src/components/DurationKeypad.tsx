@@ -17,6 +17,8 @@ interface DurationKeypadProps {
   'data-col'?: string;
   sceneNumber?: string;
   pageCount?: string;
+  /** Accessible name for the trigger and keypad dialog. */
+  ariaLabel?: string;
 }
 
 const KEY = 'flex items-center justify-center rounded-md text-base font-semibold transition-all cursor-pointer active:scale-90 h-11 min-w-[48px] select-none';
@@ -37,6 +39,7 @@ export default function DurationKeypad({
   autoFocus = false,
   sceneNumber,
   pageCount,
+  ariaLabel,
   ...rest
 }: DurationKeypadProps) {
   const portalTarget = usePortalTarget();
@@ -53,6 +56,7 @@ export default function DurationKeypad({
   const [pressedKey, setPressedKey] = useState<string | null>(null);
 
   const displayText = display ?? formatDuration(value || 0);
+  const triggerLabel = ariaLabel || (sceneNumber ? `Scene ${sceneNumber} — Duration` : 'Duration');
 
   const reposition = useCallback(() => {
     if (triggerRef.current) {
@@ -147,7 +151,14 @@ export default function DurationKeypad({
     draftRef.current = '';
     setIsPristine(true);
     setPressedKey(null);
-  }, []);
+    currentWindow.requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
+  }, [currentWindow]);
+
+  useEffect(() => {
+    if (!open) return;
+    const target = keypadRef.current;
+    if (target) target.focus({ preventScroll: true });
+  }, [open]);
 
   const handleCommit = useCallback(() => {
     if (draft.length > 0) {
@@ -226,10 +237,22 @@ export default function DurationKeypad({
     <>
       <div
         ref={triggerRef}
+        role="button"
+        tabIndex={0}
+        aria-label={triggerLabel}
+        aria-haspopup="dialog"
+        aria-expanded={open}
         className={`cursor-pointer ${className}`}
         onPointerDown={(e) => {
           e.stopPropagation();
           handleOpen();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            handleOpen();
+          }
         }}
         data-col="duration"
         {...rest}
@@ -244,7 +267,10 @@ export default function DurationKeypad({
         >
           <div
             ref={keypadRef}
-            className="fixed z-[10003]"
+            role="dialog"
+            aria-label={`${triggerLabel} keypad`}
+            tabIndex={-1}
+            className="fixed z-[10003] outline-none"
             style={{ top: pos.top, left: pos.left }}
             onPointerDown={e => { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); }}
           >
@@ -259,21 +285,21 @@ export default function DurationKeypad({
                 {draft || '\u00A0'}
               </div>
               <div className="grid grid-cols-4 gap-2">
-                <button className={`${NUM} ${pk === '1' ? PNUM : ''}`} onPointerDown={() => handleKeyPress('1')}>1</button>
-                <button className={`${NUM} ${pk === '2' ? PNUM : ''}`} onPointerDown={() => handleKeyPress('2')}>2</button>
-                <button className={`${NUM} ${pk === '3' ? PNUM : ''}`} onPointerDown={() => handleKeyPress('3')}>3</button>
-                <button className={`${ACT} ${pk === 'Backspace' ? PACT : ''}`} onPointerDown={backspace}><Delete className="w-5 h-5" /></button>
-                <button className={`${NUM} ${pk === '4' ? PNUM : ''}`} onPointerDown={() => handleKeyPress('4')}>4</button>
-                <button className={`${NUM} ${pk === '5' ? PNUM : ''}`} onPointerDown={() => handleKeyPress('5')}>5</button>
-                <button className={`${NUM} ${pk === '6' ? PNUM : ''}`} onPointerDown={() => handleKeyPress('6')}>6</button>
-                <button className={`${ACT} ${pk === 'h' ? PACT : ''}`} onPointerDown={() => handleKeyPress('h')}>H</button>
-                <button className={`${NUM} ${pk === '7' ? PNUM : ''}`} onPointerDown={() => handleKeyPress('7')}>7</button>
-                <button className={`${NUM} ${pk === '8' ? PNUM : ''}`} onPointerDown={() => handleKeyPress('8')}>8</button>
-                <button className={`${NUM} ${pk === '9' ? PNUM : ''}`} onPointerDown={() => handleKeyPress('9')}>9</button>
-                <button className={`${ACT} ${pk === 'm' ? PACT : ''}`} onPointerDown={() => handleKeyPress('m')}>M</button>
+                {(['1','2','3'] as const).map(k => (
+                  <button key={k} type="button" className={`${NUM} ${pk === k ? PNUM : ''}`} onPointerDown={() => handleKeyPress(k)} onClick={(e) => { if (e.detail === 0) handleKeyPressText(k); }}>{k}</button>
+                ))}
+                <button type="button" aria-label="Backspace" className={`${ACT} ${pk === 'Backspace' ? PACT : ''}`} onPointerDown={backspace} onClick={(e) => { if (e.detail === 0) backspaceText(); }}><Delete className="w-5 h-5" aria-hidden="true" /></button>
+                {(['4','5','6'] as const).map(k => (
+                  <button key={k} type="button" className={`${NUM} ${pk === k ? PNUM : ''}`} onPointerDown={() => handleKeyPress(k)} onClick={(e) => { if (e.detail === 0) handleKeyPressText(k); }}>{k}</button>
+                ))}
+                <button type="button" className={`${ACT} ${pk === 'h' ? PACT : ''}`} onPointerDown={() => handleKeyPress('h')} onClick={(e) => { if (e.detail === 0) handleKeyPressText('h'); }}>H</button>
+                {(['7','8','9'] as const).map(k => (
+                  <button key={k} type="button" className={`${NUM} ${pk === k ? PNUM : ''}`} onPointerDown={() => handleKeyPress(k)} onClick={(e) => { if (e.detail === 0) handleKeyPressText(k); }}>{k}</button>
+                ))}
+                <button type="button" className={`${ACT} ${pk === 'm' ? PACT : ''}`} onPointerDown={() => handleKeyPress('m')} onClick={(e) => { if (e.detail === 0) handleKeyPressText('m'); }}>M</button>
                 <div />
-                <button className={`${NUM} ${pk === '0' ? PNUM : ''}`} onPointerDown={() => handleKeyPress('0')}>0</button>
-                <button className={`${CMD} col-span-2 ${pk === 'Enter' ? PCMD : ''}`} onPointerDown={(e) => { e.nativeEvent.stopImmediatePropagation(); e.stopPropagation(); handleCommit(); }}>⏎ Enter</button>
+                <button type="button" className={`${NUM} ${pk === '0' ? PNUM : ''}`} onPointerDown={() => handleKeyPress('0')} onClick={(e) => { if (e.detail === 0) handleKeyPressText('0'); }}>0</button>
+                <button type="button" aria-label="Enter" className={`${CMD} col-span-2 ${pk === 'Enter' ? PCMD : ''}`} onPointerDown={(e) => { e.nativeEvent.stopImmediatePropagation(); e.stopPropagation(); handleCommit(); }} onClick={(e) => { if (e.detail === 0) handleCommit(); }}>⏎ Enter</button>
               </div>
             </div>
           </div>

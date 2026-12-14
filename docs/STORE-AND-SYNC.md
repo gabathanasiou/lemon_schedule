@@ -40,6 +40,18 @@ identity/memoization.** Storage keys and the load/migrate pipeline live in `src/
   (`saveProjectToStorage` is synchronous and throws like `setItem`).
 - Bulk dispatches → wrap in `BATCH_START`/`BATCH_COMMIT` (nestable; outermost commits one undo
   entry).
+- **Local save owner (roadmap 382):** `src/store/localSave.ts` (pure revision tracker) +
+  `flushLocalProject` in `provider.tsx` is the ONE local write path for the debounced autosave,
+  `visibilitychange`/`pagehide`/`beforeunload`, Close/switch/open/create/duplicate/import and manual
+  retry. Only committed revisions are tracked; a bridge/UI `LOAD` commits local content, and LOAD
+  normalization (stale active ids, missing rows, catalog/markup repairs) is persisted only when it
+  changed content (`loadedProjectNeedsPersist`). A flush writes the project blob AND index before
+  clearing the pending revision; cloud/Drive/online projects are never persisted locally. Quota
+  (names/codes 22/1014), generic write, missing-meta and index failures set the persistent
+  `localSaveError` banner in `AppHeader.tsx` (`role=alert`, Export copy + Retry save) without
+  touching `readOnly`/connectivity; Close/switch/import/create abort and retain the open project on
+  failure, and a failed `beforeunload` flush triggers the browser leave confirmation. Typed-but-
+  uncommitted text (`inFlightEdits`) stays separate. No guarantee against abrupt OS termination.
 
 ## Connectivity model
 
@@ -77,10 +89,44 @@ identity/memoization.** Storage keys and the load/migrate pipeline live in `src/
   (`renameOnlineProject`; the OPEN project included — its next whole-blob save is NOT guaranteed, the room
   transport owns the writes while mounted — S4) and refetches the list so the manager updates at once.
   The app header reads the open document's own `title`.
-- Saves are whole-blob `serializeProject` with an optimistic `revision` check + one last-write-wins retry;
-  failures reuse the `driveSaveError` / `driveRetryPending` / `scheduleSaveRetry` surfaces (online branch
-  in `scheduleSaveRetry` + `retryDriveSync`) and surface "Synced online" copy via `SaveIndicator
-  isOnlineProject`. Online projects lock read-only when the probe is offline or the Supabase session is
+- Saves are whole-blob `serializeProject` with an optimistic `revision` check. **All online writes
+  share ONE serialized queue (`src/store/onlineSaveQueue.ts`, roadmap 383):** at most one
+  `saveOnlineProject` is in flight per client; edits arriving during a slow save coalesce into ONE
+  follow-up pass that reads the returned revision + latest local snapshot (no self-conflict, no
+  overlapping writes). The retry timer and manual retry go through the same queue.
+- **No last-write-wins retry (roadmap 383):** a 0-row update reads the latest server row and throws a
+  typed `OnlineSaveConflictError` (expected/current revision + server snapshot, or the fetch
+  failure) — the server is never mutated on conflict. A 0-row update at the SAME revision, or a
+  snapshot read returning NO row (revoked membership / deleted / hidden row), throws a typed
+  `OnlineSavePermissionError` (existing permission path + role recheck, never a conflict). A
+  transport/network failure reading the snapshot still throws the typed conflict with
+  `serverFetchError` and no write. Transient failures still reuse the `driveSaveError` /
+  `driveRetryPending` / `scheduleSaveRetry` surfaces (online branch in `scheduleSaveRetry` +
+  `retryDriveSync`) and surface "Synced online" copy via `SaveIndicator isOnlineProject`.
+- **Shared save conflicts (roadmap 383, rooms disabled):** `onlineConflict` state (holder helpers
+  `src/store/onlineConflict.ts`, `onlineBlobSaveGate` + `onlineConflictReducer`) keeps B's local
+  in-memory edits untouched and pauses ALL automatic whole-blob saves + retries while unresolved
+  (manual `retryDriveSync` re-reads the latest snapshot, never writes the stale payload). Conflict is
+  distinct from transient/permission failures — no retry timer/spinner, no `readOnly`/`canEdit`
+  change. Stale save completions from before an explicit server reload / `Load latest` / project
+  switch are ignored via the `onlineEpochRef` generation + `expectedRevision < onlineRevisionRef`
+  guard (never re-detect a conflict on a freshly loaded copy, never mask a real newer conflict).
+  A peer save ping while conflicted only refreshes the stored server snapshot (never clobbers local
+  edits or clears the conflict). A stale in-flight completion returns `stale` (non-terminal — a
+  queued follow-up for the new project/epoch still runs); if the stale save actually committed a
+  newer revision on the SAME open project its revision is advanced (with a save ping) so the next
+  save does not self-conflict; a project switch ignores it (fresh open rereads).
+  `OnlineConflictBanner` (below the header, `role=alert`) and the
+  project-scoped `SaveIndicator` amber warning (after offline/view-only precedence) offer **Export
+  my copy** (`state.present`), **Export latest copy** (the server snapshot stored in conflict state
+  — it is updated by peer pings and by **Refresh latest**), **Refresh latest** (always visible —
+  read-only MANUAL snapshot re-read; export uses the stored snapshot until you explicitly refresh),
+  and **Load latest…** (confirm → re-read + LOAD the server copy, clearing the conflict; server
+  untouched). Closing,
+  opening/switching projects, creating, importing, deleting the open project, and signing out while
+  conflicted all ask for discard confirmation via `OnlineConflictGuardDialog` (Cancel retains
+  project + conflict + local edits; confirm proceeds; the conflict clears only after the switch/open
+  succeeds). Online projects lock read-only when the probe is offline or the Supabase session is
   gone — same rule as Drive (`readOnly` ≠ permission `canEdit`, §S2 later).
 - `collaborateProject(id)` = the Collaborate copy-up (offline original untouched; a Drive link is
   detached). Boot auto-open passes `openProject(id, undefined, onlineId)` from the last-project record —
@@ -148,8 +194,9 @@ identity/memoization.** Storage keys and the load/migrate pipeline live in `src/
   text is being typed, the change counter has not moved yet, so `applyPeerSave` also consults
   `hasInFlightEdits()` (`src/lib/inFlightEdits.ts`) — a peer's save then raises the chip instead of a
   LOAD that would silently drop the text.
-  `reloadOnlineProject()` is the explicit user action. Saves stay last-write-wins until S4 — never
-  auto-apply over unsaved local edits.
+  `reloadOnlineProject()` is the explicit user action. Without a room a revision mismatch is a
+  preserved conflict (roadmap 383, above) — saves never auto-apply or overwrite over unsaved local
+  edits either way.
 
 ## Realtime rooms (roadmap 229 S4 — room worker + client transport)
 
@@ -310,8 +357,9 @@ identity/memoization.** Storage keys and the load/migrate pipeline live in `src/
 `{ state, dispatch, projectList, currentProjectId, readOnly, initialized, createProject, openProject,
 deleteProject, renameProject, duplicateProject, importProjectFromData, onlineProjects, onlineLoading,
 onlineError, refetchOnlineProjects, collaborateProject, onlineChangesAvailable, applyPeerSave,
-reloadOnlineProject, roomStatus, ... }` — shared-project chrome also has the
-`useProjectTheme()` / `useIsOnlineProject()` selectors (the store barrel; roadmap 248).
+reloadOnlineProject, onlineConflict, loadLatestOnlineVersion, refreshOnlineConflict, roomStatus, ... }`
+— shared-project chrome also has the `useProjectTheme()` / `useIsOnlineProject()` selectors (the store
+barrel; roadmap 248).
 
 ## Re-render / memo contract (MUST NOT break)
 

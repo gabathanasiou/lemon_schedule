@@ -57,4 +57,10 @@ export const TEST_IDS = {
   scriptCutButton: 'script-cut-button',
   /** Hoverable junction between two split scenes (reveals Merge). */
   scriptCutHandle: 'script-cut-handle',
+  /** Persistent shared-save conflict banner + recovery actions (roadmap 383). */
+  onlineConflictBanner: 'online-conflict-banner',
+  onlineConflictExportLocal: 'online-conflict-export-local',
+  onlineConflictExportServer: 'online-conflict-export-server',
+  onlineConflictRefresh: 'online-conflict-refresh',
+  onlineConflictLoadLatest: 'online-conflict-load-latest',
 } as const;

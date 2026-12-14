@@ -27,21 +27,45 @@ import { RemoteDragGhostLayer } from './RemoteDragGhosts';
 import { HeldItemHint } from './HeldItemHint';
 import { PeerItemOutlines } from './PeerItemOutlines';
 import { itemsByAttribute } from '../lib/itemSelection';
+import LiveStatus from './LiveStatus';
+import { announce } from '../lib/a11yAnnounce';
+import { rowLabel } from '../lib/a11yLabels';
+import {
+  DAY_HEADER_SELECTION_PREFIX,
+  dayHeaderSelectionId,
+  findCalendarLocationByDateKey,
+  findCalendarLocationBySection,
+  findHorizontalCalendarTarget,
+  findVerticalCalendarTarget,
+  parseDayHeaderSelectionId,
+  productionCalendarLocations,
+  resolveCalendarSelectionRegion,
+  type CalendarNavWeek,
+  type CalendarPaneMemory,
+} from '../lib/calendarSelectionNav';
+import type { CalendarArrowKey } from './calendar/useCalendarKeyboard';
+import {
+  moveRowBlockToBoneyard,
+  moveRowBlockToSection,
+  orderMovableSelection,
+  reorderRowBlock,
+  rowMoveAnnouncement,
+} from '../lib/spatialRowMove';
+import { moveProductionDay } from '../lib/calendarDayMove';
 import { dayDragItemId, parseDayDragItemId } from '../lib/supabase/presence';
 import { getLabel, ELEMENT_CATEGORIES, CAT_ICONS, getCustomIcon } from '../lib/categories';
 import DropdownMenu from './DropdownMenu';
 import DropdownItem from './DropdownItem';
 import DropdownDivider from './DropdownDivider';
-import DropdownSubmenu from './DropdownSubmenu';
 import { compareByCustomOrder, getLockedTiebreakerResult } from './SortDropdown';
 import { CustomOrderSortModal, useCustomOrderSort } from './CustomOrderSortModal';
-import { useDaybreakSections } from '../lib/useDaybreakSections';
+import { useDaybreakSections, type SectionInfo } from '../lib/useDaybreakSections';
 import PageToolbar from './PageToolbar';
 import BannerColorModal from './schedule/BannerColorModal';
 import { DayCell, FillerCell } from './calendar/DayCell';
 import { DayEventsModal } from './calendar/DayEventsModal';
 import { useDialog } from './Dialog';
-import { ItemManagerDropdown } from './DropdownMenu';
+import { ItemManagerDropdown, getDropdownClasses } from './DropdownMenu';
 import { generateUUID } from '../lib/utils';
 import { EventAdderModal } from './calendar/EventAdderModal';
 import { EventModal } from './calendar/EventModal';
@@ -82,9 +106,11 @@ export const CalendarTab: React.FC<{
   onToggleSubPopout?: (id: string) => void;
   onCloseSubPopout?: (id: string) => void;
 }> = ({ onOpenScene, onOpenSceneInPopout, onOpenDayManager, subTab = 'calendar', onSubTabChange, poppedOutSubTabs = new Set(), onToggleSubPopout, onCloseSubPopout }) => {
-  const { state, dispatch } = useProject();
+  const { state, dispatch, locked } = useProject();
+  const viewMenuClasses = getDropdownClasses('light');
   const dialog = useDialog();
   const currentWindow = useCurrentWindow();
+  const currentDocument = useCurrentDocument();
   const project = state.present;
   const activeVersion = project.versions.find(v => v.id === project.activeVersionId);
   const activeCalendarVersion = project.calendarVersions.find(v => v.id === project.activeCalendarVersionId);
@@ -157,7 +183,7 @@ export const CalendarTab: React.FC<{
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [prodDatesOpen, setProdDatesOpen] = useState(false);
-  const [travelHoldModal, setTravelHoldModal] = useState<{ dateKey: string; status?: string; rule?: ProjectRule } | null>(null);
+  const [travelHoldModal, setTravelHoldModal] = useState<{ dateKey: string; status?: string; rule?: ProjectRule; tab?: 'events' | 'conflicts' | 'rules' } | null>(null);
   const [adderDate, setAdderDate] = useState<string | null>(null);
   const [eventModal, setEventModal] = useState<{ dateKey: string; statusKey: string; category: string; elementKey: string } | null>(null);
   const [selectedEventKeys, setSelectedEventKeys] = useState<Set<string>>(new Set());
@@ -222,6 +248,7 @@ export const CalendarTab: React.FC<{
   selectedRowIdsRef.current = selectedRowIds;
   const lastClickedIdRef = useRef(lastClickedId);
   lastClickedIdRef.current = lastClickedId;
+  const calendarPaneMemoryRef = useRef<CalendarPaneMemory>({ scheduled: null, boneyard: null });
   const boneyardFlatRef = useRef<string[]>([]);
 
   const collisionDetection = useCallback<CollisionDetection>((args) => {
@@ -386,7 +413,7 @@ export const CalendarTab: React.FC<{
 
   const sectionDateMap = hookSectionDateMap;
   const chronoDayMap = productionChronoDayMap;
-  const sections = productionDays;
+  const sections: SectionInfo[] = productionDays as SectionInfo[];
   const calendarSections = productionSections;
 
   const availableFields = useMemo(() => {
@@ -430,8 +457,25 @@ export const CalendarTab: React.FC<{
   const [colorPicker, setColorPicker] = useState<{ rowId: string; bg: string; text: string; noteText: string; originalBg: string; originalText: string; originalNoteText: string } | null>(null);
 
   const scrollToRow = useCallback((rowId: string) => {
+    if (rowId.startsWith(DAY_HEADER_SELECTION_PREFIX)) {
+      const sectionIndex = parseDayHeaderSelectionId(rowId);
+      const dateKey = sectionIndex != null ? sectionDateMap.get(sectionIndex) : undefined;
+      const header = dateKey
+        ? document.querySelector(`[data-cal-grid] [data-date-key="${dateKey}"] [data-day-header]`)
+        : null;
+      header?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     const el = document.querySelector(`[data-row-id="${rowId}"]`);
     el?.scrollIntoView({ block: 'nearest' });
+  }, [sectionDateMap]);
+
+  const openDayHeader = useCallback((dateKey: string) => {
+    setTravelHoldModal({ dateKey });
+  }, []);
+
+  const openDayViolations = useCallback((dateKey: string) => {
+    setTravelHoldModal({ dateKey, tab: 'conflicts' });
   }, []);
 
   const {
@@ -490,6 +534,15 @@ export const CalendarTab: React.FC<{
     return m;
   }, [sectionDateMap]);
 
+  const handleSelectDayHeader = useCallback((dateKey: string) => {
+    const sectionIndex = dateSectionMap.get(dateKey);
+    if (sectionIndex == null) return;
+    const id = dayHeaderSelectionId(sectionIndex);
+    setSelectedRowIds(new Set([id]));
+    setLastClickedId(id);
+  }, [dateSectionMap]);
+
+
   const sectionRowIds = useMemo(() => new Set(sections.flatMap(s => s.rows.map(r => r.id))), [sections]);
 
   const boneyardRows = useMemo(() => {
@@ -504,6 +557,20 @@ export const CalendarTab: React.FC<{
   }, [(activeVersion?.rows || []), activeDragIds, showBreaks, sectionRowIds]);
 
   boneyardFlatRef.current = boneyardRows.map(r => r.id);
+
+  // A collapsed boneyard is not a keyboard target: drop any selected hidden
+  // boneyard rows so Delete/Backspace/cut can never mutate them behind the
+  // hidden pane. Memory stays for restore once expanded.
+  useEffect(() => {
+    if (!boneyardCollapsed) return;
+    const ids = boneyardFlatRef.current;
+    if (ids.length === 0) return;
+    setSelectedRowIds(prev => {
+      if (![...prev].some(id => ids.includes(id))) return prev;
+      const next = new Set([...prev].filter(id => !ids.includes(id)));
+      return next;
+    });
+  }, [boneyardCollapsed]);
 
   const sortBoneyard = useCallback((criterion: string, direction: 'asc' | 'desc') => {
     if (!activeVersion) return;
@@ -725,7 +792,7 @@ export const CalendarTab: React.FC<{
   const dayGhost = (dayIdx: number) => (
     <div className="bg-zinc-900 text-white rounded px-3 py-2 shadow-xl opacity-90">
       <div className="text-[11px] font-bold uppercase tracking-wider">DAY {chronoDayMap.get(dayIdx) ?? 0}</div>
-      <div className="text-[9px] text-[color:var(--ui-text-faint)]">{sections[dayIdx]?.rows.length ?? 0} strips</div>
+      <div className="text-[9px] text-zinc-300">{sections[dayIdx]?.rows.length ?? 0} strips</div>
     </div>
   );
   const cardGhost = (ghostRows: ScheduleRow[]) => (
@@ -733,7 +800,7 @@ export const CalendarTab: React.FC<{
       {ghostRows.slice(0, 3).map(r => (
         <SceneCardContent key={r.id} row={r} scene={project.scenes.find(s => s.id === r.sceneId)} displayField={displayField} />
       ))}
-      {ghostRows.length > 3 && <div className="text-[9px] text-center text-[color:var(--ui-text-faint)]">+{ghostRows.length - 3} more</div>}
+      {ghostRows.length > 3 && <div className="text-[9px] text-center text-zinc-300">+{ghostRows.length - 3} more</div>}
     </div>
   );
   const resolveHeldRows = (itemIds: string[]): ScheduleRow[] =>
@@ -832,6 +899,215 @@ export const CalendarTab: React.FC<{
     }
   }, [calendarMonths]);
 
+  const calendarNavWeeks = useMemo<CalendarNavWeek[]>(() => {
+    const weeks: CalendarNavWeek[] = [];
+    for (let mi = 0; mi < calendarMonths.length; mi++) {
+      const m = calendarMonths[mi];
+      const trim: MonthTrim | undefined = mi === 0 || mi === calendarMonths.length - 1
+        ? { startKey: mi === 0 ? startDate : undefined, endKey: mi === calendarMonths.length - 1 ? (lastProductionDate ?? undefined) : undefined }
+        : undefined;
+      const slots = buildMonthSlots(m.year, m.month, trim);
+      for (let i = 0; i < slots.length; i += 7) {
+        const week: CalendarNavWeek = slots.slice(i, i + 7).map(slot => {
+          if (slot.filler) return null;
+          const cell = slot as Extract<MonthSlot, { filler: false }>;
+          return {
+            dateKey: cell.dateKey,
+            rowIds: (rowsByDate.get(cell.dateKey) || []).map(r => r.id),
+            sectionIndex: dateSectionMap.get(cell.dateKey) ?? null,
+          };
+        });
+        while (week.length < 7) week.push(null);
+        weeks.push(week);
+      }
+    }
+    return weeks;
+  }, [calendarMonths, startDate, lastProductionDate, rowsByDate, dateSectionMap]);
+
+  const moveSelectedByArrow = useCallback((key: CalendarArrowKey) => {
+    if (!activeVersion || locked) return;
+    const selected = Array.from(selectedRowIdsRef.current);
+    if (selected.length === 0) return;
+    const blockedIds = new Set(heldBy ? [...heldBy.keys()] : []);
+    const activeRows = activeVersion.rows;
+    const boneyardIds = boneyardFlatRef.current;
+    const anchorCandidate = lastClickedIdRef.current && selected.includes(lastClickedIdRef.current)
+      ? lastClickedIdRef.current
+      : selected[0];
+
+    const commitRowMove = (
+      nextRows: ScheduleRow[],
+      movedIds: string[],
+      target: Parameters<typeof rowMoveAnnouncement>[0]['target'],
+    ) => {
+      if (movedIds.length === 0) return;
+      const anchor = anchorCandidate && movedIds.includes(anchorCandidate) ? anchorCandidate : movedIds[0];
+      dispatch({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: nextRows } });
+      setSelectedRowIds(new Set(movedIds));
+      setLastClickedId(anchor);
+      scrollToRow(anchor);
+      announce(rowMoveAnnouncement({ rows: activeRows, scenes: project.scenes, movedIds, target }), currentDocument);
+    };
+
+    // ----- Day header selected -----
+    const headerSection = selected.map(parseDayHeaderSelectionId).find(n => n != null) ?? null;
+    if (headerSection != null) {
+      const section = sections.find(s => s.index === headerSection);
+      if (!section || section.isPinned) return;
+      const dayHeld = heldBy?.get(dayDragItemId(headerSection))
+        || section.rows.some(r => heldBy?.has(r.id));
+      if (dayHeld) return;
+      const prodSections = sections.filter(s => !s.isPinned).sort((a, b) => a.index - b.index);
+      const pos = prodSections.findIndex(s => s.index === headerSection);
+      if (pos === -1) return;
+      let mode: 'swap' | 'insert-before' | 'insert-after';
+      let targetIndex: number;
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        const neighbor = prodSections[pos + (key === 'ArrowRight' ? 1 : -1)];
+        if (!neighbor) return;
+        mode = key === 'ArrowLeft' ? 'insert-before' : 'insert-after';
+        targetIndex = neighbor.index;
+      } else {
+        const loc = findCalendarLocationBySection(calendarNavWeeks, headerSection);
+        if (!loc) return;
+        const vertical = findVerticalCalendarTarget(calendarNavWeeks, loc, key === 'ArrowDown' ? 1 : -1, 'production');
+        if (!vertical || vertical.cell.sectionIndex == null) return;
+        mode = 'swap';
+        targetIndex = vertical.cell.sectionIndex;
+      }
+      const result = moveProductionDay({
+        rows: activeRows,
+        sections,
+        sectionDateMap,
+        nonShootDates,
+        sourceIndex: headerSection,
+        targetIndex,
+        mode,
+      });
+      if (!result) return;
+      dispatch({ type: 'BATCH_START' });
+      dispatch({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: result.rows } });
+      if (activeCalendarVersion && JSON.stringify(result.nonShootDates) !== JSON.stringify(nonShootDates)) {
+        dispatch({ type: 'UPDATE_CALENDAR_VERSION', payload: { id: activeCalendarVersion.id, nonShootDates: result.nonShootDates } });
+      }
+      dispatch({ type: 'BATCH_COMMIT' });
+      flashDays(mode === 'swap' ? [[headerSection, 'a'], [targetIndex, 'b']] : [[result.targetIndex, 'a']]);
+      const nextSentinel = dayHeaderSelectionId(result.targetIndex);
+      setSelectedRowIds(new Set([nextSentinel]));
+      setLastClickedId(nextSentinel);
+      scrollToRow(nextSentinel);
+      const sourceLabel = section.label?.trim() || `Day ${section.index}`;
+      const targetSectionAfter = sections.find(s => s.index === result.targetIndex);
+      const targetLabel = targetSectionAfter?.label?.trim() || `Day ${result.targetIndex}`;
+      announce(`Moved ${sourceLabel} to ${targetLabel}.`, currentDocument);
+      return;
+    }
+
+    // ----- Row selection -----
+    const region = resolveCalendarSelectionRegion(calendarNavWeeks, boneyardIds, selected, lastClickedIdRef.current);
+    if (!region) return;
+
+    if (region.region === 'boneyard') {
+      const ordered = orderMovableSelection(activeRows, selected, boneyardIds, blockedIds);
+      if (ordered.length === 0) return;
+      if (key === 'ArrowLeft') return;
+      if (key === 'ArrowUp' || key === 'ArrowDown') {
+        const reordered = reorderRowBlock(activeRows, boneyardIds, ordered, key === 'ArrowDown' ? 1 : -1, 'boneyard', blockedIds);
+        if (!reordered) return;
+        commitRowMove(reordered.rows, reordered.movedIds, {
+          kind: 'within', label: 'Boneyard', direction: key === 'ArrowDown' ? 'down' : 'up', position: reordered.position,
+        });
+        return;
+      }
+      // Alt+Right: schedule back into the remembered/target day cell at its visual index.
+      const remembered = calendarPaneMemoryRef.current.scheduled;
+      let targetSection = null as typeof sections[number] | null;
+      if (remembered?.dateKey) {
+        const loc = findCalendarLocationByDateKey(calendarNavWeeks, remembered.dateKey);
+        const secIdx = loc?.cell.sectionIndex ?? dateSectionMap.get(remembered.dateKey) ?? null;
+        if (secIdx != null) targetSection = sections.find(s => s.index === secIdx && !s.isPinned) ?? null;
+      }
+      if (!targetSection && remembered?.dayHeaderSection != null) {
+        targetSection = sections.find(s => s.index === remembered.dayHeaderSection && !s.isPinned) ?? null;
+      }
+      if (!targetSection) {
+        const firstLoc = productionCalendarLocations(calendarNavWeeks)[0];
+        if (firstLoc?.cell.sectionIndex != null) {
+          targetSection = sections.find(s => s.index === firstLoc.cell.sectionIndex && !s.isPinned) ?? null;
+        }
+      }
+      if (!targetSection) targetSection = sections.find(s => !s.isPinned) ?? null;
+      if (!targetSection) return;
+      const insertIndex = remembered?.rowIndex != null ? remembered.rowIndex : 0;
+      const result = moveRowBlockToSection(activeRows, ordered, sections, targetSection.index, insertIndex, blockedIds);
+      if (!result) return;
+      commitRowMove(result.rows, result.movedIds, { kind: 'section', label: result.targetLabel });
+      return;
+    }
+
+    if (!region.location) return;
+    const sourceSectionIndex = region.location.cell.sectionIndex ?? dateSectionMap.get(region.location.cell.dateKey) ?? null;
+    if (sourceSectionIndex == null) return;
+    const sourceSection = sections.find(s => s.index === sourceSectionIndex);
+    if (!sourceSection || sourceSection.isPinned) return;
+    const sourceRowIds = sourceSection.rows.map(r => r.id);
+    const ordered = orderMovableSelection(activeRows, selected, sourceRowIds, blockedIds);
+    if (ordered.length === 0) return;
+    const sourceIndices = ordered.map(id => sourceRowIds.indexOf(id)).filter(i => i >= 0);
+    const sourceIndex = sourceIndices.length > 0 ? Math.min(...sourceIndices) : 0;
+    const dayLabel = sourceSection.label?.trim() || `Day ${sourceSection.index}`;
+
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const targetLoc = findHorizontalCalendarTarget(calendarNavWeeks, region.location, key === 'ArrowRight' ? 1 : -1, 'production');
+      if (targetLoc && targetLoc.cell.sectionIndex != null) {
+        const targetIdx = targetLoc.cell.sectionIndex;
+        if (targetIdx === sourceSection.index) return;
+        const result = moveRowBlockToSection(activeRows, ordered, sections, targetIdx, sourceIndex, blockedIds);
+        if (!result) return;
+        commitRowMove(result.rows, result.movedIds, { kind: 'section', label: result.targetLabel });
+        return;
+      }
+      if (key === 'ArrowLeft') {
+        const result = moveRowBlockToBoneyard(activeRows, ordered, boneyardIds, sourceIndex, blockedIds);
+        if (!result) return;
+        commitRowMove(result.rows, result.movedIds, { kind: 'boneyard', position: result.insertIndex });
+      }
+      return;
+    }
+
+    const dir: -1 | 1 = key === 'ArrowDown' ? 1 : -1;
+    const reordered = reorderRowBlock(
+      activeRows,
+      sourceRowIds,
+      ordered,
+      dir,
+      'section',
+      blockedIds,
+      sourceSection.daybreakRow?.id,
+    );
+    if (reordered) {
+      commitRowMove(reordered.rows, reordered.movedIds, {
+        kind: 'within', label: dayLabel, direction: dir > 0 ? 'down' : 'up', position: reordered.position,
+      });
+      return;
+    }
+    const vertical = findVerticalCalendarTarget(calendarNavWeeks, region.location, dir, 'production');
+    if (vertical && vertical.cell.sectionIndex != null) {
+      const targetIdx = vertical.cell.sectionIndex;
+      if (targetIdx === sourceSection.index) return;
+      const targetSection = sections.find(s => s.index === targetIdx && !s.isPinned);
+      if (!targetSection) return;
+      const insertIndex = dir > 0 ? 0 : targetSection.rows.length;
+      const result = moveRowBlockToSection(activeRows, ordered, sections, targetSection.index, insertIndex, blockedIds);
+      if (!result) return;
+      commitRowMove(result.rows, result.movedIds, { kind: 'section', label: result.targetLabel });
+      return;
+    }
+    const result = moveRowBlockToBoneyard(activeRows, ordered, boneyardIds, sourceIndex, blockedIds);
+    if (!result) return;
+    commitRowMove(result.rows, result.movedIds, { kind: 'boneyard', position: result.insertIndex });
+  }, [activeVersion, locked, selectedRowIdsRef, lastClickedIdRef, heldBy, boneyardFlatRef, calendarNavWeeks, sections, dateSectionMap, sectionDateMap, nonShootDates, activeCalendarVersion, project.scenes, currentDocument, dispatch, scrollToRow, setSelectedRowIds, setLastClickedId, flashDays]);
+
   useCalendarKeyboard({
     currentWindow,
     setSelectedRowIds,
@@ -851,6 +1127,11 @@ export const CalendarTab: React.FC<{
     onOpenSceneInPopout,
     enabled: viewMode === 'strips',
     heldBy,
+    moveSelectedByArrow,
+    calendarWeeks: calendarNavWeeks,
+    paneMemoryRef: calendarPaneMemoryRef,
+    onOpenDayHeader: openDayHeader,
+    boneyardCollapsed,
   });
 
   /* ---- Events mode (roadmap 45) ---- */
@@ -933,7 +1214,7 @@ export const CalendarTab: React.FC<{
     onOpenEvents: (dateKey) => setTravelHoldModal({ dateKey }),
   });
 
-  if (!activeVersion) return <div className="p-8 text-[color:var(--ui-text-faint)]">No active version</div>;
+  if (!activeVersion) return <div className="p-8 text-[color:var(--ui-text-muted)]">No active version</div>;
 
   return (
     <ThemeScope mode="light" surface="neutral" className="flex flex-col h-full bg-[var(--ui-panel-bg)] overflow-hidden">
@@ -997,9 +1278,9 @@ export const CalendarTab: React.FC<{
           itemLabel="Calendar"
           trigger={
             <Button theme="light" data-presence-anchor="toolbar:calendar:versions">
-              <span className="text-xs font-semibold text-[color:var(--ui-text-faint)]">Calendar:</span>
+              <span className="text-xs font-semibold text-[color:var(--ui-text-muted)]">Calendar:</span>
               <span className="text-xs font-semibold text-[color:var(--ui-text-strong)]">{activeCalendarVersion?.name || 'Select Calendar'}</span>
-              <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-faint)]" />
+              <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-muted)]" />
             </Button>
           }
         />
@@ -1043,10 +1324,10 @@ export const CalendarTab: React.FC<{
                 {viewMode === 'strips' && boneyardCollapsed && (
                   <BoneyardToggle collapsed onToggle={() => setBoneyardCollapsed(false)} />
                 )}
-                <button onClick={() => { follow.noteUserChange(); goPrevMonth(); }} title="Previous month" data-presence-anchor="toolbar:calendar:prev" className="p-1 hover:bg-[var(--ui-card-band)] rounded"><ChevronLeft className="w-4 h-4" /></button>
+                <button onClick={() => { follow.noteUserChange(); goPrevMonth(); }} title="Previous month" aria-label="Previous month" data-presence-anchor="toolbar:calendar:prev" className="p-1 hover:bg-[var(--ui-card-band)] rounded"><ChevronLeft className="w-4 h-4" aria-hidden="true" /></button>
                 <h2 className="font-semibold text-sm whitespace-nowrap">{rangeLabel}</h2>
-                <button onClick={() => { follow.noteUserChange(); goNextMonth(); }} title="Next month" data-presence-anchor="toolbar:calendar:next" className="p-1 hover:bg-[var(--ui-card-band)] rounded"><ChevronRight className="w-4 h-4" /></button>
-                <button onClick={() => { follow.noteUserChange(); goToday(); }} title="Jump to today" data-presence-anchor="toolbar:calendar:today" className="px-2 py-1 rounded text-[10px] font-semibold text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-band)] transition-colors">
+                <button onClick={() => { follow.noteUserChange(); goNextMonth(); }} title="Next month" aria-label="Next month" data-presence-anchor="toolbar:calendar:next" className="p-1 hover:bg-[var(--ui-card-band)] rounded"><ChevronRight className="w-4 h-4" aria-hidden="true" /></button>
+                <button onClick={() => { follow.noteUserChange(); goToday(); }} title="Jump to today" aria-label="Jump to today" data-presence-anchor="toolbar:calendar:today" className="px-2 py-1 rounded text-[10px] font-semibold text-[color:var(--ui-text-muted)] hover:bg-[var(--ui-card-band)] transition-colors">
                   Today
                 </button>
               </div>
@@ -1088,20 +1369,20 @@ export const CalendarTab: React.FC<{
                     <>
                       <DropdownItem keepOpen onClick={() => updateCal({ showBreaks: !showBreaks })}>
                         <span className="flex items-center justify-between w-full gap-2">
-                          <span className="flex items-center gap-2"><StickyNote className="w-3.5 h-3.5 text-[color:var(--ui-text-faint)] shrink-0" /> Breaks &amp; Notes</span>
+                          <span className="flex items-center gap-2"><StickyNote className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" /> Breaks &amp; Notes</span>
                           {showBreaks && <Check className="w-3.5 h-3.5 shrink-0" />}
                         </span>
                       </DropdownItem>
                       <DropdownItem keepOpen onClick={() => updateCal({ showConflicts: !showConflicts })}>
                         <span className="flex items-center justify-between w-full gap-2">
-                          <span className="flex items-center gap-2"><Flag className="w-3.5 h-3.5 text-[color:var(--ui-text-faint)] shrink-0" /> Conflicts</span>
+                          <span className="flex items-center gap-2"><Flag className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" /> Conflicts</span>
                           {showConflicts && <Check className="w-3.5 h-3.5 shrink-0" />}
                         </span>
                       </DropdownItem>
                     </>
                   ) : (
                     <>
-                    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">Events</div>
+                    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]">Events</div>
                     <DropdownItem keepOpen onClick={() => updateCal({ eventsFilter: { ...eventsFilter, statuses: eventsFilter.statuses == null ? [] : null } })} className="font-semibold">
                       <span className="flex items-center justify-between w-full gap-2">All Events{eventsFilter.statuses == null && <Check className="w-3.5 h-3.5 shrink-0" />}</span>
                     </DropdownItem>
@@ -1122,7 +1403,7 @@ export const CalendarTab: React.FC<{
                       );
                     })}
                     <DropdownDivider />
-                    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">Rules</div>
+                    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]">Rules</div>
                     <DropdownItem keepOpen onClick={() => updateCal({ eventsFilter: { ...eventsFilter, rules: eventsFilter.rules == null ? [] : null } })} className="font-semibold">
                       <span className="flex items-center justify-between w-full gap-2">All Rule Types{eventsFilter.rules == null && <Check className="w-3.5 h-3.5 shrink-0" />}</span>
                     </DropdownItem>
@@ -1145,7 +1426,8 @@ export const CalendarTab: React.FC<{
                 <DropdownMenu
                   open={viewMenuOpen}
                   onOpenChange={setViewMenuOpen}
-                  width="w-48"
+                  width="w-56"
+                  maxMenuHeight={320}
                   theme="light"
                   trigger={revealMenuTrigger({
                     icon: <Eye className="w-3.5 h-3.5 shrink-0" />,
@@ -1153,28 +1435,29 @@ export const CalendarTab: React.FC<{
                     presenceAnchor: 'toolbar:calendar:view',
                   })}
                 >
-                  <DropdownSubmenu id="display-field" label="Display Field" side="left" width="w-44" icon={<AlignLeft className="w-3.5 h-3.5" />}>
-                    {availableFields.map(f => {
-                      const Icon = f.key === 'description' ? AlignLeft : CAT_ICONS[f.key] || getCustomIcon((project.customCategories || []).find(c => c.key === f.key)?.icon || 'Tag');
-                      return (
-                        <DropdownItem
-                          key={f.key}
-                          onClick={() => { updateCal({ displayField: f.key }); setViewMenuOpen(false); }}
-                          icon={Icon ? <Icon className="w-3.5 h-3.5" /> : undefined}
-                        >
-                          <span className="flex-1">{f.label}</span>
+                  <div className={viewMenuClasses.headerText}>Display Field</div>
+                  {availableFields.map(f => {
+                    const Icon = f.key === 'description' ? AlignLeft : CAT_ICONS[f.key] || getCustomIcon((project.customCategories || []).find(c => c.key === f.key)?.icon || 'Tag');
+                    return (
+                      <DropdownItem
+                        key={f.key}
+                        onClick={() => { updateCal({ displayField: f.key }); setViewMenuOpen(false); }}
+                        icon={Icon ? <Icon className="w-3.5 h-3.5" /> : undefined}
+                      >
+                        <span className="flex items-center justify-between w-full gap-2">
+                          <span className="truncate">{f.label}</span>
                           {displayField === f.key && <Check className="w-3.5 h-3.5 shrink-0" />}
-                        </DropdownItem>
-                      );
-                    })}
-                  </DropdownSubmenu>
+                        </span>
+                      </DropdownItem>
+                    );
+                  })}
                   {viewMode === 'strips' && (
                     <>
                     <DropdownDivider />
                     <DropdownItem keepOpen onClick={() => updateCal({ expandDays: !expandDays })}>
                       <span className="flex items-center justify-between w-full gap-2">
-                        <span className="flex items-center gap-2"><Maximize2 className="w-3.5 h-3.5 text-[color:var(--ui-text-faint)] shrink-0" /> Expand Day Cells</span>
-                        {expandDays ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Minimize2 className="w-3.5 h-3.5 text-[color:var(--ui-text-faint)] shrink-0" />}
+                        <span className="flex items-center gap-2"><Maximize2 className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" /> Expand Day Cells</span>
+                        {expandDays ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Minimize2 className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" />}
                       </span>
                     </DropdownItem>
                     </>
@@ -1183,7 +1466,7 @@ export const CalendarTab: React.FC<{
               </div>
             }
           />
-          <div ref={calendarGridRef} data-marquee-container onClick={(e) => {
+          <div ref={calendarGridRef} tabIndex={0} aria-label="Calendar days" data-marquee-container onClick={(e) => {
             if (marqueeJustEndedRef.current || (e.target as HTMLElement).closest('[data-row-id]') || (e.target as HTMLElement).closest('[data-event-key]')) return;
             setSelectedRowIds(new Set());
             setViewMenuOpen(false);
@@ -1191,7 +1474,7 @@ export const CalendarTab: React.FC<{
             setContextMenu(null);
           }} onScroll={() => { updateViewAnchor(); if (calendarGridRef.current) saveScrollPos(calendarGridRef.current.scrollTop); presenceScroll.notify(); }} className="flex-1 overflow-y-auto min-h-0 relative overscroll-contain" data-cal-grid style={{ touchAction: IS_COARSE ? 'pan-y pan-x' : undefined }}>
             <div className="grid grid-cols-7 sticky top-0 z-10 border-l border-t border-[color:var(--ui-border)] bg-[var(--ui-card-bg)]" data-cal-sticky>
-              {DAY_NAMES.map(n => <div key={n} className="text-center text-[10px] font-semibold text-[color:var(--ui-text-faint)] py-1.5 border-r border-b border-[color:var(--ui-border)] bg-[var(--ui-card-bg)]">{n}</div>)}
+              {DAY_NAMES.map(n => <div key={n} className="text-center text-[10px] font-semibold text-[color:var(--ui-text-muted)] py-1.5 border-r border-b border-[color:var(--ui-border)] bg-[var(--ui-card-bg)]">{n}</div>)}
             </div>
             <MarqueeOverlay box={marqueeBox} />
             {calendarMonths.map((m, mi) => {
@@ -1201,7 +1484,7 @@ export const CalendarTab: React.FC<{
                 : undefined;
               return (
                 <div key={key} data-cal-month>
-                  <div className="text-[10px] font-bold text-[color:var(--ui-text-faint)] uppercase tracking-wider px-2 py-1 border-l border-t border-r border-[color:var(--ui-border)] bg-[var(--ui-card-band)]">
+                  <div className="text-[10px] font-bold text-[color:var(--ui-text)] uppercase tracking-wider px-2 py-1 border-l border-t border-r border-[color:var(--ui-border)] bg-[var(--ui-card-band)]">
                     {monthTitle(m.year, m.month)}
                   </div>
                   {viewMode === 'events' ? (
@@ -1251,6 +1534,7 @@ export const CalendarTab: React.FC<{
                                       }
                                     }}
                                     onOpenEvents={(dk) => setTravelHoldModal({ dateKey: dk })}
+                                    onOpenViolations={openDayViolations}
                                     onAddEvent={(dk) => setAdderDate(dk)}
                                     onContextMenu={(e, dateKey) => {
                                       setContextMenuDate(dateKey);
@@ -1298,6 +1582,8 @@ export const CalendarTab: React.FC<{
                           dayTypeVisual={getDayTypeVisual(project, nonShootDateMap.get(day.dateKey))}
                           travelHoldEntry={nonShootEntryByDate.get(day.dateKey)}
                           onEditTravelHold={(dk) => setTravelHoldModal({ dateKey: dk })}
+                          onSelectDayHeader={handleSelectDayHeader}
+                          onOpenViolations={openDayViolations}
                           sectionIndex={dateSectionIdx ?? undefined}
                           sectionLabel={sectionLabel}
                           onContextMenu={(e, dateKey) => {
@@ -1309,6 +1595,7 @@ export const CalendarTab: React.FC<{
                           violations={violationMap.get(day.dateKey) || []}
                           sceneViolationMap={sceneViolationMap}
                           selectedIds={selectedRowIds}
+                          isHeaderSelected={dateSectionIdx != null && selectedRowIds.has(dayHeaderSelectionId(dateSectionIdx))}
                           activeDragIds={activeDragIds}
                           heldBy={heldBy}
                           onRowClick={handleRowClick}
@@ -1358,7 +1645,7 @@ export const CalendarTab: React.FC<{
                   return idx != null ? `DAY ${chronoDayMap.get(idx) ?? 0}` : '';
                 })()}
               </div>
-              <div className="text-[9px] text-[color:var(--ui-text-faint)]">{countMovableEvents(eventsByDate.get(activeEventMeta.dateKey) || [])} events</div>
+              <div className="text-[9px] text-zinc-300">{countMovableEvents(eventsByDate.get(activeEventMeta.dateKey) || [])} events</div>
             </div>
           ) : (
             (() => {
@@ -1490,6 +1777,7 @@ export const CalendarTab: React.FC<{
       )}
       {/* "X is moving this" — shown instead of the menu on a peer-held card */}
       <HeldItemHint hint={heldHint} />
+      <LiveStatus />
       <CustomOrderSortModal
         open={customOrderModal?.open ?? false}
         onClose={closeCustomOrderModal}
@@ -1523,6 +1811,7 @@ export const CalendarTab: React.FC<{
           rules={rulesRelevantToDay(projectRules, travelHoldModal.dateKey)}
           initialStatus={travelHoldModal.status}
           initialRule={travelHoldModal.rule}
+          initialTab={travelHoldModal.tab}
           onClose={() => setTravelHoldModal(null)}
           onOpenDayManager={onOpenDayManager && dateSectionMap.has(travelHoldModal.dateKey) ? () => onOpenDayManager(dateSectionMap.get(travelHoldModal.dateKey)!) : undefined}
         />

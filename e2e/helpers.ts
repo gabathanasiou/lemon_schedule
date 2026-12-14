@@ -753,3 +753,21 @@ export async function openUpdateScriptModal(page: Page, filePath: string) {
   await page.locator('input[type="file"]').nth(1).setInputFiles(filePath);
   await expect(page.getByRole('dialog').getByText(/Update Script/)).toBeVisible({ timeout: 8000 });
 }
+
+/** Accessible name of a kit DatePicker day button (v0.2.22+): the full
+ *  localized date, plus the localized "today" suffix on today's cell. Computed
+ *  in the browser so it matches the component's Intl labels/locale. */
+export async function dateButtonName(page: Page, year: number, month: number, day: number): Promise<string> {
+  return page.evaluate(({ y, m, d }) => {
+    const date = new Date(y, m - 1, d);
+    const full = date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    const now = new Date();
+    const isToday = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+    if (!isToday) return full;
+    try {
+      return `${full}, ${new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(0, 'day')}`;
+    } catch {
+      return `${full}, today`;
+    }
+  }, { y: year, m: month, d: day });
+}

@@ -1,5 +1,5 @@
 import type { CrewRole, Project, ProjectLocation } from '../types';
-import type { PickedLocation } from './places';
+import type { PickedLocation } from './locationTypes';
 import { generateUUID } from './utils';
 
 // Locations database — a flat list of places, each with a type (from

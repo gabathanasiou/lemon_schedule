@@ -59,6 +59,7 @@ export default function SortableRowDaybreak({ row, ctx }: { row: ComputedRowInpu
   const sectionEndTime = row.sectionEndTime || '';
   const nextDaybreakNum = row.hasNextDaybreak ? parseInt((row.daybreakLabel || '').match(/\d+/)?.[0] || '0', 10) + 1 : 0;
   const nextLabel = nextDaybreakNum > 0 ? `START OF DAY ${nextDaybreakNum}` : '';
+  const callTimeAriaLabel = nextDaybreakNum > 0 ? `Start of Day ${nextDaybreakNum} — Call time` : 'Day break — Call time';
 
   const cellBase = (cell, span = 1) => getRibbonCellBaseStyle(cell, cellPaddingV, cellPaddingH, span, ribCellTextSize(textSize, cell));
   const captionTs = (cell) => {
@@ -217,6 +218,7 @@ export default function SortableRowDaybreak({ row, ctx }: { row: ComputedRowInpu
                       }}>
                         <CellInput
                           value={nextDaybreakCallTime || '08:00'}
+                          ariaLabel={callTimeAriaLabel}
                           onChange={val => onUpdateNextDaybreak?.(val)}
                           clearOnType
                           col="duration"
@@ -301,6 +303,7 @@ export default function SortableRowDaybreak({ row, ctx }: { row: ComputedRowInpu
                 <td className="col-call">
                   <CellInput
                     value={nextDaybreakCallTime || '08:00'}
+                    ariaLabel={callTimeAriaLabel}
                     onChange={val => onUpdateNextDaybreak?.(val)}
                     clearOnType
                     col="duration"

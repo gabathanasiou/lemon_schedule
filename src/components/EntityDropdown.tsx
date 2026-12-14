@@ -35,6 +35,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { PickerField, type PickerItem, type SearchMenuGroup } from '@gabriel/ui-kit';
 import { useAmbientKitMode } from '../lib/useAmbientKitMode';
+import { useDelegatedAriaLabel } from '../lib/useDelegatedAriaLabel';
 import { Scene } from '../types';
 import { boardLabel } from '../lib/elements';
 import { IS_COARSE, useHardwareKeyboard } from '../lib/device';
@@ -162,6 +163,8 @@ export interface EntityDropdownProps {
    *  to them in the panel. Keys use `itemKey` space (cast: `e.id`, others:
    *  `e.name`; names matched case-insensitively). See `anchoredKeysFor`. */
   anchoredKeys?: Set<string>;
+  /** Accessible name stamped onto the PickerField input. */
+  ariaLabel?: string;
 }
 
 /** `panelMinWidth` is a Tailwind class ("min-w-[220px]"); the kit takes a
@@ -210,8 +213,10 @@ export const EntityDropdown: React.FC<EntityDropdownProps> = ({
   onCreateItem,
   resolveClosed = false,
   resolveBy,
+  ariaLabel,
 }) => {
   const ambientKitMode = useAmbientKitMode();
+  const labelRef = useDelegatedAriaLabel(ariaLabel);
   const items = externalItems ?? [];
   const [boardIdDisplay] = useBoardIdDisplay();
   const [keyboardMode] = useKeyboardMode();
@@ -360,45 +365,47 @@ export const EntityDropdown: React.FC<EntityDropdownProps> = ({
   }, [mode, skipComma, resolveEditing, byKey]);
 
   return (
-    <PickerField
-      values={selected}
-      onChange={handleChange}
-      items={pickerItems}
-      groups={groups}
-      resolveBy={valueById ? 'id' : 'label'}
-      mode={mode === 'multi' ? 'multiple' : 'single'}
-      appearance={variant === 'chip' ? 'chip' : wrapValue ? 'wrap' : 'inline'}
-      display="names"
-      formatDisplay={formatDisplay}
-      formatEditing={displayMode === 'id' ? formatEditing : undefined}
-      renderItem={renderPickerItem}
-      anchoredKeys={anchoredKeys}
-      placeholder={placeholder}
-      readOnly={readOnly}
-      inputReadOnly={typingBlocked}
-      defaultOpen={defaultOpen || autoFocusProp}
-      selectAllOnOpen={selectAllOnOpen}
-      initialQuery={initialQuery}
-      allowFreeText={allowFreeText}
-      uppercase={uppercase}
-      theme={variant === 'chip' ? ambientKitMode : undefined}
-      className={className}
-      style={style}
-      panelWidth={panelWidthOf(panelMinWidth)}
-      panelMinWidth={panelWidthOf(panelMinWidth) ?? 200}
-      portalTarget={portalTarget}
-      autoGrow={autoGrow}
-      skipComma={skipComma}
-      sortItems={pickerSort}
-      onCreateItem={handleCreate}
-      createLabel={typed => `Add "${typed}"`}
-      onExit={onExit}
-      onEscape={onEscape}
-      onTabExit={onTabExit}
-      browse={browse ?? (groups.length > 0 ? 'open' : undefined)}
-      /* Tick list, not a form: a bare check glyph in the fixed slot (the old
-         panel's look) instead of a checkbox box. */
-      indicator="check"
-    />
+    <span ref={labelRef} className="contents">
+      <PickerField
+        values={selected}
+        onChange={handleChange}
+        items={pickerItems}
+        groups={groups}
+        resolveBy={valueById ? 'id' : 'label'}
+        mode={mode === 'multi' ? 'multiple' : 'single'}
+        appearance={variant === 'chip' ? 'chip' : wrapValue ? 'wrap' : 'inline'}
+        display="names"
+        formatDisplay={formatDisplay}
+        formatEditing={displayMode === 'id' ? formatEditing : undefined}
+        renderItem={renderPickerItem}
+        anchoredKeys={anchoredKeys}
+        placeholder={placeholder}
+        readOnly={readOnly}
+        inputReadOnly={typingBlocked}
+        defaultOpen={defaultOpen || autoFocusProp}
+        selectAllOnOpen={selectAllOnOpen}
+        initialQuery={initialQuery}
+        allowFreeText={allowFreeText}
+        uppercase={uppercase}
+        theme={variant === 'chip' ? ambientKitMode : undefined}
+        className={className}
+        style={style}
+        panelWidth={panelWidthOf(panelMinWidth)}
+        panelMinWidth={panelWidthOf(panelMinWidth) ?? 200}
+        portalTarget={portalTarget}
+        autoGrow={autoGrow}
+        skipComma={skipComma}
+        sortItems={pickerSort}
+        onCreateItem={handleCreate}
+        createLabel={typed => `Add "${typed}"`}
+        onExit={onExit}
+        onEscape={onEscape}
+        onTabExit={onTabExit}
+        browse={browse ?? (groups.length > 0 ? 'open' : undefined)}
+        /* Tick list, not a form: a bare check glyph in the fixed slot (the old
+           panel's look) instead of a checkbox box. */
+        indicator="check"
+      />
+    </span>
   );
 };

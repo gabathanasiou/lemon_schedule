@@ -5,7 +5,7 @@ import { generateUUID } from '../lib/utils';
 import { useGoogleAuth } from '../lib/googleDriveAuth';
 import { useSupabaseAuth } from '../lib/supabase/auth';
 import { isSupabaseConfigured } from '../lib/supabase/client';
-import { listOnlineProjects, uploadProjectOnline, readOnlineProject, saveOnlineProject, renameOnlineProject, deleteOnlineProject } from '../lib/supabase/onlineProjects';
+import { listOnlineProjects, uploadProjectOnline, readOnlineProject, saveOnlineProject, renameOnlineProject, deleteOnlineProject, isOnlineSaveConflictError, type OnlineSaveConflictError } from '../lib/supabase/onlineProjects';
 import { getMyRole, type CollaboratorRole } from '../lib/supabase/sharing';
 import { getPresenceDiagnostics, notifyLocalSave } from '../lib/supabase/presenceChannel';
 import { pushProjectAndUpdateIndex, removeFromDrive } from '../lib/syncManager';
@@ -40,6 +40,36 @@ import {
 import { Action, State, reducer, makeBlankProject } from './reducer';
 import { installAgentBridge, notifyAgentBridge } from '../lib/debugBridge';
 import { notifyGlidePeerChange } from '../lib/glideFlash';
+import {
+  classifyLocalSaveFailure,
+  createLocalRevisionTracker,
+  isLocalProject,
+  loadedProjectNeedsPersist,
+  LOCAL_MISSING_META_FAILURE,
+  LOCAL_SAVE_OK,
+  localFlushDecision,
+  localLoadMode,
+  noteLocalCommit,
+  reanchorLocalRevision,
+  recordLocalPersisted,
+  type LocalRevisionTracker,
+  type LocalSaveFailure,
+  type LocalSaveResult,
+} from './localSave';
+import {
+  classifyOnlineSaveFailure,
+  conflictFromError,
+  isConflictForProject,
+  isStaleOnlineConflictError,
+  isStaleOnlineSaveContext,
+  needsOnlineConflictDiscardGuard,
+  onlineBlobSaveGate,
+  onlineConflictReducer,
+  type OnlineConflict,
+  type OnlineConflictAction,
+  type OnlineConflictDiscardReason,
+} from './onlineConflict';
+import { OnlineSaveQueue, type OnlineSaveOutcome, type OnlineSaveStep, type OnlineSaveTrigger } from './onlineSaveQueue';
 
 // Friendly message + the raw error text (diagnostic gold for sync failures —
 // e.g. Safari's "Load failed" vs a Drive 429 vs an expired token).
@@ -47,14 +77,6 @@ function driveErrorDetail(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? '').trim();
   const friendly = formatDriveError(err);
   return raw && raw !== friendly ? `${friendly} (${raw.slice(0, 100)})` : friendly;
-}
-
-/** A save failure that means "your role no longer allows this" rather than
- *  "the network hiccuped": an RLS rejection, or the 0-rows retry signature
- *  of an update policy that no longer matches (demoted/revoked member). */
-function isPermissionFailure(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /permission|row-level security|42501|changed elsewhere/i.test(msg);
 }
 
 export interface ProjectContextType {
@@ -102,18 +124,38 @@ export interface ProjectContextType {
   /** The editing gate for UI surfaces: `readOnly || !canEdit`. Use it on
    *  write affordances; keep the two source flags separate. */
   locked: boolean;
-  createProject: (title?: string, cloud?: boolean) => Promise<string>;
-  openProject: (id: string, cloudDriveFileId?: string, onlineId?: string) => Promise<void>;
+  /** Resolves null when the current project's pending local save failed (the
+   *  open project is retained; callers must not treat it as a new project), or
+   *  'cancelled' when the shared-save conflict discard guard was cancelled. */
+  createProject: (title?: string, cloud?: boolean) => Promise<string | null | 'cancelled'>;
+  /** Resolves false when the switch was aborted (e.g. a failed local flush, a
+   *  stale/superseded open, or a missing local project) — callers must not
+   *  close UI or consume tokens as if the switch succeeded. */
+  openProject: (id: string, cloudDriveFileId?: string, onlineId?: string) => Promise<boolean>;
   deleteProject: (id: string, cloudDriveFileId?: string) => Promise<void>;
   renameProject: (id: string, title: string, driveFileId?: string) => void;
-  duplicateProject: (id: string, cloudDriveFileId?: string) => Promise<void>;
-  importProjectFromData: (data: Project) => string;
+  /** Resolves false when the duplicate could not be created (failed local
+   *  flush/write, read failure, or upload failure). */
+  duplicateProject: (id: string, cloudDriveFileId?: string) => Promise<boolean>;
+  /** Returns null when the import was aborted (failed local flush/write), or
+   *  'cancelled' when the shared-save conflict discard guard was cancelled. */
+  importProjectFromData: (data: Project) => Promise<string | null | 'cancelled'>;
+  /** Explicit retry for a failed local save (banner recovery action). */
+  retryLocalSave: () => boolean;
+  /** Persist a standalone local copy AND its index entry atomically without
+   *  touching the open project's save-error state (used by Move to Local).
+   *  Rolls back the new blob if the index write fails. */
+  saveLocalCopyWithIndex: (id: string, project: Project, meta: ProjectMeta) => LocalSaveResult;
   updateProjectMeta: (id: string, updates: Partial<ProjectMeta>) => void;
   registerPostSaveHandler: (handler: ((project: Project) => Promise<void>) | null) => void;
   driveSaveError: boolean;
   driveErrorMsg: string | null;
   driveRetryPending: boolean;
   storageQuotaError: boolean;
+  /** Local-browser save failure for the open local project (quota or any
+   *  other write failure). Persistent until a save succeeds; never flips
+   *  readOnly/connectivity (roadmap 382). */
+  localSaveError: LocalSaveFailure | null;
   /** Shared (Supabase) projects for the Project Manager's Shared tab —
    *  session state only, never persisted to the local index. */
   onlineProjects: ProjectMeta[];
@@ -130,13 +172,28 @@ export interface ProjectContextType {
   applyPeerSave: (revision: number) => void;
   /** S3.5: re-read + LOAD the open shared project (the reload chip action). */
   reloadOnlineProject: () => Promise<void>;
+  /** Roadmap 383: unresolved shared-save conflict — a newer server revision
+   *  exists and the local copy was NOT uploaded. Automatic whole-blob saves
+   *  are paused; both copies stay available for export/review. */
+  onlineConflict: OnlineConflict | null;
+  /** Explicit conflict recovery: re-read + LOAD the latest server copy,
+   *  replacing the local edits only after the user confirms. Server untouched. */
+  loadLatestOnlineVersion: () => Promise<boolean>;
+  /** Re-read the latest server snapshot for the conflict banner (never writes). */
+  refreshOnlineConflict: () => Promise<boolean>;
+  /** Pending discard guard requested by a project-switching action when an
+   *  unresolved conflict holds local-only edits. */
+  conflictDiscardRequest: { id: number; reason: OnlineConflictDiscardReason } | null;
+  resolveOnlineConflictDiscard: (id: number, confirmed: boolean) => void;
   /** S3 access push: the server told us our role changed (`null` = revoked).
    *  Applies the gate immediately and returns the PREVIOUS role (so the
    *  caller can phrase the message). RLS stays the enforcement point. */
   applyAccessPush: (role: CollaboratorRole | null) => CollaboratorRole | null;
   retryDriveSync: () => Promise<void>;
   retryConnectivity: () => Promise<boolean>;
-  closeProject: () => void;
+  /** Returns false when a pending local save failed or the shared-save
+   *  conflict discard guard was cancelled — the project stays open. */
+  closeProject: (reason?: OnlineConflictDiscardReason) => Promise<boolean>;
   consumeLegacyMigrationNotice: () => LegacyMigrationResult | null;
 }
 
@@ -152,6 +209,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const [driveErrorMsg, setDriveErrorMsg] = useState<string | null>(null);
   const [driveRetryPending, setDriveRetryPending] = useState(false);
   const [storageQuotaError, setStorageQuotaError] = useState(false);
+  const [localSaveError, setLocalSaveError] = useState<LocalSaveFailure | null>(null);
 
   const blank = makeBlankProject();
 
@@ -169,11 +227,18 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   // Offline detection - block cloud project mutations when offline; local projects keep working
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [realOnline, setRealOnline] = useState(navigator.onLine);
+  const isOnlineRef = useRef(isOnline);
+  isOnlineRef.current = isOnline;
   const lastSaveFailedRef = useRef(false);
   const projectListRef = useRef(projectList);
   projectListRef.current = projectList;
   const currentProjectIdRef = useRef(currentProjectId);
   currentProjectIdRef.current = currentProjectId;
+  const localRevisionRef = useRef<LocalRevisionTracker>(createLocalRevisionTracker());
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Monotonic ticket for in-flight project switches (cloud reads are async):
+   *  a newer switch/create/import/close makes the older completion stale. */
+  const openRequestSeqRef = useRef(0);
   const authStateRef = useRef({ isSignedIn: auth.isSignedIn, needsReauth: auth.needsReauth });
   authStateRef.current = { isSignedIn: auth.isSignedIn, needsReauth: auth.needsReauth };
   const probeRef = useRef<() => Promise<boolean>>(async () => false);
@@ -184,6 +249,18 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   // this at S4).
   const sbAuth = useSupabaseAuth();
   const onlineRevisionRef = useRef(0);
+  // Generation of the loaded server copy: bumped by every LOAD (project
+  // switch, explicit open/reload, Load latest, peer/room baseline). In-flight
+  // save completions from an older generation are ignored (roadmap 383).
+  const onlineEpochRef = useRef(0);
+  // Serialized whole-blob save queue (one in-flight save per client, coalesced
+  // follow-up) — created lazily after the step runner is defined.
+  const onlineSaveQueueRef = useRef<OnlineSaveQueue | null>(null);
+  const runOnlineSaveStepRef = useRef<OnlineSaveStep>(async () => 'skipped');
+  const conflictDiscardSeqRef = useRef(0);
+  const conflictDiscardIdRef = useRef<number | null>(null);
+  const conflictDiscardResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
+  const [conflictDiscardRequest, setConflictDiscardRequest] = useState<{ id: number; reason: OnlineConflictDiscardReason } | null>(null);
   const sbAccountRef = useRef(sbAuth.account);
   sbAccountRef.current = sbAuth.account;
   const [onlineProjects, setOnlineProjects] = useState<ProjectMeta[]>([]);
@@ -202,6 +279,41 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const [onlineChangesAvailable, setOnlineChangesAvailable] = useState(false);
   const onlineChangesAvailableRef = useRef(false);
   onlineChangesAvailableRef.current = onlineChangesAvailable;
+  // Roadmap 383: whole-blob save conflict state (shared projects without a
+  // room). The ref mirrors state synchronously so the save pipeline gates on
+  // it immediately — before React commits the next render.
+  const [onlineConflict, setOnlineConflict] = useState<OnlineConflict | null>(null);
+  const onlineConflictRef = useRef<OnlineConflict | null>(null);
+  const dispatchOnlineConflict = useCallback((action: OnlineConflictAction): OnlineConflict | null => {
+    const next = onlineConflictReducer(onlineConflictRef.current, action);
+    if (next !== onlineConflictRef.current) {
+      onlineConflictRef.current = next;
+      setOnlineConflict(next);
+    }
+    return next;
+  }, []);
+  /** Ask the dialog bridge (inside ProjectDialogProvider) to confirm discarding
+   *  an unresolved conflict before replacing/closing the open project. */
+  const requestConflictDiscard = useCallback((reason: OnlineConflictDiscardReason): Promise<boolean> => {
+    if (!needsOnlineConflictDiscardGuard(onlineConflictRef.current, currentProjectIdRef.current)) {
+      return Promise.resolve(true);
+    }
+    if (conflictDiscardIdRef.current != null) return Promise.resolve(false);
+    const id = ++conflictDiscardSeqRef.current;
+    conflictDiscardIdRef.current = id;
+    return new Promise<boolean>(resolve => {
+      conflictDiscardResolverRef.current = resolve;
+      setConflictDiscardRequest({ id, reason });
+    });
+  }, []);
+  const resolveOnlineConflictDiscard = useCallback((id: number, confirmed: boolean) => {
+    if (conflictDiscardIdRef.current !== id) return;
+    conflictDiscardIdRef.current = null;
+    const resolve = conflictDiscardResolverRef.current;
+    conflictDiscardResolverRef.current = null;
+    setConflictDiscardRequest(null);
+    resolve?.(confirmed);
+  }, []);
   // S3.5's clean/dirty gate: every accepted write dispatch bumps the change
   // counter; LOADs and successful online saves re-anchor the baseline. A
   // counter (not object identity) because the reducer returns fresh objects
@@ -210,6 +322,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const persistedAtCounterRef = useRef(0);
   /** LOAD + re-anchor the persisted baseline (open/reload/peer apply/import). */
   const loadBaseline = useCallback((project: Project) => {
+    onlineEpochRef.current += 1;
     persistedAtCounterRef.current = changeCounterRef.current;
     // Roadmap 274: the single decode entrance (local, Drive, online, room
     // welcome) strips stored report markup before it becomes state. Identity
@@ -337,9 +450,10 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   /** True while a room transport is MOUNTED for this project (any status):
    *  the room's action log + offline buffer are then the ONE write path — the
    *  Supabase blob must never be pushed while a room owns the project (a stale
-   *  whole-blob save is last-write-wins, and the room's next welcome/undo
-   *  would drop it — roadmap 239). Shared projects WITHOUT a transport (rooms
-   *  not configured / signed out) keep the pre-S4 blob path. */
+   *  whole-blob save would diverge from the room's action log and the room's
+   *  next welcome/undo would drop it — roadmap 239). Shared projects WITHOUT a
+   *  transport (rooms not configured / signed out) keep the pre-S4 blob path,
+   *  now conflict-preserving (roadmap 383). */
   const roomOwnsProject = useCallback(() => roomClientRef.current != null, []);
 
   /** Re-read the open shared project's role (focus + after a permission-ish
@@ -369,9 +483,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
    * clears history — acceptable while clean); with local edits — committed or
    * still in flight (a manager field / Report Designer text being typed,
    * `inFlightEdits`) — it only raises the "Changes available · Reload" flag:
-   * local edits are never clobbered (saves stay last-write-wins until S4).
-   * Saves are the peers' own; revisions are monotonic so out-of-order reads
-   * can't regress.
+   * local edits are never clobbered (without a room a later save conflicts
+   * instead of overwriting — roadmap 383). Saves are the peers' own; revisions
+   * are monotonic so out-of-order reads can't regress.
    */
   const applyPeerSave = useCallback(async (remoteRevision: number) => {
     const meta = projectListRef.current.find(p => p.id === currentProjectIdRef.current);
@@ -382,6 +496,20 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     if (!(remoteRevision > onlineRevisionRef.current)) return;
     try {
       const fresh = await readOnlineProject(meta.onlineId);
+      if (currentProjectIdRef.current !== meta.id) return;
+      // Roadmap 383: an unresolved conflict already keeps the local edits and
+      // pauses saves; a peer ping only refreshes the latest server snapshot for
+      // review — it never clobbers local work or clears the conflict.
+      if (onlineConflictRef.current?.projectId === meta.id) {
+        dispatchOnlineConflict({
+          type: 'SNAPSHOT_REFRESHED',
+          projectId: meta.id,
+          currentRevision: fresh.revision,
+          serverProject: fresh.project,
+        });
+        setOnlineChangesAvailable(false);
+        return;
+      }
       if (!(fresh.revision > onlineRevisionRef.current)) return; // resolved meanwhile
       if (changeCounterRef.current === persistedAtCounterRef.current && !hasInFlightEdits()) {
         onlineRevisionRef.current = fresh.revision;
@@ -397,27 +525,70 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       // (or the peer's next ping) re-reads from the server.
       console.warn('[presence] could not re-read the peer save:', e);
     }
-  }, [loadBaseline]);
+  }, [loadBaseline, dispatchOnlineConflict]);
 
   /** The explicit "Changes available · Reload" action: re-read + LOAD the open
-   *  project, discarding local unsaved edits (the user chose to). */
+   *  project, discarding local unsaved edits (the user chose to). Also the
+   *  explicit server-copy reload that resolves a roadmap-383 conflict. */
   const reloadOnlineProject = useCallback(async () => {
     const meta = projectListRef.current.find(p => p.id === currentProjectIdRef.current);
     if (!meta?.onlineId || !sbAccountRef.current) return;
     try {
       const fresh = await readOnlineProject(meta.onlineId);
+      if (currentProjectIdRef.current !== meta.id) return;
       onlineRevisionRef.current = fresh.revision;
       setOnlineChangesAvailable(false);
+      dispatchOnlineConflict({ type: 'CLEARED', projectId: meta.id });
       notifyGlidePeerChange();
       loadBaseline(fresh.project);
     } catch (e: any) {
       console.warn('[presence] reload failed:', e);
+      if (onlineConflictRef.current?.projectId === meta.id) {
+        dispatchOnlineConflict({
+          type: 'SNAPSHOT_FAILED',
+          projectId: meta.id,
+          message: e?.message || 'Could not reload the shared project.',
+        });
+      }
       setDriveErrorMsg(e?.message || 'Could not reload the shared project.');
     }
-  }, [loadBaseline]);
+  }, [loadBaseline, dispatchOnlineConflict]);
 
-  // The S3.5 flag is per project — clear it whenever the open project changes.
-  useEffect(() => { setOnlineChangesAvailable(false); }, [currentProjectId]);
+  // The S3.5 offer and the unresolved conflict are per project — clear them
+  // whenever the open project changes (a conflict also clears on an explicit
+  // "Load latest" / server reload, never automatically while local is unsaved).
+  useEffect(() => {
+    setOnlineChangesAvailable(false);
+    dispatchOnlineConflict({ type: 'PROJECT_CHANGED', projectId: currentProjectId });
+  }, [currentProjectId, dispatchOnlineConflict]);
+
+  // The local revision tracker follows the actually-open project id (the
+  // localStorage key, which can differ from a freshly-generated import id).
+  // A project-change is a clean baseline; a retained project keeps its pending
+  // revision and failure banner (its id did not change).
+  useEffect(() => {
+    // A project switch starts from a clean baseline unless the open path
+    // already marked the newly loaded local project pending (normalized LOAD
+    // content — e.g. activeRibbonId repair — must still persist).
+    if (localRevisionRef.current.projectId !== currentProjectId) {
+      localRevisionRef.current = reanchorLocalRevision(localRevisionRef.current, currentProjectId);
+    }
+    setLocalSaveError(null);
+    setStorageQuotaError(false);
+  }, [currentProjectId]);
+
+  // Drive / online / shared projects own their writes — drop any local pending
+  // mark when the open project becomes cloud-owned (collaborate / move to Drive).
+  useEffect(() => {
+    const meta = projectList.find(p => p.id === currentProjectId);
+    if (!currentProjectId || !meta || (!meta.driveFileId && !meta.onlineId)) return;
+    const tracker = localRevisionRef.current;
+    if (tracker.projectId === currentProjectId && tracker.revision > tracker.persistedRevision) {
+      localRevisionRef.current = reanchorLocalRevision(tracker, currentProjectId);
+    }
+    setLocalSaveError(prev => (prev ? null : prev));
+    setStorageQuotaError(prev => (prev ? false : prev));
+  }, [currentProjectId, projectList]);
 
   /**
    * S3 access push (user request 2026-10-12): the server broadcasts role
@@ -493,6 +664,90 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     lastPayloadBytes: 0,
   });
 
+  const MAX_SAVE_RETRIES = 4;
+  const retryCountRef = useRef(0);
+
+  /** Record a typed shared-save conflict: keep the local state untouched,
+   *  pause the save pipeline, stay out of the transient/permission surfaces
+   *  (no retry spinner, no retry timer, no offline/viewer lock). */
+  const handleOnlineConflict = useCallback((projectId: string, err: OnlineSaveConflictError): OnlineConflict | null => {
+    if (currentProjectIdRef.current !== projectId) return null;
+    // A conflict based on an older revision than the server copy currently
+    // loaded is stale (e.g. an in-flight save overtaken by Load latest).
+    if (isStaleOnlineConflictError(err, onlineRevisionRef.current)) return null;
+    const conflict = conflictFromError(projectId, err);
+    if (!conflict) return null;
+    dispatchOnlineConflict({ type: 'DETECTED', conflict });
+    setOnlineChangesAvailable(false);
+    setDriveSaveError(false);
+    setDriveErrorMsg(null);
+    setDriveRetryPending(false);
+    retryCountRef.current = 0;
+    syncDiagRef.current.saveRetryCount = 0;
+    return conflict;
+  }, [dispatchOnlineConflict]);
+
+  /** Re-read the latest server copy for an unresolved conflict (read-only). */
+  const refreshOnlineConflictSnapshot = useCallback(async (projectId: string, onlineId: string): Promise<boolean> => {
+    if (onlineConflictRef.current?.projectId !== projectId) return false;
+    try {
+      const fresh = await readOnlineProject(onlineId);
+      if (currentProjectIdRef.current !== projectId) return false;
+      if (onlineConflictRef.current?.projectId !== projectId) return false;
+      dispatchOnlineConflict({
+        type: 'SNAPSHOT_REFRESHED',
+        projectId,
+        currentRevision: fresh.revision,
+        serverProject: fresh.project,
+      });
+      return true;
+    } catch (e: any) {
+      if (currentProjectIdRef.current !== projectId) return false;
+      if (onlineConflictRef.current?.projectId !== projectId) return false;
+      dispatchOnlineConflict({
+        type: 'SNAPSHOT_FAILED',
+        projectId,
+        message: e?.message || 'Could not read the latest shared copy.',
+      });
+      return false;
+    }
+  }, [dispatchOnlineConflict]);
+
+  /** Context action: re-read the latest server snapshot for the open conflict. */
+  const refreshOnlineConflict = useCallback(async (): Promise<boolean> => {
+    const meta = projectListRef.current.find(p => p.id === currentProjectIdRef.current);
+    if (!meta?.onlineId) return false;
+    return refreshOnlineConflictSnapshot(meta.id, meta.onlineId);
+  }, [refreshOnlineConflictSnapshot]);
+
+  /** Explicit conflict resolution: replace the local copy with the latest
+   *  server version (the caller confirmed). Clears the conflict only after a
+   *  successful read; the server is never touched. */
+  const loadLatestOnlineVersion = useCallback(async (): Promise<boolean> => {
+    const meta = projectListRef.current.find(p => p.id === currentProjectIdRef.current);
+    if (!meta?.onlineId || !sbAccountRef.current) return false;
+    try {
+      const fresh = await readOnlineProject(meta.onlineId);
+      if (currentProjectIdRef.current !== meta.id) return false;
+      onlineRevisionRef.current = fresh.revision;
+      setOnlineChangesAvailable(false);
+      dispatchOnlineConflict({ type: 'CLEARED', projectId: meta.id });
+      notifyGlidePeerChange();
+      loadBaseline(fresh.project);
+      return true;
+    } catch (e: any) {
+      console.warn('[shared] could not load the latest server copy:', e);
+      if (currentProjectIdRef.current === meta.id) {
+        dispatchOnlineConflict({
+          type: 'SNAPSHOT_FAILED',
+          projectId: meta.id,
+          message: e?.message || 'Could not read the latest shared copy.',
+        });
+      }
+      return false;
+    }
+  }, [dispatchOnlineConflict, loadBaseline]);
+
   // Bounded auto-retry for transient network-level save failures (Safari
   // dropping the upload mid-flight, flaky Wi-Fi, Google edge blips,
   // ad-blocker interference that stalls uploads ~25% of the time). Each
@@ -502,8 +757,6 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   // retries for later edits. Retries chain until the budget runs out: the
   // header keeps its loading spinner while `driveRetryPending` is true and
   // only flips to the red `driveSaveError` state once the budget is spent.
-  const MAX_SAVE_RETRIES = 4;
-  const retryCountRef = useRef(0);
   const scheduleSaveRetry = useCallback(() => {
     if (retryCountRef.current >= MAX_SAVE_RETRIES) {
       // Budget exhausted — the failure is terminal, surface the red state.
@@ -522,35 +775,25 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           setDriveSaveError(true);
           return;
         }
+        // Roadmap 383: an unresolved conflict pauses ALL whole-blob writes —
+        // never push a stale payload from a retry timer (and never reschedule).
+        if (isConflictForProject(onlineConflictRef.current, meta.id)) {
+          setDriveRetryPending(false);
+          return;
+        }
+        if (roomOwnsProject()) {
+          setDriveRetryPending(false);
+          return;
+        }
         console.warn(`[sync] save retry ${attempt}/${MAX_SAVE_RETRIES}… (online)`);
-        const project = { ...presentRef.current };
-        const counterAtSave = changeCounterRef.current;
-        saveOnlineProject(meta.onlineId, project, onlineRevisionRef.current)
-          .then(nextRevision => {
-            onlineRevisionRef.current = nextRevision;
-            persistedAtCounterRef.current = counterAtSave;
-            setOnlineChangesAvailable(false);
-            notifyLocalSave(nextRevision);
-            setDriveSaveError(false);
-            setDriveErrorMsg(null);
-            setDriveRetryPending(false);
-            lastSaveFailedRef.current = false;
-            setRealOnline(true);
-            retryCountRef.current = 0;
-            syncDiagRef.current.saveRetryCount = 0;
-          })
-          .catch((err2: any) => {
-            console.error('Online save retry failed:', err2);
-            if (isPermissionFailure(err2)) {
-              void recheckOnlineRole();
-              setDriveErrorMsg('View only — you do not have permission to save this shared project.');
-              setDriveRetryPending(false);
-              setDriveSaveError(true);
-              return;
-            }
-            setDriveErrorMsg(driveErrorDetail(err2));
-            scheduleSaveRetry();
-          });
+        // Route through the ONE serialized online save queue: a retry timer
+        // never launches a concurrent whole-blob write next to an in-flight
+        // autosave/manual save — it coalesces behind it (roadmap 383).
+        void onlineSaveQueueRef.current?.request('retry').catch((err) => {
+          console.error('Online save retry failed:', err);
+          setDriveErrorMsg(driveErrorDetail(err));
+          scheduleSaveRetry();
+        });
         return;
       }
       const token = sessionStorage.getItem('lemon_google_token');
@@ -577,6 +820,147 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         });
     }, Math.pow(2, attempt) * 2000);
   }, []);
+
+  /** ONE serialized whole-blob save step for the open shared project (roadmap
+   *  383 follow-up). All online write triggers (autosave, retry timer, manual
+   *  retry) run through `onlineSaveQueueRef` so at most one save is in flight;
+   *  an edit during a slow save queues ONE follow-up that reads the fresh
+   *  revision and latest local snapshot. Stale completions from before an
+   *  explicit server reload / project switch are ignored. */
+  const runOnlineSaveStep = useCallback(async (trigger: OnlineSaveTrigger): Promise<OnlineSaveOutcome> => {
+    const projectId = currentProjectIdRef.current;
+    if (!projectId) return 'skipped';
+    const meta = projectListRef.current.find(p => p.id === projectId);
+    if (!meta?.onlineId) return 'skipped';
+    const clean = changeCounterRef.current === persistedAtCounterRef.current;
+    const gate = onlineBlobSaveGate({
+      canEdit: canEditRef.current,
+      roomOwnsProject: roomOwnsProject(),
+      conflictProjectId: onlineConflictRef.current?.projectId ?? null,
+      projectId,
+      clean,
+      // Auto-save respects connectivity/account before attempting; retry and
+      // manual callers already checked the account and let the request hit
+      // the network (preserving transient retry semantics).
+      signedIn: trigger === 'auto' ? !!sbAccountRef.current : true,
+      online: trigger === 'auto' ? isOnlineRef.current : true,
+    });
+    if (gate === 'conflict') {
+      if (trigger === 'retry') setDriveRetryPending(false);
+      return 'conflict';
+    }
+    if (gate !== 'write') {
+      if (gate === 'offline') {
+        lastSaveFailedRef.current = true;
+        setRealOnline(false);
+        setDriveSaveError(true);
+        setDriveErrorMsg(sbAccountRef.current ? 'No internet connection' : 'Sign in to save this shared project');
+        setDriveRetryPending(false);
+        return 'offline';
+      }
+      if (trigger === 'retry') setDriveRetryPending(false);
+      return 'skipped';
+    }
+    if (!sbAccountRef.current) {
+      lastSaveFailedRef.current = true;
+      setDriveSaveError(true);
+      setDriveRetryPending(false);
+      setDriveErrorMsg('Sign in to save this shared project');
+      return 'offline';
+    }
+
+    const epoch = onlineEpochRef.current;
+    const project = presentRef.current;
+    const expectedRevision = onlineRevisionRef.current;
+    const counterAtSave = changeCounterRef.current;
+    try {
+      const nextRevision = await saveOnlineProject(meta.onlineId, project, expectedRevision);
+      if (isStaleOnlineSaveContext({
+        requestEpoch: epoch,
+        currentEpoch: onlineEpochRef.current,
+        requestProjectId: projectId,
+        currentProjectId: currentProjectIdRef.current,
+      })) {
+        // An explicit reload / Load latest / project switch happened while
+        // this save was in flight — never let its completion overwrite the
+        // freshly loaded baseline. If the stale request still committed a
+        // newer revision on the SAME open project (reload read the old row
+        // before this write landed), advance the revision ref so the next
+        // save starts from the real server revision instead of self-
+        // conflicting. A project switch is ignored (fresh open rereads).
+        if (currentProjectIdRef.current === projectId && nextRevision > onlineRevisionRef.current) {
+          onlineRevisionRef.current = nextRevision;
+          notifyLocalSave(nextRevision);
+        }
+        return 'stale';
+      }
+      onlineRevisionRef.current = nextRevision;
+      persistedAtCounterRef.current = counterAtSave;
+      setOnlineChangesAvailable(false);
+      notifyLocalSave(nextRevision);
+      lastSaveFailedRef.current = false;
+      setRealOnline(true);
+      setProjectList(prev => {
+        if (!prev.some(p => p.id === projectId)) return prev;
+        const updated = prev.map(p =>
+          p.id === projectId
+            ? { ...p, title: project.title, lastModified: Date.now() }
+            : p
+        );
+        saveProjectListToStorage(updated);
+        return updated;
+      });
+      setDriveSaveError(false);
+      setDriveErrorMsg(null);
+      setDriveRetryPending(false);
+      retryCountRef.current = 0;
+      syncDiagRef.current.saveRetryCount = 0;
+      return 'saved';
+    } catch (err: any) {
+      if (isStaleOnlineSaveContext({
+        requestEpoch: epoch,
+        currentEpoch: onlineEpochRef.current,
+        requestProjectId: projectId,
+        currentProjectId: currentProjectIdRef.current,
+      })) {
+        // Stale failure from before a reload/switch — ignore (do not
+        // re-enter conflict or surface errors on the fresh copy). Non-terminal
+        // so any queued follow-up still runs for the new state.
+        return 'stale';
+      }
+      if (isOnlineSaveConflictError(err)) {
+        if (isStaleOnlineConflictError(err, onlineRevisionRef.current)) return 'stale';
+        console.error('Online save conflict:', err);
+        handleOnlineConflict(projectId, err);
+        return 'conflict';
+      }
+      if (classifyOnlineSaveFailure(err) === 'permission') {
+        // Demoted/revoked mid-session — same explicit permission path as
+        // before (re-read role, lock view-only, no conflict, no retry).
+        console.error('Online save permission failure:', err);
+        void recheckOnlineRole();
+        setDriveErrorMsg('View only — you do not have permission to save this shared project.');
+        lastSaveFailedRef.current = true;
+        setDriveRetryPending(false);
+        setDriveSaveError(true);
+        return 'permission';
+      }
+      console.error('Online save failed:', err);
+      setDriveErrorMsg(driveErrorDetail(err));
+      lastSaveFailedRef.current = true;
+      if (trigger === 'manual') {
+        setDriveSaveError(true);
+        setDriveRetryPending(false);
+        return 'transient';
+      }
+      scheduleSaveRetry();
+      return 'transient';
+    }
+  }, [scheduleSaveRetry, handleOnlineConflict, recheckOnlineRole, roomOwnsProject]);
+  runOnlineSaveStepRef.current = runOnlineSaveStep;
+  if (!onlineSaveQueueRef.current) {
+    onlineSaveQueueRef.current = new OnlineSaveQueue((trigger) => runOnlineSaveStepRef.current(trigger));
+  }
 
   // Proactive connectivity probe - the browser `offline` event is slow/unreliable (Wi-Fi
   // drops can leave navigator.onLine true for a long time), so ping Google on a
@@ -676,10 +1060,30 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       if (!realOnline && isCurrentCloudProject()) return;
       if (isCurrentOnlineProject() && !canEditRef.current) return;
       changeCounterRef.current++;
+      const projectId = currentProjectIdRef.current;
+      const meta = projectId ? projectListRef.current.find(p => p.id === projectId) : undefined;
+      // Cloud/shared projects never get a local pending mark. Local projects
+      // AND missing-meta projects fail closed by tracking the revision (the
+      // flush then surfaces missing-meta instead of silently losing it).
+      if (projectId && !(meta && !isLocalProject(meta))) {
+        localRevisionRef.current = noteLocalCommit(localRevisionRef.current, projectId);
+      }
     } else {
-      // A LOAD through the UI/bridge defines the persisted baseline (the store
-      // owns its own LOADs via loadBaseline). Never count it as an edit.
+      const projectId = currentProjectIdRef.current;
+      const meta = projectId ? projectListRef.current.find(p => p.id === projectId) : undefined;
+      const mode = localLoadMode(projectId, meta, action.payload?.id);
+      if (mode === 'reject') {
+        throw new Error(
+          `Cannot LOAD project ${action.payload?.id ?? '(missing id)'} while ${projectId} is open`,
+        );
+      }
+      // Cloud/shared LOADs keep the clean persisted baseline (no S3.5 echo).
       persistedAtCounterRef.current = changeCounterRef.current;
+      // A local guarded/bridge LOAD replaces committed content: mark a pending
+      // revision so the single local-save owner persists the loaded state.
+      if (mode === 'commit' && projectId) {
+        localRevisionRef.current = noteLocalCommit(localRevisionRef.current, projectId);
+      }
     }
     dispatch(action);
     // S4: every accepted local edit streams to the room (optimistic local apply
@@ -783,15 +1187,48 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         editLocked: !canEditRef.current || !connStateRef.current.realOnline,
         presence: getPresenceDiagnostics(),
         onlineChangesAvailable: onlineChangesAvailableRef.current,
+        onlineConflict: onlineConflictRef.current
+          ? {
+              projectId: onlineConflictRef.current.projectId,
+              expectedRevision: onlineConflictRef.current.expectedRevision,
+              currentRevision: onlineConflictRef.current.currentRevision,
+              hasServerCopy: !!onlineConflictRef.current.serverProject,
+              serverFetchError: onlineConflictRef.current.serverFetchError,
+            }
+          : null,
         roomsConfigured: roomsConfigured(),
         roomStatus: roomStatusRef.current,
         roomPending: roomQueueRef.current,
         roomUserId: roomIdentityRef.current?.userId ?? null,
         roomRole: roomIdentityRef.current?.role ?? null,
       }),
+      simulateOnlineConflict: (params) => {
+        const projectId = currentProjectIdRef.current;
+        if (!projectId) return false;
+        if (!params) {
+          dispatchOnlineConflict({ type: 'CLEARED', projectId });
+          return true;
+        }
+        const expectedRevision = params.expectedRevision ?? onlineRevisionRef.current;
+        dispatchOnlineConflict({
+          type: 'DETECTED',
+          conflict: {
+            projectId,
+            expectedRevision,
+            currentRevision: 'currentRevision' in params ? (params.currentRevision ?? null) : expectedRevision + 1,
+            serverProject: 'serverProject' in params ? (params.serverProject ?? null) : { ...presentRef.current },
+            serverFetchError: params.serverFetchError ?? null,
+            detectedAt: Date.now(),
+          },
+        });
+        setDriveSaveError(false);
+        setDriveErrorMsg(null);
+        setDriveRetryPending(false);
+        return true;
+      },
     });
     return uninstall;
-  }, [bridgeDispatch]);
+  }, [bridgeDispatch, dispatchOnlineConflict]);
 
   // On mount: migrate legacy data or load project list (no auto-open)
   useEffect(() => {
@@ -852,22 +1289,188 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     postSaveHandlerRef.current = handler;
   }, []);
 
+  /**
+   * The ONE local-save owner (roadmap 382): debounced autosave, lifecycle
+   * flushes (visibility/pagehide/beforeunload), explicit close, project
+   * switches/open/create/duplicate/import and manual flushes all call this
+   * and share its result. Only plain local projects are ever written; cloud
+   * (Drive / online / room-owned) projects are `not-local` and skipped.
+   * Writes are synchronous localStorage writes of the latest committed state
+   * (never uncommitted in-flight text), and only when a committed revision is
+   * still pending.
+   */
+  const showLocalSaveFailure = useCallback((failure: LocalSaveFailure) => {
+    setStorageQuotaError(failure.kind === 'quota');
+    setLocalSaveError(failure);
+    if (failure.kind === 'quota') console.error('localStorage quota exceeded - project not saved');
+    else console.error('localStorage save failed:', failure.message);
+  }, []);
+
+  const recordLocalSaveFailure = useCallback((err: unknown): LocalSaveFailure => {
+    const failure = classifyLocalSaveFailure(err);
+    showLocalSaveFailure(failure);
+    return failure;
+  }, [showLocalSaveFailure]);
+
+  const clearLocalSaveFailure = useCallback(() => {
+    setLocalSaveError(prev => (prev ? null : prev));
+    setStorageQuotaError(prev => (prev ? false : prev));
+  }, []);
+
+  /** Write a standalone copy blob without touching the open project's
+   *  save-error state (copy failures belong to the calling flow). */
+  const writeLocalCopyBlob = useCallback((id: string, project: Project): LocalSaveResult => {
+    try {
+      saveProjectToStorage(id, project);
+      return LOCAL_SAVE_OK;
+    } catch (e) {
+      return { ok: false, failure: classifyLocalSaveFailure(e) };
+    }
+  }, []);
+
+  const writeLocalCopyIndex = useCallback((list: ProjectMeta[]): LocalSaveResult => {
+    try {
+      saveProjectListToStorage(list);
+      return LOCAL_SAVE_OK;
+    } catch (e) {
+      return { ok: false, failure: classifyLocalSaveFailure(e) };
+    }
+  }, []);
+
+  const flushLocalProject = useCallback((): LocalSaveResult => {
+    const projectId = currentProjectIdRef.current;
+    if (!projectId) return LOCAL_SAVE_OK;
+    const meta = projectListRef.current.find(p => p.id === projectId);
+    const decision = localFlushDecision(localRevisionRef.current, projectId, meta);
+    if (decision === 'cloud') {
+      // Cloud projects own their writes; clear any stale local-panel error.
+      clearLocalSaveFailure();
+      return LOCAL_SAVE_OK;
+    }
+    if (decision === 'missing-meta') {
+      // Fail closed: the open project has no metadata, so we cannot confirm a
+      // local save target — never report success over possible data loss.
+      setStorageQuotaError(false);
+      setLocalSaveError(LOCAL_MISSING_META_FAILURE);
+      return { ok: false, failure: LOCAL_MISSING_META_FAILURE };
+    }
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (decision === 'clean') {
+      clearLocalSaveFailure();
+      return LOCAL_SAVE_OK;
+    }
+
+    const project = presentRef.current;
+    const revision = localRevisionRef.current.revision;
+    try {
+      saveProjectToStorage(projectId, project);
+    } catch (e) {
+      const failure = recordLocalSaveFailure(e);
+      return { ok: false, failure };
+    }
+
+    // Keep the index in sync synchronously too: lifecycle flushes (pagehide)
+    // cannot rely on a queued React update landing before the page unloads.
+    // Only mark the revision persisted once BOTH blob and index are durable —
+    // an index failure stays pending so retry re-attempts and close/switch
+    // cannot silently report the project saved.
+    if (projectListRef.current.some(p => p.id === projectId)) {
+      const updated = projectListRef.current.map(p =>
+        p.id === projectId ? { ...p, title: project.title, lastModified: Date.now() } : p
+      );
+      const indexWrite = writeLocalCopyIndex(updated);
+      if (!indexWrite.ok) {
+        const failure = indexWrite.failure || classifyLocalSaveFailure(new Error('Local project index write failed'));
+        showLocalSaveFailure(failure);
+        return { ok: false, failure };
+      }
+      projectListRef.current = updated;
+      setProjectList(updated);
+    }
+    localRevisionRef.current = recordLocalPersisted(localRevisionRef.current, projectId, revision);
+    clearLocalSaveFailure();
+    postSaveHandlerRef.current?.(project).catch(() => {});
+    return LOCAL_SAVE_OK;
+  }, [clearLocalSaveFailure, recordLocalSaveFailure, showLocalSaveFailure, writeLocalCopyIndex]);
+
+  const retryLocalSave = useCallback((): boolean => flushLocalProject().ok, [flushLocalProject]);
+
+  const saveLocalCopyWithIndex = useCallback((id: string, project: Project, meta: ProjectMeta): LocalSaveResult => {
+    const key = getProjectStorageKey(id);
+    let previousRaw: string | null = null;
+    try { previousRaw = localStorage.getItem(key); } catch { /* ignore */ }
+    const blob = writeLocalCopyBlob(id, project);
+    if (!blob.ok) return blob;
+    const existing = projectListRef.current.some(p => p.id === id);
+    const updated = existing
+      ? projectListRef.current.map(p => (p.id === id ? { ...p, ...meta, id } : p))
+      : [...projectListRef.current, meta];
+    const indexWrite = writeLocalCopyIndex(updated);
+    if (!indexWrite.ok) {
+      // Roll back the new blob so a failed index write cannot leave a stray
+      // local copy (and never proceed to delete the Drive original).
+      try {
+        if (previousRaw == null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previousRaw);
+      } catch { /* best-effort rollback */ }
+      return indexWrite;
+    }
+    projectListRef.current = updated;
+    setProjectList(updated);
+    if (id === currentProjectIdRef.current && 'driveFileId' in meta) {
+      driveFileIdRef.current = meta.driveFileId;
+    }
+    return LOCAL_SAVE_OK;
+  }, [writeLocalCopyBlob, writeLocalCopyIndex]);
+
+  // Flush pending local work when the page loses visibility or unloads — the
+  // same owner/result the autosave timer and explicit close/switch use.
+  useEffect(() => {
+    const flush = () => { flushLocalProject(); };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
+    const onPageHide = () => { flush(); };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const result = flushLocalProject();
+      const unresolvedConflict = isConflictForProject(onlineConflictRef.current, currentProjectIdRef.current);
+      if (!result.ok || unresolvedConflict) {
+        // A failed local save (or an unresolved shared-save conflict holding
+        // in-memory local edits) must not leave silently: trigger the
+        // browser's leave confirmation. Clean local saves and healthy cloud
+        // projects resolve ok (never prompt).
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [flushLocalProject]);
+
   // Consolidated save pipeline - localStorage for local projects, Drive for cloud projects
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveProjectRef = useRef(state.present);
   saveProjectRef.current = state.present;
 
   useEffect(() => {
     if (!currentProjectId) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    const targetProjectId = currentProjectId;
     saveTimerRef.current = setTimeout(async () => {
+      saveTimerRef.current = null;
+      // Stale timer from a project we already switched away from: never let it
+      // write anything for the old (or new) project.
+      if (currentProjectIdRef.current !== targetProjectId) return;
       const project = saveProjectRef.current;
-      const meta = projectList.find(p => p.id === currentProjectId);
+      const meta = projectListRef.current.find(p => p.id === targetProjectId);
       const isCloud = !!meta?.driveFileId;
       const isOnlineProject = !!meta?.onlineId;
-      // S3.5 clean marker for this save episode: any dispatch AFTER this point
-      // (during the in-flight upload) leaves the client dirty again.
-      const counterAtSave = changeCounterRef.current;
 
       // Fresh retry budget per save attempt: retryCountRef must not carry over
       // between episodes, or one bad episode exhausts it permanently and every
@@ -877,69 +1480,16 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       if (isOnlineProject) {
         // Online projects save the whole blob to Supabase (S1) — the source
         // of truth is the online copy; the offline file is not written.
-        // A view-only member (S2) has nothing to write: the dispatch guard
-        // already blocks edits, so a pending save here means the role just
-        // changed — lock via recheck instead of pushing a rejected write.
-        if (!canEditRef.current) return;
-        // S4: the room transport OWNS this project's writes whenever it is
-        // mounted — connected or not. Offline edits buffer in the client and
-        // replay after the welcome (roadmap 239 stage 2), so the stale
-        // Supabase blob must never be pushed: whole-blob saves during an
-        // outage are last-write-wins (two editors clobber each other) and the
-        // room's next welcome/undo would drop them. A shared project WITHOUT
-        // a room transport (rooms not configured / signed out) keeps the
-        // pre-S4 blob path below.
-        if (roomOwnsProject()) return;
-        // S3.5: LOADing a peer's save (or reopening) anchors the persisted
-        // baseline — pushing it back would bump the revision and start a
-        // save-ping echo. No new edits since the last persist ⇒ nothing to push.
-        if (changeCounterRef.current === persistedAtCounterRef.current) return;
-        if (sbAuth.account && isOnline) {
-          try {
-            const nextRevision = await saveOnlineProject(meta!.onlineId!, project, onlineRevisionRef.current);
-            onlineRevisionRef.current = nextRevision;
-            persistedAtCounterRef.current = counterAtSave;
-            setOnlineChangesAvailable(false);
-            notifyLocalSave(nextRevision);
-            lastSaveFailedRef.current = false;
-            setRealOnline(true);
-            setProjectList(prev => {
-              const updated = prev.map(p =>
-                p.id === currentProjectId
-                  ? { ...p, title: project.title, lastModified: Date.now() }
-                  : p
-              );
-              saveProjectListToStorage(updated);
-              return updated;
-            });
-            setDriveSaveError(false);
-            setDriveErrorMsg(null);
-            setDriveRetryPending(false);
-          } catch (err: any) {
-            console.error('Online save failed:', err);
-            if (isPermissionFailure(err)) {
-              // Demoted/revoked mid-session — retries cannot succeed. Re-read
-              // the role (locks the UI) and surface the reason instead.
-              void recheckOnlineRole();
-              setDriveErrorMsg('View only — you do not have permission to save this shared project.');
-              lastSaveFailedRef.current = true;
-              setDriveRetryPending(false);
-              setDriveSaveError(true);
-              return;
-            }
-            setDriveErrorMsg(driveErrorDetail(err));
-            // Same policy as Drive: a failed upload is not proof of being
-            // offline — bounded auto-retries self-heal, the probe classifies.
-            lastSaveFailedRef.current = true;
-            scheduleSaveRetry();
-          }
-        } else {
-          lastSaveFailedRef.current = true;
-          setRealOnline(false);
-          setDriveSaveError(true);
-          setDriveErrorMsg(sbAuth.account ? 'No internet connection' : 'Sign in to save this shared project');
-          setDriveRetryPending(false);
-        }
+        // All online writes go through ONE serialized save queue (roadmap 383
+        // follow-up): view-only / room-owned / unresolved-conflict / clean
+        // gates and the save/outcome handling live in `runOnlineSaveStep`.
+        // An edit during a slow in-flight save coalesces into one follow-up
+        // pass that reads the fresh revision instead of racing it.
+        void onlineSaveQueueRef.current?.request('auto').catch((err) => {
+          console.error('Online save failed:', err);
+          setDriveErrorMsg(driveErrorDetail(err));
+          scheduleSaveRetry();
+        });
       } else if (isCloud) {
         if (skipSaveRef.current) { skipSaveRef.current = false; return; }
         if (auth.isSignedIn && auth.accessToken && isOnline && meta?.driveFileId) {
@@ -1007,34 +1557,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           setDriveRetryPending(false);
         }
       } else {
-        try {
-          saveProjectToStorage(currentProjectId, project);
-          setStorageQuotaError(false);
-        } catch (e: any) {
-          if (e.name === 'QuotaExceededError') {
-            setStorageQuotaError(true);
-            console.error('localStorage quota exceeded - project not saved');
-          } else {
-            console.error('localStorage save failed:', e);
-          }
-          return;
-        }
-        setProjectList(prev => {
-          const existing = prev.find(p => p.id === currentProjectId);
-          if (!existing) return prev;
-          const updated = prev.map(p =>
-            p.id === currentProjectId
-              ? { ...p, title: project.title, lastModified: Date.now() }
-              : p
-          );
-          saveProjectListToStorage(updated);
-          return updated;
-        });
-        postSaveHandlerRef.current?.(project).catch(() => {});
+        flushLocalProject();
       }
     }, 500);
     return () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); };
-  }, [state.present, currentProjectId, auth.isSignedIn, auth.accessToken, isOnline, sbAuth.account]);
+  }, [state.present, currentProjectId, auth.isSignedIn, auth.accessToken, isOnline, sbAuth.account, flushLocalProject]);
 
   // Clear sync errors and force a fresh sync when the user re-authenticates
   // Also block editing when the user signs out while editing a cloud project
@@ -1146,43 +1673,35 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [currentProjectId, undo, redo]);
 
-  // Flush current project to localStorage immediately (local projects only —
-  // Drive and online projects have their own writers).
-  const flushCurrentProject = useCallback(() => {
-    if (!currentProjectId) return;
-    const meta = projectList.find(p => p.id === currentProjectId);
-    if (!meta || meta.driveFileId || meta.onlineId) return;
-    try {
-      saveProjectToStorage(currentProjectId, state.present);
-      setStorageQuotaError(false);
-    } catch (e: any) {
-      if (e.name === 'QuotaExceededError') setStorageQuotaError(true);
-      return;
-    }
-    setProjectList(prev => {
-      const existing = prev.find(p => p.id === currentProjectId);
-      if (!existing) return prev;
-      const updated = prev.map(p =>
-        p.id === currentProjectId
-          ? { ...p, title: state.present.title, lastModified: Date.now() }
-          : p
-      );
-      saveProjectListToStorage(updated);
-      return updated;
-    });
-  }, [currentProjectId, state.present, projectList]);
+  // Shared local flush result for every explicit switch/close/open/import and
+  // manual flush (local projects only — cloud/shared are skipped by the owner).
+  const flushCurrentProject = useCallback((): LocalSaveResult => flushLocalProject(), [flushLocalProject]);
 
   // Guard to skip the save-pipeline push right after creating a cloud project
   const skipSaveRef = useRef(false);
 
-  const createProject = useCallback(async (title?: string, cloud?: boolean): Promise<string> => {
-    flushCurrentProject();
+  const createProject = useCallback(async (title?: string, cloud?: boolean): Promise<string | null | 'cancelled'> => {
+    if (!(await requestConflictDiscard('create-project'))) return 'cancelled';
+    if (!flushCurrentProject().ok) return null;
     const newProject = makeBlankProject(title);
     const id = newProject.id;
 
     if (cloud && auth.isSignedIn && auth.accessToken) {
+      const requestId = ++openRequestSeqRef.current;
+      const token = auth.accessToken;
       try {
-        const newFileId = await pushProjectAndUpdateIndex(auth.accessToken, newProject);
+        const newFileId = await pushProjectAndUpdateIndex(token, newProject);
+        // Best-effort cleanup of a just-uploaded Drive file if this create
+        // aborted after the upload (stale request or failed re-flush).
+        const abortUploadedCloudCreate = async (): Promise<null> => {
+          try { await removeFromDrive(token, newFileId); } catch (e) { console.error('Failed to remove orphan Drive file:', e); }
+          try { await removeFromDriveIndex(token, id); } catch (e) { console.error('Failed to remove orphan Drive index entry:', e); }
+          return null;
+        };
+        if (openRequestSeqRef.current !== requestId) return await abortUploadedCloudCreate();
+        // Edits committed while the upload was in flight must still flush
+        // before the switch away from the current project.
+        if (!flushCurrentProject().ok) return await abortUploadedCloudCreate();
         const meta: ProjectMeta = {
           id, title: newProject.title, lastModified: Date.now(), createdAt: Date.now(),
           driveFileId: newFileId,
@@ -1198,16 +1717,21 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    saveProjectToStorage(id, newProject);
+    if (!flushCurrentProject().ok) return null;
     const meta: ProjectMeta = { id, title: newProject.title, lastModified: Date.now(), createdAt: Date.now() };
-    setProjectList(prev => { const u = [...prev, meta]; saveProjectListToStorage(u); return u; });
+    const write = saveLocalCopyWithIndex(id, newProject, meta);
+    if (!write.ok) return null;
+    openRequestSeqRef.current++;
     loadBaseline(newProject);
     setCurrentProjectId(id);
     return id;
-  }, [flushCurrentProject, auth.isSignedIn, auth.accessToken]);
+  }, [flushCurrentProject, saveLocalCopyWithIndex, auth.isSignedIn, auth.accessToken, requestConflictDiscard]);
 
-  const openProject = useCallback(async (id: string, cloudDriveFileId?: string, onlineId?: string) => {
-    flushCurrentProject();
+  const openProject = useCallback(async (id: string, cloudDriveFileId?: string, onlineId?: string): Promise<boolean> => {
+    // Roadmap 383: switching/reloading a project while a shared-save conflict
+    // holds local-only edits asks first — Cancel retains project + conflict.
+    if (!(await requestConflictDiscard('open-project'))) return false;
+    if (!flushCurrentProject().ok) return false;
     const meta = projectList.find(p => p.id === id) ?? onlineProjects.find(p => p.id === id);
     const driveFileId = meta?.driveFileId || cloudDriveFileId;
     const resolvedOnlineId = meta?.onlineId || onlineId;
@@ -1216,11 +1740,16 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       // Online project: read the blob from Supabase (RLS 404s for non-members)
       // and the caller's membership role (S2) — editing gates off for viewers
       // from the project's first render.
+      const requestId = ++openRequestSeqRef.current;
       try {
         const [{ project, revision }, myRole] = await Promise.all([
           readOnlineProject(resolvedOnlineId),
           getMyRole(resolvedOnlineId).catch(() => null),
         ]);
+        if (openRequestSeqRef.current !== requestId) return false;
+        // Edits committed during the await must be saved before switching;
+        // a failed local flush aborts the switch and keeps the project open.
+        if (!flushCurrentProject().ok) return false;
         onlineRevisionRef.current = revision;
         setOnlineRole(myRole ? { projectId: project.id, role: myRole } : null);
         setProjectList(prev => {
@@ -1235,18 +1764,27 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
             onlineId: resolvedOnlineId,
           }];
         });
+        // Explicit open/reload of the server copy resolves any conflict for
+        // this project (including reopening the SAME project id).
+        dispatchOnlineConflict({ type: 'CLEARED', projectId: project.id });
         loadBaseline(project);
         setCurrentProjectId(project.id);
+        return true;
       } catch (e) {
+        if (openRequestSeqRef.current !== requestId) return false;
         console.error('Failed to open online project:', e);
         throw e;
       }
-      return;
     }
 
     if (driveFileId && auth.accessToken) {
+      const requestId = ++openRequestSeqRef.current;
       try {
         const project = await readDriveProject(auth.accessToken, driveFileId);
+        if (openRequestSeqRef.current !== requestId) return false;
+        // Same race guard as the online path: flush edits committed while the
+        // Drive read was in flight, and abort on failure.
+        if (!flushCurrentProject().ok) return false;
         if (meta && meta.title !== project.title) {
           project.title = meta.title;
         }
@@ -1263,18 +1801,43 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         loadBaseline(project);
         setCurrentProjectId(project.id);
         driveFileIdRef.current = driveFileId;
+        return true;
       } catch (e) {
+        if (openRequestSeqRef.current !== requestId) return false;
         console.error('Failed to open cloud project:', e);
         throw e;
       }
     } else {
       const project = loadProjectFromStorage(id);
-      if (project) {
-        loadBaseline(project);
-        setCurrentProjectId(id);
+      if (!project) return false;
+      openRequestSeqRef.current++;
+      // LOAD normalization (stale activeRibbonId / row repair / codec defaults)
+      // must persist for local projects, as the pre-382 debounced save did —
+      // but only when it actually changed the stored content.
+      const beforeJson = JSON.stringify(project);
+      const loaded = reducer(
+        { past: [], present: project, future: [], _batchDepth: 0 },
+        { type: 'LOAD', payload: sanitizeProjectReportHtml(project) },
+      ).present;
+      const normalizedChanged = loadedProjectNeedsPersist(beforeJson, loaded);
+      if (normalizedChanged) {
+        // Persist LOAD normalization immediately (pre-382 behaviour without
+        // leaving a delayed clean-baseline write hanging after open). If the
+        // write fails, queue the revision so the shared owner retries/surfaces.
+        try {
+          saveProjectToStorage(id, loaded);
+        } catch (e) {
+          localRevisionRef.current = noteLocalCommit(localRevisionRef.current, id);
+          const failure = classifyLocalSaveFailure(e);
+          setStorageQuotaError(failure.kind === 'quota');
+          setLocalSaveError(failure);
+        }
       }
+      loadBaseline(loaded);
+      setCurrentProjectId(id);
+      return true;
     }
-  }, [flushCurrentProject, auth.accessToken, projectList, onlineProjects]);
+  }, [flushCurrentProject, auth.accessToken, projectList, onlineProjects, requestConflictDiscard]);
 
   // Remember the last successfully-opened project (roadmap 178) so a refresh
   // can auto-open it within the TTL — local and cloud alike.
@@ -1310,7 +1873,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     void openProject(rec.id).catch(() => {});
   }, [initialized, currentProjectId, auth.isSignedIn, auth.accessToken, openProject, sbAuth.account]);
 
-  const deleteProject = useCallback(async (id: string, cloudDriveFileId?: string) => {    const meta = projectList.find(p => p.id === id) ?? onlineProjects.find(p => p.id === id);
+  const deleteProject = useCallback(async (id: string, cloudDriveFileId?: string) => {
+    // Deleting the open project discards its unresolved conflict local copy —
+    // ask first (deleting another project leaves the open conflict untouched).
+    if (id === currentProjectIdRef.current && !(await requestConflictDiscard('delete-project'))) return;
+    const meta = projectList.find(p => p.id === id) ?? onlineProjects.find(p => p.id === id);
     const driveFileId = meta?.driveFileId || cloudDriveFileId;
 
     if (meta?.onlineId) {
@@ -1344,10 +1911,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     setProjectList(prev => prev.filter(p => p.id !== id));
 
     if (currentProjectId === id) {
+      openRequestSeqRef.current++;
+      onlineEpochRef.current += 1;
       clearLastProject();
       setCurrentProjectId(null);
     }
-  }, [currentProjectId, openProject, projectList, onlineProjects, auth.isSignedIn, auth.accessToken]);
+  }, [currentProjectId, openProject, projectList, onlineProjects, auth.isSignedIn, auth.accessToken, requestConflictDiscard]);
 
   const renameProject = useCallback((id: string, title: string, driveFileId?: string) => {
     if (currentProjectId === id) {
@@ -1402,10 +1971,10 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentProjectId, auth.accessToken, projectList, onlineProjects, sbAuth.account, refetchOnlineProjects, guardedDispatch]);
 
-  const duplicateProject = useCallback(async (id: string, cloudDriveFileId?: string) => {
+  const duplicateProject = useCallback(async (id: string, cloudDriveFileId?: string): Promise<boolean> => {
     const meta = projectList.find(p => p.id === id) ?? onlineProjects.find(p => p.id === id);
     const driveFileId = meta?.driveFileId || cloudDriveFileId;
-    if (!meta && !driveFileId) return;
+    if (!meta && !driveFileId) return false;
 
     // The original comes from wherever the project actually lives — the copy
     // comes back to the same place.
@@ -1417,21 +1986,21 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         sourceOnline = true;
       } catch (e) {
         console.error('[duplicate] failed to read online project:', e);
-        return;
+        return false;
       }
     } else if (driveFileId && auth.accessToken) {
       try {
         original = await readDriveProject(auth.accessToken, driveFileId);
       } catch (e) {
         console.error('[duplicate] failed to read cloud project:', e);
-        return;
+        return false;
       }
     } else if (!driveFileId) {
       original = id === currentProjectId ? state.present : loadProjectFromStorage(id);
     }
-    if (!original) return;
+    if (!original) return false;
 
-    flushCurrentProject();
+    if (!flushCurrentProject().ok) return false;
     const newId = generateUUID();
     const newProject: Project = {
       ...original,
@@ -1450,37 +2019,48 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       try {
         await uploadProjectOnline(newProject);
         refetchOnlineProjects();
+        return true;
       } catch (e) {
         console.error('[duplicate] failed to upload online copy:', e);
+        return false;
       }
     } else if (driveFileId && auth.accessToken) {
-      const newFileId = await pushProjectAndUpdateIndex(auth.accessToken, newProject);
-      const newMeta: ProjectMeta = { id: newId, title: newProject.title, lastModified: Date.now(), createdAt: Date.now(), driveFileId: newFileId };
-      setProjectList(prev => [...prev, newMeta]);
+      try {
+        const newFileId = await pushProjectAndUpdateIndex(auth.accessToken, newProject);
+        const newMeta: ProjectMeta = { id: newId, title: newProject.title, lastModified: Date.now(), createdAt: Date.now(), driveFileId: newFileId };
+        setProjectList(prev => [...prev, newMeta]);
+        return true;
+      } catch (e) {
+        console.error('[duplicate] failed to upload Drive copy:', e);
+        return false;
+      }
     } else {
-      saveProjectToStorage(newId, newProject);
       const newMeta: ProjectMeta = { id: newId, title: newProject.title, lastModified: Date.now(), createdAt: Date.now() };
-      setProjectList(prev => { const u = [...prev, newMeta]; saveProjectListToStorage(u); return u; });
+      const write = saveLocalCopyWithIndex(newId, newProject, newMeta);
+      if (!write.ok) return false;
+      return true;
     }
-  }, [flushCurrentProject, currentProjectId, state.present, projectList, onlineProjects, auth.accessToken, refetchOnlineProjects]);
+  }, [flushCurrentProject, saveLocalCopyWithIndex, currentProjectId, state.present, projectList, onlineProjects, auth.accessToken, refetchOnlineProjects]);
 
-  const importProjectFromData = useCallback((data: Project): string => {
-    flushCurrentProject();
+  const importProjectFromData = useCallback(async (data: Project): Promise<string | null | 'cancelled'> => {
+    if (!(await requestConflictDiscard('import-project'))) return 'cancelled';
+    if (!flushCurrentProject().ok) return null;
     const id = generateUUID();
     const migrationResult = migrateLegacyProject(data);
     migrateLegacyCastMirror(migrationResult.project);
     migrateElementBoardIds(migrationResult.project);
     migrateProjectLinks(migrationResult.project);
+    const meta: ProjectMeta = { id, title: migrationResult.project.title || 'Imported Project', lastModified: Date.now(), createdAt: Date.now() };
+    const write = saveLocalCopyWithIndex(id, migrationResult.project, meta);
+    if (!write.ok) return null;
     if (migrationResult.migrated) {
       setPendingLegacyMigrationNotice(migrationResult);
     }
-    saveProjectToStorage(id, migrationResult.project);
-    const meta: ProjectMeta = { id, title: migrationResult.project.title || 'Imported Project', lastModified: Date.now(), createdAt: Date.now() };
-    setProjectList(prev => { const u = [...prev, meta]; saveProjectListToStorage(u); return u; });
+    openRequestSeqRef.current++;
     loadBaseline(migrationResult.project);
     setCurrentProjectId(id);
     return id;
-  }, [flushCurrentProject]);
+  }, [flushCurrentProject, saveLocalCopyWithIndex, requestConflictDiscard]);
 
   const updateProjectMeta = useCallback((id: string, updates: Partial<ProjectMeta>) => {
     setProjectList(prev => {
@@ -1500,7 +2080,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         };
         updated = [...prev, { ...base, ...updates }];
       }
-      saveProjectListToStorage(updated);
+      try {
+        saveProjectListToStorage(updated);
+      } catch (e) {
+        // Index persistence for metadata-only updates must never throw from a
+        // state updater; data-changing flows use saveLocalCopyWithIndex/rollback.
+        console.error('Failed to update local project index:', e);
+      }
       return updated;
     });
     if (id === currentProjectId && 'driveFileId' in updates) {
@@ -1508,16 +2094,24 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentProjectId]);
 
-  const closeProject = useCallback(() => {
-    // Local projects save on a 500ms debounce the save effect cancels when
-    // currentProjectId flips to null — flush first so the last edit before
-    // Close isn't dropped (parity with open/create/duplicate/import, which
-    // all flush before switching away). Cloud/shared projects have no local
-    // copy; the close-project flow guards those with a confirm.
-    flushCurrentProject();
+  const closeProject = useCallback(async (reason: OnlineConflictDiscardReason = 'close-project'): Promise<boolean> => {
+    // Roadmap 383: an unresolved shared-save conflict holds local-only edits —
+    // closing only after an explicit confirmation (Cancel retains everything).
+    if (!(await requestConflictDiscard(reason))) return false;
+    // Shared local-save owner (roadmap 382): if the pending local revision
+    // cannot be persisted (quota or any other write failure), RETAIN the open
+    // project — keep currentProjectId and last-project intact, keep the
+    // persistent failure/export surface visible — never close over the loss.
+    if (!flushCurrentProject().ok) return false;
+    openRequestSeqRef.current++;
+    onlineEpochRef.current += 1;
     clearLastProject();
+    localRevisionRef.current = reanchorLocalRevision(localRevisionRef.current, null);
+    setLocalSaveError(null);
+    setStorageQuotaError(false);
     setCurrentProjectId(null);
-  }, [flushCurrentProject]);
+    return true;
+  }, [flushCurrentProject, requestConflictDiscard]);
 
   const retryConnectivity = useCallback(async (): Promise<boolean> => {
     return probeRef.current();
@@ -1529,31 +2123,27 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     if (meta?.onlineId) {
       if (!sbAuth.account) return;
       if (!canEditRef.current) return;
-      try {
-        const project = { ...presentRef.current };
-        const counterAtSave = changeCounterRef.current;
-        const nextRevision = await saveOnlineProject(meta.onlineId, project, onlineRevisionRef.current);
-        onlineRevisionRef.current = nextRevision;
-        persistedAtCounterRef.current = counterAtSave;
-        setOnlineChangesAvailable(false);
-        notifyLocalSave(nextRevision);
-        setDriveSaveError(false);
-        setDriveErrorMsg(null);
-        lastSaveFailedRef.current = false;
-        setRealOnline(true);
+      // Roadmap 383: a manual retry while a conflict is unresolved must NEVER
+      // push the stale payload — re-read the latest server copy to refresh the
+      // conflict for review and keep saving paused.
+      if (isConflictForProject(onlineConflictRef.current, meta.id)) {
+        await refreshOnlineConflictSnapshot(meta.id, meta.onlineId);
         setDriveRetryPending(false);
-        retryCountRef.current = 0;
-        syncDiagRef.current.saveRetryCount = 0;
-      } catch (err: any) {
-        if (isPermissionFailure(err)) {
-          void recheckOnlineRole();
-          setDriveErrorMsg('View only — you do not have permission to save this shared project.');
-        } else {
-          setDriveErrorMsg(driveErrorDetail(err));
-        }
+        return;
+      }
+      // Manual retry shares the serialized save queue with autosave/retry
+      // timers — never launches a concurrent whole-blob write.
+      let outcome: OnlineSaveOutcome | undefined;
+      try {
+        outcome = await onlineSaveQueueRef.current?.request('manual');
+      } catch (err) {
+        console.error('Online save retry failed:', err);
+        setDriveErrorMsg(driveErrorDetail(err));
         setDriveSaveError(true);
         setDriveRetryPending(false);
+        return;
       }
+      if (outcome === 'skipped' || outcome === 'stale') setDriveRetryPending(false);
       return;
     }
     if (!meta?.driveFileId) return;
@@ -1598,7 +2188,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       setDriveSaveError(true);
       setDriveRetryPending(false);
     }
-  }, [currentProjectId, auth.accessToken, projectList, sbAuth.account]);
+  }, [currentProjectId, auth.accessToken, projectList, sbAuth.account, refreshOnlineConflictSnapshot]);
 
   /** The Collaborate action (docs/COLLABORATION.md §1): copy a project to the
    *  online workspace and make the online copy its synced identity. The
@@ -1613,6 +2203,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     onlineRevisionRef.current = 0;
     // The uploaded copy is the persisted baseline for the clean/dirty gate.
     persistedAtCounterRef.current = changeCounterRef.current;
+    if (id === currentProjectIdRef.current) {
+      // The project is now cloud-owned; no pending local write may follow it.
+      localRevisionRef.current = reanchorLocalRevision(localRevisionRef.current, id);
+      setLocalSaveError(null);
+      setStorageQuotaError(false);
+    }
     // The caller owns the copy it just uploaded.
     setOnlineRole({ projectId: id, role: 'owner' });
     setProjectList(prev => {
@@ -1655,12 +2251,15 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     renameProject,
     duplicateProject,
     importProjectFromData,
+    retryLocalSave,
+    saveLocalCopyWithIndex,
     updateProjectMeta,
     registerPostSaveHandler,
     driveSaveError,
     driveErrorMsg,
     driveRetryPending,
     storageQuotaError,
+    localSaveError,
     onlineProjects,
     onlineLoading,
     onlineError,
@@ -1669,12 +2268,17 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     onlineChangesAvailable,
     applyPeerSave,
     reloadOnlineProject,
+    onlineConflict,
+    loadLatestOnlineVersion,
+    refreshOnlineConflict,
+    conflictDiscardRequest,
+    resolveOnlineConflictDiscard,
     applyAccessPush,
     retryDriveSync,
     retryConnectivity,
     closeProject,
     consumeLegacyMigrationNotice,
-  }), [state, guardedDispatch, undo, redo, canRoomUndo, canRoomRedo, canLocalUndo, canLocalRedo, roomStatus, roomQueue, roomNote, projectList, currentProjectId, initialized, realOnline, canEdit, createProject, openProject, deleteProject, renameProject, duplicateProject, importProjectFromData, updateProjectMeta, registerPostSaveHandler, driveSaveError, driveErrorMsg, driveRetryPending, storageQuotaError, onlineProjects, onlineLoading, onlineError, refetchOnlineProjects, collaborateProject, onlineChangesAvailable, applyPeerSave, reloadOnlineProject, applyAccessPush, retryDriveSync, retryConnectivity, closeProject, consumeLegacyMigrationNotice]);
+  }), [state, guardedDispatch, undo, redo, canRoomUndo, canRoomRedo, canLocalUndo, canLocalRedo, roomStatus, roomQueue, roomNote, projectList, currentProjectId, initialized, realOnline, canEdit, createProject, openProject, deleteProject, renameProject, duplicateProject, importProjectFromData, retryLocalSave, saveLocalCopyWithIndex, updateProjectMeta, registerPostSaveHandler, driveSaveError, driveErrorMsg, driveRetryPending, storageQuotaError, localSaveError, onlineProjects, onlineLoading, onlineError, refetchOnlineProjects, collaborateProject, onlineChangesAvailable, applyPeerSave, reloadOnlineProject, onlineConflict, loadLatestOnlineVersion, refreshOnlineConflict, conflictDiscardRequest, resolveOnlineConflictDiscard, applyAccessPush, retryDriveSync, retryConnectivity, closeProject, consumeLegacyMigrationNotice]);
 
   return (
     <ProjectContext.Provider value={contextValue}>

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, activeCalendar, seedDayDates, waitForOverlaySettle, MONTHS, openProdDates } from './helpers';
+import { openSeededProject, activeCalendar, seedDayDates, waitForOverlaySettle, MONTHS, openProdDates, dateButtonName } from './helpers';
 
 /** Production Dates Manager (roadmap 54, MMS-style): prep/prod/post window +
  *  weekly days-off in ONE modal — replaces the old START input + Days Off
@@ -43,7 +43,7 @@ async function pickDate(page: import('@playwright/test').Page, trigger: string, 
   // (only one menu must be open; the morph is ~220ms scale+fade).
   await waitForOverlaySettle(page);
   await navTo(page, trigger, y, m);
-  await page.getByRole('menu', { name: trigger }).getByRole('button', { name: String(day), exact: true }).click();
+  await page.getByRole('menu', { name: trigger }).getByRole('button', { name: await dateButtonName(page, y, m, day), exact: true }).click();
 }
 
 async function versionSummary(page: import('@playwright/test').Page) {

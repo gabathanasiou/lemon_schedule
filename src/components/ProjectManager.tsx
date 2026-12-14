@@ -1,5 +1,5 @@
 import React, { useRef, useState, useMemo, useEffect } from 'react';
-import { useProject, ProjectMeta, loadProjectFromStorage, saveProjectToStorage } from '../store';
+import { useProject, ProjectMeta, loadProjectFromStorage } from '../store';
 import { Project } from '../types';
 import { exportProjectFromStorage, exportProjectData } from '../lib/utils';
 import { pushProjectAndUpdateIndex } from '../lib/syncManager';
@@ -65,6 +65,7 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
     renameProject,
     duplicateProject,
     importProjectFromData,
+    saveLocalCopyWithIndex,
     updateProjectMeta,
     onlineProjects,
     onlineLoading,
@@ -210,8 +211,16 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
     }
   };
 
-  const importImportedProject = async (project: Project): Promise<void> => {
-    const newId = importProjectFromData(project);
+  const importImportedProject = async (project: Project): Promise<boolean> => {
+    const newId = await importProjectFromData(project);
+    if (newId === 'cancelled') return false;
+    if (!newId) {
+      await dialog.alert({
+        title: 'Import Failed',
+        message: 'Could not save the imported project in this browser. Your current project is still open.',
+      });
+      return false;
+    }
     if (activeTab === 'cloud' && auth.isSignedIn && auth.accessToken) {
       try {
         const proj = loadProjectFromStorage(newId);
@@ -225,6 +234,7 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
       }
     }
     onClose?.();
+    return true;
   };
 
   const handleExportJSON = async (e: React.MouseEvent, p: ProjectMeta) => {
@@ -269,7 +279,7 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
       }
       setOpeningId(p.id);
       openProject(p.id)
-        .then(() => onClose?.())
+        .then(opened => { if (opened) onClose?.(); })
         .catch(err => {
           dialog.alert({ title: 'Could Not Open Project', message: err?.message || 'Could not load the shared project.' });
         })
@@ -279,7 +289,7 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
     if (p.driveFileId) {
       setOpeningId(p.id);
       openProject(p.id, p.driveFileId)
-        .then(() => onClose?.())
+        .then(opened => { if (opened) onClose?.(); })
         .catch(err => {
           dialog.alert({ title: 'Could Not Open Project', message: formatDriveError(err, 'Could not load the project from Google Drive.') });
         })
@@ -289,8 +299,13 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
         onClose?.();
         return;
       }
-      openProject(p.id);
-      onClose?.();
+      setOpeningId(p.id);
+      openProject(p.id)
+        .then(opened => { if (opened) onClose?.(); })
+        .catch(err => {
+          dialog.alert({ title: 'Could Not Open Project', message: err?.message || 'Could not load the project.' });
+        })
+        .finally(() => setOpeningId(null));
     }
   };
 
@@ -335,6 +350,7 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
     const ok = await dialog.confirm({ title: `Remove "${p.title}" from Drive?`, message: 'This will delete the project from Google Drive. A local copy will be saved.', danger: true, suppressKey: 'lemon_schedule_dnwa_remove_drive' });
     if (!ok) return;
     setMovingId(p.id);
+    let localCopySaved = false;
     try {
       const project = p.id === currentProjectId
         ? { ...state.present }
@@ -342,18 +358,32 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
           ? await readDriveProject(auth.accessToken!, p.driveFileId)
           : null;
       if (!project) { dialog.alert({ title: 'Error', message: 'Could not load project data.' }); return; }
-      saveProjectToStorage(p.id, project);
+      // Persist BOTH the local blob and its local index entry before deleting
+      // the Drive original; the provider rolls back the blob on index failure.
+      const localMeta: ProjectMeta = {
+        id: p.id,
+        title: p.title,
+        lastModified: Date.now(),
+        createdAt: p.createdAt ?? Date.now(),
+        driveFileId: undefined,
+      };
+      const write = saveLocalCopyWithIndex(p.id, project, localMeta);
+      if (!write.ok) {
+        dialog.alert({ title: 'Remove Failed', message: `Could not save the local copy: ${write.failure?.message || 'browser storage write failed'}` });
+        return;
+      }
+      localCopySaved = true;
       if (p.driveFileId) {
         await deleteDriveProject(auth.accessToken!, p.driveFileId);
         await removeFromDriveIndex(auth.accessToken!, p.id);
       }
-      // Pass full meta so updateProjectMeta can UPSERT — a Drive-only project
-      // (fresh session, not in projectList) would otherwise vanish from the
-      // local index after its Drive copy is deleted.
-      updateProjectMeta(p.id, { driveFileId: undefined, title: p.title, lastModified: Date.now(), createdAt: p.createdAt ?? Date.now() });
       refetchDrive();
     } catch (e: any) {
-      dialog.alert({ title: 'Remove Failed', message: formatDriveError(e, 'Could not remove from Drive.') });
+      if (localCopySaved) refetchDrive();
+      dialog.alert({
+        title: 'Remove Failed',
+        message: formatDriveError(e, localCopySaved ? 'The local copy was saved, but removing from Drive failed.' : 'Could not remove from Drive.'),
+      });
     } finally {
       setMovingId(null);
     }
@@ -361,19 +391,33 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
 
   // Parity with the header cluster: signing out with a shared project open
   // returns to the opening page (a silent session expiry only locks it).
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     const currentMeta = projectList.find(p => p.id === currentProjectId);
-    if (currentMeta?.onlineId) closeProject();
+    if (currentMeta?.onlineId) {
+      const closed = await closeProject('sign-out');
+      if (!closed) return;
+    }
     void sbAuth.signOut();
   };
 
   const handleCreateProject = async () => {
     if (!newProjectName.trim()) return;
     if (newProjectCloud) setCreatingCloud(true);
-    await createProject(newProjectName.trim(), newProjectCloud);
-    setShowNewProjectModal(false);
-    setCreatingCloud(false);
-    onClose?.();
+    try {
+      const createdId = await createProject(newProjectName.trim(), newProjectCloud);
+      if (createdId === 'cancelled') return;
+      if (!createdId) {
+        await dialog.alert({
+          title: 'Create Failed',
+          message: 'Could not create the project because it could not be saved in this browser. Your current project is still open.',
+        });
+        return;
+      }
+      setShowNewProjectModal(false);
+      onClose?.();
+    } finally {
+      setCreatingCloud(false);
+    }
   };
 
   // Listen for Shift key to show debug panel
@@ -748,7 +792,20 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
                 onCardClick={handleCardClick}
                 onStartRenaming={startRenaming}
                 onConfirmRename={confirmRename}
-                onDuplicate={async (p) => { setDuplicatingId(p.id); await duplicateProject(p.id, p.driveFileId); setDuplicatingId(null); if (p.driveFileId) refetchDrive(); if (p.onlineId) refetchOnlineProjects(); }}
+                onDuplicate={async (p) => {
+                  setDuplicatingId(p.id);
+                  try {
+                    const ok = await duplicateProject(p.id, p.driveFileId);
+                    if (!ok) {
+                      await dialog.alert({ title: 'Duplicate Failed', message: 'Could not duplicate the project. Your current project is still open.' });
+                      return;
+                    }
+                    if (p.driveFileId) refetchDrive();
+                    if (p.onlineId) refetchOnlineProjects();
+                  } finally {
+                    setDuplicatingId(null);
+                  }
+                }}
                 onExport={handleExportJSON}
                 onMoveToDrive={handleMoveToDrive}
                 onMoveToLocal={handleMoveToLocal}

@@ -1,5 +1,14 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, reloadProject, expectChromeAligned } from './helpers';
+import fs from 'node:fs';
+import {
+  openSeededProject,
+  reloadProject,
+  expectChromeAligned,
+  APP_URL,
+  APP_BOOT_ANCHOR,
+  loadSeedProject,
+  writeTempFile,
+} from './helpers';
 
 test.describe('Seeded Project Smoke Tests', () => {
   test.describe.configure({ mode: 'serial' });
@@ -91,6 +100,37 @@ test.describe('Schedule Tab Toolbar & Context Menu', () => {
     await expect(page.getByRole('button', { name: 'Day Breaks' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Banners' })).toBeVisible();
     await expect(page.locator('text=days').first()).toBeVisible();
+  });
+
+  test('violations button accessible name includes the visible dynamic count', async ({ page }) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Schedule' }).click();
+    await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+
+    const violations = page.locator('[data-presence-anchor="toolbar:schedule:violations"]');
+    const originalRules = await page.evaluate(() => (window as any).__lemonSchedule.getProject().rules || []);
+    const activeRules = originalRules.length > 0
+      ? originalRules
+      : [{ id: 'a11y-test-rule', type: 'CAST_SCENE_FLAG', castIds: ['1'] }];
+    if (originalRules.length === 0) {
+      // Seed-agnostic: add a rule that flags cast scenes so the button renders.
+      await page.evaluate((rules) => (window as any).__lemonSchedule.dispatch({ type: 'UPDATE_PROJECT', payload: { rules } }), activeRules);
+    }
+    await expect(violations).toBeVisible();
+    const name = (await violations.getAttribute('aria-label')) || '';
+    const match = name.match(/^(\d+) Violations$/);
+    expect(match, `accessible name exposes the visible count (got "${name}")`).not.toBeNull();
+    const count = Number(match![1]);
+    expect(count).toBeGreaterThan(0);
+    await expect(violations).toContainText(String(count));
+    await expect(violations).toContainText('Violations');
+
+    // Removing the rules removes the button; restoring them restores the named count.
+    await page.evaluate(() => (window as any).__lemonSchedule.dispatch({ type: 'UPDATE_PROJECT', payload: { rules: [] } }));
+    await expect(violations).toHaveCount(0);
+    await page.evaluate((restored) => (window as any).__lemonSchedule.dispatch({ type: 'UPDATE_PROJECT', payload: { rules: restored } }), activeRules);
+    await expect(violations).toBeVisible();
+    await expect(violations).toHaveAttribute('aria-label', `${count} Violations`);
   });
 
   test('context menu opens on right-click of a strip', async ({ page }) => {
@@ -296,5 +336,614 @@ test.describe('App Navigation (roadmap 176)', () => {
     await reloadProject(page);
     await expect(page).toHaveURL(/#\/production\/days\/manager\/scenes$/);
     await expect(page.locator('[data-section="scenes"]')).toBeVisible();
+  });
+});
+
+test.describe('Local saves (roadmap 382)', () => {
+  /** Seeds projects once per browser context: unlike openSeededProject's
+   *  per-navigation init script, the app's own saves must survive reloads. */
+  async function seedOnce(page: import('@playwright/test').Page, projects: any[], openId: string) {
+    await page.addInitScript((seedList) => {
+      for (const p of seedList) {
+        const key = 'lemon_schedule_project_v1_' + p.id;
+        if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(p));
+      }
+      if (!localStorage.getItem('lemon_schedule_project_index')) {
+        localStorage.setItem('lemon_schedule_project_index', JSON.stringify(seedList.map((p) => ({
+          id: p.id, title: p.title, lastModified: Date.now(), createdAt: Date.now(),
+        }))));
+      }
+    }, projects);
+    await page.goto(`${APP_URL}/lemon_schedule/`);
+    const open = projects.find((p) => p.id === openId)!;
+    await page.getByText(open.title, { exact: true }).first().click({ timeout: 8000 });
+    await expect(APP_BOOT_ANCHOR(page)).toBeVisible({ timeout: 10000 });
+    return open;
+  }
+
+  const seedCopy = () => JSON.parse(loadSeedProject().raw);
+
+  /** Force every local project-storage write to fail from this point on
+   *  (quota DOMException vs a generic write error). Counts attempts so tests
+   *  can wait for a deterministic failed flush without sleeps. */
+  async function forceProjectWriteFailure(page: import('@playwright/test').Page, mode: 'quota' | 'write') {
+    await page.evaluate((failureMode) => {
+      const orig = Storage.prototype.setItem;
+      (window as any).__origSetItem = orig;
+      (window as any).__projectWriteAttempts = 0;
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (String(key).startsWith('lemon_schedule_project_v1_')) {
+          (window as any).__projectWriteAttempts += 1;
+          if (failureMode === 'quota') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+          throw new Error('Simulated write failure');
+        }
+        return orig.call(this, key, value);
+      };
+    }, mode);
+  }
+
+  async function restoreProjectStorage(page: import('@playwright/test').Page) {
+    await page.evaluate(() => {
+      if ((window as any).__origSetItem) Storage.prototype.setItem = (window as any).__origSetItem;
+    });
+  }
+
+  async function persistedSceneField(page: import('@playwright/test').Page, sceneId: string, field: string) {
+    return page.evaluate(({ id, field: f }) => {
+      const b: any = (window as any).__lemonSchedule;
+      const key = Object.keys(localStorage).find(k => k.startsWith('lemon_schedule_project_v1_'));
+      if (!key) return null;
+      const project = b.decodeProject(localStorage.getItem(key)!);
+      return project.scenes.find((s: any) => s.id === id)?.[f] ?? null;
+    }, { id: sceneId, field });
+  }
+
+  test('committed field and bridge edits survive immediate reload without sleeps', async ({ page }) => {
+    const seed = seedCopy();
+    await seedOnce(page, [seed], seed.id);
+
+    // Real committed field edit: Sheet → Notes textarea, committed on blur.
+    await page.getByRole('button', { name: 'Sheet', exact: true }).click();
+    const notes = page.locator('[data-scene-field="notes"] textarea').first();
+    await expect(notes).toBeVisible();
+    const noteText = `Immediate reload note ${Date.now()}`;
+    // Deterministically hold the 500ms debounced autosave timer so the
+    // pre-reload absence assertion can never race the timer: only the unload
+    // flush can make this edit durable before reload.
+    await page.evaluate(() => {
+      const orig = window.setTimeout;
+      (window as any).__origSetTimeout = orig;
+      window.setTimeout = function (fn: TimerHandler, ms?: number, ...args: any[]) {
+        if (ms === 500) return 0 as any;
+        return orig.call(window, fn, ms, ...args);
+      } as typeof window.setTimeout;
+    });
+    await notes.fill(noteText);
+    await page.keyboard.press('Tab');
+    const committed = await page.evaluate((text) => {
+      const b: any = (window as any).__lemonSchedule;
+      const live = b.getProject().scenes.find((s: any) => s.notes === text);
+      const key = Object.keys(localStorage).find(k => k.startsWith('lemon_schedule_project_v1_'));
+      const persisted = key ? b.decodeProject(localStorage.getItem(key)!) : null;
+      return { id: live?.id ?? null, persisted: persisted?.scenes.find((s: any) => s.id === live?.id)?.notes ?? null };
+    }, noteText);
+    expect(committed.id).toBeTruthy();
+    // Debounced write has not run yet — only the unload flush can save it.
+    expect(committed.persisted).not.toBe(noteText);
+    const notedSceneId = committed.id;
+    await page.evaluate(() => {
+      const orig = (window as any).__origSetTimeout;
+      if (orig) window.setTimeout = orig;
+    });
+
+    const reloadDialogs: string[] = [];
+    const onDialog = async (dialog: import('@playwright/test').Dialog) => {
+      reloadDialogs.push(dialog.type());
+      await dialog.dismiss();
+    };
+    page.on('dialog', onDialog);
+    await reloadProject(page);
+    expect(await page.evaluate((id) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.id === id)?.notes;
+    }, notedSceneId)).toBe(noteText);
+
+    // Bridge edit to a scene description + immediate reload (no sleeps).
+    const description = `Immediate bridge description ${Date.now()}`;
+    const edited = await page.evaluate((d) => {
+      const b: any = (window as any).__lemonSchedule;
+      const s = b.getProject().scenes[0];
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id: s.id, description: d } });
+      const key = Object.keys(localStorage).find(k => k.startsWith('lemon_schedule_project_v1_'));
+      const persisted = key ? b.decodeProject(localStorage.getItem(key)!) : null;
+      return { id: s.id, persisted: persisted?.scenes.find((x: any) => x.id === s.id)?.description ?? null };
+    }, description);
+    expect(edited.persisted).not.toBe(description);
+    await reloadProject(page);
+    page.off('dialog', onDialog);
+    // Clean local saves never trigger a leave confirmation.
+    expect(reloadDialogs).toEqual([]);
+    expect(await page.evaluate(({ id }) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.id === id)?.description;
+    }, { id: edited.id })).toBe(description);
+  });
+
+  test('bridge LOAD commits local content, survives reload, and rejects mismatched ids', async ({ page }) => {
+    const seed = seedCopy();
+    await seedOnce(page, [seed], seed.id);
+
+    const loadDescription = `Immediate LOAD description ${Date.now()}`;
+    const result = await page.evaluate((d) => {
+      const b: any = (window as any).__lemonSchedule;
+      const s = b.getProject().scenes[0];
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id: s.id, description: 'pending before load' } });
+      const p = b.getProject();
+      p.scenes[0].description = d;
+      b.dispatch({ type: 'LOAD', payload: p });
+      const key = Object.keys(localStorage).find(k => k.startsWith('lemon_schedule_project_v1_'));
+      const persisted = key ? b.decodeProject(localStorage.getItem(key)!) : null;
+      let mismatchError = '';
+      try {
+        b.dispatch({ type: 'LOAD', payload: { ...p, id: '00000000-0000-4000-8000-000000000999' } });
+      } catch (e) {
+        mismatchError = String(e);
+      }
+      return {
+        sceneId: s.id,
+        persisted: persisted?.scenes.find((x: any) => x.id === s.id)?.description ?? null,
+        live: b.getProject().scenes.find((x: any) => x.id === s.id)?.description,
+        mismatchError,
+      };
+    }, loadDescription);
+    expect(result.persisted).not.toBe(loadDescription);
+    expect(result.live).toBe(loadDescription);
+    expect(result.mismatchError).toMatch(/Cannot LOAD/);
+
+    await reloadProject(page);
+    expect(await page.evaluate(({ id }) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.id === id)?.description;
+    }, { id: result.sceneId })).toBe(loadDescription);
+  });
+
+  test('committed edit survives switching projects away and back without waits', async ({ page }) => {
+    const seed = seedCopy();
+    const other = { ...seedCopy(), id: '00000000-0000-4000-8000-000000000382', title: `${seed.title} Two` };
+    await seedOnce(page, [seed, other], seed.id);
+
+    const description = `Switch persistence ${Date.now()}`;
+    const sceneId = await page.evaluate((d) => {
+      const b: any = (window as any).__lemonSchedule;
+      const s = b.getProject().scenes[0];
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id: s.id, description: d } });
+      return s.id;
+    }, description);
+
+    const openFromManager = async (title: string) => {
+      await page.getByRole('button', { name: 'File' }).click();
+      await page.getByRole('menuitem', { name: 'Project Manager' }).click();
+      await page.getByText(title, { exact: true }).first().click();
+    };
+    await openFromManager(other.title);
+    await expect.poll(() => page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(other.id);
+    await openFromManager(seed.title);
+    await expect.poll(() => page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+
+    expect(await page.evaluate(({ id }) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.id === id)?.description;
+    }, { id: sceneId })).toBe(description);
+  });
+
+  for (const mode of ['quota', 'write'] as const) {
+    test(`explicit close retains the project and offers export on ${mode} save failure`, async ({ page }) => {
+      const seed = seedCopy();
+      await seedOnce(page, [seed], seed.id);
+
+      const sceneId = await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes[0].id);
+      // Patch BEFORE the dispatch so the very first local write fails.
+      await forceProjectWriteFailure(page, mode);
+      const description = `Unsaveable ${mode} description ${Date.now()}`;
+      await page.evaluate(({ id, d }) => {
+        const b: any = (window as any).__lemonSchedule;
+        b.dispatch({ type: 'UPDATE_SCENE', payload: { id, description: d } });
+      }, { id: sceneId, d: description });
+
+      await page.getByRole('button', { name: 'File' }).click();
+      await page.getByRole('menuitem', { name: 'Close project' }).click();
+
+      const alert = page.getByTestId('local-save-error');
+      await expect(alert).toBeVisible();
+      await expect(alert).toHaveAttribute('role', 'alert');
+      await expect(alert).toContainText(mode === 'quota' ? /Storage is full/i : /Simulated write failure/i);
+      await expect(alert).toContainText(/edits are still open here/i);
+
+      // Retained: same project open, last-project record not cleared.
+      expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+      await expect(APP_BOOT_ANCHOR(page)).toBeVisible();
+      const last = await page.evaluate(() => JSON.parse(localStorage.getItem('lemon_schedule_last_project') || 'null'));
+      expect(last?.id).toBe(seed.id);
+
+      // The in-memory edit is still there and recoverable via Export copy.
+      expect(await page.evaluate(({ id }) => {
+        const b: any = (window as any).__lemonSchedule;
+        return b.getProject().scenes.find((s: any) => s.id === id)?.description;
+      }, { id: sceneId })).toBe(description);
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: 'Export copy' }).click(),
+      ]);
+      const exported = JSON.parse(fs.readFileSync((await download.path())!, 'utf8'));
+      expect(exported.scenes.find((s: any) => s.id === sceneId)?.description).toBe(description);
+    });
+  }
+
+  test('failed local save blocks project switch and import without wrong-project mutation', async ({ page }) => {
+    const seed = seedCopy();
+    const other = { ...seedCopy(), id: '00000000-0000-4000-8000-000000000383', title: `${seed.title} Three` };
+    await seedOnce(page, [seed, other], seed.id);
+
+    const sceneId = await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes[0].id);
+    await forceProjectWriteFailure(page, 'quota');
+    const description = `Blocked switch ${Date.now()}`;
+    await page.evaluate(({ id, d }) => {
+      const b: any = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id, description: d } });
+    }, { id: sceneId, d: description });
+
+    // Attempted project switch aborts; Project Manager stays open.
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Project Manager' }).click();
+    await page.getByText(other.title, { exact: true }).first().click();
+    const alert = page.getByTestId('local-save-error');
+    await expect(alert).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+    await expect(page.getByRole('button', { name: 'New Project', exact: true })).toBeVisible();
+
+    // Attempted import also aborts; no new project appears and the open
+    // project is not treated as the new id.
+    const listBefore = await page.evaluate(() => (window as any).__lemonSchedule.getProjectList().length);
+    await page.evaluate(() => { (window as any).__projectWriteAttempts = 0; });
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: 'Import', exact: true }).click(),
+    ]);
+    await chooser.setFiles(writeTempFile('lemon-blocked-import.lemon', JSON.stringify(seedCopy())));
+    await expect.poll(() => page.evaluate(() => (window as any).__projectWriteAttempts)).toBeGreaterThan(0);
+    await expect(page.getByText('Import Failed')).toBeVisible();
+    await page.getByRole('button', { name: 'OK' }).click();
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getProjectList().length)).toBe(listBefore);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+    await expect(page.getByRole('button', { name: 'New Project', exact: true })).toBeVisible();
+    await expect(alert).toBeVisible();
+  });
+
+  test('failed copy writes report to the calling flow without poisoning the open project banner', async ({ page }) => {
+    const seed = seedCopy();
+    await seedOnce(page, [seed], seed.id);
+    const listBefore = await page.evaluate(() => (window as any).__lemonSchedule.getProjectList().length);
+    await forceProjectWriteFailure(page, 'quota');
+
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Project Manager' }).click();
+    const alert = page.getByTestId('local-save-error');
+
+    // Import .lemon copy write fails.
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: 'Import', exact: true }).click(),
+    ]);
+    await chooser.setFiles(writeTempFile('lemon-clean-import-fail.lemon', JSON.stringify(seedCopy())));
+    await expect(page.getByText('Import Failed')).toBeVisible();
+    await page.getByRole('button', { name: 'OK' }).click();
+    await expect(alert).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getProjectList().length)).toBe(listBefore);
+
+    // Duplicate copy write fails.
+    await page.getByTitle('Duplicate').first().click();
+    await expect(page.getByText('Duplicate Failed')).toBeVisible();
+    await page.getByRole('button', { name: 'OK' }).click();
+    await expect(alert).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getProjectList().length)).toBe(listBefore);
+
+    // New project copy write fails.
+    await page.getByRole('button', { name: 'New Project', exact: true }).click();
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(page.getByText('Create Failed')).toBeVisible();
+    await page.getByRole('button', { name: 'OK' }).click();
+    await expect(alert).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getProjectList().length)).toBe(listBefore);
+  });
+
+  test('index write failure keeps error/export and retry clears after recovery', async ({ page }) => {
+    const seed = seedCopy();
+    await seedOnce(page, [seed], seed.id);
+    const sceneId = await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes[0].id);
+    await page.evaluate(() => {
+      const orig = Storage.prototype.setItem;
+      (window as any).__origSetItem = orig;
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (String(key) === 'lemon_schedule_project_index') {
+          throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+        }
+        return orig.call(this, key, value);
+      };
+    });
+    const description = `Index failure ${Date.now()}`;
+    await page.evaluate(({ id, d }) => {
+      const b: any = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id, description: d } });
+    }, { id: sceneId, d: description });
+
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Close project' }).click();
+    const alert = page.getByTestId('local-save-error');
+    await expect(alert).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export copy' })).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+
+    await restoreProjectStorage(page);
+    await page.getByRole('button', { name: 'Retry save' }).click();
+    await expect(alert).toHaveCount(0);
+    await expect.poll(() => persistedSceneField(page, sceneId, 'description')).toBe(description);
+    await reloadProject(page);
+    expect(await page.evaluate(({ id }) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.id === id)?.description;
+    }, { id: sceneId })).toBe(description);
+  });
+
+  test('retry save persists pending edits and clears the error', async ({ page }) => {
+    const seed = seedCopy();
+    await seedOnce(page, [seed], seed.id);
+
+    const sceneId = await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes[0].id);
+    await forceProjectWriteFailure(page, 'quota');
+    const description = `Retry recovery ${Date.now()}`;
+    await page.evaluate(({ id, d }) => {
+      const b: any = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id, description: d } });
+    }, { id: sceneId, d: description });
+
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Close project' }).click();
+    const alert = page.getByTestId('local-save-error');
+    await expect(alert).toBeVisible();
+
+    await restoreProjectStorage(page);
+    await page.getByRole('button', { name: 'Retry save' }).click();
+    await expect(alert).toHaveCount(0);
+    await expect.poll(() => persistedSceneField(page, sceneId, 'description')).toBe(description);
+
+    await reloadProject(page);
+    expect(await page.evaluate(({ id }) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.id === id)?.description;
+    }, { id: sceneId })).toBe(description);
+  });
+
+  test('failed local save guards page unload with a beforeunload confirmation', async ({ page }) => {
+    const seed = seedCopy();
+    await seedOnce(page, [seed], seed.id);
+    // User activation so Chromium raises the beforeunload confirmation.
+    await page.getByRole('button', { name: 'Sheet', exact: true }).click();
+
+    const sceneId = await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes[0].id);
+    await forceProjectWriteFailure(page, 'write');
+    await page.evaluate(({ id }) => {
+      const b: any = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id, description: 'Unload guard edit' } });
+    }, { id: sceneId });
+
+    let dialogType = '';
+    let dismissDialog: () => void = () => {};
+    const dialogHandled = new Promise<void>((resolve) => { dismissDialog = resolve; });
+    page.once('dialog', async (dialog) => {
+      dialogType = dialog.type();
+      await dialog.dismiss();
+      dismissDialog();
+    });
+    // Trigger the reload from inside the page so Playwright is not left
+    // awaiting a navigation that the dismissed beforeunload cancels.
+    void page.evaluate(() => { window.location.reload(); }).catch(() => {});
+    await expect.poll(() => dialogType).toBe('beforeunload');
+    await dialogHandled;
+
+    await expect(page.getByTestId('local-save-error')).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+  });
+});
+
+test.describe('Shared save conflicts (roadmap 383)', () => {
+  test('conflict banner preserves both copies, offers review exports, and requires explicit recovery', async ({ page }) => {
+    await openSeededProject(page);
+
+    const setup = await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const local = b.getProject();
+      const sceneId = local.scenes[0].id;
+      // B's local edit from the older revision.
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id: sceneId, notes: 'B local note' } });
+      // A's newer server copy (different description + call time, no B note).
+      const server = b.getProject();
+      server.scenes[0].notes = '';
+      server.scenes[0].description = 'A newer shared description';
+      const version = server.versions.find((v: any) => v.id === server.activeVersionId) || server.versions[0];
+      const daybreak = version.rows.find((r: any) => r.type === 'DAYBREAK');
+      daybreak.daybreakCallTime = '09:30';
+      const injected = b.simulateOnlineConflict({ expectedRevision: 4, currentRevision: 5, serverProject: server });
+      return { sceneId, injected };
+    });
+    expect(setup.injected).toBe(true);
+
+    const banner = page.getByTestId('online-conflict-banner');
+    await expect(banner).toBeVisible();
+    await expect(banner).toHaveAttribute('role', 'alert');
+    await expect(banner).toContainText(/newer shared version/i);
+    await expect(banner).toContainText(/weren’t uploaded|weren't uploaded/i);
+    await expect(banner).toContainText(/saving is paused/i);
+    await expect(page.getByTestId('online-conflict-indicator')).toBeVisible();
+    // Refresh latest is always available while conflicted (never hidden behind
+    // a missing/failed snapshot) so the exported latest copy cannot go stale.
+    await expect(page.getByTestId('online-conflict-refresh')).toBeVisible();
+
+    const diag = await page.evaluate(() => (window as any).__lemonSchedule.diagnostics());
+    expect(diag.onlineConflict).toMatchObject({
+      expectedRevision: 4,
+      currentRevision: 5,
+      hasServerCopy: true,
+      serverFetchError: null,
+    });
+
+    // B's local copy stays open and intact.
+    const localBefore = await page.evaluate((id) => {
+      const b: any = (window as any).__lemonSchedule;
+      const s = b.getProject().scenes.find((x: any) => x.id === id);
+      return { notes: s.notes, description: s.description };
+    }, setup.sceneId);
+    expect(localBefore.notes).toBe('B local note');
+    expect(localBefore.description).not.toBe('A newer shared description');
+
+    // Export my copy carries B's local edit.
+    const [localDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('online-conflict-export-local').click(),
+    ]);
+    const exportedLocal = JSON.parse(fs.readFileSync((await localDownload.path())!, 'utf8'));
+    expect(exportedLocal.scenes.find((s: any) => s.id === setup.sceneId)?.notes).toBe('B local note');
+
+    // Export latest copy carries A's server edit and NOT B's note.
+    const [serverDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('online-conflict-export-server').click(),
+    ]);
+    const exportedServer = JSON.parse(fs.readFileSync((await serverDownload.path())!, 'utf8'));
+    expect(exportedServer.scenes.find((s: any) => s.id === setup.sceneId)?.description).toBe('A newer shared description');
+    expect(exportedServer.scenes.find((s: any) => s.id === setup.sceneId)?.notes).not.toBe('B local note');
+
+    // Editing locally remains possible; the conflict stays unresolved/visible.
+    const editedNote = `B follow-up ${Date.now()}`;
+    await page.evaluate(({ id, note }) => {
+      const b: any = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id, notes: note } });
+    }, { id: setup.sceneId, note: editedNote });
+    expect(await page.evaluate((id) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((x: any) => x.id === id)?.notes;
+    }, setup.sceneId)).toBe(editedNote);
+    await expect(banner).toBeVisible();
+
+    // Exporting after the follow-up edit carries the latest local edit.
+    const [downloadAfterEdit] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('online-conflict-export-local').click(),
+    ]);
+    const exportedAfterEdit = JSON.parse(fs.readFileSync((await downloadAfterEdit.path())!, 'utf8'));
+    expect(exportedAfterEdit.scenes.find((s: any) => s.id === setup.sceneId)?.notes).toBe(editedNote);
+
+    // Refresh latest is a read-only snapshot re-read action: local edits stay
+    // untouched and the conflict stays visible.
+    await page.getByTestId('online-conflict-refresh').click();
+    await expect(banner).toBeVisible();
+    expect(await page.evaluate((id) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((x: any) => x.id === id)?.notes;
+    }, setup.sceneId)).toBe(editedNote);
+
+    // "Load latest…" asks for confirmation; cancel keeps the local copy.
+    await page.getByTestId('online-conflict-load-latest').click();
+    await expect(page.getByText('Load latest shared version?')).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(banner).toBeVisible();
+    expect(await page.evaluate((id) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((x: any) => x.id === id)?.notes;
+    }, setup.sceneId)).toBe(editedNote);
+
+    // Closing the project warns about the unsaved conflict; cancel keeps it open.
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Close project' }).click();
+    await expect(page.getByText('Close project?')).toBeVisible();
+    await expect(page.getByTestId('modal-body').getByText(/local changes weren’t uploaded/i)).toBeVisible();
+    await expect(page.getByTestId('modal-body').getByText(/discard this local copy/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(banner).toBeVisible();
+
+    // Confirm close clears the project-scoped conflict (and loses local copy only
+    // after the explicit confirmation).
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Close project' }).click();
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(banner).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /New Project/i })).toBeVisible();
+  });
+});
+
+test.describe('Shared save conflicts — discard guard (roadmap 383)', () => {
+  async function seedTwoProjects(page: import('@playwright/test').Page) {
+    const seed = loadSeedProject();
+    const first = JSON.parse(seed.raw);
+    const second = { ...JSON.parse(seed.raw), id: '00000000-0000-4000-8000-000000000383', title: `${first.title} Other` };
+    await page.addInitScript((list) => {
+      for (const p of list) {
+        const key = 'lemon_schedule_project_v1_' + p.id;
+        if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(p));
+      }
+      if (!localStorage.getItem('lemon_schedule_project_index')) {
+        localStorage.setItem('lemon_schedule_project_index', JSON.stringify(list.map((p) => ({
+          id: p.id, title: p.title, lastModified: Date.now(), createdAt: Date.now(),
+        }))));
+      }
+    }, [first, second]);
+    await page.goto(`${APP_URL}/lemon_schedule/`);
+    await page.getByText(first.title, { exact: true }).first().click({ timeout: 8000 });
+    await expect(APP_BOOT_ANCHOR(page)).toBeVisible({ timeout: 10000 });
+    return { first, second };
+  }
+
+  test('switching projects while conflicted warns first; cancel retains project/conflict/local edits, confirm switches and clears', async ({ page }) => {
+    const { first, second } = await seedTwoProjects(page);
+    const sceneId = await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const id = b.getProject().scenes[0].id;
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id, notes: 'B switch note' } });
+      b.simulateOnlineConflict({
+        expectedRevision: 1,
+        currentRevision: 2,
+        serverProject: { ...b.getProject(), scenes: b.getProject().scenes.map((s: any) => s.id === id ? { ...s, notes: '', description: 'A server edit' } : s) },
+      });
+      return id;
+    });
+    const banner = page.getByTestId('online-conflict-banner');
+    await expect(banner).toBeVisible();
+
+    const openProjectManager = async () => {
+      await page.getByRole('button', { name: 'File' }).click();
+      await page.getByRole('menuitem', { name: 'Project Manager' }).click();
+    };
+
+    // Project switch via the Project Manager is intercepted; Cancel keeps everything.
+    await openProjectManager();
+    await page.getByText(second.title, { exact: true }).first().click();
+    await expect(page.getByText('Switch projects?')).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(banner).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(first.id);
+    expect(await page.evaluate((id) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.id === id)?.notes;
+    }, sceneId)).toBe('B switch note');
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.diagnostics().onlineConflict)).not.toBeNull();
+
+    // Confirm switches and clears the conflict; switching back does not resurrect it.
+    await page.getByText(second.title, { exact: true }).first().click();
+    await expect(page.getByText('Switch projects?')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(second.id);
+    await expect(banner).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.diagnostics().onlineConflict)).toBeNull();
   });
 });

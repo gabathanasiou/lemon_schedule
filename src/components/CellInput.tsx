@@ -23,7 +23,9 @@ export const CellInput: React.FC<{
    *  Sheet) that are always editable, where the fill belongs to toggleable
    *  edit-mode cells (stripboard). */
   noFill?: boolean,
-}> = ({ value, onChange, className = '', placeholder, clearOnType, col, readOnly, onBlur, autoFocus, multiline, navigateOnEnter = true, onRowNavigate, suffix, prefix, noTruncate, style, noFill = false }) => {
+  /** Accessible name (e.g. "Scene 12. DRUGSTORE — Duration"). */
+  ariaLabel?: string,
+}> = ({ value, onChange, className = '', placeholder, clearOnType, col, readOnly, onBlur, autoFocus, multiline, navigateOnEnter = true, onRowNavigate, suffix, prefix, noTruncate, style, noFill = false, ariaLabel }) => {
   const inputRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   const rawValue = value?.toString() || '';
   const [localVal, setLocalVal] = useState(rawValue);
@@ -68,6 +70,7 @@ export const CellInput: React.FC<{
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (readOnly) return;
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
     e.stopPropagation();
     
     if (!multiline && isPristine && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -111,7 +114,7 @@ export const CellInput: React.FC<{
           }
         }
       }, 0);
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
       const currentTarget = e.currentTarget;
@@ -179,6 +182,7 @@ export const CellInput: React.FC<{
           <textarea
             ref={inputRef as React.RefObject<HTMLTextAreaElement>}
             data-col={col}
+            aria-label={ariaLabel}
             value={localVal}
             onChange={handleChange}
             onFocus={handleFocus}
@@ -202,6 +206,7 @@ export const CellInput: React.FC<{
           <input
             ref={inputRef as React.RefObject<HTMLInputElement>}
             data-col={col}
+            aria-label={ariaLabel}
             value={localVal}
             onChange={handleChange}
             onFocus={handleFocus}

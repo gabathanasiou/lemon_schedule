@@ -41,4 +41,6 @@ export interface RowRenderCtx {
   fieldLabels: Record<string, string>;
   entityItemsMap: Record<string, { id: string; name: string }[]>;
   castItems: { id: string; name: string }[];
+  /** Accessible row identity (scene number/set, note text, break label). */
+  rowAriaLabel: string;
 }

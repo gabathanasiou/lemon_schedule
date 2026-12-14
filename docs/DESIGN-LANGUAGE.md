@@ -10,8 +10,13 @@ Glide canvas internals, reports-designer canvas (`docs/REPORTS-DESIGNER.md`).
 
 ## Keeping this doc current (update it in the SAME commit as the code)
 
-- **ui-kit bump** (`package.json` → `@gabriel/ui-kit#v0.1.x`, see `UI-KIT.md`): re-verify §Recipes
+- **ui-kit bump** (`package.json` → `@gabriel/ui-kit#v0.2.x`, see `UI-KIT.md`): re-verify §Recipes
   class strings and the §Primitive matrix against `node_modules/@gabriel/ui-kit` and fix this doc.
+  **v0.2.22 accessibility:** modal Close is named "Close" with a 36/40/44px hit box (glyph unchanged)
+  and dismissal restores the opener/fallback (`modalFocus.ts`); inactive morph faces are `inert`,
+  pickers use native Tab unless the host owns navigation, Escape returns to the visible trigger;
+  RadioList is a native radio group; DatePicker days carry full localized names, pressed/current
+  state and roving arrow-key movement; violation-count toolbar names include the visible count.
 - **New primitive / feedback pattern**: register it in the primitive matrix or feedback taxonomy in
   the same change that adds it.
 - **Single source of truth**: edit this booklet when shared patterns change — never fork the strings
@@ -855,6 +860,7 @@ multi-step wizards (dedicate a page), anything not related to the current task.
 | Continuous save/offline state | Header icons + hover tooltip | `SaveIndicator.tsx` (`Loader2` spin=saving, `Cloud`=synced, `WifiOff`=offline, `CloudOff` rose=fail, `HardDrive` rose=storage full, amber "!" dot on the `Cloud`=shared project's collaboration room unreachable — hover/click tooltip with the offline-queue count, roadmap 239) |
 | Folder backup state | Color-coded pill in header + menu | `StorageStatus.tsx` (sky=saving, emerald=saved, rose=error) |
 | Offline / auth / read-only | Full-width colored bar `px-4 py-1.5 text-xs` | `OfflineStatus.tsx:24-58` (green=restored, amber=auth, red=offline) |
+| Unresolved shared-save conflict | Persistent amber bar below the header (`role=alert`) + project-scoped `SaveIndicator` warning (after offline/view-only precedence); both copies exportable, Refresh latest always visible, "Load latest…"/switching/closing/signing out require confirm | `OnlineConflictBanner.tsx` + `OnlineConflictGuardDialog.tsx` (roadmap 383) |
 | Transient selection/buffer summary | Floating dark panel near cursor + amber pills | `ScheduleOverlays.tsx:92-105`, `ScheduleToolbar.tsx:105` |
 | Action success | Inline `text-[10px] text-emerald-400` next to the action | `LinkManagerModal.tsx:302` |
 | Severe error | Modal (rare) — see §When NOT to modal | `OfflineStatus.tsx:59-99` |

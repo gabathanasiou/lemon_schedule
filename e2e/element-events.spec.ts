@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, seedLeadCast, seedElement, seedDayDates, nameCell, escRegExp as esc, MONTHS } from './helpers';
+import { openSeededProject, seedLeadCast, seedElement, seedDayDates, nameCell, escRegExp as esc, MONTHS, dateButtonName } from './helpers';
 
 // Element Manager Events (roadmap item 46): the per-row Events button opens
 // the element events manager — one collapsible card per day type with only
@@ -139,7 +139,7 @@ test('element manager events: type cards, add/remove, violations, rules, count c
     if (want > cur) await adder.getByRole('button', { name: 'Next month' }).click();
     else await adder.getByRole('button', { name: 'Previous month' }).click();
   }
-  await adder.getByRole('button', { name: String(dd), exact: true }).click();
+  await adder.getByRole('button', { name: await dateButtonName(page, yy, mm, dd), exact: true }).click();
   await adder.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(modal.getByRole('tab', { name: 'Events' })).toHaveAttribute('aria-selected', 'true');
   await expect.poll(() => page.evaluate(({ fid, addedDate }) => {
@@ -172,7 +172,7 @@ test('element manager events: type cards, add/remove, violations, rules, count c
   await expect(memberRow.locator('td').nth(travelCol)).toHaveText('0');
   // The wardrobe element is still on the day (only the cast group was removed)
   await expect(page.locator(`[data-element-event-date="${travelDate}"]`)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).last().click();
 
   // ---- Non-cast elements: day rows render, rules are cast-only (the Rules
   //     section is hidden entirely — it can never carry rules)

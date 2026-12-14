@@ -4,6 +4,9 @@
 // address goes through getPlacesProvider() — never call a geocoding endpoint
 // directly.
 
+import type { PickedLocation } from './locationTypes';
+export type { PickedLocation } from './locationTypes';
+
 const NOMINATIM_SEARCH =
   'https://nominatim.openstreetmap.org/search?q={q}&format=jsonv2&limit=5&addressdetails=1';
 const NOMINATIM_REVERSE =
@@ -23,19 +26,6 @@ const REVERSE_RADIUS_M = 60;
 const MAX_PLACE = 120;
 
 export interface PlaceParts {
-  address?: string;
-  city?: string;
-  postcode?: string;
-  country?: string;
-}
-
-/** A resolved place: human label + optional structured parts. Coordinates are
- *  absent when the user only typed an address — a saved location may have no
- *  pin (imported/typed rows), and saving must not invent one. */
-export interface PickedLocation {
-  lat?: number;
-  lng?: number;
-  place?: string;
   address?: string;
   city?: string;
   postcode?: string;

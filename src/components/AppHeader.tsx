@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, Plus, FolderOpen, FileUp, Download, Printer, LogOut, Cloud, Trash2, X, NotebookText, Rows3, CalendarDays, Palette, Scale, Clapperboard, Wallet, FileChartColumn, CircleHelp, Sparkles } from 'lucide-react';
+import { ChevronDown, Plus, FolderOpen, FileUp, Download, Printer, LogOut, Cloud, Trash2, X, NotebookText, Rows3, CalendarDays, Palette, Scale, Clapperboard, Wallet, FileChartColumn, CircleHelp, Sparkles, TriangleAlert } from 'lucide-react';
 import { useProject, useProjectTheme } from '../store';
 import { MorphActionField, useSlidingPill } from '@gabriel/ui-kit';
 import { useDialog } from './Dialog';
@@ -12,15 +12,18 @@ import DropdownSubmenu from './DropdownSubmenu';
 import Button from './Button';
 import CoarseTabButton from './CoarseTabButton';
 import { SaveIndicator } from './SaveIndicator';
+import OnlineConflictBanner from './OnlineConflictBanner';
 import { UndoRedoButtons } from './UndoRedoButtons';
 import { RoomNote } from './RoomNote';
 import { UserPresenceCluster } from './UserPresenceCluster';
 import { isSupabaseConfigured } from '../lib/supabase/client';
 import type { AgentBridgeStatus } from '../lib/agentBridgeClient';
 import { TAB_LABELS, TAB_ORDER } from '../lib/appNav';
+import { exportProjectData } from '../lib/utils';
 import type { AppTabId } from '../lib/appNav';
 import { CHROME_BAR_INSET, CHROME_CLUSTER_GAP, CHROME_CLUSTER_MARGIN, CHROME_ITEM_GAP, CHROME_TAB_GAP } from '../lib/chromeSpacing';
 import { ProjectChromeScope } from './ProjectChromeScope';
+import type { OnlineConflictDiscardReason } from '../store/onlineConflict';
 
 export type { AppTabId };
 
@@ -68,7 +71,7 @@ interface AppHeaderProps {
   agentBridge: { enabled: boolean; status: AgentBridgeStatus; available: boolean };
   onToggleAgentBridge: () => void;
   driveCtx: GoogleAuthContextValue;
-  closeProject: () => void;
+  closeProject: (reason?: OnlineConflictDiscardReason) => Promise<boolean>;
   createProject: (title?: string) => Promise<void>;
   /** Opens the app-level AccountModal (sign in / create account). */
   onOpenAccount: () => void;
@@ -91,7 +94,7 @@ interface HeaderTabItem {
 }
 
 export default function AppHeader(props: AppHeaderProps) {
-  const { state, dispatch, projectList, currentProjectId, renameProject, locked, driveSaveError, driveRetryPending, driveErrorMsg, storageQuotaError, roomPending } = useProject();
+  const { state, dispatch, projectList, currentProjectId, renameProject, locked, driveSaveError, driveRetryPending, driveErrorMsg, localSaveError, retryLocalSave, roomPending } = useProject();
   const dialog = useDialog();
 
   const project = state.present;
@@ -193,12 +196,14 @@ export default function AppHeader(props: AppHeaderProps) {
     : agentBridge.status === 'error' ? 'bg-red-500'
     : 'bg-[var(--ui-text-faint)]';
 
-  /* Close project (roadmap 268): local projects are flushed by closeProject()
-     itself; a cloud/shared save that failed, is still retrying, sits in the
-     room's offline buffer or hit the storage quota has no local copy — confirm
-     before dropping those edits on the floor. */
+  /* Close project (roadmap 268/382): a local project flushes through the
+     shared local-save owner and closeProject() returns false when that write
+     fails — the project stays open and the persistent local-save banner below
+     the header explains the failure and offers an export. Cloud/shared saves
+     that failed, are retrying or sit in the room's offline buffer have no
+     local copy — confirm before dropping those edits on the floor. */
   const handleCloseProject = async () => {
-    if (driveSaveError || driveRetryPending || storageQuotaError || roomPending.pending > 0) {
+    if (driveSaveError || driveRetryPending || roomPending.pending > 0) {
       const ok = await dialog.confirm({
         title: 'Close project?',
         message: driveErrorMsg
@@ -208,7 +213,9 @@ export default function AppHeader(props: AppHeaderProps) {
       });
       if (!ok) return;
     }
-    closeProject();
+    // closeProject() also runs the shared-save conflict discard guard itself
+    // (one dialog, owned by the provider bridge).
+    await closeProject();
   };
 
   return (
@@ -297,7 +304,7 @@ export default function AppHeader(props: AppHeaderProps) {
               <>
                 <DropdownDivider />
                 {driveCtx.isSignedIn ? (
-                  <DropdownItem onClick={() => { setShowFileMenu(false); if (isCloud) closeProject(); driveCtx.signOut(); }} icon={<LogOut className="w-3.5 h-3.5" />}>
+                  <DropdownItem onClick={async () => { setShowFileMenu(false); if (isCloud) { const closed = await closeProject(); if (!closed) return; } driveCtx.signOut(); }} icon={<LogOut className="w-3.5 h-3.5" />}>
                     Sign out{driveCtx.user ? ` (${driveCtx.user.name})` : ''}
                   </DropdownItem>
                 ) : (
@@ -403,6 +410,40 @@ export default function AppHeader(props: AppHeaderProps) {
         <UserPresenceCluster className={CHROME_CLUSTER_MARGIN} driveCtx={driveCtx} driveBacked={!!currentDriveFileId} closeProject={closeProject} onOpenAccount={onOpenAccount} onManageSharing={onManageSharing} />
       </div>
     </header>
+    <OnlineConflictBanner />
+    {localSaveError && !isCloud && (
+      <div
+        role="alert"
+        aria-live="assertive"
+        data-testid="local-save-error"
+        className="flex shrink-0 items-center justify-between gap-3 bg-rose-700 px-4 py-1.5 text-xs text-white print:hidden"
+      >
+        <span className="flex min-w-0 items-center gap-1.5 font-medium">
+          <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0">
+            {localSaveError.kind === 'quota'
+              ? 'Storage is full — this project isn’t being saved in this browser. Your edits are still open here.'
+              : `This project isn’t being saved in this browser${localSaveError.message ? ` (${localSaveError.message})` : ''}. Your edits are still open here.`}
+          </span>
+        </span>
+        <span className="ml-3 flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => retryLocalSave()}
+            className="rounded bg-rose-800 px-2.5 py-1 font-semibold transition-colors hover:bg-rose-600"
+          >
+            Retry save
+          </button>
+          <button
+            type="button"
+            onClick={() => exportProjectData(JSON.stringify(project), project.title || 'Export')}
+            className="rounded bg-rose-800 px-2.5 py-1 font-semibold transition-colors hover:bg-rose-600"
+          >
+            Export copy
+          </button>
+        </span>
+      </div>
+    )}
     </ProjectChromeScope>
   );
 }

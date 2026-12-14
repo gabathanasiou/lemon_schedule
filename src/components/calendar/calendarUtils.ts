@@ -112,30 +112,4 @@ export function monthTitle(year: number, month: number): string {
 
 export type DayDropState = { zone: 'insert' | 'swap'; side?: 'before' | 'after'; sectionIndex: number } | null;
 
-export interface DayBlock { content: ScheduleRow[]; daybreakRow?: ScheduleRow; origIdx: number; }
-
-export function buildDayBlocks(scheduled: ScheduleRow[]): { blocks: DayBlock[]; tail: ScheduleRow[] } {
-  const blocks: DayBlock[] = [];
-  let currentContent: ScheduleRow[] = [];
-  for (const r of scheduled) {
-    if (r.type === 'DAYBREAK') {
-      blocks.push({ content: currentContent, daybreakRow: r, origIdx: blocks.length });
-      currentContent = [];
-    } else {
-      currentContent.push(r);
-    }
-  }
-  return { blocks, tail: currentContent };
-}
-
-export function rebuildRowsFromBlocks(blocks: DayBlock[], tail: ScheduleRow[], boneyard: ScheduleRow[]): ScheduleRow[] {
-  const rebuilt: ScheduleRow[] = [];
-  for (const block of blocks) {
-    rebuilt.push(...block.content);
-    if (block.daybreakRow) rebuilt.push(block.daybreakRow);
-  }
-  rebuilt.push(...tail);
-  const combined = [...boneyard, ...rebuilt];
-  combined.forEach((r, i) => r.order = i);
-  return combined;
-}
+export { buildDayBlocks, rebuildRowsFromBlocks, type DayBlock } from '../../lib/calendarDayMove';

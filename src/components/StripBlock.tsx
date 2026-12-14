@@ -11,6 +11,8 @@ import { useDaybreakSections } from '../lib/useDaybreakSections';
 import { ComputedRowInput } from '../lib/daybreakUtils';
 import { TEST_IDS } from '../lib/testIds';
 import type { PresenceHeldItem } from '../lib/supabase/presence';
+import { useCurrentDocument } from '../lib/popoutTarget';
+import { announce } from '../lib/a11yAnnounce';
 
 /** Rows per virtualized chunk (≈ 12 × 43px, matched by the CSS intrinsic size). */
 const CHUNK_SIZE = 12;
@@ -160,6 +162,7 @@ export const StackedGhosts: React.FC<{ rows: ComputedRowInput[]; scenes: Scene[]
 export const StripBlock: React.FC<{ dayInt: number, rows: ScheduleRow[], selectedIds?: Set<string>, activeDragIds?: Set<string>, heldBy?: Map<string, PresenceHeldItem>, onRowClick?: (id: string, e: React.MouseEvent) => void, editingTarget?: { rowId: string; fieldKey: string | null } | null, insertBeforeId?: string | null, activeRowId?: string | null, activeDragRow?: ScheduleRow | null, activeDragRows?: ScheduleRow[], chronoDay?: number, focusedRowId?: string | null, onRowDoubleClick?: (id: string, shiftKey?: boolean) => void, onRowNavigate?: (rowId: string) => void, ribbon?: RibbonRow[], colWidths?: number[], cellPaddingV?: number, cellPaddingH?: number, textSize?: number, edgePadding?: number, cellBorders?: CellBorders }> = ({ dayInt, rows, selectedIds = new Set(), activeDragIds = new Set(), heldBy, onRowClick, editingTarget, insertBeforeId, activeRowId, activeDragRow, activeDragRows = [], chronoDay, focusedRowId, onRowDoubleClick, onRowNavigate, ribbon, colWidths, cellPaddingV, cellPaddingH, textSize, edgePadding, cellBorders }) => {
   const showGhosts = activeRowId && activeDragRows.length > 0;
   const { state, dispatch } = useProject();
+  const currentDocument = useCurrentDocument();
   const project = state.present;
   const activeVersion = project.versions.find(v => v.id === project.activeVersionId);
   const { computedRows: allComputedRows, nextSectionDateMap, daybreakRowToSection } = useDaybreakSections();
@@ -178,7 +181,10 @@ export const StripBlock: React.FC<{ dayInt: number, rows: ScheduleRow[], selecte
     if (!activeVersion) return;
     const newRows = activeVersion.rows.map(r => r.id === rowId ? { ...r, ...updates } : r);
     dispatch({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: newRows } });
-  }, [activeVersion, dispatch]);
+    if (typeof updates.daybreakCallTime === 'string') {
+      announce(`Call time set to ${updates.daybreakCallTime}.`, currentDocument);
+    }
+  }, [activeVersion, dispatch, currentDocument]);
 
   const firstDaybreak = rows.find(r => r.type === 'DAYBREAK');
   const firstDaybreakCallTime = firstDaybreak?.daybreakCallTime || '08:00';

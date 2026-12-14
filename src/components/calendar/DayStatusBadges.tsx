@@ -21,13 +21,15 @@ export const DayStatusBadges: React.FC<{
   const entry = travelHoldEntry || undefined;
   const statusesWithLists = getStatusesWithLists(entry);
 
-  const typeButton = (content: React.ReactNode, title?: string) => (
+  const typeButton = (content: React.ReactNode, label: string, title?: string) => (
     <TravelHoldTooltip entry={entry} project={project}>
       <button
+        type="button"
+        aria-label={label}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); onEdit?.(entry!.date); }}
         className="pointer-events-auto shrink-0"
-        title={title}
+        title={title || label}
       >
         {content}
       </button>
@@ -37,16 +39,19 @@ export const DayStatusBadges: React.FC<{
   const typeIcon = (key: string, cls: string) => {
     const Icon = typeIconComponent(project.dayTypes, key);
     const def = getDayType(project, key);
-    return <Icon className={cls} style={def?.color ? { color: def.color } : undefined} fill="currentColor" />;
+    return <Icon className={cls} style={def?.color ? { color: def.color } : undefined} fill="currentColor" aria-hidden="true" />;
   };
 
   return (
     <span className="w-5 shrink-0 flex justify-start items-center gap-0.5">
       {statusesWithLists.length > 1 ? (
-        typeButton(<Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />, 'Multiple event types')
-      ) : statusesWithLists.length === 1 && entry?.status !== statusesWithLists[0] ? (
-        typeButton(typeIcon(statusesWithLists[0], 'w-2.5 h-2.5'))
-      ) : null}
+        typeButton(<Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" aria-hidden="true" />, 'Multiple event types', 'Multiple event types')
+      ) : statusesWithLists.length === 1 && entry?.status !== statusesWithLists[0] ? (() => {
+        const key = statusesWithLists[0];
+        const def = getDayType(project, key);
+        const label = `${def?.label || key} events`;
+        return typeButton(typeIcon(key, 'w-2.5 h-2.5'), label, label);
+      })() : null}
     </span>
   );
 };

@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AccountModal } from './AccountModal';
 import { ShareLinkOpeningModal } from './ShareLinkOpeningModal';
 import { useDialog } from './Dialog';
+import Button from './Button';
 import { useProject } from '../store';
 import { useSupabaseAuth } from '../lib/supabase/auth';
 import { redeemShareLink } from '../lib/supabase/sharing';
@@ -22,12 +23,13 @@ import { parseShareTokenFromHash } from '../lib/shareTokens';
  * Project Manager (Radix stack order = DOM order).
  */
 export function ShareLinkGate() {
-  const { openProject, refetchOnlineProjects } = useProject();
+  const { openProject, refetchOnlineProjects, localSaveError, onlineConflict } = useProject();
   const auth = useSupabaseAuth();
   const dialog = useDialog();
   const [token, setToken] = useState<string | null>(() => parseShareTokenFromHash(window.location.hash));
   const [dismissed, setDismissed] = useState(false);
   const [redeeming, setRedeeming] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [guestFailed, setGuestFailed] = useState(false);
   // One redemption per captured token: provider state changes after
   // openProject re-create its callback identity, which would restart (and
@@ -35,6 +37,16 @@ export function ShareLinkGate() {
   const startedRef = useRef(false);
   const guestTriedRef = useRef(false);
   const providersTriedRef = useRef(false);
+  const redeemedProjectIdRef = useRef<string | null>(null);
+
+  const completeOpen = useCallback(async (projectId: string): Promise<boolean> => {
+    const opened = await openProject(projectId, undefined, projectId);
+    if (!opened) return false;
+    refetchOnlineProjects();
+    setToken(null);
+    setBlocked(false);
+    return true;
+  }, [openProject, refetchOnlineProjects]);
 
   // The router must never adopt `#/share/...` — clear it as soon as captured.
   useEffect(() => {
@@ -69,9 +81,17 @@ export function ShareLinkGate() {
       try {
         const projectId = await redeemShareLink(token);
         if (!projectId) throw new Error('This invite link is no longer valid — ask for a new one.');
-        await openProject(projectId, undefined, projectId);
-        refetchOnlineProjects();
-        setToken(null);
+        redeemedProjectIdRef.current = projectId;
+        const opened = await completeOpen(projectId);
+        if (!opened) {
+          // Local flush aborted the switch (pending save failed) or the target
+          // was stale/missing: keep the invite token intact and leave the
+          // current project open. A non-modal recovery card keeps the
+          // persistent save banner + export reachable, with an explicit retry
+          // that reuses the already-redeemed project id (no token consumption).
+          setBlocked(true);
+          return;
+        }
       } catch (e: any) {
         setToken(null);
         await dialog.alert({ title: 'Could not open the shared project', message: e?.message || 'Something went wrong.' });
@@ -79,9 +99,46 @@ export function ShareLinkGate() {
         setRedeeming(false);
       }
     })();
-  }, [token, auth.isReady, auth.account, openProject, refetchOnlineProjects, dialog]);
+  }, [token, auth.isReady, auth.account, completeOpen, dialog]);
+
+  const retryOpen = useCallback(async () => {
+    const projectId = redeemedProjectIdRef.current;
+    if (!projectId || redeeming) return;
+    setRedeeming(true);
+    try {
+      const opened = await completeOpen(projectId);
+      if (!opened) setBlocked(true);
+    } catch (e: any) {
+      await dialog.alert({ title: 'Could not open the shared project', message: e?.message || 'Something went wrong.' });
+    } finally {
+      setRedeeming(false);
+    }
+  }, [completeOpen, dialog, redeeming]);
 
   if (!token || !auth.isConfigured) return null;
+  if (blocked) {
+    return (
+      <div
+        role="status"
+        data-testid="share-link-blocked"
+        className="fixed bottom-4 right-4 z-30 max-w-sm rounded-lg border border-[color:var(--ui-card-border)] bg-[var(--ui-panel-bg)] p-3 text-xs text-[color:var(--ui-text)] shadow-lg print:hidden"
+      >
+        <div className="font-semibold text-[color:var(--ui-text-strong)]">Shared project not opened yet</div>
+        <p className="mt-1 leading-relaxed text-[color:var(--ui-text-muted)]">
+          {onlineConflict
+            ? 'Your open project has a shared-save conflict holding local-only changes. Export or load the latest copy first, then retry opening the shared project.'
+            : localSaveError
+              ? 'Your current project has unsaved changes in this browser. Save or export them, then retry opening the shared project.'
+              : 'The shared project could not be opened — the target may be stale or missing. Your invite token is still active.'}
+        </p>
+        <div className="mt-2 flex justify-end">
+          <Button variant="primary" size="minimal" onClick={() => { void retryOpen(); }} disabled={redeeming}>
+            {redeeming ? 'Opening…' : 'Retry opening'}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   const waitingForGuest = !auth.account && anonymousEnabled && !guestFailed;
 

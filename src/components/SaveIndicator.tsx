@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Loader2, WifiOff, Save, Cloud, CloudOff, HardDrive, Eye, RefreshCw } from 'lucide-react';
+import { Loader2, WifiOff, Save, Cloud, CloudOff, HardDrive, Eye, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useProject, useIsOnlineProject } from '../store';
 import { useGoogleAuth } from '../lib/googleDriveAuth';
 import { roomBadgeState, roomBadgeText } from '../lib/rooms/roomBadge';
@@ -65,7 +65,8 @@ export function useSaveIndicator(): SaveState {
  * buffer — the tooltip shows the pending count).
  */
 export function SaveIndicator({ isCloudProject }: { isCloudProject?: boolean }) {
-  const { onlineChangesAvailable, reloadOnlineProject } = useProject();
+  const { onlineChangesAvailable, reloadOnlineProject, onlineConflict, currentProjectId } = useProject();
+  const scopedConflict = onlineConflict && onlineConflict.projectId === currentProjectId ? onlineConflict : null;
   const [reloading, setReloading] = useState(false);
   return (
     <div className="flex items-center gap-2">
@@ -77,7 +78,7 @@ export function SaveIndicator({ isCloudProject }: { isCloudProject?: boolean }) 
       <span className="sr-only" role="status" aria-live="polite">
         {onlineChangesAvailable ? 'Collaborator changes are available. Use Reload to see them.' : ''}
       </span>
-      {onlineChangesAvailable && (
+      {onlineChangesAvailable && !scopedConflict && (
         <button
           data-testid="changes-available"
           onClick={async () => {
@@ -120,7 +121,8 @@ function useSustained(flag: boolean, ms: number): boolean {
 
 function SaveIndicatorStatus({ isCloudProject }: { isCloudProject?: boolean }) {
   const { status, lastSavedAt } = useSaveIndicator();
-  const { canEdit, readOnly, roomStatus, roomPending, driveSaveError, driveErrorMsg, driveRetryPending, storageQuotaError, retryDriveSync } = useProject();
+  const { canEdit, readOnly, roomStatus, roomPending, driveSaveError, driveErrorMsg, driveRetryPending, storageQuotaError, localSaveError, retryDriveSync, onlineConflict, currentProjectId } = useProject();
+  const conflict = onlineConflict && onlineConflict.projectId === currentProjectId ? onlineConflict : null;
   const isOnlineProject = useIsOnlineProject();
   const auth = useGoogleAuth();
   const [pinned, setPinned] = useState(false);
@@ -187,6 +189,31 @@ function SaveIndicatorStatus({ isCloudProject }: { isCloudProject?: boolean }) {
     );
   }
 
+  // Roadmap 383: an unresolved shared-save conflict is persistent and lives
+  // outside the transient sync-error/retry surfaces — the local copy stays
+  // open and the banner below the header owns recovery actions. Project-
+  // scoped and shown after offline/view-only so a stale conflict never masks
+  // those states or bleeds onto another project.
+  if (conflict) {
+    const conflictText = 'Shared version conflict — local changes weren’t uploaded';
+    return (
+      <div
+        className="relative"
+        ref={tip.ref}
+        {...tip.bind}
+        data-testid="online-conflict-indicator"
+        title={conflictText}
+      >
+        <TriangleAlert className="w-3.5 h-3.5 text-amber-400" aria-hidden />
+        {tip.show && (
+          <div className="absolute top-full left-0 mt-1.5 bg-[var(--ui-panel-bg)] text-[color:var(--ui-text)] text-[11px] px-2 py-1 rounded border border-[color:var(--ui-card-border)] whitespace-nowrap z-50">
+            {conflictText}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   // Room-status badge (roadmap 239 stage 1): a shared project whose room is
   // not live — the cloud gets an amber "!" with the reason. Click pins the
   // tooltip open (touch); clicking again closes it.
@@ -219,6 +246,25 @@ function SaveIndicatorStatus({ isCloudProject }: { isCloudProject?: boolean }) {
     );
   }
 
+  if (!isCloudProject && (storageQuotaError || localSaveError)) {
+    return (
+      <div
+        className="relative"
+        ref={tip.ref}
+        {...tip.bind}
+      >
+        <HardDrive className="w-3.5 h-3.5 text-rose-400" />
+        {tip.show && (
+          <div className="absolute top-full left-0 mt-1.5 bg-[var(--ui-panel-bg)] text-[color:var(--ui-text)] text-[11px] px-2 py-1 rounded border border-[color:var(--ui-card-border)] whitespace-nowrap z-50">
+            {storageQuotaError || localSaveError?.kind === 'quota'
+              ? 'Storage full - changes not saved'
+              : 'Could not save changes in this browser'}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (status === 'saving') {
     return (
       <div
@@ -237,23 +283,6 @@ function SaveIndicatorStatus({ isCloudProject }: { isCloudProject?: boolean }) {
   }
 
   const ago = lastSavedAt ? formatTimeAgo(Date.now() - lastSavedAt) : '';
-
-  if (!isCloudProject && storageQuotaError) {
-    return (
-      <div
-        className="relative"
-        ref={tip.ref}
-        {...tip.bind}
-      >
-        <HardDrive className="w-3.5 h-3.5 text-rose-400" />
-        {tip.show && (
-          <div className="absolute top-full left-0 mt-1.5 bg-[var(--ui-panel-bg)] text-[color:var(--ui-text)] text-[11px] px-2 py-1 rounded border border-[color:var(--ui-card-border)] whitespace-nowrap z-50">
-            Storage full - changes not saved
-          </div>
-        )}
-      </div>
-    );
-  }
 
   if (isCloudProject && auth.needsReauth) {
     return (

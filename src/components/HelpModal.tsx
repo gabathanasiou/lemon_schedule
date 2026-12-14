@@ -82,10 +82,10 @@ export default function HelpModal({ open, onClose }: HelpModalProps) {
         </Section>
 
         <Section title="Navigation">
-          <Row keys={<><Kbd>←</Kbd> <Kbd>→</Kbd></>} action="Select previous / next day header" />
-          <Row keys={<><Kbd>↑</Kbd> <Kbd>↓</Kbd></>} action="Move selection up / down through all ribbons" />
-          <Row keys={<><Kbd>⇧</Kbd> + <Kbd>↑</Kbd>/<Kbd>↓</Kbd></>} action="Extend / contract selection range" />
-          <Row keys={<><Kbd>↹</Kbd> Tab</>} action="Toggle focus between boneyard sidebar ↔ stripboard" />
+          <Row keys={<><Kbd>←</Kbd> <Kbd>→</Kbd></>} action="Switch between the stripboard and the Boneyard sidebar (each pane remembers its selected ribbon, range and scroll position)" />
+          <Row keys={<><Kbd>↑</Kbd> <Kbd>↓</Kbd></>} action="Move selection up / down through all ribbons (including day breaks) in the stripboard; in the Boneyard, move through the boneyard" />
+          <Row keys={<><Kbd>⇧</Kbd> + <Kbd>↑</Kbd>/<Kbd>↓</Kbd></>} action="Extend / contract selection range within the stripboard or boneyard" />
+          <Row keys={<><Kbd>↹</Kbd> Tab / <Kbd>⇧</Kbd> + <Kbd>Tab</Kbd></>} action="Toggle selection between boneyard sidebar ↔ stripboard, restoring each pane's remembered selection and scroll" />
           <Row keys={<><Kbd>⏎</Kbd> Enter</>} action="With 1 ribbon selected: focus duration / call time cell" />
           <Row keys={<><Kbd>⇧</Kbd> + <Kbd>⏎</Kbd></>} action="With 1 note/break selected: focus inline text cell editor" />
         </Section>
@@ -94,6 +94,9 @@ export default function HelpModal({ open, onClose }: HelpModalProps) {
           <Row keys={<><Kbd>0</Kbd> - <Kbd>9</Kbd></>} action="Quick-schedule: type section number for selected boneyard ribbons" />
           <Row keys={<><Kbd>⏎</Kbd> Enter</>} action="Commit digit buffer immediately (during quick-schedule)" />
           <Row keys={<>Drag & drop</>} action="Move ribbons between days or reorder within a day" />
+          <Row keys={<><Kbd>⌥</Kbd> + <Kbd>↑</Kbd> / <Kbd>↓</Kbd></>} action="Move the selected ribbon(s) up / down spatially without dragging: reorder within the day/boneyard, crossing into the adjacent production day at a day boundary (multi-selection moves as one block; one undo step; target announced)" />
+          <Row keys={<><Kbd>⌥</Kbd> + <Kbd>←</Kbd> / <Kbd>→</Kbd></>} action="Move the selected ribbon(s) across the stripboard ↔ Boneyard boundary: ⌥← unschedules into the boneyard at the matching vertical position; ⌥→ schedules back into the remembered stripboard day/position" />
+          <Row keys={<>Day breaks + <Kbd>⌥</Kbd> + <Kbd>↑</Kbd> / <Kbd>↓</Kbd></>} action="A non-pinned day break row is selected with ↑/↓ like other rows; ⌥↑/⌥↓ moves that day boundary through the stripboard visual row order (call time and day details travel with it; sections recompute). The pinned day break never moves and day breaks never move into the boneyard" />
         </Section>
 
         <Section title="Cut, Paste & Delete">
@@ -150,6 +153,13 @@ export default function HelpModal({ open, onClose }: HelpModalProps) {
           <Row keys={<>Drag to bottom bar</>} action="Drop a dragged day on the 'insert at end' bar to append it as the last day" />
           <Row keys={<>Right-click day header</>} action="Mark day as Hold / Travel / Day Off (non-shoot date)" />
           <Row keys={<>Right-click ribbon</>} action="Cut / Paste / Duplicate / Delete / Send to Boneyard (mirrors Schedule tab, no Day Break)" />
+          <Row keys={<><Kbd>↑</Kbd> <Kbd>↓</Kbd></>} action="Move selection through the ribbons of the same day cell; ↑ from the first ribbon selects that day's header (↑ again from the header jumps to the last ribbon in the day cell visually above, or announces when none); ↓ from the header returns to its first ribbon; ↓ from the last ribbon crosses to the visually adjacent day cell below (skipping empty cells, or the Boneyard if none); in the Boneyard sidebar, move through the boneyard" />
+          <Row keys={<><Kbd>⇧</Kbd> + <Kbd>↑</Kbd>/<Kbd>↓</Kbd></>} action="Extend / contract a contiguous selection range within the same calendar day cell (or within the boneyard)" />
+          <Row keys={<><Kbd>←</Kbd> <Kbd>→</Kbd></>} action="Move selection to the visually previous / next day cell (empty days skipped; row position clamped). At the calendar's left edge ← moves selection into the Boneyard sidebar; → from the boneyard returns to the remembered calendar place. With a day header selected, ←/→ move between production day headers" />
+          <Row keys={<><Kbd>Tab</Kbd> / <Kbd>⇧</Kbd> + <Kbd>Tab</Kbd></>} action="Switch selection between the Calendar day cells/day header and the Boneyard sidebar when a ribbon or day header is selected, restoring each pane's remembered selection, day header and scroll position (normal Tab is untouched while typing, in a control, menu or dialog)" />
+          <Row keys={<>Click / tap day header</>} action="Select that day header with the project's selection colours (drag to move the day; double-click or Enter opens Day Events on the Events section). Click the red violation flag to open Day Events directly on the Conflicts section" />
+          <Row keys={<><Kbd>⌥</Kbd> + <Kbd>↑</Kbd> / <Kbd>↓</Kbd></>} action="Move the selected ribbon(s) spatially up / down: reorder within the day cell or boneyard, crossing into the visually adjacent day cell above/below at the edge (or the boneyard when none; one undo step; announced). With a day header selected, swaps it with the visually adjacent production day below/above" />
+          <Row keys={<><Kbd>⌥</Kbd> + <Kbd>←</Kbd> / <Kbd>→</Kbd></>} action="Move the selected ribbon(s) to the visually adjacent day cell left/right, inserting at the matching vertical position (⌥← at the left edge unschedules into the Boneyard; ⌥→ from the boneyard schedules into the remembered day cell/position). With a day header selected, moves the whole production day one position earlier/later, carrying its call times, day details and day status/events (one undo step; announced)" />
         </Section>
 
         <Section title="Boneyard Sidebar">
@@ -166,9 +176,14 @@ export default function HelpModal({ open, onClose }: HelpModalProps) {
           <Row keys={<>Double-click note</>} action="Open banner color editor (Edit Banner)" />
           <Row keys={<>Double-click scene</>} action="Open scene in Breakdown tab" />
           <Row keys={<><Kbd>⇧</Kbd> + Double-click scene</>} action="Open scene sheet in a new window" />
-          <Row keys={<>Click day header</>} action="Select the entire day" />
+          <Row keys={<>Click day header</>} action="Select the day header (drag to move the day; double-click or Enter opens Day Events)" />
           <Row keys={<>Click empty space</>} action="Deselect all rows" />
           <Row keys={<>Trash on day header</>} action="Send all ribbons from that day to boneyard" />
+        </Section>
+
+        <Section title="Accessibility & compact targets">
+          <Row keys={<>Shortcuts in controls</>} action="Tab, Enter, Delete and Alt+Arrow shortcuts stay inside editable fields, buttons, menus and dialogs — they never move or select ribbons behind a modal" />
+          <Row keys={<>Compact target spacing</>} action="Ribbons, calendar cards and small day-header icons keep their compact density as a deliberate WCAG 2.5.8 target-size spacing exception; every action also has a named keyboard equivalent" />
         </Section>
 
         <Section title="Toolbar">

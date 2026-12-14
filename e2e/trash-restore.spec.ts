@@ -127,6 +127,6 @@ test('trash modal: close button and modal chrome', async ({ page }) => {
   await openSeededProject(page);
   await openTrashModal(page);
   await expect(page.getByText('Items expire after 30 days')).toBeVisible();
-  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
