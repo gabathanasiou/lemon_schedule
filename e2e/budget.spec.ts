@@ -348,7 +348,7 @@ test.describe('Budget', () => {
       expect(await storedQty()).toBe(0);
 
       // The toolbar advertises the drift; the modal reviews it before writing.
-      await page.getByRole('button', { name: /1 update from the schedule/ }).click();
+      await page.getByRole('button', { name: /1 schedule change/ }).click();
       await expect(page.getByRole('heading', { name: 'Updates from the schedule' })).toBeVisible();
       await expect(page.getByText('No cost change')).toBeVisible();
       await page.getByRole('button', { name: 'Apply 1 change' }).click();
@@ -356,7 +356,7 @@ test.describe('Budget', () => {
       await expect.poll(storedQty).toBe(2);
       expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBefore + 1);
       // The review cleared; the live quantity is unchanged.
-      await expect(page.getByRole('button', { name: 'Up to date' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Quantities up to date' })).toBeVisible();
       expect((await page.evaluate(() => (window as any).__lemonSchedule.budgetSummary())).totals.baseCents).toBe(q1 + 50000);
 
       // One batch = one undo entry; the stored snapshot returns to 0.
@@ -498,6 +498,108 @@ test.describe('Budget', () => {
       const afterReload = await page.evaluate(() => (window as any).__lemonSchedule.overtimeSummary());
       expect(afterReload[0].costCents).toBe(5000);
     });
+  });
+
+  test('toolbar separates quantity freshness from zero-rate review and filters the sheet without writing', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+
+    const setup = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      b.dispatch({
+        type: 'UPDATE_VERSION',
+        payload: {
+          id: v.id,
+          rows: [...v.rows, { id: b.newId(), type: 'DAYBREAK', containerId: 1, order: 99999, daybreakCallTime: '08:00' }],
+        },
+      });
+      const budget = b.getProject().budget;
+      const account = budget.accounts[0];
+      const linkedZero = b.makeBudgetLine({
+        accountId: account.id, description: 'Linked zero day', qty: 1, rateCents: 0,
+        unit: 'unit-day', source: { kind: 'shootDays' },
+      });
+      const manualZero = b.makeBudgetLine({
+        accountId: account.id, description: 'Manual unpriced', qty: 1, rateCents: 0, unit: 'unit-flat',
+      });
+      const priced = b.makeBudgetLine({
+        accountId: account.id, description: 'Priced line', qty: 1, rateCents: 5000, unit: 'unit-flat',
+      });
+      for (const line of [linkedZero, manualZero, priced]) {
+        b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      }
+      return {
+        linkedId: linkedZero.id,
+        summary: b.budgetSummary(),
+        past: b.pastCount(),
+      };
+    });
+    expect(setup.summary.lines).toBe(3);
+    expect(setup.summary.totals.grandTotalCents).toBeGreaterThan(0);
+
+    // Freshness is explicit; pricing is a separate count.
+    await expect(page.locator('[data-budget-schedule-status]')).toHaveText(/Quantities up to date/);
+    const toggle = page.locator('[data-budget-rate-review-toggle]');
+    await expect(toggle).toHaveText(/2 zero rates to review/);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    // Toggling filters the sheet to review lines only, then resets cleanly.
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    const filterShowsTag = await page.locator('[data-glide-filter-root]').evaluate((root) => (
+      `${root.textContent || ''} ${Array.from(root.querySelectorAll('input')).map(input => input.value).join(' ')}`
+    ).includes('#rate-review'));
+    expect(filterShowsTag).toBe(true);
+    await expect(page.locator('[data-budget-filtered]')).toBeVisible();
+    const countText = await page.locator('[data-glide-filter-count]').textContent();
+    const countMatch = /(\d+)\s*\/\s*(\d+)/.exec(countText || '');
+    expect(countMatch).toBeTruthy();
+    expect(Number(countMatch![1])).toBeGreaterThan(0);
+    expect(Number(countMatch![1])).toBeLessThan(Number(countMatch![2]));
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('[data-budget-filtered]')).toHaveCount(0);
+    expect(await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      return { past: b.pastCount(), totals: b.budgetSummary().totals, storedQty: b.getProject().budget.versions[0].lines[0].qty };
+    })).toEqual({ past: setup.past, totals: setup.summary.totals, storedQty: 1 });
+
+    // A schedule change flips only freshness; pricing stays separate and viewing
+    // the modal or applying its "Show these lines" filter never writes.
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      b.dispatch({
+        type: 'UPDATE_VERSION',
+        payload: {
+          id: v.id,
+          rows: [...v.rows, { id: b.newId(), type: 'DAYBREAK', containerId: 1, order: 99999, daybreakCallTime: '08:00' }],
+        },
+      });
+    });
+    await expect(page.getByRole('button', { name: /1 schedule change/ })).toBeVisible();
+    await expect(toggle).toHaveText(/2 zero rates to review/);
+    await page.getByRole('button', { name: /1 schedule change/ }).click();
+    await expect(page.getByRole('heading', { name: 'Updates from the schedule' })).toBeVisible();
+    await expect(page.locator('[data-budget-review-pricing-label]')).toHaveText('2 zero rates to review');
+    await page.getByRole('button', { name: 'Show these lines' }).click();
+    await expect(page.getByRole('heading', { name: 'Updates from the schedule' })).toHaveCount(0);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-budget-filtered]')).toBeVisible();
+    const afterViewing = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const stored = b.getProject().budget.versions[0].lines.find((l: any) => l.source);
+      return { past: b.pastCount(), totals: b.budgetSummary().totals, storedQty: stored?.qty };
+    });
+    expect(afterViewing.past).toBe(setup.past);
+    expect(afterViewing.totals).toEqual(setup.summary.totals);
+    expect(afterViewing.storedQty).toBe(1);
   });
 
   test('linked quantity shows the effective count, pins at 12 then 14, follows again and respects reload/undo/lock', async ({ page }) => {

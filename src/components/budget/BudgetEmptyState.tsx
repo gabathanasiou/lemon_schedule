@@ -52,6 +52,9 @@ export function BudgetEmptyState({
                 ? `${preview.shootDays} shoot day${preview.shootDays === 1 ? '' : 's'} · ${preview.crewLines} crew · ${preview.castLines} cast · ${preview.locationLines} location${preview.locationLines === 1 ? '' : 's'}`
                 : 'No production days scheduled yet — lines will start at zero days.'}
             </span>
+            <span className="text-[10px] text-[color:var(--ui-text-faint)]">
+              Quantities follow the schedule live; rates start at zero and are listed separately to price.
+            </span>
           </button>
         </div>
 
@@ -60,9 +63,14 @@ export function BudgetEmptyState({
             <FileUp className="w-3.5 h-3.5" /> Import budget JSON
           </Button>
           <span className="flex items-center gap-1 text-[10px] text-[color:var(--ui-text-faint)]">
-            <CalendarRange className="w-3 h-3" /> Linked quantities update live — no sync button.
+            <CalendarRange className="w-3 h-3" /> Linked quantities follow the schedule live — no sync button.
           </span>
         </div>
+
+        <p className="mt-3 text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]" data-budget-empty-review-note>
+          Schedule freshness and rates are separate: linked quantities update live, schedule changes wait for
+          review, and a zero rate is called a “zero rate to review” — it may be intentional, never an automatic error.
+        </p>
 
         <p className="mt-8 text-[11px] leading-relaxed text-[color:var(--ui-text-faint)]">
           Budgets are project state: undoable, synced, and visible to anyone the project is shared with —

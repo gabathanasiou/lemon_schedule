@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ChevronDown, Download, FileUp, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
+import { Check, ChevronDown, CircleAlert, Download, FileUp, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
 import type { ReportDesign } from '../../types';
-import type { ScheduleBudgetDiff } from '../../lib/budget/diff';
+import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import Button from '../Button';
 import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
@@ -78,21 +78,24 @@ function BudgetAddMenu({
  * The Budget sheet's authoring toolbar (roadmaps 334, 348, 363 + 406).
  *
  * Add line is the primary action; category/account/markup/bulk creation lives
- * under the contextual Add menu. The schedule-review status stays a compact
- * contextual button (icon only while there is nothing to review, full label
- * when there is — item 411 contract). Reports holds the template-first
- * Print / Save as design flow; More groups Import JSON and CSV/JSON exports.
+ * under the contextual Add menu. Item 411 separates two statuses: schedule
+ * freshness (explicit "Quantities up to date" / "N schedule changes" — hidden
+ * when a manual/blank budget has no schedule links) and pricing completeness
+ * (the actionable rate-review count doubles as a sheet filter toggle). Reports
+ * holds the template-first Print / Save as design flow; More groups Import
+ * JSON and CSV/JSON exports.
  */
 export function BudgetToolbar({
-  readOnly, reviewDiff, rowFilter, onRowFilterChange, filterCounts,
+  readOnly, reviewStatus, rowFilter, onRowFilterChange, filterCounts,
   onAddLine, onAddCategory, onAddAccount, onAddMarkup, onAddMultipleLines,
   categories,
   onOpenReview,
+  rateReviewActive, onToggleRateReview,
   printDesigns, onPrintDesign, onSaveDesign,
   onExportCsv, onExportJson, onImport,
 }: {
   readOnly: boolean;
-  reviewDiff: ScheduleBudgetDiff | null;
+  reviewStatus: BudgetReviewStatus | null;
   rowFilter: string;
   onRowFilterChange: (value: string) => void;
   filterCounts: { shown: number; total: number };
@@ -103,6 +106,9 @@ export function BudgetToolbar({
   onAddMultipleLines: () => void;
   categories: BudgetAddCategoryOption[];
   onOpenReview: () => void;
+  /** True while the comma-tag row filter includes `#rate-review`. */
+  rateReviewActive: boolean;
+  onToggleRateReview: () => void;
   printDesigns: ReportDesign[];
   onPrintDesign?: (design: ReportDesign) => void;
   onSaveDesign: (design: ReportDesign) => void;
@@ -110,13 +116,9 @@ export function BudgetToolbar({
   onExportJson: () => void;
   onImport: () => void;
 }) {
-  const updates = reviewDiff?.totalRows ?? 0;
-  const upToDate = updates === 0;
-  const reviewLabel = upToDate
-    ? 'Up to date'
-    : reviewDiff && reviewDiff.changeCount === 0
-      ? `${reviewDiff.counts.check} to check from the schedule`
-      : `${updates} update${updates === 1 ? '' : 's'} from the schedule`;
+  const schedule = reviewStatus?.schedule;
+  const pricing = reviewStatus?.pricing;
+  const scheduleUpToDate = schedule?.upToDate ?? true;
   const fileActions: BudgetAction[] = [
     { label: 'Import JSON…', icon: <FileUp className="w-3.5 h-3.5" />, onClick: onImport, disabled: readOnly },
     { label: 'Export CSV', icon: <Download className="w-3.5 h-3.5" />, onClick: onExportCsv },
@@ -150,16 +152,50 @@ export function BudgetToolbar({
         shown={filterCounts.shown}
         placeholder="Filter the budget…"
       />
-      <Button
-        theme="light"
-        onClick={onOpenReview}
-        disabled={upToDate}
-        icon={<RefreshCw className="w-3.5 h-3.5" />}
-        collapse={upToDate}
-        title="Review what changed in the schedule since this budget version was written"
-      >
-        {reviewLabel}
-      </Button>
+      {schedule?.relevant && (
+        <Button
+          theme="light"
+          onClick={onOpenReview}
+          disabled={scheduleUpToDate}
+          icon={<RefreshCw className="w-3.5 h-3.5" />}
+          title={scheduleUpToDate
+            ? 'Linked quantities match the schedule — no schedule changes to review'
+            : 'Review schedule additions, quantity changes, removals and broken links'}
+          data-budget-schedule-status
+        >
+          {schedule.label}
+        </Button>
+      )}
+      {pricing && pricing.totalLines > 0 && (
+        pricing.reviewCount > 0
+          ? (
+            <Button
+              theme="light"
+              variant="outline"
+              active={rateReviewActive}
+              activeTone="warning"
+              aria-pressed={rateReviewActive}
+              onClick={onToggleRateReview}
+              icon={<CircleAlert className="w-3.5 h-3.5" />}
+              title={rateReviewActive
+                ? 'Stop filtering to lines whose rate needs review'
+                : 'Filter the sheet to lines whose rate needs review (zero, formula zero or invalid)'}
+              data-budget-pricing-status
+              data-budget-rate-review-toggle
+            >
+              {pricing.label}
+            </Button>
+          )
+          : (
+            <span
+              data-budget-pricing-status
+              className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-[color:var(--ui-text-muted)]"
+              title="Every line has a rate — zero lines with an explicit zero override are not counted"
+            >
+              <Check className="w-3 h-3 shrink-0" /> {pricing.label}
+            </span>
+          )
+      )}
       <div className="ml-auto flex items-center gap-1">
         <BudgetReportsMenu
           designs={printDesigns}
