@@ -283,7 +283,7 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
       }
       : undefined;
     return {
-      scopes: resolved.map(r => ({ collection: r.scope.collection, category: r.scope.category, include: include[r.block.id] ?? [] })),
+      scopes: resolved.map(r => ({ blockId: r.block.id, collection: r.scope.collection, category: r.scope.category, include: include[r.block.id] ?? [] })),
       printOptions: {
         ribbonOverrides,
         page: page === 'inherit' ? undefined : page,

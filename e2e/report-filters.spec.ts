@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import fs from 'node:fs';
 import { openSeededReportsDesigner } from './helpers';
 
 // Reports designer — per-block item filter (roadmap 100): a crew repeat
@@ -137,4 +138,79 @@ test('discrete filter fields use a value dropdown, not a free-text box', async (
     const b = (window as any).__lemonSchedule;
     return b.getProject().reportDesigns.find((d: any) => d.id === 'filter-dd')?.blocks?.[0]?.itemFilter?.values;
   })).toEqual(['INT']);
+});
+
+// Roadmap 384: two identically-labelled day repeats keep independent print
+// selections. Native print asserts the rendered text; direct export is held at
+// the cold WASM request so its paginated offscreen DOM can be asserted before
+// the real download completes (actual PDF text is extracted in temp QA).
+test('independent day repeats keep disjoint print selections and empty optional sections', async ({ page }) => {
+  const design = {
+    id: 'scope-independent', name: 'Independent Scopes', createdAt: Date.now(), page: 'portrait' as const,
+    blocks: [
+      { id: 'first', type: 'repeat', collection: 'days', children: [{ id: 'first-txt', type: 'text', text: 'FIRST {{dayNumber}} ' }] },
+      { id: 'second', type: 'repeat', collection: 'days', children: [{ id: 'second-txt', type: 'text', text: 'SECOND {{dayNumber}}' }] },
+    ],
+    header: [], footer: [],
+  };
+  await openSeededReportsDesigner(page, (project) => {
+    project.reportDesigns = [design];
+    project.activeReportId = design.id;
+  }, { stubPrint: true, editorMode: null });
+
+  const openDialog = async () => {
+    await page.getByRole('button', { name: 'Print', exact: true }).click();
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Print — Independent Scopes' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText('Repeat over Days', { exact: true })).toHaveCount(2);
+    return dialog;
+  };
+  const chooseDays = async (dialog: Locator, first: number | null, second: number | null) => {
+    const deselect = dialog.getByRole('button', { name: 'Deselect all', exact: true });
+    await deselect.first().click();
+    await expect(deselect).toHaveCount(1);
+    await deselect.first().click();
+    const dayItems = dialog.getByRole('button', { name: /^Day \d+ \(/ });
+    const perList = (await dayItems.count()) / 2;
+    if (first != null) await dayItems.nth(first).click();
+    if (second != null) await dayItems.nth(perList + second).click();
+  };
+
+  const cases = [
+    { first: 0, second: 1, text: 'FIRST 1 SECOND 2' },
+    { first: 1, second: 0, text: 'FIRST 2 SECOND 1' },
+    { first: 0, second: null, text: 'FIRST 1' },
+  ];
+  for (const c of cases) {
+    const dialog = await openDialog();
+    await chooseDays(dialog, c.first, c.second);
+    await expect(dialog.getByText(/No pages match your selection/)).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Print…', exact: true }).click();
+    await expect(page.locator('.report-root')).toHaveText(c.text, { timeout: 15000 });
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await expect(page.getByRole('button', { name: 'Design', exact: true })).toBeVisible();
+  }
+
+  // Direct export: delay the cold WASM request, assert the real paginated
+  // export DOM, then release and verify the downloaded PDF.
+  const dialog = await openDialog();
+  await chooseDays(dialog, 0, 1);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let seen!: () => void;
+  const wasmRequested = new Promise<void>((resolve) => { seen = resolve; });
+  await page.route(/\/fulgur_wasm_bg[^/]*\.wasm$/, async (route) => {
+    seen();
+    await gate;
+    await route.continue();
+  });
+  const downloadPromise = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export PDF', exact: true }).click();
+  await wasmRequested;
+  await expect(page.locator('.report-root[data-paginated="true"]')).toHaveText('FIRST 1 SECOND 2');
+  release();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/Independent Scopes\.pdf$/);
+  expect(fs.readFileSync((await download.path())!).subarray(0, 5).toString()).toBe('%PDF-');
+  await expect(page.locator('[data-pdf-export-feedback]')).toHaveCount(0);
 });

@@ -291,6 +291,57 @@ describe('relative/advance context', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 2d. Independent same-collection repeats: keyed print scopes belong to their
+//     own repeat block; omitted (all-selected) scopes leave that repeat
+//     unfiltered; unkeyed scopes (day preview/call-sheet) still apply.
+// ---------------------------------------------------------------------------
+describe('independent repeat block scopes', () => {
+  const d0 = ctx.dayInfos[0];
+  const d1 = ctx.dayInfos[1];
+  const repeat = (id: string, prefix: string): ReportBlock => ({
+    id,
+    type: 'repeat',
+    collection: 'days',
+    children: [{ id: `${id}-num`, type: 'field', field: 'dayNumber', prefix }],
+  });
+  const first = repeat('first-repeat', 'FIRST ');
+  const second = repeat('second-repeat', 'SECOND ');
+
+  it('renders disjoint selections independently for two same-collection repeats', () => {
+    const scopeFilter = {
+      scopes: [
+        { blockId: first.id, collection: 'days' as const, include: [d0.section.index] },
+        { blockId: second.id, collection: 'days' as const, include: [d1.section.index] },
+      ],
+    };
+    const a = render(first, { scopeFilter });
+    const b = render(second, { scopeFilter });
+    expect(a).toContain(`FIRST ${d0.chronoDay}`);
+    expect(a).not.toContain(`FIRST ${d1.chronoDay}`);
+    expect(b).toContain(`SECOND ${d1.chronoDay}`);
+    expect(b).not.toContain(`SECOND ${d0.chronoDay}`);
+  });
+
+  it('does not apply another block keyed scope when a repeat all-selected scope is omitted', () => {
+    const scopeFilter = {
+      scopes: [{ blockId: first.id, collection: 'days' as const, include: [d0.section.index] }],
+    };
+    const b = render(second, { scopeFilter });
+    expect(b).toContain(`SECOND ${d0.chronoDay}`);
+    expect(b).toContain(`SECOND ${d1.chronoDay}`);
+  });
+
+  it('keeps applying an unkeyed day scope to a keyed repeat', () => {
+    const scopeFilter = {
+      scopes: [{ collection: 'days' as const, include: [d1.section.index] }],
+    };
+    const a = render(first, { scopeFilter });
+    expect(a).toContain(`FIRST ${d1.chronoDay}`);
+    expect(a).not.toContain(`FIRST ${d0.chronoDay}`);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 4. Ribbon context: docs/REPORTS-LEGO-CONTEXT.md §5 — "inside elements/
 //    categories/cast/crew item → nothing". The renderer only special-cases
 //    scene/day items and otherwise falls through to the FULL schedule.

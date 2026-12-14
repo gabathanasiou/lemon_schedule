@@ -429,12 +429,16 @@ export interface ReportScope {
   collection: ReportCollection;
   category?: string;                // for elements
   include: (string | number)[];     // reportItemKey values
+  /** Dialog repeat block this scope belongs to. Keyed scopes apply only to
+   *  that repeat block; unkeyed scopes keep the legacy collection fallback
+   *  (day previews, tests, call-sheet zones). */
+  blockId?: string;
 }
 
 /**
  * Print scope selection for custom reports (header Print → Custom Reports).
  * Only scopes the user explicitly limited appear here — a missing scope for a
- * collection means "include everything".
+ * collection (or for a keyed repeat block) means "include everything".
  */
 export interface ReportScopeFilter {
   scopes: ReportScope[];
@@ -579,15 +583,27 @@ export function applyItemFilter(
  * Applies the print scope for `collection`/`category` — only when that scope
  * is explicitly present in the filter (missing scope = include everything).
  * Crew has no stable key — filtered by position in the resolved list.
+ *
+ * `blockId` identifies a keyed repeat block: it uses only its own keyed scope,
+ * or an unkeyed scope as the legacy fallback (day previews/call-sheet hosts).
+ * It never borrows another block's keyed scope: an omitted scope means this
+ * repeat is unfiltered (all items selected). Without `blockId` (unkeyed callers
+ * such as tables — item 379) the original first collection/category match is
+ * preserved.
  */
 export function filterItemsByScope(
   items: ReportCollectionItem[],
   collection: ReportCollection | undefined,
   category: string | undefined,
   scopeFilter: ReportScopeFilter | undefined,
+  blockId?: string,
 ): ReportCollectionItem[] {
   if (!scopeFilter || !collection) return items;
-  const scope = scopeFilter.scopes.find(s => s.collection === collection && (s.category ?? undefined) === (category ?? undefined));
+  const matches = scopeFilter.scopes.filter(s =>
+    s.collection === collection && (s.category ?? undefined) === (category ?? undefined));
+  const scope = blockId != null
+    ? matches.find(s => s.blockId === blockId) ?? matches.find(s => s.blockId == null)
+    : matches[0];
   if (!scope) return items;
   const set = new Set(scope.include.map(String));
   return items.filter((it, i) => {

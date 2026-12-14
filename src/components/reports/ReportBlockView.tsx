@@ -604,7 +604,7 @@ export const ReportChunkPage: React.FC<{
 
 const ReportRepeatView: React.FC<Omit<ReportRenderProps, 'block'> & { block: ReportBlock; title?: React.ReactNode }> = ({ block, ctx, fieldMap, item, parentCategory, scopeFilter, hint, mode, showUnresolved, aux, ancestors, ribbonOverrides, itemRange, partChildren, showOnce, previewLimit, parentItems, itemIndex, title }) => {
   const items = resolveCollectionItems(ctx, block.collection, block.category, item, parentCategory, block, ancestors) as ReportCollectionItem[];
-  const scoped = filterItemsByScope(items, block.collection, block.collection === 'elements' ? block.category : undefined, scopeFilter);
+  const scoped = filterItemsByScope(items, block.collection, block.collection === 'elements' ? block.category : undefined, scopeFilter, block.id);
   const filtered = applyItemFilter(scoped, block.itemFilter, (it, field) => String(reportFieldValueByKey(ctx, fieldMap, field, it, rowScopeAux(aux)) ?? ''));
   if (filtered.length === 0) {
     if (hint) return <>{title}{emptyHint('Empty — no items in this collection', getReportBlockBaseStyle(block, ctx.project))}</>;

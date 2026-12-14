@@ -79,6 +79,53 @@ describe('filterItemsByScope', () => {
     const filter = { scopes: [{ collection: 'crew', include: [0, 2] }] } as any;
     expect(filterItemsByScope(crew, 'crew' as any, undefined, filter)).toEqual([{ id: 'c1' }, { id: 'c3' }]);
   });
+
+  it('applies keyed scopes independently to same-collection repeats', () => {
+    const days = [{ section: { index: 0 } }, { section: { index: 1 } }, { section: { index: 2 } }] as any;
+    const filter = {
+      scopes: [
+        { blockId: 'first', collection: 'days', include: [0] },
+        { blockId: 'second', collection: 'days', include: [2] },
+      ],
+    } as any;
+    expect(filterItemsByScope(days, 'days' as any, undefined, filter, 'first')).toEqual([days[0]]);
+    expect(filterItemsByScope(days, 'days' as any, undefined, filter, 'second')).toEqual([days[2]]);
+  });
+
+  it('leaves a keyed repeat unfiltered when its all-selected scope is omitted', () => {
+    const days = [{ section: { index: 0 } }, { section: { index: 1 } }] as any;
+    const filter = { scopes: [{ blockId: 'first', collection: 'days', include: [0] }] } as any;
+    expect(filterItemsByScope(days, 'days' as any, undefined, filter, 'second')).toEqual(days);
+  });
+
+  it('still applies an unkeyed scope to keyed repeats (day preview / call-sheet scope)', () => {
+    const days = [{ section: { index: 0 } }, { section: { index: 1 } }, { section: { index: 2 } }] as any;
+    const filter = { scopes: [{ collection: 'days', include: [1] }] } as any;
+    expect(filterItemsByScope(days, 'days' as any, undefined, filter, 'call-sheet')).toEqual([days[1]]);
+  });
+
+  it('prefers a block keyed scope over an unkeyed fallback when both exist', () => {
+    const days = [{ section: { index: 0 } }, { section: { index: 1 } }, { section: { index: 2 } }] as any;
+    const filter = {
+      scopes: [
+        { collection: 'days', include: [2] },
+        { blockId: 'first', collection: 'days', include: [0] },
+      ],
+    } as any;
+    expect(filterItemsByScope(days, 'days' as any, undefined, filter, 'first')).toEqual([days[0]]);
+    expect(filterItemsByScope(days, 'days' as any, undefined, filter, 'second')).toEqual([days[2]]);
+  });
+
+  it('keeps first-match collection behavior for unkeyed callers (tables, item 379)', () => {
+    const days = [{ section: { index: 0 } }, { section: { index: 1 } }] as any;
+    const filter = {
+      scopes: [
+        { blockId: 'first', collection: 'days', include: [0] },
+        { blockId: 'second', collection: 'days', include: [1] },
+      ],
+    } as any;
+    expect(filterItemsByScope(days, 'days' as any, undefined, filter)).toEqual([days[0]]);
+  });
 });
 
 describe('flaggedIdsOf', () => {
