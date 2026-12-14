@@ -66,21 +66,62 @@ const day2 = { sectionIndex: 2, date: '2026-08-02', chronoDay: 2 };
 describe('expense ledger filters (roadmap 409)', () => {
   it('filters by status, method, account, day and date range; newest first', () => {
     const { project, a2 } = setup();
-    const all = filterExpenseLedger(project.expenses!, EMPTY_EXPENSE_LEDGER_FILTERS);
+    const all = filterExpenseLedger(project, project.expenses!, EMPTY_EXPENSE_LEDGER_FILTERS);
     expect(all.map(e => e.id)).toEqual(['unalloc-exp', 'acct-exp', 'line-exp']);
 
-    expect(filterExpenseLedger(project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, status: 'committed' }).map(e => e.id))
+    expect(filterExpenseLedger(project, project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, status: 'committed' }).map(e => e.id))
       .toEqual(['acct-exp']);
-    expect(filterExpenseLedger(project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, method: 'pettyCash' }).map(e => e.id))
+    expect(filterExpenseLedger(project, project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, method: 'pettyCash' }).map(e => e.id))
       .toEqual(['unalloc-exp']);
-    expect(filterExpenseLedger(project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, accountKey: 'none' }).map(e => e.id))
+    expect(filterExpenseLedger(project, project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, accountKey: 'none' }).map(e => e.id))
       .toEqual(['unalloc-exp']);
-    expect(filterExpenseLedger(project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, accountKey: a2.id }).map(e => e.id))
+    expect(filterExpenseLedger(project, project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, accountKey: a2.id }).map(e => e.id))
       .toEqual(['acct-exp']);
-    expect(filterExpenseLedger(project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, dayId: String(day2.sectionIndex) }, day2).map(e => e.id))
+    expect(filterExpenseLedger(project, project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, dayId: String(day2.sectionIndex) }, day2).map(e => e.id))
       .toEqual(['acct-exp']);
-    expect(filterExpenseLedger(project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, from: '2026-08-02', to: '2026-08-02' }).map(e => e.id))
+    expect(filterExpenseLedger(project, project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, from: '2026-08-02', to: '2026-08-02' }).map(e => e.id))
       .toEqual(['unalloc-exp', 'acct-exp']);
+  });
+
+  it('filters by effective line-first account and treats stale accounts as unallocated', () => {
+    const { project, a1, a2, line1 } = setup();
+    const lineWithStaleAccount = makeExpense({
+      id: 'line-stale-acct', description: 'Line wins over stale account',
+      accountId: 'deleted-account', lineId: line1.id,
+      amountCents: 700, date: '2026-08-03', status: 'actual', method: 'card',
+    });
+    const deletedAccountOnly = makeExpense({
+      id: 'stale-acct-only', description: 'Deleted account',
+      accountId: 'deleted-account', amountCents: 800, date: '2026-08-03', status: 'actual', method: 'card',
+    });
+    // A line that still exists but has a stale owning account falls back to
+    // the valid expense.accountId (active-version line-first semantics).
+    const lineWithStaleLineAccount = makeExpense({
+      id: 'line-bad-acct', description: 'Line account gone',
+      accountId: a2.id, lineId: 'line-with-bad-account',
+      amountCents: 900, date: '2026-08-03', status: 'actual', method: 'card',
+    });
+    const version = activeBudgetVersion(project.budget!)!;
+    version.lines = [
+      ...version.lines,
+      makeBudgetLine({ id: 'line-with-bad-account', accountId: 'deleted-account', description: 'Orphaned line', qty: 1, rateCents: 1, sort: 2 }),
+    ];
+    project.expenses = [...project.expenses!, lineWithStaleAccount, deletedAccountOnly, lineWithStaleLineAccount];
+
+    // Line attribution wins over the stale expense.accountId → a1, not none.
+    expect(filterExpenseLedger(project, project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, accountKey: a1.id }).map(e => e.id))
+      .toContain('line-stale-acct');
+    expect(filterExpenseLedger(project, project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, accountKey: a2.id }).map(e => e.id))
+      .toContain('line-bad-acct');
+    expect(filterExpenseLedger(project, project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, accountKey: 'none' }).map(e => e.id))
+      .toEqual(['stale-acct-only', 'unalloc-exp']);
+    // Stale-line expense falls back to its valid account (a1).
+    expect(filterExpenseLedger(project, project.expenses!, { ...EMPTY_EXPENSE_LEDGER_FILTERS, accountKey: a1.id }).map(e => e.id))
+      .toContain('line-exp');
+    // Line-account mismatch still agrees with the row summary.
+    expect(expenseAllocationSummary(project, lineWithStaleAccount)).toMatchObject({ kind: 'line' });
+    expect(expenseAllocationSummary(project, deletedAccountOnly)).toMatchObject({ kind: 'unallocated' });
+    expect(expenseAllocationSummary(project, lineWithStaleLineAccount)).toMatchObject({ kind: 'account-only' });
   });
 
   it('counts and chips active filters, and clears one filter at a time', () => {

@@ -36,13 +36,17 @@ const BADGE_TONE: Record<ModalTabTone, string> = {
 };
 
 export function ModalTabs<T extends string>({
-  value, onChange, options, ariaLabel, idBase,
+  value, onChange, options, ariaLabel, idBase, mountedPanels = [],
 }: {
   value: T;
   onChange: (value: T) => void;
   options: readonly ModalTabOption<T>[];
   ariaLabel: string;
   idBase: string;
+  /** Tab ids whose `ModalTabPanel` is currently in the DOM. Only these tabs
+   *  emit `aria-controls` — an unmounted panel must not leave a dangling
+   *  reference (the active tab must be listed here). */
+  mountedPanels?: readonly T[];
 }) {
   const refs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const selectedIndex = Math.max(0, options.findIndex(option => option.id === value));
@@ -88,7 +92,7 @@ export function ModalTabs<T extends string>({
             role="tab"
             id={`${idBase}-tab-${option.id}`}
             aria-selected={selected}
-            aria-controls={`${idBase}-panel-${option.id}`}
+            aria-controls={mountedPanels.includes(option.id) ? `${idBase}-panel-${option.id}` : undefined}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(option.id)}
             onKeyDown={onKeyDown}

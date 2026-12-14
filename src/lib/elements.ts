@@ -1,4 +1,4 @@
-import { ProjectElement } from '../types';
+import { CustomCategoryDef, ProjectElement } from '../types';
 import { getFieldItems } from './categories';
 import { canonicalBoardId } from './boardIds';
 import { getBoardIdDisplay } from './persist';
@@ -158,12 +158,17 @@ export function resolveTypedElementKey(
 }
 
 /** Counts how many scenes reference each element value. */
-export function countOccurrences(scenes: any[], cat: string, isC: boolean): Map<string, number> {
+export function countOccurrences(
+  scenes: any[],
+  cat: string,
+  isC: boolean,
+  customCategories?: CustomCategoryDef[],
+): Map<string, number> {
   const counts = new Map<string, number>();
   for (const s of scenes) {
     const val = isC ? s.cast : (s as any)[cat] as string;
     if (!val) continue;
-    const items = getFieldItems(cat, val);
+    const items = getFieldItems(cat, val, customCategories);
     for (const item of items) {
       const key = item.toLowerCase();
       counts.set(key, (counts.get(key) || 0) + 1);

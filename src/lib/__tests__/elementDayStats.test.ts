@@ -69,6 +69,20 @@ describe('computeElementDayStats', () => {
     expect(george.finishDate).toBe('2026-08-12');
   });
 
+  it('respects single-value custom categories containing commas', () => {
+    const project = buildProject((p) => {
+      p.customCategories = [{ key: 'unit', label: 'Unit', icon: 'Tag', multiValue: false }];
+      p.breakdownElements.unit = [{ id: 'Main Unit, Splinter', name: 'Main Unit, Splinter' }];
+      p.scenes[0].unit = 'Main Unit, Splinter';
+      p.scenes[1].unit = 'Main Unit';
+    });
+    const stats = computeElementDayStats(project, 'unit');
+    const unit = stats.get('Main Unit, Splinter')!;
+    expect(unit.workDays).toBe(1);
+    expect(unit.startDate).toBe('2026-08-10');
+    expect(unit.finishDate).toBe('2026-08-10');
+  });
+
   it('keeps totalDays = workDays + sum(statusCounts) for every entry', () => {
     const project = buildProject((p) => {
       p.calendarVersions[0].nonShootDates = [

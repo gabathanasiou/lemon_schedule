@@ -3,6 +3,7 @@ import type {
 } from '../../types';
 import { computeBudget, type BudgetModel } from './calc';
 import { isoToday } from './model';
+import { resolveExpenseAccount } from './expenseAllocation';
 
 /**
  * `computeCostReport(project, { asOf, from, to })` — the ONE read model for
@@ -492,16 +493,8 @@ export function summarizeExpenses(
  *  A line-only expense resolves through the line's account (the same bucket
  *  the cost report uses). */
 export function expenseAccountLabel(project: Project, expense: Expense): string {
-  const budget = project.budget;
-  if (!budget) return 'Unallocated';
-  if (expense.lineId) {
-    const line = budget.versions.flatMap(v => v.lines).find(l => l.id === expense.lineId);
-    const lineAccount = line ? budget.accounts.find(a => a.id === line.accountId) : undefined;
-    if (lineAccount) return `${lineAccount.number} ${lineAccount.name}`.trim();
-  }
-  const account = budget.accounts.find(a => a.id === expense.accountId);
-  if (!account) return 'Unallocated';
-  return `${account.number} ${account.name}`.trim();
+  const resolved = resolveExpenseAccount(project, expense);
+  return resolved.account ? `${resolved.account.number} ${resolved.account.name}`.trim() : 'Unallocated';
 }
 
 /** Purchase orders still carrying commitment (open/partial). */

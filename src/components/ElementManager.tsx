@@ -56,9 +56,15 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
 
   // Occurrence counts memoized per category slice (roadmap 404).
   const occurrenceCounter = useMemo(() => createOccurrenceCounter(), [project.id]);
-  const sceneSignature = useMemo(() => sceneCategorySignature(project.scenes, category), [project.scenes, category]);
+  const sceneSignature = useMemo(
+    () => sceneCategorySignature(project.scenes, category, project.customCategories),
+    [project.scenes, category, project.customCategories],
+  );
   const categoryElementsDep = isCast ? project.castMembers : project.breakdownElements?.[category];
-  const reloadDeps = useMemo(() => [sceneSignature, categoryElementsDep], [sceneSignature, categoryElementsDep]);
+  const reloadDeps = useMemo(
+    () => [sceneSignature, categoryElementsDep, project.customCategories],
+    [sceneSignature, categoryElementsDep, project.customCategories],
+  );
 
   function loadRows(cat: string): LocalRow[] {
     const rows = buildElementRows(project, cat, occurrenceCounter.countsFor(project, cat));
@@ -206,7 +212,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     project.scenes.forEach((s, i) => {
       const val = (s as any)[cat];
       if (!val) return;
-      if (getFieldItems(cat, val).some(x => x.toLowerCase() === lower)) {
+      if (getFieldItems(cat, val, project.customCategories).some(x => x.toLowerCase() === lower)) {
         out.add(s.sceneNumber || String(i + 1));
       }
     });
@@ -525,7 +531,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   const [flashKeys, setFlashKeys] = useState<ReadonlySet<string>>(new Set());
 
   const dayTypes = useMemo(() => getDayTypes(project), [project.dayTypes]);
-  const dayStats = useMemo(() => computeElementDayStats(project, category), [project.versions, project.activeVersionId, project.calendarVersions, project.activeCalendarVersionId, project.scenes, project.castMembers, project.breakdownElements, project.dayTypes, category]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dayStats = useMemo(() => computeElementDayStats(project, category), [project.versions, project.activeVersionId, project.calendarVersions, project.activeCalendarVersionId, project.scenes, project.castMembers, project.breakdownElements, project.customCategories, project.dayTypes, category]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const allCategoryKeys = useMemo(() => {
     const keys: { key: string; isCustom: boolean; isHidden: boolean }[] = [];

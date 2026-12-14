@@ -11,6 +11,8 @@ import {
 } from '../reportData';
 import { composeLookupKey, composeLookupPathKey, elementLookupKey, referenceOffer, getReportFieldDefs, getReportFieldMap, reportFieldValueByKey, resolveReportTokens, resolveReportTokensHtml, type LookupPath } from '../reportFields';
 import { resolveReportGridGroups, skeletonReportGridGroups } from '../reportGrids';
+import { buildElementBreakdownRows } from '../elementBreakdown';
+import { scopeLookupTarget } from '../reportLookup';
 
 // Resolver-level coverage for the day-scoped report collections, built from the
 // committed hermetic seed via the SAME pure pipeline the app uses
@@ -699,5 +701,82 @@ describe('element breakdown counts — unscheduled work and unique shoot days (r
       );
       expect(c.shootDayCount).toBe(sectionIndices.size);
     }
+  });
+
+  it('agrees across Element Breakdown, report elements and scoped lookups for undated sections', () => {
+    const project = seedProject();
+    const version = project.versions.find((v: any) => v.id === project.activeVersionId) || project.versions[0];
+    const calendar = (project.calendarVersions || []).find((c: any) => c.id === project.activeCalendarVersionId) || project.calendarVersions[0];
+    const containerRows = version.rows
+      .filter((r: any) => r.containerId != null && r.containerId !== -1)
+      .sort((a: any, b: any) => (a.containerId || 0) - (b.containerId || 0) || a.order - b.order);
+    const daybreak = computeRowData(
+      containerRows, project.scenes, calendar?.productionStart || '2026-01-01',
+      buildNonShootSet(calendar?.nonShootDates), containerRows.find((r: any) => r.type === 'DAYBREAK')?.daybreakCallTime,
+    );
+    const daySections = daybreak.sections.filter(s => !s.isPinned && s.rows.some(r => r.type === 'SCENE' && r.sceneId));
+    expect(daySections.length).toBeGreaterThanOrEqual(2);
+    const rowA = daySections[0].rows.find(r => r.type === 'SCENE' && r.sceneId)!;
+    const rowB = daySections[1].rows.find(r => r.type === 'SCENE' && r.sceneId)!;
+    const boneyardRow = version.rows.find((r: any) => r.type === 'SCENE' && r.containerId == null);
+    expect(boneyardRow).toBeTruthy();
+    for (const row of [rowA, rowB, boneyardRow!]) {
+      const scene = project.scenes.find((s: any) => s.id === row.sceneId);
+      scene.props = scene.props ? `${scene.props}, TEST UNDATED PROP` : 'TEST UNDATED PROP';
+    }
+    project.breakdownElements = project.breakdownElements || {};
+    project.breakdownElements.props = [
+      ...(project.breakdownElements.props || []),
+      { id: 'TEST UNDATED PROP', name: 'TEST UNDATED PROP', boardId: '778' },
+    ];
+    // The second production section loses its date → its scene is unscheduled.
+    daySections[1].date = '';
+    const ctx = buildReportCtx(project, version, calendar, { sections: daybreak.sections, computedRows: daybreak.computedRows });
+    const fieldMap = getReportFieldMap(project);
+    const element = (resolveCollection(ctx, 'elements', 'props', undefined, undefined) as any[])
+      .find(e => e.name === 'TEST UNDATED PROP');
+    expect(element).toBeTruthy();
+    // Scheduled set/pages stay the dated placed scene only; the undated-section
+    // scene and the boneyard scene both count as unscheduled.
+    expect(element.sceneCount).toBe(1);
+    expect(element.sceneIds).toEqual([rowA.sceneId]);
+    expect(element.unscheduledSceneCount).toBe(2);
+    expect(element.shootDayCount).toBe(1);
+
+    const sceneToSection = new Map<string, number>();
+    for (const s of daybreak.sections) {
+      for (const r of s.rows) {
+        if (r.type === 'SCENE' && r.sceneId) sceneToSection.set(r.sceneId, s.index);
+      }
+    }
+    const breakdown = buildElementBreakdownRows({
+      scenes: project.scenes,
+      category: 'props',
+      project,
+      placement: {
+        sceneToSection,
+        hasSectionDate: index => !!daybreak.sections.find(s => s.index === index)?.date,
+        formatSectionDate: index => `Section ${index}`,
+      },
+    }).find(r => r.key === 'TEST UNDATED PROP')!;
+    expect(breakdown.sceneCount).toBe(3);
+    expect(breakdown.scheduledCount).toBe(1);
+    expect(breakdown.unscheduledCount).toBe(2);
+    expect(breakdown.shootDayCount).toBe(1);
+
+    // Scoped lookup counts only matching scenes inside the scope, classified
+    // by the same placement rule (an undated-scope scene is unscheduled).
+    const undatedScope = scopeLookupTarget(ctx, fieldMap, 'elements', element, new Set([rowB.sceneId])) as any;
+    expect(undatedScope.sceneCount).toBe(0);
+    expect(undatedScope.unscheduledSceneCount).toBe(1);
+    expect(undatedScope.shootDayCount).toBe(0);
+    const datedScope = scopeLookupTarget(ctx, fieldMap, 'elements', element, new Set([rowA.sceneId])) as any;
+    expect(datedScope.sceneCount).toBe(1);
+    expect(datedScope.unscheduledSceneCount).toBe(0);
+    expect(datedScope.shootDayCount).toBe(1);
+    const mixedScope = scopeLookupTarget(ctx, fieldMap, 'elements', element, new Set([rowA.sceneId, rowB.sceneId])) as any;
+    expect(mixedScope.sceneCount).toBe(1);
+    expect(mixedScope.unscheduledSceneCount).toBe(1);
+    expect(mixedScope.shootDayCount).toBe(1);
   });
 });

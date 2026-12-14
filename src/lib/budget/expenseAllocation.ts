@@ -51,6 +51,52 @@ function projectAccounts(project: Project): BudgetAccount[] {
   return project.budget?.accounts || [];
 }
 
+export interface EffectiveExpenseAccount {
+  /** `line` when a valid active-version line resolves to an existing account;
+   *  `account` when only `expense.accountId` resolves; else `unallocated`. */
+  kind: 'line' | 'account' | 'unallocated';
+  /** Valid account the Cost Report posts the expense to (line's account first). */
+  account?: BudgetAccount;
+  /** Valid active-version line, when `expense.lineId` resolves. */
+  line?: BudgetLine;
+  /** True when `expense.lineId` no longer resolves on the active budget version. */
+  lineMissing: boolean;
+  /** True when the line exists but its account is missing. */
+  lineAccountMissing: boolean;
+  /** True when `expense.accountId` refers to no existing account. */
+  accountMissing: boolean;
+}
+
+/**
+ * ONE line-first account resolution shared by the Cost Report, expense
+ * display/summary, ledger filters and account re-assignment planning.
+ * A valid budget line (active version, under an existing account) wins;
+ * otherwise a valid `expense.accountId`; stale references degrade to
+ * Unallocated so every surface agrees.
+ */
+export function resolveExpenseAccount(
+  project: Pick<Project, 'budget'>,
+  expense: Pick<Expense, 'accountId' | 'lineId'>,
+): EffectiveExpenseAccount {
+  const budget = project.budget;
+  const lines = activeBudgetVersion(budget)?.lines || [];
+  const accounts = budget?.accounts || [];
+  const line = expense.lineId ? lines.find(l => l.id === expense.lineId) : undefined;
+  const lineAccount = line ? accounts.find(a => a.id === line.accountId) : undefined;
+  const accountRef = expense.accountId ? accounts.find(a => a.id === expense.accountId) : undefined;
+  const lineMissing = !!expense.lineId && !line;
+  const lineAccountMissing = !!line && !lineAccount;
+  const accountMissing = !!expense.accountId && !accountRef;
+
+  if (line && lineAccount) {
+    return { kind: 'line', account: lineAccount, line, lineMissing, lineAccountMissing, accountMissing };
+  }
+  if (accountRef) {
+    return { kind: 'account', account: accountRef, line, lineMissing, lineAccountMissing, accountMissing };
+  }
+  return { kind: 'unallocated', line, lineMissing, lineAccountMissing, accountMissing };
+}
+
 /** Lines in the active budget version — the same lines the Cost Report and
  *  the expense editor read. */
 export function expenseBudgetLines(project: Project): BudgetLine[] {
@@ -150,7 +196,7 @@ export function planExpenseAccountChange(
   const description = expense.description || 'expense';
   // A valid line is the authority for the effective account (the Cost Report
   // and expenseAccountLabel resolve through the line first).
-  const effectiveAccountId = currentLine ? currentLine.accountId : expense.accountId;
+  const effectiveAccountId = resolveExpenseAccount(project, expense).account?.id;
 
   if (intent.kind === 'account') {
     const targetAccount = projectAccounts(project).find(a => a.id === intent.accountId);

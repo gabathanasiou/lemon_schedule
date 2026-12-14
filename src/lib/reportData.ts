@@ -10,6 +10,7 @@ import { crewPeopleById, dayDepartments, departmentOfRole, groupSlotsByDept, pro
 import { SectionInfo, ComputedRow } from './daybreakUtils';
 import { sectionCallTime } from './dayMeta';
 import { loadCategoryElements, elementMatchId, boardIdOf, boardLabel, compareBoardIds } from './elements';
+import { summarizeElementPlacement, scenePlacementOf, type ScenePlacement } from './elementBreakdown';
 import { castDetailsOf, type CastDetails } from './castDetails';
 import { ELEMENT_CATEGORIES, getFieldItems, getLabel } from './categories';
 import { deriveDood, DoodTotals } from './nonShootStats';
@@ -218,9 +219,10 @@ export interface ReportElementInfo {
   attachedScenes: string;
   sceneIds: string[];
   totalPages: number;
-  /** Project scenes referencing the element that are NOT placed on the
-   *  schedule (roadmap 412). `sceneCount`/`totalPages` stay the scheduled
-   *  stripboard set (`sceneIds`); this exposes the unplaced work alongside. */
+  /** Project scenes referencing the element that are NOT placed on a dated
+   *  section (roadmap 412 — Element Breakdown parity: off-board scenes AND
+   *  scenes in undated sections). `sceneCount`/`totalPages` stay the scheduled
+   *  dated-stripboard set (`sceneIds`); this exposes the unplaced work alongside. */
   unscheduledSceneCount: number;
   /** Unique scheduled shoot days (sections) containing the element. */
   shootDayCount: number;
@@ -709,6 +711,9 @@ export interface ReportCtx {
    *  (item 66: calendar data is versioned independently of the schedule). */
   calendarVersion: CalendarVersion;
   sceneInfos: ReportSceneInfo[];
+  /** ONE placement map (scene → dated section) shared by element counts and
+   *  scoped lookups — scenes in undated sections are unscheduled. */
+  scenePlacement: ScenePlacement;
   dayInfos: ReportDayInfo[];
   categoryInfos: ReportCategoryInfo[];
   dayTypeInfos: ReportDayTypeInfo[];
@@ -758,6 +763,19 @@ export function buildReportCtx(
   }
   const sectionsByIndex = new Map<number, SectionInfo>();
   for (const s of sections) sectionsByIndex.set(s.index, s);
+
+  // Placement map for the Element Breakdown parity rule: a scene is placed
+  // only when its row maps to a section with a date.
+  const sceneToSection = new Map<string, number>();
+  for (const s of sections) {
+    for (const r of s.rows) {
+      if (r.type === 'SCENE' && r.sceneId) sceneToSection.set(r.sceneId, s.index);
+    }
+  }
+  const scenePlacement: ScenePlacement = {
+    sceneToSection,
+    hasSectionDate: (index) => !!sectionsByIndex.get(index)?.date,
+  };
 
   // stripboard order → per-scene computed info (callTime = computed, not raw)
   const sceneInfos: ReportSceneInfo[] = [];
@@ -1037,6 +1055,7 @@ export function buildReportCtx(
     version,
     calendarVersion,
     sceneInfos,
+    scenePlacement,
     dayInfos,
     categoryInfos,
     dayTypeInfos,
@@ -1100,15 +1119,21 @@ function buildElementsFor(ctx: ReportCtx, category: string): ReportElementInfo[]
   const out: ReportElementInfo[] = [];
   for (const e of elements) {
     const matchLower = matchId(e).toLowerCase();
-    const scenesOf = ctx.sceneInfos.filter(si =>
-      ctx.sceneFieldItems(si.scene, category).some(v => v.toLowerCase() === matchLower)
+    const matchingScenes = project.scenes.filter(scene =>
+      ctx.sceneFieldItems(scene, category).some(v => v.toLowerCase() === matchLower)
     );
-    const scheduledIds = new Set(scenesOf.map(si => si.scene.id));
-    const unscheduledSceneCount = project.scenes.filter(scene =>
-      !scheduledIds.has(scene.id)
-      && ctx.sceneFieldItems(scene, category).some(v => v.toLowerCase() === matchLower)
-    ).length;
-    const shootDayCount = new Set(scenesOf.map(si => si.sectionIndex)).size;
+    // ONE placement rule (Element Breakdown parity): placed = mapped to a
+    // DATED section; undated sections and off-board scenes are unscheduled.
+    const placementStats = summarizeElementPlacement(matchingScenes.map(scene => scene.id), ctx.scenePlacement);
+    const scheduledIds = new Set(matchingScenes
+      .filter(scene => scenePlacementOf(ctx.scenePlacement, scene.id).placed)
+      .map(scene => scene.id));
+    const scenesOf = ctx.sceneInfos.filter(si =>
+      scheduledIds.has(si.scene.id)
+      && ctx.sceneFieldItems(si.scene, category).some(v => v.toLowerCase() === matchLower)
+    );
+    const unscheduledSceneCount = placementStats.unscheduledCount;
+    const shootDayCount = placementStats.shootDayCount;
     const key = matchId(e);
     const t = totals.get(key);
     const typeDayLists: Record<string, { day: number; iso: string }[]> = {};

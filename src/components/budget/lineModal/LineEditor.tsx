@@ -71,6 +71,7 @@ export function LineEditor({
           options={options}
           ariaLabel="Line sections"
           idBase={idBase}
+          mountedPanels={[tab]}
         />
       </div>
       <ModalTabPanel

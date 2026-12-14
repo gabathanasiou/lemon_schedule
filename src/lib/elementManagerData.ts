@@ -1,6 +1,7 @@
-import type { Project } from '../types';
+import type { CustomCategoryDef, Project } from '../types';
 import { compareBoardIds } from './boardIds';
 import { CAST_DETAIL_FIELDS, castDetailsOf, type CastDetailKey, type CastDetails } from './castDetails';
+import { isMultiValue } from './categories';
 import { boardIdOf, countOccurrences, elementKey, loadCategoryElements } from './elements';
 import type { ManagerSearchRecord } from './managerSearch';
 
@@ -78,14 +79,25 @@ export function sortElementRows<T extends SortableElementRow>(
 
 /** The category-relevant slice of the scenes — equal signatures mean occurrence
  *  counts (and scene-derived elements) cannot have changed. */
-export function sceneCategorySignature(scenes: readonly unknown[] | undefined, category: string): string {
-  if (!scenes || scenes.length === 0) return '';
-  return scenes.map(scene => String((scene as Record<string, unknown>)?.[category] ?? '')).join('\u001f');
+export function sceneCategorySignature(
+  scenes: readonly unknown[] | undefined,
+  category: string,
+  customCategories?: CustomCategoryDef[],
+): string {
+  // The parsing mode is part of the slice: toggling a custom category's
+  // multiValue setting changes counts even when the scene text is unchanged.
+  const mode = isMultiValue(category, customCategories) ? 'multi' : 'single';
+  if (!scenes || scenes.length === 0) return `0|${mode}`;
+  return `${mode}|${scenes.map(scene => String((scene as Record<string, unknown>)?.[category] ?? '')).join('\u001f')}`;
 }
 
 export interface OccurrenceCounter {
-  /** Counts for `category`, recomputed only when that category's scene values change. */
-  countsFor: (project: Pick<Project, 'scenes'>, category: string) => Map<string, number>;
+  /** Counts for `category`, recomputed only when that category's scene values
+   *  or single/multi-value setting change. */
+  countsFor: (
+    project: Pick<Project, 'scenes'> & { customCategories?: CustomCategoryDef[] },
+    category: string,
+  ) => Map<string, number>;
 }
 
 /** Small per-project memo around `countOccurrences`: unrelated edits (scene
@@ -95,10 +107,10 @@ export function createOccurrenceCounter(): OccurrenceCounter {
   return {
     countsFor(project, category) {
       const scenes = project.scenes || [];
-      const signature = sceneCategorySignature(scenes, category);
+      const signature = sceneCategorySignature(scenes, category, project.customCategories);
       const hit = cache.get(category);
       if (hit && hit.signature === signature) return hit.counts;
-      const counts = countOccurrences(scenes, category, category === 'cast');
+      const counts = countOccurrences(scenes, category, category === 'cast', project.customCategories);
       cache.set(category, { signature, counts });
       return counts;
     },
