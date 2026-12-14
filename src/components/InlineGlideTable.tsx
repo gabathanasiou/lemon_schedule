@@ -14,8 +14,18 @@ import '@glideapps/glide-data-grid/dist/index.css';
 import { ClipboardPaste, Copy, Scissors, Trash2 } from 'lucide-react';
 import { useSpreadsheetFontSize, SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll } from '../lib/persist';
 import { IS_COARSE } from '../lib/device';
-import { createGlideTheme } from '../lib/glideTheme';
+import { applyGlideHoverMode, createGlideTheme, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from '../lib/glideTheme';
 import { useKitTheme } from '@gabriel/ui-kit';
+import {
+  isGlideCellEditable,
+  isGlideCellHovered,
+  normalizeGlideHoverMode,
+  remapGlideSelectionAfterRows,
+  resolveGlideCellRole,
+  stampGlideCellRole,
+  withGlideCellRole,
+  type GlideCellRole,
+} from '../lib/glideRoles';
 import {
   kitGlyphCell,
   kitGlyphGroupCell,
@@ -68,6 +78,8 @@ export interface InlineGlideColumn {
   /** Preferred width — scaled to fit the card. */
   width: number;
   align?: 'left' | 'center' | 'right';
+  /** Semantic column role hint — `calculated` paints the header ƒ cue. */
+  role?: GlideCellRole;
 }
 
 export interface InlineGlideEdit {
@@ -96,6 +108,9 @@ export interface InlineGlideTableProps {
   readOnly?: boolean;
   /** Theme factory (defaults to the standard Glide theme). */
   createTheme?: (fontSize: number) => ReturnType<typeof createGlideTheme>;
+  /** Decorative hover policy: `none` | `cell` | `row` (default `row`). Off
+   *  removes only hover paint — focus, clicks, tooltips and touch still work. */
+  hoverMode?: GlideHoverMode;
   /** Empty-state text when `rows` is empty. */
   emptyLabel?: string;
   /** Base row/header heights at an 11px font (scaled with the font size). */
@@ -211,6 +226,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   editableKeys,
   readOnly,
   createTheme = createGlideTheme,
+  hoverMode = DEFAULT_GLIDE_HOVER_MODE,
   emptyLabel,
   baseRowHeight = DEFAULT_ROW_HEIGHT,
   baseHeaderHeight = DEFAULT_HEADER_HEIGHT,
@@ -341,7 +357,11 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const scrollX = columnSizing === 'natural' || (!!gridWidth && columnsWidth > gridWidth);
 
   const glideColumns: GridColumn[] = useMemo(
-    () => COLUMNS.map(c => ({ title: c.label.toUpperCase(), width: c.width })),
+    () => COLUMNS.map(c => ({
+      title: c.label.toUpperCase(),
+      width: c.width,
+      ...(c.role ? { glideRole: c.role } : {}),
+    })),
     [COLUMNS],
   );
 
@@ -465,6 +485,38 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   }, [selectionKey]);
   const gridSelectionRef = useRef(gridSelection);
   gridSelectionRef.current = gridSelection;
+
+  // Collapse/expand/delete changes the row-key sequence. Follow the selected
+  // row KEY while it survives; if it vanished (a hidden descendant), move to
+  // the nearest preceding surviving row (the parent band) with the range
+  // collapsed to one cell — never leave the selection targeting a stale row.
+  const rowKeysForSelection = useMemo(
+    () => rows.map((r, i) => rowKeyFor(r, i)),
+    [rows, rowKeyFor],
+  );
+  const prevRowKeysRef = useRef<string[] | null>(null);
+  const prevRowSigRef = useRef<string>('');
+  useEffect(() => {
+    const sig = rowKeysForSelection.join('\u0001');
+    if (prevRowSigRef.current === '') {
+      prevRowSigRef.current = sig;
+      prevRowKeysRef.current = rowKeysForSelection;
+      return;
+    }
+    if (prevRowSigRef.current === sig) {
+      prevRowKeysRef.current = rowKeysForSelection;
+      return;
+    }
+    const prevKeys = prevRowKeysRef.current ?? rowKeysForSelection;
+    prevRowKeysRef.current = rowKeysForSelection;
+    prevRowSigRef.current = sig;
+    const next = remapGlideSelectionAfterRows(gridSelectionRef.current, prevKeys, rowKeysForSelection);
+    if (next) {
+      gridSelectionRef.current = next;
+      setGridSelection(next);
+      if (selectionKey) SELECTION_CACHE.set(selectionKey, next);
+    }
+  }, [rowKeysForSelection, selectionKey]);
 
   // Cross-view continuity (roadmap 349): report the top visible row + current
   // cell so the host can restore them in the other view of the same sheet.
@@ -723,41 +775,74 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // account bands) wins over the disabled tint. Repaint just the two affected
   // rows on hover change.
   const gridMode = useKitTheme()?.mode ?? 'light';
+  const effectiveHoverMode = normalizeGlideHoverMode(hoverMode);
   const EDITABLE_HOVER_BG = gridMode === 'dark' ? '#1f1f22' : '#fbfbfc';
   const READONLY_BG = gridMode === 'dark' ? '#1c1c1f' : '#f4f4f5';
   const READONLY_HOVER_BG = gridMode === 'dark' ? '#27272a' : '#e4e4e7';
-  const hoveredRowRef = useRef<number | null>(null);
+  const CALCULATED_BG = gridMode === 'dark' ? '#1f2a36' : '#eef3f8';
+  const CALCULATED_HOVER_BG = gridMode === 'dark' ? '#283646' : '#e3ebf3';
+  const hoveredCellRef = useRef<{ col: number; row: number } | null>(null);
   const onItemHovered = useCallback((args: any) => {
     const loc = args?.location;
     const row = args?.kind === 'cell' && loc && loc[1] >= 0 && loc[1] < rowsRef.current.length ? loc[1] : null;
-    if (row === hoveredRowRef.current) return;
-    const prev = hoveredRowRef.current;
-    hoveredRowRef.current = row;
+    const nextCell = row == null ? null : { col: loc[0], row };
+    const prevCell = hoveredCellRef.current;
+    if (prevCell?.col === nextCell?.col && prevCell?.row === nextCell?.row) return;
+    const rowChanged = (prevCell?.row ?? null) !== row;
+    hoveredCellRef.current = nextCell;
 
-    // Row-hover tooltip (item 115): anchor at the hovered cell, viewport-space.
-    if (rowTooltipRef.current) {
-      if (row == null) {
-        setTooltip(null);
-        setTooltipAnchor(null);
-      } else {
-        const b = args?.bounds;
-        setTooltip({ row });
-        setTooltipAnchor(pointerRef.current ?? anchorFor({ bx: b?.x ?? 0, by: b?.y ?? 0, bw: b?.width ?? 0 }));
+    // Row-hover tooltip (item 115) + host row-hover mirror: these are NOT
+    // decorative hover paint, so they keep working when hoverMode is 'none'.
+    if (rowChanged) {
+      if (rowTooltipRef.current) {
+        if (row == null) {
+          setTooltip(null);
+          setTooltipAnchor(null);
+        } else {
+          const b = args?.bounds;
+          setTooltip({ row });
+          setTooltipAnchor(pointerRef.current ?? anchorFor({ bx: b?.x ?? 0, by: b?.y ?? 0, bw: b?.width ?? 0 }));
+        }
       }
+      onRowHoverRef.current?.(row);
     }
+    if (effectiveHoverMode === 'none') return;
+    const damage = new Map<string, { cell: Item }>();
+    const addCell = (col: number, rowIndex: number) => {
+      if (col >= 0 && col < COLUMNS.length && rowIndex >= 0) {
+        damage.set(`${col}:${rowIndex}`, { cell: [col, rowIndex] });
+      }
+    };
+    if (effectiveHoverMode === 'cell') {
+      if (prevCell) addCell(prevCell.col, prevCell.row);
+      if (nextCell) addCell(nextCell.col, nextCell.row);
+    } else {
+      const rowsToRepaint = new Set<number>();
+      if (prevCell) rowsToRepaint.add(prevCell.row);
+      if (nextCell) rowsToRepaint.add(nextCell.row);
+      for (const rowIndex of rowsToRepaint) for (let c = 0; c < COLUMNS.length; c++) addCell(c, rowIndex);
+    }
+    if (damage.size) gridRef.current?.updateCells([...damage.values()]);
+  }, [COLUMNS.length, anchorFor, effectiveHoverMode]);
 
-    onRowHoverRef.current?.(row);
-
+  /** Repaint the whole grid when the hover policy changes (stale washes). */
+  useEffect(() => {
+    hoveredCellRef.current = null;
+    if (!gridRef.current) return;
     const damage: { cell: Item }[] = [];
-    if (prev != null) for (let c = 0; c < COLUMNS.length; c++) damage.push({ cell: [c, prev] });
-    if (row != null) for (let c = 0; c < COLUMNS.length; c++) damage.push({ cell: [c, row] });
-    if (damage.length) gridRef.current?.updateCells(damage);
-  }, [COLUMNS.length, anchorFor]);
+    for (let r = 0; r < rows.length; r++) {
+      for (let c = 0; c < COLUMNS.length; c++) damage.push({ cell: [c, r] });
+    }
+    if (damage.length) gridRef.current.updateCells(damage);
+  }, [effectiveHoverMode, rows.length, COLUMNS.length]);
+
+  const getCellContentRef = useRef(getCellContent);
+  getCellContentRef.current = getCellContent;
 
   const getCell = useCallback(([col, row]: Item): GridCell => {
     const colDef = COLUMNS[col];
     const r = rowsRef.current[row];
-    if (!colDef || !r) return textCell('', { readonly: true, allowOverlay: false });
+    if (!colDef || !r) return stampGlideCellRole(textCell('', { readonly: true, allowOverlay: false }), { columnEditable: false, gridReadOnly: true });
     // A row band (budget category/account) covers EVERY lane, including the
     // trailing info/actions glyphs, so no disabled-grey hole appears
     // (roadmap 343). A cell's own themeOverride still wins over the band.
@@ -765,71 +850,96 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const withBand = (cell: GridCell): GridCell => band
       ? { ...cell, themeOverride: { ...band, ...((cell as any).themeOverride || {}) } }
       : cell;
+    const gridReadOnly = !!readOnlyRef.current;
     if (colDef.key === 'info') {
       const info = rowInfo?.(row);
-      if (readOnlyRef.current || !info) return withBand(textCell('', { readonly: true, allowOverlay: false }));
-      return withBand(infoGlyphCell({ label: info.title, onActivate: info.onClick }));
+      if (gridReadOnly || !info) return stampGlideCellRole(withBand(textCell('', { readonly: true, allowOverlay: false })), { columnEditable: false, gridReadOnly: true });
+      return stampGlideCellRole(withBand(infoGlyphCell({ label: info.title, onActivate: info.onClick })), { columnEditable: false, gridReadOnly });
     }
     if (colDef.key === 'actions') {
       // Painted row actions — the kit's canvas-native control cells. A lone
       // (i) action is the shared app glyph (details/inspect, NOT a chevron,
       // which reads as collapse/expand).
       const actions = rowActions?.(row) ?? [];
-      if (readOnlyRef.current || actions.length === 0) return withBand(textCell('', { readonly: true, allowOverlay: false }));
+      if (gridReadOnly || actions.length === 0) return stampGlideCellRole(withBand(textCell('', { readonly: true, allowOverlay: false })), { columnEditable: false, gridReadOnly: true });
       if (actions.length === 1 && actions[0].icon === 'info') {
-        return withBand(infoGlyphCell({ label: actions[0].title, onActivate: actions[0].onClick }));
+        return stampGlideCellRole(withBand(infoGlyphCell({ label: actions[0].title, onActivate: actions[0].onClick })), { columnEditable: false, gridReadOnly });
       }
       const kitActions = actions.filter(action => action.icon !== 'info');
-      if (kitActions.length === 0) return withBand(textCell('', { readonly: true, allowOverlay: false }));
+      if (kitActions.length === 0) return stampGlideCellRole(withBand(textCell('', { readonly: true, allowOverlay: false })), { columnEditable: false, gridReadOnly: true });
       const buttons = kitActions.map(action => ({
         icon: action.icon as 'plus' | 'trash' | 'chevron',
         label: action.title,
         tone: action.icon === 'trash' ? ('danger' as const) : action.icon === 'chevron' || action.icon === 'info' ? ('neutral' as const) : ('accent' as const),
         onActivate: action.onClick,
       }));
-      return withBand(buttons.length > 1
+      return stampGlideCellRole(withBand(buttons.length > 1
         ? kitGlyphGroupCell({ lane: 'full', buttons })
-        : kitGlyphCell({ lane: 'full', ...buttons[0] }));
+        : kitGlyphCell({ lane: 'full', ...buttons[0] })), { columnEditable: false, gridReadOnly });
     }
     const cell = withBand(getCellContent(colDef, r, row));
+    const columnEditable = editableKeys.has(colDef.key);
+    const roleCtx = { columnEditable, gridReadOnly };
     // Roadmap 364: a changed cell carries Glide's fade stamp; theme/bands and
     // the cell's own flags stay untouched.
     const flash = (c: GridCell): GridCell => {
       const stamp = flashStamp(rowKeyFor(r, row), colDef.key);
       return stamp === undefined ? c : { ...c, lastUpdated: stamp };
     };
-    const hovered = row === hoveredRowRef.current;
-    const isReadonly = readOnlyRef.current || !!(cell as any).readonly;
-    if (!isReadonly) {
-      // Picker columns (entity/enum editors) carry the kit's chevron lane so
-      // the dropdown affordance is visible without opening the cell. The
-      // lane opens the SAME overlay editor a double-click does.
+    const hoveredAt = hoveredCellRef.current;
+    const hovered = isGlideCellHovered(
+      effectiveHoverMode,
+      hoveredAt ? [hoveredAt.col, hoveredAt.row] : null,
+      col,
+      row,
+    );
+    const initialRole = resolveGlideCellRole(cell as any, roleCtx);
+    // Picker columns (entity/enum editors) carry the kit's chevron lane so the
+    // dropdown affordance is visible without opening the cell. Only editable
+    // columns get the affordance — a locked/read-only cell never looks editable.
+    let surface: GridCell = cell;
+    if (initialRole === 'editable') {
       const editorCfg = getEditor?.(row, colDef.key) ?? editors?.[colDef.key];
-      const picker = editorCfg && (editorCfg.kind === 'entity' || editorCfg.kind === 'enum') && (cell as any).kind === GridCellKind.Text
-        ? kitPickerCell({
-            value: String((cell as any).displayData ?? (cell as any).data ?? ''),
-            seedValue: String((editorCfg as any).seedValue ?? r[colDef.key] ?? ''),
-            label: `${colDef.label} for row ${row + 1}`,
-            placeholder: '—',
-            onOpen: () => gridRef.current?.openCellEditor(col, row),
-          })
-        : null;
-      // Editable inputs stay white at rest (the grid's own bg — the "field"
-      // surface); only a near-white hover repaint keeps the row responsive.
-      // A caller-tinted editable cell (the status cells, roadmap 345) is the
-      // explicit exception and keeps its tint at rest AND on hover.
-      const editable = picker ?? cell;
-      if ((editable as any).themeOverride?.bgCell) return flash(editable);
-      if (!hovered) return flash(editable);
-      return flash({ ...editable, themeOverride: { ...((editable as any).themeOverride || {}), bgCell: EDITABLE_HOVER_BG, bgCellMedium: EDITABLE_HOVER_BG } });
+      if (editorCfg && (editorCfg.kind === 'entity' || editorCfg.kind === 'enum') && (cell as any).kind === GridCellKind.Text) {
+        surface = kitPickerCell({
+          value: String((cell as any).displayData ?? (cell as any).data ?? ''),
+          seedValue: String((editorCfg as any).seedValue ?? r[colDef.key] ?? ''),
+          label: `${colDef.label} for row ${row + 1}`,
+          placeholder: '—',
+          onOpen: () => gridRef.current?.openCellEditor(col, row),
+        }) as GridCell;
+      }
     }
-    // Read-only = disabled: neutral grey at rest, a touch deeper on hover,
-    // unless the caller supplied its own band colour (which never gets a hole
-    // punched by the hover tint).
-    const own = (cell as any).themeOverride?.bgCell as string | undefined;
-    const bg = own ?? (hovered ? READONLY_HOVER_BG : READONLY_BG);
-    return flash({ ...cell, themeOverride: { ...((cell as any).themeOverride || {}), bgCell: bg, bgCellMedium: bg } });
-  }, [COLUMNS, getCellContent, getEditor, editors, rowActions, rowInfo, EDITABLE_HOVER_BG, READONLY_BG, READONLY_HOVER_BG, flashStamp, rowKeyFor]);
+    const role = resolveGlideCellRole(surface as any, roleCtx);
+    const stamped: GridCell = withGlideCellRole(surface, role);
+    const own = (stamped as any).themeOverride?.bgCell as string | undefined;
+    const hasOwnBg = !!own || !!band?.bgCell;
+    const withBg = (bg: string): GridCell => flash({
+      ...stamped,
+      themeOverride: { ...((stamped as any).themeOverride || {}), bgCell: bg, bgCellMedium: bg },
+    } as GridCell);
+    if (role === 'editable') {
+      // Editable inputs stay white at rest (the grid's own bg — the "field"
+      // surface); a near-white hover repaint keeps the row responsive. A
+      // caller-tinted editable cell (the status cells, roadmap 345) keeps its
+      // tint at rest AND on hover.
+      if (hasOwnBg) return flash(stamped);
+      return hovered ? withBg(EDITABLE_HOVER_BG) : flash(stamped);
+    }
+    if (role === 'calculated') {
+      // Quiet persistent surface even idle/unfocused; a band/own tint wins.
+      if (hasOwnBg) return flash(stamped);
+      return withBg(hovered ? CALCULATED_HOVER_BG : CALCULATED_BG);
+    }
+    if (role === 'read-only') {
+      // Read-only = disabled: neutral grey at rest, a touch deeper on hover,
+      // unless the caller supplied its own band colour.
+      if (hasOwnBg) return flash(stamped);
+      return withBg(hovered ? READONLY_HOVER_BG : READONLY_BG);
+    }
+    // Structural / action: preserve bands, no disabled tint, no data wash.
+    return flash(stamped);
+  }, [COLUMNS, getCellContent, getEditor, editors, rowActions, rowInfo, EDITABLE_HOVER_BG, READONLY_BG, READONLY_HOVER_BG, CALCULATED_BG, CALCULATED_HOVER_BG, flashStamp, rowKeyFor, effectiveHoverMode]);
 
   /** Glide draws header text left-aligned only; repaint centered columns so
    *  each title lines up with its (centered) cells. `wrapHeaders` wraps the
@@ -845,7 +955,19 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     ctx.save();
     ctx.fillStyle = theme.bgHeader;
     ctx.fillRect(rect.x + 1, rect.y, rect.width - 2, rect.height);
-    ctx.fillStyle = theme.textHeader;
+    if (args.isSelected || args.hasSelectedCell) {
+      ctx.fillStyle = theme.bgHeaderHasFocus;
+      ctx.fillRect(rect.x + 1, rect.y, rect.width - 2, rect.height);
+    }
+    if (args.hoverAmount > 0) {
+      ctx.globalAlpha = args.hoverAmount;
+      ctx.fillStyle = theme.bgHeaderHovered;
+      ctx.fillRect(rect.x + 1, rect.y, rect.width - 2, rect.height);
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = args.isSelected || args.hasSelectedCell
+      ? theme.textDark
+      : theme.textHeader;
     ctx.textAlign = centered ? 'center' : 'left';
     ctx.textBaseline = 'middle';
     ctx.beginPath();
@@ -897,9 +1019,20 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
    *  keyboard activation must match their pointer behaviour. */
   const onCellActivated = useCallback((cell: Item) => {
     const content = getCell(cell);
+    const [actCol, actRow] = cell;
+    const actColDef = COLUMNS[actCol];
+    const actRowObj = rowsRef.current[actRow];
+    const raw = actColDef && actRowObj ? getCellContentRef.current(actColDef, actRowObj, actRow) : null;
+    const role = raw
+      ? resolveGlideCellRole(raw as any, {
+          columnEditable: editableKeys.has(actColDef!.key),
+          gridReadOnly: !!readOnlyRef.current,
+        })
+      : 'read-only';
     // A normal editable cell activation opens the cell editor (double-click or
-    // edit-on-type); control glyph cells open their own picker/modal instead.
-    if (!isControlCell(content) && !readOnlyRef.current) setCellEditing(true);
+    // edit-on-type); controls/actions/calculated/read-only cells open their own
+    // affordance instead and never arm the editing indicator.
+    if (role === 'editable' && !isControlCell(content)) setCellEditing(true);
     const data = (content as any).data as { kind?: string; onActivate?: () => void; onOpen?: () => void } | undefined;
     // View-only toggles (the budget band disclosure) stay live in read-only.
     if (data?.kind === 'lemon-disclosure') {
@@ -924,7 +1057,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     pressControlCell(cell, button.label);
     button.onActivate?.();
     requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
-  }, [getCell, escapeCancel]);
+  }, [getCell, escapeCancel, COLUMNS, editableKeys]);
 
   /** Applies a set of edits as ONE commit — a whole paste/fill/clear is one
    *  undo entry for the caller. `flash` marks the exact cells the batch wrote
@@ -934,7 +1067,14 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const out: InlineGlideEdit[] = [];
     for (const edit of edits) {
       if (!editableKeys.has(edit.colKey)) continue;
-      if (!rowsRef.current[edit.row]) continue;
+      const rowObj = rowsRef.current[edit.row];
+      if (!rowObj) continue;
+      const colDef = COLUMNS.find(c => c.key === edit.colKey);
+      if (!colDef) continue;
+      // Shared role gate: paste/fill/cut/clear never write through structural,
+      // action, calculated or read-only cells (e.g. budget band rows).
+      const raw = getCellContentRef.current(colDef, rowObj, edit.row);
+      if (!isGlideCellEditable(raw as any, { columnEditable: true, gridReadOnly: false })) continue;
       out.push({ row: edit.row, colKey: edit.colKey, value: edit.val });
     }
     if (out.length > 0) onCommit(out);
@@ -949,7 +1089,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       }
       markFlash(cells, items);
     }
-  }, [COLUMNS, editableKeys, onCommit, markFlash, rowKeyFor]);
+  }, [COLUMNS, editableKeys, onCommit, markFlash, rowKeyFor, getCellContent]);
 
   const getEffectiveRange = useCallback((): { x: number; y: number; width: number; height: number } | null =>
     effectiveGridRange(gridSelectionRef.current, rows.length, COLUMNS.length),
@@ -1151,12 +1291,15 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         // the grid must dismiss the tooltip — Glide's canvas never sees that
         // pointerleave, so clear here.
         if (tooltip) { setTooltip(null); setTooltipAnchor(null); }
-        const prev = hoveredRowRef.current;
+        const prev = hoveredCellRef.current;
         if (prev != null) {
-          hoveredRowRef.current = null;
-          const damage: { cell: Item }[] = [];
-          for (let c = 0; c < COLUMNS.length; c++) damage.push({ cell: [c, prev] });
-          gridRef.current?.updateCells(damage);
+          hoveredCellRef.current = null;
+          if (effectiveHoverMode !== 'none') {
+            const damage: { cell: Item }[] = [];
+            if (effectiveHoverMode === 'cell') damage.push({ cell: [prev.col, prev.row] });
+            else for (let c = 0; c < COLUMNS.length; c++) damage.push({ cell: [c, prev.row] });
+            gridRef.current?.updateCells(damage);
+          }
           onRowHoverRef.current?.(null);
         }
       }}
@@ -1192,7 +1335,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
             getCellsForSelection={true}
             gridSelection={gridSelection}
             onGridSelectionChange={onGridSelectionChange}
-            theme={createTheme(fontSize)}
+            theme={applyGlideHoverMode(createTheme(fontSize), effectiveHoverMode)}
             rowHeight={rowH}
             headerHeight={headerH}
             drawHeader={drawHeader}

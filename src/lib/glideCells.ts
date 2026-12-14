@@ -1,9 +1,10 @@
 import React from 'react';
 import type { CustomCell, CustomRenderer, GridCell } from '@glideapps/glide-data-grid';
 import { GridCellKind } from '@glideapps/glide-data-grid';
+import type { GlideCellRole } from '@gabriel/ui-kit/glide-controls';
 
 /** Builds a plain text Glide grid cell. */
-export function textCell(data: string, opts?: Partial<{ readonly: boolean; displayData: string; allowOverlay: boolean; align: 'left' | 'right' | 'center'; cursor?: React.CSSProperties['cursor']; themeOverride?: { bgCell?: string; textDark?: string; textMedium?: string; textLight?: string }; selectionRange?: number | readonly [number, number]; span: readonly [number, number] }>): GridCell {
+export function textCell(data: string, opts?: Partial<{ readonly: boolean; displayData: string; allowOverlay: boolean; align: 'left' | 'right' | 'center'; cursor?: React.CSSProperties['cursor']; themeOverride?: { bgCell?: string; textDark?: string; textMedium?: string; textLight?: string }; selectionRange?: number | readonly [number, number]; span: readonly [number, number]; role: GlideCellRole }>): GridCell {
   return {
     kind: GridCellKind.Text,
     data,
@@ -15,6 +16,7 @@ export function textCell(data: string, opts?: Partial<{ readonly: boolean; displ
     themeOverride: opts?.themeOverride,
     selectionRange: opts?.selectionRange,
     span: opts?.span,
+    ...(opts?.role ? { glideRole: opts.role } : {}),
   } as GridCell;
 }
 
@@ -119,6 +121,7 @@ export function infoGlyphCell(data: Omit<InfoGlyphCellData, 'kind'>): InfoGlyphC
     copyData: data.label,
     allowOverlay: false,
     readonly: false,
+    glideRole: 'action',
   } as InfoGlyphCell;
 }
 
@@ -156,6 +159,10 @@ export const infoGlyphRenderer: CustomRenderer<InfoGlyphCell> = {
     args.overrideCursor?.('pointer');
     void cell;
   },
+  onSelect: ({ preventDefault }) => {
+    // Action controls get pressed feedback, not a persistent data rectangle.
+    preventDefault();
+  },
   onClick: ({ cell, preventDefault }) => {
     cell.data.onActivate?.();
     preventDefault();
@@ -186,6 +193,7 @@ export function disclosureGlyphCell(data: Omit<DisclosureCellData, 'kind'>): Dis
     copyData: '',
     allowOverlay: false,
     readonly: true,
+    glideRole: 'action',
   } as DisclosureCell;
 }
 
@@ -222,6 +230,9 @@ export const disclosureGlyphRenderer: CustomRenderer<DisclosureCell> = {
     ctx.restore();
     args.overrideCursor?.('pointer');
   },
+  onSelect: ({ preventDefault }) => {
+    preventDefault();
+  },
   onClick: ({ cell, preventDefault }) => {
     cell.data.onActivate?.();
     preventDefault();
@@ -251,6 +262,7 @@ export function colorSwatchCell(data: Omit<ColorSwatchCellData, 'kind'>): ColorS
     copyData: data.color,
     allowOverlay: false,
     readonly: false,
+    glideRole: 'editable',
   } as ColorSwatchCell;
 }
 

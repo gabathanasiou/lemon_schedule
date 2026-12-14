@@ -21,7 +21,8 @@ import DropdownDivider from '../components/DropdownDivider';
 import CsvImportConfirmModal from '../components/import/CsvImportConfirmModal';
 import { useDialog } from '../components/Dialog';
 import { useSpreadsheetFontSize, SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll, useKeyboardMode } from './persist';import { IS_COARSE, useHardwareKeyboard, isTouchLike } from './device';
-import { createGlideTheme } from './glideTheme';
+import { applyGlideHoverMode, createGlideTheme, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from './glideTheme';
+import { normalizeGlideHoverMode, stampGlideCellRole } from './glideRoles';
 import { usePortalTarget, useCurrentDocument } from './popoutTarget';
 import { textCell, buildCopyText, buildCutPlan } from './glideCells';
 import { createGlideCellEditor, type GlideColumnEditor, type GlideEditorOptions } from './glideEditor';
@@ -126,6 +127,8 @@ export interface GlideInfoCount {
 export interface GlideShellConfig {
   /** Storage-key fragment for per-database column widths, e.g. 'crew'. */
   widthStorageKey: string;
+  /** Decorative hover policy for this grid (`none` | `cell` | `row`). */
+  hoverMode?: GlideHoverMode;
   /** Presence scope (roadmap 234): the stable id of this logical grid shared
    *  by every client (`crew-glide`, `locations-glide`) — peer selections
    *  publish/render per instance under it. */
@@ -168,6 +171,7 @@ export const GlideGridShell: React.FC<{
   const { state, dispatch, locked } = useProject();
   const currentDocument = useCurrentDocument();
   const project = state.present;
+  const effectiveHoverMode = normalizeGlideHoverMode(config.hoverMode ?? DEFAULT_GLIDE_HOVER_MODE);
 
   const categories = useMemo(() => config.categories(project), [config, project]);
   const allRows = useMemo(() => config.buildRows(project), [config, project]);
@@ -457,13 +461,13 @@ export const GlideGridShell: React.FC<{
 
   const getCellContent = useCallback(([col, row]: Item): GridCell => {
     const colDef = COLUMNSRef.current[col];
-    if (!colDef) return textCell('', { readonly: true, allowOverlay: false });
+    if (!colDef) return stampGlideCellRole(textCell('', { readonly: true, allowOverlay: false }), { columnEditable: false, gridReadOnly: true });
     if (row >= rowsRef.current.length) {
       // The trailing add row is painted by Glide, not a data cell.
-      return textCell('', { readonly: true, allowOverlay: false });
+      return stampGlideCellRole(textCell('', { readonly: true, allowOverlay: false }), { columnEditable: false, gridReadOnly: true });
     }
     if (colDef.key === 'actions') {
-      if (readOnlyRef.current) return textCell('', { readonly: true, allowOverlay: false });
+      if (readOnlyRef.current) return stampGlideCellRole(textCell('', { readonly: true, allowOverlay: false }), { columnEditable: false, gridReadOnly: true });
       const r = rowsRef.current[row];
       const label = r ? (r.categoryLabel || r.key) : String(row + 1);
       return kitGlyphCell({
@@ -475,16 +479,20 @@ export const GlideGridShell: React.FC<{
       });
     }
     const r = rowsRef.current[row];
-    if (!r) return textCell('', { readonly: true, allowOverlay: false });
+    if (!r) return stampGlideCellRole(textCell('', { readonly: true, allowOverlay: false }), { columnEditable: false, gridReadOnly: true });
     const raw = String(r[colDef.key] ?? '');
     const cell = textCell(raw, {
       displayData: colDef.kind === 'category' ? r.categoryLabel : raw,
-      readonly: kbLocked,
+      readonly: kbLocked || locked,
       align: colDef.align,
     });
+    const stamped = stampGlideCellRole(cell, {
+      columnEditable: !locked,
+      gridReadOnly: locked,
+    });
     const stamp = flashStamp(r.key, colDef.key);
-    return stamp === undefined ? cell : { ...cell, lastUpdated: stamp };
-  }, [kbLocked, config, dispatch, flashStamp]);
+    return stamp === undefined ? stamped : { ...stamped, lastUpdated: stamp };
+  }, [kbLocked, locked, config, dispatch, flashStamp]);
 
   const commitEdit = useCallback((rowIdx: number, colKey: string, newVal: string) => {
     const r = rowsRef.current[rowIdx];
@@ -895,7 +903,7 @@ export const GlideGridShell: React.FC<{
             visibleRegionRef.current = { x: range.x, y: range.y };
             presenceScroll.notify();
           }}
-          theme={createGlideTheme(fontSize)}
+          theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode)}
           rowHeight={Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT)}
           headerHeight={headerH}
           onDelete={handleClear}
