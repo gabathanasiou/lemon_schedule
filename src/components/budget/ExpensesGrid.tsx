@@ -9,6 +9,11 @@ import { EXPENSE_METHOD_LABELS, EXPENSE_METHODS, EXPENSE_STATUS_LABELS, EXPENSE_
 import { expenseStatusTone } from '../../lib/budget/statusTones';
 import { formatMoney, isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
 import { expenseAccountLabel } from '../../lib/budget/costReport';
+import {
+  isExpenseAccountBatchFailure, planExpenseAccountBatch,
+  type ExpenseAccountBatchSuccess,
+} from '../../lib/budget/expenseAllocation';
+import { useDialog } from '../Dialog';
 import { BudgetErrorBanner } from './fields';
 
 /** One semantic commit from the expense grid (the view maps it to UPDATE_EXPENSE). */
@@ -72,6 +77,7 @@ export function ExpensesGrid({
    *  content height inside the card. */
   fill?: boolean;
 }) {
+  const dialog = useDialog();
   const accounts = project.budget?.accounts || [];
   const categories = project.budget?.categories || [];
   const purchaseOrders = project.purchaseOrders || [];
@@ -101,12 +107,12 @@ export function ExpensesGrid({
   }), [expenses, purchaseOrders, project, settings]);
 
   const rowMeta = React.useMemo(() => new Map(rows.map((row, i) => [i, expenses[i]])), [rows, expenses]);
-  const [moneyError, setMoneyError] = React.useState<string | null>(null);
+  const [commitError, setCommitError] = React.useState<string | null>(null);
 
-  const commit = React.useCallback((edits: InlineGlideEdit[]) => {
-    // Roadmap 396: validate all amount cells before dispatching anything. One
-    // invalid amount rejects the whole paste/edit; the row keeps its prior
-    // value and the error banner names the rejected cell.
+  const commit = React.useCallback(async (edits: InlineGlideEdit[]) => {
+    // Roadmap 396 + 398: validate ALL amount and account cells before
+    // dispatching anything. One invalid cell rejects the whole paste/edit;
+    // every row keeps its prior value and the error banner names the bad rows.
     const amountByEdit = new Map<number, number>();
     const failures: string[] = [];
     edits.forEach((edit, index) => {
@@ -124,13 +130,35 @@ export function ExpensesGrid({
       }
       amountByEdit.set(index, parsed.cents);
     });
+
+    const accountEdits: { expenseId: string; input: string }[] = [];
+    edits.forEach(edit => {
+      if (edit.colKey !== 'account') return;
+      const expense = rowMeta.get(edit.row);
+      if (!expense) return;
+      accountEdits.push({ expenseId: expense.id, input: edit.value });
+    });
+    let accountBatch: ExpenseAccountBatchSuccess | null = null;
+    if (accountEdits.length > 0) {
+      const batch = planExpenseAccountBatch(project, expenses, accountEdits);
+      if (isExpenseAccountBatchFailure(batch)) {
+        for (const failure of batch.failures) failures.push(failure.error);
+      } else {
+        accountBatch = batch;
+      }
+    }
+
     if (failures.length > 0) {
-      setMoneyError(failures.length === 1
+      const detail = failures.length <= 3
+        ? failures.join(' ')
+        : `${failures.slice(0, 3).join(' ')} …and ${failures.length - 3} more`;
+      setCommitError(failures.length === 1
         ? `${failures[0]} Nothing was changed.`
-        : `${failures[0]} (${failures.length} cells rejected — nothing was changed.)`);
+        : `${detail} (${failures.length} cells rejected — nothing was changed.)`);
       return;
     }
-    setMoneyError(null);
+    setCommitError(null);
+
     const byId = new Map<string, Partial<Expense>>();
     edits.forEach((edit, index) => {
       const expense = rowMeta.get(edit.row);
@@ -143,12 +171,11 @@ export function ExpensesGrid({
         case 'description':
           patch.description = edit.value.trim() || expense.description;
           break;
-        case 'account': {
-          const accountId = accounts.find(a => `${a.number} ${a.name}`.trim().toLowerCase() === edit.value.trim().toLowerCase())?.id;
-          patch.accountId = accountId;
-          patch.lineId = undefined;
+        case 'account':
+          // Allocation is applied from the shared validated plan below — the
+          // same account keeps its line, a different account never silently
+          // drops one.
           break;
-        }
         case 'vendor':
           patch.vendor = edit.value.trim() || undefined;
           break;
@@ -177,10 +204,28 @@ export function ExpensesGrid({
       }
       byId.set(expense.id, patch);
     });
-    if (byId.size > 0) {
-      onCommit([...byId.entries()].map(([id, updates]) => ({ id, updates })));
+    if (accountBatch) {
+      for (const { expenseId, plan } of accountBatch.plans) {
+        if (Object.keys(plan.patch).length === 0) continue;
+        const patch = byId.get(expenseId) || {};
+        if ('accountId' in plan.patch) patch.accountId = plan.patch.accountId;
+        if ('lineId' in plan.patch) patch.lineId = plan.patch.lineId;
+        byId.set(expenseId, patch);
+      }
+      if (accountBatch.requiresConfirmation) {
+        const ok = await dialog.confirm({
+          title: accountBatch.confirmationTitle || 'Clear the budget line allocation?',
+          message: accountBatch.confirmationMessage,
+        });
+        // Cancel keeps the old account + line (whole operation, one batch).
+        if (!ok) return;
+      }
     }
-  }, [rowMeta, accounts, purchaseOrders, onCommit]);
+    const commits = [...byId.entries()]
+      .filter(([, updates]) => Object.keys(updates).length > 0)
+      .map(([id, updates]) => ({ id, updates }));
+    if (commits.length > 0) onCommit(commits);
+  }, [rowMeta, expenses, project, purchaseOrders, dialog, onCommit]);
 
   const editors = React.useMemo(() => ({
     account: {
@@ -270,7 +315,7 @@ export function ExpensesGrid({
 
   return (
     <>
-      <BudgetErrorBanner message={moneyError} onDismiss={() => setMoneyError(null)} />
+      <BudgetErrorBanner message={commitError} onDismiss={() => setCommitError(null)} />
       <div className={fill ? 'flex-1 min-h-0 overflow-hidden' : ''} data-expenses-grid>
         <InlineGlideTable
           columns={hideDate ? COLUMNS.filter(c => c.key !== 'date') : COLUMNS}
