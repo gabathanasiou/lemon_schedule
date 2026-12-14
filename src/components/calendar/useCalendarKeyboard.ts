@@ -4,6 +4,24 @@ import { getNoteBannerColors } from '../../lib/ribbonUtils';
 import { IS_COARSE } from '../../lib/device';
 import { isImeConfirm } from '../../lib/keys';
 import type { PresenceHeldItem } from '../../lib/supabase/presence';
+import {
+  horizontalSelectionTarget,
+  resolveCalendarSelectionRegion,
+  stepVerticalSelection,
+  tabSwitchRowId,
+  type CalendarNavWeek,
+} from '../../lib/calendarSelectionNav';
+
+/** Controls/dialogs that own their own Tab order — never intercept Tab there. */
+function isTabBlockedTarget(el: EventTarget | null): boolean {
+  const target = el as HTMLElement | null;
+  if (!target || typeof target.closest !== 'function') return false;
+  return !!target.closest(
+    'input, textarea, select, button, a[href], dialog, [contenteditable=""], [contenteditable="true"], ' +
+    '[role="button"], [role="menuitem"], [role="menu"], [role="dialog"], [role="combobox"], [role="listbox"], ' +
+    '[role="textbox"], .ui-modal, [data-ui-fixed]',
+  );
+}
 export interface ColorPickerState {
   rowId: string;
   bg: string;
@@ -37,6 +55,8 @@ interface UseCalendarKeyboardConfig {
   heldBy?: Map<string, PresenceHeldItem>;
   /** Keyboard move to the previous/next production day (Alt+Arrow). */
   moveSelectedByDay?: (direction: -1 | 1) => void;
+  /** Rendered visual weeks of the calendar (columns Mon–Sun; null fillers). */
+  calendarWeeks: CalendarNavWeek[];
 }
 
 export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
@@ -45,7 +65,7 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
     selectedRowIdsRef, lastClickedIdRef, boneyardFlatRef, scrollToRow,
     activeVersion, dispatch, cutSelected, pasteClipboard, selectNextAfterRemove,
     setColorPicker, palette, onOpenScene, onOpenSceneInPopout,
-    enabled = true, heldBy, moveSelectedByDay,
+    enabled = true, heldBy, moveSelectedByDay, calendarWeeks,
   } = config;
 
   // Selection navigation: Escape clears, Cmd+A selects the boneyard, ArrowUp/Down moves the cursor
@@ -69,64 +89,74 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
         }
         return;
       }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (e.altKey || e.shiftKey) return;
+        if (isInEditable(e.target)) return;
+        const selected = Array.from(selectedRowIdsRef.current);
+        if (selected.length === 0) return;
+        const region = resolveCalendarSelectionRegion(calendarWeeks, boneyardFlatRef.current, selected, lastClickedIdRef.current);
+        if (!region || region.region !== 'scheduled' || !region.location) return;
+        e.preventDefault();
+        const anchor = lastClickedIdRef.current;
+        const currentRowId = anchor && region.rowIds.includes(anchor)
+          ? anchor
+          : (selected.find(id => region.rowIds.includes(id)) ?? region.rowIds[0]);
+        const target = horizontalSelectionTarget(calendarWeeks, region.location, currentRowId, e.key === 'ArrowRight' ? 1 : -1);
+        if (!target) return;
+        setSelectedRowIds(new Set([target.rowId]));
+        setLastClickedId(target.rowId);
+        scrollToRow(target.rowId);
+        return;
+      }
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       if (isInEditable(e.target)) return;
-      const flat = boneyardFlatRef.current;
-      if (flat.length === 0) return;
+      const selected = Array.from(selectedRowIdsRef.current);
+      const boneyardIds = boneyardFlatRef.current;
+      const region = selected.length > 0
+        ? resolveCalendarSelectionRegion(calendarWeeks, boneyardIds, selected, lastClickedIdRef.current)
+        : { region: 'boneyard' as const, rowIds: boneyardIds };
+      if (!region || region.rowIds.length === 0) return;
       e.preventDefault();
-      const isShift = e.shiftKey;
-      const isDown = e.key === 'ArrowDown';
-      const currentIds = Array.from(selectedRowIdsRef.current).filter(id => flat.includes(id));
-      const anchor = lastClickedIdRef.current;
-      if (isShift) {
-        const anchorIdx = anchor ? flat.indexOf(anchor) : -1;
-        if (anchorIdx === -1) {
-          setSelectedRowIds(new Set([flat[0]]));
-          setLastClickedId(flat[0]);
-          scrollToRow(flat[0]);
-          return;
-        }
-        const indices = currentIds.map(id => flat.indexOf(id)).filter(i => i >= 0);
-        let from: number, to: number;
-        if (indices.length === 0) {
-          from = anchorIdx;
-          to = isDown ? Math.min(anchorIdx + 1, flat.length - 1) : Math.max(anchorIdx - 1, 0);
-        } else {
-          const minIdx = Math.min(...indices);
-          const maxIdx = Math.max(...indices);
-          if (isDown) {
-            if (minIdx < anchorIdx) { from = minIdx + 1; to = maxIdx; }
-            else { from = anchorIdx; to = Math.min(maxIdx + 1, flat.length - 1); }
-          } else {
-            if (maxIdx > anchorIdx) { from = minIdx; to = maxIdx - 1; }
-            else { from = Math.max(minIdx - 1, 0); to = anchorIdx; }
-          }
-        }
-        setSelectedRowIds(new Set(flat.slice(from, to + 1)));
-        scrollToRow(flat[isDown ? to : from]);
-      } else {
-        if (currentIds.length === 0) {
-          setSelectedRowIds(new Set([flat[0]]));
-          setLastClickedId(flat[0]);
-          scrollToRow(flat[0]);
-          return;
-        }
-        const refId = anchor && currentIds.includes(anchor) ? anchor : (isDown ? currentIds[currentIds.length - 1] : currentIds[0]);
-        const idx = flat.indexOf(refId);
-        if (isDown && idx < flat.length - 1) {
-          setSelectedRowIds(new Set([flat[idx + 1]]));
-          setLastClickedId(flat[idx + 1]);
-          scrollToRow(flat[idx + 1]);
-        } else if (!isDown && idx > 0) {
-          setSelectedRowIds(new Set([flat[idx - 1]]));
-          setLastClickedId(flat[idx - 1]);
-          scrollToRow(flat[idx - 1]);
-        }
-      }
+      const result = stepVerticalSelection(
+        region.rowIds,
+        selected,
+        lastClickedIdRef.current,
+        e.key === 'ArrowDown' ? 1 : -1,
+        e.shiftKey,
+      );
+      if (!result) return;
+      setSelectedRowIds(new Set(result.selectedIds));
+      if (result.nextAnchorId) setLastClickedId(result.nextAnchorId);
+      scrollToRow(result.focusId);
     };
     currentWindow.addEventListener('keydown', handler);
     return () => currentWindow.removeEventListener('keydown', handler);
-  }, [currentWindow, scrollToRow, setSelectedRowIds, setLastClickedId, enabled]);
+  }, [currentWindow, scrollToRow, setSelectedRowIds, setLastClickedId, enabled, calendarWeeks]);
+
+  // Tab switches selection between the calendar day cells and the boneyard
+  // sidebar (strips mode only, with a row selection and outside controls).
+  useEffect(() => {
+    if (!enabled) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (selectedRowIdsRef.current.size === 0) return;
+      if (isTabBlockedTarget(e.target)) return;
+      const targetId = tabSwitchRowId(
+        calendarWeeks,
+        boneyardFlatRef.current,
+        Array.from(selectedRowIdsRef.current),
+        lastClickedIdRef.current,
+        e.shiftKey,
+      );
+      if (!targetId) return;
+      e.preventDefault();
+      setSelectedRowIds(new Set([targetId]));
+      setLastClickedId(targetId);
+      scrollToRow(targetId);
+    };
+    currentWindow.addEventListener('keydown', handler);
+    return () => currentWindow.removeEventListener('keydown', handler);
+  }, [currentWindow, scrollToRow, setSelectedRowIds, setLastClickedId, enabled, calendarWeeks]);
 
   // Clipboard + delete + open: Cmd+X/V, Backspace/Delete, Enter
   useEffect(() => {

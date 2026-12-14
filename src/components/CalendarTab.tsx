@@ -31,6 +31,7 @@ import LiveStatus from './LiveStatus';
 import { announce } from '../lib/a11yAnnounce';
 import { rowLabel } from '../lib/a11yLabels';
 import { moveRowsToAdjacentDay } from '../lib/rowDayMove';
+import type { CalendarNavWeek } from '../lib/calendarSelectionNav';
 import { dayDragItemId, parseDayDragItemId } from '../lib/supabase/presence';
 import { getLabel, ELEMENT_CATEGORIES, CAT_ICONS, getCustomIcon } from '../lib/categories';
 import DropdownMenu from './DropdownMenu';
@@ -865,6 +866,27 @@ export const CalendarTab: React.FC<{
     }
   }, [activeVersion, selectedRowIdsRef, locked, lastClickedIdRef, heldBy, sections, currentDocument, project.scenes, dispatch, scrollToRow]);
 
+  const calendarNavWeeks = useMemo<CalendarNavWeek[]>(() => {
+    const weeks: CalendarNavWeek[] = [];
+    for (let mi = 0; mi < calendarMonths.length; mi++) {
+      const m = calendarMonths[mi];
+      const trim: MonthTrim | undefined = mi === 0 || mi === calendarMonths.length - 1
+        ? { startKey: mi === 0 ? startDate : undefined, endKey: mi === calendarMonths.length - 1 ? (lastProductionDate ?? undefined) : undefined }
+        : undefined;
+      const slots = buildMonthSlots(m.year, m.month, trim);
+      for (let i = 0; i < slots.length; i += 7) {
+        const week: CalendarNavWeek = slots.slice(i, i + 7).map(slot => {
+          if (slot.filler) return null;
+          const cell = slot as Extract<MonthSlot, { filler: false }>;
+          return { dateKey: cell.dateKey, rowIds: (rowsByDate.get(cell.dateKey) || []).map(r => r.id) };
+        });
+        while (week.length < 7) week.push(null);
+        weeks.push(week);
+      }
+    }
+    return weeks;
+  }, [calendarMonths, startDate, lastProductionDate, rowsByDate]);
+
   useCalendarKeyboard({
     currentWindow,
     setSelectedRowIds,
@@ -885,6 +907,7 @@ export const CalendarTab: React.FC<{
     enabled: viewMode === 'strips',
     heldBy,
     moveSelectedByDay,
+    calendarWeeks: calendarNavWeeks,
   });
 
   /* ---- Events mode (roadmap 45) ---- */

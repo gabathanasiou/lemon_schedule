@@ -151,6 +151,11 @@ export default function HelpModal({ open, onClose }: HelpModalProps) {
           <Row keys={<>Drag to bottom bar</>} action="Drop a dragged day on the 'insert at end' bar to append it as the last day" />
           <Row keys={<>Right-click day header</>} action="Mark day as Hold / Travel / Day Off (non-shoot date)" />
           <Row keys={<>Right-click ribbon</>} action="Cut / Paste / Duplicate / Delete / Send to Boneyard (mirrors Schedule tab, no Day Break)" />
+          <Row keys={<><Kbd>↑</Kbd> <Kbd>↓</Kbd></>} action="Move selection within the same calendar day cell (clamped at that day's ends); in the Boneyard sidebar, move through the boneyard" />
+          <Row keys={<><Kbd>⇧</Kbd> + <Kbd>↑</Kbd>/<Kbd>↓</Kbd></>} action="Extend / contract a contiguous selection range within the same calendar day cell (or within the boneyard)" />
+          <Row keys={<><Kbd>←</Kbd> <Kbd>→</Kbd></>} action="Move selection to the previous / next day cell in visual order (empty days are skipped; row position is clamped)" />
+          <Row keys={<><Kbd>Tab</Kbd> / <Kbd>⇧</Kbd> + <Kbd>Tab</Kbd></>} action="Switch selection between the Calendar day cells and the Boneyard sidebar when a ribbon is selected (normal Tab is untouched while typing, in a control, menu or dialog)" />
+          <Row keys={<><Kbd>⌥</Kbd> + <Kbd>←</Kbd>/<Kbd>→</Kbd></>} action="Move the selected ribbon(s) to the previous / next production day" />
         </Section>
 
         <Section title="Boneyard Sidebar">

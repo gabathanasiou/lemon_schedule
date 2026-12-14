@@ -205,6 +205,7 @@ const RULES: Rule[] = [
   { g: 'src/lib/a11y*.ts', s: [...SCHED, ...CAL] },
   { g: 'src/lib/contrast.ts', s: [...SCHED, ...CAL, ...RIBBON] },
   { g: 'src/lib/rowDayMove.ts', s: [...SCHED, ...CAL] },
+  { g: 'src/lib/calendarSelectionNav.ts', s: CAL },
   { g: 'src/lib/useDelegatedAriaLabel.ts', s: [...SCHED, ...CAL, ...RIBBON] },
   { g: 'src/components/LiveStatus.tsx', s: [...SCHED, ...CAL] },
   { g: 'src/components/CellInput.tsx', s: [...SCHED, ...RIBBON, ...GLIDE, ...SHEET, ...ENTITY_CTX] },
