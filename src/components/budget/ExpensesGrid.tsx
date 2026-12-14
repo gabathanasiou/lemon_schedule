@@ -50,6 +50,7 @@ const COLUMNS: InlineGlideColumn[] = [
   { key: 'po', label: 'PO', width: 82, align: 'center' },
 ];
 
+const EXPENSE_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
 const EDITABLE = new Set(['date', 'description', 'account', 'vendor', 'method', 'status', 'amount', 'po']);
 const UNALLOCATED_ID = '__none';
 const NO_PO = 'No PO';
@@ -378,6 +379,7 @@ export function ExpensesGrid({
             baseHeaderHeight={30}
             presenceScope={presenceScope}
             presenceRowKey={row => row.key}
+            knownColumnKeys={EXPENSE_KNOWN_COLUMN_KEYS}
           />
         )}
       </div>

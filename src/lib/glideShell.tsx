@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import DataEditor, {
   GridCellKind,
@@ -38,7 +38,7 @@ import { GlidePeerSelectionTags } from '../components/GlidePeerSelectionTags';
 import { registerPresenceGridScope, type PresenceGridScope } from './presenceResolvers';
 import { useFollowView } from './supabase/useFollowView';
 import type { AppPlace } from './appNav';
-import { effectiveGridRange } from './glideSelection';
+import { effectiveGridRange, reconcileGlideSelection, resolveKeyIndex } from './glideSelection';
 import Button from '../components/Button';
 import { revealMenuTrigger } from '../components/revealMenuTrigger';
 import { GlideFilter } from '../components/GlideFilter';
@@ -287,23 +287,46 @@ export const GlideGridShell: React.FC<{
   const gridSelectionRef = useRef(gridSelection);
   gridSelectionRef.current = gridSelection;
 
-  // Row indices change when the filter changes — drop the selection instead of
-  // leaving it pointing at different records.
-  useEffect(() => {
-    setGridSelection({ columns: CompactSelection.empty(), rows: CompactSelection.empty() });
+  // Row indices change when the filter changes — clear the selection before
+  // paint/clipboard/rebroadcast instead of leaving it pointing at different
+  // records.
+  useLayoutEffect(() => {
+    const cleared = { columns: CompactSelection.empty(), rows: CompactSelection.empty() };
+    gridSelectionRef.current = cleared;
+    setGridSelection(cleared);
   }, [filterQuery]);
 
   // Peer selections (roadmap 234) — every mounted instance publishes its own
   // selection and paints the peers' ones under `config.presenceScope`.
   const presenceRowKeys = useMemo(() => rows.map(r => r.key), [rows]);
   const presenceColKeys = useMemo(() => COLUMNS.map(c => c.key), [COLUMNS]);
-  const peerSelectionRanges = useGlidePeerSelection({
+  const { ranges: peerSelectionRanges, activities: peerSelectionActivities } = useGlidePeerSelection({
     scope: config.presenceScope,
     selection: gridSelection,
     rowKeys: presenceRowKeys,
     colKeys: presenceColKeys,
     editing: cellEditing,
   });
+
+  // Roadmap 401 — reconcile the local selection by stable row/column key when
+  // rows or columns change (reorder/sort, delete row, column visibility):
+  // surviving keys move; missing/hidden clears rather than retargeting.
+  const prevSelectionLayoutRef = useRef<{ rowKeys: string[]; colKeys: string[] } | null>(null);
+  useLayoutEffect(() => {
+    const prev = prevSelectionLayoutRef.current;
+    const next = { rowKeys: presenceRowKeys, colKeys: presenceColKeys };
+    prevSelectionLayoutRef.current = next;
+    if (!prev) return;
+    const prevSig = `${prev.rowKeys.join('\u0001')}\u0002${prev.colKeys.join('\u0001')}`;
+    const nextSig = `${next.rowKeys.join('\u0001')}\u0002${next.colKeys.join('\u0001')}`;
+    if (prevSig === nextSig) return;
+    const result = reconcileGlideSelection(gridSelectionRef.current, prev, next);
+    if (!result.changed) return;
+    const nextSel = result.selection ?? { columns: CompactSelection.empty(), rows: CompactSelection.empty() };
+    gridSelectionRef.current = nextSel;
+    setGridSelection(nextSel);
+  }, [presenceRowKeys, presenceColKeys]);
+
 
   // Follow completeness (docs/PRESENCE.md): mirror this grid's top-left
   // visible cell under its own presence scope, so following a colleague who is
@@ -322,9 +345,9 @@ export const GlideGridShell: React.FC<{
     },
     apply: (sample) => {
       const [rowKey, colKey] = sample.key.split('|');
-      const rowIndex = rowsRef.current.findIndex(r => r.key === rowKey);
-      if (rowIndex < 0 || !gridRef.current) return;
-      const colIndex = Math.max(0, COLUMNSRef.current.findIndex(c => c.key === colKey));
+      const rowIndex = resolveKeyIndex(rowsRef.current.map(r => r.key), rowKey);
+      const colIndex = resolveKeyIndex(COLUMNSRef.current.map(c => c.key), colKey);
+      if (rowIndex == null || colIndex == null || !gridRef.current) return;
       gridRef.current.scrollTo(colIndex, rowIndex, 'both', 0, 0, { vAlign: 'start', hAlign: 'start' });
     },
   });
@@ -346,16 +369,15 @@ export const GlideGridShell: React.FC<{
         const fy = bh > 0 ? Math.min(Math.max((y - by) / bh, 0), 1) : 0.5;
         return { rowKey: r.key, colKey: colDef.key, rowIndex: row, colIndex: col, fx, fy };
       },
-      locate: ({ rowKey, colKey, rowIndex, colIndex }) => {
+      locate: ({ rowKey, colKey }) => {
         const rows = rowsRef.current;
         const cols = COLUMNSRef.current;
         if (rows.length === 0 || cols.length === 0) return null;
-        const ri = rows.findIndex(r => r.key === rowKey);
-        // Filtered out / deleted: hide the peer highlight rather than paint it
-        // over an unrelated visible row.
-        if (ri < 0) return null;
-        let ci = cols.findIndex(c => c.key === colKey);
-        if (ci < 0) ci = Math.min(Math.max(colIndex, 0), cols.length - 1);
+        // Exact stable keys only — filtered/deleted row or hidden column hides
+        // the pointer instead of landing on a neighbouring cell.
+        const ri = resolveKeyIndex(rows.map(r => r.key), rowKey);
+        const ci = resolveKeyIndex(cols.map(c => c.key), colKey);
+        if (ri == null || ci == null) return null;
         const rect = gridRef.current?.getBounds(ci, ri);
         if (!rect) return null;
         // A cell scrolled out of the grid's own visible area must NOT paint a
@@ -928,7 +950,7 @@ export const GlideGridShell: React.FC<{
           readonly={locked}
           {...({ experimental: { eventTarget: currentDocument } } as any)}
         />
-        <GlidePeerSelectionTags gridRef={gridRef} selections={peerSelectionRanges} headerHeight={headerH} />
+        <GlidePeerSelectionTags gridRef={gridRef} selections={peerSelectionRanges} activities={peerSelectionActivities} headerHeight={headerH} />
       </div>
 
       {/* Context Menu */}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isImeConfirm } from '../lib/keys';
 import DataEditor, {
   GridCellKind,
@@ -20,7 +20,6 @@ import {
   isGlideCellEditable,
   isGlideCellHovered,
   normalizeGlideHoverMode,
-  remapGlideSelectionAfterRows,
   resolveGlideCellRole,
   stampGlideCellRole,
   withGlideCellRole,
@@ -47,7 +46,7 @@ import { useGlideFlash } from '../lib/useGlideFlash';
 import { usePresenceScrollSurface } from '../lib/supabase/usePresenceScrollSurface';
 import { registerPresenceGridScope, type PresenceGridScope } from '../lib/presenceResolvers';
 import { GlidePeerSelectionTags } from './GlidePeerSelectionTags';
-import { effectiveGridRange } from '../lib/glideSelection';
+import { effectiveGridRange, reconcileGlideSelection, resolveKeyIndex } from '../lib/glideSelection';
 import { clipboardRead, clipboardWrite } from '../lib/utils';
 import { ContextMenu, ContextMenuItem, ContextMenuDivider } from './ContextMenu';
 import { FloatingTooltip } from './FloatingTooltip';
@@ -190,6 +189,12 @@ export interface InlineGlideTableProps {
   /** Row keys for presence; defaults to `row.key`, then the row index. Keys
    *  must be stable across clients (they survive client-side reordering). */
   presenceRowKey?: (row: Record<string, string>, index: number) => string;
+  /** Every logical column key this grid knows, including columns hidden by a
+   *  personal layout / view (roadmap 401). Defaults to the visible columns. */
+  knownColumnKeys?: readonly string[];
+  /** A row hidden by a collapsed ancestor → that heading's visible row key
+   *  (roadmap 401). Return null for filtered/deleted/unknown rows. */
+  presenceCollapsedRowAnchor?: ((rowKey: string) => string | null) | null;
   /** Restore a shared sheet anchor after a view switch (roadmap 349). The
    *  token is consumed once; rows/columns resolve independently by key. */
   viewRestore?: GlideViewRestore | null;
@@ -250,6 +255,8 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   onColumnWidthsChange,
   presenceScope,
   presenceRowKey,
+  knownColumnKeys,
+  presenceCollapsedRowAnchor = null,
   viewRestore,
   onViewChange,
 }) => {
@@ -479,44 +486,67 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // hide this user's pointer while it is open.
   const [cellEditing, setCellEditing] = useState(false);
   // A different day/table is a different logical grid — adopt its cached
-  // selection instead of carrying the old one across.
-  useEffect(() => {
+  // selection instead of carrying the old one across. Render-phase sync so
+  // the peer-selection publisher never sees the old grid's cell under the new
+  // scope (e.g. a duplicate Budget version with the same line ids).
+  const [syncedSelectionKey, setSyncedSelectionKey] = useState(selectionKey);
+  if (syncedSelectionKey !== selectionKey) {
+    setSyncedSelectionKey(selectionKey);
     setGridSelection(selectionKey ? SELECTION_CACHE.get(selectionKey) ?? EMPTY_SELECTION : EMPTY_SELECTION);
-  }, [selectionKey]);
+  }
   const gridSelectionRef = useRef(gridSelection);
   gridSelectionRef.current = gridSelection;
 
-  // Collapse/expand/delete changes the row-key sequence. Follow the selected
-  // row KEY while it survives; if it vanished (a hidden descendant), move to
-  // the nearest preceding surviving row (the parent band) with the range
-  // collapsed to one cell — never leave the selection targeting a stale row.
+  // Layout changes (roadmap 401, extending 400's row reconciliation):
+  // collapse/expand/filter/delete/reorder rows AND hide/reorder/restore
+  // columns follow the selected cell by STABLE KEY. A surviving key moves to
+  // its new index; a collapsed descendant moves focus to its collapsed
+  // heading (one cell — the roadmap 400 behaviour); a filtered/deleted row or
+  // hidden column CLEARS the selection instead of retargeting copy/paste/fill
+  // to a neighbour. Runs in a layout effect so the ref used by clipboard
+  // actions is already reconciled before the next event/paint.
   const rowKeysForSelection = useMemo(
     () => rows.map((r, i) => rowKeyFor(r, i)),
     [rows, rowKeyFor],
   );
-  const prevRowKeysRef = useRef<string[] | null>(null);
-  const prevRowSigRef = useRef<string>('');
-  useEffect(() => {
-    const sig = rowKeysForSelection.join('\u0001');
-    if (prevRowSigRef.current === '') {
-      prevRowSigRef.current = sig;
-      prevRowKeysRef.current = rowKeysForSelection;
+  const columnKeysForSelection = useMemo(
+    () => COLUMNS.map(c => c.key),
+    [COLUMNS],
+  );
+  const prevSelectionLayoutRef = useRef<{ rowKeys: string[]; colKeys: string[] } | null>(null);
+  const prevSelectionKeyRef = useRef(selectionKey);
+  useLayoutEffect(() => {
+    const nextLayout = {
+      rowKeys: rowKeysForSelection,
+      colKeys: columnKeysForSelection,
+      collapsedRowAnchor: presenceCollapsedRowAnchor,
+    };
+    if (prevSelectionKeyRef.current !== selectionKey) {
+      // A different logical table/dashboard: the scope effect adopts its own
+      // cached selection; never reconcile the old table's cell into it.
+      prevSelectionKeyRef.current = selectionKey;
+      prevSelectionLayoutRef.current = { rowKeys: rowKeysForSelection, colKeys: columnKeysForSelection };
       return;
     }
-    if (prevRowSigRef.current === sig) {
-      prevRowKeysRef.current = rowKeysForSelection;
+    const prev = prevSelectionLayoutRef.current;
+    if (!prev) {
+      prevSelectionLayoutRef.current = { rowKeys: rowKeysForSelection, colKeys: columnKeysForSelection };
       return;
     }
-    const prevKeys = prevRowKeysRef.current ?? rowKeysForSelection;
-    prevRowKeysRef.current = rowKeysForSelection;
-    prevRowSigRef.current = sig;
-    const next = remapGlideSelectionAfterRows(gridSelectionRef.current, prevKeys, rowKeysForSelection);
-    if (next) {
-      gridSelectionRef.current = next;
-      setGridSelection(next);
-      if (selectionKey) SELECTION_CACHE.set(selectionKey, next);
-    }
-  }, [rowKeysForSelection, selectionKey]);
+    prevSelectionLayoutRef.current = { rowKeys: rowKeysForSelection, colKeys: columnKeysForSelection };
+    const prevSig = `${prev.rowKeys.join('\u0001')}\u0002${prev.colKeys.join('\u0001')}`;
+    const nextSig = `${nextLayout.rowKeys.join('\u0001')}\u0002${nextLayout.colKeys.join('\u0001')}`;
+    if (prevSig === nextSig) return;
+    const result = reconcileGlideSelection(gridSelectionRef.current, prev, nextLayout);
+    if (!result.changed) return;
+    const nextSel = result.selection ?? {
+      columns: CompactSelection.empty(),
+      rows: CompactSelection.empty(),
+    };
+    gridSelectionRef.current = nextSel;
+    setGridSelection(nextSel);
+    if (selectionKey) SELECTION_CACHE.set(selectionKey, nextSel);
+  }, [rowKeysForSelection, columnKeysForSelection, selectionKey, presenceCollapsedRowAnchor]);
 
   // Cross-view continuity (roadmap 349): report the top visible row + current
   // cell so the host can restore them in the other view of the same sheet.
@@ -555,7 +585,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       const list = rowsRef.current;
       const rowIndex = list.findIndex((row, index) => rowKeyFor(row, index) === rowKey);
       if (rowIndex < 0 || !gridRef.current) return;
-      const colIndex = Math.max(0, columnsRef.current.findIndex(c => c.key === colKey));
+      const colIndex = resolveKeyIndex(columnsRef.current.map(c => c.key), colKey);
+      // Hidden column / filtered row: never scroll to a neighbouring cell.
+      if (colIndex == null) return;
       gridRef.current.scrollTo(colIndex, rowIndex, 'both', 0, 0, { vAlign: 'start', hAlign: 'start' });
     },
   });
@@ -690,7 +722,8 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     });
     gridRef.current?.scrollTo?.(col, rowIndex);
   }, [rows, COLUMNS, editableKeys]);
-  // Peer selections (roadmap 234) — see the props' docs. Inert without a scope.
+  // Peer selections (roadmap 234, exact layout resolution roadmap 401) — see
+  // the props' docs. Inert without a scope.
   const presenceRowKeys = useMemo(
     () => (presenceScope ? rows.map((r, i) => presenceRowKey?.(r, i) ?? r.key ?? String(i)) : NO_KEYS),
     [presenceScope, rows, presenceRowKey],
@@ -699,11 +732,19 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     () => (presenceScope ? COLUMNS.map(c => c.key) : NO_KEYS),
     [presenceScope, COLUMNS],
   );
-  const peerSelectionRanges = useGlidePeerSelection({
+  const presenceKnownColKeys = useMemo(
+    () => (knownColumnKeys
+      ? [...new Set([...knownColumnKeys, ...COLUMNS.map(c => c.key)])]
+      : null),
+    [knownColumnKeys, COLUMNS],
+  );
+  const { ranges: peerSelectionRanges, activities: peerSelectionActivities } = useGlidePeerSelection({
     scope: presenceScope,
     selection: gridSelection,
     rowKeys: presenceRowKeys,
     colKeys: presenceColKeys,
+    knownColKeys: presenceKnownColKeys,
+    collapsedRowAnchor: presenceCollapsedRowAnchor,
     editing: cellEditing,
   });
   // Live-pointer grid scope (roadmap 236): the pointer chain probes THIS grid
@@ -728,13 +769,14 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         const fy = bh > 0 ? Math.min(Math.max((y - by) / bh, 0), 1) : 0.5;
         return { rowKey, colKey, rowIndex: row, colIndex: col, fx, fy };
       },
-      locate: ({ rowKey, colKey, rowIndex, colIndex }) => {
+      locate: ({ rowKey, colKey }) => {
         const { rows, cols } = presenceKeysRef.current;
         if (rows.length === 0 || cols.length === 0) return null;
-        let ri = rows.indexOf(rowKey);
-        if (ri < 0) ri = Math.min(Math.max(rowIndex, 0), rows.length - 1);
-        let ci = cols.indexOf(colKey);
-        if (ci < 0) ci = Math.min(Math.max(colIndex, 0), cols.length - 1);
+        // Exact stable keys only — a hidden/filtered cell hides the pointer
+        // instead of painting it on a neighbouring cell (roadmap 401).
+        const ri = resolveKeyIndex(rows, rowKey);
+        const ci = resolveKeyIndex(cols, colKey);
+        if (ri == null || ci == null) return null;
         const rect = gridRef.current?.getBounds(ci, ri);
         if (!rect) return null;
         return { left: rect.x, top: rect.y, width: rect.width, height: rect.height };
@@ -1364,7 +1406,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         ) : (
           <div style={{ height: gridHeight }} />
         )}
-        <GlidePeerSelectionTags gridRef={gridRef} selections={peerSelectionRanges} headerHeight={headerH} />
+        <GlidePeerSelectionTags gridRef={gridRef} selections={peerSelectionRanges} activities={peerSelectionActivities} headerHeight={headerH} />
       </div>
 
       <ContextMenu open={!!contextMenu} x={contextMenu?.x ?? 0} y={contextMenu?.y ?? 0} onClose={() => setContextMenu(null)}>
