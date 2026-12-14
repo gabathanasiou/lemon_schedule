@@ -100,11 +100,17 @@ identity/memoization.** Storage keys and the load/migrate pipeline live in `src/
   switch are ignored via the `onlineEpochRef` generation + `expectedRevision < onlineRevisionRef`
   guard (never re-detect a conflict on a freshly loaded copy, never mask a real newer conflict).
   A peer save ping while conflicted only refreshes the stored server snapshot (never clobbers local
-  edits or clears the conflict). `OnlineConflictBanner` (below the header, `role=alert`) and the
+  edits or clears the conflict). A stale in-flight completion returns `stale` (non-terminal — a
+  queued follow-up for the new project/epoch still runs); if the stale save actually committed a
+  newer revision on the SAME open project its revision is advanced (with a save ping) so the next
+  save does not self-conflict; a project switch ignores it (fresh open rereads).
+  `OnlineConflictBanner` (below the header, `role=alert`) and the
   project-scoped `SaveIndicator` amber warning (after offline/view-only precedence) offer **Export
-  my copy** (`state.present`), **Export latest copy** (server snapshot), **Refresh latest** (always
-  visible — read-only snapshot re-read so the export cannot silently go stale), and **Load latest…**
-  (confirm → re-read + LOAD the server copy, clearing the conflict; server untouched). Closing,
+  my copy** (`state.present`), **Export latest copy** (the server snapshot stored in conflict state
+  — it is updated by peer pings and by **Refresh latest**), **Refresh latest** (always visible —
+  read-only MANUAL snapshot re-read; export uses the stored snapshot until you explicitly refresh),
+  and **Load latest…** (confirm → re-read + LOAD the server copy, clearing the conflict; server
+  untouched). Closing,
   opening/switching projects, creating, importing, deleting the open project, and signing out while
   conflicted all ask for discard confirmation via `OnlineConflictGuardDialog` (Cancel retains
   project + conflict + local edits; confirm proceeds; the conflict clears only after the switch/open

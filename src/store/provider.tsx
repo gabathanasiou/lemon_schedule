@@ -883,8 +883,16 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       })) {
         // An explicit reload / Load latest / project switch happened while
         // this save was in flight — never let its completion overwrite the
-        // freshly loaded baseline.
-        return 'skipped';
+        // freshly loaded baseline. If the stale request still committed a
+        // newer revision on the SAME open project (reload read the old row
+        // before this write landed), advance the revision ref so the next
+        // save starts from the real server revision instead of self-
+        // conflicting. A project switch is ignored (fresh open rereads).
+        if (currentProjectIdRef.current === projectId && nextRevision > onlineRevisionRef.current) {
+          onlineRevisionRef.current = nextRevision;
+          notifyLocalSave(nextRevision);
+        }
+        return 'stale';
       }
       onlineRevisionRef.current = nextRevision;
       persistedAtCounterRef.current = counterAtSave;
@@ -916,11 +924,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         currentProjectId: currentProjectIdRef.current,
       })) {
         // Stale failure from before a reload/switch — ignore (do not
-        // re-enter conflict or surface errors on the fresh copy).
-        return 'skipped';
+        // re-enter conflict or surface errors on the fresh copy). Non-terminal
+        // so any queued follow-up still runs for the new state.
+        return 'stale';
       }
       if (isOnlineSaveConflictError(err)) {
-        if (isStaleOnlineConflictError(err, onlineRevisionRef.current)) return 'skipped';
+        if (isStaleOnlineConflictError(err, onlineRevisionRef.current)) return 'stale';
         console.error('Online save conflict:', err);
         handleOnlineConflict(projectId, err);
         return 'conflict';
@@ -2134,7 +2143,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         setDriveRetryPending(false);
         return;
       }
-      if (outcome === 'skipped') setDriveRetryPending(false);
+      if (outcome === 'skipped' || outcome === 'stale') setDriveRetryPending(false);
       return;
     }
     if (!meta?.driveFileId) return;

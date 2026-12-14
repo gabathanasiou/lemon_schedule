@@ -231,10 +231,10 @@ describe('OnlineSaveQueue serialization', () => {
           requestProjectId,
           currentProjectId: 'p1',
         })) {
-          return 'skipped';
+          return 'stale';
         }
         if (err instanceof OnlineSaveConflictError) {
-          if (isStaleOnlineConflictError(err, onlineRevision)) return 'skipped';
+          if (isStaleOnlineConflictError(err, onlineRevision)) return 'stale';
           conflict = err;
           return 'conflict';
         }
@@ -254,9 +254,207 @@ describe('OnlineSaveQueue serialization', () => {
 
     release.resolve();
     const outcome = await pending;
-    expect(outcome).toBe('skipped');
+    expect(outcome).toBe('stale');
     expect(conflict).toBeNull();
     expect(local).toEqual({ description: 'server A' });
     expect(server).toEqual({ revision: 1, project: { description: 'server A' } });
+  });
+
+  it('runs a queued follow-up for project B after a stale in-flight A save completes (pending never dropped)', async () => {
+    let currentProject = 'A';
+    let epoch = 0;
+    const server: Record<string, { revision: number; note: string }> = {
+      A: { revision: 0, note: 'a0' },
+      B: { revision: 5, note: 'b0' },
+    };
+    const revisions: Record<string, number> = { A: 0, B: 5 };
+    const local: Record<string, string> = { A: 'a0', B: 'b0' };
+    const persisted: Record<string, number> = { A: 0, B: 0 };
+    const counters: Record<string, number> = { A: 0, B: 0 };
+    const saves: Array<{ project: string; expected: number; note: string }> = [];
+    const started = deferred();
+    const release = deferred();
+
+    const queue = new OnlineSaveQueue(async () => {
+      const projectId = currentProject;
+      const requestEpoch = epoch;
+      if (counters[projectId] === persisted[projectId]) return 'skipped';
+      const expected = revisions[projectId];
+      const note = local[projectId];
+      const counter = counters[projectId];
+      saves.push({ project: projectId, expected, note });
+      if (saves.length === 1) { started.resolve(); await release.promise; }
+      if (server[projectId].revision !== expected) {
+        const err = new OnlineSaveConflictError({
+          expectedRevision: expected,
+          currentRevision: server[projectId].revision,
+          serverProject: { description: note } as any,
+          serverFetchError: null,
+        });
+        if (isStaleOnlineSaveContext({ requestEpoch, currentEpoch: epoch, requestProjectId: projectId, currentProjectId: currentProject })) return 'stale';
+        if (isStaleOnlineConflictError(err, revisions[projectId])) return 'stale';
+        return 'conflict';
+      }
+      const nextRevision = expected + 1;
+      server[projectId] = { revision: nextRevision, note };
+      if (isStaleOnlineSaveContext({ requestEpoch, currentEpoch: epoch, requestProjectId: projectId, currentProjectId: currentProject })) {
+        if (currentProject === projectId && nextRevision > revisions[projectId]) revisions[projectId] = nextRevision;
+        return 'stale';
+      }
+      revisions[projectId] = nextRevision;
+      persisted[projectId] = counter;
+      return 'saved';
+    });
+
+    // Project A: edit + start slow save at revision 0.
+    local.A = 'a1';
+    counters.A = 1;
+    const first = queue.request('auto');
+    await started.promise;
+    expect(saves).toEqual([{ project: 'A', expected: 0, note: 'a1' }]);
+
+    // Switch to project B (epoch bump) and edit B while A's save is in flight.
+    currentProject = 'B';
+    epoch += 1;
+    local.B = 'b1';
+    counters.B = 1;
+    const second = queue.request('auto');
+    expect(queue.queued).toBe(true);
+    expect(saves).toHaveLength(1);
+
+    release.resolve();
+    const [o1, o2] = await Promise.all([first, second]);
+    // A committed rev 1 on the server (stale completion ignored for state);
+    // B's queued follow-up still runs at B's own revision 5 → 6.
+    expect(saves).toEqual([
+      { project: 'A', expected: 0, note: 'a1' },
+      { project: 'B', expected: 5, note: 'b1' },
+    ]);
+    expect([o1, o2]).toEqual(['saved', 'saved']);
+    expect(server.A).toEqual({ revision: 1, note: 'a1' });
+    expect(revisions.A).toBe(0); // switched away: ignored; fresh open rereads
+    expect(server.B).toEqual({ revision: 6, note: 'b1' });
+    expect(revisions.B).toBe(6);
+    expect(persisted.B).toBe(1);
+  });
+
+  it('advances the revision on a stale committed success for the same project so the follow-up saves without a false conflict', async () => {
+    let epoch = 0;
+    const server = { revision: 0, note: 'v0' };
+    let onlineRevision = 0;
+    let local = 'v0';
+    let changeCounter = 0;
+    let persistedCounter = 0;
+    let conflict: OnlineSaveConflictError | null = null;
+    const saves: Array<{ expected: number; note: string }> = [];
+    const started = deferred();
+    const release = deferred();
+
+    const queue = new OnlineSaveQueue(async () => {
+      const requestEpoch = epoch;
+      if (changeCounter === persistedCounter) return 'skipped';
+      const expected = onlineRevision;
+      const note = local;
+      const counter = changeCounter;
+      saves.push({ expected, note });
+      if (saves.length === 1) { started.resolve(); await release.promise; }
+      if (server.revision !== expected) {
+        const err = new OnlineSaveConflictError({
+          expectedRevision: expected,
+          currentRevision: server.revision,
+          serverProject: { description: note } as any,
+          serverFetchError: null,
+        });
+        if (isStaleOnlineSaveContext({ requestEpoch, currentEpoch: epoch, requestProjectId: 'p1', currentProjectId: 'p1' })) return 'stale';
+        if (isStaleOnlineConflictError(err, onlineRevision)) return 'stale';
+        conflict = err;
+        return 'conflict';
+      }
+      const nextRevision = expected + 1;
+      server.revision = nextRevision;
+      server.note = note;
+      if (isStaleOnlineSaveContext({ requestEpoch, currentEpoch: epoch, requestProjectId: 'p1', currentProjectId: 'p1' })) {
+        // Provider stale-success rule: same open project + newer revision →
+        // advance onlineRevisionRef so the next save starts from the truth.
+        if (nextRevision > onlineRevision) onlineRevision = nextRevision;
+        return 'stale';
+      }
+      onlineRevision = nextRevision;
+      persistedCounter = counter;
+      return 'saved';
+    });
+
+    // Slow save v1 at revision 0.
+    local = 'v1';
+    changeCounter = 1;
+    const first = queue.request('auto');
+    await started.promise;
+
+    // Reload/Load latest bumps epoch while the server still reads revision 0
+    // (the in-flight write lands after the read).
+    epoch += 1;
+    // Edit v2 arrives while the stale save is still in flight → queued.
+    local = 'v2';
+    changeCounter = 2;
+    const second = queue.request('auto');
+    release.resolve();
+    const [o1, o2] = await Promise.all([first, second]);
+
+    expect(saves).toEqual([
+      { expected: 0, note: 'v1' },
+      { expected: 1, note: 'v2' },
+    ]);
+    expect([o1, o2]).toEqual(['saved', 'saved']);
+    expect(conflict).toBeNull();
+    expect(server).toEqual({ revision: 2, note: 'v2' });
+    expect(onlineRevision).toBe(2);
+    expect(persistedCounter).toBe(2);
+  });
+
+  it('terminates clean/viewer/room skips without hanging, and a later dirty request still saves', async () => {
+    let mode: 'clean' | 'viewer' | 'room' | 'write' = 'clean';
+    let writes = 0;
+    const queue = new OnlineSaveQueue(async () => {
+      const gate = onlineBlobSaveGate({
+        canEdit: mode !== 'viewer',
+        roomOwnsProject: mode === 'room',
+        conflictProjectId: null,
+        projectId: 'p1',
+        clean: mode === 'clean',
+        signedIn: true,
+        online: true,
+      });
+      if (gate !== 'write') return 'skipped';
+      writes += 1;
+      return 'saved';
+    });
+    for (const m of ['clean', 'viewer', 'room'] as const) {
+      mode = m;
+      await expect(queue.request('auto')).resolves.toBe('skipped');
+      expect(queue.busy).toBe(false);
+      expect(queue.queued).toBe(false);
+    }
+    expect(writes).toBe(0);
+    mode = 'write';
+    await expect(queue.request('auto')).resolves.toBe('saved');
+    expect(writes).toBe(1);
+  });
+
+  it('resolves all waiters when an in-flight step ends in terminal skipped (one step, no spin)', async () => {
+    let calls = 0;
+    const gate = deferred();
+    const queue = new OnlineSaveQueue(async () => {
+      calls += 1;
+      await gate.promise;
+      return 'skipped';
+    });
+    const a = queue.request('auto');
+    const b = queue.request('retry');
+    gate.resolve();
+    const [o1, o2] = await Promise.all([a, b]);
+    expect(calls).toBe(1);
+    expect([o1, o2]).toEqual(['skipped', 'skipped']);
+    expect(queue.busy).toBe(false);
+    expect(queue.queued).toBe(false);
   });
 });

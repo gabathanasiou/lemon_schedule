@@ -9,13 +9,16 @@
  *  - requests arriving while a step is in flight coalesce into ONE follow-up
  *    step that runs AFTER the current step completes (so it reads the fresh
  *    revision and latest local snapshot);
- *  - only a successful step continues into the queued follow-up; conflict /
- *    permission / transient / offline / skipped outcomes stop the loop.
+ *  - a successful step OR a stale step (epoch/project changed while the save
+ *    was in flight) continues into the queued follow-up; conflict / permission
+ *    / transient / offline / terminal skipped outcomes stop the loop. A stale
+ *    step is non-terminal so a follow-up queued for the NEW project/epoch is
+ *    never dropped with the old request.
  *
  * Pure and timer-free so the overlap/coalescing behavior is unit-testable.
  */
 export type OnlineSaveTrigger = 'auto' | 'retry' | 'manual';
-export type OnlineSaveOutcome = 'saved' | 'conflict' | 'permission' | 'transient' | 'offline' | 'skipped';
+export type OnlineSaveOutcome = 'saved' | 'conflict' | 'permission' | 'transient' | 'offline' | 'skipped' | 'stale';
 export type OnlineSaveStep = (trigger: OnlineSaveTrigger) => Promise<OnlineSaveOutcome>;
 
 function mergeTrigger(a: OnlineSaveTrigger | null, b: OnlineSaveTrigger): OnlineSaveTrigger {
@@ -71,7 +74,9 @@ export class OnlineSaveQueue {
           this.pending = false;
           this.pendingTrigger = null;
           outcome = await this.runStep(currentTrigger);
-          if (outcome === 'saved' && this.pending) {
+          // A stale outcome means the step belonged to an older epoch/project;
+          // a follow-up queued meanwhile must still run against the new state.
+          if ((outcome === 'saved' || outcome === 'stale') && this.pending) {
             currentTrigger = this.pendingTrigger ?? currentTrigger;
             continue;
           }

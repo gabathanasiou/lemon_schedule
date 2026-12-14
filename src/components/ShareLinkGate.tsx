@@ -23,7 +23,7 @@ import { parseShareTokenFromHash } from '../lib/shareTokens';
  * Project Manager (Radix stack order = DOM order).
  */
 export function ShareLinkGate() {
-  const { openProject, refetchOnlineProjects, localSaveError } = useProject();
+  const { openProject, refetchOnlineProjects, localSaveError, onlineConflict } = useProject();
   const auth = useSupabaseAuth();
   const dialog = useDialog();
   const [token, setToken] = useState<string | null>(() => parseShareTokenFromHash(window.location.hash));
@@ -125,9 +125,11 @@ export function ShareLinkGate() {
       >
         <div className="font-semibold text-[color:var(--ui-text-strong)]">Shared project not opened yet</div>
         <p className="mt-1 leading-relaxed text-[color:var(--ui-text-muted)]">
-          {localSaveError
-            ? 'Your current project has unsaved changes in this browser. Save or export them, then retry opening the shared project.'
-            : 'The shared project could not be opened — the target may be stale or missing. Your invite token is still active.'}
+          {onlineConflict
+            ? 'Your open project has a shared-save conflict holding local-only changes. Export or load the latest copy first, then retry opening the shared project.'
+            : localSaveError
+              ? 'Your current project has unsaved changes in this browser. Save or export them, then retry opening the shared project.'
+              : 'The shared project could not be opened — the target may be stale or missing. Your invite token is still active.'}
         </p>
         <div className="mt-2 flex justify-end">
           <Button variant="primary" size="minimal" onClick={() => { void retryOpen(); }} disabled={redeeming}>
