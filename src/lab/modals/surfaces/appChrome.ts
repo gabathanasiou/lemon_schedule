@@ -4,11 +4,11 @@ import type { ModalSurfaceMeta } from '../types';
 export const meta = [
   {
     id: 'help',
-    title: 'Keyboard shortcuts',
+    title: 'Help & Shortcuts',
     group: 'App & Account',
-    note: 'The Help modal: stripboard shortcuts and controls.',
+    note: 'Schedule Help & Shortcuts: stripboard shortcuts and controls (shared shell with Budget and Calendar help).',
     kind: 'modal',
-    sources: ['src/components/HelpModal.tsx'],
+    sources: ['src/components/HelpModal.tsx', 'src/components/help/HelpShell.tsx'],
     projectless: true,
   },
   {

@@ -486,8 +486,8 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
     const orderBefore = initial.map(r => r.id);
 
     // Open Help modal: Tab stays in the modal, selection and order untouched.
-    await page.getByRole('button', { name: 'Keyboard Shortcuts & Help' }).click();
-    await expect(page.getByText('Stripboard Controls', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Help & Shortcuts' }).click();
+    await expect(page.getByText('Help & Shortcuts', { exact: true })).toBeVisible();
     const dialog = page.locator('[role="dialog"]').last();
     const closeBtn = dialog.getByRole('button', { name: 'Close' }).first();
     await closeBtn.focus();
@@ -499,10 +499,10 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
     expect((await stripRaw()).map(r => r.id)).toEqual(orderBefore);
     await expect.poll(selectedStrip).toEqual([sceneRow.id]);
     await page.keyboard.press('Escape');
-    await expect(page.getByText('Stripboard Controls', { exact: true })).toBeHidden();
+    await expect(page.getByText('Help & Shortcuts', { exact: true })).toBeHidden();
 
     // A focused toolbar button blocks row shortcuts and keeps normal Tab focus movement.
-    const helpBtn = page.getByRole('button', { name: 'Keyboard Shortcuts & Help' });
+    const helpBtn = page.getByRole('button', { name: 'Help & Shortcuts' });
     await helpBtn.focus();
     await page.keyboard.press('Alt+ArrowDown');
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

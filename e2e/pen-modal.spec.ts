@@ -31,7 +31,7 @@ test.describe('Apple Pencil in modals', () => {
   test('shared Modal (Help): item tap stays open, close tap works', async ({ page }) => {
     await openApp(page);
     await page.getByRole('button', { name: 'Schedule' }).click();
-        await page.getByTitle('Keyboard Shortcuts & Help').click();
+        await page.getByTitle('Help & Shortcuts').click();
     await page.waitForTimeout(400);
 
     const table = page.locator('[role="dialog"] table').first();

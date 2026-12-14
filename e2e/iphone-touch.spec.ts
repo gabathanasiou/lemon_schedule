@@ -373,9 +373,9 @@ test.describe('Schedule tab with REAL motion', () => {
     // The help button (a kit Button) renders its icon and opens on the tap alone.
     await expect(help.locator('svg')).toHaveCount(1);
     await noClickTap(help);
-    await expect(page.getByText('Stripboard Controls')).toBeVisible();
+    await expect(page.getByText('Help & Shortcuts')).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByText('Stripboard Controls')).toBeHidden();
+    await expect(page.getByText('Help & Shortcuts')).toBeHidden();
   });
 
   /* Roadmap 338 — rapid trigger taps. An open landing inside a close morph

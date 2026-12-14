@@ -1,6 +1,6 @@
 import React from 'react';
 import ToolbarDivider from '../ToolbarDivider';
-import { Pencil, Printer, CircleHelp, Clock, Eye, FileText, Trash2, StickyNote, CalendarPlus, ChevronDown, Check, LayoutTemplate, Monitor, Table, Flag, Sunset, Loader2 } from 'lucide-react';
+import { Pencil, Printer, Clock, Eye, FileText, Trash2, StickyNote, CalendarPlus, ChevronDown, Check, LayoutTemplate, Monitor, Table, Flag, Sunset, Loader2 } from 'lucide-react';
 import { useProject } from '../../store';
 import { useDialog } from '../Dialog';
 import { RibbonDesign } from '../../types';
@@ -18,6 +18,7 @@ import type { ProjectAccent } from '../../lib/projectTheme';
 import { BoneyardToggle } from '../BoneyardToggle';
 import { revealMenuTrigger } from '../revealMenuTrigger';
 import { IS_COARSE } from '../../lib/device';
+import { HelpButton } from '../help/HelpShell';
 
 interface SelectionSummary {
   count: number;
@@ -337,17 +338,7 @@ export default function ScheduleToolbar(props: ScheduleToolbarProps) {
           Print
         </Button>
       )}
-      <Button
-        variant="subtle"
-        iconOnly
-        onClick={onShowHelp}
-        data-presence-anchor="toolbar:schedule:help"
-        className="rounded-full!"
-        title="Keyboard Shortcuts & Help"
-        aria-label="Keyboard Shortcuts & Help"
-      >
-        <CircleHelp className="w-4 h-4" />
-      </Button>
+      <HelpButton onClick={onShowHelp} anchor="toolbar:schedule:help" />
       <ToolbarDivider />
       {versionPicker}
     </>
