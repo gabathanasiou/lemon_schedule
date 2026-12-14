@@ -234,20 +234,37 @@ test.describe('Element Manager commit-on-blur', () => {
 
   test('sorting is a view-only op — no undo entry, order kept', async ({ page }) => {
     await openElementManagerCategory(page, 'Vehicles');
+    // Give the controlled vehicles explicit Board IDs whose numeric order is
+    // the reverse of their names, through LOAD so history stays empty.
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const boardIds: Record<string, string> = { ship: '1', 'FISHING BOAT': '2', 'fishing boat': '3', CAR: '4', car: '5', boat: '6' };
+      const vehicles = (p.breakdownElements?.vehicles || []).map((e: any) => ({ ...e, boardId: boardIds[e.name] || e.boardId }));
+      b.dispatch({ type: 'LOAD', payload: { ...p, breakdownElements: { ...p.breakdownElements, vehicles } } });
+    });
 
-    const namesBefore = await page.locator('tbody textarea[data-manager-name]').evaluateAll(inputs => inputs.map(i => (i as HTMLTextAreaElement).value));
+    const namesByName = await page.locator('tbody textarea[data-manager-name]').evaluateAll(inputs => inputs.map(i => (i as HTMLTextAreaElement).value));
+    // Roadmap 404: non-cast categories default to By Name and actually apply it
+    // (the controlled Vehicles fixture is stored FISHING BOAT first, boat is alphabetically first).
+    expect(namesByName[0]).toBe('boat');
     const undoBtn = page.getByRole('button', { name: 'Undo (Cmd+Z)' });
-    const firstValue = await page.locator('tbody textarea[data-manager-name]').first().inputValue();
+    await expect(undoBtn).toBeDisabled();
+
+    await page.getByRole('button', { name: 'Sort', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'By Board ID' }).click();
+    const first = page.locator('tbody textarea[data-manager-name]').first();
+    await expect(first).toHaveValue('ship', { timeout: 5000 });
+    const namesById = await page.locator('tbody textarea[data-manager-name]').evaluateAll(inputs => inputs.map(i => (i as HTMLTextAreaElement).value));
+    expect(namesById).not.toEqual(namesByName);
 
     await page.getByRole('button', { name: 'Sort', exact: true }).click();
     await page.getByRole('menuitem', { name: 'By Name' }).click();
-    await expect(page.locator('tbody textarea[data-manager-name]').first()).not.toHaveValue(firstValue, { timeout: 5000 });
-    const namesSorted = await page.locator('tbody textarea[data-manager-name]').evaluateAll(inputs => inputs.map(i => (i as HTMLTextAreaElement).value));
-    expect(namesSorted).not.toEqual(namesBefore);
+    await expect(page.locator('tbody textarea[data-manager-name]').first()).toHaveValue('boat', { timeout: 5000 });
+    expect(await page.locator('tbody textarea[data-manager-name]').evaluateAll(inputs => inputs.map(i => (i as HTMLTextAreaElement).value))).toEqual(namesByName);
 
     // the seed LOAD cleared history and sorting dispatches nothing → no undo
     await expect(undoBtn).toBeDisabled();
-    await expect(page.locator('tbody textarea[data-manager-name]').first()).not.toHaveValue(firstValue);
   });
 
   test('Board IDs: Auto-ID numbers the category; renumbering never touches scenes', async ({ page }) => {
