@@ -11,6 +11,11 @@ skill, §Queries.
   pointers; full narratives in git history).
 - **New asks** go through the triage/dedupe gate (AGENTS.md, §Roadmap Work)
   before becoming an item here.
+- **December audit references** (382–393): [product and engineering](../audits/2026-12-12-product-and-engineering-review.md),
+  [printing and tests](../audits/2026-12-12-design-print-performance-tests.md),
+  [UI kit](../audits/2026-12-12-ui-kit-and-design-guidance.md).
+  For kit fixes (388–390), release the shared primitive in `../ui-kit` and
+  verify the updated dependency in Lemon.
 
 ---
 
@@ -872,6 +877,9 @@ has ever been run.
   replant" recipe; the dumps are the drill's fallback target while Pro is off.
 - **Verify:** drill notes in the runbook + an annual re-test reminder; a dump
   archive exists off-site and one row-level replant from it has been rehearsed.
+- **December audit:** agree on acceptable data loss and recovery time. Record
+  elapsed time, scene order, membership and the latest acknowledged edit in the
+  restored copy. Document which copy wins if room history differs from the backup.
 
 ## 280. Transactional email — SMTP + SPF/DKIM/DMARC (`[ ]`)
 
@@ -911,6 +919,8 @@ alone; the only "alert" is a red GitHub Action.
   destination addresses** free on every plan with no quota — verify the
   operator's own address and email alerts there (never end users; that's 280).
 - **Verify:** inject a test error + simulate an outage → both alert.
+  Simulate a failed project save too; record when the operator received the
+  alert and confirm it contains no project contents.
 - **Relations:** alert delivery reuses **280**'s sending domain + credentials;
   independent of the error-tracker choice.
 
@@ -973,6 +983,11 @@ or public launch nears.
 - **Hygiene — Glide pin DONE 2026-10-26:** `@glideapps/glide-data-grid`
   pinned exact (`6.0.4-alpha24`, was `^`), so the grid runtime only moves on an
   explicit bump; revisit when a stable 6.x ships.
+- **December audit:** revisit the five retirement candidates and dependency
+  findings in `audits/2026-12-12-product-and-engineering-review.md` §§4–5.
+  Check dynamic imports, scripts and public exports before removal. Correct
+  README toolchain/backend guidance and replace stale test/action counts with
+  discovery commands or registry pointers.
 - **Verify:** behaviour-neutral; `npm run lint` + full suite unchanged.
 
 ## 291. Enterprise-readiness gate (`[ ]`, P3 — triggered by an enterprise deal)
@@ -1336,6 +1351,12 @@ migrated. **Remaining:** batch (d) modal/manager property panels.
    panels. Each batch: file list + manual checklist; report primitive gaps to the main agent, never
    fork a row.
 
+**Inspector follow-up:** recheck `audits/2026-12-13-report-inspector.md` §5
+against the unified inspector in `767759a0` before changing anything. Check
+756/757 px placement, active-cell visibility, focus and read-only actions in
+both modes. A pending text edit must commit once across a switch and undo in
+one step, including in Day Manager. Track only remaining failures.
+
 **Verify:** lab pass at every width/theme/scale; `npm run lint` + unit; each batch is a rule-7 manual
 pass (wrapping, padding, read-only, touch) and the 371/372 outline/preset flows still work; no
 one-off row styles remain in the migrated files.
@@ -1360,6 +1381,11 @@ project; render the real component with a `preview` path (never a parallel mock)
 audit's component families: `TextStylesModal` toolbar, print/DOOD preview scene colours,
 `SharingModal` danger-ghost contrast, and the audit's remaining false-positive settling.
 
+**December audit:** in `src/lab/modals/audit.ts` use large-text thresholds of
+24 CSS px regular / 18⅔ bold. Distinguish whole-dialog zoom from actual text
+enlargement. Give the report print fixture a safe export callback so both
+production actions appear. Check threshold boundaries and actual text reflow.
+
 **Verify:** scenario switches render without network or project writes; light audit has no
 low-contrast form controls; `npm run lint` + unit; manual light pass on every scenario.
 
@@ -1378,6 +1404,12 @@ segmented controls, form fields, footer/close reachability above the dock,
 Re-open/Replay, and that a surface never traps or clips the dialog. Use
 `audit_lab_surfaces` first to focus on known contrast/control issues; use the
 capability search (`dropdown`, `tabs`, …) to sweep by control type.
+
+**Starting checklist:** `audits/2026-12-12-evidence/modal-review.md` is an
+inventory, not sign-off. Check what survives dismissal: Close for live edits,
+Cancel / Apply for drafts, Review… before a second decision, and the actual
+destructive action and affected count on confirmation. Check nested focus
+return with 389.
 
 **Output:** an ordered checklist grouped by studio section, with a note per
 surface; findings either fixed in a family batch or filed as a follow-up item.
@@ -1416,5 +1448,191 @@ Name-typed cast is already 228 — referenced, not duplicated.
 
 **Verify:** `e2e/report-collections.spec.ts` + a print-dialog case with a scoped repeat and a sibling table; manual.
 
-**Relations:** `relates to` 377 (table pagination), 195/196.
+**December audit:** hide controls for empty repeats, label the section each
+selection affects and explain unaffected tables. Verify with an empty set
+repeat beside a populated scenes table. Independent repeat selections (384)
+must work regardless of the table decision.
+
+**Relations:** `relates to` 377 (table pagination), 195/196, 384.
+
+---
+
+## 382. Local saves — preserve committed edits on reload, switch and failed close (`[ ]`, P0)
+
+**Evidence:** product §1 reproduced a lost scene description on immediate reload;
+the same edit survived after waiting. Failed-close data loss is a separate risk.
+
+**Approach:** in `src/store/provider.tsx` track pending local revisions and share
+one write result across autosave, visibility loss, page hide, close and switch.
+On explicit save failure retain the open project, explain the failure and offer
+export of the in-memory copy via `AppHeader.tsx`. Never persist cloud projects locally.
+
+**Verify:** commit through a real field and the bridge; reload immediately or
+switch away and back without sleeps. Force quota and other write failures;
+confirm the edited scene remains recoverable in an exported copy.
+
+**Relations:** `relates to` 268 (Close Project), 286, 383.
+
+## 383. Shared saves — prevent stale edits overwriting a newer project (`[ ]`, P0)
+
+**Evidence:** product §1 found a code-path risk, not a confirmed incident.
+Without a realtime room, a revision mismatch retries the old project against
+the latest revision.
+
+**Approach:** in `src/lib/supabase/onlineProjects.ts` and `src/store/provider.tsx`
+stop automatic overwrite on conflict. Preserve both copies for review or a
+verified merge. Keep room-owned saves on their existing path.
+
+**Verify:** with rooms disabled, two clients open the same revision. A changes
+the call time; B saves a note from the older copy. A's time must survive and
+B's note must remain recoverable, including after retry. Check room saves separately.
+
+**Relations:** `relates to` 279, 286, 382.
+
+## 384. Reports — keep each section's day selection independent (`[ ]`, P0)
+
+**Evidence:** printing §2 reproduced FIRST 1 / SECOND 1 after choosing days 1 and 2.
+
+**Approach:** retain repeat block identity from `ReportPrintDialog.tsx` through
+scope resolution in `src/lib/reportData.ts` and pagination. Do not match two
+independent selections solely by collection/category.
+
+**Verify:** extend report filter coverage with two identically labelled day
+repeats. Assert FIRST 1 / SECOND 2 in native print and downloaded PDF text;
+reverse the choices and test an empty optional section.
+
+**Relations:** `relates to` 379 (separate table decision), 385, 386.
+
+## 385. Reports — prevent lost PDF requests, empty output and stuck progress (`[ ]`, P0)
+
+**Evidence:** printing §2 reproduced a dropped second export, permanent
+“Building PDF…” after engine failure and a native print request with zero pages.
+
+**Approach:** allow one job from preparation through handoff in `src/App.tsx`
+and `src/lib/pdf/exportReport.ts`. Show its design and scope; block duplicate
+submissions. Reject zero resolved pages before either handoff, keeping filters
+editable. Announce actionable failures with retry, native print and dismissal.
+Release the job on every exit; ignore late results.
+
+**Verify:** delay the first export, change scope/design and attempt another.
+Check real download contents, blocked engine, timeout, late completion, empty
+output, cancellation and successful retry. Repeat cold Share/cancel/retry on iPad.
+
+**Relations:** `relates to` 384, 386, 393.
+
+## 386. Reports — honour Cancel and reconcile preview, print and PDF (`[ ]`, P1)
+
+**Evidence:** printing §2 found a cancelled portrait override changed a later
+seven-page landscape preview into a six-page portrait PDF. Both output paths
+also truncated a long call-sheet description.
+
+**Approach:** keep temporary orientation in `ReportPrintDialog.tsx` until
+handoff. Show effective paper settings and distinguish sampled ribbons from
+final output in `ReportPreview.tsx`. Use shared output geometry; wrap or flag
+clipped instructions before distribution.
+
+**Verify:** cancel an orientation change, switch designs and compare paper,
+page count, selected day and first/last scenes across final preview, native
+print and PDF. Include a long note and more than four ribbons.
+
+**Relations:** `relates to` 160, 384, 385.
+
+## 387. Schedule — keep call times and scene numbers readable on phones (`[ ]`, P1)
+
+**Evidence:** product §1 saw “0… CALL”, missing scene numbers and obscured
+notes at 390 × 844 in touch emulation.
+
+**Approach:** reserve space for time and scene number before optional labels
+in `ribbon/SortableRowDaybreak.tsx` and `SortableRibbon.tsx`; keep notes
+reachable around floating controls.
+
+**Verify manually:** at 320/390/430 CSS px and on iPhone, check full call times,
+a three-digit scene with suffix, larger text and access to the last note.
+
+**Relations:** `relates to` 391.
+
+## 388. UI kit — let keyboard users leave a collapsed picker (`[ ]`, P1)
+
+**Evidence:** kit §1 reproduced focus trapped in a hidden input after Escape
+in Chromium and WebKit.
+
+**Approach:** exclude inactive `MorphFieldShell.tsx` faces from focus, return
+Escape to the visible trigger and let `PickerField.tsx` use native Tab traversal
+unless the host owns navigation. Preserve synchronous iOS keyboard activation.
+
+**Verify:** Tab and Shift+Tab reach neighbours after Escape in both engines.
+Check standalone, Day Manager and Glide hosts; one commit on exit, none on cancel.
+
+**Relations:** `relates to` 322, 389.
+
+## 389. UI kit — make modal Close reachable and restore focus (`[ ]`, P1)
+
+**Evidence:** kit §2 measured an unnamed 14–15 px close target. Escape returned
+focus to the document body in both the kit and Lemon's report print dialog.
+
+**Approach:** name both `Modal.tsx` close variants, enlarge the actual touch
+target toward 40–44 CSS px clear of Reset, and restore the opener or a logical
+fallback if removed.
+
+**Verify:** dismiss a nested picker, then the parent; check focus after each
+step in kit and Lemon. Check keyboard, screen reader and touch hit areas.
+
+**Relations:** `relates to` 376, 388.
+
+## 390. UI kit — announce selected radio options and calendar dates (`[ ]`, P1)
+
+**Evidence:** kit §3 found visually selected values without an announced state.
+
+**Approach:** give `RadioList.tsx` labelled radio-group semantics and arrow
+navigation. Give `DatePicker.tsx` full localized dates, selection state and
+keyboard movement; distinguish today from the selected date.
+
+**Verify:** using keyboard and screen reader in the kit and Lemon, identify
+the current option, change it and tell which of two selected dates was removed.
+
+**Relations:** `relates to` 391.
+
+## 391. Schedule and Calendar — make scene editing keyboard and screen-reader accessible (`[ ]`, P1)
+
+**Evidence:** product §3 flagged repeated unnamed fields, nested interactive
+controls, low contrast and small targets. Counts describe instances, not unique bugs.
+
+**Approach:** separate drag semantics from editable controls in `SortableRibbon.tsx`,
+name fields by scene and column, align the violations name with its visible count,
+and check `CalendarTab.tsx`, `SceneCard.tsx` and `DurationKeypad.tsx` for contrast
+and usable target spacing.
+
+**Verify:** repeat the audit scan on equivalent data. Without dragging, find a
+scene, edit duration and move it to another day. Confirm announcements and
+focus at each step; check call-time lookup at 200% zoom.
+
+**Relations:** `relates to` 387–390.
+
+## 392. Realtime rooms — restore the worker TypeScript check (`[ ]`, P1)
+
+**Evidence:** product §2; six errors reproduced Dec 14. A type-only dependency
+pulls browser-specific `src/lib/places.ts` into the worker check via `locations.ts`.
+
+**Approach:** move `PickedLocation` to a runtime-neutral module shared by both
+targets. Keep the worker independent of browser/Vite declarations.
+
+**Verify:** `npx tsc -p workers/rooms/tsconfig.json --noEmit` and `npm run lint`
+both pass without suppressions. Check the worker dependency trace.
+
+**Relations:** `relates to` 393.
+
+## 393. Smart tests — cover PDF, budget, room changes and prior failures (`[ ]`, P2)
+
+**Evidence:** printing §4 found missing PDF rules, shadowed budget rules,
+ignored worker paths and prior Playwright IDs treated as file paths.
+
+**Approach:** fix selection order and path coverage in `scripts/smart-test.mjs`.
+Route room changes to explicit worker checks and probes. Resolve prior failures
+before the no-change exit using Playwright's supported mechanism or ID mapping.
+
+**Verify:** exercise PDF-only, report-data, report-fields, report-budget and
+room-only diffs. Confirm output tests include a real download and budget cases
+are selected. Fail a disposable case and prove it reruns with no changed files.
+
+**Relations:** `depends on` 392 for a passing worker check; `relates to` 385.
 
