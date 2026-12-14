@@ -1484,7 +1484,7 @@ function AppContent() {
       )}
       {poppedOutTabs.has('budget') && popoutWindowsRef.current.get('budget') && (
         <PopoutFrame title={`${project.title || 'Untitled'} - Budget`} win={popoutWindowsRef.current.get('budget')!} onClose={() => closePopout('budget')} tabName="Budget" projectTitle={project.title} onProjectTitleChange={v => renameProject(currentProjectId!, v, projectList.find(p => p.id === currentProjectId)?.driveFileId)} bg="bg-[var(--ui-panel-bg)]">
-          <BudgetTab subTab={budgetSubTab} onSubTabChange={setBudgetSubTab} onPrintDesign={(design) => setCustomReportPrint({ design })} />
+          <BudgetTab subTab={budgetSubTab} onSubTabChange={goBudgetSubTab} onPrintDesign={(design) => setCustomReportPrint({ design })} />
         </PopoutFrame>
       )}
       {poppedOutTabs.has('reports') && popoutWindowsRef.current.get('reports') && (
