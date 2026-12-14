@@ -355,6 +355,18 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
     await openSeededProject(page);
     await page.getByRole('button', { name: 'Schedule' }).click();
     await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+    await page.evaluate(() => {
+      const w = window as any;
+      w.__dbAnnouncements = [];
+      const record = () => {
+        const msg = document.querySelector('[data-a11y-live]')?.textContent?.trim();
+        if (msg && w.__dbAnnouncements[w.__dbAnnouncements.length - 1] !== msg) w.__dbAnnouncements.push(msg);
+      };
+      new MutationObserver(record).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    const announced = (needle: string) => expect.poll(async () =>
+      ((await page.evaluate(() => (window as any).__dbAnnouncements || [])) as string[]).some(m => m.includes(needle)),
+    ).toBe(true);
 
     const selectedStrip = () => page.evaluate(() =>
       Array.from(document.querySelectorAll('[data-testid="stripboard-day"] [data-row-id]'))
@@ -377,7 +389,6 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
         past: b.pastCount(),
       };
     });
-    const liveText = () => page.evaluate(() => document.querySelector('[data-a11y-live]')?.textContent || '');
     const stripCard = (id: string) => page.locator(`[data-testid="stripboard-day"] [data-row-id="${id}"]`).first();
 
     const initial = await readRaw();
@@ -421,7 +432,7 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
     expect((moved.daybreakMeta as any)?.note).toBe('DB META');
     expect(afterDown.past).toBe(before.past + 1);
     await expect.poll(selectedStrip).toEqual([daybreakId]);
-    await expect.poll(liveText).toContain('down within');
+    await announced('down within');
 
     // One undo entry restores the boundary position.
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
@@ -436,7 +447,7 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
 
     // Horizontal Alt+Left never moves a daybreak to the boneyard.
     await page.keyboard.press('Alt+ArrowLeft');
-    await expect.poll(liveText).toContain('cannot move to Boneyard');
+    await announced('cannot move to Boneyard');
     const afterLeft = await readRaw();
     expect(afterLeft.strip.find(r => r.id === daybreakId)!.containerId).toBe(1);
 
@@ -445,7 +456,7 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
     await expect.poll(selectedStrip).toEqual([pinned.id]);
     const beforePinned = (await readRaw()).strip.map(r => r.id);
     await page.keyboard.press('Alt+ArrowDown');
-    await expect.poll(liveText).toContain('pinned day break cannot be moved');
+    await announced('pinned day break cannot be moved');
     expect((await readRaw()).strip.map(r => r.id)).toEqual(beforePinned);
   });
 });
