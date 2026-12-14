@@ -8,7 +8,7 @@ import { textCell } from '../../lib/glideCells';
 import { EXPENSE_METHOD_LABELS, EXPENSE_METHODS, EXPENSE_STATUS_LABELS, EXPENSE_STATUSES } from '../../lib/budget/model';
 import { expenseStatusTone } from '../../lib/budget/statusTones';
 import { formatMoney, isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
-import { expenseAccountLabel } from '../../lib/budget/costReport';
+import { expenseAllocationSummary } from '../../lib/budget/expenseLedger';
 import {
   isExpenseAccountBatchFailure, planExpenseAccountBatch,
   type ExpenseAccountBatchSuccess,
@@ -27,6 +27,10 @@ interface ExpenseRow extends Record<string, string> {
   date: string;
   description: string;
   account: string;
+  accountDisplay: string;
+  allocationBadge: string;
+  allocationDetail: string;
+  allocationWarning: string;
   vendor: string;
   method: string;
   status: string;
@@ -38,7 +42,7 @@ interface ExpenseRow extends Record<string, string> {
 const COLUMNS: InlineGlideColumn[] = [
   { key: 'date', label: 'Date', width: 82 },
   { key: 'description', label: 'Description', width: 230 },
-  { key: 'account', label: 'Account', width: 168 },
+  { key: 'account', label: 'Account / line', width: 190 },
   { key: 'vendor', label: 'Vendor', width: 118 },
   { key: 'method', label: 'Method', width: 82, align: 'center' },
   { key: 'status', label: 'Status', width: 82, align: 'center' },
@@ -59,7 +63,7 @@ const NO_PO = 'No PO';
 export function ExpensesGrid({
   project, expenses, readOnly, onOpenExpense, onDeleteExpense, onDuplicateExpense, onCommit,
   presenceScope = 'budget:expenses', emptyLabel = 'No expenses yet — add one or import a CSV.', fill = true,
-  hideDate = false,
+  hideDate = false, emptyContent,
 }: {
   project: Project;
   expenses: Expense[];
@@ -71,6 +75,9 @@ export function ExpensesGrid({
   /** Presence identity — a day-scoped ledger must not share the Budget pool. */
   presenceScope?: string;
   emptyLabel?: string;
+  /** Budget ledger's actionable empty/filtered state (roadmap 409). The Day
+   *  Manager card keeps the compact `emptyLabel` row. */
+  emptyContent?: React.ReactNode;
   /** Item 359 — the Day Manager card already names the date; drop the column. */
   hideDate?: boolean;
   /** `true` (Budget ledger) fills its flex column; `false` (Day card) sits at
@@ -91,17 +98,24 @@ export function ExpensesGrid({
 
   const rows = React.useMemo<ExpenseRow[]>(() => expenses.map(expense => {
     const po = expense.poId ? purchaseOrders.find(p => p.id === expense.poId) : undefined;
+    const allocation = expenseAllocationSummary(project, expense);
     return {
       key: expense.id,
       date: expense.date,
       description: expense.description,
-      account: expenseAccountLabel(project, expense),
+      // Raw account label is the cell's edit/copy value; the display label
+      // adds the explicit allocation distinction (roadmap 409).
+      account: allocation.accountLabel,
+      accountDisplay: allocation.ledgerLabel,
+      allocationBadge: allocation.badge,
+      allocationDetail: allocation.detail,
+      allocationWarning: allocation.warning || '',
       vendor: expense.vendor || '',
       method: EXPENSE_METHOD_LABELS[expense.method] || expense.method,
       status: EXPENSE_STATUS_LABELS[expense.status] || expense.status,
       statusKey: expense.status,
       amount: (expense.amountCents / 100).toFixed(2),
-      po: po?.number || '',
+      po: po?.number || NO_PO,
       currencySymbol: settings?.currencySymbol || '$',
     };
   }), [expenses, purchaseOrders, project, settings]);
@@ -293,20 +307,31 @@ export function ExpensesGrid({
           align: 'right',
           displayData: row.amount ? formatMoney(Math.round(Number(row.amount) * 100), settings) : '',
         });
+      case 'account':
+        return textCell(row.account, {
+          readonly: !editable,
+          align: 'left',
+          displayData: row.accountDisplay,
+        });
       case 'date':
       case 'description':
       case 'vendor':
         return textCell(row[col.key], { readonly: !editable, align: 'left' });
       case 'method':
       case 'status':
-      case 'po':
-      case 'account':
         return textCell(row[col.key], {
           readonly: !editable,
-          align: col.key === 'account' ? 'left' : 'center',
+          align: 'center',
           // Status colour is the ONE shared tone map (roadmap 345); the label
           // always stays painted so colour is never the only signal.
           themeOverride: col.key === 'status' ? expenseStatusTone(row.statusKey as any) : undefined,
+        });
+      case 'po':
+        return textCell(row.po, {
+          readonly: !editable,
+          align: 'center',
+          // "No PO" is the visible label, not just an empty cell.
+          themeOverride: row.po === NO_PO ? { textDark: '#71717a', textMedium: '#71717a', textLight: '#71717a' } : undefined,
         });
       default:
         return textCell(row[col.key] ?? '', { readonly: true });
@@ -317,23 +342,44 @@ export function ExpensesGrid({
     <>
       <BudgetErrorBanner message={commitError} onDismiss={() => setCommitError(null)} />
       <div className={fill ? 'flex-1 min-h-0 overflow-hidden' : ''} data-expenses-grid>
-        <InlineGlideTable
-          columns={hideDate ? COLUMNS.filter(c => c.key !== 'date') : COLUMNS}
-          rows={rows}
-          getCellContent={getCellContent}
-          onCommit={commit}
-          editableKeys={EDITABLE}
-          readOnly={readOnly}
-          rowActions={rowActions}
-          rowInfo={rowInfo}
-          rowMenuItems={rowMenuItems}
-          editors={editors}
-          emptyLabel={emptyLabel}
-          baseRowHeight={26}
-          baseHeaderHeight={30}
-          presenceScope={presenceScope}
-          presenceRowKey={row => row.key}
-        />
+        {expenses.length === 0 && emptyContent ? (
+          emptyContent
+        ) : (
+          <InlineGlideTable
+            columns={hideDate ? COLUMNS.filter(c => c.key !== 'date') : COLUMNS}
+            rows={rows}
+            getCellContent={getCellContent}
+            onCommit={commit}
+            editableKeys={EDITABLE}
+            readOnly={readOnly}
+            rowActions={rowActions}
+            rowInfo={rowInfo}
+            rowMenuItems={rowMenuItems}
+            editors={editors}
+            rowTooltip={(_row, rowIndex) => {
+              const row = rows[rowIndex];
+              if (!row) return null;
+              return (
+                <div className="space-y-0.5 text-[11px]">
+                  <div>
+                    <span className="font-semibold">{row.allocationBadge}</span> — {row.allocationDetail}
+                  </div>
+                  {row.allocationWarning && (
+                    <div>
+                      {row.allocationWarning} The Cost Report posts it to {row.account}.
+                    </div>
+                  )}
+                  <div>Purchase order: <span className="font-semibold">{row.po}</span></div>
+                </div>
+              );
+            }}
+            emptyLabel={emptyLabel}
+            baseRowHeight={26}
+            baseHeaderHeight={30}
+            presenceScope={presenceScope}
+            presenceRowKey={row => row.key}
+          />
+        )}
       </div>
     </>
   );
