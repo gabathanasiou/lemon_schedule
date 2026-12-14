@@ -179,6 +179,7 @@ test.describe('Budget', () => {
         const account = b.getProject().budget.accounts.find((a: any) => a.number === '1100');
         return `${account.number} ${account.name}`.trim();
       });
+      await page.getByRole('tab', { name: 'Allocation' }).click();
       await page.locator('[data-presence-anchor="ui:text:Unallocated"]').click();
       await page.getByText(accountLabel, { exact: true }).click();
       await page.getByRole('button', { name: 'Done', exact: true }).click();
