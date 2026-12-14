@@ -156,6 +156,8 @@ const RULES = [
   // print
   { g: 'src/components/print/**', s: PRINT },
   { g: 'src/components/Print*.tsx', s: PRINT },
+  // client-side PDF export pipeline (serializer, worker, images, glyph guard, ribbon geometry)
+  { g: 'src/lib/pdf/**', s: PRINT },
   // ribbon designer + stripboard cell rendering
   { g: 'src/components/ribbon/**', s: RIBBON },
   { g: 'src/components/RibbonTab.tsx', s: RIBBON },
