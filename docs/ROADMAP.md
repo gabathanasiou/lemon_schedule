@@ -1939,3 +1939,39 @@ reachable around floating controls.
 a three-digit scene with suffix, larger text and access to the last note.
 
 **Relations:** `relates to` 391.
+
+---
+
+## 416. Glide cells — in-cell actions, keyboard-visible glyphs and cell hover default (`[ ]`, P1)
+
+**Request (user 2026-12-14):** the Budget sheet's dedicated (i) column wastes a
+column — move the info action into the item/description cell (hover-revealed
+like the picker chevron; clicking selects that cell/row and opens its modal).
+During keyboard navigation the disclosure chevron, info and trash glyphs must
+stay visible. Whole-row hover is too busy — default every Glide grid to cell
+hover.
+
+**Work:** change the shared default `hoverMode` to `cell` across kit
+`GlideSheet`, Lemon `InlineGlideTable`, `glideShell`, `BreakdownTabGlide` and
+the playground (`none`/`row` stay opt-in per grid). Add one reusable in-cell
+action lane (kit `src/glide`; extend the picker/control lane or the fork only
+where needed, updating `FORK-MANIFEST.json` + vendor README). Place the info
+action in the name/description cell, revealed on hover/focus/selection;
+clicking selects that row/cell and opens the row modal. Remove the dedicated
+info column from the Budget sheet (reuse the same lane for the Expenses ledger
+info action if it fits cleanly). Keep text editing, type-to-edit, copy/cut/
+paste/fill, fill guards and undo intact; the lane is never copied as data and
+is reachable/announced accessibly. Reproduce and fix action glyphs vanishing
+under keyboard selection/navigation (disclosure/info/trash), with visible
+focus for action cells but no persistent data rectangle or fill handle
+(roadmap 400 rules stay intact).
+
+**Verify:** Budget/Cost/Expenses/Glide Breakdown/Day grids at 1440/1024/768,
+light/dark, keyboard and touch; hover default cell vs explicit row/none;
+select Rate then collapse; info click selects line/cell and opens Line/Node
+modal; disclosure/info/trash stay visible while arrow-navigating and after
+collapse; text edit/paste/fill/undo still work. Unit tests for defaults and
+hit-testing; playground demo; manual matrix.
+
+**Relations:** `extends` 400; `relates to` 401, 406, 408, 409; preserves the
+separate DOM-grid experiment (327).
