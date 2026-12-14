@@ -139,12 +139,12 @@ for (const f of readdirSync(e2eDir).filter((x) => x.endsWith('.spec.ts')).sort()
   const excluded = titles.length > 0 && titles.every((t) => /@perf|@quarantine/.test(t));
   if (!excluded) orphanSpecs.push(`e2e/${f}`);
 }
-console.log('\nE2E specs: %d total, %d orphaned (not in smart-test RULES).', 
+console.log('\nE2E specs: %d total, %d orphaned (not in src/lib/smartTestSelection.ts RULES).', 
   readdirSync(e2eDir).filter((x) => x.endsWith('.spec.ts')).length, orphanSpecs.length);
 if (orphanSpecs.length) {
   errors.push(
-    `unmapped e2e spec(s) — unreachable from scripts/smart-test.mjs RULES, so test:smart never selects them:\n  ` +
-      `${orphanSpecs.join(', ')}\n  Fix: add the spec base name to a bucket in smart-test.mjs, or tag its tests @perf/@quarantine.`,
+    `unmapped e2e spec(s) — unreachable from the RULES map in src/lib/smartTestSelection.ts, so test:smart never selects them:\n  ` +
+      `${orphanSpecs.join(', ')}\n  Fix: add the spec base name to a bucket in src/lib/smartTestSelection.ts, or tag its tests @perf/@quarantine.`,
   );
 }
 

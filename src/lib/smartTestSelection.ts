@@ -1,5 +1,8 @@
 // Pure smart-test selection logic (roadmap 393) — shared by
-// scripts/smart-test.mjs (CLI via Node TS type stripping) and Vitest unit tests.
+// scripts/smart-test.mjs and Vitest unit tests.
+// The CLI imports this typed module: run it through tsx (`tsx scripts/smart-test.mjs`,
+// the package.json test:smart script) or Node with native TS type stripping
+// (>=22.18 / >=23.6); documents/README Node 20 floors need the tsx path.
 // No DOM / no app imports: rule matching, relevance classification, separate
 // room/worker check resolution and prior-failure ID mapping live here so the
 // selector can be table-tested deterministically.
@@ -150,6 +153,10 @@ const RULES: Rule[] = [
   { g: 'playwright.iphone.config.ts', s: TOUCH },
   { g: 'package*.json', s: 'ALL' },
   { g: 'vite.config.*', s: 'ALL' },
+  // rooms config (roadmap 393): explicit room check — MUST precede the generic
+  // playwright*.config.ts ALL rule, or a rooms-config edit silently runs the
+  // default suite and skips the rooms probes.
+  { g: 'playwright.rooms.config.ts', s: [], c: ['room-probes'] },
   { g: 'playwright*.config.ts', s: 'ALL' },
   { g: 'tsconfig*.json', s: 'ALL' },
   { g: 'index.html', s: 'ALL' },
@@ -501,7 +508,14 @@ export interface SelectionResult {
   specs: string[];
   checks: CheckId[];
   unmatched: string[];
+  warnings: string[];
   prior: ResolvedPriorFailures;
+}
+
+export function lastRunStatusOf(lastRun: unknown): string | null {
+  if (!lastRun || typeof lastRun !== 'object') return null;
+  const status = (lastRun as { status?: unknown }).status;
+  return typeof status === 'string' ? status : null;
 }
 
 /* Small selector-expectations table (kept in sync with
@@ -514,18 +528,31 @@ export interface SelectionResult {
    workers/rooms/src/room.ts              -> checks: worker-types, room-probes (+canaries)
    e2e-rooms/room-probes.spec.ts          -> check: room-probes (+canaries)
    supabase/functions/room-token/index.ts -> check: room-probes (+canaries)
+   playwright.rooms.config.ts             -> check: room-probes (+canaries), NOT ALL
    src/store/reducer.ts                   -> ALL (full suite)
+   forceFull / --full                     -> full suite + union of changed/prior checks
    unmapped src/lib/foo.ts                -> canaries only + unmatched warning
    no changes + no prior failures         -> nothing
-   no changes + prior test IDs            -> --last-failed (mapped files listed) */
+   no changes + prior test IDs            -> --last-failed (mapped files listed)
+   last-run failed + empty failedTests    -> warning (never silent success) */
 export function selectTests(input: SelectionInput): SelectionResult {
   const changed = [...input.changed].sort();
   const prior = resolvePriorFailures(input.lastRun, input.specFiles);
+  const warnings: string[] = [];
+  if (lastRunStatusOf(input.lastRun) === 'failed' && prior.rawCount === 0) {
+    warnings.push('last-run status is "failed" but failedTests is empty — no prior failure entries to rerun.');
+  }
   const empty: SelectionResult = {
-    mode: 'nothing', full: false, changed, specs: [], checks: [], unmatched: [], prior,
+    mode: 'nothing', full: false, changed, specs: [], checks: [], unmatched: [], warnings, prior,
   };
   if (input.forceFull) {
-    return { ...empty, mode: 'full', full: true, checks: roomChecksFor(prior) };
+    const checks = new Set<CheckId>(roomChecksFor(prior));
+    for (const file of changed) {
+      if (/^e2e\/.+\.spec\.ts$/.test(file)) continue;
+      const rule = firstMatch(file);
+      for (const check of rule?.c ?? []) checks.add(check);
+    }
+    return { ...empty, mode: 'full', full: true, checks: orderedChecks(checks) };
   }
 
   if (changed.length === 0) {
@@ -576,13 +603,13 @@ export function selectTests(input: SelectionInput): SelectionResult {
   for (const file of prior.defaultFiles) wanted.add(file);
   if (full) {
     return {
-      mode: 'full', full: true, changed, specs: [], unmatched,
+      mode: 'full', full: true, changed, specs: [], unmatched, warnings,
       checks: orderedChecks(checks), prior,
     };
   }
   return {
     mode: 'specs', full: false, changed,
-    specs: [...wanted].sort(), unmatched,
+    specs: [...wanted].sort(), unmatched, warnings,
     checks: orderedChecks(checks), prior,
   };
 }

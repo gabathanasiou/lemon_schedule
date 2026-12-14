@@ -24,6 +24,11 @@
 //     Playwright file-id hash (legacy file paths are also accepted). With no
 //     changed files they are retried with Playwright's `--last-failed`.
 //
+// Runtime: this CLI imports the typed module src/lib/smartTestSelection.ts, so
+// the package script runs it through tsx (`tsx scripts/smart-test.mjs`). Direct
+// `node scripts/smart-test.mjs` needs Node with native TS type stripping
+// (>=22.18 / >=23.6); Node 20/22.12 floors need the tsx script path.
+//
 // The pure selection logic (rules, relevance, checks, prior-failure mapping) lives
 // in src/lib/smartTestSelection.ts and is unit-tested by
 // src/lib/__tests__/smartTestSelection.test.ts. Never second-guess the ALL entries;
@@ -50,16 +55,20 @@ function changedFiles() {
   return [...files].filter(isRelevantFile).sort();
 }
 
-// Known spec files (e2e/ + e2e-rooms/) for Playwright test-ID -> file mapping.
+// Known spec files (e2e/ + e2e-rooms/, recursively) for Playwright test-ID ->
+// file mapping. Nested paths stay relative to the Playwright testDir.
 function knownSpecFiles() {
   const out = [];
-  for (const dir of ['e2e', 'e2e-rooms']) {
-    try {
-      for (const f of readdirSync(join(ROOT, dir))) {
-        if (f.endsWith('.spec.ts')) out.push(`${dir}/${f}`);
-      }
-    } catch {}
-  }
+  const walk = (rel) => {
+    let entries;
+    try { entries = readdirSync(join(ROOT, rel), { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const child = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) walk(child);
+      else if (entry.name.endsWith('.spec.ts')) out.push(child);
+    }
+  };
+  for (const dir of ['e2e', 'e2e-rooms']) walk(dir);
   return out.sort();
 }
 
@@ -111,16 +120,32 @@ function warnUnmatched(unmatched) {
 function main() {
   const listOnly = process.argv.includes('--list');
   const forceFull = process.argv.includes('--full');
-  if (forceFull) {
-    console.log('--full: running entire suite');
-    if (listOnly) { console.log('(full suite)'); return 0; }
-    return runCommand('npx', ['playwright', 'test']);
-  }
-
   const changed = changedFiles();
-  const sel = selectTests({ changed, lastRun: readLastRun(), specFiles: knownSpecFiles() });
+  const sel = selectTests({
+    changed,
+    lastRun: readLastRun(),
+    specFiles: knownSpecFiles(),
+    forceFull,
+  });
   if (sel.prior.unresolved.length) {
     console.warn(`\nUNRESOLVED prior failure entries (cannot map to specs): ${sel.prior.unresolved.join(', ')}`);
+  }
+  for (const warning of sel.warnings) {
+    console.warn(`\n[smart-test] WARNING: ${warning}`);
+  }
+
+  // --full still honors the explicit separate checks derived from changed
+  // files + prior room failures; the default e2e suite itself runs unfiltered.
+  if (forceFull) {
+    console.log('--full: running entire suite');
+    if (listOnly) {
+      console.log('(full suite)');
+      for (const id of sel.checks) console.log(formatCheckLine(id));
+      return 0;
+    }
+    const status = runCommand('npx', ['playwright', 'test']);
+    const checkStatus = sel.checks.length ? runChecks(sel.checks) : 0;
+    return status || checkStatus;
   }
 
   if (sel.mode === 'nothing') {

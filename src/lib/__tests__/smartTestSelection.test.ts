@@ -146,10 +146,50 @@ describe('smart-test selection — changed-file rules', () => {
     expect(result.full).toBe(true);
   });
 
+  it('playwright.rooms.config.ts routes to room checks instead of the generic ALL rule', () => {
+    const result = select(['playwright.rooms.config.ts']);
+    expect(result.mode).toBe('specs');
+    expect(result.full).toBe(false);
+    expect(result.unmatched).toEqual([]);
+    expect(result.checks).toEqual(['room-probes']);
+    expect(result.specs).toEqual(CANARIES);
+    expect(firstMatch('playwright.rooms.config.ts')?.s).toEqual([]);
+  });
+
   it('forceFull requests the full suite', () => {
     const result = selectTests({ changed: [], forceFull: true });
     expect(result.mode).toBe('full');
     expect(result.full).toBe(true);
+    expect(result.checks).toEqual([]);
+  });
+
+  it('forceFull unions changed-file checks with prior room failures', () => {
+    const worker = selectTests({
+      changed: ['workers/rooms/src/room.ts'],
+      forceFull: true,
+      specFiles: SPEC_FILES,
+    });
+    expect(worker.mode).toBe('full');
+    expect(worker.full).toBe(true);
+    expect(worker.checks).toEqual(['worker-types', 'room-probes']);
+
+    const roomsConfig = selectTests({
+      changed: ['playwright.rooms.config.ts'],
+      forceFull: true,
+      specFiles: SPEC_FILES,
+    });
+    expect(roomsConfig.full).toBe(true);
+    expect(roomsConfig.checks).toEqual(['room-probes']);
+
+    const priorRoom = selectTests({
+      changed: [],
+      forceFull: true,
+      lastRun: { status: 'failed', failedTests: ['e2e-rooms/room-probes.spec.ts'] },
+      specFiles: SPEC_FILES,
+    });
+    expect(priorRoom.mode).toBe('full');
+    expect(priorRoom.full).toBe(true);
+    expect(priorRoom.checks).toEqual(['room-probes']);
   });
 });
 
@@ -193,6 +233,31 @@ describe('smart-test selection — prior failures / no-change path', () => {
     expect(result.specs).toEqual([]);
   });
 
+  it('matches literal Playwright 1.61.1 file-id vectors', () => {
+    expect(specFileId('e2e/budget.spec.ts')).toBe('bfff7a1deaa6eae76f63');
+    expect(specFileId('e2e-rooms/room-probes.spec.ts')).toBe('5fa365eed916d5a893b9');
+    const literalId = 'bfff7a1deaa6eae76f63-0123456789abcdef0123';
+    const prior = resolvePriorFailures({ failedTests: [literalId] }, SPEC_FILES);
+    expect(prior.testIds).toEqual([{ id: literalId, file: 'e2e/budget.spec.ts' }]);
+    expect(prior.defaultTestIds).toEqual([literalId]);
+    const result = selectTests({
+      changed: [],
+      lastRun: { status: 'failed', failedTests: [literalId] },
+      specFiles: SPEC_FILES,
+    });
+    expect(result.mode).toBe('last-failed');
+    expect(result.specs).toEqual(['e2e/budget.spec.ts']);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('maps nested spec paths relative to the Playwright testDir', () => {
+    const nestedRel = 'nested/foo.spec.ts';
+    const expected = createHash('sha1').update(nestedRel).digest('hex').slice(0, 20);
+    expect(specFileId(`e2e/${nestedRel}`)).toBe(expected);
+    expect(specFileId(`e2e-rooms/${nestedRel}`)).toBe(expected);
+    expect(specFileId('workers/rooms/src/room.ts')).toBeNull();
+  });
+
   it('maps a Playwright test ID back to its spec file (fileId hash)', () => {
     const id = testIdFor('e2e/seeded-smoke.spec.ts');
     expect(specFileId('e2e/seeded-smoke.spec.ts')).toBe(id.slice(0, 20));
@@ -201,6 +266,16 @@ describe('smart-test selection — prior failures / no-change path', () => {
     expect(prior.defaultTestIds).toEqual([id]);
     expect(prior.defaultFiles).toEqual(['e2e/seeded-smoke.spec.ts']);
     expect(prior.unresolved).toEqual([]);
+  });
+
+  it('warns when last-run status is failed but failedTests is empty', () => {
+    const result = select([], { status: 'failed', failedTests: [] });
+    expect(result.mode).toBe('nothing');
+    expect(result.warnings).toEqual([
+      'last-run status is "failed" but failedTests is empty — no prior failure entries to rerun.',
+    ]);
+    expect(select([], { status: 'passed', failedTests: [] }).warnings).toEqual([]);
+    expect(select([], null).warnings).toEqual([]);
   });
 
   it('no changes + prior failing Playwright ID reruns via --last-failed (not nothing)', () => {
