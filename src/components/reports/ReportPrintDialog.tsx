@@ -1,19 +1,23 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Printer, Download, ChevronDown, Check } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Printer, Download, ChevronDown, Check, Loader2, Eye } from 'lucide-react';
 import { ReportBlock, ReportCollection, ReportDesign, RibbonDesign, BudgetGroupKind } from '../../types';
-import { ReportScope, reportItemKey, reportItemLabel, resolveCollectionItems, RibbonPrintOptions, ReportPrintOptions } from '../../lib/reportData';
+import { ReportCtx, ReportScope, ReportScopeFilter, buildReportCtx, reportItemKey, reportItemLabel, resolveCollectionItems, RibbonPrintOptions, ReportPrintOptions } from '../../lib/reportData';
 import type { BudgetFilter } from '../../lib/budget/calc';
 import { DD_TOKEN_TRIGGER_CLASS } from '../../lib/dropdown';
 import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
 import { useReportCtx } from '../../lib/useReportCtx';
+import { useDaybreakSections } from '../../lib/useDaybreakSections';
+import { getReportFieldMap } from '../../lib/reportFields';
+import { useSunWeather } from '../../lib/useSunWeather';
 import { COLLECTION_LABELS, collectRibbonBlocks, collectBudgetBlocks, isBudgetPrintCollection } from '../../lib/reportBlocks';
-import { designPageSetup, PAPER_SIZES } from '../../lib/reportPage';
+import { reportOutputSetup } from '../../lib/reportPage';
 import { useCellBorders, CellBorders } from '../../lib/persist';
 import Modal, { ModalFooter } from '../Modal';
 import ModalFooterButton from '../ModalFooterButton';
 import Checklist from '../Checklist';
 import { RibbonDummyPreview } from './ReportRibbonView';
+import ReportPreview, { reportSetupSummary } from './ReportPreview';
 
 // Print-options dialog for custom reports (File → Print → Custom Reports).
 // Every top-level REPEAT shows a checklist of its items — all items are
@@ -22,10 +26,9 @@ import { RibbonDummyPreview } from './ReportRibbonView';
 // always print ALL their items — no controls.
 // Every ribbon block in the design (top-level or nested inside a repeat) gets
 // its own option panel (design, cell borders, visibility toggles) plus a live
-// dummy preview; an ORIENTATION override applies to the whole run (item 160:
-// paper/margins/scale always come from the design). Ribbon options always START
-// from the block's own properties; only the orientation override persists per
-// project.
+// dummy preview; an ORIENTATION override is local to this dialog run (default
+// From design; item 160: paper/margins/scale always come from the design).
+// Ribbon options always START from the block's own properties.
 
 const TOP_LEVEL_COLLECTIONS: ReportCollection[] = [
   'scenes', 'days', 'cast', 'elements', 'categories', 'crew', 'locations', 'locationTypes',
@@ -52,30 +55,93 @@ function itemLabel(collection: ReportCollection, it: any): string {
   return reportItemLabel(collection, it);
 }
 
+/** Submitted dialog settings, kept to restore editable filters after an
+ *  unexpected zero-page output. */
+export interface ReportPrintDraft {
+  scopes: ReportScope[];
+  printOptions: ReportPrintOptions;
+  budget?: BudgetFilter;
+}
+
 interface ReportPrintDialogProps {
   design: ReportDesign;
   /** Reports-designer day picker (roadmap 198): for a day-scoped design, the
    *  top-level `days` repeat starts with only this production day checked
    *  (the user can re-check others). */
   initialDaySectionIndex?: number;
+  /** Restored draft after an unexpected zero-page submission. */
+  initialDraft?: ReportPrintDraft;
+  /** Notice shown when the dialog was restored after zero pages. */
+  initialNotice?: string;
   onPrint: (scopes: ReportScope[], printOptions: ReportPrintOptions, budget?: BudgetFilter) => void;
   /** One-tap PDF download using the same scope/options as Print. */
   onExportPdf?: (scopes: ReportScope[], printOptions: ReportPrintOptions, budget?: BudgetFilter) => void;
+  /** True while one PDF export is in flight (preparation through handoff). */
+  pdfExportBusy?: boolean;
   onClose: () => void;
 }
 
-const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDaySectionIndex, onPrint, onExportPdf, onClose }) => {
+/** The dialog preview is the ONLY surface needing a budget-filtered report
+ *  context. Build it from the dialog's own budget draft via the canonical
+ *  buildReportCtx; other previews keep their supplied context untouched. */
+function usePreviewReportCtx(baseCtx: ReportCtx | null, budgetFilter: BudgetFilter | undefined): ReportCtx | null {
+  const { sections, computedRows } = useDaybreakSections();
+  const categories = budgetFilter?.categories;
+  const accounts = budgetFilter?.accounts;
+  const groups = budgetFilter?.groups;
+  const narrowed = categories !== undefined || accounts !== undefined || groups !== undefined;
+  return useMemo(() => {
+    if (!baseCtx) return null;
+    if (!narrowed) return baseCtx;
+    return buildReportCtx(baseCtx.project, baseCtx.version, baseCtx.calendarVersion, { sections, computedRows }, { categories, accounts, groups, ...(budgetFilter?.categoryGroups ? { categoryGroups: budgetFilter.categoryGroups } : {}) });
+  }, [baseCtx, narrowed, categories, accounts, groups, budgetFilter?.categoryGroups, sections, computedRows]);
+}
+
+/** Full-screen preview modal (kit Modal traps focus and handles Esc) driven by
+ *  the print dialog's live draft settings. */
+const ReportPrintPreviewOverlay: React.FC<{
+  design: ReportDesign;
+  ctx: ReportCtx;
+  fieldMap: ReturnType<typeof getReportFieldMap>;
+  scopeFilter: ReportScopeFilter;
+  printOptions: ReportPrintOptions;
+  budgetFilter?: BudgetFilter;
+  weatherTick: number;
+  onClose: () => void;
+}> = ({ design, ctx, fieldMap, scopeFilter, printOptions, budgetFilter, weatherTick, onClose }) => {
+  const previewCtx = usePreviewReportCtx(ctx, budgetFilter);
+  if (!previewCtx) return null;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Preview — ${design.name || 'Report'}`}
+      icon={<Eye className="w-4 h-4" />}
+      width="max-w-[min(1500px,calc(100dvw-32px))]"
+    >
+      <div className="flex" data-report-print-preview>
+        <ReportPreview
+          key={weatherTick}
+          design={design}
+          ctx={previewCtx}
+          fieldMap={fieldMap}
+          scopeFilter={scopeFilter}
+          printOptions={printOptions}
+          onExit={onClose}
+        />
+      </div>
+    </Modal>
+  );
+};
+
+const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDaySectionIndex, initialDraft, initialNotice, onPrint, onExportPdf, pdfExportBusy = false, onClose }) => {
   const ctx = useReportCtx();
   const [currentCellBorders] = useCellBorders();
 
   const project = ctx?.project;
-  const setup = designPageSetup(design);
-  const marginSummary = (() => {
-    const { top, right, bottom, left } = setup.margins;
-    if (top === right && top === bottom && top === left) return `${top} mm margins`;
-    if (top === bottom && left === right) return `${top}/${left} mm margins`;
-    return `${top}/${right}/${bottom}/${left} mm margins`;
-  })();
+  const setup = reportOutputSetup(design);
+  const fieldMap = useMemo(() => (ctx ? getReportFieldMap(ctx.project) : {}), [ctx]);
+  const { weatherTick } = useSunWeather(ctx, design);
   const ribbonBlocks = useMemo(() => collectRibbonBlocks([
     ...(design.blocks || []),
     ...(design.header || []),
@@ -114,13 +180,23 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
     accounts: budgetAccounts.map(a => a.account.id),
     groups: budgetGroups.map(g => g.id),
   });
-  const [budgetSel, setBudgetSel] = useState<BudgetSelection>(allBudgetSelection);
+  const [budgetSel, setBudgetSel] = useState<BudgetSelection>(() => {
+    const all = allBudgetSelection();
+    const draftBudget = initialDraft?.budget;
+    if (!draftBudget) return all;
+    return {
+      cats: draftBudget.categories ? [...draftBudget.categories] : all.cats,
+      accounts: draftBudget.accounts ? [...draftBudget.accounts] : all.accounts,
+      groups: draftBudget.groups ? [...draftBudget.groups] : all.groups,
+    };
+  });
   const visibleBudgetAccounts = budgetAccounts.filter(a => budgetSel.cats.includes(a.category.id));
   const allCatsOn = budgetCategories.length > 0 && budgetCategories.every(c => budgetSel.cats.includes(c.category.id));
   const allAccountsOn = visibleBudgetAccounts.length > 0 && visibleBudgetAccounts.every(a => budgetSel.accounts.includes(a.account.id));
   const allGroupsOn = budgetGroups.length === 0 || budgetGroups.every(g => budgetSel.groups.includes(g.id));
 
   const toggleBudgetCategory = (id: string) => {
+    clearRestoredNotice();
     setBudgetSel(prev => {
       const on = prev.cats.includes(id);
       const accountIds = budgetAccounts.filter(a => a.category.id === id).map(a => a.account.id);
@@ -134,6 +210,7 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
     });
   };
   const toggleBudgetCategoryGroup = (group: BudgetGroupKind) => {
+    clearRestoredNotice();
     setBudgetSel(prev => {
       const catIds = budgetCategories.filter(c => c.category.group === group).map(c => c.category.id);
       if (catIds.length === 0) return prev;
@@ -149,11 +226,13 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
     });
   };
   const toggleAllBudgetCategories = () => {
+    clearRestoredNotice();
     setBudgetSel(prev => allCatsOn
       ? { ...prev, cats: [], accounts: [] }
       : { ...prev, cats: budgetCategories.map(c => c.category.id), accounts: budgetAccounts.map(a => a.account.id) });
   };
   const toggleBudgetAccount = (id: string) => {
+    clearRestoredNotice();
     setBudgetSel(prev => {
       const next = new Set(prev.accounts);
       if (next.has(id)) next.delete(id); else next.add(id);
@@ -161,6 +240,7 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
     });
   };
   const toggleAllBudgetAccounts = () => {
+    clearRestoredNotice();
     setBudgetSel(prev => {
       const ids = visibleBudgetAccounts.map(a => a.account.id);
       const on = ids.length > 0 && ids.every(id => prev.accounts.includes(id));
@@ -168,6 +248,7 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
     });
   };
   const toggleBudgetGroup = (id: string) => {
+    clearRestoredNotice();
     setBudgetSel(prev => {
       const next = new Set(prev.groups);
       if (next.has(id)) next.delete(id); else next.add(id);
@@ -175,6 +256,7 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
     });
   };
   const toggleAllBudgetGroups = () => {
+    clearRestoredNotice();
     setBudgetSel(prev => allGroupsOn
       ? { ...prev, groups: [] }
       : { ...prev, groups: budgetGroups.map(g => g.id) });
@@ -187,6 +269,12 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
   const [include, setInclude] = useState<Record<string, (string | number)[]>>(() => {
     const base: Record<string, (string | number)[]> = {};
     for (const r of resolved) {
+      const draftScope = initialDraft?.scopes.find(s => s.blockId === r.block.id)
+        ?? initialDraft?.scopes.find(s => !s.blockId && s.collection === r.scope.collection && (s.category || undefined) === (r.scope.category || undefined));
+      if (draftScope && Array.isArray(draftScope.include)) {
+        base[r.block.id] = [...draftScope.include];
+        continue;
+      }
       const picked = initialDaySectionIndex != null && r.scope.collection === 'days'
         ? r.keys.filter(k => String(k) === String(initialDaySectionIndex))
         : [];
@@ -196,6 +284,7 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
   });
 
   const toggleItem = (id: string, key: string | number) => {
+    clearRestoredNotice();
     setInclude(prev => {
       const cur = new Set((prev[id] ?? []).map(String));
       if (cur.has(String(key))) cur.delete(String(key)); else cur.add(String(key));
@@ -203,10 +292,18 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
     });
   };
 
-  // ---- ribbon options (per block) + page size --------------------------------
+  // Guaranteed-empty output: every body block is a scoped repeat with nothing
+  // selected, or a page break. Any independent body block (text, table,
+  // ribbon, columns, spacer, budget…) keeps Print/Export enabled.
+  const hasIndependentBodyContent = (design.blocks || []).some(b => b.type !== 'pageBreak' && !scopeFor(b));
+  const allRepeatSelectionsEmpty = resolved.length > 0
+    && resolved.every(r => (include[r.block.id] ?? []).length === 0);
+  const noPrintableContent = !hasIndependentBodyContent && allRepeatSelectionsEmpty;
+
+  // ---- ribbon options (per block) + page orientation (one run only) ----------
   // Ribbon options always START from the block's own properties — the dialog
-  // never remembers previous ribbon settings. Only the page-size override is
-  // persisted per project.
+  // never remembers previous ribbon settings. The orientation override is local
+  // to this dialog (default: From design); Cancel discards it with the dialog.
 
   const defaultsFor = (b: ReportBlock): RibbonPrintOptions => ({
     ribbonId: b.ribbonId || project?.activeRibbonId,
@@ -220,30 +317,24 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
 
   const [ribbonOverrides, setRibbonOverrides] = useState<Record<string, RibbonPrintOptions>>(() => {
     const base: Record<string, RibbonPrintOptions> = {};
-    for (const b of ribbonBlocks) base[b.id] = defaultsFor(b);
+    for (const b of ribbonBlocks) {
+      const draftOverride = initialDraft?.printOptions.ribbonOverrides?.[b.id];
+      base[b.id] = draftOverride ? { ...defaultsFor(b), ...draftOverride } : defaultsFor(b);
+    }
     return base;
   });
 
-  const pageKey = project ? `lemon_schedule_report_print_page_${project.id}` : '';
-  const [page, setPage] = useState<'inherit' | 'portrait' | 'landscape'>(() => {
-    if (!pageKey) return 'inherit';
-    try {
-      const stored = localStorage.getItem(pageKey);
-      if (stored === 'portrait' || stored === 'landscape') return stored;
-    } catch { /* ignore */ }
-    return 'inherit';
-  });
+  const [page, setPage] = useState<'inherit' | 'portrait' | 'landscape'>(() => initialDraft?.printOptions.page ?? 'inherit');
   const [pageOpen, setPageOpen] = useState(false);
   const [ribbonMenuOpenId, setRibbonMenuOpenId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!pageKey) return;
-    try {
-      localStorage.setItem(pageKey, page);
-    } catch { /* ignore */ }
-  }, [pageKey, page]);
+  const [previewing, setPreviewing] = useState(false);
+  const [restoredNotice, setRestoredNotice] = useState<string | null>(initialNotice ?? null);
+  const clearRestoredNotice = () => {
+    if (restoredNotice) setRestoredNotice(null);
+  };
 
   const patchRibbon = (id: string, patch: Partial<RibbonPrintOptions>) => {
+    clearRestoredNotice();
     setRibbonOverrides(prev => ({ ...prev, [id]: { ...prev[id], ...patch } }));
   };
 
@@ -256,6 +347,7 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
   ];
 
   const resetSettings = () => {
+    clearRestoredNotice();
     setInclude(prev => {
       const next = { ...prev };
       for (const r of resolved) next[r.block.id] = [...r.keys];
@@ -268,7 +360,6 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
       for (const b of ribbonBlocks) next[b.id] = defaultsFor(b);
       return next;
     });
-    if (pageKey) { try { localStorage.removeItem(pageKey); } catch { /* ignore */ } }
   };
 
   // The Print and Export PDF actions share exactly this scope/settings recipe.
@@ -293,16 +384,41 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
   };
 
   const doPrint = () => {
+    if (noPrintableContent) return;
     const { scopes, printOptions, budgetFilter } = outputSettings();
     onPrint(scopes, printOptions, budgetFilter);
   };
 
   const doExport = () => {
+    if (pdfExportBusy || noPrintableContent) return;
     const { scopes, printOptions, budgetFilter } = outputSettings();
     onExportPdf?.(scopes, printOptions, budgetFilter);
   };
 
   const ribbonDesigns = project?.ribbonDesigns || [];
+  const effectiveOrientation: 'portrait' | 'landscape' = page === 'inherit' ? setup.orientation : page;
+  const effectiveOrientationLabel = effectiveOrientation === 'landscape' ? 'Landscape' : 'Portrait';
+  const effectiveSetup = reportOutputSetup(design, { page: effectiveOrientation });
+
+  if (previewing && ctx) {
+    const { scopes, printOptions: draftPrintOptions, budgetFilter } = outputSettings();
+    const budget = budgetFilter && (budgetFilter.categories || budgetFilter.accounts || budgetFilter.groups)
+      ? budgetFilter
+      : undefined;
+    const scopeFilter: ReportScopeFilter = budget ? { scopes, budget } : { scopes };
+    return (
+      <ReportPrintPreviewOverlay
+        design={design}
+        ctx={ctx}
+        fieldMap={fieldMap}
+        scopeFilter={scopeFilter}
+        printOptions={draftPrintOptions}
+        budgetFilter={budget}
+        weatherTick={weatherTick}
+        onClose={() => setPreviewing(false)}
+      />
+    );
+  }
 
   return (
     <Modal open onClose={onClose} onReset={resetSettings} title={`Print — ${design.name || 'Report'}`} icon={<Printer className="w-4 h-4" />} width="max-w-3xl"
@@ -311,25 +427,82 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
           <ModalFooterButton variant="ghost" onClick={onClose}>Cancel</ModalFooterButton>
           {onExportPdf ? (
             <>
-              <ModalFooterButton variant="ghost" onClick={doPrint}>
+              <ModalFooterButton
+                variant="ghost"
+                onClick={() => setPreviewing(true)}
+                disabled={noPrintableContent || !ctx}
+                title={noPrintableContent ? 'No pages match your selection' : 'Preview the final output with these settings'}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Preview
+              </ModalFooterButton>
+              <ModalFooterButton
+                variant="ghost"
+                onClick={doPrint}
+                disabled={noPrintableContent}
+                title={noPrintableContent ? 'No pages match your selection' : undefined}
+              >
                 <Printer className="w-3.5 h-3.5" />
                 Print…
               </ModalFooterButton>
-              <ModalFooterButton onClick={doExport}>
-                <Download className="w-3.5 h-3.5" />
+              <ModalFooterButton
+                onClick={doExport}
+                disabled={pdfExportBusy || noPrintableContent}
+                aria-busy={pdfExportBusy || undefined}
+                title={pdfExportBusy
+                  ? 'A PDF export is already in progress'
+                  : noPrintableContent ? 'No pages match your selection' : undefined}
+              >
+                {pdfExportBusy
+                  ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  : <Download className="w-3.5 h-3.5" />}
                 Export PDF
               </ModalFooterButton>
             </>
           ) : (
-            <ModalFooterButton onClick={doPrint}>
-              <Printer className="w-3.5 h-3.5" />
-              Print / Save PDF
-            </ModalFooterButton>
+            <>
+              <ModalFooterButton
+                variant="ghost"
+                onClick={() => setPreviewing(true)}
+                disabled={noPrintableContent || !ctx}
+                title={noPrintableContent ? 'No pages match your selection' : 'Preview the final output with these settings'}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Preview
+              </ModalFooterButton>
+              <ModalFooterButton
+                onClick={doPrint}
+                disabled={noPrintableContent}
+                title={noPrintableContent ? 'No pages match your selection' : undefined}
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print / Save PDF
+              </ModalFooterButton>
+            </>
           )}
         </ModalFooter>
       }
     >
       <div className="px-6 py-4 space-y-4">
+        {(noPrintableContent || restoredNotice) && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-report-print-notice
+            className="rounded border border-red-900/50 bg-red-950/40 px-2.5 py-2 text-[11px] text-red-400"
+          >
+            {restoredNotice || 'No pages match your selection. Select at least one item to print or export.'}
+          </div>
+        )}
+        {pdfExportBusy && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded border border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] px-2.5 py-2 text-[11px] text-[color:var(--ui-text-muted)]"
+          >
+            A PDF export is in progress — Export PDF will unlock when it finishes.
+          </div>
+        )}
         <div className="flex items-center border-b border-[color:var(--ui-border)] pb-1.5">
           <div className="flex items-center gap-2 flex-1">
             <span className="text-[10px] font-semibold text-[color:var(--ui-text-faint)] uppercase tracking-wider">Orientation</span>
@@ -341,7 +514,7 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
               contentClassName="z-[10001]"
               trigger={
                 <button type="button" className={`${DD_TOKEN_TRIGGER_CLASS} text-xs justify-between cursor-pointer`}>
-                  <span className="tabular-nums">{page === 'inherit' ? 'From design' : page === 'portrait' ? 'Portrait' : 'Landscape'}</span>
+                  <span className="tabular-nums">{page === 'inherit' ? `From design (${effectiveOrientationLabel})` : effectiveOrientationLabel}</span>
                   <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-faint)]" />
                 </button>
               }
@@ -349,7 +522,7 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
               {(['inherit', 'portrait', 'landscape'] as const).map(m => (
                 <DropdownItem
                   key={m}
-                  onClick={() => { setPageOpen(false); setPage(m); }}
+                  onClick={() => { clearRestoredNotice(); setPageOpen(false); setPage(m); }}
                   className={page === m ? 'bg-[var(--ui-input-bg)] text-[color:var(--ui-text-strong)]' : ''}
                   trailing={page === m ? <Check className="w-3 h-3 shrink-0" /> : undefined}
                 >
@@ -358,8 +531,8 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
               ))}
             </DropdownMenu>
           </div>
-          <span className="text-[10px] text-[color:var(--ui-text-faint)] tabular-nums">
-            {PAPER_SIZES[setup.size].label} · {marginSummary} · {setup.scale}%
+          <span className="text-[10px] text-[color:var(--ui-text-faint)] tabular-nums" data-report-effective-orientation={effectiveOrientation}>
+            {reportSetupSummary(effectiveSetup)}
           </span>
         </div>
 
@@ -470,7 +643,7 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
                 items={items.map((it, i) => ({ id: String(keys[i]), label: itemLabel(scope.collection, it) || String(keys[i]) }))}
                 selected={selected.map(String)}
                 onToggle={key => toggleItem(block.id, key)}
-                onToggleAll={() => setInclude(prev => ({ ...prev, [block.id]: allChecked ? [] : [...keys] }))}
+                onToggleAll={() => { clearRestoredNotice(); setInclude(prev => ({ ...prev, [block.id]: allChecked ? [] : [...keys] })); }}
                 allSelected={allChecked}
                 toggleAllLabel={allChecked ? 'Deselect all' : `Select all (${items.length})`}
                 maxHeight={224}

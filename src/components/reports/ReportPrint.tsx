@@ -5,7 +5,7 @@ import { getReportFieldMap } from '../../lib/reportFields';
 import { ReportChunkPage } from './ReportBlockView';
 import { paginateBlocks } from '../../lib/reportPagination';
 import { BASE_PRINT_RESET } from '../print/shared/basePrintCss';
-import { designPageSetup, pageCss, pageGeometry } from '../../lib/reportPage';
+import { reportOutputSetup, pageCss, pageGeometry } from '../../lib/reportPage';
 import { useReportPaginator, ReportMeasureContainer } from './useReportPaginator';
 import ReportScaledContent from './ReportScaledContent';
 
@@ -27,8 +27,7 @@ const ReportPrint: React.FC<ReportPrintProps> = ({ project, version, calendarVer
   const fieldMap = useMemo(() => getReportFieldMap(project), [project]);
   // The dialog's page control overrides the ORIENTATION for this one run only;
   // margins/scale/paper always come from the design (item 160).
-  const designSetup = designPageSetup(design);
-  const setup = printOptions?.page ? { ...designSetup, orientation: printOptions.page } : designSetup;
+  const setup = reportOutputSetup(design, printOptions);
   const geometry = pageGeometry(setup);
   const pages = useMemo(() => paginateBlocks(design.blocks || []), [design.blocks]);
   const measureRef = React.useRef<HTMLDivElement>(null);

@@ -1,11 +1,11 @@
 import type { CSSProperties } from 'react';
 import type { ReportDesign, ReportPageMargins, ReportPageSetup, ReportPaperSize } from '../types';
 
-// ONE source of report page geometry (item 160): paper size, orientation,
-// margins, scale, the print-safe content box and the print CSS. Renderers,
-// preview, the measured paginator and the Call Sheet all read this module —
-// never hardcode print metrics (the old REPORT_PAGE_METRICS lived in a
-// component module and is retired).
+// ONE source of report page geometry (item 160, item 386): paper size,
+// orientation, margins, scale, the physical content box and the print CSS.
+// Renderers, preview, the measured paginator and the Call Sheet all read this
+// module — never hardcode print metrics (the old REPORT_PAGE_METRICS lived in
+// a component module and is retired).
 
 export const MM_TO_PX = 96 / 25.4;
 
@@ -41,28 +41,10 @@ export const MAX_MARGIN_MM = 60;
 export const MIN_SCALE = 50;
 export const MAX_SCALE = 200;
 
-/** Print-safe content caps (CSS px at 96dpi). A4/Letter portrait and
- *  landscape MUST stay at today's 697x880 / 960x620 numbers: they are the
- *  cross-sheet safe box and existing reports must not reflow. A3/Legal get
- *  their own larger boxes; tune them with a real print test if needed. */
-const SAFE_CONTENT: Record<ReportPaperSize, Record<ReportOrientation, { width: number; height: number }>> = {
-  A4: {
-    portrait: { width: 697, height: 880 },
-    landscape: { width: 960, height: 620 },
-  },
-  Letter: {
-    portrait: { width: 697, height: 880 },
-    landscape: { width: 960, height: 620 },
-  },
-  Legal: {
-    portrait: { width: 697, height: 1168 },
-    landscape: { width: 960, height: 642 },
-  },
-  A3: {
-    portrait: { width: 1027, height: 1411 },
-    landscape: { width: 1491, height: 949 },
-  },
-};
+/** Only absorbs IEEE-754 noise when an exact-pixel physical dimension lands a
+ *  hair below an integer (e.g. 266.7mm -> 1007.9999999999999px). It never
+ *  reserves layout space. */
+const FLOOR_ROUNDOFF_GUARD = 1e-9;
 
 export interface ReportPageGeometry {
   setup: ReportPageSetup;
@@ -71,7 +53,7 @@ export interface ReportPageGeometry {
   pageHeight: number;
   /** Stored margins in CSS px. */
   margins: { top: number; right: number; bottom: number; left: number };
-  /** Print-safe physical content box (CSS px). */
+  /** Physical content box (CSS px): oriented paper minus its margins, floored. */
   contentWidth: number;
   contentHeight: number;
   /** Logical box used by the paginator: content / scale. */
@@ -132,6 +114,18 @@ export function designPageSetup(design?: Pick<ReportDesign, 'page' | 'pageSetup'
   });
 }
 
+/** Effective page setup for one output run: design geometry with the print
+ *  dialog's one-run orientation override applied. Paper/margins/scale always
+ *  come from the design (item 160, item 386). */
+export function reportOutputSetup(
+  design?: Pick<ReportDesign, 'page' | 'pageSetup'> | null,
+  printOptions?: { page?: ReportOrientation },
+): ReportPageSetup {
+  const base = designPageSetup(design);
+  if (!printOptions?.page || printOptions.page === base.orientation) return base;
+  return { ...base, orientation: printOptions.page };
+}
+
 const mm = (v: number): string => String(Math.round(v * 1000) / 1000);
 
 /** `@page { size; margin }` for the print stylesheet. */
@@ -158,9 +152,8 @@ export function pageGeometry(setup: ReportPageSetup): ReportPageGeometry {
     bottom: s.margins.bottom * MM_TO_PX,
     left: s.margins.left * MM_TO_PX,
   };
-  const safe = SAFE_CONTENT[s.size][s.orientation];
-  const contentWidth = Math.max(1, Math.floor(Math.min(safe.width, pageWidth - margins.left - margins.right)));
-  const contentHeight = Math.max(1, Math.floor(Math.min(safe.height, pageHeight - margins.top - margins.bottom)));
+  const contentWidth = Math.max(1, Math.floor(pageWidth - margins.left - margins.right + FLOOR_ROUNDOFF_GUARD));
+  const contentHeight = Math.max(1, Math.floor(pageHeight - margins.top - margins.bottom + FLOOR_ROUNDOFF_GUARD));
   const scale = s.scale / 100;
   return {
     setup: s,

@@ -37,9 +37,10 @@ import ElementBreakdown from './components/print/ElementBreakdown';
 import ReportsTab from './components/ReportsTab';
 import BudgetTab, { type BudgetSubTab } from './components/budget/BudgetTab';
 import ReportPrint from './components/reports/ReportPrint';
-import ReportPrintDialog from './components/reports/ReportPrintDialog';
-import { exportReportPdf, UnsupportedReportContentError } from './lib/pdf/exportReport';
-import { pdfDebug } from './lib/pdf/debug';
+import ReportPrintDialog, { type ReportPrintDraft } from './components/reports/ReportPrintDialog';
+import ReportOutputFeedback from './components/reports/ReportOutputFeedback';
+import { useReportPdfExport } from './components/reports/useReportPdfExport';
+import type { ReportPdfExportJob } from './components/reports/useReportPdfExport';
 import { ReportScopeFilter, ReportPrintOptions } from './lib/reportData';
 import DropdownMenu from './components/DropdownMenu';
 import { ItemManagerDropdown } from './components/DropdownMenu';
@@ -94,10 +95,11 @@ import { useStatusBarTheme } from './lib/useStatusBarTheme';
 import { usePersistState } from './lib/persist';
 import { projectAccentNameOf } from './lib/projectTheme';
 import { useLaggingValue } from './lib/useLaggingValue';
-import { ReportBlock, ReportDesign, ReportPageSetup } from './types';
+import { CalendarVersion, ReportBlock, ReportDesign, ScheduleVersion } from './types';
 import { dayScopeFilter } from './components/reports/DayReportPreview';
-import { designPageSetup } from './lib/reportPage';
 import { ReportDaybreakData } from './lib/reportData';
+import { reportOutputBaseName } from './lib/reportOutputName';
+import { findReportPageOverflow, reportPageOverflowMessage } from './lib/reportOverflow';
 import { prepareSunWeatherForDesign } from './lib/reportWeather';
 import OfflineStatus from './components/OfflineStatus';
 import { PopoutFrame, SubTabPopoutFrame } from './components/popout/PopoutFrames';
@@ -126,6 +128,16 @@ const InspectorLab = import.meta.env.DEV
 const ModalsLab = import.meta.env.DEV
   ? React.lazy(() => import('./lab/modals/ModalsLab'))
   : null;
+
+const REPORT_NO_PAGES_NOTICE = 'No pages match your selection.';
+
+function reportPrintDraftFromOutput(scopeFilter?: ReportScopeFilter, printOptions?: ReportPrintOptions): ReportPrintDraft {
+  return {
+    scopes: scopeFilter?.scopes ?? [],
+    printOptions: printOptions ?? {},
+    budget: scopeFilter?.budget,
+  };
+}
 
 function AppContent() {
   const { state, dispatch, currentProjectId, createProject, readOnly, projectList, renameProject, registerPostSaveHandler, closeProject, consumeLegacyMigrationNotice, retryConnectivity, activeCalendarVersion } = useProject();
@@ -755,28 +767,34 @@ function AppContent() {
   const [doodOptions, setDoodOptions] = useState<DoodOptions | null>(null);
   const [breakdownSheetOptions, setBreakdownSheetOptions] = useState<BreakdownSheetOptions | null>(null);
   const [elementBreakdownOptions, setElementBreakdownOptions] = useState<ElementBreakdownOptions | null>(null);
-  const [reportPrint, setReportPrint] = useState<{ design: ReportDesign; daybreak: ReportDaybreakData; scopeFilter?: ReportScopeFilter; printOptions?: ReportPrintOptions; callSheetBlocks?: ReportBlock[] } | null>(null);
-  // ReportPrint measures content and paginates in a layout effect; it signals
-  // readiness so window.print() never fires against un-paginated content
-  // (slow iPads/iPhone).
-  const [reportPrintReady, setReportPrintReady] = useState(false);
-  // Client-side PDF export: rendered off-screen, never in the app's visible
-  // print view. The status toast stays in the current screen.
-  const [reportExport, setReportExport] = useState<{
+  const [reportPrint, setReportPrint] = useState<{
     design: ReportDesign;
+    project: Project;
+    version: ScheduleVersion;
+    calendarVersion: CalendarVersion;
     daybreak: ReportDaybreakData;
     scopeFilter?: ReportScopeFilter;
     printOptions?: ReportPrintOptions;
     callSheetBlocks?: ReportBlock[];
-    setup: ReportPageSetup;
-    filename: string;
+    dialogOrigin?: boolean;
   } | null>(null);
-  const [reportExportReady, setReportExportReady] = useState(false);
-  const [pdfExportStatus, setPdfExportStatus] = useState<'engine' | 'fonts' | 'serialize' | 'render' | 'save' | 'timeout' | 'unsupported' | 'failed' | null>(null);
+  // ReportPrint measures content and paginates in a layout effect; it signals
+  // readiness so window.print() never fires against un-paginated content
+  // (slow iPads/iPhone).
+  const [reportPrintReady, setReportPrintReady] = useState(false);
+  const [reportPrintIssue, setReportPrintIssue] = useState<string | null>(null);
+  const reportPrintHostRef = useRef<HTMLDivElement>(null);
   // Reports-designer Print hand-off. `daySectionIndex` rides along for a
   // day-scoped design so the dialog preselects the designer's picked day
   // (roadmap 198).
-  const [customReportPrint, setCustomReportPrint] = useState<{ design: ReportDesign; daySectionIndex?: number } | null>(null);
+  const [customReportPrint, setCustomReportPrint] = useState<{
+    design: ReportDesign;
+    daySectionIndex?: number;
+    draft?: ReportPrintDraft;
+    notice?: string;
+  } | null>(null);
+  const customReportPrintRef = useRef(customReportPrint);
+  customReportPrintRef.current = customReportPrint;
   const [showTrash, setShowTrash] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showRestoreModal, setShowRestoreModal] = useState<{ entries: ProjectIndexEntry[]; projects: { id: string; data: string }[] } | null>(null);
@@ -801,6 +819,48 @@ function AppContent() {
   const project = state.present;
   const version = project.versions.find(v => v.id === project.activeVersionId);
   const { sections, computedRows } = useDaybreakSections();
+  // Client-side PDF export: rendered off-screen, never in the app's visible
+  // print view. One job runs from preparation through cleanup; its status
+  // panel stays in the current screen.
+  const {
+    feedback: reportExportFeedback,
+    busy: reportExportBusy,
+    renderJob: reportExportJob,
+    exportHostRef: reportExportHostRef,
+    startReportExport,
+    markRenderReady,
+    retryReportExport,
+    dismissReportExportError,
+  } = useReportPdfExport({
+    project,
+    version,
+    calendarVersion: activeCalendarVersion,
+    daybreak: { sections, computedRows },
+  });
+
+  const handledEmptyExportRef = useRef<ReportPdfExportJob | null>(null);
+  useEffect(() => {
+    const feedback = reportExportFeedback;
+    if (!feedback || feedback.phase !== 'error' || (feedback.kind !== 'empty' && feedback.kind !== 'overflow')) return;
+    const job = feedback.job;
+    if (handledEmptyExportRef.current === job) return;
+    handledEmptyExportRef.current = job;
+    if (!job.dialogOrigin) return;
+    if (customReportPrintRef.current) {
+      // A newer dialog is already open — never remount or reset it.
+      dismissReportExportError();
+      return;
+    }
+    if (job.project.id !== project.id) return;
+    if (!(project.reportDesigns || []).some(d => d.id === job.design.id)) return;
+    dismissReportExportError();
+    setReportPrintIssue(null);
+    setCustomReportPrint({
+      design: job.design,
+      draft: reportPrintDraftFromOutput(job.scopeFilter, job.printOptions),
+      notice: feedback.kind === 'overflow' ? feedback.detail : REPORT_NO_PAGES_NOTICE,
+    });
+  }, [reportExportFeedback, project, dismissReportExportError]);
 
   // ---- Content mirror (roadmap 263) -----------------------------------------
   // The header pill / nav state above is urgent (the pill must start moving on
@@ -985,51 +1045,50 @@ function AppContent() {
 
   useEffect(() => {
     if (!reportPrint || !reportPrintReady) return;
-    const title = (project.title || 'Report').replace(/[<>:"/\\|?*]/g, '');
-    const fileName = `${title}_${(reportPrint.design.name || 'Report').replace(/[^a-z0-9-_ ]/gi, '')}`;
+    const printRoot = reportPrintHostRef.current?.querySelector<HTMLElement>('.report-root') ?? null;
+    const actualPages = printRoot?.querySelectorAll('.report-page').length ?? 0;
+    const overflow = printRoot && actualPages > 0 ? findReportPageOverflow(printRoot) : null;
+    const issueNotice = actualPages === 0
+      ? REPORT_NO_PAGES_NOTICE
+      : overflow ? reportPageOverflowMessage(overflow.page) : '';
+    if (issueNotice) {
+      const fromDialog = !!reportPrint.dialogOrigin;
+      const designExists = !fromDialog || (project.reportDesigns || []).some(d => d.id === reportPrint.design.id);
+      const canRestoreDialog = fromDialog && reportPrint.project.id === project.id && designExists && !customReportPrintRef.current;
+      setReportPrintReady(false);
+      setReportPrint(null);
+      if (canRestoreDialog) {
+        setReportPrintIssue(null);
+        setCustomReportPrint({
+          design: reportPrint.design,
+          draft: reportPrintDraftFromOutput(reportPrint.scopeFilter, reportPrint.printOptions),
+          notice: issueNotice,
+        });
+      } else {
+        setReportPrintIssue(issueNotice);
+      }
+      return;
+    }
+    const fileName = reportOutputBaseName({
+      projectTitle: reportPrint.project.title,
+      designName: reportPrint.design.name,
+      scopeFilter: reportPrint.scopeFilter,
+      daybreak: reportPrint.daybreak,
+    });
     const oldTitle = document.title;
     document.title = fileName;
     const onAfterPrint = () => {
       document.title = oldTitle;
       setReportPrint(null);
+      setReportPrintReady(false);
     };
     window.addEventListener('afterprint', onAfterPrint);
-    setTimeout(() => window.print(), 50);
-    return () => window.removeEventListener('afterprint', onAfterPrint);
-  }, [reportPrint, reportPrintReady, project.title]);
-
-  useEffect(() => {
-    if (!reportExport || !reportExportReady) return;
-    let cancelled = false;
-    setPdfExportStatus('engine');
-    (async () => {
-      try {
-        const root = document.querySelector<HTMLElement>('.report-root');
-        if (!root) throw new Error('Report view is not ready');
-        await exportReportPdf(
-          root,
-          reportExport.design,
-          reportExport.filename,
-          reportExport.setup,
-          (stage) => { if (!cancelled) setPdfExportStatus(stage); },
-        );
-        if (!cancelled) {
-          setReportExport(null);
-          setPdfExportStatus(null);
-        }
-      } catch (error) {
-        if (cancelled) return;
-        const timedOut = error instanceof Error && /timed out/i.test(error.message);
-        setPdfExportStatus(
-          timedOut ? 'timeout'
-            : error instanceof UnsupportedReportContentError ? 'unsupported'
-              : 'failed',
-        );
-        setReportExport(null);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [reportExport, reportExportReady]);
+    const printTimer = setTimeout(() => window.print(), 50);
+    return () => {
+      clearTimeout(printTimer);
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+  }, [reportPrint, reportPrintReady]);
 
   useEffect(() => {
     if (!doodOptions) return;
@@ -1122,10 +1181,10 @@ function AppContent() {
     );
   }
 
-  if (reportPrint && version) {
+  if (reportPrint) {
     return (
-      <div>
-        <ReportPrint project={project} version={version} calendarVersion={activeCalendarVersion!} design={reportPrint.design} daybreak={reportPrint.daybreak} scopeFilter={reportPrint.scopeFilter} printOptions={reportPrint.printOptions} callSheetBlocks={reportPrint.callSheetBlocks} onReady={() => setReportPrintReady(true)} />
+      <div ref={reportPrintHostRef}>
+        <ReportPrint project={reportPrint.project} version={reportPrint.version} calendarVersion={reportPrint.calendarVersion} design={reportPrint.design} daybreak={reportPrint.daybreak} scopeFilter={reportPrint.scopeFilter} printOptions={reportPrint.printOptions} callSheetBlocks={reportPrint.callSheetBlocks} onReady={() => setReportPrintReady(true)} />
       </div>
     );
   }
@@ -1163,33 +1222,49 @@ function AppContent() {
   // print state is set (window.print() fires 200ms later) so {{weather}} /
   // {{sunrise}} / {{sunset}} never print empty. Best-effort — a network miss
   // just leaves the fields as "—".
-  const handleReportPrint = async (design: ReportDesign, scopeFilter?: ReportScopeFilter, printOptions?: ReportPrintOptions, callSheetBlocks?: ReportBlock[]) => {
-    if (version && activeCalendarVersion) {
-      try {
-        await prepareSunWeatherForDesign(project, version, activeCalendarVersion, { sections, computedRows }, design);
-      } catch { /* best-effort */ }
-    }
+  const handleReportPrint = async (
+    design: ReportDesign,
+    scopeFilter?: ReportScopeFilter,
+    printOptions?: ReportPrintOptions,
+    callSheetBlocks?: ReportBlock[],
+    snapshot?: {
+      project: Project;
+      version: ScheduleVersion;
+      calendarVersion: CalendarVersion;
+      daybreak: ReportDaybreakData;
+    },
+    dialogOrigin?: boolean,
+  ) => {
+    const printProject = snapshot?.project ?? project;
+    const printVersion = snapshot?.version ?? version;
+    const printCalendar = snapshot?.calendarVersion ?? activeCalendarVersion;
+    const printDaybreak = snapshot?.daybreak ?? { sections, computedRows };
+    if (!printVersion || !printCalendar) return;
+    try {
+      await prepareSunWeatherForDesign(printProject, printVersion, printCalendar, printDaybreak, design);
+    } catch { /* best-effort */ }
+    setReportPrintIssue(null);
     setReportPrintReady(false);
-    setReportPrint({ design, daybreak: { sections, computedRows }, scopeFilter, printOptions, callSheetBlocks });
+    setReportPrint({
+      design,
+      project: printProject,
+      version: printVersion,
+      calendarVersion: printCalendar,
+      daybreak: printDaybreak,
+      scopeFilter,
+      printOptions,
+      callSheetBlocks,
+      dialogOrigin,
+    });
   };
 
-  /** The print dialog's Export PDF: same scope/options, rendered off-screen. */
-  const handleReportExportPdf = async (design: ReportDesign, scopeFilter?: ReportScopeFilter, printOptions?: ReportPrintOptions, callSheetBlocks?: ReportBlock[]) => {
-    if (!version || !activeCalendarVersion) return;
-    try {
-      await prepareSunWeatherForDesign(project, version, activeCalendarVersion, { sections, computedRows }, design);
-    } catch { /* best-effort */ }
-    // The dialog's one-run orientation override travels with the export; paper,
-    // margins and scale always come from the design.
-    const setup = printOptions?.page
-      ? { ...designPageSetup(design), orientation: printOptions.page }
-      : designPageSetup(design);
-    const title = (project.title || 'Report').replace(/[<>:"/\\|?*]/g, '');
-    const filename = `${title}_${(design.name || 'Report').replace(/[^a-z0-9-_ ]/gi, '')}.pdf`;
-    setReportExportReady(false);
-    setPdfExportStatus(null);
-    pdfDebug('export:queued', { filename, paper: setup.size, orientation: setup.orientation, scale: setup.scale });
-    setReportExport({ design, daybreak: { sections, computedRows }, scopeFilter, printOptions, callSheetBlocks, setup, filename });
+  /** Error-panel Print…: same snapshot job scope/orientation through the native print path. */
+  const handleReportExportPrintFallback = () => {
+    const feedback = reportExportFeedback;
+    if (!feedback || feedback.phase !== 'error' || feedback.kind === 'empty' || feedback.kind === 'overflow') return;
+    const job = feedback.job;
+    dismissReportExportError();
+    void handleReportPrint(job.design, job.scopeFilter, job.printOptions, job.callSheetBlocks, job, job.dialogOrigin);
   };
 
   const handleExportCSV = () => {
@@ -1263,44 +1338,34 @@ function AppContent() {
       {showDoodDialog && <DoodDialog selectedCategory={printDialogCategory} onPrint={(opts) => { setShowDoodDialog(false); setPrintDialogCategory(undefined); setDoodOptions(opts); }} onClose={() => { setShowDoodDialog(false); setPrintDialogCategory(undefined); }} />}
       {showBreakdownSheetDialog && <BreakdownSheetDialog onPrint={(opts) => { setShowBreakdownSheetDialog(false); setBreakdownSheetOptions(opts); }} onClose={() => setShowBreakdownSheetDialog(false)} />}
       {showElementBreakdownDialog && <ElementBreakdownDialog selectedCategory={printDialogCategory} onPrint={(opts) => { setShowElementBreakdownDialog(false); setPrintDialogCategory(undefined); setElementBreakdownOptions(opts); }} onClose={() => { setShowElementBreakdownDialog(false); setPrintDialogCategory(undefined); }} />}
-      {reportExport && version && activeCalendarVersion && (
-        <div aria-hidden style={{ position: 'fixed', left: -100000, top: 0, width: 1400, pointerEvents: 'none' }}>
-          <ReportPrint project={project} version={version} calendarVersion={activeCalendarVersion} design={reportExport.design} daybreak={reportExport.daybreak} scopeFilter={reportExport.scopeFilter} printOptions={reportExport.printOptions} callSheetBlocks={reportExport.callSheetBlocks} onReady={() => { pdfDebug('export:ready'); setReportExportReady(true); }} />
+      {reportExportJob && (
+        <div key={reportExportJob.runId} ref={reportExportHostRef} aria-hidden style={{ position: 'fixed', left: -100000, top: 0, width: 1400, pointerEvents: 'none' }}>
+          <ReportPrint project={reportExportJob.project} version={reportExportJob.version} calendarVersion={reportExportJob.calendarVersion} design={reportExportJob.design} daybreak={reportExportJob.daybreak} scopeFilter={reportExportJob.scopeFilter} printOptions={reportExportJob.printOptions} callSheetBlocks={reportExportJob.callSheetBlocks} onReady={() => markRenderReady(reportExportJob.runId)} />
         </div>
       )}
-      {pdfExportStatus && (
-        <div className="fixed bottom-6 right-6 z-[60] print:hidden flex items-center gap-2.5 rounded-lg bg-zinc-900 px-4 py-3 text-xs text-white shadow-2xl">
-          {pdfExportStatus !== 'unsupported' && pdfExportStatus !== 'failed' && pdfExportStatus !== 'timeout' && (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          )}
-          <span>
-            {pdfExportStatus === 'engine'
-              ? 'Loading PDF engine…'
-              : pdfExportStatus === 'fonts'
-                ? 'Loading PDF fonts…'
-                : pdfExportStatus === 'serialize'
-                  ? 'Preparing report…'
-                  : pdfExportStatus === 'save'
-                    ? 'Saving PDF…'
-                    : pdfExportStatus === 'timeout'
-                      ? 'PDF export took too long — try one day or use Print.'
-                      : pdfExportStatus === 'unsupported'
-                        ? 'This report cannot be exported as PDF — use Print.'
-                        : 'Building PDF…'}
-          </span>
-        </div>
-      )}
+      <ReportOutputFeedback
+        feedback={reportExportFeedback}
+        printIssue={reportPrintIssue}
+        onRetry={() => { retryReportExport(); }}
+        onPrintFallback={handleReportExportPrintFallback}
+        onDismissExport={dismissReportExportError}
+        onDismissPrintIssue={() => setReportPrintIssue(null)}
+      />
       {customReportPrint && (
         <ReportPrintDialog
           design={customReportPrint.design}
           initialDaySectionIndex={customReportPrint.daySectionIndex}
+          initialDraft={customReportPrint.draft}
+          initialNotice={customReportPrint.notice}
+          pdfExportBusy={reportExportBusy}
           onPrint={(scopes, printOptions, budget) => {
             setCustomReportPrint(null);
-            handleReportPrint(customReportPrint.design, { scopes, budget }, printOptions);
+            void handleReportPrint(customReportPrint.design, { scopes, budget }, printOptions, undefined, undefined, true);
           }}
           onExportPdf={(scopes, printOptions, budget) => {
             setCustomReportPrint(null);
-            handleReportExportPdf(customReportPrint.design, { scopes, budget }, printOptions);
+            setReportPrintIssue(null);
+            startReportExport(customReportPrint.design, { scopes, budget }, printOptions, undefined, true);
           }}
           onClose={() => setCustomReportPrint(null)}
         />

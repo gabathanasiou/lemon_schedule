@@ -5,6 +5,7 @@ import {
   reportSourcePanel as sourcePanel,
   openReportSourceSearch as openSourceSearch,
 } from './helpers';
+import { designPageSetup, pageGeometry } from '../src/lib/reportPage';
 
 // Source pickers are the expandable kit SearchMenu (see helpers.ts §Report
 // SOURCE picker); the block CONTEXT menu keeps its Radix `.ui-menu` submenus.
@@ -82,23 +83,32 @@ test('reports designer page renders at the true print width (view modes are disp
     width: (el as HTMLElement).style.width,
     zoom: parseFloat((el as HTMLElement).style.zoom || '1'),
   }));
+  const widthFor = (orientation: 'portrait' | 'landscape') =>
+    `${pageGeometry(designPageSetup({ page: orientation })).contentWidth + 56}px`;
+  const landscapeWidth = widthFor('landscape');
+  const portraitWidth = widthFor('portrait');
+  const setOrientation = async (label: 'Portrait' | 'Landscape') => {
+    await page.getByRole('button', { name: /View:/ }).click();
+    await page.locator('.ui-menu').getByText('Page setup…', { exact: true }).click();
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Page setup' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: label, exact: true }).click();
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  };
 
   // The seeded design is landscape: the designer page IS the print page
-  // (REPORT_PAGE_METRICS.landscape.contentWidth 960 + 28px gutters).
-  const first = await read();
-  expect(first.width).toBe('1016px');
+  // (canonical pageGeometry contentWidth + 28px designer gutters per side).
+  expect((await read()).width).toBe(landscapeWidth);
 
-  // A4 Portrait switches the design page → the portrait print width.
-  await page.getByRole('button', { name: /View:/ }).click();
-  await page.locator('.ui-menu').getByText('A4 Portrait', { exact: true }).click();
-  const portrait = await read();
-  expect(portrait.width).toBe('753px');
-  expect(portrait.zoom).toBeLessThanOrEqual(1);
+  // Page setup > Portrait switches the design page → the portrait print width.
+  await setOrientation('Portrait');
+  await expect.poll(async () => (await read()).width).toBe(portraitWidth);
+  expect((await read()).zoom).toBeLessThanOrEqual(1);
 
-  await page.getByRole('button', { name: /View:/ }).click();
-  await page.locator('.ui-menu').getByText('A4 Landscape', { exact: true }).click();
+  await setOrientation('Landscape');
+  await expect.poll(async () => (await read()).width).toBe(landscapeWidth);
   const landscape = await read();
-  expect(landscape.width).toBe('1016px');
   expect(landscape.zoom).toBeLessThanOrEqual(1);
 
   // Landscape always fits the viewport now — the canvas never scrolls sideways.
@@ -110,12 +120,11 @@ test('reports designer page renders at the true print width (view modes are disp
   await page.getByRole('button', { name: /View:/ }).click();
   await page.locator('.ui-menu').getByText('Full Width', { exact: true }).click();
   const full = await read();
-  expect(full.width).toBe('1016px');
+  expect(full.width).toBe(landscapeWidth);
   expect(full.zoom).toBeGreaterThan(0);
 
-  await page.getByRole('button', { name: /View:/ }).click();
-  await page.locator('.ui-menu').getByText('A4 Portrait', { exact: true }).click();
-  expect((await read()).width).toBe('753px');
+  await setOrientation('Portrait');
+  await expect.poll(async () => (await read()).width).toBe(portraitWidth);
 });
 
 test('image block resize stores imageWidth (aspect-locked) and persists', async ({ page }) => {
