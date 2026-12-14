@@ -128,7 +128,9 @@ if (dupIds.length) {
 // `npm run test:smart` never selects it — the feature silently loses coverage.
 // @perf / @quarantine-only specs are intentionally out of the default suite.
 const e2eDir = join(ROOT, 'e2e');
-const smartSrc = read('scripts/smart-test.mjs');
+// RULES/buckets moved to the typed selection module (roadmap 393); scan both
+// the CLI entry and the module so the orphan-spec guard still sees every base.
+const smartSrc = read('scripts/smart-test.mjs') + '\n' + read('src/lib/smartTestSelection.ts');
 const orphanSpecs = [];
 for (const f of readdirSync(e2eDir).filter((x) => x.endsWith('.spec.ts')).sort()) {
   const base = f.replace(/\.spec\.ts$/, '');
