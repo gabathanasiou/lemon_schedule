@@ -1,5 +1,5 @@
 import React from 'react';
-import { Library, Receipt, Wallet } from 'lucide-react';
+import { ChartColumn, Library, Receipt, Wallet } from 'lucide-react';
 import { ThemeScope } from '@gabriel/ui-kit';
 import type { ReportDesign } from '../../types';
 import { useProject } from '../../store';
@@ -25,10 +25,12 @@ import { ExpensesView } from './ExpensesView';
 
 export type BudgetSubTab = 'budget' | 'cost' | 'expenses' | 'library';
 
-// `cost` is a VIEW place inside Budget (roadmap 349) — kept in the type and
-// the URL, but not a top-level pill.
+/** Budget / Cost Report / Expenses / Library are peer places (roadmap 406):
+ *  one PageToolbar tab strip with one active indicator; every change routes
+ *  through `onSubTabChange` → `go()` so direct hashes/back-forward stay live. */
 const SUB_TABS = [
   { id: 'budget' as const, label: 'Budget', icon: <Wallet className="w-3.5 h-3.5" /> },
+  { id: 'cost' as const, label: 'Cost Report', icon: <ChartColumn className="w-3.5 h-3.5" /> },
   { id: 'expenses' as const, label: 'Expenses', icon: <Receipt className="w-3.5 h-3.5" /> },
   { id: 'library' as const, label: 'Library', icon: <Library className="w-3.5 h-3.5" /> },
 ];
@@ -123,7 +125,7 @@ export default function BudgetTab({
     <ThemeScope mode="light" surface="neutral" className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[var(--ui-panel-bg)] text-[color:var(--ui-text-strong)]">
       <PageToolbar
         tabs={SUB_TABS}
-        activeTab={subTab === 'cost' ? 'budget' : subTab}
+        activeTab={subTab}
         onChange={(id) => onSubTabChange(id as BudgetSubTab)}
         rightContent={
           <>
@@ -156,10 +158,14 @@ export default function BudgetTab({
         <BudgetLibraryView model={model} project={project} readOnly={locked} />
       ) : subTab === 'expenses' ? (
         <ExpensesView project={project} readOnly={!canWrite} />
-      ) : subTab === 'cost' ? (
-        <BudgetView model={model} project={project} readOnly={locked} onPrintDesign={onPrintDesign} mode="cost" onModeChange={onSubTabChange} />
       ) : (
-        <BudgetView model={model} project={project} readOnly={locked} onPrintDesign={onPrintDesign} mode="budget" onModeChange={onSubTabChange} />
+        <BudgetView
+          model={model}
+          project={project}
+          readOnly={locked}
+          onPrintDesign={onPrintDesign}
+          mode={subTab === 'cost' ? 'cost' : 'budget'}
+        />
       )}
       <BudgetHelpModal open={showHelp} onClose={() => setShowHelp(false)} />
     </ThemeScope>

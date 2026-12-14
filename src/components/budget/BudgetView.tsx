@@ -1,5 +1,4 @@
 import React from 'react';
-import { Seg } from '@gabriel/ui-kit';
 import { Plus } from 'lucide-react';
 import type { BudgetFringe, BudgetGroup, BudgetLine, BudgetMarkup, MoneyCents, Project, ReportDesign } from '../../types';
 import type { BudgetModel } from '../../lib/budget/calc';
@@ -12,8 +11,10 @@ import { periodRange, type PeriodKey } from '../../lib/budget/period';
 import { varianceLabel } from '../../lib/budget/gridRows';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
 import { useProject } from '../../store';
+import { useCurrentDocument } from '../../lib/popoutTarget';
 import { useDialog } from '../Dialog';
 import { budgetReportDesigns, costReportDesign } from '../../lib/budget/reportTemplates';
+import { findReportDesignByName, normalizeReportDesignName, uniqueReportDesignName } from '../../lib/budget/reportDesignNames';
 import { buildScheduleDiffApply, computeScheduleBudgetDiff } from '../../lib/budget/diff';
 import { commitBudgetLineQty, parseBudgetQtyInput } from '../../lib/budget/lineQty';
 import { BudgetGrid, type BudgetGridCommit } from './BudgetGrid';
@@ -29,22 +30,25 @@ import { BudgetErrorBanner } from './fields';
 import { ScheduleReviewModal } from './ScheduleReviewModal';
 import { ContextMenu, ContextMenuItem, ContextMenuDivider } from '../ContextMenu';
 
-/** Budget surface (roadmap 334 + 349): one page with a Budget|Cost Report
- *  switch, one rail, one KPI strip and two thin grids over the shared sheet
- *  contract. Authoring lives in Budget mode; the Cost Report only edits
- *  ETC/reason. */
+/** Budget surface (roadmap 334 + 349 + 406): one page with one rail, one KPI
+ *  strip and two thin grids over the shared sheet contract. Budget and Cost
+ *  Report are peer tabs in the tab's PageToolbar; the view stays mounted across
+ *  the two places so filter, cost period and sheet state survive the switch.
+ *  Authoring lives in Budget mode; the Cost Report only edits ETC/reason. */
 export function BudgetView({
-  model, project, readOnly, onPrintDesign, mode, onModeChange,
+  model, project, readOnly, onPrintDesign, mode,
 }: {
   model: BudgetModel;
   project: Project;
   readOnly: boolean;
   onPrintDesign?: (design: ReportDesign) => void;
   mode: 'budget' | 'cost';
-  onModeChange: (mode: 'budget' | 'cost') => void;
 }) {
   const { dispatch } = useProject();
   const dialog = useDialog();
+  const currentDocument = useCurrentDocument();
+  const projectRef = React.useRef(project);
+  projectRef.current = project;
   const [focusCategoryId, setFocusCategoryId] = React.useState<string | null>(null);
   const [editingLineId, setEditingLineId] = React.useState<string | null>(null);
   const [editingNode, setEditingNode] = React.useState<{ kind: 'category' | 'account'; id: string } | null>(null);
@@ -74,6 +78,25 @@ export function BudgetView({
   const handleViewChange = React.useCallback((state: GlideViewState) => {
     sheetViewRef.current = state;
   }, []);
+  /** Move the sheet selection/scroll to a newly quick-added line's Description
+   *  cell and return keyboard focus to the canvas so typing edits it (the
+   *  shared grid's editOnType opens the overlay editor on the first key). */
+  const focusLineDescription = React.useCallback((lineId: string) => {
+    const rowKey = `line:${lineId}`;
+    setSheetRestore({
+      token: ++restoreSeqRef.current,
+      scroll: { rowKey, rowIndex: 0, offset: 0 },
+      selection: { rowKey, rowIndex: 0, colKey: 'item' },
+    });
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const canvas = currentDocument.querySelector<HTMLCanvasElement>(
+          '[data-budget-grid] [data-testid="data-grid-canvas"]',
+        );
+        canvas?.focus({ preventScroll: true });
+      });
+    });
+  }, [currentDocument]);
   const budget = model.budget;
   const versionLocked = !!model.version.locked;
   const printDesigns = React.useMemo(() => budgetReportDesigns(budget), [budget]);
@@ -96,6 +119,26 @@ export function BudgetView({
     [mode, project, costPeriod.asOf, costRange.from, costRange.to, model],
   );
   const costSettings = costReport?.settings || settings;
+  const costPrintDesigns = React.useMemo(() => [costReportDesign()], []);
+  const addCategoryOptions = React.useMemo(
+    () => budget.categories.map(c => ({ id: c.id, label: `${c.number} ${c.name}`.trim() || c.name })),
+    [budget.categories],
+  );
+
+  // Budget ↔ Cost Report are peer places (roadmap 406); the view stays mounted
+  // so its filter/cost period survive. Capture the outgoing grid's anchor and
+  // restore it in the incoming grid, exactly as the old inner switch did.
+  const prevModeRef = React.useRef(mode);
+  React.useLayoutEffect(() => {
+    if (prevModeRef.current === mode) return;
+    prevModeRef.current = mode;
+    setRailMenu(null);
+    if (mode === 'budget' && focusCategoryId && !model.categories.some(c => c.category.id === focusCategoryId)) {
+      setFocusCategoryId(null);
+    }
+    const source = sheetViewRef.current;
+    if (source) setSheetRestore({ ...source, token: ++restoreSeqRef.current });
+  }, [mode, focusCategoryId, model.categories]);
 
   /** Roadmap 348 — apply the reviewed selection as ONE undo entry. Only the
    *  linked quantity snapshots, requested adds and explicitly chosen removals
@@ -210,6 +253,65 @@ export function BudgetView({
     return last ? quickAddLine(last.id) : null;
   }, [budget.categories, quickAddLine]);
 
+  /** Blank chart first line (roadmap 406): one batch creates the first
+   *  category + General account + line so the primary Add line action works
+   *  from an empty budget template too. */
+  const quickAddFirstLine = React.useCallback((): string => {
+    const category = makeBudgetCategory({ name: 'New Category', sort: 0 });
+    const account = makeBudgetAccount({ categoryId: category.id, name: 'General' });
+    const line = makeBudgetLine({ accountId: account.id, description: 'New Line', qty: 1, rateCents: 0, unit: 'unit-flat' });
+    dispatch({ type: 'BATCH_START' });
+    try {
+      dispatch({ type: 'ADD_BUDGET_CATEGORY', payload: category });
+      dispatch({ type: 'ADD_BUDGET_ACCOUNT', payload: account });
+      dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+    } finally {
+      dispatch({ type: 'BATCH_COMMIT' });
+    }
+    return line.id;
+  }, [dispatch]);
+
+  /** Context of the sheet's current selection/focused rail category — the
+   *  Add menu and primary Add line act here instead of guessing. */
+  const resolveSheetTarget = React.useCallback((): { kind: 'category' | 'account'; id: string } | null => {
+    const rowKey = sheetViewRef.current?.selection?.rowKey;
+    if (rowKey) {
+      if (rowKey.startsWith('line:')) {
+        const line = linesById.get(rowKey.slice('line:'.length))?.line;
+        if (line && budget.accounts.some(a => a.id === line.accountId)) return { kind: 'account', id: line.accountId };
+      }
+      if (rowKey.startsWith('acc:')) {
+        const id = rowKey.slice('acc:'.length);
+        if (budget.accounts.some(a => a.id === id)) return { kind: 'account', id };
+      }
+      if (rowKey.startsWith('cat:')) {
+        const id = rowKey.slice('cat:'.length);
+        if (budget.categories.some(c => c.id === id)) return { kind: 'category', id };
+      }
+    }
+    if (focusCategoryId) return { kind: 'category', id: focusCategoryId };
+    return null;
+  }, [budget.accounts, budget.categories, focusCategoryId, linesById]);
+
+  const addLinePrimary = React.useCallback(() => {
+    if (readOnly) return;
+    if (budget.categories.length === 0) {
+      unfoldAll();
+      focusLineDescription(quickAddFirstLine());
+      return;
+    }
+    const target = resolveSheetTarget();
+    let lineId: string | null = null;
+    if (target?.kind === 'account') lineId = quickAddAccountLine(target.id);
+    else if (target?.kind === 'category') lineId = quickAddLine(target.id);
+    else lineId = quickAddLastLine();
+    if (lineId) {
+      // A folded band would hide the new row before we can focus it.
+      unfoldAll();
+      focusLineDescription(lineId);
+    }
+  }, [budget.categories.length, focusLineDescription, quickAddAccountLine, quickAddFirstLine, quickAddLastLine, quickAddLine, readOnly, resolveSheetTarget, unfoldAll]);
+
   /** Context-menu bulk entry (roadmap 337): ask a count and create N blank
    *  lines in the row's account (a category uses its first account / General)
    *  as ONE undo entry. */
@@ -246,6 +348,16 @@ export function BudgetView({
       dispatch({ type: 'BATCH_COMMIT' });
     }
   }, [dispatch, dialog, budget.accounts]);
+
+  const addMultipleLines = React.useCallback(() => {
+    const target = resolveSheetTarget();
+    if (target) {
+      void promptAddLines(target.kind, target.id);
+      return;
+    }
+    const last = budget.categories[budget.categories.length - 1];
+    if (last) void promptAddLines('category', last.id);
+  }, [budget.categories, promptAddLines, resolveSheetTarget]);
 
   const duplicateLine = React.useCallback((lineId: string) => {
     const source = linesById.get(lineId)?.line;
@@ -440,23 +552,67 @@ export function BudgetView({
     dispatch({ type: 'BULK_UPDATE_BUDGET_LINES', payload: { updates } });
   }, [dispatch]);
 
-  const saveCostDesign = React.useCallback(() => {
-    const design = costReportDesign();
+  /** Roadmap 406 — Save as design is explicit: the prompt defaults to a
+   *  deterministic unique name (never a silent duplicate), and typing an
+   *  existing design name asks before replacing that target. */
+  const saveReportDesign = React.useCallback(async (design: ReportDesign) => {
+    const existingDesigns = projectRef.current.reportDesigns || [];
+    const defaultName = uniqueReportDesignName(design.name || 'Report', existingDesigns.map(d => d.name));
+    const raw = await dialog.prompt({
+      title: 'Save report design',
+      message: 'Saves this template as a new report design. Existing designs are kept; another save gets a unique name.',
+      defaultValue: defaultName,
+      placeholder: 'Design name',
+    });
+    if (raw == null) return;
+    const name = normalizeReportDesignName(raw);
+    if (!name) return;
+    const latestDesigns = projectRef.current.reportDesigns || [];
+    const existing = findReportDesignByName(latestDesigns, name);
+    if (existing) {
+      const replace = await dialog.confirm({
+        title: `Replace “${existing.name}”?`,
+        message: 'A report design with this name already exists. Replacing it overwrites its content with this template. Undo is available.',
+        danger: true,
+      });
+      if (!replace) return;
+      dispatch({ type: 'BATCH_START' });
+      try {
+        dispatch({
+          type: 'UPDATE_REPORT_DESIGN',
+          payload: {
+            id: existing.id,
+            blocks: design.blocks,
+            header: design.header || [],
+            footer: design.footer || [],
+            headerSkipFirst: design.headerSkipFirst,
+            footerSkipFirst: design.footerSkipFirst,
+          },
+        });
+        if (design.pageSetup) {
+          dispatch({ type: 'UPDATE_REPORT_PAGE_SETUP', payload: { id: existing.id, pageSetup: design.pageSetup } });
+        } else {
+          dispatch({ type: 'UPDATE_REPORT_PAGE', payload: { id: existing.id, page: design.page } });
+        }
+      } finally {
+        dispatch({ type: 'BATCH_COMMIT' });
+      }
+      return;
+    }
     dispatch({
       type: 'ADD_REPORT_DESIGN',
-      payload: { name: design.name, blocks: design.blocks, page: design.page, pageSetup: design.pageSetup, header: design.header, footer: design.footer },
+      payload: {
+        name,
+        blocks: design.blocks,
+        page: design.page,
+        pageSetup: design.pageSetup,
+        header: design.header,
+        footer: design.footer,
+        headerSkipFirst: design.headerSkipFirst,
+        footerSkipFirst: design.footerSkipFirst,
+      },
     });
-  }, [dispatch]);
-
-  const switchMode = React.useCallback((next: 'budget' | 'cost') => {
-    setRailMenu(null);
-    if (next === 'budget' && focusCategoryId && !model.categories.some(c => c.category.id === focusCategoryId)) {
-      setFocusCategoryId(null);
-    }
-    const source = sheetViewRef.current;
-    if (source) setSheetRestore({ ...source, token: ++restoreSeqRef.current });
-    onModeChange(next);
-  }, [focusCategoryId, model.categories, onModeChange]);
+  }, [dialog, dispatch]);
 
   const exportCsv = () => downloadFile(exportBudgetCsv(project), budgetFilename(project, 'csv'), 'text/csv');
   const exportJson = () => downloadFile(exportBudgetJson(project), budgetFilename(project, 'json'), 'application/json');
@@ -504,17 +660,6 @@ export function BudgetView({
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--ui-modal-header-base)]">
       <div className="flex items-center gap-2 px-3 py-2 border-b border-[color:var(--ui-border)] shrink-0 flex-wrap">
-        <Seg
-          variant="track"
-          dense
-          value={mode}
-          options={[
-            { v: 'budget', l: 'Budget', dataProps: { 'data-presence-anchor': 'toolbar:budget:view:budget' } },
-            { v: 'cost', l: 'Cost Report', dataProps: { 'data-presence-anchor': 'toolbar:budget:view:cost' } },
-          ]}
-          onChange={v => switchMode(v as 'budget' | 'cost')}
-          ariaLabel="Budget view"
-        />
         {mode === 'budget' ? (
           <BudgetToolbar
             readOnly={readOnly}
@@ -522,11 +667,16 @@ export function BudgetView({
             rowFilter={rowFilter}
             onRowFilterChange={setRowFilter}
             filterCounts={filterCounts}
+            onAddLine={addLinePrimary}
+            onAddCategory={addCategory}
+            onAddAccount={addAccount}
             onAddMarkup={addMarkup}
+            onAddMultipleLines={addMultipleLines}
+            categories={addCategoryOptions}
             onOpenReview={() => setReviewOpen(true)}
             printDesigns={printDesigns}
             onPrintDesign={onPrintDesign}
-            onSaveDesign={(design) => dispatch({ type: 'ADD_REPORT_DESIGN', payload: { name: design.name, blocks: design.blocks, page: design.page, pageSetup: design.pageSetup, header: design.header, footer: design.footer } })}
+            onSaveDesign={(design) => { void saveReportDesign(design); }}
             onExportCsv={exportCsv}
             onExportJson={exportJson}
             onImport={() => fileRef.current?.click()}
@@ -537,8 +687,12 @@ export function BudgetView({
             project={project}
             state={costPeriod}
             onChange={patch => setCostPeriod(prev => ({ ...prev, ...patch }))}
+            rowFilter={rowFilter}
+            onRowFilterChange={setRowFilter}
+            filterCounts={filterCounts}
+            printDesigns={costPrintDesigns}
             onPrintDesign={onPrintDesign}
-            onSaveDesign={saveCostDesign}
+            onSaveDesign={(design) => { void saveReportDesign(design); }}
           />
         )}
         <input

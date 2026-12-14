@@ -36,6 +36,22 @@ describe('place hash round-trip', () => {
       .toBe('production/days/callsheet');
   });
 
+  it('keeps Budget, Cost Report, Expenses and Library as direct peer places', () => {
+    for (const sub of ['budget', 'cost', 'expenses', 'library']) {
+      const place = { tab: 'budget' as const, sub };
+      const hash = placeToHash(place);
+      expect(hash).toBe(`budget/${sub}`);
+      expect(parsePlaceHash(`#/${hash}`)).toEqual(place);
+      expect(placeLabel(place)).toBe(({
+        budget: 'Budget', cost: 'Cost Report', expenses: 'Expenses', library: 'Library',
+      } as const)[sub as 'budget' | 'cost' | 'expenses' | 'library']);
+    }
+    // The bare Budget route stays the default place (Budget sheet).
+    expect(parsePlaceHash('#/budget')).toEqual({ tab: 'budget' });
+    expect(samePlace({ tab: 'budget', sub: 'cost' }, { tab: 'budget', sub: 'budget' })).toBe(false);
+    expect(samePlace({ tab: 'budget', sub: 'library' }, { tab: 'budget', sub: 'library' })).toBe(true);
+  });
+
   it('parses valid hashes and drops unknown tabs/subs/modes', () => {
     expect(parsePlaceHash('#/production/days')).toEqual({ tab: 'production', sub: 'days' });
     expect(parsePlaceHash('#/production/days/callsheet')).toEqual({ tab: 'production', sub: 'days', mode: 'callsheet' });
