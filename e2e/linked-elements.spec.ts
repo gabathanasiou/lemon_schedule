@@ -211,7 +211,7 @@ test('link manager: anchor card links multiple elements and applies retroactivel
 
   // Close + reopen: flat storage regroups into ONE Props row again (the
   // per-value rows bug — four links must not reopen as four rows).
-  await modal.getByRole('button', { name: 'Close', exact: true }).click();
+  await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(modal).toBeHidden();
   await page.getByRole('button', { name: 'Links', exact: true }).click();
   await expect(modal).toBeVisible();
@@ -319,7 +319,7 @@ test('anchored elements show an anchor icon in pickers (link manager + scene she
   await expect(linkedRow).toBeVisible();
   await expect(linkedRow.locator('xpath=ancestor::button').locator('svg.lucide-anchor')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await modal.getByRole('button', { name: 'Close', exact: true }).click();
+  await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(modal).toBeHidden();
 
   // Scene Sheet cast picker: the anchored cast member carries the icon too.

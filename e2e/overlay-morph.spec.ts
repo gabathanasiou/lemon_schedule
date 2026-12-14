@@ -179,7 +179,7 @@ test.describe('overlay morph — dropdowns, submenus, context menus', () => {
     // SearchMenu closes by unmounting (no reverse clone), so the panel just goes.
     await expect(page.locator('.click-outside-ignore')).toHaveCount(0);
     await expect(modal).toBeVisible(); // and the modal survived the dropdown's own Escape
-    await modal.getByRole('button', { name: 'Close', exact: true }).click();
+    await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
     await expect(modal).toBeHidden();
   });
 

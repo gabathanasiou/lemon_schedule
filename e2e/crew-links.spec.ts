@@ -81,7 +81,7 @@ test('crew links: seeded person→element and person→crew show on both sides, 
   // value behind it.
   const alphaCard = modal.locator('[data-crew-link-card]').filter({ hasText: 'ZZZ ALPHA' });
   await expect(alphaCard.locator('[data-picker-field] button')).toContainText('1 selected');
-  await modal.getByRole('button', { name: 'Close', exact: true }).click();
+  await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(modal).toBeHidden();
 
   // Element View → Links → Crew attached: the same record; unlink removes it.
