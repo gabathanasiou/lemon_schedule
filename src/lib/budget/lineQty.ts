@@ -42,14 +42,38 @@ export interface CommitBudgetLineQtyOptions {
   locked?: boolean;
 }
 
+export type BudgetQtyParseResult =
+  | { ok: true; qty: number; clampedNegative: boolean }
+  | { ok: false; error: string };
+
+export function isBudgetQtyParseError(result: BudgetQtyParseResult): result is { ok: false; error: string } {
+  return !result.ok;
+}
+
+const QTY_INPUT_PATTERN = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/;
+const QTY_ERROR_BLANK = 'Enter a quantity — use 0 for zero.';
+const QTY_ERROR_MALFORMED = 'Enter a plain quantity — for example 12 or 1.5.';
+
+/** Strict quantity parser with an explicit error for the UI. Accepts plain
+ *  numbers with at most one decimal point (surrounding whitespace trimmed);
+ *  rejects letters, commas, internal spaces, exponents, multiple dots and
+ *  trailing junk instead of silently transforming them. A typed negative is
+ *  deliberate and clamps to 0 (existing 397 behaviour). */
+export function parseBudgetQtyInputResult(raw: string): BudgetQtyParseResult {
+  const text = String(raw ?? '').trim();
+  if (!text) return { ok: false, error: QTY_ERROR_BLANK };
+  if (!QTY_INPUT_PATTERN.test(text)) return { ok: false, error: QTY_ERROR_MALFORMED };
+  const n = Number(text);
+  if (!Number.isFinite(n)) return { ok: false, error: QTY_ERROR_MALFORMED };
+  if (n < 0) return { ok: true, qty: 0, clampedNegative: true };
+  return { ok: true, qty: n === 0 ? 0 : n, clampedNegative: false };
+}
+
 /** Parse a grid quantity cell into a non-negative finite number, or null when
  *  invalid (the caller keeps the prior effective value). */
 export function parseBudgetQtyInput(raw: string): number | null {
-  const cleaned = String(raw ?? '').replace(/[^0-9.\-]/g, '');
-  if (!cleaned.trim()) return null;
-  const n = Number(cleaned);
-  if (!Number.isFinite(n)) return null;
-  return Math.max(0, n);
+  const result = parseBudgetQtyInputResult(raw);
+  return result.ok ? result.qty : null;
 }
 
 /**
