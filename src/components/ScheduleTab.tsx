@@ -62,7 +62,15 @@ import { itemsByAttribute } from '../lib/itemSelection';
 import LiveStatus from './LiveStatus';
 import { announce } from '../lib/a11yAnnounce';
 import { rowLabel } from '../lib/a11yLabels';
-import { moveRowsToAdjacentDay } from '../lib/rowDayMove';
+import {
+  moveRowBlockToBoneyard,
+  moveRowBlockToStripboard,
+  orderMovableSelection,
+  reorderRowBlock,
+  rowMoveAnnouncement,
+} from '../lib/spatialRowMove';
+import type { SchedulePaneMemory } from '../lib/paneSelection';
+import type { ScheduleArrowKey } from './schedule/useScheduleKeyboard';
 
 /** Peer-selection items (roadmap 234) resolve to the row elements
  *  (`data-row-id`) — stripboard and boneyard alike. Module-level: a fresh
@@ -1147,34 +1155,140 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
   };
   const lastSelectedRef = useRef<LastSelectedByContainer>({ boneyard: null, stripboard: null, clipboard: null });
   const sidebarCollapsedRef = useRef(false);
+  const schedulePaneMemoryRef = useRef<SchedulePaneMemory>({ scheduled: null, boneyard: null });
 
-  const moveSelectedByDay = useCallback((direction: -1 | 1) => {
+  const sectionLabelForRow = useCallback((rows: ScheduleRow[], rowId: string): string => {
+    const strip = rows
+      .filter(r => getContainerBlock(r) === 'stripboard')
+      .sort((a, b) => {
+        if ((a.containerId || 0) !== (b.containerId || 0)) return (a.containerId || 0) - (b.containerId || 0);
+        return a.order - b.order;
+      });
+    const idx = strip.findIndex(r => r.id === rowId);
+    if (idx === -1) return 'Stripboard';
+    for (let i = idx + 1; i < strip.length; i++) {
+      if (strip[i].type === 'DAYBREAK') {
+        const secIdx = daybreakRowToSection.get(strip[i].id);
+        const sec = secIdx != null ? sections.find(s => s.index === secIdx) : undefined;
+        return sec?.label?.trim() || 'Day';
+      }
+    }
+    return 'Stripboard';
+  }, [sections, daybreakRowToSection]);
+
+  const moveSelectedByArrow = useCallback((key: ScheduleArrowKey) => {
     if (locked || !activeVersion || selectedRowIds.size === 0) return;
-    const selectedIds = [...selectedRowIds].filter(id => activeVersion.rows.some(r => r.id === id));
-    if (selectedIds.length === 0) return;
-    const primary = lastClickedIdRef.current && selectedIds.includes(lastClickedIdRef.current)
-      ? lastClickedIdRef.current
-      : selectedIds[selectedIds.length - 1];
-    const orderedIds = [primary, ...selectedIds.filter(id => id !== primary)];
+    const selected = [...selectedRowIds].filter(id => activeVersion.rows.some(r => r.id === id));
+    if (selected.length === 0) return;
+    const activeRows = activeVersion.rows;
     const blockedIds = new Set(heldBy ? [...heldBy.keys()] : []);
-    const result = moveRowsToAdjacentDay(activeVersion.rows, orderedIds, direction, sections, blockedIds);
-    if (!result) {
-      const primaryRow = activeVersion.rows.find(r => r.id === primary);
-      if (primaryRow) announce(`${rowLabel(primaryRow, project.scenes)} cannot move further in that direction.`, currentDocument);
+    const stripVisualRows = activeRows
+      .filter(r => getContainerBlock(r) === 'stripboard')
+      .sort((a, b) => {
+        if ((a.containerId || 0) !== (b.containerId || 0)) return (a.containerId || 0) - (b.containerId || 0);
+        return a.order - b.order;
+      });
+    const stripIds = stripVisualRows.map(r => r.id);
+    const boneyardIds = containerIdsRef.current.boneyard;
+    const boneSet = new Set(boneyardIds);
+    const inBoneyard = selected.some(id => boneSet.has(id));
+    const selectedRows = selected
+      .map(id => activeRows.find(r => r.id === id))
+      .filter((r): r is ScheduleRow => !!r);
+    const selectedDaybreaks = selectedRows.filter(r => r.type === 'DAYBREAK');
+    const hasPinnedDaybreak = selectedRows.some(r => r.pinned);
+    const anchorCandidate = lastClickedIdRef.current && selected.includes(lastClickedIdRef.current)
+      ? lastClickedIdRef.current
+      : selected[0];
+    const commit = (
+      nextRows: ScheduleRow[],
+      movedIds: string[],
+      target: Parameters<typeof rowMoveAnnouncement>[0]['target'],
+    ) => {
+      if (movedIds.length === 0) return;
+      const anchor = anchorCandidate && movedIds.includes(anchorCandidate) ? anchorCandidate : movedIds[0];
+      dispatch({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: nextRows } });
+      setSelectedRowIds(new Set(movedIds));
+      setLastClickedId(anchor);
+      scrollToRow(anchor);
+      // Keep focus on the moved row's duration field when keyboard focus was
+      // already on that row (Enter-to-edit continuity across the move).
+      if (focusedRowId === anchor) {
+        setFocusedRowId(anchor);
+        requestAnimationFrame(() => {
+          const input = scheduleScrollRef.current?.querySelector<HTMLElement>(`[data-row-id="${anchor}"] [data-col="duration"]`);
+          input?.focus();
+        });
+      }
+      announce(rowMoveAnnouncement({ rows: activeRows, scenes: project.scenes, movedIds, target }), currentDocument);
+    };
+
+    // Daybreak boundaries never move horizontally into the boneyard.
+    if (!inBoneyard && selectedDaybreaks.length > 0 && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+      if (key === 'ArrowLeft') {
+        announce(`${rowLabel(selectedDaybreaks[0], project.scenes)} cannot move to Boneyard.`, currentDocument);
+      }
       return;
     }
-    dispatch({ type: 'UPDATE_VERSION', payload: { id: activeVersion.id, rows: result.rows } });
-    setSelectedRowIds(new Set(result.movedIds));
-    setLastClickedId(result.movedIds[0]);
-    scrollToRow(result.movedIds[0]);
-    if (result.movedIds.length === 1) {
-      const row = activeVersion.rows.find(r => r.id === result.movedIds[0]);
-      const label = row ? rowLabel(row, project.scenes) : 'Ribbon';
-      announce(`Moved ${label} to ${result.targetLabel}.`, currentDocument);
-    } else {
-      announce(`Moved ${result.movedIds.length} ribbons to ${result.targetLabel}.`, currentDocument);
+
+    if (inBoneyard) {
+      const ordered = orderMovableSelection(activeRows, selected, boneyardIds, blockedIds);
+      if (ordered.length === 0) return;
+      if (key === 'ArrowUp' || key === 'ArrowDown') {
+        const reordered = reorderRowBlock(activeRows, boneyardIds, ordered, key === 'ArrowDown' ? 1 : -1, 'boneyard', blockedIds);
+        if (!reordered) return;
+        commit(reordered.rows, reordered.movedIds, {
+          kind: 'within', label: 'Boneyard', direction: key === 'ArrowDown' ? 'down' : 'up', position: reordered.position,
+        });
+        return;
+      }
+      if (key === 'ArrowLeft') return;
+      // Alt+Right: schedule into the remembered stripboard position (or append).
+      const remembered = schedulePaneMemoryRef.current.scheduled;
+      const insertIndex = remembered?.rowIndex != null ? remembered.rowIndex : stripIds.length;
+      const result = moveRowBlockToStripboard(activeRows, ordered, stripIds, insertIndex, blockedIds);
+      if (!result) return;
+      const targetLabel = sectionLabelForRow(result.rows, result.movedIds[0]);
+      commit(result.rows, result.movedIds, { kind: 'section', label: targetLabel });
+      return;
     }
-  }, [locked, activeVersion, selectedRowIds, sections, heldBy, project.scenes, currentDocument, dispatch, scrollToRow]);
+
+    if (hasPinnedDaybreak) {
+      if (key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight') {
+        announce('The pinned day break cannot be moved.', currentDocument);
+      }
+      return;
+    }
+    const ordered = orderMovableSelection(activeRows, selected, stripIds, blockedIds, true);
+    if (ordered.length === 0) return;
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      const dir: -1 | 1 = key === 'ArrowDown' ? 1 : -1;
+      const beforeLabel = sectionLabelForRow(activeRows, ordered[0]);
+      const reordered = reorderRowBlock(activeRows, stripIds, ordered, dir, 'stripboard', blockedIds, undefined, true);
+      if (!reordered) {
+        if (selectedDaybreaks.length > 0) {
+          announce(`${rowLabel(selectedDaybreaks[0], project.scenes)} cannot move further ${dir > 0 ? 'down' : 'up'}.`, currentDocument);
+        }
+        return;
+      }
+      const afterLabel = sectionLabelForRow(reordered.rows, reordered.movedIds[0]);
+      const target = selectedDaybreaks.length > 0
+        ? { kind: 'within' as const, label: 'Stripboard', direction: dir > 0 ? 'down' as const : 'up' as const }
+        : beforeLabel !== afterLabel
+          ? { kind: 'section' as const, label: afterLabel }
+          : { kind: 'within' as const, label: beforeLabel, direction: dir > 0 ? 'down' as const : 'up' as const };
+      commit(reordered.rows, reordered.movedIds, target);
+      return;
+    }
+    if (key === 'ArrowRight') return;
+    // Alt+Left: unschedule into the boneyard at the corresponding vertical index (clamped).
+    const contentIds = stripVisualRows.filter(r => r.type !== 'DAYBREAK').map(r => r.id);
+    const indices = ordered.map(id => contentIds.indexOf(id)).filter(i => i >= 0);
+    const sourceIndex = indices.length > 0 ? Math.min(...indices) : 0;
+    const result = moveRowBlockToBoneyard(activeRows, ordered, boneyardIds, sourceIndex, blockedIds);
+    if (!result) return;
+    commit(result.rows, result.movedIds, { kind: 'boneyard', position: result.insertIndex });
+  }, [locked, activeVersion, selectedRowIds, containerIdsRef, lastClickedIdRef, heldBy, project.scenes, currentDocument, dispatch, scrollToRow, sectionLabelForRow, focusedRowId, scheduleScrollRef]);
 
   useScheduleKeyboard({
     currentWindow,
@@ -1199,7 +1313,8 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
     scrollToRow,
     existingDays,
     heldBy,
-    moveSelectedByDay,
+    moveSelectedByArrow,
+    paneMemoryRef: schedulePaneMemoryRef,
   });
 
 

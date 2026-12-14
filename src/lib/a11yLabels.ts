@@ -19,7 +19,7 @@ export function sceneFieldLabel(scene: Pick<Scene, 'sceneNumber' | 'set'> | null
 /** Readable identity for a non-scene strip row (note, break, daybreak). */
 export function rowLabel(
   row: Pick<ScheduleRow, 'type' | 'sceneId' | 'noteText' | 'breakLabel' | 'daybreakLabel' | 'pinned'>,
-  scenes: Pick<Scene, 'id' | 'sceneNumber' | 'set'>[] = [],
+  scenes: readonly Pick<Scene, 'id' | 'sceneNumber' | 'set'>[] = [],
 ): string {
   if (row.type === 'SCENE') {
     const scene = scenes.find(s => s.id === row.sceneId);
@@ -42,7 +42,7 @@ export function rowLabel(
 
 export function rowFieldLabel(
   row: Pick<ScheduleRow, 'type' | 'sceneId' | 'noteText' | 'breakLabel' | 'daybreakLabel' | 'pinned'>,
-  scenes: Pick<Scene, 'id' | 'sceneNumber' | 'set'>[],
+  scenes: readonly Pick<Scene, 'id' | 'sceneNumber' | 'set'>[],
   columnLabel: string,
 ): string {
   return `${rowLabel(row, scenes)} — ${columnLabel}`;

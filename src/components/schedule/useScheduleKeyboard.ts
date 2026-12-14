@@ -5,6 +5,9 @@ import { isEmptyDayMeta } from '../../lib/dayMeta';
 import { isImeConfirm } from '../../lib/keys';
 import { useDialog } from '../Dialog';
 import type { PresenceHeldItem } from '../../lib/supabase/presence';
+import { restorePaneSelection, type SchedulePaneMemory } from '../../lib/paneSelection';
+
+export type ScheduleArrowKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 
 export interface ScheduleKeyboardConfig {
   currentWindow: Window;
@@ -30,8 +33,10 @@ export interface ScheduleKeyboardConfig {
   existingDays: number[];
   /** Live peer-held items (roadmap 235): Backspace/Delete skips them. */
   heldBy?: Map<string, PresenceHeldItem>;
-  /** Keyboard move to the previous/next production day (Alt+Arrow). */
-  moveSelectedByDay?: (direction: -1 | 1) => void;
+  /** Alt+Arrow spatial move/reorder (stripboard/boneyard, crossing boundaries). */
+  moveSelectedByArrow?: (key: ScheduleArrowKey) => void;
+  /** Per-pane remembered selection/anchor/scroll (shared with ScheduleTab moves). */
+  paneMemoryRef: React.MutableRefObject<SchedulePaneMemory>;
 }
 
 export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
@@ -41,9 +46,86 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
     textEditingEnabled, activeVersion, dispatch,
     containerIdsRef, flatRowIdsRef, lastSelectedRef, sidebarCollapsedRef, scheduleScrollRef,
     cutSelected, pasteClipboard, selectNextAfterRemove, scrollToRow, existingDays,
-    heldBy, moveSelectedByDay,
+    heldBy, moveSelectedByArrow, paneMemoryRef,
   } = config;
   const dialog = useDialog();
+
+  const stripRowsSorted = (): ScheduleRow[] => {
+    if (!activeVersion) return [];
+    return activeVersion.rows
+      .filter(r => getContainerBlock(r) === 'stripboard')
+      .sort((a, b) => {
+        if ((a.containerId || 0) !== (b.containerId || 0)) return (a.containerId || 0) - (b.containerId || 0);
+        return a.order - b.order;
+      });
+  };
+  const paneScrollContainer = (pane: 'scheduled' | 'boneyard'): HTMLElement | null =>
+    pane === 'boneyard'
+      ? currentDocument.querySelector<HTMLElement>('[data-boneyard-scroll]')
+      : scheduleScrollRef.current;
+
+  const snapshotCurrentPane = (selected: string[], region: 'scheduled' | 'boneyard'): void => {
+    const boneyardIds = containerIdsRef.current.boneyard;
+    const stripIds = stripRowsSorted().map(r => r.id);
+    const validSelected = selected.filter(id =>
+      region === 'boneyard' ? boneyardIds.includes(id) : stripIds.includes(id),
+    );
+    if (validSelected.length === 0) return;
+    const container = paneScrollContainer(region);
+    const scrollTop = container ? container.scrollTop : (paneMemoryRef.current[region]?.scrollTop ?? 0);
+    const anchorCandidate = lastClickedIdRef.current;
+    const list = region === 'boneyard' ? boneyardIds : stripIds;
+    const anchorId = anchorCandidate && validSelected.includes(anchorCandidate) ? anchorCandidate : validSelected[0];
+    const indices = validSelected.map(id => list.indexOf(id)).filter(i => i >= 0);
+    const rowIndex = indices.length > 0 ? Math.min(...indices) : null;
+    paneMemoryRef.current[region] = { selectedIds: validSelected, anchorId, scrollTop, rowIndex };
+  };
+
+  const switchToPane = (
+    targetPane: 'scheduled' | 'boneyard',
+    currentSelected: string[],
+    currentRegion: 'scheduled' | 'boneyard',
+  ): boolean => {
+    if (targetPane === 'boneyard' && sidebarCollapsedRef.current) return false;
+    const targetIds = targetPane === 'boneyard'
+      ? containerIdsRef.current.boneyard
+      : containerIdsRef.current.stripboard;
+    if (targetIds.length === 0) return false;
+    const remembered = paneMemoryRef.current[targetPane];
+    let restored = restorePaneSelection(
+      remembered,
+      targetPane === 'scheduled' ? stripRowsSorted().map(r => r.id) : targetIds,
+    );
+    if (targetPane === 'scheduled') {
+      const rememberedSurvives = !!remembered && remembered.selectedIds.some(id => stripRowsSorted().some(r => r.id === id));
+      if (!rememberedSurvives) {
+        const firstReal = containerIdsRef.current.stripboard[0];
+        if (firstReal) restored = { selectedIds: [firstReal], anchorId: firstReal };
+      }
+    }
+    if (!restored) return false;
+    snapshotCurrentPane(currentSelected, currentRegion);
+    const targetContainer = paneScrollContainer(targetPane);
+    if (remembered && targetContainer) targetContainer.scrollTop = remembered.scrollTop;
+    setSelectedRowIds(new Set(restored.selectedIds));
+    setLastClickedId(restored.anchorId);
+    scrollToRow(restored.anchorId);
+    return true;
+  };
+
+  // Remember each pane's selection, anchor, scroll and placement every render
+  // (clicks, arrow moves, ranges, day cross via digit scheduling). Escape/clear
+  // keeps the memory for the next Tab / Left-Right restore.
+  useEffect(() => {
+    const selected = Array.from(selectedRowIds).filter(id => !id.startsWith('empty-'));
+    if (selected.length === 0 || !activeVersion) return;
+    const boneyardIds = containerIdsRef.current.boneyard;
+    const stripIds = stripRowsSorted().map(r => r.id);
+    const inBoneyard = selected.some(id => boneyardIds.includes(id));
+    const inStripboard = selected.some(id => stripIds.includes(id));
+    if (inBoneyard) snapshotCurrentPane(selected, 'boneyard');
+    else if (inStripboard) snapshotCurrentPane(selected, 'scheduled');
+  });
 
   // Escape clears the selection
   useEffect(() => {
@@ -75,12 +157,15 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
     return () => currentWindow.removeEventListener('keydown', handler);
   }, [selectedRowIds, activeDragIds, textEditingEnabled, activeVersion, currentWindow, cutSelected, pasteClipboard]);
 
-  // Navigation: Cmd+A select-all, Backspace/Delete to boneyard, Enter focus, arrows
+  // Navigation: Cmd+A select-all, Backspace/Delete to boneyard, Enter focus,
+  // spatial arrows (Left/Right switch stripboard ↔ boneyard; Up/Down row
+  // traversal inside the current pane; Alt+Arrows move/reorder).
   useEffect(() => {
     const handler = async (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      const isEditableTarget = (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && !(target as HTMLInputElement).readOnly;
       if ((e.metaKey || e.ctrlKey) && (e.key === 'a' || e.key === 'A') && !textEditingEnabled) {
-        const target = e.target as HTMLElement;
-        if ((target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && !(target as HTMLInputElement).readOnly) return;
+        if (isEditableTarget) return;
         if (!activeVersion) return;
         e.preventDefault();
         const isBoneyard = selectedRowIds.size > 0
@@ -94,17 +179,16 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
         }
         return;
       }
-      if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !textEditingEnabled && selectedRowIds.size > 0) {
-        const target = e.target as HTMLElement;
-        if ((target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && !(target as HTMLInputElement).readOnly) return;
+      if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') && !textEditingEnabled && selectedRowIds.size > 0) {
+        const inDurationField = target?.getAttribute?.('data-col') === 'duration';
+        if (isEditableTarget && !inDurationField) return;
         e.preventDefault();
         e.stopPropagation();
-        moveSelectedByDay?.(e.key === 'ArrowLeft' ? -1 : 1);
+        moveSelectedByArrow?.(e.key);
         return;
       }
       if ((e.key === 'Backspace' || e.key === 'Delete') && selectedRowIds.size > 0 && !textEditingEnabled) {
-        const target = e.target as HTMLElement;
-        if ((target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && !(target as HTMLInputElement).readOnly) return;
+        if (isEditableTarget) return;
         e.preventDefault();
         if (!activeVersion) return;
         const mutableRows = activeVersion.rows.map(r => ({ ...r }));
@@ -134,7 +218,7 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
         })) {
           const containerRows = mutableRows.filter(r => r.containerId != null && r.containerId !== -1);
           const maxOrder = containerRows.length > 0 ? Math.max(...containerRows.map(r => r.order)) : -1;
-          const newRows = mutableRows.map((r, i) => {
+          const newRows = mutableRows.map((r) => {
             if (ids.includes(r.id) && r.type !== 'DAYBREAK') {
               return { ...r, containerId: 1, order: maxOrder + 1 + ids.indexOf(r.id) };
             }
@@ -157,48 +241,38 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
         selectNextAfterRemove(new Set(ids as string[]));
       }
       if (e.key === 'Enter' && !isImeConfirm(e) && selectedRowIds.size === 1 && !textEditingEnabled) {
-        const target = e.target as HTMLElement;
-        const isEditableInput = (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && !(target as HTMLInputElement).readOnly;
-        if (isEditableInput) return;
-    const selectedId = [...selectedRowIds][0] as string;
-    const selectedRow = activeVersion.rows.find(r => r.id === selectedId);
-    if ((selectedRow && (selectedRow.type === 'NOTE' || selectedRow.type === 'BREAK' || selectedRow.type === 'SCENE' || selectedRow.type === 'DAYBREAK')) || selectedId.startsWith('empty-')) {
-      e.preventDefault();
-      setFocusedRowId(selectedId);
-      const rowType = selectedRow?.type;
-      const isNoteOrBreak = rowType === 'NOTE' || rowType === 'BREAK';
-      const colSelector = isNoteOrBreak ? (e.shiftKey ? 'text' : 'duration') : 'duration';
-      const selector = `[data-row-id="${selectedId}"] [data-col="${colSelector}"]`;
-      const input = scheduleScrollRef.current?.querySelector<HTMLElement>(selector);
-      input?.focus();
-      if (input && typeof (input as HTMLInputElement).select === 'function') (input as HTMLInputElement).select();
-    }
-      }
-      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !textEditingEnabled && selectedRowIds.size > 0) {
-        const target = e.target as HTMLElement;
-        if ((target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && !(target as HTMLInputElement).readOnly) return;
-        e.preventDefault();
-        const lastSelected = [...selectedRowIds].pop()!;
-        let currentDay: number | null = null;
-        if (lastSelected.startsWith('empty-')) {
-          currentDay = parseInt(lastSelected.replace('empty-', ''), 10);
-        } else {
-          const row = activeVersion.rows.find(r => r.id === lastSelected);
-          currentDay = row?.containerId ?? null;
+        if (isEditableTarget) return;
+        const selectedId = [...selectedRowIds][0] as string;
+        const selectedRow = activeVersion.rows.find(r => r.id === selectedId);
+        if ((selectedRow && (selectedRow.type === 'NOTE' || selectedRow.type === 'BREAK' || selectedRow.type === 'SCENE' || selectedRow.type === 'DAYBREAK')) || selectedId.startsWith('empty-')) {
+          e.preventDefault();
+          setFocusedRowId(selectedId);
+          const rowType = selectedRow?.type;
+          const isNoteOrBreak = rowType === 'NOTE' || rowType === 'BREAK';
+          const colSelector = isNoteOrBreak ? (e.shiftKey ? 'text' : 'duration') : 'duration';
+          const selector = `[data-row-id="${selectedId}"] [data-col="${colSelector}"]`;
+          const input = scheduleScrollRef.current?.querySelector<HTMLElement>(selector);
+          input?.focus();
+          if (input && typeof (input as HTMLInputElement).select === 'function') (input as HTMLInputElement).select();
         }
-        if (currentDay === null) return;
-        const dayIdx = existingDays.indexOf(currentDay);
-        if (dayIdx === -1) return;
-        const nextIdx = e.key === 'ArrowRight' ? dayIdx + 1 : dayIdx - 1;
-        if (nextIdx < 0 || nextIdx >= existingDays.length) return;
-        const targetDay = existingDays[nextIdx];
-        setSelectedRowIds(new Set([`empty-${targetDay}`]));
-        setLastClickedId(`empty-${targetDay}`);
-        scrollToRow(`empty-${targetDay}`);
       }
-      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !textEditingEnabled) {
-        const target = e.target as HTMLElement;
-        if ((target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && !(target as HTMLInputElement).readOnly) return;
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !textEditingEnabled && !e.altKey && !e.shiftKey && selectedRowIds.size > 0) {
+        if (isEditableTarget) return;
+        const ids = Array.from(selectedRowIds).filter(id => !id.startsWith('empty-'));
+        if (ids.length === 0) return;
+        const boneyardIds = containerIdsRef.current.boneyard;
+        const inBoneyard = ids.some(id => boneyardIds.includes(id));
+        let switched = false;
+        if (e.key === 'ArrowLeft' && !inBoneyard) {
+          switched = switchToPane('boneyard', ids, 'scheduled');
+        } else if (e.key === 'ArrowRight' && inBoneyard) {
+          switched = switchToPane('scheduled', ids, 'boneyard');
+        }
+        if (switched) e.preventDefault();
+        return;
+      }
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !textEditingEnabled && !e.altKey) {
+        if (isEditableTarget) return;
         if (!activeVersion) return;
         e.preventDefault();
         const isShift = e.shiftKey;
@@ -209,7 +283,7 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
           : lastSelectedRef.current.boneyard !== null;
         const flat = isBoneyard ? containerIdsRef.current.boneyard as string[] : flatRowIdsRef.current;
         if (flat.length === 0) return;
-          if (isShift) {
+        if (isShift) {
           const shiftFlat = isBoneyard ? flat : flat.filter(id => !id.startsWith('empty-') && !activeVersion?.rows.find(rr => rr.id === id)?.pinned);
           if (shiftFlat.length === 0) return;
           const anchor = lastClickedIdRef.current;
@@ -284,7 +358,7 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
     };
     currentWindow.addEventListener('keydown', handler);
     return () => currentWindow.removeEventListener('keydown', handler);
-  }, [selectedRowIds, textEditingEnabled, activeVersion, dispatch, currentWindow, existingDays, scrollToRow, dialog, heldBy, moveSelectedByDay]);
+  }, [selectedRowIds, textEditingEnabled, activeVersion, dispatch, currentWindow, existingDays, scrollToRow, dialog, heldBy, moveSelectedByArrow]);
 
   // Clear selection when entering text-edit mode
   useEffect(() => {
@@ -316,7 +390,8 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
     }
   }, [selectedRowIds, activeVersion]);
 
-  // Tab switches between stripboard and boneyard
+  // Tab switches between stripboard and boneyard, restoring each pane's
+  // remembered row/range/anchor and scroll position.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || textEditingEnabled) return;
@@ -324,23 +399,14 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
       if ((target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) && !(target as HTMLInputElement).readOnly) return;
       if (!activeVersion) return;
       if (sidebarCollapsedRef.current) return;
+      const ids = Array.from(selectedRowIds).filter(id => !id.startsWith('empty-'));
+      const boneyardIds = containerIdsRef.current.boneyard;
+      const inBoneyard = ids.some(id => boneyardIds.includes(id));
+      const targetPane = inBoneyard ? 'scheduled' : 'boneyard';
+      if (targetPane === 'boneyard' && boneyardIds.length === 0) return;
+      if (targetPane === 'scheduled' && containerIdsRef.current.stripboard.length === 0) return;
       e.preventDefault();
-      const inBoneyard = Array.from(selectedRowIds).some(id => containerIdsRef.current.boneyard.includes(id));
-      if (inBoneyard) {
-        const id = lastSelectedRef.current.stripboard || containerIdsRef.current.stripboard[0] || null;
-        if (id) {
-          setSelectedRowIds(new Set([id]));
-          setLastClickedId(id);
-          scrollToRow(id);
-        }
-      } else {
-        const id = lastSelectedRef.current.boneyard || containerIdsRef.current.boneyard[0] || null;
-        if (id) {
-          setSelectedRowIds(new Set([id]));
-          setLastClickedId(id);
-          scrollToRow(id);
-        }
-      }
+      switchToPane(targetPane, ids, inBoneyard ? 'boneyard' : 'scheduled');
     };
     currentWindow.addEventListener('keydown', handler);
     return () => currentWindow.removeEventListener('keydown', handler);

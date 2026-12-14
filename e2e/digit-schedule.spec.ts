@@ -165,8 +165,27 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
       .toContain(`${sceneIdentity} — Duration set to 45m.`);
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
 
-    // Move to the next production day with the keyboard shortcut (no drag).
-    await page.keyboard.press('Alt+ArrowRight');
+    // Move to the next production day with Alt+Down until it crosses the day boundary (no drag).
+    const positionOf = (id: string) => page.evaluate((rowId) => {
+      const b: any = (window as any).__lemonSchedule;
+      const snap = b.getRows();
+      const si = snap.sections.findIndex((s: any) => s.rows.includes(rowId));
+      return { si, ri: si >= 0 ? snap.sections[si].rows.indexOf(rowId) : -1 };
+    }, id);
+    const stepsToCross = await page.evaluate((id) => {
+      const { sections } = (window as any).__lemonSchedule.getRows();
+      const sec = sections.find((s: any) => s.rows.includes(id));
+      if (!sec) return 1;
+      return sec.rows.length - sec.rows.indexOf(id);
+    }, rowId);
+    for (let i = 0; i < stepsToCross; i++) {
+      const prevPos = await positionOf(rowId);
+      await page.keyboard.press('Alt+ArrowDown');
+      await expect.poll(async () => {
+        const p = await positionOf(rowId);
+        return `${p.si}:${p.ri}`;
+      }).not.toBe(`${prevPos.si}:${prevPos.ri}`);
+    }
     await expect.poll(async () => (await sectionOf(rowId)).label).toBe(before.nextLabel);
     await expect.poll(async () => (await page.evaluate(() => (window as any).__a11yAnnouncements)) as string[])
       .toContain(`Moved ${sceneIdentity} to ${before.nextLabel}.`);
@@ -177,6 +196,257 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
       .toContain('Saved.');
     // No drag handle was introduced.
     expect(await page.evaluate(() => document.querySelectorAll('[data-row-drag-handle]').length)).toBe(0);
+  });
+
+  test('spatial keyboard: Left/Right pane memory, Alt reorder/cross days, Alt boneyard unschedule/restore, multi-select block', async ({ page }) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Schedule' }).click();
+    await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+
+    const selectedStrip = () => page.evaluate(() =>
+      Array.from(document.querySelectorAll('[data-testid="stripboard-day"] [data-row-id]'))
+        .filter(el => el.classList.contains('z-10')).map(el => el.getAttribute('data-row-id') || ''),
+    );
+    const selectedBone = () => page.evaluate(() =>
+      Array.from(document.querySelectorAll('#boneyard_rows_container [data-row-id]'))
+        .filter(el => el.classList.contains('z-10')).map(el => el.getAttribute('data-row-id') || ''),
+    );
+    const rowContainer = (id: string) => page.evaluate((rowId) => {
+      const p = (window as any).__lemonSchedule.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const row = v.rows.find((r: any) => r.id === rowId);
+      return row ? row.containerId : 'missing';
+    }, id);
+    const readState = () => page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const snap = b.getRows();
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const typeById: Record<string, string> = {};
+      for (const r of v.rows) typeById[r.id] = r.type;
+      return {
+        typeById,
+        sections: snap.sections.filter((s: any) => !s.isPinned).map((s: any) => ({ index: s.index, label: s.label, rows: s.rows as string[] })),
+        boneyardIds: snap.rows.filter((r: any) => r.containerId == null && r.type !== 'DAYBREAK')
+          .sort((a: any, c: any) => a.order - c.order).map((r: any) => r.id as string),
+      };
+    });
+    const rowSection = (id: string) => page.evaluate((rowId) => {
+      const snap = (window as any).__lemonSchedule.getRows();
+      const sec = snap.sections.find((s: any) => s.rows.includes(rowId));
+      return sec ? { index: sec.index, label: sec.label, rows: sec.rows as string[] } : null;
+    }, id);
+
+    let state = await readState();
+    if (state.boneyardIds.length < 2) {
+      await page.evaluate((count) => {
+        const b: any = (window as any).__lemonSchedule;
+        for (let i = 0; i < count; i++) {
+          b.insertRow({ row: { id: crypto.randomUUID(), type: 'NOTE', noteText: `A11Y SPATIAL BONE ${i}` }, container: 'boneyard' });
+        }
+      }, 2 - state.boneyardIds.length);
+      await expect.poll(async () => (await readState()).boneyardIds.length).toBeGreaterThanOrEqual(2);
+      state = await readState();
+    }
+    const stripCard = (id: string) => page.locator(`[data-testid="stripboard-day"] [data-row-id="${id}"]`).first();
+
+    // Plain Left/Right cross stripboard <-> boneyard and restore each pane's remembered scene ribbon.
+    const sceneSections = state.sections
+      .map(s => ({ ...s, sceneRows: s.rows.filter(id => state.typeById[id] === 'SCENE') }))
+      .filter(s => s.sceneRows.length >= 1);
+    expect(sceneSections.length).toBeGreaterThan(0);
+    const memorySection = sceneSections.find(s => s.rows.length >= 2) || sceneSections[0];
+    const stripA = memorySection.sceneRows[0];
+    const boneScenes = state.boneyardIds.filter(id => state.typeById[id] === 'SCENE');
+    const boneA = boneScenes[0] || state.boneyardIds[0];
+    const boneB = boneScenes[1] || state.boneyardIds[1];
+    await stripCard(stripA).click();
+    await expect.poll(selectedStrip).toEqual([stripA]);
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(selectedBone).toEqual([boneA]);
+    await expect.poll(selectedStrip).toEqual([]);
+    await page.locator(`#boneyard_rows_container [data-row-id="${boneB}"]`).first().click();
+    await expect.poll(selectedBone).toEqual([boneB]);
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(selectedStrip).toEqual([stripA]);
+    await expect.poll(selectedBone).toEqual([]);
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(selectedBone).toEqual([boneB]);
+
+    // Multi-selection block reorders in order and stays selected.
+    const pairSection = state.sections
+      .map(s => ({ ...s, sceneRows: s.rows.filter(id => state.typeById[id] === 'SCENE') }))
+      .filter(s => s.sceneRows.length >= 2)
+      .sort((a, c) => c.sceneRows.length - a.sceneRows.length)[0];
+    expect(pairSection).toBeTruthy();
+    let multiFirst = pairSection.sceneRows[0];
+    let multiSecond = pairSection.sceneRows[1];
+    // Prefer two scene rows that are adjacent in the section so the range selection is contiguous.
+    for (let i = 0; i + 1 < pairSection.rows.length; i++) {
+      if (state.typeById[pairSection.rows[i]] === 'SCENE' && state.typeById[pairSection.rows[i + 1]] === 'SCENE') {
+        multiFirst = pairSection.rows[i];
+        multiSecond = pairSection.rows[i + 1];
+        break;
+      }
+    }
+    await stripCard(multiFirst).click();
+    await expect.poll(selectedStrip).toEqual([multiFirst]);
+    await stripCard(multiSecond).click({ modifiers: ['Shift'] });
+    await expect.poll(selectedStrip).toEqual([multiFirst, multiSecond]);
+    const beforeMulti = await rowSection(multiFirst);
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect.poll(async () => {
+      const sec = await rowSection(multiFirst);
+      const i1 = sec?.rows.indexOf(multiFirst) ?? -1;
+      const i2 = sec?.rows.indexOf(multiSecond) ?? -1;
+      return i1 > (beforeMulti?.rows.indexOf(multiFirst) ?? 99) && i2 === i1 + 1;
+    }).toBe(true);
+    expect(await selectedStrip()).toEqual([multiFirst, multiSecond]);
+
+    // Single Alt+Up/Down reorders within the day.
+    const fresh1 = await readState();
+    const reorderSection = fresh1.sections
+      .map(s => ({ ...s, sceneRows: s.rows.filter(id => fresh1.typeById[id] === 'SCENE') }))
+      .find(s => s.rows.length >= 3 && s.sceneRows.some(id => s.rows.indexOf(id) < s.rows.length - 1));
+    expect(reorderSection).toBeTruthy();
+    const reorderId = reorderSection!.sceneRows.find(id => reorderSection!.rows.indexOf(id) < reorderSection!.rows.length - 1)!;
+    await stripCard(reorderId).click();
+    await expect.poll(selectedStrip).toEqual([reorderId]);
+    const beforeReorder = await rowSection(reorderId);
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect.poll(async () => (await rowSection(reorderId))?.rows.indexOf(reorderId)).toBe((beforeReorder?.rows.indexOf(reorderId) ?? 0) + 1);
+    await expect.poll(async () => page.evaluate(() => document.querySelector('[data-a11y-live]')?.textContent || '')).toContain('down within');
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect.poll(async () => (await rowSection(reorderId))?.rows.indexOf(reorderId)).toBe(beforeReorder?.rows.indexOf(reorderId));
+
+    // Alt+Left unschedules selected rows to boneyard; Alt+Right restores remembered stripboard position.
+    const unschedState = await readState();
+    const unschedSec = unschedState.sections.find(s => s.rows.some(id => unschedState.typeById[id] === 'SCENE'))!;
+    const unschedId = unschedSec.rows.find(id => unschedState.typeById[id] === 'SCENE')!;
+    const beforeUnsched = await rowSection(unschedId);
+    await stripCard(unschedId).click();
+    await expect.poll(selectedStrip).toEqual([unschedId]);
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect.poll(() => rowContainer(unschedId)).toBeNull();
+    await expect.poll(selectedBone).toEqual([unschedId]);
+    await expect.poll(async () => page.evaluate(() => document.querySelector('[data-a11y-live]')?.textContent || '')).toContain('Boneyard');
+    await page.keyboard.press('Alt+ArrowRight');
+    await expect.poll(() => rowContainer(unschedId)).toBe(1);
+    await expect.poll(async () => (await rowSection(unschedId))?.index).toBe(beforeUnsched?.index);
+    await expect.poll(async () => (await rowSection(unschedId))?.rows.indexOf(unschedId)).toBe(beforeUnsched?.rows.indexOf(unschedId));
+
+    // Alt+Down from the last row of a day crosses into the next production day.
+    const edgeState = await readState();
+    const edgeDay = edgeState.sections.find(s => {
+      const next = edgeState.sections.find(x => x.index > s.index);
+      return s.rows.length > 0 && !!next && edgeState.typeById[s.rows[s.rows.length - 1]] === 'SCENE';
+    })!;
+    expect(edgeDay).toBeTruthy();
+    const nextDay = edgeState.sections.find(x => x.index > edgeDay.index)!;
+    const edgeRow = edgeDay.rows[edgeDay.rows.length - 1];
+    await stripCard(edgeRow).click();
+    await expect.poll(selectedStrip).toEqual([edgeRow]);
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect.poll(async () => (await rowSection(edgeRow))?.index).toBe(nextDay.index);
+    await expect.poll(async () => page.evaluate(() => document.querySelector('[data-a11y-live]')?.textContent || '')).toContain(`to ${nextDay.label}.`);
+  });
+
+  test('daybreak keyboard: select via arrows, Alt+Up/Down moves boundary with call time/meta, pinned blocked, undo', async ({ page }) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Schedule' }).click();
+    await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+
+    const selectedStrip = () => page.evaluate(() =>
+      Array.from(document.querySelectorAll('[data-testid="stripboard-day"] [data-row-id]'))
+        .filter(el => el.classList.contains('z-10')).map(el => el.getAttribute('data-row-id') || ''),
+    );
+    const readRaw = () => page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const strip = v.rows
+        .filter((r: any) => r.containerId === 1)
+        .sort((a: any, c: any) => (a.containerId || 0) - (c.containerId || 0) || a.order - c.order);
+      return {
+        versionId: v.id,
+        strip: strip.map((r: any) => ({
+          id: r.id, type: r.type, pinned: !!r.pinned, order: r.order,
+          containerId: r.containerId, daybreakCallTime: r.daybreakCallTime,
+          daybreakMeta: r.daybreakMeta,
+        })),
+        past: b.pastCount(),
+      };
+    });
+    const liveText = () => page.evaluate(() => document.querySelector('[data-a11y-live]')?.textContent || '');
+    const stripCard = (id: string) => page.locator(`[data-testid="stripboard-day"] [data-row-id="${id}"]`).first();
+
+    const initial = await readRaw();
+    const pinned = initial.strip.find(r => r.type === 'DAYBREAK' && r.pinned)!;
+    const candidates = initial.strip
+      .map((r, idx) => ({ r, idx }))
+      .filter(({ r, idx }) => {
+        if (r.type !== 'DAYBREAK' || r.pinned) return false;
+        const next = initial.strip.slice(idx + 1).find(x => x.type !== 'DAYBREAK');
+        const prev = [...initial.strip.slice(0, idx)].reverse().find(x => x.type !== 'DAYBREAK');
+        return !!next && next.type === 'SCENE' && !!prev;
+      });
+    expect(candidates.length).toBeGreaterThan(0);
+    const chosen = candidates[Math.min(1, candidates.length - 1)];
+    const daybreakId = chosen.r.id;
+    const nextContent = initial.strip.slice(chosen.idx + 1).find(x => x.type !== 'DAYBREAK')!;
+
+    // Distinct call time + day properties travel with the boundary.
+    await page.evaluate(({ versionId, rowId }) => {
+      (window as any).__lemonSchedule.dispatch({
+        type: 'UPDATE_ROW',
+        payload: { versionId, rowId, updates: { daybreakCallTime: '06:45', daybreakMeta: { note: 'DB META' } } },
+      });
+    }, { versionId: initial.versionId, rowId: daybreakId });
+
+    // Up from the row after the daybreak selects the daybreak row via the keyboard.
+    await stripCard(nextContent.id).click();
+    await expect.poll(selectedStrip).toEqual([nextContent.id]);
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(selectedStrip).toEqual([daybreakId]);
+
+    const before = await readRaw();
+    const idxBefore = before.strip.findIndex(r => r.id === daybreakId);
+    expect(before.strip.find(r => r.id === daybreakId)!.type).toBe('DAYBREAK');
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect.poll(async () => (await readRaw()).strip.findIndex(r => r.id === daybreakId)).toBe(idxBefore + 1);
+    const afterDown = await readRaw();
+    const moved = afterDown.strip.find(r => r.id === daybreakId)!;
+    expect(moved.type).toBe('DAYBREAK');
+    expect(moved.daybreakCallTime).toBe('06:45');
+    expect((moved.daybreakMeta as any)?.note).toBe('DB META');
+    expect(afterDown.past).toBe(before.past + 1);
+    await expect.poll(selectedStrip).toEqual([daybreakId]);
+    await expect.poll(liveText).toContain('down within');
+
+    // One undo entry restores the boundary position.
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => (await readRaw()).strip.map(r => r.id)).toEqual(before.strip.map(r => r.id));
+
+    // Alt+ArrowUp moves the boundary up one visual row.
+    const beforeUp = await readRaw();
+    const idxUp = beforeUp.strip.findIndex(r => r.id === daybreakId);
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect.poll(async () => (await readRaw()).strip.findIndex(r => r.id === daybreakId)).toBe(idxUp - 1);
+    expect((await readRaw()).strip.find(r => r.id === daybreakId)!.daybreakCallTime).toBe('06:45');
+
+    // Horizontal Alt+Left never moves a daybreak to the boneyard.
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect.poll(liveText).toContain('cannot move to Boneyard');
+    const afterLeft = await readRaw();
+    expect(afterLeft.strip.find(r => r.id === daybreakId)!.containerId).toBe(1);
+
+    // Pinned daybreak is selectable but never movable.
+    await stripCard(pinned.id).click({ position: { x: 4, y: 4 } });
+    await expect.poll(selectedStrip).toEqual([pinned.id]);
+    const beforePinned = (await readRaw()).strip.map(r => r.id);
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect.poll(liveText).toContain('pinned day break cannot be moved');
+    expect((await readRaw()).strip.map(r => r.id)).toEqual(beforePinned);
   });
 });
 
