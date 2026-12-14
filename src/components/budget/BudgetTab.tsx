@@ -16,6 +16,8 @@ import { parseBudgetJson } from '../../lib/budget/export';
 import { useDialog } from '../Dialog';
 import PageToolbar from '../PageToolbar';
 import { BudgetVersionMenu } from './BudgetVersionMenu';
+import { BudgetHelpModal } from './BudgetHelpModal';
+import { HelpButton } from '../help/HelpShell';
 import { BudgetEmptyState } from './BudgetEmptyState';
 import { BudgetView } from './BudgetView';
 import { BudgetLibraryView } from './BudgetLibraryView';
@@ -44,6 +46,7 @@ export default function BudgetTab({
   onPrintDesign?: (design: ReportDesign) => void;
 }) {
   const { state, dispatch, readOnly, canEdit } = useProject();
+  const [showHelp, setShowHelp] = React.useState(false);
   const dialog = useDialog();
   const project = state.present;
   const model = React.useMemo(() => computeBudget(project), [project]);
@@ -122,7 +125,12 @@ export default function BudgetTab({
         tabs={SUB_TABS}
         activeTab={subTab === 'cost' ? 'budget' : subTab}
         onChange={(id) => onSubTabChange(id as BudgetSubTab)}
-        rightContent={versionMenu}
+        rightContent={
+          <>
+            {versionMenu}
+            <HelpButton onClick={() => setShowHelp(true)} anchor="toolbar:budget:help" />
+          </>
+        }
       />
       <input
         ref={fileRef}
@@ -153,6 +161,7 @@ export default function BudgetTab({
       ) : (
         <BudgetView model={model} project={project} readOnly={locked} onPrintDesign={onPrintDesign} mode="budget" onModeChange={onSubTabChange} />
       )}
+      <BudgetHelpModal open={showHelp} onClose={() => setShowHelp(false)} />
     </ThemeScope>
   );
 }
