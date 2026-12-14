@@ -35,6 +35,11 @@ export interface RowBufferOptions<T extends BufferedRow> {
   /** A new row carries commit-worthy content (its identity is non-empty). Used
    *  to keep/drop uncommitted new rows and to answer the in-flight edit check. */
   hasContent: (row: T) => boolean;
+  /** Optional per-scope comparator owned by the view (e.g. a category's sort
+   *  mode). When supplied it is used for the initial load, scope switches,
+   *  project switches and external reloads, so a comparator remembered from
+   *  another scope can never be applied to this one. */
+  sortForScope?: (scope: string) => ((a: T, b: T) => number) | null;
 }
 
 export interface RowBufferResult<T extends BufferedRow> {
@@ -99,8 +104,14 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
   hasContentRef.current = hasContent;
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
+  const sortForScopeRef = useRef(opts.sortForScope);
+  sortForScopeRef.current = opts.sortForScope;
 
-  const [rows, setRows] = useState<T[]>(() => loadRows(scope));
+  const [rows, setRows] = useState<T[]>(() => {
+    const fresh = loadRows(scope);
+    const cmp = opts.sortForScope?.(scope) ?? null;
+    return cmp ? [...fresh].sort(cmp) : fresh;
+  });
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   /** Writes ref + state together so event handlers read fresh rows synchronously. */
@@ -113,6 +124,9 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
   const newKeysRef = useRef<Set<string>>(new Set());
   /** Remembered view sort — re-applied on every reload. */
   const sortRef = useRef<((a: T, b: T) => number) | null>(null);
+  const comparatorFor = useCallback((scopeKey: string) => (
+    sortForScopeRef.current ? sortForScopeRef.current(scopeKey) : sortRef.current
+  ), []);
   const inputsRef = useRef<Map<string, HTMLElement>>(new Map());
   /** Coalescing timer for programmatic (non-typing) field updates. */
   const timerRef = useRef<number | null>(null);
@@ -127,9 +141,9 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
   /** Load the store's rows for `scopeKey`, apply the view sort, adopt state. */
   const loadScope = useCallback((scopeKey: string) => {
     const fresh = loadRowsRef.current(scopeKey);
-    const cmp = sortRef.current;
+    const cmp = comparatorFor(scopeKey);
     setRowsNow(cmp ? [...fresh].sort(cmp) : fresh);
-  }, [setRowsNow]);
+  }, [comparatorFor, setRowsNow]);
 
   /** After a successful commit: drop local-only rows the commit handed to the
    *  store (added / merge-absorbed). Blank rows stay. */
@@ -281,8 +295,9 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
     newKeysRef.current = new Set();
     focusRef.current = null;
     const fresh = loadRowsRef.current(scopeRef.current);
-    setRowsNow(fresh);
-  }, [projectId, setRowsNow]);
+    const cmp = comparatorFor(scopeRef.current);
+    setRowsNow(cmp ? [...fresh].sort(cmp) : fresh);
+  }, [comparatorFor, projectId, setRowsNow]);
 
   // External store changes reload committed fields; the focused field's
   // in-flight text and uncommitted new rows survive.
@@ -313,9 +328,9 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
       if (freshKeys.has(r.key)) { newKeysRef.current.delete(r.key); continue; }
       if (newKeysRef.current.has(r.key)) next.push(r);
     }
-    const cmp = sortRef.current;
+    const cmp = comparatorFor(scopeKey);
     setRowsNow(cmp ? [...next].sort(cmp) : next);
-  }, [reloadDeps, setRowsNow]);
+  }, [comparatorFor, reloadDeps, setRowsNow]);
 
   // ⌘⇧N adds a row (⌘S is gone — there is nothing to save).
   useEffect(() => {

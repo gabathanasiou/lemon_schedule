@@ -661,3 +661,43 @@ describe('base departments collection (roadmap 220)', () => {
     expect(call).toBeTruthy();
   });
 });
+
+describe('element breakdown counts — unscheduled work and unique shoot days (roadmap 412)', () => {
+  it('counts unscheduled scenes and unique shoot days alongside the scheduled set', () => {
+    const project = seedProject((p: any) => {
+      const version = p.versions.find((v: any) => v.id === p.activeVersionId) || p.versions[0];
+      const stripRows = version.rows.filter((r: any) => r.type === 'SCENE' && r.containerId === 1);
+      const boneyardRow = version.rows.find((r: any) => r.type === 'SCENE' && r.containerId == null);
+      expect(stripRows.length).toBeGreaterThanOrEqual(2);
+      expect(boneyardRow).toBeTruthy();
+      // Two scenes in the SAME first section (same shoot day) + one boneyard scene.
+      for (const row of [stripRows[0], stripRows[1], boneyardRow!]) {
+        const scene = p.scenes.find((s: any) => s.id === row.sceneId);
+        expect(scene).toBeTruthy();
+        scene.props = scene.props ? `${scene.props}, TEST MIXED PROP` : 'TEST MIXED PROP';
+      }
+      p.breakdownElements = p.breakdownElements || {};
+      p.breakdownElements.props = [...(p.breakdownElements.props || []), { id: 'TEST MIXED PROP', name: 'TEST MIXED PROP', boardId: '777' }];
+    });
+    const ctx = buildCtx(project);
+    const fieldMap = getReportFieldMap(project);
+    const el = (resolveCollection(ctx, 'elements', 'props', undefined, undefined) as any[])
+      .find(e => e.name === 'TEST MIXED PROP');
+    expect(el).toBeTruthy();
+    expect(el.sceneCount).toBe(2);
+    expect(el.unscheduledSceneCount).toBe(1);
+    // Two scenes on the same section are ONE unique shoot day.
+    expect(el.shootDayCount).toBe(1);
+    expect(reportFieldValueByKey(ctx, fieldMap, 'unscheduledSceneCount', el)).toBe('1');
+    expect(reportFieldValueByKey(ctx, fieldMap, 'shootDayCount', el)).toBe('1');
+
+    // Every seed element's shoot-day count equals its distinct scheduled sections.
+    const castEls = resolveCollection(ctx, 'cast', undefined, undefined) as any[];
+    for (const c of castEls.slice(0, 8)) {
+      const sectionIndices = new Set(
+        c.sceneIds.map((id: string) => ctx.sceneInfos.find(si => si.scene.id === id)!.sectionIndex),
+      );
+      expect(c.shootDayCount).toBe(sectionIndices.size);
+    }
+  });
+});

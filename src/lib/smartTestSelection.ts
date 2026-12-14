@@ -272,6 +272,7 @@ const RULES: Rule[] = [
   { g: 'src/lib/newCastNaming.tsx', s: [...NEWCAST, ...CAST, ...GLIDE, ...SHEET] },
   // element / cast / crew / locations managers (buffered editor managers)
   { g: 'src/components/ElementManager.tsx', s: [...ELEM, ...LINKED, ...CREWLINKS] },
+  { g: 'src/lib/elementManagerData.ts', s: [...ELEM, ...LINKED, ...CREWLINKS] },
   { g: 'src/lib/elementDayStats.ts', s: ELEM },
   { g: 'src/lib/elementEvents.ts', s: ELEM },
   { g: 'src/lib/elementLinks.ts', s: LINKED },
@@ -280,6 +281,7 @@ const RULES: Rule[] = [
   { g: 'src/components/elements/LinkManagerModal.tsx', s: LINKED },
   { g: 'src/components/elements/**', s: ELEM },
   { g: 'src/components/ElementBreakdownView.tsx', s: REPORT },
+  { g: 'src/lib/elementBreakdown.ts', s: REPORT },
   { g: 'src/components/CustomOrderSortModal.tsx', s: [...ELEM, ...CREW] },
   { g: 'src/lib/inFlightEdits.ts', s: MANAGERS },
   { g: 'src/lib/textEditing.ts', s: [...MANAGERS, ...REPORT] },

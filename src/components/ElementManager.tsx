@@ -7,9 +7,10 @@ import { ELEMENT_CATEGORIES, CAT_ICONS, getCustomIcon, getLabel, getFieldItems }
 import { isImeConfirm } from '../lib/keys';
 import DropdownMenu from './DropdownMenu';
 import DropdownItem from './DropdownItem';
-import { loadCategoryElements, elementKey, countOccurrences, boardIdOf, compareBoardIds, isDuplicateBoardId, nextBoardId } from '../lib/elements';
-import { CAST_DETAIL_FIELDS, castDetailsOf, useCastDetailsOpen, type CastDetailKey, type CastDetails } from '../lib/castDetails';
+import { loadCategoryElements, elementKey, boardIdOf, isDuplicateBoardId, nextBoardId } from '../lib/elements';
+import { CAST_DETAIL_FIELDS, castDetailsOf, useCastDetailsOpen } from '../lib/castDetails';
 import { computeElementDayStats } from '../lib/elementDayStats';
+import { buildElementRows, buildElementSearchRecords, compareElementRows, createOccurrenceCounter, defaultElementSortMode, sceneCategorySignature, sortElementRows, type ElementManagerRow, type ElementSortMode } from '../lib/elementManagerData';
 import { getDayTypes } from '../lib/dayTypes';
 import { formatDateShort } from '../lib/utils';
 import { useRowBuffer, type CommitResult } from '../lib/rowBuffer';
@@ -26,15 +27,7 @@ import { MT_INPUT, MT_HEADER, MT_CELL_SMALL, MT_ADD, useManagerTableSizes } from
 import Button from './Button';
 import SidebarNav, { SidebarNavRow } from './SidebarNav';
 
-type LocalRow = {
-  key: string;
-  id: string;
-  name: string;
-  /** Board ID as displayed/edited — cast's `id`, every other category's
-   *  `boardId` label (roadmap 257). */
-  boardId: string;
-  occ: number;
-} & Record<CastDetailKey, string>;
+type LocalRow = ElementManagerRow;
 
 interface MergeInfo {
   sourceNames: string[];
@@ -58,26 +51,20 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   const sizes = useManagerTableSizes();
 
   const [category, setCategory] = useState(initialCategory || 'cast');
-
-  useEffect(() => {
-    if (initialCategory && initialCategory !== category) setCategory(initialCategory);
-  }, [initialCategory]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const isCast = category === 'cast';
   const isSet = category === 'set';
 
+  // Occurrence counts memoized per category slice (roadmap 404).
+  const occurrenceCounter = useMemo(() => createOccurrenceCounter(), [project.id]);
+  const sceneSignature = useMemo(() => sceneCategorySignature(project.scenes, category), [project.scenes, category]);
+  const categoryElementsDep = isCast ? project.castMembers : project.breakdownElements?.[category];
+  const reloadDeps = useMemo(() => [sceneSignature, categoryElementsDep], [sceneSignature, categoryElementsDep]);
+
   function loadRows(cat: string): LocalRow[] {
-    const elems = loadCategoryElements(project, cat);
-    const counts = countOccurrences(project.scenes, cat, cat === 'cast');
-    let rows = elems.map(e => ({
-      key: elementKey(e), id: e.id, name: e.name, boardId: boardIdOf(e, cat),
-      occ: counts.get((cat === 'cast' ? e.id : e.name).toLowerCase()) || 0,
-      ...castDetailsOf(cat === 'cast' ? (e as unknown as CastDetails) : null),
-    }));
-    if (cat === 'cast') {
-      rows.sort((a, b) => compareBoardIds(a.boardId, b.boardId) || a.id.localeCompare(b.id));
-    }
-    return rows;
+    const rows = buildElementRows(project, cat, occurrenceCounter.countsFor(project, cat));
+    // Cast snapshots keep Board ID order (diff dispatch order); displayed order
+    // is always applied by the row-buffer sort.
+    return cat === 'cast' ? sortElementRows(rows, 'id') : rows;
   }
 
   const [mergeDialog, setMergeDialog] = useState<{ label: string; merges: MergeInfo[] } | null>(null);
@@ -93,13 +80,29 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   const [showLinks, setShowLinks] = useState(false);
   const [viewTarget, setViewTarget] = useState<{ key: string } | null>(null);
 
-  const [sortMode, setSortMode] = useState<'id' | 'name' | 'occurrences'>(isCast ? 'id' : 'name');
+  const [sortMode, setSortMode] = useState<ElementSortMode>(() => defaultElementSortMode(category));
+  /** The scope the live sort mode belongs to — read by `sortForScope`. */
+  const sortModeRef = useRef<{ scope: string; mode: ElementSortMode }>({
+    scope: category,
+    mode: defaultElementSortMode(category),
+  });
   /** Cast performer/booking columns are hidden by default (roadmap 157). */
   const [castDetailsOpen, setCastDetailsOpen] = useCastDetailsOpen();
 
+  // Safety net for a category change that did not go through switchCategoryRaw.
   useEffect(() => {
-    setSortMode(isCast ? 'id' : 'name');
-  }, [category]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (sortModeRef.current.scope === category) return;
+    const mode = defaultElementSortMode(category);
+    sortModeRef.current = { scope: category, mode };
+    setSortMode(mode);
+  }, [category]);
+
+  const sortForScope = useCallback((scopeKey: string) => {
+    const current = sortModeRef.current;
+    const mode = current.scope === scopeKey ? current.mode : defaultElementSortMode(scopeKey);
+    const boardIdOfRow = scopeKey === 'cast' ? (r: LocalRow) => r.id : undefined;
+    return (a: LocalRow, b: LocalRow) => compareElementRows(mode, a, b, boardIdOfRow);
+  }, []);
 
   // The commit flow is manager-specific (diff + merge confirmation); the hook
   // calls it on every finished field edit (blur / Enter / Tab).
@@ -111,7 +114,8 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     loadRows,
     makeBlankRow: () => ({ key: String(Date.now()), id: '', name: '', boardId: '', occ: 0, ...castDetailsOf(null) }),
     fieldsPerRow: c => (c === 'cast' ? ['id', 'name', ...CAST_DETAIL_FIELDS.map(f => f.key)] : ['boardId', 'name']),
-    reloadDeps: [project.breakdownElements, project.scenes, project.castMembers],
+    reloadDeps,
+    sortForScope,
     commit: (cat, current) => commitRef.current(cat, current),
     hasPendingConfirmation: () => pendingDiffRef.current !== null,
     hasContent: r => !!(r.name.trim() || r.id.trim()),
@@ -158,6 +162,11 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     // A merge confirmation from a just-blurred field owns the commit — a
     // switch that raced the blur would desync the sidebar from the buffer.
     if (pendingDiffRef.current) return;
+    if (newCat !== categoryRef.current) {
+      const mode = defaultElementSortMode(newCat);
+      sortModeRef.current = { scope: newCat, mode };
+      setSortMode(mode);
+    }
     buf.switchScope(newCat);
     setCategory(newCat);
     onCategoryChange?.(newCat);
@@ -178,17 +187,19 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     switchCategoryRaw(newCat);
   }, [follow, switchCategoryRaw]);
 
-  const sortByIdFn = () => buf.sortRows((a, b) => compareBoardIds(boardIdValue(a), boardIdValue(b)));
-  const sortByNameFn = () => buf.sortRows((a, b) => (a.name || a.id).toLowerCase().localeCompare((b.name || b.id).toLowerCase()));
-  const sortByOccurrencesFn = () => buf.sortRows((a, b) => b.occ - a.occ || (a.name || a.id).toLowerCase().localeCompare((b.name || b.id).toLowerCase()));
+  // External category prop (e.g. a pop-out) switches through the same buffer path.
+  useEffect(() => {
+    if (initialCategory && initialCategory !== categoryRef.current) switchCategoryRaw(initialCategory);
+  }, [initialCategory, switchCategoryRaw]);
 
-  const applySort = useCallback((mode: 'id' | 'name' | 'occurrences') => {
+  const applySort = useCallback((mode: ElementSortMode) => {
+    const scope = categoryRef.current;
+    sortModeRef.current = { scope, mode };
     setSortMode(mode);
     setShowSortMenu(false);
-    if (mode === 'id') sortByIdFn();
-    else if (mode === 'name') sortByNameFn();
-    else sortByOccurrencesFn();
-  }, []);
+    const boardIdOfRow = scope === 'cast' ? (r: LocalRow) => r.id : undefined;
+    buf.sortRows((a, b) => compareElementRows(mode, a, b, boardIdOfRow));
+  }, [buf.sortRows]);
 
   function collectSceneNumbers(name: string, cat: string, out: Set<string>) {
     const lower = name.trim().toLowerCase();
@@ -506,11 +517,6 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     );
   };
 
-  function countTotal(cat: string): number {
-    if (cat === category) return rows.length;
-    return loadCategoryElements(project, cat).length;
-  }
-
   const hiddenSet = useMemo(() => new Set(project.hiddenCategories || []), [project.hiddenCategories]);
   const lockedIds = useMemo(() => new Set((project.lockedElementIds || {})[category] || []), [project.lockedElementIds, category]);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -518,8 +524,8 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   const [pendingSearchJump, setPendingSearchJump] = useState<{ categoryKey: string; rowKeys: string[] } | null>(null);
   const [flashKeys, setFlashKeys] = useState<ReadonlySet<string>>(new Set());
 
-  const dayTypes = useMemo(() => getDayTypes(project), [project]);
-  const dayStats = useMemo(() => computeElementDayStats(project, category), [project, category]);
+  const dayTypes = useMemo(() => getDayTypes(project), [project.dayTypes]);
+  const dayStats = useMemo(() => computeElementDayStats(project, category), [project.versions, project.activeVersionId, project.calendarVersions, project.activeCalendarVersionId, project.scenes, project.castMembers, project.breakdownElements, project.dayTypes, category]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const allCategoryKeys = useMemo(() => {
     const keys: { key: string; isCustom: boolean; isHidden: boolean }[] = [];
@@ -531,6 +537,17 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     }
     return keys;
   }, [project.customCategories, hiddenSet]);
+
+  // Sidebar totals once per store change (the active category uses live buffered rows).
+  const categoryTotals = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const { key } of allCategoryKeys) totals.set(key, loadCategoryElements(project, key).length);
+    return totals;
+  }, [allCategoryKeys, project.scenes, project.breakdownElements, project.castMembers, project.customCategories]); // eslint-disable-line react-hooks/exhaustive-deps
+  function countTotal(cat: string): number {
+    if (cat === category) return rows.length;
+    return categoryTotals.get(cat) ?? 0;
+  }
   // The follow applier (registered once) reads the live key list through a ref.
   allCategoryKeysRef.current = allCategoryKeys;
 
@@ -540,41 +557,12 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
       : getLabel(key, ELEMENT_CATEGORIES.find(c => c.key === key)?.label || key, project.categoryLabels)
   ), [project.customCategories, project.categoryLabels]);
 
-  /** Roadmap 172 — every element in every category, with its searchable fields. */
-  const searchRecords = useMemo<ManagerSearchRecord[]>(() => {
-    const out: ManagerSearchRecord[] = [];
-    const castById = new Map((project.castMembers || []).map(m => [m.id, m]));
-    for (const { key, isCustom } of allCategoryKeys) {
-      const categoryLabel = categoryLabelOf(key, isCustom);
-      for (const r of loadRows(key)) {
-        // `loadCategoryElements` trims cast to id/name — read the performer
-        // details from the cast member itself.
-        const details = key === 'cast' ? (castById.get(r.id) as any) : null;
-        const fields = [
-          { key: 'boardId', label: 'Board ID', value: r.boardId || '' },
-          { key: 'name', label: 'Name', value: r.name || '' },
-          ...(key === 'cast'
-            ? CAST_DETAIL_FIELDS.map(f => ({ key: f.key, label: f.label, value: String(details?.[f.key] || r[f.key] || '') }))
-            : []),
-        ];
-        const boardId = (r.boardId || '').trim();
-        const name = (r.name || '').trim() || r.id || r.key;
-        // Board IDs are part of an element's identity — "1. BOB" (roadmap 305).
-        // The detail is the artiste for cast, never "Board ID: n" (the kit
-        // matches detail text, so the label would match every row).
-        const performer = key === 'cast' ? String(details?.performer || '').trim() : '';
-        out.push({
-          categoryKey: key,
-          categoryLabel,
-          rowKey: r.key,
-          label: boardId && name !== boardId ? `${boardId}. ${name}` : name,
-          detail: performer || undefined,
-          fields,
-        });
-      }
-    }
-    return out;
-  }, [allCategoryKeys, categoryLabelOf, project]);
+  /** Roadmap 172 — every element in every category, searchable. Built from the
+   *  elements directly (no occurrence counting) and keyed to the slices it reads. */
+  const searchRecords = useMemo<ManagerSearchRecord[]>(
+    () => buildElementSearchRecords({ scenes: project.scenes, castMembers: project.castMembers, breakdownElements: project.breakdownElements, customCategories: project.customCategories }, allCategoryKeys, categoryLabelOf),
+    [allCategoryKeys, categoryLabelOf, project.scenes, project.breakdownElements, project.castMembers, project.customCategories],
+  );
 
   const searchItems = useMemo<SearchMenuItem[]>(() => searchRecords.map(record => ({
     id: `${record.categoryKey}::${record.rowKey}`,
@@ -619,20 +607,23 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     return () => clearTimeout(t);
   }, [flashKeys]);
 
+  // One Links button for both the portaled header and the inline fallback bar.
+  const linksButton = (
+    <Button onClick={() => setShowLinks(true)} disabled={locked} title="Link elements so adding the anchor adds its linked elements too" data-presence-anchor="toolbar:elements:links">
+      <Link2 className="w-3 h-3" />
+      Links
+    </Button>
+  );
+
   const actionBar = (
     <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] shadow-sm flex-wrap shrink-0">
-      <Button onClick={() => setShowLinks(true)} disabled={locked} title="Link elements so adding the anchor adds its linked elements too" data-presence-anchor="toolbar:elements:links">
-        <Link2 className="w-3 h-3" />
-        Links
-      </Button>
+      {linksButton}
     </div>
   );
 
   const headerContent = (
     <>
-      <Button onClick={() => setShowLinks(true)} disabled={locked} data-presence-anchor="toolbar:elements:links">
-        <Link2 className="w-3 h-3" /> Links
-      </Button>
+      {linksButton}
       <DropdownMenu open={showSortMenu} onOpenChange={setShowSortMenu} width="w-40" theme="light"
         trigger={
           <Button data-presence-anchor="toolbar:elements:sort">
