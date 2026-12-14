@@ -69,6 +69,14 @@ workable wins — offer them as "needs your call", never as sized work.
    `blocked by`) when the item touches another.
 5. **Shape**: request → approach/files → verify steps → relations. Terse, executable.
 
+## Commit references
+
+Every roadmap-related commit subject ends with its item id in parentheses:
+`feat(calendar): preserve call times during swaps (RM-421)`. Multiple items:
+`(RM-421, RM-408)`. Use `RM-<id>`, never `#<id>` (GitHub reads that as an
+issue/PR reference). Every commit implementing part of the item carries the id,
+not only the close-out commit. Standalone maintenance needs no reference.
+
 ## Close-out (when an item ships — all steps in ONE commit)
 
 1. Flip `[ ]`→`[x]` in `docs/ROADMAP.md`.
@@ -79,11 +87,12 @@ workable wins — offer them as "needs your call", never as sized work.
 3. Delete the full item section from `docs/ROADMAP.md` (git preserves the narrative;
    the archive row is the fast pointer).
 4. `npm run lint` — the roadmap check must pass.
+5. Commit with the item reference in the subject: `... (RM-<id>)`.
 
 ## Recovering a retired narrative
 
-`git log -S "<unique phrase>"`, `git log --all -- docs/ROADMAP.md`, or
-`git log --grep="roadmap <id>"`.
+`git log --grep="RM-<id>"` (the implementing commits + close-out), or
+`git log -S "<unique phrase>"`, or `git log --all -- docs/ROADMAP.md`.
 
 ## Verification (deterministic)
 

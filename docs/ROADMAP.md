@@ -11,6 +11,8 @@ skill, §Queries.
   pointers; full narratives in git history).
 - **New asks** go through the triage/dedupe gate (AGENTS.md, §Roadmap Work)
   before becoming an item here.
+- **Commits** for an item carry its reference in the subject — `feat(area): ... (RM-<id>)`
+  (`manage-roadmap` §Commit references); `/changelog` uses it to pull the narrative.
 - **December audit references** (382–393): [product and engineering](../audits/2026-12-12-product-and-engineering-review.md),
   [printing and tests](../audits/2026-12-12-design-print-performance-tests.md),
   [UI kit](../audits/2026-12-12-ui-kit-and-design-guidance.md).
