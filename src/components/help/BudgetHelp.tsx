@@ -26,9 +26,12 @@ export function BudgetSheetSections() {
         <HelpRow keys={<><HelpKbd>⏎</HelpKbd> / <HelpKbd>⎋</HelpKbd></>} action="Commit / cancel an edit; type or double-click to edit" />
         <HelpRow keys={<>Fill handle</>} action="Drag to fill down or across" />
         <HelpRow keys={<>Fringes / Groups</>} action="Comma-separated; unknown names create library entries" />
-        <HelpRow keys={<>Linked Qty</>} action="Editing Qty pins it; Pin / Unpin in Line details" />
+        <HelpRow keys={<>Linked Qty</>} action="Shows the live schedule count; editing Qty pins it and edits update the pin" />
+        <HelpRow keys={<>Money input</>} action="Accepts 1,250.00 or 1.250,00; malformed or ambiguous amounts are rejected" />
+        <HelpRow keys={<>Calculated cells</>} action="Quiet blue-grey cells and the ƒ header are computed — read-only, no fill" />
+        <HelpRow keys={<>Line dialog</>} action="General, Schedule, Adjustments and Formulas tabs; errors show on inactive tabs" />
         <HelpRow keys={<>Filter</>} action="Comma tags AND-match; totals stay whole-budget" />
-        <HelpRow keys={<>Rates to review</>} action="Toolbar count filters the sheet to lines with zero, formula-zero or invalid rates; click again or clear the filter to restore all lines" />
+        <HelpRow keys={<>Rates to review</>} action="Toggles a filter to lines with zero, formula-zero or invalid rates; click again to clear" />
         <HelpRow keys={<>Rail</>} action="Click to filter; right-click to edit; drag the edge to resize" />
         <HelpRow keys={<>Column edges</>} action="Drag to resize; right-click the header → Fit columns to width" />
       </HelpCard>
@@ -61,9 +64,13 @@ export function BudgetCostSections() {
       </HelpCard>
 
       <HelpCard title="Expenses">
-        <HelpRow keys={<>Filters</>} action="From / To, Status, Method, Account and Day; Clear resets" />
-        <HelpRow keys={<>Import CSV</>} action="Unmatched accounts / POs stay blank; reported rows are skipped" />
+        <HelpRow keys={<>Filters</>} action="From / To, Status, Method, Account and Day; Reset clears them" />
+        <HelpRow keys={<>Filter chips</>} action="Remove one active filter from its chip or reset all" />
+        <HelpRow keys={<>CSV menu</>} action="Import CSV, export all, or export filtered when filters are active" />
+        <HelpRow keys={<>Import CSV</>} action="Invalid amounts reject the import; unmatched accounts stay Unallocated" />
         <HelpRow keys={<>Ledger row</>} action="Edit inline; (i) opens the expense editor; right-click duplicates" />
+        <HelpRow keys={<>Expense dialog</>} action="Spend, Allocation and Receipt & Notes tabs; amount and allocation stay in the header" />
+        <HelpRow keys={<>Allocation</>} action="Changing account confirms before clearing a line; unknown accounts are rejected" />
       </HelpCard>
     </>
   );

@@ -252,6 +252,9 @@ const RULES: Rule[] = [
   // budgeting (roadmap 334) — own spec; store/** already escalates to ALL
   { g: 'src/components/budget/**', s: BUDGET },
   { g: 'src/lib/budget/**', s: BUDGET },
+  // shared modal tablist primitive (roadmap 408) — exercised by the Budget
+  // line dialog (unit coverage: src/lib/__tests__/modalTabs.test.ts)
+  { g: 'src/components/ModalTabs.tsx', s: BUDGET },
   // shared Glide DB shell + the row-filter field also serve crew/locations
   { g: 'src/lib/glideShell.tsx', s: [...GLIDE, ...CREW, 'locations'] },
   { g: 'src/lib/glideFilter.ts', s: [...GLIDE, ...CREW, 'locations'] },
