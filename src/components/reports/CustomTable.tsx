@@ -97,7 +97,7 @@ const CustomTable: React.FC<CustomTableProps> = ({ block, ctx, fieldMap, item, a
     selection: cellSelection,
     onSelectionChange: onCellSelectionChange,
   });
-  const { rows, columns, merges, bands, selection, select, selectionRect, focusStyle, label, canMerge, canUnmerge } = cells;
+  const { rows, columns, merges, bands, selection, select, selectionRect, focusStyle, canMerge, canUnmerge } = cells;
   const [menu, setMenu] = useState<CustomTableMenuState | null>(null);
   const patch = (p: Partial<ReportBlock>) => onPatchBlock?.(p);
 
@@ -467,9 +467,9 @@ const CustomTable: React.FC<CustomTableProps> = ({ block, ctx, fieldMap, item, a
         ))}
       </div>
       {editable && selected && !cellDocked && selection && selectionRect && (
-        <TableCellChrome>
+        <TableCellChrome focus={selection.focus}>
           <CustomCellControls
-            label={label}
+            rect={selectionRect}
             canMerge={canMerge}
             canUnmerge={canUnmerge}
             project={ctx.project}

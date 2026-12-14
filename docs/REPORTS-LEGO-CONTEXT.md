@@ -57,8 +57,37 @@ collection keeps only items that live in EVERY rule-bearing ancestor's scenes:
 | crew | no rule (global) |
 
 So `Cast → Days → Scenes` gives "this person's scenes on this day". Shallow
-chains (one ancestor) behave exactly as before. Unchecking "Only … in this …"
-disables ALL ancestor scoping for that block (opt-out).
+chains (one ancestor) behave exactly as before.
+
+### One Scope choice for element lists
+
+An element repeat/table (`elements`, `cast`, `elementsOfCategory`) gets ONE
+**Filters → Scope** picker — never a pair of checkboxes:
+
+| Pick | List | Stored |
+|---|---|---|
+| `All elements` / `All cast` | the whole catalogue | `scheduledOnly: false` |
+| `Scheduled elements` / `Scheduled cast` | elements with ≥1 scene row on the stripboard (roadmap 381 — the pre-2026-11-27 "used elements" behaviour, on demand) | `scheduledOnly: true` |
+| `Elements in this day` / `Cast in this scene` / … | the ancestor intersection above | `scheduledOnly: false`, `scopedToParent: true` |
+
+- An unscoped pick also writes `scopedToParent: false` where the parent option
+  exists. **`elementsOfCategory` never writes it** — it is intrinsically
+  contextual (typed-parent membership), so it offers only All/Scheduled and the
+  category keeps binding the list (below).
+- The parent option exists only where the block CAN scope to an ancestor:
+  nested (a `parentCollection`) and rule-bearing (`NON_SCOPABLE_COLLECTIONS`
+  and `CONTEXTUAL_COLLECTIONS` excluded).
+- **The parent option wins while `scopedToParent !== false`** (undefined = ON);
+  `scheduledOnly` only picks All vs Scheduled on the unscoped branch. One pick
+  writes ONE patch (one undo entry). **No migration**: stored
+  `scopedToParent`/`scheduledOnly` keep their exact meaning.
+- Filtering runs after resolution/scoping, before `itemFilter` and print scope.
+- Non-element collections keep their single "Only <items> in this <parent>"
+  checkbox.
+
+The category field **Element List (scheduled)** (`categoryScheduledItems`) is
+the text/list flavour of the scheduled choice: same `outerSceneScope` rule,
+unused elements dropped, labels in Board-ID order.
 
 **Typed-parent children are membership, not an intersection.** A `categories`
 repeat's `elementsOfCategory` rows are that category's elements: the category's
@@ -70,15 +99,9 @@ category **Element List** field (`categoryItems`) follows the same rule through
 catalog; inside a scene/day chain = only that scene's/day's elements. An EMPTY
 scope set is an empty chain (renders nothing) — never "unscoped".
 
-**Only scheduled elements (roadmap 381).** An element repeat/table over
-`elements` / `elementsOfCategory` / `cast` can opt into `block.scheduledOnly`
-(**Filters → Only scheduled elements**) to keep only elements with ≥1 scene row
-on the stripboard — the pre-2026-11-27 "used elements" behaviour, on demand.
-Default OFF (the full catalogue stays the default; filtering happens after
-resolution/scoping and before `itemFilter`/print scope). The category field
-**Element List (scheduled)** (`categoryScheduledItems`) is the text/list
-flavour: same `outerSceneScope` rule, unused elements dropped, labels in
-Board-ID order.
+**Scheduled filtering lives on the Scope choice** (roadmap 381): it is one
+block-level filter in `resolveCollectionItems`, applied after ancestor scoping
+and before `itemFilter`/print scope — never in a view.
 
 **A table row is an ITEM of the block**, not the block's own item. Row reads use
 the block's full ancestor scope (`rowScopeAux`), so a Categories table inside a
@@ -114,12 +137,14 @@ is dropped in a parent (via `tableItemCollection`):
 | categories | `elementsOfCategory` |
 | crew | none (per-item) |
 
-These are menu shortcuts AND defaults; the Lego checkbox is hidden for them
-(they're structurally scoped) and shown for explicit base-collection selections
-(scenes / days / elements / categories / cast / crew). The Repeat over menu lists
-the parent's contextual collections ahead of the base ones — e.g. a repeat
-dropped inside a `categories` repeat can select "Elements (of this category)" to
-iterate every element of the parent's category (not one fixed category).
+These are menu shortcuts AND defaults; the Scope control is hidden for them
+(they're structurally scoped) and offered for explicit base-collection
+selections (scenes / days / elements / categories / cast / crew — the element
+lists get the Scope picker, the rest their "Only … in this …" checkbox). The
+Repeat over menu lists the parent's contextual collections ahead of the base
+ones — e.g. a repeat dropped inside a `categories` repeat can select "Elements
+(of this category)" to iterate every element of the parent's category (not one
+fixed category).
 
 ## 4. Summary tables (`onceTable`)
 
@@ -156,7 +181,7 @@ each showing the full day section with only their strips.
 
 ```
 Repeat over Days                          item = day D
-  └─ Repeat over Cast  ☑ Only cast in this day     (scoped: cast working D)
+  └─ Repeat over Cast  Scope: Cast in this day     (scoped: cast working D)
       └─ Table over: Scenes (of this cast member)  (this person's scenes ON that day — intersection)
 
 Repeat over Scenes
@@ -257,7 +282,7 @@ Surfaces and their scope source:
 - Palette + block context menu: the designer's `insertScope` — a selected
   repeat/table stands for `tableItemCollection(block, parent)`; otherwise the
   selection's parent collection.
-- Table column / rows-mode header / "Filter rows" pickers: `tableFieldScope`
+- Table column / rows-mode header / Filters' Add-filter pickers: `tableFieldScope`
   (same for the floating chrome and the docked inspector).
 - Field blocks / text blocks / free-table cells (`{{}}` + `@` suggestions):
   `fieldsForScope(parentCollection, parentCategory)` — the block's CURRENT item

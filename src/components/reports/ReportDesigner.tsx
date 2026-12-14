@@ -26,7 +26,7 @@ import { useDayViews } from '../../lib/dayView';
 import { usePersistState, useActiveDesignId, useReportViewMode, REPORT_ACTIVE_DESIGN_KEY } from '../../lib/persist';
 import { designPageSetup, PAPER_SIZES } from '../../lib/reportPage';
 import { generateUUID } from '../../lib/utils';
-import { usePaneResize } from '../../lib/usePaneResize';
+import { InspectorRail, useInspectorMode } from './InspectorMode';
 import { ItemManagerDropdown } from '../DropdownMenu';
 import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
@@ -48,10 +48,9 @@ import DelegatedTooltip from '../DelegatedTooltip';
 import CustomCellControls, { cellStructureOps } from './CustomCellControls';
 import { CustomCellSelection, useCustomTableCells } from './useCustomTableCells';
 import { RichTextEditorHandle, RICH_TEXT_STATE_IDLE, RichTextState } from './RichTextEditor';
-import { Printer, Eye, EyeOff, ChevronDown, Check, ArrowRightLeft, PanelLeftClose, PanelLeftOpen, CalendarDays, Clock, FileCog } from 'lucide-react';
+import { Printer, Eye, EyeOff, ChevronDown, Check, CalendarDays, Clock, FileCog } from 'lucide-react';
 import Button from '../Button';
-import { TB_BTN_ICON, ThemeScope } from '@gabriel/ui-kit';
-import { InspectorAction } from '../inspector';
+import { ThemeScope } from '@gabriel/ui-kit';
 import { useDialog } from '../Dialog';
 
 function payloadToBlock(p: PaletteDropPayload, scope: ReportCollection | null): ReportBlock {
@@ -148,16 +147,7 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
   const [skipFirstFooter, setSkipFirstFooter] = useState(() => !!activeDesign?.footerSkipFirst);
   // Docked inspector is the DEFAULT (roadmap 205) — floating is opt-in and
   // persists per session.
-  const [editorMode, setEditorMode] = useState<'floating' | 'toolbar'>(() => {
-    try { return localStorage.getItem('lemon_schedule_report_editor_mode') === 'floating' ? 'floating' : 'toolbar'; } catch { return 'toolbar'; }
-  });
-  const toggleEditorMode = () => {
-    setEditorMode(prev => {
-      const next = prev === 'floating' ? 'toolbar' : 'floating';
-      try { localStorage.setItem('lemon_schedule_report_editor_mode', next); } catch { /* ignore */ }
-      return next;
-    });
-  };
+  const inspector = useInspectorMode();
   const [selId, setSelId] = useState<string | null>(null);
   const [selCol, setSelCol] = useState<ColSel | null>(null);
   // Peer selection (roadmap 234 stage 2): the designer's selected block — or
@@ -178,32 +168,6 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
   const [textRtState, setTextRtState] = useState<RichTextState>(RICH_TEXT_STATE_IDLE);
   const [textChipKey, setTextChipKey] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
-  // Docked rail (inspector + palette): collapse state and drag width persist
-  // like the manager/script side panes. The old 360 default was too wide for
-  // the true-width report page — 300 is the new default, capped at 480.
-  const RAIL_DEFAULT_WIDTH = 300;
-  const RAIL_MAX_WIDTH = 480;
-  const [rail, setRail] = usePersistState('lemon_schedule_report_rail', { open: true, width: RAIL_DEFAULT_WIDTH });
-  // One-time migration: shrink a rail still sitting at the old 360 default,
-  // and clamp any stale wider-than-max pref.
-  useEffect(() => {
-    try {
-      if (localStorage.getItem('lemon_schedule_report_rail_v2')) return;
-      localStorage.setItem('lemon_schedule_report_rail_v2', '1');
-    } catch { return; }
-    setRail(prev => {
-      const nextWidth = Math.min(RAIL_MAX_WIDTH, prev.width === 360 ? RAIL_DEFAULT_WIDTH : prev.width);
-      return nextWidth === prev.width ? prev : { ...prev, width: nextWidth };
-    });
-  }, [setRail]);
-  const railWidth = Math.min(RAIL_MAX_WIDTH, rail.width);
-  const onRailResize = usePaneResize({
-    width: railWidth,
-    min: 240,
-    max: RAIL_MAX_WIDTH,
-    edge: 'right',
-    onChange: w => setRail(p => ({ ...p, width: w })),
-  });
   // One global display/edit mode (roadmap 203): Fields = chips/keys with
   // single-click editing, Values = the final look with double-click/tap-again
   // entry. Default Values; the retired `lemon_schedule_report_view_keys` key is
@@ -567,7 +531,8 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
   });
   const cellControls = customSelBlock && cellSelForBlock ? (
     <CustomCellControls
-      label={cellOps.label}
+      rect={cellOps.selectionRect}
+      headerTrailing={inspector.controls}
       canMerge={cellOps.canMerge}
       canUnmerge={cellOps.canUnmerge}
       project={project}
@@ -695,14 +660,18 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
   };
 
   useEffect(() => {
+    const clearSelection = () => {
+      setMenu(null); setPreview(false); setSelId(null); setSelCol(null); setSelCell(null);
+    };
     const onKey = (e: KeyboardEvent) => {
-      // Escape inside an open dialog (styles modal, print dialog…) belongs to
-      // the dialog — never hijack it to deselect the block (the chrome and
-      // everything mounted inside it, like the modal, would unmount).
       if (e.key === 'Escape') {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest?.('[data-search-input]')) return;
         if (currentWin.document.querySelector('[role="dialog"]')) return;
-        setMenu(null); setPreview(false); setSelId(null); setSelCol(null); setSelCell(null); return;
+        clearSelection();
+        return;
       }
+      if (locked || e.defaultPrevented) return;
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       const col = selColRef.current;
@@ -727,7 +696,7 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
     };
     currentWin.addEventListener('keydown', onKey);
     return () => currentWin.removeEventListener('keydown', onKey);
-  }, [currentWin, activeDesign?.id]);
+  }, [currentWin, activeDesign?.id, locked]);
 
   const importFileRef = useRef<HTMLInputElement>(null);
   const exportDesign = () => {
@@ -934,7 +903,6 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
     );
   }
 
-  const docked = editorMode === 'toolbar';
   const selColBlock = selCol ? findBlock(allBlocks, selCol.colsId)?.block ?? null : null;
   // The production day the zone resolves against (roadmap 212) — passed to the
   // bare canvas so `{{dayNumber}}`-style tokens and nested repeats use it.
@@ -1002,15 +970,6 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
     chipKey: textChipKey,
   };
 
-  // Rail actions, rendered IN the chrome header's trailing slot (block) or as
-  // its headerTrailing (column) — no separate rail header bar (roadmap 205).
-  const railActions = (
-    <>
-      <InspectorAction onClick={toggleEditorMode} title="Floating editor" className={TB_BTN_ICON}><ArrowRightLeft className="w-3 h-3" /></InspectorAction>
-      <InspectorAction onClick={() => setRail(p => ({ ...p, open: false }))} title="Collapse panel" className={TB_BTN_ICON}><PanelLeftClose className="w-3 h-3" /></InspectorAction>
-    </>
-  );
-
   return (
     <ThemeScope mode="dark" surface="neutral" className="contents">
       <div
@@ -1027,50 +986,12 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
       {preview && !zoneMode ? (
         <ReportPreview design={activeDesign} ctx={ctx} fieldMap={fieldMap} scopeFilter={previewScopeFilter} onExit={() => setPreview(false)} />
       ) : (
-        <div className="flex-1 flex overflow-hidden min-h-0 min-w-0">
-          {/* One left rail for the whole editor: the palette normally, the
-              inspector for the selected block/column. Collapsible + drag-
-              resizable like the manager side panels. */}
-          {docked ? (
-            rail.open ? (
-              <div className="relative flex shrink-0" style={{ width: railWidth, maxWidth: '70%' }}>
-                <aside className="min-w-0 flex-1 bg-[var(--ui-panel-bg)] border-r border-[color:var(--ui-border)] flex flex-col min-h-0">
-                  {selBlock || selColBlock ? (
-                    <ReportToolbar {...toolbarProps} headerActions={railActions} />
-                  ) : (
-                    <>
-                      <div className="shrink-0 flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-[color:var(--ui-border)] px-3 py-2">
-                        <div className="ml-auto flex items-center gap-1">{railActions}</div>
-                      </div>
-                      <div className="shrink-0 border-b border-[color:var(--ui-border)] px-3 py-2">
-                        <span className="text-[10px] text-[color:var(--ui-text-faint)]">Select a block to edit it. Click an item in the palette to add it.</span>
-                      </div>
-                      <ReportPalette project={project} insertScope={insertScope} insertCategory={insertCategory} onInsert={insertPayload} readOnly={locked} fill />
-                    </>
-                  )}
-                </aside>
-                <div
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="Resize panel"
-                  onPointerDown={onRailResize}
-                  className="absolute inset-y-0 right-0 z-10 w-1.5 translate-x-1/2 cursor-col-resize touch-none hover:bg-blue-400/40"
-                />
-              </div>
-            ) : (
-              <div className="w-8 shrink-0 bg-[var(--ui-panel-bg)] border-r border-[color:var(--ui-border)] flex flex-col items-center pt-3">
-                <button
-                  onClick={() => setRail(p => ({ ...p, open: true }))}
-                  className="text-[color:var(--ui-text-faint)] hover:text-[color:var(--ui-text-strong)] transition-colors"
-                  title="Expand panel"
-                >
-                  <PanelLeftOpen className="w-4 h-4" />
-                </button>
-              </div>
-            )
-          ) : (
+        <div data-report-workspace className="flex-1 flex overflow-hidden min-h-0 min-w-0">
+          <InspectorRail inspector={inspector} palette={
             <ReportPalette project={project} insertScope={insertScope} insertCategory={insertCategory} onInsert={insertPayload} readOnly={locked} />
-          )}
+          }>
+            {(selBlock || selColBlock) && <ReportToolbar {...toolbarProps} headerActions={inspector.controls} />}
+          </InspectorRail>
           <div className="flex-1 flex flex-col min-w-0 min-h-0" data-presence-surface={zoneMode ? undefined : 'report-designer'}>
             {(() => {
               // Zone mode (roadmap 212): the call-sheet host builds its WYSIWYG
@@ -1100,10 +1021,10 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
               rootItem={zoneMode ? zoneItem : undefined}
               bare={zoneMode}
               ribbonOverrides={ribbonOverrides}
-      onSaveTextStyles={styles => dispatch({ type: 'SET_REPORT_TEXT_STYLES', payload: styles })}
-      onSaveBlockStyles={styles => dispatch({ type: 'UPDATE_PROJECT', payload: { reportBlockStyles: styles } })}
-      onToggleEditorMode={toggleEditorMode}
-      fullWidth={zoneMode ? false : fullWidth}
+              onSaveTextStyles={styles => dispatch({ type: 'SET_REPORT_TEXT_STYLES', payload: styles })}
+              onSaveBlockStyles={styles => dispatch({ type: 'UPDATE_PROJECT', payload: { reportBlockStyles: styles } })}
+              onToggleEditorMode={inspector.toggle}
+              fullWidth={zoneMode ? false : fullWidth}
               showSamples={zoneMode ? false : showSamples}
               pageSetup={pageSetup}
               presenceAnchorPrefix={designId && !zoneMode ? `report:${designId}:block:` : undefined}
@@ -1144,7 +1065,7 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
                   markAutoEdit(b, !!payload.field);
                 });
               }}
-              editorMode={editorMode}
+              editorMode={inspector.floating ? 'floating' : 'toolbar'}
               onMoveTableColumn={moveTableColumnBy}
               onInsertAfter={(id, payload) => { const zone = zoneOf(id); const list = listOfZone(zone); guardInsert(payload, id ? parentCollectionOf(list, id) : null, id ? insideColumnsBlock(allBlocks, id) : false, () => { const b = payloadToBlock(payload, id ? parentCollectionOf(list, id) : null); commit(id ? insertAfter(list, id, b) : [...list, b], zone); setSelId(b.id); markAutoEdit(b, !!payload.field); }); }}
               onInsertBefore={(id, payload) => { const zone = zoneOf(id); const list = listOfZone(zone); guardInsert(payload, id ? parentCollectionOf(list, id) : null, id ? insideColumnsBlock(allBlocks, id) : false, () => { const b = payloadToBlock(payload, id ? parentCollectionOf(list, id) : null); commit(id ? insertBefore(list, id, b) : [b, ...list], zone); setSelId(b.id); markAutoEdit(b, !!payload.field); }); }}

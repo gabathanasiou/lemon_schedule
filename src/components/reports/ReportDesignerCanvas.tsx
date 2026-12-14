@@ -1,6 +1,4 @@
 import React, { useEffect, useRef, useState, useCallback, useLayoutEffect } from 'react';
-import { TB_BTN_ICON } from '@gabriel/ui-kit';
-import { InspectorAction } from '../inspector';
 import { ReportBlock, ReportCollection, Project, ReportTextStyle, ReportViewMode, ReportBlockStyle, ReportPageSetup } from '../../types';
 import { ReportCtx, resolveCollectionItems, resolveRelativeItems, reportItemLabel, locationsOfItem, filterItemsByScope, ReportCollectionItem, type RibbonPrintOptions } from '../../lib/reportData';
 import { FieldAux, ReportFieldDef, blockAuxFor } from '../../lib/reportFields';
@@ -22,17 +20,11 @@ import { ReportTextStyleRules } from './ReportTextStyleRules';
 import { CustomCellSelection } from './useCustomTableCells';
 import { RichTextEditorHandle, RichTextState, RICH_TEXT_STATE_IDLE } from './RichTextEditor';
 import { DROP_MIME, PaletteDropPayload } from './ReportPalette';
-import {
-  BLOCK_TYPE_META,
-  BlockEditorContent,
-} from './blockControls';
-import { ColumnsColumnEditorContent, TableColumnEditorContent } from './reportColumnControls';
-import { FloatingChrome } from '../FloatingChrome';
-import { ThemeScope } from '@gabriel/ui-kit';
+import { BLOCK_TYPE_META } from './blockControls';
+import { BlockChrome, TableColumnChrome, ColumnBlockChrome } from './ReportFloatingEditors';
 import Checkbox from '../Checkbox';
 import { TEST_IDS } from '../../lib/testIds';
-import type { ReportLocation } from '../../lib/reportWeather';
-import { Columns3, GripVertical, Filter, Plus, ArrowRightLeft } from 'lucide-react';
+import { Columns3, GripVertical, Filter, Plus } from 'lucide-react';
 
 export interface ColSel { colsId: string; colIndex: number; }
 
@@ -328,21 +320,22 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
   // the View modes are a SEPARATE display-only fit (fit never upscales, Full
   // Width fills the canvas). CSS zoom changes what you see, never the layout
   // units, so text wraps exactly as it prints.
-  const [canvasWidth, setCanvasWidth] = useState(0);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const pageOuterWidth = pageGeometry(pageSetup).contentWidth + 56;
   useLayoutEffect(() => {
-    if (bare) return;
     const el = containerRef.current;
-    if (!el) return;
-    const measure = () => setCanvasWidth(el.clientWidth);
+    const page = pageRef.current;
+    if (bare || !el || !page) return;
+    // Apply fit in the same layout pass as the rail change, before paint.
+    const measure = () => {
+      const ratio = (el.clientWidth - 64) / pageOuterWidth; // p-8 on both sides
+      page.style.zoom = String(ratio <= 0 ? 1 : fullWidth ? ratio : Math.min(1, ratio));
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [bare]);
-
-  // Floating editors live in FloatingChrome (portal to the current window's
-  // body, positioned by Floating UI with flip/shift/size middleware) so they
-  // always stay fully inside the viewport — see src/components/FloatingChrome.tsx.
+  }, [bare, fullWidth, pageOuterWidth, editorMode]);
 
   performRef.current = (id, pos, payload) => {
     if (payload.moveId) {
@@ -724,8 +717,9 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
                 readOnly={readOnly}
                 onPatch={p => onPatch(b.id, p)}
                 onInsertAt={i => onInsertTableColumnAt(b.id, i)}
-                onRemove={() => onRemoveTableColumn(b.id, selectedTableCol.colIndex)}
-                onMoveCol={d => onMoveTableColumn(b.id, selectedTableCol.colIndex, selectedTableCol.colIndex + d)}
+                axis={b.axis ?? 'columns'}
+                onDelete={() => onRemoveTableColumn(b.id, selectedTableCol.colIndex)}
+                onMove={d => onMoveTableColumn(b.id, selectedTableCol.colIndex, selectedTableCol.colIndex + d)}
                 onToggleEditorMode={onToggleEditorMode}
               />
             )}
@@ -997,6 +991,10 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
   // another block must deselect (the always-live title editors keep it alive
   // otherwise). Capture phase so card `stopPropagation` can't hide it.
   const clearSelectionOutsideEditable = (e: React.PointerEvent) => {
+    // Floating chrome/menus are portaled to document.body, but React portal
+    // events still bubble through this tree — ignore pointers outside the
+    // canvas DOM so chrome clicks don't wipe the live editor's DOM selection.
+    if (!e.currentTarget.contains(e.target as Node)) return;
     if (!(e.target as HTMLElement).closest?.('[contenteditable]')) window.getSelection()?.removeAllRanges();
   };
 
@@ -1023,16 +1021,6 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
     );
   }
 
-  // True print page: the canonical content width plus the 28px designer gutter
-  // each side. Fit mode never upscales; Full Width fills the available canvas
-  // (display zoom only — document scale lives on the content wrapper).
-  const geometry = pageGeometry(pageSetup);
-  const pageOuterWidth = geometry.contentWidth + 56;
-  const availableWidth = Math.max(0, canvasWidth - 64); // the scroller's p-8
-  const pageZoom = availableWidth > 0
-    ? (fullWidth ? availableWidth / pageOuterWidth : Math.min(1, availableWidth / pageOuterWidth))
-    : 1;
-
   return (
     <ReportSampleContext.Provider value={!!showSamples}>
     <div
@@ -1050,7 +1038,7 @@ const ReportDesignerCanvas: React.FC<ReportDesignerCanvasProps> = ({ blocks, hea
       }}
     >
       <ReportTextStyleRules project={ctx.project} />
-      <div data-testid={TEST_IDS.reportPage} className="mx-auto" style={{ width: pageOuterWidth, ...(pageZoom !== 1 ? { zoom: pageZoom } : {}), minHeight: '80vh', background: '#e4e4e7', borderRadius: 10, padding: 28 }}>
+      <div ref={pageRef} data-testid={TEST_IDS.reportPage} className="mx-auto" style={{ width: pageOuterWidth, minHeight: '80vh', background: '#e4e4e7', borderRadius: 10, padding: 28 }}>
         <ReportScaledContent setup={pageSetup}>
           <ReportZone
             label="Header"
@@ -1130,152 +1118,6 @@ const ReportZone: React.FC<{
     </div>
     <div onClick={empty ? (e => { e.stopPropagation(); onInsert(zone, { kind: 'block', type: 'text' }); }) : undefined}>{children}</div>
   </div>
-);
-
-// ---- floating block editor (full per-type controls above the selected block) --
-// The chrome portals to the window body and floats against the block card via
-// FloatingChrome; the inline `.chrome-anchor` div covers the (position:relative)
-// card so the panel anchors to the whole card rect.
-
-const BlockChrome: React.FC<{
-  block: ReportBlock;
-  project: Project;
-  parentCollection?: ReportCollection;
-  parentCategory?: string;
-  readOnly: boolean;
-  onSaveTextStyles?: (styles: ReportTextStyle[]) => void;
-  onSaveBlockStyles?: (styles: ReportBlockStyle[]) => void;
-  onPatch: (patch: Partial<ReportBlock>) => void;
-  onDuplicate: () => void;
-  onRemove: () => void;
-  onMove: (dir: -1 | 1) => void;
-  /** Switch to the docked inspector — hosted in the chrome header (roadmap 205). */
-  onToggleEditorMode?: () => void;
-  relativeTarget?: string | null;
-  availableLocations?: ReportLocation[];
-  /** Inline text editing channel (roadmap 191) — the chrome body binds to the
-   *  canvas block's live editor instead of owning one. */
-  editorRef?: React.MutableRefObject<RichTextEditorHandle | null>;
-  active?: RichTextState;
-  chipKey?: string | null;
-}> = ({ block, project, parentCollection, parentCategory, readOnly, onSaveTextStyles, onSaveBlockStyles, onPatch, onDuplicate, onRemove, onMove, onToggleEditorMode, relativeTarget, availableLocations, editorRef, active, chipKey }) => (
-  // anchorMode 'visible' (default): the anchor rect is clipped to the viewport
-  // so the panel floats above the VISIBLE part of the card — identical feel
-  // for a small text card and a tall repeat/ribbon card.
-  <FloatingChrome className="block-chrome" anchorMode="visible">
-    <ThemeScope mode="dark" surface="neutral" className="contents">
-    <BlockEditorContent
-      block={block}
-      project={project}
-      parentCollection={parentCollection}
-      parentCategory={parentCategory}
-      readOnly={readOnly}
-      onSaveTextStyles={onSaveTextStyles}
-      onSaveBlockStyles={onSaveBlockStyles}
-      onPatch={onPatch}
-      onDuplicate={onDuplicate}
-      onRemove={onRemove}
-      onMove={onMove}
-      trailing={onToggleEditorMode ? (
-        <InspectorAction onClick={onToggleEditorMode} disabled={false} title="Toolbar editor" className={TB_BTN_ICON}><ArrowRightLeft className="w-3 h-3" /></InspectorAction>
-      ) : undefined}
-      relativeTarget={relativeTarget}
-      availableLocations={availableLocations}
-      editorRef={editorRef}
-      active={active}
-      chipKey={chipKey}
-    />
-    </ThemeScope>
-  </FloatingChrome>
-);
-
-// ---- floating table-column editor (columns-mode tables) ------------------------
-// Edits THE SELECTED COLUMN: field, bold/italic, align, skip-empty + structure.
-
-interface TableColumnChromeProps {
-  block: ReportBlock;
-  colIndex: number;
-  project: Project;
-  parentCollection?: ReportCollection;
-  readOnly: boolean;
-  onPatch: (patch: Partial<ReportBlock>) => void;
-  onInsertAt: (colIndex: number) => void;
-  onRemove: () => void;
-  onMoveCol: (dir: -1 | 1) => void;
-  onToggleEditorMode?: () => void;
-}
-
-const TableColumnChrome: React.FC<TableColumnChromeProps> = ({ block, colIndex, project, parentCollection, readOnly, onPatch, onInsertAt, onRemove, onMoveCol, onToggleEditorMode }) => {
-  const columns = block.columns || [];
-  const col = columns[colIndex];
-  // Anchor the panel to the selected column's header cell (`.report-table-cols
-  // [data-table-col-ci]`), falling back to the whole card. The query runs in a
-  // layout effect so the cell grid is committed before the anchor resolves.
-  const anchorRef = useRef<HTMLDivElement>(null);
-  const [reference, setReference] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    const card = anchorRef.current?.closest('[data-block-id]');
-    if (!card) return;
-    const cell = card.querySelector<HTMLElement>(`.report-table-cols [data-table-col-ci="${colIndex}"]`);
-    setReference(cell instanceof HTMLElement ? cell : (card as HTMLElement));
-  }, [colIndex, block.id]);
-  if (!col) return null;
-  return (
-    <>
-      <div ref={anchorRef} className="chrome-anchor" aria-hidden />
-      <FloatingChrome className="table-column-chrome" reference={reference}>
-        <ThemeScope mode="dark" surface="neutral" className="contents">
-        <div className="py-1.5">
-          <TableColumnEditorContent
-            block={block}
-            colIndex={colIndex}
-            project={project}
-            parentCollection={parentCollection}
-            readOnly={readOnly}
-            onPatch={onPatch}
-            onInsertAt={onInsertAt}
-            onMove={onMoveCol}
-            onDelete={onRemove}
-            axis={block.axis ?? 'columns'}
-            headerTrailing={onToggleEditorMode ? (
-              <InspectorAction onClick={onToggleEditorMode} disabled={false} title="Toolbar editor" className={TB_BTN_ICON}><ArrowRightLeft className="w-3 h-3" /></InspectorAction>
-            ) : undefined}
-          />
-        </div>
-        </ThemeScope>
-      </FloatingChrome>
-    </>
-  );
-};
-
-// ---- floating columns-block column editor (Notion-style columns) ----------------
-
-const ColumnBlockChrome: React.FC<{
-  colIndex: number;
-  colsCount: number;
-  readOnly: boolean;
-  onInsertAt: (at: number) => void;
-  onMove: (dir: -1 | 1) => void;
-  onDelete: () => void;
-  onToggleEditorMode?: () => void;
-}> = ({ colIndex, colsCount, readOnly, onInsertAt, onMove, onDelete, onToggleEditorMode }) => (
-  <FloatingChrome className="column-chrome">
-    <ThemeScope mode="dark" surface="neutral" className="contents">
-    <div className="py-1.5">
-      <ColumnsColumnEditorContent
-        colIndex={colIndex}
-        colsCount={colsCount}
-        readOnly={readOnly}
-        onInsertAt={onInsertAt}
-        onMove={onMove}
-        onDelete={onDelete}
-        headerTrailing={onToggleEditorMode ? (
-          <InspectorAction onClick={onToggleEditorMode} disabled={false} title="Toolbar editor" className={TB_BTN_ICON}><ArrowRightLeft className="w-3 h-3" /></InspectorAction>
-        ) : undefined}
-      />
-    </div>
-    </ThemeScope>
-  </FloatingChrome>
 );
 
 // ---- edge dropzones (Notion-style wrap into columns) --------------------------

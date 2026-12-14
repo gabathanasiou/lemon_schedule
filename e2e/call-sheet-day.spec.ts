@@ -94,10 +94,16 @@ test.describe('Call Sheet Designer (roadmap 10)', () => {
     await attr.click();
     await expect(page.locator('[data-cell="r1:c3"] .rt-token')).toHaveCount(2);
 
+    // Changing surfaces must keep the active cell and its uncommitted text.
+    await page.keyboard.type(' zone edit');
+    await editor.getByRole('button', { name: 'Float inspector' }).click();
+    await page.locator('.table-cell-chrome').getByRole('button', { name: 'Dock inspector' }).click();
+    await expect(formulaCell).toContainText('zone edit');
+
     // The cell edit landed in the day's per-design zone storage.
     await expect.poll(async () => {
       const blocks = await readPinnedMeta(page, 'cs-zone');
-      return Array.isArray(blocks) && blocks.length === 1;
+      return Array.isArray(blocks) && blocks.length === 1 && JSON.stringify(blocks).includes('zone edit');
     }, { timeout: 5000 }).toBe(true);
 
     // Reset to template clears the override (Settings → Reset to template).

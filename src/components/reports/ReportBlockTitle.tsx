@@ -46,7 +46,14 @@ const ReportBlockTitle: React.FC<ReportBlockTitleProps> = ({ block, ctx, fieldMa
   if (block.showTitle !== true || !title) return null;
   if (visible === false && block.titleRepeat !== true) return null;
   const patchTitle = onPatchBlock
-    ? (p: Partial<ReportBlock>) => onPatchBlock({ titleBlock: { ...title, ...p } })
+    ? (p: Partial<ReportBlock>) => {
+        // The inline editor emits its (normalised) HTML once on mount. A newly
+        // shown title already holds exactly that markup (BlockTitleSection
+        // seeds the paragraph), so committing the echo would add a SECOND undo
+        // entry to "show title". Drop a text patch that changes nothing.
+        if (Object.keys(p).length === 1 && p.text !== undefined && p.text === (title.text ?? '')) return;
+        onPatchBlock({ titleBlock: { ...title, ...p } });
+      }
     : undefined;
   return (
     <div className={`report-block-title report-block-title-editor${hint ? ' report-title-input' : ''}`}>

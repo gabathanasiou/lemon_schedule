@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, loadSeedProject, seedProjectScript, seedTitle, seedLeadCast, seedElement, waitForPersistedProject } from './helpers';
+import {
+  openSeededProject, loadSeedProject, seedProjectScript, seedTitle, seedLeadCast, seedElement, waitForPersistedProject,
+  reportSourceTrigger as sourceTrigger,
+  reportSourcePanel as sourcePanel,
+  openReportSourceSearch as openSourceSearch,
+} from './helpers';
+
+// Source pickers are the expandable kit SearchMenu (see helpers.ts §Report
+// SOURCE picker); the block CONTEXT menu keeps its Radix `.ui-menu` submenus.
 
 test('reports designer lives in design tab; collection menu uses submenu', async ({ page }) => {
   await openSeededProject(page, undefined, { editorMode: 'floating' });
@@ -24,21 +32,39 @@ test('table over menu drops cast and nests categories in an elements submenu', a
   
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   
-  const tableOver = page.getByRole('button', { name: 'Scenes', exact: true });
-  await tableOver.click();
+  const tableOver = sourceTrigger(page, 'Scenes');
+  await expect(tableOver).toBeVisible({ timeout: 3000 });
+  const tableId = await page.locator('.block-card.selected').getAttribute('data-block-id');
+  expect(tableId).toBeTruthy();
+  const input = await openSourceSearch(page, 'Scenes');
+  const panel = sourcePanel(page);
 
-  const menu = page.locator('.ui-menu');
-  for (const label of ['Scenes', 'Days', 'Elements', 'Crew']) {
-    await expect(menu.getByText(label, { exact: true })).toBeVisible({ timeout: 3000 });
+  // Grouped catalogue: "Elements" is a group heading with the category records
+  // underneath it; Cast is not a top-level collection record of its own.
+  await expect(panel.locator('[data-search-group="elements"]')).toContainText('Elements');
+  for (const item of ['scenes', 'days', 'crew']) {
+    await expect(panel.locator(`[role="option"][data-search-item="${item}"]`)).toBeVisible({ timeout: 3000 });
   }
-  await expect(menu.getByText('Cast', { exact: true })).toHaveCount(0);
+  await expect(panel.locator('[role="option"][data-search-item="cast"]')).toHaveCount(0);
+  await expect(panel.locator('[role="option"][data-search-item="elements:cast"]')).toBeVisible({ timeout: 3000 });
+  await expect(panel.locator('[role="option"][data-search-item="elements:props"]')).toBeVisible();
 
-  await menu.getByText('Elements', { exact: true }).click();
-  await expect(page.locator('.ui-menu').getByText('Props', { exact: true })).toBeVisible({ timeout: 3000 });
-  await expect(page.locator('.ui-menu').getByText('Cast', { exact: true })).toBeVisible({ timeout: 3000 });
-
-  await page.locator('.ui-menu').getByText('Cast', { exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Elements · Cast', exact: true })).toBeVisible({ timeout: 3000 });
+  // Typing narrows the catalogue to the category records; the pick commits
+  // through the store and the trigger shows the scoped value.
+  await input.fill('Cast');
+  await expect(panel.locator('[role="option"][data-search-item="elements:cast"]')).toBeVisible({ timeout: 3000 });
+  await expect(panel.locator('[role="option"][data-search-item="days"]')).toHaveCount(0);
+  await panel.locator('[role="option"][data-search-item="elements:cast"]').click();
+  await expect(sourceTrigger(page, 'Elements · Cast')).toBeVisible({ timeout: 3000 });
+  await expect.poll(async () => page.evaluate((id) => {
+    const p = (window as any).__lemonSchedule.getProject();
+    const walk = (bs: any[]): any[] => (bs || []).flatMap((b: any) => [b, ...walk(b.children)]);
+    for (const d of p.reportDesigns || []) {
+      const b = walk(d.blocks).find((x: any) => x.id === id);
+      if (b) return `${b.collection}:${b.category || ''}`;
+    }
+    return '';
+  }, tableId)).toBe('elements:cast');
 });
 
 test('reports designer page renders at the true print width (view modes are display-only)', async ({ page }) => {
@@ -374,15 +400,18 @@ test('repeat nested in a categories repeat offers Elements (of this category)', 
   
   await page.getByRole('button', { name: 'Repeat', exact: true }).dragTo(page.locator('.repeat-children .block-dropzone').last());
   
-  const repeatOver = page.getByRole('button', { name: 'Scenes (of this category)', exact: true });
+  const repeatOver = sourceTrigger(page, 'Scenes (of this category)');
   await expect(repeatOver).toBeVisible({ timeout: 3000 });
-  await repeatOver.click();
+  const input = await openSourceSearch(page, 'Scenes (of this category)');
+  const panel = sourcePanel(page);
+  const contextual = panel.locator('[role="option"][data-search-item="elementsOfCategory"]');
+  await expect(contextual).toContainText('Elements (of this category)', { timeout: 3000 });
 
-  const menu = page.locator('.ui-menu');
-  await expect(menu.getByText('Elements (of this category)', { exact: true })).toBeVisible({ timeout: 3000 });
-
-  await menu.getByText('Elements (of this category)', { exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Elements (of this category)', exact: true })).toBeVisible({ timeout: 3000 });
+  // Typed search narrows to the contextual collection and the pick commits.
+  await input.fill('of this category');
+  await expect(panel.locator('[role="option"]')).toHaveCount(1);
+  await contextual.click();
+  await expect(sourceTrigger(page, 'Elements (of this category)')).toBeVisible({ timeout: 3000 });
   await expect(page.getByText('Repeat: Elements (of this category)', { exact: true })).toBeVisible({ timeout: 3000 });
 });
 
@@ -398,11 +427,13 @@ test('cast repeat exposes Cast ID / Cast ID & Name attributes and renders them',
   const paletteCast = page.getByRole('button', { name: 'Cast ID', exact: true });
   await expect(paletteCast).toHaveCount(0);
 
-  const repeatOver = page.getByRole('button', { name: 'Scenes', exact: true });
-  await repeatOver.click();
-  await page.locator('.ui-menu').getByText('Elements', { exact: true }).click();
-  await page.locator('.ui-menu').getByText('Cast', { exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Elements · Cast', exact: true })).toBeVisible({ timeout: 3000 });
+  const input = await openSourceSearch(page, 'Scenes');
+  const panel = sourcePanel(page);
+  await input.fill('Cast');
+  const castRecord = panel.locator('[role="option"][data-search-item="elements:cast"]');
+  await expect(castRecord).toBeVisible({ timeout: 3000 });
+  await castRecord.click();
+  await expect(sourceTrigger(page, 'Elements · Cast')).toBeVisible({ timeout: 3000 });
 
   await expect(page.getByRole('button', { name: 'Cast ID', exact: true })).toBeVisible({ timeout: 3000 });
   await expect(page.getByRole('button', { name: 'Cast ID & Name', exact: true })).toBeVisible({ timeout: 3000 });
@@ -454,8 +485,11 @@ test('category breakdown template iterates categories; skip empty + exclude work
   const skipEmpty = page.getByText('Skip categories with no elements');
   await expect(skipEmpty).toBeVisible({ timeout: 3000 });
 
-  await page.getByRole('button', { name: 'None' }).click();
+  const none = page.getByRole('button', { name: 'Exclude categories', exact: true });
+  await expect(none).toContainText('None');
+  await none.click();
   await page.locator('.ui-menu').getByText('Cast', { exact: true }).click();
+  await expect(none).toContainText('1 excluded');
   await page.keyboard.press('Escape');
   
   await page.getByRole('button', { name: 'Preview' }).click();

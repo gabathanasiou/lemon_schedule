@@ -7,8 +7,8 @@ import DropdownItem from '../DropdownItem';
 import DropdownDivider from '../DropdownDivider';
 import Modal, { ModalFooter } from '../Modal';
 import ModalFooterButton from '../ModalFooterButton';
-import { EditorGroup } from './reportEditorLayout';
-import { InspectorNumber, InspectorToggle } from '../inspector';
+import { EditorGroup, editorFieldCls, useBlockEditorPanel } from './reportEditorLayout';
+import { InspectorNumber, InspectorPickerTooltip, InspectorToggle } from '../inspector';
 import { Check, ChevronDown, Pencil, Wand2 } from 'lucide-react';
 import { RichTextEditorHandle } from './RichTextEditor';
 
@@ -33,8 +33,10 @@ export const TextStyleMenu: React.FC<{
   mixed?: boolean;
 }> = ({ value, project, disabled, onChange, onEdit, onUpdateFromSelection, editorRef, hasSelection, mixed }) => {
   const [open, setOpen] = useState(false);
+  const panel = useBlockEditorPanel();
   const styles = getTextStyles(project);
   const current = styles.find(s => s.id === value);
+  const currentLabel = hasSelection && mixed ? 'Mixed' : current ? current.name : 'Direct formatting';
   React.useEffect(() => {
     if (!open || !hasSelection) return;
     editorRef?.current?.holdSelectionHighlight(true);
@@ -46,36 +48,38 @@ export const TextStyleMenu: React.FC<{
     setOpen(false);
   };
   return (
-    <DropdownMenu
-      open={open}
-      onOpenChange={setOpen}
-      width="w-52"
-      trigger={
-        <button type="button" disabled={disabled} className={`${TB_PICKER} w-32 disabled:pointer-events-none`}>
-          <span className="truncate">{hasSelection && mixed ? 'Mixed' : current ? current.name : 'Direct formatting'}</span>
-          <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-faint)] shrink-0" />
-        </button>
-      }
-    >
-      <DropdownItem onClick={() => pick('')} icon={!value ? <Check className="w-3.5 h-3.5" /> : undefined}>
-        Direct formatting
-      </DropdownItem>
-      <DropdownDivider />
-      {styles.map(s => (
-        <DropdownItem key={s.id} onClick={() => pick(s.id)} icon={s.id === value ? <Check className="w-3.5 h-3.5" /> : undefined}>
-          <span style={{ fontSize: s.fontSize, fontWeight: s.bold ? 700 : 400, fontStyle: s.italic ? 'italic' : 'normal', fontFamily: s.fontFamily || 'Helvetica' }}>{s.name}</span>
+    <InspectorPickerTooltip content="Text style" fill={!!panel}>
+      <DropdownMenu
+        open={open}
+        onOpenChange={setOpen}
+        width="w-52"
+        trigger={
+          <button type="button" disabled={disabled} aria-label={currentLabel} className={`${TB_PICKER} ${editorFieldCls(panel, 'w-32')} min-w-0 disabled:pointer-events-none`}>
+            <span className="truncate">{currentLabel}</span>
+            <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-faint)] shrink-0" />
+          </button>
+        }
+      >
+        <DropdownItem onClick={() => pick('')} icon={!value ? <Check className="w-3.5 h-3.5" /> : undefined}>
+          Direct formatting
         </DropdownItem>
-      ))}
-      <DropdownDivider />
-      {onUpdateFromSelection && !hasSelection && (
-        <DropdownItem onClick={() => { onUpdateFromSelection(); setOpen(false); }} icon={<Wand2 className="w-3.5 h-3.5" />}>
-          Update “{current?.name || 'style'}” from selection
+        <DropdownDivider />
+        {styles.map(s => (
+          <DropdownItem key={s.id} onClick={() => pick(s.id)} icon={s.id === value ? <Check className="w-3.5 h-3.5" /> : undefined}>
+            <span style={{ fontSize: s.fontSize, fontWeight: s.bold ? 700 : 400, fontStyle: s.italic ? 'italic' : 'normal', fontFamily: s.fontFamily || 'Helvetica' }}>{s.name}</span>
+          </DropdownItem>
+        ))}
+        <DropdownDivider />
+        {onUpdateFromSelection && !hasSelection && (
+          <DropdownItem onClick={() => { onUpdateFromSelection(); setOpen(false); }} icon={<Wand2 className="w-3.5 h-3.5" />}>
+            Update “{current?.name || 'style'}” from selection
+          </DropdownItem>
+        )}
+        <DropdownItem onClick={() => { onEdit(); setOpen(false); }} icon={<Pencil className="w-3.5 h-3.5" />}>
+          Edit styles…
         </DropdownItem>
-      )}
-      <DropdownItem onClick={() => { onEdit(); setOpen(false); }} icon={<Pencil className="w-3.5 h-3.5" />}>
-        Edit styles…
-      </DropdownItem>
-    </DropdownMenu>
+      </DropdownMenu>
+    </InspectorPickerTooltip>
   );
 };
 
@@ -162,51 +166,53 @@ export const TextStylesModal: React.FC<{
         {/* Style picker (version-picker recipe) + the rich-text Format-bar
             controls for the style's typography — same chrome as the editors. */}
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
-          <ItemManagerDropdown
-            open={pickerOpen}
-            onClose={setPickerOpen}
-            items={styles.map(s => ({ id: s.id, name: s.name }))}
-            activeId={sel?.id || ''}
-            closeOnSelect
-            onSelect={id => setSelId(id)}
-            onRename={(id, name) => patchId(id, { name })}
-            onDuplicate={id => {
-              const s = styles.find(x => x.id === id);
-              if (!s) return;
-              const copy = { ...s, id: newTextStyle('', []).id, name: `${s.name} Copy` };
-              set([...styles, copy]);
-              setSelId(copy.id);
-              return copy.id;
-            }}
-            onDelete={id => {
-              const next = styles.filter(s => s.id !== id);
-              if (next.length === styles.length) return;
-              set(next);
-              if (id === selId) setSelId(next[0]?.id ?? null);
-            }}
-            onCreate={() => {
-              const s = newTextStyle(`Style ${styles.length + 1}`, styles);
-              set([...styles, s]);
-              setSelId(s.id);
-              return s.id;
-            }}
-            onImport={() => fileRef.current?.click()}
-            onExport={exportStyles}
-            theme="dark"
-            label="Style"
-            header="TEXT STYLES"
-            itemLabel="Style"
-            itemRender={s => {
-              const st = styles.find(x => x.id === s.id);
-              return st ? <span className="truncate" style={styleCss(st)}>{s.name}</span> : s.name;
-            }}
-            trigger={
-              <button type="button" className={`${TB_PICKER} w-36`}>
-                <span className="truncate">{sel ? sel.name : 'No styles'}</span>
-                <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-faint)] shrink-0" />
-              </button>
-            }
-          />
+          <InspectorPickerTooltip content="Text style">
+            <ItemManagerDropdown
+              open={pickerOpen}
+              onClose={setPickerOpen}
+              items={styles.map(s => ({ id: s.id, name: s.name }))}
+              activeId={sel?.id || ''}
+              closeOnSelect
+              onSelect={id => setSelId(id)}
+              onRename={(id, name) => patchId(id, { name })}
+              onDuplicate={id => {
+                const s = styles.find(x => x.id === id);
+                if (!s) return;
+                const copy = { ...s, id: newTextStyle('', []).id, name: `${s.name} Copy` };
+                set([...styles, copy]);
+                setSelId(copy.id);
+                return copy.id;
+              }}
+              onDelete={id => {
+                const next = styles.filter(s => s.id !== id);
+                if (next.length === styles.length) return;
+                set(next);
+                if (id === selId) setSelId(next[0]?.id ?? null);
+              }}
+              onCreate={() => {
+                const s = newTextStyle(`Style ${styles.length + 1}`, styles);
+                set([...styles, s]);
+                setSelId(s.id);
+                return s.id;
+              }}
+              onImport={() => fileRef.current?.click()}
+              onExport={exportStyles}
+              theme="dark"
+              label="Style"
+              header="TEXT STYLES"
+              itemLabel="Style"
+              itemRender={s => {
+                const st = styles.find(x => x.id === s.id);
+                return st ? <span className="truncate" style={styleCss(st)}>{s.name}</span> : s.name;
+              }}
+              trigger={
+                <button type="button" aria-label={sel ? sel.name : 'No styles'} className={`${TB_PICKER} w-36`}>
+                  <span className="truncate">{sel ? sel.name : 'No styles'}</span>
+                  <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-faint)] shrink-0" />
+                </button>
+              }
+            />
+          </InspectorPickerTooltip>
           {sel && (
             <>
               <div className={TB_DIVIDER} />

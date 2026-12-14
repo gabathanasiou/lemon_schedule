@@ -1,10 +1,11 @@
 import React from 'react';
 import { Check, ChevronDown, X } from 'lucide-react';
-import { SectionHeader, Seg, TB_BTN, TB_INPUT, TB_PICKER, TB_TOGGLE, TB_TOGGLE_OFF, TB_TOGGLE_ON } from '@gabriel/ui-kit';
+import { SectionHeader, Seg, TB_BTN, TB_INPUT, TB_PICKER, TB_TOGGLE, TB_TOGGLE_OFF, TB_TOGGLE_ON, ToolButton, Tooltip } from '@gabriel/ui-kit';
 import Checkbox from '../Checkbox';
 import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
 import { LiveNumberInput } from '../LiveNumberInput';
+import { InspectorPickerTooltip } from './InspectorPickerTooltip';
 
 /**
  * Inspector control system (roadmap 373) — the shared grammar for every
@@ -48,6 +49,14 @@ export interface InspectorSectionProps {
   className?: string;
 }
 
+/** Shared one-line band recipe for every floating-chrome section — the shared
+ *  `InspectorSection` bar and hand-built bands (the Block title toggle) use
+ *  this ONE class so adjacent bands always measure the same: one radius, border
+ *  and padding plus a fixed one-line minimum (48px fine / 58px coarse, border
+ *  box). Multi-line content still grows the band. */
+export const INSPECTOR_BAR_BAND_CLS =
+  'flex min-w-0 flex-wrap items-center gap-2 rounded-[var(--ui-radius-btn)] border border-[var(--ui-border)] bg-[var(--ui-card-band)] px-2.5 py-2 min-h-[48px] pointer-coarse:min-h-[58px]';
+
 /** A section: a raised card with an eyebrow + hairline rule and rows. The bar
  *  keeps the same card but lays its label + controls inline. */
 export const InspectorSection: React.FC<InspectorSectionProps> = ({ label, children, className = '' }) => {
@@ -55,10 +64,14 @@ export const InspectorSection: React.FC<InspectorSectionProps> = ({ label, child
   if (surface === 'bar') {
     return (
       <section
-        className={`flex min-w-0 flex-wrap items-center gap-2 rounded-[var(--ui-radius-btn)] border border-[var(--ui-border)] bg-[var(--ui-card-band)] px-2.5 py-2 ${className}`}
+        // `data-inspector-bar` marks the bar line an `InspectorSeg` measures its
+        // available space against (a bar row wraps the control onto its own
+        // line, so the section is the most room the choice can ever get).
+        data-inspector-bar="section"
+        className={`${INSPECTOR_BAR_BAND_CLS} ${className}`}
         aria-label={label}
       >
-        <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]" title={label}>{label}</span>
+        <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-[color:var(--ui-text)]" title={label}>{label}</span>
         <span className="h-5 w-px shrink-0 bg-[var(--ui-border)]" />
         {children}
       </section>
@@ -69,7 +82,9 @@ export const InspectorSection: React.FC<InspectorSectionProps> = ({ label, child
       className={`${SECTION_STACK} rounded-[var(--ui-radius-btn)] border border-[var(--ui-border)] bg-[var(--ui-card-band)] p-3 ${className}`}
       aria-label={label}
     >
-      <SectionHeader>{label}</SectionHeader>
+      <div className="[--ui-label:var(--ui-text)]">
+        <SectionHeader>{label}</SectionHeader>
+      </div>
       <div className={ROW_STACK}>{children}</div>
     </section>
   );
@@ -105,8 +120,8 @@ export const InspectorRow: React.FC<InspectorRowProps> = ({ label, children, con
   );
   if (surface === 'bar') {
     return (
-      <div className={`flex items-center gap-1.5 min-w-0 ${className}`}>
-        {label && <span className="shrink-0 text-[10px] text-[color:var(--ui-text-faint)]" title={label}>{label}</span>}
+      <div data-inspector-bar-row="row" className={`flex min-w-0 flex-wrap items-center gap-1.5 ${className}`}>
+        {label && <span className="shrink-0 text-[10px] text-[color:var(--ui-text-muted)]" title={label}>{label}</span>}
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">{body}</div>
       </div>
     );
@@ -173,7 +188,7 @@ export const InspectorGroupCard: React.FC<InspectorGroupCardProps> = ({ label, c
       className={`flex min-w-0 flex-col gap-2 rounded-[var(--ui-radius-btn)] border border-[var(--ui-border)] bg-[var(--ui-card-bg)] p-2 ${className}`}
       aria-label={label}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2 [--ui-label:var(--ui-text)]">
         {headerLeft}
         <div className="min-w-0 flex-1">
           <SectionHeader>{label}</SectionHeader>
@@ -222,16 +237,19 @@ export const InspectorColor: React.FC<InspectorColorProps> = ({
         />
       </label>
       {onClear && (
-        <button
-          type="button"
-          disabled={off}
-          onClick={onClear}
-          title={clearTitle || `Clear ${label.toLowerCase()}`}
-          aria-label={clearTitle || `Clear ${label.toLowerCase()}`}
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] transition-colors hover:bg-[var(--ui-item-hover-bg)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-25"
-        >
-          <X className="h-3 w-3" />
-        </button>
+        <Tooltip content={clearTitle || `Clear ${label.toLowerCase()}`}>
+          {/* `pointer-events-none` on a disabled face hands the hover to the
+           *  tooltip wrapper, so the explanation still shows when locked. */}
+          <button
+            type="button"
+            disabled={off}
+            onClick={onClear}
+            aria-label={clearTitle || `Clear ${label.toLowerCase()}`}
+            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] transition-colors hover:bg-[var(--ui-item-hover-bg)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-25 ${off ? 'pointer-events-none' : ''}`}
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </Tooltip>
       )}
     </span>
   );
@@ -288,37 +306,29 @@ export const InspectorNumber: React.FC<InspectorNumberProps> = ({
 
 export interface InspectorActionProps {
   onClick: () => void;
-  /** Native tooltip + accessible name. Icon-only actions keep both. */
+  /** Tooltip copy + accessible name (icon-only actions need both). */
   title: string;
   disabled?: boolean;
   className?: string;
   children: React.ReactNode;
 }
 
-/** A bare icon/text action with a NATIVE title. The kit `ToolButton` wraps a
- *  delayed tooltip bubble; dense inspector chrome wants the browser tooltip
- *  that disappears with the pointer. Use the kit ToolButton where a styled
- *  tooltip is the better affordance. */
+/** A bare icon/text action, on the kit `ToolButton` — its styled tooltip bubble
+ *  replaces the browser title (one tooltip only), while the button keeps its
+ *  face, size and accessible name. `ToolButton` is the inspector action face:
+ *  `TB_BTN` is the kit's own default. */
 export const InspectorAction: React.FC<InspectorActionProps> = ({
   onClick, title, disabled, className = TB_BTN, children,
 }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    disabled={disabled}
-    title={title}
-    aria-label={title}
-    className={className}
-    style={disabled ? { opacity: 0.45 } : undefined}
-  >
+  <ToolButton onClick={onClick} disabled={disabled} title={title} className={className}>
     {children}
-  </button>
+  </ToolButton>
 );
 
 export interface InspectorToggleProps {
   pressed: boolean;
   onChange: (pressed: boolean) => void;
-  /** Accessible name and tooltip. */
+  /** Accessible name and tooltip copy. */
   label: string;
   icon?: React.ReactNode;
   disabled?: boolean;
@@ -328,22 +338,29 @@ export interface InspectorToggleProps {
   className?: string;
 }
 
-/** Mode toggle: square, icon or glyph, kit on/off faces. */
+/** Mode toggle: square, icon or glyph, kit on/off faces + the kit tooltip
+ *  (it carries `aria-pressed`, so the kit ToolButton cannot be used). */
 export const InspectorToggle: React.FC<InspectorToggleProps> = ({
   pressed, onChange, label, icon, disabled, readOnly, text, className = '',
-}) => (
-  <button
-    type="button"
-    disabled={disabled || readOnly}
-    aria-label={label}
-    aria-pressed={pressed}
-    title={label}
-    onClick={() => onChange(!pressed)}
-    className={`${TB_TOGGLE} ${pressed ? TB_TOGGLE_ON : TB_TOGGLE_OFF} shrink-0 ${className}`}
-  >
-    {icon || <span className="text-[10px] font-semibold">{text}</span>}
-  </button>
-);
+}) => {
+  const off = disabled || readOnly;
+  return (
+    <Tooltip content={label}>
+      {/* The disabled face takes no pointer events so the wrapper still gets
+       *  the hover — a locked toggle explains itself instead of going silent. */}
+      <button
+        type="button"
+        disabled={off}
+        aria-label={label}
+        aria-pressed={pressed}
+        onClick={() => onChange(!pressed)}
+        className={`${TB_TOGGLE} ${pressed ? TB_TOGGLE_ON : TB_TOGGLE_OFF} shrink-0 ${off ? 'pointer-events-none' : ''} ${className}`}
+      >
+        {icon || <span className="text-[10px] font-semibold">{text}</span>}
+      </button>
+    </Tooltip>
+  );
+};
 
 export interface InspectorMenuOption {
   value: string;
@@ -369,7 +386,8 @@ export interface InspectorMenuProps {
   className?: string;
 }
 
-/** Value menu: the kit picker trigger + a dark dropdown panel. */
+/** Value menu: the kit picker trigger + a dark dropdown panel, with the kit
+ *  tooltip (`InspectorPickerTooltip`) naming the control on the trigger. */
 export const InspectorMenu: React.FC<InspectorMenuProps> = ({
   value, options, onChange, label, placeholder = '—', disabled, readOnly, menuWidth = 'w-56',
   width = 'w-40', className = '',
@@ -377,38 +395,42 @@ export const InspectorMenu: React.FC<InspectorMenuProps> = ({
   const surface = useInspectorSurface();
   const [open, setOpen] = React.useState(false);
   const current = options.find(o => o.value === value);
+  // The trigger's value truncates in a narrow rail (240), so the tooltip names
+  // the control AND carries the full selected value.
+  const tooltip = current && current.label !== label ? `${label}: ${current.label}` : label;
   return (
-    <DropdownMenu
-      open={open}
-      onOpenChange={setOpen}
-      theme="dark"
-      width={menuWidth}
-      trigger={
-        <button
-          type="button"
-          disabled={disabled || readOnly}
-          aria-label={label}
-          title={label}
-          className={`${TB_PICKER} ${surface === 'panel' ? 'w-full' : width} min-w-0 ${className} disabled:pointer-events-none`}
-        >
-          <span className={`truncate text-left ${current ? '' : 'text-[color:var(--ui-text-faint)]'}`} title={current?.label || label}>
-            {current?.label || placeholder}
-          </span>
-          <ChevronDown className="h-3 w-3 shrink-0 text-[color:var(--ui-text-faint)]" />
-        </button>
-      }
-    >
-      {options.map(o => (
-        <DropdownItem
-          key={o.value}
-          disabled={o.disabled}
-          onClick={() => { onChange(o.value); setOpen(false); }}
-          icon={o.icon || (o.value === value ? <Check className="h-3.5 w-3.5" /> : undefined)}
-        >
-          <span className="truncate">{o.label}</span>
-        </DropdownItem>
-      ))}
-    </DropdownMenu>
+    <InspectorPickerTooltip content={tooltip} fill={surface === 'panel'}>
+      <DropdownMenu
+        open={open}
+        onOpenChange={setOpen}
+        theme="dark"
+        width={menuWidth}
+        trigger={
+          <button
+            type="button"
+            disabled={disabled || readOnly}
+            aria-label={label}
+            className={`${TB_PICKER} ${surface === 'panel' ? 'w-full' : width} min-w-0 ${className} disabled:pointer-events-none`}
+          >
+            <span className={`truncate text-left ${current ? '' : 'text-[color:var(--ui-text-faint)]'}`}>
+              {current?.label || placeholder}
+            </span>
+            <ChevronDown className="h-3 w-3 shrink-0 text-[color:var(--ui-text-faint)]" />
+          </button>
+        }
+      >
+        {options.map(o => (
+          <DropdownItem
+            key={o.value}
+            disabled={o.disabled}
+            onClick={() => { onChange(o.value); setOpen(false); }}
+            icon={o.icon || (o.value === value ? <Check className="h-3.5 w-3.5" /> : undefined)}
+          >
+            <span className="truncate">{o.label}</span>
+          </DropdownItem>
+        ))}
+      </DropdownMenu>
+    </InspectorPickerTooltip>
   );
 };
 
@@ -452,36 +474,104 @@ export interface InspectorSegProps {
   disabled?: boolean;
 }
 
-/** Segmented control that stretches to the control column on the panel. When
- *  its labels cannot fit the available width it adapts to the SAME value menu
- *  — a squeezed segment never clips a label. */
+/** Canvas used to measure a label on ONE line. A segment's own box is already
+ *  squeezed when the bar lacks room, so its rect reports the wrapped label and
+ *  can never answer "would this fit on one line?". */
+let segMeasureCtx: CanvasRenderingContext2D | null | undefined;
+const segLabelWidth = (style: CSSStyleDeclaration, text: string): number => {
+  if (segMeasureCtx === undefined) segMeasureCtx = document.createElement('canvas').getContext('2d');
+  if (!segMeasureCtx) return text.length * parseFloat(style.fontSize) * 0.62;
+  segMeasureCtx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const spacing = parseFloat(style.letterSpacing);
+  return segMeasureCtx.measureText(text).width + (Number.isFinite(spacing) ? spacing * text.length : 0);
+};
+
+/** Space the segments need at their natural size. A bar Seg sizes every
+ *  segment to its own label; the panel's stretched Seg divides the row equally,
+ *  so there the WIDEST label sets the size of each cell. Either way: one line
+ *  per label, the kit's per-segment padding, the hairline separators, the track
+ *  border. */
+const naturalSegWidth = (track: HTMLElement, options: InspectorSegOption[], stretch: boolean): number => {
+  const button = track.querySelector('button');
+  if (!button) return track.getBoundingClientRect().width;
+  const style = getComputedStyle(button);
+  const trackStyle = getComputedStyle(track);
+  const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  const separator = (parseFloat(style.borderRightWidth) || 0) * (options.length - 1);
+  const labels = options.map(option => Math.ceil(segLabelWidth(style, option.l)) + padding);
+  const body = stretch
+    ? Math.max(...labels, 0) * options.length
+    : labels.reduce((sum, width) => sum + width, 0);
+  return body + separator + parseFloat(trackStyle.borderLeftWidth) + parseFloat(trackStyle.borderRightWidth);
+};
+
+/** Room actually available to the control. The panel row's control column is a
+ *  definite grid track; a bar row is content-sized, so it is measured against
+ *  its section's content width, less the inline row label the control shares
+ *  the line with (a labelled row wraps the control onto a fresh line instead
+ *  of squeezing it). */
+const availableSegWidth = (el: HTMLElement, surface: InspectorSurface): number => {
+  if (surface === 'panel') return el.clientWidth;
+  const section = el.closest<HTMLElement>('[data-inspector-bar]');
+  if (!section) return el.clientWidth;
+  const style = getComputedStyle(section);
+  let available = section.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const row = el.closest<HTMLElement>('[data-inspector-bar-row]');
+  const rowLabel = row?.querySelector<HTMLElement>(':scope > span[title]');
+  if (row && rowLabel) available -= rowLabel.getBoundingClientRect().width + parseFloat(getComputedStyle(row).columnGap || '0');
+  return available;
+};
+
+/** Segmented control. The panel stretches it to the control column; a bar keeps
+ *  its natural width. On EITHER surface the whole choice turns into the SAME
+ *  value menu when its labels cannot fit the space actually available, so a
+ *  squeezed segment never clips, wraps onto two lines or scrolls the bar
+ *  sideways. Both sides are measured from layout (the need from the rendered
+ *  font on one line, the room from the enclosing column/section) and the
+ *  resolved need is re-used while the menu shows, so the fit test cannot feed
+ *  back into itself.
+ */
 export const InspectorSeg: React.FC<InspectorSegProps> = ({ value, options, onChange, label, disabled }) => {
   const surface = useInspectorSurface();
-  const ref = React.useRef<HTMLDivElement>(null);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const segRef = React.useRef<HTMLDivElement>(null);
+  const neededRef = React.useRef(0);
+  const measuredRef = React.useRef('');
   const [narrow, setNarrow] = React.useState(false);
-  const signature = options.map(o => o.l).join('|');
-  React.useEffect(() => {
-    if (surface !== 'panel') {
+  const signature = `${surface}|${options.map(o => `${o.v}:${o.l}`).join('|')}`;
+
+  React.useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (!segRef.current?.firstElementChild && measuredRef.current !== signature) {
+      // New sizes while the menu shows: render the Seg once to measure its
+      // font. The layout effect re-runs before paint, so nothing flashes.
       setNarrow(false);
       return;
     }
-    const el = ref.current;
-    if (!el) return;
     const measure = () => {
-      // ~6.2px per character at 10px + 16px cell padding + 2px track border.
-      const needed = options.reduce((sum, o) => sum + o.l.length * 6.2 + 16, 2);
-      const next = el.clientWidth > 0 && needed > el.clientWidth;
+      const track = segRef.current?.firstElementChild as HTMLElement | null;
+      if (track) {
+        neededRef.current = naturalSegWidth(track, options, surface === 'panel');
+        measuredRef.current = signature;
+      }
+      const available = availableSegWidth(el, surface);
+      const next = available > 0 && neededRef.current > available;
       setNarrow(prev => (prev === next ? prev : next));
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
+    const section = surface === 'bar' ? el.closest<HTMLElement>('[data-inspector-bar]') : null;
+    if (section) ro.observe(section);
     return () => ro.disconnect();
+    // `options` only changes through `signature`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, surface]);
+  }, [signature, surface, narrow]);
+
   return (
-    <div ref={ref} className="min-w-0 flex-1">
-      {narrow && surface === 'panel' ? (
+    <div ref={containerRef} className="min-w-0 flex-1">
+      {narrow ? (
         <InspectorMenu
           label={label}
           value={value}
@@ -491,14 +581,16 @@ export const InspectorSeg: React.FC<InspectorSegProps> = ({ value, options, onCh
           menuWidth="w-56"
         />
       ) : (
-        <Seg
-          value={value}
-          options={options}
-          onChange={onChange}
-          disabled={disabled}
-          stretch={surface === 'panel'}
-          ariaLabel={label}
-        />
+        <div ref={segRef} role="group" aria-label={label}>
+          <Seg
+            value={value}
+            options={options}
+            onChange={onChange}
+            disabled={disabled}
+            stretch={surface === 'panel'}
+            ariaLabel={label}
+          />
+        </div>
       )}
     </div>
   );

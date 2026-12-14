@@ -37,6 +37,10 @@ async function enterTextEdit(card: any) {
 
 const ON_CLS = 'bg-\\[var\\(--ui-btn-active-bg\\)\\]';
 
+/** Public pressed state: the kit renders aria-pressed="true" only while on. */
+const expectPressed = (btn: any) => expect(btn).toHaveAttribute('aria-pressed', 'true', { timeout: 8000 });
+const expectNotPressed = (btn: any) => expect(btn).not.toHaveAttribute('aria-pressed', 'true', { timeout: 8000 });
+
 test('format toggles light up from the selection (bold, italic, underline)', async ({ page }) => {
   const { chrome, card } = await insertFreshTextBlock(page);
   const editor = await enterTextEdit(card);
@@ -45,33 +49,33 @@ test('format toggles light up from the selection (bold, italic, underline)', asy
   // select all, hit B → button lights + canvas text wrapped bold
   await page.keyboard.press('Meta+a');
   await chrome.getByRole('button', { name: 'Bold' }).click();
-  await expect(chrome.getByRole('button', { name: 'Bold' })).toHaveClass(new RegExp(ON_CLS), { timeout: 8000 });
+  await expectPressed(chrome.getByRole('button', { name: 'Bold' }));
   // the LIVE inline editor is ProseMirror — bold serializes as <strong>
   await expect.poll(() => editor.locator('.tiptap').evaluate(el => el.innerHTML), { timeout: 8000 }).toContain('<strong>');
 
   // U (previously dead — extension missing) → lights + canvas underlined
   await chrome.getByRole('button', { name: 'Underline' }).click();
-  await expect(chrome.getByRole('button', { name: 'Underline' })).toHaveClass(new RegExp(ON_CLS), { timeout: 8000 });
+  await expectPressed(chrome.getByRole('button', { name: 'Underline' }));
   await expect.poll(() => editor.locator('.tiptap').evaluate(el => el.innerHTML), { timeout: 8000 }).toContain('<u>');
 
   // I → lights
   await chrome.getByRole('button', { name: 'Italic' }).click();
-  await expect(chrome.getByRole('button', { name: 'Italic' })).toHaveClass(new RegExp(ON_CLS), { timeout: 8000 });
+  await expectPressed(chrome.getByRole('button', { name: 'Italic' }));
   await expect.poll(() => editor.locator('.tiptap').evaluate(el => el.innerHTML), { timeout: 8000 }).toContain('<em>');
 
   // caret placed inside the formatted text stays lit (Word behavior)
   await editor.locator('.tiptap').click();
   await page.keyboard.press('Home');
-  await expect(chrome.getByRole('button', { name: 'Bold' })).toHaveClass(new RegExp(ON_CLS), { timeout: 8000 });
+  await expectPressed(chrome.getByRole('button', { name: 'Bold' }));
 
   // toggling off with everything selected unlights the buttons
   await page.keyboard.press('Meta+a');
   await chrome.getByRole('button', { name: 'Bold' }).click();
-  await expect(chrome.getByRole('button', { name: 'Bold' })).not.toHaveClass(new RegExp(ON_CLS), { timeout: 8000 });
+  await expectNotPressed(chrome.getByRole('button', { name: 'Bold' }));
   await chrome.getByRole('button', { name: 'Underline' }).click();
-  await expect(chrome.getByRole('button', { name: 'Underline' })).not.toHaveClass(new RegExp(ON_CLS), { timeout: 8000 });
+  await expectNotPressed(chrome.getByRole('button', { name: 'Underline' }));
   await chrome.getByRole('button', { name: 'Italic' }).click();
-  await expect(chrome.getByRole('button', { name: 'Italic' })).not.toHaveClass(new RegExp(ON_CLS), { timeout: 8000 });
+  await expectNotPressed(chrome.getByRole('button', { name: 'Italic' }));
 });
 
 test('bold with empty selection lights the button immediately', async ({ page }) => {
@@ -81,7 +85,7 @@ test('bold with empty selection lights the button immediately', async ({ page })
 
   // caret at end, empty selection → click Bold
   await chrome.getByRole('button', { name: 'Bold' }).click();
-  await expect(chrome.getByRole('button', { name: 'Bold' })).toHaveClass(new RegExp(ON_CLS), { timeout: 8000 });
+  await expectPressed(chrome.getByRole('button', { name: 'Bold' }));
 
   // and the next keystroke really is bold
   await page.keyboard.type('x');

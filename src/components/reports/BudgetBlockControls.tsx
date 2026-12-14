@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import type { Project, ReportBlock } from '../../types';
 import { budgetReportColumnDefs, budgetReportMode } from '../../lib/reportBudget';
 import { ContentRow, EditorCheckbox, EditorSection } from './reportEditorLayout';
-import { InspectorGroup, InspectorRow, InspectorSeg } from '../inspector';
+import { InspectorGroup, InspectorPickerTooltip, InspectorRow, InspectorSeg } from '../inspector';
 import Checklist from '../Checklist';
 import DateField from '../DateField';
 import Button from '../Button';
@@ -110,42 +110,15 @@ const BudgetBlockControls: React.FC<BudgetBlockControlsProps> = ({ block, projec
       {mode === 'comparison' && (
         <>
           <ContentRow label="Budget">
-            <DropdownMenu
-              open={versionMenu === 'primary'}
-              onOpenChange={open => setVersionMenu(open ? 'primary' : null)}
-              width="w-56"
-              theme="dark"
-              trigger={(
-                <Button theme="dark" className={`${panel ? 'w-full' : 'w-40'} justify-between`} disabled={readOnly}>
-                  <span className="truncate text-xs">{versionName(primaryVersionId)}</span>
-                  <ChevronDown className="w-3 h-3 shrink-0" />
-                </Button>
-              )}
-            >
-              {versionItems.map(v => (
-                <DropdownItem
-                  key={v.id}
-                  onClick={() => {
-                    onPatch({ budgetVersionId: v.id });
-                    setVersionMenu(null);
-                  }}
-                  icon={v.id === primaryVersionId ? <span className="text-[10px]">✓</span> : undefined}
-                >
-                  <span className="truncate">{v.name}</span>
-                </DropdownItem>
-              ))}
-            </DropdownMenu>
-          </ContentRow>
-          <ContentRow label="Compare">
-            {versionItems.length > 1 ? (
+            <InspectorPickerTooltip content="Budget version to print" fill={!!panel}>
               <DropdownMenu
-                open={versionMenu === 'compare'}
-                onOpenChange={open => setVersionMenu(open ? 'compare' : null)}
+                open={versionMenu === 'primary'}
+                onOpenChange={open => setVersionMenu(open ? 'primary' : null)}
                 width="w-56"
                 theme="dark"
                 trigger={(
-                  <Button theme="dark" className={`${panel ? 'w-full' : 'w-40'} justify-between`} disabled={readOnly}>
-                    <span className="truncate text-xs">{versionName(compareVersionId)}</span>
+                  <Button theme="dark" aria-label="Budget version to print" className={`${panel ? 'w-full' : 'w-40'} justify-between`} disabled={readOnly}>
+                    <span className="truncate text-xs">{versionName(primaryVersionId)}</span>
                     <ChevronDown className="w-3 h-3 shrink-0" />
                   </Button>
                 )}
@@ -154,15 +127,46 @@ const BudgetBlockControls: React.FC<BudgetBlockControlsProps> = ({ block, projec
                   <DropdownItem
                     key={v.id}
                     onClick={() => {
-                      onPatch({ budgetCompareVersionId: v.id });
+                      onPatch({ budgetVersionId: v.id });
                       setVersionMenu(null);
                     }}
-                    icon={v.id === compareVersionId ? <span className="text-[10px]">✓</span> : undefined}
+                    icon={v.id === primaryVersionId ? <span className="text-[10px]">✓</span> : undefined}
                   >
                     <span className="truncate">{v.name}</span>
                   </DropdownItem>
                 ))}
               </DropdownMenu>
+            </InspectorPickerTooltip>
+          </ContentRow>
+          <ContentRow label="Compare">
+            {versionItems.length > 1 ? (
+              <InspectorPickerTooltip content="Version to compare against" fill={!!panel}>
+                <DropdownMenu
+                  open={versionMenu === 'compare'}
+                  onOpenChange={open => setVersionMenu(open ? 'compare' : null)}
+                  width="w-56"
+                  theme="dark"
+                  trigger={(
+                    <Button theme="dark" aria-label="Version to compare against" className={`${panel ? 'w-full' : 'w-40'} justify-between`} disabled={readOnly}>
+                      <span className="truncate text-xs">{versionName(compareVersionId)}</span>
+                      <ChevronDown className="w-3 h-3 shrink-0" />
+                    </Button>
+                  )}
+                >
+                  {versionItems.map(v => (
+                    <DropdownItem
+                      key={v.id}
+                      onClick={() => {
+                        onPatch({ budgetCompareVersionId: v.id });
+                        setVersionMenu(null);
+                      }}
+                      icon={v.id === compareVersionId ? <span className="text-[10px]">✓</span> : undefined}
+                    >
+                      <span className="truncate">{v.name}</span>
+                    </DropdownItem>
+                  ))}
+                </DropdownMenu>
+              </InspectorPickerTooltip>
             ) : (
               <span className="text-[10px] text-[color:var(--ui-text-muted)]">Add a second budget version to compare.</span>
             )}

@@ -52,8 +52,11 @@ test('floating block editor shows per-type controls on selection', async ({ page
   await page.keyboard.press('End');
   await page.keyboard.type(' — DRAFT');
   await expect(editor).toContainText('— DRAFT', { timeout: 3000 });
+  await chrome.getByRole('button', { name: 'Dock inspector' }).click();
   await page.keyboard.press('Escape');
   await expect(page.getByText(`${seedTitle()} — One-Liner — DRAFT`)).toBeVisible({ timeout: 3000 });
+  await page.evaluate(() => (window as any).__lemonSchedule.undo());
+  await expect(title).toBeVisible();
 });
 
 async function countColumns(page: any, table: any): Promise<number> {
@@ -88,7 +91,7 @@ test('text styles: applying a heading style overrides direct formatting', async 
   await expect(title).toHaveCSS('font-weight', '400');
 });
 
-test('editor boots docked; the surface switch lives in the block header', async ({ page }) => {
+test('editor boots docked and keeps a keyboard route back after deselection', async ({ page }) => {
   // no seeded mode → the REAL default (docked inspector, roadmap 205)
   await openSeededReportsDesigner(page, undefined, { editorMode: null });
 
@@ -96,25 +99,22 @@ test('editor boots docked; the surface switch lives in the block header', async 
   await expect(title).toBeVisible({ timeout: 5000 });
   await title.click();
 
-  // default = docked: no floating chrome; the rail's block header hosts the
-  // Floating editor switch
   await expect(page.locator('.block-chrome')).toHaveCount(0);
-  const toFloating = page.getByRole('button', { name: 'Floating editor', exact: true });
+  const toFloating = page.getByRole('button', { name: 'Float inspector', exact: true });
   await expect(toFloating).toBeVisible({ timeout: 3000 });
 
-  // switch to floating → the chrome's header hosts the reverse switch
-  await toFloating.click();
+  await toFloating.press('Enter');
   await expect(page.locator('.block-chrome')).toBeVisible({ timeout: 3000 });
-  await expect(page.getByRole('button', { name: 'Toolbar editor', exact: true })).toBeVisible({ timeout: 3000 });
-
-  // Escape deselects (no Deselect button) → chrome + switch gone
   await page.keyboard.press('Escape');
   await expect(page.locator('.block-chrome')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Toolbar editor', exact: true })).toHaveCount(0);
+  const dock = page.getByRole('button', { name: 'Dock inspector', exact: true });
+  await expect(dock).toBeFocused();
 
   // re-select → still floating (mode persists per session)
   await title.click();
   await expect(page.locator('.block-chrome')).toBeVisible({ timeout: 3000 });
+  await page.locator('.block-chrome').getByRole('button', { name: 'Dock inspector' }).press('Enter');
+  await expect(toFloating).toBeFocused();
 });
 
 test('table columns edit on the canvas: select, insert, reorder', async ({ page }) => {

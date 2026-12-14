@@ -239,7 +239,8 @@ page/sub-tab toolbar (Schedule, Calendar, Breakdown header controls, Production,
    between: the view-specific block ↔ the shared block, and between logical action groups
    (nav · view · filter · actions · print · help · version-select).
 3. **Icon-only stays icon-only.** Icon-only controls keep `title` + `aria-label` (native tooltip;
-   `aria-pressed` for toggles) — labels live in the tooltip, not the toolbar.
+   `aria-pressed` for toggles) — labels live in the tooltip, not the toolbar. Inspector actions,
+   toggles and pickers are the exception: they use the kit bubble (§Inspector & control rows).
 4. **Merged views collapse** (roadmap 177): two sub-tabs that are views of one surface become ONE
    sub-tab + the 2-segment switcher (recipe above), pinned rightmost; the view mode travels in the
    history place (roadmap 176), and the switcher follows the toolbar theme.
@@ -332,16 +333,21 @@ re-exports it as `BlockEditorPanelContext`):
 
 The block/column/cell chrome stacks MASTER GROUPS (`InspectorGroupCard` — a raised card whose
 eyebrow header names it), and each master group holds recessed `InspectorSection` cards
-(`--ui-card-band`). Order in the block chrome: **Appearance → Content → Block title** (Appearance
-is absent for blocks with no surface, Block title for types without `supportsTitle`).
+(`--ui-card-band`). Order: **Content → Appearance → Block title**. Tables start with Source,
+Layout and Filters. The dock adds conversion, numbering and title styling. Both surfaces use
+`ReportBlockHeader` for identity. With the structure callbacks available, the floating header
+exposes the eye toggle plus direct Move, Duplicate and Delete (`StructureControls`); the narrow
+dock keeps the ONE ⋯ **Block actions** menu. Mode controls stay separate in the header's trailing
+slot; both honour read-only.
+Use flat sections for columns and cells; never add an outer card just to repeat the target name.
 
 | Master group | Holds | Rules |
 |---|---|---|
 | **Appearance** | Padding · Outline (preset · fill · border · W/R) | Surface blocks only (text/field/link/title). The preset is the kit `ItemManagerDropdown` (swatch rows + rename/duplicate/delete/create); built-ins are the defaults until the project stores its own list. The `RotateCcw` action RESETS background + border/colour/width/radius. |
 | **Content** | The block's own sections in reading order | Renders ONLY when the block has content controls — never an empty header. `callSheetEdit` gets an `Editable area` help card instead. |
-| **Block title** | Repeat on each page + the title's own Format/Style/Padding/Outline | Universal for every `supportsTitle` type, OUTSIDE Content. The on/off checkbox is the header's `headerLeft` (no label text — the eyebrow already names the group); Repeat sits under the header; the body renders only when ON and the card shrinks to its header when empty. |
-| **Column settings** | Field · column · structure rows | The table-column/row editor's one master group. |
-| **Style · Cell controls** | Style = Format + Style; Cell controls = Row + Column | The free-table cell chrome's TWO master groups. Row and Column sit side by side when the bar is wide and stack when narrow. |
+| **Block title** | Repeat on each page + docked title styling | Outside Content for `supportsTitle` blocks. The words belong to the checkbox so the whole label toggles it. Only show Repeat for `titleRepeatable` blocks. When ON the dock puts the title's Format/Style/Padding/Outline behind a **Title styling** `<details>` disclosure (closed by default); the bar adds only the Repeat toggle, in the same band. |
+| **Columns / matrix rows** | Format → Structure | Layout columns skip Format. Insert, Move and Delete stay together in Structure on both surfaces. |
+| **Cells** | Format → Paragraph → Structure | Row and Column actions live in Structure on BOTH surfaces. The dock also puts Merge, Unmerge and Reset in Structure's **Range** row (a five-action header wraps at the 240px rail); the floating chrome keeps them in its header beside the selection. |
 
 **Control faces — one shared face per kind:**
 
@@ -351,8 +357,8 @@ Modal property panels: `docs/MODAL-PROPERTY-PANELS.md` (pilot: Element View → 
 |---|---|---|
 | Colour | `InspectorColor` — 28px swatch (`input[type=color]`, 18px inner chip) + optional clear X | **Swatch only: no hex entry.** Value in the tooltip/aria only. |
 | Number | `InspectorNumber` (kit `LiveNumberInput`, **steppers kept**) | Width by expected range (`w-12` under 10, `w-13` under 100, `w-14` under 1000, `w-16` above), right aligned, **never grows with the value**; unit in the tooltip/aria, not a trailing span. The kit's own padding/stepper column is untouched. |
-| Toggle | `InspectorToggle` (kit `TB_TOGGLE` + on/off faces) | Square 28, icon or single glyph (B/I); `aria-pressed` + title; no text labels wider than the square. |
-| Menu | `InspectorMenu` (kit picker trigger + dark menu) | Fills the panel column, fixed `w-*` on a bar; value truncates with the full label in `title`; the checked option carries the check icon. |
+| Toggle | `InspectorToggle` (kit `TB_TOGGLE` + on/off faces) | Square 28, icon or single glyph (B/I); `aria-pressed` + the kit tooltip bubble (hover + focus, no native `title`); no text labels wider than the square. |
+| Menu | `InspectorMenu` (kit picker trigger + dark menu) | Trigger bubble = `InspectorPickerTooltip` (the control's name; no native `title`); the value truncates and the full value is in the open menu. The component stretches the Tooltip's inline-flex wrapper so the panel's `w-full` survives — wrap the `DropdownMenu`, never its trigger. Fills the panel column, fixed `w-*` on a bar; the checked option carries the check icon. |
 | Checkbox | `InspectorCheckbox` (app `Checkbox`, `plain`) | Inline; label **10px muted** (`text-[10px]!` + `--ui-text-muted`), `fill` only for equal halves, never `block`. A wrapping label uses `items-start!` so the box aligns to the first line. |
 | Segmented | kit `Seg` via `InspectorSeg` | `stretch` on the panel, natural width on a bar. When its labels cannot fit, it adapts to the SAME value menu — never a clipped segment. |
 
@@ -360,6 +366,14 @@ Modal property panels: `docs/MODAL-PROPERTY-PANELS.md` (pilot: Element View → 
   `InspectorControls` registry. The registry exists for REPEATED kinds only — never a rigid schema.
 - **Read-only / disabled are first-class**: every face takes `readOnly`/`disabled`; the lab renders
   both, plus long labels, long values, 150% text and every width.
+- **Icon-only actions**: pass the full name to `InspectorAction` — the name is BOTH its
+  keyboard-accessible name (`aria-label`) and its **kit `Tooltip`** bubble (hover + focus). Never a
+  native `title` and never an unlabeled icon; put the unit in the name. Toggles and the colour clear
+  X use the same bubble.
+- **Every picker reuses `InspectorPickerTooltip`** (`src/components/inspector/`): report source
+  pickers (`ReportSourcePicker`), attribute pickers (`FieldPicker`, via `ReportSearchTrigger`), the
+  named-style menu and the budget version pickers included. ONE component owns the width-preserving
+  wrapper — never re-derive the `[&>div]:w-full` trick at a call site.
 - **Wrap test**: BOTH surfaces must stay free of horizontal scroll/clipping at
   **240 / 300 / 360 / 400px** and **150% text**. Panel rows wrap between groups; bar roots and rows
   wrap too — **never force `min-w-max`/`flex-nowrap` on a bar row** (the floating chrome is clamped
@@ -368,9 +382,9 @@ Modal property panels: `docs/MODAL-PROPERTY-PANELS.md` (pilot: Element View → 
   line end; a pair (W + R, V + H) always travels together. The row grid carries `min-w-0` so the
   control column actually constrains its children — without it the row overflows and never wraps.
 - **MUST NOT**: fork a row layout, add a hex colour entry, auto-grow a number box, use a flat
-  char-limit abbreviation without a `title`, put a form/label stack inside a panel row, or
-  hand-copy the 42px/28px/8/16 numbers into a call site. **No CSS scopes over kit controls** — the
-  inspector keeps the kit's heights, steppers and padding; only spacing and grouping adapt.
+  char-limit abbreviation without its full name in a tooltip, put a form/label stack inside a panel
+  row, or hand-copy the 42px/28px/8/16 numbers into a call site. **No CSS scopes over kit controls** —
+  the inspector keeps the kit's heights, steppers and padding; only spacing and grouping adapt.
 
 #### Control-face audit — budget surfaces (roadmap 344)
 

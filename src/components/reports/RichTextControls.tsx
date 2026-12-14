@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { RICH_TEXT_STATE_IDLE, TB_DIVIDER } from '@gabriel/ui-kit';
+import { RICH_TEXT_STATE_IDLE } from '@gabriel/ui-kit';
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart } from 'lucide-react';
 import { Project, ReportTextStyle } from '../../types';
 import { RichTextEditorHandle, RichTextState } from './RichTextEditor';
-import { EditorGroup, EditorSection, editorRowCls, useBlockEditorPanel } from './reportEditorLayout';
-import { InspectorToggle } from '../inspector';
+import { ContentRow, EditorSection } from './reportEditorLayout';
+import { InspectorSubGroup, InspectorToggle } from '../inspector';
 import { TextStyleMenu, TextStylesModal } from './TextStyleMenu';
 import RichTextFormatBar from './RichTextFormatBar';
 
@@ -26,12 +26,22 @@ export interface RichTextObjectStyle {
   verticalAlign?: 'top' | 'middle' | 'bottom';
 }
 
-export interface RichTextObjectPatch {
-  fontFamily?: string;
-  fontSize?: number;
-  textStyle?: string;
-  align?: 'left' | 'center' | 'right';
-  verticalAlign?: 'top' | 'middle' | 'bottom';
+export type RichTextObjectPatch = RichTextObjectStyle;
+
+export function AlignmentButtons({ value, onChange, disabled }: {
+  value: RichTextObjectStyle['align'];
+  onChange: (value: NonNullable<RichTextObjectStyle['align']>) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <InspectorSubGroup>
+      {(['left', 'center', 'right'] as const).map(a => {
+        const Icon = a === 'left' ? AlignLeft : a === 'center' ? AlignCenter : AlignRight;
+        return <InspectorToggle key={a} label={`Align ${a}`} pressed={(value ?? 'left') === a}
+          onChange={() => onChange(a)} icon={<Icon className="size-3" />} disabled={disabled} />;
+      })}
+    </InspectorSubGroup>
+  );
 }
 
 interface RichTextControlsProps {
@@ -68,7 +78,6 @@ export const RichTextControls: React.FC<RichTextControlsProps> = ({
   onDefaults, onStyle, onPickStyle, onUpdateFromSelection, verticalAlign, onSaveTextStyles,
 }) => {
   const [stylesOpen, setStylesOpen] = useState(false);
-  const panel = useBlockEditorPanel();
   const rt = active ?? RICH_TEXT_STATE_IDLE;
   const hasSelection = rt.hasSelection;
   const align = value?.align ?? 'left';
@@ -87,9 +96,8 @@ export const RichTextControls: React.FC<RichTextControlsProps> = ({
           onDefaults={onDefaults}
         />
       </EditorSection>
-      <EditorSection label="Style">
-        <div className={editorRowCls(panel)}>
-          <EditorGroup>
+      <EditorSection label="Paragraph">
+          <ContentRow label="Style">
             <TextStyleMenu
               value={hasSelection ? (rt.textStyle || '') : (value?.textStyle || '')}
               project={project}
@@ -101,27 +109,11 @@ export const RichTextControls: React.FC<RichTextControlsProps> = ({
               onEdit={() => setStylesOpen(true)}
               onUpdateFromSelection={onUpdateFromSelection}
             />
-          </EditorGroup>
-          <div className={TB_DIVIDER} />
-          <EditorGroup>
-            {(['left', 'center', 'right'] as const).map(a => {
-              const Icon = a === 'left' ? AlignLeft : a === 'center' ? AlignCenter : AlignRight;
-              return (
-                <InspectorToggle
-                  key={a}
-                  label={`Align ${a}`}
-                  pressed={align === a}
-                  onChange={() => onStyle({ align: a })}
-                  icon={<Icon className="w-3 h-3" />}
-                  disabled={disabled}
-                />
-              );
-            })}
-          </EditorGroup>
+          </ContentRow>
+          <ContentRow label="Align">
+            <AlignmentButtons value={align} onChange={a => onStyle({ align: a })} disabled={disabled} />
           {verticalAlign && (
-            <>
-              <div className={TB_DIVIDER} />
-              <EditorGroup>
+              <InspectorSubGroup>
                 {(['top', 'middle', 'bottom'] as const).map(a => {
                   const Icon = a === 'top' ? AlignVerticalJustifyStart : a === 'middle' ? AlignVerticalJustifyCenter : AlignVerticalJustifyEnd;
                   return (
@@ -135,10 +127,9 @@ export const RichTextControls: React.FC<RichTextControlsProps> = ({
                     />
                   );
                 })}
-              </EditorGroup>
-            </>
+              </InspectorSubGroup>
           )}
-        </div>
+          </ContentRow>
       </EditorSection>
       <TextStylesModal
         open={stylesOpen}

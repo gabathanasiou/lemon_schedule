@@ -677,6 +677,59 @@ p, li {
   .block-chrome { padding: 10px; }
 }
 
+/* Report editor scroll surfaces (roadmap 373): the floating chrome and the
+   docked inspector both scroll, but on macOS an overlay scrollbar is invisible
+   until you move it — a clipped 24px tail reads as the end of the panel. Two
+   CSS-only affordances, no overlay element and no pointer surface:
+   1. a higher-contrast thin scrollbar (thumb + track) for both surfaces;
+   2. inset edge fades painted as background layers on the scroller itself:
+      the shadows pin to the viewport edges (`scroll`) and the background-
+      coloured covers travel with the content (`local`), so a fade shows only
+      while more content remains in that direction; at either end the cover sits
+      over the shadow, and when the content fits both fades are hidden. Both
+      surfaces are dark (the rail's --ui-panel-bg is #18181b), so the marks are
+      light; only the chrome's cover differs (its kit fill is #27272a).
+   The covers must be declared first — they paint over the shadows. */
+.report-scroll {
+  --report-scroll-bg: var(--ui-panel-bg);
+  --report-scroll-shadow: rgba(0, 0, 0, 0.5);
+  --report-scroll-thumb: rgba(244, 244, 245, 0.5);
+  --report-scroll-thumb-hover: rgba(250, 250, 250, 0.72);
+  --report-scroll-track: rgba(255, 255, 255, 0.06);
+  background-color: var(--report-scroll-bg);
+  background-image:
+    linear-gradient(var(--report-scroll-bg) 12px, transparent),
+    linear-gradient(transparent, var(--report-scroll-bg) 12px),
+    linear-gradient(to bottom, var(--report-scroll-shadow), transparent),
+    linear-gradient(to top, var(--report-scroll-shadow), transparent);
+  background-position: top, bottom, top, bottom;
+  background-size: 100% 24px, 100% 24px, 100% 12px, 100% 12px;
+  background-repeat: no-repeat;
+  background-attachment: local, local, scroll, scroll;
+  scrollbar-width: thin;
+  scrollbar-color: var(--report-scroll-thumb) var(--report-scroll-track);
+}
+.report-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+.report-scroll::-webkit-scrollbar-track {
+  background: var(--report-scroll-track);
+  border-radius: 999px;
+}
+.report-scroll::-webkit-scrollbar-thumb {
+  background: var(--report-scroll-thumb);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+.report-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--report-scroll-thumb-hover);
+  background-clip: padding-box;
+}
+
+/* portaled block/column chrome (.ui-chrome) — its kit fill is #27272a */
+.report-scroll-dark {
+  --report-scroll-bg: #27272a;
+}
+
 .chrome-btn {
   display: inline-flex;
   align-items: center;

@@ -17,15 +17,6 @@ export interface CustomCellSelection { anchor: CellRef; focus: CellRef; }
 const EMPTY_ROWS: ReportCustomRow[] = [];
 const EMPTY_COLUMNS: ReportTableColumn[] = [];
 
-/** Human label for a selected range. */
-export function cellRangeLabel(rect: MergeRect | null): string {
-  if (!rect) return 'No cells selected';
-  const rows = rect.r1 - rect.r0 + 1;
-  const cols = rect.c1 - rect.c0 + 1;
-  if (rect.band === 'header') return `Header · ${cols} column${cols > 1 ? 's' : ''}`;
-  return `${rows} × ${cols} cell${rows * cols > 1 ? 's' : ''}`;
-}
-
 export interface CustomTableCells {
   isCustom: boolean;
   rows: ReportCustomRow[];
@@ -37,7 +28,6 @@ export interface CustomTableCells {
   select: (sel: CustomCellSelection | null) => void;
   rawRect: MergeRect | null;
   selectionRect: MergeRect | null;
-  label: string;
   canMerge: boolean;
   canUnmerge: boolean;
   canDeleteRows: boolean;
@@ -276,7 +266,7 @@ export function useCustomTableCells(opts: {
 
   return {
     isCustom, rows, columns, merges, bands, cellStyles, selection, select,
-    rawRect, selectionRect, label: cellRangeLabel(selectionRect),
+    rawRect, selectionRect,
     canMerge: !!rawRect && rectCellCount(rawRect) >= 2,
     canUnmerge: !!selectionRect && rectTouchesMerge(merges, rows, columns, selectionRect),
     canDeleteRows: !!selectionRect && selectionRect.band === 'body' && rows.length - rangeRows >= 1,

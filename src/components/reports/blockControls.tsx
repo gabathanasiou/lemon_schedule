@@ -1,24 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Seg, ChromeHeader, FontMenu, RICH_TEXT_STATE_IDLE, TB_BTN, TB_BTN_ICON, TB_DANGER, TB_INPUT, TB_DIVIDER, TB_PICKER } from '@gabriel/ui-kit';
+import { Seg, FontMenu, RICH_TEXT_STATE_IDLE, TB_BTN, TB_BTN_ICON, TB_DANGER, TB_INPUT, TB_DIVIDER, TB_PICKER } from '@gabriel/ui-kit';
 import { ReportBlock, ReportCollection, Project, ReportTextStyle, ReportBlockStyle } from '../../types';
-import { baseValidCollections, tableItemCollection, tableFieldScope, COLLECTION_LABELS, CONTEXTUAL_COLLECTIONS, NON_SCOPABLE_COLLECTIONS, blockId, makeReportBlock, supportsTitle, titleRepeatable, reportTitleAutoLabel, collectionPickPatch, repeatMenuCollections, tableMenuCollections, selfRepeatDisabledCategories } from '../../lib/reportBlocks';
+import { tableItemCollection, tableFieldScope, CONTEXTUAL_COLLECTIONS, NON_SCOPABLE_COLLECTIONS, blockId, makeReportBlock, supportsTitle, titleRepeatable, reportTitleAutoLabel } from '../../lib/reportBlocks';
 import { getReportFieldDefs, fieldsForScope, fieldScopeFor, ReportFieldDef, DAY_LIST_FIELD_KEYS, smartFieldLabel, parseToken, composeTokenKey, TOKEN_RE } from '../../lib/reportFields';
 import { ELEMENT_CATEGORIES, getLabel, getFieldItems } from '../../lib/categories';
 import { isImeConfirm } from '../../lib/keys';
 import { DAY_FORMAT_OPTIONS, DayFormatMode, generateUUID } from '../../lib/utils';
 import { codeForType } from '../../lib/dayTypes';
 import { getTextStyles, getTextStyleById } from '../../lib/reportTextStyles';
+import { escapeHtml } from '../../lib/richText';
 import { FieldPicker } from './FieldPicker';
-import CollectionMenu from './CollectionMenu';
+import ReportSourcePicker from './ReportSourcePicker';
 import { RichTextEditorHandle, RichTextState } from './RichTextEditor';
-import RichTextControls from './RichTextControls';
+import RichTextControls, { AlignmentButtons } from './RichTextControls';
 import { TextStyleMenu, TextStylesModal } from './TextStyleMenu';
 import DropdownMenu, { ItemManagerDropdown } from '../DropdownMenu';
 import { LiveNumberInput } from '../LiveNumberInput';
 import { GroupedSelect } from '../production/day/GroupedSelect';
 import DropdownItem from '../DropdownItem';
 import { Tooltip } from '../Tooltip';
-import { Plus, Minus, Check, ChevronDown, Trash2, X, AlignLeft, AlignCenter, AlignRight, Type, Repeat, Table2, Columns3, Printer, FilePlus, Ruler, Eye, EyeOff, Image as ImageIcon, MapPin, Clock, Timer, StickyNote, Coffee, PanelTop, Sheet, SkipForward, Users, Wallet, Palette, MoreHorizontal, ArrowUp, ArrowDown, CopyPlus, RotateCcw } from 'lucide-react';
+import { Plus, Minus, Check, ChevronDown, Trash2, X, MapPin, Clock, Timer, StickyNote, Coffee, PanelTop, Palette, RotateCcw } from 'lucide-react';
 import { LocationPickerModal } from '../location/LocationPickerModal';
 import { SKIP_EMPTY_TEST, SKIP_EMPTY_LABEL } from '../../lib/reportData';
 import { stagedCategoryKeys } from '../../lib/reportGrids';
@@ -27,37 +28,22 @@ import Checklist from '../Checklist';
 import { reportLocationLabel } from '../../lib/reportWeather';
 import type { ReportLocation } from '../../lib/reportWeather';
 import { BlockEditorPanelContext, ContentRow, EditorCheckbox, EditorGroup, EditorSection, editorFieldCls, useBlockEditorPanel } from './reportEditorLayout';
-import { InspectorAction, InspectorColor, InspectorGroup, InspectorGroupCard, InspectorMenu, InspectorNumber, InspectorRow, InspectorSeg, InspectorSubGroup, InspectorToggle, useInspectorSurface } from '../inspector';
+import { INSPECTOR_BAR_BAND_CLS, InspectorAction, InspectorColor, InspectorGroup, InspectorGroupCard, InspectorMenu, InspectorNumber, InspectorPickerTooltip, InspectorRow, InspectorSeg, InspectorSubGroup, InspectorToggle, useInspectorSurface } from '../inspector';
 import BudgetBlockControls from './BudgetBlockControls';
 import { AnchorGrid } from '../AnchorGrid';
 import { IMAGE_ALIGNS, IMAGE_ANCHOR_ROWS } from '../../lib/reportImageLayout';
 import { useDialog } from '../Dialog';
-import DropdownDivider from '../DropdownDivider';
 import { BUILTIN_BLOCK_STYLES, blockStyleMatches, blockStylePatch, blockStyleFromBlock, blockSurfaceOf } from '../../lib/reportBlockStyles';
+import ReportBlockHeader, { BLOCK_TYPE_META } from './ReportBlockHeader';
 // ---- shared block-editor controls (toolbar + floating chrome) -----------------
 
 /** Collections whose items are elements — the only ones the "Only scheduled
  *  elements" filter applies to (roadmap 381). */
 const ELEMENT_LIST_COLLECTIONS = new Set<ReportCollection>(['elements', 'elementsOfCategory', 'cast']);
 
-export const BLOCK_TYPE_META: Record<string, { label: string; icon: React.ReactNode }> = {
-  text: { label: 'Text', icon: <Type className="w-3 h-3" /> },
-  field: { label: 'Attribute', icon: <AlignLeft className="w-3 h-3" /> },
-  repeat: { label: 'Repeat', icon: <Repeat className="w-3 h-3" /> },
-  table: { label: 'Table', icon: <Table2 className="w-3 h-3" /> },
-  columns: { label: 'Columns', icon: <Columns3 className="w-3 h-3" /> },
-  ribbon: { label: 'Ribbon', icon: <Printer className="w-3 h-3" /> },
-  pageBreak: { label: 'Page Break', icon: <FilePlus className="w-3 h-3" /> },
-  spacer: { label: 'Spacer', icon: <Ruler className="w-3 h-3" /> },
-  image: { label: 'Image', icon: <ImageIcon className="w-3 h-3" /> },
-  map: { label: 'Map', icon: <MapPin className="w-3 h-3" /> },
-  callSheetEdit: { label: 'Call Sheet Edit', icon: <Sheet className="w-3 h-3" /> },
-  relative: { label: 'Advance', icon: <SkipForward className="w-3 h-3" /> },
-  callTimes: { label: 'Call Times', icon: <Clock className="w-3 h-3" /> },
-  crewTable: { label: 'Crew Table', icon: <Users className="w-3 h-3" /> },
-  precalls: { label: 'Precalls', icon: <Timer className="w-3 h-3" /> },
-  budgetTable: { label: 'Budget Table', icon: <Wallet className="w-3 h-3" /> },
-};
+/** The block type registry lives with the shared header; re-exported so the
+ *  designer canvas keeps importing it from here. */
+export { BLOCK_TYPE_META } from './ReportBlockHeader';
 
 
 // ---- shared block editor (floating chrome AND pinned toolbar) -----------------
@@ -107,22 +93,20 @@ const LocationChoiceRow: React.FC<{
 }> = ({ block, availableLocations: choices, disabled, onPatch }) => {
   const current = block.locationChoice || (choices[0].typeKey || '');
   return (
-    <EditorSection label="Show location">
-      <InspectorRow>
-        <InspectorMenu
-          label="Show location"
-          value={current}
-          options={choices.map(l => ({
-            value: l.typeKey || '',
-            label: l.info ? `${l.info.name} · ${l.info.typeLabel}` : reportLocationLabel(l),
-          }))}
-          onChange={v => onPatch({ locationChoice: v })}
-          disabled={disabled}
-          menuWidth="w-56"
-          width="w-44"
-        />
-      </InspectorRow>
-    </EditorSection>
+    <ContentRow>
+      <InspectorMenu
+        label="Show location"
+        value={current}
+        options={choices.map(l => ({
+          value: l.typeKey || '',
+          label: l.info ? `${l.info.name} · ${l.info.typeLabel}` : reportLocationLabel(l),
+        }))}
+        onChange={v => onPatch({ locationChoice: v })}
+        disabled={disabled}
+        menuWidth="w-56"
+        width="w-44"
+      />
+    </ContentRow>
   );
 };
 
@@ -163,10 +147,8 @@ const ItemFilterControl: React.FC<{
   disabled?: boolean;
   onPatch: (patch: Partial<ReportBlock>) => void;
 }> = ({ block, project, fields, disabled, onPatch }) => {
-  const [open, setOpen] = useState(false);
   const panel = useBlockEditorPanel();
   const filter = block.itemFilter;
-  const fieldDef = filter ? fields.find(f => f.key === filter.field) : undefined;
   const options = filter?.field ? filterValueOptions(project, filter.field) : null;
   const valuesKey = (filter?.values || []).join(', ');
   const [draft, setDraft] = useState(valuesKey);
@@ -183,65 +165,74 @@ const ItemFilterControl: React.FC<{
   };
 
   return (
-    <div className={panel ? 'flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0' : 'flex items-center gap-1.5'}>
-      <EditorGroup className={panel ? 'w-full' : undefined}>
-        <DropdownMenu
-          open={open}
-          onOpenChange={setOpen}
-          theme="dark"
-          width="w-52"
-          trigger={
-            <button type="button" disabled={disabled} className={`${panel ? 'w-full' : 'w-32'} ${TB_PICKER}`}>
-              <span className="truncate">{fieldDef?.label || 'Pick a field'}</span>
-              <ChevronDown className="w-3 h-3 shrink-0 text-[color:var(--ui-text-faint)]" />
+    <div className={panel ? 'flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0' : 'flex min-w-0 flex-1 flex-wrap items-center gap-1.5'}>
+      <EditorGroup className={panel ? 'min-w-0' : undefined}>
+        {/* The field picker is the shared report FIELD picker (the agent
+            converting it to a kit SearchMenu owns the search/grouping); the
+            filter only maps its selection to `itemFilter`. Picking the same
+            field is a no-op, a real change resets the values. */}
+        <FieldPicker
+          value={filter?.field ?? ''}
+          fields={fields}
+          placeholder="Add filter…"
+          disabled={disabled}
+          ariaLabel={filter?.field ? `Filter field: ${fields.find(f => f.key === filter.field)?.label ?? filter.field}` : 'Add filter'}
+          className={`${panel ? 'w-full' : 'w-32'} ${TB_PICKER}`}
+          onChange={f => {
+            if (f === (filter?.field ?? '')) return;
+            onPatch({ itemFilter: f ? { field: f, values: [] } : undefined });
+          }}
+        />
+      </EditorGroup>
+      {/* Values stay hidden until a field is chosen — no inactive picker on
+          every table. */}
+      {filter?.field && (
+        <EditorGroup className="min-w-0 flex-1 basis-40">
+          {options && options.length > 0 ? (
+            <GroupedSelect
+              items={options.map(o => ({ id: o, name: o }))}
+              selectedIds={filter.values || []}
+              onChange={ids => onPatch({ itemFilter: { field: filter.field, values: ids } })}
+              mode="multi"
+              placeholder="Values…"
+              disabled={disabled}
+              theme="dark"
+              className="min-w-0 flex-1"
+            />
+          ) : (
+            <input
+              className={`${TB_INPUT} min-w-0 flex-1`}
+              disabled={disabled}
+              value={draft}
+              onFocus={() => { focused.current = true; }}
+              onChange={e => setDraft(e.target.value)}
+              onBlur={() => {
+                focused.current = false;
+                if (canceling.current) { canceling.current = false; setDraft(valuesKey); return; }
+                commit();
+              }}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !isImeConfirm(e)) { e.preventDefault(); e.currentTarget.blur(); }
+                else if (e.key === 'Escape') {
+                  // Cancel the draft without the designer's global Escape
+                  // clearing the block selection underneath us.
+                  e.preventDefault();
+                  e.stopPropagation();
+                  canceling.current = true;
+                  e.currentTarget.blur();
+                }
+              }}
+              enterKeyHint="done"
+              placeholder="Values…"
+            />
+          )}
+          <Tooltip content="Clear filter">
+            <button type="button" disabled={disabled} onClick={() => onPatch({ itemFilter: undefined })} className={TB_BTN_ICON} aria-label="Clear filter">
+              <X className="w-3 h-3" />
             </button>
-          }
-        >
-          {fields.map(f => (
-            <DropdownItem key={f.key} selected={filter?.field === f.key} onClick={() => { onPatch({ itemFilter: { field: f.key, values: [] } }); setOpen(false); }}>
-              {f.label}
-            </DropdownItem>
-          ))}
-        </DropdownMenu>
-      </EditorGroup>
-      <EditorGroup className={panel ? 'min-w-0 flex-1' : undefined}>
-        {options && options.length > 0 ? (
-          <GroupedSelect
-            items={options.map(o => ({ id: o, name: o }))}
-            selectedIds={filter?.values || []}
-            onChange={ids => onPatch({ itemFilter: { field: filter!.field, values: ids } })}
-            mode="multi"
-            placeholder="Values…"
-            disabled={disabled}
-            theme="dark"
-            className={panel ? 'w-full' : 'w-44'}
-          />
-        ) : (
-          <input
-            className={`${TB_INPUT} ${panel ? 'w-full' : 'w-40'}`}
-            disabled={disabled || !filter?.field}
-            value={draft}
-            onFocus={() => { focused.current = true; }}
-            onChange={e => setDraft(e.target.value)}
-            onBlur={() => {
-              focused.current = false;
-              if (canceling.current) { canceling.current = false; setDraft(valuesKey); return; }
-              commit();
-            }}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && !isImeConfirm(e)) { e.preventDefault(); e.currentTarget.blur(); }
-              else if (e.key === 'Escape') { canceling.current = true; e.currentTarget.blur(); }
-            }}
-            enterKeyHint="done"
-            placeholder="Values…"
-          />
-        )}
-        {filter?.field && (
-          <button type="button" disabled={disabled} onClick={() => onPatch({ itemFilter: undefined })} className={TB_BTN_ICON} title="Clear filter">
-            <X className="w-3 h-3" />
-          </button>
-        )}
-      </EditorGroup>
+          </Tooltip>
+        </EditorGroup>
+      )}
     </div>
   );
 };
@@ -281,9 +272,11 @@ const GapRow: React.FC<{ label?: string; ariaLabel?: string; value: number; disa
 );
 
 /** Kit Seg, adapted: the docked panel stretches it to the column (equal
- *  segments); when its labels cannot fit it becomes the same value menu. */
-const SegControl: React.FC<React.ComponentProps<typeof Seg>> = ({ value, options, onChange, disabled, ariaLabel }) => (
-  <InspectorSeg value={value} options={options} onChange={onChange} disabled={disabled} label={ariaLabel || 'Options'} />
+ *  segments); when its labels cannot fit it becomes the same value menu.
+ *  `ariaLabel` is REQUIRED — the narrow fallback menu names the choice, so an
+ *  unnamed pick would surface as a bare "Options". */
+const SegControl: React.FC<React.ComponentProps<typeof Seg> & { ariaLabel: string }> = ({ value, options, onChange, disabled, ariaLabel }) => (
+  <InspectorSeg value={value} options={options} onChange={onChange} disabled={disabled} label={ariaLabel} />
 );
 
 export const BlockEditorContent: React.FC<BlockEditorProps> = ({
@@ -291,11 +284,8 @@ export const BlockEditorContent: React.FC<BlockEditorProps> = ({
   onDuplicate, onRemove, onMove, trailing, panel, relativeTarget, availableLocations,
   editorRef: editorRefProp, active: activeProp, chipKey: chipKeyProp,
 }) => {
-  const meta = BLOCK_TYPE_META[block.type] || { label: block.type, icon: null };
   const isTextLike = block.type === 'text' || block.type === 'field' || block.type === 'link';
-  const { allFields, contextFields } = useReportControlContext(project, parentCollection, parentCategory);
-  const isField = block.type === 'field';
-  const emptyHidden = block.emptyBehavior === 'hideBlock';
+  const { allFields, contextFields, categoryKeys, categoryLabels } = useReportControlContext(project, parentCollection, parentCategory);
   // Text blocks: the Format/Style body binds to the canvas block's inline
   // editor (roadmap 191) — ONE editing surface; the local fallbacks keep the
   // component self-sufficient when no channel is provided.
@@ -309,17 +299,15 @@ export const BlockEditorContent: React.FC<BlockEditorProps> = ({
   // right after an affix rewrite until the canvas editor reports the new key.
   const [ownChipKey, setOwnChipKey] = React.useState<string | null>(null);
   const [chipOverride, setChipOverride] = React.useState<string | null>(null);
-  const [actionsOpen, setActionsOpen] = React.useState(false);
   React.useEffect(() => { setOwnChipKey(null); setChipOverride(null); }, [block.id]);
   React.useEffect(() => { setChipOverride(null); }, [chipKeyProp]);
   const chipKey = chipOverride ?? (chipKeyProp !== undefined ? chipKeyProp : ownChipKey);
   const chipField = chipKey ? parseToken(chipKey).field : null;
   const chipDef = chipField ? allFields.find(f => f.key === chipField) : undefined;
   const chipIsList = !!chipDef?.multiValue;
+  // Appearance = the block's surface (padding + outline; field/link typography).
   const styleLayoutCell = isTextLike ? (
     <InspectorGroupCard label="Appearance">
-      {/* Block-level appearance: whole-block style (field/link), padding and
-          outline. Text blocks keep their typography in the Content group. */}
       {block.type !== 'text' && (
         <EditorSection label="Style">
           <InspectorRow>
@@ -337,89 +325,45 @@ export const BlockEditorContent: React.FC<BlockEditorProps> = ({
       )}
     </InspectorGroupCard>
   ) : null;
+  const content = block.type !== 'pageBreak' && block.type !== 'callSheetEdit' ? (
+    <>
+      <ContentControls {...ctx} />
+      {block.type === 'text' && chipKey && chipIsList && (
+        <ChipAffixSection
+          chipKey={chipKey}
+          fieldLabel={chipDef?.label ?? chipField}
+          readOnly={readOnly}
+          onChange={key => {
+            setOwnChipKey(key);
+            setChipOverride(key);
+            editorRef.current?.replaceToken(key);
+          }}
+        />
+      )}
+    </>
+  ) : null;
   return (
     <BlockEditorPanelContext.Provider value={panel ? 'panel' : 'bar'}>
     <div className={panel ? 'flex flex-col gap-4 min-w-0 w-full' : 'flex min-w-0 flex-col gap-2'}>
-      {/* Header bar: block type (or attribute name) + quick controls — always
-          full panel width on top; everything else stacks under it */}
-      <ChromeHeader
-        className="w-full"
-        leading={
-          isField && !panel ? (
-            <>
-              <span className="flex items-center text-[color:var(--ui-text-muted)] shrink-0">{meta.icon}</span>
-              <FieldPicker
-                value={block.field || ''}
-                fields={contextFields}
-                onChange={f => onPatch({ field: f })}
-                disabled={readOnly}
-                placeholder="Select attribute…"
-                scope={fieldScopeFor(parentCollection)}
-                className={`w-44 font-semibold ${TB_PICKER}`}
-              />
-            </>
-          ) : (
-            <span className="flex items-center gap-1.5 text-[10px] font-semibold text-[color:var(--ui-text)] pr-1">
-              {meta.icon}
-              {meta.label}
-              {block.collection && <span className="text-[color:var(--ui-text-faint)] font-normal">· {COLLECTION_LABELS[block.collection]}</span>}
-            </span>
-          )
-        }
-        trailing={
-          <>
-            {panel ? (
-              <DropdownMenu
-                open={actionsOpen}
-                onOpenChange={setActionsOpen}
-                theme="dark"
-                width="w-48"
-                trigger={
-                  <button type="button" title="Block actions" aria-label="Block actions" className={`${TB_BTN_ICON} shrink-0`}>
-                    <MoreHorizontal className="w-3.5 h-3.5" />
-                  </button>
-                }
-              >
-                {isTextLike && (
-                  <DropdownItem
-                    icon={emptyHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    onClick={() => { setActionsOpen(false); onPatch({ emptyBehavior: emptyHidden ? 'show' : 'hideBlock' }); }}
-                  >
-                    {emptyHidden ? 'Show when empty' : 'Hide when empty'}
-                  </DropdownItem>
-                )}
-                {isTextLike && <DropdownDivider />}
-                {onMove && <DropdownItem icon={<ArrowUp className="w-3.5 h-3.5" />} onClick={() => { setActionsOpen(false); onMove(-1); }}>Move up</DropdownItem>}
-                {onMove && <DropdownItem icon={<ArrowDown className="w-3.5 h-3.5" />} onClick={() => { setActionsOpen(false); onMove(1); }}>Move down</DropdownItem>}
-                {onDuplicate && <DropdownItem icon={<CopyPlus className="w-3.5 h-3.5" />} onClick={() => { setActionsOpen(false); onDuplicate(); }}>Duplicate</DropdownItem>}
-                {onRemove && <DropdownItem icon={<Trash2 className="w-3.5 h-3.5" />} variant="danger" onClick={() => { setActionsOpen(false); onRemove(); }}>Delete</DropdownItem>}
-              </DropdownMenu>
-            ) : (
-              <>
-                {isTextLike && (
-                  <InspectorAction
-                    onClick={() => onPatch({ emptyBehavior: emptyHidden ? 'show' : 'hideBlock' })}
-                    title={emptyHidden ? 'Hidden when empty — click to show' : 'Show when empty — click to hide'}
-                    disabled={readOnly}
-                    className={TB_BTN_ICON}
-                  >
-                    {emptyHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                  </InspectorAction>
-                )}
-                {isTextLike && <div className={TB_DIVIDER} />}
-                {onMove && <InspectorAction title="Move up" onClick={() => onMove(-1)} disabled={readOnly} className={TB_BTN_ICON}><ArrowUp className="w-3 h-3" /></InspectorAction>}
-                {onMove && <InspectorAction title="Move down" onClick={() => onMove(1)} disabled={readOnly} className={TB_BTN_ICON}><ArrowDown className="w-3 h-3" /></InspectorAction>}
-                {onDuplicate && <InspectorAction title="Duplicate" onClick={onDuplicate} disabled={readOnly} className={TB_BTN_ICON}><CopyPlus className="w-3 h-3" /></InspectorAction>}
-                {onRemove && <InspectorAction title="Delete" onClick={onRemove} disabled={readOnly} className={`${TB_BTN_ICON} ${TB_DANGER}`}><Trash2 className="w-3 h-3" /></InspectorAction>}
-                {!readOnly && <div className={TB_DIVIDER} />}
-              </>
-            )}
-            {trailing}
-          </>
-        }
+      <ReportBlockHeader
+        block={block}
+        project={project}
+        parentCollection={parentCollection}
+        parentCategory={parentCategory}
+        fields={contextFields}
+        categoryKeys={categoryKeys}
+        categoryLabels={categoryLabels}
+        readOnly={readOnly}
+        onPatch={onPatch}
+        onMove={onMove}
+        onDuplicate={onDuplicate}
+        onRemove={onRemove}
+        trailing={trailing}
+        panel={panel}
       />
-      {/* Style + Layout — above Content for every block type */}
-      {styleLayoutCell}
+      {/* Reading order: the edited thing first, then its surface, then the
+          optional title (always last). */}
+      {panel && content ? <InspectorGroupCard label="Content">{content}</InspectorGroupCard> : content}
       {/* Call Sheet Edit is a locked placeholder: no content controls — just
           explain what the block does. */}
       {block.type === 'callSheetEdit' && (
@@ -429,27 +373,8 @@ export const BlockEditorContent: React.FC<BlockEditorProps> = ({
           </p>
         </InspectorGroupCard>
       )}
-      {/* Content — only block types that actually have content controls. */}
-      {block.type !== 'pageBreak' && block.type !== 'callSheetEdit' && (
-        <>
-          <InspectorGroupCard label="Content">
-            <ContentControls {...ctx} />
-            {block.type === 'text' && chipKey && chipIsList && (
-              <ChipAffixSection
-                chipKey={chipKey}
-                fieldLabel={chipDef?.label ?? chipField}
-                readOnly={readOnly}
-                onChange={key => {
-                  setOwnChipKey(key);
-                  setChipOverride(key);
-                  editorRef.current?.replaceToken(key);
-                }}
-              />
-            )}
-          </InspectorGroupCard>
-          <BlockTitleSection {...ctx} />
-        </>
-      )}
+      {styleLayoutCell}
+      {content && <BlockTitleSection {...ctx} />}
     </div>
     </BlockEditorPanelContext.Provider>
   );
@@ -559,61 +484,30 @@ const ExcludeCategoriesMenu: React.FC<{
   const excludedSet = new Set(excluded);
   const label = excluded.length > 0 ? `${excluded.length} excluded` : 'None';
   return (
-    <DropdownMenu
-      open={open}
-      onOpenChange={setOpen}
-      theme="dark"
-      width="w-44"
-      trigger={
-        <button type="button" disabled={disabled} className={`${TB_PICKER} ${panel ? 'w-full' : 'w-32'} disabled:pointer-events-none`}>
-          <span className="truncate">{label}</span>
-          <ChevronDown className="w-3 h-3 shrink-0 text-[color:var(--ui-text-faint)]" />
-        </button>
-      }
-    >
-      {categoryKeys.map(({ key }) => (
-        <DropdownItem key={key} keepOpen onClick={() => {
-          const next = new Set(excludedSet);
-          if (next.has(key)) next.delete(key); else next.add(key);
-          onChange([...next]);
-        }} icon={excludedSet.has(key) ? <Check className="w-3.5 h-3.5" /> : undefined}>
-          {categoryLabels[key] || key}
-        </DropdownItem>
-      ))}
-    </DropdownMenu>
-  );
-};
-
-/** Table "Table over" menu — BASE collections only, legacy explicit contextual preserved. */
-const NestedTableMenu: React.FC<{
-  block: ReportBlock;
-  parentCollection: ReportCollection;
-  parentCategory?: string;
-  allCategoryKeys: { key: string; isCustom: boolean }[];
-  categoryLabelLookup: Record<string, string>;
-  customCategories?: { key: string; icon?: string }[];
-  locationTypes?: { key: string; label: string }[];
-  disabled: boolean;
-  onPatch: (patch: Partial<ReportBlock>) => void;
-}> = ({ block, parentCollection, parentCategory, allCategoryKeys, categoryLabelLookup, customCategories, locationTypes, disabled, onPatch }) => {
-  const panel = useBlockEditorPanel();
-  const collections = tableMenuCollections(block, parentCollection, parentCategory);
-  return (
-    <CollectionMenu
-      value={tableItemCollection(block, parentCollection)}
-      category={block.category || 'props'}
-      collections={collections}
-      categoryKeys={allCategoryKeys}
-      categoryLabels={categoryLabelLookup}
-      customCategories={customCategories}
-      locationTypes={locationTypes}
-      disabled={disabled}
-      parentCollection={parentCollection}
-      scopedToParent={block.scopedToParent !== false}
-      width="w-40"
-      disabledCategories={selfRepeatDisabledCategories(parentCollection, parentCategory, allCategoryKeys)}
-      onChange={(c, cat) => onPatch(collectionPickPatch(c, cat))}
-    />
+    <InspectorPickerTooltip content="Exclude categories" fill={!!panel}>
+      <DropdownMenu
+        open={open}
+        onOpenChange={setOpen}
+        theme="dark"
+        width="w-44"
+        trigger={
+          <button type="button" disabled={disabled} aria-label="Exclude categories" className={`${TB_PICKER} ${panel ? 'w-full' : 'w-32'} disabled:pointer-events-none`}>
+            <span className="truncate">{label}</span>
+            <ChevronDown className="w-3 h-3 shrink-0 text-[color:var(--ui-text-faint)]" />
+          </button>
+        }
+      >
+        {categoryKeys.map(({ key }) => (
+          <DropdownItem key={key} keepOpen onClick={() => {
+            const next = new Set(excludedSet);
+            if (next.has(key)) next.delete(key); else next.add(key);
+            onChange([...next]);
+          }} icon={excludedSet.has(key) ? <Check className="w-3.5 h-3.5" /> : undefined}>
+            {categoryLabels[key] || key}
+          </DropdownItem>
+        ))}
+      </DropdownMenu>
+    </InspectorPickerTooltip>
   );
 };
 
@@ -662,7 +556,9 @@ const RibbonShowToggles: React.FC<{ block: ReportBlock; disabled: boolean; onPat
           />
         ))}
       </EditorGroup>
-      <div className={TB_DIVIDER} />
+      {/* The docked rail wraps this row: a 1px divider left at a line end reads
+          as junk, so the panel separates the groups with its own gaps. */}
+      {!panel && <div className={TB_DIVIDER} />}
       <EditorGroup>
         {toggles.slice(1).map(t => (
           <InspectorToggle
@@ -738,60 +634,112 @@ const TextContentControls: React.FC<{
 };
 
 /** The optional block title — a nested text block (`titleBlock`). It is its
- *  own "Block title" group card for every title-capable block type, never
- *  folded into the Content umbrella. */
+ *  own "Block title" group for every title-capable block type, never folded
+ *  into the Content umbrella. The visible header words ARE the toggle's label
+ *  (one hit target).
+ *  - Floating chrome: the same recessed band as the Source/Layout/Filters
+ *    sections, one line tall, with Repeat beside the toggle when the title is
+ *    on. Turning the title on shows the result on the page — no second form.
+ *  - Docked inspector: one group card, Repeat on the header line, and the
+ *    detailed styling (format, padding & outline) behind a disclosure so the
+ *    rail stays compact instead of opening a stack of nested cards. */
 const BlockTitleSection: React.FC<BlockCtx> = ({
   block, project, parentCollection, readOnly, onPatch, onSaveTextStyles, onSaveBlockStyles, panel, editorRef, active,
 }) => {
   if (!supportsTitle(block.type)) return null;
   const disabled = readOnly;
+  const on = block.showTitle === true;
   const titleBlock = block.titleBlock;
   const patchTitle = titleBlock ? (p: Partial<ReportBlock>) => onPatch({ titleBlock: { ...titleBlock, ...p } }) : undefined;
+  // The visible header words are a checkbox label, and the kit checkbox
+  // re-declares `--ui-label` inside its own theme scope — so a token remap
+  // outside it cannot reach them. Paint the words with the heading text token.
+  const titleToggle = (
+    <EditorCheckbox
+      checked={on}
+      disabled={disabled}
+      onChange={next => onPatch(next
+        // Seed the title with the SAME markup the inline editor normalizes
+        // plain text to (one paragraph). Its mount then has nothing to change,
+        // so enabling the title is ONE undo entry instead of two (a plain
+        // string made the editor commit the normalised `<p>…</p>` on mount).
+        ? { showTitle: true, titleBlock: block.titleBlock || { ...makeReportBlock('text', { text: `<p>${escapeHtml(reportTitleAutoLabel(block, parentCollection))}</p>` }), align: 'center', bold: true, fontSize: 12, paddingV: 10 } }
+        : { showTitle: false })}
+      label={<span className="text-[9px] font-semibold uppercase tracking-wider text-[color:var(--ui-text)]">Block title</span>}
+    />
+  );
+  const repeatToggle = titleRepeatable(block.type) ? (
+    <EditorCheckbox
+      checked={block.titleRepeat === true}
+      disabled={disabled}
+      onChange={next => onPatch({ titleRepeat: next })}
+      label="Repeat on each page"
+    />
+  ) : null;
+  if (!panel) {
+    // Same shared one-line band recipe as every `InspectorSection` bar
+    // (`INSPECTOR_BAR_BAND_CLS`): the header words ARE the toggle's label, so
+    // the band composes the checkbox directly; the shared minimum keeps Layout,
+    // Filters and Block title at one identical height on both pointer types.
+    const bandRow = 'flex min-w-0 items-center';
+    return (
+      <section
+        data-inspector-bar="section"
+        aria-label="Block title"
+        className={INSPECTOR_BAR_BAND_CLS}
+      >
+        <span className={bandRow}>{titleToggle}</span>
+        {on && repeatToggle && (
+          <>
+            <span className="h-5 w-px shrink-0 bg-[var(--ui-border)]" />
+            <span className={bandRow}>{repeatToggle}</span>
+          </>
+        )}
+      </section>
+    );
+  }
   return (
-    <InspectorGroupCard
-      label="Block title"
-      headerLeft={(
-        <EditorCheckbox
-          checked={block.showTitle === true}
-          disabled={disabled}
-          onChange={on => onPatch(on
-            ? { showTitle: true, titleBlock: block.titleBlock || { ...makeReportBlock('text', { text: reportTitleAutoLabel(block, parentCollection) }), align: 'center', bold: true, fontSize: 12, paddingV: 10 } }
-            : { showTitle: false })}
-          label={<span className="sr-only">Show title</span>}
-        />
-      )}
+    <div
+      // The same card recipe as `InspectorGroupCard`, with the toggle AS the
+      // header: the primitive always renders a section header (and its rule),
+      // which an empty label leaves as a stray hairline.
+      aria-label="Block title"
+      className="flex min-w-0 flex-col gap-2 rounded-[var(--ui-radius-btn)] border border-[var(--ui-border)] bg-[var(--ui-card-bg)] p-2"
     >
-      {block.showTitle === true && titleRepeatable(block.type) && (
-        <ContentRow full>
-          <EditorCheckbox checked={block.titleRepeat === true} disabled={disabled} onChange={on => onPatch({ titleRepeat: on })} label="Repeat on each page" />
-        </ContentRow>
-      )}
-      {titleBlock && block.showTitle === true && (
-        <>
-          <TextContentControls
-            block={titleBlock}
-            project={project}
-            onPatch={p => patchTitle?.(p)}
-            onSaveTextStyles={onSaveTextStyles}
-            editorRef={editorRef}
-            active={active ?? RICH_TEXT_STATE_IDLE}
-            disabled={disabled}
-          />
-          <EditorSection label="Padding">
-            <LayoutControls block={titleBlock} project={project} readOnly={disabled} onPatch={p => patchTitle?.(p)} panel={panel} />
-          </EditorSection>
-          <EditorSection label="Outline">
-            <OutlineSection
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {titleToggle}
+        {on && repeatToggle}
+      </div>
+      {on && titleBlock && (
+        <details className="group min-w-0">
+          <summary className="flex w-fit cursor-pointer items-center gap-1.5 text-[10px] font-medium text-[color:var(--ui-text-muted)] transition-colors hover:text-[color:var(--ui-text-strong)]">
+            <ChevronDown className="size-3 shrink-0 -rotate-90 transition-transform group-open:rotate-0" />
+            Title styling
+          </summary>
+          <div className="mt-2 flex min-w-0 flex-col gap-2">
+            <TextContentControls
               block={titleBlock}
               project={project}
-              readOnly={disabled}
               onPatch={p => patchTitle?.(p)}
-              onSaveBlockStyles={onSaveBlockStyles}
+              onSaveTextStyles={onSaveTextStyles}
+              editorRef={editorRef}
+              active={active ?? RICH_TEXT_STATE_IDLE}
+              disabled={disabled}
             />
-          </EditorSection>
-        </>
+            <EditorSection label="Padding & outline">
+              <LayoutControls block={titleBlock} project={project} readOnly={disabled} onPatch={p => patchTitle?.(p)} panel={panel} />
+              <OutlineSection
+                block={titleBlock}
+                project={project}
+                readOnly={disabled}
+                onPatch={p => patchTitle?.(p)}
+                onSaveBlockStyles={onSaveBlockStyles}
+              />
+            </EditorSection>
+          </div>
+        </details>
       )}
-    </InspectorGroupCard>
+    </div>
   );
 };
 
@@ -895,31 +843,37 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
   }
 
   if (block.type === 'table' && block.custom) {
-    // Headers and rows are edited ON the table (roadmap 188) — the chrome
-    // keeps only the mode + header/border toggles.
-    push(null,
-      <ContentRow key="mode" label="Mode">
-        <SegControl
-          value="custom"
-          options={[{ v: 'custom', l: 'Free table' }, { v: 'collection', l: 'From collection' }]}
-          onChange={v => { if (v === 'collection') onPatch({ custom: false }); }}
-          disabled={disabled}
-        />
+    // Free table: headers and rows are edited ON the table (roadmap 188). The
+    // dock also owns the conversion back to a collection table; the floating
+    // quick editor keeps only what benefits from seeing the paper.
+    if (panel) {
+      push('Source',
+        <ContentRow key="mode" label="Mode">
+          <SegControl
+            value="custom"
+            options={[{ v: 'custom', l: 'Free table' }, { v: 'collection', l: 'From collection' }]}
+            onChange={v => { if (v === 'collection') onPatch({ custom: false }); }}
+            disabled={disabled}
+            ariaLabel="Table mode"
+          />
+        </ContentRow>,
+      );
+    }
+    push('Layout',
+      <ContentRow key="headerBorders">
+        <InspectorGroup>
+          <EditorCheckbox checked={block.showHeader !== false} disabled={disabled} onChange={on => onPatch({ showHeader: on })} label="Header" />
+          <EditorCheckbox checked={block.showBorders !== false} disabled={disabled} onChange={on => onPatch({ showBorders: on })} label="Borders" />
+        </InspectorGroup>
       </ContentRow>,
-      <EditorSection key="headerBorders" label="Header & borders">
-        <InspectorRow>
-          <InspectorGroup>
-            <EditorCheckbox checked={block.showHeader !== false} disabled={disabled} onChange={on => onPatch({ showHeader: on })} label="Header" />
-            <EditorCheckbox checked={block.showBorders !== false} disabled={disabled} onChange={on => onPatch({ showBorders: on })} label="Borders" />
-          </InspectorGroup>
-        </InspectorRow>
-      </EditorSection>,
     );
   } else if (block.type === 'repeat' || block.type === 'table') {
-    // Order reads: what the table IS (Display) → over what (Table over) →
-    // which rows (Filters) → behavior (roadmap 205).
-    if (block.type === 'table') {
-      push('Display',
+    const isTable = block.type === 'table';
+    const columnsAxis = (block.axis ?? 'columns') === 'columns';
+    // Source → Layout → Filters → numbering (tables), reading in print order.
+    // The dock also owns the free-table conversion and counter behavior.
+    if (isTable && panel) {
+      push('Source',
         <ContentRow key="mode" label="Mode">
           <SegControl
             value="collection"
@@ -931,27 +885,49 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
               onPatch({ custom: true, customRows: (block.customRows && block.customRows.length > 0) ? block.customRows : [firstRow] });
             }}
             disabled={disabled}
+            ariaLabel="Table mode"
           />
         </ContentRow>,
-        <ContentRow key="axis" label="Axis">
+      );
+    }
+    // Dock: the source picker stays in the body. Floating: the same shared
+    // picker renders in the header's leading slot instead (never both).
+    if (panel) {
+      push('Source',
+        <ContentRow key="over">
+          <ReportSourcePicker
+            block={block}
+            project={project}
+            parentCollection={parentCollection}
+            parentCategory={parentCategory}
+            categoryKeys={categoryKeys}
+            categoryLabels={categoryLabels}
+            disabled={disabled}
+            onPatch={onPatch}
+          />
+        </ContentRow>,
+      );
+    }
+    if (isTable) {
+      push('Layout',
+        <ContentRow key="axis">
           <SegControl
             value={block.axis ?? 'columns'}
             options={[{ v: 'columns', l: 'Columns' }, { v: 'rows', l: 'Rows' }]}
             onChange={v => onPatch({ axis: v as 'columns' | 'rows' })}
             disabled={disabled}
+            ariaLabel="Table layout"
           />
         </ContentRow>,
-        (block.axis ?? 'columns') === 'columns' ? (
-          <EditorSection key="headerBorders" label="Header & borders">
-            <InspectorRow>
-              <InspectorGroup>
-                <EditorCheckbox checked={!!block.showHeader} disabled={disabled} onChange={on => onPatch({ showHeader: on })} label="Header" />
-                <EditorCheckbox checked={block.showBorders !== false} disabled={disabled} onChange={on => onPatch({ showBorders: on })} label="Borders" />
-              </InspectorGroup>
-            </InspectorRow>
-          </EditorSection>
+        columnsAxis ? (
+          <ContentRow key="headerBorders">
+            <InspectorGroup>
+              <EditorCheckbox checked={!!block.showHeader} disabled={disabled} onChange={on => onPatch({ showHeader: on })} label="Header" />
+              <EditorCheckbox checked={block.showBorders !== false} disabled={disabled} onChange={on => onPatch({ showBorders: on })} label="Borders" />
+            </InspectorGroup>
+          </ContentRow>
         ) : (
-          <ContentRow key="headerBorders" label="Header">
+          <ContentRow key="headerBorders">
             <FieldPicker
               value={block.headerField || ''}
               fields={fieldOptions(tableFieldScope(block, parentCollection))}
@@ -970,99 +946,102 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
           </ContentRow>
         ) : null,
       );
+    } else {
+      push('Layout',
+        <GapRow key="gap" value={block.gap ?? 8} disabled={disabled} onPatch={onPatch} />,
+      );
     }
-    push(null,
-      <ContentRow key="over" label="Over">
-        {block.type === 'repeat' ? (
-          <CollectionMenu
-            value={block.collection || 'scenes'}
-            category={block.category || 'props'}
-            collections={repeatMenuCollections(block.collection, parentCollection, parentCategory)}
-            categoryKeys={categoryKeys}
-            categoryLabels={categoryLabels}
-            customCategories={project.customCategories}
-            locationTypes={project.locationTypes}
-            disabled={disabled}
-            parentCollection={parentCollection}
-            scopedToParent={block.scopedToParent !== false}
-            width="w-40"
-            disabledCategories={selfRepeatDisabledCategories(parentCollection, parentCategory, categoryKeys)}
-            onChange={(c, cat) => onPatch(collectionPickPatch(c, cat))}
-          />
-        ) : parentCollection ? (
-          <NestedTableMenu block={block} parentCollection={parentCollection} parentCategory={parentCategory} allCategoryKeys={categoryKeys} categoryLabelLookup={categoryLabels} customCategories={project.customCategories} locationTypes={project.locationTypes} disabled={disabled} onPatch={onPatch} />
-        ) : (
-          <CollectionMenu
-            value={block.collection || 'scenes'}
-            category={block.category || 'props'}
-            collections={baseValidCollections().filter(c => c !== 'cast')}
-            categoryKeys={categoryKeys}
-            categoryLabels={categoryLabels}
-            customCategories={project.customCategories}
-            locationTypes={project.locationTypes}
-            disabled={disabled}
-            width="w-40"
-            onChange={(c, cat) => onPatch(collectionPickPatch(c, cat))}
-          />
-        )}
-      </ContentRow>,
-      block.type === 'repeat' ? (
-        <GapRow key="gap" value={block.gap ?? 8} disabled={disabled} onPatch={onPatch} />
-      ) : null,
-    );
-    const effective = block.type === 'table' ? tableItemCollection(block, parentCollection) : (block.collection || 'scenes');
+    const effective = isTable ? tableItemCollection(block, parentCollection) : (block.collection || 'scenes');
     const skipEmpty = block.collection ? SKIP_EMPTY_TEST[block.collection] : undefined;
+    // ONE contextual Scope menu replaces the old "Only scheduled elements" +
+    // "Only … in this …" checkbox pair for element lists. `scopedToParent`
+    // undefined means ON (it is never normalised here); a pick writes a single
+    // patch. Elements-of-category lists scope by typed membership
+    // (`CONTEXTUAL_COLLECTIONS`), so they expose only the scheduled switch —
+    // the implicit outer scope is never touched. Other collections keep their
+    // scope checkbox.
+    const isElementList = ELEMENT_LIST_COLLECTIONS.has(effective);
+    const scopeParentCaption = parentCollection ? PARENT_LABELS[parentCollection] || 'item' : null;
+    const canScopeToParent = !!parentCollection && !NON_SCOPABLE_COLLECTIONS.has(effective) && !CONTEXTUAL_COLLECTIONS.has(effective);
+    const elementNoun = effective === 'cast' ? 'cast' : 'elements';
+    const elementScopeMenu = isElementList ? (
+      <ContentRow key="scope" label="Scope">
+        <InspectorMenu
+          label="Scope"
+          value={canScopeToParent && block.scopedToParent !== false ? 'parent' : block.scheduledOnly ? 'scheduled' : 'all'}
+          options={[
+            { value: 'all', label: `All ${elementNoun}` },
+            { value: 'scheduled', label: `Scheduled ${elementNoun}` },
+            ...(canScopeToParent ? [{
+              value: 'parent',
+              label: `${effective === 'cast' ? 'Cast' : 'Elements'} in this ${scopeParentCaption}`,
+            }] : []),
+          ]}
+          disabled={disabled}
+          onChange={v => {
+            // One patch per pick = one undo entry.
+            if (v === 'parent') onPatch({ scheduledOnly: false, scopedToParent: true });
+            else onPatch({ scheduledOnly: v === 'scheduled', ...(canScopeToParent ? { scopedToParent: false } : {}) });
+          }}
+        />
+      </ContentRow>
+    ) : null;
+    const scopeRow = !elementScopeMenu && canScopeToParent ? (
+      <ContentRow key="scope" label="Scope">
+        <EditorCheckbox wrapLabel checked={block.scopedToParent !== false} disabled={disabled} onChange={on => onPatch({ scopedToParent: on })} label={`Only ${COLLECTION_LABELS_LOCAL[effective] || 'items'} in this ${PARENT_LABELS[parentCollection] || 'item'}`} />
+      </ContentRow>
+    ) : null;
     if (block.collection) {
+      // Bar: the filters section is a full row, so the rule control grows
+      // across it (a ContentRow there would keep the row content-sized and
+      // strand the values). Panel keeps the labelled row stack.
+      const itemFilter = (
+        <ItemFilterControl block={block} project={project} fields={fieldsForScope(allFields, tableFieldScope(block, parentCollection), block.category)} disabled={disabled} onPatch={onPatch} />
+      );
       push('Filters',
-        ELEMENT_LIST_COLLECTIONS.has(effective) ? (
-          <ContentRow key="scheduledOnly" label="Scheduled">
-            <EditorCheckbox checked={!!block.scheduledOnly} disabled={disabled} onChange={on => onPatch({ scheduledOnly: on })} label="Only scheduled elements" />
-          </ContentRow>
-        ) : null,
+        elementScopeMenu,
         skipEmpty ? (
           <ContentRow key="skipEmpty" label="Empty">
-            <EditorCheckbox checked={block.skipEmptyCategories !== false} disabled={disabled} onChange={on => onPatch({ skipEmptyCategories: on })} label={block.collection ? (SKIP_EMPTY_LABEL[block.collection] || 'Skip empty items') : 'Skip empty items'} />
+            <EditorCheckbox wrapLabel checked={block.skipEmptyCategories !== false} disabled={disabled} onChange={on => onPatch({ skipEmptyCategories: on })} label={block.collection ? (SKIP_EMPTY_LABEL[block.collection] || 'Skip empty items') : 'Skip empty items'} />
           </ContentRow>
         ) : null,
         block.collection === 'categories' ? (
-          <EditorSection key="exclude" label="Exclude categories">
-            <InspectorRow>
-              <ExcludeCategoriesMenu
-                excluded={block.excludedCategories || []}
-                categoryKeys={categoryKeys}
-                categoryLabels={categoryLabels}
-                disabled={disabled}
-                onChange={list => onPatch({ excludedCategories: list })}
-              />
-            </InspectorRow>
-          </EditorSection>
+          <ContentRow key="exclude" label="Exclude">
+            <ExcludeCategoriesMenu
+              excluded={block.excludedCategories || []}
+              categoryKeys={categoryKeys}
+              categoryLabels={categoryLabels}
+              disabled={disabled}
+              onChange={list => onPatch({ excludedCategories: list })}
+            />
+          </ContentRow>
         ) : null,
-        <ContentRow key="itemFilter" label="Filter">
-          <ItemFilterControl block={block} project={project} fields={fieldsForScope(allFields, tableFieldScope(block, parentCollection), block.category)} disabled={disabled} onPatch={onPatch} />
+        <div key="itemFilterRow" className={panel ? 'min-w-0' : 'min-w-0 flex-1'}>
+          {panel ? <ContentRow>{itemFilter}</ContentRow> : itemFilter}
+        </div>,
+        scopeRow,
+      );
+    } else if (scopeRow || elementScopeMenu) push('Filters', elementScopeMenu ?? scopeRow);
+    // Counter behavior is a dock setting: named, unnumbered and last.
+    if (panel) {
+      push(isTable ? 'Number rows from' : 'Number items from',
+        <ContentRow key="counter">
+          <SegControl
+            value={String(block.counterStart ?? 1)}
+            options={[{ v: '1', l: '1' }, { v: '0', l: '0' }]}
+            onChange={v => onPatch({ counterStart: v === '0' ? 0 : 1 })}
+            disabled={disabled}
+            ariaLabel={isTable ? 'Number rows from' : 'Number items from'}
+          />
         </ContentRow>,
       );
     }
-    push('Behavior',
-      <ContentRow key="counter" label="Start">
-        <SegControl
-          value={String(block.counterStart ?? 1)}
-          options={[{ v: '1', l: '1' }, { v: '0', l: '0' }]}
-          onChange={v => onPatch({ counterStart: v === '0' ? 0 : 1 })}
-          disabled={disabled}
-        />
-      </ContentRow>,
-      parentCollection && !NON_SCOPABLE_COLLECTIONS.has(effective) && !CONTEXTUAL_COLLECTIONS.has(effective) ? (
-        <ContentRow key="scope" label="Scope">
-          <EditorCheckbox checked={block.scopedToParent !== false} disabled={disabled} onChange={on => onPatch({ scopedToParent: on })} label={`Only ${COLLECTION_LABELS_LOCAL[effective] || 'items'} in this ${PARENT_LABELS[parentCollection] || 'item'}`} />
-        </ContentRow>
-      ) : null,
-    );
   }
 
   if (block.type === 'columns') {
     const cols = block.cols || [];
-    push(null,
-      <ContentRow key="cols" label="Cols">
+    push('Structure',
+      <ContentRow key="cols" full>
         <InspectorAction
           onClick={() => {
             const n = cols.length || 1;
@@ -1090,18 +1069,16 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
   }
 
   if (block.type === 'callTimes') {
-    push(null,
-      <EditorSection key="category" label="Category">
-        <InspectorRow>
-          <GridCategoryMenu
-            value={block.category}
-            categories={stagedCategoryKeys(project)}
-            categoryLabels={categoryLabels}
-            disabled={disabled}
-            onChange={v => onPatch({ category: v })}
-          />
-        </InspectorRow>
-      </EditorSection>,
+    push('Table',
+      <ContentRow key="category">
+        <GridCategoryMenu
+          value={block.category}
+          categories={stagedCategoryKeys(project)}
+          categoryLabels={categoryLabels}
+          disabled={disabled}
+          onChange={v => onPatch({ category: v })}
+        />
+      </ContentRow>,
       <GapRow key="gap" label="Gap" ariaLabel="Table gap" value={block.gap ?? 8} disabled={disabled} onPatch={onPatch} />,
     );
   } else if (block.type === 'crewTable') {
@@ -1142,6 +1119,7 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
           ]}
           onChange={v => onPatch({ precallsAll: v === 'all' })}
           disabled={disabled}
+          ariaLabel="Precalls to show"
         />
       </ContentRow>,
       ...(block.precallsAll && deptList.length > 0 ? [
@@ -1174,6 +1152,7 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
           ]}
           onChange={v => onPatch({ precallsLayout: v as 'vertical' | 'horizontal' })}
           disabled={disabled}
+          ariaLabel="Precall layout"
         />
       </ContentRow>,
     );
@@ -1220,7 +1199,7 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
   }, [block.type, block.text, block.field]);
   const hasLocationAttr = locationTokens.some(f => allFields.find(x => x.key === f)?.scope === 'locations');
   if ((block.type === 'text' || block.type === 'field') && hasLocationAttr && availableLocations && availableLocations.length > 1) {
-    push(null,
+    push('Location',
       <LocationChoiceRow key="showLoc" block={block} availableLocations={availableLocations} disabled={disabled} onPatch={onPatch} />,
     );
   }
@@ -1241,6 +1220,7 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
           ]}
           onChange={v => onPatch({ spacerStyle: v as 'none' | 'line' | 'dotted' })}
           disabled={disabled}
+          ariaLabel="Spacer style"
         />
       </ContentRow>,
       ...(spacerStyle === 'line' ? [
@@ -1365,6 +1345,7 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
               onPatch({ imageFit: fit });
             }}
             disabled={disabled}
+            ariaLabel="Image fit"
           />
         </ContentRow>,
       );
@@ -1374,40 +1355,38 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
   if (block.type === 'map') {
     const hasPin = block.mapLat != null && block.mapLng != null;
     const inherited = !!block.mapInheritLocation;
-    push(null,
-      <EditorSection key="loc" label="Location">
-        <InspectorRow>
-          {inherited ? (
-            <span className="text-[10px] text-[color:var(--ui-text-muted)]">Comes from the day's location</span>
-          ) : hasPin ? (
-            <>
-              <button
-                onClick={() => setLocationOpen(true)}
-                disabled={disabled}
-                title="Change location"
-                className="max-w-44 truncate text-[10px] text-[color:var(--ui-text-muted)] cursor-pointer text-left hover:text-[color:var(--ui-text-strong)] transition-colors"
-              >
-                {block.mapPlace || `${block.mapLat!.toFixed(4)}, ${block.mapLng!.toFixed(4)}`}
-              </button>
-              <InspectorAction onClick={() => setLocationOpen(true)} disabled={disabled} title="Change location" className={TB_BTN}>
-                <MapPin className="w-3 h-3" /> Change
-              </InspectorAction>
-              <InspectorAction
-                onClick={() => onPatch({ mapLat: undefined, mapLng: undefined, mapPlace: undefined, mapAddress: undefined, mapCity: undefined, mapPostcode: undefined, mapCountry: undefined })}
-                disabled={disabled}
-                title="Clear location"
-                className={`${TB_BTN_ICON} ${TB_DANGER}`}
-              >
-                <Trash2 className="w-3 h-3" />
-              </InspectorAction>
-            </>
-          ) : (
-            <InspectorAction onClick={() => setLocationOpen(true)} disabled={disabled} title="Set location" className={TB_BTN}>
-              <MapPin className="w-3 h-3" /> Set location…
+    push('Location',
+      <ContentRow key="loc">
+        {inherited ? (
+          <span className="text-[10px] text-[color:var(--ui-text-muted)]">Comes from the day's location</span>
+        ) : hasPin ? (
+          <>
+            <button
+              onClick={() => setLocationOpen(true)}
+              disabled={disabled}
+              title="Change location"
+              className="max-w-44 truncate text-[10px] text-[color:var(--ui-text-muted)] cursor-pointer text-left hover:text-[color:var(--ui-text-strong)] transition-colors"
+            >
+              {block.mapPlace || `${block.mapLat!.toFixed(4)}, ${block.mapLng!.toFixed(4)}`}
+            </button>
+            <InspectorAction onClick={() => setLocationOpen(true)} disabled={disabled} title="Change location" className={TB_BTN}>
+              <MapPin className="w-3 h-3" /> Change
             </InspectorAction>
-          )}
-        </InspectorRow>
-      </EditorSection>,
+            <InspectorAction
+              onClick={() => onPatch({ mapLat: undefined, mapLng: undefined, mapPlace: undefined, mapAddress: undefined, mapCity: undefined, mapPostcode: undefined, mapCountry: undefined })}
+              disabled={disabled}
+              title="Clear location"
+              className={`${TB_BTN_ICON} ${TB_DANGER}`}
+            >
+              <Trash2 className="w-3 h-3" />
+            </InspectorAction>
+          </>
+        ) : (
+          <InspectorAction onClick={() => setLocationOpen(true)} disabled={disabled} title="Set location" className={TB_BTN}>
+            <MapPin className="w-3 h-3" /> Set location…
+          </InspectorAction>
+        )}
+      </ContentRow>,
       <ContentRow key="height" label="Height">
         <InspectorNumber label="Map height" unit="px" value={block.mapHeight} min={80} max={1200} fallback={240} onCommit={v => onPatch({ mapHeight: v })} disabled={disabled} />
       </ContentRow>,
@@ -1430,18 +1409,30 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
           ]}
           onChange={v => onPatch(v === 'none' ? { mapOpenLink: undefined } : { mapOpenLink: v as 'google' | 'apple' | 'citymapper' })}
           disabled={disabled}
+          ariaLabel="Open map in"
         />
       </ContentRow>,
     );
   }
 
+  // Bar sections share ONE layout: every card stretches to fill its line (the
+  // last line included) so the right edges align and rows of cards match
+  // height; Filters always owns a full row so its rule values cannot resize
+  // the chrome as they appear. Flat groups (text/link/field) keep their stack.
+  const barSectionCls = (title: string) => (
+    title === 'Filters' ? 'min-w-0 basis-full' : 'min-w-0 flex-auto'
+  );
+
   return (
-    <div className={panel ? 'flex flex-col gap-4 min-w-0 w-full' : 'flex min-w-0 flex-col gap-2'}>
+    <div className={panel ? 'flex flex-col gap-4 min-w-0 w-full' : 'flex min-w-0 max-w-[620px] flex-wrap items-stretch gap-2'}>
       {sections.map((s, i) => (
         s.title ? (
-          <EditorSection key={s.title} label={s.title}>
-            {s.rows}
-          </EditorSection>
+          // Bar: the wrapper is the flex item (width + equal height); the shared
+          // section primitive fills it. Panel keeps the section as the direct
+          // column child via `contents`.
+          <div key={s.title} className={panel ? 'contents' : `grid min-w-0 grid-rows-[1fr] ${barSectionCls(s.title)}`}>
+            <EditorSection label={s.title}>{s.rows}</EditorSection>
+          </div>
         ) : (
           <div key={`flat${i}`} className="flex flex-col gap-2 min-w-0">{s.rows}</div>
         )
@@ -1525,7 +1516,7 @@ export const StyleControls: React.FC<BlockCtx> = ({ block, project, readOnly, on
             />
             <TextStylesModal open={stylesOpen} project={project} onClose={() => setStylesOpen(false)} onSave={styles => onSaveTextStyles(styles)} />
           </EditorGroup>
-          <div className={TB_DIVIDER} />
+          {!panel && <div className={TB_DIVIDER} />}
         </>
       )}
       <EditorGroup>
@@ -1536,29 +1527,15 @@ export const StyleControls: React.FC<BlockCtx> = ({ block, project, readOnly, on
           link look; text blocks use the shared body's run formatting */}
       {block.type === 'field' && (
         <>
-          <div className={TB_DIVIDER} />
+          {!panel && <div className={TB_DIVIDER} />}
           <EditorGroup>
             <InspectorToggle label="Bold" pressed={!!block.bold} onChange={on => onPatch({ bold: on })} icon={<span className="text-[11px] font-bold">B</span>} disabled={disabled} />
             <InspectorToggle label="Italic" pressed={!!block.italic} onChange={on => onPatch({ italic: on })} icon={<span className="text-[11px] italic">I</span>} disabled={disabled} />
           </EditorGroup>
         </>
       )}
-      <div className={TB_DIVIDER} />
-      <EditorGroup>
-        {(['left', 'center', 'right'] as const).map(a => {
-          const Icon = a === 'left' ? AlignLeft : a === 'center' ? AlignCenter : AlignRight;
-          return (
-            <InspectorToggle
-              key={a}
-              label={`Align ${a}`}
-              pressed={(block.align ?? 'left') === a}
-              onChange={() => onPatch({ align: a })}
-              icon={<Icon className="w-3 h-3" />}
-              disabled={disabled}
-            />
-          );
-        })}
-      </EditorGroup>
+      {!panel && <div className={TB_DIVIDER} />}
+      <AlignmentButtons value={block.align} onChange={align => onPatch({ align })} disabled={disabled} />
     </>
   );
 };
@@ -1737,10 +1714,12 @@ export const OutlineSection: React.FC<OutlineSectionProps> = (props) => {
     return (
       <>
         <InspectorRow label="Preset">
-          <InspectorGroup className="flex-1 min-w-0">
-            <BlockStyleMenu {...props} fullWidth />
+          <div className="flex flex-1 items-center gap-1.5 min-w-0">
+            <div className="min-w-0 flex-1">
+              <BlockStyleMenu {...props} fullWidth />
+            </div>
             {reset}
-          </InspectorGroup>
+          </div>
         </InspectorRow>
         <InspectorRow label="Fill">{fill}</InspectorRow>
         <InspectorRow label="Border">{border}</InspectorRow>

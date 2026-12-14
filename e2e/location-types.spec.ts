@@ -1,5 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { loadSeedProject, seedProjectScript } from './helpers';
+import {
+  loadSeedProject, seedProjectScript,
+  reportSourceTrigger as sourceTrigger,
+  pickReportSource as pickSource,
+} from './helpers';
 
 // Roadmap 31 — location types. Verifies:
 //  A. the collection menu's "All types" option clears the type filter
@@ -121,32 +125,15 @@ test('location types: All-types clear, per-type prefetch, delete records the lab
   // select the repeat card via its LABEL row (the card's center hits the inner
   // text block)
   await page.locator('[data-block-id="rep-loc"]').getByText('Repeat: Locations (Studio)', { exact: true }).click();
-  
-  const pickMenu = async (itemName: string) => {
-    // Radix submenus reposition between open and first click (a known flake —
-    // the panel re-renders under the cursor) — retry the pick until the
-    // design state actually changes.
-    const goal = itemName === 'All types' ? undefined : 'unitbase';
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const trigger = page.getByRole('button', { name: /Locations( · .*)?/ });
-      await trigger.click();
-      const locItem = page.locator('.ui-menu [role="menuitem"]').getByText('Locations', { exact: true });
-      await locItem.hover();
-      const item = page.locator('.ui-menu [role="menuitem"]').getByText(itemName, { exact: true });
-      await expect(item).toBeVisible({ timeout: 3000 });
-      await item.click();
-      await expect.poll(() => locCategory(page), { timeout: 5000 }).toBe(goal as never);
-      return;
-    }
-    throw new Error('menu pick did not apply: ' + itemName);
-  };;
 
-  await pickMenu('Unit Base Site');
-  await expect(page.getByRole('button', { name: 'Locations · Unit Base Site', exact: true })).toBeVisible({ timeout: 3000 });
+  // The source picker is the expandable kit SearchMenu: real typed search
+  // narrows the catalogue, and options carry stable collection/type keys.
+  await pickSource(page, 'Locations · Studio', 'Unit Base Site', 'locations:unitbase');
+  await expect(sourceTrigger(page, 'Locations · Unit Base Site')).toBeVisible({ timeout: 3000 });
   await expect.poll(() => locCategory(page), { timeout: 5000 }).toBe('unitbase');
 
-  await pickMenu('All types');
-  await expect(page.getByRole('button', { name: 'Locations', exact: true })).toBeVisible({ timeout: 3000 });
+  await pickSource(page, 'Locations · Unit Base Site', 'All types', 'locations');
+  await expect(sourceTrigger(page, 'Locations')).toBeVisible({ timeout: 3000 });
   await expect.poll(() => locCategory(page), { timeout: 5000 }).toBeUndefined();
 
   // ---- C. delete-type records the human label in trash ----

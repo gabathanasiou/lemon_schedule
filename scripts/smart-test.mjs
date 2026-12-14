@@ -39,7 +39,7 @@ const REPORT = [
   'report-xmlns', 'report-canvas-sampling', 'report-ribbon-samples',
   'report-breakdown-day-gap-look', 'report-table-resize',
   'report-day-types', 'report-filters',
-  'report-grid-blocks',
+  'report-grid-blocks', 'location-types',
   'call-sheet-day',
   'print-dialog-dropdowns',
 ];
@@ -143,6 +143,7 @@ const RULES = [
   { g: 'e2e/helpers.ts', s: 'ALL' },
   // reports designer + violations
   { g: 'src/components/reports/**', s: REPORT },
+  { g: 'src/components/inspector/**', s: REPORT },
   { g: 'src/components/ReportsTab.tsx', s: REPORT },
   { g: 'src/lib/report*.ts', s: REPORT },
   { g: 'src/lib/sunWeatherCache.ts', s: REPORT },

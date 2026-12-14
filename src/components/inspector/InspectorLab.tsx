@@ -6,6 +6,7 @@ import {
   InspectorCheckbox,
   InspectorColor,
   InspectorGroup,
+  InspectorGroupCard,
   InspectorMenu,
   InspectorNumber,
   InspectorRow,
@@ -78,51 +79,55 @@ const RowSpecimens: React.FC<{ readOnly?: boolean; disabled?: boolean }> = ({ re
 
   return (
     <>
-      <InspectorSection label="Outline">
-        <InspectorRow label="Preset">
-          <PresetMenu disabled={off} />
-        </InspectorRow>
-        <InspectorRow label="Fill">
-          <InspectorColor
-            label="Background colour"
-            value={fill}
-            onChange={setFill}
-            disabled={disabled}
-            readOnly={readOnly}
-            onClear={() => setFill('#FFFFFF')}
-            clearTitle="Remove background"
-          />
-        </InspectorRow>
-        <InspectorRow label="Border">
-          <InspectorGroup>
-            <InspectorSubGroup>
-              <InspectorToggle label="Border around the block" pressed={bordered} onChange={setBordered} icon={<SwatchGlyph />} disabled={disabled} readOnly={readOnly} />
-              <InspectorColor label="Border colour" value={border} onChange={v => { setBorder(v); setBordered(true); }} disabled={disabled} readOnly={readOnly} />
-            </InspectorSubGroup>
-            <InspectorSubGroup>
-              <span className="text-[10px] text-[color:var(--ui-text-muted)]">W</span>
-              <InspectorNumber label="Border width" unit="px" value={width} min={0} max={12} onCommit={setWidth} disabled={disabled} readOnly={readOnly} />
-              <span className="ml-1 text-[10px] text-[color:var(--ui-text-muted)]">R</span>
-              <InspectorNumber label="Corner radius" unit="px" value={radius} min={0} max={40} onCommit={setRadius} disabled={disabled} readOnly={readOnly} />
-            </InspectorSubGroup>
-          </InspectorGroup>
-        </InspectorRow>
-      </InspectorSection>
+      {/* Master group: the real block chrome wraps sections like this, so the
+       *  group-card heading contrast is exercised here too. */}
+      <InspectorGroupCard label="Appearance">
+        <InspectorSection label="Outline">
+          <InspectorRow label="Preset">
+            <PresetMenu disabled={off} />
+          </InspectorRow>
+          <InspectorRow label="Fill">
+            <InspectorColor
+              label="Background colour"
+              value={fill}
+              onChange={setFill}
+              disabled={disabled}
+              readOnly={readOnly}
+              onClear={() => setFill('#FFFFFF')}
+              clearTitle="Remove background"
+            />
+          </InspectorRow>
+          <InspectorRow label="Border">
+            <InspectorGroup>
+              <InspectorSubGroup>
+                <InspectorToggle label="Border around the block" pressed={bordered} onChange={setBordered} icon={<SwatchGlyph />} disabled={disabled} readOnly={readOnly} />
+                <InspectorColor label="Border colour" value={border} onChange={v => { setBorder(v); setBordered(true); }} disabled={disabled} readOnly={readOnly} />
+              </InspectorSubGroup>
+              <InspectorSubGroup>
+                <span className="text-[10px] text-[color:var(--ui-text-muted)]">W</span>
+                <InspectorNumber label="Border width" unit="px" value={width} min={0} max={12} onCommit={setWidth} disabled={disabled} readOnly={readOnly} />
+                <span className="ml-1 text-[10px] text-[color:var(--ui-text-muted)]">R</span>
+                <InspectorNumber label="Corner radius" unit="px" value={radius} min={0} max={40} onCommit={setRadius} disabled={disabled} readOnly={readOnly} />
+              </InspectorSubGroup>
+            </InspectorGroup>
+          </InspectorRow>
+        </InspectorSection>
 
-      <InspectorSection label="Padding">
-        <InspectorRow>
-          <InspectorGroup className="gap-2">
-            <InspectorSubGroup>
-              <span className="shrink-0 text-[10px] text-[color:var(--ui-text-muted)]" title="Vertical padding">V</span>
-              <InspectorNumber label="Vertical padding" unit="px" value={2} min={0} max={24} onCommit={() => {}} disabled={disabled} readOnly={readOnly} />
-            </InspectorSubGroup>
-            <InspectorSubGroup>
-              <span className="shrink-0 text-[10px] text-[color:var(--ui-text-muted)]" title="Horizontal padding">H</span>
-              <InspectorNumber label="Horizontal padding" unit="px" value={4} min={0} max={24} onCommit={() => {}} disabled={disabled} readOnly={readOnly} />
-            </InspectorSubGroup>
-          </InspectorGroup>
-        </InspectorRow>
-      </InspectorSection>
+        <InspectorSection label="Padding">
+          <InspectorRow>
+            <InspectorGroup className="gap-2">
+              <InspectorSubGroup>
+                <span className="shrink-0 text-[10px] text-[color:var(--ui-text-muted)]" title="Vertical padding">V</span>
+                <InspectorNumber label="Vertical padding" unit="px" value={2} min={0} max={24} onCommit={() => {}} disabled={disabled} readOnly={readOnly} />
+              </InspectorSubGroup>
+              <InspectorSubGroup>
+                <span className="shrink-0 text-[10px] text-[color:var(--ui-text-muted)]" title="Horizontal padding">H</span>
+                <InspectorNumber label="Horizontal padding" unit="px" value={4} min={0} max={24} onCommit={() => {}} disabled={disabled} readOnly={readOnly} />
+              </InspectorSubGroup>
+            </InspectorGroup>
+          </InspectorRow>
+        </InspectorSection>
+      </InspectorGroupCard>
 
       <InspectorSection label="Display">
         <InspectorRow label="Mode">
@@ -210,12 +215,29 @@ const RowSpecimens: React.FC<{ readOnly?: boolean; disabled?: boolean }> = ({ re
   );
 };
 
-const BarSpecimen: React.FC<{ readOnly?: boolean; disabled?: boolean }> = ({ readOnly, disabled }) => (
-  <InspectorSurfaceContext.Provider value="bar">
-    <div className="rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-3 py-2">
-      <RowSpecimens readOnly={readOnly} disabled={disabled} />
-    </div>
-  </InspectorSurfaceContext.Provider>
+const Specimen: React.FC<{
+  specimen: 'main' | 'readonly' | 'disabled';
+  title: string;
+  width: number;
+  theme: (typeof THEMES)[number];
+  scale: 100 | 150;
+  surface: InspectorSurface;
+  readOnly?: boolean;
+  disabled?: boolean;
+}> = ({ specimen, title, width, theme, scale, surface, readOnly, disabled }) => (
+  <div data-lab-specimen={specimen} style={{ width }} className="flex flex-col gap-2">
+    <div className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]">{title}</div>
+    <ThemeScope mode={theme} surface="neutral" className="block">
+      <div
+        style={{ ['--inspector-text-scale' as string]: String(scale / 100) } as React.CSSProperties}
+        className={`flex flex-col rounded-lg border border-[var(--ui-border)] bg-[var(--ui-panel-bg)] ${surface === 'bar' ? 'gap-2 px-3 py-2' : 'gap-4 p-2'}`}
+      >
+        <InspectorSurfaceContext.Provider value={surface}>
+          <RowSpecimens readOnly={readOnly} disabled={disabled} />
+        </InspectorSurfaceContext.Provider>
+      </div>
+    </ThemeScope>
+  </div>
 );
 
 const InspectorLab: React.FC = () => {
@@ -228,21 +250,21 @@ const InspectorLab: React.FC = () => {
     <ThemeScope mode="dark" surface="neutral" className="block min-h-screen">
       <div className="flex min-h-screen flex-col bg-[var(--ui-modal-header-base)] text-[color:var(--ui-text)]">
         <header className="flex flex-wrap items-center gap-3 border-b border-[color:var(--ui-border)] px-4 py-2">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ui-text-faint)]">Inspector lab</span>
+          <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[color:var(--ui-text-muted)]">Inspector lab</span>
           <div className="flex items-center gap-2">
-            <span className="text-[10px] text-[color:var(--ui-text-faint)]">Width</span>
+            <span className="text-[10px] text-[color:var(--ui-text-muted)]">Width</span>
             <Seg theme="dark" dense value={String(width)} options={WIDTHS.map(w => ({ v: String(w), l: String(w) }))} onChange={v => setWidth(Number(v))} ariaLabel="Panel width" />
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[10px] text-[color:var(--ui-text-faint)]">Theme</span>
+            <span className="text-[10px] text-[color:var(--ui-text-muted)]">Theme</span>
             <Seg theme="dark" dense value={theme} options={THEMES.map(t => ({ v: t, l: t === 'dark' ? 'Dark' : 'Light' }))} onChange={v => setTheme(v as (typeof THEMES)[number])} ariaLabel="Theme" />
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[10px] text-[color:var(--ui-text-faint)]">Surface</span>
+            <span className="text-[10px] text-[color:var(--ui-text-muted)]">Surface</span>
             <Seg theme="dark" dense value={surface} options={[{ v: 'panel', l: 'Panel' }, { v: 'bar', l: 'Bar' }]} onChange={v => setSurface(v as InspectorSurface)} ariaLabel="Surface" />
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[10px] text-[color:var(--ui-text-faint)]">Text</span>
+            <span className="text-[10px] text-[color:var(--ui-text-muted)]">Text</span>
             <Seg theme="dark" dense value={String(scale)} options={[{ v: '100', l: '100%' }, { v: '150', l: '150%' }]} onChange={v => setScale(Number(v) as 100 | 150)} ariaLabel="Text scale" />
           </div>
           <a href="#/" className="ml-auto text-[10px] text-[color:var(--ui-text-muted)] underline-offset-2 hover:underline">Back to app</a>
@@ -250,50 +272,17 @@ const InspectorLab: React.FC = () => {
 
         <div className="flex min-h-0 flex-1 gap-6 overflow-auto p-6">
           <div className="flex shrink-0 flex-col gap-6">
-            <div style={{ width }} className="flex flex-col gap-2">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">{surface === 'panel' ? 'Panel' : 'Bar'} · {theme}</div>
-              <ThemeScope mode={theme} surface="neutral" className="block">
-              <div
-                  style={{ ['--inspector-text-scale' as string]: String(scale / 100) } as React.CSSProperties}
-                  className="flex flex-col gap-4 rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] p-2"
-                >
-                  {surface === 'panel' ? (
-                    <InspectorSurfaceContext.Provider value="panel">
-                      <RowSpecimens />
-                    </InspectorSurfaceContext.Provider>
-                  ) : (
-                    <BarSpecimen />
-                  )}
-                </div>
-              </ThemeScope>
-            </div>
+            <Specimen
+              specimen="main"
+              title={`${surface === 'panel' ? 'Panel' : 'Bar'} · ${theme}`}
+              width={width}
+              theme={theme}
+              scale={scale}
+              surface={surface}
+            />
             <div className="flex flex-wrap gap-6">
-              <div style={{ width }} className="flex flex-col gap-2">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">Read-only</div>
-                <ThemeScope mode={theme} surface="neutral" className="block">
-                  <div
-                    style={{ ['--inspector-text-scale' as string]: String(scale / 100) } as React.CSSProperties}
-                    className="rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] p-2"
-                  >
-                    <InspectorSurfaceContext.Provider value="panel">
-                      <RowSpecimens readOnly />
-                    </InspectorSurfaceContext.Provider>
-                  </div>
-                </ThemeScope>
-              </div>
-              <div style={{ width }} className="flex flex-col gap-2">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">Disabled</div>
-                <ThemeScope mode={theme} surface="neutral" className="block">
-                  <div
-                    style={{ ['--inspector-text-scale' as string]: String(scale / 100) } as React.CSSProperties}
-                    className="rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] p-2"
-                  >
-                    <InspectorSurfaceContext.Provider value="panel">
-                      <RowSpecimens disabled />
-                    </InspectorSurfaceContext.Provider>
-                  </div>
-                </ThemeScope>
-              </div>
+              <Specimen specimen="readonly" title="Read-only" width={width} theme={theme} scale={scale} surface={surface} readOnly />
+              <Specimen specimen="disabled" title="Disabled" width={width} theme={theme} scale={scale} surface={surface} disabled />
             </div>
           </div>
         </div>

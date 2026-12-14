@@ -2,6 +2,7 @@ import React from 'react';
 import { FormatToolbar, TB_PICKER } from '@gabriel/ui-kit';
 import { RichTextEditorHandle, RichTextState } from './RichTextEditor';
 import { LiveNumberInput } from '../LiveNumberInput';
+import { useInspectorSurface } from '../inspector';
 
 // ONE contextual format bar for every report surface that edits rich text in
 // place — text/field blocks (`ContentControls`) and free-table cells
@@ -38,6 +39,11 @@ interface RichTextFormatBarProps {
 
 export const RichTextFormatBar: React.FC<RichTextFormatBarProps> = ({ editorRef, active, disabled, defaults, onDefaults, lockedFormatting, objectMixed }) => {
   const hasSelection = active.hasSelection;
+  // The docked rail WRAPS its controls: a 1px cluster divider left at a line end
+  // reads as junk (the 240px panel stranded the colour's divider alone), so the
+  // panel separates clusters with the toolbar's group gaps instead. The floating
+  // chrome keeps its dividers.
+  const surface = useInspectorSurface();
   const exec = (cmd: string, value?: string, opts?: { focus?: boolean }) => editorRef.current?.exec(cmd, value, opts);
 
   const fontValue = hasSelection
@@ -91,6 +97,7 @@ export const RichTextFormatBar: React.FC<RichTextFormatBarProps> = ({ editorRef,
       font={{ value: fontValue, mixed: hasSelection ? active.fontFamilyMixed : !!objectMixed?.fontFamily, onChange: onFont }}
       fontSizeSlot={sizeSlot}
       showClearFormatting
+      dividers={surface === 'bar'}
     />
   );
 };

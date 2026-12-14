@@ -331,23 +331,37 @@ the spec is green alone (5/5, 2.3s). Same load-sensitivity class as §F–§I, n
 a regression — 220 touches only the report resolver. Re-triage only if it
 recurs outside load.
 
-## K. rich-text format toggles — kit 0.1.116 active-button tokens (2026-10-26)
+## K. rich-text format toggles — class drift fixed; selection-wipe race fixed 2026-12-14
 
-**Symptom:** three specs fail on the merged tree:
-`e2e/rich-text-editor.spec.ts:40`, `:77`, `:137` expect the Bold/Italic/Underline
-button to carry `bg-blue-900/50` (`ON_CLS`); the kit now renders
-`bg-[var(--ui-btn-active-bg)]!` (and its hover/active text tokens).
+The original kit-0.1.116 `ON_CLS` symptom is resolved: kit 0.2.20 renders the
+token active class. `e2e/rich-text-editor.spec.ts` format-toggle specs now
+assert the public `aria-pressed="true"` state plus actual formatted HTML
+instead of classes.
 
-**Evidence:** `package.json` is on `@gabriel/ui-kit#v0.1.116`; the failing
-class strings are the kit's tokenised `FormatToolbar` buttons. The spec is
-unchanged from `main` and still asserts the old literal class. This is the
-302/310 UI-adoption surface (kit RichTextEditor/FormatToolbar tokenisation),
-not the Day Manager card/tab work; do not fix it here.
+**Selection-wipe race (fixed):** clean `main` 26510900 baseline at production
+port 4471 `--workers=2 --retries=0 --repeat-each=4`: `:40` 4/4 passed; `:77`
+2/4 failed (button never became active). On ignored dev runs, `:77` failed
+~3/8: the native `click` reached Bold, but the caret reset to the start, no
+bold applied (`<p>xplus</p>` after typing `x`) and `aria-pressed` stayed
+absent; `:40` flaked at toggle-off after `Meta+a` the same way.
 
-**Owner:** `310-ui-adoption` — update `ON_CLS` to the token class (or a
-class-independent assertion) in its UI-adoption pass. Until then: 272 passed /
-3 known / 7 skipped on this branch; the three failures are reproducible on
-`main` with the same spec and kit.
+**Cause:** `.block-chrome` is portaled to `document.body` by the kit's
+`FloatingChrome`, but React portal events still bubble through the canvas React
+tree. Pointerdown on Bold hit `ReportDesignerCanvas`'s
+`onPointerDownCapture={clearSelectionOutsideEditable}`, which saw a target not
+inside `[contenteditable]` and called `window.getSelection().removeAllRanges()`,
+wiping the live editor's DOM selection while ProseMirror held the caret at the
+end. ProseMirror's observer could then sync the collapsed selection to the
+start before `toggleBold` ran; `focus()` restored DOM selection first on the
+passing path, hence the race.
+
+**Fix:** `clearSelectionOutsideEditable` now returns early when
+`!e.currentTarget.contains(e.target as Node)` — portaled chrome/menu pointer
+captures are ignored, while actual canvas clicks remain contained and still
+clear a stale selection outside `[contenteditable]`.
+
+**Verification:** production build on port 4472, `--workers=2 --retries=0
+--repeat-each=6` for `format toggles|bold with empty selection`: 12/12 passed.
 
 ## L. overlay-morph trace sampling under extra process load (2026-10-27)
 
@@ -376,14 +390,8 @@ helper should target the shared chip input (e.g. `[data-picker-field] input`)
 or a stable data hook instead of that class. Not caused by the touch audit;
 left for the iPad-spec owner (the two other iPad touch cases pass).
 
-## N. report-table-resize — multi-row resize dies in `waitForPersistedProject` (2026-11-26, pre-existing)
+## N. report-table-resize — resolved 2026-12-13
 
-**Symptom:** `e2e/report-table-resize.spec.ts:75` ("multi-row table — header +
-all rows track live…") fails both attempts at `waitForPersistedProject`
-(`e2e/helpers.ts:295`); the single-row case passes.
-
-**Evidence:** `npm run test:baseline -- e2e/report-table-resize.spec.ts` fails
-identically on clean HEAD (two separate baseline runs), and again alone with
-`--workers=1`. Nothing in roadmap 374 (the DEV Modals Studio) touches report
-tables, resizing or persistence; treat this as pre-existing spec/helper drift,
-not a regression from a feature branch.
+The floating inspector intercepted the first column's resize handle. Bounding
+the panel against the selected card restored the drag; the original floating
+test passes without changing the persistence wait.

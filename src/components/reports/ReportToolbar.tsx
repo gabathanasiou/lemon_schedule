@@ -1,20 +1,23 @@
 import React from 'react';
 import { TB_DIVIDER } from '@gabriel/ui-kit';
-import { ReportBlock, ReportCollection, ReportTextStyle, ReportBlockStyle } from '../../types';
-import { Project } from '../../types';
-import {
-  BlockEditorContent,
-} from './blockControls';
+import { ChevronRight } from 'lucide-react';
+import { Project, ReportBlock, ReportCollection, ReportTextStyle, ReportBlockStyle } from '../../types';
+import { BlockEditorContent } from './blockControls';
 import { RichTextEditorHandle, RichTextState } from './RichTextEditor';
 import { ColumnsColumnEditorContent, TableColumnEditorContent } from './reportColumnControls';
 import { BlockEditorPanelContext, EditorGroup } from './reportEditorLayout';
 import type { ColSel } from './ReportDesignerCanvas';
 
-// The docked inspector rail's editor body — the block or column editor. The
-// rail's own actions (surface switch + collapse, and previously Deselect) fold
-// into the chrome header's trailing slot (roadmap 205), so the rail needs no
-// separate header bar. The floating surface hosts the switch in the floating
+// The docked inspector rail's editor body. The rail's own actions (surface
+// switch + hide) fold into the ACTIVE target's chrome header (roadmap 205), so
+// the rail needs no separate header bar — the header itself stays put while the
+// body scrolls. The floating surface hosts the same actions in its floating
 // chrome's header; deselect is Esc / click-away.
+//
+// Target priority is the SAME on both surfaces (audit 2026-12-13): the most
+// specific target leads — a selected cell (cell formatting first, the table
+// behind a "Table settings" disclosure), then a selected column, then the
+// block.
 
 interface ReportToolbarProps {
   block: ReportBlock | null;
@@ -28,9 +31,9 @@ interface ReportToolbarProps {
   onDuplicate: () => void;
   onRemove: () => void;
   onMove: (dir: -1 | 1) => void;
-  /** Rail actions rendered at the end of the chrome header (surface switch,
-   *  collapse). The block editor gets a leading divider; the column header
-   *  adds its own. */
+  /** Rail actions rendered at the end of the active target's chrome header
+   *  (surface switch, hide). The block editor gets a leading divider; the
+   *  column/cell headers add their own. */
   headerActions?: React.ReactNode;
   /** The selected table/columns column + its owner block. */
   colSel?: ColSel | null;
@@ -39,7 +42,8 @@ interface ReportToolbarProps {
   onColInsertAt?: (at: number) => void;
   onColMove?: (dir: -1 | 1) => void;
   onColDelete?: () => void;
-  /** Free-table cell controls (roadmap 189) — rendered under the block editor. */
+  /** Free-table cell controls (roadmap 189) — the docked host of the SAME
+   *  controls the floating cell chrome renders. Leads the rail when present. */
   cellControls?: React.ReactNode;
   /** Inline text editing channel (roadmap 191) — the shared Format/Style body
    *  binds to the canvas text block's live editor. */
@@ -57,9 +61,45 @@ const ReportToolbar: React.FC<ReportToolbarProps> = ({
 }) => {
   const noop = () => {};
 
-  const body = colBlock && colSel ? (
-    <div className="flex-1 min-h-0 overflow-y-auto px-2 py-3" onClick={e => e.stopPropagation()}>
-      {colBlock.type === 'table' ? (
+  const blockEditor = !block ? null : (
+    <BlockEditorContent
+      block={block}
+      project={project}
+      parentCollection={parentCollection}
+      parentCategory={parentCategory}
+      readOnly={readOnly}
+      onPatch={onPatch}
+      onSaveTextStyles={onSaveTextStyles}
+      onSaveBlockStyles={onSaveBlockStyles}
+      panel
+      onDuplicate={onDuplicate}
+      onRemove={onRemove}
+      onMove={onMove}
+      editorRef={editorRef}
+      active={active}
+      chipKey={chipKey}
+      trailing={!cellControls && headerActions ? (
+        <EditorGroup>
+          <div className={TB_DIVIDER} />
+          {headerActions}
+        </EditorGroup>
+      ) : undefined}
+    />
+  );
+
+  const body = cellControls ? (
+    <>
+      {cellControls}
+      <details className="group mt-3 border-t border-[color:var(--ui-border)]">
+        <summary className="flex cursor-pointer items-center gap-2 px-2 py-3 text-xs font-semibold hover:text-[color:var(--ui-text-strong)]">
+          <ChevronRight className="size-3 group-open:rotate-90" />
+          Table settings
+        </summary>
+        {blockEditor}
+      </details>
+    </>
+  ) : colBlock && colSel ? (
+      colBlock.type === 'table' ? (
         <TableColumnEditorContent
           block={colBlock}
           colIndex={colSel.colIndex}
@@ -83,37 +123,15 @@ const ReportToolbar: React.FC<ReportToolbarProps> = ({
           onDelete={onColDelete || noop}
           headerTrailing={headerActions}
         />
-      )}
-    </div>
-  ) : !block ? null : (
-    <div className="flex-1 min-h-0 overflow-y-auto px-2 py-3" onClick={e => e.stopPropagation()}>
-      <BlockEditorContent
-        block={block}
-        project={project}
-        parentCollection={parentCollection}
-        parentCategory={parentCategory}
-        readOnly={readOnly}
-        onPatch={onPatch}
-        onSaveTextStyles={onSaveTextStyles}
-        onSaveBlockStyles={onSaveBlockStyles}
-        panel
-        onDuplicate={onDuplicate}
-        onRemove={onRemove}
-        onMove={onMove}
-        editorRef={editorRef}
-        active={active}
-        chipKey={chipKey}
-        trailing={headerActions ? (
-          <EditorGroup>
-            <div className={TB_DIVIDER} />
-            {headerActions}
-          </EditorGroup>
-        ) : undefined}
-      />
-      {cellControls && <div className="mt-2 pt-2 border-t border-[color:var(--ui-border)]">{cellControls}</div>}
-    </div>
+      )
+  ) : blockEditor;
+  return (
+    <BlockEditorPanelContext.Provider value="panel">
+      <div key={block?.id ?? colBlock?.id} className="report-scroll flex-1 min-h-0 overflow-y-auto px-2 py-3" onClick={e => e.stopPropagation()}>
+        {body}
+      </div>
+    </BlockEditorPanelContext.Provider>
   );
-  return <BlockEditorPanelContext.Provider value="panel">{body}</BlockEditorPanelContext.Provider>;
 };
 
 export default ReportToolbar;

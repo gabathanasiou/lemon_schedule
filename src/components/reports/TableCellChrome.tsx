@@ -1,17 +1,11 @@
 import React from 'react';
-import { FloatingChrome } from '../FloatingChrome';
+import type { CellRef } from '../../lib/reportTableMerges';
+import { InspectorChrome } from './InspectorChrome';
 
-// Free-table cell chrome (roadmap 189) — the discoverable path to merge cells
-// and format them. Anchored to the whole TABLE CARD (the implicit
-// `.ui-chrome-anchor` covers the card), exactly like the block chrome: the
-// panel floats above the table's visible top instead of covering the row
-// being worked on. The controls body (including its chrome header) is shared
-// with the docked inspector — see CustomCellControls.
-
-const TableCellChrome: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <FloatingChrome className="table-cell-chrome" anchorMode="visible">
+const TableCellChrome: React.FC<{ focus: CellRef; children: React.ReactNode }> = ({ focus, children }) => (
+  <InspectorChrome className="table-cell-chrome" target={`[data-cell="${CSS.escape(`${focus.rowId}:${focus.colId}`)}"]`}>
     <div className="py-1.5">{children}</div>
-  </FloatingChrome>
+  </InspectorChrome>
 );
 
 export default TableCellChrome;
