@@ -90,8 +90,11 @@ open measures the expanded layout once, so the panel snaps to its destination
 while the trigger is still animating. It never follows the moving left edge
 (the old "opens at the collapsed button, jumps later" bug). `triggerIcon` sets
 the collapsed button's leading icon: **MapPin** for locations, **Plus** for
-adders. The expanded field always carries the magnifier. `autoFocus` controls
-the focus-on-open.
+adders. The field's own leading icon is `leadingIcon`: omitted it follows
+`triggerIcon` (the magnifier by default), `null` removes it (a plain search
+box), and any node swaps the glyph — it applies to both `expandable` and
+`inline`. `DropdownMenu`'s `searchable` box mirrors this with `searchIcon`.
+`autoFocus` controls the focus-on-open.
 
 **`triggerVariant`** picks the collapsed trigger's Button face: `primary`
 (default — a hero adder such as the Crew section's bulk **Add roles…**),
@@ -111,8 +114,10 @@ decorative pin and no bold toolbar weight. The closed label is the MAIN place
 only (`shortLocationLabel`: first comma segment, leading street number
 removed — "Piccadilly Circus", "Great Queen St"), and the kit trigger
 ellipsizes it at the button width; the panel still lists every full record. A
-picker that HOLDS a value opens on it (`selectedId`): the accordion section
-holding the value is expanded and the row is scrolled into view. The per-crew
+picker that HOLDS a value opens on it (`selectedId`): the section holding the
+value is expanded (instantly, before first paint) and the list is already
+scrolled to the selected row — single and multi; in a single-open accordion,
+multi expands the first category holding a selection. The per-crew
 **Report To** cell in the Day Manager crew grid uses the SAME folded type
 groups and open-on-value behaviour (`EntityDropdown browse="accordion"`), so
 both location pickers behave alike.
@@ -141,6 +146,11 @@ it does something real. Three browse behaviours:
 group labels: `role="presentation"`, no `ui-item` class, no pointer cursor, no
 hover fill, no keyboard stop, no `aria-selected`. Counts remain (a count of
 `0` means “no available records” — e.g. a role with only “Add new person…”).
+
+**Section items are indented one small step** right of their header — in every
+grouped list: collapsible accordion categories, `browseExpanded` plain headers
+and query result sections alike. Only the row content moves; the hover/selected
+fill stays full width. Flat (`browseAll`) and ungrouped rows stay flush.
 
 **`browseAll`** (v0.1.129) is the value-field mode: it shows one flat list on
 open (no category rows). Pair it with **`selectedId`**, which marks the current

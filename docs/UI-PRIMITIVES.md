@@ -83,8 +83,8 @@ hit. When they disagree, DESIGN-LANGUAGE wins; update both in the same commit as
     tooltip and its amber override dot (inherited pre-calls show neither). Other location triggers
     are text-first: no pin icon, normal weight, the closed label is the
     main place only (`shortLocationLabel` — no street number/city/postcode) and ellipsizes at the
-    button width; the panel keeps the full record. A picker holding a value opens on it (accordion
-    section expanded, row scrolled into view), and the per-crew Report-to cell uses the same
+    button width; the panel keeps the full record. A picker holding a value opens on it (its
+    section expanded, list pre-scrolled to the row), and the per-crew Report-to cell uses the same
     `EntityDropdown browse="accordion"` behaviour. Manual: `docs/SEARCH-MENU.md` §3.
   - **Icon-only stays icon-only** (Print, Help, sheet nav, undo/redo) with `title` + `aria-label`.
   - `keepLabelOnActive` is opt-in (kit 0.1.166); tabs always keep the selected label.
@@ -279,14 +279,15 @@ hit. When they disagree, DESIGN-LANGUAGE wins; update both in the same commit as
     cross-fades into a field (animated `collapsedWidth` → `expandedWidth`), focuses it on open,
     and collapses on select / Escape / outside click. The panel measures the expanded layout
     once and opens at the **final** rectangle while the width morph animates (never the
-    collapsed-edge jump). `triggerIcon` = **MapPin for location fields, Plus for adders**;
-    the field keeps the magnifier.
+    collapsed-edge jump). `triggerIcon` = **MapPin for location fields, Plus for adders**; the field's `leadingIcon` defaults to it (magnifier), `null` hides it, any node swaps it (`inline` too; `DropdownMenu searchable` mirrors with `searchIcon`).
   - **Categories**: `browseExpanded` = plain, **non-interactive** headers with every record
     open (short catalogues); `expandableGroups` + `groupExpandMode="single"` = accordion
     (long catalogues). During a query every category is a plain header. A plain header has no
     chevron, pointer, hover fill or keyboard stop — it must never look selectable. **Categories
     only expand/jump — never perform the add** (no `onSelectGroup` for adders). Clicking a
-    category keeps the field focused, so typing still filters.
+    category keeps the field focused, so typing still filters. Items under any section header
+    (accordion / open / query) are indented one small step; a picker holding a value opens on it —
+    its section instant-expands before first paint and the list is pre-scrolled to the selected row (single + multi).
   - **Actions**: `emptyActions` (no-match only — e.g. “Add “…”“”); `leadingActions` / `footerActions` are pinned, always-visible rows (e.g. leading **“New location…”**) whose callbacks receive the query. `fieldActions` are icon buttons INSIDE the expanded textbox (right edge) for the draft — e.g. **Plus → create from the typed query**; the shared `MorphFieldAction` shape (`{ key, label, icon, onClick(value, { close }), keepOpen? }`). Default icon Plus. `hideLeadingOnEmpty` drops the leading row when the empty state's query-aware action already covers the same create path (Add location: “hello” → only **“Add “hello”…”**).
   - **Deep search**: comma tags AND-match label/`detail`/category/`keywords`/`fields[]`; the matched attribute becomes the row snippet. `detail` is searched, so it is a display **value**, never `"Label: value"` (field labels must not match). Reuse `parseSearchTags` / `searchMenuContent` / `buildSearchMenuRows` for any jump/highlight bookkeeping — never a second matcher. Manager rows use the board-numbered identity (`1. BOB`; cast subtitle = artiste) — `lib/managerSearch.ts`.
   - **Keyboard**: ↑↓ actionable rows (plain headers skipped), **→/←** expands/collapses a category in accordion browse, Enter activates the highlight (opening highlights the first list row, not a pinned create action), Esc closes.
