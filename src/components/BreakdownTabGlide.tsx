@@ -45,7 +45,8 @@ import type { ImportResult } from '../lib/import';
 import { useDialog } from './Dialog';
 import { useSpreadsheetFontSize, SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll, useKeyboardMode } from '../lib/persist';
 import { IS_COARSE, useHardwareKeyboard, isTouchLike } from '../lib/device';
-import { createGlideTheme } from '../lib/glideTheme';
+import { applyGlideHoverMode, createGlideTheme, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from '../lib/glideTheme';
+import { normalizeGlideHoverMode, stampGlideCellRole } from '../lib/glideRoles';
 import { EntityDropdown } from './EntityDropdown';
 import { usePortalTarget, useCurrentDocument } from '../lib/popoutTarget';
 
@@ -126,12 +127,16 @@ export function GlideBreakdownTab({
   onOpenSheet,
   onOpenSheetInPopout,
   headerTarget,
+  hoverMode = DEFAULT_GLIDE_HOVER_MODE,
 }: {
   onOpenSheet?: (rowIndex: number) => void;
   onOpenSheetInPopout?: (rowIndex: number) => void;
   headerTarget?: HTMLElement | null;
+  /** Decorative hover policy (`none` | `cell` | `row`). */
+  hoverMode?: GlideHoverMode;
 }) {
   const { state, dispatch, locked } = useProject();
+  const effectiveHoverMode = normalizeGlideHoverMode(hoverMode);
   const { request: requestSceneDuplicate } = useSceneDuplicate();
   const accent = projectAccentOf(useProjectTheme());
   const project = state.present;
@@ -632,12 +637,12 @@ export function GlideBreakdownTab({
     const colDef = COLUMNS[col];
     if (!scene) {
       // The trailing add row is painted by Glide (it is NOT a data cell).
-      return { kind: GridCellKind.Text, data: '', displayData: '', allowOverlay: false, readonly: true, style: 'faded' } as GridCell;
+      return stampGlideCellRole({ kind: GridCellKind.Text, data: '', displayData: '', allowOverlay: false, readonly: true, style: 'faded', glideRole: 'read-only' } as GridCell, { columnEditable: false, gridReadOnly: true });
     }
-    if (!colDef) return textCell('', { readonly: true });
+    if (!colDef) return stampGlideCellRole(textCell('', { readonly: true }), { columnEditable: false, gridReadOnly: true });
     const colKey = colDef.key;
     if (colKey === 'actions') {
-      if (locked || selectLock) return textCell('', { readonly: true, allowOverlay: false, themeOverride: { bgCell: '#fef2f2' } });
+      if (locked || selectLock) return stampGlideCellRole(textCell('', { readonly: true, allowOverlay: false, themeOverride: { bgCell: '#fef2f2' } }), { columnEditable: false, gridReadOnly: true });
       const n = scene.sceneNumber || String(row + 1);
       // ONE painted action per row: trash. Adding rows is the trailing
       // add-row button, never a plus in a data cell.
@@ -666,9 +671,18 @@ export function GlideBreakdownTab({
             return member ? `${member.id}. ${member.name || trimmed}` : trimmed;
           }).filter(Boolean).join(', ')
         : '';
-      return withFlash(textCell(val, selectLock || locked ? { displayData: displayValue, readonly: true, allowOverlay: false } : { displayData: displayValue }));
+      const castCell = textCell(val, selectLock || locked ? { displayData: displayValue, readonly: true, allowOverlay: false } : { displayData: displayValue });
+      return withFlash(stampGlideCellRole(castCell, {
+        columnEditable: !(selectLock || locked),
+        gridReadOnly: selectLock || locked,
+      }));
     }
-    return withFlash(textCell(val, selectLock || locked || (kbLocked && !isEntityCol(colKey)) ? { readonly: true, allowOverlay: false } : undefined));
+    const lockedCell = selectLock || locked || (kbLocked && !isEntityCol(colKey));
+    const cell = textCell(val, lockedCell ? { readonly: true, allowOverlay: false } : undefined);
+    return withFlash(stampGlideCellRole(cell, {
+      columnEditable: !(selectLock || locked),
+      gridReadOnly: selectLock || locked,
+    }));
   }, [COLUMNS, getSceneValue, isEntityCol, kbLocked, marqueeMode, locked, flashStamp]);
 
   const dedupeCellCommit = useDedupeCellCommit();
@@ -1318,7 +1332,7 @@ export function GlideBreakdownTab({
           getCellsForSelection={true}
           gridSelection={gridSelection}
           onGridSelectionChange={setGridSelection}
-          theme={createGlideTheme(fontSize)}
+          theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode)}
           rowHeight={Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT)}
           headerHeight={headerH}
           onKeyDown={onKeyDown}

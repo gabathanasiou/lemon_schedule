@@ -5,6 +5,7 @@ import type { DaySectionProps } from '../daySectionTypes';
 import { computeDayOvertime, overtimeDayFromView, overtimeExpensesForDay, resolveOvertimePolicy } from '../../../../lib/budget/overtime';
 import { formatMoney } from '../../../../lib/budget/format';
 import InlineGlideTable, { type InlineGlideColumn } from '../../../InlineGlideTable';
+import { createDayTimesTheme } from '../../../../lib/glideTheme';
 import { textCell } from '../../../../lib/glideCells';
 import Button from '../../../Button';
 import TimeField from '../../../TimeField';
@@ -33,9 +34,9 @@ const COLUMNS: InlineGlideColumn[] = [
   { key: 'dept', label: 'Dept', width: 120 },
   { key: 'call', label: 'Call', width: 78, align: 'center' },
   { key: 'wrap', label: 'Wrap', width: 78, align: 'center' },
-  { key: 'hours', label: 'Hours', width: 68, align: 'right' },
-  { key: 'ot', label: 'OT h', width: 62, align: 'right' },
-  { key: 'cost', label: 'OT cost', width: 100, align: 'right' },
+  { key: 'hours', label: 'Hours', width: 68, align: 'right', role: 'calculated' },
+  { key: 'ot', label: 'OT h', width: 62, align: 'right', role: 'calculated' },
+  { key: 'cost', label: 'OT cost', width: 100, align: 'right', role: 'calculated' },
 ];
 
 const OvertimeGrid: React.FC<{
@@ -50,11 +51,12 @@ const OvertimeGrid: React.FC<{
         readonly: true,
         allowOverlay: false,
         align: 'right',
+        role: 'calculated',
         themeOverride: row.noRate === '1' ? { textDark: '#b45309', textMedium: '#b45309', textLight: '#b45309' } : undefined,
       });
     }
     if (col.key === 'hours' || col.key === 'ot') {
-      return textCell(row[col.key] || '', { readonly: true, allowOverlay: false, align: 'right' });
+      return textCell(row[col.key] || '', { readonly: true, allowOverlay: false, align: 'right', role: 'calculated' });
     }
     if (col.key === 'call' || col.key === 'wrap') {
       return textCell(row[col.key] || '', { readonly: true, allowOverlay: false, align: 'center', themeOverride: { textDark: '#52525b' } });
@@ -75,6 +77,7 @@ const OvertimeGrid: React.FC<{
         onCommit={() => {}}
         editableKeys={EMPTY}
         readOnly
+        createTheme={createDayTimesTheme}
         presenceScope={presenceScope}
         emptyLabel={emptyLabel}
       />
