@@ -213,10 +213,17 @@ export interface ReportElementInfo {
   category: string;
   /** The category's Board ID (roadmap 305) — every category, not just cast. */
   boardId: string;
+  /** Scheduled (stripboard) scenes referencing the element. */
   sceneCount: number;
   attachedScenes: string;
   sceneIds: string[];
   totalPages: number;
+  /** Project scenes referencing the element that are NOT placed on the
+   *  schedule (roadmap 412). `sceneCount`/`totalPages` stay the scheduled
+   *  stripboard set (`sceneIds`); this exposes the unplaced work alongside. */
+  unscheduledSceneCount: number;
+  /** Unique scheduled shoot days (sections) containing the element. */
+  shootDayCount: number;
   workDayList: { day: number; iso: string }[];
   holdDayList: { day: number; iso: string }[];
   travelDayList: { day: number; iso: string }[];
@@ -1092,9 +1099,16 @@ function buildElementsFor(ctx: ReportCtx, category: string): ReportElementInfo[]
     .map(iso => ({ iso, day: chronoByDate.get(iso) ?? -1 }));
   const out: ReportElementInfo[] = [];
   for (const e of elements) {
+    const matchLower = matchId(e).toLowerCase();
     const scenesOf = ctx.sceneInfos.filter(si =>
-      ctx.sceneFieldItems(si.scene, category).some(v => v.toLowerCase() === matchId(e).toLowerCase())
+      ctx.sceneFieldItems(si.scene, category).some(v => v.toLowerCase() === matchLower)
     );
+    const scheduledIds = new Set(scenesOf.map(si => si.scene.id));
+    const unscheduledSceneCount = project.scenes.filter(scene =>
+      !scheduledIds.has(scene.id)
+      && ctx.sceneFieldItems(scene, category).some(v => v.toLowerCase() === matchLower)
+    ).length;
+    const shootDayCount = new Set(scenesOf.map(si => si.sectionIndex)).size;
     const key = matchId(e);
     const t = totals.get(key);
     const typeDayLists: Record<string, { day: number; iso: string }[]> = {};
@@ -1112,6 +1126,8 @@ function buildElementsFor(ctx: ReportCtx, category: string): ReportElementInfo[]
       attachedScenes: scenesOf.map(si => si.scene.sceneNumber).join(', '),
       sceneIds: scenesOf.map(si => si.scene.id),
       totalPages: scenesOf.reduce((sum, si) => sum + (si.scene.pageCountDecimal || 0), 0),
+      unscheduledSceneCount,
+      shootDayCount,
       workDayList: toDayEntries(t?.workDayList || []),
       holdDayList: toDayEntries(t?.holdDayList || []),
       travelDayList: toDayEntries(t?.travelDayList || []),

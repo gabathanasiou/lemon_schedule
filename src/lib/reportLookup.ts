@@ -648,6 +648,8 @@ export function scopeLookupTarget(
       sceneCount: scenes.length,
       attachedScenes: scenes.map(si => si.scene.sceneNumber).join(', '),
       totalPages: scenes.reduce((sum, si) => sum + (si.scene.pageCountDecimal || 0), 0),
+      shootDayCount: new Set(scenes.map(si => si.sectionIndex)).size,
+      unscheduledSceneCount: 0,
     };
   }
   return item;
