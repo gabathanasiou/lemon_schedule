@@ -57,7 +57,7 @@ export function BudgetGrid({
   model, readOnly, focusCategoryId, filter, onFilterCounts, viewEpoch = 0, projectId,
   onCommit, onOpenLine, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLastLine,
   onBulkAddLines, onDuplicateLine,
-  onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup,
+  onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup,
   viewRestore, onViewChange,
 }: {
   model: BudgetModel;
@@ -89,6 +89,8 @@ export function BudgetGrid({
   onDeleteAccount: (id: string) => void;
   onDeleteLine: (id: string) => void;
   onDeleteMarkup: (id: string) => void;
+  /** Opens the shared markup editor (roadmap 410). */
+  onOpenMarkup: (id: string) => void;
   viewRestore?: GlideViewRestore | null;
   onViewChange?: (state: GlideViewState) => void;
 }) {
@@ -233,24 +235,29 @@ export function BudgetGrid({
         { label: 'Delete line', run: () => onDeleteLine(row.id), danger: true },
       ];
     }
-    return [{ label: 'Delete markup', run: () => onDeleteMarkup(row.id), danger: true }];
-  }, [readOnly, model, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onOpenLine, onDuplicateLine, onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onBulkAddLines]);
+    return [
+      { label: 'Edit markup', run: () => onOpenMarkup(row.id) },
+      { label: 'Delete markup', run: () => onDeleteMarkup(row.id), danger: true },
+    ];
+  }, [readOnly, model, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onOpenLine, onDuplicateLine, onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup, onBulkAddLines]);
 
   /** The (i) glyph is INSPECT/EDIT only (roadmap 335): its target is explicit
    *  per row kind, never the first context-menu action. Category/account rows
-   *  open their node editor, line rows open the line editor; markup rows have
-   *  no editor. Quick-add lives on the + glyph and the right-click menu. */
+   *  open their node editor, line rows open the line editor; markup rows open
+   *  the shared markup editor (roadmap 410). Quick-add lives on the + glyph
+   *  and the right-click menu. */
   const rowInfo = React.useCallback((rowIndex: number) => {
     const row = rowMeta.get(rowIndex);
     if (!row) return null;
     if (row.kind === 'category') return { title: 'Edit category', onClick: () => onOpenNode('category', row.id) };
     if (row.kind === 'account') return { title: 'Edit account', onClick: () => onOpenNode('account', row.id) };
+    if (row.kind === 'markup') return { title: 'Edit markup', onClick: () => onOpenMarkup(row.id) };
     if (row.kind === 'line') {
       const line = model.categories.flatMap(c => c.accounts).flatMap(a => a.lines).find(l => l.line.id === row.id)?.line;
       return line ? { title: 'Line details', onClick: () => onOpenLine(line) } : null;
     }
     return null;
-  }, [rowMeta, model, onOpenNode, onOpenLine]);
+  }, [rowMeta, model, onOpenNode, onOpenLine, onOpenMarkup]);
 
   /** Shift+Enter (roadmap 337): add a line in the focused row's context (its
    *  account), or append to the sheet when nothing is focused. Returns the new

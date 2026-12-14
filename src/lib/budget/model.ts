@@ -246,6 +246,19 @@ export function makeBudgetMarkup(partial: Partial<BudgetMarkup> & { sort: number
   };
 }
 
+/** The ONE default for a newly added markup — used by both the Budget sheet's
+ *  Add menu and Library → Markups, which then open the shared markup editor. */
+export function makeDefaultBudgetMarkup(sort: number): BudgetMarkup {
+  return makeBudgetMarkup({
+    name: 'New Markup',
+    kind: 'markup',
+    calc: 'percent',
+    percent: 10,
+    appliesTo: { all: true },
+    sort,
+  });
+}
+
 export function makeBudgetVersion(partial: Partial<BudgetVersion> & { name: string }): BudgetVersion {
   const now = Date.now();
   return {

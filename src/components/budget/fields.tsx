@@ -4,6 +4,16 @@ import { CommitInput } from '../CommitInput';
 import { isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
 import { isImeConfirm } from '../../lib/keys';
 
+/** Shared modal field row: fixed label column + flexible control. */
+export function BudgetField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="flex items-center gap-2 min-w-0">
+      <span className="w-24 shrink-0 text-xs text-[color:var(--ui-text-muted)]">{label}</span>
+      <div className="flex-1 min-w-0">{children}</div>
+    </label>
+  );
+}
+
 /** Modal text input on the kit's tokenized field (never a raw white box). */
 export function BudgetInput({ value, onCommit, readOnly, placeholder, autoFocus, onEscape }: {
   value: string;

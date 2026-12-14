@@ -1,9 +1,9 @@
 import React from 'react';
 import { Plus } from 'lucide-react';
-import type { BudgetFringe, BudgetGroup, BudgetLine, BudgetMarkup, MoneyCents, Project, ReportDesign } from '../../types';
+import type { BudgetFringe, BudgetGroup, BudgetLine, MoneyCents, Project, ReportDesign } from '../../types';
 import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
-import { isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeBudgetMarkup } from '../../lib/budget/model';
+import { isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
 import { formatMoney, formatPercent, isMoneyInputBatchError, parseMoneyInputs } from '../../lib/budget/format';
 import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, parseBudgetJson } from '../../lib/budget/export';
 import { computeCostReport } from '../../lib/budget/costReport';
@@ -25,6 +25,7 @@ import { CostReportGrid } from './CostReportGrid';
 import { CostReportToolbar, type CostPeriodState } from './CostReportToolbar';
 import { clearBudgetCollapse } from './sheetCollapse';
 import { BudgetLineModal } from './BudgetLineModal';
+import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { BudgetNodeModal } from './BudgetNodeModal';
 import { BudgetErrorBanner } from './fields';
 import { ScheduleReviewModal } from './ScheduleReviewModal';
@@ -52,6 +53,7 @@ export function BudgetView({
   const [focusCategoryId, setFocusCategoryId] = React.useState<string | null>(null);
   const [editingLineId, setEditingLineId] = React.useState<string | null>(null);
   const [editingNode, setEditingNode] = React.useState<{ kind: 'category' | 'account'; id: string } | null>(null);
+  const [editingMarkupId, setEditingMarkupId] = React.useState<string | null>(null);
   const [railMenu, setRailMenu] = React.useState<{ x: number; y: number; categoryId?: string } | null>(null);
   const [rowFilter, setRowFilter] = React.useState('');
   const [filterCounts, setFilterCounts] = React.useState({ shown: 0, total: 0 });
@@ -172,6 +174,7 @@ export function BudgetView({
   const editingLine = editingLineId ? linesById.get(editingLineId)?.line : undefined;
   const editingCategory = editingNode?.kind === 'category' ? budget.categories.find(c => c.id === editingNode.id) : undefined;
   const editingAccount = editingNode?.kind === 'account' ? budget.accounts.find(a => a.id === editingNode.id) : undefined;
+  const editingMarkup = editingMarkupId ? (budget.markups || []).find(m => m.id === editingMarkupId) : undefined;
 
   /** Item 357 — the (i) modal's rollup: live budget total + cost-report figures. */
   const editingRollup = React.useMemo(() => {
@@ -415,7 +418,7 @@ export function BudgetView({
   const confirmDeleteMarkup = React.useCallback(async (id: string) => {
     const markup = (budget.markups || []).find(m => m.id === id);
     if (!markup) return;
-    const ok = await dialog.confirm({ title: `Delete ${markup.name}?`, message: 'The markup will be removed from the budget totals.', danger: true, suppressKey: 'lemon_schedule_budget_delete_markup' });
+    const ok = await dialog.confirm({ title: `Delete ${markup.name}?`, message: 'The markup will be removed from the budget totals in every version. Undo is available.', danger: true, suppressKey: 'lemon_schedule_budget_delete_markup' });
     if (ok) {
       dispatch({
         type: 'SET_BUDGET_LIBRARY',
@@ -425,15 +428,9 @@ export function BudgetView({
   }, [budget.markups, dialog, dispatch]);
 
   const addMarkup = React.useCallback(() => {
-    const markup: BudgetMarkup = makeBudgetMarkup({
-      name: 'New Markup',
-      kind: 'markup',
-      calc: 'percent',
-      percent: 10,
-      appliesTo: { all: true },
-      sort: (budget.markups || []).length,
-    });
+    const markup = makeDefaultBudgetMarkup((budget.markups || []).length);
     dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'markups', value: [...(budget.markups || []), markup] } });
+    setEditingMarkupId(markup.id);
   }, [dispatch, budget.markups]);
 
   const commitEdits = React.useCallback((commits: BudgetGridCommit[]) => {
@@ -767,6 +764,7 @@ export function BudgetView({
               onDeleteAccount={confirmDeleteAccount}
               onDeleteLine={confirmDeleteLine}
               onDeleteMarkup={confirmDeleteMarkup}
+              onOpenMarkup={(id) => setEditingMarkupId(id)}
               viewRestore={sheetRestore}
               onViewChange={handleViewChange}
             />
@@ -833,6 +831,23 @@ export function BudgetView({
           }}
           rollup={editingRollup}
           settings={mode === 'cost' ? costSettings : settings}
+        />
+      )}
+
+      {editingMarkup && (
+        <BudgetMarkupModal
+          open
+          markup={editingMarkup}
+          settings={settings}
+          readOnly={readOnly}
+          onClose={() => setEditingMarkupId(null)}
+          onUpdate={(updates) => {
+            dispatch({
+              type: 'SET_BUDGET_LIBRARY',
+              payload: { key: 'markups', value: (budget.markups || []).map(m => m.id === editingMarkup.id ? { ...m, ...updates } : m) },
+            });
+          }}
+          onDelete={() => { void confirmDeleteMarkup(editingMarkup.id); setEditingMarkupId(null); }}
         />
       )}
 

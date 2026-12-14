@@ -3,6 +3,7 @@ import type { FixtureContext, SurfaceRender } from '../types';
 import { meta } from '../surfaces/budget';
 import { BudgetGlobalModal } from '../../../components/budget/BudgetGlobalModal';
 import { BudgetGroupModal } from '../../../components/budget/BudgetGroupModal';
+import { BudgetMarkupModal } from '../../../components/budget/BudgetMarkupModal';
 import { BudgetLineModal } from '../../../components/budget/BudgetLineModal';
 import { BudgetNodeModal } from '../../../components/budget/BudgetNodeModal';
 import { BudgetTrashModal } from '../../../components/budget/BudgetTrashModal';
@@ -11,7 +12,7 @@ import { FormulaBookModal } from '../../../components/budget/FormulaBookModal';
 import { BudgetHelpModal } from '../../../components/budget/BudgetHelpModal';
 import { OvertimePolicyModal } from '../../../components/budget/OvertimePolicyModal';
 import { ScheduleReviewModal } from '../../../components/budget/ScheduleReviewModal';
-import { activeBudgetVersion, makeBlankBudget, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeExpense } from '../../../lib/budget/model';
+import { activeBudgetVersion, makeBlankBudget, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeBudgetMarkup, makeExpense } from '../../../lib/budget/model';
 import { computeBudget } from '../../../lib/budget/calc';
 import { computeScheduleBudgetDiff } from '../../../lib/budget/diff';
 import { buildFormulaBook } from '../../../lib/budget/formulaBook';
@@ -327,6 +328,30 @@ function BudgetGlobalFixture({ ctx }: { ctx: FixtureContext }) {
   );
 }
 
+function BudgetMarkupFixture({ ctx }: { ctx: FixtureContext }) {
+  const demo = useBudgetDemo(ctx);
+  const markup = demo.budget.markups?.[0] ?? makeBudgetMarkup({
+    id: 'studio-markup',
+    name: 'Contingency',
+    kind: 'markup',
+    calc: 'percent',
+    percent: 10,
+    appliesTo: { all: true },
+    sort: 0,
+  });
+  return (
+    <BudgetMarkupModal
+      open
+      markup={markup}
+      settings={demo.model.settings}
+      readOnly={false}
+      onClose={ctx.close}
+      onUpdate={() => {}}
+      onDelete={() => {}}
+    />
+  );
+}
+
 function ExpenseFixture({ ctx }: { ctx: FixtureContext }) {
   const demo = useBudgetDemo(ctx);
   const expense = ctx.project!.expenses?.[0] ?? makeExpense({
@@ -411,6 +436,7 @@ export const render: Record<Id, SurfaceRender> = {
   'budget-node': ctx => <BudgetNodeFixture ctx={ctx} />,
   'budget-group': ctx => <BudgetGroupFixture ctx={ctx} />,
   'budget-global': ctx => <BudgetGlobalFixture ctx={ctx} />,
+  'budget-markup': ctx => <BudgetMarkupFixture ctx={ctx} />,
   expense: ctx => <ExpenseFixture ctx={ctx} />,
   'overtime-policy': ctx => (
     <OvertimePolicyModal
