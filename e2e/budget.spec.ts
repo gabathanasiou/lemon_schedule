@@ -44,9 +44,11 @@ test.describe('Budget', () => {
     // The shared library/settings surface is reachable and shows live values.
     await page.locator(librarySubTab).click();
     await expect(page.getByText('Budget settings')).toBeVisible({ timeout: 5000 });
+    await page.locator('[data-library-section="globals"]').click();
     await expect(page.getByText('SHOOT_DAYS')).toBeVisible();
 
     // Item 354/358 — the budget owns the currency default and the OT policy.
+    await page.locator('[data-library-section="overtime"]').click();
     const crewPolicy = page.locator('[data-overtime-policy="crew"]');
     await expect(crewPolicy).toBeVisible();
     await crewPolicy.click();
@@ -585,6 +587,12 @@ test.describe('Budget', () => {
     });
     await expect(page.getByRole('button', { name: /1 schedule change/ })).toBeVisible();
     await expect(toggle).toHaveText(/2 zero rates to review/);
+    // Capture the state AFTER the schedule change above (that dispatch is one
+    // real undo entry) so the assertion below proves only viewing writes nothing.
+    const beforeViewing = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      return { past: b.pastCount(), totals: b.budgetSummary().totals };
+    });
     await page.getByRole('button', { name: /1 schedule change/ }).click();
     await expect(page.getByRole('heading', { name: 'Updates from the schedule' })).toBeVisible();
     await expect(page.locator('[data-budget-review-pricing-label]')).toHaveText('2 zero rates to review');
@@ -597,8 +605,8 @@ test.describe('Budget', () => {
       const stored = b.getProject().budget.versions[0].lines.find((l: any) => l.source);
       return { past: b.pastCount(), totals: b.budgetSummary().totals, storedQty: stored?.qty };
     });
-    expect(afterViewing.past).toBe(setup.past);
-    expect(afterViewing.totals).toEqual(setup.summary.totals);
+    expect(afterViewing.past).toBe(beforeViewing.past);
+    expect(afterViewing.totals).toEqual(beforeViewing.totals);
     expect(afterViewing.storedQty).toBe(1);
   });
 
