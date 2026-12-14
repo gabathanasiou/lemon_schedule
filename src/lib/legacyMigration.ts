@@ -302,7 +302,7 @@ export function migrateLegacyProject(project: Project): LegacyMigrationResult {
 export function migrateLegacyLocationLinks(project: Project): boolean {
   const isLegacyLocationLink = (block: ReportBlock) =>
     block.type === 'link'
-    && (block.text === '{{locationName}}' || block.url === '{{locationMapLink}}');
+    && block.text === '{{locationName}}' && block.url === '{{locationMapLink}}';
 
   let changed = false;
   const clean = (blocks: ReportBlock[] | undefined): ReportBlock[] | undefined => {

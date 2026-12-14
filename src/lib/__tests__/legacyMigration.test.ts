@@ -199,9 +199,10 @@ describe('migrateLegacyLocationLinks', () => {
 
   it('is idempotent and preserves custom link blocks', () => {
     const custom = { id: 'custom', type: 'link', text: 'Open', url: 'https://example.com' };
-    const p: any = { reportDesigns: [design([legacyLink, custom])] };
+    const links = [custom, { ...custom, id: 'map', url: legacyLink.url }, { ...custom, id: 'place', text: legacyLink.text }];
+    const p: any = { reportDesigns: [design([legacyLink, ...links])] };
     expect(migrateLegacyLocationLinks(p)).toBe(true);
-    expect(p.reportDesigns[0].blocks).toEqual([custom]);
+    expect(p.reportDesigns[0].blocks).toEqual(links);
     expect(migrateLegacyLocationLinks(p)).toBe(false);
   });
 });
