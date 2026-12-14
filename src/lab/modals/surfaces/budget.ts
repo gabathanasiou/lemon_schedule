@@ -38,7 +38,7 @@ export const meta = [
     id: 'expense',
     title: 'Expense',
     group: 'Budget',
-    note: 'Add/edit an expense: spend, budget allocation, notes + receipt.',
+    note: 'Add/edit an expense: Spend, Allocation (account/line), Receipt & Notes tabs with persistent amount/allocation summary.',
     kind: 'modal',
     sources: ['src/components/budget/ExpenseModal.tsx'],
   },
