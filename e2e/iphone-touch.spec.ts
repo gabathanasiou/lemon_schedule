@@ -440,6 +440,9 @@ test('landscape: the full chrome returns and a calendar day modal opens', async 
   const days = await seedDayDates(page);
   const dayCell = page.locator(`[data-date-key="${days[0]}"]`);
   await expect(dayCell).toBeVisible();
-  await dayCell.locator('[data-day-header]').first().tap();
+  const header = dayCell.locator('[data-day-header]').first();
+  await header.tap();
+  await expect(header).toHaveAttribute('data-day-header-selected', 'true');
+  await page.keyboard.press('Enter');
   await expect(page.getByText('Day Events —', { exact: false })).toBeVisible();
 });

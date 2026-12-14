@@ -35,6 +35,8 @@ interface DayEventsModalProps {
   /** Rule to open in the rule editor on mount (rule-card double-click) —
    *  opens on the Rules tab with the editor ready. */
   initialRule?: ProjectRule | null;
+  /** Initial section to show (e.g. the day-header violation flag opens Conflicts). */
+  initialTab?: 'events' | 'conflicts' | 'rules';
   onClose: () => void;
   /** Footer shortcut to Production → Days for this date (production days only). */
   onOpenDayManager?: (dateKey: string) => void;
@@ -59,7 +61,7 @@ function formatDateLabel(dateKey: string): string {
  *  "+ Add Event" opens the shared adder pre-targeted to this day. The
  *  day-status picker dispatches immediately too — the footer is just Done.
  *  Read-only Conflicts + date-scoped Rules (per-type cards) complete it. */
-export const DayEventsModal: React.FC<DayEventsModalProps> = ({ dateKey, violations, rules = [], initialStatus, initialRule, onClose, onOpenDayManager }) => {
+export const DayEventsModal: React.FC<DayEventsModalProps> = ({ dateKey, violations, rules = [], initialStatus, initialRule, initialTab, onClose, onOpenDayManager }) => {
   const { state, dispatch, locked } = useProject();
   const project = state.present;
   const portalTarget = usePortalTarget();
@@ -134,7 +136,7 @@ export const DayEventsModal: React.FC<DayEventsModalProps> = ({ dateKey, violati
   };
 
   // Tabbed layout (per-open, not persisted): one section at a time.
-  const [activeTab, setActiveTab] = useState<'events' | 'conflicts' | 'rules'>(initialRule ? 'rules' : 'events');
+  const [activeTab, setActiveTab] = useState<'events' | 'conflicts' | 'rules'>(initialTab ?? (initialRule ? 'rules' : 'events'));
 
   // Rule editor state: null closed, { rule: undefined } = add, { rule } = edit.
   const [ruleEditor, setRuleEditor] = useState<{ rule?: ProjectRule | null } | null>(initialRule ? { rule: initialRule } : null);

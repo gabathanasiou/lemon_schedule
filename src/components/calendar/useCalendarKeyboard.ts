@@ -3,10 +3,12 @@ import { ScheduleRow, ScheduleVersion, SceneColorPalette } from '../../types';
 import { getNoteBannerColors } from '../../lib/ribbonUtils';
 import { IS_COARSE } from '../../lib/device';
 import { announce } from '../../lib/a11yAnnounce';
+import { isNavigationBlockedTarget, isShortcutBlockedTarget, isTabBlockedTarget } from '../../lib/keyboardGuards';
 import { isImeConfirm } from '../../lib/keys';
 import type { PresenceHeldItem } from '../../lib/supabase/presence';
 import {
   dayHeaderSelectionId,
+  findCalendarLocationBySection,
   findVerticalCalendarTarget,
   horizontalHeaderTarget,
   horizontalSelectionTarget,
@@ -14,6 +16,7 @@ import {
   resolveCalendarSelectionRegion,
   scheduledRowIdsInVisualOrder,
   productionCalendarLocations,
+  parseDayHeaderSelectionId,
   stepVerticalSelection,
   type CalendarNavWeek,
   type CalendarPaneMemory,
@@ -27,16 +30,6 @@ function paneScrollContainer(doc: Document, pane: 'scheduled' | 'boneyard'): HTM
     : doc.querySelector<HTMLElement>('[data-boneyard-scroll]');
 }
 
-/** Controls/dialogs that own their own Tab order — never intercept Tab there. */
-function isTabBlockedTarget(el: EventTarget | null): boolean {
-  const target = el as HTMLElement | null;
-  if (!target || typeof target.closest !== 'function') return false;
-  return !!target.closest(
-    'input, textarea, select, button, a[href], dialog, [contenteditable=""], [contenteditable="true"], ' +
-    '[role="button"], [role="menuitem"], [role="menu"], [role="dialog"], [role="combobox"], [role="listbox"], ' +
-    '[role="textbox"], .ui-modal, [data-ui-fixed]',
-  );
-}
 export interface ColorPickerState {
   rowId: string;
   bg: string;
@@ -76,6 +69,10 @@ interface UseCalendarKeyboardConfig {
   calendarWeeks: CalendarNavWeek[];
   /** Per-pane remembered selection/anchor/scroll (shared with CalendarTab moves). */
   paneMemoryRef: React.MutableRefObject<CalendarPaneMemory>;
+  /** Enter with a Calendar day header selected opens its day modal. */
+  onOpenDayHeader?: (dateKey: string) => void;
+  /** Hide the boneyard from keyboard pane switching while collapsed. */
+  boneyardCollapsed?: boolean;
 }
 
 export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
@@ -84,7 +81,7 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
     selectedRowIdsRef, lastClickedIdRef, boneyardFlatRef, scrollToRow,
     activeVersion, dispatch, cutSelected, pasteClipboard, selectNextAfterRemove,
     setColorPicker, palette, onOpenScene, onOpenSceneInPopout,
-    enabled = true, heldBy, moveSelectedByArrow, calendarWeeks, paneMemoryRef,
+    enabled = true, heldBy, moveSelectedByArrow, calendarWeeks, paneMemoryRef, onOpenDayHeader, boneyardCollapsed = false,
   } = config;
   const currentDocument = currentWindow.document;
 
@@ -140,6 +137,7 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
 
   /** Restore a pane's remembered selection/scroll or its fallback place. */
   const switchToPane = (targetPane: 'scheduled' | 'boneyard', currentSelected: string[], currentRegion: CalendarSelectionRegion): boolean => {
+    if (targetPane === 'boneyard' && boneyardCollapsed) return false;
     const boneyardIds = boneyardFlatRef.current;
     const restored = restoreCalendarPanePlace(paneMemoryRef.current[targetPane], targetPane, calendarWeeks, boneyardIds);
     if (!restored) return false;
@@ -151,6 +149,17 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
     setLastClickedId(restored.anchorId);
     scrollToRow(restored.anchorId);
     return true;
+  };
+
+  /** Fresh no-selection entry: first visible navigable calendar item (strip,
+   *  then day header), or the visible boneyard only if no calendar items. */
+  const selectFirstNavigableFallback = (): string | null => {
+    const firstRow = scheduledRowIdsInVisualOrder(calendarWeeks)[0];
+    if (firstRow) return firstRow;
+    const firstProd = productionCalendarLocations(calendarWeeks)[0];
+    if (firstProd?.cell.sectionIndex != null) return dayHeaderSelectionId(firstProd.cell.sectionIndex);
+    if (!boneyardCollapsed && boneyardFlatRef.current.length > 0) return boneyardFlatRef.current[0];
+    return null;
   };
 
   // Selection navigation: Escape clears, Cmd+A selects the boneyard, plain
@@ -166,9 +175,11 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
     };
     const handler = (e: KeyboardEvent) => {
       if (e.altKey) return;
+      if (isNavigationBlockedTarget(e.target)) return;
       if (e.key === 'Escape') { setSelectedRowIds(new Set()); return; }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'a' || e.key === 'A')) {
         if (isInEditable(e.target)) return;
+        if (boneyardCollapsed) return;
         const ids = boneyardFlatRef.current;
         if (ids.length > 0) {
           e.preventDefault();
@@ -182,7 +193,15 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
         if (e.shiftKey) return;
         if (isInEditable(e.target)) return;
         const selected = Array.from(selectedRowIdsRef.current);
-        if (selected.length === 0) return;
+        if (selected.length === 0) {
+          const fallback = selectFirstNavigableFallback();
+          if (!fallback) return;
+          e.preventDefault();
+          setSelectedRowIds(new Set([fallback]));
+          setLastClickedId(fallback);
+          scrollToRow(fallback);
+          return;
+        }
         const boneyardIds = boneyardFlatRef.current;
         const region = resolveCalendarSelectionRegion(calendarWeeks, boneyardIds, selected, lastClickedIdRef.current);
         if (!region) return;
@@ -197,7 +216,8 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
             setLastClickedId(id);
             scrollToRow(id);
           } else if (dir === -1) {
-            switchToPane('boneyard', selected, region);
+            const moved = switchToPane('boneyard', selected, region);
+            if (!moved && boneyardCollapsed) announce('Boneyard is collapsed.', currentDocument);
           }
           return;
         }
@@ -221,7 +241,8 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
           setLastClickedId(target.rowId);
           scrollToRow(target.rowId);
         } else if (dir === -1) {
-          switchToPane('boneyard', selected, region);
+          const moved = switchToPane('boneyard', selected, region);
+          if (!moved && boneyardCollapsed) announce('Boneyard is collapsed.', currentDocument);
         }
         return;
       }
@@ -229,9 +250,16 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
       if (isInEditable(e.target)) return;
       const selected = Array.from(selectedRowIdsRef.current);
       const boneyardIds = boneyardFlatRef.current;
-      const region = selected.length > 0
-        ? resolveCalendarSelectionRegion(calendarWeeks, boneyardIds, selected, lastClickedIdRef.current)
-        : (boneyardIds.length > 0 ? { region: 'boneyard' as const, rowIds: [...boneyardIds] } : null);
+      if (selected.length === 0) {
+        const fallback = selectFirstNavigableFallback();
+        if (!fallback) return;
+        e.preventDefault();
+        setSelectedRowIds(new Set([fallback]));
+        setLastClickedId(fallback);
+        scrollToRow(fallback);
+        return;
+      }
+      const region = resolveCalendarSelectionRegion(calendarWeeks, boneyardIds, selected, lastClickedIdRef.current);
       if (!region) return;
       const dir: -1 | 1 = e.key === 'ArrowDown' ? 1 : -1;
 
@@ -303,22 +331,28 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
         return;
       }
 
-      // Plain Down from the last ribbon crosses to the visually adjacent day
-      // cell below (same weekday column, skipping empty/filler cells), or the
-      // boneyard when there is no navigable day cell below.
-      const targetCell = findVerticalCalendarTarget(calendarWeeks, region.location, 1, 'rows');
-      if (targetCell && targetCell.cell.rowIds.length > 0) {
-        const first = targetCell.cell.rowIds[0];
-        setSelectedRowIds(new Set([first]));
-        setLastClickedId(first);
-        scrollToRow(first);
+      // Plain Down from the last ribbon goes to the day HEADER of the visually
+      // adjacent production day cell below (same weekday column; headers are
+      // the first item of each cell). No day cell below → boneyard/announce.
+      const targetCell = findVerticalCalendarTarget(calendarWeeks, region.location, 1, 'production');
+      if (targetCell && targetCell.cell.sectionIndex != null) {
+        const id = dayHeaderSelectionId(targetCell.cell.sectionIndex);
+        setSelectedRowIds(new Set([id]));
+        setLastClickedId(id);
+        scrollToRow(id);
         return;
       }
-      switchToPane('boneyard', selected, region);
+      const movedToBoneyard = switchToPane('boneyard', selected, region);
+      announce(
+        movedToBoneyard
+          ? 'No day cell below — selection moved to Boneyard.'
+          : (boneyardCollapsed ? 'No day cell below — Boneyard is collapsed.' : 'No day cell below.'),
+        currentDocument,
+      );
     };
     currentWindow.addEventListener('keydown', handler);
     return () => currentWindow.removeEventListener('keydown', handler);
-  }, [currentWindow, currentDocument, scrollToRow, setSelectedRowIds, setLastClickedId, enabled, calendarWeeks]);
+  }, [currentWindow, currentDocument, scrollToRow, setSelectedRowIds, setLastClickedId, enabled, calendarWeeks, boneyardCollapsed]);
 
   // Tab switches selection between the calendar day cells/day header and the
   // boneyard sidebar (strips mode only, with a selection and outside controls),
@@ -334,14 +368,14 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
       const region = resolveCalendarSelectionRegion(calendarWeeks, boneyardIds, selected, lastClickedIdRef.current);
       if (!region) return;
       const targetPane = region.region === 'scheduled' ? 'boneyard' : 'scheduled';
-      if (targetPane === 'boneyard' && boneyardIds.length === 0) return;
+      if (targetPane === 'boneyard' && (boneyardCollapsed || boneyardIds.length === 0)) return;
       if (targetPane === 'scheduled' && scheduledRowIdsInVisualOrder(calendarWeeks).length === 0 && productionCalendarLocations(calendarWeeks).length === 0) return;
       e.preventDefault();
       switchToPane(targetPane, selected, region);
     };
     currentWindow.addEventListener('keydown', handler);
     return () => currentWindow.removeEventListener('keydown', handler);
-  }, [currentWindow, currentDocument, scrollToRow, setSelectedRowIds, setLastClickedId, enabled, calendarWeeks]);
+  }, [currentWindow, currentDocument, scrollToRow, setSelectedRowIds, setLastClickedId, enabled, calendarWeeks, boneyardCollapsed]);
 
   // Clipboard + delete + open: Cmd+X/V, Backspace/Delete, Enter, Alt+Arrow moves
   useEffect(() => {
@@ -352,8 +386,9 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
       return (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) && !(t as HTMLInputElement).readOnly;
     };
     const handler = (e: KeyboardEvent) => {
+      const blocked = isShortcutBlockedTarget(e.target);
       if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        if (isInEditable(e.target)) return;
+        if (blocked) return;
         if (selectedRowIdsRef.current.size === 0) return;
         e.preventDefault();
         e.stopPropagation();
@@ -361,13 +396,16 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
         return;
       }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'x' || e.key === 'X')) {
-        if (isInEditable(e.target)) return;
+        if (blocked) return;
         e.preventDefault();
+        // A selected day header has no clipboard representation — skip silently
+        // so Cmd+X never creates a phantom undo entry.
+        if ([...selectedRowIdsRef.current].some(id => parseDayHeaderSelectionId(id) != null)) return;
         cutSelected();
         return;
       }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'v' || e.key === 'V')) {
-        if (isInEditable(e.target)) return;
+        if (blocked) return;
         e.preventDefault();
         if (selectedRowIdsRef.current.size === 1) {
           pasteClipboard([...selectedRowIdsRef.current][0] as string);
@@ -375,7 +413,7 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
         return;
       }
       if ((e.key === 'Backspace' || e.key === 'Delete') && selectedRowIdsRef.current.size > 0) {
-        if (isInEditable(e.target)) return;
+        if (blocked) return;
         if (!activeVersion) return;
         e.preventDefault();
         const ids = Array.from(selectedRowIdsRef.current).filter((id): id is string => {
@@ -419,8 +457,15 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
         return;
       }
       if (e.key === 'Enter' && !isImeConfirm(e) && selectedRowIdsRef.current.size === 1) {
-        if (isInEditable(e.target)) return;
+        if (blocked) return;
         const selectedId = [...selectedRowIdsRef.current][0] as string;
+        const headerSection = parseDayHeaderSelectionId(selectedId);
+        if (headerSection != null) {
+          e.preventDefault();
+          const loc = findCalendarLocationBySection(calendarWeeks, headerSection);
+          if (loc) onOpenDayHeader?.(loc.cell.dateKey);
+          return;
+        }
         const selectedRow = activeVersion?.rows.find(r => r.id === selectedId);
         if (selectedRow?.type === 'SCENE' && selectedRow.sceneId) {
           e.preventDefault();
@@ -438,5 +483,5 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
     };
     currentWindow.addEventListener('keydown', handler);
     return () => currentWindow.removeEventListener('keydown', handler);
-  }, [currentWindow, activeVersion, dispatch, cutSelected, pasteClipboard, selectNextAfterRemove, setColorPicker, onOpenScene, onOpenSceneInPopout, enabled, heldBy, moveSelectedByArrow]);
+  }, [currentWindow, activeVersion, dispatch, cutSelected, pasteClipboard, selectNextAfterRemove, setColorPicker, onOpenScene, onOpenSceneInPopout, enabled, heldBy, moveSelectedByArrow, calendarWeeks, onOpenDayHeader]);
 }

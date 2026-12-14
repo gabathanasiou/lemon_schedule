@@ -183,7 +183,7 @@ export const CalendarTab: React.FC<{
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [prodDatesOpen, setProdDatesOpen] = useState(false);
-  const [travelHoldModal, setTravelHoldModal] = useState<{ dateKey: string; status?: string; rule?: ProjectRule } | null>(null);
+  const [travelHoldModal, setTravelHoldModal] = useState<{ dateKey: string; status?: string; rule?: ProjectRule; tab?: 'events' | 'conflicts' | 'rules' } | null>(null);
   const [adderDate, setAdderDate] = useState<string | null>(null);
   const [eventModal, setEventModal] = useState<{ dateKey: string; statusKey: string; category: string; elementKey: string } | null>(null);
   const [selectedEventKeys, setSelectedEventKeys] = useState<Set<string>>(new Set());
@@ -470,6 +470,14 @@ export const CalendarTab: React.FC<{
     el?.scrollIntoView({ block: 'nearest' });
   }, [sectionDateMap]);
 
+  const openDayHeader = useCallback((dateKey: string) => {
+    setTravelHoldModal({ dateKey });
+  }, []);
+
+  const openDayViolations = useCallback((dateKey: string) => {
+    setTravelHoldModal({ dateKey, tab: 'conflicts' });
+  }, []);
+
   const {
     contextMenu,
     setContextMenu,
@@ -526,6 +534,15 @@ export const CalendarTab: React.FC<{
     return m;
   }, [sectionDateMap]);
 
+  const handleSelectDayHeader = useCallback((dateKey: string) => {
+    const sectionIndex = dateSectionMap.get(dateKey);
+    if (sectionIndex == null) return;
+    const id = dayHeaderSelectionId(sectionIndex);
+    setSelectedRowIds(new Set([id]));
+    setLastClickedId(id);
+  }, [dateSectionMap]);
+
+
   const sectionRowIds = useMemo(() => new Set(sections.flatMap(s => s.rows.map(r => r.id))), [sections]);
 
   const boneyardRows = useMemo(() => {
@@ -540,6 +557,20 @@ export const CalendarTab: React.FC<{
   }, [(activeVersion?.rows || []), activeDragIds, showBreaks, sectionRowIds]);
 
   boneyardFlatRef.current = boneyardRows.map(r => r.id);
+
+  // A collapsed boneyard is not a keyboard target: drop any selected hidden
+  // boneyard rows so Delete/Backspace/cut can never mutate them behind the
+  // hidden pane. Memory stays for restore once expanded.
+  useEffect(() => {
+    if (!boneyardCollapsed) return;
+    const ids = boneyardFlatRef.current;
+    if (ids.length === 0) return;
+    setSelectedRowIds(prev => {
+      if (![...prev].some(id => ids.includes(id))) return prev;
+      const next = new Set([...prev].filter(id => !ids.includes(id)));
+      return next;
+    });
+  }, [boneyardCollapsed]);
 
   const sortBoneyard = useCallback((criterion: string, direction: 'asc' | 'desc') => {
     if (!activeVersion) return;
@@ -761,7 +792,7 @@ export const CalendarTab: React.FC<{
   const dayGhost = (dayIdx: number) => (
     <div className="bg-zinc-900 text-white rounded px-3 py-2 shadow-xl opacity-90">
       <div className="text-[11px] font-bold uppercase tracking-wider">DAY {chronoDayMap.get(dayIdx) ?? 0}</div>
-      <div className="text-[9px] text-[color:var(--ui-text-muted)]">{sections[dayIdx]?.rows.length ?? 0} strips</div>
+      <div className="text-[9px] text-zinc-300">{sections[dayIdx]?.rows.length ?? 0} strips</div>
     </div>
   );
   const cardGhost = (ghostRows: ScheduleRow[]) => (
@@ -769,7 +800,7 @@ export const CalendarTab: React.FC<{
       {ghostRows.slice(0, 3).map(r => (
         <SceneCardContent key={r.id} row={r} scene={project.scenes.find(s => s.id === r.sceneId)} displayField={displayField} />
       ))}
-      {ghostRows.length > 3 && <div className="text-[9px] text-center text-[color:var(--ui-text-muted)]">+{ghostRows.length - 3} more</div>}
+      {ghostRows.length > 3 && <div className="text-[9px] text-center text-zinc-300">+{ghostRows.length - 3} more</div>}
     </div>
   );
   const resolveHeldRows = (itemIds: string[]): ScheduleRow[] =>
@@ -1099,6 +1130,8 @@ export const CalendarTab: React.FC<{
     moveSelectedByArrow,
     calendarWeeks: calendarNavWeeks,
     paneMemoryRef: calendarPaneMemoryRef,
+    onOpenDayHeader: openDayHeader,
+    boneyardCollapsed,
   });
 
   /* ---- Events mode (roadmap 45) ---- */
@@ -1501,6 +1534,7 @@ export const CalendarTab: React.FC<{
                                       }
                                     }}
                                     onOpenEvents={(dk) => setTravelHoldModal({ dateKey: dk })}
+                                    onOpenViolations={openDayViolations}
                                     onAddEvent={(dk) => setAdderDate(dk)}
                                     onContextMenu={(e, dateKey) => {
                                       setContextMenuDate(dateKey);
@@ -1548,6 +1582,8 @@ export const CalendarTab: React.FC<{
                           dayTypeVisual={getDayTypeVisual(project, nonShootDateMap.get(day.dateKey))}
                           travelHoldEntry={nonShootEntryByDate.get(day.dateKey)}
                           onEditTravelHold={(dk) => setTravelHoldModal({ dateKey: dk })}
+                          onSelectDayHeader={handleSelectDayHeader}
+                          onOpenViolations={openDayViolations}
                           sectionIndex={dateSectionIdx ?? undefined}
                           sectionLabel={sectionLabel}
                           onContextMenu={(e, dateKey) => {
@@ -1609,7 +1645,7 @@ export const CalendarTab: React.FC<{
                   return idx != null ? `DAY ${chronoDayMap.get(idx) ?? 0}` : '';
                 })()}
               </div>
-              <div className="text-[9px] text-[color:var(--ui-text-muted)]">{countMovableEvents(eventsByDate.get(activeEventMeta.dateKey) || [])} events</div>
+              <div className="text-[9px] text-zinc-300">{countMovableEvents(eventsByDate.get(activeEventMeta.dateKey) || [])} events</div>
             </div>
           ) : (
             (() => {
@@ -1775,6 +1811,7 @@ export const CalendarTab: React.FC<{
           rules={rulesRelevantToDay(projectRules, travelHoldModal.dateKey)}
           initialStatus={travelHoldModal.status}
           initialRule={travelHoldModal.rule}
+          initialTab={travelHoldModal.tab}
           onClose={() => setTravelHoldModal(null)}
           onOpenDayManager={onOpenDayManager && dateSectionMap.has(travelHoldModal.dateKey) ? () => onOpenDayManager(dateSectionMap.get(travelHoldModal.dateKey)!) : undefined}
         />

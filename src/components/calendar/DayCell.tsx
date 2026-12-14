@@ -26,6 +26,10 @@ export const DayCell: React.FC<{
   dayTypeVisual?: DayTypeVisual | null;
   travelHoldEntry?: NonShootDate;
   onEditTravelHold?: (dateKey: string) => void;
+  /** Single click/tap on a production day header selects it (like a strip). */
+  onSelectDayHeader?: (dateKey: string) => void;
+  /** Clicking the header's violation flag opens the day modal on Conflicts. */
+  onOpenViolations?: (dateKey: string) => void;
   sectionIndex?: number;
   sectionLabel?: string;
   selectedIds?: Set<string>;
@@ -48,7 +52,7 @@ export const DayCell: React.FC<{
   /** Live peer-held items (roadmap 235): item id → holder; the day header's
    *  claim marker (`dayDragItemId`) locks a whole-day drag. */
   heldBy?: Map<string, PresenceHeldItem>;
-}> = ({ dateKey, date, isToday, rows, scenes, displayField, violations, sceneViolationMap, onContextMenu, nonShootStatus, dayTypeVisual, travelHoldEntry, onEditTravelHold, sectionIndex, sectionLabel, selectedIds, isHeaderSelected, activeDragIds, onRowClick, insertBeforeId, activeDragRow, activeDragRows = [], activeRowId, onRowDoubleClick, onRowContextMenu, onBodyContextMenu, bodyTargetRowId, palette, activeDragDay, dropState, flashColor, heldBy }) => {
+}> = ({ dateKey, date, isToday, rows, scenes, displayField, violations, sceneViolationMap, onContextMenu, nonShootStatus, dayTypeVisual, travelHoldEntry, onEditTravelHold, onSelectDayHeader, onOpenViolations, sectionIndex, sectionLabel, selectedIds, isHeaderSelected, activeDragIds, onRowClick, insertBeforeId, activeDragRow, activeDragRows = [], activeRowId, onRowDoubleClick, onRowContextMenu, onBodyContextMenu, bodyTargetRowId, palette, activeDragDay, dropState, flashColor, heldBy }) => {
   const { locked, state } = useProject();
   const project = state.present;
   const { setNodeRef, isOver } = useDroppable({
@@ -71,6 +75,8 @@ export const DayCell: React.FC<{
   });
 
   const bodyRef = React.useRef<HTMLDivElement>(null);
+  const headerPointerStartRef = React.useRef<{ x: number; y: number } | null>(null);
+  const headerJustDraggedRef = React.useRef(false);
   const [scrollMask, setScrollMask] = React.useState('none');
   const checkScroll = React.useCallback(() => {
     const el = bodyRef.current;
@@ -141,8 +147,27 @@ export const DayCell: React.FC<{
           ref={setDragRef}
           {...dragListeners}
           data-no-longpress
-          onDoubleClick={(e) => { e.stopPropagation(); }}
-          onClick={(e) => { e.stopPropagation(); onEditTravelHold?.(dateKey); }}
+          onPointerDownCapture={(e) => {
+            headerPointerStartRef.current = { x: e.clientX, y: e.clientY };
+            headerJustDraggedRef.current = false;
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            if (headerJustDraggedRef.current) return;
+            onEditTravelHold?.(dateKey);
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            const start = headerPointerStartRef.current;
+            headerPointerStartRef.current = null;
+            const hasClickCoords = e.clientX !== 0 || e.clientY !== 0;
+            const moved = !!start && hasClickCoords && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5;
+            if (moved || isDragging) {
+              headerJustDraggedRef.current = true;
+              return;
+            }
+            onSelectDayHeader?.(dateKey);
+          }}
           onContextMenu={(e) => { e.preventDefault(); onContextMenu?.(e, dateKey); }}
           style={{
             cursor: sectionLabel ? (dayHeld ? 'not-allowed' : 'grab') : 'default',
@@ -170,9 +195,17 @@ export const DayCell: React.FC<{
           </div>
         <span className="w-5 shrink-0 flex justify-end items-center">
           {violations.length > 0 && (
-            <ViolationTooltip violations={violations}>
-              <Flag className="w-2.5 h-2.5 fill-red-400 shrink-0 text-red-400" />
-            </ViolationTooltip>
+            <span
+              data-day-violations-trigger=""
+              className="inline-flex items-center"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => { e.stopPropagation(); e.preventDefault(); onOpenViolations?.(dateKey); }}
+              onDoubleClick={(e) => { e.stopPropagation(); }}
+            >
+              <ViolationTooltip violations={violations}>
+                <Flag className="w-2.5 h-2.5 fill-red-400 shrink-0 text-red-400" />
+              </ViolationTooltip>
+            </span>
           )}
         </span>
         </div>

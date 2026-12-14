@@ -53,9 +53,10 @@ async function openDayModal(page: Page) {
   const dayCell = page.locator(`[data-date-key="${days[0]}"]`);
   await expect(dayCell).toBeVisible();
   const header = dayCell.locator('[data-day-header]').first();
-  // The day header opens the Day Events modal on a single tap/click (the
-  // dblclick path is explicitly neutralized in DayCell).
+  // Single click selects the day header; Enter opens the Day Events modal.
   await header.click();
+  await expect(header).toHaveAttribute('data-day-header-selected', 'true');
+  await page.keyboard.press('Enter');
   await expect(page.getByText('Day Events —', { exact: false })).toBeVisible();
   return page.locator('[data-modal-stack]').last();
 }

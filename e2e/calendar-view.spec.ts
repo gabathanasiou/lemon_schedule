@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, reloadProject, waitForOverlaySettle, clickMenuText } from './helpers';
+import { openSeededProject, reloadProject, waitForOverlaySettle, clickMenuText, seedLeadCast } from './helpers';
 
 /** WebKit quirk: clicking a fixed kit-menu item over a deep-scrolled calendar
  *  grid can miss (Playwright's hit-test finds the grid underneath even though
@@ -225,20 +225,17 @@ test('calendar keyboard: Up/Down are day-scoped with header + edge crossing, Lef
   await page.keyboard.press(back);
   await expect.poll(selectedIds).toEqual([sourceDay.rowIds[0]]);
 
-  // Plain Down from the last ribbon crosses to a different day cell (or the boneyard).
+  // Plain Down from the last ribbon selects the day header of the below day cell
+  // (or the boneyard when no day cell exists below).
   const lastRow = sourceDay.rowIds[sourceDay.rowIds.length - 1];
   await sourceCard(lastRow).click();
   await expect.poll(selectedIds).toEqual([lastRow]);
   await page.keyboard.press('ArrowDown');
-  await expect.poll(async () => {
-    const s = await selectedIds();
-    return s.length === 1 && s[0] !== lastRow;
-  }).toBe(true);
-  const afterCross = await page.evaluate((id) => {
-    const el = document.querySelector(`[data-row-id="${id}"]`);
-    return { inCalendar: !!el?.closest('[data-cal-grid]'), dateKey: el?.closest('[data-date-key]')?.getAttribute('data-date-key') || '' };
-  }, (await selectedIds())[0]);
-  if (afterCross.inCalendar) expect(afterCross.dateKey).not.toBe(sourceDay.dateKey);
+  await expect.poll(async () => page.evaluate((sourceDate) => {
+    const headerDate = document.querySelector('[data-day-header-selected="true"]')?.closest('[data-date-key]')?.getAttribute('data-date-key') || null;
+    const rows = Array.from(document.querySelectorAll('[data-row-id]')).filter(el => el.classList.contains('z-10')).length;
+    return headerDate ? headerDate !== sourceDate : rows > 0;
+  }, sourceDay.dateKey)).toBe(true);
 
   // Tab restores each pane's remembered ribbon (calendar <-> boneyard).
   await sourceCard(sourceDay.rowIds[0]).click();
@@ -312,6 +309,159 @@ test('calendar day header: Up from a selected header jumps to the visually neare
     )).toBe(noAbove.dateKey);
     await expect.poll(liveText).toContain('No ribbon above');
   }
+});
+
+test('calendar keyboard: Down from the last ribbon of a day selects the below neighbour day header', async ({ page }) => {
+  await openSeededProject(page);
+  await page.getByRole('button', { name: 'Calendar' }).click();
+  await page.locator('[data-cal-grid]').waitFor({ timeout: 15000 });
+
+  const cells = await page.evaluate(() => Array.from(document.querySelectorAll('[data-cal-grid] [data-date-key]')).map(el => {
+    const header = el.querySelector('[data-day-header]');
+    const r = el.getBoundingClientRect();
+    return {
+      dateKey: el.getAttribute('data-date-key') || '',
+      isProductionHeader: !!header && header.hasAttribute('data-section-index'),
+      rowIds: Array.from(el.querySelectorAll('[data-row-id]')).map(x => x.getAttribute('data-row-id') || ''),
+      cx: r.x + r.width / 2,
+      cy: r.y + r.height / 2,
+      top: r.y,
+    };
+  }));
+  const pairs: { src: typeof cells[number]; below: typeof cells[number]; dy: number }[] = [];
+  for (const src of cells) {
+    if (src.rowIds.length === 0 || !src.isProductionHeader) continue;
+    for (const below of cells) {
+      if (!below.isProductionHeader || below.dateKey === src.dateKey) continue;
+      if (Math.abs(below.cx - src.cx) > 3) continue;
+      if (below.cy <= src.cy + 5) continue;
+      pairs.push({ src, below, dy: below.top - src.top });
+    }
+  }
+  pairs.sort((a, b) => a.dy - b.dy);
+  expect(pairs.length).toBeGreaterThan(0);
+  const pair = pairs[0];
+  const lastRow = pair.src.rowIds[pair.src.rowIds.length - 1];
+  await page.locator(`[data-cal-grid] [data-date-key="${pair.src.dateKey}"] [data-row-id="${lastRow}"]`).first().click();
+  await page.keyboard.press('ArrowDown');
+  const selectedHeaderDate = () => page.evaluate(() =>
+    document.querySelector('[data-day-header-selected="true"]')?.closest('[data-date-key]')?.getAttribute('data-date-key') || null,
+  );
+  await expect.poll(selectedHeaderDate).toBe(pair.below.dateKey);
+  expect(await page.evaluate(() =>
+    Array.from(document.querySelectorAll('[data-row-id]')).filter(el => el.classList.contains('z-10')).length,
+  )).toBe(0);
+
+  // Down from that header still enters the first strip of the day when it has ribbons.
+  if (pair.below.rowIds.length > 0) {
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => page.evaluate(() =>
+      Array.from(document.querySelectorAll('[data-row-id]')).filter(el => el.classList.contains('z-10')).map(el => el.getAttribute('data-row-id') || ''),
+    )).toEqual([pair.below.rowIds[0]]);
+  }
+});
+
+test('calendar day header: click/tap selects with palette colors (no modal), Enter opens, double-click opens', async ({ page }) => {
+  await openSeededProject(page);
+  await page.getByRole('button', { name: 'Calendar' }).click();
+  await page.locator('[data-cal-grid]').waitFor({ timeout: 15000 });
+  const source = await page.evaluate(() => {
+    const entry = Array.from(document.querySelectorAll('[data-cal-grid] [data-date-key]')).find(el => {
+      const h = el.querySelector('[data-day-header]');
+      return !!h && h.hasAttribute('data-section-index') && !!el.querySelector('[data-row-id]');
+    })!;
+    return { dateKey: entry.getAttribute('data-date-key') || '' };
+  });
+  const cell = page.locator(`[data-cal-grid] [data-date-key="${source.dateKey}"]`);
+  const header = cell.locator('[data-day-header]').first();
+  await expect(header).toBeVisible();
+
+  await header.click();
+  await expect.poll(() => page.evaluate(() =>
+    document.querySelector('[data-day-header-selected="true"]')?.closest('[data-date-key]')?.getAttribute('data-date-key') || null,
+  )).toBe(source.dateKey);
+  await expect(page.getByText('Day Events —', { exact: false })).toHaveCount(0);
+  const selectedStyle = await page.evaluate(() => {
+    const headerEl = document.querySelector('[data-day-header-selected="true"]') as HTMLElement | null;
+    const palette = (window as any).__lemonSchedule.getProject().colorPalette || {};
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = palette.selectedStripBg || '#b20000';
+    document.body.appendChild(probe);
+    const expected = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return { bg: headerEl ? getComputedStyle(headerEl).backgroundColor : '', expected };
+  });
+  expect(selectedStyle.bg).toBe(selectedStyle.expected);
+  // Cut on a day header is a no-op — never a phantom undo entry.
+  const pastBeforeCut = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+  await page.keyboard.press('Control+x');
+  expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBeforeCut);
+  await expect.poll(() => page.evaluate(() =>
+    document.querySelector('[data-day-header-selected="true"]')?.closest('[data-date-key]')?.getAttribute('data-date-key') || null,
+  )).toBe(source.dateKey);
+
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Day Events —', { exact: false })).toBeVisible();
+  const modal = page.locator('[role="dialog"]').last();
+  await expect(modal.getByRole('button', { name: 'Add Event' })).toBeVisible();
+  const orderBeforeAlt = await page.evaluate(() => {
+    const p = (window as any).__lemonSchedule.getProject();
+    const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+    return v.rows.filter((r: any) => r.containerId != null).sort((a: any, c: any) => a.order - c.order).map((r: any) => r.id);
+  });
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.keyboard.press('Alt+ArrowLeft');
+  expect(await page.evaluate(() => {
+    const p = (window as any).__lemonSchedule.getProject();
+    const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+    return v.rows.filter((r: any) => r.containerId != null).sort((a: any, c: any) => a.order - c.order).map((r: any) => r.id);
+  })).toEqual(orderBeforeAlt);
+  await modal.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByText('Day Events —', { exact: false })).toBeHidden();
+
+  await header.dblclick();
+  await expect(page.getByText('Day Events —', { exact: false })).toBeVisible();
+  await page.locator('[role="dialog"]').last().getByRole('button', { name: 'Done' }).click();
+});
+
+test('calendar day header violation flag opens the day modal on the Conflicts section', async ({ page }) => {
+  await openSeededProject(page);
+  const cast = await seedLeadCast(page);
+  await page.getByRole('button', { name: 'Calendar' }).click();
+  await page.locator('[data-cal-grid]').waitFor({ timeout: 15000 });
+
+  const date = await page.evaluate((fid) => {
+    const v = (window as any).__lemonSchedule;
+    const rows = v.getRows();
+    const p = v.getProject();
+    const secs = (rows?.sections || []).filter((s: any) => !s.isPinned);
+    const workDay = secs.find((s: any) => s.rows.some((rid: string) => {
+      const row = (rows.rows || []).find((r: any) => r.id === rid);
+      const scene = row && p.scenes.find((x: any) => x.id === row.sceneId);
+      return scene && String(scene.cast || '').split(',').map((x: string) => x.trim()).includes(String(fid));
+    }));
+    const d = workDay?.date ?? secs[secs.length - 1]?.date ?? '';
+    v.dispatch({
+      type: 'ADD_RULE',
+      payload: { id: 'a11y-header-flag-rule', type: 'MAX_HOURS', castId: String(fid), maxHours: 1, dates: [d] },
+    });
+    return d;
+  }, cast.id);
+  expect(date).toBeTruthy();
+
+  const cell = page.locator(`[data-cal-grid] [data-date-key="${date}"]`);
+  await cell.scrollIntoViewIfNeeded();
+  const trigger = cell.locator('[data-day-header] [data-day-violations-trigger]').first();
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+
+  await expect(page.getByText('Day Events —', { exact: false })).toBeVisible();
+  const modal = page.locator('[role="dialog"]').last();
+  await expect(modal.getByRole('button', { name: 'Conflicts', exact: true })).toBeVisible();
+  await expect(modal.locator('ul li').first()).toBeVisible();
+  await expect(modal.getByRole('button', { name: 'Add Event' })).toHaveCount(0);
+  expect(await page.evaluate(() => !!document.querySelector('[data-day-header-selected="true"]'))).toBe(false);
+  await modal.getByRole('button', { name: 'Done' }).click();
 });
 
 test('calendar day headers: arrow navigation and Alt whole-day moves carry call times, meta and stay one undo entry', async ({ page }) => {
@@ -578,6 +728,8 @@ test('calendar day header pointer drag works again (swap) and card drag still wo
   await page.mouse.up();
   await expect.poll(async () => ({ srcRows: await rowsOf(src.dateKey), tgtRows: await rowsOf(tgt.dateKey) }), { timeout: 5000 })
     .toEqual({ srcRows: beforeTgt, tgtRows: beforeSrc });
+  expect(await page.evaluate(() => !!document.querySelector('[data-day-header-selected="true"]'))).toBe(false);
+  expect(await page.evaluate(() => !!document.querySelector('[role="dialog"]'))).toBe(false);
 
   // Calendar card drag still works (moves a card into another production day cell).
   const dragInfo = await page.evaluate(() => {
@@ -716,4 +868,122 @@ test('calendar Tab restores each pane’s remembered ribbon and scroll position'
   await expect.poll(() => selectedIn('calendar')).toEqual([]);
   const restoredBoneyardScroll = await page.evaluate(() => document.querySelector<HTMLElement>('[data-boneyard-scroll]')?.scrollTop ?? 0);
   expect(Math.abs(restoredBoneyardScroll - boneyardScroll)).toBeLessThan(2);
+});
+
+test('calendar keyboard: collapsed boneyard is never a hidden target; expand restores Tab', async ({ page }) => {
+  await openSeededProject(page);
+  await page.getByRole('button', { name: 'Calendar' }).click();
+  await page.locator('[data-cal-grid]').waitFor({ timeout: 15000 });
+  const selectedIn = (scope: 'calendar' | 'boneyard') => page.evaluate((which) => {
+    const els = Array.from(document.querySelectorAll('[data-row-id]'));
+    return els
+      .filter(el => (which === 'calendar' ? !!el.closest('[data-cal-grid]') : !el.closest('[data-cal-grid]')) && el.classList.contains('z-10'))
+      .map(el => el.getAttribute('data-row-id') || '');
+  }, scope);
+
+  let inv = await page.evaluate(() => ({
+    days: Array.from(document.querySelectorAll('[data-cal-grid] [data-date-key]')).map(el => ({
+      dateKey: el.getAttribute('data-date-key') || '',
+      rowIds: Array.from(el.querySelectorAll('[data-row-id]')).map(r => r.getAttribute('data-row-id') || ''),
+    })).filter(d => d.rowIds.length > 0),
+    boneyardIds: Array.from(document.querySelectorAll('[data-row-id]')).filter(el => !el.closest('[data-cal-grid]')).map(el => el.getAttribute('data-row-id') || ''),
+  }));
+  if (inv.boneyardIds.length === 0) {
+    await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      b.insertRow({ row: { id: crypto.randomUUID(), type: 'NOTE', noteText: 'A11Y COLLAPSED BONE' }, container: 'boneyard' });
+    });
+    await expect.poll(async () => page.evaluate(() => Array.from(document.querySelectorAll('[data-row-id]')).filter(el => !el.closest('[data-cal-grid]')).length)).toBeGreaterThan(0);
+    inv = await page.evaluate(() => ({
+      days: Array.from(document.querySelectorAll('[data-cal-grid] [data-date-key]')).map(el => ({
+        dateKey: el.getAttribute('data-date-key') || '',
+        rowIds: Array.from(el.querySelectorAll('[data-row-id]')).map(r => r.getAttribute('data-row-id') || ''),
+      })).filter(d => d.rowIds.length > 0),
+      boneyardIds: Array.from(document.querySelectorAll('[data-row-id]')).filter(el => !el.closest('[data-cal-grid]')).map(el => el.getAttribute('data-row-id') || ''),
+    }));
+  }
+  const hiddenIds = inv.boneyardIds;
+  const day = inv.days.find(d => d.rowIds.length > 0)!;
+  const rowId = day.rowIds[0];
+  await page.locator(`[data-cal-grid] [data-date-key="${day.dateKey}"] [data-row-id="${rowId}"]`).first().click();
+  await expect.poll(() => selectedIn('calendar')).toEqual([rowId]);
+
+  await page.getByTitle('Collapse Sidebar').click();
+  await expect(page.locator('[data-boneyard-scroll]')).toHaveCount(0);
+  await expect.poll(() => selectedIn('calendar')).toEqual([rowId]);
+
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => selectedIn('calendar')).toEqual([rowId]);
+  await expect.poll(() => selectedIn('boneyard')).toEqual([]);
+  await page.keyboard.press('Tab');
+  await expect.poll(() => selectedIn('calendar')).toEqual([rowId]);
+  await expect.poll(() => selectedIn('boneyard')).toEqual([]);
+
+  // Delete acts on the visible calendar selection, never on hidden boneyard rows.
+  await page.locator(`[data-cal-grid] [data-date-key="${day.dateKey}"] [data-row-id="${rowId}"]`).first().click();
+  await expect.poll(() => selectedIn('calendar')).toEqual([rowId]);
+  const hiddenSnapshot = await page.evaluate((ids) => {
+    const p = (window as any).__lemonSchedule.getProject();
+    const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+    return ids.map((id: string) => {
+      const r = v.rows.find((x: any) => x.id === id);
+      return { id, containerId: r?.containerId, order: r?.order };
+    });
+  }, hiddenIds);
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => page.evaluate((id) => {
+    const p = (window as any).__lemonSchedule.getProject();
+    const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+    return v.rows.find((r: any) => r.id === id)?.containerId;
+  }, rowId)).toBeNull();
+  expect(await page.evaluate((ids) => {
+    const p = (window as any).__lemonSchedule.getProject();
+    const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+    return ids.map((id: string) => {
+      const r = v.rows.find((x: any) => x.id === id);
+      return { id, containerId: r?.containerId, order: r?.order };
+    });
+  }, hiddenIds)).toEqual(hiddenSnapshot);
+
+  await page.getByTitle('Show Boneyard').click();
+  await expect(page.locator('[data-boneyard-scroll]')).toBeVisible();
+  const nextDayRow = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('[data-cal-grid] [data-row-id]')).map(el => el.getAttribute('data-row-id') || '').find(Boolean) || null,
+  );
+  if (nextDayRow) {
+    await page.locator(`[data-cal-grid] [data-row-id="${nextDayRow}"]`).first().click();
+    await expect.poll(() => selectedIn('calendar')).toEqual([nextDayRow]);
+    await page.keyboard.press('Tab');
+    await expect.poll(async () => (await selectedIn('boneyard')).length).toBe(1);
+  }
+});
+
+test('calendar keyboard: fresh no-selection arrows enter visible calendar items (skip hidden boneyard)', async ({ page }) => {
+  await openSeededProject(page);
+  await page.getByRole('button', { name: 'Calendar' }).click();
+  await page.locator('[data-cal-grid]').waitFor({ timeout: 15000 });
+  const selection = () => page.evaluate(() => ({
+    calendarRows: Array.from(document.querySelectorAll('[data-cal-grid] [data-row-id]')).filter(el => el.classList.contains('z-10')).length,
+    boneyardRows: Array.from(document.querySelectorAll('[data-row-id]')).filter(el => !el.closest('[data-cal-grid]') && el.classList.contains('z-10')).length,
+    header: document.querySelector('[data-day-header-selected="true"]')?.closest('[data-date-key]')?.getAttribute('data-date-key') || null,
+  }));
+  await page.keyboard.press('Escape');
+  expect(await selection()).toEqual({ calendarRows: 0, boneyardRows: 0, header: null });
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => {
+    const s = await selection();
+    return s.calendarRows + s.boneyardRows + (s.header ? 1 : 0);
+  }).toBe(1);
+  const first = await selection();
+  expect(first.boneyardRows).toBe(0);
+  expect(first.calendarRows + (first.header ? 1 : 0)).toBe(1);
+
+  await page.keyboard.press('Escape');
+  await page.getByTitle('Collapse Sidebar').click();
+  await expect(page.locator('[data-boneyard-scroll]')).toHaveCount(0);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => {
+    const s = await selection();
+    return s.boneyardRows === 0 && s.calendarRows + (s.header ? 1 : 0) === 1;
+  }).toBe(true);
 });

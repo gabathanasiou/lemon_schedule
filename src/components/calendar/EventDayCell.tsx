@@ -43,6 +43,8 @@ export const EventDayCell: React.FC<{
   /** Right-click on a rule card (remove date / edit). */
   onCardContextMenu?: (card: EventCard, e: React.MouseEvent) => void;
   onOpenEvents: (dateKey: string) => void;
+  /** Violation flag click opens the day modal on Conflicts. */
+  onOpenViolations?: (dateKey: string) => void;
   /** Empty-day "Add event" affordance — opens the shared event adder. */
   onAddEvent?: (dateKey: string) => void;
   onContextMenu?: (e: React.MouseEvent, dateKey: string) => void;
@@ -52,7 +54,7 @@ export const EventDayCell: React.FC<{
    *  header drag. */
   hasEvents?: boolean;
   dropZone?: EventDropZoneProp | null;
-}> = ({ dateKey, date, isToday, cards, travelHoldEntry, dayTypeVisual, violations, sectionLabel, selectedIds, onCardClick, onCardDoubleClick, onCardContextMenu, onOpenEvents, onAddEvent, onContextMenu, readOnly, flash, hasEvents, dropZone }) => {
+}> = ({ dateKey, date, isToday, cards, travelHoldEntry, dayTypeVisual, violations, sectionLabel, selectedIds, onCardClick, onCardDoubleClick, onCardContextMenu, onOpenEvents, onOpenViolations, onAddEvent, onContextMenu, readOnly, flash, hasEvents, dropZone }) => {
   const { state } = useProject();
   const project = state.present;
 
@@ -128,9 +130,17 @@ export const EventDayCell: React.FC<{
         </div>
         <span className="w-5 shrink-0 flex justify-end items-center">
           {violations.length > 0 && (
-            <ViolationTooltip violations={violations}>
-              <Flag className="w-2.5 h-2.5 fill-red-400 shrink-0 text-red-400" />
-            </ViolationTooltip>
+            <span
+              data-day-violations-trigger=""
+              className="inline-flex items-center"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => { e.stopPropagation(); e.preventDefault(); onOpenViolations?.(dateKey); }}
+              onDoubleClick={(e) => { e.stopPropagation(); }}
+            >
+              <ViolationTooltip violations={violations}>
+                <Flag className="w-2.5 h-2.5 fill-red-400 shrink-0 text-red-400" />
+              </ViolationTooltip>
+            </span>
           )}
         </span>
       </div>
