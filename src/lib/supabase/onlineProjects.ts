@@ -90,6 +90,33 @@ function normalizeOnlineProject(project: Project): Project {
   return project;
 }
 
+/** A read that returned NO row: the row was deleted, hidden by RLS
+ *  (revoked/removed member), or otherwise unavailable. Distinct from a
+ *  network/transport failure — a save conflict snapshot uses this to surface
+ *  a permission/access failure instead of a fake "newer version" conflict. */
+export class OnlineProjectUnavailableError extends Error {
+  readonly code = 'ONLINE_PROJECT_UNAVAILABLE';
+  readonly projectId: string;
+  constructor(projectId: string, message = 'Project not found') {
+    super(message);
+    this.name = 'OnlineProjectUnavailableError';
+    this.projectId = projectId;
+  }
+}
+
+export function isOnlineProjectUnavailableError(err: unknown): err is OnlineProjectUnavailableError {
+  if (err instanceof OnlineProjectUnavailableError) return true;
+  const e = err as { name?: unknown; code?: unknown } | null;
+  return !!e && e.name === 'OnlineProjectUnavailableError' && e.code === 'ONLINE_PROJECT_UNAVAILABLE';
+}
+
+function isNoRowPostgrestError(error: any, data: unknown): boolean {
+  if (!error && !data) return true;
+  if (error?.code === 'PGRST116') return true;
+  const msg = typeof error?.message === 'string' ? error.message : '';
+  return /0 rows|no rows|json object requested|cannot coerce|project not found/i.test(msg);
+}
+
 export async function readOnlineProject(id: string): Promise<OnlineReadResult> {
   if (!supabase) throw new Error('Sign-in is not configured on this build.');
   const { data, error } = await supabase
@@ -97,7 +124,12 @@ export async function readOnlineProject(id: string): Promise<OnlineReadResult> {
     .select('data, revision')
     .eq('id', id)
     .single();
-  if (error || !data) throw new Error(error?.message || 'Project not found');
+  if (error || !data) {
+    if (isNoRowPostgrestError(error, data)) {
+      throw new OnlineProjectUnavailableError(id, error?.message || 'Project not found');
+    }
+    throw new Error(error?.message || 'Project not found');
+  }
   const row = data as Pick<ProjectRow, 'data' | 'revision'>;
   const project = normalizeOnlineProject(deserializeProject(row.data));
   return { project, revision: Number(row.revision) };
@@ -134,6 +166,27 @@ export function isOnlineSaveConflictError(err: unknown): err is OnlineSaveConfli
   return !!e && e.name === 'OnlineSaveConflictError' && e.code === 'ONLINE_SAVE_CONFLICT';
 }
 
+/** A save refused because the account/project is no longer writable/visible
+ *  (RLS 0-row at the same revision, revoked membership, deleted/hidden row).
+ *  Triggers the provider's existing permission path (role recheck + lock). */
+export class OnlineSavePermissionError extends Error {
+  readonly code = 'ONLINE_SAVE_PERMISSION';
+  constructor(message = 'You do not have permission to save this shared project.') {
+    super(message);
+    this.name = 'OnlineSavePermissionError';
+  }
+}
+
+export function isOnlineSavePermissionError(err: unknown): err is OnlineSavePermissionError {
+  if (err instanceof OnlineSavePermissionError) return true;
+  const e = err as { name?: unknown; code?: unknown } | null;
+  return !!e && e.name === 'OnlineSavePermissionError' && e.code === 'ONLINE_SAVE_PERMISSION';
+}
+
+function isPermissionMessage(message: string): boolean {
+  return /permission|row-level security|42501|no longer have access|not authorized/i.test(message);
+}
+
 async function updateAtRevision(
   id: string,
   payload: { title: string; data: string; revision: number },
@@ -151,15 +204,17 @@ async function updateAtRevision(
 }
 
 /** Whole-blob save with optimistic concurrency (roadmap 383). A 0-row update
- *  means another writer landed first OR the row is not writable under RLS.
- *  NEVER retry the old payload at a fresh revision — read the latest server
- *  snapshot instead:
- *  - if the server is still at our revision, the update was refused (RLS /
- *    demoted member) → throw a permission error;
+ *  means another writer landed first OR the row is not writable/visible
+ *  (RLS refusal, revoked member, deleted row). NEVER retry the old payload at
+ *  a fresh revision — read the latest server snapshot instead:
+ *  - if the snapshot read returned NO row (deleted/hidden by RLS/revoked) or
+ *    an RLS/permission error → throw an OnlineSavePermissionError;
+ *  - if the server row is still at our revision → the update was refused
+ *    (RLS / demoted member) → throw an OnlineSavePermissionError;
  *  - otherwise throw a typed OnlineSaveConflictError carrying the server copy
  *    and revisions so both versions survive for review (no server write).
- *  If the snapshot read itself fails, still throw the conflict without any
- *  write (fetch error carried for the UI). */
+ *  A network/transport failure reading the snapshot still throws the typed
+ *  conflict without any write (serverFetchError carried for the UI). */
 export async function saveOnlineProject(id: string, project: Project, revision: number): Promise<number> {
   if (!supabase) throw new Error('Sign-in is not configured on this build.');
   const payload = { title: project.title, data: serializeProject(project), revision: revision + 1 };
@@ -174,11 +229,15 @@ export async function saveOnlineProject(id: string, project: Project, revision: 
     currentRevision = fresh.revision;
     serverProject = fresh.project;
   } catch (e) {
-    serverFetchError = e instanceof Error ? e.message : String(e ?? 'Could not read the latest shared copy.');
+    const message = e instanceof Error ? e.message : String(e ?? '');
+    if (isOnlineProjectUnavailableError(e) || isPermissionMessage(message)) {
+      throw new OnlineSavePermissionError();
+    }
+    serverFetchError = message || 'Could not read the latest shared copy.';
   }
   if (serverProject && currentRevision === revision) {
     // 0 rows changed while the revision matched: RLS refused the write.
-    throw new Error('You do not have permission to save this shared project.');
+    throw new OnlineSavePermissionError();
   }
   throw new OnlineSaveConflictError({
     expectedRevision: revision,

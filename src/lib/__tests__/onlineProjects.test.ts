@@ -17,6 +17,7 @@ const fake = vi.hoisted(() => {
     selectCalls: 0,
     canWrite: true,
     failNextSelect: false,
+    selectNoRow: false,
     failUpdateError: null as string | null,
   };
   const supabase = {
@@ -63,8 +64,14 @@ const fake = vi.hoisted(() => {
                   state.failNextSelect = false;
                   return { data: null, error: { message: 'network read failed' } };
                 }
+                if (state.selectNoRow) {
+                  return {
+                    data: null,
+                    error: { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' },
+                  };
+                }
                 const row = state.rows.get(String(filters.id));
-                if (!row) return { data: null, error: { message: 'Project not found' } };
+                if (!row) return { data: null, error: { code: 'PGRST116', message: 'Project not found' } };
                 return { data: { data: row.data, revision: row.revision }, error: null };
               });
             },
@@ -80,8 +87,11 @@ const fake = vi.hoisted(() => {
 vi.mock('../supabase/client', () => ({ supabase: fake.supabase, isSupabaseConfigured: true }));
 
 import {
+  isOnlineProjectUnavailableError,
   isOnlineSaveConflictError,
+  isOnlineSavePermissionError,
   OnlineSaveConflictError,
+  OnlineSavePermissionError,
   readOnlineProject,
   saveOnlineProject,
 } from '../supabase/onlineProjects';
@@ -120,6 +130,7 @@ beforeEach(() => {
   fake.state.selectCalls = 0;
   fake.state.canWrite = true;
   fake.state.failNextSelect = false;
+  fake.state.selectNoRow = false;
   fake.state.failUpdateError = null;
 });
 
@@ -222,6 +233,31 @@ describe('saveOnlineProject conflict handling (roadmap 383)', () => {
     expect(thrown).toBeInstanceOf(Error);
     expect((thrown as Error).message).toMatch(/permission/i);
     expect(fake.state.writes).toBe(0);
+  });
+
+  it('a revoked member / deleted or hidden row (0 rows on snapshot read) is a permission error, not a conflict', async () => {
+    const base = makeSharedProject();
+    seedServer(base, 2);
+    fake.state.canWrite = false; // update matches 0 rows
+    fake.state.selectNoRow = true; // membership revoked / row hidden from select
+
+    let thrown: unknown = null;
+    try {
+      await saveOnlineProject(PROJECT_ID, base, 2);
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeInstanceOf(OnlineSavePermissionError);
+    expect(isOnlineSavePermissionError(thrown)).toBe(true);
+    expect(isOnlineSaveConflictError(thrown)).toBe(false);
+    expect((thrown as Error).message).toMatch(/permission/i);
+    expect(fake.state.writes).toBe(0);
+
+    // readOnlineProject itself tags no-row errors as unavailable (so the
+    // save snapshot can tell them apart from a transport failure).
+    let readErr: unknown = null;
+    try { await readOnlineProject(PROJECT_ID); } catch (e) { readErr = e; }
+    expect(isOnlineProjectUnavailableError(readErr)).toBe(true);
   });
 
   it('RLS / database update errors propagate normally (not as conflicts)', async () => {

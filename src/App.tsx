@@ -78,6 +78,7 @@ import AppHeader, { AppTabId } from './components/AppHeader';
 import { AccountModal } from './components/AccountModal';
 import { useSupabaseAuth } from './lib/supabase/auth';
 import { ShareLinkGate } from './components/ShareLinkGate';
+import OnlineConflictGuardDialog from './components/OnlineConflictGuardDialog';
 import { SharingModal } from './components/sharing/SharingModal';
 import { PasswordRecoveryModal } from './components/PasswordRecoveryModal';
 import ProductionTab, { ProductionSubTab, ProdViews } from './components/ProductionTab';
@@ -913,7 +914,9 @@ function AppContent() {
       // Scripts get the shared review (rename, cast IDs, categories, heading
       // mapping) before a project is built; projects/schedules load directly.
       if (parsed.kind === 'project') {
-        if (!importProjectFromData(parsed.project)) {
+        const importedId = await importProjectFromData(parsed.project);
+        if (importedId === 'cancelled') return;
+        if (!importedId) {
           await dialog.alert({
             title: 'Import Error',
             message: 'Could not save the imported project in this browser. Your current project is still open.',
@@ -1322,7 +1325,9 @@ function AppContent() {
           initialResult={pendingNewProjectScript.result}
           initialFileName={pendingNewProjectScript.fileName}
           onCreateProject={async (p) => {
-            if (importProjectFromData(p)) return true;
+            const importedId = await importProjectFromData(p);
+            if (importedId === 'cancelled') return false;
+            if (importedId) return true;
             await dialog.alert({
               title: 'Import Error',
               message: 'Could not save the imported project in this browser. Your current project is still open.',
@@ -1575,15 +1580,18 @@ function AppContent() {
           entries={showRestoreModal.entries}
           restorableCount={showRestoreModal.projects.length}
           onClose={() => setShowRestoreModal(null)}
-          onRestore={() => {
+          onRestore={async () => {
             try {
               const projectsToImport: Project[] = showRestoreModal.projects.map(p => JSON.parse(p.data));
+              let cancelled = false;
               for (const proj of projectsToImport) {
                 try {
-                  if (!importProjectFromData(proj)) break;
+                  const importedId = await importProjectFromData(proj);
+                  if (importedId === 'cancelled') { cancelled = true; break; }
+                  if (!importedId) break;
                 } catch (e) { console.error('Failed to import', proj.id, e); break; }
               }
-              setShowRestoreModal(null);
+              if (!cancelled) setShowRestoreModal(null);
             } catch (e) { console.error(e); }
           }}
         />
@@ -1621,6 +1629,7 @@ export default function App() {
               <React.Suspense fallback={null}>
                 <ModalsLab />
               </React.Suspense>
+              <OnlineConflictGuardDialog />
             </SceneDuplicateProvider>
           </NewCastNamingProvider>
         </ProjectDialogProvider>
@@ -1639,6 +1648,7 @@ export default function App() {
               {/* After AppContent so invite modals stack ON TOP of the boot
                   Project Manager (Radix stack order = DOM order). */}
               <ShareLinkGate />
+              <OnlineConflictGuardDialog />
             </SceneDuplicateProvider>
           </NewCastNamingProvider>
         </PresenceProvider>

@@ -55,7 +55,8 @@ API; `e2e/debug-bridge.spec.ts` proves it.
   dispatches, room applies); a dropped/blocked write notifies nothing. Returns
   an unsubscribe. `diagnostics().onlineConflict` summarizes an unresolved
   shared-save conflict (roadmap 383); the dev/test seam `simulateOnlineConflict(params|null)`
-  injects/clears it with Supabase off (no server write).
+  (only on the debug bridge: DEV builds or `LEMON_AGENT=1` prod/preview; no server write,
+  no real save performed) injects/clears the UI state for banner/export/guard evidence.
 - **Factories:** `makeBlankScene(partial?)`, `makeBlankProject(title?)`,
   `makeBlankBudget(name?)`, `makeBudgetVersion({name})`,
   `makeBudgetLine({accountId})`, `newId()` — build valid entities; never

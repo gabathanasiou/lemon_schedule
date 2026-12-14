@@ -9,7 +9,10 @@
  * explicit "Load latest" / project change clears the conflict.
  */
 import type { Project } from '../types';
-import { isOnlineSaveConflictError } from '../lib/supabase/onlineProjects';
+import {
+  isOnlineSaveConflictError,
+  isOnlineSavePermissionError,
+} from '../lib/supabase/onlineProjects';
 
 export interface OnlineConflict {
   /** Open project document id (the localStorage/provider project id). */
@@ -119,6 +122,74 @@ export type OnlineSaveFailureKind = 'conflict' | 'permission' | 'transient';
  *  rejection (locks the shared project), or a transient failure (retry). */
 export function classifyOnlineSaveFailure(err: unknown): OnlineSaveFailureKind {
   if (isOnlineSaveConflictError(err)) return 'conflict';
+  if (isOnlineSavePermissionError(err)) return 'permission';
   const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /permission|row-level security|42501/i.test(msg) ? 'permission' : 'transient';
+  return /permission|row-level security|42501|no longer have access|not authorized/i.test(msg)
+    ? 'permission'
+    : 'transient';
+}
+
+/** A save outcome/error is stale once a newer server copy was explicitly
+ *  loaded (project change / reload / Load latest / open). Its in-flight
+ *  completion must neither re-enter conflict nor overwrite the fresh state. */
+export function isStaleOnlineSaveContext(args: {
+  requestEpoch: number;
+  currentEpoch: number;
+  requestProjectId: string;
+  currentProjectId: string | null;
+}): boolean {
+  return args.requestEpoch !== args.currentEpoch || args.requestProjectId !== args.currentProjectId;
+}
+
+/** A conflict error whose expected revision is older than the revision the
+ *  client has already loaded is stale — ignore it instead of re-detecting a
+ *  conflict on a freshly loaded server copy. */
+export function isStaleOnlineConflictError(
+  err: { expectedRevision: number },
+  currentRevision: number,
+): boolean {
+  return err.expectedRevision < currentRevision;
+}
+
+export type OnlineConflictDiscardReason =
+  | 'open-project'
+  | 'create-project'
+  | 'import-project'
+  | 'close-project'
+  | 'delete-project'
+  | 'sign-out';
+
+export interface OnlineConflictDiscardCopy {
+  title: string;
+  message: string;
+}
+
+/** Confirmation copy for discarding an unresolved shared-save conflict when
+ *  switching/creating/importing/closing/deleting/signing out (roadmap 383). */
+export function onlineConflictDiscardCopy(reason: OnlineConflictDiscardReason): OnlineConflictDiscardCopy {
+  const base = 'A newer shared version was saved and your local changes weren’t uploaded. Export your copy first if you want to keep those local changes.';
+  switch (reason) {
+    case 'open-project':
+      return { title: 'Switch projects?', message: `${base} Switching now will discard this local copy.` };
+    case 'create-project':
+      return { title: 'Create a new project?', message: `${base} Creating a new project now will discard this local copy.` };
+    case 'import-project':
+      return { title: 'Import a project?', message: `${base} Importing now will discard this local copy.` };
+    case 'close-project':
+      return { title: 'Close project?', message: `${base} Closing now will discard this local copy.` };
+    case 'delete-project':
+      return { title: 'Delete project?', message: `${base} Deleting this project will discard this local copy.` };
+    case 'sign-out':
+      return { title: 'Sign out?', message: `${base} Signing out now will discard this local copy.` };
+  }
+}
+
+/** Pure guard predicate: does an action that replaces/closes the open project
+ *  need the discard confirmation? True only for an unresolved conflict on the
+ *  CURRENT project (callers deleting a different project skip the guard). */
+export function needsOnlineConflictDiscardGuard(
+  conflict: OnlineConflict | null,
+  currentProjectId: string | null,
+): boolean {
+  return isConflictForProject(conflict, currentProjectId);
 }

@@ -23,6 +23,7 @@ import { exportProjectData } from '../lib/utils';
 import type { AppTabId } from '../lib/appNav';
 import { CHROME_BAR_INSET, CHROME_CLUSTER_GAP, CHROME_CLUSTER_MARGIN, CHROME_ITEM_GAP, CHROME_TAB_GAP } from '../lib/chromeSpacing';
 import { ProjectChromeScope } from './ProjectChromeScope';
+import type { OnlineConflictDiscardReason } from '../store/onlineConflict';
 
 export type { AppTabId };
 
@@ -70,7 +71,7 @@ interface AppHeaderProps {
   agentBridge: { enabled: boolean; status: AgentBridgeStatus; available: boolean };
   onToggleAgentBridge: () => void;
   driveCtx: GoogleAuthContextValue;
-  closeProject: () => boolean;
+  closeProject: (reason?: OnlineConflictDiscardReason) => Promise<boolean>;
   createProject: (title?: string) => Promise<void>;
   /** Opens the app-level AccountModal (sign in / create account). */
   onOpenAccount: () => void;
@@ -93,7 +94,7 @@ interface HeaderTabItem {
 }
 
 export default function AppHeader(props: AppHeaderProps) {
-  const { state, dispatch, projectList, currentProjectId, renameProject, locked, driveSaveError, driveRetryPending, driveErrorMsg, localSaveError, retryLocalSave, roomPending, onlineConflict } = useProject();
+  const { state, dispatch, projectList, currentProjectId, renameProject, locked, driveSaveError, driveRetryPending, driveErrorMsg, localSaveError, retryLocalSave, roomPending } = useProject();
   const dialog = useDialog();
 
   const project = state.present;
@@ -202,19 +203,19 @@ export default function AppHeader(props: AppHeaderProps) {
      that failed, are retrying or sit in the room's offline buffer have no
      local copy — confirm before dropping those edits on the floor. */
   const handleCloseProject = async () => {
-    if (driveSaveError || driveRetryPending || roomPending.pending > 0 || !!onlineConflict) {
+    if (driveSaveError || driveRetryPending || roomPending.pending > 0) {
       const ok = await dialog.confirm({
         title: 'Close project?',
-        message: onlineConflict
-          ? 'A newer shared version was saved and your local changes weren’t uploaded. Closing now will lose those local changes — export your copy first if you want to keep them.'
-          : driveErrorMsg
-            ? `${driveErrorMsg} — some changes haven't been saved yet. Closing now will lose them.`
-            : `Some changes haven't been saved yet. Closing now will lose them.`,
+        message: driveErrorMsg
+          ? `${driveErrorMsg} — some changes haven't been saved yet. Closing now will lose them.`
+          : `Some changes haven't been saved yet. Closing now will lose them.`,
         danger: true,
       });
       if (!ok) return;
     }
-    closeProject();
+    // closeProject() also runs the shared-save conflict discard guard itself
+    // (one dialog, owned by the provider bridge).
+    await closeProject();
   };
 
   return (
@@ -303,7 +304,7 @@ export default function AppHeader(props: AppHeaderProps) {
               <>
                 <DropdownDivider />
                 {driveCtx.isSignedIn ? (
-                  <DropdownItem onClick={() => { setShowFileMenu(false); if (isCloud) closeProject(); driveCtx.signOut(); }} icon={<LogOut className="w-3.5 h-3.5" />}>
+                  <DropdownItem onClick={async () => { setShowFileMenu(false); if (isCloud) { const closed = await closeProject(); if (!closed) return; } driveCtx.signOut(); }} icon={<LogOut className="w-3.5 h-3.5" />}>
                     Sign out{driveCtx.user ? ` (${driveCtx.user.name})` : ''}
                   </DropdownItem>
                 ) : (

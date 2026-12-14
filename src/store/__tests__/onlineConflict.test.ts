@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { OnlineSaveConflictError } from '../../lib/supabase/onlineProjects';
+import { OnlineSaveConflictError, OnlineSavePermissionError } from '../../lib/supabase/onlineProjects';
 import { makeBlankProject } from '../reducer';
 import {
   classifyOnlineSaveFailure,
   conflictFromError,
   isConflictForProject,
+  isStaleOnlineConflictError,
+  isStaleOnlineSaveContext,
+  needsOnlineConflictDiscardGuard,
   onlineBlobSaveGate,
+  onlineConflictDiscardCopy,
   onlineConflictReducer,
   type OnlineConflict,
+  type OnlineConflictDiscardReason,
 } from '../onlineConflict';
 
 const project = makeBlankProject('Server copy');
@@ -127,8 +132,50 @@ describe('classifyOnlineSaveFailure (roadmap 383)', () => {
       serverFetchError: null,
     });
     expect(classifyOnlineSaveFailure(conflictErr)).toBe('conflict');
+    expect(classifyOnlineSaveFailure(new OnlineSavePermissionError())).toBe('permission');
     expect(classifyOnlineSaveFailure(new Error('You do not have permission to save this shared project.'))).toBe('permission');
     expect(classifyOnlineSaveFailure(new Error('new row violates row-level security policy'))).toBe('permission');
+    expect(classifyOnlineSaveFailure(new Error('You no longer have access to this shared project.'))).toBe('permission');
     expect(classifyOnlineSaveFailure(new Error('Failed to fetch'))).toBe('transient');
+  });
+});
+
+describe('stale conflict and discard-guard helpers (roadmap 383 follow-up)', () => {
+  it('flags an outcome stale on epoch mismatch or project switch, but not for the same context', () => {
+    expect(isStaleOnlineSaveContext({ requestEpoch: 1, currentEpoch: 1, requestProjectId: 'p1', currentProjectId: 'p1' })).toBe(false);
+    // Explicit reload / Load latest advanced the generation.
+    expect(isStaleOnlineSaveContext({ requestEpoch: 1, currentEpoch: 2, requestProjectId: 'p1', currentProjectId: 'p1' })).toBe(true);
+    // Project switched away.
+    expect(isStaleOnlineSaveContext({ requestEpoch: 1, currentEpoch: 1, requestProjectId: 'p1', currentProjectId: 'p2' })).toBe(true);
+    expect(isStaleOnlineSaveContext({ requestEpoch: 1, currentEpoch: 1, requestProjectId: 'p1', currentProjectId: null })).toBe(true);
+  });
+
+  it('flags a conflict error based on an older revision than the loaded server copy', () => {
+    expect(isStaleOnlineConflictError({ expectedRevision: 2 }, 4)).toBe(true);
+    expect(isStaleOnlineConflictError({ expectedRevision: 4 }, 4)).toBe(false);
+    // A real newer conflict (expected revision ahead / equal) is never masked.
+    expect(isStaleOnlineConflictError({ expectedRevision: 4 }, 2)).toBe(false);
+  });
+
+  it('requires the discard guard only when the unresolved conflict belongs to the open project', () => {
+    const state = conflict({ projectId: 'p1' });
+    expect(needsOnlineConflictDiscardGuard(state, 'p1')).toBe(true);
+    expect(needsOnlineConflictDiscardGuard(state, 'p2')).toBe(false);
+    expect(needsOnlineConflictDiscardGuard(null, 'p1')).toBe(false);
+  });
+
+  it('provides specific confirmation copy for every discard action', () => {
+    const reasons: OnlineConflictDiscardReason[] = [
+      'open-project', 'create-project', 'import-project', 'close-project', 'delete-project', 'sign-out',
+    ];
+    for (const reason of reasons) {
+      const copy = onlineConflictDiscardCopy(reason);
+      expect(copy.title.length).toBeGreaterThan(0);
+      expect(copy.message).toMatch(/newer shared version/i);
+      expect(copy.message).toMatch(/discard this local copy/i);
+      expect(copy.message).toMatch(/export your copy/i);
+    }
+    expect(onlineConflictDiscardCopy('sign-out').title).toBe('Sign out?');
+    expect(onlineConflictDiscardCopy('open-project').title).toBe('Switch projects?');
   });
 });

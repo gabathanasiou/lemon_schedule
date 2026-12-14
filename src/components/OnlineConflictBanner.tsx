@@ -98,17 +98,16 @@ export default function OnlineConflictBanner() {
             Export latest copy
           </button>
         )}
-        {(!serverProject || conflict.serverFetchError) && (
-          <button
-            type="button"
-            data-testid={TEST_IDS.onlineConflictRefresh}
-            onClick={handleRefresh}
-            disabled={busy !== null}
-            className={buttonClass}
-          >
-            {busy === 'refresh' ? 'Checking…' : 'Refresh latest'}
-          </button>
-        )}
+        <button
+          type="button"
+          data-testid={TEST_IDS.onlineConflictRefresh}
+          onClick={handleRefresh}
+          disabled={busy !== null}
+          title="Re-read the latest shared copy for review (never uploads or changes this copy)"
+          className={buttonClass}
+        >
+          {busy === 'refresh' ? 'Checking…' : 'Refresh latest'}
+        </button>
         <button
           type="button"
           data-testid={TEST_IDS.onlineConflictLoadLatest}

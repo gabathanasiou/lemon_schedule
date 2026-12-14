@@ -178,9 +178,12 @@ Drive/local flows untouched.
   (roadmap 283);
   `data` = `serializeProject` blob; **row id = project id** (one identity for
   meta, document and the S4 room); saves are whole-blob with an optimistic
-  `revision` check — a mismatch is a typed conflict that preserves both copies
-  for export/review and pauses automatic saves until the user loads the latest
-  server copy (roadmap 383; no LWW retry, rooms disabled).
+  `revision` check — per-client saves are serialized (one in flight, coalesced
+  follow-up), and a mismatch is a typed conflict that preserves both copies for
+  export/review (or a permission error when the row/membership is unavailable)
+  and pauses automatic saves until the user loads the latest server copy;
+  switching/closing/importing/signing out while conflicted asks first (roadmap
+  383; no LWW retry, rooms disabled).
 - Provider seam: `ProjectMeta.onlineId` marks an online project; online metas
   live in session state, never the local index; `openProject(id, undefined,
   onlineId)` resolves online (boot auto-open passes the id — no list race);

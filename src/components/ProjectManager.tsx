@@ -212,7 +212,8 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
   };
 
   const importImportedProject = async (project: Project): Promise<boolean> => {
-    const newId = importProjectFromData(project);
+    const newId = await importProjectFromData(project);
+    if (newId === 'cancelled') return false;
     if (!newId) {
       await dialog.alert({
         title: 'Import Failed',
@@ -390,9 +391,12 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
 
   // Parity with the header cluster: signing out with a shared project open
   // returns to the opening page (a silent session expiry only locks it).
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     const currentMeta = projectList.find(p => p.id === currentProjectId);
-    if (currentMeta?.onlineId) closeProject();
+    if (currentMeta?.onlineId) {
+      const closed = await closeProject('sign-out');
+      if (!closed) return;
+    }
     void sbAuth.signOut();
   };
 
@@ -401,6 +405,7 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
     if (newProjectCloud) setCreatingCloud(true);
     try {
       const createdId = await createProject(newProjectName.trim(), newProjectCloud);
+      if (createdId === 'cancelled') return;
       if (!createdId) {
         await dialog.alert({
           title: 'Create Failed',

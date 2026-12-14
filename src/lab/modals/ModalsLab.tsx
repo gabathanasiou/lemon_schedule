@@ -298,7 +298,8 @@ const ModalsLab: React.FC = () => {
     try {
       const seed = await import('../../../e2e/fixtures/seed.lemon?raw');
       const data = JSON.parse(seed.default);
-      const id = importProjectFromData(data);
+      const id = await importProjectFromData(data);
+      if (id === 'cancelled') return;
       if (!id) throw new Error('Could not import the demo project — the current project could not be saved.');
       markLabSandboxProject(id);
     } catch (error) {
