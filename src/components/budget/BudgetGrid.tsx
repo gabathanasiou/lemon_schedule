@@ -36,7 +36,7 @@ const COLUMNS: InlineGlideColumn[] = [
   { key: 'cur', label: 'Cur', width: 58, align: 'center' },
   { key: 'fringes', label: 'Fringes', width: 118 },
   { key: 'groups', label: 'Groups', width: 96 },
-  { key: 'total', label: 'Total', width: 102, align: 'right' },
+  { key: 'total', label: 'Total', width: 102, align: 'right', role: 'calculated' },
 ];
 
 /** Item 355 — category/account labels run across the empty middle columns
@@ -321,6 +321,7 @@ export function BudgetGrid({
         allowOverlay: false,
         align: col.key === 'item' ? 'left' : col.align,
         span: HEADER_SPAN,
+        role: 'structural',
       });
     }
     switch (col.key) {
@@ -364,9 +365,12 @@ export function BudgetGrid({
         return textCell(row.unit, { readonly: !editable, align: 'center' });
       case 'fringes':
       case 'groups':
-        return textCell(row[col.key], { readonly: !editable });
+        return textCell(row[col.key], {
+          readonly: !editable,
+          role: kind === 'category' || kind === 'account' ? 'calculated' : undefined,
+        });
       case 'total':
-        return textCell(row.total, { readonly: true, align: 'right' });
+        return textCell(row.total, { readonly: true, align: 'right', role: 'calculated' });
       default:
         return textCell(row[col.key] ?? '', { readonly: true });
     }

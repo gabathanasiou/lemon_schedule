@@ -23,13 +23,13 @@ import {
 const COLUMNS: InlineGlideColumn[] = [
   { key: 'disclosure', label: '', width: 22 },
   { key: 'item', label: 'Account / Description', width: 300 },
-  { key: 'budget', label: 'Budget', width: 92, align: 'right' },
-  { key: 'actual', label: 'Actual', width: 92, align: 'right' },
-  { key: 'committed', label: 'Committed', width: 92, align: 'right' },
+  { key: 'budget', label: 'Budget', width: 92, align: 'right', role: 'calculated' },
+  { key: 'actual', label: 'Actual', width: 92, align: 'right', role: 'calculated' },
+  { key: 'committed', label: 'Committed', width: 92, align: 'right', role: 'calculated' },
   { key: 'etc', label: 'ETC', width: 92, align: 'right' },
-  { key: 'efc', label: 'EFC', width: 92, align: 'right' },
-  { key: 'variance', label: 'Variance', width: 118, align: 'right' },
-  { key: 'percent', label: '% Used', width: 64, align: 'right' },
+  { key: 'efc', label: 'EFC', width: 92, align: 'right', role: 'calculated' },
+  { key: 'variance', label: 'Variance', width: 118, align: 'right', role: 'calculated' },
+  { key: 'percent', label: '% Used', width: 64, align: 'right', role: 'calculated' },
   { key: 'reason', label: 'Reason', width: 180 },
 ];
 
@@ -186,15 +186,19 @@ export function CostReportGrid({
           onActivate: () => toggleAccount(row.id),
         });
       case 'item':
-        return textCell(row.item, { readonly: true, allowOverlay: false });
+        return textCell(row.item, {
+          readonly: true,
+          allowOverlay: false,
+          role: isLine ? undefined : 'structural',
+        });
       case 'budget':
       case 'actual':
       case 'committed':
       case 'efc':
       case 'percent':
-        return textCell(row[col.key] || '', { readonly: true, align: 'right' });
+        return textCell(row[col.key] || '', { readonly: true, align: 'right', role: 'calculated' });
       case 'etc':
-        if (!isLine) return textCell(row.etcDisplay, { readonly: true, align: 'right' });
+        if (!isLine) return textCell(row.etcDisplay, { readonly: true, align: 'right', role: 'calculated' });
         return readOnly
           ? textCell(row.etcDisplay, { readonly: true, align: 'right' })
           : textCell(row.etc, { displayData: row.etcDisplay, align: 'right' });
@@ -203,6 +207,7 @@ export function CostReportGrid({
         return textCell(row.variance, {
           readonly: true,
           align: 'right',
+          role: 'calculated',
           themeOverride: color ? { textDark: color, textMedium: color, textLight: color } : undefined,
         });
       }

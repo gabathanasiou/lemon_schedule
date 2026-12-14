@@ -665,7 +665,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
           editors={{ inBudget: { kind: 'enum', options: ['Yes', 'No'] } }}
           columns={[
             { key: 'name', label: 'Name', width: 220, editable: true },
-            { key: 'color', label: 'Colour', width: 130, swatch: true },
+            { key: 'color', label: 'Colour', width: 130, swatch: true, editable: true },
             { key: 'inBudget', label: 'In budget', width: 80, align: 'center', editable: true },
           ]}
         />
