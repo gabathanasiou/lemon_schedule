@@ -912,8 +912,16 @@ function AppContent() {
       const parsed = await parseNewProjectFile(file);
       // Scripts get the shared review (rename, cast IDs, categories, heading
       // mapping) before a project is built; projects/schedules load directly.
-      if (parsed.kind === 'project') importProjectFromData(parsed.project);
-      else setPendingNewProjectScript({ result: parsed.result, fileName: parsed.fileName });
+      if (parsed.kind === 'project') {
+        if (!importProjectFromData(parsed.project)) {
+          await dialog.alert({
+            title: 'Import Error',
+            message: 'Could not save the imported project in this browser. Your current project is still open.',
+          });
+        }
+      } else {
+        setPendingNewProjectScript({ result: parsed.result, fileName: parsed.fileName });
+      }
     } catch (err: any) {
       dialog.alert({ title: 'Import Error', message: err?.message || 'Failed to import file' });
     }
@@ -1313,7 +1321,14 @@ function AppContent() {
           mode="new-project"
           initialResult={pendingNewProjectScript.result}
           initialFileName={pendingNewProjectScript.fileName}
-          onCreateProject={(p) => importProjectFromData(p) !== null}
+          onCreateProject={async (p) => {
+            if (importProjectFromData(p)) return true;
+            await dialog.alert({
+              title: 'Import Error',
+              message: 'Could not save the imported project in this browser. Your current project is still open.',
+            });
+            return false;
+          }}
           onClose={() => setPendingNewProjectScript(null)}
         />
       )}

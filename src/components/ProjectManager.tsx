@@ -65,7 +65,7 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
     renameProject,
     duplicateProject,
     importProjectFromData,
-    saveLocalCopy,
+    saveLocalCopyWithIndex,
     updateProjectMeta,
     onlineProjects,
     onlineLoading,
@@ -213,7 +213,13 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
 
   const importImportedProject = async (project: Project): Promise<boolean> => {
     const newId = importProjectFromData(project);
-    if (!newId) return false;
+    if (!newId) {
+      await dialog.alert({
+        title: 'Import Failed',
+        message: 'Could not save the imported project in this browser. Your current project is still open.',
+      });
+      return false;
+    }
     if (activeTab === 'cloud' && auth.isSignedIn && auth.accessToken) {
       try {
         const proj = loadProjectFromStorage(newId);
@@ -343,6 +349,7 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
     const ok = await dialog.confirm({ title: `Remove "${p.title}" from Drive?`, message: 'This will delete the project from Google Drive. A local copy will be saved.', danger: true, suppressKey: 'lemon_schedule_dnwa_remove_drive' });
     if (!ok) return;
     setMovingId(p.id);
+    let localCopySaved = false;
     try {
       const project = p.id === currentProjectId
         ? { ...state.present }
@@ -350,22 +357,32 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
           ? await readDriveProject(auth.accessToken!, p.driveFileId)
           : null;
       if (!project) { dialog.alert({ title: 'Error', message: 'Could not load project data.' }); return; }
-      const write = saveLocalCopy(p.id, project);
+      // Persist BOTH the local blob and its local index entry before deleting
+      // the Drive original; the provider rolls back the blob on index failure.
+      const localMeta: ProjectMeta = {
+        id: p.id,
+        title: p.title,
+        lastModified: Date.now(),
+        createdAt: p.createdAt ?? Date.now(),
+        driveFileId: undefined,
+      };
+      const write = saveLocalCopyWithIndex(p.id, project, localMeta);
       if (!write.ok) {
-        dialog.alert({ title: 'Remove Failed', message: write.failure?.message || 'Could not save the local copy.' });
+        dialog.alert({ title: 'Remove Failed', message: `Could not save the local copy: ${write.failure?.message || 'browser storage write failed'}` });
         return;
       }
+      localCopySaved = true;
       if (p.driveFileId) {
         await deleteDriveProject(auth.accessToken!, p.driveFileId);
         await removeFromDriveIndex(auth.accessToken!, p.id);
       }
-      // Pass full meta so updateProjectMeta can UPSERT — a Drive-only project
-      // (fresh session, not in projectList) would otherwise vanish from the
-      // local index after its Drive copy is deleted.
-      updateProjectMeta(p.id, { driveFileId: undefined, title: p.title, lastModified: Date.now(), createdAt: p.createdAt ?? Date.now() });
       refetchDrive();
     } catch (e: any) {
-      dialog.alert({ title: 'Remove Failed', message: formatDriveError(e, 'Could not remove from Drive.') });
+      if (localCopySaved) refetchDrive();
+      dialog.alert({
+        title: 'Remove Failed',
+        message: formatDriveError(e, localCopySaved ? 'The local copy was saved, but removing from Drive failed.' : 'Could not remove from Drive.'),
+      });
     } finally {
       setMovingId(null);
     }
@@ -384,7 +401,13 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
     if (newProjectCloud) setCreatingCloud(true);
     try {
       const createdId = await createProject(newProjectName.trim(), newProjectCloud);
-      if (!createdId) return;
+      if (!createdId) {
+        await dialog.alert({
+          title: 'Create Failed',
+          message: 'Could not create the project because it could not be saved in this browser. Your current project is still open.',
+        });
+        return;
+      }
       setShowNewProjectModal(false);
       onClose?.();
     } finally {
@@ -764,7 +787,20 @@ export function ProjectManager({ onClose, onOpenAccount }: ProjectManagerProps) 
                 onCardClick={handleCardClick}
                 onStartRenaming={startRenaming}
                 onConfirmRename={confirmRename}
-                onDuplicate={async (p) => { setDuplicatingId(p.id); const ok = await duplicateProject(p.id, p.driveFileId); setDuplicatingId(null); if (ok && p.driveFileId) refetchDrive(); if (ok && p.onlineId) refetchOnlineProjects(); }}
+                onDuplicate={async (p) => {
+                  setDuplicatingId(p.id);
+                  try {
+                    const ok = await duplicateProject(p.id, p.driveFileId);
+                    if (!ok) {
+                      await dialog.alert({ title: 'Duplicate Failed', message: 'Could not duplicate the project. Your current project is still open.' });
+                      return;
+                    }
+                    if (p.driveFileId) refetchDrive();
+                    if (p.onlineId) refetchOnlineProjects();
+                  } finally {
+                    setDuplicatingId(null);
+                  }
+                }}
                 onExport={handleExportJSON}
                 onMoveToDrive={handleMoveToDrive}
                 onMoveToLocal={handleMoveToLocal}

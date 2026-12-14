@@ -133,9 +133,10 @@ export interface ProjectContextType {
   importProjectFromData: (data: Project) => string | null;
   /** Explicit retry for a failed local save (banner recovery action). */
   retryLocalSave: () => boolean;
-  /** Write a standalone local project copy through the unified failure surface
-   *  (used by Move to Local); false when the write failed. */
-  saveLocalCopy: (id: string, project: Project) => LocalSaveResult;
+  /** Persist a standalone local copy AND its index entry atomically without
+   *  touching the open project's save-error state (used by Move to Local).
+   *  Rolls back the new blob if the index write fails. */
+  saveLocalCopyWithIndex: (id: string, project: Project, meta: ProjectMeta) => LocalSaveResult;
   updateProjectMeta: (id: string, updates: Partial<ProjectMeta>) => void;
   registerPostSaveHandler: (handler: ((project: Project) => Promise<void>) | null) => void;
   driveSaveError: boolean;
@@ -944,13 +945,42 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
    * (never uncommitted in-flight text), and only when a committed revision is
    * still pending.
    */
-  const recordLocalSaveFailure = useCallback((err: unknown): LocalSaveFailure => {
-    const failure = classifyLocalSaveFailure(err);
+  const showLocalSaveFailure = useCallback((failure: LocalSaveFailure) => {
     setStorageQuotaError(failure.kind === 'quota');
     setLocalSaveError(failure);
     if (failure.kind === 'quota') console.error('localStorage quota exceeded - project not saved');
-    else console.error('localStorage save failed:', err);
+    else console.error('localStorage save failed:', failure.message);
+  }, []);
+
+  const recordLocalSaveFailure = useCallback((err: unknown): LocalSaveFailure => {
+    const failure = classifyLocalSaveFailure(err);
+    showLocalSaveFailure(failure);
     return failure;
+  }, [showLocalSaveFailure]);
+
+  const clearLocalSaveFailure = useCallback(() => {
+    setLocalSaveError(prev => (prev ? null : prev));
+    setStorageQuotaError(prev => (prev ? false : prev));
+  }, []);
+
+  /** Write a standalone copy blob without touching the open project's
+   *  save-error state (copy failures belong to the calling flow). */
+  const writeLocalCopyBlob = useCallback((id: string, project: Project): LocalSaveResult => {
+    try {
+      saveProjectToStorage(id, project);
+      return LOCAL_SAVE_OK;
+    } catch (e) {
+      return { ok: false, failure: classifyLocalSaveFailure(e) };
+    }
+  }, []);
+
+  const writeLocalCopyIndex = useCallback((list: ProjectMeta[]): LocalSaveResult => {
+    try {
+      saveProjectListToStorage(list);
+      return LOCAL_SAVE_OK;
+    } catch (e) {
+      return { ok: false, failure: classifyLocalSaveFailure(e) };
+    }
   }, []);
 
   const flushLocalProject = useCallback((): LocalSaveResult => {
@@ -958,7 +988,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     if (!projectId) return LOCAL_SAVE_OK;
     const meta = projectListRef.current.find(p => p.id === projectId);
     const decision = localFlushDecision(localRevisionRef.current, projectId, meta);
-    if (decision === 'cloud') return LOCAL_SAVE_OK;
+    if (decision === 'cloud') {
+      // Cloud projects own their writes; clear any stale local-panel error.
+      clearLocalSaveFailure();
+      return LOCAL_SAVE_OK;
+    }
     if (decision === 'missing-meta') {
       // Fail closed: the open project has no metadata, so we cannot confirm a
       // local save target — never report success over possible data loss.
@@ -970,7 +1004,10 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    if (decision === 'clean') return LOCAL_SAVE_OK;
+    if (decision === 'clean') {
+      clearLocalSaveFailure();
+      return LOCAL_SAVE_OK;
+    }
 
     const project = presentRef.current;
     const revision = localRevisionRef.current.revision;
@@ -981,39 +1018,59 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       return { ok: false, failure };
     }
 
-    localRevisionRef.current = recordLocalPersisted(localRevisionRef.current, projectId, revision);
-    setStorageQuotaError(false);
-    setLocalSaveError(null);
-
     // Keep the index in sync synchronously too: lifecycle flushes (pagehide)
     // cannot rely on a queued React update landing before the page unloads.
+    // Only mark the revision persisted once BOTH blob and index are durable —
+    // an index failure stays pending so retry re-attempts and close/switch
+    // cannot silently report the project saved.
     if (projectListRef.current.some(p => p.id === projectId)) {
       const updated = projectListRef.current.map(p =>
         p.id === projectId ? { ...p, title: project.title, lastModified: Date.now() } : p
       );
-      projectListRef.current = updated;
-      try {
-        saveProjectListToStorage(updated);
-      } catch (e) {
-        console.error('Failed to update local project index:', e);
+      const indexWrite = writeLocalCopyIndex(updated);
+      if (!indexWrite.ok) {
+        const failure = indexWrite.failure || classifyLocalSaveFailure(new Error('Local project index write failed'));
+        showLocalSaveFailure(failure);
+        return { ok: false, failure };
       }
+      projectListRef.current = updated;
       setProjectList(updated);
     }
+    localRevisionRef.current = recordLocalPersisted(localRevisionRef.current, projectId, revision);
+    clearLocalSaveFailure();
     postSaveHandlerRef.current?.(project).catch(() => {});
     return LOCAL_SAVE_OK;
-  }, [recordLocalSaveFailure]);
+  }, [clearLocalSaveFailure, recordLocalSaveFailure, showLocalSaveFailure, writeLocalCopyIndex]);
 
   const retryLocalSave = useCallback((): boolean => flushLocalProject().ok, [flushLocalProject]);
 
-  const saveLocalCopy = useCallback((id: string, project: Project): LocalSaveResult => {
-    try {
-      saveProjectToStorage(id, project);
-    } catch (e) {
-      const failure = recordLocalSaveFailure(e);
-      return { ok: false, failure };
+  const saveLocalCopyWithIndex = useCallback((id: string, project: Project, meta: ProjectMeta): LocalSaveResult => {
+    const key = getProjectStorageKey(id);
+    let previousRaw: string | null = null;
+    try { previousRaw = localStorage.getItem(key); } catch { /* ignore */ }
+    const blob = writeLocalCopyBlob(id, project);
+    if (!blob.ok) return blob;
+    const existing = projectListRef.current.some(p => p.id === id);
+    const updated = existing
+      ? projectListRef.current.map(p => (p.id === id ? { ...p, ...meta, id } : p))
+      : [...projectListRef.current, meta];
+    const indexWrite = writeLocalCopyIndex(updated);
+    if (!indexWrite.ok) {
+      // Roll back the new blob so a failed index write cannot leave a stray
+      // local copy (and never proceed to delete the Drive original).
+      try {
+        if (previousRaw == null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previousRaw);
+      } catch { /* best-effort rollback */ }
+      return indexWrite;
+    }
+    projectListRef.current = updated;
+    setProjectList(updated);
+    if (id === currentProjectIdRef.current && 'driveFileId' in meta) {
+      driveFileIdRef.current = meta.driveFileId;
     }
     return LOCAL_SAVE_OK;
-  }, [recordLocalSaveFailure]);
+  }, [writeLocalCopyBlob, writeLocalCopyIndex]);
 
   // Flush pending local work when the page loses visibility or unloads — the
   // same owner/result the autosave timer and explicit close/switch use.
@@ -1324,18 +1381,26 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const skipSaveRef = useRef(false);
 
   const createProject = useCallback(async (title?: string, cloud?: boolean): Promise<string | null> => {
-    const requestId = ++openRequestSeqRef.current;
     if (!flushCurrentProject().ok) return null;
     const newProject = makeBlankProject(title);
     const id = newProject.id;
 
     if (cloud && auth.isSignedIn && auth.accessToken) {
+      const requestId = ++openRequestSeqRef.current;
+      const token = auth.accessToken;
       try {
-        const newFileId = await pushProjectAndUpdateIndex(auth.accessToken, newProject);
-        if (openRequestSeqRef.current !== requestId) return null;
+        const newFileId = await pushProjectAndUpdateIndex(token, newProject);
+        // Best-effort cleanup of a just-uploaded Drive file if this create
+        // aborted after the upload (stale request or failed re-flush).
+        const abortUploadedCloudCreate = async (): Promise<null> => {
+          try { await removeFromDrive(token, newFileId); } catch (e) { console.error('Failed to remove orphan Drive file:', e); }
+          try { await removeFromDriveIndex(token, id); } catch (e) { console.error('Failed to remove orphan Drive index entry:', e); }
+          return null;
+        };
+        if (openRequestSeqRef.current !== requestId) return await abortUploadedCloudCreate();
         // Edits committed while the upload was in flight must still flush
         // before the switch away from the current project.
-        if (!flushCurrentProject().ok) return null;
+        if (!flushCurrentProject().ok) return await abortUploadedCloudCreate();
         const meta: ProjectMeta = {
           id, title: newProject.title, lastModified: Date.now(), createdAt: Date.now(),
           driveFileId: newFileId,
@@ -1351,28 +1416,17 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    if (openRequestSeqRef.current !== requestId) return null;
     if (!flushCurrentProject().ok) return null;
-    const write = saveLocalCopy(id, newProject);
-    if (!write.ok) return null;
     const meta: ProjectMeta = { id, title: newProject.title, lastModified: Date.now(), createdAt: Date.now() };
-    const updated = [...projectListRef.current, meta];
-    try {
-      saveProjectListToStorage(updated);
-    } catch (e) {
-      recordLocalSaveFailure(e);
-      try { localStorage.removeItem(getProjectStorageKey(id)); } catch { /* ignore */ }
-      return null;
-    }
-    projectListRef.current = updated;
-    setProjectList(updated);
+    const write = saveLocalCopyWithIndex(id, newProject, meta);
+    if (!write.ok) return null;
+    openRequestSeqRef.current++;
     loadBaseline(newProject);
     setCurrentProjectId(id);
     return id;
-  }, [flushCurrentProject, saveLocalCopy, recordLocalSaveFailure, auth.isSignedIn, auth.accessToken]);
+  }, [flushCurrentProject, saveLocalCopyWithIndex, auth.isSignedIn, auth.accessToken]);
 
   const openProject = useCallback(async (id: string, cloudDriveFileId?: string, onlineId?: string): Promise<boolean> => {
-    const requestId = ++openRequestSeqRef.current;
     if (!flushCurrentProject().ok) return false;
     const meta = projectList.find(p => p.id === id) ?? onlineProjects.find(p => p.id === id);
     const driveFileId = meta?.driveFileId || cloudDriveFileId;
@@ -1382,6 +1436,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       // Online project: read the blob from Supabase (RLS 404s for non-members)
       // and the caller's membership role (S2) — editing gates off for viewers
       // from the project's first render.
+      const requestId = ++openRequestSeqRef.current;
       try {
         const [{ project, revision }, myRole] = await Promise.all([
           readOnlineProject(resolvedOnlineId),
@@ -1416,6 +1471,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (driveFileId && auth.accessToken) {
+      const requestId = ++openRequestSeqRef.current;
       try {
         const project = await readDriveProject(auth.accessToken, driveFileId);
         if (openRequestSeqRef.current !== requestId) return false;
@@ -1447,7 +1503,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     } else {
       const project = loadProjectFromStorage(id);
       if (!project) return false;
-      if (openRequestSeqRef.current !== requestId) return false;
+      openRequestSeqRef.current++;
       loadBaseline(project);
       setCurrentProjectId(id);
       return true;
@@ -1645,51 +1701,31 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     } else {
-      const write = saveLocalCopy(newId, newProject);
-      if (!write.ok) return false;
       const newMeta: ProjectMeta = { id: newId, title: newProject.title, lastModified: Date.now(), createdAt: Date.now() };
-      const updated = [...projectListRef.current, newMeta];
-      try {
-        saveProjectListToStorage(updated);
-      } catch (e) {
-        recordLocalSaveFailure(e);
-        try { localStorage.removeItem(getProjectStorageKey(newId)); } catch { /* ignore */ }
-        return false;
-      }
-      projectListRef.current = updated;
-      setProjectList(updated);
+      const write = saveLocalCopyWithIndex(newId, newProject, newMeta);
+      if (!write.ok) return false;
       return true;
     }
-  }, [flushCurrentProject, saveLocalCopy, recordLocalSaveFailure, currentProjectId, state.present, projectList, onlineProjects, auth.accessToken, refetchOnlineProjects]);
+  }, [flushCurrentProject, saveLocalCopyWithIndex, currentProjectId, state.present, projectList, onlineProjects, auth.accessToken, refetchOnlineProjects]);
 
   const importProjectFromData = useCallback((data: Project): string | null => {
-    openRequestSeqRef.current++;
     if (!flushCurrentProject().ok) return null;
     const id = generateUUID();
     const migrationResult = migrateLegacyProject(data);
     migrateLegacyCastMirror(migrationResult.project);
     migrateElementBoardIds(migrationResult.project);
     migrateProjectLinks(migrationResult.project);
+    const meta: ProjectMeta = { id, title: migrationResult.project.title || 'Imported Project', lastModified: Date.now(), createdAt: Date.now() };
+    const write = saveLocalCopyWithIndex(id, migrationResult.project, meta);
+    if (!write.ok) return null;
     if (migrationResult.migrated) {
       setPendingLegacyMigrationNotice(migrationResult);
     }
-    const write = saveLocalCopy(id, migrationResult.project);
-    if (!write.ok) return null;
-    const meta: ProjectMeta = { id, title: migrationResult.project.title || 'Imported Project', lastModified: Date.now(), createdAt: Date.now() };
-    const updated = [...projectListRef.current, meta];
-    try {
-      saveProjectListToStorage(updated);
-    } catch (e) {
-      recordLocalSaveFailure(e);
-      try { localStorage.removeItem(getProjectStorageKey(id)); } catch { /* ignore */ }
-      return null;
-    }
-    projectListRef.current = updated;
-    setProjectList(updated);
+    openRequestSeqRef.current++;
     loadBaseline(migrationResult.project);
     setCurrentProjectId(id);
     return id;
-  }, [flushCurrentProject, saveLocalCopy, recordLocalSaveFailure]);
+  }, [flushCurrentProject, saveLocalCopyWithIndex]);
 
   const updateProjectMeta = useCallback((id: string, updates: Partial<ProjectMeta>) => {
     setProjectList(prev => {
@@ -1709,7 +1745,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         };
         updated = [...prev, { ...base, ...updates }];
       }
-      saveProjectListToStorage(updated);
+      try {
+        saveProjectListToStorage(updated);
+      } catch (e) {
+        // Index persistence for metadata-only updates must never throw from a
+        // state updater; data-changing flows use saveLocalCopyWithIndex/rollback.
+        console.error('Failed to update local project index:', e);
+      }
       return updated;
     });
     if (id === currentProjectId && 'driveFileId' in updates) {
@@ -1722,8 +1764,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     // cannot be persisted (quota or any other write failure), RETAIN the open
     // project — keep currentProjectId and last-project intact, keep the
     // persistent failure/export surface visible — never close over the loss.
-    openRequestSeqRef.current++;
     if (!flushCurrentProject().ok) return false;
+    openRequestSeqRef.current++;
     clearLastProject();
     localRevisionRef.current = reanchorLocalRevision(localRevisionRef.current, null);
     setLocalSaveError(null);
@@ -1875,7 +1917,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     duplicateProject,
     importProjectFromData,
     retryLocalSave,
-    saveLocalCopy,
+    saveLocalCopyWithIndex,
     updateProjectMeta,
     registerPostSaveHandler,
     driveSaveError,
@@ -1896,7 +1938,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     retryConnectivity,
     closeProject,
     consumeLegacyMigrationNotice,
-  }), [state, guardedDispatch, undo, redo, canRoomUndo, canRoomRedo, canLocalUndo, canLocalRedo, roomStatus, roomQueue, roomNote, projectList, currentProjectId, initialized, realOnline, canEdit, createProject, openProject, deleteProject, renameProject, duplicateProject, importProjectFromData, retryLocalSave, saveLocalCopy, updateProjectMeta, registerPostSaveHandler, driveSaveError, driveErrorMsg, driveRetryPending, storageQuotaError, localSaveError, onlineProjects, onlineLoading, onlineError, refetchOnlineProjects, collaborateProject, onlineChangesAvailable, applyPeerSave, reloadOnlineProject, applyAccessPush, retryDriveSync, retryConnectivity, closeProject, consumeLegacyMigrationNotice]);
+  }), [state, guardedDispatch, undo, redo, canRoomUndo, canRoomRedo, canLocalUndo, canLocalRedo, roomStatus, roomQueue, roomNote, projectList, currentProjectId, initialized, realOnline, canEdit, createProject, openProject, deleteProject, renameProject, duplicateProject, importProjectFromData, retryLocalSave, saveLocalCopyWithIndex, updateProjectMeta, registerPostSaveHandler, driveSaveError, driveErrorMsg, driveRetryPending, storageQuotaError, localSaveError, onlineProjects, onlineLoading, onlineError, refetchOnlineProjects, collaborateProject, onlineChangesAvailable, applyPeerSave, reloadOnlineProject, applyAccessPush, retryDriveSync, retryConnectivity, closeProject, consumeLegacyMigrationNotice]);
 
   return (
     <ProjectContext.Provider value={contextValue}>

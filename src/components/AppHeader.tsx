@@ -406,7 +406,7 @@ export default function AppHeader(props: AppHeaderProps) {
         <UserPresenceCluster className={CHROME_CLUSTER_MARGIN} driveCtx={driveCtx} driveBacked={!!currentDriveFileId} closeProject={closeProject} onOpenAccount={onOpenAccount} onManageSharing={onManageSharing} />
       </div>
     </header>
-    {localSaveError && (
+    {localSaveError && !isCloud && (
       <div
         role="alert"
         aria-live="assertive"
