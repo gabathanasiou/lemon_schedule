@@ -164,11 +164,27 @@ export function caseSetReportTextStyles(state: State, action: Action, applyChang
 
 // ---- production info ---------------------------------------------------------
 
+/** Budget-owned productionInfo keys (overtime policies live in Budget →
+ *  Library). A locked active budget version freezes these while leaving
+ *  unrelated Production details (company, timezone, …) editable. */
+const BUDGET_PRODUCTION_INFO_KEYS = ['overtime', 'castOvertime'] as const;
+
 export function caseSetProductionInfo(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'SET_PRODUCTION_INFO') return state;
+  const budget = state.present.budget;
+  const active = budget
+    ? budget.versions.find(v => v.id === budget.activeVersionId) || budget.versions[0]
+    : undefined;
+  let payload = action.payload;
+  if (active?.locked && BUDGET_PRODUCTION_INFO_KEYS.some(key => key in payload)) {
+    const rest: Partial<ProductionInfo> = { ...payload };
+    for (const key of BUDGET_PRODUCTION_INFO_KEYS) delete rest[key];
+    if (Object.keys(rest).length === 0) return state;
+    payload = rest;
+  }
   return applyChange({
     ...state.present,
-    productionInfo: { ...(state.present.productionInfo || {}), ...action.payload },
+    productionInfo: { ...(state.present.productionInfo || {}), ...payload },
   });
 }
 

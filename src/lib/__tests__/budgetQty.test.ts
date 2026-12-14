@@ -8,7 +8,7 @@ import { buildBudgetRows } from '../budget/gridRows';
 import { computeCostReport } from '../budget/costReport';
 import { computeScheduleQuantities, lockBudgetVersion } from '../budget/scheduleSync';
 import {
-  budgetQtyState, commitBudgetLineQty, parseBudgetQtyInput,
+  budgetQtyState, commitBudgetLineQty, isBudgetQtyParseError, parseBudgetQtyInput, parseBudgetQtyInputResult,
 } from '../budget/lineQty';
 
 function makeProject(days: number): Project {
@@ -182,6 +182,34 @@ describe('budget line quantity (roadmap 397)', () => {
     expect(parseBudgetQtyInput('12')).toBe(12);
     expect(parseBudgetQtyInput('0')).toBe(0);
     expect(parseBudgetQtyInput('-3')).toBe(0);
+  });
+
+  it('parses plain quantities strictly and never silently transforms malformed input', () => {
+    // Valid: plain non-negative numbers, optional single decimal, surrounding spaces.
+    expect(parseBudgetQtyInput('12')).toBe(12);
+    expect(parseBudgetQtyInput('0')).toBe(0);
+    expect(parseBudgetQtyInput('1.5')).toBe(1.5);
+    expect(parseBudgetQtyInput('.5')).toBe(0.5);
+    expect(parseBudgetQtyInput(' 12.25 ')).toBe(12.25);
+    expect(parseBudgetQtyInput('30')).toBe(30);
+    // Typed negative keeps deliberate clamp-to-zero semantics.
+    expect(parseBudgetQtyInput('-3')).toBe(0);
+    expect(parseBudgetQtyInputResult('-3')).toEqual({ ok: true, qty: 0, clampedNegative: true });
+
+    // Invalid: letters, commas, exponents, internal spaces, multiple dots, junk.
+    for (const bad of [
+      '', '   ', 'abc', '12O', '12abc', '1e3', '1E3', '1,5', '12,50', '1,234',
+      '12 50', '1.2.3', '12.', '.', '-', '+3', '--3', '- 3', '0x10', 'Infinity',
+      'NaN', '12-3', '12%', '$12',
+    ]) {
+      expect(parseBudgetQtyInput(bad), `expected ${JSON.stringify(bad)} to be rejected`).toBeNull();
+      const result = parseBudgetQtyInputResult(bad);
+      expect(isBudgetQtyParseError(result), `expected ${JSON.stringify(bad)} to be rejected`).toBe(true);
+      if (isBudgetQtyParseError(result)) expect(result.error.length).toBeGreaterThan(0);
+    }
+    expect(parseBudgetQtyInputResult('12')).toEqual({ ok: true, qty: 12, clampedNegative: false });
+    expect(parseBudgetQtyInputResult('')).toMatchObject({ ok: false, error: expect.stringContaining('quantity') });
+    expect(parseBudgetQtyInputResult('12abc')).toMatchObject({ ok: false, error: expect.stringContaining('quantity') });
   });
 
   it('locks the effective schedule quantity, not the stored snapshot', () => {

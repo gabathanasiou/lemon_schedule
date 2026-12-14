@@ -13,13 +13,13 @@ import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState'
 import { useProject } from '../../store';
 import { useCurrentDocument } from '../../lib/popoutTarget';
 import { useDialog } from '../Dialog';
-import { budgetReportDesigns, costReportDesign } from '../../lib/budget/reportTemplates';
+import { budgetReportDesigns, costReportDesign, reportDesignReplaceContent } from '../../lib/budget/reportTemplates';
 import { findReportDesignByName, normalizeReportDesignName, uniqueReportDesignName } from '../../lib/budget/reportDesignNames';
 import { buildScheduleDiffApply, computeScheduleBudgetDiff } from '../../lib/budget/diff';
 import {
   addFilterTag, computeBudgetReviewStatus, hasFilterTag, RATE_REVIEW_FILTER_TAG, toggleFilterTag,
 } from '../../lib/budget/priceReview';
-import { commitBudgetLineQty, parseBudgetQtyInput } from '../../lib/budget/lineQty';
+import { commitBudgetLineQty, isBudgetQtyParseError, parseBudgetQtyInputResult } from '../../lib/budget/lineQty';
 import { BudgetGrid, type BudgetGridCommit } from './BudgetGrid';
 import { BudgetKpis } from './BudgetKpis';
 import { BudgetToolbar } from './BudgetToolbar';
@@ -60,7 +60,7 @@ export function BudgetView({
   const [railMenu, setRailMenu] = React.useState<{ x: number; y: number; categoryId?: string } | null>(null);
   const [rowFilter, setRowFilter] = React.useState('');
   const [filterCounts, setFilterCounts] = React.useState({ shown: 0, total: 0 });
-  const [moneyError, setMoneyError] = React.useState<string | null>(null);
+  const [gridError, setGridError] = React.useState<string | null>(null);
   // Rail picks unfold every band; the epoch forces a grid re-render even when
   // the focused category id does not change (e.g. "All categories" again).
   const [railEpoch, setRailEpoch] = React.useState(0);
@@ -451,12 +451,13 @@ export function BudgetView({
   }, [dispatch, budget.markups]);
 
   const commitEdits = React.useCallback((commits: BudgetGridCommit[]) => {
-    // Roadmap 396: validate every money cell in the operation before starting
-    // the batch. One bad rate rejects the whole commit (no partial paste) and
-    // leaves the grid showing its prior model values.
-    const rateCommits = commits
+    // Roadmap 396/397: validate every money and quantity cell in the operation
+    // before starting the batch. One bad cell rejects the whole commit (no
+    // partial paste) and leaves the grid showing its prior model values.
+    const lineCommits = commits
       .map((commit, index) => ({ commit, index }))
-      .filter(({ commit }) => commit.kind === 'line' && commit.colKey === 'rate');
+      .filter(({ commit }) => commit.kind === 'line');
+    const rateCommits = lineCommits.filter(({ commit }) => commit.colKey === 'rate');
     const rateResult = parseMoneyInputs(rateCommits.map(({ commit }) => commit.value), 'error');
     if (isMoneyInputBatchError(rateResult)) {
       const first = rateResult.failures[0];
@@ -466,7 +467,25 @@ export function BudgetView({
       const more = rateResult.failures.length > 1
         ? ` (${rateResult.failures.length} rate cells rejected — nothing was changed)`
         : ' The previous rate was kept.';
-      setMoneyError(`Rate “${first.input}” rejected${where}: ${first.error}${more}`);
+      setGridError(`Rate “${first.input}” rejected${where}: ${first.error}${more}`);
+      return;
+    }
+    const qtyCommits = lineCommits.filter(({ commit }) => commit.colKey === 'qty');
+    const qtyResults = qtyCommits.map(({ commit }) => parseBudgetQtyInputResult(commit.value));
+    const qtyFailures = qtyCommits.flatMap(({ commit }, i) => {
+      const result = qtyResults[i];
+      return isBudgetQtyParseError(result)
+        ? [{ commit, input: commit.value, error: result.error }]
+        : [];
+    });
+    if (qtyFailures.length > 0) {
+      const first = qtyFailures[0];
+      const line = linesById.get(first.commit.id)?.line;
+      const where = line?.description ? ` for “${line.description}”` : '';
+      const more = qtyFailures.length > 1
+        ? ` (${qtyFailures.length} quantity cells rejected — nothing was changed)`
+        : ' The previous quantity was kept.';
+      setGridError(`Qty “${first.input}” rejected${where}: ${first.error}${more}`);
       return;
     }
     const rateCentsByCommit = new Map<number, MoneyCents>();
@@ -474,7 +493,12 @@ export function BudgetView({
       const cents = rateResult.cents[i];
       if (cents != null) rateCentsByCommit.set(index, cents);
     });
-    setMoneyError(null);
+    const qtyByCommit = new Map<number, number>();
+    qtyCommits.forEach(({ index }, i) => {
+      const result = qtyResults[i];
+      if (result.ok) qtyByCommit.set(index, result.qty);
+    });
+    setGridError(null);
 
     const lineUpdates = new Map<string, Partial<BudgetLine>>();
     const newFringes: BudgetFringe[] = [];
@@ -506,11 +530,14 @@ export function BudgetView({
           const patch = lineUpdates.get(c.id) || {};
           if (c.colKey === 'item') patch.description = c.value.trim() || current.description;
           else if (c.colKey === 'qty') {
-            const qtyPatch = commitBudgetLineQty(current, parseBudgetQtyInput(c.value), {
-              readOnly,
-              locked: versionLocked,
-            });
-            if (qtyPatch) Object.assign(patch, qtyPatch);
+            const parsedQty = qtyByCommit.get(index);
+            if (parsedQty != null) {
+              const qtyPatch = commitBudgetLineQty(current, parsedQty, {
+                readOnly,
+                locked: versionLocked,
+              });
+              if (qtyPatch) Object.assign(patch, qtyPatch);
+            }
           } else if (c.colKey === 'rate') {
             const cents = rateCentsByCommit.get(index);
             if (cents != null) patch.rateCents = cents;
@@ -596,11 +623,7 @@ export function BudgetView({
           type: 'UPDATE_REPORT_DESIGN',
           payload: {
             id: existing.id,
-            blocks: design.blocks,
-            header: design.header || [],
-            footer: design.footer || [],
-            headerSkipFirst: design.headerSkipFirst,
-            footerSkipFirst: design.footerSkipFirst,
+            ...reportDesignReplaceContent(design),
           },
         });
         if (design.pageSetup) {
@@ -740,7 +763,7 @@ export function BudgetView({
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {mode === 'budget' && (
-            <BudgetErrorBanner message={moneyError} onDismiss={() => setMoneyError(null)} />
+            <BudgetErrorBanner message={gridError} onDismiss={() => setGridError(null)} />
           )}
           {mode === 'cost' ? (
             costReport ? (
