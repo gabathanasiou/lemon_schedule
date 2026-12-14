@@ -33,6 +33,16 @@ const glideRoleDescription = (role) => role === "calculated"
             : role === "action"
                 ? "Action"
                 : undefined;
+/* fork: announce the in-cell action label (roadmap 416). */
+const glideCellDescription = (cell) => {
+    const parts = [];
+    const roleDescription = glideRoleDescription(cell?.glideRole);
+    if (roleDescription !== undefined)
+        parts.push(roleDescription);
+    if (typeof cell?.glideActionLabel === "string" && cell.glideActionLabel.length > 0)
+        parts.push(`Action: ${cell.glideActionLabel}`);
+    return parts.length > 0 ? parts.join(". ") : undefined;
+};
 const DataGrid = (p, forwardedRef) => {
     const { width, height, accessibilityHeight, columns, cellXOffset: cellXOffsetReal, cellYOffset, headerHeight, fillHandle = false, groupHeaderHeight, rowHeight, rows, getCellContent, getRowThemeOverride, onHeaderMenuClick, onHeaderIndicatorClick, enableGroups, isFilling, onCanvasFocused, onCanvasBlur, isFocused, selection, freezeColumns, onContextMenu, freezeTrailingRows, fixedShadowX = true, fixedShadowY = true, drawFocusRing, onMouseDown, onMouseUp, onMouseMoveRaw, onMouseMove, onItemHovered, dragAndDropState, firstColAccessible, onKeyDown, onKeyUp, highlightRegions, canvasRef, onDragStart, onDragEnd, eventTargetRef, isResizing, resizeColumn: resizeCol, isDragging, isDraggable = false, allowResize, disabledRows, hasAppendRow, getGroupDetails, theme, prelightCells, headerIcons, verticalBorder, drawCell: drawCellCallback, drawHeader: drawHeaderCallback, onCellFocused, onDragOverCell, onDrop, onDragLeave, imageWindowLoader, smoothScrollX = false, smoothScrollY = false, experimental, getCellRenderer, resizeIndicator = "full", } = p;
     const translateX = p.translateX ?? 0;
@@ -1145,7 +1155,7 @@ const DataGrid = (p, forwardedRef) => {
                 const id = `glide-cell-${col}-${row}`;
                 const location = [col, row];
                 const cellContent = getCellContent(location, true);
-                return (React.createElement("td", { key: key, role: "gridcell", "aria-colindex": col + 1 + colOffset, "aria-selected": selected, "aria-readonly": isInnerOnlyCell(cellContent) || !isReadWriteCell(cellContent), "aria-description": glideRoleDescription(cellContent.glideRole), "data-glide-role": cellContent.glideRole, id: id, "data-testid": id, onClick: () => {
+                return (React.createElement("td", { key: key, role: "gridcell", "aria-colindex": col + 1 + colOffset, "aria-selected": selected, "aria-readonly": isInnerOnlyCell(cellContent) || !isReadWriteCell(cellContent), "aria-description": glideCellDescription(cellContent), "data-glide-role": cellContent.glideRole, id: id, "data-testid": id, onClick: () => {
                         const canvas = canvasRef?.current;
                         if (canvas === null || canvas === undefined)
                             return;

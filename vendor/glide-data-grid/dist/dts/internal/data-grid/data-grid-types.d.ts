@@ -211,6 +211,8 @@ export interface BaseGridCell {
     readonly activationBehaviorOverride?: CellActivationBehavior;
     /* fork: semantic Glide cell role — drives focus/range/fill/accessibility. */
     readonly glideRole?: "editable" | "calculated" | "read-only" | "structural" | "action";
+    /* fork: accessible action label for an in-cell action lane (roadmap 416). */
+    readonly glideActionLabel?: string;
 }
 /** @category Cells */
 export interface LoadingCell extends BaseGridCell {

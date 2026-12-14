@@ -151,19 +151,28 @@ manifest verifies those markers and every file hash. Patch numbers are stable
     an optional `glideRole` for header cues. Structural/action cells never take
     the range/selection tint; the focused-cell outline uses the cell span (one
     logical outline around a merged heading), turns muted for
-    read-only/calculated/structural cells, and is omitted for action controls;
-    the fill handle is only drawn for editable cells (and an editable range
-    target). Header selection keeps readable contrast (`accentFg` on a selected
-    column, `textDark` on the range tint) and calculated columns paint an `ƒ`
-    cue (paired with an ARIA description on the hidden accessibility table).
-    `theme.glideHoverMode = 'none'` removes decorative cell/header hover and
-    renderer hover while preserving focus, clicks and touch; `glideMutedFocusColor`
-    tunes the muted focus ring. Markers: `/* fork: semantic Glide cell role`,
-    `/* fork: preserve the semantic column role`, `/* fork: structural/action
-    cells never receive`, `/* fork: hoverMode 'none'`, `/* fork: a selected/range
-    header keeps readable contrast`, `/* fork: calculated columns get a non-colour
-    cue`, `/* fork: role-aware focus + range outline`, `/* fork: accessible role
-    description`, `/* fork: a fill handle is only valid`.
+    read-only/calculated/structural/action cells, and action controls keep that
+    muted keyboard focus outline without receiving a selection fill or fill
+    handle (the fill handle is only drawn for editable cells and an editable
+    range target). Header selection keeps readable contrast (`accentFg` on a
+    selected column, `textDark` on the range tint) and calculated columns paint
+    an `ƒ` cue (paired with an ARIA description on the hidden accessibility
+    table). Custom renderer click/select coordinates for a merged span expand
+    to the full span (bounds + cell-local X), so a painted lane at a span's
+    right edge hit-tests where it is drawn. Cells carrying `glideActionLabel`
+    (an in-cell action lane, roadmap 416) announce `Action: <label>` in the
+    hidden accessibility table's `aria-description`. `theme.glideHoverMode = 'none'` removes decorative
+    cell/header hover and renderer hover while preserving focus, clicks and
+    touch; `glideMutedFocusColor` tunes the muted focus ring. Markers:
+    `/* fork: semantic Glide cell role`, `/* fork: accessible action label for
+    an in-cell action lane`, `/* fork: preserve the semantic column role`,
+    `/* fork: structural/action cells never receive`, `/* fork: hoverMode
+    'none'`, `/* fork: a selected/range header keeps readable contrast`,
+    `/* fork: calculated columns get a non-colour cue`, `/* fork: role-aware
+    focus + range outline`, `/* fork: action controls keep a muted keyboard
+    focus outline`, `/* fork: renderer click coordinates cover a merged span
+    cell`, `/* fork: accessible role description`, `/* fork: announce the
+    in-cell action label`, `/* fork: a fill handle is only valid`.
 
 ## Commands
 
