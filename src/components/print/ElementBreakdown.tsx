@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
 import { Scene, ScheduleRow, CastMember, CustomCategoryDef, NonShootDate } from '../../types';
-import { formatPageCount } from '../../lib/utils';
 import { DEFAULT_CATEGORY_LABELS } from '../../store';
-import { getFieldItems } from '../../lib/categories';
 import { BASE_PRINT_RESET } from './shared/basePrintCss';
-import { boardIdMapFor, boardLabel, compareBoardIds } from '../../lib/elements';
+import { buildNonShootSet, computeRowData } from '../../lib/daybreakUtils';
+import { buildElementBreakdownRows } from '../../lib/elementBreakdown';
+import { naturalSortSceneStrings } from '../../lib/utils';
 
 const CSS = `
 ${BASE_PRINT_RESET}
@@ -48,87 +48,59 @@ function getCategoryLabel(key: string, customCategories: CustomCategoryDef[]): s
   return custom?.label || key;
 }
 
-function getElementValues(scene: any, category: string): string[] {
-  const raw = String(scene[category] ?? '');
-  return getFieldItems(category, raw);
-}
-
 const ElementBreakdown: React.FC<ElementBreakdownProps> = ({ title, scenes, rows, productionStart, nonShootDates, castMembers, breakdownElements, customCategories, category }) => {
   const now = new Date();
   const genStr = now.toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
   const catLabel = getCategoryLabel(category, customCategories);
 
-  const boardIds = useMemo(
-    () => boardIdMapFor({ breakdownElements: breakdownElements || {} }, category),
-    [breakdownElements, category],
-  );
-
-  const sceneToDay = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const r of rows) {
-      if (r.type === 'SCENE' && r.sceneId) m.set(r.sceneId, r.containerId);
-    }
-    return m;
-  }, [rows]);
-
-  const sectionDateMap = useMemo(() => {
-    const m = new Map<number, string>();
-    const addDays = (d: string, n: number) => { const p = d.split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10); };
-    const nonShootSet = new Set((nonShootDates || []).map(n => n.date));
-    const containerIds = [...new Set<number>(rows.filter(r => r.containerId != null && r.type === 'SCENE').map(r => r.containerId as number))].sort((a, b) => a - b);
-    let currentDate = productionStart || new Date().toISOString().slice(0, 10);
-    for (const cid of containerIds) {
-      while (nonShootSet.has(currentDate)) currentDate = addDays(currentDate, 1);
-      m.set(cid, currentDate);
-      currentDate = addDays(currentDate, 1);
-    }
-    return m;
-  }, [rows, productionStart, nonShootDates]);
-
-  const getDayDate = (containerId: number | null): string => {
-    if (containerId == null) return '';
-    const dateStr = sectionDateMap.get(containerId);
-    if (!dateStr) return '';
-    const d = new Date(dateStr + 'T00:00:00');
-    return isNaN(d.getTime()) ? dateStr : d.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
-  };
-
-  const elements = useMemo(() => {
-    const elMap = new Map<string, { name: string; sceneIds: string[] }>();
-    for (const scene of scenes) {
-      const vals = getElementValues(scene, category);
-      for (const v of vals) {
-        const upper = v.toUpperCase();
-        const name = category === 'set' ? upper : v;
-        if (!elMap.has(upper)) elMap.set(upper, { name, sceneIds: [] });
-        elMap.get(upper)!.sceneIds.push(scene.id);
+  const { elements, sectionMeta } = useMemo(() => {
+    const containerRows = rows
+      .filter(r => r.containerId != null && r.containerId !== -1)
+      .sort((a, b) => {
+        if ((a.containerId || 0) !== (b.containerId || 0)) return (a.containerId || 0) - (b.containerId || 0);
+        return a.order - b.order;
+      });
+    const startDate = productionStart || new Date().toISOString().slice(0, 10);
+    const nonShootSet = buildNonShootSet(nonShootDates);
+    const firstDaybreak = containerRows.find(r => r.type === 'DAYBREAK');
+    const callTimeBase = firstDaybreak?.daybreakCallTime || '08:00';
+    const { sections, sectionDateMap, sectionLabelMap } = computeRowData(
+      containerRows, scenes, startDate, nonShootSet, callTimeBase,
+    );
+    const sceneToSection = new Map<string, number>();
+    for (const section of sections) {
+      for (const row of section.rows) {
+        if (row.type === 'SCENE' && row.sceneId) sceneToSection.set(row.sceneId, section.index);
       }
     }
+    const formatSectionDate = (sectionIndex: number): string => {
+      const d = sectionDateMap.get(sectionIndex);
+      const label = sectionLabelMap.get(sectionIndex) || `Section ${sectionIndex + 1}`;
+      if (!d) return `${label} (no date)`;
+      const dt = new Date(d + 'T00:00:00');
+      if (isNaN(dt.getTime())) return `${label} (no date)`;
+      return `${label} (${dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`;
+    };
+    const builtRows = buildElementBreakdownRows({
+      scenes,
+      category,
+      project: { castMembers, breakdownElements, customCategories },
+      placement: {
+        sceneToSection,
+        hasSectionDate: (index) => !!sectionDateMap.get(index),
+        formatSectionDate,
+      },
+    });
+    const meta = new Map<number, { chronoDay: number; date: string }>();
+    for (const section of sections) meta.set(section.index, { chronoDay: section.chronoDay, date: section.date });
+    return { elements: builtRows, sectionMeta: meta };
+  }, [scenes, rows, productionStart, nonShootDates, castMembers, breakdownElements, customCategories, category]);
 
-    const sceneMap = new Map(scenes.map(s => [s.id, s]));
-    return Array.from(elMap.entries())
-      .sort(([a], [b]) => {
-        const ba = boardIds.get(a.toLowerCase());
-        const bb = boardIds.get(b.toLowerCase());
-        if (ba || bb) return ba && bb ? compareBoardIds(ba, bb) || a.localeCompare(b) : (ba ? -1 : 1);
-        return a.localeCompare(b);
-      })
-      .map(([key, el]) => {
-        const elScenes = (el.sceneIds
-          .map(id => sceneMap.get(id))
-          .filter((s): s is Scene => s != null))
-          .sort((a, b) => {
-            const na = parseInt(a.sceneNumber, 10);
-            const nb = parseInt(b.sceneNumber, 10);
-            if (!isNaN(na) && !isNaN(nb)) return na - nb;
-            return a.sceneNumber.localeCompare(b.sceneNumber, undefined, { numeric: true });
-          });
-
-        const totalPages = elScenes.reduce((sum, s) => sum + (s.pageCountDecimal || 0), 0);
-
-        return { key, name: el.name, scenes: elScenes, totalPages, totalPagesStr: formatPageCount(Math.round(totalPages * 8)) };
-      });
-  }, [scenes, category, boardIds]);
+  const formatDateCell = (iso: string): string => {
+    if (!iso) return '';
+    const d = new Date(iso + 'T00:00:00');
+    return isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+  };
 
   return (
     <div className="eb-root">
@@ -140,19 +112,17 @@ const ElementBreakdown: React.FC<ElementBreakdownProps> = ({ title, scenes, rows
       </div>
 
       {elements.map((el, ei) => {
-        const scheduledScenes = el.scenes.filter(s => sceneToDay.has(s.id) && sceneToDay.get(s.id) != null);
-        if (scheduledScenes.length === 0) return null;
+        const detailScenes = [...el.scenes].sort((a, b) => {
+          if (a.placed !== b.placed) return a.placed ? -1 : 1;
+          const sa = a.sectionIndex ?? Number.MAX_SAFE_INTEGER;
+          const sb = b.sectionIndex ?? Number.MAX_SAFE_INTEGER;
+          if (sa !== sb) return sa - sb;
+          return naturalSortSceneStrings(a.sceneNumber, b.sceneNumber);
+        });
 
         return (
           <div key={el.key}>
-            <div className="eb-cat-header">
-              {category === 'cast'
-                ? (() => {
-                    const cm = castMembers.find(c => c.id === el.name);
-                    return cm ? `${el.name}. ${cm.name}` : el.name;
-                  })()
-                : boardLabel(boardIds.get(el.key.toLowerCase()), el.name)}
-            </div>
+            <div className="eb-cat-header">{el.name}</div>
             <table className="eb-table">
               <caption className="sr-only">Element breakdown</caption>
               <thead>
@@ -162,29 +132,30 @@ const ElementBreakdown: React.FC<ElementBreakdownProps> = ({ title, scenes, rows
                   <th scope="col" style={{width:'24pt'}}>I/E</th>
                   <th scope="col" style={{width:'30pt'}}>D/N</th>
                   <th scope="col" className="eb-pages">Pages</th>
-                  <th scope="col" style={{width:'36pt'}}>Shoot Day</th>
+                  <th scope="col" style={{width:'48pt'}}>Shoot Day</th>
                   <th scope="col">Date</th>
                 </tr>
               </thead>
               <tbody>
-                {scheduledScenes.sort((a, b) => {
-                  const da = sceneToDay.get(a.id) || 0, db = sceneToDay.get(b.id) || 0;
-                  return da - db;
-                }).map(s => (
-                  <tr key={s.id}>
-                    <td style={{textAlign:'center'}}>{s.sceneNumber}</td>
-                    <td>{s.set}</td>
-                    <td style={{textAlign:'center'}}>{s.intExt}</td>
-                    <td style={{textAlign:'center'}}>{s.dayNight}</td>
-                    <td className="eb-pages">{s.pageCount ? `${s.pageCount} pgs` : ''}</td>
-                    <td style={{textAlign:'center'}}>{sceneToDay.get(s.id) ?? '?'}</td>
-                    <td>{getDayDate(sceneToDay.get(s.id) ?? null)}</td>
-                  </tr>
-                ))}
+                {detailScenes.map(s => {
+                  const meta = s.sectionIndex != null ? sectionMeta.get(s.sectionIndex) : undefined;
+                  return (
+                    <tr key={s.id}>
+                      <td style={{textAlign:'center'}}>{s.sceneNumber}</td>
+                      <td>{s.set}</td>
+                      <td style={{textAlign:'center'}}>{s.intExt}</td>
+                      <td style={{textAlign:'center'}}>{s.dayNight}</td>
+                      <td className="eb-pages">{s.pageCount ? `${s.pageCount} pgs` : ''}</td>
+                      <td style={{textAlign:'center'}}>{s.placed ? (meta?.chronoDay !== undefined ? meta.chronoDay : '—') : 'Unscheduled'}</td>
+                      <td>{s.placed ? formatDateCell(meta?.date || '') : 'Not on the schedule'}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             <div className="eb-total">
-              Scenes: {scheduledScenes.length} | Pages: {formatPageCount(Math.round(el.totalPages * 8))} pgs
+              Scenes: {el.sceneCount} | Pages: {el.pagesLabel} pgs | Shoot Days: {el.shootDayCount} | Scheduled: {el.scheduledCount} | Unscheduled: {el.unscheduledCount}
+              {el.scheduledCount === 0 ? ' | Not on the schedule' : ''}
             </div>
             {ei < elements.length - 1 && <hr style={{border:'none', borderTop:'1px solid #999', margin:'8pt 0'}} />}
           </div>
