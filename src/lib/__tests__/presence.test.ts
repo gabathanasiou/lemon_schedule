@@ -287,6 +287,9 @@ describe('presence wire helpers', () => {
     expect(parseSelectionPayload({ userId: 'u', clientId: 'c', ts: 5 })).toBeNull();
     expect(parseSelectionPayload({ userId: 'u', clientId: 'c', ts: 5, selection: { scope: '', anchor: ref('r', 'c', 0, 0), extent: ref('r', 'c', 0, 0) } })).toBeNull();
     expect(parseSelectionPayload({ userId: 'u', clientId: 'c', ts: 5, selection: { scope: 'g', anchor: { rowIndex: 0, colIndex: 0 }, extent: ref('r', 'c', 0, 0) } })).toBeNull();
+    // Roadmap 401: old/empty-key grid refs are dropped at parse — they can
+    // never become a positional guess on a keyed receiver.
+    expect(parseSelectionPayload({ userId: 'u', clientId: 'c', ts: 5, selection: { scope: 'g', anchor: ref('', '', 0, 0), extent: ref('r', 'c', 1, 1) } })).toBeNull();
     expect(parseSelectionPayload({ userId: 'u', clientId: 'c', ts: 5, selection: 'x' })).toBeNull();
     expect(parseSelectionPayload(null)).toBeNull();
   });
@@ -381,6 +384,9 @@ describe('presence wire helpers', () => {
     expect(isScrollSurface('day:3:times:cast')).toBe(true);
     expect(isScrollSurface('callsheet:2:crew:Electric')).toBe(true);
     expect(isScrollSurface('budget:library:fringes')).toBe(true);
+    // Version-scoped Budget/Cost surfaces (roadmap 401) stay valid scroll surfaces.
+    expect(isScrollSurface('budget:detail:3f9c1a8e-2b44-4d0f-9a51-7c2f6e0d1b23')).toBe(true);
+    expect(isScrollSurface('budget:cost:v2')).toBe(true);
     expect(isScrollSurface('hacked')).toBe(false);
     expect(isScrollSurface('budget:')).toBe(false);
     expect(parseScrollPayload({ userId: 'u', clientId: 'c', surface: 'sheet', off: 0, ts: 7 })).toBeNull(); // no key

@@ -307,3 +307,35 @@ export function collapseBudgetRows<T extends SheetRowBase>(
     return !row.accId || !collapsedAccounts.has(row.accId);
   });
 }
+
+/**
+ * Roadmap 401 — map a row key that is NOT visible in the collapsed grid to
+ * the visible collapsed heading that hides it (`cat:` / `acc:` key), or null
+ * when the row is filtered out / deleted / unknown. Shared by the Budget and
+ * Cost Report grids for BOTH local selection reconciliation (collapse keeps
+ * focus on the heading) and peer shadow-activity markers. A filtered row
+ * deliberately has no anchor, so a hidden peer target never lands on a
+ * neighbouring account.
+ */
+export function collapsedRowAnchorLookup<T extends SheetRowBase>(
+  rowsBeforeCollapse: readonly T[],
+  collapsedCategories: ReadonlySet<string>,
+  collapsedAccounts: ReadonlySet<string>,
+): (rowKey: string) => string | null {
+  const byKey = new Map(rowsBeforeCollapse.map(row => [row.key, row]));
+  return (rowKey: string) => {
+    const row = byKey.get(rowKey);
+    if (!row || row.kind === 'category') return null;
+    if (row.catId && collapsedCategories.has(row.catId)) return `cat:${row.catId}`;
+    if (row.kind !== 'account' && row.accId && collapsedAccounts.has(row.accId)) return `acc:${row.accId}`;
+    return null;
+  };
+}
+/** Roadmap 401 — Budget/Cost peer-selection scopes include the ACTIVE BUDGET
+ *  VERSION: duplicate versions share chart ids and line ids (copy-on-write
+ *  clone), so a version-less scope would let a peer outline land on the same
+ *  line id in a different version. Same version on both clients → same scope;
+ *  different version → no highlight at all. */
+export function budgetGridPresenceScope(mode: 'detail' | 'cost', versionId: string): string {
+  return `budget:${mode}:${versionId}`;
+}

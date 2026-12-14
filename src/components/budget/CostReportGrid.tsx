@@ -7,7 +7,7 @@ import { ContextMenuItem } from '../ContextMenu';
 import { textCell, disclosureGlyphCell } from '../../lib/glideCells';
 import { useGlideColumnWidths } from '../../lib/glideColumns';
 import {
-  buildCostRows, collapseBudgetRows, filterBudgetRows, type CostGridRow,
+  buildCostRows, budgetGridPresenceScope, collapseBudgetRows, collapsedRowAnchorLookup, filterBudgetRows, type CostGridRow,
 } from '../../lib/budget/gridRows';
 import type { CostReportModel } from '../../lib/budget/costReport';
 import type { BudgetLine } from '../../types';
@@ -32,6 +32,8 @@ const COLUMNS: InlineGlideColumn[] = [
   { key: 'percent', label: '% Used', width: 64, align: 'right', role: 'calculated' },
   { key: 'reason', label: 'Reason', width: 180 },
 ];
+
+const COST_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
 
 /** Only the two judgment fields are writable; every money cell is computed. */
 const EDITABLE = new Set(['etc', 'reason']);
@@ -90,6 +92,14 @@ export function CostReportGrid({
     [filteredRows, viewRev, viewEpoch],
   );
   const rowMeta = React.useMemo(() => new Map(rows.map((r, i) => [i, r])), [rows]);
+  /** Roadmap 401 — a row hidden by a collapsed band maps to that visible
+   *  heading (never a filtered-out sibling); used for peer hidden-activity
+   *  hints and local selection reconciliation on collapse. */
+  const collapsedRowAnchor = React.useMemo(
+    () => collapsedRowAnchorLookup(filteredRows, collapsedCategoryIds(), collapsedAccountIds()),
+    // viewRev/viewEpoch are the mutation signals for the module-level collapse sets.
+    [filteredRows, viewRev, viewEpoch],
+  );
   const [moneyError, setMoneyError] = React.useState<string | null>(null);
 
   const onFilterCountsRef = React.useRef(onFilterCounts);
@@ -242,8 +252,10 @@ export function CostReportGrid({
         ) : undefined}
         baseRowHeight={26}
         baseHeaderHeight={30}
-        presenceScope="budget:cost"
+        presenceScope={budgetGridPresenceScope('cost', report.versionId)}
         presenceRowKey={row => row.key}
+        knownColumnKeys={COST_KNOWN_COLUMN_KEYS}
+        presenceCollapsedRowAnchor={collapsedRowAnchor}
         viewRestore={viewRestore}
         onViewChange={onViewChange}
         dataAttr="cost-report-grid"

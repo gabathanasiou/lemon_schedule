@@ -6,7 +6,7 @@ import {
 import { textCell, disclosureGlyphCell } from '../../lib/glideCells';
 import { useGlideColumnWidths } from '../../lib/glideColumns';
 import { ContextMenuItem } from '../ContextMenu';
-import { buildBudgetRows, collapseBudgetRows, filterBudgetRows, type BudgetGridRow } from '../../lib/budget/gridRows';
+import { buildBudgetRows, budgetGridPresenceScope, collapseBudgetRows, collapsedRowAnchorLookup, filterBudgetRows, type BudgetGridRow } from '../../lib/budget/gridRows';
 import { formatMoney } from '../../lib/budget/format';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
@@ -39,6 +39,8 @@ const COLUMNS: InlineGlideColumn[] = [
   { key: 'groups', label: 'Groups', width: 96 },
   { key: 'total', label: 'Total', width: 102, align: 'right', role: 'calculated' },
 ];
+
+const BUDGET_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
 
 /** Item 355 — category/account labels run across the empty middle columns
  *  (Qty → Cur) instead of clipping at the Account column. Every cell in a
@@ -138,6 +140,14 @@ export function BudgetGrid({
   }, [filteredRows.length, allRows.length]);
 
   const rowMeta = React.useMemo(() => new Map(rows.map((r, i) => [i, r])), [rows]);
+  /** Roadmap 401 — a row hidden by a collapsed band maps to that visible
+   *  heading (never a filtered-out sibling); used for peer hidden-activity
+   *  hints and local selection reconciliation on collapse. */
+  const collapsedRowAnchor = React.useMemo(
+    () => collapsedRowAnchorLookup(filteredRows, collapsedCategoryIds(), collapsedAccountIds()),
+    // viewRev/viewEpoch are the mutation signals for the module-level collapse sets.
+    [filteredRows, viewRev, viewEpoch],
+  );
 
   /** line id → its account id (Shift+Enter on a line row adds beside it). */
   const accountByLineId = React.useMemo(() => {
@@ -425,8 +435,10 @@ export function BudgetGrid({
         getEditor={getEditorCfg}
         baseRowHeight={26}
         baseHeaderHeight={30}
-        presenceScope="budget:detail"
+        presenceScope={budgetGridPresenceScope('detail', model.version.id)}
         presenceRowKey={(row) => row.key}
+        knownColumnKeys={BUDGET_KNOWN_COLUMN_KEYS}
+        presenceCollapsedRowAnchor={collapsedRowAnchor}
         viewRestore={viewRestore}
         onViewChange={onViewChange}
       />
