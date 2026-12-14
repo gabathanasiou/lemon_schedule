@@ -11,11 +11,11 @@ import { FormulaBookModal } from '../../../components/budget/FormulaBookModal';
 import { BudgetHelpModal } from '../../../components/budget/BudgetHelpModal';
 import { OvertimePolicyModal } from '../../../components/budget/OvertimePolicyModal';
 import { ScheduleReviewModal } from '../../../components/budget/ScheduleReviewModal';
-import { activeBudgetVersion, makeBlankBudget, makeBudgetLine, makeExpense } from '../../../lib/budget/model';
+import { activeBudgetVersion, makeBlankBudget, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeExpense } from '../../../lib/budget/model';
 import { computeBudget } from '../../../lib/budget/calc';
 import { computeScheduleBudgetDiff } from '../../../lib/budget/diff';
 import { buildFormulaBook } from '../../../lib/budget/formulaBook';
-import type { Budget, BudgetAccount, BudgetCategory, BudgetGlobal, BudgetLine, Project } from '../../../types';
+import type { Budget, BudgetAccount, BudgetCategory, BudgetFringe, BudgetGlobal, BudgetGroup, BudgetLine, Project } from '../../../types';
 
 /**
  * Budget group (roadmap 374). The budget editors take a chart/model object, so
@@ -97,8 +97,71 @@ function useBudgetDemo(ctx: FixtureContext): BudgetDemo {
   }, [ctx.project]);
 }
 
-function BudgetLineFixture({ ctx }: { ctx: FixtureContext }) {
-  const demo = useBudgetDemo(ctx);
+/** Deterministic three-shoot-day schedule for the roadmap 408 line scenarios,
+ *  so live counts always resolve regardless of the open project's slate. */
+function withDemoShootDays(source: Project): Project {
+  const version = source.versions.find(v => v.id === source.activeVersionId) ?? source.versions[0];
+  if (!version) return source;
+  const rows = [
+    { id: 'studio-pinned-daybreak', type: 'DAYBREAK' as const, containerId: 1, order: 0, daybreakCallTime: '08:00', pinned: true },
+    ...Array.from({ length: 3 }, (_, index) => ({
+      id: `studio-shoot-day-${index + 1}`,
+      type: 'DAYBREAK' as const,
+      containerId: 1,
+      order: index + 1,
+      daybreakCallTime: '08:00',
+    })),
+  ];
+  return {
+    ...source,
+    versions: source.versions.map(v => (v.id === version.id ? { ...v, rows } : v)),
+  };
+}
+
+interface LineScenarioOptions {
+  locked?: boolean;
+  fringes?: BudgetFringe[];
+  groups?: BudgetGroup[];
+}
+
+function buildLineScenario(
+  source: Project,
+  partial: Partial<BudgetLine>,
+  options: LineScenarioOptions = {},
+): BudgetDemo {
+  const base = withDemoShootDays(source);
+  const line = makeBudgetLine({
+    accountId: DEMO_ACCOUNT.id,
+    description: 'Lead cast — shoot days',
+    qty: 1,
+    unit: 'unit-flat',
+    rateCents: 250000,
+    ...partial,
+    id: 'studio-line',
+    sort: 0,
+  });
+  const budget = makeBlankBudget('Studio line scenario', {
+    categories: [DEMO_CATEGORY],
+    accounts: [DEMO_ACCOUNT],
+    fringes: options.fringes,
+    groups: options.groups,
+    globals: [{ id: 'studio-global', symbol: 'CONT', description: 'Contingency', formula: '10' }],
+  });
+  budget.versions[0].lines = [line];
+  if (options.locked) {
+    budget.versions[0].locked = true;
+    budget.versions[0].lockedAt = Date.now();
+  }
+  const project: Project = { ...base, budget };
+  const model = computeBudget(project)!;
+  return { project, budget, model, line, category: DEMO_CATEGORY, account: DEMO_ACCOUNT };
+}
+
+function useLineScenario(ctx: FixtureContext, partial: Partial<BudgetLine>, options: LineScenarioOptions = {}): BudgetDemo {
+  return useMemo(() => buildLineScenario(ctx.project!, partial, options), [ctx.project]);
+}
+
+function LineModalPreview({ ctx, demo, readOnly = false }: { ctx: FixtureContext; demo: BudgetDemo; readOnly?: boolean }) {
   return (
     <BudgetLineModal
       open
@@ -106,7 +169,7 @@ function BudgetLineFixture({ ctx }: { ctx: FixtureContext }) {
       line={demo.line}
       model={demo.model}
       project={demo.project}
-      readOnly={false}
+      readOnly={readOnly}
       onUpdate={() => {}}
       onDelete={() => {}}
       onDuplicate={() => {}}
@@ -116,6 +179,96 @@ function BudgetLineFixture({ ctx }: { ctx: FixtureContext }) {
       onUnpin={() => {}}
     />
   );
+}
+
+function BudgetLineFixture({ ctx }: { ctx: FixtureContext }) {
+  const demo = useBudgetDemo(ctx);
+  return <LineModalPreview ctx={ctx} demo={demo} />;
+}
+
+function BudgetLineUnlinkedFixture({ ctx }: { ctx: FixtureContext }) {
+  const demo = useLineScenario(ctx, {
+    description: 'Camera package',
+    qty: 5,
+    unit: 'unit-day',
+    rateCents: 120000,
+  });
+  return <LineModalPreview ctx={ctx} demo={demo} />;
+}
+
+function BudgetLinePinnedFixture({ ctx }: { ctx: FixtureContext }) {
+  const demo = useLineScenario(ctx, {
+    description: 'Set operations — pinned',
+    source: { kind: 'shootDays' },
+    qtyOverride: 12,
+    unit: 'unit-day',
+    rateCents: 50000,
+  });
+  return <LineModalPreview ctx={ctx} demo={demo} />;
+}
+
+function BudgetLineFormulaFixture({ ctx }: { ctx: FixtureContext }) {
+  const demo = useLineScenario(ctx, {
+    description: 'Lead cast — formula driven',
+    source: { kind: 'shootDays' },
+    qtyFormula: 'SHOOT_DAYS * 2',
+    rateFormula: 'CONT * 10000',
+    unit: 'unit-day',
+    rateCents: 50000,
+  });
+  return <LineModalPreview ctx={ctx} demo={demo} />;
+}
+
+function BudgetLineFormulaErrorFixture({ ctx }: { ctx: FixtureContext }) {
+  const demo = useLineScenario(ctx, {
+    description: 'Grip kit — formula error',
+    source: { kind: 'shootDays' },
+    qtyFormula: 'NOPE * 2',
+    unit: 'unit-day',
+    rateCents: 25000,
+  });
+  return <LineModalPreview ctx={ctx} demo={demo} />;
+}
+
+function BudgetLineFringesFixture({ ctx }: { ctx: FixtureContext }) {
+  const demo = useLineScenario(
+    ctx,
+    {
+      description: 'Lead cast — fringe example',
+      source: { kind: 'shootDays' },
+      unit: 'unit-day',
+      rateCents: 50000,
+      fringes: ['studio-fringe-payroll', 'studio-fringe-per-diem'],
+      groups: ['studio-group-atl'],
+    },
+    {
+      groups: [
+        makeBudgetGroup({ id: 'studio-group-atl', name: 'ATL' }),
+        makeBudgetGroup({ id: 'studio-group-btl', name: 'BTL' }),
+      ],
+      fringes: [
+        makeBudgetFringe({ id: 'studio-fringe-payroll', name: 'Payroll tax', calc: 'percent', percent: 15 }),
+        makeBudgetFringe({ id: 'studio-fringe-per-diem', name: 'Per diem', calc: 'fixedPerUnit', amountCents: 5000 }),
+        makeBudgetFringe({ id: 'studio-fringe-insurance', name: 'Insurance (ATL)', calc: 'percent', percent: 5, groups: ['studio-group-atl'] }),
+      ],
+    },
+  );
+  return <LineModalPreview ctx={ctx} demo={demo} />;
+}
+
+function BudgetLineLockedFixture({ ctx }: { ctx: FixtureContext }) {
+  const demo = useLineScenario(
+    ctx,
+    {
+      description: 'Set operations — locked version',
+      source: { kind: 'shootDays' },
+      qtyOverride: 3,
+      unit: 'unit-day',
+      rateCents: 50000,
+    },
+    { locked: true },
+  );
+  return <LineModalPreview ctx={ctx} demo={demo} readOnly />;
 }
 
 function BudgetNodeFixture({ ctx }: { ctx: FixtureContext }) {
@@ -249,6 +402,12 @@ function FormulaBookFixture({ ctx }: { ctx: FixtureContext }) {
 
 export const render: Record<Id, SurfaceRender> = {
   'budget-line': ctx => <BudgetLineFixture ctx={ctx} />,
+  'budget-line-unlinked': ctx => <BudgetLineUnlinkedFixture ctx={ctx} />,
+  'budget-line-pinned': ctx => <BudgetLinePinnedFixture ctx={ctx} />,
+  'budget-line-formula': ctx => <BudgetLineFormulaFixture ctx={ctx} />,
+  'budget-line-formula-error': ctx => <BudgetLineFormulaErrorFixture ctx={ctx} />,
+  'budget-line-fringes': ctx => <BudgetLineFringesFixture ctx={ctx} />,
+  'budget-line-locked': ctx => <BudgetLineLockedFixture ctx={ctx} />,
   'budget-node': ctx => <BudgetNodeFixture ctx={ctx} />,
   'budget-group': ctx => <BudgetGroupFixture ctx={ctx} />,
   'budget-global': ctx => <BudgetGlobalFixture ctx={ctx} />,
