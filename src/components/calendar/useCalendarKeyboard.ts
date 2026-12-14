@@ -7,10 +7,18 @@ import type { PresenceHeldItem } from '../../lib/supabase/presence';
 import {
   horizontalSelectionTarget,
   resolveCalendarSelectionRegion,
+  restorePaneSelection,
+  scheduledRowIdsInVisualOrder,
   stepVerticalSelection,
-  tabSwitchRowId,
   type CalendarNavWeek,
+  type CalendarPanePlace,
 } from '../../lib/calendarSelectionNav';
+
+function paneScrollContainer(doc: Document, pane: 'scheduled' | 'boneyard'): HTMLElement | null {
+  return pane === 'scheduled'
+    ? doc.querySelector<HTMLElement>('[data-cal-grid]')
+    : doc.querySelector<HTMLElement>('[data-boneyard-scroll]');
+}
 
 /** Controls/dialogs that own their own Tab order — never intercept Tab there. */
 function isTabBlockedTarget(el: EventTarget | null): boolean {
@@ -67,6 +75,31 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
     setColorPicker, palette, onOpenScene, onOpenSceneInPopout,
     enabled = true, heldBy, moveSelectedByDay, calendarWeeks,
   } = config;
+  const paneMemoryRef = React.useRef<{ scheduled: CalendarPanePlace | null; boneyard: CalendarPanePlace | null }>({
+    scheduled: null,
+    boneyard: null,
+  });
+
+  // Remember each pane's own selection, anchor and scroll position after every
+  // render (click, arrow move, range extension, delete selection hand-off).
+  // A clear/Escape keeps the memory for the next Tab restore.
+  useEffect(() => {
+    if (!enabled) return;
+    const selected = Array.from(selectedRowIdsRef.current);
+    if (selected.length === 0) return;
+    const region = resolveCalendarSelectionRegion(calendarWeeks, boneyardFlatRef.current, selected, lastClickedIdRef.current);
+    if (!region) return;
+    const validSelected = selected.filter(id => region.rowIds.includes(id));
+    if (validSelected.length === 0) return;
+    const candidate = lastClickedIdRef.current;
+    const anchorId = candidate && region.rowIds.includes(candidate) ? candidate : validSelected[0];
+    const container = paneScrollContainer(currentWindow.document, region.region);
+    paneMemoryRef.current[region.region] = {
+      selectedIds: validSelected,
+      anchorId,
+      scrollTop: container ? container.scrollTop : (paneMemoryRef.current[region.region]?.scrollTop ?? 0),
+    };
+  });
 
   // Selection navigation: Escape clears, Cmd+A selects the boneyard, ArrowUp/Down moves the cursor
   useEffect(() => {
@@ -134,25 +167,48 @@ export function useCalendarKeyboard(config: UseCalendarKeyboardConfig) {
   }, [currentWindow, scrollToRow, setSelectedRowIds, setLastClickedId, enabled, calendarWeeks]);
 
   // Tab switches selection between the calendar day cells and the boneyard
-  // sidebar (strips mode only, with a row selection and outside controls).
+  // sidebar (strips mode only, with a row selection and outside controls),
+  // restoring each pane's remembered row/range/anchor and scroll position.
   useEffect(() => {
     if (!enabled) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (selectedRowIdsRef.current.size === 0) return;
+      const selected = Array.from(selectedRowIdsRef.current);
+      if (selected.length === 0) return;
       if (isTabBlockedTarget(e.target)) return;
-      const targetId = tabSwitchRowId(
-        calendarWeeks,
-        boneyardFlatRef.current,
-        Array.from(selectedRowIdsRef.current),
-        lastClickedIdRef.current,
-        e.shiftKey,
-      );
-      if (!targetId) return;
+      const boneyardIds = boneyardFlatRef.current;
+      const region = resolveCalendarSelectionRegion(calendarWeeks, boneyardIds, selected, lastClickedIdRef.current);
+      if (!region) return;
+      const targetPane = region.region === 'scheduled' ? 'boneyard' : 'scheduled';
+      const targetIds = targetPane === 'boneyard'
+        ? boneyardIds
+        : scheduledRowIdsInVisualOrder(calendarWeeks);
+      if (targetIds.length === 0) return;
+
       e.preventDefault();
-      setSelectedRowIds(new Set([targetId]));
-      setLastClickedId(targetId);
-      scrollToRow(targetId);
+      // Snapshot the current pane's live place (including current scroll) before leaving.
+      const currentContainer = paneScrollContainer(currentWindow.document, region.region);
+      const validCurrent = selected.filter(id => region.rowIds.includes(id));
+      const anchorCandidate = lastClickedIdRef.current;
+      const currentAnchor = anchorCandidate && region.rowIds.includes(anchorCandidate)
+        ? anchorCandidate
+        : validCurrent[0];
+      if (validCurrent.length > 0 && currentAnchor) {
+        paneMemoryRef.current[region.region] = {
+          selectedIds: validCurrent,
+          anchorId: currentAnchor,
+          scrollTop: currentContainer ? currentContainer.scrollTop : 0,
+        };
+      }
+
+      const remembered = paneMemoryRef.current[targetPane];
+      const restored = restorePaneSelection(remembered, targetIds);
+      if (!restored) return;
+      const targetContainer = paneScrollContainer(currentWindow.document, targetPane);
+      if (remembered && targetContainer) targetContainer.scrollTop = remembered.scrollTop;
+      setSelectedRowIds(new Set(restored.selectedIds));
+      setLastClickedId(restored.anchorId);
+      scrollToRow(restored.anchorId);
     };
     currentWindow.addEventListener('keydown', handler);
     return () => currentWindow.removeEventListener('keydown', handler);

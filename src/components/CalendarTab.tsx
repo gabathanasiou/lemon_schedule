@@ -37,7 +37,6 @@ import { getLabel, ELEMENT_CATEGORIES, CAT_ICONS, getCustomIcon } from '../lib/c
 import DropdownMenu from './DropdownMenu';
 import DropdownItem from './DropdownItem';
 import DropdownDivider from './DropdownDivider';
-import DropdownSubmenu from './DropdownSubmenu';
 import { compareByCustomOrder, getLockedTiebreakerResult } from './SortDropdown';
 import { CustomOrderSortModal, useCustomOrderSort } from './CustomOrderSortModal';
 import { useDaybreakSections } from '../lib/useDaybreakSections';
@@ -46,7 +45,7 @@ import BannerColorModal from './schedule/BannerColorModal';
 import { DayCell, FillerCell } from './calendar/DayCell';
 import { DayEventsModal } from './calendar/DayEventsModal';
 import { useDialog } from './Dialog';
-import { ItemManagerDropdown } from './DropdownMenu';
+import { ItemManagerDropdown, getDropdownClasses } from './DropdownMenu';
 import { generateUUID } from '../lib/utils';
 import { EventAdderModal } from './calendar/EventAdderModal';
 import { EventModal } from './calendar/EventModal';
@@ -88,6 +87,7 @@ export const CalendarTab: React.FC<{
   onCloseSubPopout?: (id: string) => void;
 }> = ({ onOpenScene, onOpenSceneInPopout, onOpenDayManager, subTab = 'calendar', onSubTabChange, poppedOutSubTabs = new Set(), onToggleSubPopout, onCloseSubPopout }) => {
   const { state, dispatch, locked } = useProject();
+  const viewMenuClasses = getDropdownClasses('light');
   const dialog = useDialog();
   const currentWindow = useCurrentWindow();
   const currentDocument = useCurrentDocument();
@@ -1202,7 +1202,8 @@ export const CalendarTab: React.FC<{
                 <DropdownMenu
                   open={viewMenuOpen}
                   onOpenChange={setViewMenuOpen}
-                  width="w-48"
+                  width="w-56"
+                  maxMenuHeight={320}
                   theme="light"
                   trigger={revealMenuTrigger({
                     icon: <Eye className="w-3.5 h-3.5 shrink-0" />,
@@ -1210,21 +1211,22 @@ export const CalendarTab: React.FC<{
                     presenceAnchor: 'toolbar:calendar:view',
                   })}
                 >
-                  <DropdownSubmenu id="display-field" label="Display Field" side="left" width="w-44" icon={<AlignLeft className="w-3.5 h-3.5" />}>
-                    {availableFields.map(f => {
-                      const Icon = f.key === 'description' ? AlignLeft : CAT_ICONS[f.key] || getCustomIcon((project.customCategories || []).find(c => c.key === f.key)?.icon || 'Tag');
-                      return (
-                        <DropdownItem
-                          key={f.key}
-                          onClick={() => { updateCal({ displayField: f.key }); setViewMenuOpen(false); }}
-                          icon={Icon ? <Icon className="w-3.5 h-3.5" /> : undefined}
-                        >
-                          <span className="flex-1">{f.label}</span>
+                  <div className={viewMenuClasses.headerText}>Display Field</div>
+                  {availableFields.map(f => {
+                    const Icon = f.key === 'description' ? AlignLeft : CAT_ICONS[f.key] || getCustomIcon((project.customCategories || []).find(c => c.key === f.key)?.icon || 'Tag');
+                    return (
+                      <DropdownItem
+                        key={f.key}
+                        onClick={() => { updateCal({ displayField: f.key }); setViewMenuOpen(false); }}
+                        icon={Icon ? <Icon className="w-3.5 h-3.5" /> : undefined}
+                      >
+                        <span className="flex items-center justify-between w-full gap-2">
+                          <span className="truncate">{f.label}</span>
                           {displayField === f.key && <Check className="w-3.5 h-3.5 shrink-0" />}
-                        </DropdownItem>
-                      );
-                    })}
-                  </DropdownSubmenu>
+                        </span>
+                      </DropdownItem>
+                    );
+                  })}
                   {viewMode === 'strips' && (
                     <>
                     <DropdownDivider />

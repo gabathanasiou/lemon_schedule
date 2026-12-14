@@ -195,19 +195,35 @@ export function horizontalSelectionTarget(
   return { rowId: target.cell.rowIds[clamped], location: target };
 }
 
-/** Tab switches selection between the boneyard and the scheduled day cells. */
-export function tabSwitchRowId(
-  weeks: readonly CalendarNavWeek[],
-  boneyardIds: readonly string[],
-  selectedIds: readonly string[],
-  anchorId: string | null,
-  backwards: boolean,
-): string | null {
-  const region = resolveCalendarSelectionRegion(weeks, boneyardIds, selectedIds, anchorId);
-  if (!region) return null;
-  const targetIds = region.region === 'scheduled'
-    ? [...boneyardIds]
-    : scheduledRowIdsInVisualOrder(weeks);
+/** Remembered selection + scroll place for one calendar pane (day cells or boneyard). */
+export interface CalendarPanePlace {
+  selectedIds: string[];
+  anchorId: string | null;
+  scrollTop: number;
+}
+
+export interface RestoredPaneSelection {
+  selectedIds: string[];
+  anchorId: string;
+}
+
+/**
+ * Restore a pane's remembered selection/anchor. Rows that no longer exist are
+ * dropped; if nothing remembered remains (or there was no memory) fall back to
+ * the pane's first row. Returns null when the target pane has no rows at all.
+ */
+export function restorePaneSelection(
+  remembered: Pick<CalendarPanePlace, 'selectedIds' | 'anchorId'> | null | undefined,
+  targetIds: readonly string[],
+): RestoredPaneSelection | null {
   if (targetIds.length === 0) return null;
-  return backwards ? targetIds[targetIds.length - 1] : targetIds[0];
+  const targetSet = new Set(targetIds);
+  const selected = remembered ? remembered.selectedIds.filter(id => targetSet.has(id)) : [];
+  if (selected.length === 0) {
+    return { selectedIds: [targetIds[0]], anchorId: targetIds[0] };
+  }
+  const anchor = remembered?.anchorId && targetSet.has(remembered.anchorId)
+    ? remembered.anchorId
+    : selected[0];
+  return { selectedIds: selected, anchorId: anchor };
 }

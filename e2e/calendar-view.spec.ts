@@ -210,9 +210,8 @@ test('calendar keyboard: Up/Down stay in the day, Shift extends in day, Left/Rig
   await page.keyboard.press(backKey);
   await expect.poll(selectedIds).toEqual([sourceDay.rowIds[0]]);
 
-  // Tab toggles selection calendar <-> boneyard; boneyard Shift+Down stays in boneyard.
+  // Tab toggles selection calendar <-> boneyard, restoring each pane's remembered row.
   const firstBoneyard = inv.boneyardIds[0];
-  const lastBoneyard = inv.boneyardIds[inv.boneyardIds.length - 1];
   await page.keyboard.press('Tab');
   await expect.poll(selectedInBoneyard).toEqual([firstBoneyard]);
   await expect.poll(selectedInCalendar).toEqual([]);
@@ -223,14 +222,13 @@ test('calendar keyboard: Up/Down stay in the day, Shift extends in day, Left/Rig
     await page.keyboard.press('Shift+ArrowUp');
     await expect.poll(selectedInBoneyard).toEqual([firstBoneyard]);
   }
-  const allScheduled = inv.days.flatMap(d => d.rowIds);
   await page.keyboard.press('Tab');
-  await expect.poll(selectedInCalendar).toEqual([allScheduled[0]]);
+  await expect.poll(selectedInCalendar).toEqual([sourceDay.rowIds[0]]);
   await expect.poll(selectedInBoneyard).toEqual([]);
   await page.keyboard.press('Shift+Tab');
-  await expect.poll(selectedInBoneyard).toEqual([lastBoneyard]);
+  await expect.poll(selectedInBoneyard).toEqual([firstBoneyard]);
   await page.keyboard.press('Shift+Tab');
-  await expect.poll(selectedInCalendar).toEqual([allScheduled[allScheduled.length - 1]]);
+  await expect.poll(selectedInCalendar).toEqual([sourceDay.rowIds[0]]);
 
   // Normal Tab is not hijacked without a selection.
   await page.keyboard.press('Escape');
@@ -276,4 +274,115 @@ test('calendar keyboard: Up/Down stay in the day, Shift extends in day, Left/Rig
     return snap.sections.find((s: any) => s.rows.includes(rowId))?.index ?? -1;
   }, moveCandidate!.rowId)).toBe(moveCandidate!.nextIndex);
   await expect.poll(selectedIds).toEqual([moveCandidate!.rowId]);
+});
+
+test('calendar View menu is a single-card kit menu: Display Field options are flat and selecting one updates cards', async ({ page }) => {
+  await openSeededProject(page);
+  await page.getByRole('button', { name: 'Calendar' }).click();
+  await page.locator('[data-cal-grid]').waitFor({ timeout: 15000 });
+
+  const target = await page.evaluate(() => {
+    const b: any = (window as any).__lemonSchedule;
+    const p = b.getProject();
+    const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+    for (const card of Array.from(document.querySelectorAll('[data-cal-grid] [data-row-id]'))) {
+      const rowId = card.getAttribute('data-row-id') || '';
+      const row = v.rows.find((r: any) => r.id === rowId);
+      const scene = row && p.scenes.find((s: any) => s.id === row.sceneId);
+      if (scene && scene.set && scene.description && scene.description !== scene.set) {
+        return { rowId, set: scene.set, description: scene.description, text: card.textContent || '' };
+      }
+    }
+    return null;
+  });
+  expect(target).toBeTruthy();
+  expect(target!.text).toContain(target!.set);
+
+  await page.getByRole('button', { name: 'View', exact: true }).click();
+  const fieldItem = page.getByRole('menuitem', { name: 'Description', exact: true });
+  await expect(fieldItem).toBeVisible();
+  await expect(page.getByText('Display Field', { exact: true })).toBeVisible();
+  const menuState = await page.evaluate(() => {
+    const menu = document.querySelector('.ui-menu');
+    return {
+      menuCount: document.querySelectorAll('.ui-menu').length,
+      hasNestedTrigger: !!menu?.querySelector('[aria-haspopup="menu"]'),
+      scrolls: menu ? ['auto', 'scroll'].includes(getComputedStyle(menu).overflowY) : false,
+    };
+  });
+  expect(menuState.menuCount).toBe(1);
+  expect(menuState.hasNestedTrigger).toBe(false);
+  expect(menuState.scrolls).toBe(true);
+
+  await fieldItem.click();
+  await expect(fieldItem).toHaveCount(0);
+  const after = await page.evaluate((rowId) => {
+    const card = document.querySelector(`[data-cal-grid] [data-row-id="${rowId}"]`);
+    return { text: card?.textContent || '' };
+  }, target!.rowId);
+  expect(after.text).toContain(target!.description);
+  await expect.poll(async () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('lemon_schedule_calendar_view') || '{}').displayField,
+  )).toBe('description');
+});
+
+test('calendar Tab restores each pane’s remembered ribbon and scroll position', async ({ page }) => {
+  await openSeededProject(page);
+  await page.getByRole('button', { name: 'Calendar' }).click();
+  await page.locator('[data-cal-grid]').waitFor({ timeout: 15000 });
+
+  const readInventory = () => page.evaluate(() => ({
+    days: Array.from(document.querySelectorAll('[data-cal-grid] [data-date-key]')).map(el => ({
+      dateKey: el.getAttribute('data-date-key') || '',
+      rowIds: Array.from(el.querySelectorAll('[data-row-id]')).map(r => r.getAttribute('data-row-id') || ''),
+    })).filter(d => d.rowIds.length > 0),
+    boneyardIds: Array.from(document.querySelectorAll('[data-row-id]'))
+      .filter(el => !el.closest('[data-cal-grid]'))
+      .map(el => el.getAttribute('data-row-id') || ''),
+  }));
+  const selectedIn = (scope: 'calendar' | 'boneyard') => page.evaluate((which) => {
+    const els = Array.from(document.querySelectorAll('[data-row-id]'));
+    return els
+      .filter(el => (which === 'calendar' ? !!el.closest('[data-cal-grid]') : !el.closest('[data-cal-grid]')) && el.classList.contains('z-10'))
+      .map(el => el.getAttribute('data-row-id') || '');
+  }, scope);
+
+  let inv = await readInventory();
+  if (inv.boneyardIds.length < 2) {
+    await page.evaluate((count) => {
+      const b: any = (window as any).__lemonSchedule;
+      for (let i = 0; i < count; i++) {
+        b.insertRow({ row: { id: crypto.randomUUID(), type: 'NOTE', noteText: `A11Y BONEYARD ${i}` }, container: 'boneyard' });
+      }
+    }, 2 - inv.boneyardIds.length);
+    await expect.poll(async () => (await readInventory()).boneyardIds.length).toBeGreaterThanOrEqual(2);
+    inv = await readInventory();
+  }
+  expect(inv.days.length).toBeGreaterThan(0);
+
+  const sourceDay = inv.days[inv.days.length - 1];
+  const rowA = sourceDay.rowIds[0];
+  const rowB = inv.boneyardIds[1];
+  await page.locator(`[data-cal-grid] [data-date-key="${sourceDay.dateKey}"] [data-row-id="${rowA}"]`).first().click();
+  await expect.poll(() => selectedIn('calendar')).toEqual([rowA]);
+  const scheduledScroll = await page.evaluate(() => document.querySelector<HTMLElement>('[data-cal-grid]')?.scrollTop ?? 0);
+
+  // Tab -> boneyard (no memory yet: first boneyard row), then select a different boneyard ribbon B.
+  await page.keyboard.press('Tab');
+  await expect.poll(() => selectedIn('boneyard')).toEqual([inv.boneyardIds[0]]);
+  await page.locator(`[data-row-id="${rowB}"]`).first().click();
+  await expect.poll(() => selectedIn('boneyard')).toEqual([rowB]);
+  const boneyardScroll = await page.evaluate(() => document.querySelector<HTMLElement>('[data-boneyard-scroll]')?.scrollTop ?? 0);
+
+  // Tab back restores scheduled ribbon A, then Tab again restores boneyard ribbon B.
+  await page.keyboard.press('Tab');
+  await expect.poll(() => selectedIn('calendar')).toEqual([rowA]);
+  await expect.poll(() => selectedIn('boneyard')).toEqual([]);
+  const restoredScheduledScroll = await page.evaluate(() => document.querySelector<HTMLElement>('[data-cal-grid]')?.scrollTop ?? 0);
+  expect(Math.abs(restoredScheduledScroll - scheduledScroll)).toBeLessThan(2);
+  await page.keyboard.press('Tab');
+  await expect.poll(() => selectedIn('boneyard')).toEqual([rowB]);
+  await expect.poll(() => selectedIn('calendar')).toEqual([]);
+  const restoredBoneyardScroll = await page.evaluate(() => document.querySelector<HTMLElement>('[data-boneyard-scroll]')?.scrollTop ?? 0);
+  expect(Math.abs(restoredBoneyardScroll - boneyardScroll)).toBeLessThan(2);
 });

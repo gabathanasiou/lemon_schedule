@@ -4,9 +4,9 @@ import {
   findHorizontalCalendarTarget,
   horizontalSelectionTarget,
   resolveCalendarSelectionRegion,
+  restorePaneSelection,
   scheduledRowIdsInVisualOrder,
   stepVerticalSelection,
-  tabSwitchRowId,
   type CalendarNavWeek,
 } from '../calendarSelectionNav';
 
@@ -116,21 +116,29 @@ describe('horizontal calendar navigation', () => {
   });
 });
 
-describe('tab switching and visual order', () => {
-  it('flattens scheduled rows in visual order and toggles with the boneyard', () => {
+describe('visual order and pane placement restore', () => {
+  it('flattens scheduled rows in visual order', () => {
     expect(scheduledRowIdsInVisualOrder(weeks)).toEqual(['a1', 'a2', 'a3', 'b1', 'c1', 'c2', 'd1']);
-    // Scheduled -> boneyard (forward first, backward last).
-    expect(tabSwitchRowId(weeks, ['z1', 'z2'], ['a2'], 'a2', false)).toBe('z1');
-    expect(tabSwitchRowId(weeks, ['z1', 'z2'], ['a2'], 'a2', true)).toBe('z2');
-    // Boneyard -> scheduled (forward first, backward last).
-    expect(tabSwitchRowId(weeks, ['z1', 'z2'], ['z1'], 'z1', false)).toBe('a1');
-    expect(tabSwitchRowId(weeks, ['z1', 'z2'], ['z2'], 'z2', true)).toBe('d1');
   });
 
-  it('returns null when there is no selection context or the target region is empty', () => {
-    expect(tabSwitchRowId(weeks, ['z1'], [], null, false)).toBeNull();
-    expect(tabSwitchRowId(weeks, [], ['a1'], 'a1', false)).toBeNull();
-    const noScheduled: CalendarNavWeek[] = [[{ dateKey: 'd1', rowIds: [] }]];
-    expect(tabSwitchRowId(noScheduled, ['z1'], ['z1'], 'z1', false)).toBeNull();
+  it('restores remembered row/range and anchor, dropping removed rows', () => {
+    expect(restorePaneSelection({ selectedIds: ['b1'], anchorId: 'b1' }, ['a1', 'a2', 'b1'])).toEqual({
+      selectedIds: ['b1'], anchorId: 'b1',
+    });
+    expect(restorePaneSelection({ selectedIds: ['a1', 'a2', 'a3'], anchorId: 'a1' }, ['a1', 'a2', 'a3', 'b1'])).toEqual({
+      selectedIds: ['a1', 'a2', 'a3'], anchorId: 'a1',
+    });
+    // Removed remembered row drops out; another remembered selected row survives.
+    expect(restorePaneSelection({ selectedIds: ['gone', 'a2'], anchorId: 'gone' }, ['a1', 'a2'])).toEqual({
+      selectedIds: ['a2'], anchorId: 'a2',
+    });
+  });
+
+  it('falls back to first target row when nothing is remembered or all remembered rows are gone', () => {
+    expect(restorePaneSelection(null, ['z1', 'z2'])).toEqual({ selectedIds: ['z1'], anchorId: 'z1' });
+    expect(restorePaneSelection({ selectedIds: ['gone'], anchorId: 'gone' }, ['z1', 'z2'])).toEqual({
+      selectedIds: ['z1'], anchorId: 'z1',
+    });
+    expect(restorePaneSelection({ selectedIds: ['z1'], anchorId: 'z1' }, [])).toBeNull();
   });
 });
