@@ -1164,7 +1164,7 @@ surface); `relates to` 325.
 
 ## 330. Element Manager — add kit Glide alongside the existing table (`[ ]`)
 
-**Updated decision (2026-12-14):** one manager workspace, switchable tables.
+**Read [the design decisions](BUDGET-GLIDE-DECISIONS.md#managers-and-breakdown) first.** One manager workspace, switchable tables.
 Keep the current editable table available; add Glide as a peer view, not a
 destructive replacement. Share category/search, actions, validation and
 selection by element identity. Remember the user's view; finish pending edits
@@ -1222,7 +1222,7 @@ Auto-ID.
 
 ## 334. Budgeting & cost tracking — master plan (big)
 
-**2026-12-14 audit follow-up:** see the execution plan immediately below.
+**2026-12-14 audit follow-up:** read [the design decisions](BUDGET-GLIDE-DECISIONS.md) and the execution plan below.
 396–398 fix incorrect values first; 406–411 own the Budget UX changes. Keep
 the existing engines and shipped features. These are open follow-ups, not
 reopenings of the original delivery items.
@@ -1274,7 +1274,8 @@ numeric cast rates are data/bridge-editable.
 
 ### Budget, Glide & managers — execution plan (2026-12-14)
 
-**Read first:** planning only. One owner per numbered item. Read the relevant
+**Read first:** [Budget, Glide & manager decisions](BUDGET-GLIDE-DECISIONS.md) for 330, 334 and 396–414.
+Planning only. One owner per numbered item. Read the relevant
 `BUDGETING*.md`, `GLIDE-BREAKDOWN.md`, `GLIDE-DATA-GRID-API.md`, `PRESENCE.md`,
 `DESIGN-LANGUAGE.md` and `TESTING.md` before implementing. Follow the named
 dependencies rather than launching every item at once.
