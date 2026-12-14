@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loadSeedProject, seedProjectScript, seedLeadCast } from './helpers';
+import { loadSeedProject, seedProjectScript, seedLeadCast, stubPrintNetwork, openReportPrintView } from './helpers';
 
 // Custom day types (roadmap 39) live in the Calendar tab's Day Breakdown sub-tab —
 // an ElementManager-style sidebar (icon + label + usage count) with edit
@@ -34,6 +34,7 @@ test('day types: manager sub-tab CRUD, attachments, DOOD letters + counts, repor
     ],
   }];
   project.activeReportId = 'dt-design';
+  await stubPrintNetwork(page);
   await page.addInitScript(seedProjectScript({ raw: JSON.stringify(project) }));
   await page.goto('/lemon_schedule/');
   const card = page.getByText(seed.data.title, { exact: true }).first();
@@ -163,12 +164,7 @@ test('day types: manager sub-tab CRUD, attachments, DOOD letters + counts, repor
   // ---- status, so the column renders empty but the pipeline survives) ------
   await page.getByRole('banner').getByRole('button', { name: 'Design', exact: true }).click();
   await page.getByRole('button', { name: 'Reports Designer', exact: true }).click();
-  await page.evaluate(() => { (window as any).print = () => {}; });
-  await page.getByRole('button', { name: 'Print', exact: true }).click();
-  await page.getByRole('button', { name: /Print \/ Save PDF/ }).click();
-  const pages = page.locator('.report-root .report-page');
-  await expect(pages.first()).toBeVisible({ timeout: 15000 });
-  await page.waitForFunction(() => document.querySelector('.report-root')?.getAttribute('data-paginated') === 'true', null, { timeout: 15000 });
+  const pages = await openReportPrintView(page);
   const texts = await pages.evaluateAll(els => (els as HTMLElement[]).map(el => el.innerText || ''));
   const all = texts.join('\n');
   expect(all).not.toContain('Rehearsal');

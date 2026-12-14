@@ -383,11 +383,15 @@ export async function stubPrintNetwork(page: Page) {
   });
 }
 
-/** From Reports Designer: Print → Print / Save PDF, then waits for the
- *  paginated `.report-page` divs. Returns the page locator. */
+/** From Reports Designer: Print → the print dialog's NATIVE action
+ *  ("Print…", the direct-PDF sibling is "Export PDF"), then waits for the
+ *  paginated `.report-page` divs. The single "Print / Save PDF" label is the
+ *  no-export fallback only (Modals Studio fixture) — production always passes
+ *  `onExportPdf`, so native-print specs must go through here, never re-declare
+ *  the locator. Returns the page locator. */
 export async function openReportPrintView(page: Page, minPages = 1) {
   await page.getByRole('button', { name: 'Print', exact: true }).click();
-  await page.getByRole('button', { name: /Print \/ Save PDF/ }).click();
+  await page.getByRole('button', { name: 'Print…', exact: true }).click();
   const pages = page.locator('.report-root .report-page');
   await expect(pages.first()).toBeVisible({ timeout: 15000 });
   await page.waitForFunction(
@@ -397,6 +401,45 @@ export async function openReportPrintView(page: Page, minPages = 1) {
     { timeout: 15000 },
   );
   return pages;
+}
+
+// ---- Report SOURCE picker (expandable kit SearchMenu, roadmap 373) ----------
+// The editor's Source control (repeat/table `CollectionMenu`) is the kit
+// expandable SearchMenu: the closed face is a trigger button
+// (`aria-haspopup="listbox"`) showing the current collection label; clicking it
+// morphs into a focused "Search sources…" combobox whose listbox groups records
+// (Collections / Elements / Locations / Budget). Records are
+// `[role="option"][data-search-item="<collection|elements:<cat>|locations:<type>>"]`;
+// self-redundant collections are absent from the catalogue, a self-redundant
+// element category stays listed but disabled (`opacity-30 pointer-events-none`).
+// The block CONTEXT menu keeps its Radix `.ui-menu` submenus — these helpers
+// address the picker only.
+
+/** The selected block's source picker closed face (trigger showing `label`). */
+export const reportSourceTrigger = (page: Page, label: string) =>
+  page.getByRole('button', { name: label, exact: true }).and(page.locator('button[aria-haspopup="listbox"]'));
+
+/** The open source picker's listbox panel. */
+export const reportSourcePanel = (page: Page) => page.locator('[data-search-panel]');
+
+/** Opens the selected block's source picker and returns the focused search field. */
+export async function openReportSourceSearch(page: Page, currentLabel: string) {
+  const trigger = reportSourceTrigger(page, currentLabel);
+  await expect(trigger).toBeVisible({ timeout: 3000 });
+  await trigger.click();
+  const input = page.getByPlaceholder('Search sources…');
+  await expect(input).toBeVisible({ timeout: 3000 });
+  return input;
+}
+
+/** Types `query` into the open source search and clicks the option with the
+ *  given SearchMenu item id (a collection, or `elements:<category>`). */
+export async function pickReportSource(page: Page, currentLabel: string, query: string, itemId: string) {
+  const input = await openReportSourceSearch(page, currentLabel);
+  await input.fill(query);
+  const option = reportSourcePanel(page).locator(`[role="option"][data-search-item="${itemId}"]`);
+  await expect(option).toBeVisible({ timeout: 3000 });
+  await option.click();
 }
 
 /** Navigates Production → Day Manager from an already-open project and waits

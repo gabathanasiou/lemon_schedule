@@ -186,11 +186,7 @@ test('skip-empty: location types without locations are skipped by default; check
   await expect(page.getByText('Skip types with no locations', { exact: true })).toBeVisible({ timeout: 5000 });
 
   // Default ON: the empty type never iterates — 1 page, only 'Filled'.
-  await page.getByRole('button', { name: 'Print', exact: true }).click();
-  await page.getByRole('button', { name: /Print \/ Save PDF/ }).click();
-  const pages = page.locator('.report-root .report-page');
-  await expect(pages.first()).toBeVisible({ timeout: 15000 });
-  await page.waitForFunction(() => document.querySelector('.report-root')?.getAttribute('data-paginated') === 'true', null, { timeout: 15000 });
+  const pages = await openReportPrintView(page);
   const texts = await pageTexts(pages);
   expect(texts.length).toBe(1);
   expect(texts[0]).toContain('Filled');

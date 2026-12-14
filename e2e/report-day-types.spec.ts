@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loadSeedProject, seedProjectScript, seedLeadCast, seedDayDates, activeCalendar } from './helpers';
+import { loadSeedProject, seedProjectScript, seedLeadCast, seedDayDates, activeCalendar, stubPrintNetwork, openReportPrintView } from './helpers';
 
 // Reports designer × day types (roadmap 81): a base `dayTypes` collection (the
 // Day Type Breakdown rollup — Work = total shooting days, others count status +
@@ -82,6 +82,7 @@ test('reports designer: day-type rollup, per-element day types, per-type columns
     header: [], footer: [],
   }];
   project.activeReportId = 'dt-design';
+  await stubPrintNetwork(page);
   await page.addInitScript(seedProjectScript({ raw: JSON.stringify(project) }));
   await page.goto('/lemon_schedule/');
   const card = page.getByText(seed.data.title, { exact: true }).first();
@@ -137,12 +138,7 @@ test('reports designer: day-type rollup, per-element day types, per-type columns
   // Open the designer and print
   await page.getByRole('banner').getByRole('button', { name: 'Design', exact: true }).click();
   await page.getByRole('button', { name: 'Reports Designer', exact: true }).click();
-  await page.evaluate(() => { (window as any).print = () => {}; });
-  await page.getByRole('button', { name: 'Print', exact: true }).click();
-  await page.getByRole('button', { name: /Print \/ Save PDF/ }).click();
-  const pages = page.locator('.report-root .report-page');
-  await expect(pages.first()).toBeVisible({ timeout: 15000 });
-  await page.waitForFunction(() => document.querySelector('.report-root')?.getAttribute('data-paginated') === 'true', null, { timeout: 15000 });
+  const pages = await openReportPrintView(page);
 
   const rehShort = shortDate(rehearsalDate);
   const prodShort = shortDate(prodDate);
