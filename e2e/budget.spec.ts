@@ -19,6 +19,16 @@ async function renderedWidths(page: Page, selector: string): Promise<number[]> {
   return raw ? JSON.parse(raw) as number[] : [];
 }
 
+/** Pixel width of a painted grid label in the kit Glide theme font (12px). */
+async function canvasTextWidth(page: Page, text: string): Promise<number> {
+  return page.evaluate((value) => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return 0;
+    ctx.font = '12px Inter, Roboto, -apple-system, BlinkMacSystemFont, avenir next, avenir, segoe ui, helvetica neue, helvetica, Ubuntu, noto, arial, sans-serif';
+    return ctx.measureText(value).width;
+  }, text);
+}
+
 test.describe('Budget', () => {
   // The fill-width sheet (item 362) grows to the page; a wide viewport keeps
   // the trailing (i)/trash lanes visible for geometry clicks.
@@ -96,19 +106,25 @@ test.describe('Budget', () => {
       expect(widths.length).toBe(11);
       // Item 362: fill — the rendered columns consume the measured width.
       expect(widths.reduce((s, w) => s + w, 0)).toBeGreaterThanOrEqual(Math.floor(box!.width) - 2);
-      // Band headings (category/account) span cols 1..6, so their info lane is
-      // at the right edge of the SPAN; a line's Description cell is col 1.
-      const bandInfoX = box!.x + widths.slice(0, 7).reduce((s, w) => s + w, 0) - 12;
+      // Band headings (category/account) span cols 1..6 and anchor their info
+      // lane just after the label (padding 8 + measured label + gap 4 + lane
+      // center 12); a line's Description cell keeps the trailing lane.
+      const bandInfoX = async (rowIndex: number): Promise<number> => {
+        await expect(page.locator(`#${glideCellId(1, rowIndex)}`)).toBeAttached({ timeout: 5000 });
+        const label = (await page.locator(`#${glideCellId(1, rowIndex)}`).textContent()) ?? '';
+        const textW = await canvasTextWidth(page, label);
+        return box!.x + widths[0] + 8 + textW + 4 + 12;
+      };
       const lineInfoX = box!.x + widths[0] + widths[1] - 12;
       const rowY = (row: number) => box!.y + 30 + row * 26 + 13;
       const linesBefore = (await page.evaluate(() => (window as any).__lemonSchedule.budgetSummary())).lines;
 
-      await page.mouse.click(bandInfoX, rowY(0));
+      await page.mouse.click(await bandInfoX(0), rowY(0));
       await waitForGlideCellSelected(page, glideCellId(1, 0));
       await expect(page.getByRole('heading', { name: /^Category —/ })).toBeVisible({ timeout: 5000 });
       await page.getByRole('button', { name: 'Done', exact: true }).click();
 
-      await page.mouse.click(bandInfoX, rowY(1));
+      await page.mouse.click(await bandInfoX(1), rowY(1));
       await waitForGlideCellSelected(page, glideCellId(1, 1));
       await expect(page.getByRole('heading', { name: /^Account —/ })).toBeVisible({ timeout: 5000 });
       await page.getByRole('button', { name: 'Done', exact: true }).click();

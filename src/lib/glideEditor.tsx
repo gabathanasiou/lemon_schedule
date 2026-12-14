@@ -170,18 +170,20 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
             displayData: newVal,
             allowOverlay: true,
           };
-          let committed: any = next;
+          // The COMMITTED value is always the plain Text cell (the host grid
+          // extracts `data`); a painted custom cell only keeps the overlay's
+          // live temp value on the same kind while typing (customPicker /
+          // customField) so it never remounts mid-edit.
+          latestRef.current = { activation, cell: next };
           if ((customPicker || customField) && cellValue?.kind === GridCellKind.Custom) {
             // Stay on the SAME custom cell kind while typing (see EditorBox).
             const data = (cellValue.data ?? {}) as Record<string, unknown>;
-            committed = customField
+            onChange(customField
               ? { ...cellValue, copyData: newVal, data: { ...data, value: newVal, displayValue: newVal } }
-              : { ...cellValue, copyData: newVal, data: { ...data, value: newVal } };
-            onChange(committed);
+              : { ...cellValue, copyData: newVal, data: { ...data, value: newVal } });
           } else {
             onChange(next);
           }
-          latestRef.current = { activation, cell: committed };
         };
         useLayoutEffect(() => {
           if (isPicker) onChange(undefined as any);
