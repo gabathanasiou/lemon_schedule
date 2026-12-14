@@ -3,6 +3,7 @@ import type { BudgetModel, ComputedBudgetLine } from './calc';
 import type { CostReportModel, CostRow } from './costReport';
 import type { BudgetSettings } from '../../types';
 import { formatMoney, formatPercent } from './format';
+import { RATE_REVIEW_FILTER_TAG, type BudgetReviewStatus } from './priceReview';
 
 /**
  * The Budget sheet's flattened row models (roadmap 334 phase 2 + 342 + 349).
@@ -81,6 +82,7 @@ export function buildBudgetRows(
   model: BudgetModel,
   focusCategoryId: string | null,
   settings: BudgetSettings,
+  reviewStatus?: BudgetReviewStatus | null,
 ): BudgetGridRow[] {
   const units = model.budget.units || [];
   const fringes = model.budget.fringes || [];
@@ -88,6 +90,9 @@ export function buildBudgetRows(
   const unitName = (id: string) => units.find(u => u.id === id)?.name || '';
   const namesById = (ids: string[] | undefined, list: { id: string; name: string }[]) =>
     (ids || []).map(id => list.find(x => x.id === id)?.name || '').filter(Boolean).join(', ');
+  /** Roadmap 411 — the shared read model drives the rate-review filter tag so
+   *  the sheet, the toolbar count and the review modal agree on the same set. */
+  const rateReviewIds = new Set(reviewStatus?.pricing.needsReviewLineIds ?? []);
 
   const out: BudgetGridRow[] = [];
   for (const cat of model.categories) {
@@ -128,6 +133,7 @@ export function buildBudgetRows(
           searchText: norm([
             catText, accText, line.line.description, line.line.notes, unit,
             line.currency, fringeNames, groupNames,
+            rateReviewIds.has(line.line.id) ? RATE_REVIEW_FILTER_TAG : '',
           ]),
           item: line.line.description,
           qty: String(line.qty),
