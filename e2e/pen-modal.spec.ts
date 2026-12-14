@@ -40,7 +40,7 @@ test.describe('Apple Pencil in modals', () => {
     await penTapAt(page, tb!.x + 50, tb!.y + 20);
     await expect.poll(() => dialogVisible(page), { timeout: 5000 }).toBe(true);
 
-    await penTap(page, page.getByRole('button', { name: 'Close' }));
+    await penTap(page, page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).last());
     await expect.poll(() => dialogVisible(page), { timeout: 5000 }).toBe(false);
   });
 

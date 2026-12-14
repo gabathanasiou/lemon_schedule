@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, seedLeadCast, escRegExp as esc, MONTHS } from './helpers';
+import { openSeededProject, seedLeadCast, escRegExp as esc, MONTHS, dateButtonName } from './helpers';
 
 /** Rules tab (roadmap 46: shared RuleEditorPanel in a dark ui-kit Modal).
  *  Regression guard: DATE_RESTRICTION must always show the date picker —
@@ -56,6 +56,8 @@ test('rules tab: date restriction picks dates; max hours + time window keep ever
   const monthLabel = `${MONTHS[mm - 1]} ${yy}`;
   const day1 = Number(date1.split('-')[2]);
   const day2 = Number(date2.split('-')[2]);
+  const day1Name = await dateButtonName(page, yy, mm, day1);
+  const day2Name = await dateButtonName(page, yy, mm, day2);
 
   await page.getByRole('button', { name: 'Rules' }).click();
   await page.getByRole('button', { name: 'New Rule' }).click();
@@ -66,13 +68,13 @@ test('rules tab: date restriction picks dates; max hours + time window keep ever
   await page.getByRole('dialog').getByRole('button', { name: /Max Hours/ }).click();
   await page.getByText('Date Restriction', { exact: true }).click();
   await expect(page.getByText('Applies every day.', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('dialog').getByRole('button', { name: String(day1), exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('group', { name: new RegExp(String(yy)) })).toBeVisible();
 
   // Pick a cast member (chip dropdown), then a date (kit calendar grid), save
   await pickMember();
   await page.keyboard.press('Tab'); // commits the pick, keeps the dialog open
   await navPickerTo(page, monthLabel);
-  await page.getByRole('dialog').getByRole('button', { name: String(day1), exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: day1Name, exact: true }).click();
   await clickAddRule(page);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByText(new RegExp(`${esc(display)}: unavailable`)).first()).toBeVisible();
@@ -82,11 +84,11 @@ test('rules tab: date restriction picks dates; max hours + time window keep ever
   await expect(page.getByRole('dialog').getByRole('button', { name: /Max Hours/ })).toBeVisible();
   await expect(page.getByText('Applies every day.', { exact: true })).toBeVisible();
   await page.getByText('Every day', { exact: true }).click();
-  await expect(page.getByRole('dialog').getByRole('button', { name: String(day2), exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('group', { name: new RegExp(String(yy)) })).toBeVisible();
   await pickMember();
   await page.keyboard.press('Tab'); // commits the pick, keeps the dialog open
   await navPickerTo(page, monthLabel);
-  await page.getByRole('dialog').getByRole('button', { name: String(day2), exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: day2Name, exact: true }).click();
   await clickAddRule(page);
   await expect(page.getByText(new RegExp(`${esc(display)}: max 8h`)).first()).toBeVisible();
 
