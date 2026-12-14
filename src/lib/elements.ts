@@ -87,6 +87,25 @@ export function boardLabelForDisplay(boardId: string | null | undefined, name: s
   return boardLabel(show ? boardId : undefined, name);
 }
 
+/** Canonical display label for one scene value ("1. GEORGE" for cast — the
+ *  member's Board ID + NAME; "7. GUN" for a name-keyed element; the raw value
+ *  when it is not in the category registry). Cast resolves through
+ *  `castMembers` (never `breakdownElements.cast`), so callers never hand-roll
+ *  an id/name lookup. */
+export function elementDisplayName(
+  project: { castMembers?: { id: string; name: string }[]; breakdownElements?: Record<string, { id: string; name?: string; boardId?: string }[]> },
+  category: string,
+  value: string,
+): string {
+  const key = String(value ?? '').trim();
+  if (!key) return '';
+  const match = getCategoryElements(project, category).find(e =>
+    String(elementMatchId(e, category)).trim().toLowerCase() === key.toLowerCase(),
+  );
+  if (!match) return key;
+  return boardLabel(boardIdOf(match, category), String(match.name ?? match.id ?? key));
+}
+
 /** Scene-value key (lowercase) → Board ID, built ONCE per display surface
  *  (DOOD, Element Breakdown, print sheets). Name-keyed categories match
  *  case-insensitively; unnumbered elements are absent. */

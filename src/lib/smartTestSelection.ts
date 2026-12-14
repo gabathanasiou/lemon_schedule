@@ -280,6 +280,7 @@ const RULES: Rule[] = [
   { g: 'src/components/elements/LinkManagerModal.tsx', s: LINKED },
   { g: 'src/components/elements/**', s: ELEM },
   { g: 'src/components/ElementBreakdownView.tsx', s: REPORT },
+  { g: 'src/lib/elementBreakdown.ts', s: REPORT },
   { g: 'src/components/CustomOrderSortModal.tsx', s: [...ELEM, ...CREW] },
   { g: 'src/lib/inFlightEdits.ts', s: MANAGERS },
   { g: 'src/lib/textEditing.ts', s: [...MANAGERS, ...REPORT] },
