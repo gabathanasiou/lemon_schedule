@@ -21,7 +21,8 @@ owns the screens + `budgetTable` — read it before changing `src/components/bud
   and the computed model down; `BudgetView`/`BudgetLibraryView` take the store
   only for `dispatch`, and no row component calls `useProject()`.
 - `PageToolbar` hosts the three sub-tabs + `BudgetVersionMenu` + the `?` **Help &
-  Shortcuts** button (`help/HelpShell.tsx` `HelpButton` → `BudgetHelpModal.tsx`,
+  Shortcuts** button (`help/HelpShell.tsx` `HelpButton` → the shared tabbed
+  `HelpModal.tsx` with `initialTab="budget"`, budget content `help/BudgetHelp.tsx`;
   visible on every sub-tab and the empty state); `cost` maps the active pill back to
   Budget. Light `ThemeScope`; chrome from `ProjectChromeScope`.
 - **View switch:** `BudgetView.tsx` owns a `Seg variant="track" dense`

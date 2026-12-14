@@ -15,7 +15,6 @@ import { ColorRuleEditModal } from '../../../components/ColorRuleEditModal';
 import { RuleEditorModal } from '../../../components/rules/RuleEditorModal';
 import { PaletteColorModal } from '../../../components/colors/PaletteColorModal';
 import { SceneCellEditModal } from '../../../components/colors/SceneCellEditModal';
-import { CalendarHelpModal } from '../../../components/calendar/CalendarHelpModal';
 import { meta } from '../surfaces/calendar';
 import type { FixtureContext, SurfaceRender } from '../types';
 
@@ -316,5 +315,4 @@ export const render: Record<Id, SurfaceRender> = {
   'rule-editor': (ctx) => <RuleEditorFixture ctx={ctx} />,
   'palette-colour': (ctx) => <PaletteColourFixture ctx={ctx} />,
   'scene-cell-edit': (ctx) => <SceneCellEditFixture ctx={ctx} />,
-  'calendar-help': (ctx) => <CalendarHelpModal open onClose={ctx.close} />,
 };

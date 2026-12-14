@@ -1,22 +1,17 @@
 /**
- * CalendarHelpModal — the Calendar tab's Help & Shortcuts modal (Strips and
- * Events views). Shared chrome/primitives live in `../help/HelpShell.tsx`.
+ * Calendar tab content for the Help & Shortcuts modal (Strips and Events
+ * views).
  *
  * IMPORTANT: When adding new controls, shortcuts, or interactions to the
- * Calendar tab, update this modal to reflect them.
+ * Calendar tab, update these sections to reflect them.
  */
 
 import React from 'react';
-import { HelpGeneralSection, HelpKbd, HelpModalShell, HelpRow, HelpSection } from '../help/HelpShell';
+import { HelpGeneralSection, HelpKbd, HelpRow, HelpSection } from './HelpShell';
 
-interface CalendarHelpModalProps {
-  open: boolean;
-  onClose: () => void;
-}
-
-export function CalendarHelpModal({ open, onClose }: CalendarHelpModalProps) {
+export function CalendarHelpSections() {
   return (
-    <HelpModalShell open={open} onClose={onClose}>
+    <>
       <HelpGeneralSection />
 
       <HelpSection title="Calendar — Strips view">
@@ -53,10 +48,10 @@ export function CalendarHelpModal({ open, onClose }: CalendarHelpModalProps) {
       <HelpSection title="Toolbar">
         <HelpRow keys={<>Month arrows + Today</>} action="Jump to the previous / next month block, or today's week (clamped to the production range)" />
         <HelpRow keys={<>Strips | Events</>} action="Switch between the stripboard calendar and the events calendar" />
-        <HelpRow keys={<>Filter</>} action="Strips: Breaks & Notes, Conflicts. Events: event day types and rule types" />
+        <HelpRow keys={<>Filter</>} action="Strips: Breaks &amp; Notes, Conflicts. Events: event day types and rule types" />
         <HelpRow keys={<>View</>} action="Display Field and Expand Day Cells (Strips)" />
         <HelpRow keys={<>Production Dates / Calendar picker</>} action="Set the production window; the Calendar picker manages calendar versions (new, rename, duplicate, delete). Day Types is its own sub-tab" />
       </HelpSection>
-    </HelpModalShell>
+    </>
   );
 }

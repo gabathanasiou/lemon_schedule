@@ -39,8 +39,22 @@ export const HelpRow: React.FC<{ keys: React.ReactNode; action: string }> = ({ k
   </tr>
 );
 
-/** The one Help & Shortcuts modal shell — title, footer, scroll + key legend. */
-export function HelpModalShell({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
+/** The one Help & Shortcuts modal shell — title, tab bar, footer, scroll + key legend. */
+export function HelpModalShell({
+  open, onClose, tabs, scrollKey, children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** Optional Seg tab bar pinned above the scrolling content. */
+  tabs?: React.ReactNode;
+  /** Changes reset the scrolling content back to the top (tab switches). */
+  scrollKey?: string;
+  children: React.ReactNode;
+}) {
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (open) scrollRef.current?.scrollTo({ top: 0 });
+  }, [open, scrollKey]);
   return (
     <Modal
       open={open}
@@ -53,7 +67,8 @@ export function HelpModalShell({ open, onClose, children }: { open: boolean; onC
         </ModalFooter>
       }
     >
-      <div className={`${HM_CONTENT} overflow-y-auto max-h-[65vh]`}>
+      {tabs && <div className={IS_COARSE ? 'px-7 pt-5 pb-2' : 'px-6 pt-4 pb-2'}>{tabs}</div>}
+      <div ref={scrollRef} className={`${HM_CONTENT} overflow-y-auto max-h-[65vh]`}>
         {children}
         <div className="text-[10px] text-[color:var(--ui-text-faint)] pt-2 border-t border-[color:var(--ui-border)]">
           <HelpKbd>⌘</HelpKbd> = Command (Mac) / Ctrl (Win) · <HelpKbd>⌥</HelpKbd> = Option (Mac) / Alt (Win) · <HelpKbd>⇧</HelpKbd> = Shift

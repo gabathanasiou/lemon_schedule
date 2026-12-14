@@ -1,23 +1,17 @@
 /**
- * BudgetHelpModal — the Budget tab's Help & Shortcuts modal (Budget, Cost
- * Report, Expenses and Library). Shared chrome/primitives live in
- * `../help/HelpShell.tsx`.
+ * Budget tab content for the Help & Shortcuts modal (Budget, Cost Report,
+ * Expenses and Library).
  *
  * IMPORTANT: When adding new controls, shortcuts, or interactions to the
- * Budget tab, update this modal to reflect them.
+ * Budget tab, update these sections to reflect them.
  */
 
 import React from 'react';
-import { HelpGeneralSection, HelpKbd, HelpModalShell, HelpRow, HelpSection } from '../help/HelpShell';
+import { HelpGeneralSection, HelpKbd, HelpRow, HelpSection } from './HelpShell';
 
-interface BudgetHelpModalProps {
-  open: boolean;
-  onClose: () => void;
-}
-
-export function BudgetHelpModal({ open, onClose }: BudgetHelpModalProps) {
+export function BudgetHelpSections() {
   return (
-    <HelpModalShell open={open} onClose={onClose}>
+    <>
       <HelpGeneralSection />
 
       <HelpSection title="Budget sheet">
@@ -63,8 +57,8 @@ export function BudgetHelpModal({ open, onClose }: BudgetHelpModalProps) {
         <HelpRow keys={<>Overtime</>} action="Crew and Cast policy cards open the policy editor; the Day Manager records actuals and the Cost Report shows the outcome" />
         <HelpRow keys={<>Editable tables</>} action="Fringes, Groups, Globals, Units, Currencies and Markups use the same grid keys; each card has its own Add button. A delete warns and clears references from lines in the same undo step" />
         <HelpRow keys={<>Currencies / Sync rates</>} action="Currencies start collapsed. A blank rate is a missing rate; Sync rates fetches the keyless ECB feed (Frankfurter) — hand-edited rates win" />
-        <HelpRow keys={<>Globals & groups</>} action="A global's (i) glyph opens its editor with the formula field; the System values card is read-only. A group's colour swatch opens the group editor" />
+        <HelpRow keys={<>Globals &amp; groups</>} action="A global's (i) glyph opens its editor with the formula field; the System values card is read-only. A group's colour swatch opens the group editor" />
       </HelpSection>
-    </HelpModalShell>
+    </>
   );
 }

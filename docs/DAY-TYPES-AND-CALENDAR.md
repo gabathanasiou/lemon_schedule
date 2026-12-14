@@ -82,7 +82,8 @@ The daybreak/section model and the date cursor live in
 - **UI (user decision)**: no header pickers — the **schedule picker** lives in the Schedule tab
   toolbar (`ScheduleToolbar`, far right, labeled "Schedule:"), the **calendar picker** in the
   Calendar tab's outer PageToolbar (hosts both sub-tabs; the same bar's `?` Help & Shortcuts
-  button opens `calendar/CalendarHelpModal.tsx` via the shared `help/HelpShell.tsx`). Both are `ItemManagerDropdown`
+  button opens the shared tabbed `HelpModal.tsx` with `initialTab="calendar"`, content
+  `help/CalendarHelp.tsx`). Both are `ItemManagerDropdown`
   (rename/duplicate/delete/create; create opens inline rename like the ribbon designer). Kit note:
   item-manager active-row buttons are theme-colored (`--ui-icon-btn-active-text`; light = black).
 - `.msd`/`.sex` imports materialize each board's calendar into a `CalendarVersion` per board.

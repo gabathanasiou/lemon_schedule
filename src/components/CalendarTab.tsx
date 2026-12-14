@@ -61,7 +61,7 @@ import { compareByCustomOrder, getLockedTiebreakerResult } from './SortDropdown'
 import { CustomOrderSortModal, useCustomOrderSort } from './CustomOrderSortModal';
 import { useDaybreakSections, type SectionInfo } from '../lib/useDaybreakSections';
 import PageToolbar from './PageToolbar';
-import { CalendarHelpModal } from './calendar/CalendarHelpModal';
+import HelpModal from './HelpModal';
 import { HelpButton } from './help/HelpShell';
 import BannerColorModal from './schedule/BannerColorModal';
 import { DayCell, FillerCell } from './calendar/DayCell';
@@ -1825,7 +1825,7 @@ export const CalendarTab: React.FC<{
     </DndContext>
     </>
     )}
-    <CalendarHelpModal open={showHelp} onClose={() => setShowHelp(false)} />
+    <HelpModal open={showHelp} onClose={() => setShowHelp(false)} initialTab="calendar" />
   </ThemeScope>
   );
 };

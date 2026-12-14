@@ -48,7 +48,7 @@ Glide canvas internals, reports-designer canvas (`docs/REPORTS-DESIGNER.md`).
 | Flexibility & efficiency | Shortcuts (Help & Shortcuts modals), long-press context menu on touch, Shift+click pop-out tabs | `AppHeader.tsx`, `LongPressMenuProvider` |
 | Aesthetic & minimalist | Base `text-[12px]` (`index.css:77`), dense rows, no decorative fluff, no brand colors | `index.css:75-79` |
 | Recognize/diagnose/recover errors | Severity ladder in §Feedback: inline text → banner → modal | §Feedback |
-| Help & documentation | Help & Shortcuts modals for shortcuts (`HelpModal.tsx`, `budget/BudgetHelpModal.tsx`, `calendar/CalendarHelpModal.tsx`); `text-[10px]` micro-copy under fields explains domain terms | `DayTypeModals.tsx:61` |
+| Help & documentation | One tabbed Help & Shortcuts modal (`HelpModal.tsx`; tabs `help/*Help.tsx`, glossary `help/DictionaryHelp.tsx`); `text-[10px]` micro-copy under fields explains domain terms | `DayTypeModals.tsx:61` |
 
 ## The two-layer surface model
 
@@ -825,7 +825,7 @@ list is part of the edit and must not blur (a blur commits + closes the dropdown
 
 Width ladder (verified call sites): `max-w-sm` simple forms (`CustomOrderSortModal`) · `max-w-md`
 single-form (`DayTypeModals.tsx:26`) · `max-w-lg` merge/violations (`ViolationModal`) · `max-w-xl`
-Help & Shortcuts modals (`help/HelpShell.tsx`) · `max-w-2xl` color rules / travel-hold / import (`ImportDialog`) · `max-w-3xl`
+Help & Shortcuts modal (`help/HelpShell.tsx`) · `max-w-2xl` color rules / travel-hold / import (`ImportDialog`) · `max-w-3xl`
 links manager / print dialogs (`LinkManagerModal.tsx:200`, `PrintDialog.tsx:130`).
 
 Touch bumps (`IS_COARSE`, kit `Modal.tsx`): header `px-6 py-3`, title `text-sm`, footer `px-6 py-3`.
@@ -951,10 +951,9 @@ Radix primitives supply focus traps, `role=menu/menuitem`, arrow/typeahead, Esc.
 `aria-label` on every icon-only button (`LinkManagerModal.tsx:252,262`), `aria-pressed` on toggles
 (`SelectionModeButton.tsx:15-16`), decorative icons `aria-hidden`. Never communicate state by color
 alone — pair red with icons/text (violation `Flag`, error icon + message). Keyboard parity: every
-pointer action must have a keyboard path (documented in that tab's Help & Shortcuts modal: Schedule
-`HelpModal.tsx`, Budget `budget/BudgetHelpModal.tsx`, Calendar `calendar/CalendarHelpModal.tsx` —
-shared chrome `help/HelpShell.tsx`). New shortcuts/controls MUST be added to the matching modal
-(AGENTS.md rule).
+pointer action must have a keyboard path (documented in the tabbed Help & Shortcuts modal:
+`HelpModal.tsx` tabs `help/*Help.tsx` — Schedule, Calendar, Budget, Dictionary). New
+shortcuts/controls MUST be added to the matching tab's content (AGENTS.md rule).
 
 **Platform obligations** (audit `docs/audits/2026-11-13-modern-web-guidance-ui.md`, all landed):
 
