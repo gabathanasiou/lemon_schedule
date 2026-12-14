@@ -1104,7 +1104,6 @@ once with grid focus retained; manual hover/press in Safari + iPad.
 **Relations:** independent of 327; reuses the kit PickerField/Button/SearchMenu;
 `relates to` 325 (the overlay) and 322 (picker architecture).
 
-
 ## 327. Glide experiment 1 — fluid embeddable DOM grid (`[ ]`)
 
 **Why:** remove the canvas-overlay class of bugs (pinned controls, coordinate
@@ -1135,7 +1134,6 @@ perf recorded in `ui-kit/docs/DOM-GRID.md`.
 **Relations:** independent of 326 (uses kit primitives only); `blocks` migrating
 the Breakdown/crew grids off the canvas fork. The Glide fork stays untouched.
 
-
 ## 328. Glide rows painted with the scene colour rules (native row theme + toggle) (`[ ]`)
 
 **Why:** the Colors tab already decides a scene's background/text from the rule
@@ -1163,7 +1161,6 @@ the same scene colour.
 
 **Relations:** `depends on` 326 (merged Experiment 2 — same `GlideSheet`
 surface); `relates to` 325.
-
 
 ## 330. Element Manager — category tables onto the kit Glide runtime (`[ ]`)
 
@@ -1213,7 +1210,6 @@ Auto-ID.
 (painted cell kinds), 257 (Board IDs), 157 (cast Details), 250 (commit-on-blur),
 234 (peer selection); 327 is the fallback grid if that experiment wins instead.
 
-
 ## 334. Budgeting & cost tracking — master plan (big)
 
 **Plan: `docs/BUDGETING.md` (model/engine/store/phases) + `docs/BUDGETING-SURFACES.md` (UI/Day Manager/reports) + `docs/BUDGETING-PHASES.md` (AI work packages) + `docs/BUDGETING-RESEARCH.md` (market evidence). Read them first.** Asked 2026-10-30 (user): a Budget tab, Day Manager expenses, crew + cast overtime (global/day/dept/person), budget attributes in the Reports Designer, UI-kit only, Glide tables. **No AI in the app** (user decision) — the debug bridge/MCP is the external-agent seam.
@@ -1261,7 +1257,6 @@ numeric cast rates are data/bridge-editable.
 
 **Relations:** `depends on` 315 (Day Manager tabs) for Expenses, 146 (crew slots) + 99 (call times) for OT, 157 (cast details) for cast rates, 66 (calendar versions) for schedule counts, 97 (MCP) for the agent seam; `relates to` 333, 311/248, 322, 202, 172, 123, 308, 230.
 
-
 ## 361. Overtime — the Crew card's second lens, computed not posted (`[ ]`)
 
 **Asked 2026-11-05 (user):** the 358 standalone Day Manager **Overtime** card is wrong. OT must integrate into the existing **Crew** card as a **toggle between Timings and OT** — for crew **and** cast — with **no new card, section, modal or tab**. The department/crew organisation per day is already right and stays the one grouping. **Simplicity wins over accounting ceremony:** OT is computed, never posted as expenses.
@@ -1284,7 +1279,6 @@ numeric cast rates are data/bridge-editable.
 **Verify:** `npm run lint`; `e2e/budget.spec.ts` OT test rewired to toggle the Crew lens and assert the computed Cost Report figure; `npm run test:smart`; manual per TESTING §Manual — the lens keeps department order, Rate/Per edits flow to the Crew Manager/cast, a missing rate reads `Set rate`, actuals change totals, **no expense is created**, the Cost Report figure matches, undo covers the edits.
 
 **Relations:** `supersedes` 358's Day Manager-section placement and its post-to-expenses model (engine, policy and report fields stay); `relates to` 334, 146, 99, 157, 315.
-
 
 ## 365. Radix bump experiment — take 1.2's nested-layer fix, then try deleting our two guards (`[ ]`, parked — unpark on the trigger)
 
@@ -1457,38 +1451,6 @@ must work regardless of the table decision.
 
 ---
 
-## 382. Local saves — preserve committed edits on reload, switch and failed close (`[ ]`, P0)
-
-**Evidence:** product §1 reproduced a lost scene description on immediate reload;
-the same edit survived after waiting. Failed-close data loss is a separate risk.
-
-**Approach:** in `src/store/provider.tsx` track pending local revisions and share
-one write result across autosave, visibility loss, page hide, close and switch.
-On explicit save failure retain the open project, explain the failure and offer
-export of the in-memory copy via `AppHeader.tsx`. Never persist cloud projects locally.
-
-**Verify:** commit through a real field and the bridge; reload immediately or
-switch away and back without sleeps. Force quota and other write failures;
-confirm the edited scene remains recoverable in an exported copy.
-
-**Relations:** `relates to` 268 (Close Project), 286, 383.
-
-## 383. Shared saves — prevent stale edits overwriting a newer project (`[ ]`, P0)
-
-**Evidence:** product §1 found a code-path risk, not a confirmed incident.
-Without a realtime room, a revision mismatch retries the old project against
-the latest revision.
-
-**Approach:** in `src/lib/supabase/onlineProjects.ts` and `src/store/provider.tsx`
-stop automatic overwrite on conflict. Preserve both copies for review or a
-verified merge. Keep room-owned saves on their existing path.
-
-**Verify:** with rooms disabled, two clients open the same revision. A changes
-the call time; B saves a note from the older copy. A's time must survive and
-B's note must remain recoverable, including after retry. Check room saves separately.
-
-**Relations:** `relates to` 279, 286, 382.
-
 ## 384. Reports — keep each section's day selection independent (`[ ]`, P0)
 
 **Evidence:** printing §2 reproduced FIRST 1 / SECOND 1 after choosing days 1 and 2.
@@ -1550,89 +1512,3 @@ reachable around floating controls.
 a three-digit scene with suffix, larger text and access to the last note.
 
 **Relations:** `relates to` 391.
-
-## 388. UI kit — let keyboard users leave a collapsed picker (`[ ]`, P1)
-
-**Evidence:** kit §1 reproduced focus trapped in a hidden input after Escape
-in Chromium and WebKit.
-
-**Approach:** exclude inactive `MorphFieldShell.tsx` faces from focus, return
-Escape to the visible trigger and let `PickerField.tsx` use native Tab traversal
-unless the host owns navigation. Preserve synchronous iOS keyboard activation.
-
-**Verify:** Tab and Shift+Tab reach neighbours after Escape in both engines.
-Check standalone, Day Manager and Glide hosts; one commit on exit, none on cancel.
-
-**Relations:** `relates to` 322, 389.
-
-## 389. UI kit — make modal Close reachable and restore focus (`[ ]`, P1)
-
-**Evidence:** kit §2 measured an unnamed 14–15 px close target. Escape returned
-focus to the document body in both the kit and Lemon's report print dialog.
-
-**Approach:** name both `Modal.tsx` close variants, enlarge the actual touch
-target toward 40–44 CSS px clear of Reset, and restore the opener or a logical
-fallback if removed.
-
-**Verify:** dismiss a nested picker, then the parent; check focus after each
-step in kit and Lemon. Check keyboard, screen reader and touch hit areas.
-
-**Relations:** `relates to` 376, 388.
-
-## 390. UI kit — announce selected radio options and calendar dates (`[ ]`, P1)
-
-**Evidence:** kit §3 found visually selected values without an announced state.
-
-**Approach:** give `RadioList.tsx` labelled radio-group semantics and arrow
-navigation. Give `DatePicker.tsx` full localized dates, selection state and
-keyboard movement; distinguish today from the selected date.
-
-**Verify:** using keyboard and screen reader in the kit and Lemon, identify
-the current option, change it and tell which of two selected dates was removed.
-
-**Relations:** `relates to` 391.
-
-## 391. Schedule and Calendar — make scene editing keyboard and screen-reader accessible (`[ ]`, P1)
-
-**Evidence:** product §3 flagged repeated unnamed fields, nested interactive
-controls, low contrast and small targets. Counts describe instances, not unique bugs.
-
-**Approach:** separate drag semantics from editable controls in `SortableRibbon.tsx`,
-name fields by scene and column, align the violations name with its visible count,
-and check `CalendarTab.tsx`, `SceneCard.tsx` and `DurationKeypad.tsx` for contrast
-and usable target spacing.
-
-**Verify:** repeat the audit scan on equivalent data. Without dragging, find a
-scene, edit duration and move it to another day. Confirm announcements and
-focus at each step; check call-time lookup at 200% zoom.
-
-**Relations:** `relates to` 387–390.
-
-## 392. Realtime rooms — restore the worker TypeScript check (`[ ]`, P1)
-
-**Evidence:** product §2; six errors reproduced Dec 14. A type-only dependency
-pulls browser-specific `src/lib/places.ts` into the worker check via `locations.ts`.
-
-**Approach:** move `PickedLocation` to a runtime-neutral module shared by both
-targets. Keep the worker independent of browser/Vite declarations.
-
-**Verify:** `npx tsc -p workers/rooms/tsconfig.json --noEmit` and `npm run lint`
-both pass without suppressions. Check the worker dependency trace.
-
-**Relations:** `relates to` 393.
-
-## 393. Smart tests — cover PDF, budget, room changes and prior failures (`[ ]`, P2)
-
-**Evidence:** printing §4 found missing PDF rules, shadowed budget rules,
-ignored worker paths and prior Playwright IDs treated as file paths.
-
-**Approach:** fix selection order and path coverage in `scripts/smart-test.mjs`.
-Route room changes to explicit worker checks and probes. Resolve prior failures
-before the no-change exit using Playwright's supported mechanism or ID mapping.
-
-**Verify:** exercise PDF-only, report-data, report-fields, report-budget and
-room-only diffs. Confirm output tests include a real download and budget cases
-are selected. Fail a disposable case and prove it reruns with no changed files.
-
-**Relations:** `depends on` 392 for a passing worker check; `relates to` 385.
-

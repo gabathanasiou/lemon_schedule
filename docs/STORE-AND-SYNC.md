@@ -40,6 +40,18 @@ identity/memoization.** Storage keys and the load/migrate pipeline live in `src/
   (`saveProjectToStorage` is synchronous and throws like `setItem`).
 - Bulk dispatches → wrap in `BATCH_START`/`BATCH_COMMIT` (nestable; outermost commits one undo
   entry).
+- **Local save owner (roadmap 382):** `src/store/localSave.ts` (pure revision tracker) +
+  `flushLocalProject` in `provider.tsx` is the ONE local write path for the debounced autosave,
+  `visibilitychange`/`pagehide`/`beforeunload`, Close/switch/open/create/duplicate/import and manual
+  retry. Only committed revisions are tracked; a bridge/UI `LOAD` commits local content, and LOAD
+  normalization (stale active ids, missing rows, catalog/markup repairs) is persisted only when it
+  changed content (`loadedProjectNeedsPersist`). A flush writes the project blob AND index before
+  clearing the pending revision; cloud/Drive/online projects are never persisted locally. Quota
+  (names/codes 22/1014), generic write, missing-meta and index failures set the persistent
+  `localSaveError` banner in `AppHeader.tsx` (`role=alert`, Export copy + Retry save) without
+  touching `readOnly`/connectivity; Close/switch/import/create abort and retain the open project on
+  failure, and a failed `beforeunload` flush triggers the browser leave confirmation. Typed-but-
+  uncommitted text (`inFlightEdits`) stays separate. No guarantee against abrupt OS termination.
 
 ## Connectivity model
 

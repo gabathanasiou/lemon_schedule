@@ -1,7 +1,8 @@
 # Testing — Agent Manual
 
 Status: **read this before writing, changing, retiring, or debugging e2e tests.**
-`playwright.config.ts` and `scripts/smart-test.mjs` are the harness; this file is the policy.
+`playwright.config.ts` and `scripts/smart-test.mjs` (selection rules in
+`src/lib/smartTestSelection.ts`) are the harness; this file is the policy.
 
 ## Mental model
 
@@ -132,9 +133,17 @@ are the #1 documented drift cause here (`docs/KNOWN-TEST-FAILURES.md`).
   wall time at the same worker count.
 - **Duration**: a custom reporter (`scripts/pw-duration-reporter.mjs`) prints
   `[timing] N tests in Xs across W worker(s)` on the final line, so runs are comparable.
-- **`npm run test:smart`** selects only specs your diff can affect (RULES map), plus the
-  canaries and the last run's failures. `ALL`-marked core files force the full suite.
-  `--list` prints the selection; `--full` runs everything; `npm run test:full` = full suite.
+- **`npm run test:smart`** runs `tsx scripts/smart-test.mjs` (the `tsx` devDependency keeps the
+  documented Node floors supported while the typed selector imports `src/lib/smartTestSelection.ts`).
+  Rules map changed files → specs/checks; it always adds the canaries and prior failures
+  (`.last-run.json` Playwright test IDs → files, resolved via `--last-failed` before the no-change
+  exit; legacy file paths accepted). `ALL`-marked core files force the full suite. Worker/room
+  paths route to explicit separate checks printed as `check:<id>: <command>` — `worker-types`
+  (`npx tsc -p workers/rooms/tsconfig.json --noEmit`) and `room-probes`
+  (`npx playwright test --config=playwright.rooms.config.ts`). PDF sources map to the report
+  output specs (`report-page-breaks`, `report-pagination`); the PDF owner's real-download spec
+  should be added to `PDF_OUTPUT` when it lands. `--list` prints the selection; `--full` runs the
+  full suite plus any changed/prior checks; `npm run test:full` = full suite.
 - `@perf` tests (timing/memory harnesses) and `@quarantine` tests are excluded from the
   default suite. Run them explicitly: `npx playwright test --grep @perf` /
   `--grep @quarantine`; perf configs: `playwright.perf.config.ts` / `playwright.perf-prod.config.ts`.
@@ -167,7 +176,7 @@ are the #1 documented drift cause here (`docs/KNOWN-TEST-FAILURES.md`).
    string is `gzip/base64` (roadmap 124) — decode it with
    `window.__lemonSchedule.decodeProject(raw)`, never `JSON.parse` (legacy plain entries
    decode too).
-4. **One spec base name per feature**, registered in `scripts/smart-test.mjs` RULES. A spec
+4. **One spec base name per feature**, registered in `src/lib/smartTestSelection.ts` RULES. A spec
    not in the map is an orphan: `npm run lint` fails (see `check-doc-budget.mjs`).
 5. **Never `git checkout` / `git stash` to test a baseline.** Use `npm run test:baseline`
    (throwaway HEAD worktree) — see below.
@@ -244,7 +253,7 @@ Never test the same behavior at two layers (unit + e2e). Retire a spec when its 
 Mechanics for any new spec:
 
 - Use the shared seed helpers (`openSeededProject`, bridge getters). Keep it under ~300 lines.
-- Register its base name in the matching bucket in `scripts/smart-test.mjs` (orphan specs fail lint)
+- Register its base name in the matching bucket in `src/lib/smartTestSelection.ts` (orphan specs fail lint)
   and, if it guards a new module, add a RULES entry mapping that module → the spec (or `ALL` for core).
 - `npm run lint` must pass; run the spec + canaries before done.
 

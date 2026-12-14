@@ -10,8 +10,13 @@ Glide canvas internals, reports-designer canvas (`docs/REPORTS-DESIGNER.md`).
 
 ## Keeping this doc current (update it in the SAME commit as the code)
 
-- **ui-kit bump** (`package.json` → `@gabriel/ui-kit#v0.1.x`, see `UI-KIT.md`): re-verify §Recipes
+- **ui-kit bump** (`package.json` → `@gabriel/ui-kit#v0.2.x`, see `UI-KIT.md`): re-verify §Recipes
   class strings and the §Primitive matrix against `node_modules/@gabriel/ui-kit` and fix this doc.
+  **v0.2.22 accessibility:** modal Close is named "Close" with a 36/40/44px hit box (glyph unchanged)
+  and dismissal restores the opener/fallback (`modalFocus.ts`); inactive morph faces are `inert`,
+  pickers use native Tab unless the host owns navigation, Escape returns to the visible trigger;
+  RadioList is a native radio group; DatePicker days carry full localized names, pressed/current
+  state and roving arrow-key movement; violation-count toolbar names include the visible count.
 - **New primitive / feedback pattern**: register it in the primitive matrix or feedback taxonomy in
   the same change that adds it.
 - **Single source of truth**: edit this booklet when shared patterns change — never fork the strings
