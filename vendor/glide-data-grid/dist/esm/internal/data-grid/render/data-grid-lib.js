@@ -16,6 +16,8 @@ export function useMappedColumns(columns, freezeColumns) {
         indicatorIcon: c.indicatorIcon,
         style: c.style,
         themeOverride: c.themeOverride,
+        /* fork: preserve the semantic column role for painted header cues. */
+        glideRole: c.glideRole,
         title: c.title,
         trailingRowOptions: c.trailingRowOptions,
         width: c.width,

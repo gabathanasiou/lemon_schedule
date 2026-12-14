@@ -95,6 +95,15 @@ export function drawColumnResizeOutline(ctx, yOffset, xOffset, height, style) {
     ctx.stroke();
     ctx.globalAlpha = 1;
 }
+/* fork: a fill handle is only valid when the active cell accepts a fill —
+   never on structural headings, action controls, calculated or read-only cells. */
+function isGlideFillableCell(cell) {
+    if (cell == null)
+        return false;
+    if (cell.glideRole !== undefined)
+        return cell.glideRole === "editable";
+    return cell.readonly !== true && cell.allowOverlay !== false;
+}
 export function drawFillHandle(ctx, width, height, cellYOffset, translateX, translateY, effectiveCols, allColumns, theme, totalHeaderHeight, selectedCell, getRowHeight, getCellContent, freezeTrailingRows, hasAppendRow, fillHandle, rows) {
     if (selectedCell.current === undefined)
         return undefined;
@@ -113,6 +122,13 @@ export function drawFillHandle(ctx, width, height, cellYOffset, translateX, tran
         return undefined;
     const [targetCol, targetRow] = selectedCell.current.cell;
     const cell = getCellContent(selectedCell.current.cell);
+    if (!isGlideFillableCell(cell))
+        return undefined;
+    if (fillHandleTarget[0] !== targetCol || fillHandleTarget[1] !== targetRow) {
+        const targetFillCell = getCellContent(fillHandleTarget);
+        if (!isGlideFillableCell(targetFillCell))
+            return undefined;
+    }
     const targetColSpan = cell.span ?? [targetCol, targetCol];
     const isStickyRow = targetRow >= rows - freezeTrailingRows;
     const stickRowHeight = freezeTrailingRows > 0 && !isStickyRow

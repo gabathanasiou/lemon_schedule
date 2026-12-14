@@ -309,22 +309,48 @@ const DataEditorImpl = (p, forwardedRef) => {
                 style: "dashed",
             });
         }
+        /* fork: role-aware focus + range outline. Look up the focused cell's
+           semantic Glide role (and span): read-only/calculated/structural focus
+           is muted but legible, editable focus is the accent; a focused merged
+           heading draws ONE outline around its span; action controls get no
+           persistent data rectangle; no fill handle is not drawn here. */
+        let focusCell;
+        if (highlightFocusCol !== undefined && highlightFocusRow !== undefined && highlightFocusRow >= 0 && highlightFocusRow < rows) {
+            const outerFocusCol = highlightFocusCol - rowMarkerOffset;
+            if (outerFocusCol >= 0 && outerFocusCol < mangledCols.length) {
+                try {
+                    focusCell = getCellContent([outerFocusCol, highlightFocusRow]);
+                }
+                catch {
+                    focusCell = undefined;
+                }
+                if (focusCell !== undefined && rowMarkerOffset !== 0 && focusCell.span !== undefined) {
+                    focusCell = { ...focusCell, span: [focusCell.span[0] + rowMarkerOffset, focusCell.span[1] + rowMarkerOffset] };
+                }
+            }
+        }
+        const focusRole = focusCell?.glideRole;
+        const focusMuted = focusRole !== undefined
+            ? focusRole !== "editable"
+            : (focusCell?.readonly === true || focusCell?.allowOverlay === false);
+        const focusColor = focusMuted
+            ? (mergedTheme.glideMutedFocusColor ?? mergedTheme.textMedium)
+            : mergedTheme.accentColor;
         if (highlightRange !== undefined) {
             regions.push({
-                color: withAlpha(mergedTheme.accentColor, 0.5),
+                color: focusColor,
                 range: highlightRange,
                 style: "solid-outline",
             });
         }
-        if (highlightFocusCol !== undefined && highlightFocusRow !== undefined) {
+        if (highlightFocusCol !== undefined && highlightFocusRow !== undefined && focusRole !== "action") {
+            const focusSpan = focusCell?.span;
+            const focusRange = focusSpan !== undefined && focusSpan[1] > focusSpan[0]
+                ? { x: focusSpan[0], y: highlightFocusRow, width: focusSpan[1] - focusSpan[0] + 1, height: 1 }
+                : { x: highlightFocusCol, y: highlightFocusRow, width: 1, height: 1 };
             regions.push({
-                color: mergedTheme.accentColor,
-                range: {
-                    x: highlightFocusCol,
-                    y: highlightFocusRow,
-                    width: 1,
-                    height: 1,
-                },
+                color: focusColor,
+                range: focusRange,
                 style: "solid-outline",
             });
         }
@@ -337,7 +363,11 @@ const DataEditorImpl = (p, forwardedRef) => {
         highlightRegionsIn,
         mangledCols.length,
         mergedTheme.accentColor,
+        mergedTheme.glideMutedFocusColor,
+        mergedTheme.textMedium,
         rowMarkerOffset,
+        getCellContent,
+        rows,
     ]);
     const mangledColsRef = React.useRef(mangledCols);
     mangledColsRef.current = mangledCols;

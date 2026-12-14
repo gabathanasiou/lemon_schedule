@@ -39,7 +39,10 @@ export function drawGridHeaders(ctx, effectiveCols, enableGroups, hovered, width
             ctx.font = theme.headerFontFull;
         }
         const selected = selection.columns.hasIndex(c.sourceIndex);
-        const noHover = dragAndDropState !== undefined || isResizing || c.headerRowMarkerDisabled === true;
+        /* fork: hoverMode 'none' removes decorative header hover only — clicks,
+           focus, menus and touch keep working. */
+        const hoverDisabled = outerTheme.glideHoverMode === "none";
+        const noHover = dragAndDropState !== undefined || isResizing || c.headerRowMarkerDisabled === true || hoverDisabled;
         const hoveredBoolean = !noHover && hRow === -1 && hCol === c.sourceIndex;
         const hover = noHover
             ? 0
@@ -52,14 +55,17 @@ export function drawGridHeaders(ctx, effectiveCols, enableGroups, hovered, width
             (selection.current.cell[0] === c.sourceIndex ||
                 colInRange(selection.current.range) ||
                 (selection.current.rangeStack ?? []).some(colInRange));
-        const bgFillStyle = selected ? theme.accentColor : hasSelectedCell ? theme.bgHeaderHasFocus : theme.bgHeader;
+        /* fork: quiet high-contrast selected header — no bright accent slab.
+           A selected column uses the same quiet header-focus surface as a
+           range column, with textDark for readable contrast in light + dark. */
+        const bgFillStyle = selected || hasSelectedCell ? theme.bgHeaderHasFocus : theme.bgHeader;
         const y = enableGroups ? groupHeaderHeight : 0;
         const xOffset = c.sourceIndex === 0 ? 0 : 1;
-        if (selected) {
+        if (selected || hasSelectedCell) {
             ctx.fillStyle = bgFillStyle;
             ctx.fillRect(x + xOffset, y, c.width - xOffset, headerHeight);
         }
-        else if (hasSelectedCell || hover > 0) {
+        if (hasSelectedCell || hover > 0) {
             ctx.beginPath();
             ctx.rect(x + xOffset, y, c.width - xOffset, headerHeight);
             if (hasSelectedCell) {
@@ -253,7 +259,7 @@ export function computeHeaderLayout(ctx, c, x, y, width, height, theme, isRTL) {
         indicatorIconBounds: flipHorizontal(indicatorIconBounds, mirrorPoint, isRTL),
     };
 }
-function drawHeaderInner(ctx, x, y, width, height, c, selected, theme, isHovered, posX, posY, hoverAmount, spriteManager, touchMode, isRtl, headerLayout) {
+function drawHeaderInner(ctx, x, y, width, height, c, selected, theme, isHovered, posX, posY, hoverAmount, spriteManager, touchMode, isRtl, headerLayout, hasSelectedCell) {
     if (c.rowMarker !== undefined && c.headerRowMarkerDisabled !== true) {
         const checked = c.rowMarkerChecked;
         if (checked !== true && c.headerRowMarkerAlwaysVisible !== true) {
@@ -266,7 +272,9 @@ function drawHeaderInner(ctx, x, y, width, height, c, selected, theme, isHovered
         }
         return;
     }
-    const fillStyle = selected ? theme.textHeaderSelected : theme.textHeader;
+    /* fork: a selected/range header keeps readable contrast on the quiet
+       header-focus surface — textDark in both light and dark themes. */
+    const fillStyle = selected || hasSelectedCell ? theme.textDark : theme.textHeader;
     const shouldDrawMenu = c.hasMenu === true && (isHovered || (touchMode && selected)) && headerLayout.menuBounds !== undefined;
     if (c.icon !== undefined && headerLayout.iconBounds !== undefined) {
         let variant = selected ? "selected" : "normal";
@@ -380,9 +388,20 @@ export function drawHeader(ctx, x, y, width, height, c, selected, theme, isHover
             menuBounds: headerLayout?.menuBounds ?? { x: 0, y: 0, height: 0, width: 0 },
             hoverX: posX,
             hoverY: posY,
-        }, () => drawHeaderInner(ctx, x, y, width, height, c, selected, theme, isHovered, posX, posY, hoverAmount, spriteManager, touchMode, isRtl, headerLayout));
+        }, () => drawHeaderInner(ctx, x, y, width, height, c, selected, theme, isHovered, posX, posY, hoverAmount, spriteManager, touchMode, isRtl, headerLayout, hasSelectedCell));
     }
     else {
-        drawHeaderInner(ctx, x, y, width, height, c, selected, theme, isHovered, posX, posY, hoverAmount, spriteManager, touchMode, isRtl, headerLayout);
+        drawHeaderInner(ctx, x, y, width, height, c, selected, theme, isHovered, posX, posY, hoverAmount, spriteManager, touchMode, isRtl, headerLayout, hasSelectedCell);
+    }
+    /* fork: calculated columns get a non-colour cue in the header (paired with
+       the ARIA description in the hidden accessibility table). */
+    if (c.glideRole === "calculated" && width > 22) {
+        ctx.save();
+        ctx.font = `600 ${Math.max(9, Math.min(10, height - 16))}px ${theme.fontFamily}`;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = selected || hasSelectedCell ? theme.textDark : theme.textMedium;
+        ctx.fillText("ƒ", x + width - 6, y + height / 2);
+        ctx.restore();
     }
 }
