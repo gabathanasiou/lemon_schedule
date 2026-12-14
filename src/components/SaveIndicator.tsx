@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Loader2, WifiOff, Save, Cloud, CloudOff, HardDrive, Eye, RefreshCw } from 'lucide-react';
+import { Loader2, WifiOff, Save, Cloud, CloudOff, HardDrive, Eye, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useProject, useIsOnlineProject } from '../store';
 import { useGoogleAuth } from '../lib/googleDriveAuth';
 import { roomBadgeState, roomBadgeText } from '../lib/rooms/roomBadge';
@@ -65,7 +65,7 @@ export function useSaveIndicator(): SaveState {
  * buffer — the tooltip shows the pending count).
  */
 export function SaveIndicator({ isCloudProject }: { isCloudProject?: boolean }) {
-  const { onlineChangesAvailable, reloadOnlineProject } = useProject();
+  const { onlineChangesAvailable, reloadOnlineProject, onlineConflict } = useProject();
   const [reloading, setReloading] = useState(false);
   return (
     <div className="flex items-center gap-2">
@@ -77,7 +77,7 @@ export function SaveIndicator({ isCloudProject }: { isCloudProject?: boolean }) 
       <span className="sr-only" role="status" aria-live="polite">
         {onlineChangesAvailable ? 'Collaborator changes are available. Use Reload to see them.' : ''}
       </span>
-      {onlineChangesAvailable && (
+      {onlineChangesAvailable && !onlineConflict && (
         <button
           data-testid="changes-available"
           onClick={async () => {
@@ -120,7 +120,7 @@ function useSustained(flag: boolean, ms: number): boolean {
 
 function SaveIndicatorStatus({ isCloudProject }: { isCloudProject?: boolean }) {
   const { status, lastSavedAt } = useSaveIndicator();
-  const { canEdit, readOnly, roomStatus, roomPending, driveSaveError, driveErrorMsg, driveRetryPending, storageQuotaError, localSaveError, retryDriveSync } = useProject();
+  const { canEdit, readOnly, roomStatus, roomPending, driveSaveError, driveErrorMsg, driveRetryPending, storageQuotaError, localSaveError, retryDriveSync, onlineConflict } = useProject();
   const isOnlineProject = useIsOnlineProject();
   const auth = useGoogleAuth();
   const [pinned, setPinned] = useState(false);
@@ -142,6 +142,29 @@ function SaveIndicatorStatus({ isCloudProject }: { isCloudProject?: boolean }) {
   }, [roomBadge]);
 
   if (status === 'idle') return null;
+
+  // Roadmap 383: an unresolved shared-save conflict is persistent and lives
+  // outside the transient sync-error/retry surfaces — the local copy stays
+  // open and the banner below the header owns recovery actions.
+  if (onlineConflict) {
+    const conflictText = 'Shared version conflict — local changes weren’t uploaded';
+    return (
+      <div
+        className="relative"
+        ref={tip.ref}
+        {...tip.bind}
+        data-testid="online-conflict-indicator"
+        title={conflictText}
+      >
+        <TriangleAlert className="w-3.5 h-3.5 text-amber-400" aria-hidden />
+        {tip.show && (
+          <div className="absolute top-full left-0 mt-1.5 bg-[var(--ui-panel-bg)] text-[color:var(--ui-text)] text-[11px] px-2 py-1 rounded border border-[color:var(--ui-card-border)] whitespace-nowrap z-50">
+            {conflictText}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   // Permission beats sync state: a view-only member sees the eye (with the
   // reason when access changed mid-session), never a broken retry affordance.

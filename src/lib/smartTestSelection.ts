@@ -149,6 +149,7 @@ const RULES: Rule[] = [
   { g: 'src/components/UndoRedoButtons.tsx', s: CHROME },
   { g: 'src/components/RoomNote.tsx', s: CHROME },
   { g: 'src/components/SaveIndicator.tsx', s: [...CHROME, ...TOUCH] },
+  { g: 'src/components/OnlineConflictBanner.tsx', s: [...CHROME, ...TOUCH] },
   // config / harness files — full suite
   { g: 'playwright.iphone.config.ts', s: TOUCH },
   { g: 'package*.json', s: 'ALL' },

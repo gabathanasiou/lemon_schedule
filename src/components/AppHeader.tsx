@@ -12,6 +12,7 @@ import DropdownSubmenu from './DropdownSubmenu';
 import Button from './Button';
 import CoarseTabButton from './CoarseTabButton';
 import { SaveIndicator } from './SaveIndicator';
+import OnlineConflictBanner from './OnlineConflictBanner';
 import { UndoRedoButtons } from './UndoRedoButtons';
 import { RoomNote } from './RoomNote';
 import { UserPresenceCluster } from './UserPresenceCluster';
@@ -92,7 +93,7 @@ interface HeaderTabItem {
 }
 
 export default function AppHeader(props: AppHeaderProps) {
-  const { state, dispatch, projectList, currentProjectId, renameProject, locked, driveSaveError, driveRetryPending, driveErrorMsg, localSaveError, retryLocalSave, roomPending } = useProject();
+  const { state, dispatch, projectList, currentProjectId, renameProject, locked, driveSaveError, driveRetryPending, driveErrorMsg, localSaveError, retryLocalSave, roomPending, onlineConflict } = useProject();
   const dialog = useDialog();
 
   const project = state.present;
@@ -201,12 +202,14 @@ export default function AppHeader(props: AppHeaderProps) {
      that failed, are retrying or sit in the room's offline buffer have no
      local copy — confirm before dropping those edits on the floor. */
   const handleCloseProject = async () => {
-    if (driveSaveError || driveRetryPending || roomPending.pending > 0) {
+    if (driveSaveError || driveRetryPending || roomPending.pending > 0 || !!onlineConflict) {
       const ok = await dialog.confirm({
         title: 'Close project?',
-        message: driveErrorMsg
-          ? `${driveErrorMsg} — some changes haven't been saved yet. Closing now will lose them.`
-          : `Some changes haven't been saved yet. Closing now will lose them.`,
+        message: onlineConflict
+          ? 'A newer shared version was saved and your local changes weren’t uploaded. Closing now will lose those local changes — export your copy first if you want to keep them.'
+          : driveErrorMsg
+            ? `${driveErrorMsg} — some changes haven't been saved yet. Closing now will lose them.`
+            : `Some changes haven't been saved yet. Closing now will lose them.`,
         danger: true,
       });
       if (!ok) return;
@@ -406,6 +409,7 @@ export default function AppHeader(props: AppHeaderProps) {
         <UserPresenceCluster className={CHROME_CLUSTER_MARGIN} driveCtx={driveCtx} driveBacked={!!currentDriveFileId} closeProject={closeProject} onOpenAccount={onOpenAccount} onManageSharing={onManageSharing} />
       </div>
     </header>
+    <OnlineConflictBanner />
     {localSaveError && !isCloud && (
       <div
         role="alert"

@@ -74,16 +74,10 @@ export async function uploadProjectOnline(project: Project): Promise<void> {
   if (error) throw new Error(`Could not add the project to your shared projects (${error.message}).`);
 }
 
-export async function readOnlineProject(id: string): Promise<OnlineReadResult> {
-  if (!supabase) throw new Error('Sign-in is not configured on this build.');
-  const { data, error } = await supabase
-    .from('projects')
-    .select('data, revision')
-    .eq('id', id)
-    .single();
-  if (error || !data) throw new Error(error?.message || 'Project not found');
-  const row = data as Pick<ProjectRow, 'data' | 'revision'>;
-  const project = deserializeProject(row.data);
+/** Shared read-side normalization: Board IDs, links and report-designer
+ *  trash retention (roadmaps 257/275) apply to every server snapshot — the
+ *  normal read and the copy captured on a save conflict. */
+function normalizeOnlineProject(project: Project): Project {
   // Roadmap 257: shared projects saved before Board IDs get their numbers.
   migrateElementBoardIds(project);
   migrateProjectLinks(project);
@@ -93,7 +87,51 @@ export async function readOnlineProject(id: string): Promise<OnlineReadResult> {
   if (Array.isArray(project.reportTrash)) {
     project.reportTrash = pruneReportTrash(project.reportTrash);
   }
+  return project;
+}
+
+export async function readOnlineProject(id: string): Promise<OnlineReadResult> {
+  if (!supabase) throw new Error('Sign-in is not configured on this build.');
+  const { data, error } = await supabase
+    .from('projects')
+    .select('data, revision')
+    .eq('id', id)
+    .single();
+  if (error || !data) throw new Error(error?.message || 'Project not found');
+  const row = data as Pick<ProjectRow, 'data' | 'revision'>;
+  const project = normalizeOnlineProject(deserializeProject(row.data));
   return { project, revision: Number(row.revision) };
+}
+
+/** A newer shared version landed before this writer's optimistic update.
+ *  Carries both sides for review: the revision this copy was based on, the
+ *  latest server revision/project snapshot (or the read failure), and NEVER
+ *  mutates the server. */
+export class OnlineSaveConflictError extends Error {
+  readonly code = 'ONLINE_SAVE_CONFLICT';
+  readonly expectedRevision: number;
+  readonly currentRevision: number | null;
+  readonly serverProject: Project | null;
+  readonly serverFetchError: string | null;
+  constructor(details: {
+    expectedRevision: number;
+    currentRevision: number | null;
+    serverProject: Project | null;
+    serverFetchError: string | null;
+  }) {
+    super('A newer shared version was saved — your changes were not uploaded.');
+    this.name = 'OnlineSaveConflictError';
+    this.expectedRevision = details.expectedRevision;
+    this.currentRevision = details.currentRevision;
+    this.serverProject = details.serverProject;
+    this.serverFetchError = details.serverFetchError;
+  }
+}
+
+export function isOnlineSaveConflictError(err: unknown): err is OnlineSaveConflictError {
+  if (err instanceof OnlineSaveConflictError) return true;
+  const e = err as { name?: unknown; code?: unknown } | null;
+  return !!e && e.name === 'OnlineSaveConflictError' && e.code === 'ONLINE_SAVE_CONFLICT';
 }
 
 async function updateAtRevision(
@@ -112,21 +150,42 @@ async function updateAtRevision(
   return Number((data[0] as Pick<ProjectRow, 'revision'>).revision);
 }
 
-/** Whole-blob save with optimistic concurrency. A revision mismatch means a
- *  different writer landed first — S1 has no room yet, so resolve with one
- *  last-write-wins retry (the same concurrency semantics as Drive today,
- *  docs/ROADMAP.md item 228). */
+/** Whole-blob save with optimistic concurrency (roadmap 383). A 0-row update
+ *  means another writer landed first OR the row is not writable under RLS.
+ *  NEVER retry the old payload at a fresh revision — read the latest server
+ *  snapshot instead:
+ *  - if the server is still at our revision, the update was refused (RLS /
+ *    demoted member) → throw a permission error;
+ *  - otherwise throw a typed OnlineSaveConflictError carrying the server copy
+ *    and revisions so both versions survive for review (no server write).
+ *  If the snapshot read itself fails, still throw the conflict without any
+ *  write (fetch error carried for the UI). */
 export async function saveOnlineProject(id: string, project: Project, revision: number): Promise<number> {
   if (!supabase) throw new Error('Sign-in is not configured on this build.');
   const payload = { title: project.title, data: serializeProject(project), revision: revision + 1 };
-  const first = await updateAtRevision(id, payload, revision);
-  if (first !== null) return first;
-  const { data, error } = await supabase.from('projects').select('revision').eq('id', id).single();
-  if (error || !data) throw new Error(error?.message || 'Project not found');
-  const fresh = Number((data as Pick<ProjectRow, 'revision'>).revision);
-  const second = await updateAtRevision(id, { ...payload, revision: fresh + 1 }, fresh);
-  if (second === null) throw new Error('This project changed elsewhere — try again.');
-  return second;
+  const updated = await updateAtRevision(id, payload, revision);
+  if (updated !== null) return updated;
+
+  let currentRevision: number | null = null;
+  let serverProject: Project | null = null;
+  let serverFetchError: string | null = null;
+  try {
+    const fresh = await readOnlineProject(id);
+    currentRevision = fresh.revision;
+    serverProject = fresh.project;
+  } catch (e) {
+    serverFetchError = e instanceof Error ? e.message : String(e ?? 'Could not read the latest shared copy.');
+  }
+  if (serverProject && currentRevision === revision) {
+    // 0 rows changed while the revision matched: RLS refused the write.
+    throw new Error('You do not have permission to save this shared project.');
+  }
+  throw new OnlineSaveConflictError({
+    expectedRevision: revision,
+    currentRevision,
+    serverProject,
+    serverFetchError,
+  });
 }
 
 /** Title-only update for a project that is not open (no revision bump — the

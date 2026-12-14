@@ -77,11 +77,25 @@ identity/memoization.** Storage keys and the load/migrate pipeline live in `src/
   (`renameOnlineProject`; the OPEN project included — its next whole-blob save is NOT guaranteed, the room
   transport owns the writes while mounted — S4) and refetches the list so the manager updates at once.
   The app header reads the open document's own `title`.
-- Saves are whole-blob `serializeProject` with an optimistic `revision` check + one last-write-wins retry;
-  failures reuse the `driveSaveError` / `driveRetryPending` / `scheduleSaveRetry` surfaces (online branch
-  in `scheduleSaveRetry` + `retryDriveSync`) and surface "Synced online" copy via `SaveIndicator
-  isOnlineProject`. Online projects lock read-only when the probe is offline or the Supabase session is
-  gone — same rule as Drive (`readOnly` ≠ permission `canEdit`, §S2 later).
+- Saves are whole-blob `serializeProject` with an optimistic `revision` check. **No last-write-wins
+  retry (roadmap 383):** a 0-row update reads the latest server row and throws a typed
+  `OnlineSaveConflictError` (expected/current revision + server snapshot, or the fetch failure) —
+  the server is never mutated on conflict. A 0-row update at the SAME revision is an RLS/permission
+  rejection (throws a normal permission error). Transient failures still reuse the `driveSaveError` /
+  `driveRetryPending` / `scheduleSaveRetry` surfaces (online branch in `scheduleSaveRetry` +
+  `retryDriveSync`) and surface "Synced online" copy via `SaveIndicator isOnlineProject`.
+- **Shared save conflicts (roadmap 383, rooms disabled):** `onlineConflict` state (holder helpers
+  `src/store/onlineConflict.ts`, `onlineBlobSaveGate` + `onlineConflictReducer`) keeps B's local
+  in-memory edits untouched and pauses ALL automatic whole-blob saves + retries while unresolved
+  (manual `retryDriveSync` re-reads the latest snapshot, never writes the stale payload). Conflict is
+  distinct from transient/permission failures — no retry timer/spinner, no `readOnly`/`canEdit`
+  change. A peer save ping while conflicted only refreshes the stored server snapshot (never clobbers
+  local edits or clears the conflict). `OnlineConflictBanner` (below the header, `role=alert`) and
+  the `SaveIndicator` amber warning offer **Export my copy** (`state.present`), **Export latest copy**
+  (server snapshot), **Refresh latest**, and **Load latest…** (confirm → re-read + LOAD the server
+  copy, clearing the conflict; server untouched). Closing warns; project switch / explicit open /
+  reload clear the conflict. Online projects lock read-only when the probe is offline or the
+  Supabase session is gone — same rule as Drive (`readOnly` ≠ permission `canEdit`, §S2 later).
 - `collaborateProject(id)` = the Collaborate copy-up (offline original untouched; a Drive link is
   detached). Boot auto-open passes `openProject(id, undefined, onlineId)` from the last-project record —
   never wait for the list fetch. `isSupabaseConfigured` (env present) is the feature flag: without it
@@ -148,8 +162,9 @@ identity/memoization.** Storage keys and the load/migrate pipeline live in `src/
   text is being typed, the change counter has not moved yet, so `applyPeerSave` also consults
   `hasInFlightEdits()` (`src/lib/inFlightEdits.ts`) — a peer's save then raises the chip instead of a
   LOAD that would silently drop the text.
-  `reloadOnlineProject()` is the explicit user action. Saves stay last-write-wins until S4 — never
-  auto-apply over unsaved local edits.
+  `reloadOnlineProject()` is the explicit user action. Without a room a revision mismatch is a
+  preserved conflict (roadmap 383, above) — saves never auto-apply or overwrite over unsaved local
+  edits either way.
 
 ## Realtime rooms (roadmap 229 S4 — room worker + client transport)
 
@@ -310,8 +325,9 @@ identity/memoization.** Storage keys and the load/migrate pipeline live in `src/
 `{ state, dispatch, projectList, currentProjectId, readOnly, initialized, createProject, openProject,
 deleteProject, renameProject, duplicateProject, importProjectFromData, onlineProjects, onlineLoading,
 onlineError, refetchOnlineProjects, collaborateProject, onlineChangesAvailable, applyPeerSave,
-reloadOnlineProject, roomStatus, ... }` — shared-project chrome also has the
-`useProjectTheme()` / `useIsOnlineProject()` selectors (the store barrel; roadmap 248).
+reloadOnlineProject, onlineConflict, loadLatestOnlineVersion, refreshOnlineConflict, roomStatus, ... }`
+— shared-project chrome also has the `useProjectTheme()` / `useIsOnlineProject()` selectors (the store
+barrel; roadmap 248).
 
 ## Re-render / memo contract (MUST NOT break)
 

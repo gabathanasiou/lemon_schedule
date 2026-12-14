@@ -725,3 +725,107 @@ test.describe('Local saves (roadmap 382)', () => {
     expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
   });
 });
+
+test.describe('Shared save conflicts (roadmap 383)', () => {
+  test('conflict banner preserves both copies, offers review exports, and requires explicit recovery', async ({ page }) => {
+    await openSeededProject(page);
+
+    const setup = await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const local = b.getProject();
+      const sceneId = local.scenes[0].id;
+      // B's local edit from the older revision.
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id: sceneId, notes: 'B local note' } });
+      // A's newer server copy (different description + call time, no B note).
+      const server = b.getProject();
+      server.scenes[0].notes = '';
+      server.scenes[0].description = 'A newer shared description';
+      const version = server.versions.find((v: any) => v.id === server.activeVersionId) || server.versions[0];
+      const daybreak = version.rows.find((r: any) => r.type === 'DAYBREAK');
+      daybreak.daybreakCallTime = '09:30';
+      const injected = b.simulateOnlineConflict({ expectedRevision: 4, currentRevision: 5, serverProject: server });
+      return { sceneId, injected };
+    });
+    expect(setup.injected).toBe(true);
+
+    const banner = page.getByTestId('online-conflict-banner');
+    await expect(banner).toBeVisible();
+    await expect(banner).toHaveAttribute('role', 'alert');
+    await expect(banner).toContainText(/newer shared version/i);
+    await expect(banner).toContainText(/weren’t uploaded|weren't uploaded/i);
+    await expect(banner).toContainText(/saving is paused/i);
+    await expect(page.getByTestId('online-conflict-indicator')).toBeVisible();
+
+    const diag = await page.evaluate(() => (window as any).__lemonSchedule.diagnostics());
+    expect(diag.onlineConflict).toMatchObject({
+      expectedRevision: 4,
+      currentRevision: 5,
+      hasServerCopy: true,
+      serverFetchError: null,
+    });
+
+    // B's local copy stays open and intact.
+    const localBefore = await page.evaluate((id) => {
+      const b: any = (window as any).__lemonSchedule;
+      const s = b.getProject().scenes.find((x: any) => x.id === id);
+      return { notes: s.notes, description: s.description };
+    }, setup.sceneId);
+    expect(localBefore.notes).toBe('B local note');
+    expect(localBefore.description).not.toBe('A newer shared description');
+
+    // Export my copy carries B's local edit.
+    const [localDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('online-conflict-export-local').click(),
+    ]);
+    const exportedLocal = JSON.parse(fs.readFileSync((await localDownload.path())!, 'utf8'));
+    expect(exportedLocal.scenes.find((s: any) => s.id === setup.sceneId)?.notes).toBe('B local note');
+
+    // Export latest copy carries A's server edit and NOT B's note.
+    const [serverDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('online-conflict-export-server').click(),
+    ]);
+    const exportedServer = JSON.parse(fs.readFileSync((await serverDownload.path())!, 'utf8'));
+    expect(exportedServer.scenes.find((s: any) => s.id === setup.sceneId)?.description).toBe('A newer shared description');
+    expect(exportedServer.scenes.find((s: any) => s.id === setup.sceneId)?.notes).not.toBe('B local note');
+
+    // Editing locally remains possible; the conflict stays unresolved/visible.
+    const editedNote = `B follow-up ${Date.now()}`;
+    await page.evaluate(({ id, note }) => {
+      const b: any = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id, notes: note } });
+    }, { id: setup.sceneId, note: editedNote });
+    expect(await page.evaluate((id) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((x: any) => x.id === id)?.notes;
+    }, setup.sceneId)).toBe(editedNote);
+    await expect(banner).toBeVisible();
+
+    // "Load latest…" asks for confirmation; cancel keeps the local copy.
+    await page.getByTestId('online-conflict-load-latest').click();
+    await expect(page.getByText('Load latest shared version?')).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(banner).toBeVisible();
+    expect(await page.evaluate((id) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((x: any) => x.id === id)?.notes;
+    }, setup.sceneId)).toBe(editedNote);
+
+    // Closing the project warns about the unsaved conflict; cancel keeps it open.
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Close project' }).click();
+    await expect(page.getByText('Close project?')).toBeVisible();
+    await expect(page.getByTestId('modal-body').getByText(/local changes weren’t uploaded/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(banner).toBeVisible();
+
+    // Confirm close clears the project-scoped conflict (and loses local copy only
+    // after the explicit confirmation).
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Close project' }).click();
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(banner).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /New Project/i })).toBeVisible();
+  });
+});

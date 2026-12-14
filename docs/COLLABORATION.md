@@ -177,8 +177,10 @@ Drive/local flows untouched.
   `updated_at` (indexed) + `id` — PostgREST caps one response at 1000 rows
   (roadmap 283);
   `data` = `serializeProject` blob; **row id = project id** (one identity for
-  meta, document and the S4 room); saves are whole-blob, optimistic `revision`
-  check + one LWW retry.
+  meta, document and the S4 room); saves are whole-blob with an optimistic
+  `revision` check — a mismatch is a typed conflict that preserves both copies
+  for export/review and pauses automatic saves until the user loads the latest
+  server copy (roadmap 383; no LWW retry, rooms disabled).
 - Provider seam: `ProjectMeta.onlineId` marks an online project; online metas
   live in session state, never the local index; `openProject(id, undefined,
   onlineId)` resolves online (boot auto-open passes the id — no list race);
@@ -293,7 +295,8 @@ private channel (members only). Guests appear as live pointers ("Anonymous
 Otter"). **The S3.5 save ping**: a peer's save surfaces without a manual
 refresh — auto-apply when the client is clean; edits/text in flight (roadmap
 250/251, `src/lib/inFlightEdits.ts`) defer it, else a subtle "Changes
-available · Reload" (whole-blob saves stay LWW until S4). *Acceptance*: two
+available · Reload" (without a room, a conflicting save never overwrites —
+roadmap 383 preserves both copies). *Acceptance*: two
 members see each other's live pointers and can follow; a save ping updates a
 clean peer; non-members cannot join. What stays in this doc:
 

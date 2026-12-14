@@ -53,7 +53,9 @@ API; `e2e/debug-bridge.spec.ts` proves it.
   in one batch.
 - **Observe:** `onAction(cb)` — every accepted dispatch (UI edits, bridge
   dispatches, room applies); a dropped/blocked write notifies nothing. Returns
-  an unsubscribe.
+  an unsubscribe. `diagnostics().onlineConflict` summarizes an unresolved
+  shared-save conflict (roadmap 383); the dev/test seam `simulateOnlineConflict(params|null)`
+  injects/clears it with Supabase off (no server write).
 - **Factories:** `makeBlankScene(partial?)`, `makeBlankProject(title?)`,
   `makeBlankBudget(name?)`, `makeBudgetVersion({name})`,
   `makeBudgetLine({accountId})`, `newId()` — build valid entities; never
