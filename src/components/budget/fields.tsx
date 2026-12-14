@@ -76,19 +76,32 @@ function centsToInput(cents: number): string {
  * Commits integer cents on blur/Enter; Escape reverts.
  */
 export function MoneyField({
-  cents, onCommit, readOnly, symbol, ariaLabel,
+  cents, onCommit, readOnly, symbol, ariaLabel, onValidationChange,
 }: {
   cents: number;
   onCommit: (cents: number) => void;
   readOnly?: boolean;
   symbol?: string;
   ariaLabel?: string;
+  /** Reports the inline validation error (or null) so a host such as the
+   *  tabbed ExpenseModal can surface it while the field's panel is inactive. */
+  onValidationChange?: (error: string | null) => void;
 }) {
   const priorCents = Number.isFinite(cents) ? Math.round(cents) : 0;
   const [draft, setDraft] = React.useState(() => centsToInput(priorCents));
   const [active, setActive] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setErrorState] = React.useState<string | null>(null);
+  const errorRef = React.useRef<string | null>(null);
   const cancelRef = React.useRef(false);
+  const validationRef = React.useRef(onValidationChange);
+  validationRef.current = onValidationChange;
+
+  const setError = React.useCallback((next: string | null) => {
+    if (errorRef.current === next) return;
+    errorRef.current = next;
+    setErrorState(next);
+    validationRef.current?.(next);
+  }, []);
 
   const commit = () => {
     setActive(false);
