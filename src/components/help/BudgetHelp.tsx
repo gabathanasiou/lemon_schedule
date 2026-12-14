@@ -70,13 +70,17 @@ export function BudgetCostSections() {
 export function BudgetLibrarySections() {
   return (
     <HelpCard title="Library">
+      <HelpRow keys={<>Sections</>} action="General, Overtime, Fringes, Groups, Globals, Units, Currencies, Markups — one at a time; remembered" />
       <HelpRow keys={<>Settings</>} action="Base currency, decimals, negatives, fringe posting — saves instantly" />
-      <HelpRow keys={<>Overtime</>} action="Crew and Cast policy cards; the Day Manager records actuals" />
-      <HelpRow keys={<>Tables</>} action="Fringes, Groups, Globals, Units, Currencies and Markups — same grid keys" />
+      <HelpRow keys={<>Overtime</>} action="Crew and Cast policy cards open paid day, tiers, 6th/7th day and notes" />
+      <HelpRow keys={<>Tables</>} action="Fringes, Groups, Globals, Units and Currencies use the same grid keys" />
+      <HelpRow keys={<>Markups</>} action="Add markup or row (i) opens the shared editor from the sheet and Library" />
       <HelpRow keys={<>Delete</>} action="Warns and clears references from lines (one undo step)" />
       <HelpRow keys={<>Sync rates</>} action="Fetches ECB rates; hand-edited rates win" />
-      <HelpRow keys={<>Globals</>} action="(i) opens the editor with formulas; System values are read-only" />
+      <HelpRow keys={<>Globals</>} action="(i) opens formulas; System values are read-only and identifiers select to copy" />
+      <HelpRow keys={<>Formula book</>} action="Globals button, or the book icon in any formula field" />
       <HelpRow keys={<>Groups</>} action="Click a colour swatch to edit the group" />
+      <HelpRow keys={<>Switching</>} action="Commit-on-blur: leaving a field or section saves typed values" />
     </HelpCard>
   );
 }

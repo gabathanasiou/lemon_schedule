@@ -57,7 +57,7 @@ export const GLOSSARY: Record<GlossaryGroupKey, GlossaryGroup> = {
       { term: 'Variance', def: 'Budget (+ approved overage) minus EFC; positive means under budget' },
       { term: '% Used', def: '(Actual + Committed) \u00f7 budget (+ approved overage)' },
       { term: 'Formula', def: 'An expression on Qty, Rate, X or globals: system and project globals + ROUND, MIN, MAX, ABS, CLAMP' },
-      { term: 'System global', def: 'A read-only value from the schedule and calendar (e.g. SHOOT_DAYS, PREP_DAYS)' },
+      { term: 'System global', def: 'A read-only value from the schedule and calendar (e.g. Shoot days = SHOOT_DAYS)' },
       { term: 'Project global', def: 'Your own named formula value in Library \u2192 Globals' },
       { term: 'Schedule review', def: 'The manual, reviewed sync of schedule quantities; nothing syncs automatically' },
       { term: 'Overtime policy', def: 'Overtime rules in Library \u2192 Overtime; the Day Manager records actuals' },

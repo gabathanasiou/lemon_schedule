@@ -23,6 +23,16 @@ export interface FormulaBookEntry {
   value?: number;
 }
 
+const SYSTEM_LABELS: Record<string, string> = {
+  SHOOT_DAYS: 'Shoot days',
+  PREP_DAYS: 'Prep days',
+  PREP_WEEKS: 'Prep weeks',
+  WRAP_DAYS: 'Wrap days',
+  WRAP_WEEKS: 'Wrap weeks',
+  POST_WEEKS: 'Post weeks',
+  TOTAL_WEEKS: 'Total weeks',
+};
+
 const SYSTEM_DETAILS: Record<string, string> = {
   SHOOT_DAYS: 'Production days in the active schedule.',
   PREP_DAYS: 'Prep days before the production window.',
@@ -32,6 +42,34 @@ const SYSTEM_DETAILS: Record<string, string> = {
   POST_WEEKS: 'Post-production days ÷ 5.',
   TOTAL_WEEKS: 'The whole calendar span in weeks.',
 };
+
+const SYSTEM_FALLBACK_DETAIL = 'System global computed from the schedule.';
+
+/** Readable display name for a system global identifier (roadmap 410). The
+ *  identifier itself stays available for formulas and copy. */
+export function systemGlobalLabel(key: string): string {
+  if (SYSTEM_LABELS[key]) return SYSTEM_LABELS[key];
+  return key
+    .replace(/_/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, char => char.toUpperCase());
+}
+
+export function systemGlobalDetail(key: string): string {
+  return SYSTEM_DETAILS[key] || SYSTEM_FALLBACK_DETAIL;
+}
+
+export interface SystemGlobalInfo {
+  key: string;
+  label: string;
+  detail: string;
+}
+
+/** One row of the Library's system-values reference; the formula book reads
+ *  the same labels/details. */
+export function systemGlobalInfo(key: string): SystemGlobalInfo {
+  return { key, label: systemGlobalLabel(key), detail: systemGlobalDetail(key) };
+}
 
 const KIND_LABEL: Record<FormulaBookKind, string> = {
   system: 'System globals',
@@ -52,8 +90,8 @@ export function buildFormulaBook(
     out.push({
       key,
       kind: 'system',
-      label: key,
-      detail: SYSTEM_DETAILS[key] || 'System global computed from the schedule.',
+      label: systemGlobalLabel(key),
+      detail: systemGlobalDetail(key),
       insert: key,
       value: systemValues[key],
     });

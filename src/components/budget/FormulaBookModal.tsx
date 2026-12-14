@@ -11,13 +11,15 @@ import { formulaBookKindLabel, searchFormulaBook, type FormulaBookEntry } from '
  *  registry entries. Extracted so the Modals Studio can preview it without
  *  opening a budget sheet. */
 export function FormulaBookModal({
-  open, onClose, entries, readOnly, onInsert,
+  open, onClose, entries, readOnly, onInsert, showInsert = true,
 }: {
   open: boolean;
   onClose: () => void;
   entries: FormulaBookEntry[];
   readOnly?: boolean;
   onInsert: (entry: FormulaBookEntry) => void;
+  /** Reference-only hosts (Library → Globals) hide the insert action. */
+  showInsert?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const bookEntries = useMemo(() => searchFormulaBook(entries, query), [entries, query]);
@@ -56,9 +58,11 @@ export function FormulaBookModal({
                     <p className="text-[10px] text-[color:var(--ui-text-muted)]">{entry.detail}</p>
                     {entry.example && <p className="text-[10px] font-mono text-[color:var(--ui-text-faint)] mt-0.5">{entry.example}</p>}
                   </div>
-                  <Button variant="subtle" onClick={() => { onInsert(entry); onClose(); }} disabled={readOnly} title={`Insert ${entry.key}`}>
-                    <CornerDownLeft className="w-3.5 h-3.5" /> Insert
-                  </Button>
+                  {showInsert && (
+                    <Button variant="subtle" onClick={() => { onInsert(entry); onClose(); }} disabled={readOnly} title={`Insert ${entry.key}`}>
+                      <CornerDownLeft className="w-3.5 h-3.5" /> Insert
+                    </Button>
+                  )}
                 </div>
               ))}
             </section>
