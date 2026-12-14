@@ -40,6 +40,19 @@ import {
 import { Action, State, reducer, makeBlankProject } from './reducer';
 import { installAgentBridge, notifyAgentBridge } from '../lib/debugBridge';
 import { notifyGlidePeerChange } from '../lib/glideFlash';
+import {
+  classifyLocalSaveFailure,
+  createLocalRevisionTracker,
+  isLocalProject,
+  LOCAL_SAVE_OK,
+  localFlushDecision,
+  noteLocalCommit,
+  reanchorLocalRevision,
+  recordLocalPersisted,
+  type LocalRevisionTracker,
+  type LocalSaveFailure,
+  type LocalSaveResult,
+} from './localSave';
 
 // Friendly message + the raw error text (diagnostic gold for sync failures —
 // e.g. Safari's "Load failed" vs a Drive 429 vs an expired token).
@@ -114,6 +127,10 @@ export interface ProjectContextType {
   driveErrorMsg: string | null;
   driveRetryPending: boolean;
   storageQuotaError: boolean;
+  /** Local-browser save failure for the open local project (quota or any
+   *  other write failure). Persistent until a save succeeds; never flips
+   *  readOnly/connectivity (roadmap 382). */
+  localSaveError: LocalSaveFailure | null;
   /** Shared (Supabase) projects for the Project Manager's Shared tab —
    *  session state only, never persisted to the local index. */
   onlineProjects: ProjectMeta[];
@@ -136,7 +153,8 @@ export interface ProjectContextType {
   applyAccessPush: (role: CollaboratorRole | null) => CollaboratorRole | null;
   retryDriveSync: () => Promise<void>;
   retryConnectivity: () => Promise<boolean>;
-  closeProject: () => void;
+  /** Returns false when a pending local save failed — the project stays open. */
+  closeProject: () => boolean;
   consumeLegacyMigrationNotice: () => LegacyMigrationResult | null;
 }
 
@@ -152,6 +170,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const [driveErrorMsg, setDriveErrorMsg] = useState<string | null>(null);
   const [driveRetryPending, setDriveRetryPending] = useState(false);
   const [storageQuotaError, setStorageQuotaError] = useState(false);
+  const [localSaveError, setLocalSaveError] = useState<LocalSaveFailure | null>(null);
 
   const blank = makeBlankProject();
 
@@ -174,6 +193,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   projectListRef.current = projectList;
   const currentProjectIdRef = useRef(currentProjectId);
   currentProjectIdRef.current = currentProjectId;
+  const localRevisionRef = useRef<LocalRevisionTracker>(createLocalRevisionTracker());
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const authStateRef = useRef({ isSignedIn: auth.isSignedIn, needsReauth: auth.needsReauth });
   authStateRef.current = { isSignedIn: auth.isSignedIn, needsReauth: auth.needsReauth };
   const probeRef = useRef<() => Promise<boolean>>(async () => false);
@@ -418,6 +439,29 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
 
   // The S3.5 flag is per project — clear it whenever the open project changes.
   useEffect(() => { setOnlineChangesAvailable(false); }, [currentProjectId]);
+
+  // The local revision tracker follows the actually-open project id (the
+  // localStorage key, which can differ from a freshly-generated import id).
+  // A project-change is a clean baseline; a retained project keeps its pending
+  // revision and failure banner (its id did not change).
+  useEffect(() => {
+    localRevisionRef.current = reanchorLocalRevision(localRevisionRef.current, currentProjectId);
+    setLocalSaveError(null);
+    setStorageQuotaError(false);
+  }, [currentProjectId]);
+
+  // Drive / online / shared projects own their writes — drop any local pending
+  // mark when the open project becomes cloud-owned (collaborate / move to Drive).
+  useEffect(() => {
+    const meta = projectList.find(p => p.id === currentProjectId);
+    if (!currentProjectId || !meta || (!meta.driveFileId && !meta.onlineId)) return;
+    const tracker = localRevisionRef.current;
+    if (tracker.projectId === currentProjectId && tracker.revision > tracker.persistedRevision) {
+      localRevisionRef.current = reanchorLocalRevision(tracker, currentProjectId);
+    }
+    setLocalSaveError(prev => (prev ? null : prev));
+    setStorageQuotaError(prev => (prev ? false : prev));
+  }, [currentProjectId, projectList]);
 
   /**
    * S3 access push (user request 2026-10-12): the server broadcasts role
@@ -676,10 +720,18 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       if (!realOnline && isCurrentCloudProject()) return;
       if (isCurrentOnlineProject() && !canEditRef.current) return;
       changeCounterRef.current++;
+      const projectId = currentProjectIdRef.current;
+      if (isLocalProject(projectListRef.current.find(p => p.id === projectId))) {
+        localRevisionRef.current = noteLocalCommit(localRevisionRef.current, projectId);
+      }
     } else {
       // A LOAD through the UI/bridge defines the persisted baseline (the store
       // owns its own LOADs via loadBaseline). Never count it as an edit.
       persistedAtCounterRef.current = changeCounterRef.current;
+      const projectId = currentProjectIdRef.current ?? action.payload?.id ?? null;
+      if (projectId) {
+        localRevisionRef.current = reanchorLocalRevision(localRevisionRef.current, projectId);
+      }
     }
     dispatch(action);
     // S4: every accepted local edit streams to the room (optimistic local apply
@@ -852,17 +904,95 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     postSaveHandlerRef.current = handler;
   }, []);
 
+  /**
+   * The ONE local-save owner (roadmap 382): debounced autosave, lifecycle
+   * flushes (visibility/pagehide/beforeunload), explicit close, project
+   * switches/open/create/duplicate/import and manual flushes all call this
+   * and share its result. Only plain local projects are ever written; cloud
+   * (Drive / online / room-owned) projects are `not-local` and skipped.
+   * Writes are synchronous localStorage writes of the latest committed state
+   * (never uncommitted in-flight text), and only when a committed revision is
+   * still pending.
+   */
+  const flushLocalProject = useCallback((): LocalSaveResult => {
+    const projectId = currentProjectIdRef.current;
+    if (!projectId) return LOCAL_SAVE_OK;
+    const meta = projectListRef.current.find(p => p.id === projectId);
+    const decision = localFlushDecision(localRevisionRef.current, projectId, meta);
+    if (decision === 'not-local') return LOCAL_SAVE_OK;
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (decision === 'clean') return LOCAL_SAVE_OK;
+
+    const project = presentRef.current;
+    const revision = localRevisionRef.current.revision;
+    try {
+      saveProjectToStorage(projectId, project);
+    } catch (e) {
+      const failure = classifyLocalSaveFailure(e);
+      setStorageQuotaError(failure.kind === 'quota');
+      setLocalSaveError(failure);
+      if (failure.kind === 'quota') console.error('localStorage quota exceeded - project not saved');
+      else console.error('localStorage save failed:', e);
+      return { ok: false, failure };
+    }
+
+    localRevisionRef.current = recordLocalPersisted(localRevisionRef.current, projectId, revision);
+    setStorageQuotaError(false);
+    setLocalSaveError(null);
+
+    // Keep the index in sync synchronously too: lifecycle flushes (pagehide)
+    // cannot rely on a queued React update landing before the page unloads.
+    if (projectListRef.current.some(p => p.id === projectId)) {
+      const updated = projectListRef.current.map(p =>
+        p.id === projectId ? { ...p, title: project.title, lastModified: Date.now() } : p
+      );
+      projectListRef.current = updated;
+      try {
+        saveProjectListToStorage(updated);
+      } catch (e) {
+        console.error('Failed to update local project index:', e);
+      }
+      setProjectList(updated);
+    }
+    postSaveHandlerRef.current?.(project).catch(() => {});
+    return LOCAL_SAVE_OK;
+  }, []);
+
+  // Flush pending local work when the page loses visibility or unloads — the
+  // same owner/result the autosave timer and explicit close/switch use.
+  useEffect(() => {
+    const flush = () => { flushLocalProject(); };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
+    const onPageHide = () => { flush(); };
+    const onBeforeUnload = () => { flush(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [flushLocalProject]);
+
   // Consolidated save pipeline - localStorage for local projects, Drive for cloud projects
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveProjectRef = useRef(state.present);
   saveProjectRef.current = state.present;
 
   useEffect(() => {
     if (!currentProjectId) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    const targetProjectId = currentProjectId;
     saveTimerRef.current = setTimeout(async () => {
+      saveTimerRef.current = null;
+      // Stale timer from a project we already switched away from: never let it
+      // write anything for the old (or new) project.
+      if (currentProjectIdRef.current !== targetProjectId) return;
       const project = saveProjectRef.current;
-      const meta = projectList.find(p => p.id === currentProjectId);
+      const meta = projectListRef.current.find(p => p.id === targetProjectId);
       const isCloud = !!meta?.driveFileId;
       const isOnlineProject = !!meta?.onlineId;
       // S3.5 clean marker for this save episode: any dispatch AFTER this point
@@ -1007,34 +1137,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           setDriveRetryPending(false);
         }
       } else {
-        try {
-          saveProjectToStorage(currentProjectId, project);
-          setStorageQuotaError(false);
-        } catch (e: any) {
-          if (e.name === 'QuotaExceededError') {
-            setStorageQuotaError(true);
-            console.error('localStorage quota exceeded - project not saved');
-          } else {
-            console.error('localStorage save failed:', e);
-          }
-          return;
-        }
-        setProjectList(prev => {
-          const existing = prev.find(p => p.id === currentProjectId);
-          if (!existing) return prev;
-          const updated = prev.map(p =>
-            p.id === currentProjectId
-              ? { ...p, title: project.title, lastModified: Date.now() }
-              : p
-          );
-          saveProjectListToStorage(updated);
-          return updated;
-        });
-        postSaveHandlerRef.current?.(project).catch(() => {});
+        flushLocalProject();
       }
     }, 500);
     return () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); };
-  }, [state.present, currentProjectId, auth.isSignedIn, auth.accessToken, isOnline, sbAuth.account]);
+  }, [state.present, currentProjectId, auth.isSignedIn, auth.accessToken, isOnline, sbAuth.account, flushLocalProject]);
 
   // Clear sync errors and force a fresh sync when the user re-authenticates
   // Also block editing when the user signs out while editing a cloud project
@@ -1146,37 +1253,15 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [currentProjectId, undo, redo]);
 
-  // Flush current project to localStorage immediately (local projects only —
-  // Drive and online projects have their own writers).
-  const flushCurrentProject = useCallback(() => {
-    if (!currentProjectId) return;
-    const meta = projectList.find(p => p.id === currentProjectId);
-    if (!meta || meta.driveFileId || meta.onlineId) return;
-    try {
-      saveProjectToStorage(currentProjectId, state.present);
-      setStorageQuotaError(false);
-    } catch (e: any) {
-      if (e.name === 'QuotaExceededError') setStorageQuotaError(true);
-      return;
-    }
-    setProjectList(prev => {
-      const existing = prev.find(p => p.id === currentProjectId);
-      if (!existing) return prev;
-      const updated = prev.map(p =>
-        p.id === currentProjectId
-          ? { ...p, title: state.present.title, lastModified: Date.now() }
-          : p
-      );
-      saveProjectListToStorage(updated);
-      return updated;
-    });
-  }, [currentProjectId, state.present, projectList]);
+  // Shared local flush result for every explicit switch/close/open/import and
+  // manual flush (local projects only — cloud/shared are skipped by the owner).
+  const flushCurrentProject = useCallback((): LocalSaveResult => flushLocalProject(), [flushLocalProject]);
 
   // Guard to skip the save-pipeline push right after creating a cloud project
   const skipSaveRef = useRef(false);
 
   const createProject = useCallback(async (title?: string, cloud?: boolean): Promise<string> => {
-    flushCurrentProject();
+    if (!flushCurrentProject().ok) return currentProjectIdRef.current ?? '';
     const newProject = makeBlankProject(title);
     const id = newProject.id;
 
@@ -1207,7 +1292,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   }, [flushCurrentProject, auth.isSignedIn, auth.accessToken]);
 
   const openProject = useCallback(async (id: string, cloudDriveFileId?: string, onlineId?: string) => {
-    flushCurrentProject();
+    if (!flushCurrentProject().ok) return;
     const meta = projectList.find(p => p.id === id) ?? onlineProjects.find(p => p.id === id);
     const driveFileId = meta?.driveFileId || cloudDriveFileId;
     const resolvedOnlineId = meta?.onlineId || onlineId;
@@ -1431,7 +1516,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     }
     if (!original) return;
 
-    flushCurrentProject();
+    if (!flushCurrentProject().ok) return;
     const newId = generateUUID();
     const newProject: Project = {
       ...original,
@@ -1465,7 +1550,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   }, [flushCurrentProject, currentProjectId, state.present, projectList, onlineProjects, auth.accessToken, refetchOnlineProjects]);
 
   const importProjectFromData = useCallback((data: Project): string => {
-    flushCurrentProject();
+    if (!flushCurrentProject().ok) return currentProjectIdRef.current ?? '';
     const id = generateUUID();
     const migrationResult = migrateLegacyProject(data);
     migrateLegacyCastMirror(migrationResult.project);
@@ -1508,15 +1593,18 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentProjectId]);
 
-  const closeProject = useCallback(() => {
-    // Local projects save on a 500ms debounce the save effect cancels when
-    // currentProjectId flips to null — flush first so the last edit before
-    // Close isn't dropped (parity with open/create/duplicate/import, which
-    // all flush before switching away). Cloud/shared projects have no local
-    // copy; the close-project flow guards those with a confirm.
-    flushCurrentProject();
+  const closeProject = useCallback((): boolean => {
+    // Shared local-save owner (roadmap 382): if the pending local revision
+    // cannot be persisted (quota or any other write failure), RETAIN the open
+    // project — keep currentProjectId and last-project intact, keep the
+    // persistent failure/export surface visible — never close over the loss.
+    if (!flushCurrentProject().ok) return false;
     clearLastProject();
+    localRevisionRef.current = reanchorLocalRevision(localRevisionRef.current, null);
+    setLocalSaveError(null);
+    setStorageQuotaError(false);
     setCurrentProjectId(null);
+    return true;
   }, [flushCurrentProject]);
 
   const retryConnectivity = useCallback(async (): Promise<boolean> => {
@@ -1613,6 +1701,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     onlineRevisionRef.current = 0;
     // The uploaded copy is the persisted baseline for the clean/dirty gate.
     persistedAtCounterRef.current = changeCounterRef.current;
+    if (id === currentProjectIdRef.current) {
+      // The project is now cloud-owned; no pending local write may follow it.
+      localRevisionRef.current = reanchorLocalRevision(localRevisionRef.current, id);
+      setLocalSaveError(null);
+      setStorageQuotaError(false);
+    }
     // The caller owns the copy it just uploaded.
     setOnlineRole({ projectId: id, role: 'owner' });
     setProjectList(prev => {
@@ -1661,6 +1755,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     driveErrorMsg,
     driveRetryPending,
     storageQuotaError,
+    localSaveError,
     onlineProjects,
     onlineLoading,
     onlineError,
@@ -1674,7 +1769,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     retryConnectivity,
     closeProject,
     consumeLegacyMigrationNotice,
-  }), [state, guardedDispatch, undo, redo, canRoomUndo, canRoomRedo, canLocalUndo, canLocalRedo, roomStatus, roomQueue, roomNote, projectList, currentProjectId, initialized, realOnline, canEdit, createProject, openProject, deleteProject, renameProject, duplicateProject, importProjectFromData, updateProjectMeta, registerPostSaveHandler, driveSaveError, driveErrorMsg, driveRetryPending, storageQuotaError, onlineProjects, onlineLoading, onlineError, refetchOnlineProjects, collaborateProject, onlineChangesAvailable, applyPeerSave, reloadOnlineProject, applyAccessPush, retryDriveSync, retryConnectivity, closeProject, consumeLegacyMigrationNotice]);
+  }), [state, guardedDispatch, undo, redo, canRoomUndo, canRoomRedo, canLocalUndo, canLocalRedo, roomStatus, roomQueue, roomNote, projectList, currentProjectId, initialized, realOnline, canEdit, createProject, openProject, deleteProject, renameProject, duplicateProject, importProjectFromData, updateProjectMeta, registerPostSaveHandler, driveSaveError, driveErrorMsg, driveRetryPending, storageQuotaError, localSaveError, onlineProjects, onlineLoading, onlineError, refetchOnlineProjects, collaborateProject, onlineChangesAvailable, applyPeerSave, reloadOnlineProject, applyAccessPush, retryDriveSync, retryConnectivity, closeProject, consumeLegacyMigrationNotice]);
 
   return (
     <ProjectContext.Provider value={contextValue}>

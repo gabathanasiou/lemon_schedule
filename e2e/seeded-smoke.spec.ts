@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, reloadProject, expectChromeAligned } from './helpers';
+import fs from 'node:fs';
+import {
+  openSeededProject,
+  reloadProject,
+  expectChromeAligned,
+  APP_URL,
+  APP_BOOT_ANCHOR,
+  loadSeedProject,
+} from './helpers';
 
 test.describe('Seeded Project Smoke Tests', () => {
   test.describe.configure({ mode: 'serial' });
@@ -297,4 +305,150 @@ test.describe('App Navigation (roadmap 176)', () => {
     await expect(page).toHaveURL(/#\/production\/days\/manager\/scenes$/);
     await expect(page.locator('[data-section="scenes"]')).toBeVisible();
   });
+});
+
+test.describe('Local saves (roadmap 382)', () => {
+  /** Seeds projects once per browser context: unlike openSeededProject's
+   *  per-navigation init script, the app's own saves must survive reloads. */
+  async function seedOnce(page: import('@playwright/test').Page, projects: any[], openId: string) {
+    await page.addInitScript((seedList) => {
+      for (const p of seedList) {
+        const key = 'lemon_schedule_project_v1_' + p.id;
+        if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(p));
+      }
+      if (!localStorage.getItem('lemon_schedule_project_index')) {
+        localStorage.setItem('lemon_schedule_project_index', JSON.stringify(seedList.map((p) => ({
+          id: p.id, title: p.title, lastModified: Date.now(), createdAt: Date.now(),
+        }))));
+      }
+    }, projects);
+    await page.goto(`${APP_URL}/lemon_schedule/`);
+    const open = projects.find((p) => p.id === openId)!;
+    await page.getByText(open.title, { exact: true }).first().click({ timeout: 8000 });
+    await expect(APP_BOOT_ANCHOR(page)).toBeVisible({ timeout: 10000 });
+    return open;
+  }
+
+  const seedCopy = () => JSON.parse(loadSeedProject().raw);
+
+  test('committed field and bridge edits survive immediate reload without sleeps', async ({ page }) => {
+    const seed = seedCopy();
+    await seedOnce(page, [seed], seed.id);
+
+    // Real committed field edit: Sheet → Notes textarea, committed on blur.
+    await page.getByRole('button', { name: 'Sheet', exact: true }).click();
+    const notes = page.locator('[data-scene-field="notes"] textarea').first();
+    await expect(notes).toBeVisible();
+    const noteText = `Immediate reload note ${Date.now()}`;
+    await notes.fill(noteText);
+    await page.keyboard.press('Tab');
+    const notedSceneId = await page.evaluate((text) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.notes === text)?.id ?? null;
+    }, noteText);
+    expect(notedSceneId).toBeTruthy();
+
+    await reloadProject(page);
+    expect(await page.evaluate((id) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.id === id)?.notes;
+    }, notedSceneId)).toBe(noteText);
+
+    // Bridge edit to a scene description + immediate reload (no sleeps).
+    const description = `Immediate bridge description ${Date.now()}`;
+    const sceneId = await page.evaluate((d) => {
+      const b: any = (window as any).__lemonSchedule;
+      const s = b.getProject().scenes[0];
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id: s.id, description: d } });
+      return s.id;
+    }, description);
+    await reloadProject(page);
+    expect(await page.evaluate(({ id }) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.id === id)?.description;
+    }, { id: sceneId })).toBe(description);
+  });
+
+  test('committed edit survives switching projects away and back without waits', async ({ page }) => {
+    const seed = seedCopy();
+    const other = { ...seedCopy(), id: '00000000-0000-4000-8000-000000000382', title: `${seed.title} Two` };
+    await seedOnce(page, [seed, other], seed.id);
+
+    const description = `Switch persistence ${Date.now()}`;
+    const sceneId = await page.evaluate((d) => {
+      const b: any = (window as any).__lemonSchedule;
+      const s = b.getProject().scenes[0];
+      b.dispatch({ type: 'UPDATE_SCENE', payload: { id: s.id, description: d } });
+      return s.id;
+    }, description);
+
+    const openFromManager = async (title: string) => {
+      await page.getByRole('button', { name: 'File' }).click();
+      await page.getByRole('menuitem', { name: 'Project Manager' }).click();
+      await page.getByText(title, { exact: true }).first().click();
+    };
+    await openFromManager(other.title);
+    await expect.poll(() => page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(other.id);
+    await openFromManager(seed.title);
+    await expect.poll(() => page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+
+    expect(await page.evaluate(({ id }) => {
+      const b: any = (window as any).__lemonSchedule;
+      return b.getProject().scenes.find((s: any) => s.id === id)?.description;
+    }, { id: sceneId })).toBe(description);
+  });
+
+  for (const mode of ['quota', 'write'] as const) {
+    test(`explicit close retains the project and offers export on ${mode} save failure`, async ({ page }) => {
+      const seed = seedCopy();
+      await seedOnce(page, [seed], seed.id);
+
+      const description = `Unsaveable ${mode} description ${Date.now()}`;
+      const sceneId = await page.evaluate((d) => {
+        const b: any = (window as any).__lemonSchedule;
+        const s = b.getProject().scenes[0];
+        b.dispatch({ type: 'UPDATE_SCENE', payload: { id: s.id, description: d } });
+        return s.id;
+      }, description);
+
+      // Force the next local project write to fail (quota vs generic write).
+      await page.evaluate((failureMode) => {
+        const orig = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key: string, value: string) {
+          if (String(key).startsWith('lemon_schedule_project_v1_')) {
+            if (failureMode === 'quota') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+            throw new Error('Simulated write failure');
+          }
+          return orig.call(this, key, value);
+        };
+      }, mode);
+
+      await page.getByRole('button', { name: 'File' }).click();
+      await page.getByRole('menuitem', { name: 'Close project' }).click();
+
+      const alert = page.getByTestId('local-save-error');
+      await expect(alert).toBeVisible();
+      await expect(alert).toHaveAttribute('role', 'alert');
+      await expect(alert).toContainText(mode === 'quota' ? /Storage is full/i : /Simulated write failure/i);
+      await expect(alert).toContainText(/edits are still open here/i);
+
+      // Retained: same project open, last-project record not cleared.
+      expect(await page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(seed.id);
+      await expect(APP_BOOT_ANCHOR(page)).toBeVisible();
+      const last = await page.evaluate(() => JSON.parse(localStorage.getItem('lemon_schedule_last_project') || 'null'));
+      expect(last?.id).toBe(seed.id);
+
+      // The in-memory edit is still there and recoverable via Export copy.
+      expect(await page.evaluate(({ id }) => {
+        const b: any = (window as any).__lemonSchedule;
+        return b.getProject().scenes.find((s: any) => s.id === id)?.description;
+      }, { id: sceneId })).toBe(description);
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: 'Export copy' }).click(),
+      ]);
+      const exported = JSON.parse(fs.readFileSync((await download.path())!, 'utf8'));
+      expect(exported.scenes.find((s: any) => s.id === sceneId)?.description).toBe(description);
+    });
+  }
 });
