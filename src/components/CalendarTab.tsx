@@ -61,6 +61,8 @@ import { compareByCustomOrder, getLockedTiebreakerResult } from './SortDropdown'
 import { CustomOrderSortModal, useCustomOrderSort } from './CustomOrderSortModal';
 import { useDaybreakSections, type SectionInfo } from '../lib/useDaybreakSections';
 import PageToolbar from './PageToolbar';
+import { CalendarHelpModal } from './calendar/CalendarHelpModal';
+import { HelpButton } from './help/HelpShell';
 import BannerColorModal from './schedule/BannerColorModal';
 import { DayCell, FillerCell } from './calendar/DayCell';
 import { DayEventsModal } from './calendar/DayEventsModal';
@@ -183,6 +185,7 @@ export const CalendarTab: React.FC<{
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [prodDatesOpen, setProdDatesOpen] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const [travelHoldModal, setTravelHoldModal] = useState<{ dateKey: string; status?: string; rule?: ProjectRule; tab?: 'events' | 'conflicts' | 'rules' } | null>(null);
   const [adderDate, setAdderDate] = useState<string | null>(null);
   const [eventModal, setEventModal] = useState<{ dateKey: string; statusKey: string; category: string; elementKey: string } | null>(null);
@@ -1245,8 +1248,9 @@ export const CalendarTab: React.FC<{
       onChange={(t) => onSubTabChange?.(t as 'calendar' | 'dayTypes')}
       onPopout={(id) => onToggleSubPopout?.(id)}
       rightContent={
-        <ItemManagerDropdown
-          open={showCalVersionsMenu}
+        <>
+          <ItemManagerDropdown
+            open={showCalVersionsMenu}
           onClose={(open) => setShowCalVersionsMenu(open)}
           items={project.calendarVersions.map(v => ({ id: v.id, name: v.name }))}
           activeId={project.activeCalendarVersionId}
@@ -1284,6 +1288,8 @@ export const CalendarTab: React.FC<{
             </Button>
           }
         />
+        <HelpButton onClick={() => setShowHelp(true)} anchor="toolbar:calendar:help" />
+        </>
       }
     />
     {poppedOutSubTabs.has(subTab) ? (
@@ -1819,6 +1825,7 @@ export const CalendarTab: React.FC<{
     </DndContext>
     </>
     )}
+    <CalendarHelpModal open={showHelp} onClose={() => setShowHelp(false)} />
   </ThemeScope>
   );
 };
