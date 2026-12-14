@@ -725,17 +725,35 @@ test.describe('Budget', () => {
     expect(state.qty).toBe(32);
     expect(state.baseCents).toBe(1600000);
 
-    modal = await openLineModal();
-    const lockedQtyField = modal.getByRole('spinbutton', { name: 'Quantity' });
-    await expect(lockedQtyField).toHaveValue('32');
-    await expect(lockedQtyField).not.toBeEditable();
-    await expect(modal.locator('[data-budget-qty-state]')).toHaveAttribute('data-budget-effective-qty', '32');
+    // Locked grids hide the (i)/trash action lanes by design, so verify the
+    // locked sheet directly: the effective 32 is displayed, editing is
+    // refused, and a schedule change cannot drift the frozen quantity.
+    await expect(page.locator('#glide-cell-2-2')).toContainText('32');
+    const lockedGridBox = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(lockedGridBox).toBeTruthy();
+    const lockedWidths = await renderedWidths(page, '[data-budget-grid]');
+    const lockedQtyX = lockedWidths.slice(0, 2).reduce((s, w) => s + w, 0) + lockedWidths[2] / 2;
+    const lockedQtyPoint = { x: lockedGridBox!.x + lockedQtyX, y: lockedGridBox!.y + 30 + 2 * 26 + 13 };
+    await page.mouse.click(lockedQtyPoint.x, lockedQtyPoint.y);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('99');
+    await page.keyboard.press('Enter');
     // A locked version does not drift when the schedule changes.
+    const daybreaksBefore = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      return p.versions.find((x: any) => x.id === p.activeVersionId).rows.filter((r: any) => r.type === 'DAYBREAK').length;
+    });
     await addDaybreak();
-    await expect(modal.locator('[data-budget-qty-state]')).toHaveAttribute('data-budget-schedule-qty', '33');
+    await expect.poll(async () => page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      return p.versions.find((x: any) => x.id === p.activeVersionId).rows.filter((r: any) => r.type === 'DAYBREAK').length;
+    })).toBe(daybreaksBefore + 1);
     state = await readState();
+    expect(state.locked).toBe(true);
     expect(state.qty).toBe(32);
     expect(state.baseCents).toBe(1600000);
-    await expect(lockedQtyField).toHaveValue('32');
+    await expect(page.locator('#glide-cell-2-2')).toContainText('32');
   });
 });
