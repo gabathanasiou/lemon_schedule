@@ -1,0 +1,128 @@
+# Help & Shortcuts modals — anatomy, layout and copy rules
+
+Status: **read this before adding or editing any Help & Shortcuts modal or its
+copy.** This is the canonical decision record for help menus (agreed 2026-12-14)
+and applies to Schedule, Calendar and Budget help today; any tab that gets a `?`
+follows the same rules. Implementation lives in `src/components/help/`.
+
+## The decision in one line
+
+**Each tab has its OWN help modal, opened by its toolbar `?`. Inside that modal,
+a Seg tab bar switches between the help's own sections; every section is a card;
+every row uses one aligned key + description grid; every description is short
+enough to read at a glance; every modal has a scoped Dictionary tab.**
+
+Do not merge tabs into one cross-tab help modal, and do not duplicate a tab's
+help content into another tab's modal.
+
+## Files
+
+| Path | Role |
+| --- | --- |
+| `src/components/help/HelpShell.tsx` | ONE shared recipe: `HelpModalShell` (title "Help & Shortcuts", footer, scroll reset, key legend), `HelpCard`, `HelpRow`, `HelpKbd`, `HelpTabBar`, `HelpGeneralCard`, `HelpButton` |
+| `src/components/HelpModal.tsx` | Schedule's own modal: tabs Editing · Moving · Scheduling · Tools · Dictionary |
+| `src/components/budget/BudgetHelpModal.tsx` | Budget's own modal: tabs Sheet · Cost & Expenses · Library · Dictionary |
+| `src/components/calendar/CalendarHelpModal.tsx` | Calendar's own modal: tabs Strips · Events · Dictionary |
+| `src/components/help/ScheduleHelp.tsx` etc. | Per-tab content modules (cards + rows only — no modal chrome) |
+| `src/components/help/dictionaryData.ts` | ONE glossary, grouped `schedule` / `budget` / `reports`; `DictionaryHelp.tsx` renders the groups a modal asks for |
+| `HelpButton` (in `HelpShell.tsx`) | The `?` button (`title`/`aria-label` "Help & Shortcuts"); placed in the tab's toolbar |
+
+Modals Studio registers each help modal as its own surface (`help` in
+`surfaces/appChrome.ts`, `budget-help` in `surfaces/budget.ts`, `calendar-help`
+in `surfaces/calendar.ts`) with a real fixture in `fixtures/*.tsx`.
+
+## Adding help to a new tab
+
+1. Create `src/components/XHelpModal.tsx` using `HelpModalShell` + `HelpTabBar`;
+   keep the tab state local, reset to the first tab each time `open` becomes
+   true, and pass `scrollKey={tab}` so switching tabs scrolls back to the top.
+2. Put the copy in `src/components/help/XHelp.tsx` as one exported component per
+   section tab, made only of `HelpCard` / `HelpRow` / `HelpKbd`.
+   First tab starts with `<HelpGeneralCard />`; never repeat app-wide shortcuts
+   in other cards.
+3. Add a `HelpButton` to the tab's toolbar (`anchor="toolbar:x:help"`), state
+   `showHelp`, and render the modal.
+4. Render `<DictionaryHelp groups={[...]} />` for the Dictionary tab. Reuse the
+   existing `schedule` / `budget` / `reports` groups; add new terms to
+   `dictionaryData.ts` instead of writing a second glossary.
+5. Register the modal in `src/lab/modals/surfaces/*.ts` + its fixture.
+6. Run `npm run lint` (the Modals Studio completeness test fails if a
+   `<Modal>`-rendering file is unregistered) and check desktop + iPad sizing.
+
+## Modal anatomy
+
+- **Title**: every help modal is titled **"Help & Shortcuts"**. Each `?` button
+  opens *its tab's* modal — never a global help switcher.
+- **Section tabs**: kit `Seg variant="track" stretch tablist` in a bar pinned
+  above the scrolling content (`HelpTabBar`). One section group is visible at a
+  time. Keep 3–5 short labels (≤ ~12 characters; Schedule uses 5:
+  Editing / Moving / Scheduling / Tools / Dictionary). The bar resets to the
+  first tab on open and resets scroll on switch.
+- **Cards**: every section is a `HelpCard` — rounded surface
+  (`bg-[var(--ui-card-bg)]`, `border-[color:var(--ui-border)]`, `rounded-lg`),
+  an uppercase micro-title header, and rows separated by a single bottom border.
+  Never render a bare heading + table without a card.
+- **Rows**: every row is a `HelpRow` — a CSS grid with a **fixed key column**
+  (`140px` fine pointers / `168px` coarse) and a flexible description column,
+  top-aligned, same width in every card and every tab. Keys are `HelpKbd` pills
+  or plain labels; never hand-build a two-column table, never let the key
+  column size to content. Key text: strong, medium weight; description: muted.
+  Text size `text-xs` / `leading-5` fine; `text-sm` / `leading-6` on coarse.
+- **Legend**: the `⌘` / `⌥` / `⇧` legend is rendered once by `HelpModalShell` at
+  the bottom of the scroll area — never repeat it per card.
+- **Dictionary**: a normal tab inside the modal, rendered as one card per
+  glossary group with term + definition rows (same `HelpRow` grid). It is
+  scoped: Schedule/Calendar help shows `schedule` + `reports`; Budget help
+  shows `budget` + `reports`. Intro paragraphs are not needed.
+
+## Copy rules for help descriptions
+
+Write for fast scanning: the user should understand a row in under two seconds.
+
+- **One idea per row.** Split composite behaviours into separate rows instead of
+  chaining clauses or parentheses (e.g. `Right-click START OF` and
+  `Right-click End of Day` are two rows).
+- **Short.** Aim for ≤ ~90 characters per description and ≤ ~20 characters in
+  the key column. If it needs more, move the explanation to the Dictionary or
+  cut it.
+- **Plain, active, direct.** Describe what you do and what happens:
+  "Cut to the buffer (sends to the Boneyard)", not "This action will cut the
+  currently selected ribbons and place them into the clipboard buffer".
+- **No paragraphs, no nested parentheses, no repetition.** No "Note that…",
+  no "You can…", no restating the obvious UI (click to select, drag to move,
+  scroll to scroll).
+- **Consistent form.** Sentence case (not Title Case in descriptions), no
+  trailing full stop, slash with spaces for alternatives (`Enter / Space`),
+  em dash for consequences (`— prints black`), straight quotes for UI labels.
+  Icons/keys go in `HelpKbd`; names of buttons/menus stay plain text.
+- **Jargon belongs in the Dictionary.** If a term needs a definition (EFC, ETC,
+  DOOD, Board ID, fringe, linked line…), define it once in
+  `dictionaryData.ts` and use it plainly in help rows.
+- **Keep it current.** When a shortcut, control or interaction changes, update
+  its card in the same change; when a new term appears, add it to the glossary.
+
+### Good vs bad
+
+| Bad | Good |
+| --- | --- |
+| "On the START OF header: open the Day Manager for that day (the first break also offers Set Production Dates). On the End of Day footer: open the Day Manager for the day above" | Two rows: `Right-click START OF` → "Open that day's Day Manager (first break also: Set Production Dates)"; `Right-click End of Day` → "Open the Day Manager above" |
+| "This will commit the current value of the cell and then navigate to the same field in the next ribbon" | `⇧ + ⏎` → "Commit, go to the same field in the next ribbon" |
+| "Estimate to Complete — cost still expected on a line. Automatic: max(0, budget − actual − committed); or a manual override (clear it to go back to automatic)" | Dictionary `ETC` → "Estimate to Complete — max(0, budget − actual − committed) or a manual override" |
+
+### Dictionary entries
+
+- Term column: the short name/acronym (`ETC`, `EFC`, `Board ID`, `Schedule version`).
+- Definition: one short sentence (≤ ~110 characters), film-plain, no second
+  paragraph; acronyms start with the expansion (`Estimate at Final Cost — …`).
+- Keep all terms in `help/dictionaryData.ts`; each modal asks for the groups it
+  needs (`schedule` / `budget` / `reports`).
+
+## Verification checklist
+
+1. `npm run lint` (types, doc budget, Modals Studio completeness, e2e hygiene).
+2. Open the modal from its `?` button: correct tabs, first tab active on each
+   open, scroll resets on tab switch, Close/Esc work.
+3. Check card separation, key/description alignment, and that every description
+   is a short single line or two-line phrase.
+4. Check the Dictionary tab shows only relevant groups and every term is clear.
+5. Check iPad/coarse sizing (tabs fit or adapt to the Seg value menu).

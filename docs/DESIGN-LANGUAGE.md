@@ -925,6 +925,10 @@ state the problem precisely AND the remedy; preserve user input on failure; keep
 possible. Success/failure messages match the app's terse voice: "Applied: linked elements added to
 N scenes" — not "Success! Your links have been applied".
 
+**Help & Shortcuts modals**: each tab's own modal (internal Seg section tabs, card
+sections, fixed key/description grid, one-idea rows, scoped Dictionary) follows
+`docs/HELP-MODALS.md` — read it before adding or editing help content.
+
 ## Hover, tap & device model
 
 - **Hover styles are un-gated** (`index.css @custom-variant hover`, kit `tokens.css` header): iOS
