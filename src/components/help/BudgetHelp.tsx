@@ -15,6 +15,9 @@ export function BudgetSheetSections() {
       <HelpGeneralCard />
 
       <HelpCard title="Budget Sheet">
+        <HelpRow keys={<>Add line</>} action="Adds a line in the selected row’s context and focuses its Description; Shift+Enter does the same from the grid" />
+        <HelpRow keys={<>Add menu</>} action="New category, new account, multiple lines and new markup" />
+        <HelpRow keys={<>Reports / More</>} action="Pick a report template to Print or Save as design (unique name or explicit replace); More groups Import JSON and CSV/JSON exports" />
         <HelpRow keys={<><HelpKbd>⇧</HelpKbd> + <HelpKbd>⏎</HelpKbd></>} action="Add a line in the focused row’s account (or append to the sheet)" />
         <HelpRow keys={<>Right-click row</>} action="Add line…, Edit, Duplicate or Delete" />
         <HelpRow keys={<><HelpKbd>(i)</HelpKbd></>} action="Open Line details, Edit category or Edit account" />
@@ -48,6 +51,7 @@ export function BudgetCostSections() {
   return (
     <>
       <HelpCard title="Cost Report">
+        <HelpRow keys={<>Reports / More</>} action="Reports holds the Cost Report template (Print, Save as design); More holds Export CSV" />
         <HelpRow keys={<>As-of / Period</>} action="Period narrows Actual only; EFC, variance and % used stay as-of" />
         <HelpRow keys={<>ETC / Reason</>} action="The only editable line cells; clear ETC to go back to automatic" />
         <HelpRow keys={<>Right-click line</>} action="Use automatic ETC clears an override" />

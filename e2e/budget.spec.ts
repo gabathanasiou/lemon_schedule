@@ -190,7 +190,7 @@ test.describe('Budget', () => {
       expect(cost.totals.efcCents).toBeGreaterThanOrEqual(120000);
 
       await page.locator('[data-presence-anchor="nav:subtab:budget"]').click();
-      await page.getByRole('button', { name: 'Cost Report', exact: true }).click();
+      await page.locator('[data-presence-anchor="nav:subtab:cost"]').click();
       await expect(page.locator('[data-cost-report]')).toBeVisible({ timeout: 5000 });
       const symbol = await page.evaluate(() => (window as any).__lemonSchedule.getProject().budget?.settings?.currencySymbol || '$');
       await expect(page.getByText(`${symbol}1,200`, { exact: true }).first()).toBeVisible();
@@ -247,8 +247,10 @@ test.describe('Budget', () => {
       });
 
       await test.step('switching views keeps the record and the scroll', async () => {
-        const budgetView = page.locator('[data-presence-anchor="toolbar:budget:view:budget"]');
-        const costView = page.locator('[data-presence-anchor="toolbar:budget:view:cost"]');
+        // Roadmap 406: Budget and Cost Report are sibling tabs in the tab's
+        // PageToolbar (one active indicator; direct hashes #/budget/cost).
+        const budgetView = page.locator('[data-presence-anchor="nav:subtab:budget"]');
+        const costView = page.locator('[data-presence-anchor="nav:subtab:cost"]');
         const scroller = (selector: string) => page.locator(`${selector} .dvn-scroller`).first();
         const frame = () => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 

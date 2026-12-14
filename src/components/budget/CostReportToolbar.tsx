@@ -1,15 +1,16 @@
 import React from 'react';
-import { Download, Printer, Save } from 'lucide-react';
+import { Download, MoreHorizontal } from 'lucide-react';
 import type { Project, ReportDesign } from '../../types';
 import type { CostReportModel } from '../../lib/budget/costReport';
 import { costReportFilename, downloadFile, exportCostReportCsv } from '../../lib/budget/export';
-import { costReportDesign } from '../../lib/budget/reportTemplates';
 import { PERIOD_LABELS, periodLabel, type PeriodKey } from '../../lib/budget/period';
 import Button from '../Button';
 import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
 import DateField from '../DateField';
-import { BudgetActionButton } from './BudgetToolbarActions';
+import { GlideFilter } from '../GlideFilter';
+import { BudgetMenuButton } from './BudgetToolbarActions';
+import { BudgetReportsMenu } from './BudgetReportsMenu';
 
 export interface CostPeriodState {
   asOf: string;
@@ -19,19 +20,25 @@ export interface CostPeriodState {
 }
 
 /**
- * The Cost Report mode's toolbar (roadmap 349): as-of/period narrowing, counts,
- * Print via the Reports Designer and CSV. It is a fragment so the Budget page
- * can host it beside the Budget|Cost switch in ONE toolbar row.
+ * The Cost Report toolbar (roadmaps 349 + 406): as-of/period narrowing, the
+ * shared row filter and counts, one template-first Reports menu and a grouped
+ * More menu (Export CSV). A fragment so the Budget page hosts it in the same
+ * toolbar row as the Budget sheet toolbar.
  */
 export function CostReportToolbar({
-  report, project, state, onChange, onPrintDesign, onSaveDesign,
+  report, project, state, onChange, rowFilter, onRowFilterChange, filterCounts,
+  printDesigns, onPrintDesign, onSaveDesign,
 }: {
   report: CostReportModel | null;
   project: Project;
   state: CostPeriodState;
   onChange: (patch: Partial<CostPeriodState>) => void;
+  rowFilter: string;
+  onRowFilterChange: (value: string) => void;
+  filterCounts: { shown: number; total: number };
+  printDesigns: ReportDesign[];
   onPrintDesign?: (design: ReportDesign) => void;
-  onSaveDesign: () => void;
+  onSaveDesign: (design: ReportDesign) => void;
 }) {
   const [periodOpen, setPeriodOpen] = React.useState(false);
   const periodText = periodLabel(state.period, state.customFrom, state.customTo);
@@ -82,29 +89,33 @@ export function CostReportToolbar({
           />
         </>
       )}
+      <GlideFilter
+        value={rowFilter}
+        onChange={onRowFilterChange}
+        total={filterCounts.total}
+        shown={filterCounts.shown}
+        placeholder="Filter the cost report…"
+      />
       <span className="text-[10px] text-[color:var(--ui-text-faint)]">
         {report?.periodApplied ? 'Actual is the selected period · EFC stays as-of' : `${report?.expenseCount || 0} expenses · ${report?.purchaseOrderCount || 0} POs`}
       </span>
       <div className="ml-auto flex items-center gap-1">
-        <BudgetActionButton
-          icon={<Printer className="w-3.5 h-3.5" />}
-          label="Print"
-          onClick={() => { if (onPrintDesign) onPrintDesign(costReportDesign()); }}
-          disabled={!onPrintDesign}
-          title="Print the Cost Report"
+        <BudgetReportsMenu
+          designs={printDesigns}
+          onPrintDesign={onPrintDesign}
+          onSaveDesign={onSaveDesign}
         />
-        <BudgetActionButton
-          icon={<Save className="w-3.5 h-3.5" />}
-          label="Save as design"
-          onClick={onSaveDesign}
-          title="Save this Cost Report as a report design"
-        />
-        <BudgetActionButton
-          icon={<Download className="w-3.5 h-3.5" />}
-          label="Export CSV"
-          onClick={() => { if (report) downloadFile(exportCostReportCsv(report), costReportFilename(project), 'text/csv'); }}
-          disabled={!report}
-          title="Export the Cost Report as CSV"
+        <BudgetMenuButton
+          icon={<MoreHorizontal className="w-3.5 h-3.5" />}
+          label="More"
+          actions={[{
+            label: 'Export CSV',
+            icon: <Download className="w-3.5 h-3.5" />,
+            disabled: !report,
+            onClick: () => { if (report) downloadFile(exportCostReportCsv(report), costReportFilename(project), 'text/csv'); },
+          }]}
+          width="w-44"
+          title="Export the Cost Report"
         />
       </div>
     </>
