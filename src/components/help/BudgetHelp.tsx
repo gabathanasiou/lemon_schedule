@@ -28,6 +28,7 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Fringes / Groups</>} action="Comma-separated; unknown names create library entries" />
         <HelpRow keys={<>Linked Qty</>} action="Editing Qty pins it; Pin / Unpin in Line details" />
         <HelpRow keys={<>Filter</>} action="Comma tags AND-match; totals stay whole-budget" />
+        <HelpRow keys={<>Rates to review</>} action="Toolbar count filters the sheet to lines with zero, formula-zero or invalid rates; click again or clear the filter to restore all lines" />
         <HelpRow keys={<>Rail</>} action="Click to filter; right-click to edit; drag the edge to resize" />
         <HelpRow keys={<>Column edges</>} action="Drag to resize; right-click the header → Fit columns to width" />
       </HelpCard>
@@ -41,7 +42,8 @@ export function BudgetSheetSections() {
       <HelpCard title="Versions & Schedule Review">
         <HelpRow keys={<>Version menu</>} action="New: blank version. Duplicate: clone. Delete moves to Trash" />
         <HelpRow keys={<>Lock / Unlock</>} action="Lock freezes editing and pins linked quantities; Unlock keeps the pins" />
-        <HelpRow keys={<>Schedule review</>} action="Review and apply schedule updates in one undo step" />
+        <HelpRow keys={<>Schedule review</>} action="Linked quantities update live; review refreshes stored quantity snapshots, adds missing sources and flags broken links in one undo step — it never changes rates" />
+        <HelpRow keys={<>Quantities vs prices</>} action="Freshness shows “Quantities up to date” or “N schedule changes”; rates have their own status — “zero rates to review” is ambiguous (may be intentional free), while formula errors and missing FX are invalid" />
       </HelpCard>
     </>
   );

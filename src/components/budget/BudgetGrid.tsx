@@ -9,6 +9,7 @@ import { ContextMenuItem } from '../ContextMenu';
 import { buildBudgetRows, collapseBudgetRows, filterBudgetRows, type BudgetGridRow } from '../../lib/budget/gridRows';
 import { formatMoney } from '../../lib/budget/format';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
+import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetSettings } from '../../types';
 import { budgetBandTheme } from './budgetBandTheme';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
@@ -54,7 +55,7 @@ const EDITABLE = new Set(['item', 'qty', 'unit', 'rate', 'x', 'cur', 'fringes', 
  * fringes, groups); there is no second grid engine.
  */
 export function BudgetGrid({
-  model, readOnly, focusCategoryId, filter, onFilterCounts, viewEpoch = 0, projectId,
+  model, readOnly, focusCategoryId, filter, reviewStatus, onFilterCounts, viewEpoch = 0, projectId,
   onCommit, onOpenLine, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLastLine,
   onBulkAddLines, onDuplicateLine,
   onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup,
@@ -67,6 +68,9 @@ export function BudgetGrid({
   focusCategoryId: string | null;
   /** Display-only row filter (roadmap 342) — comma tags AND-match. */
   filter: string;
+  /** Shared freshness + pricing read model (roadmap 411) — drives the
+   *  `#rate-review` filter tag so sheet and toolbar agree. */
+  reviewStatus?: BudgetReviewStatus | null;
   /** Reports visible (filtered) vs all sheet rows for the toolbar count. */
   onFilterCounts?: (shown: number, total: number) => void;
   /** Bumped by the rail on every category pick (unfold-all re-render even when
@@ -117,8 +121,8 @@ export function BudgetGrid({
 
   /** One builder feeds the grid + the filter (`lib/budget/gridRows.ts`). */
   const allRows = React.useMemo(
-    () => buildBudgetRows(model, focusCategoryId, settings),
-    [model, focusCategoryId, settings],
+    () => buildBudgetRows(model, focusCategoryId, settings, reviewStatus),
+    [model, focusCategoryId, settings, reviewStatus],
   );
   const filteredRows = React.useMemo(() => filterBudgetRows(allRows, filter), [allRows, filter]);
   const rows = React.useMemo(

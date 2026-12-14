@@ -16,6 +16,9 @@ import { useDialog } from '../Dialog';
 import { budgetReportDesigns, costReportDesign } from '../../lib/budget/reportTemplates';
 import { findReportDesignByName, normalizeReportDesignName, uniqueReportDesignName } from '../../lib/budget/reportDesignNames';
 import { buildScheduleDiffApply, computeScheduleBudgetDiff } from '../../lib/budget/diff';
+import {
+  addFilterTag, computeBudgetReviewStatus, hasFilterTag, RATE_REVIEW_FILTER_TAG, toggleFilterTag,
+} from '../../lib/budget/priceReview';
 import { commitBudgetLineQty, parseBudgetQtyInput } from '../../lib/budget/lineQty';
 import { BudgetGrid, type BudgetGridCommit } from './BudgetGrid';
 import { BudgetKpis } from './BudgetKpis';
@@ -108,6 +111,20 @@ export function BudgetView({
     () => computeScheduleBudgetDiff(project, model.version.id, { model }),
     [project, model],
   );
+  // Roadmap 411 — one shared read model feeds the toolbar, sheet filter and
+  // review modal; viewing/counting it never writes to the budget.
+  const reviewStatus = React.useMemo(
+    () => computeBudgetReviewStatus(project, model.version.id, { model, diff: reviewDiff ?? undefined }),
+    [project, model, reviewDiff],
+  );
+  const rateReviewActive = hasFilterTag(rowFilter, RATE_REVIEW_FILTER_TAG);
+  const toggleRateReviewFilter = React.useCallback(() => {
+    setRowFilter(prev => toggleFilterTag(prev, RATE_REVIEW_FILTER_TAG));
+  }, []);
+  const showRateReviewLines = React.useCallback(() => {
+    setRowFilter(prev => addFilterTag(prev, RATE_REVIEW_FILTER_TAG));
+    setReviewOpen(false);
+  }, []);
 
   // As-of/period stay mounted here so toggling views never resets them. The
   // cost read model is only built while the Cost Report view is showing.
@@ -660,7 +677,7 @@ export function BudgetView({
         {mode === 'budget' ? (
           <BudgetToolbar
             readOnly={readOnly}
-            reviewDiff={reviewDiff}
+            reviewStatus={reviewStatus}
             rowFilter={rowFilter}
             onRowFilterChange={setRowFilter}
             filterCounts={filterCounts}
@@ -671,6 +688,8 @@ export function BudgetView({
             onAddMultipleLines={addMultipleLines}
             categories={addCategoryOptions}
             onOpenReview={() => setReviewOpen(true)}
+            rateReviewActive={rateReviewActive}
+            onToggleRateReview={toggleRateReviewFilter}
             printDesigns={printDesigns}
             onPrintDesign={onPrintDesign}
             onSaveDesign={(design) => { void saveReportDesign(design); }}
@@ -749,6 +768,7 @@ export function BudgetView({
               readOnly={readOnly}
               focusCategoryId={focusCategoryId}
               filter={rowFilter}
+              reviewStatus={reviewStatus}
               viewEpoch={railEpoch}
               onFilterCounts={updateFilterCounts}
               onCommit={commitEdits}
@@ -875,9 +895,11 @@ export function BudgetView({
           onClose={() => setReviewOpen(false)}
           project={project}
           diff={reviewDiff}
+          reviewStatus={reviewStatus}
           settings={settings}
           readOnly={readOnly}
           onApply={applyReview}
+          onShowRateReview={showRateReviewLines}
         />
       )}
     </div>
