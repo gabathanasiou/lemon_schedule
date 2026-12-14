@@ -1,0 +1,207 @@
+import { describe, it, expect } from 'vitest';
+import type { BudgetLine, Project } from '../../types';
+import { makeBlankProject, reducer } from '../../store/reducer';
+import { computeBudget, flatBudgetLines } from '../budget/calc';
+import { templateBudget } from '../budget/templates';
+import { activeBudgetVersion, makeBudgetLine } from '../budget/model';
+import { buildBudgetRows } from '../budget/gridRows';
+import { computeCostReport } from '../budget/costReport';
+import { computeScheduleQuantities, lockBudgetVersion } from '../budget/scheduleSync';
+import {
+  budgetQtyState, commitBudgetLineQty, parseBudgetQtyInput,
+} from '../budget/lineQty';
+
+function makeProject(days: number): Project {
+  const p = makeBlankProject('Linked Qty');
+  p.calendarVersions[0].productionStart = '2026-08-10';
+  p.budget = templateBudget('blank');
+  p.budget.categories = [{ id: 'c1', number: '1000', name: 'ATL', group: 'atl', sort: 0 }];
+  p.budget.accounts = [{ id: 'a1', categoryId: 'c1', number: '1100', name: 'Production', sort: 0 }];
+  const rows = p.versions[0].rows;
+  for (let i = 1; i <= days; i++) {
+    rows.push({ id: `db${i}`, type: 'DAYBREAK', containerId: 1, order: i, daybreakCallTime: '08:00' });
+  }
+  return p;
+}
+
+function addLine(p: Project, partial: Partial<BudgetLine> & { accountId: string }): BudgetLine {
+  const version = activeBudgetVersion(p.budget)!;
+  const line = makeBudgetLine({ ...partial, sort: version.lines.length });
+  version.lines = [...version.lines, line];
+  return line;
+}
+
+function setup() {
+  const p = makeProject(30);
+  const line = addLine(p, {
+    accountId: 'a1',
+    description: 'Set operations day rate',
+    qty: 1, // stored snapshot from the pre-fix bug: the schedule is 30.
+    rateCents: 50000,
+    unit: 'unit-day',
+    source: { kind: 'shootDays' },
+  });
+  const state = { past: [], present: p, future: [], _batchDepth: 0 } as Parameters<typeof reducer>[0];
+  return { p, lineId: line.id, state };
+}
+
+function computedLine(state: Parameters<typeof reducer>[0], lineId: string) {
+  const model = computeBudget(state.present)!;
+  return flatBudgetLines(model).find(l => l.line.id === lineId)!;
+}
+
+function updateLine(state: Parameters<typeof reducer>[0], lineId: string, updates: Partial<BudgetLine>) {
+  return reducer(state, { type: 'UPDATE_BUDGET_LINE', payload: { id: lineId, updates } });
+}
+
+function addDaybreak(state: Parameters<typeof reducer>[0], id: string) {
+  const version = state.present.versions[0];
+  const maxOrder = Math.max(0, ...version.rows.map(r => Number(r.order) || 0));
+  return reducer(state, {
+    type: 'UPDATE_VERSION',
+    payload: {
+      id: state.present.activeVersionId,
+      rows: [...version.rows, { id, type: 'DAYBREAK', containerId: 1, order: maxOrder + 1, daybreakCallTime: '08:00' }],
+    },
+  });
+}
+
+describe('budget line quantity (roadmap 397)', () => {
+  it('displays the effective schedule quantity and pins it on the first edit', () => {
+    let { lineId, state } = setup();
+    expect(computeScheduleQuantities(state.present).shootDays).toBe(30);
+    let computed = computedLine(state, lineId);
+    expect(computed.line.qty).toBe(1);
+    expect(computed.qty).toBe(30);
+    expect(computed.totalCents).toBe(1500000);
+    expect(budgetQtyState(computed.line, computed)).toEqual({ mode: 'linked', qty: 30, scheduleQty: 30 });
+
+    // The sheet row renders the effective quantity, never the stored snapshot.
+    const rows = buildBudgetRows(computeBudget(state.present)!, null, state.present.budget!.settings);
+    expect(rows.find(r => r.kind === 'line')?.qty).toBe('30');
+
+    const patch = commitBudgetLineQty(computed.line, 12);
+    expect(patch).toEqual({ qtyOverride: 12 });
+    state = updateLine(state, lineId, patch!);
+    computed = computedLine(state, lineId);
+    expect(computed.line.qty).toBe(1); // stored snapshot untouched
+    expect(computed.qty).toBe(12);
+    expect(computed.totalCents).toBe(600000);
+    expect(state.present.budget!.versions[0].lines[0].qtyOverride).toBe(12);
+    expect(budgetQtyState(computed.line, computed)).toEqual({ mode: 'pinned', qty: 12, scheduleQty: 30 });
+
+    // Cost report uses the same computeBudget line amount.
+    const cost = computeCostReport(state.present)!;
+    expect(cost.totals.budgetCents).toBe(600000);
+  });
+
+  it('updates the override on every repeated edit of a pinned line', () => {
+    let { lineId, state } = setup();
+    const first = commitBudgetLineQty(computedLine(state, lineId).line, 12)!;
+    state = updateLine(state, lineId, first);
+    const second = commitBudgetLineQty(computedLine(state, lineId).line, 14);
+    expect(second).toEqual({ qtyOverride: 14 });
+    state = updateLine(state, lineId, second!);
+    const computed = computedLine(state, lineId);
+    expect(computed.line.qty).toBe(1);
+    expect(computed.line.qtyOverride).toBe(14);
+    expect(computed.qty).toBe(14);
+    expect(computed.totalCents).toBe(700000);
+    // Re-committing the same pinned value is a no-op (no extra undo entry).
+    expect(commitBudgetLineQty(computed.line, 14)).toBeNull();
+  });
+
+  it('follows the schedule live and treats zero as a real override', () => {
+    let { lineId, state } = setup();
+    state = addDaybreak(state, 'db31');
+    let computed = computedLine(state, lineId);
+    expect(computed.qty).toBe(31);
+    expect(computed.totalCents).toBe(1550000);
+
+    const zeroPatch = commitBudgetLineQty(computed.line, 0);
+    expect(zeroPatch).toEqual({ qtyOverride: 0 });
+    state = updateLine(state, lineId, zeroPatch!);
+    computed = computedLine(state, lineId);
+    expect(computed.qty).toBe(0);
+    expect(computed.totalCents).toBe(0);
+    expect(computed.pinned).toBe(true);
+    expect(budgetQtyState(computed.line, computed)).toEqual({ mode: 'pinned', qty: 0, scheduleQty: 31 });
+    // Zero is distinct from following.
+    const repin = commitBudgetLineQty(computed.line, 0);
+    expect(repin).toBeNull();
+  });
+
+  it('writes qty for unlinked lines and keeps zero/manual state', () => {
+    let { state } = setup();
+    const unlinked = addLine(state.present, { accountId: 'a1', description: 'Manual line', qty: 1, rateCents: 1000 });
+    state = reducer(state, { type: 'ADD_BUDGET_LINE', payload: unlinked });
+    let computed = computedLine(state, unlinked.id);
+    expect(budgetQtyState(computed.line, computed)).toEqual({ mode: 'manual', qty: 1 });
+
+    const patch = commitBudgetLineQty(computed.line, 5);
+    expect(patch).toEqual({ qty: 5 });
+    state = updateLine(state, unlinked.id, patch!);
+    computed = computedLine(state, unlinked.id);
+    expect(computed.qty).toBe(5);
+    expect(computed.line.qtyOverride).toBeUndefined();
+
+    expect(commitBudgetLineQty(computed.line, 5)).toBeNull();
+    const zero = commitBudgetLineQty(computed.line, 0);
+    expect(zero).toEqual({ qty: 0 });
+    state = updateLine(state, unlinked.id, zero!);
+    computed = computedLine(state, unlinked.id);
+    expect(computed.qty).toBe(0);
+    expect(computed.totalCents).toBe(0);
+  });
+
+  it('never writes an inert quantity behind a qty formula', () => {
+    const p = makeProject(30);
+    const line = addLine(p, {
+      accountId: 'a1', description: 'Formula days', qty: 1, qtyFormula: 'SHOOT_DAYS * 2',
+      rateCents: 10000, source: { kind: 'shootDays' },
+    });
+    const state = { past: [], present: p, future: [], _batchDepth: 0 } as Parameters<typeof reducer>[0];
+    const computed = computedLine(state, line.id);
+    expect(computed.qty).toBe(60);
+    expect(budgetQtyState(computed.line, computed)).toEqual({ mode: 'formula', qty: 60, scheduleQty: 30 });
+    expect(commitBudgetLineQty(computed.line, 12)).toBeNull();
+  });
+
+  it('refuses commits when read-only or locked, and rejects invalid input', () => {
+    const { lineId, state } = setup();
+    const computed = computedLine(state, lineId);
+    expect(commitBudgetLineQty(computed.line, 12, { readOnly: true })).toBeNull();
+    expect(commitBudgetLineQty(computed.line, 12, { locked: true })).toBeNull();
+    expect(commitBudgetLineQty(computed.line, Number.NaN)).toBeNull();
+    expect(commitBudgetLineQty(computed.line, Number.POSITIVE_INFINITY)).toBeNull();
+    expect(commitBudgetLineQty(computed.line, null)).toBeNull();
+    expect(commitBudgetLineQty(computed.line, -4)).toEqual({ qtyOverride: 0 });
+
+    expect(parseBudgetQtyInput('')).toBeNull();
+    expect(parseBudgetQtyInput('abc')).toBeNull();
+    expect(parseBudgetQtyInput('12')).toBe(12);
+    expect(parseBudgetQtyInput('0')).toBe(0);
+    expect(parseBudgetQtyInput('-3')).toBe(0);
+  });
+
+  it('locks the effective schedule quantity, not the stored snapshot', () => {
+    const { p, lineId } = setup();
+    const versionId = p.budget!.activeVersionId;
+    const lock = lockBudgetVersion(p, versionId);
+    expect(lock.pinned[lineId]).toBe(30);
+    let state = { past: [], present: p, future: [], _batchDepth: 0 } as Parameters<typeof reducer>[0];
+    state = reducer(state, { type: 'LOCK_BUDGET_VERSION', payload: lock });
+    let computed = computedLine(state, lineId);
+    expect(computed.qty).toBe(30);
+    expect(computed.totalCents).toBe(1500000);
+    expect(state.present.budget!.versions[0].locked).toBe(true);
+
+    state = addDaybreak(state, 'db-after-lock');
+    computed = computedLine(state, lineId);
+    expect(computed.scheduleQty).toBe(31);
+    expect(computed.qty).toBe(30);
+    expect(computed.totalCents).toBe(1500000);
+    // A locked version never commits from the shared quantity path.
+    expect(commitBudgetLineQty(computed.line, 12, { locked: true })).toBeNull();
+  });
+});

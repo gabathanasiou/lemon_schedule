@@ -348,8 +348,10 @@ export function BudgetGrid({
           align: 'left',
           themeOverride: kind === 'markup' ? { textDark: '#71717a', textLight: '#71717a' } : undefined,
         });
-      case 'qty':
-        return textCell(row.qty, { readonly: !editable, align: 'center' });
+      case 'qty': {
+        const formulaQty = kind === 'line' && !!computedByLineId.get(row.id)?.line.qtyFormula;
+        return textCell(row.qty, { readonly: !editable || formulaQty, align: 'center' });
+      }
       case 'rate':
         return textCell(row.rate, { readonly: !editable, align: 'right', displayData: row.rate ? formatMoney(Math.round(Number(row.rate) * 100), { ...settings, decimals: 2, currencySymbol: row.curSymbol || settings.currencySymbol }) : '' });
       case 'x':
@@ -370,7 +372,7 @@ export function BudgetGrid({
       default:
         return textCell(row[col.key] ?? '', { readonly: true });
     }
-  }, [readOnly, settings, toggleCategory, toggleAccount]);
+  }, [readOnly, settings, toggleCategory, toggleAccount, computedByLineId]);
 
   if (model.categories.length === 0) {
     return (

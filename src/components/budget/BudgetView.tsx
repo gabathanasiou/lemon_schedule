@@ -15,6 +15,7 @@ import { useProject } from '../../store';
 import { useDialog } from '../Dialog';
 import { budgetReportDesigns, costReportDesign } from '../../lib/budget/reportTemplates';
 import { buildScheduleDiffApply, computeScheduleBudgetDiff } from '../../lib/budget/diff';
+import { commitBudgetLineQty, parseBudgetQtyInput } from '../../lib/budget/lineQty';
 import { BudgetGrid, type BudgetGridCommit } from './BudgetGrid';
 import { BudgetKpis } from './BudgetKpis';
 import { BudgetToolbar } from './BudgetToolbar';
@@ -74,6 +75,7 @@ export function BudgetView({
     sheetViewRef.current = state;
   }, []);
   const budget = model.budget;
+  const versionLocked = !!model.version.locked;
   const printDesigns = React.useMemo(() => budgetReportDesigns(budget), [budget]);
   const fileRef = React.useRef<HTMLInputElement>(null);
   const settings = model.settings;
@@ -378,10 +380,11 @@ export function BudgetView({
           const patch = lineUpdates.get(c.id) || {};
           if (c.colKey === 'item') patch.description = c.value.trim() || current.description;
           else if (c.colKey === 'qty') {
-            const n = Number(c.value.replace(/[^0-9.\-]/g, ''));
-            const qty = Number.isFinite(n) ? Math.max(0, n) : current.qty;
-            if (current.source && current.qtyOverride == null) patch.qtyOverride = qty;
-            else patch.qty = qty;
+            const qtyPatch = commitBudgetLineQty(current, parseBudgetQtyInput(c.value), {
+              readOnly,
+              locked: versionLocked,
+            });
+            if (qtyPatch) Object.assign(patch, qtyPatch);
           } else if (c.colKey === 'rate') {
             const cents = rateCentsByCommit.get(index);
             if (cents != null) patch.rateCents = cents;
@@ -425,7 +428,7 @@ export function BudgetView({
     } finally {
       dispatch({ type: 'BATCH_COMMIT' });
     }
-  }, [dispatch, linesById, budget.fringes, budget.groups, budget.units, budget.currencies]);
+  }, [dispatch, linesById, budget.fringes, budget.groups, budget.units, budget.currencies, readOnly, versionLocked]);
 
   const updateLine = React.useCallback((id: string, updates: Partial<BudgetLine>) => {
     dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates } });

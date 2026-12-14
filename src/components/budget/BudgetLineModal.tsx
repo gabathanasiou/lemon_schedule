@@ -10,6 +10,7 @@ import { BudgetInput, MoneyField, NumberField } from './fields';
 import { FormulaField } from './FormulaField';
 import { buildFormulaBook } from '../../lib/budget/formulaBook';
 import { scheduleSourceKey } from '../../lib/budget/scheduleSync';
+import { budgetQtyState, commitBudgetLineQty } from '../../lib/budget/lineQty';
 import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
 import { formatMoney } from '../../lib/budget/format';
@@ -92,6 +93,11 @@ export function BudgetLineModal({
   const [groupsOpen, setGroupsOpen] = React.useState(false);
   const [linkOpen, setLinkOpen] = React.useState(false);
   const currentLink = scheduleSourceKey(line.source);
+  const currentLinkLabel = linkOptions.find(o => o.id === currentLink)?.label
+    || (line.source ? scheduleSourceKey(line.source) : '');
+  const qtyState = computed ? budgetQtyState(line, computed) : null;
+  const effectiveQty = computed?.qty ?? line.qty;
+  const qtyUnitLabel = effectiveQty === 1 ? 'unit' : 'units';
 
   const unitItems: PickerItem[] = units.map(u => ({ id: u.id, label: `${u.name}${u.hours ? ` (${u.hours}h)` : ''}` }));
   const currencyItems: PickerItem[] = currencies.map(c => ({ id: c.code, label: c.symbol ? `${c.symbol} ${c.code}` : c.code }));
@@ -141,7 +147,16 @@ export function BudgetLineModal({
             </Field>
             <div className="grid grid-cols-3 gap-2">
               <Field label="Qty">
-                <NumberField value={line.qty} onCommit={v => onUpdate(line.source && line.qtyOverride == null ? { qtyOverride: v } : { qty: v })} readOnly={readOnly} min={0} ariaLabel="Quantity" />
+                <NumberField
+                  value={effectiveQty}
+                  onCommit={v => {
+                    const patch = commitBudgetLineQty(line, v, { readOnly, locked: !!model.version.locked });
+                    if (patch) onUpdate(patch);
+                  }}
+                  readOnly={readOnly || !!line.qtyFormula}
+                  min={0}
+                  ariaLabel="Quantity"
+                />
               </Field>
               <Field label="Rate">
                 <MoneyField cents={line.rateCents} onCommit={v => onUpdate({ rateCents: v })} readOnly={readOnly} symbol={computed?.currencySymbol} ariaLabel="Rate" />
@@ -150,6 +165,11 @@ export function BudgetLineModal({
                 <NumberField value={line.multiplier} onCommit={v => onUpdate({ multiplier: v })} readOnly={readOnly} ariaLabel="Multiplier" />
               </Field>
             </div>
+            {line.qtyFormula && (
+              <p className="text-[10px] text-[color:var(--ui-text-faint)]">
+                Qty is computed by the Qty formula below — clear the formula to edit it manually.
+              </p>
+            )}
             {computed && computed.errors.length > 0 && (
               <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
                 {computed.errors.join(' · ')}
@@ -199,22 +219,48 @@ export function BudgetLineModal({
                 </Button>
               )}
             </div>
-            {line.source && computed && (
-              <div className="flex items-center gap-2 text-[11px] text-[color:var(--ui-text-muted)]">
-                <Link2 className="w-3 h-3" />
-                {line.qtyOverride != null ? (
+            {computed && qtyState && (
+              <div
+                className="flex flex-wrap items-center gap-2 text-[11px] text-[color:var(--ui-text-muted)]"
+                data-budget-qty-state={qtyState.mode}
+                data-budget-effective-qty={qtyState.qty}
+                data-budget-schedule-qty={qtyState.scheduleQty ?? ''}
+              >
+                {qtyState.mode === 'formula' ? (
                   <>
-                    Pinned at {line.qtyOverride} (schedule now {computed.scheduleQty ?? 0})
+                    <Link2 className="w-3 h-3 shrink-0" />
+                    <span>
+                      Formula — Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong> from the Qty formula
+                      {line.source ? ` (schedule now ${qtyState.scheduleQty ?? 0}; the formula wins)` : ''}
+                    </span>
+                  </>
+                ) : qtyState.mode === 'pinned' ? (
+                  <>
+                    <Pin className="w-3 h-3 shrink-0" />
+                    <span>
+                      Pinned manual override — Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong>
+                      {' '}from {currentLinkLabel || 'the schedule'} (schedule now {qtyState.scheduleQty ?? 0})
+                    </span>
                     <Button variant="subtle" onClick={onUnpin} disabled={readOnly} title="Follow the schedule again">
                       <Pin className="w-3 h-3" /> Unpin
                     </Button>
                   </>
-                ) : (
+                ) : qtyState.mode === 'linked' ? (
                   <>
-                    Following the schedule — {computed.scheduleQty ?? computed.qty} {computed.qty === 1 ? 'unit' : 'units'}
-                    <Button variant="subtle" onClick={() => onPin(computed.scheduleQty ?? computed.qty)} disabled={readOnly} title="Freeze the current quantity">
+                    <Link2 className="w-3 h-3 shrink-0" />
+                    <span>
+                      Following the schedule — Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong>
+                      {' '}{qtyUnitLabel} from {currentLinkLabel || 'the schedule'} (schedule now {qtyState.scheduleQty ?? 0})
+                    </span>
+                    <Button variant="subtle" onClick={() => onPin(qtyState.scheduleQty ?? qtyState.qty)} disabled={readOnly} title="Freeze the current quantity">
                       <Pin className="w-3 h-3" /> Pin
                     </Button>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      Manual — Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong> {qtyUnitLabel} (not linked to the schedule)
+                    </span>
                   </>
                 )}
               </div>
