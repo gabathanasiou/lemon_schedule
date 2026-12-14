@@ -1162,7 +1162,14 @@ the same scene colour.
 **Relations:** `depends on` 326 (merged Experiment 2 — same `GlideSheet`
 surface); `relates to` 325.
 
-## 330. Element Manager — category tables onto the kit Glide runtime (`[ ]`)
+## 330. Element Manager — add kit Glide alongside the existing table (`[ ]`)
+
+**Updated decision (2026-12-14):** one manager workspace, switchable tables.
+Keep the current editable table available; add Glide as a peer view, not a
+destructive replacement. Share category/search, actions, validation and
+selection by element identity. Remember the user's view; finish pending edits
+before switching, keep a pending merge intact. Retain quick entry and whole-table
+copy. Do not build a third manager or require the experimental DOM grid.
 
 **Request** (user 2026-10-29): the Element Manager pages should use the new
 kit Glide fork for their cells, like the other grids.
@@ -1194,23 +1201,31 @@ also 1003 lines — split it while moving.
   scrolls the grid and flashes the row via a theme override. Register the grid
   peer-selection scope (234); presence row anchoring rides the grid probe.
 - Split `ElementManager.tsx`: composition root + grid config + sidebar/actions.
+  Default to ID, Name, scenes, work days, first/last and reachable View; offer
+  full day statistics, booking Details and All via 402. Respect category-specific
+  fields, multiline names, category counts, empty states and long names.
 
 **Verify:** `npm run lint`; unit lane; the seven specs that enter the manager
 (`element-manager-merge`, `element-manager-day-columns`, `element-events`,
-`cast-single-source`, `crew-links`, `linked-elements`, `overlay-morph`) rewritten
-off the DOM hooks (`data-manager-board-id` / `data-manager-cast-detail` / `tr`
-lookups) onto the grid editor contract; manual Safari/iPad pass over cast with
+`cast-single-source`, `crew-links`, `linked-elements`, `overlay-morph`) retained
+for the original view; extend existing coverage for silent data risks through
+Glide and view switches. Manual Safari/iPad pass over cast with
 Details open, a custom category, a merge confirmation, a duplicate Board ID and
 Auto-ID.
 
 **Docs:** `docs/GLIDE-BREAKDOWN.md` (manager grid), `docs/DESIGN-LANGUAGE.md`
 §manager tables, `AGENTS.md` one-line pointer.
 
-**Relations:** `depends on` 329 (fork + `glide-controls`); `relates to` 326
+**Relations:** `depends on` 329 (fork + `glide-controls`), 403, 404; `relates to` 326
 (painted cell kinds), 257 (Board IDs), 157 (cast Details), 250 (commit-on-blur),
-234 (peer selection); 327 is the fallback grid if that experiment wins instead.
+234 (peer selection), 307 (custom properties); 327 remains an independent experiment.
 
 ## 334. Budgeting & cost tracking — master plan (big)
+
+**2026-12-14 audit follow-up:** see the execution plan immediately below.
+396–398 fix incorrect values first; 406–411 own the Budget UX changes. Keep
+the existing engines and shipped features. These are open follow-ups, not
+reopenings of the original delivery items.
 
 **Plan: `docs/BUDGETING.md` (model/engine/store/phases) + `docs/BUDGETING-SURFACES.md` (UI/Day Manager/reports) + `docs/BUDGETING-PHASES.md` (AI work packages) + `docs/BUDGETING-RESEARCH.md` (market evidence). Read them first.** Asked 2026-10-30 (user): a Budget tab, Day Manager expenses, crew + cast overtime (global/day/dept/person), budget attributes in the Reports Designer, UI-kit only, Glide tables. **No AI in the app** (user decision) — the debug bridge/MCP is the external-agent seam.
 
@@ -1256,6 +1271,395 @@ numeric cast rates are data/bridge-editable.
 **Verify:** Vitest line/fringe/formula/OT/cost-report maths; e2e create-from-template, edit/totals/undo/persistence, version switch/lock, schedule change→linked qty, expense→actual, OT→expense, report print, viewer read-only; 1,000-line perf; `npm run lint`; manual visual pass per `docs/TESTING.md`.
 
 **Relations:** `depends on` 315 (Day Manager tabs) for Expenses, 146 (crew slots) + 99 (call times) for OT, 157 (cast details) for cast rates, 66 (calendar versions) for schedule counts, 97 (MCP) for the agent seam; `relates to` 333, 311/248, 322, 202, 172, 123, 308, 230.
+
+### Budget, Glide & managers — execution plan (2026-12-14)
+
+**Read first:** planning only. One owner per numbered item. Read the relevant
+`BUDGETING*.md`, `GLIDE-BREAKDOWN.md`, `GLIDE-DATA-GRID-API.md`, `PRESENCE.md`,
+`DESIGN-LANGUAGE.md` and `TESTING.md` before implementing. Follow the named
+dependencies rather than launching every item at once.
+
+1. **Correctness:** 396 → 397 and 398. In parallel with 396: 399 (runtime),
+   404 (manager correctness), 412 (report), 414 (Schedule investigation).
+2. **Shared foundations:** 399 → 400 → 401 → 402 → 403. One writer at a time
+   for the fork, kit, `InlineGlideTable`, `glideShell` and Breakdown grid.
+   Avoid parallel kit bumps. 411 can proceed after financial fixes.
+3. **Budget:** 406 → 407; 408, 409 and 410 can proceed independently after
+   their prerequisites. Coordinate `BudgetView`, shared controls and help edits.
+4. **Adoption:** 413 (Breakdown), 330 (Elements), then 405 (Crew/Locations).
+   Keep both table implementations and experiment 327. Do not duplicate
+   clipboard, selection, settings or presence logic in each adopter.
+
+**Every item:** preserve permissions, version locks, blur commits, one undo
+per bulk edit, keyboard/touch and pop-outs. No new project fields for personal
+layout. Run lint; logic changes require the full production Playwright suite
+before completion. Prefer existing tests for silent wrong-value/persistence
+risks; visual changes get numbered manual checks instead. Check 1440/1024/768px,
+light/dark and real touch where relevant. Update affected manuals, shared
+design rules and `help/*Help.tsx` + Dictionary for changed controls. Close
+only the delivered item; move enduring contracts into manuals before retiring 334.
+
+## 396. Budget — prevent silent money corruption (`[ ]`, P0)
+
+**Request:** Rate `12,50` became £1,250; `12O.00` erased it to zero;
+`1.234,56` parsed as £1.23. A wrong amount is worse than an explicit error.
+
+**Work:** one validated integer-cent input path in `src/lib/budget/format.ts`.
+Audit sheet rates, Cost Report ETC, Expenses, Library, modal money fields,
+paste and import. Accept unambiguous decimal/group conventions, currency
+symbols and accounting negatives; ask for correction on ambiguous/malformed
+input or overflow. Distinguish blank, zero, invalid and optional clear; preserve
+the prior amount on failure, identify bad cells/CSV rows before committing.
+Keep existing numeric cents and persisted amounts intact. Avoid float rounding drift.
+
+**Verify:** unit matrix including `12,50` → 1250 cents, both `1,234.56` and
+`1.234,56` → 123456, invalid text, negatives, mixed paste and undo. Persist and
+reopen a corrected amount; confirm report and sheet totals agree.
+
+**Relations:** `depends on` 334 delivered money model; prerequisite for 397–398.
+
+## 397. Budget — linked quantity must match the amount charged (`[ ]`, P0)
+
+**Request:** 30 shoot days × £500 displayed Qty 1 and £15,000. Editing to 12,
+then 14 left the field at 14 but the pin at 12 and total at £6,000.
+
+**Work:** unify sheet and `BudgetLineModal.tsx` quantity commits. Use the
+effective quantity from `lib/budget/calc.ts` and the existing pin/unpin path.
+Editing a linked quantity updates its override on every commit. Show source,
+manual/pinned/formula state and schedule quantity; never present an inert
+editable value. Preserve unlinked, formula, zero, frozen and locked semantics.
+
+**Verify:** extend `e2e/budget.spec.ts`: line totals £15,000 → £6,000 → £7,000;
+reload, undo, follow again, change schedule and lock. Check modal/grid/report parity.
+
+**Relations:** `depends on` 396; prerequisite for 408 and 411.
+
+## 398. Expenses — preserve allocation during grid edits (`[ ]`, P0)
+
+**Request:** `ExpensesGrid.tsx` clears `lineId` on every account commit;
+`ExpenseModal.tsx` already keeps compatible links.
+
+**Work:** share account/line resolution across both, including Day Manager.
+Same account retains line; a different account clearly previews an invalidated
+line and allows reassignment or explicit account-level allocation. Reject
+unknown pasted accounts rather than silently unallocating. Keep PO and amounts
+intact unless explicitly changed.
+
+**Verify:** same/different/cleared account, invalid paste, multi-row undo,
+reload and Cost Report attribution. Verify both entry points.
+
+**Relations:** `depends on` 396; prerequisite for 409.
+
+## 399. Glide fork — establish one reproducible patch and distribution path (`[ ]`, P1)
+
+**Assessment:** `../glide-data-grid` is the sibling source checkout; Lemon
+and `../ui-kit` have byte-identical `vendor/glide-data-grid` trees at audit
+time (6.0.4-alpha24 plus local patches). Vite/TS use the local vendor, not
+the installed npm copy. Kit `./glide-controls` leaves the runtime external.
+The sibling source alone is not proof of parity with patched ESM/types/CSS.
+
+**Work:** inventory both vendor READMEs, aliases, overlay preload, `dom-cells`,
+editor, accessibility and CSS changes against the pinned source. Establish
+one authoritative patch chain (kit vendor baseline until a source rebuild
+proves parity), reproducible sync to Lemon and drift check. Document exact
+version/revision, build, sync and rollback commands in both repos. Never
+overwrite local patches with a clean upstream build or edit `node_modules`.
+Ship shared APIs/types through the kit and fork once, not independent fixes.
+
+**Verify:** clean regeneration/diff and host resolution, kit playground,
+Lemon dev + production first edit, accessibility selection, picker positioning,
+touch, frozen columns and clipboard. Investigate dev-only missing
+`glide-cell-*` signals before weakening any test; production reruns passed.
+
+**Relations:** `depends on` 329; coordinate with 326, 327 and 302. No grid rewrite.
+
+## 400. Glide — shared selection, calculated cells and optional hover (`[ ]`, P1)
+
+**Request:** selecting Rate paints merged headings from Description through
+Currency, even for collapsed accounts. Total, disclosure and action cells show
+the editable blue rectangle and fill square. Breakdown headers lose contrast.
+
+**Work:** define semantic cell roles in kit `src/glide` (editable, calculated,
+read-only, structural, action) from the same rules used to edit. Expose typed
+per-grid hover policy, e.g. `hoverMode: 'none' | 'cell' | 'row'`, consistent
+defaults and explicit off. Off removes decorative hover, not focus, activation
+or tooltips. Share across kit `GlideSheet`, Lemon `glideTheme`, `glideShell`,
+`InlineGlideTable` and `BreakdownTabGlide`. Use existing theme/draw hooks
+first; if necessary extend fork header, span/range, ring and handle painting
+and hit testing together. No CSS layer pretending to be canvas selection.
+
+- Calculated values have a quiet persistent surface and a non-colour cue
+  (e.g. calculated header indicator + accessible description), even unfocused.
+  Read-only/locked focus is muted but clear; keep navigation and copy.
+  Linked values that allow overrides must still look actionable.
+- Editable focus: one crisp outline. **Keep the existing pop-out editor and
+  the same outline weight while editing.** No stronger editing border. Avoid
+  competing with row bands, scene colours, errors, peer outlines or change flash.
+- Quiet high-contrast selected header; tint only the selected data column,
+  never flood merged headings or hidden descendants. A directly focused
+  merged heading gets one logical outline, not nested rectangles. Disclosure,
+  info and trash give pressed feedback without a lingering data selection.
+  Show/enable fill handles only for valid operations. Prevent stale targeting
+  after collapse. Preserve Shift-range, right-click, resize and fit-to-content.
+
+**Verify:** manual matrix across Budget/Cost, Library, Expenses, Breakdown,
+Crew/Locations and Day grids. Click Rate before/after collapse, Total and
+arrows; keyboard focus, hover off, touch, locked viewer, multi-select, drag
+fill, flash and editor. Verify bulk actions cannot write through structural cells.
+
+**Relations:** `depends on` 399; coordinate with 328, 364, 326 and 302.
+
+## 401. Multiplayer — exact selection across different layouts (`[ ]`, P1)
+
+**Request:** resolver simulation: hiding Story editor moved a peer's Rate
+outline to Producers; hiding Rate moved it to Total. Never claim a peer is
+editing a different value.
+
+**Work:** `glideSelection.ts`, `useGlidePeerSelection`, `GlidePeerSelectionTags`,
+pointer/follow resolvers and grid adapters. Resolve stable row + column keys
+within correct view/version/category scope. Missing known key ≠ approximate
+index; restrict legacy fallback to genuinely unkeyed data. Use exact visible
+intersection for ranges or suppress when ambiguous. Full-column activity
+gets a quiet header mark. Collapsed ancestor may show activity; filtered,
+deleted or hidden targets must not land on neighbours. Recheck local selection
+after layout changes before rebroadcasting or applying clipboard actions.
+
+Peer colour = identity, local outline = capability. Preserve peer border,
+editing name/dots and overlap visibility, no background wash. Following may
+temporarily reveal a target; restore personal layout on exit. Avoid wire
+changes unless necessary; document compatibility if required.
+
+**Verify:** deterministic resolver tests plus two real clients with different
+sorts, filters, collapses, presets, versions, lock states and pop-outs. Check
+same-cell overlap, editing, blur/disconnect and follow/stop. No false outlines.
+
+**Relations:** `depends on` 400; extends 234 and 236; prerequisite for 402.
+
+## 402. Shared Glide View menu, column manager and personal presets (`[ ]`, P1)
+
+**Work:** one reusable column settings model and kit dialog for full-height
+and embedded grids. Stable field keys, searchable grouped checkboxes, Show all,
+reset widths/order, reorder, freeze identity columns, save/rename/delete personal
+presets. Keep **All columns** built in, always accessible and default for
+Breakdown. Show hidden count and quick restore. Preserve existing width prefs,
+zoom, row sizing and scroll options. No destructive category visibility changes.
+
+Store locally by user/project/grid/category as appropriate, outside project
+history and sync. Handle renamed, added, removed and custom columns. All
+automatically includes new available fields. Respect permissions/disabled
+project categories. Keep selection by identity; explicitly clear a hidden
+target. Keep search discoverable across hidden fields with a reveal action.
+
+**Verify:** round-trip personal settings, switch projects/users, restore
+defaults, reorder with frozen columns, hide the cursor column and paste;
+second client unchanged. Manual compact widths and keyboard dialog operation.
+
+**Relations:** `depends on` 401; shared by 403, 407, 413 and 330.
+
+## 403. Glide and classic tables — fast entry and whole-table copy parity (`[ ]`, P1)
+
+**Request:** keep the fast spreadsheet and existing table usable alongside
+manager improvements. Copy a whole table into other applications in one step.
+
+**Work:** reuse existing clipboard paths in `glideShell`, `InlineGlideTable`
+and Breakdown. Add clear Copy table (current view with headers) and explicit
+All data columns option, distinct from copying a selection. Include offscreen
+rows, respect filters/order and disclose scope; no hidden rows silently added,
+no action/phantom cells or restricted fields. Preserve ordinary Cmd/Ctrl+A/C,
+TSV and HTML interoperability, multiline names, leading IDs and numeric amounts.
+Prefer one shared projection for both table modes. Preserve keyboard entry,
+fill, linked-edit guards, multi-cell paste and single undo.
+
+**Verify:** extend clipboard coverage for filtered/virtualised, reordered,
+multiline and calculated data; paste into Numbers/Excel and a text editor.
+Compare both modes on a large project; first key, Tab and Enter stay fast.
+
+**Relations:** `depends on` 402; retain 327's separate test implementation.
+
+## 404. Element Manager — truthful sort and search before migration (`[ ]`, P1)
+
+**Work:** fix `ElementManager.tsx` showing By Name for unsorted non-cast rows
+(reproduced ZIP, APPLE, BAG). Share actual sort/load state with 330, preserve
+Board ID ordering, stable ties and user-entered pending rows. Avoid rebuilding
+all scene occurrence counts for unrelated project changes; measure first.
+Consolidate duplicate Links rendering, retaining the no-header/pop-out path.
+
+**Verify:** manual non-alphabetical fixture, category switches, rename/merge,
+sort changes, newly added rows and search jumps. Profile large-project editing.
+
+**Relations:** extends 257/306; prerequisite for 330.
+
+## 405. Crew and Locations — unified manager workspace with both tables (`[ ]`, P2)
+
+**Work:** reuse 330's switchable workspace in `ProductionTab`, `CrewGlideTab`,
+`LocationsGlideTab` and existing manager pages. Keep Classic/Manager **and**
+fast Glide accessible, including existing URLs, history and pop-outs. Share
+search, commands, filters, selection identity and details where equivalent;
+preserve role/department membership, person links, location types, addresses,
+production details and grouped pickers. No generic replacement of domain rules.
+
+**Verify:** parity checklist per view: edit → switch → copy whole table →
+paste externally → return; confirm keyboard speed, persistence, links, undo,
+pending edits, role/type jumps and collaborator visibility.
+
+**Relations:** `depends on` 330 and 403; coordinate location scope with 171.
+
+## 406. Budget — flatten navigation and consolidate actions (`[ ]`, P1)
+
+**Work:** `BudgetTab`, `BudgetView`, `BudgetToolbar`, `BudgetToolbarActions`.
+Show Budget, Cost Report, Expenses and Library as siblings with one active
+indicator. Remove redundant inner switch, retain shared sheet state, version,
+lock, direct hashes, back/forward, empty state and pop-outs. Make Add line
+obvious, focus description after quick-add, retain Shift+Enter/bulk. Put
+account/category/markup under contextual Add. Group import/export under File
+or More and print/save under one template-first Reports menu.
+
+Repeated Save as Design must offer a unique name or explicitly choose an
+existing target; never silently overwrite custom work or create indistinguishable
+copies. Preserve print scope, version and report options.
+
+**Verify:** manual narrow toolbar, blank project, keyboard and deep links;
+save same template twice, edit one and verify originals after reload.
+
+**Relations:** `depends on` 334 delivered surfaces; extends 352, 356 and 363.
+
+## 407. Budget & Cost Report — responsive priorities and concise totals (`[ ]`, P1)
+
+**Request:** at 1024px the 1034px sheet has 816px; at 768px only 560px.
+Total and actions disappear before secondary columns.
+
+**Work:** `BudgetGrid`, `CostReportGrid`, `BudgetKpis`, `CategoryRail` and
+Cost Report toolbar. Keep description, Total/Variance and row details reachable
+without hunting horizontally. Adapt rail and optional columns before shrinking
+text; preserve explicit All and user widths. Prioritise Qty/Unit/Rate or
+Budget/Actual/Forecast/Variance. Compact summary with expandable breakdown;
+remove duplicate totals, retain meaningful scoped totals. Clarify multiplier,
+currency, ATL/BTL, ETC/EFC and As of versus period; zero variance = On budget.
+Show export date/scope. De-emphasise repeated destructive icons while keeping
+keyboard/touch actions discoverable.
+
+**Verify:** 1440/1024/768px, large negatives, collapsed rows, long labels,
+saved widths, keyboard, print/export and category versus project totals.
+
+**Relations:** `depends on` 402 and 406; extends 355 and 362.
+
+## 408. Budget line, account and category dialogs — reduce density (`[ ]`, P1)
+
+**Work:** `BudgetLineModal` via shared modal tabs. General = description,
+effective Qty, Unit, Rate, currency, multiplier, notes and source summary.
+Schedule = source, live count, pin/follow, unlink and impact. Adjustments =
+fringes/groups and cost effect. Formulas = Qty/Rate/X, book, live result and
+errors. Persistent account context, total, Done and secondary Duplicate/Delete
+menu. Surface errors and active overrides even on inactive tabs. Preserve
+commit-on-blur when switching tabs. Double-click still edits cells; provide
+obvious row details via info/action and keyboard.
+
+Keep `BudgetNodeModal` single-page: align fields, hide unavailable metrics
+without hiding real zeros, keep relevant rollups and quick-add, separate delete.
+
+**Verify:** Modals Studio + live linked, unlinked, pinned, formula, populated
+fringes and locked examples at 768px height. Check Tab/Enter/Escape, nested
+pickers, total parity, persistence and undo across tab switches.
+
+**Relations:** `depends on` 397; coordinate with 357, 373, 375 and 376.
+
+## 409. Expenses — focused ledger and shorter entry dialog (`[ ]`, P2)
+
+**Work:** `ExpensesView`, `ExpensesGrid`, `ExpenseModal`. Primary Add expense,
+group CSV commands, collapse secondary filters with active chips/reset, keep
+one totals strip and footer row count. Actionable empty/filtered states.
+Clearly distinguish Unallocated, account-only, line allocation and No PO.
+Spend / Allocation / Receipt & Notes tabs, with visible amount, allocation
+summary and shortcut from Spend. Keep ordinary entry fast; no mandatory tab
+tour. Reuse in Day Manager without reinstating its date column.
+
+**Verify:** create, allocate, duplicate, filter, edit, undo, export; compare
+filtered totals and day ledger, test keyboard and narrow layouts.
+
+**Relations:** `depends on` 398 and 400; extends 359; coordinate with 376.
+
+## 410. Budget Library — navigable settings and reference data (`[ ]`, P2)
+
+**Work:** `BudgetLibraryView` → compact section navigation: General, Overtime,
+Fringes, Groups, Globals, Units, Currencies, Markups. Mount the relevant editor,
+remember section, preserve in-flight changes and grid state. Give calculated
+system values readable names and subdued styling while retaining copyable
+formula identifiers. Trim repeated headings and permanent explanations.
+Use one markup editor from Library and sheet. Inspect Formula Book, overtime
+basic/advanced controls and related dialogs in Studio; retain specialist access.
+
+**Verify:** switch sections mid-edit, check shared-version consequences,
+currency defaults, formula references, overtime policy and read-only access.
+
+**Relations:** `depends on` 400 and 406; coordinate with 358, 361 and 376.
+
+## 411. Budget — separate schedule freshness from pricing completeness (`[ ]`, P1)
+
+**Request:** From schedule yielded 54 lines at £0 and “Up to date”.
+The user needs to know whether prices require review independently of sync.
+
+**Work:** `BudgetEmptyState`, `BudgetToolbar`, `ScheduleReviewModal` and
+shared budget read model. Label link freshness explicitly, explain live
+quantities versus reviewed additions/changes, prioritise actionable changes.
+Provide a count and filter for rates needing review; distinguish intentional
+zero, missing, formula-derived and invalid values where evidence permits.
+If stored zero is ambiguous call it “zero rates to review”, not “missing”.
+Keep manual/blank budgets usable. Avoid new persisted flags without design review.
+
+**Verify:** schedule creation, partial pricing, intentional free lines, formulas,
+pinning, schedule change, review and lock. No amount changes from viewing status.
+
+**Relations:** `depends on` 396, 397; coordinate toolbar ownership with 406.
+
+## 412. Reports — scannable Element Breakdown and unscheduled work (`[ ]`, P2)
+
+**Work:** `ElementBreakdownView.tsx` and existing report resolver. Default
+compact rows: element, scene count, pages, unique shoot days, unscheduled
+count. Expand for scene numbers and dates, offer Expand all, search within
+category and sort by counts/pages/days. Explain unscheduled versus missing
+data instead of `?`; mixed rows must expose both. Retain detailed print,
+sticky identity and category navigation. Align with manager styling and
+remove redundant cast label lookup using canonical ID/name helpers.
+
+**Verify:** high-occurrence cast, non-cast/custom, mixed and entirely unplaced,
+same-day repeats, empty category, fractional pages and detailed print parity.
+
+**Relations:** extends 257; keep report scope decisions 378/379 separate.
+
+## 413. Glide Breakdown — All view, department presets and quieter actions (`[ ]`, P2)
+
+**Work:** `BreakdownTabGlide.tsx` adopts 402/403. Default All, Essential,
+Cast, Art Department, Wardrobe, Locations and personal presets. Keep all
+available scene/custom fields accessible at once. Use the category registry
+for labels/order with explicit exclusions and no duplicate cast; preserve
+project category settings. Offer frozen scene identity, expanded/wrapped
+descriptions and unmistakable filter state. Distinguish row markers from
+scene numbers. Replace repetitive red trash with contextual accessible
+actions. Consolidate Edit/View/Info and CSV commands; retain fast Add Scene.
+
+**Verify:** find a value in a hidden category, reveal and restore All; custom
+fields, copy entire table, picker first letter, linked fill confirmation,
+scroll/zoom, touch deletion, undo, and peer with a different preset.
+
+**Relations:** `depends on` 403; coordinate with 328; preserve 364.
+
+## 414. Schedule — investigate header/selection noise independently (`[ ]`, P2)
+
+**Request:** similar blue selection reported in Schedule. The tested main
+stripboard had no Glide scroller; do not assume the merged Budget bug applies.
+
+**Work:** reproduce on actual Schedule headers, Boneyard, edit mode and
+embedded/pop-out tables. Record exact target and input. Route genuine Glide
+cases to 400; otherwise inspect `ScheduleTab`, `StripBlock`, ribbon and
+`PeerItemOutlines` styling. Only change reproduced conflicts. Preserve scene
+colours, valid multi-row selection, drag feedback, peer identity and keyboard
+focus. No stripboard conversion.
+
+**Verify:** numbered before/after checks for click, Shift, collapse, touch,
+keyboard and peer selection. If not reproducible record the tested surfaces
+and request a specific example before changing behaviour.
+
+**Relations:** `relates to` 400, 401 and 387.
 
 ## 361. Overtime — the Crew card's second lens, computed not posted (`[ ]`)
 
