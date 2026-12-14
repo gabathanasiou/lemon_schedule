@@ -541,6 +541,33 @@ export function reconcileGlideSelection(
   };
 }
 
+/**
+ * Logical-grid identity change (roadmap 416 / R1 #3): when `selectionKey`
+ * changes (another day/table/dashboard), the new grid adopts its OWN cached
+ * selection (or empty) — never the previous grid's selection. The caller must
+ * write the returned selection to its selection ref synchronously so the
+ * row/column layout reconciliation effect never remaps the old grid's cell
+ * into the new grid's rows (which polluted the new cache).
+ */
+export interface GlideScopeSelection<T> {
+  selectionKey: string;
+  selection: T;
+}
+
+export function resolveGlideScopeSelection<T>(
+  prevKey: string,
+  nextKey: string,
+  currentSelection: T,
+  cache: { get(key: string): T | undefined },
+  empty: T,
+): { changed: boolean; state: GlideScopeSelection<T> } {
+  if (prevKey === nextKey) {
+    return { changed: false, state: { selectionKey: nextKey, selection: currentSelection } };
+  }
+  const next = nextKey ? cache.get(nextKey) ?? empty : empty;
+  return { changed: true, state: { selectionKey: nextKey, selection: next } };
+}
+
 /** `#rgb` / `#rrggbb` → `rgba(…)`; anything else passes through untouched. */
 export function withAlpha(color: string, alpha: number): string {
   let hex = color.trim();

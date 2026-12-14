@@ -5,6 +5,7 @@ import {
   effectiveGridRange,
   indexOfKey,
   reconcileGlideSelection,
+  resolveGlideScopeSelection,
   resolveGlideSelection,
   resolveKeyIndex,
   resolveSelectionRange,
@@ -20,6 +21,28 @@ import {
  * local selection reconciliation. The canvas/DOM halves are manual checks;
  * everything pure lands here.
  */
+
+describe('resolveGlideScopeSelection — logical grid identity change (R1 #3)', () => {
+  it('adopts the new scope cache (or empty) and never carries the old selection', () => {
+    const oldSel = { label: 'day-1-selection' };
+    const newSel = { label: 'day-2-selection' };
+    const cache = new Map<string, { label: string }>([[ 'day:1', oldSel ], [ 'day:2', newSel ]]);
+    const empty = { label: 'empty' };
+    const agedOut = resolveGlideScopeSelection('day:1', 'day:2', oldSel, cache, empty);
+    expect(agedOut.changed).toBe(true);
+    expect(agedOut.state.selectionKey).toBe('day:2');
+    expect(agedOut.state.selection).toBe(newSel);
+    const fresh = resolveGlideScopeSelection('day:1', 'day:3', oldSel, cache, empty);
+    expect(fresh.changed).toBe(true);
+    expect(fresh.state.selection).toBe(empty);
+    const same = resolveGlideScopeSelection('day:1', 'day:1', oldSel, cache, empty);
+    expect(same.changed).toBe(false);
+    expect(same.state.selection).toBe(oldSel);
+    const cleared = resolveGlideScopeSelection('day:1', '', oldSel, cache, empty);
+    expect(cleared.changed).toBe(true);
+    expect(cleared.state.selection).toBe(empty);
+  });
+});
 
 /** Minimal CompactSelection stand-in (sorted iterable) for the node env. */
 function compact(indices: number[]) {
