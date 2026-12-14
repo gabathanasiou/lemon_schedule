@@ -1,12 +1,24 @@
+import {
+  restorePaneSelection,
+  type PanePlace,
+  type RestoredPaneSelection,
+} from './paneSelection';
+
+export { restorePaneSelection };
+export type { RestoredPaneSelection };
+
 /**
  * Pure keyboard-navigation helpers for the Calendar strips view (roadmap 391).
  * The grid mirrors what CalendarTab renders: one array per visual week row,
  * seven column slots per row, `null` for filler/blank slots, and only cells
- * that contain rendered ribbons are navigable destinations.
+ * that contain rendered ribbons are navigable row destinations. Production
+ * day cells (even empty ones) are navigable day-header destinations.
  */
 export interface CalendarNavCell {
   dateKey: string;
   rowIds: string[];
+  /** Production section index (actual section.index) for a production day header. */
+  sectionIndex?: number | null;
 }
 
 export type CalendarNavSlot = CalendarNavCell | null;
@@ -18,10 +30,25 @@ export interface CalendarNavCellLocation {
   cell: CalendarNavCell;
 }
 
+export const DAY_HEADER_SELECTION_PREFIX = 'day-header:';
+
+/** Selection sentinel for a Calendar production-day header (not a real row id). */
+export function dayHeaderSelectionId(sectionIndex: number): string {
+  return `${DAY_HEADER_SELECTION_PREFIX}${sectionIndex}`;
+}
+
+export function parseDayHeaderSelectionId(id: string | null | undefined): number | null {
+  if (!id || !id.startsWith(DAY_HEADER_SELECTION_PREFIX)) return null;
+  const n = Number(id.slice(DAY_HEADER_SELECTION_PREFIX.length));
+  return Number.isInteger(n) ? n : null;
+}
+
 export interface CalendarSelectionRegion {
   region: 'boneyard' | 'scheduled';
   rowIds: string[];
   location?: CalendarNavCellLocation;
+  /** Present when the selection is a production day header. */
+  dayHeader?: { sectionIndex: number; location: CalendarNavCellLocation };
 }
 
 export interface VerticalSelectionResult {
@@ -47,7 +74,39 @@ export function findCalendarCellForRow(
   return null;
 }
 
-/** Resolve whether the current selection lives in the boneyard or a calendar day cell. */
+export function findCalendarLocationBySection(
+  weeks: readonly CalendarNavWeek[],
+  sectionIndex: number,
+): CalendarNavCellLocation | null {
+  for (let weekIndex = 0; weekIndex < weeks.length; weekIndex++) {
+    const week = weeks[weekIndex];
+    for (let colIndex = 0; colIndex < week.length; colIndex++) {
+      const slot = week[colIndex];
+      if (slot && slot.sectionIndex === sectionIndex) {
+        return { weekIndex, colIndex, cell: slot };
+      }
+    }
+  }
+  return null;
+}
+
+export function findCalendarLocationByDateKey(
+  weeks: readonly CalendarNavWeek[],
+  dateKey: string,
+): CalendarNavCellLocation | null {
+  for (let weekIndex = 0; weekIndex < weeks.length; weekIndex++) {
+    const week = weeks[weekIndex];
+    for (let colIndex = 0; colIndex < week.length; colIndex++) {
+      const slot = week[colIndex];
+      if (slot && slot.dateKey === dateKey) {
+        return { weekIndex, colIndex, cell: slot };
+      }
+    }
+  }
+  return null;
+}
+
+/** Resolve whether the current selection lives in the boneyard, a day cell, or a day header. */
 export function resolveCalendarSelectionRegion(
   weeks: readonly CalendarNavWeek[],
   boneyardIds: readonly string[],
@@ -58,14 +117,34 @@ export function resolveCalendarSelectionRegion(
   const boneyardSet = new Set(boneyardIds);
   const selectedSet = new Set(selectedIds);
 
+  const headerOf = (id: string | null): CalendarSelectionRegion | null => {
+    const sectionIndex = parseDayHeaderSelectionId(id);
+    if (sectionIndex == null) return null;
+    const location = findCalendarLocationBySection(weeks, sectionIndex);
+    if (!location) return null;
+    return {
+      region: 'scheduled',
+      rowIds: [...location.cell.rowIds],
+      location,
+      dayHeader: { sectionIndex, location },
+    };
+  };
+
   const resolveOne = (id: string | null): CalendarSelectionRegion | null => {
     if (!id) return null;
+    const header = headerOf(id);
+    if (header) return header;
     if (boneyardSet.has(id)) return { region: 'boneyard', rowIds: [...boneyardIds] };
     const location = findCalendarCellForRow(weeks, id);
     if (location) return { region: 'scheduled', rowIds: [...location.cell.rowIds], location };
     return null;
   };
 
+  const headerCandidate = selectedIds.find(id => parseDayHeaderSelectionId(id) != null);
+  if (headerCandidate) {
+    const header = headerOf(headerCandidate);
+    if (header) return header;
+  }
   if (anchorId && selectedSet.has(anchorId)) {
     const anchored = resolveOne(anchorId);
     if (anchored) return anchored;
@@ -85,6 +164,19 @@ export function scheduledRowIdsInVisualOrder(weeks: readonly CalendarNavWeek[]):
     }
   }
   return ids;
+}
+
+/** Production day cells in visual reading order (including empty production days). */
+export function productionCalendarLocations(weeks: readonly CalendarNavWeek[]): CalendarNavCellLocation[] {
+  const out: CalendarNavCellLocation[] = [];
+  for (let weekIndex = 0; weekIndex < weeks.length; weekIndex++) {
+    const week = weeks[weekIndex];
+    for (let colIndex = 0; colIndex < week.length; colIndex++) {
+      const slot = week[colIndex];
+      if (slot && slot.sectionIndex != null) out.push({ weekIndex, colIndex, cell: slot });
+    }
+  }
+  return out;
 }
 
 /**
@@ -154,30 +246,52 @@ export function stepVerticalSelection(
   return null;
 }
 
-/** Next navigable calendar cell in visual reading order (skips empty days/fillers). */
+/**
+ * Next navigable calendar cell in visual reading order, skipping empty days
+ * and filler slots. With mode 'rows' only cells that contain ribbons count;
+ * with mode 'production' every production day cell (even empty) counts.
+ */
 export function findHorizontalCalendarTarget(
   weeks: readonly CalendarNavWeek[],
   location: CalendarNavCellLocation,
   direction: -1 | 1,
+  mode: 'rows' | 'production' = 'rows',
 ): CalendarNavCellLocation | null {
   const navigable: CalendarNavCellLocation[] = [];
   for (let weekIndex = 0; weekIndex < weeks.length; weekIndex++) {
     const week = weeks[weekIndex];
     for (let colIndex = 0; colIndex < week.length; colIndex++) {
       const slot = week[colIndex];
-      if (slot && slot.rowIds.length > 0) {
-        navigable.push({ weekIndex, colIndex, cell: slot });
-      }
+      const ok = slot && (mode === 'rows' ? slot.rowIds.length > 0 : slot.sectionIndex != null);
+      if (slot && ok) navigable.push({ weekIndex, colIndex, cell: slot });
     }
   }
-  const currentIdx = navigable.findIndex(item =>
+  let currentIdx = navigable.findIndex(item =>
     item.weekIndex === location.weekIndex && item.colIndex === location.colIndex,
-  ) >= 0
-    ? navigable.findIndex(item => item.weekIndex === location.weekIndex && item.colIndex === location.colIndex)
-    : navigable.findIndex(item => item.cell.dateKey === location.cell.dateKey);
+  );
+  if (currentIdx === -1) {
+    currentIdx = navigable.findIndex(item => item.cell.dateKey === location.cell.dateKey);
+  }
   if (currentIdx === -1) return null;
-  const target = navigable[currentIdx + direction];
-  return target ?? null;
+  return navigable[currentIdx + direction] ?? null;
+}
+
+/** Vertically adjacent calendar cell in the same weekday column (skipping fillers/empty cells). */
+export function findVerticalCalendarTarget(
+  weeks: readonly CalendarNavWeek[],
+  location: CalendarNavCellLocation,
+  direction: -1 | 1,
+  mode: 'rows' | 'production' = 'rows',
+): CalendarNavCellLocation | null {
+  for (let weekIndex = location.weekIndex + direction; weekIndex >= 0 && weekIndex < weeks.length; weekIndex += direction) {
+    const week = weeks[weekIndex];
+    const slot = week[location.colIndex];
+    if (!slot) continue;
+    if (mode === 'rows' ? slot.rowIds.length > 0 : slot.sectionIndex != null) {
+      return { weekIndex, colIndex: location.colIndex, cell: slot };
+    }
+  }
+  return null;
 }
 
 /** Horizontal Left/Right selection: neighbor day, same row index clamped to its count. */
@@ -189,41 +303,66 @@ export function horizontalSelectionTarget(
 ): { rowId: string; location: CalendarNavCellLocation } | null {
   const currentIndex = location.cell.rowIds.indexOf(currentRowId);
   const rowIndex = currentIndex >= 0 ? currentIndex : 0;
-  const target = findHorizontalCalendarTarget(weeks, location, direction);
+  const target = findHorizontalCalendarTarget(weeks, location, direction, 'rows');
   if (!target || target.cell.rowIds.length === 0) return null;
   const clamped = Math.min(rowIndex, target.cell.rowIds.length - 1);
   return { rowId: target.cell.rowIds[clamped], location: target };
 }
 
-/** Remembered selection + scroll place for one calendar pane (day cells or boneyard). */
-export interface CalendarPanePlace {
-  selectedIds: string[];
-  anchorId: string | null;
-  scrollTop: number;
+/** Horizontal Left/Right on a day header: adjacent production day header cell. */
+export function horizontalHeaderTarget(
+  weeks: readonly CalendarNavWeek[],
+  location: CalendarNavCellLocation,
+  direction: -1 | 1,
+): { sectionIndex: number; location: CalendarNavCellLocation } | null {
+  const target = findHorizontalCalendarTarget(weeks, location, direction, 'production');
+  if (!target || target.cell.sectionIndex == null) return null;
+  return { sectionIndex: target.cell.sectionIndex, location: target };
 }
 
-export interface RestoredPaneSelection {
-  selectedIds: string[];
-  anchorId: string;
+/** Remembered selection + scroll place for one calendar pane (day cells or boneyard). */
+export interface CalendarPanePlace extends PanePlace {
+  /** Remembered Calendar day header selection (production section index). */
+  dayHeaderSection?: number | null;
+  /** Remembered day cell date + insertion row index (for Alt+Right return from boneyard). */
+  dateKey?: string | null;
+  rowIndex?: number | null;
 }
+
+export type CalendarPaneMemory = {
+  scheduled: CalendarPanePlace | null;
+  boneyard: CalendarPanePlace | null;
+};
 
 /**
- * Restore a pane's remembered selection/anchor. Rows that no longer exist are
- * dropped; if nothing remembered remains (or there was no memory) fall back to
- * the pane's first row. Returns null when the target pane has no rows at all.
+ * Restore a calendar pane's remembered place. The scheduled pane restores a
+ * remembered day header when that production day still exists; otherwise it
+ * restores remembered rows, falling back to the pane's first row (or first
+ * production day header when there are no rows at all).
  */
-export function restorePaneSelection(
-  remembered: Pick<CalendarPanePlace, 'selectedIds' | 'anchorId'> | null | undefined,
-  targetIds: readonly string[],
+export function restoreCalendarPanePlace(
+  remembered: CalendarPanePlace | null | undefined,
+  targetPane: 'scheduled' | 'boneyard',
+  weeks: readonly CalendarNavWeek[],
+  boneyardIds: readonly string[],
 ): RestoredPaneSelection | null {
-  if (targetIds.length === 0) return null;
-  const targetSet = new Set(targetIds);
-  const selected = remembered ? remembered.selectedIds.filter(id => targetSet.has(id)) : [];
-  if (selected.length === 0) {
-    return { selectedIds: [targetIds[0]], anchorId: targetIds[0] };
+  if (targetPane === 'boneyard') {
+    return restorePaneSelection(remembered, boneyardIds);
   }
-  const anchor = remembered?.anchorId && targetSet.has(remembered.anchorId)
-    ? remembered.anchorId
-    : selected[0];
-  return { selectedIds: selected, anchorId: anchor };
+  if (remembered?.dayHeaderSection != null) {
+    const section = remembered.dayHeaderSection;
+    if (findCalendarLocationBySection(weeks, section)) {
+      const id = dayHeaderSelectionId(section);
+      return { selectedIds: [id], anchorId: id };
+    }
+  }
+  const scheduledIds = scheduledRowIdsInVisualOrder(weeks);
+  const restored = restorePaneSelection(remembered, scheduledIds);
+  if (restored) return restored;
+  const firstProd = productionCalendarLocations(weeks)[0];
+  if (firstProd && firstProd.cell.sectionIndex != null) {
+    const id = dayHeaderSelectionId(firstProd.cell.sectionIndex);
+    return { selectedIds: [id], anchorId: id };
+  }
+  return null;
 }

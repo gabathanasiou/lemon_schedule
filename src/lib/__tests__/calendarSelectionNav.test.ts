@@ -142,3 +142,88 @@ describe('visual order and pane placement restore', () => {
     expect(restorePaneSelection({ selectedIds: ['z1'], anchorId: 'z1' }, [])).toBeNull();
   });
 });
+
+import {
+  dayHeaderSelectionId,
+  findCalendarLocationBySection,
+  findVerticalCalendarTarget,
+  horizontalHeaderTarget,
+  parseDayHeaderSelectionId,
+  productionCalendarLocations,
+  restoreCalendarPanePlace,
+} from '../calendarSelectionNav';
+
+// Weeks with production section indices (empty production day d2 has rows []).
+const prodWeeks: CalendarNavWeek[] = [
+  [
+    null,
+    { dateKey: 'd1', rowIds: ['a1', 'a2'], sectionIndex: 1 },
+    { dateKey: 'd2', rowIds: [], sectionIndex: 2 },
+    { dateKey: 'd3', rowIds: ['b1'], sectionIndex: 3 },
+  ],
+  [
+    { dateKey: 'd5', rowIds: [], sectionIndex: null },
+    null,
+    null,
+    { dateKey: 'd7', rowIds: ['c1'], sectionIndex: 4 },
+    null,
+    null,
+    null,
+  ],
+];
+
+describe('day header selection + navigation', () => {
+  it('encodes and resolves a production day header sentinel region', () => {
+    const id = dayHeaderSelectionId(3);
+    expect(parseDayHeaderSelectionId(id)).toBe(3);
+    expect(parseDayHeaderSelectionId('row-id')).toBeNull();
+    const region = resolveCalendarSelectionRegion(prodWeeks, ['z1'], [id], id)!;
+    expect(region).toMatchObject({
+      region: 'scheduled',
+      dayHeader: { sectionIndex: 3 },
+      location: { weekIndex: 0, colIndex: 3 },
+    });
+    expect(findCalendarLocationBySection(prodWeeks, 2)).toMatchObject({ weekIndex: 0, colIndex: 2 });
+    expect(productionCalendarLocations(prodWeeks).map(l => l.cell.sectionIndex)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('moves between visually adjacent production headers including empty days', () => {
+    const loc = findCalendarLocationBySection(prodWeeks, 1)!;
+    const right = horizontalHeaderTarget(prodWeeks, loc, 1)!;
+    expect(right.sectionIndex).toBe(2); // empty production day is selectable as a header
+    const right2 = horizontalHeaderTarget(prodWeeks, right.location, 1)!;
+    expect(right2.sectionIndex).toBe(3);
+    expect(horizontalHeaderTarget(prodWeeks, findCalendarLocationBySection(prodWeeks, 3)!, 1)!.sectionIndex).toBe(4);
+    expect(horizontalHeaderTarget(prodWeeks, findCalendarLocationBySection(prodWeeks, 1)!, -1)).toBeNull();
+    expect(horizontalHeaderTarget(prodWeeks, findCalendarLocationBySection(prodWeeks, 4)!, 1)).toBeNull();
+  });
+
+  it('finds vertically adjacent navigable/production day cells in the same weekday column', () => {
+    // d1 col1 -> down: week1 col1 is filler null, week2? none => null
+    expect(findVerticalCalendarTarget(prodWeeks, findCalendarLocationBySection(prodWeeks, 1)!, 1, 'rows')).toBeNull();
+    // d3 col3 -> down to d7 (week1 col3) for both rows and production modes
+    expect(findVerticalCalendarTarget(prodWeeks, findCalendarLocationBySection(prodWeeks, 3)!, 1, 'rows')!.cell.dateKey).toBe('d7');
+    expect(findVerticalCalendarTarget(prodWeeks, findCalendarLocationBySection(prodWeeks, 3)!, 1, 'production')!.cell.dateKey).toBe('d7');
+    // up from d7 returns d3
+    expect(findVerticalCalendarTarget(prodWeeks, findCalendarLocationBySection(prodWeeks, 4)!, -1, 'production')!.cell.sectionIndex).toBe(3);
+  });
+});
+
+describe('calendar pane restore with day headers', () => {
+  it('restores a remembered day header when it still exists, with fallback to rows', () => {
+    const id = dayHeaderSelectionId(3);
+    expect(restoreCalendarPanePlace(
+      { selectedIds: [id], anchorId: id, scrollTop: 40, dayHeaderSection: 3 },
+      'scheduled', prodWeeks, ['z1'],
+    )).toEqual({ selectedIds: [id], anchorId: id });
+    // Removed section falls back to remembered rows then first row
+    expect(restoreCalendarPanePlace(
+      { selectedIds: [id], anchorId: id, scrollTop: 0, dayHeaderSection: 99 },
+      'scheduled', prodWeeks, ['z1'],
+    )).toEqual({ selectedIds: ['a1'], anchorId: 'a1' });
+    expect(restoreCalendarPanePlace(
+      { selectedIds: ['b1'], anchorId: 'b1', scrollTop: 0 },
+      'scheduled', prodWeeks, ['z1'],
+    )).toEqual({ selectedIds: ['b1'], anchorId: 'b1' });
+  });
+});
