@@ -1,14 +1,74 @@
 import type { ModalSurfaceMeta } from '../types';
 
+const LINE_SOURCES = [
+  'src/components/budget/BudgetLineModal.tsx',
+  'src/components/budget/lineModal/LineEditor.tsx',
+  'src/components/budget/lineModal/LineContextHeader.tsx',
+  'src/components/budget/lineModal/LineGeneralPanel.tsx',
+  'src/components/budget/lineModal/LineSchedulePanel.tsx',
+  'src/components/budget/lineModal/LineAdjustmentsPanel.tsx',
+  'src/components/budget/lineModal/LineFormulasPanel.tsx',
+  'src/components/budget/lineModal/lineModalShared.tsx',
+  'src/components/ModalTabs.tsx',
+];
+
 /** Budget tab surfaces. */
 export const meta = [
   {
     id: 'budget-line',
     title: 'Budget line',
     group: 'Budget',
-    note: 'One budget line: amounts, schedule link, fringes, groups, formula overrides.',
+    note: 'One budget line (roadmap 408): tabbed editor — General, Schedule, Adjustments, Formulas.',
     kind: 'modal',
-    sources: ['src/components/budget/BudgetLineModal.tsx'],
+    sources: LINE_SOURCES,
+  },
+  {
+    id: 'budget-line-unlinked',
+    title: 'Budget line — unlinked',
+    group: 'Budget',
+    note: 'Manual line with no schedule link (General source summary + Schedule impact).',
+    kind: 'modal',
+    sources: LINE_SOURCES,
+  },
+  {
+    id: 'budget-line-pinned',
+    title: 'Budget line — pinned',
+    group: 'Budget',
+    note: 'Live-linked line with a pinned quantity override (Pinned badge + Unpin).',
+    kind: 'modal',
+    sources: LINE_SOURCES,
+  },
+  {
+    id: 'budget-line-formula',
+    title: 'Budget line — formulas',
+    group: 'Budget',
+    note: 'Qty and Rate formula overrides with live results and Formula badges.',
+    kind: 'modal',
+    sources: LINE_SOURCES,
+  },
+  {
+    id: 'budget-line-formula-error',
+    title: 'Budget line — formula error',
+    group: 'Budget',
+    note: 'Broken Qty formula: error badge on the inactive Formulas tab + persistent error alert.',
+    kind: 'modal',
+    sources: LINE_SOURCES,
+  },
+  {
+    id: 'budget-line-fringes',
+    title: 'Budget line — fringes & groups',
+    group: 'Budget',
+    note: 'Populated fringes/groups, group-derived fringe and canonical cost effect.',
+    kind: 'modal',
+    sources: LINE_SOURCES,
+  },
+  {
+    id: 'budget-line-locked',
+    title: 'Budget line — locked',
+    group: 'Budget',
+    note: 'Locked/read-only version: fields and actions disabled, Done still available.',
+    kind: 'modal',
+    sources: LINE_SOURCES,
   },
   {
     id: 'budget-node',
@@ -38,7 +98,7 @@ export const meta = [
     id: 'expense',
     title: 'Expense',
     group: 'Budget',
-    note: 'Add/edit an expense: spend, budget allocation, notes + receipt.',
+    note: 'Add/edit an expense: Spend, Allocation (account/line), Receipt & Notes tabs with persistent amount/allocation summary.',
     kind: 'modal',
     sources: ['src/components/budget/ExpenseModal.tsx'],
   },

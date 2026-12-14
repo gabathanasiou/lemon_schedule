@@ -33,9 +33,9 @@ export function accountLabelForCsv(project: Project, expense: Expense): string {
   return account ? `${account.number} ${account.name}`.trim() : '';
 }
 
-export function exportExpensesCsv(project: Project): string {
+export function exportExpensesCsv(project: Project, expenses: readonly Expense[] = project.expenses || []): string {
   const rows = [EXPENSE_CSV_HEADER.join(',')];
-  for (const expense of project.expenses || []) {
+  for (const expense of expenses) {
     const po = expense.poId ? (project.purchaseOrders || []).find(p => p.id === expense.poId) : undefined;
     rows.push([
       expense.date,
@@ -55,13 +55,22 @@ export function exportExpensesCsv(project: Project): string {
   return rows.join('\n');
 }
 
-export function expensesFilename(project: Project, ext = 'csv'): string {
+export function expensesFilename(project: Project, ext = 'csv', variant?: string): string {
   const base = (project.title || 'Expenses').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-');
-  return `${base}-expenses.${ext}`;
+  return `${base}-expenses${variant ? `-${variant}` : ''}.${ext}`;
 }
 
-export function downloadExpensesCsv(project: Project): void {
-  downloadFile(exportExpensesCsv(project), expensesFilename(project), 'text/csv');
+export function downloadExpensesCsv(
+  project: Project,
+  expenses?: readonly Expense[],
+  opts?: { filtered?: boolean },
+): void {
+  const list = expenses ?? project.expenses ?? [];
+  downloadFile(
+    exportExpensesCsv(project, list),
+    expensesFilename(project, 'csv', opts?.filtered ? 'filtered' : undefined),
+    'text/csv',
+  );
 }
 
 /** RFC-4180-ish line splitter: quoted cells, escaped quotes, CRLF. */
