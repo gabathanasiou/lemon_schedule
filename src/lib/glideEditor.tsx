@@ -474,6 +474,20 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                   const expression = text.slice(1);
                   setFormulaSeed(expression);
                   onChange(expression ? formulaOverlayCell(expression) : undefined);
+                } else if (
+                  cfg?.kind === 'formula'
+                  && cfg.relativeBase !== undefined
+                  && cfg.relativeDirectTrigger !== false
+                  && cfg.formula === undefined
+                  && /^[+\-*/×÷]$/.test(text)
+                ) {
+                  // Typing an operator in the already-open normal cell editor
+                  // spawns the same Math adjustment editor as edit-on-type.
+                  const operator = text === '*' ? '×' : text === '/' ? '÷' : text;
+                  setRelativeMode(true);
+                  setRelativeDraft(operator);
+                  setFormulaSeed(operator);
+                  onChange(formulaOverlayCell(operator));
                 } else if (scheduleLinkConfig && text.includes('@')) {
                   // Typing/pasting `@` in the normal Qty editor switches to the
                   // schedule-link overlay instead of committing invalid text.
