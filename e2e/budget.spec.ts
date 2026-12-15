@@ -3763,7 +3763,7 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
         el.scrollTop = y;
         el.dispatchEvent(new Event('scroll', { bubbles: true }));
       }, top);
-      await page.waitForTimeout(150);
+      await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(top);
     };
     const scrolledPoint = async (col: number, row: number) => {
       const pt = await gridPoint(page, col, row);

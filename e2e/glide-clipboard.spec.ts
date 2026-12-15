@@ -282,6 +282,18 @@ test.describe('Glide Breakdown clipboard', () => {
     await page.getByRole('menuitem', { name: 'Copy table' }).click();
     await expect(page.getByRole('menuitem', { name: /Copy table \(current view\)/ })).toBeVisible();
   };
+  /** Click a row in the already-open Copy table flyout. The flyout flips to
+   *  the left of the More menu; a single mouse teleport from the parent row
+   *  leaves Radix's submenu grace direction unset and closes the flyout, so
+   *  traverse the gap in steps like a real pointer. */
+  const clickBreakdownSubmenuItem = async (page: any, item: any) => {
+    const trigger = page.getByRole('menuitem', { name: 'Copy table', exact: true });
+    const tb = await trigger.boundingBox();
+    const box = await item.boundingBox();
+    if (tb) await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2);
+    if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
+    await item.click();
+  };
   const openElementManagerGlideCast = async (page: any) => {
     await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
     await page.getByRole('button', { name: 'Element Manager' }).click();
@@ -347,10 +359,11 @@ test.describe('Glide Breakdown clipboard', () => {
     // current view reflects the new order/visibility; all data columns restores Role.
     await openViewMenu(page);
     await clickMenuItem(page, /Manage columns/);
-    const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+    const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-glide-column-manager]') });
     await expect(dialog).toBeVisible();
-    expect(await dialog.getByRole('tab').allTextContents()).toEqual(['Columns', 'Presets']);
-    await expect(dialog.getByRole('tab', { name: 'Order' })).toHaveCount(0);
+    await expect(dialog.getByRole('tab')).toHaveCount(0);
+    await expect(dialog.locator('[data-glide-column-list]')).toBeVisible();
+    await expect(dialog.locator('[data-glide-current-view-trigger]')).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Move Phone up' })).toHaveCount(0);
     const phoneGrip = dialog.getByRole('button', { name: 'Drag Phone to reorder' });
     await expect(phoneGrip).toBeVisible();
@@ -443,9 +456,8 @@ test.describe('Glide Breakdown clipboard', () => {
     // columns still restores it (and the default-hidden details) for the same rows.
     await page.getByRole('button', { name: /^View columns/ }).click();
     await clickMenuItem(page, /Manage columns/);
-    const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+    const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-glide-column-manager]') });
     await expect(dialog).toBeVisible();
-    await dialog.getByRole('tab', { name: 'Columns' }).click();
     await dialog.locator('[data-glide-column-row="finishDate"] label').click();
     await dialog.getByRole('button', { name: 'Done' }).click();
     await expect(dialog).toBeHidden();
@@ -497,7 +509,7 @@ test.describe('Glide Breakdown clipboard', () => {
     await waitForGlideCellSelected(page, glideCellId(2, 0));
     await page.getByRole('button', { name: /^View/ }).first().click();
     await clickMenuItem(page, /Manage columns/);
-    const shellDialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+    const shellDialog = page.getByRole('dialog').filter({ has: page.locator('[data-glide-column-manager]') });
     await expect(shellDialog).toBeVisible();
     await expect(shellDialog).toHaveAttribute('aria-modal', 'true');
     await shellDialog.locator('[data-glide-column-row="name"] label').click();
@@ -572,7 +584,7 @@ test.describe('Glide Breakdown clipboard', () => {
     await openBreakdownCopyMenu(page);
     const viewItem = page.getByRole('menuitem', { name: /Copy table \(current view\)/ });
     await expect(viewItem).toContainText(rowWord(sceneCount));
-    await viewItem.click();
+    await clickBreakdownSubmenuItem(page, viewItem);
     await expect.poll(async () => parseTsv(await clipRead(page)).length).toBe(sceneCount + 1);
     const rows = parseTsv(await clipRead(page));
     expect(rows[0][0]).toBe('Scene #');
@@ -593,7 +605,7 @@ test.describe('Glide Breakdown clipboard', () => {
     await openBreakdownCopyMenu(page);
     const filteredItem = page.getByRole('menuitem', { name: /Copy table \(current view\)/ });
     await expect(filteredItem).toContainText(`${shown} of ${sceneCount} filtered`);
-    await filteredItem.click();
+    await clickBreakdownSubmenuItem(page, filteredItem);
     await expect.poll(async () => parseTsv(await clipRead(page)).length).toBe(shown + 1);
     expect(parseTsv(await clipRead(page))[0][0]).toBe('Scene #');
     expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(1);
