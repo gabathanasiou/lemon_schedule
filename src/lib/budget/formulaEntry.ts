@@ -60,6 +60,8 @@ export function formatFormulaNumber(value: number): string {
 }
 
 export interface FormulaPreview {
+  /** Relative-edit equation rendered inside the inline input box. */
+  equation?: { left: string; right: string; result: string };
   /** The evaluated result (or error code/message) shown beside the draft. */
   result: string;
   error?: string;

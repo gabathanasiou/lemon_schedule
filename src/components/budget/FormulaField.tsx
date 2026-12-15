@@ -551,7 +551,10 @@ export function FormulaField({
         ? preview(canonicalDraft)
         : null
     : null;
-  const popoverOpen = !menuOpen && !bookOpen && previewData !== null;
+  const relativeEquation = inline && !!relativeOperator && previewData && !previewData.error
+    ? previewData.equation ?? null
+    : null;
+  const popoverOpen = !menuOpen && !bookOpen && previewData !== null && !relativeOperator;
 
   // Drop the measured position when the panel closes so a reopen never treats a
   // stale rect as already ready.
@@ -1131,7 +1134,14 @@ export function FormulaField({
           =
         </span>
       )}
-      <div className={inline ? 'relative min-w-0 flex-1' : 'relative w-full min-w-0 group/formula'}>
+      {relativeEquation && (
+        <span aria-hidden="true" className="shrink-0 select-none font-sans text-xs text-[color:var(--ui-text-strong)]" data-formula-equation-left>
+          {relativeEquation.left}
+        </span>
+      )}
+      <div className={inline
+        ? relativeEquation ? 'relative shrink-0' : 'relative min-w-0 flex-1'
+        : 'relative w-full min-w-0 group/formula'}>
         {hasHighlightLayer && (
           <div
             aria-hidden="true"
@@ -1167,7 +1177,7 @@ export function FormulaField({
             rows={1}
             wrap="soft"
             className={`${inlineFieldClass} relative block resize-none overflow-hidden${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`}
-            style={{ ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1 }}
+            style={{ ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: `${Math.max(1, draft.length)}ch`, flex: '0 0 auto' } : {}) }}
             data-formula-inline=""
           />
         ) : (
@@ -1179,12 +1189,17 @@ export function FormulaField({
               ? `${inlineFieldClass} relative${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`
               : `${inputCls('md')} w-full pr-8 font-sans relative${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`}
             style={inline
-              ? { ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1 }
+              ? { ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: `${Math.max(1, draft.length)}ch`, flex: '0 0 auto' } : {}) }
               : { textAlign: 'left', ...highlightTextStyle, zIndex: 1 }}
             data-formula-inline={inline ? '' : undefined}
           />
         )}
       </div>
+      {inline && relativeOperator && (relativeEquation || previewData?.error) && (
+        <span aria-hidden="true" className={`shrink-0 select-none font-sans text-xs font-semibold ${previewData?.error ? 'text-red-600' : 'text-[color:var(--ui-text-strong)]'}`} data-formula-equation-result>
+          = {relativeEquation?.result ?? previewData?.error}
+        </span>
+      )}
       {!relativeOperator && <button
         type="button"
         disabled={readOnly}
@@ -1280,7 +1295,7 @@ export function FormulaField({
           onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
           onClick={(e) => e.stopPropagation()}
         >
-          {previewData && (
+          {previewData && !relativeOperator && (
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-2 py-1" data-budget-formula-preview>
               <span
                 className={`font-sans text-xs font-semibold break-words ${previewData.error ? 'text-red-600' : 'text-[color:var(--ui-text-strong)]'}`}

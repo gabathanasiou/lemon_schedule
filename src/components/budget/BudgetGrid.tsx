@@ -647,7 +647,14 @@ export function BudgetGrid({
             const action = relative.operator === '+' ? `Add ${shownRhs}`
               : relative.operator === '-' ? `Subtract ${shownRhs}`
                 : relative.operator === '*' ? `×${shownRhs}` : `÷${shownRhs}`;
-            return { result: action, detail: `Final value: ${shownValue}` };
+            const baseShown = field === 'rate'
+              ? formatMoney(computed?.rateCents ?? line.rateCents, { ...moneySettings, decimals: 2 })
+              : String(base);
+            return {
+              result: action,
+              detail: `Final value: ${shownValue}`,
+              equation: relative.rhs ? { left: baseShown, right: shownRhs, result: shownValue } : undefined,
+            };
           }
           return previewFormulaDraft(field, draft, {
           globals: model.globals,
