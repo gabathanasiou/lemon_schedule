@@ -18,7 +18,7 @@ import { buildFormulaBook } from '../../lib/budget/formulaBook';
 import { groupDotColor } from './GroupColorDot';
 import {
   FORMULA_FIELD_LABEL, FORMULA_FIELD_PLACEHOLDER, formulaFieldErrorCode, previewFormulaDraft,
-  type FormulaFieldKey,
+  FORMULA_FIELD_KEY, isFormulaFieldKey,
 } from '../../lib/budget/formulaEntry';
 import { BUDGET_COLUMN_LAYOUT } from '../../lib/budget/columnLayout';
 import {
@@ -46,7 +46,6 @@ export interface BudgetGridCommit {
 }
 
 const EDITABLE = new Set(['item', 'qty', 'unit', 'rate', 'x', 'cur', 'fringes', 'groups']);
-const FORMULA_COLS = new Set(['qty', 'rate', 'x']);
 /** Formula error cells show the canonical error code instead of a plausible 0. */
 const FORMULA_ERROR_THEME = { textDark: '#b91c1c', textMedium: '#b91c1c', textLight: '#b91c1c' };
 
@@ -58,7 +57,7 @@ const FORMULA_ERROR_THEME = { textDark: '#b91c1c', textMedium: '#b91c1c', textLi
  */
 export function BudgetGrid({
   model, readOnly, focusCategoryId, filter, reviewStatus, onFilterCounts, viewEpoch = 0, projectId,
-  onCommit, onOpenLine, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLastLine,
+  onCommit, onUnpinLine, onOpenLine, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLastLine,
   onBulkAddLines, onDuplicateLine,
   onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup,
   viewRestore, onViewChange,
@@ -79,6 +78,7 @@ export function BudgetGrid({
    *  the focused category is unchanged). */
   viewEpoch?: number;
   onCommit: (commits: BudgetGridCommit[]) => void;
+  onUnpinLine: (id: string) => void;
   onOpenLine: (line: BudgetLine, tab?: LineDialogTab) => void;
   onOpenNode: (kind: 'category' | 'account', id: string) => void;
   onAddAccount: (categoryId: string) => void;
@@ -256,8 +256,24 @@ export function BudgetGrid({
     });
   }, [rowMeta, computedByLineId, groups]);
 
+  const clearCell = React.useCallback((rowIndex: number, key: string) => {
+    if (readOnly || !isFormulaFieldKey(key)) return false;
+    const row = rowMeta.get(rowIndex);
+    const computed = row?.kind === 'line' && computedByLineId.get(row.id);
+    if (!computed) return false;
+    if (key === 'qty') {
+      const { mode } = budgetQtyState(computed.line, computed);
+      if (mode === 'pinned') onUnpinLine(computed.line.id);
+      if (mode !== 'manual') return true;
+    }
+    if (key === 'rate' && computed.line.rateOverride != null) return true;
+    // Intentional clear has a numeric default. Blank edits/pastes remain invalid.
+    commit([{ row: rowIndex, colKey: key, value: key === 'x' ? '1' : '0' }]);
+    return true;
+  }, [readOnly, rowMeta, computedByLineId, onUnpinLine, commit]);
+
   const getEditorCfg = React.useCallback((rowIndex: number, colKey: string) => {
-    if (FORMULA_COLS.has(colKey)) {
+    if (isFormulaFieldKey(colKey)) {
       // Locked/read-only sheets never expose the inline formula editor.
       if (readOnly) return undefined;
       const row = rowMeta.get(rowIndex);
@@ -265,19 +281,18 @@ export function BudgetGrid({
       const computed = computedByLineId.get(row.id);
       const line = computed?.line;
       if (!line) return undefined;
-      const field = colKey as FormulaFieldKey;
+      const field = colKey;
       // Preserve main's existing rate-override lock (no numeric or formula
       // editing from the sheet; the line dialog's Formulas tab still does it).
       // A stored rateFormula stays inspectable/editable even with an override.
       if (field === 'rate' && line.rateOverride != null && !line.rateFormula) return undefined;
-      const formula = field === 'qty' ? line.qtyFormula : field === 'rate' ? line.rateFormula : line.multiplierFormula;
+      const formula = line[FORMULA_FIELD_KEY[field]];
       return {
         kind: 'formula' as const,
         formula: formula || undefined,
         entries: formulaEntries,
         ariaLabel: `${FORMULA_FIELD_LABEL[field]} formula`,
         placeholder: FORMULA_FIELD_PLACEHOLDER[field],
-        align: field === 'rate' ? 'right' as const : 'center' as const,
         preview: (draft: string) => previewFormulaDraft(field, draft, {
           globals: model.globals,
           settings,
@@ -514,6 +529,7 @@ export function BudgetGrid({
         const tab = formula ? 'formulas' : 'schedule';
         return multiActionFieldCell({
           value, displayValue, align,
+          placement: formula ? 'leading' : 'trailing',
           readonly: !editable,
           allowOverlay: editable,
           role: formula ? 'calculated' : undefined,
@@ -578,6 +594,20 @@ export function BudgetGrid({
         getCellContent={getCellContent}
         cellLabels={cellLabels}
         onCommit={commit}
+        onClearCell={clearCell}
+        rowTooltip={(row, _index, key) => {
+          if (row.kind !== 'line' || !isFormulaFieldKey(key)) return null;
+          const computed = computedByLineId.get(row.id);
+          if (!computed) return null;
+          const formula = computed.line[FORMULA_FIELD_KEY[key]];
+          const qty = key === 'qty' ? budgetQtyState(computed.line, computed) : null;
+          const hint = formula
+            ? `=${formula}`
+            : qty?.mode === 'pinned'
+              ? `Pinned at ${qty.qty} · Schedule: ${qty.scheduleQty}${readOnly ? '' : ' · Delete to unpin'}`
+              : qty?.mode === 'linked' ? 'Following the schedule' : null;
+          return hint && <div className="max-w-xs break-words rounded bg-[var(--ui-tooltip-bg)] px-2 py-1 text-xs text-[var(--ui-tooltip-text)] shadow">{hint}</div>;
+        }}
         editableKeys={EDITABLE}
         readOnly={readOnly}
         rowThemeOverride={rowTheme}

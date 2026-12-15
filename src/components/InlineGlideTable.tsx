@@ -177,7 +177,7 @@ export interface InlineGlideTableProps {
   headerMenuItems?: (close: () => void) => React.ReactNode;
   /** Optional per-row hover tooltip (item 115). Content is host-supplied; the
    *  shared grid owns the hover/positioning. Return `null` to skip a row. */
-  rowTooltip?: (row: Record<string, string>, rowIndex: number) => React.ReactNode;
+  rowTooltip?: (row: Record<string, string>, rowIndex: number, colKey: string) => React.ReactNode;
   /** Fires with the hovered row index (null when leaving the rows) — lets the
    *  host drive a cross-surface highlight (Call Sheet scene strips). */
   onRowHover?: (rowIndex: number | null) => void;
@@ -204,6 +204,8 @@ export interface InlineGlideTableProps {
   /** Cell-scoped key shortcut (roadmap 340): return `true` to consume the key
    *  (arrows on a tree/disclosure cell), `false` to let Glide navigate. */
   onCellKeyDown?: (rowIndex: number, colKey: string, key: string) => boolean;
+  /** Host-specific reset for a single non-formula cell, never cut or paste. */
+  onClearCell?: (rowIndex: number, colKey: string) => boolean;
   /** Optional per-row band theme (budget category/account rows, roadmap 343):
    *  paints EVERY cell — data + the trailing info/actions lanes — and wins over
    *  the read-only disabled tint. Hover keeps the band (no punched holes). */
@@ -315,6 +317,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   rowMenuItems,
   onAddRow,
   onCellKeyDown,
+  onClearCell,
   rowTooltip,
   onRowHover,
   editors,
@@ -1004,7 +1007,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     return registerPresenceGridScope(presenceScope, scope);
   }, [presenceScope]);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; row: number; col: number; header?: boolean } | null>(null);
-  const [tooltip, setTooltip] = useState<{ row: number } | null>(null);
+  const [tooltip, setTooltip] = useState<{ row: number; col: number } | null>(null);
   const [tooltipAnchor, setTooltipAnchor] = useState<{ x: number; y: number } | null>(null);
   const rowTooltipRef = useRef(rowTooltip);
   rowTooltipRef.current = rowTooltip;
@@ -1054,19 +1057,12 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
 
     // Row-hover tooltip (item 115) + host row-hover mirror: these are NOT
     // decorative hover paint, so they keep working when hoverMode is 'none'.
-    if (rowChanged) {
-      if (rowTooltipRef.current) {
-        if (row == null) {
-          setTooltip(null);
-          setTooltipAnchor(null);
-        } else {
-          const b = args?.bounds;
-          setTooltip({ row });
-          setTooltipAnchor(pointerRef.current ?? anchorFor({ bx: b?.x ?? 0, by: b?.y ?? 0, bw: b?.width ?? 0 }));
-        }
-      }
-      onRowHoverRef.current?.(row);
+    if (rowTooltipRef.current) {
+      const b = args?.bounds;
+      setTooltip(nextCell);
+      setTooltipAnchor(nextCell ? pointerRef.current ?? anchorFor({ bx: b?.x ?? 0, by: b?.y ?? 0, bw: b?.width ?? 0 }) : null);
     }
+    if (rowChanged) onRowHoverRef.current?.(row);
     // Even without hover tint, entering/leaving a cell reveals/hides its ⓘ.
     const damage = new Map<string, { cell: Item }>();
     const addCell = (col: number, rowIndex: number) => {
@@ -1592,21 +1588,23 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
 
   // Only a deliberate single-cell clear removes an expression. Cut, paste
   // and range edits still skip calculated cells.
-  const clearFormula = useCallback((range: Rectangle) => {
+  const resetSingleCell = useCallback((range: Rectangle) => {
     if (readOnlyRef.current || range.width !== 1 || range.height !== 1) return false;
     const colKey = COLUMNS[range.x]?.key;
     if (!colKey) return false;
     const editor = getEditor?.(range.y, colKey);
-    if (editor?.kind !== 'formula' || !editor.formula) return false;
-    applyEdits([{ row: range.y, colKey, val: '', formula: '' }], true);
-    return true;
-  }, [COLUMNS, getEditor, applyEdits]);
+    if (editor?.kind === 'formula' && editor.formula) {
+      applyEdits([{ row: range.y, colKey, val: '', formula: '' }], true);
+      return true;
+    }
+    return onClearCell?.(range.y, colKey) ?? false;
+  }, [COLUMNS, getEditor, applyEdits, onClearCell]);
 
   const handleClear = useCallback(() => {
     if (readOnlyRef.current) { setContextMenu(null); return; }
     const range = getEffectiveRange();
     if (!range) return;
-    if (clearFormula(range)) { setContextMenu(null); return; }
+    if (resetSingleCell(range)) { setContextMenu(null); return; }
     const edits: PasteEdit[] = [];
     for (let r = range.y; r < range.y + range.height; r++) {
       for (let c = range.x; c < range.x + range.width; c++) {
@@ -1616,7 +1614,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     }
     applyEdits(edits, true);
     setContextMenu(null);
-  }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange, clearFormula]);
+  }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange, resetSingleCell]);
 
   const getPasteTarget = useCallback((): Item | null => {
     syncSelectionWithLayout();
@@ -1700,6 +1698,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     emitViewChange();
   }, [cacheSelection, emitViewChange]);
 
+  const tooltipContent = tooltip && !cellEditing && !contextMenu && rows[tooltip.row] && COLUMNS[tooltip.col]
+    ? rowTooltip?.(rows[tooltip.row], tooltip.row, COLUMNS[tooltip.col].key)
+    : null;
   return (
     <div
       ref={wrapperRef}
@@ -1710,10 +1711,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       data-presence-grid={presenceScope}
       onKeyDownCapture={(e) => {
         const selection = gridSelectionRef.current.current;
-        if ((e.key === 'Delete' || e.key === 'Backspace') && !e.repeat &&
+        if ((e.key === 'Delete' || e.key === 'Backspace') &&
             !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey &&
             !(e.target as HTMLElement).closest('input, textarea, [contenteditable]') &&
-            selection && !selection.rangeStack.length && clearFormula(selection.range)) {
+            selection && !selection.rangeStack.length && (e.repeat || resetSingleCell(selection.range))) {
           e.preventDefault();
           e.stopPropagation();
           return;
@@ -1896,9 +1897,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         ) : null}
       </ContextMenu>
 
-      {rowTooltip && tooltip && tooltipAnchor && (
+      {tooltipContent && tooltipAnchor && (
         <FloatingTooltip open anchor={tooltipAnchor}>
-          {rowTooltip(rows[tooltip.row], tooltip.row)}
+          {tooltipContent}
         </FloatingTooltip>
       )}
     </div>

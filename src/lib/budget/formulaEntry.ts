@@ -102,7 +102,7 @@ export function previewFormulaDraft(
   }
   const detail: string[] = [];
   if (field === 'rate') {
-    detail.push(`${formatFormulaNumber(result.value)} cents (minor units)`);
+    detail.push(`${formatFormulaNumber(result.value)} ${result.value === 1 ? 'cent' : 'cents'}`);
   }
   if (globalsDetail.length) detail.push(globalsDetail.join(' · '));
   const value = field === 'rate'

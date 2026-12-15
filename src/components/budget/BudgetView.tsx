@@ -479,6 +479,11 @@ export function BudgetView({
     setEditingMarkupId(markup.id);
   }, [dispatch, budget.markups]);
 
+  const unpinLine = React.useCallback((id: string) => {
+    setGridError(null);
+    dispatch({ type: 'UNPIN_BUDGET_LINE', payload: id });
+  }, [dispatch]);
+
   const commitEdits = React.useCallback((commits: BudgetGridCommit[]) => {
     // Roadmap 396/397: validate every money and quantity cell in the operation
     // before starting the batch. One bad cell rejects the whole commit (no
@@ -872,6 +877,7 @@ export function BudgetView({
               onFilterCounts={updateFilterCounts}
               onCommit={commitEdits}
               onOpenLine={openLineModal}
+              onUnpinLine={unpinLine}
               onOpenNode={(kind, id) => setEditingNode({ kind, id })}
               onAddAccount={addAccount}
               onQuickAddLine={quickAddLine}
@@ -970,7 +976,7 @@ export function BudgetView({
           onLink={(source) => dispatch({ type: 'LINK_BUDGET_LINE', payload: { lineId: editingLine.id, source } })}
           onUnlink={() => dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: editingLine.id, keepQty: linesById.get(editingLine.id)?.qty } })}
           onPin={(qty) => dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: editingLine.id, qty } })}
-          onUnpin={() => dispatch({ type: 'UNPIN_BUDGET_LINE', payload: editingLine.id })}
+          onUnpin={() => unpinLine(editingLine.id)}
         />
       )}
 

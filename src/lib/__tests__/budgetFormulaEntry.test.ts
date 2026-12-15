@@ -41,7 +41,7 @@ describe('formulaEntry — sheet formula entry (roadmap 419)', () => {
       currencySymbol: '£',
     });
     expect(preview?.result).toBe('£3.00');
-    expect(preview?.detail).toContain('300 cents (minor units)');
+    expect(preview?.detail).toContain('300 cents');
     expect(preview?.detail).toContain('SHOOT_DAYS = 3');
     expect(previewFormulaDraft('rate', 'SHOOT_DAYS * 50', {
       globals,

@@ -131,7 +131,7 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 | Column | Editable | Notes |
 | --- | --- | --- |
 | Account / Description | line: description; category/account: number + name | Category/account commit parses `"1200  Producers"` → number + name; a bare name keeps the number; band headings are structural (span Qty→Currency when contiguous; `headerSpan.ts` fallback) |
-| Qty | line | Effective `computeBudget` qty. One leading action (click or Alt+Enter): link or pin → Schedule; Σ on Qty/Rate/Mult → Formulas, even when linked. Manual numbers have no button. The body edits normally; locked lines allow inspection only. Linked edits write `qtyOverride` (`commitBudgetLineQty`); paste/fill/range clear skip formulas. `parseBudgetQtyInputResult` clamps negatives to zero with modal notice. Clipboard uses the raw value. |
+| Qty | line | Effective `computeBudget` qty. One action (click or Alt+Enter): right link or pin → Schedule; left Σ on Qty/Rate/Mult → Formulas, even when linked. Manual numbers have no button. The body edits normally; locked lines allow inspection only. Linked edits write `qtyOverride` (`commitBudgetLineQty`); paste/fill/range clear skip formulas. `parseBudgetQtyInputResult` clamps negatives to zero with modal notice. Clipboard uses the raw value. |
 | Unit | line | Painted enum picker over the library units; typed unknown values are ignored |
 | Rate | line | Strict `parseMoneyInput` money text (currency symbols/grouping conventions accepted); commits `rateCents` (2dp display); invalid/ambiguous rejects the whole operation. Read-only when `rateFormula` or `rateOverride != null` (effective value displayed; stored formulas open inline, override-only cells stay locked; paste/fill/clear skip via the shared `isGlideCellEditable` gate) |
 | Mult (was X) | line | Strict non-negative multiplier via `parseBudgetMultiplierInputResult` (accepts `0`, `1`, `1.5`, `.5`, surrounding whitespace; rejects blank, negatives, letters, commas, internal spaces, exponents, multiple dots, signs and trailing junk). Commits through `commitBudgetLineMultiplier` (refuses formula X, locked/read-only, unchanged); read-only when `multiplierFormula` (inline `=` opens its expression; effective value displayed; paste/fill/clear skip). Header/View label **Mult**; description "Multiplier applied to Qty × Rate" |
@@ -140,6 +140,7 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 | Groups | line | Painted entity multi-picker with library dots (`glideLabelDots.ts`, `groupDotColor`) beside names even when locked; typed unknown names create library groups in the same batch |
 | Total | calculated | The line's LOCAL total (line currency); category/account totals are base; `calculated` role + header `ƒ` cue |
 
+- **Single-cell Delete/Backspace/Clear (429):** `resetSingleCell` removes a formula first, restoring any pin. `BudgetGrid.clearCell` unpins a pinned Qty, leaves a live link intact, resets manual Qty/Rate to 0 and Mult to 1. Rate overrides stay protected. Blank edits and pastes still go through strict validation.
 - The grid is the shared **`InlineGlideTable`**, not a bespoke Glide fork:
   fill-width columns with a natural narrow fallback + user resize (item 362),
   responsive priority subset on top (407, §2 One sheet), fill height with

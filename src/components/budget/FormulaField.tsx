@@ -53,7 +53,6 @@ export function FormulaField({
   /** Live draft mirror for a host that needs to track the uncommitted value
    *  (the inline Glide editor forwards it as the overlay temp cell). */
   onDraftChange,
-  align,
 }: {
   value: string;
   onCommit: (value: string) => void;
@@ -64,7 +63,6 @@ export function FormulaField({
   inline?: FormulaFieldInline;
   preview?: (draft: string) => FormulaPreview | null;
   onDraftChange?: (draft: string) => void;
-  align?: 'left' | 'center' | 'right';
 }) {
   const doc = useCurrentDocument();
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -254,7 +252,6 @@ export function FormulaField({
     }
   };
 
-  const panelWidth = Math.max(240, anchorRef.current?.getBoundingClientRect().width ?? 240);
 
   return (
     <div ref={anchorRef} className="relative flex items-center min-w-0 w-full" data-formula-field>
@@ -264,7 +261,7 @@ export function FormulaField({
         className={inline
           ? 'w-full min-w-0 bg-transparent border-0 outline-none p-0 font-sans text-[12px] leading-[16px] text-[color:var(--gdg-text-dark,#18181b)] placeholder:text-[color:var(--gdg-text-light,#a1a1aa)]'
           : `${inputCls('md')} w-full pr-8 font-sans`}
-        style={align && align !== 'left' ? { textAlign: align } : undefined}
+        style={{ textAlign: 'left' }}
         value={draft}
         readOnly={readOnly}
         aria-label={ariaLabel}
@@ -327,7 +324,8 @@ export function FormulaField({
             position: 'fixed',
             top: pos?.top ?? 0,
             left: Math.max(8, pos?.left ?? 8),
-            width: panelWidth,
+            width: 'max-content',
+            maxWidth: 'min(320px, calc(100vw - 16px))',
             maxHeight: pos?.maxH ?? 220,
             zIndex: 10001,
             pointerEvents: 'auto',
@@ -340,19 +338,16 @@ export function FormulaField({
           onClick={(e) => e.stopPropagation()}
         >
           {previewData && (
-            <div className="px-2.5 py-1.5 border-b border-[color:var(--ui-border)] last:border-b-0" data-budget-formula-preview>
-              <div className="flex items-baseline gap-1.5 min-w-0">
-                <span className="shrink-0 text-[9px] uppercase tracking-wide text-[color:var(--ui-text-faint)]">=</span>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-2 py-1" data-budget-formula-preview>
                 <span
-                  className={`font-sans text-xs font-semibold truncate ${previewData.error ? 'text-red-600' : 'text-[color:var(--ui-text-strong)]'}`}
+                  className={`font-sans text-xs font-semibold break-words ${previewData.error ? 'text-red-600' : 'text-[color:var(--ui-text-strong)]'}`}
                   data-budget-formula-result
                   data-budget-formula-error={previewData.error ?? ''}
                 >
                   {previewData.result}
                 </span>
-              </div>
               {previewData.detail && (
-                <p className="mt-0.5 text-[10px] leading-snug text-[color:var(--ui-text-faint)]" data-budget-formula-detail>
+                <p className="break-words text-[11px] leading-snug text-[color:var(--ui-text-muted)]" data-budget-formula-detail>
                   {previewData.detail}
                 </p>
               )}

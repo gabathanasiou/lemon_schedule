@@ -1625,7 +1625,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     let input = await startFormula(page, 4);
     await input.fill('SHOOT_DAYS * 100');
     await expect(preview(page).locator('[data-budget-formula-result]')).toContainText('1.00');
-    await expect(preview(page).locator('[data-budget-formula-detail]')).toContainText('100 cents (minor units)');
+    await expect(preview(page).locator('[data-budget-formula-detail]')).toContainText('100 cents');
     await input.press('Escape');
     await expect(inlineInput(page)).toHaveCount(0);
     expect(await readLine(page, lineId)).toEqual(base);
@@ -1742,6 +1742,12 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBeNull();
     await expect(inlineInput(page)).toHaveCount(0);
     expect(await readLine(page, lineId)).toMatchObject({ qty: 5, qtyOverride: 5, storedQty: 1, source: { kind: 'shootDays' } });
+    await page.keyboard.press('Backspace');
+    await expect.poll(() => readLine(page, lineId)).toMatchObject({ qty: 1, qtyOverride: null, source: { kind: 'shootDays' } });
+    await page.keyboard.press('Delete');
+    expect(await readLine(page, lineId)).toMatchObject({ qty: 1, qtyOverride: null, source: { kind: 'shootDays' } });
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(() => readLine(page, lineId)).toMatchObject({ qty: 5, qtyOverride: 5 });
 
     // Formula-owned cells still paste/fill-protected (explicit calculated role).
     await page.evaluate((id) => {
@@ -1823,15 +1829,15 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     }, seeded.lineId);
 
     const qtyCell = page.locator(`#${glideCellId(2, 2)}`);
-    const qtyIconPoint = async () => {
+    const qtyIconPoint = async (tab: 'schedule' | 'formulas') => {
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
       const left = box!.x + widths.slice(0, 2).reduce((sum, width) => sum + width, 0);
-      return { x: left + 12, y: box!.y + 30 + 2 * 26 + 13 };
+      return { x: left + (tab === 'schedule' ? widths[2] - 12 : 12), y: box!.y + 30 + 2 * 26 + 13 };
     };
     const openLineFromQtyIcon = async (tab: 'schedule' | 'formulas' = 'schedule') => {
-      const point = await qtyIconPoint();
+      const point = await qtyIconPoint(tab);
       await page.mouse.click(point.x, point.y);
       await waitForGlideCellSelected(page, glideCellId(2, 2));
       await expect(page.getByRole('heading', { name: 'Line — Set operations day rate' })).toBeVisible({ timeout: 5000 });

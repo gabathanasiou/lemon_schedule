@@ -394,7 +394,7 @@ export const colorSwatchRenderer: CustomRenderer<ColorSwatchCell> = {
 
 
 // ---- app glyph: multi-action editable field cell ---------------------------
-// Leading actions share a fixed-width lane with the kit. A status icon IS
+// Actions share a fixed-width lane with the kit. A status icon IS
 // the action, never a second decoration beside a generic navigation arrow.
 export type MultiActionGlyphIcon = 'link' | 'pin' | 'formula';
 
@@ -404,6 +404,7 @@ export interface MultiActionGlyphButton extends Omit<KitGlyphButton, 'icon'> {
 
 export interface MultiActionFieldCellData {
   kind: 'lemon-multi-action-field';
+  placement: 'leading' | 'trailing';
   value: string;
   displayValue?: string;
   placeholder?: string;
@@ -415,6 +416,7 @@ export interface MultiActionFieldCellData {
 export type MultiActionFieldCell = CustomCell<MultiActionFieldCellData>;
 
 export interface MultiActionFieldCellOptions {
+  placement?: MultiActionFieldCellData['placement'];
   value: string;
   displayValue?: string;
   placeholder?: string;
@@ -452,6 +454,7 @@ export function multiActionFieldCell(opts: MultiActionFieldCellOptions): MultiAc
     ...(actionLabel ? { glideActionLabel: actionLabel } : {}),
     data: {
       kind: 'lemon-multi-action-field',
+      placement: opts.placement ?? 'leading',
       value: rest.value,
       ...(rest.displayValue !== undefined ? { displayValue: rest.displayValue } : {}),
       ...(rest.placeholder !== undefined ? { placeholder: rest.placeholder } : {}),
@@ -512,14 +515,12 @@ function multiPressAmount(row: number, label: string, frameTime: number, request
 }
 
 // Even with a narrow saved width, a click in the middle edits the value.
-function leadingLaneWidth(data: MultiActionFieldCellData, width: number) {
-  return Math.min(data.lane, Math.floor(width * 0.4 / Math.max(1, data.actions.length)));
-}
-
-function leadingActionIndex(data: MultiActionFieldCellData, width: number, x?: number) {
-  if (x === undefined || x < 0) return -1;
-  const index = Math.floor(x / leadingLaneWidth(data, width));
-  return index < data.actions.length ? index : -1;
+function actionLayout(data: MultiActionFieldCellData, width: number, x?: number) {
+  const lane = Math.min(data.lane, Math.floor(width * 0.4 / Math.max(1, data.actions.length)));
+  const reserved = lane * data.actions.length;
+  const start = data.placement === 'trailing' ? width - reserved : 0;
+  const index = x !== undefined && x >= start && x < start + reserved ? Math.floor((x - start) / lane) : -1;
+  return { lane, start, index, reserved };
 }
 
 export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
@@ -532,13 +533,12 @@ export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
     const data = cell.data;
     const dark = multiIsDark(theme as any);
     const { actions } = data;
-    const laneWidth = leadingLaneWidth(data, rect.width);
-    const textLeft = actions.length * laneWidth;
+    const { lane: laneWidth, start, index: hoverIndex, reserved } = actionLayout(data, rect.width, hoverX);
     const shownValue = data.displayValue ?? data.value;
     const shown = shownValue || data.placeholder || '';
     const textRect = {
-      ...rect, x: rect.x + textLeft,
-      width: Math.max(0, rect.width - textLeft - (cell.contentAlign === 'right' ? theme.cellHorizontalPadding : 2)),
+      ...rect, x: rect.x + (data.placement === 'leading' ? reserved : 0),
+      width: Math.max(0, rect.width - reserved - (cell.contentAlign === 'right' ? theme.cellHorizontalPadding : 2)),
     };
     if (textRect.width > 0 && (shownValue || data.placeholder)) {
       const isPlaceholder = !shownValue;
@@ -548,18 +548,23 @@ export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
         ...(isPlaceholder ? { textDark: theme.textLight } : {}),
       } as any;
       ctx.save();
+      ctx.font = theme.baseFontFull ?? `${theme.baseFontStyle} ${theme.fontFamily}`;
+      // Short quantities stay under the header as the source changes. Long
+      // values can use all the space on the side opposite the icon.
+      if (cell.contentAlign === 'center' && ctx.measureText(shown).width + 4 <= rect.width - 2 * reserved) {
+        textRect.x = rect.x + reserved;
+        textRect.width = rect.width - 2 * reserved;
+      }
       ctx.beginPath();
       ctx.rect(textRect.x, textRect.y, textRect.width, textRect.height);
       ctx.clip();
-      ctx.font = theme.baseFontFull ?? `${theme.baseFontStyle} ${theme.fontFamily}`;
       drawTextCell({ ctx, rect: textRect, theme: bodyTheme } as any, shown, cell.contentAlign as any);
       ctx.restore();
     }
 
-    const hoverIndex = leadingActionIndex(data, rect.width, hoverX);
     const hoverEnabled = (theme as any).glideHoverMode !== 'none';
     actions.forEach((action, index) => {
-      const bx = rect.x + index * laneWidth;
+      const bx = rect.x + start + index * laneWidth;
       const buttonRect = { x: bx, y: rect.y, width: laneWidth, height: rect.height };
       const hovered = hoverEnabled && hoverIndex === index;
       const keyboardFocus = hoverEnabled && !!args.highlighted && hoverIndex < 0 && index === 0;
@@ -590,7 +595,7 @@ export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
     if (hoverX !== undefined) args.overrideCursor?.(hoverIndex >= 0 ? 'pointer' : 'default');
   },
   onClick: ({ cell, posX, bounds, preventDefault, location }) => {
-    const action = cell.data.actions[leadingActionIndex(cell.data, bounds.width, posX)];
+    const action = cell.data.actions[actionLayout(cell.data, bounds.width, posX).index];
     if (!action) return undefined;
     MULTI_PRESS.set(multiPressKey(location?.[1] ?? 0, action.label), performance.now());
     action.onActivate?.();

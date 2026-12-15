@@ -136,7 +136,7 @@ export function LineSchedulePanel({
                 </div>
                 <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
                   {hasSource
-                    ? `The schedule does not change the charged Qty or total (${currentTotal}) while the Qty formula is active. Clear it on Formulas to follow the schedule.`
+                    ? `Clearing the Qty formula ${line.qtyOverride != null ? `restores the pin at ${line.qtyOverride}` : 'resumes following the schedule'}.`
                     : `The Qty formula drives the charged total (${currentTotal}). Clear it on Formulas to edit Qty manually.`}
                 </p>
               </>

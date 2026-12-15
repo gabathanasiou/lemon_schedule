@@ -97,7 +97,6 @@ export type GlideColumnEditor =
       preview?: (draft: string) => FormulaPreview | null;
       placeholder?: string;
       ariaLabel?: string;
-      align?: 'left' | 'center' | 'right';
     };
 
 export interface GlideEditorOptions {
@@ -364,7 +363,6 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           // expression (not "="). Opening an existing formula cell (Enter /
           // double-click) seeds the stored expression for inspection/editing.
           const seedFormula = formulaSeed ?? '';
-          const textAlign = cfg.align ?? align;
           return (
             <FormulaField
               value={seedFormula}
@@ -383,7 +381,6 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                 onCancel: () => onFinishedEditing(undefined, [0, 0] as any),
               }}
               preview={cfg.preview}
-              align={textAlign}
               onDraftChange={(draft) => {
                 // Keep Glide's overlay temp value in sync so a click-away
                 // commits once through onCellsEdited (unchanged -> cancel).

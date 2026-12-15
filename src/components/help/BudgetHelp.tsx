@@ -59,7 +59,8 @@ export function BudgetSheetSections() {
       <HelpCard title="Formulas">
         <HelpRow keys={<>Formula field</>} action="Type to filter; ↑/↓ choose, Enter or Tab inserts, Esc dismisses" />
         <HelpRow keys={<>Commit / revert</>} action="Enter or leaving the field commits; Esc reverts" />
-        <HelpRow keys={<>Sheet formulas</>} action="Type = on Qty, Rate or Mult, including after Enter. Enter/Tab/click-away commits; Esc cancels. Delete or Backspace on a selected formula restores the underlying value" />
+        <HelpRow keys={<>Sheet formulas</>} action="Type = on Qty, Rate or Mult, including after Enter. Enter/Tab/click-away commits; Esc cancels." />
+        <HelpRow keys={<>Delete / Backspace</>} action="One selected cell: remove its formula first. A pin fixes Qty until you delete the pin to follow the schedule again. Live counts stay linked. Manual Qty and Rate reset to 0, Mult to 1." />
         <HelpRow keys={<>Formula book</>} action="Book icon lists globals and functions with live values; insertion follows the caret" />
       </HelpCard>
 
