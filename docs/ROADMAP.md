@@ -1351,6 +1351,13 @@ behave) before changing financial totals?
 
 **Relations:** `extends` 432 (line references), `relates to` 433 (formula chips), 437 (reference highlighting), 419/427 (inline formula editor); not blocking.
 
+## 440. Budget — simplify line editing, shortcuts and formula reference (`[ ]`, P2)
+
+Put schedule and per-value formulas in General. Keep adjustments separate.
+Group help by task and explain references and functions in the Formula Book.
+
+**Relations:** follows 408, 432, 435–438.
+
 ## 439. Glide — column hiding, Columns manager and drag reorder on full-page grids only (`[ ]`, P2)
 
 **Request (owner):** Glide column hiding/manager (Columns page/presets) and direct header drag reorder are **full-page grid only** — never on nested mini grids, especially Day Manager grids, Reports grids and Daily Report grids. Preserve them on full-page Breakdown, Element Breakdown, Budget, Cost Report and the full-page managers (Element, Crew, Locations).
@@ -1360,6 +1367,16 @@ behave) before changing financial totals?
 **Verify:** unit for shared capability gating; e2e assert nested Day Manager/Reports/Daily Report grid headers expose no hide/manage/drag while full-page Breakdown, Element Breakdown, Budget, Cost Report and managers still hide/manage/drag columns; check no `glide-column-view` writes from nested grids; manual check pop-outs and narrow layouts.
 
 **Relations:** `refines` 402 (personal column views) and 434 (Columns page + direct header drag), `relates to` 407 (Budget all columns visible), 413 (Breakdown columns); not blocking.
+
+## 441. Glide — one-list Columns editor with ItemManagerDropdown presets and consistent protected built-ins (`[ ]`, P2)
+
+**Request (owner):** simplify the Columns editor to ONE list (no separate columns/presets tabs) with presets managed through the shared `ItemManagerDropdown` (create/rename/delete/select); named presets and `All columns` must be consistent across every full-page Glide menu (Breakdown, Element Breakdown, Budget, Cost Report, managers), and built-ins (All columns + host built-ins) must be protected from rename, overwrite or delete.
+
+**Approach:** in the kit `GlideColumnManagerDialog`/`GlideViewMenu` (and app wiring where hosts supply built-ins: `breakdownGlideConfig.ts`, `elementGlideConfig.tsx`, managers) collapse the Presets tab into one column list with a preset control built on `ItemManagerDropdown`; use one preset contract (`presetListFor`/`glideColumnPresetList`: `All columns` first, host built-ins, personal presets) so ordering, names, active state and labels match across View menus; enforce built-in protection in `save/rename/delete/applyGlideColumnPreset` plus `glidePresetNameError`/`resolvePersonalPresetName` (no rename/delete/duplicate collision with All columns or host built-ins; saving a personal name updates in place). Keep the full-page-only scope from 439.
+
+**Verify:** unit for single-list preset CRUD/order/active derivation and protected built-in guards; e2e open the Columns editor on full-page Breakdown/Budget/Cost/managers, manage a personal preset via ItemManagerDropdown, confirm named presets + All columns match in the View menu, and built-ins cannot be renamed/deleted/overwritten; manual check dark/pop-out and nested grids still expose no columns UI.
+
+**Relations:** `refines` 402 (personal presets), 413 (built-in views), 434 (Columns page); `relates to` 439 (full-page-only scope); not blocking.
 
 ## 361. Daily Production Report, Day Manager and computed overtime (`[ ]`, NEEDS CONVERSATION FIRST)
 
