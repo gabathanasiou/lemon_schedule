@@ -287,11 +287,13 @@ function getMiddleCenterBiasInner(ctx, font) {
 export function drawLastUpdateUnderlay(args, lastUpdate, frameTime, lastPrep, isLastCol, isLastRow) {
     const { ctx, rect, theme } = args;
     let progress = Number.MAX_SAFE_INTEGER;
-    const animTime = 500;
+    /* fork: eased change-flash fade */
+    const animTime = 640;
     if (lastUpdate !== undefined) {
         progress = frameTime - lastUpdate;
         if (progress < animTime) {
-            const fade = 1 - progress / animTime;
+            const t = Math.max(0, Math.min(1, progress / animTime));
+            const fade = 1 - t * t * (3 - 2 * t);
             ctx.globalAlpha = fade;
             ctx.fillStyle = theme.bgSearchResult;
             ctx.fillRect(rect.x + 1, rect.y + 1, rect.width - (isLastCol ? 2 : 1), rect.height - (isLastRow ? 2 : 1));

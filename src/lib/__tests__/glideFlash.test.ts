@@ -64,8 +64,8 @@ describe('glideFlash stamp map', () => {
   it('prunes only expired stamps and keeps live ones', () => {
     const map = new Map<string, number>();
     markGlideFlash(map, [{ rowKey: 'old', colKey: 'set' }], 1000);
-    markGlideFlash(map, [{ rowKey: 'new', colKey: 'set' }], 1600);
-    pruneGlideFlash(map, 1600);
+    markGlideFlash(map, [{ rowKey: 'new', colKey: 'set' }], 1000 + GLIDE_FLASH_TTL_MS - 10);
+    pruneGlideFlash(map, 1000 + GLIDE_FLASH_TTL_MS);
     expect(map.has(glideFlashKey('old', 'set'))).toBe(false);
     expect(map.has(glideFlashKey('new', 'set'))).toBe(true);
   });

@@ -339,6 +339,21 @@
           ]
         }
       ]
+    },
+    {
+      "id": 13,
+      "title": "Eased change-flash fade (smoothstep over 640 ms)",
+      "files": [
+        "dist/esm/internal/data-grid/render/data-grid-lib.js"
+      ],
+      "markers": [
+        {
+          "file": "dist/esm/internal/data-grid/render/data-grid-lib.js",
+          "contains": [
+            "/* fork: eased change-flash fade */"
+          ]
+        }
+      ]
     }
   ],
   "fileCount": 194,
@@ -511,7 +526,7 @@
     "dist/esm/internal/data-grid/data-grid.js": "422e222df135382e5a266bdf457b5b0a46bbcc67c226e2b779fc197f32ea73a8",
     "dist/esm/internal/data-grid/event-args.js": "95f30c89bc7dc7d6758014af8d6769d6e2db5b868b82f1ee27cd7a130aa22a1e",
     "dist/esm/internal/data-grid/image-window-loader-interface.js": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/esm/internal/data-grid/render/data-grid-lib.js": "a320bd940ec5d163387271c799a408720cecb03c588226c069e47b0c93fdb130",
+    "dist/esm/internal/data-grid/render/data-grid-lib.js": "df28886208abb3d8529f1f9a815aa69dc5ddfdca5e30b959d171794eb79c7542",
     "dist/esm/internal/data-grid/render/data-grid-render.blit.js": "70d1dc7ad332049abba97ba52c1d56e8f1cc461619addfe367923146228c0ba7",
     "dist/esm/internal/data-grid/render/data-grid-render.cells.js": "1acb9229161e53e3805269fa34fd9a1ae2d166ce20ca6746e9a1840db9b8ac4a",
     "dist/esm/internal/data-grid/render/data-grid-render.header.js": "b6185897494b0e0c27242b09b60dea22841fd6dbe8f680e5a6ba2d56118b0980",
