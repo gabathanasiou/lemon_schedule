@@ -1177,7 +1177,7 @@ export function FormulaField({
             rows={1}
             wrap="soft"
             className={`${inlineFieldClass} relative block resize-none overflow-hidden${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`}
-            style={{ ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: `${Math.max(1, draft.length)}ch`, flex: '0 0 auto' } : {}) }}
+            style={{ ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: `${Math.max(2, draft.length + 2)}ch`, flex: '0 0 auto' } : {}) }}
             data-formula-inline=""
           />
         ) : (
@@ -1189,7 +1189,7 @@ export function FormulaField({
               ? `${inlineFieldClass} relative${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`
               : `${inputCls('md')} w-full pr-8 font-sans relative${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`}
             style={inline
-              ? { ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: `${Math.max(1, draft.length)}ch`, flex: '0 0 auto' } : {}) }
+              ? { ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: `${Math.max(2, draft.length + 2)}ch`, flex: '0 0 auto' } : {}) }
               : { textAlign: 'left', ...highlightTextStyle, zIndex: 1 }}
             data-formula-inline={inline ? '' : undefined}
           />
