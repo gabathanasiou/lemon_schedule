@@ -28,10 +28,10 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Alt+Enter / Enter</>} action="Open the selected cell’s details: Alt+Enter on an editable line (Option+Enter), Enter or Space on a heading" />
         <HelpRow keys={<>Chevron</>} action="Fold / unfold a band (Enter / Space on the chevron too)" />
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>C</HelpKbd> / <HelpKbd>X</HelpKbd> / <HelpKbd>V</HelpKbd></>} action="Copy, cut, paste cells; paste fills the selection" />
-        <HelpRow keys={<>Copy table</>} action="View or right-click Copy: current visible rows and columns with headers; states scope" />
+        <HelpRow keys={<>Copy table</>} action="View or right-click Copy: visible rows and columns with headers, raw numbers; states scope" />
         <HelpRow keys={<>Copy all data</>} action="Same rows with every data column, including personally hidden and width-hidden ones" />
         <HelpRow keys={<><HelpKbd>⌫</HelpKbd> Delete / Backspace</>} action="A Description cell keeps its prior text; clear descriptions in the row dialog" />
-        <HelpRow keys={<>Spreadsheets</>} action="Pastes into Excel, Numbers or text; keeps multiline cells, leading-zero IDs and amounts" />
+        <HelpRow keys={<>Spreadsheets</>} action="Quoted TSV keeps multiline cells, quotes, leading-zero IDs and raw amounts for Excel or text" />
         <HelpRow keys={<><HelpKbd>⏎</HelpKbd> / <HelpKbd>⎋</HelpKbd></>} action="Commit / cancel an edit; type or double-click to edit" />
         <HelpRow keys={<>Fill handle</>} action="Drag to fill down or across" />
         <HelpRow keys={<>Fringes / Groups</>} action="Comma-separated; unknown names create library entries" />
@@ -44,11 +44,12 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Rail</>} action="Click to filter; right-click to edit; drag the edge to resize; collapses to icons" />
         <HelpRow keys={<>Collapsed rail</>} action="Auto-collapses when narrow; Hide/Show categories overrides auto until reload" />
         <HelpRow keys={<>Narrow sheet</>} action="Optional columns hide first; core columns and Total/Variance stay visible" />
-        <HelpRow keys={<>Show all columns</>} action="Notice above the sheet lists hidden columns; Show all columns or Fit to width" />
-        <HelpRow keys={<>Saved widths</>} action="Your widths win, disable compacting and are never rewritten" />
+        <HelpRow keys={<>Show all columns</>} action="Notice above the sheet lists hidden columns; Show all columns or Fit to width; saved per user and sheet" />
+        <HelpRow keys={<>Saved widths</>} action="Your widths always win and stay as set; only saved core widths skip compact sizing" />
         <HelpRow keys={<>Width-hidden columns</>} action="Use the notice’s Show all columns; View menu Show all can't force them" />
         <HelpRow keys={<>Column edges</>} action="Drag to resize; saved widths win; right-click header → Fit columns to width" />
         <HelpRow keys={<>View bar / View menu</>} action="Manage columns… show, hide, reorder, freeze; presets; Show all restores personal hides" />
+        <HelpRow keys={<>Preset names</>} action="Built-in names are reserved; a clashing personal preset becomes “Name (personal)”" />
         <HelpRow keys={<>Hidden columns</>} action="Hidden columns keep their data and stay searchable by the filter; search hidden fields in Manage columns… and Reveal to bring them back" />
         <HelpRow keys={<>Layout scope</>} action="Column views, order, freeze and presets are personal per grid, saved on this device only — never written to the project or shared" />
         <HelpRow keys={<>Mult (X)</>} action="Plain non-negative (0, 1, 1.5, .5); blank, negative, comma or malformed rejects edit" />
@@ -77,16 +78,17 @@ export function BudgetCostSections() {
       <HelpCard title="Cost Report">
         <HelpRow keys={<>Reports / More</>} action="Reports holds the Cost Report template (Print, Save as design); More holds Export CSV" />
         <HelpRow keys={<>As of / Period</>} action="As-of sets the cutoff; period narrows Actual only; EFC, variance and % used stay as-of" />
+        <HelpRow keys={<>Print / Save design</>} action="Print, PDF and preview use the selected as-of and period; saved designs keep that snapshot" />
         <HelpRow keys={<>Summary bar</>} action="EFC + variance badge (On budget / ↓ under / ↑ over) + Budget, Actual, % Used chips" />
         <HelpRow keys={<>Show breakdown</>} action="Budget incl. markups, Actual period/as-of, Committed, ETC, EFC, Variance, terms" />
         <HelpRow keys={<>Variance</>} action="Positive = under (↓), negative = over (↑), zero = On budget; large negatives keep sign" />
-        <HelpRow keys={<>Export CSV</>} action="Always the whole cost report as of the as-of date; menu title states scope and date" />
+        <HelpRow keys={<>Export CSV</>} action="Whole report; appends a scope line with as-of and period and names the file by as-of date" />
         <HelpRow keys={<>ETC / Reason</>} action="The only editable line cells; clear ETC to go back to automatic" />
         <HelpRow keys={<>Right-click line</>} action="Use automatic ETC clears an override" />
         <HelpRow keys={<>Grid keys</>} action="Same keys, filter, collapse and responsive columns as the Budget sheet" />
         <HelpRow keys={<>Responsive columns</>} action="Core Budget/Actual/EFC/Variance stay; Committed, ETC, % Used, Reason drop first" />
         <HelpRow keys={<>View bar</>} action="Personal columns/order/freeze and presets (Manage columns…, Show all, hidden count); saved locally per grid" />
-        <HelpRow keys={<>Copy table</>} action="View menu or right-click Copy: current view or all data columns; labels state column, row and scope" />
+        <HelpRow keys={<>Copy table</>} action="View menu or right-click Copy: current view or all data columns; labels state rows, collapse, focus and scope" />
       </HelpCard>
 
       <HelpCard title="Expenses">

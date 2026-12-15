@@ -118,7 +118,9 @@ Write for fast scanning: the user should understand a row in under two seconds.
   needs (`schedule` / `budget` / `reports`).
 - Keep glossary terms in step with the UI labels — e.g. `Classic / Glide view`,
   `Manager sidebar` and `Remembered view` cover the unified Crew/Locations
-  workspaces as well as Element Manager.
+  workspaces as well as Element Manager; `Clean Empty`, `Quoted TSV`,
+  `Personal preset` and `Scope line` name the Breakdown/Cost behaviours added
+  in R4.
 
 ## Verification checklist
 
