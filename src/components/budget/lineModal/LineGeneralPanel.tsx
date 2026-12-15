@@ -4,10 +4,11 @@ import type { BudgetLine } from '../../../types';
 import type { BudgetModel, ComputedBudgetLine } from '../../../lib/budget/calc';
 import type { BudgetQtyState } from '../../../lib/budget/lineQty';
 import { commitBudgetLineQty } from '../../../lib/budget/lineQty';
+import { commitBudgetLineMultiplier } from '../../../lib/budget/budgetNumber';
 import Button from '../../Button';
 import DropdownMenu from '../../DropdownMenu';
 import DropdownItem from '../../DropdownItem';
-import { BudgetInput, MoneyField, NumberField } from '../fields';
+import { BudgetInput, MoneyField, MultiplierField, NumberField } from '../fields';
 import { LineField, QtyStateSummary } from './lineModalShared';
 
 export function LineGeneralPanel({
@@ -75,9 +76,12 @@ export function LineGeneralPanel({
           />
         </LineField>
         <LineField label="Multiplier" labelWidthClass="w-20">
-          <NumberField
+          <MultiplierField
             value={effectiveMultiplier}
-            onCommit={v => onUpdate({ multiplier: v })}
+            onCommit={v => {
+              const patch = commitBudgetLineMultiplier(line, v, { readOnly: !editable, locked: !!model.version.locked });
+              if (patch) onUpdate(patch);
+            }}
             readOnly={!editable || multiplierFormulaNote}
             ariaLabel="Multiplier"
           />

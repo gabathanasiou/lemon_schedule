@@ -20,6 +20,7 @@ import {
   addFilterTag, computeBudgetReviewStatus, hasFilterTag, RATE_REVIEW_FILTER_TAG, toggleFilterTag,
 } from '../../lib/budget/priceReview';
 import { commitBudgetLineQty, isBudgetQtyParseError, parseBudgetQtyInputResult } from '../../lib/budget/lineQty';
+import { commitBudgetLineMultiplier, isBudgetMultiplierBatchError, validateBudgetMultiplierEdits } from '../../lib/budget/budgetNumber';
 import { BudgetGrid, type BudgetGridCommit } from './BudgetGrid';
 import { BudgetKpis } from './BudgetKpis';
 import { BudgetToolbar } from './BudgetToolbar';
@@ -488,6 +489,16 @@ export function BudgetView({
       setGridError(`Qty “${first.input}” rejected${where}: ${first.error}${more}`);
       return;
     }
+    const xCommits = lineCommits.filter(({ commit }) => commit.colKey === 'x');
+    const xValidation = validateBudgetMultiplierEdits(xCommits.map(({ commit }) => ({
+      lineId: commit.id,
+      input: commit.value,
+      description: linesById.get(commit.id)?.line?.description,
+    })));
+    if (isBudgetMultiplierBatchError(xValidation)) {
+      setGridError(xValidation.error);
+      return;
+    }
     const rateCentsByCommit = new Map<number, MoneyCents>();
     rateCommits.forEach(({ index }, i) => {
       const cents = rateResult.cents[i];
@@ -497,6 +508,11 @@ export function BudgetView({
     qtyCommits.forEach(({ index }, i) => {
       const result = qtyResults[i];
       if (result.ok) qtyByCommit.set(index, result.qty);
+    });
+    const xByCommit = new Map<number, number>();
+    xCommits.forEach(({ index }, i) => {
+      const result = xValidation.results[i];
+      if (result.ok) xByCommit.set(index, result.multiplier);
     });
     setGridError(null);
 
@@ -542,8 +558,14 @@ export function BudgetView({
             const cents = rateCentsByCommit.get(index);
             if (cents != null) patch.rateCents = cents;
           } else if (c.colKey === 'x') {
-            const n = Number(c.value.replace(/[^0-9.\-]/g, ''));
-            if (Number.isFinite(n)) patch.multiplier = n;
+            const parsedX = xByCommit.get(index);
+            if (parsedX != null) {
+              const xPatch = commitBudgetLineMultiplier(current, parsedX, {
+                readOnly,
+                locked: versionLocked,
+              });
+              if (xPatch) Object.assign(patch, xPatch);
+            }
           } else if (c.colKey === 'unit') {
             const unit = (budget.units || []).find(u => u.name.trim().toLowerCase() === c.value.trim().toLowerCase());
             if (unit) patch.unit = unit.id;
