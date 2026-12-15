@@ -169,7 +169,8 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   headings preserve the band and never take range tint; **action** glyphs
   (disclosure/info; trash remains on Expenses/Library) get press feedback only
   (no data rectangle/fill).
-  A row's own `themeOverride.bgCell` (category/account bands) wins over role
+  A row's own `themeOverride.bgCell` (category/account bands; deliberate tints
+  keep their hue under a low-alpha selection wash, kit v0.2.27) wins over role
   tints. Action glyphs (disclosure/info) stay painted through
   selection/collapse/keyboard navigation; a keyboard-focused action cell gets
   a muted visible outline (no data fill/fill handle). Selection/header uses the
