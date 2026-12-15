@@ -192,6 +192,38 @@ manifest verifies those markers and every file hash. Patch numbers are stable
     `/* fork: realm-safe pointer/mouse/touch detection`,
     `/* fork: realm-safe click/tap coordinates`.
 
+12. **Tinted-cell selection wash + role-surface marker** —
+    `dist/esm/internal/data-grid/render/data-grid-render.cells.js` +
+    `dist/dts/internal/data-grid/data-grid-types.d.ts`.
+    Stock Glide (and patches 1–11) filled every selected cell with opaque
+    `accentLight` (repeated per stacked accent), which completely replaced a
+    cell's own `themeOverride.bgCell` (kit themes use opaque `#dbeafe` /
+    `#3f3f46`) — a selected coloured cell became a flat grey/blue slab. When
+    the effective `theme.bgCell` differs from the outer grid theme's `bgCell`
+    **and** the cell is not marked `glideRoleBg: true`, selection blends
+    `accentLight` as a low-alpha wash (`withAlpha(accentLight,
+    GLIDE_SELECTION_WASH_ALPHA)` — `0.18` per `accentCount` layer) over the
+    cell's own background; stacked accents deepen naturally. `glideRoleBg` is
+    the explicit role/hover-surface marker stamped by kit `GlideSheet`
+    (`withGlideRoleSurface`) and by hosts such as Lemon's
+    `InlineGlideTable.withBg`/`applyGlideHoverTint` for AUTOMATIC surfaces —
+    editable/calculated/read-only-hover backgrounds keep the exact legacy
+    opaque `accentLight` selection tint, so normal selected cells do not lose
+    selection contrast. Deliberate tints (`withGlideCellTint`, cell/row/column
+    tints, budget bands, status fills, flash red) are never marked and wash
+    automatically. Default-bg cells keep the opaque `accentLight` look; a
+    host-supplied translucent `accentLight` is already a wash and is used
+    as-is (no double-wash). Only safe colour shapes (`#hex`, `rgb(a)`,
+    `hsl(a)`) are passed to `parseToRgba`/`withAlpha`; unparseable values
+    (`var(--x)`, named colours) fall back to the opaque `accentLight` (never a
+    black wash). Role-inert cells, focus rings, fill handles, headers and
+    markers are untouched. The kit exports the same rule as
+    `GLIDE_SELECTION_WASH_ALPHA` / `glideSelectionWash` and the helpers
+    `withGlideCellTint` / `withGlideRoleSurface`; a unit test guards the fork
+    constant + marker against drift. Markers:
+    `/* fork: tinted-cell selection wash`,
+    `/* fork: role/hover surface background marker`.
+
 ## Commands
 
 Run from the **ui-kit** root (dependencies: Node only; no sibling repos needed

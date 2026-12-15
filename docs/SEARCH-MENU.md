@@ -157,6 +157,8 @@ group labels: `role="presentation"`, no `ui-item` class, no pointer cursor, no
 hover fill, no keyboard stop, no `aria-selected`. Counts remain (a count of
 `0` means “no available records” — e.g. a role with only “Add new person…”).
 
+**Sticky category headers (kit v0.2.27):** every category row — accordion, plain `browseExpanded` header or query section — pins to the top of `[data-search-scroller]` while its records scroll beneath; an opaque `--ui-menu-sticky-bg` backing hides content and the next category pushes it off. Only the active topmost pinned header carries a soft shadow (`data-stuck`; never stacked). Sticky is visual only: row/keyboard order is unchanged, a pinned header lights only when the logical cursor reaches it, and `revealRowInScroller` treats pinned headers as the top edge so arrows/pre-scroll never leave the active row hidden underneath. Grouped `DropdownMenu`/`DropdownSubmenu` group headers follow the same rules.
+
 **Section items are indented one small step** right of their header — in every
 grouped list: collapsible accordion categories, `browseExpanded` plain headers
 and query result sections alike. Only the row content moves; the hover/selected

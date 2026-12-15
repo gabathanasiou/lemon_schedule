@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { DataEditorRef, GridCell, Item, Theme } from '@glideapps/glide-data-grid';
+import { withGlideRoleSurface } from '@gabriel/ui-kit/glide-controls';
 import {
   isGlideCellHovered,
   normalizeGlideHoverMode,
@@ -57,14 +58,9 @@ export function applyGlideHoverTint(cell: GridCell, hovered: boolean, bg: string
   if (!hovered || !bg) return cell;
   const cellTheme = (cell as { themeOverride?: Partial<Theme> }).themeOverride;
   if (cellTheme?.bgCell) return cell;
-  return {
-    ...cell,
-    themeOverride: {
-      ...(cellTheme ?? {}),
-      bgCell: bg,
-      bgCellMedium: bg,
-    },
-  } as GridCell;
+  // Automatic hover surface, not a deliberate tint: keep the legacy opaque
+  // selection tint (the fork washes only unmarked tints).
+  return withGlideRoleSurface(cell, bg) as GridCell;
 }
 
 export interface GlideHoverState {

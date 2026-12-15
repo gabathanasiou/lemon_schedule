@@ -118,7 +118,9 @@ multiple={{
 - Group rows become select-all in this mode only; category rows never perform
   the action in single mode.
 - `checked ≠ highlighted`, the panel never closes on a toggle, and the footer
-  stays sticky at the bottom (`SelectionFooter`).
+  stays sticky at the bottom (`SelectionFooter`). Category headers pin at the
+  top of the scrolling panel while their rows pass underneath (kit v0.2.27; the
+  active pinned header alone carries a soft shadow; keyboard reveal clears it).
 
 ## Async source (the address field)
 

@@ -317,12 +317,34 @@
           ]
         }
       ]
+    },
+    {
+      "id": 12,
+      "title": "Tinted-cell selection wash: deliberate cell backgrounds keep their hue when selected (role/hover surfaces keep opaque accentLight)",
+      "files": [
+        "dist/esm/internal/data-grid/render/data-grid-render.cells.js",
+        "dist/dts/internal/data-grid/data-grid-types.d.ts"
+      ],
+      "markers": [
+        {
+          "file": "dist/esm/internal/data-grid/render/data-grid-render.cells.js",
+          "contains": [
+            "/* fork: tinted-cell selection wash"
+          ]
+        },
+        {
+          "file": "dist/dts/internal/data-grid/data-grid-types.d.ts",
+          "contains": [
+            "/* fork: role/hover surface background marker"
+          ]
+        }
+      ]
     }
   ],
   "fileCount": 194,
   "files": {
     "LICENSE": "2b170413ac49c921a3aa773706367d11d149ddd6b9d536ce460f2860da0d7636",
-    "README.md": "f01f0ef92db57a8c8101d3ad430c01961a21fffe9ecb1d29702440f870c73253",
+    "README.md": "74def0b7b632cac34954030277b6f30218c2ad161b8906882ef8b3a7c744cad0",
     "UPSTREAM-README.md": "9c63cf5ae2242ddb8c3e91d982db0335dcbe46a3f827a08cfe8702273f65befb",
     "dist/dts/cells/boolean-cell.d.ts": "458fa164dfbe0df4709718e10d784e1a6a9f7472a64902f8c92ea34aba46738e",
     "dist/dts/cells/bubble-cell.d.ts": "e49b8fe26eb88fb5973f886ca78733aabae6571e4561e790d38f716db907751b",
@@ -387,7 +409,7 @@
     "dist/dts/internal/data-grid/cell-set.d.ts": "c5c923a6dc8b160ddd3a523d234e22486e0f56169972bef5e888669d67eefcc3",
     "dist/dts/internal/data-grid/color-parser.d.ts": "b271642c64190e1fc0caaa3c172e44cd8a03c22144cad7d693f891e466ef0ef3",
     "dist/dts/internal/data-grid/data-grid-sprites.d.ts": "c2fe128a85b4547249aa2abe438797adb3f8202dd468c39aa228a969591d7630",
-    "dist/dts/internal/data-grid/data-grid-types.d.ts": "2a53d7e889fa6a2e511d60f69640d5b820814881da99498c21e7e772c1fcce5b",
+    "dist/dts/internal/data-grid/data-grid-types.d.ts": "3433192ba4c1da1d3b8e27b687ead2b4aba5b451de60fda7414a85284eda4cd5",
     "dist/dts/internal/data-grid/data-grid.d.ts": "3b6124c4cb4bcda00149ded9a4b198b00257c13ea19f22011c01d9cb6904b540",
     "dist/dts/internal/data-grid/event-args.d.ts": "44ba307d48e5310864429ea6501580802f1abba7bbb4ca1b4ea6d5e9a5e52d48",
     "dist/dts/internal/data-grid/image-window-loader-interface.d.ts": "6ae370311f1dd50f17c8446c841a60875a1a71c8b1c4605fe28421dbf028b6ff",
@@ -491,7 +513,7 @@
     "dist/esm/internal/data-grid/image-window-loader-interface.js": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
     "dist/esm/internal/data-grid/render/data-grid-lib.js": "a320bd940ec5d163387271c799a408720cecb03c588226c069e47b0c93fdb130",
     "dist/esm/internal/data-grid/render/data-grid-render.blit.js": "70d1dc7ad332049abba97ba52c1d56e8f1cc461619addfe367923146228c0ba7",
-    "dist/esm/internal/data-grid/render/data-grid-render.cells.js": "6b63e59b58f6417408b213422c6caf8af9e4d82aafbb55c6d41babda92b61e91",
+    "dist/esm/internal/data-grid/render/data-grid-render.cells.js": "1acb9229161e53e3805269fa34fd9a1ae2d166ce20ca6746e9a1840db9b8ac4a",
     "dist/esm/internal/data-grid/render/data-grid-render.header.js": "b6185897494b0e0c27242b09b60dea22841fd6dbe8f680e5a6ba2d56118b0980",
     "dist/esm/internal/data-grid/render/data-grid-render.js": "933b989a7c8e5420a5876d2934321fffc53b1a741b3f7c5e1ed67bbac03faf84",
     "dist/esm/internal/data-grid/render/data-grid-render.lines.js": "a4308ef7eda3a49ec5a038ad4d61689fb4b2d914d3d7456e176f0d0ae9b5b59a",

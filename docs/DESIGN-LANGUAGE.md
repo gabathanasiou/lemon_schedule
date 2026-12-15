@@ -28,7 +28,7 @@ Glide canvas internals, reports-designer canvas (`docs/REPORTS-DESIGNER.md`).
   hidden columns stay in row data, a hidden cursor clears selection, row filters still search hidden
   fields. R2 Glide fixes: action-field Delete/Backspace clears value keeping the lane, long labels
   ellipsize with `…`, non-editable roles never open an overlay, disclosure ARIA names its action,
-  Breakdown/Crew/Locations honour `cell`/`row`/`none` hover and clear stale hover under menus/dialogs. **v0.2.25 (published):** `activeGlideColumnPresetId` / `glidePresetNameError` preset helpers, `Modal aria-modal="true"`, ViewMenu trigger-focus restore (hiding the cursor column never retargets selection to cell 0,0), ColumnManager dialog following the View-menu light/dark theme (light in light pop-outs), `KIT_GLYPH_ICONS` + lock/unlock painted glyphs, and vendor fork patch 11 realm-safe popout pointer/mouse/touch detection (fixes cross-realm `MouseEvent` `instanceof` `TypeError` on popout grid clicks).
+  Breakdown/Crew/Locations honour `cell`/`row`/`none` hover and clear stale hover under menus/dialogs. **v0.2.25 (published):** `activeGlideColumnPresetId` / `glidePresetNameError` preset helpers, `Modal aria-modal="true"`, ViewMenu trigger-focus restore (hiding the cursor column never retargets selection to cell 0,0), ColumnManager dialog following the View-menu light/dark theme (light in light pop-outs), `KIT_GLYPH_ICONS` + lock/unlock painted glyphs, and vendor fork patch 11 realm-safe popout pointer/mouse/touch detection (fixes cross-realm `MouseEvent` `instanceof` `TypeError` on popout grid clicks). **v0.2.27 (published):** sticky category/group headers with an active-only soft shadow in `SearchMenu` + grouped `DropdownMenu`/`DropdownSubmenu` menus, and colour-aware Glide selection — deliberate `withGlideCellTint`/`themeOverride.bgCell` tints keep their hue under a low-alpha `glideSelectionWash` while automatic role/hover surfaces (`withGlideRoleSurface` → `glideRoleBg`) and default cells keep the opaque `accentLight` tint (vendor fork patch 12).
 - **New primitive / feedback pattern**: register it in the primitive matrix or feedback taxonomy in
   the same change that adds it.
 - **Single source of truth**: edit this booklet when shared patterns change — never fork the strings
@@ -496,7 +496,10 @@ while the pointer is over the glyph itself (short source-name copy such as
 `Following cast 11. VIOLET`), never over the whole cell. Keep short quantities
 centered and leave 12px clear of the vertical scrollbar on fill-height grids.
 A caller's `themeOverride.bgCell`
-band wins over the disabled tint. **Selected/range column headers** use the quiet
+band wins over the disabled tint and keeps its hue under selection (low-alpha
+`glideSelectionWash`); automatic role/hover surfaces (`withGlideRoleSurface` /
+`glideRoleBg`) and default cells keep the opaque `accentLight` selection tint.
+**Selected/range column headers** use the quiet
 `bgHeaderHasFocus` + `textDark` contrast rule (never a bright accent slab/same-colour title).
 **Hover policy** is per grid (`none | cell | row`; `none` removes paint only — focus/clicks/
 tooltips/touch keep working); **default is `cell`** across all Glide grids, with `row`/`none`
