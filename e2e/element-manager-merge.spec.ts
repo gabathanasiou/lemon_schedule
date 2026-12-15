@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, nameCell, bridgeProject, seedLeadCast, seedElement, seedTitle, seedProjectScript, loadSeedProject, openGlideCellEditor, glideCellId, waitForPersistedProject, APP_URL } from './helpers';
+import { openSeededProject, nameCell, bridgeProject, seedLeadCast, seedElement, seedTitle, seedProjectScript, loadSeedProject, openGlideCellEditor, glideCellId, waitForPersistedProject, waitForGlideCellSelected, APP_URL } from './helpers';
 
 type Project = any;
 
@@ -866,6 +866,161 @@ test.describe('Element Manager Glide view (roadmap 330)', () => {
     // All-data copy carries the SAME columns and raw values as the classic table.
     expect(glideAll[0]).toEqual(classicAll[0]);
     expect(glideAll).toEqual(classicAll);
+  });
+
+  test('Glide paste rejects duplicate Board IDs, keeps Board-ID-only rows, and selects the lock-lane row (R4 #3/#10)', async ({ page }) => {
+    await openSeededProject(page);
+    await seedGlideVehicles(page);
+    await openElementManagerForGlide(page, /Vehicles/);
+    await switchToGlideView(page, 'vehicles');
+
+    const paste = async (text: string) => {
+      await page.evaluate((t) => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', t);
+        document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      }, text);
+    };
+    const vehicle = async (name: string) => {
+      const p: Project = await bridgeProject(page);
+      return (p.breakdownElements?.vehicles || []).find((e: any) => e.name === name) || null;
+    };
+
+    // Rows (By Name): BOAT (3), CAR (2), SHIP (1).
+    // Valid paste into CAR's Board ID cell proves the target cell.
+    let g = await glideGeo(page, 'vehicles');
+    await page.mouse.click(g.colX(1), g.rowY(1));
+    await waitForGlideCellSelected(page, glideCellId(2, 1));
+    await paste('4');
+    await expect.poll(async () => (await vehicle('CAR'))?.boardId, { timeout: 5000 }).toBe('4');
+
+    // Duplicate Board ID paste (SHIP owns 1): rejected whole, CAR keeps 4.
+    g = await glideGeo(page, 'vehicles');
+    await page.mouse.click(g.colX(1), g.rowY(1));
+    await waitForGlideCellSelected(page, glideCellId(2, 1));
+    await paste('1');
+    await expect.poll(async () => (await vehicle('CAR'))?.boardId, { timeout: 3000 }).toBe('4');
+    const afterDupe: Project = await bridgeProject(page);
+    expect((afterDupe.breakdownElements?.vehicles || []).filter((e: any) => e.boardId === '1')).toHaveLength(1);
+
+    // Board-ID-only new row: pasting two rows from SHIP's Board ID cell edits
+    // SHIP (5) and appends a new row carrying only boardId 6 (not dropped).
+    g = await glideGeo(page, 'vehicles');
+    await page.mouse.click(g.colX(1), g.rowY(2));
+    await waitForGlideCellSelected(page, glideCellId(2, 2));
+    await paste('5\n6');
+    await expect.poll(async () => (await vehicle('SHIP'))?.boardId, { timeout: 5000 }).toBe('5');
+    await expect.poll(async () => g.grid.getAttribute('data-glide-visible-rows')).toBe('4');
+    // Name the new Board-ID-only row: it commits with its Board ID 6.
+    const rowNames = () => page.locator('[id^="glide-cell-3-"]').evaluateAll(els =>
+      els.filter(e => /^glide-cell-3-\d+$/.test(e.id)).map(e => (e.textContent || '').trim()),
+    );
+    await expect.poll(async () => (await rowNames()).length, { timeout: 5000 }).toBe(4);
+    const newRow = (await rowNames()).findIndex(n => n === '');
+    expect(newRow).toBeGreaterThanOrEqual(0);
+    await editGlideCell(page, 'vehicles', newRow, 2, 'TUG');
+    await expect.poll(async () => {
+      const tug = await vehicle('TUG');
+      return tug ? { name: tug.name, boardId: tug.boardId } : null;
+    }, { timeout: 5000 }).toEqual({ name: 'TUG', boardId: '6' });
+    await expect.poll(async () => (await rowNames()).includes('TUG'), { timeout: 5000 }).toBe(true);
+
+    // Lock lane click selects its row/cell FIRST (Board ID cell of that row).
+    g = await glideGeo(page, 'vehicles');
+    const targetRow = (await rowNames()).indexOf('CAR');
+    expect(targetRow).toBeGreaterThanOrEqual(0);
+    // Move the selection elsewhere first.
+    await page.mouse.click(g.colX(2), g.rowY(0));
+    await waitForGlideCellSelected(page, glideCellId(3, 0));
+    await page.mouse.click(g.sr.x + g.markerW + g.widths[0] + g.widths[1] - 10, g.rowY(targetRow));
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.lockedElementIds?.vehicles || []).includes('CAR');
+    }).toBe(true);
+    await expect.poll(async () =>
+      page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => e.id)),
+    { timeout: 5000 }).toContain(`glide-cell-2-${targetRow}`);
+  });
+
+  test('Glide paste parses quoted multiline fields without splitting rows (R4 #12)', async ({ page }) => {
+    await openSeededProject(page);
+    await seedGlideVehicles(page);
+    await openElementManagerForGlide(page, /Vehicles/);
+    await switchToGlideView(page, 'vehicles');
+
+    const g = await glideGeo(page, 'vehicles');
+    await page.mouse.click(g.colX(2), g.rowY(1));
+    await waitForGlideCellSelected(page, glideCellId(3, 1));
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', '"line one\nline two"');
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.breakdownElements?.vehicles || []).find((e: any) => e.name === 'line one line two')?.boardId;
+    }, { timeout: 5000 }).toBe('2');
+    await expect.poll(async () => g.grid.getAttribute('data-glide-visible-rows')).toBe('3');
+  });
+
+  test('Glide multi-row Delete removes each row once (no duplicate trash) and undoes in one step (R4 #9)', async ({ page }) => {
+    await openSeededProject(page);
+    await seedGlideVehicles(page);
+    await openElementManagerForGlide(page, /Vehicles/);
+    await switchToGlideView(page, 'vehicles');
+
+    // Drag a range across BOAT and CAR (rows 0-1), then context-menu Delete.
+    const g = await glideGeo(page, 'vehicles');
+    await page.mouse.move(g.colX(2), g.rowY(0));
+    await page.mouse.down();
+    await page.mouse.move(g.colX(2), g.rowY(1), { steps: 6 });
+    await page.mouse.up();
+    await waitForGlideCellSelected(page, glideCellId(3, 0));
+    await page.mouse.click(g.colX(2), g.rowY(0), { button: 'right' });
+    await page.getByText(/Delete Rows?/).last().click();
+
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.breakdownElements?.vehicles || []).map((e: any) => e.name);
+    }, { timeout: 5000 }).toEqual(['SHIP']);
+    const p1: Project = await bridgeProject(page);
+    const trash = (p1.elementsTrash || []).filter((t: any) => t.category === 'vehicles');
+    expect(trash.map((t: any) => t.element?.name ?? t.element?.id).sort()).toEqual(['BOAT', 'CAR']);
+    const pastBeforeUndo = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+    expect(pastBeforeUndo).toBe(1);
+
+    // One undo restores both rows (and clears the trash entries).
+    await page.getByRole('button', { name: 'Undo (Cmd+Z)' }).click();
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.breakdownElements?.vehicles || []).map((e: any) => e.name).sort();
+    }, { timeout: 5000 }).toEqual(['BOAT', 'CAR', 'SHIP']);
+    const p2: Project = await bridgeProject(page);
+    expect((p2.elementsTrash || []).filter((t: any) => t.category === 'vehicles')).toHaveLength(0);
+  });
+
+  test('search jump selects rows by identity in Glide and Classic (R4 #18)', async ({ page }) => {
+    await openSeededProject(page);
+    await seedGlideVehicles(page);
+    await openElementManagerForGlide(page, /Vehicles/);
+    await switchToGlideView(page, 'vehicles');
+
+    // Glide jump selects SHIP by stable row key.
+    const search = page.locator('[data-search-input]');
+    await search.click();
+    await search.fill('SHIP');
+    await page.locator('[data-search-item="vehicles::SHIP"]').click();
+    await expect.poll(async () =>
+      page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => (e.textContent || '').trim())),
+    { timeout: 5000 }).toContain('SHIP');
+
+    // Classic jump selects the target row by identity (data-selected).
+    await page.getByRole('button', { name: 'Classic', exact: true }).click();
+    await expect(page.locator('table.manager-table')).toBeVisible();
+    await search.click();
+    await search.fill('CAR');
+    await page.locator('[data-search-item="vehicles::CAR"]').click();
+    await expect.poll(async () => page.locator('[data-manager-row="CAR"]').getAttribute('data-selected'), { timeout: 5000 }).toBe('true');
   });
 
   test('read-only locked project: both views disable edits/locks/trash/Add while View and search still work', async ({ page }) => {

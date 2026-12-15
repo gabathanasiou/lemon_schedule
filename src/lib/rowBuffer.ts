@@ -50,9 +50,15 @@ export interface RowBufferResult<T extends BufferedRow> {
   updateRow: (key: string, field: string, value: string) => void;
   /** Remove a row and commit the removal (the diff decides absorb vs trash). */
   deleteRow: (key: string) => void;
+  /** Remove several rows in ONE buffer update + ONE commit (one undo entry,
+   *  one diff — never stale per-row snapshots). */
+  deleteRows: (keys: readonly string[]) => void;
   addNew: () => void;
   /** Mutate rows and commit the result as one unit (e.g. Auto-ID). */
   applyRows: (updater: (rows: T[]) => T[]) => void;
+  /** Append new local rows (tracked as uncommitted new rows so they survive
+   *  external reloads while blank/unpersistable) and commit the result once. */
+  appendNewRows: (rows: readonly T[]) => void;
   /** Local view sort — never dispatched (row order is not persisted). */
   sortRows: (compare: (a: T, b: T) => number) => void;
   /** The focused field finished (blur / Enter / Tab): commit it. */
@@ -221,6 +227,16 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
     commitNow();
   }, [commitNow, hasPending, setRowsNow]);
 
+  const deleteRows = useCallback((keys: readonly string[]) => {
+    if (lockedRef.current || hasPending() || keys.length === 0) return;
+    const drop = new Set(keys);
+    for (const key of drop) newKeysRef.current.delete(key);
+    editedKeyRef.current = drop.size === 1 ? keys[0] : undefined;
+    const next = rowsRef.current.filter(r => !drop.has(r.key));
+    setRowsNow(next);
+    commitNow();
+  }, [commitNow, hasPending, setRowsNow]);
+
   const addNew = useCallback(() => {
     if (lockedRef.current || hasPending()) return;
     const row = makeBlankRowRef.current();
@@ -232,6 +248,14 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
     if (lockedRef.current || hasPending()) return;
     editedKeyRef.current = undefined;
     setRowsNow(updater(rowsRef.current));
+    commitNow();
+  }, [commitNow, hasPending, setRowsNow]);
+
+  const appendNewRows = useCallback((added: readonly T[]) => {
+    if (lockedRef.current || hasPending() || added.length === 0) return;
+    for (const row of added) newKeysRef.current.add(row.key);
+    editedKeyRef.current = undefined;
+    setRowsNow([...rowsRef.current, ...added]);
     commitNow();
   }, [commitNow, hasPending, setRowsNow]);
 
@@ -390,8 +414,10 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
     getRows: () => rowsRef.current,
     updateRow,
     deleteRow,
+    deleteRows,
     addNew,
     applyRows,
+    appendNewRows,
     sortRows,
     commitEdit,
     settleCommit,
