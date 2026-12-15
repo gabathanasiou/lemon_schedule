@@ -154,6 +154,7 @@ export function FormulaField({
   onFormulaPreviewChange,
   relativeOperator,
   canToggleRelativeMode,
+  relativeBaseLabel,
 }: {
   value: string;
   onCommit: (value: string) => void;
@@ -170,6 +171,7 @@ export function FormulaField({
   relativeOperator?: '+' | '-' | '*' | '/' | null;
   /** Show a clickable mode badge that toggles Math ↔ Formula draft shape. */
   canToggleRelativeMode?: boolean;
+  relativeBaseLabel?: string;
 }) {
   const doc = useCurrentDocument();
   const inputRef = React.useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -555,8 +557,8 @@ export function FormulaField({
         ? preview(canonicalDraft)
         : null
     : null;
-  const relativeEquation = inline && !!relativeOperator && previewData
-    ? previewData.equation ?? null
+  const relativeEquation = inline && !!relativeOperator
+    ? previewData?.equation ?? (relativeBaseLabel ? { left: relativeBaseLabel, right: '', result: '' } : null)
     : null;
   const popoverOpen = !menuOpen && !bookOpen && previewData !== null;
 

@@ -135,6 +135,7 @@ export type GlideColumnEditor =
       scheduleLink?: ScheduleLinkEditorConfig;
     /** Base value for relative-operator edits (+10, /2) in this numeric cell. */
     relativeBase?: number;
+    relativeBaseLabel?: string;
     /** Multi-cell selections only activate relative mode via the = key. */
     relativeDirectTrigger?: boolean;
       /** RM437: live canonical preview while the inline editor is open (null
@@ -540,6 +541,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               preview={cfg.preview ? (relativeMode ? (draft: string) => cfg.preview!(markRelativeDraft(draft)) : cfg.preview) : undefined}
               relativeOperator={relativeOperator}
               canToggleRelativeMode={cfg.relativeBase !== undefined}
+              relativeBaseLabel={cfg.relativeBaseLabel}
               onFormulaPreviewChange={cfg.onFormulaPreviewChange}
               onDraftChange={(draft) => {
                 setRelativeDraft(draft);

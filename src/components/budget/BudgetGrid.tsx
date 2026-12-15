@@ -628,6 +628,11 @@ export function BudgetGrid({
             : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
               : (computed?.multiplier ?? line.multiplier))
           : undefined,
+        relativeBaseLabel: !formula
+          ? (field === 'rate'
+            ? formatMoney(computed?.rateCents ?? line.rateCents, { ...settings, decimals: 2, currencySymbol: computed?.currencySymbol || row.curSymbol || settings.currencySymbol })
+            : String(field === 'qty' ? (computed?.qty ?? line.qty) : (computed?.multiplier ?? line.multiplier)))
+          : undefined,
         preview: (draft: string) => {
           const relative = parseRelativeDraft(draft);
           if (relative) {
@@ -652,10 +657,10 @@ export function BudgetGrid({
                 return Number.isFinite(value) ? { value } : { error: '#REF!' };
               },
             });
-            if (rhs.error) return { result: '—', error: rhs.error, equation: { left: baseShown, right: '', result: baseShown } };
+            if (rhs.error) return { result: rhs.error, error: rhs.error, equation: { left: baseShown, right: '', result: baseShown } };
             const rawNext = applyRelativeOperator(base, relative.operator, rhs.value);
             const next = rawNext !== null && field === 'rate' ? Math.max(0, rawNext) : rawNext;
-            if (next === null || next < 0) return { result: '—', error: 'Invalid result', equation: { left: baseShown, right: '', result: baseShown } };
+            if (next === null || next < 0) return { result: 'Invalid result', error: 'Invalid result', equation: { left: baseShown, right: '', result: baseShown } };
             const shownValue = field === 'rate'
               ? formatMoney(Math.round(next * 100), { ...moneySettings, decimals: 2 })
               : String(field === 'qty' ? Math.round(next) : next);
