@@ -1615,7 +1615,14 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     setContextMenu(null);
   }, [pasteTextAtSelection]);
 
-  useGlidePasteInterception(pasteTextAtSelection);
+  // Several inline grids can retain selections on one page. Only the last
+  // grid interacted with owns clipboard shortcuts, including on touch where
+  // the canvas may not retain DOM focus.
+  const ownsClipboard = useRef(false);
+  const pasteInActiveGrid = useCallback((text: string) => {
+    if (ownsClipboard.current && currentDocument === document) pasteTextAtSelection(text);
+  }, [currentDocument, pasteTextAtSelection]);
+  useGlidePasteInterception(pasteInActiveGrid);
 
   // Physical keyboard (Cmd/Ctrl+C/X/V) — the grid canvas doesn't always hold
   // real focus (iPad), so drive the same handlers the context menu uses.
@@ -1626,15 +1633,17 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
 
   useEffect(() => {
     const doc = currentDocument;
-    const isEditableTarget = (t: EventTarget | null) => {
-      if (!(t instanceof HTMLElement)) return false;
-      return t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable;
+    const trackOwner = (e: Event) => {
+      if (e.target === doc.body && e.type === 'focusin') return;
+      ownsClipboard.current = !!wrapperRef.current?.contains(e.target as Node);
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!ownsClipboard.current) return;
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key !== 'c' && key !== 'x' && key !== 'v') return;
-      if (isEditableTarget(e.target)) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable) return;
       e.preventDefault();
       e.stopPropagation();
       const h = clipboardShortcutsRef.current;
@@ -1642,8 +1651,14 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       else if (key === 'x') h.cut();
       else void h.paste();
     };
+    doc.addEventListener('pointerdown', trackOwner, true);
+    doc.addEventListener('focusin', trackOwner, true);
     doc.addEventListener('keydown', onKeyDown, true);
-    return () => doc.removeEventListener('keydown', onKeyDown, true);
+    return () => {
+      doc.removeEventListener('pointerdown', trackOwner, true);
+      doc.removeEventListener('focusin', trackOwner, true);
+      doc.removeEventListener('keydown', onKeyDown, true);
+    };
   }, [currentDocument]);
 
   const onCellContextMenu = useCallback((cell: Item, e: any) => {

@@ -55,6 +55,10 @@ ONE model drives paint, keyboard, writes and fill across every wrapper:
 
 ## `InlineGlideTable` (`src/components/InlineGlideTable.tsx`)
 
+- **Sibling grids (RM-361):** selections persist across cards. Only the last
+  pointer/focus target owns keyboard copy/cut/paste and intercepted native
+  paste. Never broadcast edits to every grid with a cached selection.
+
 - The shared compact grid for page cards (Day Manager Call Times + Crew) and embedded tables: `columnSizing` `fit` (default — scale caller widths to card), `natural` (designed widths + horizontal scroll) or `fill` (Budget/Cost — page width when designed columns fit; narrow falls back to natural + scroll). Pass `columnWidths` + `onColumnWidthsChange` to persist dragged boundaries (`useGlideColumnWidths`); first drag freezes the WHOLE rendered map. Content-height with no scrollbars (unless `heightMode="fill"`); cells paint by semantic role (editable white input / calculated quiet / read-only neutral, caller bands win); hover defaults to `cell`; each edit/paste/fill/clear commits ONCE via `onCommit`. Exposes `data-column-widths` (rendered px).
 - Same repaint gotcha — a full-grid `updateCells` effect on `rows`/`COLUMNS` (without it the canvas looks stale until interaction). Reuse it for manager pages instead of forking a grid.
 - Optional `rowTooltip`/`onRowHover` drive the Call Sheet editor's first-scene hover tooltip + ribbon strip highlight (`SceneHighlightContext`, `reports/sceneHighlight.tsx`); the tooltip follows the cursor and dismisses on `pointerleave` (floating chromes).

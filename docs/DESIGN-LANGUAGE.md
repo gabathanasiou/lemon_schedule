@@ -472,6 +472,10 @@ Add to the rail; keep `npm run icons:audit` open when swapping any of these. NEV
 |---|---|---|
 | Manager table rows | grid `border-b` / `border-r border-zinc-200` (lines must stay readable under the hover tint), zebra `bg-white` / `bg-zinc-50/30`, **row hover `hover:bg-zinc-100`** (gray — no blue), `transition-colors` | `ClassicManagerTable.tsx`, `ElementManager.tsx:602` |
 
+**Multiple inline grids:** Daily Report preview and entry use the same
+`InlineGlideTable` and theme as Day Manager Call Times. A previous grid may
+retain its selection, but clipboard shortcuts belong only to the active grid.
+
 **Grid cell colour = semantic role (shared `InlineGlideTable` rule, roadmap 400).** Roles come
 from `resolveGlideCellRole` (`lib/glideRoles.ts` / kit): **editable** = white input surface at rest
 (near-white hover only — reads as a field, not a chip; thin accent focus outline, same weight while
