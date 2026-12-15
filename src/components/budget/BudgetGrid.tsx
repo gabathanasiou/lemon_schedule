@@ -653,7 +653,7 @@ export function BudgetGrid({
             return {
               result: action,
               detail: `Final value: ${shownValue}`,
-              equation: relative.rhs ? { left: baseShown, right: shownRhs, result: shownValue } : undefined,
+              equation: { left: baseShown, right: shownRhs, result: shownValue },
             };
           }
           return previewFormulaDraft(field, draft, {

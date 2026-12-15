@@ -605,11 +605,16 @@ export function FormulaField({
   const inlineCellW = inlineCell?.width ?? INLINE_MIN_WIDTH;
   const inlineCellH = inlineCell?.height ?? 24;
   const inlineMinW = Math.min(inlineMaxW, Math.max(INLINE_MIN_WIDTH, inlineCellW));
-  const inlineTextPx = inline ? measureInlineTextWidth(draft) : 0;
-  const inlineContentW = inlineTextPx + INLINE_RESERVED + 2;
+  const equationMeasureText = relativeEquation
+    ? `${relativeEquation.left} ${draft} = ${relativeEquation.result}`
+    : draft;
+  const inlineTextPx = inline ? measureInlineTextWidth(equationMeasureText) : 0;
+  const inlineContentW = inlineTextPx + (relativeOperator ? 24 : INLINE_RESERVED) + 2;
   const inlineWrap = Boolean(inline) && inlineContentW > inlineMaxW;
   const inlineWidth = inline
-    ? (inlineWrap ? inlineMaxW : Math.max(inlineMinW, Math.min(inlineMaxW, Math.ceil(inlineContentW))))
+    ? (inlineWrap ? inlineMaxW : relativeOperator
+      ? Math.max(72, Math.min(inlineMaxW, Math.ceil(inlineContentW)))
+      : Math.max(inlineMinW, Math.min(inlineMaxW, Math.ceil(inlineContentW))))
     : undefined;
   const inlineHeight = Math.max(inlineCellH, inlineBoxHeight || (INLINE_LINE_HEIGHT + INLINE_PAD_TOP + INLINE_PAD_BOTTOM));
   const inlineLeft = inlineCell
@@ -1177,7 +1182,7 @@ export function FormulaField({
             rows={1}
             wrap="soft"
             className={`${inlineFieldClass} relative block resize-none overflow-hidden${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`}
-            style={{ ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: `${Math.max(2, draft.length + 2)}ch`, flex: '0 0 auto' } : {}) }}
+            style={{ ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: `${Math.max(2, draft.length + 3)}ch`, flex: '0 0 auto', paddingRight: 2, marginRight: 2 } : {}) }}
             data-formula-inline=""
           />
         ) : (
@@ -1189,7 +1194,7 @@ export function FormulaField({
               ? `${inlineFieldClass} relative${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`
               : `${inputCls('md')} w-full pr-8 font-sans relative${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`}
             style={inline
-              ? { ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: `${Math.max(2, draft.length + 2)}ch`, flex: '0 0 auto' } : {}) }
+              ? { ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: `${Math.max(2, draft.length + 3)}ch`, flex: '0 0 auto', paddingRight: 2, marginRight: 2 } : {}) }
               : { textAlign: 'left', ...highlightTextStyle, zIndex: 1 }}
             data-formula-inline={inline ? '' : undefined}
           />
