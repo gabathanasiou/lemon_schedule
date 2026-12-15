@@ -20,7 +20,7 @@ What's new in Lemon Schedule — one section per day, newest first: **Features**
 - **Reports** — expandable Element Breakdown with search, sorting, unscheduled scenes and shoot-day counts.
 - **Tables** — personal Views and protected named layouts on full-page grids; compact columns for mini tables; raw Copy table parity.
 
-- **Budget** — relative Math adjustments (`+10`, `×2`, `/@line.Rate`) with explicit Formula/Math modes, `==` absolute math with references, inline arithmetic cells like `500/2+500`, and multi-cell range application — documented in `docs/CELL-MATH.md`.
+- **Budget** — cell math: Formula mode (`=`) stores formulas, but pure literal math like `=23+32+3209` simply stores the number; typing `+ − × ÷` opens Math adjustment (`+10`, `×2`, `/@line.Rate`) with ghost original value and result-only preview; `==` opens green Absolute Math (`old value → expression`, “Replace with …”) that replaces the value and supports references; inline arithmetic like `500/2+500` resolves in place and Enter stays on the cell; all support multi-cell selections, references, validation, smart flash, one-undo range edits, and are documented in `docs/CELL-MATH.md`.
 
 **Bug fixes**
 - **Sharing** — accurate collaborator highlights and ordered, validated Daily Report edits.

@@ -27,3 +27,18 @@ Reusable behaviour for numeric budget cells (Qty, Rate, Mult) and future numeric
 - `src/lib/glideEditor.tsx` — trigger keys, edit-on-type, mode state machine, commit markers.
 - `src/components/budget/BudgetGrid.tsx` / `BudgetView.tsx` — budget adapters: reference evaluation, validation/formatting, commits.
 - Future duration/time cells: supply matching value reader, formatter, validator and reuse the same mode contract.
+
+## Modes at a glance
+
+| Trigger | Mode | Stores | Preview | Accent |
+|---|---|---|---|---|
+| `=` | Formula | Formula field | Formula result/details | Blue |
+| `+ - * /` direct or inside cell editor | Math adjustment | Numeric value | Result only | Amber |
+| `=` then `=` (empty draft) / `==` | Absolute Math | Numeric value | `Replace with …` result only (hidden while empty) | Green |
+| `500/2+500` typed in cell | Inline arithmetic | Numeric value | none | — |
+
+- Formula mode: `-@line.Rate` stays a formula. Pure literal math such as `=10` or `=23+32+3209` collapses to a plain number without storing a formula.
+- Math mode: ghost original value + editable operator/expression inside the box; operator badge removed in Math mode; deleting the leading operator returns to Formula mode; empty operand shows no error.
+- Absolute Math: ghost `old value →` prefix, editable expression, no Book, suggestions only for `@` references, Backspace at position 0 returns to Formula mode, multi-cell replacement supported, Rate clamps at 0.
+- Inline arithmetic commits stay on the same cell after Enter and flash the edited cell; `==`/Math/range commits flash the edited cell too while consequential values ripple (green reduction, red increase).
+- All numeric commits validate atomically; multi-cell selections batch into one undo entry; undo/redo ripples affected values; edited single cells stay calm except explicit math/inline-arithmetic commits.

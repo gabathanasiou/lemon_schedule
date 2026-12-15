@@ -397,3 +397,6 @@ text rate); no extra version-lock coupling.
 ## 10. Relations
 `depends on` **315**, **146**+**99** (OT), **157**, **66**, **97**;
 `relates to` **333**, **311/248**, **322**, **202**, **172**, **123**, **308**, **230**.
+
+
+- **Cell math (2026-12-15):** see [`CELL-MATH.md`](CELL-MATH.md) — Formula (`=`), Math adjustment (`+ − × ÷`), Absolute Math (`==`), inline arithmetic cells, pure-literal formulas collapsing to numbers, multi-cell and undo/flash rules.

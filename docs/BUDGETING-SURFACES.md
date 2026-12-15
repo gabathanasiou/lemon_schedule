@@ -224,3 +224,6 @@ Collections: `budgetCategories`, `budgetAccounts`, `budgetLines`, `budgetLinesOf
 
 
 - **Relative edits (2026-12-15):** pressing `=` on a plain numeric Qty/Rate/Mult cell and typing a leading operator (`+10`, `-3`, `*2`, `/2`) applies it to the cell’s own value; multi-cell selections apply per cell. Leading `+`/`-` followed by a formula token (`-@Rate`, `-SHOOT_DAYS`) switches back to normal formula mode (Book returns); `*`/`/` stay relative. The operator replaces the `=` badge and hides Book in relative mode. All affected cells commit in one undo entry.
+
+
+- **Cell math:** see [`CELL-MATH.md`](CELL-MATH.md) for Formula, Math adjustment, Absolute Math (`==`), inline arithmetic, mode UI, validation, flash and undo contracts.
