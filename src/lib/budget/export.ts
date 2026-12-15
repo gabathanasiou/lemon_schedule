@@ -184,8 +184,11 @@ const COST_CSV_HEADER = [
 const centsText = (cents: number) => (cents / 100).toFixed(2);
 
 /** Flat cost report CSV — one row per category/account/line/Unallocated, then
- *  the grand totals. Money in display units (cents/100) for Excel. */
-export function exportCostReportCsv(model: CostReportModel): string {
+ *  the grand totals. Money in display units (cents/100) for Excel. A trailing
+ *  `# Scope: …` metadata line records the as-of date and applied period so a
+ *  downloaded period-scoped file is self-describing (kept after the data rows
+ *  so header/first-row consumers are unaffected). */
+export function exportCostReportCsv(model: CostReportModel, periodText?: string): string {
   const rows: string[] = [COST_CSV_HEADER.join(',')];
   const line = (kind: string, category: string, account: string, description: string, row: {
     budgetCents: number; actualCents: number; actualAsOfCents: number;
@@ -218,13 +221,20 @@ export function exportCostReportCsv(model: CostReportModel): string {
     varianceCents: model.totals.varianceCents,
     percentUsed: model.totals.percentUsed,
   });
+  const periodScope = model.periodApplied
+    ? `${periodText || 'Selected period'}${model.from || model.to ? ` (${model.from || '…'} → ${model.to || '…'})` : ''}`
+    : (periodText || 'All time');
+  rows.push(csvCell(`# Scope: As of ${model.asOf} · Period: ${periodScope} · EFC/variance/% used stay as of ${model.asOf}`));
   return rows.join('\n');
 }
 
-/** Filename-safe base for the cost report export. */
-export function costReportFilename(project: Project, ext = 'csv'): string {
+/** Filename-safe base for the cost report export. The date stamp is the
+ *  report's SELECTED as-of date (not the download date) when supplied; falls
+ *  back to today only for callers without a report scope. */
+export function costReportFilename(project: Project, ext = 'csv', asOf?: string): string {
   const base = (project.title || 'Cost-Report').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-');
-  return `${base}-cost-report-${modelDateStamp()}.${ext}`;
+  const stamp = asOf && /^\d{4}-\d{2}-\d{2}$/.test(asOf) ? asOf : modelDateStamp();
+  return `${base}-cost-report-as-of-${stamp}.${ext}`;
 }
 
 function modelDateStamp(): string {

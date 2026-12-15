@@ -76,7 +76,7 @@ describe('budget summary model (roadmap 407)', () => {
     const exportText = summary.exportNotes.join('\n');
     expect(exportText).toContain('CSV export: active version');
     expect(exportText).toContain('whole budget');
-    expect(exportText).toContain('2026-12-15');
+    expect(exportText).toContain('file named with project + version (no date stamp)');
     expect(exportText).toContain('JSON export: whole budget with chart, library and all versions');
     // Filter off omits the filtered scope line.
     const plain = buildBudgetSummaryModel({ model, today: '2026-12-15' });
@@ -145,7 +145,8 @@ describe('cost summary model (roadmap 407)', () => {
     expect(summary.scopeNotes.join('\n')).toContain('As of 2026-12-31');
     expect(summary.exportNotes.join('\n')).toContain('CSV export: whole cost report');
     expect(summary.exportNotes.join('\n')).toContain('as of 2026-12-31');
-    expect(summary.exportNotes.join('\n')).toContain('2026-12-15');
+    expect(summary.exportNotes.join('\n')).toContain('filename dated 2026-12-31 (as-of date)');
+    expect(summary.exportNotes.join('\n')).toContain('scope metadata row appended');
   });
 
   it('zero variance reads "On budget" in the summary, legend and grid rows', () => {
@@ -165,7 +166,8 @@ describe('cost summary model (roadmap 407)', () => {
     expect(summary.breakdown.find(row => row.key === 'variance')?.tone).toBe('muted');
     const rows = buildCostRows(report, null, report.settings);
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every(row => row.variance === 'On budget' && row.varianceTone === '')).toBe(true);
+    // Raw copy value stays spreadsheet numeric; the display field carries prose.
+    expect(rows.every(row => row.variance === '0.00' && row.varianceDisplay === 'On budget' && row.varianceTone === '')).toBe(true);
     expect(varianceLabel(0, report.settings)).toBe('On budget');
   });
 
@@ -196,7 +198,8 @@ describe('cost summary model (roadmap 407)', () => {
     expect(overSummary.variance.label).toBe(`↑ ${formatMoney(-over.report.totals.varianceCents, over.report.settings)} over`);
     const overRows = buildCostRows(over.report, null, over.report.settings);
     const overLine = overRows.find(row => row.kind === 'line')!;
-    expect(overLine.variance).toBe(`↑ ${formatMoney(50000, over.report.settings)} over`);
+    expect(overLine.variance).toBe('-500.00');
+    expect(overLine.varianceDisplay).toBe(`↑ ${formatMoney(50000, over.report.settings)} over`);
     expect(overLine.varianceTone).toBe('bad');
 
     // Large negative overrun stays grouped (no truncation/float drift) and honours

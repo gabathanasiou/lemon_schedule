@@ -94,15 +94,30 @@ export function CostReportGrid({
   const [moneyError, setMoneyError] = React.useState<string | null>(null);
 
   /** Whole-table copy scope (403 + 407): the grid receives the current view
-   *  rows (text row filter + collapsed bands applied). `filtered`/`totalRowCount`
-   *  disclose the text filter scope against the unfiltered row list; collapsed
-   *  bands are part of the current view, so Copy table copies what is shown.
+   *  rows (text row filter + collapsed bands + category focus applied).
+   *  `filtered`/`totalRowCount`, `hiddenByCollapse` and the category-focus
+   *  label disclose every narrowing so hidden rows are never omitted silently.
    *  `copyAllColumns` carries the FULL canonical layout (before responsive
-   *  hiding) so Copy all data columns includes width-hidden optional columns.
-   *  Spread as a plain object so this branch type-checks before the 403/
-   *  FIX-A InlineGlideTable props land; the props reach the component at runtime. */
+   *  hiding) so Copy all data columns includes width-hidden optional columns. */
+  const focusLabel = React.useMemo(() => {
+    if (!focusCategoryId) return undefined;
+    const category = report.categories.find(c => c.categoryId === focusCategoryId);
+    return category ? [category.number, category.name].filter(Boolean).join(' ') : undefined;
+  }, [report, focusCategoryId]);
+  /** Whole-sheet row count before the category focus (disclosure only). */
+  const focusTotalRowCount = React.useMemo(
+    () => (focusCategoryId ? buildCostRows(report, null, settings).length : allRows.length),
+    [focusCategoryId, report, settings, allRows.length],
+  );
+  const hiddenByCollapse = Math.max(0, filteredRows.length - rows.length);
+  const copyFilter = React.useMemo(() => ({
+    filtered: Boolean(filter.trim()),
+    totalRowCount: allRows.length,
+    ...(hiddenByCollapse > 0 ? { hiddenByCollapse } : {}),
+    ...(focusLabel ? { focusLabel, focusTotalRowCount } : {}),
+  }), [filter, allRows.length, hiddenByCollapse, focusLabel, focusTotalRowCount]);
   const copyProps = {
-    copyFilter: { filtered: Boolean(filter.trim()), totalRowCount: allRows.length },
+    copyFilter,
     copyAllColumns: responsive.allColumns,
   };
 
@@ -209,18 +224,27 @@ export function CostReportGrid({
       case 'actual':
       case 'committed':
       case 'efc':
-      case 'percent':
-        return textCell(row[col.key] || '', { readonly: true, allowOverlay: false, align: 'right', role: 'calculated' });
+      case 'percent': {
+        const display = col.key === 'budget' ? row.budgetDisplay
+          : col.key === 'actual' ? row.actualDisplay
+            : col.key === 'committed' ? row.committedDisplay
+              : col.key === 'efc' ? row.efcDisplay
+                : row.percentDisplay;
+        return textCell(row[col.key] || '', {
+          readonly: true, allowOverlay: false, displayData: display, align: 'right', role: 'calculated',
+        });
+      }
       case 'etc':
-        if (!isLine) return textCell(row.etcDisplay, { readonly: true, allowOverlay: false, align: 'right', role: 'calculated' });
+        if (!isLine) return textCell(row.etc, { readonly: true, allowOverlay: false, displayData: row.etcDisplay, align: 'right', role: 'calculated' });
         return readOnly
-          ? textCell(row.etcDisplay, { readonly: true, allowOverlay: false, align: 'right' })
+          ? textCell(row.etc, { readonly: true, allowOverlay: false, displayData: row.etcDisplay, align: 'right' })
           : textCell(row.etc, { allowOverlay: true, displayData: row.etcDisplay, align: 'right' });
       case 'variance': {
         const color = row.varianceTone === 'good' ? '#047857' : row.varianceTone === 'bad' ? '#b91c1c' : undefined;
         return textCell(row.variance, {
           readonly: true,
           allowOverlay: false,
+          displayData: row.varianceDisplay,
           align: 'right',
           role: 'calculated',
           themeOverride: color ? { textDark: color, textMedium: color, textLight: color } : undefined,

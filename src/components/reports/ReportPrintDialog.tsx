@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Printer, Download, ChevronDown, Check, Loader2, Eye } from 'lucide-react';
 import { ReportBlock, ReportCollection, ReportDesign, RibbonDesign, BudgetGroupKind } from '../../types';
-import { ReportCtx, ReportScope, ReportScopeFilter, buildReportCtx, reportItemKey, reportItemLabel, resolveCollectionItems, RibbonPrintOptions, ReportPrintOptions } from '../../lib/reportData';
+import { ReportCtx, ReportScope, ReportScopeFilter, buildReportCtx, costReportScopeFromDesign, CostReportScope, reportItemKey, reportItemLabel, resolveCollectionItems, RibbonPrintOptions, ReportPrintOptions } from '../../lib/reportData';
 import type { BudgetFilter } from '../../lib/budget/calc';
 import { DD_TOKEN_TRIGGER_CLASS } from '../../lib/dropdown';
 import DropdownMenu from '../DropdownMenu';
@@ -84,17 +84,28 @@ interface ReportPrintDialogProps {
 /** The dialog preview is the ONLY surface needing a budget-filtered report
  *  context. Build it from the dialog's own budget draft via the canonical
  *  buildReportCtx; other previews keep their supplied context untouched. */
-function usePreviewReportCtx(baseCtx: ReportCtx | null, budgetFilter: BudgetFilter | undefined): ReportCtx | null {
+function usePreviewReportCtx(
+  baseCtx: ReportCtx | null,
+  budgetFilter: BudgetFilter | undefined,
+  costScope?: CostReportScope,
+): ReportCtx | null {
   const { sections, computedRows } = useDaybreakSections();
   const categories = budgetFilter?.categories;
   const accounts = budgetFilter?.accounts;
   const groups = budgetFilter?.groups;
   const narrowed = categories !== undefined || accounts !== undefined || groups !== undefined;
+  const asOf = costScope?.asOf;
+  const from = costScope?.from;
+  const to = costScope?.to;
+  const scope = useMemo(
+    () => (asOf || from || to ? { ...(asOf ? { asOf } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) } : undefined),
+    [asOf, from, to],
+  );
   return useMemo(() => {
     if (!baseCtx) return null;
     if (!narrowed) return baseCtx;
-    return buildReportCtx(baseCtx.project, baseCtx.version, baseCtx.calendarVersion, { sections, computedRows }, { categories, accounts, groups, ...(budgetFilter?.categoryGroups ? { categoryGroups: budgetFilter.categoryGroups } : {}) });
-  }, [baseCtx, narrowed, categories, accounts, groups, budgetFilter?.categoryGroups, sections, computedRows]);
+    return buildReportCtx(baseCtx.project, baseCtx.version, baseCtx.calendarVersion, { sections, computedRows }, { categories, accounts, groups, ...(budgetFilter?.categoryGroups ? { categoryGroups: budgetFilter.categoryGroups } : {}) }, scope);
+  }, [baseCtx, narrowed, categories, accounts, groups, budgetFilter?.categoryGroups, sections, computedRows, scope]);
 }
 
 /** Full-screen preview modal (kit Modal traps focus and handles Esc) driven by
@@ -106,10 +117,11 @@ const ReportPrintPreviewOverlay: React.FC<{
   scopeFilter: ReportScopeFilter;
   printOptions: ReportPrintOptions;
   budgetFilter?: BudgetFilter;
+  costScope?: CostReportScope;
   weatherTick: number;
   onClose: () => void;
-}> = ({ design, ctx, fieldMap, scopeFilter, printOptions, budgetFilter, weatherTick, onClose }) => {
-  const previewCtx = usePreviewReportCtx(ctx, budgetFilter);
+}> = ({ design, ctx, fieldMap, scopeFilter, printOptions, budgetFilter, costScope, weatherTick, onClose }) => {
+  const previewCtx = usePreviewReportCtx(ctx, budgetFilter, costScope);
   if (!previewCtx) return null;
   return (
     <Modal
@@ -135,7 +147,8 @@ const ReportPrintPreviewOverlay: React.FC<{
 };
 
 const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDaySectionIndex, initialDraft, initialNotice, onPrint, onExportPdf, pdfExportBusy = false, onClose }) => {
-  const ctx = useReportCtx();
+  const costScope = useMemo(() => costReportScopeFromDesign(design), [design]);
+  const ctx = useReportCtx(costScope);
   const [currentCellBorders] = useCellBorders();
 
   const project = ctx?.project;
@@ -414,6 +427,7 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
         scopeFilter={scopeFilter}
         printOptions={draftPrintOptions}
         budgetFilter={budget}
+        costScope={costScope ?? undefined}
         weatherTick={weatherTick}
         onClose={() => setPreviewing(false)}
       />

@@ -99,10 +99,27 @@ export function budgetHealthDesign(): ReportDesign {
   };
 }
 
-/** 4. Cost Report — Budget vs Actual (landscape, roadmap 334 phase 2): the
- *  live cost table plus a KPI line. Actual is as-of the print date until the
- *  block/design sets `costAsOf`; EFC/variance always stay as-of. */
-export function costReportDesign(): ReportDesign {
+export interface CostReportDesignOptions {
+  /** Selected Cost Report as-of date (ISO). Unset = print date. */
+  asOf?: string;
+  /** Selected period range; either bound applies a period to Actual. */
+  from?: string;
+  to?: string;
+  /** Human period label (This month / This quarter / custom range). */
+  periodLabel?: string;
+}
+
+/** 4. Cost Report — Budget vs Actual (landscape, roadmap 334 phase 2 + 407):
+ *  the live cost table plus a KPI line. The Cost Report toolbar passes the
+ *  selected as-of/period so the print/PDF matches the on-screen scope; the
+ *  block carries `costAsOf`/`costPeriod`, which the print context and table
+ *  both read. Without options it prints as of the print date, all time. */
+export function costReportDesign(options: CostReportDesignOptions = {}): ReportDesign {
+  const periodApplied = Boolean(options.from || options.to);
+  const rangeText = periodApplied ? `${options.from || '…'} → ${options.to || '…'}` : '';
+  const periodText = periodApplied
+    ? (options.periodLabel ? `${options.periodLabel} (${rangeText})` : rangeText)
+    : (options.periodLabel || 'All time');
   return {
     id: cid(),
     name: 'Cost Report — Budget vs Actual',
@@ -110,10 +127,12 @@ export function costReportDesign(): ReportDesign {
     page: 'landscape',
     blocks: [
       textBlock('{{title}} — Cost Report', { fontSize: 16, bold: true, align: 'center' }),
-      textBlock('As of {{crAsOf}} · Budget {{crBudgetTotal}} · Actual {{crActualTotal}} · Committed {{crCommittedTotal}}', { fontSize: 9, align: 'center', paddingV: 2 }),
+      textBlock(`As of {{crAsOf}} · Period: ${periodText} · Budget {{crBudgetTotal}} · Actual {{crActualTotal}} · Committed {{crCommittedTotal}}`, { fontSize: 9, align: 'center', paddingV: 2 }),
       textBlock('EFC {{crEfcTotal}} · Variance {{crVarianceTotal}} · {{crPercentUsedTotal}} used · Printed {{printDate}}', { fontSize: 9, align: 'center', paddingV: 2 }),
       budgetTable({
         budgetMode: 'costReport',
+        ...(options.asOf ? { costAsOf: options.asOf } : {}),
+        ...(periodApplied ? { costPeriod: { from: options.from || '', to: options.to || '' } } : {}),
         showZero: false,
         showPercent: true,
         showNotes: false,

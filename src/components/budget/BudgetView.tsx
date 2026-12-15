@@ -7,7 +7,7 @@ import { isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, make
 import { formatPercent, isMoneyInputBatchError, parseMoneyInputs } from '../../lib/budget/format';
 import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, isBudgetJsonParseError, parseBudgetJsonResult } from '../../lib/budget/export';
 import { computeCostReport } from '../../lib/budget/costReport';
-import { periodRange, type PeriodKey } from '../../lib/budget/period';
+import { PERIOD_LABELS, periodLabel, periodRange, type PeriodKey } from '../../lib/budget/period';
 import { varianceLabel } from '../../lib/budget/gridRows';
 import { BUDGET_SHEET_WIDTH, COST_SHEET_WIDTH } from '../../lib/budget/columnLayout';
 import { useGlideFill } from '../../lib/glideFill';
@@ -143,7 +143,19 @@ export function BudgetView({
     [mode, project, costPeriod.asOf, costRange.from, costRange.to, model],
   );
   const costSettings = costReport?.settings || settings;
-  const costPrintDesigns = React.useMemo(() => [costReportDesign()], []);
+  const costPeriodApplied = Boolean(costRange.from || costRange.to);
+  const costPeriodText = costPeriodApplied
+    ? periodLabel(costPeriod.period, costPeriod.customFrom, costPeriod.customTo)
+    : PERIOD_LABELS.all;
+  // Print/PDF matches the on-screen as-of/period: the transient design carries
+  // costAsOf/costPeriod on its budget table block (print context derives the
+  // same scope) and names the period in its header.
+  const costPrintDesigns = React.useMemo(() => [costReportDesign({
+    asOf: costPeriod.asOf,
+    from: costRange.from,
+    to: costRange.to,
+    periodLabel: costPeriodText,
+  })], [costPeriod.asOf, costRange.from, costRange.to, costPeriodText]);
   const addCategoryOptions = React.useMemo(
     () => budget.categories.map(c => ({ id: c.id, label: `${c.number} ${c.name}`.trim() || c.name })),
     [budget.categories],

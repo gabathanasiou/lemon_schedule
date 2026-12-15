@@ -219,6 +219,45 @@ describe('tableCopy — filter scope and labels', () => {
       .toBe('1 row · 1 col');
   });
 
+  it('discloses collapsed bands and category focus in labels, trailing and summary', () => {
+    expect(formatCopyTableLabel('view', {
+      rowCount: 5, viewColumnCount: 4, allColumnCount: 5, hiddenColumnCount: 1,
+      totalRowCount: 7, hiddenByCollapse: 2,
+    })).toBe('Copy table (current view) — 5 rows copied, 2 hidden in collapsed bands, 4 columns');
+    expect(formatCopyTableLabel('all', {
+      rowCount: 3, viewColumnCount: 4, allColumnCount: 5, hiddenColumnCount: 1,
+      filtered: true, totalRowCount: 12, hiddenByCollapse: 1,
+      focusLabel: '1000 ATL', focusTotalRowCount: 45,
+    })).toBe('Copy all data columns — 3 rows copied (4 of 12 rows match filter, 1 hidden in collapsed bands) · category focus: 1000 ATL (12 of 45 rows), 5 columns (1 hidden in view)');
+    expect(formatCopyTableLabel('view', {
+      rowCount: 3, viewColumnCount: 4, allColumnCount: 5, hiddenColumnCount: 1,
+      focusLabel: '1000 ATL', focusTotalRowCount: 45,
+    })).toBe('Copy table (current view) — 3 rows · category focus: 1000 ATL (3 of 45 rows), 4 columns');
+
+    const summary = summarizeTableCopy(input({
+      rows: rows.slice(0, 1), filtered: true, totalRowCount: 12,
+      hiddenByCollapse: 2, focusLabel: '1000 ATL', focusTotalRowCount: 45,
+    }));
+    expect(summary).toMatchObject({
+      hiddenByCollapse: 2, focusLabel: '1000 ATL', focusTotalRowCount: 45,
+    });
+    expect(copyTableTrailing('view', summary)).toBe('3 of 12 filtered · 2 collapsed · focus 1000 ATL · 4 cols');
+    expect(copyTableTrailing('all', { ...summary, hiddenByCollapse: undefined, focusLabel: undefined }))
+      .toBe('1 of 12 filtered · 5 cols · 1 hidden');
+  });
+
+  it('carries collapse/focus disclosure metadata on the copy model without changing rows', () => {
+    const model = buildTableCopyModel(input({
+      rows: rows.slice(0, 1), filtered: true, totalRowCount: 2,
+      hiddenByCollapse: 3, focusLabel: '1000 ATL', focusTotalRowCount: 12,
+    }), 'view');
+    expect(model.rowCount).toBe(1);
+    expect(model.hiddenByCollapse).toBe(3);
+    expect(model.focusLabel).toBe('1000 ATL');
+    expect(model.focusTotalRowCount).toBe(12);
+    expect(model.rows).toEqual([['0012', 'ALICE', '1234.50', 'first']]);
+  });
+
   it('table TSV joins headers and rows without a trailing blank line', () => {
     expect(tableCopyToTSV(['A', 'B'], [['1', '2'], ['3', '4']])).toBe('A\tB\n1\t2\n3\t4');
   });

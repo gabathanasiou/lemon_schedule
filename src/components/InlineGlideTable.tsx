@@ -254,10 +254,17 @@ export interface InlineGlideTableProps {
   /** Clears saved column widths (`useGlideColumnWidths.resetColumnWidths`);
    *  enables Reset widths + preset width snapshots. */
   onResetColumnWidths?: () => void;
-  /** Filter disclosure for whole-table copy labels (group 403). The grid
-   *  receives rows the host already filtered; pass `filtered` + the unfiltered
-   *  total so the Copy table menu states the filter scope honestly. */
-  copyFilter?: { filtered?: boolean; totalRowCount?: number };
+  /** Filter/collapse/focus disclosure for whole-table copy labels (group 403).
+   *  The grid receives rows the host already filtered/collapsed/focused; pass
+   *  the unfiltered total, hidden-collapse count and category-focus label so
+   *  the Copy table menu states its scope honestly. */
+  copyFilter?: {
+    filtered?: boolean;
+    totalRowCount?: number;
+    hiddenByCollapse?: number;
+    focusLabel?: string;
+    focusTotalRowCount?: number;
+  };
 }
 
 const DEFAULT_ROW_HEIGHT = 28;
@@ -1107,7 +1114,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     },
     filtered: copyFilter?.filtered,
     totalRowCount: copyFilter?.totalRowCount,
-  }), [rows, copyViewColumns, copyAllColumns, copyColumnByKey, copyFilter?.filtered, copyFilter?.totalRowCount]);
+    hiddenByCollapse: copyFilter?.hiddenByCollapse,
+    focusLabel: copyFilter?.focusLabel,
+    focusTotalRowCount: copyFilter?.focusTotalRowCount,
+  }), [rows, copyViewColumns, copyAllColumns, copyColumnByKey, copyFilter?.filtered, copyFilter?.totalRowCount, copyFilter?.hiddenByCollapse, copyFilter?.focusLabel, copyFilter?.focusTotalRowCount]);
   const copySummary = useMemo(() => summarizeTableCopy(copyInput), [copyInput]);
 
   /** Select one cell (used by in-cell action lanes + keyboard activation):

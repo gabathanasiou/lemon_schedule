@@ -123,10 +123,17 @@ export function CostReportToolbar({
             label: 'Export CSV',
             icon: <Download className="w-3.5 h-3.5" />,
             disabled: !report,
-            onClick: () => { if (report) downloadFile(exportCostReportCsv(report), costReportFilename(project), 'text/csv'); },
+            onClick: () => {
+              if (!report) return;
+              downloadFile(
+                exportCostReportCsv(report, report.periodApplied ? periodText : undefined),
+                costReportFilename(project, 'csv', report.asOf || state.asOf),
+                'text/csv',
+              );
+            },
           }]}
           width="w-44"
-          title={`Export the whole cost report as of ${state.asOf} (CSV; date-stamped)`}
+          title={`Export the whole cost report as of ${state.asOf} (CSV; filename and scope row carry the as-of date and period)`}
         />
       </div>
     </>

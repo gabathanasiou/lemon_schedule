@@ -241,14 +241,17 @@ describe('cost report sheet rows (roadmap 349)', () => {
     expect(category.notInBudget).toBe('');
 
     const lineRow = rows.find(r => r.kind === 'line' && r.lineId === line.id)!;
-    expect(lineRow.actual).toBe(formatMoney(30000, model.settings));
+    expect(lineRow.actual).toBe('300.00');
+    expect(lineRow.actualDisplay).toBe(formatMoney(30000, model.settings));
     expect(lineRow.etc).toBe('0.00');
     expect(lineRow.hasEtc).toBe('');
 
     const accountUnallocated = rows.find(r => r.kind === 'unallocated' && r.item === 'Unallocated')!;
-    expect(accountUnallocated.actual).toBe(formatMoney(5000, model.settings));
+    expect(accountUnallocated.actual).toBe('50.00');
+    expect(accountUnallocated.actualDisplay).toBe(formatMoney(5000, model.settings));
     const projectUnallocated = rows.find(r => r.key === 'unallocated:project')!;
-    expect(projectUnallocated.actual).toBe(formatMoney(7000, model.settings));
+    expect(projectUnallocated.actual).toBe('70.00');
+    expect(projectUnallocated.actualDisplay).toBe(formatMoney(7000, model.settings));
     expect(report.unallocated).not.toBeNull();
   });
 
@@ -264,7 +267,8 @@ describe('cost report sheet rows (roadmap 349)', () => {
     expect(lineRow.etc).toBe('123.45');
     expect(lineRow.reason).toBe('VFX overage');
     expect(lineRow.varianceTone).toBe('bad');
-    expect(lineRow.variance).toContain('over');
+    expect(lineRow.variance).toBe('-23.45');
+    expect(lineRow.varianceDisplay).toContain('over');
     expect(lineRow.etcDisplay).toBe(formatMoney(12345, model.settings));
   });
 

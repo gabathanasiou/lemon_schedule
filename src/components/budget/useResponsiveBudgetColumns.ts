@@ -1,6 +1,9 @@
 import React from 'react';
 import type { InlineGlideColumn } from '../InlineGlideTable';
 import { useGlideFill } from '../../lib/glideFill';
+import { IS_COARSE } from '../../lib/device';
+import { SS_FONT_SIZE_DEFAULT, useSpreadsheetFontSize } from '../../lib/persist';
+import { useSupabaseAuth } from '../../lib/supabase/auth';
 import {
   budgetColumnDef, fullCopyColumnsFromLayout, glideColumnSpecsFromLayout, type BudgetColumnDef, type BudgetColumnLayout,
 } from '../../lib/budget/columnLayout';
@@ -44,7 +47,12 @@ export function useResponsiveBudgetColumns({
   widths: Record<string, number>;
 }): ResponsiveBudgetColumnsState {
   const { ref, width: availableWidth = 0 } = useGlideFill<HTMLDivElement>();
-  const storageKey = React.useMemo(() => showAllColumnsStorageKey(mode, projectId), [mode, projectId]);
+  const auth = useSupabaseAuth();
+  const userId = auth.account?.id ?? 'local';
+  const storageKey = React.useMemo(
+    () => showAllColumnsStorageKey(mode, projectId, userId),
+    [mode, projectId, userId],
+  );
   const [showAll, setShowAllState] = React.useState(() => readShowAllColumnsPreference(storageKey));
   React.useEffect(() => {
     setShowAllState(readShowAllColumnsPreference(storageKey));
@@ -54,16 +62,21 @@ export function useResponsiveBudgetColumns({
     writeShowAllColumnsPreference(storageKey, next);
   }, [storageKey]);
 
+  // Same spreadsheet font preference InlineGlideTable renders with; widths in
+  // fit math are rendered px (saved/designed × scale), not raw design px.
+  const [fontSize] = useSpreadsheetFontSize(IS_COARSE ? 12.5 : undefined);
+  const fontScale = fontSize / SS_FONT_SIZE_DEFAULT;
+
   const fit = React.useMemo(
-    () => resolveResponsiveColumns({ columns: layout, availableWidth, savedWidths: widths, forceAll: false }),
-    [layout, availableWidth, widths],
+    () => resolveResponsiveColumns({ columns: layout, availableWidth, savedWidths: widths, fontScale, forceAll: false }),
+    [layout, availableWidth, widths, fontScale],
   );
   const forced = showAll && fit.hidden.length > 0;
   const applied = React.useMemo(
     () => (forced
-      ? resolveResponsiveColumns({ columns: layout, availableWidth, savedWidths: widths, forceAll: true })
+      ? resolveResponsiveColumns({ columns: layout, availableWidth, savedWidths: widths, fontScale, forceAll: true })
       : fit),
-    [forced, fit, layout, availableWidth, widths],
+    [forced, fit, layout, availableWidth, widths, fontScale],
   );
   const columns = React.useMemo<InlineGlideColumn[]>(
     () => applied.visible.map(({ column, width }) => budgetColumnDef(column, width)),
@@ -73,7 +86,17 @@ export function useResponsiveBudgetColumns({
     () => fullCopyColumnsFromLayout(layout),
     [layout],
   );
-  const overflowing = applied.measured && applied.visible.reduce((sum, choice) => sum + choice.width, 0)
+  const visibleHasSaved = applied.visible.some(({ column }) => {
+    const raw = widths[column.key];
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0;
+  });
+  const renderedWidthSum = applied.visible.reduce((sum, { column, width }) => {
+    if (!visibleHasSaved) return sum + width;
+    const raw = widths[column.key];
+    const base = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : width;
+    return sum + Math.max(40, Math.round(base * fontScale));
+  }, 0);
+  const overflowing = applied.measured && renderedWidthSum
     > Math.max(120, Math.floor(availableWidth) - 1);
   const specs = React.useMemo(() => glideColumnSpecsFromLayout(layout), [layout]);
   const knownKeys = React.useMemo(() => layout.map(column => column.key), [layout]);
