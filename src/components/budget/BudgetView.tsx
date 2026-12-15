@@ -68,6 +68,13 @@ const notifyLineEdit = (id: string, columns: readonly string[]) => notifyGlideLo
   exclude: [...new Set(columns)].map(colKey => ({ rowKey: `line:${id}`, colKey })),
 });
 
+function pureNumericFormulaValue(expr: string): number | null {
+  const text = expr.trim();
+  if (!text || !/^[0-9\s.()+\-*/]+$/.test(text) || !/\d/.test(text)) return null;
+  const result = evaluateFormula(text, {}, {});
+  return !result.error && Number.isFinite(result.value) ? result.value : null;
+}
+
 export function BudgetView({
   model, project, readOnly, onPrintDesign, mode,
 }: {
@@ -738,7 +745,7 @@ export function BudgetView({
     });
     for (const { commit } of lineCommits) {
       if (commit.formula === undefined || !isFormulaFieldKey(commit.colKey)) continue;
-      if (parseRelativeDraft(commit.formula) || parseAbsoluteDraft(commit.formula) || /^\d+(\.\d+)?$/.test(commit.formula.trim())) continue;
+      if (parseRelativeDraft(commit.formula) || parseAbsoluteDraft(commit.formula) || /^\d+(\.\d+)?$/.test(commit.formula.trim()) || pureNumericFormulaValue(commit.formula) !== null) continue;
       const current = linesById.get(commit.id)?.line;
       if (!current) continue;
       const validation = validateFormulaDraft(commit.colKey, commit.formula, formulaContext(current));
@@ -840,11 +847,13 @@ export function BudgetView({
                 }
               }
             }
-          } else if (c.formula !== undefined && /^\d+(\.\d+)?$/.test(c.formula.trim())) {
-            // `=10` is not a formula: replace any stored formula with the number.
+          } else if (c.formula !== undefined && (pureNumericFormulaValue(c.formula) !== null || /^\d+(\.\d+)?$/.test(c.formula.trim()))) {
+            // Pure literal math (e.g. `=10` or `=23+32+3209`) stores its number.
             if (!readOnly && !versionLocked && isFormulaFieldKey(c.colKey)) {
-              const numeric = Number(c.formula.trim());
-              const stored = c.colKey === 'rate' ? Math.round(numeric * 100) : numeric;
+              const numeric = pureNumericFormulaValue(c.formula) ?? Number(c.formula.trim());
+              const safeValue = c.colKey === 'rate' ? Math.max(0, numeric)
+                : c.colKey === 'qty' ? Math.max(0, Math.round(numeric)) : numeric;
+              const stored = c.colKey === 'rate' ? Math.round(safeValue * 100) : safeValue;
               const numberPatch = replaceFormulaWithNumber(current, c.colKey, stored, {
                 readOnly,
                 locked: versionLocked,
