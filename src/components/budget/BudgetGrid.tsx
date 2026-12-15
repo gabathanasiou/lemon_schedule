@@ -641,10 +641,13 @@ export function BudgetGrid({
             const shownValue = field === 'rate'
               ? formatMoney(Math.round(next * 100), { ...moneySettings, decimals: 2 })
               : String(field === 'qty' ? Math.round(next) : next);
-            const oldValue = field === 'rate'
-              ? formatMoney(computed?.rateCents ?? line.rateCents, { ...moneySettings, decimals: 2 })
-              : String(base);
-            return { result: shownValue, detail: `${oldValue} → ${shownValue}` };
+            const shownRhs = field === 'rate'
+              ? formatMoney(Math.round(rhs.value * 100), { ...moneySettings, decimals: 2 })
+              : String(rhs.value);
+            const verb = relative.operator === '+' ? 'Add'
+              : relative.operator === '-' ? 'Subtract'
+                : relative.operator === '*' ? 'Multiply by' : 'Divide by';
+            return { result: `${verb} ${shownRhs}`, detail: `Final value: ${shownValue}` };
           }
           return previewFormulaDraft(field, draft, {
           globals: model.globals,
