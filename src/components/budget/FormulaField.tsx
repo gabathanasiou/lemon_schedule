@@ -550,14 +550,10 @@ export function FormulaField({
   const menuOpen = suggestionsOpen && !bookOpen && (!absoluteMathMode || draft.includes('@') || /[A-Za-z_][A-Za-z0-9_]*$/.test(draft));
   React.useEffect(() => {
     if (!menuOpen || !menuModel || menuModel.propertyMenu || menuModel.queryEmpty) return;
-    // Move the kit menu's normal movable highlight onto the first actionable
-    // row whenever the query/model changes (wrap to last, then forward to first).
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      menu.current?.moveHighlight(-1);
-      second = requestAnimationFrame(() => menu.current?.moveHighlight(1));
-    });
-    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
+    // Fresh query menu starts with no actionable row lit; one forward move
+    // lands on the first suggestion.
+    const frame = requestAnimationFrame(() => menu.current?.moveHighlight(1));
+    return () => cancelAnimationFrame(frame);
   }, [menuOpen, menuModel]);
   const previewData = !readOnly && focused
     ? serializationError
@@ -1312,7 +1308,7 @@ export function FormulaField({
 
       {menuOpen && menuModel && (
         <SearchMenu
-          key={menuModel.key}
+          key={`${menuModel.key}:${menuModel.query}`}
           ref={menu}
           mode="inline" hideTrigger open
           anchorRef={anchorRef}
