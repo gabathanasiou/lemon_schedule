@@ -12,6 +12,11 @@ import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetSettings } from '../../types';
 import { budgetBandTheme } from './budgetBandTheme';
+import { buildFormulaBook } from '../../lib/budget/formulaBook';
+import {
+  FORMULA_FIELD_LABEL, FORMULA_FIELD_PLACEHOLDER, formulaFieldErrorCode, previewFormulaDraft,
+  type FormulaFieldKey,
+} from '../../lib/budget/formulaEntry';
 import { BUDGET_COLUMN_LAYOUT } from '../../lib/budget/columnLayout';
 import {
   BUDGET_HEADER_MEMBER_SET, resolveCurrentBudgetHeaderLayout,
@@ -32,9 +37,15 @@ export interface BudgetGridCommit {
   id: string;
   colKey: string;
   value: string;
+  /** Inline formula overlay commit (expression without the entry prefix);
+   *  present even when clearing. Kept separate from numeric parsing. */
+  formula?: string;
 }
 
 const EDITABLE = new Set(['item', 'qty', 'unit', 'rate', 'x', 'cur', 'fringes', 'groups']);
+const FORMULA_COLS = new Set(['qty', 'rate', 'x']);
+/** Formula error cells show the canonical error code instead of a plausible 0. */
+const FORMULA_ERROR_THEME = { textDark: '#b91c1c', textMedium: '#b91c1c', textLight: '#b91c1c' };
 
 /**
  * The editable budget detail sheet — the shared `InlineGlideTable` recipe with
@@ -190,7 +201,9 @@ export function BudgetGrid({
       const row = rowMeta.get(edit.row);
       if (!row || row.kind === 'markup') continue;
       if (row.kind !== 'line' && edit.colKey !== 'item') continue;
-      commits.push({ kind: row.kind, id: row.id, colKey: edit.colKey, value: edit.value });
+      const commit: BudgetGridCommit = { kind: row.kind, id: row.id, colKey: edit.colKey, value: edit.value };
+      if (edit.formula !== undefined) commit.formula = edit.formula;
+      commits.push(commit);
     }
     if (commits.length > 0) onCommit(commits);
   }, [rowMeta, onCommit]);
@@ -225,7 +238,40 @@ export function BudgetGrid({
     for (const cat of model.categories) for (const acc of cat.accounts) for (const l of acc.lines) map.set(l.line.id, l);
     return map;
   }, [model]);
+  const formulaEntries = React.useMemo(
+    () => buildFormulaBook(model.globals, model.budget.globals),
+    [model.globals, model.budget.globals],
+  );
+
   const getEditorCfg = React.useCallback((rowIndex: number, colKey: string) => {
+    if (FORMULA_COLS.has(colKey)) {
+      // Locked/read-only sheets never expose the inline formula editor.
+      if (readOnly) return undefined;
+      const row = rowMeta.get(rowIndex);
+      if (!row || row.kind !== 'line') return undefined;
+      const computed = computedByLineId.get(row.id);
+      const line = computed?.line;
+      if (!line) return undefined;
+      const field = colKey as FormulaFieldKey;
+      // Preserve main's existing rate-override lock (no numeric or formula
+      // editing from the sheet; the line dialog's Formulas tab still does it).
+      // A stored rateFormula stays inspectable/editable even with an override.
+      if (field === 'rate' && line.rateOverride != null && !line.rateFormula) return undefined;
+      const formula = field === 'qty' ? line.qtyFormula : field === 'rate' ? line.rateFormula : line.multiplierFormula;
+      return {
+        kind: 'formula' as const,
+        formula: formula || undefined,
+        entries: formulaEntries,
+        ariaLabel: `${FORMULA_FIELD_LABEL[field]} formula`,
+        placeholder: FORMULA_FIELD_PLACEHOLDER[field],
+        align: field === 'rate' ? 'right' as const : 'center' as const,
+        preview: (draft: string) => previewFormulaDraft(field, draft, {
+          globals: model.globals,
+          settings,
+          currencySymbol: computed?.currencySymbol || row.curSymbol || settings.currencySymbol,
+        }),
+      };
+    }
     // The per-row hook exists for the fringe contribution detail. Everything
     // else must fall back to the shared column editors (unit/currency/groups) —
     // returning undefined here would make Glide open its stock text editor.
@@ -247,7 +293,7 @@ export function BudgetGrid({
         return { id: f.id, name: f.name, detail: `${cents != null ? `+ ${formatMoney(cents, settings)}` : '—'} · ${def}` };
       }),
     };
-  }, [rowMeta, computedByLineId, fringes, settings, editors]);
+  }, [rowMeta, computedByLineId, fringes, settings, editors, readOnly, formulaEntries, model.globals]);
 
   /** The (i) action + the same actions as right-click items. */
   const actionsFor = React.useCallback((row: BudgetGridRow): { label: string; run: () => void; danger?: boolean }[] => {
@@ -354,13 +400,20 @@ export function BudgetGrid({
     const kind = row.kind;
     const isHeader = kind === 'category' || kind === 'account';
     const editable = !readOnly && kind === 'line' && EDITABLE.has(col.key);
-    const lineState = kind === 'line' ? computedByLineId.get(row.id)?.line : undefined;
+    const computedLine = kind === 'line' ? computedByLineId.get(row.id) : undefined;
+    const lineState = computedLine?.line;
+    const lineErrors = computedLine?.errors;
     const formulaQty = !!lineState?.qtyFormula;
+    const formulaRate = !!lineState?.rateFormula;
+    const formulaX = !!lineState?.multiplierFormula;
     // R1 #4: formula/override lines render their effective value; the raw
     // stored Rate/X is inert, so the grid cell is read-only exactly like the
     // line modal (LineGeneralPanel rateLocked / multiplierFormulaNote).
-    const rateLocked = !!lineState?.rateFormula || lineState?.rateOverride != null;
-    const xLocked = !!lineState?.multiplierFormula;
+    const rateLocked = formulaRate || lineState?.rateOverride != null;
+    const xLocked = formulaX;
+    const qtyError = formulaFieldErrorCode(lineErrors, 'qty');
+    const rateError = formulaFieldErrorCode(lineErrors, 'rate');
+    const xError = formulaFieldErrorCode(lineErrors, 'x');
     const info = infoForRow(rowIndex);
     const infoAction = info ? { icon: 'info' as const, label: info.title, onActivate: info.onClick } : undefined;
     // Item 355: a band label flows across the empty cells to its right. Every
@@ -430,15 +483,54 @@ export function BudgetGrid({
           themeOverride: kind === 'markup' ? { textDark: '#71717a', textLight: '#71717a' } : undefined,
         });
       case 'qty':
-        return textCell(row.qty, { readonly: !editable || formulaQty, allowOverlay: editable && !formulaQty, align: 'center' });
-      case 'rate':
+        if (formulaQty) {
+          // Formula-owned: calculated for numeric/paste/fill, but the inline
+          // formula overlay inspects/edits its expression (roadmap 419).
+          const shown = qtyError || row.qty;
+          return textCell(shown, {
+            readonly: !editable,
+            allowOverlay: editable,
+            align: 'center',
+            displayData: shown,
+            role: 'calculated',
+            themeOverride: qtyError ? FORMULA_ERROR_THEME : undefined,
+          });
+        }
+        return textCell(row.qty, { readonly: !editable, allowOverlay: editable, align: 'center' });
+      case 'rate': {
+        const rateDisplay = rateError || (row.rate
+          ? formatMoney(Math.round(Number(row.rate) * 100), { ...settings, decimals: 2, currencySymbol: row.curSymbol || settings.currencySymbol })
+          : '');
+        if (formulaRate) {
+          return textCell(rateError || row.rate, {
+            readonly: !editable,
+            allowOverlay: editable,
+            align: 'right',
+            displayData: rateDisplay,
+            role: 'calculated',
+            themeOverride: rateError ? FORMULA_ERROR_THEME : undefined,
+          });
+        }
         return textCell(row.rate, {
           readonly: !editable || rateLocked,
           allowOverlay: editable && !rateLocked,
           align: 'right',
-          displayData: row.rate ? formatMoney(Math.round(Number(row.rate) * 100), { ...settings, decimals: 2, currencySymbol: row.curSymbol || settings.currencySymbol }) : '',
+          displayData: rateDisplay,
+          themeOverride: rateError ? FORMULA_ERROR_THEME : undefined,
         });
+      }
       case 'x':
+        if (formulaX) {
+          const shown = xError || row.x;
+          return textCell(shown, {
+            readonly: !editable,
+            allowOverlay: editable,
+            align: 'center',
+            displayData: shown,
+            role: 'calculated',
+            themeOverride: xError ? FORMULA_ERROR_THEME : undefined,
+          });
+        }
         return textCell(row.x, { readonly: !editable || xLocked, allowOverlay: editable && !xLocked, align: 'center' });
       case 'cur':
         return textCell(row.cur, {

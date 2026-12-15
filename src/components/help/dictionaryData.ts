@@ -80,7 +80,7 @@ export const GLOSSARY: Record<GlossaryGroupKey, GlossaryGroup> = {
       { term: 'Category rail', def: 'Left navigator; auto-collapses to icons when narrow; Hide/Show overrides auto until reload' },
       { term: 'Show all columns', def: 'Sheet notice action revealing width-hidden columns with sideways scroll; remembered per user and sheet' },
       { term: 'Scope line', def: 'Trailing CSV row stating the report’s as-of date and applied period; EFC, variance and % used stay as of' },
-      { term: 'Formula', def: 'An expression on Qty, Rate, Mult or globals: system and project globals + ROUND, MIN, MAX, ABS, CLAMP' },
+      { term: 'Formula', def: 'An expression on Qty, Rate, Mult or globals (type = in a sheet cell to edit inline): system and project globals + ROUND, MIN, MAX, ABS, CLAMP' },
       { term: 'System global', def: 'A read-only value from the schedule and calendar (e.g. Shoot days = SHOOT_DAYS)' },
       { term: 'Project global', def: 'Your own named formula value in Library \u2192 Globals' },
       { term: 'Schedule review', def: 'The manual, reviewed sync of schedule quantities; nothing syncs automatically' },

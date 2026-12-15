@@ -23,6 +23,7 @@ import {
 } from '../../lib/budget/priceReview';
 import { commitBudgetLineQty, isBudgetQtyParseError, parseBudgetQtyInputResult } from '../../lib/budget/lineQty';
 import { commitBudgetLineMultiplier, isBudgetMultiplierBatchError, validateBudgetMultiplierEdits } from '../../lib/budget/budgetNumber';
+import { commitFormulaToLine, isFormulaFieldKey } from '../../lib/budget/formulaEntry';
 import { BudgetGrid, type BudgetGridCommit } from './BudgetGrid';
 import { BudgetKpis } from './BudgetKpis';
 import { BudgetScopeFooter } from './BudgetScopeFooter';
@@ -474,7 +475,11 @@ export function BudgetView({
     const lineCommits = commits
       .map((commit, index) => ({ commit, index }))
       .filter(({ commit }) => commit.kind === 'line');
-    const rateCommits = lineCommits.filter(({ commit }) => commit.colKey === 'rate');
+    // Inline formula commits are separate from numeric text/paste/fill
+    // validation: they only write the formula field and never overwrite the
+    // backing number/override/source (roadmap 419).
+    const numericCommits = lineCommits.filter(({ commit }) => commit.formula === undefined);
+    const rateCommits = numericCommits.filter(({ commit }) => commit.colKey === 'rate');
     const rateResult = parseMoneyInputs(rateCommits.map(({ commit }) => commit.value), 'error');
     if (isMoneyInputBatchError(rateResult)) {
       const first = rateResult.failures[0];
@@ -487,7 +492,7 @@ export function BudgetView({
       setGridError(`Rate “${first.input}” rejected${where}: ${first.error}${more}`);
       return;
     }
-    const qtyCommits = lineCommits.filter(({ commit }) => commit.colKey === 'qty');
+    const qtyCommits = numericCommits.filter(({ commit }) => commit.colKey === 'qty');
     const qtyResults = qtyCommits.map(({ commit }) => parseBudgetQtyInputResult(commit.value));
     const qtyFailures = qtyCommits.flatMap(({ commit }, i) => {
       const result = qtyResults[i];
@@ -505,7 +510,7 @@ export function BudgetView({
       setGridError(`Qty “${first.input}” rejected${where}: ${first.error}${more}`);
       return;
     }
-    const xCommits = lineCommits.filter(({ commit }) => commit.colKey === 'x');
+    const xCommits = numericCommits.filter(({ commit }) => commit.colKey === 'x');
     const xValidation = validateBudgetMultiplierEdits(xCommits.map(({ commit }) => ({
       lineId: commit.id,
       input: commit.value,
@@ -560,7 +565,15 @@ export function BudgetView({
           const current = linesById.get(c.id)?.line;
           if (!current) continue;
           const patch = lineUpdates.get(c.id) || {};
-          if (c.colKey === 'item') patch.description = c.value.trim() || current.description;
+          if (c.formula !== undefined) {
+            if (isFormulaFieldKey(c.colKey)) {
+              const formulaPatch = commitFormulaToLine(current, c.colKey, c.formula, {
+                readOnly,
+                locked: versionLocked,
+              });
+              if (formulaPatch) Object.assign(patch, formulaPatch);
+            }
+          } else if (c.colKey === 'item') patch.description = c.value.trim() || current.description;
           else if (c.colKey === 'qty') {
             const parsedQty = qtyByCommit.get(index);
             if (parsedQty != null) {
@@ -593,7 +606,7 @@ export function BudgetView({
           } else if (c.colKey === 'groups') {
             patch.groups = resolveNamed(c.value, groupIdByName, newGroups, (name) => makeBudgetGroup({ name }));
           }
-          lineUpdates.set(c.id, patch);
+          if (Object.keys(patch).length > 0) lineUpdates.set(c.id, patch);
         } else if (c.kind === 'category' && c.colKey === 'item') {
           const parsed = parseRowTitle(c.value);
           if (parsed) dispatch({ type: 'UPDATE_BUDGET_CATEGORY', payload: { id: c.id, updates: parsed } });

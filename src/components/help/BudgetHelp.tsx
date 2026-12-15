@@ -59,6 +59,7 @@ export function BudgetSheetSections() {
       <HelpCard title="Formulas">
         <HelpRow keys={<>Formula field</>} action="Type to filter; ↑/↓ choose, Enter or Tab inserts, Esc dismisses" />
         <HelpRow keys={<>Commit / revert</>} action="Enter or leaving the field commits; Esc reverts" />
+        <HelpRow keys={<>Sheet formulas</>} action="Type = on a line Qty, Rate or Mult cell to edit inline; Enter/Tab/click-away commits, Esc cancels; existing formulas open on Enter/double-click; errors show their code at the cell" />
         <HelpRow keys={<>Formula book</>} action="Book icon lists globals and functions with live values; insertion follows the caret" />
       </HelpCard>
 

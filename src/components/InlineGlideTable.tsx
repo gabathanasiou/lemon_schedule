@@ -51,7 +51,7 @@ import { useGlideFill } from '../lib/glideFill';
 import { textCell, buildCopyText, buildCutPlan, infoGlyphCell, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer } from '../lib/glideCells';
 import { expandRangeFill, parseGlideClipboardTSV, planGridPaste, type PasteEdit } from '../lib/glidePaste';
 import { useGlidePasteInterception } from '../lib/glidePasteIntercept';
-import { createGlideCellEditor, useGlideEscapeCancel, type GlideColumnEditor, type GlideEditorOptions } from '../lib/glideEditor';
+import { createGlideCellEditor, formulaCommitValue, useGlideEscapeCancel, type GlideColumnEditor, type GlideEditorOptions } from '../lib/glideEditor';
 import { usePortalTarget, useCurrentDocument } from '../lib/popoutTarget';
 import { useGlidePeerSelection } from '../lib/useGlidePeerSelection';
 import { useGlideFlash } from '../lib/useGlideFlash';
@@ -119,6 +119,10 @@ export interface InlineGlideEdit {
   row: number;
   colKey: string;
   value: string;
+  /** Present for an inline formula-overlay commit (expression without the
+   *  entry prefix). Formula commits skip numeric text parsing; paste/fill/clear
+   *  never set it and keep their shared role + validation gates. */
+  formula?: string;
 }
 
 /** One trailing per-row action (drawn as a glyph in the actions column). */
@@ -1233,10 +1237,18 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       }
     }
     const role = resolveGlideCellRole(surface as any, roleCtx);
+    // A formula cell is calculated for writes/paste/fill (explicit role), but
+    // its overlay opens the inline formula editor (roadmap 419) — keep that
+    // opt-in allowOverlay rather than stripping it like other non-editable
+    // cells. Locked/read-only grids never get the opt-in.
+    const overlayEditorCfg = getEditor?.(row, colDef.key) ?? editors?.[colDef.key];
+    const formulaOverlay = !gridReadOnly
+      && overlayEditorCfg?.kind === 'formula'
+      && (surface as { allowOverlay?: boolean }).allowOverlay === true;
     // Non-editable roles (read-only/calculated/structural/action) never open
     // the overlay editor — a double-click must not show a disabled textarea
     // with the raw stored value (roadmap 416 R2 visual audit).
-    const overlaySafe: GridCell = role !== 'editable' && (surface as { allowOverlay?: boolean }).allowOverlay !== false
+    const overlaySafe: GridCell = role !== 'editable' && !formulaOverlay && (surface as { allowOverlay?: boolean }).allowOverlay !== false
       ? ({ ...surface, allowOverlay: false } as GridCell)
       : surface;
     const stamped: GridCell = withGlideCellRole(overlaySafe, role);
@@ -1364,10 +1376,15 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
           gridReadOnly: !!readOnlyRef.current,
         })
       : 'read-only';
+    const formulaOverlay = !readOnlyRef.current
+      && actColDef
+      && getEditor?.(actRow, actColDef.key)?.kind === 'formula'
+      && (raw as { allowOverlay?: boolean } | null)?.allowOverlay === true;
     // A normal editable cell activation opens the cell editor (double-click or
     // edit-on-type); controls/actions/calculated/read-only cells open their own
-    // affordance instead and never arm the editing indicator.
-    if (role === 'editable' && !isControlCell(content)) setCellEditing(true);
+    // affordance instead and never arm the editing indicator. An editable
+    // formula cell opens the inline formula editor (roadmap 419).
+    if ((role === 'editable' || formulaOverlay) && !isControlCell(content)) setCellEditing(true);
     // A non-editable action-field cell (structural heading / locked / markup)
     // opens its details on Enter/Space/double-click — details viewing is a
     // read-only-safe operation, so it stays live when the grid is locked. An
@@ -1403,12 +1420,12 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     pressControlCell(cell, button.label);
     button.onActivate?.();
     requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
-  }, [getCell, escapeCancel, COLUMNS, editableKeys]);
+  }, [getCell, escapeCancel, COLUMNS, editableKeys, getEditor]);
 
   /** Applies a set of edits as ONE commit — a whole paste/fill/clear is one
    *  undo entry for the caller. `flash` marks the exact cells the batch wrote
    *  (single-cell typing stays unmarked — your own keystroke needs no echo). */
-  const applyEdits = useCallback((edits: PasteEdit[], flash = false) => {
+  const applyEdits = useCallback((edits: (PasteEdit & { formula?: string })[], flash = false) => {
     if (readOnlyRef.current) return;
     const out: InlineGlideEdit[] = [];
     for (const edit of edits) {
@@ -1420,6 +1437,18 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       // Shared role gate: paste/fill/cut/clear never write through structural,
       // action, calculated or read-only cells (e.g. budget band rows).
       const raw = getCellContentRef.current(colDef, rowObj, edit.row);
+      if (edit.formula !== undefined) {
+        // Formula overlay commits are explicit opt-in (the host configured a
+        // formula editor for this column): allow editable cells and calculated
+        // formula cells that opted into the overlay, never locked/read-only ones.
+        const rawAny = raw as { allowOverlay?: boolean; readonly?: boolean };
+        const role = resolveGlideCellRole(raw as any, { columnEditable: true, gridReadOnly: false });
+        const allowed = role === 'editable'
+          || ((role === 'calculated' || role === 'read-only') && rawAny.allowOverlay === true && rawAny.readonly !== true);
+        if (!allowed) continue;
+        out.push({ row: edit.row, colKey: edit.colKey, value: '', formula: edit.formula });
+        continue;
+      }
       if (!isGlideCellEditable(raw as any, { columnEditable: true, gridReadOnly: false })) continue;
       out.push({ row: edit.row, colKey: edit.colKey, value: edit.val });
     }
@@ -1458,7 +1487,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     // selection is active writes that value to every writable cell in the
     // selection — ONE commit / undo entry. Paste arrives as many edits, so it
     // is never expanded here (fill-handle copies the same value anyway).
-    const firstText = edits.length === 1 ? editText(edits[0].value) : null;
+    // Inline formula edits (roadmap 419) are never range-filled.
+    const singleFormula = edits.length === 1 ? formulaCommitValue(edits[0].value) : undefined;
+    const firstText = singleFormula === undefined && edits.length === 1 ? editText(edits[0].value) : null;
     if (firstText !== null) {
       const range = getEffectiveRange();
       if (range && range.width * range.height > 1) {
@@ -1469,11 +1500,17 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         }
       }
     }
-    applyEdits(edits.map(e => ({
-      row: e.location[1],
-      colKey: COLUMNS[e.location[0]]?.key || '',
-      val: editText(e.value) ?? (e.value.kind === GridCellKind.Boolean ? String(e.value.data) : ''),
-    })), edits.length > 1);
+    applyEdits(edits.map(e => {
+      const formula = formulaCommitValue(e.value);
+      if (formula !== undefined) {
+        return { row: e.location[1], colKey: COLUMNS[e.location[0]]?.key || '', val: '', formula };
+      }
+      return {
+        row: e.location[1],
+        colKey: COLUMNS[e.location[0]]?.key || '',
+        val: editText(e.value) ?? (e.value.kind === GridCellKind.Boolean ? String(e.value.data) : ''),
+      };
+    }), edits.length > 1);
     return true;
   }, [COLUMNS, applyEdits, getEffectiveRange]);
 

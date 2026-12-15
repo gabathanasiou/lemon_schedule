@@ -247,7 +247,7 @@ test.describe('Budget', () => {
       await expect.poll(descOf).toBe('fresh label');
     });
 
-    await test.step('read-only formula cells never open a disabled overlay', async () => {
+    await test.step('formula cells open the shared inline formula editor (roadmap 419)', async () => {
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
@@ -264,19 +264,20 @@ test.describe('Budget', () => {
       });
       await expect(page.locator(`#${glideCellId(1, 3)}`)).toContainText('Formula read-only proof', { timeout: 5000 });
       const colCenterX = (col: number) => box!.x + widths.slice(0, col).reduce((s, w) => s + w, 0) + widths[col] / 2;
-      const noOverlayDelay = async () => {
-        const t = await page.evaluate(() => Date.now());
-        await page.waitForFunction((now) => Date.now() - now >= 250, t);
-        await expect(page.locator('#portal textarea, #portal input')).toHaveCount(0);
-      };
-      for (const col of [2, 4, 5]) {
-        await page.mouse.dblclick(colCenterX(col), rowY(3));
-        await noOverlayDelay();
+      const formulaInput = page.locator('#portal [data-formula-field] input[data-formula-inline]');
+      // Existing expressions open on double-click; Escape cancels with no write.
+      for (const [col, expression] of [[2, '1'], [4, '100'], [5, '2']] as const) {
+        const editor = await openGlideCellEditor(page, { x: colCenterX(col), y: rowY(3) }, glideCellId(col, 3));
+        await expect(editor).toHaveValue(expression);
+        await editor.press('Escape');
+        await expect(formulaInput).toHaveCount(0);
       }
       await page.mouse.click(colCenterX(4), rowY(3));
       await waitForGlideCellSelected(page, glideCellId(4, 3));
       await page.keyboard.press('Enter');
-      await noOverlayDelay();
+      await expect(formulaInput).toHaveValue('100');
+      await formulaInput.press('Escape');
+      await expect(formulaInput).toHaveCount(0);
       await page.evaluate((id) => {
         (window as any).__lemonSchedule.dispatch({ type: 'DELETE_BUDGET_LINE', payload: id });
       }, formulaLineId);
@@ -1426,5 +1427,344 @@ test.describe('Budget formula suggestions', () => {
     await qtyInput.press('Enter');
     await expect.poll(async () => (await read()).qtyFormula).toBe('SHOOT_DAYS');
     expect((await read()).qty).toBe(1);
+  });
+});
+
+/**
+ * Sheet formula entry (RM-419): typing `=` on a Qty/Rate/X cell opens the
+ * shared FormulaField INLINE in the Glide cell overlay (no formula bar, no
+ * second modal). Expressions are stored without the `=` prefix; previews use
+ * the canonical evaluator/globals; errors are marked at their cells; existing
+ * formulas inspect/edit without touching the backing number; locked/viewer
+ * and formula-owned privileges follow the sheet's existing rules.
+ */
+test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  async function openFeatureSheet(page: Page) {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+  }
+
+  /** One production day (SHOOT_DAYS = 1) + one line under the first account. */
+  async function seedLine(page: Page, partial: Record<string, unknown> = {}) {
+    return page.evaluate((extra) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      b.dispatch({ type: 'UPDATE_VERSION', payload: { id: v.id, rows: [...v.rows, { id: b.newId(), type: 'DAYBREAK', containerId: 1, order: 99999, daybreakCallTime: '08:00' }] } });
+      const account = p.budget.accounts[0];
+      const line = b.makeBudgetLine({ accountId: account.id, description: 'Formula cell', qty: 1, rateCents: 50000, unit: 'unit-flat', ...extra });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return line.id;
+    }, partial);
+  }
+
+  async function cellPoint(page: Page, colIndex: number, rowIndex = 2) {
+    const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(box).toBeTruthy();
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    return {
+      x: box!.x + widths.slice(0, colIndex).reduce((s, w) => s + w, 0) + widths[colIndex] / 2,
+      y: box!.y + 30 + rowIndex * 26 + 13,
+    };
+  }
+
+  async function readLine(page: Page, lineId: string) {
+    return page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      const stored = v.lines.find((l: any) => l.id === id);
+      const item = b.budgetSummary().lineItems.find((l: any) => l.id === id);
+      return {
+        qtyFormula: stored?.qtyFormula ?? null,
+        rateFormula: stored?.rateFormula ?? null,
+        multiplierFormula: stored?.multiplierFormula ?? null,
+        storedQty: stored?.qty ?? null,
+        storedRateCents: stored?.rateCents ?? null,
+        storedMultiplier: stored?.multiplier ?? null,
+        qtyOverride: stored?.qtyOverride ?? null,
+        rateOverride: stored?.rateOverride ?? null,
+        source: stored?.source ? { ...stored.source } : null,
+        qty: item?.qty ?? null,
+        rateCents: item?.rateCents ?? null,
+        multiplier: item?.multiplier ?? null,
+        pastCount: b.pastCount(),
+      };
+    }, lineId);
+  }
+
+  const inlineInput = (page: Page) => page.locator('#portal [data-formula-field] input[data-formula-inline]');
+  // The field's popover portals to <body> (same shared panel as the modal hosts).
+  const preview = (page: Page) => page.locator('[data-formula-popover] [data-budget-formula-preview]');
+  const suggestions = (page: Page) => page.locator('[data-formula-suggestions]');
+
+  async function selectCell(page: Page, col: number, row = 2) {
+    const point = await cellPoint(page, col, row);
+    await page.mouse.click(point.x, point.y);
+    await waitForGlideCellSelected(page, glideCellId(col, row));
+    return point;
+  }
+
+  async function startFormula(page: Page, col: number, row = 2) {
+    await selectCell(page, col, row);
+    await page.keyboard.press('=');
+    const input = inlineInput(page);
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('');
+    return input;
+  }
+
+  /** Glide treats two pointerups <500ms apart as one gesture; wait past its
+   *  window before clicking a cell we just committed with the mouse. */
+  async function paceClick(page: Page) {
+    const t0 = await page.evaluate(() => Date.now());
+    await page.waitForFunction((t) => Date.now() - t >= 650, t0, { polling: 50 });
+  }
+
+  test('types = inline, previews, commits once with undo/reload, and edits existing formulas safely', async ({ page }) => {
+    await openFeatureSheet(page);
+    const lineId = await seedLine(page);
+    const initial = await readLine(page, lineId);
+
+    // `=` opens the shared FormulaField in the cell overlay — no bar, no modal.
+    const input = await startFormula(page, 2);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('[data-budget-formula-bar]')).toHaveCount(0);
+
+    // Suggestions insert without committing; the preview uses canonical globals.
+    await input.pressSequentially('SH');
+    await expect(suggestions(page)).toBeVisible();
+    await expect(suggestions(page).getByText('SHOOT_DAYS', { exact: true })).toBeVisible();
+    await input.press('Enter');
+    await expect(input).toHaveValue('SHOOT_DAYS');
+    expect((await readLine(page, lineId)).qtyFormula).toBeNull();
+    await input.pressSequentially(' * 2');
+    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('2');
+    await expect(preview(page).locator('[data-budget-formula-detail]')).toContainText('SHOOT_DAYS = 1');
+
+    // Tab commits once, stores the expression without `=`, and keeps the backing qty.
+    await input.press('Tab');
+    await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBe('SHOOT_DAYS * 2');
+    await expect(inlineInput(page)).toHaveCount(0);
+    let state = await readLine(page, lineId);
+    expect(state).toMatchObject({ qty: 2, storedQty: 1, storedRateCents: 50000, storedMultiplier: 1, pastCount: initial.pastCount + 1 });
+    await expect(page.locator('#glide-cell-2-2')).toContainText('2');
+
+    // Undo/redo step one commit at a time.
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBeNull();
+    expect((await readLine(page, lineId)).qty).toBe(1);
+
+    // Inline suggestions: first Escape dismisses only the panel (draft survives),
+    // second Escape cancels the draft with no write.
+    await paceClick(page);
+    const draft = await startFormula(page, 2);
+    await draft.pressSequentially('SH');
+    await expect(suggestions(page)).toBeVisible();
+    await draft.press('Escape');
+    await expect(suggestions(page)).toHaveCount(0);
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue('SH');
+    await draft.press('Escape');
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect((await readLine(page, lineId)).qtyFormula).toBeNull();
+    await page.evaluate(() => (window as any).__lemonSchedule.redo());
+    await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBe('SHOOT_DAYS * 2');
+
+    // Existing formula: Enter opens the stored expression; Escape cancels no write.
+    await paceClick(page);
+    const qtyPoint = await selectCell(page, 2);
+    await page.keyboard.press('Enter');
+    const existing = inlineInput(page);
+    await expect(existing).toBeFocused();
+    await expect(existing).toHaveValue('SHOOT_DAYS * 2');
+    await page.keyboard.press('Escape');
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect(await readLine(page, lineId)).toMatchObject({ qtyFormula: 'SHOOT_DAYS * 2', storedQty: 1, pastCount: initial.pastCount + 1 });
+
+    // Revise the expression in place; the backing numeric value is untouched.
+    await paceClick(page);
+    const editor = await openGlideCellEditor(page, qtyPoint, glideCellId(2, 2));
+    await expect(editor).toHaveValue('SHOOT_DAYS * 2');
+    await editor.fill('SHOOT_DAYS * 3');
+    await editor.press('Enter');
+    await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBe('SHOOT_DAYS * 3');
+    await expect(inlineInput(page)).toHaveCount(0);
+    state = await readLine(page, lineId);
+    expect(state).toMatchObject({ qty: 3, storedQty: 1, storedRateCents: 50000 });
+
+    await waitForPersistedProject(page, 'p.budget && p.budget.versions.some(v => v.lines.some(l => l.qtyFormula === "SHOOT_DAYS * 3"))');
+    await page.reload();
+    await page.waitForFunction(() => !!(window as any).__lemonSchedule, undefined, { timeout: 10000 });
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    expect(await readLine(page, lineId)).toMatchObject({ qtyFormula: 'SHOOT_DAYS * 3', qty: 3, storedQty: 1 });
+  });
+
+  test('rate previews in minor units, errors mark cells, formula-owned/pinned/following and locks are preserved', async ({ page }) => {
+    await openFeatureSheet(page);
+    const lineId = await seedLine(page);
+    const base = await readLine(page, lineId);
+
+    // Rate preview is labelled in minor units (cents) and Escape cancels cleanly.
+    let input = await startFormula(page, 4);
+    await input.fill('SHOOT_DAYS * 100');
+    await expect(preview(page).locator('[data-budget-formula-result]')).toContainText('1.00');
+    await expect(preview(page).locator('[data-budget-formula-detail]')).toContainText('100 cents (minor units)');
+    await input.press('Escape');
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect(await readLine(page, lineId)).toEqual(base);
+
+    // Valid zero is not an error; the stored rate cents stay untouched.
+    input = await startFormula(page, 4);
+    await input.fill('0');
+    await expect(preview(page).locator('[data-budget-formula-result]')).toContainText('0.00');
+    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveAttribute('data-budget-formula-error', '');
+    await input.press('Enter');
+    await expect.poll(async () => (await readLine(page, lineId)).rateFormula).toBe('0');
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect(await readLine(page, lineId)).toMatchObject({ rateCents: 0, storedRateCents: 50000 });
+    await expect(page.locator('#glide-cell-4-2')).toContainText('0.00');
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => (await readLine(page, lineId)).rateFormula).toBeNull();
+
+    // An invalid formula previews its error and marks the cell with the code.
+    input = await startFormula(page, 2);
+    await input.fill('NOPE');
+    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('#REF!');
+    await input.press('Enter');
+    await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBe('NOPE');
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect((await readLine(page, lineId)).qty).toBe(0);
+    await expect(page.locator('#glide-cell-2-2')).toContainText('#REF!');
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBeNull();
+
+    // X formula: preview, commit, clear; the stored multiplier stays 1.
+    input = await startFormula(page, 5);
+    await input.fill('1 + 0.1');
+    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('1.1');
+    await input.press('Enter');
+    await expect.poll(async () => (await readLine(page, lineId)).multiplierFormula).toBe('1 + 0.1');
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect(await readLine(page, lineId)).toMatchObject({ multiplier: 1.1, storedMultiplier: 1 });
+    await paceClick(page);
+    await selectCell(page, 5);
+    await page.keyboard.press('Enter');
+    await expect(inlineInput(page)).toHaveValue('1 + 0.1');
+    await inlineInput(page).fill('');
+    await inlineInput(page).press('Enter');
+    await expect.poll(async () => (await readLine(page, lineId)).multiplierFormula).toBeNull();
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect(await readLine(page, lineId)).toMatchObject({ multiplier: 1, storedMultiplier: 1 });
+
+    // Click-away commits the live draft once (blur semantics).
+    await paceClick(page);
+    const beforeClickAway = await readLine(page, lineId);
+    input = await startFormula(page, 5);
+    await input.fill('3');
+    const clickAwayPoint = await cellPoint(page, 2);
+    await page.mouse.click(clickAwayPoint.x, clickAwayPoint.y);
+    await expect.poll(async () => (await readLine(page, lineId)).multiplierFormula).toBe('3');
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect(await readLine(page, lineId)).toMatchObject({
+      multiplier: 3, storedMultiplier: 1, pastCount: beforeClickAway.pastCount + 1,
+    });
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => (await readLine(page, lineId)).multiplierFormula).toBeNull();
+
+    // Bare `=` on a numeric cell does not overwrite its value.
+    await paceClick(page);
+    input = await startFormula(page, 5);
+    await input.press('Enter');
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect(await readLine(page, lineId)).toMatchObject({ multiplierFormula: null, multiplier: 1, storedMultiplier: 1 });
+
+    // Following qty: formula commit preserves the source and stored qty; clearing restores following.
+    await page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates: { source: { kind: 'shootDays' }, qtyOverride: undefined, qtyFormula: undefined, qty: 1 } } });
+    }, lineId);
+    expect(await readLine(page, lineId)).toMatchObject({ source: { kind: 'shootDays' }, qtyOverride: null, storedQty: 1, qty: 1 });
+    input = await startFormula(page, 2);
+    await input.fill('SHOOT_DAYS * 4');
+    await input.press('Enter');
+    await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBe('SHOOT_DAYS * 4');
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect(await readLine(page, lineId)).toMatchObject({ qty: 4, storedQty: 1, source: { kind: 'shootDays' }, qtyOverride: null });
+    await paceClick(page);
+    await selectCell(page, 2);
+    await page.keyboard.press('Enter');
+    await inlineInput(page).fill('');
+    await inlineInput(page).press('Enter');
+    await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBeNull();
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect(await readLine(page, lineId)).toMatchObject({ qty: 1, storedQty: 1, source: { kind: 'shootDays' }, qtyOverride: null });
+
+    // Pinned qty: formula commit preserves the pin; clearing restores it.
+    await page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates: { qtyOverride: 5 } } });
+    }, lineId);
+    expect((await readLine(page, lineId)).qty).toBe(5);
+    await paceClick(page);
+    input = await startFormula(page, 2);
+    await input.fill('SHOOT_DAYS + 1');
+    await input.press('Enter');
+    await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBe('SHOOT_DAYS + 1');
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect(await readLine(page, lineId)).toMatchObject({ qty: 2, qtyOverride: 5, storedQty: 1, source: { kind: 'shootDays' } });
+    // Typing a number on a formula-owned cell never overwrites it (opens the expression, cancels).
+    await paceClick(page);
+    await selectCell(page, 2);
+    await page.keyboard.press('9');
+    await expect(inlineInput(page)).toHaveValue('SHOOT_DAYS + 1');
+    await inlineInput(page).press('Escape');
+    expect(await readLine(page, lineId)).toMatchObject({ qtyFormula: 'SHOOT_DAYS + 1', qty: 2, qtyOverride: 5, storedQty: 1 });
+    await paceClick(page);
+    await selectCell(page, 2);
+    await page.keyboard.press('Enter');
+    await inlineInput(page).fill('');
+    await inlineInput(page).press('Enter');
+    await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBeNull();
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect(await readLine(page, lineId)).toMatchObject({ qty: 5, qtyOverride: 5, storedQty: 1, source: { kind: 'shootDays' } });
+
+    // Formula-owned cells still paste/fill-protected (explicit calculated role).
+    await page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates: { qtyFormula: 'SHOOT_DAYS * 2' } } });
+    }, lineId);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+    await paceClick(page);
+    const qtyPoint = await selectCell(page, 2);
+    await page.evaluate(async () => { await navigator.clipboard.writeText('99'); });
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
+    await expect.poll(async () => (await readLine(page, lineId)).qty).toBe(2);
+    expect(await readLine(page, lineId)).toMatchObject({ qtyFormula: 'SHOOT_DAYS * 2', qtyOverride: 5 });
+    void qtyPoint;
+
+    // Locked version: no inline formula editor opens and the formula is frozen.
+    const beforeLock = await readLine(page, lineId);
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      b.dispatch({ type: 'LOCK_BUDGET_VERSION', payload: { id: p.budget.activeVersionId } });
+    });
+    await expect.poll(async () => page.evaluate(() => (window as any).__lemonSchedule.budgetSummary().locked)).toBe(true);
+    await paceClick(page);
+    await selectCell(page, 2);
+    await page.keyboard.press('=');
+    await page.keyboard.press('Enter');
+    await expect(inlineInput(page)).toHaveCount(0);
+    const afterLock = await readLine(page, lineId);
+    expect(afterLock).toMatchObject({ qtyFormula: 'SHOOT_DAYS * 2', qty: 2 });
+    expect(afterLock.pastCount).toBe(beforeLock.pastCount + 1); // only the lock action itself
   });
 });

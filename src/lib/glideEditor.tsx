@@ -2,10 +2,34 @@ import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { GridCellKind, TextCellEntry, type Item } from '@glideapps/glide-data-grid';
 import { AutocompleteDropdown } from '../components/AutocompleteDropdown';
 import { EntityDropdown, type EntityItem } from '../components/EntityDropdown';
+import { FormulaField } from '../components/budget/FormulaField';
+import type { FormulaBookEntry } from './budget/formulaBook';
+import type { FormulaPreview } from './budget/formulaEntry';
 import { isKitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import TimeKeypad from '../components/TimeKeypad';
 import { useCurrentDocument } from './popoutTarget';
 import { useTouchMode } from './useMarquee';
+
+/** Marker payload for an inline formula cell edit (roadmap 419). The Glide
+ *  overlay hands a GridCell back through onCellsEdited; this Text cell carries
+ *  the live draft plus a `formulaExpression` marker so hosts can keep formula
+ *  writes separate from numeric text parsing and paste/fill validation while
+ *  the overlay keeps the same cell kind (no editor remount mid-typing). */
+export function formulaCommitCell(expression: string): any {
+  return {
+    kind: GridCellKind.Text,
+    data: expression,
+    displayData: expression,
+    allowOverlay: true,
+    formulaExpression: expression,
+  };
+}
+
+/** Read a formula edit cell's expression; undefined for every other cell. */
+export function formulaCommitValue(cell: { kind?: GridCellKind; data?: unknown } | undefined | null): string | undefined {
+  const marker = (cell as { formulaExpression?: unknown } | undefined | null)?.formulaExpression;
+  return marker === undefined ? undefined : String(marker);
+}
 
 export type GlideColumnEditor =
   | { kind: 'enum'; options: string[]; placeholder?: string }
@@ -57,6 +81,21 @@ export type GlideColumnEditor =
        *  grid cells open the SAME `: + - h m` modal as TimeField. */
       kind: 'time';
       placeholder?: string;
+      align?: 'left' | 'center' | 'right';
+    }
+  | {
+      /** Inline formula cell (roadmap 419): a typed leading `=` opens the
+       *  shared FormulaField in the cell overlay (the prefix is consumed, never
+       *  stored); opening a cell with an existing expression (Enter/double-
+       *  click) edits that expression. Any other activation of a cell with no
+       *  formula stays the normal aligned text editor for numeric input. */
+      kind: 'formula';
+      /** Existing stored expression (no leading `=`), if any. */
+      formula?: string;
+      entries: FormulaBookEntry[];
+      preview?: (draft: string) => FormulaPreview | null;
+      placeholder?: string;
+      ariaLabel?: string;
       align?: 'left' | 'center' | 'right';
     };
 
@@ -293,6 +332,42 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
             />
           );
         }
+        if (cfg.kind === 'formula') {
+          // The `=` trigger is consumed: a bare typed `=` seeds an empty
+          // expression (not "="). Opening an existing formula cell (Enter /
+          // double-click) seeds the stored expression for inspection/editing.
+          const typed = initialValue !== undefined ? String(initialValue) : undefined;
+          const seedFormula = typed !== undefined
+            ? (typed.startsWith('=') ? typed.slice(1) : (cfg.formula ?? ''))
+            : (cfg.formula ?? '');
+          const textAlign = cfg.align ?? align;
+          return (
+            <FormulaField
+              value={seedFormula}
+              onCommit={() => {}}
+              entries={cfg.entries}
+              ariaLabel={cfg.ariaLabel}
+              placeholder={cfg.placeholder}
+              inline={{
+                onCommit: (next, { changed, movement }) => {
+                  if (!changed) {
+                    onFinishedEditing(undefined, movement as any);
+                    return;
+                  }
+                  onFinishedEditing(formulaCommitCell(next), movement as any);
+                },
+                onCancel: () => onFinishedEditing(undefined, [0, 0] as any),
+              }}
+              preview={cfg.preview}
+              align={textAlign}
+              onDraftChange={(draft) => {
+                // Keep Glide's overlay temp value in sync so a click-away
+                // commits once through onCellsEdited (unchanged -> cancel).
+                onChange(draft === seedFormula ? undefined as any : formulaCommitCell(draft));
+              }}
+            />
+          );
+        }
         if (cfg.kind === 'enum') {
           // `initialValue` is the character that OPENED the overlay (Glide
           // handles that first key itself — no input event ever fires), so the
@@ -419,6 +494,14 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     if (editorCfg?.kind === 'text' && editorCfg.align === undefined && colDef.align) {
       editorCfg = { ...editorCfg, align: colDef.align };
     }
+    // A formula editor only takes over when this activation is formula entry
+    // (`=` typed as the opening key rewrote the Text cell's data to "=") or
+    // the cell owns an existing expression. Otherwise the cell keeps its
+    // normal aligned text editor for numeric input (418's numeric parsing).
+    const formulaDraftCell = (cellData as { formulaExpression?: unknown }).formulaExpression !== undefined;
+    if (editorCfg?.kind === 'formula' && !formulaDraftCell && !editorCfg.formula && String(cellData.data ?? '') !== '=') {
+      editorCfg = undefined;
+    }
     // Centered/right text columns with no configured editor get the stock
     // Glide entry re-styled (`cfg: null`): its default editor ignores the
     // cell's `contentAlign`, so the overlay text would sit left while the
@@ -443,7 +526,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     // SAME padded box (roadmap 347) so the popout text sits exactly where the
     // cell's canvas text does — never a `disablePadding` full-bleed editor that
     // drifts a few pixels off the cell's margins/sizing.
-    if (!editorCfg || editorCfg.kind === 'text' || editorCfg.kind === 'time') return { editor: Editor };
+    if (!editorCfg || editorCfg.kind === 'text' || editorCfg.kind === 'time' || editorCfg.kind === 'formula') return { editor: Editor };
     return { editor: Editor, styleOverride: { overflow: 'visible' } };
   };
 }
