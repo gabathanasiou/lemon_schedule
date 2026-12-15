@@ -900,7 +900,7 @@ export function FormulaField({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    if (!readOnly && e.key === '=' && draft === '' && onAbsoluteModeShortcut && !menuOpen) {
+    if (!readOnly && e.key === '=' && draft === '' && onAbsoluteModeShortcut) {
       e.preventDefault(); e.stopPropagation();
       onAbsoluteModeShortcut();
       return;
