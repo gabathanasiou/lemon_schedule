@@ -1838,9 +1838,9 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     };
 
     // Following state: icon + accessible copy, editable role, open-schedule lane.
-    await expect(qtyCell).toContainText('Following schedule');
+    await expect(qtyCell).toHaveText('5');
     await expect(qtyCell).toHaveAttribute('data-glide-role', 'editable');
-    await expect(qtyCell).toHaveAttribute('aria-description', /Action: Open schedule for Set operations day rate/);
+    await expect(qtyCell).toHaveAttribute('aria-description', /Action: Following schedule \/ Open schedule for Set operations day rate/);
     let modal = await openScheduleFromQtyGlyph();
     await expect(modal.locator('[data-budget-line-comparison]')).toHaveAttribute('data-budget-qty-state', 'linked');
     await expect(modal.locator('[data-budget-line-qty]')).toContainText('Following the schedule live');
@@ -1851,7 +1851,8 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     await page.evaluate((id) => {
       (window as any).__lemonSchedule.dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: id, qty: 2 } });
     }, seeded.lineId);
-    await expect(qtyCell).toContainText('Pinned at 2, schedule 5');
+    await expect(qtyCell).toHaveText('2');
+    await expect(qtyCell).toHaveAttribute('aria-description', /Action: Pinned at 2, schedule 5 \/ Open schedule/);
     modal = await openScheduleFromQtyGlyph();
     await expect(modal.locator('[data-budget-line-comparison]')).toHaveAttribute('data-budget-qty-state', 'pinned');
     const followPreview = modal.locator('[data-budget-follow-preview]');
@@ -1861,21 +1862,22 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     await modal.getByRole('button', { name: 'Unpin', exact: true }).click();
     await expect.poll(async () => (await readLine()).qtyOverride).toBeNull();
     await expect(modal.locator('[data-budget-line-comparison]')).toHaveAttribute('data-budget-qty-state', 'linked');
-    await expect(qtyCell).toContainText('Following schedule');
+    await expect(qtyCell).toHaveAttribute('aria-description', /Action: Following schedule \/ Open schedule/);
     await closeModal();
 
     // Zero pin → unlink keeps the charged zero and becomes manual.
     await page.evaluate((id) => {
       (window as any).__lemonSchedule.dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: id, qty: 0 } });
     }, seeded.lineId);
-    await expect(qtyCell).toContainText('Pinned at 0, schedule 5');
+    await expect(qtyCell).toHaveText('0');
+    await expect(qtyCell).toHaveAttribute('aria-description', /Action: Pinned at 0, schedule 5 \/ Open schedule/);
     modal = await openScheduleFromQtyGlyph();
     await expect(modal.locator('[data-budget-follow-preview]')).toContainText(`${symbol}2,500`);
     await modal.getByRole('button', { name: 'Unlink', exact: true }).click();
     await expect.poll(async () => (await readLine()).source).toBeNull();
     expect(await readLine()).toMatchObject({ qty: 0, qtyOverride: null });
     await expect(modal.locator('[data-budget-line-comparison]')).toHaveAttribute('data-budget-qty-state', 'manual');
-    await expect(qtyCell).toContainText('Manual quantity');
+    await expect(qtyCell).toHaveAttribute('aria-description', /Action: Manual quantity \/ Open schedule/);
     await closeModal();
 
     // Formula wins over a re-link: state mark is distinct and body keeps the
@@ -1885,8 +1887,8 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
       const b = (window as any).__lemonSchedule;
       b.dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates: { source: { kind: 'shootDays' }, qty: 1, qtyOverride: undefined, qtyFormula: 'SHOOT_DAYS * 2' } } });
     }, seeded.lineId);
-    await expect(qtyCell).toContainText('Qty formula');
-    await expect(qtyCell).toContainText('10');
+    await expect(qtyCell).toHaveText('10');
+    await expect(qtyCell).toHaveAttribute('aria-description', /Action: Qty formula \/ Open schedule/);
     await expect(qtyCell).toHaveAttribute('data-glide-role', 'calculated');
     modal = await openScheduleFromQtyGlyph();
     await expect(modal.locator('[data-budget-line-qty]')).toContainText('Formula wins');
