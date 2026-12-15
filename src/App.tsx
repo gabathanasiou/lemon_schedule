@@ -1485,7 +1485,19 @@ function AppContent() {
       )}
       {poppedOutTabs.has('budget') && popoutWindowsRef.current.get('budget') && (
         <PopoutFrame title={`${project.title || 'Untitled'} - Budget`} win={popoutWindowsRef.current.get('budget')!} onClose={() => closePopout('budget')} tabName="Budget" projectTitle={project.title} onProjectTitleChange={v => renameProject(currentProjectId!, v, projectList.find(p => p.id === currentProjectId)?.driveFileId)} bg="bg-[var(--ui-panel-bg)]">
-          <BudgetTab subTab={budgetSubTab} onSubTabChange={goBudgetSubTab} onPrintDesign={(design) => setCustomReportPrint({ design })} />
+          <BudgetTab
+            subTab={budgetSubTab}
+            onSubTabChange={(sub) => {
+              // A pop-out's sub-tab switch must not pull the main window onto
+              // the Budget placeholder/rewrite its history when the main window
+              // is on another tab. Only route through history when the main
+              // window is already on Budget; otherwise update the shared state
+              // the pop-out renders from (R2 #10 / roadmap 406).
+              if (activeTab === 'budget') goBudgetSubTab(sub);
+              else setBudgetSubTab(sub as BudgetSubTab);
+            }}
+            onPrintDesign={(design) => setCustomReportPrint({ design })}
+          />
         </PopoutFrame>
       )}
       {poppedOutTabs.has('reports') && popoutWindowsRef.current.get('reports') && (
