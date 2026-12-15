@@ -629,7 +629,7 @@ export function FormulaField({
     : 0;
   const inlineTextPx = inline ? measureInlineTextWidth(equationMeasureText) : 0;
   const compactMath = Boolean(relativeOperator || absoluteMathMode);
-  const inlineContentW = inlineTextPx + (compactMath ? 24 : INLINE_RESERVED) + 2;
+  const inlineContentW = inlineTextPx + (compactMath ? 34 : INLINE_RESERVED) + 2;
   const inlineWrap = Boolean(inline) && inlineContentW > inlineMaxW;
   const inlineWidth = inline
     ? (inlineWrap ? inlineMaxW : relativeOperator
@@ -1146,7 +1146,7 @@ export function FormulaField({
       height: inlineHeight,
       visibility: inlineCell ? 'visible' : 'hidden',
       zIndex: 20,
-      padding: `${INLINE_PAD_TOP}px ${relativeOperator ? INLINE_PAD_LEFT : INLINE_PAD_RIGHT}px ${INLINE_PAD_BOTTOM}px ${INLINE_PAD_LEFT}px`,
+      padding: `${INLINE_PAD_TOP}px ${INLINE_PAD_RIGHT}px ${INLINE_PAD_BOTTOM}px ${INLINE_PAD_LEFT}px`,
       boxSizing: 'border-box',
       display: 'flex',
       alignItems: inlineWrap ? 'flex-start' : 'center',
@@ -1263,7 +1263,7 @@ export function FormulaField({
         )}
       </div>
 
-      {!relativeOperator && !absoluteMathMode && <button
+      <button
         type="button"
         disabled={readOnly}
         style={{
@@ -1297,7 +1297,7 @@ export function FormulaField({
           }}
         >
           <BookOpen className="w-3.5 h-3.5" />
-        </button>}
+        </button>
 
       {menuOpen && menuModel && (
         <SearchMenu
