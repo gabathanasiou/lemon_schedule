@@ -7,6 +7,8 @@ import type { BudgetLine } from '../../types';
  * are rejected with an explicit error instead of silently transforming
  * ("1,5" → 15) or zeroing the line total (blank → 0). Blank is deliberately
  * rejected: a multiplier is 1 (even) or 0 (zeroed) — the user must say which.
+ * Leading `/n` is reciprocal shorthand for `1/n` (`/2` → 0.5), rejecting a
+ * zero or non-finite divisor and values over the safe bound.
  */
 
 export type BudgetMultiplierParseResult =
@@ -22,6 +24,7 @@ const MULTIPLIER_ERROR_BLANK = 'Enter a multiplier — use 1 or 0.';
 const MULTIPLIER_ERROR_NEGATIVE = 'Enter a non-negative multiplier — for example 1 or 1.5.';
 const MULTIPLIER_ERROR_MALFORMED = 'Enter a plain multiplier — for example 1 or 1.5.';
 const MULTIPLIER_ERROR_TOO_LARGE = 'Enter a multiplier of 1,000,000 or less.';
+const MULTIPLIER_ERROR_RECIPROCAL_ZERO = 'Enter a non-zero divisor — /2 means one half (0.5).';
 
 /** Upper bound for a line multiplier. Money totals are qty × rate × X, so an
  *  unbounded 308-digit "finite" X overflows every downstream total to
@@ -38,14 +41,27 @@ export function budgetMultiplierValueError(value: number): string | null {
 }
 
 /** Strict non-negative multiplier parser. Accepts plain integers/decimals
- *  (optional single decimal point, surrounding whitespace trimmed), rejects
- *  blanks, negatives, letters, commas, internal spaces, exponents, multiple
- *  dots, signs, trailing junk and values above MAX_SAFE_MULTIPLIER. Never
- *  silently transforms the input. */
+ *  (optional single decimal point, surrounding whitespace trimmed) and the
+ *  `/n` reciprocal shorthand for `1/n` (e.g. `/2` → `0.5`). Rejects blanks,
+ *  negatives, letters, commas, internal spaces, exponents, multiple dots,
+ *  signs, trailing junk, a zero/non-finite divisor and values above
+ *  MAX_SAFE_MULTIPLIER. Never silently transforms the input. */
 export function parseBudgetMultiplierInputResult(raw: string): BudgetMultiplierParseResult {
   const text = String(raw ?? '').trim();
   if (!text) return { ok: false, error: MULTIPLIER_ERROR_BLANK };
   if (text.startsWith('-')) return { ok: false, error: MULTIPLIER_ERROR_NEGATIVE };
+  if (text.startsWith('/')) {
+    const divisorText = text.slice(1);
+    if (!MULTIPLIER_INPUT_PATTERN.test(divisorText)) return { ok: false, error: MULTIPLIER_ERROR_MALFORMED };
+    const divisor = Number(divisorText);
+    if (!Number.isFinite(divisor)) return { ok: false, error: MULTIPLIER_ERROR_MALFORMED };
+    if (divisor === 0) return { ok: false, error: MULTIPLIER_ERROR_RECIPROCAL_ZERO };
+    const reciprocal = 1 / divisor;
+    if (!Number.isFinite(reciprocal) || reciprocal > MAX_SAFE_MULTIPLIER) {
+      return { ok: false, error: MULTIPLIER_ERROR_TOO_LARGE };
+    }
+    return { ok: true, multiplier: reciprocal };
+  }
   if (!MULTIPLIER_INPUT_PATTERN.test(text)) return { ok: false, error: MULTIPLIER_ERROR_MALFORMED };
   const n = Number(text);
   if (!Number.isFinite(n) || n > MAX_SAFE_MULTIPLIER) return { ok: false, error: MULTIPLIER_ERROR_TOO_LARGE };

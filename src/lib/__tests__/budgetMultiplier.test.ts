@@ -53,6 +53,17 @@ describe('parseBudgetMultiplierInputResult', () => {
     expect(parseBudgetMultiplierInputResult('1.5')).toEqual({ ok: true, multiplier: 1.5 });
   });
 
+  it('accepts /n reciprocal shorthand as 1/n (trimmed, plain decimals only)', () => {
+    expect(parseBudgetMultiplierInput('/2')).toBe(0.5);
+    expect(parseBudgetMultiplierInputResult('/2')).toEqual({ ok: true, multiplier: 0.5 });
+    expect(parseBudgetMultiplierInput(' /4 ')).toBe(0.25);
+    expect(parseBudgetMultiplierInput('/1')).toBe(1);
+    expect(parseBudgetMultiplierInput('/.5')).toBe(2);
+    expect(parseBudgetMultiplierInput('/0.5')).toBe(2);
+    expect(parseBudgetMultiplierInput('/2.5')).toBe(0.4);
+    expect(validateBudgetMultiplierValue('/2')).toEqual({ ok: true, multiplier: 0.5 });
+  });
+
   it('rejects blank input with an explicit message (never silently 0)', () => {
     for (const blank of ['', '   ', '\t']) {
       expect(parseBudgetMultiplierInput(blank)).toBeNull();
@@ -82,10 +93,30 @@ describe('parseBudgetMultiplierInputResult', () => {
     expect(validateBudgetMultiplierValue('')).toMatchObject({ ok: false, error: expect.stringContaining('Enter a multiplier') });
   });
 
+  it('rejects malformed, negative, zero-divisor and non-finite reciprocals', () => {
+    for (const bad of [
+      '/', '/ 2', '/-2', '/+2', '//2', '/2/3', '/2.', '/.', '/abc', '/NaN',
+      '/Infinity', '/1e3', '/2 3', '/2%', '/2abc', '/0', '/0.0', '/.0',
+      `/${'9'.repeat(400)}`, `/0.${'0'.repeat(323)}5`,
+    ]) {
+      expect(parseBudgetMultiplierInput(bad), `expected ${JSON.stringify(bad)} to be rejected`).toBeNull();
+      const result = parseBudgetMultiplierInputResult(bad);
+      expect(isBudgetMultiplierParseError(result), `expected ${JSON.stringify(bad)} to be rejected`).toBe(true);
+      if (isBudgetMultiplierParseError(result)) expect(result.error.length).toBeGreaterThan(0);
+    }
+    for (const zero of ['/0', '/0.0', '/.0']) {
+      expect(parseBudgetMultiplierInputResult(zero)).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('non-zero divisor'),
+      });
+    }
+  });
+
   it('rejects malformed and negative input without transforming it', () => {
     for (const bad of [
       'abc', '1O', '1,5', '1,234', '2-3', '-3', '-0.5', '1e3', '1E3', '2 3',
       '1.2.3', '1.', '.', '+2', '--3', '0x10', 'Infinity', 'NaN', '2%', '$2', '2abc',
+      '1/2',
     ]) {
       expect(parseBudgetMultiplierInput(bad), `expected ${JSON.stringify(bad)} to be rejected`).toBeNull();
       const result = parseBudgetMultiplierInputResult(bad);
