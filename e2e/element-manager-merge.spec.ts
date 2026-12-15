@@ -196,9 +196,8 @@ async function runAutoId(page: Page) {
 async function openManageColumns(page: Page) {
   await page.getByRole('button', { name: /^View/ }).first().click();
   await page.getByRole('menuitem', { name: /Manage columns/ }).click();
-  const dlg = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+  const dlg = page.getByRole('dialog').filter({ has: page.locator('[data-glide-column-manager]') });
   await expect(dlg).toBeVisible();
-  await dlg.getByRole('tab', { name: 'Columns' }).click();
   return dlg;
 }
 
@@ -936,16 +935,18 @@ test.describe('Element Manager Glide view (roadmap 330/434)', () => {
     const openManageColumnsDialog = async () => {
       await page.getByRole('button', { name: /^View/ }).first().click();
       await page.getByRole('menuitem', { name: /Manage columns/ }).click();
-      const dlg = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+      const dlg = page.getByRole('dialog').filter({ has: page.locator('[data-glide-column-manager]') });
       await expect(dlg).toBeVisible();
-      await dlg.getByRole('tab', { name: 'Columns' }).click();
       return dlg;
     };
 
     let dialog = await openManageColumnsDialog();
-    // Merged column manager: only Columns + Presets tabs; visibility checkboxes
-    // and drag grips, no Order tab and no "Move X up" buttons.
-    expect(await dialog.getByRole('tab').allTextContents()).toEqual(['Columns', 'Presets']);
+    // One-list column manager: no tabs, visibility checkboxes and drag grips,
+    // no "Move X up" buttons; the View row names the active built-in.
+    await expect(dialog.getByRole('tab')).toHaveCount(0);
+    await expect(dialog.locator('[data-glide-column-list]')).toBeVisible();
+    await expect(dialog.locator('[data-glide-current-view-trigger]'))
+      .toHaveAttribute('data-glide-current-view', 'element-named-summary');
     await expect(dialog.getByRole('button', { name: /^Move .* up$/ })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Drag Artiste to reorder' })).toBeVisible();
 
@@ -954,14 +955,20 @@ test.describe('Element Manager Glide view (roadmap 330/434)', () => {
     await performerRow.locator('label').click();
     await expect(performerRow).toHaveAttribute('data-column-visible', 'true');
 
-    // "Save current layout as…" lives on the Columns tab; Presets is list-only.
-    await dialog.getByLabel('Preset name').fill('Booking');
-    await dialog.getByRole('button', { name: 'Save preset' }).click();
-    await dialog.getByRole('tab', { name: 'Presets' }).click();
-    await expect(dialog.getByLabel('Preset name')).toHaveCount(0);
-    const bookingPreset = dialog.locator('[data-glide-preset-row]').filter({ has: page.getByText('Booking', { exact: true }) });
+    // Save the current layout as a personal view from the one-list View row.
+    const viewTrigger = dialog.locator('[data-glide-current-view-trigger]');
+    await viewTrigger.click();
+    await page.getByRole('menuitem', { name: 'New view', exact: true }).click();
+    const viewNameInput = page.getByLabel('Name new view');
+    await expect(viewNameInput).toBeVisible();
+    await viewNameInput.fill('Booking');
+    await viewNameInput.press('Enter');
+    const bookingPreset = page.getByRole('menuitem', { name: 'Booking', exact: true });
     await expect(bookingPreset).toHaveCount(1);
-    await expect(bookingPreset).toBeVisible();
+    await bookingPreset.click();
+    await expect(page.locator('[data-im-list]')).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(viewTrigger).toContainText('Booking');
     await dialog.getByRole('button', { name: 'Done' }).click();
     await expect(dialog).toBeHidden();
 

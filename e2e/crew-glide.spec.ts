@@ -456,9 +456,8 @@ test('Crew Glide Per is a single-select Hour/Day/Flat picker opened from its che
   // Show the hidden Pay > Per column (and hide Role Categories so it fits without scrolling).
   await page.getByRole('button', { name: /^View/ }).first().click();
   await page.getByRole('menuitem', { name: /Manage columns/ }).click();
-  const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+  const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-glide-column-manager]') });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('tab', { name: 'Columns' }).click();
   const perRow = dialog.locator('[data-glide-column-row="rateUnit"]');
   await expect(perRow).toHaveAttribute('data-column-visible', 'false');
   await dialog.locator('[data-glide-column-row="categories"] label').click();

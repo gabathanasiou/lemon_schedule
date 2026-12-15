@@ -653,12 +653,23 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
     await applyView(page, 'All columns');
     await openView(page);
     await page.getByRole('menuitem', { name: /Manage columns/ }).click();
-    const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+    const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-glide-column-manager]') });
     await expect(dialog).toBeVisible();
     await dialog.locator('[data-glide-column-row="notes"] label').click();
-    // Save current layout as lives on the merged Columns page.
-    await dialog.locator('[data-glide-preset-name]').fill('My departments');
-    await dialog.getByRole('button', { name: 'Save preset' }).click();
+    // Save the current layout as a personal view from the one-list View row.
+    const viewTrigger = dialog.locator('[data-glide-current-view-trigger]');
+    await viewTrigger.click();
+    await page.getByRole('menuitem', { name: 'New view', exact: true }).click();
+    const viewNameInput = page.getByLabel('Name new view');
+    await expect(viewNameInput).toBeVisible();
+    await viewNameInput.fill('My departments');
+    await viewNameInput.press('Enter');
+    const savedView = page.getByRole('menuitem', { name: 'My departments', exact: true });
+    await expect(savedView).toHaveCount(1);
+    await savedView.click();
+    await expect(page.locator('[data-im-list]')).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(viewTrigger).toContainText('My departments');
     await dialog.getByRole('button', { name: 'Done' }).click();
     await expect(dialog).toBeHidden();
     const personal = await visibleColumns(grid);
@@ -750,7 +761,7 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
     // Manage columns… in the header menu opens the kit column manager.
     await page.mouse.click(headerX(50 + 60 + 80 + 80 + 80 + 90), headerY, { button: 'right' });
     await page.getByRole('menuitem', { name: /Manage columns/ }).click();
-    const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+    const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-glide-column-manager]') });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Done' }).click();
     await expect(dialog).toBeHidden();
@@ -858,7 +869,7 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
     // survive restoring the column.
     await openView(page);
     await page.getByRole('menuitem', { name: /Manage columns/ }).click();
-    const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+    const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-glide-column-manager]') });
     await expect(dialog).toBeVisible();
     await dialog.locator('[data-glide-column-search]').fill('Props');
     const propsRow = dialog.locator('[data-glide-column-row="props"]');
@@ -901,7 +912,7 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
     expect(await page.evaluate(() => (window as any).__lemonSchedule.getProject().hiddenCategories)).toContain('props');
     await openView(page);
     await page.getByRole('menuitem', { name: /Manage columns/ }).click();
-    const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+    const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-glide-column-manager]') });
     await dialog.locator('[data-glide-column-search]').fill('Props');
     await expect(dialog.locator('[data-glide-column-search-empty]')).toContainText('No columns match');
     await dialog.getByRole('button', { name: 'Done' }).click();
@@ -1059,7 +1070,7 @@ test('Breakdown pop-out: grid and Manage Columns dialog stay light (V2)', async 
   expect(rootMode).toBe('light');
   await popup.getByRole('button', { name: /^View/ }).first().click();
   await popup.getByRole('menuitem', { name: /Manage columns/ }).click();
-  const dialog = popup.getByRole('dialog').filter({ hasText: 'Manage columns' });
+  const dialog = popup.getByRole('dialog').filter({ has: popup.locator('[data-glide-column-manager]') });
   await expect(dialog).toBeVisible();
   const chain = await dialog.evaluate((el) => {
     const out: { tag: string; mode: string | null; bg: string }[] = [];

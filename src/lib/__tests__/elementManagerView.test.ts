@@ -48,4 +48,3 @@ describe('Element Manager search jump helpers', () => {
     expect(resolveSearchFlashKeys(rows, ['GEORGE', 'MARY', 'MARY2'])).toEqual(['GEORGE', 'MARY', 'MARY2']);
   });
 });
-
