@@ -241,11 +241,18 @@ test.describe('Budget', () => {
       await page.keyboard.press('Enter');
       await expect.poll(descOf).toBe('fresh label');
 
-      // Delete/Backspace reaches the same empty-commit rule as plain text
-      // cells (BudgetView keeps the prior description when empty).
+      // Delete/Backspace clears the single Description cell (RM-442); undo restores it.
       await page.mouse.click(linePoint.x, linePoint.y);
       await waitForGlideCellSelected(page, glideCellId(1, 2));
       await page.keyboard.press('Delete');
+      await expect.poll(descOf).toBe('');
+      await page.evaluate(() => (window as any).__lemonSchedule.undo());
+      await expect.poll(descOf).toBe('fresh label');
+      await page.mouse.click(linePoint.x, linePoint.y);
+      await waitForGlideCellSelected(page, glideCellId(1, 2));
+      await page.keyboard.press('Backspace');
+      await expect.poll(descOf).toBe('');
+      await page.evaluate(() => (window as any).__lemonSchedule.undo());
       await expect.poll(descOf).toBe('fresh label');
     });
 
@@ -987,7 +994,7 @@ test.describe('Budget', () => {
     await expect(qtyStatus()).toHaveAttribute('data-budget-qty-state', 'linked');
     await expect(qtyStatus()).toHaveAttribute('data-budget-effective-qty', '30');
     await expect(qtyStatus()).toHaveAttribute('data-budget-schedule-qty', '30');
-    await expect(modal).toContainText('Following the schedule');
+    await expect(modal).toContainText('Following schedule');
     await expect(modal).toContainText(`${symbol}15,000`);
 
     // Edit to 12 → pins the override at 12 and charges $6,000.
@@ -1070,7 +1077,7 @@ test.describe('Budget', () => {
     await expect(multiplierField).toHaveValue(priorMultiplier);
     await expect(modal.locator('p[role="alert"]')).toContainText('Enter a plain multiplier');
     await expect(modal.locator('[data-budget-line-errors]')).toContainText('Multiplier: Enter a plain multiplier');
-    await modal.getByRole('tab', { name: /Schedule/ }).click();
+    await modal.locator('[data-line-tab="adjustments"]').click();
     await expect(modal.locator('[data-line-tab="general"] [data-modal-tab-badge="error"]')).toHaveCount(1);
     await expect(modal.locator('[data-budget-line-errors]')).toContainText('Multiplier: Enter a plain multiplier');
     expect((await readState()).baseCents).toBe(1600000);
@@ -1248,13 +1255,13 @@ test.describe('Budget', () => {
  * Formula autocomplete (RM-417, P0): the suggestions panel mounts for
  * measurement, only offers/accepts matches on a real identifier, and never
  * silently appends SHOOT_DAYS to a number. Both hosts — the line dialog's
- * Formulas tab and the Library → Globals editor — use the shared `FormulaField`.
+ * General panel and the Library → Globals editor — use the shared `FormulaField`.
  */
 test.describe('Budget formula suggestions', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  /** Create a Feature budget, add one line under the first account, and open
-   *  its modal on the Formulas tab. Returns the line id. */
+  /** Create a Feature budget, add one line under the first account, open its
+   *  General panel, and reveal the blank Qty formula field. Returns the line id. */
   async function openLineFormulas(page: Page): Promise<{ lineId: string; modal: ReturnType<Page['getByRole']> }> {
     await page.goto('/lemon_schedule/');
     await ensureProject(page);
@@ -1283,8 +1290,10 @@ test.describe('Budget formula suggestions', () => {
     const lineInfoX = box!.x + widths[0] + widths[1] - 12;
     await page.mouse.click(lineInfoX, box!.y + 30 + 2 * 26 + 13);
     await expect(page.getByRole('heading', { name: 'Line — Formula proof' })).toBeVisible({ timeout: 5000 });
-    await page.locator('[data-line-tab="formulas"]').click();
-    return { lineId, modal: page.getByRole('dialog').last() };
+    const modal = page.getByRole('dialog').last();
+    await expect(modal.locator('[data-line-tab="formulas"]')).toHaveCount(0);
+    await modal.getByRole('button', { name: 'Add Qty formula' }).click();
+    return { lineId, modal };
   }
 
   async function readLineFormula(page: Page, lineId: string) {
@@ -1835,8 +1844,11 @@ test.describe('Budget Library globals and schedule values', () => {
       const widths = await renderedWidths(page, '[data-budget-grid]');
       await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 2 * 26 + 13);
       await expect(page.getByRole('heading', { name: 'Line — Camera package' })).toBeVisible({ timeout: 5000 });
-      await page.locator('[data-line-tab="formulas"]').click();
-      return page.getByRole('dialog').last();
+      const dialog = page.getByRole('dialog').last();
+      // Existing formula fields show directly on General (no Formulas tab).
+      await expect(dialog.locator('[data-line-tab="formulas"]')).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: 'Add Qty formula' })).toHaveCount(0);
+      return dialog;
     };
     let modal = await openLineFormulas();
     await modal.getByRole('button', { name: /Formula book for Qty formula/ }).click();
@@ -2972,7 +2984,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     }, pctId)).toBe(500);
   });
 
-  test('line dialog Formulas tab Rate/Mult @ pickers commit canonical line refs', async ({ page }) => {
+  test('line dialog General Rate/Mult @ pickers commit canonical line refs', async ({ page }) => {
     await openFeatureSheet(page);
     const [dpId, camId] = await seedLines(page, [
       { description: 'Director of Photography', qty: 2, rateCents: 50000, multiplier: 1.5, unit: 'unit-day', sort: 0 },
@@ -2986,10 +2998,11 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
       box!.y + 30 + 3 * 26 + 13,
     );
     await expect(page.getByRole('heading', { name: 'Line — Camera operator' })).toBeVisible({ timeout: 5000 });
-    await page.locator('[data-line-tab="formulas"]').click();
     const modal = page.getByRole('dialog').last();
+    await expect(modal.locator('[data-line-tab="formulas"]')).toHaveCount(0);
     const panel = suggestions(page);
 
+    await modal.getByRole('button', { name: 'Add Rate formula' }).click();
     const rateField = modal.getByRole('textbox', { name: 'Rate formula' });
     await rateField.click();
     await rateField.fill('@Director');
@@ -3002,6 +3015,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await rateField.press('Enter');
     await expect.poll(async () => (await readLine(page, camId)).rateFormula).toBe(`@${dpId}.Rate`);
 
+    await modal.getByRole('button', { name: 'Add X formula' }).click();
     const multField = modal.getByRole('textbox', { name: 'X formula' });
     await multField.click();
     await multField.fill('@Director');
@@ -3180,12 +3194,13 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
 /**
  * RM-421 — the Qty cell is a multi-action editable field: a state mark
  * (link / pin / formula) + accessible state text, a body that still edits, and
- * an action lane that selects the cell then opens the line modal on Schedule.
+ * an action lane that selects the cell then opens the line modal on General
+ * (schedule controls and existing formula fields show there directly).
  */
 test.describe('Budget quantity glyph cell (RM-421)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('Qty state marks open Schedule directly, preview follow, and keep zero/unlink/formula precedence', async ({ page }) => {
+  test('Qty state marks open General directly, preview follow, and keep zero/unlink/formula precedence', async ({ page }) => {
     await page.goto('/lemon_schedule/');
     await ensureProject(page);
     await page.locator(budgetTab).click();
@@ -3225,21 +3240,22 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
 
     const qtyCell = page.locator(`#${glideCellId(2, 2)}`);
     // RM-429: all Qty action glyphs (Σ formula, link, pin) sit in the
-    // trailing/right lane; the tab only decides which line tab opens.
-    const qtyIconPoint = async (_tab: 'schedule' | 'formulas') => {
+    // trailing/right lane; the modal always opens on General.
+    const qtyIconPoint = async () => {
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
       const left = box!.x + widths.slice(0, 2).reduce((sum, width) => sum + width, 0);
       return { x: left + widths[2] - 12, y: box!.y + 30 + 2 * 26 + 13 };
     };
-    const openLineFromQtyIcon = async (tab: 'schedule' | 'formulas' = 'schedule') => {
-      const point = await qtyIconPoint(tab);
+    const openLineFromQtyIcon = async () => {
+      const point = await qtyIconPoint();
       await page.mouse.click(point.x, point.y);
       await waitForGlideCellSelected(page, glideCellId(2, 2));
       await expect(page.getByRole('heading', { name: 'Line — Set operations day rate' })).toBeVisible({ timeout: 5000 });
       const modal = page.getByRole('dialog').last();
-      await expect(modal.locator(`[data-line-tab="${tab}"]`)).toHaveAttribute('aria-selected', 'true');
+      await expect(modal.locator('[data-line-tab="general"]')).toHaveAttribute('aria-selected', 'true');
+      await expect(modal.locator('[data-line-tab="schedule"], [data-line-tab="formulas"]')).toHaveCount(0);
       return modal;
     };
     const closeModal = async () => {
@@ -3247,13 +3263,13 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
     };
 
-    // Following state: icon + accessible copy, editable role, opens Schedule.
+    // Following state: icon + accessible copy, editable role, opens General.
     await expect(qtyCell).toHaveText('5');
     await expect(qtyCell).toHaveAttribute('data-glide-role', 'editable');
     await expect(qtyCell).toHaveAttribute('aria-description', /Action: Following schedule \/ Open schedule for Set operations day rate/);
     let modal = await openLineFromQtyIcon();
     await expect(modal.locator('[data-budget-line-comparison]')).toHaveAttribute('data-budget-qty-state', 'linked');
-    await expect(modal.locator('[data-budget-line-qty]')).toContainText('Following the schedule live');
+    await expect(modal.locator('[data-budget-line-qty]')).toContainText('Following schedule · Qty 5');
     await expect(modal.locator('[data-budget-source-trigger]')).toContainText('Production days — set operations');
     // The inline unlink note and duplicate header status pills are gone; the
     // unlink-keeps-charged-days wording lives in the source info tooltip.
@@ -3270,7 +3286,7 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     await expect(sourceTip).toHaveCount(0);
     await closeModal();
 
-    // Pinned state: state text updates; Schedule tab previews following via computeBudget.
+    // Pinned state: state text updates; General previews following via computeBudget.
     await page.evaluate((id) => {
       (window as any).__lemonSchedule.dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: id, qty: 2 } });
     }, seeded.lineId);
@@ -3306,8 +3322,8 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     await expect(qtyCell).not.toHaveAttribute('aria-description', /Action:/);
     await closeModal();
 
-    // Formula wins over a re-link: the formula mark opens Formulas (not
-    // Schedule), with the stored expression in the Qty formula input.
+    // Formula wins over a re-link: the formula mark opens General with the
+    // stored expression shown directly in the Qty formula input.
     await page.evaluate((id) => {
       const b = (window as any).__lemonSchedule;
       b.dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates: { source: { kind: 'shootDays' }, qty: 1, qtyOverride: undefined, qtyFormula: 'SHOOT_DAYS * 2' } } });
@@ -3315,14 +3331,14 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     await expect(qtyCell).toHaveText('10');
     await expect(qtyCell).toHaveAttribute('aria-description', /Action: Qty formula \/ Open formulas for Set operations day rate/);
     await expect(qtyCell).toHaveAttribute('data-glide-role', 'calculated');
-    modal = await openLineFromQtyIcon('formulas');
-    await expect(modal.locator('[data-line-tab="schedule"]')).toHaveAttribute('aria-selected', 'false');
+    modal = await openLineFromQtyIcon();
+    await expect(modal.locator('[data-line-tab="schedule"], [data-line-tab="formulas"]')).toHaveCount(0);
     await expect(modal.getByRole('textbox', { name: 'Qty formula' })).toHaveValue('SHOOT_DAYS * 2');
     await closeModal();
     expect(await readLine()).toMatchObject({ qty: 10, qtyFormula: 'SHOOT_DAYS * 2', qtyOverride: null });
   });
 
-  test('line Schedule source picker morphs trigger→search, commits selection, cancels on Escape, and info tooltip opens on focus', async ({ page }) => {
+  test('line General schedule source picker morphs trigger→search, commits selection, cancels on Escape, and info tooltip opens on focus', async ({ page }) => {
     await page.goto('/lemon_schedule/');
     await ensureProject(page);
     await page.locator(budgetTab).click();
@@ -3353,14 +3369,15 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
       return line?.source ?? null;
     }, lineId);
 
-    // Open the line modal and switch to its Schedule tab.
+    // Open the line modal — General shows the schedule source picker directly.
     const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
     expect(box).toBeTruthy();
     const widths = await renderedWidths(page, '[data-budget-grid]');
     await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 2 * 26 + 13);
     await expect(page.getByRole('heading', { name: 'Line — Picker line' })).toBeVisible({ timeout: 5000 });
     const modal = page.getByRole('dialog').last();
-    await modal.locator('[data-line-tab="schedule"]').click();
+    await expect(modal.locator('[data-line-tab="general"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(modal.locator('[data-line-tab="schedule"], [data-line-tab="formulas"]')).toHaveCount(0);
     const schedule = modal.locator('[data-budget-line-schedule]');
     await expect(schedule).toBeVisible();
 
@@ -3735,6 +3752,46 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
     await page.keyboard.press('Alt+Shift+Enter');
     await expectAccount(['Alpha', 'Bravo', 'Bravo (copy)']);
     await expectRenderedOrder(['Alpha', 'Bravo', 'Bravo (copy)']);
+
+    // Scrolled sheet: deleting the top-visible last line of an account falls
+    // back to the previous line just above the viewport and scrolls up only
+    // that one row so the selected cell is visible; a context-menu delete in
+    // place never repositions the viewport.
+    const scroller = page.locator('[data-budget-grid] .dvn-scroller').first();
+    const scrollTo = async (top: number) => {
+      await scroller.evaluate((el, y) => {
+        el.scrollTop = y;
+        el.dispatchEvent(new Event('scroll', { bubbles: true }));
+      }, top);
+      await page.waitForTimeout(150);
+    };
+    const scrolledPoint = async (col: number, row: number) => {
+      const pt = await gridPoint(page, col, row);
+      const st = await scroller.evaluate(el => el.scrollTop);
+      return { x: pt.x, y: pt.y - st };
+    };
+    await scrollTo(4 * 26);
+    const copyQty = await scrolledPoint(2, 4);
+    await clickGrid(copyQty);
+    await waitForGlideCellSelected(page, glideCellId(2, 4));
+    expect(await scroller.evaluate(el => el.scrollTop)).toBe(4 * 26);
+    await page.keyboard.press('Alt+Delete');
+    await confirmDelete('Bravo (copy)');
+    await expectAccount(['Alpha', 'Bravo']);
+    await expect.poll(async () => scroller.evaluate(el => el.scrollTop)).toBe(3 * 26);
+    await waitForGlideCellSelected(page, glideCellId(2, 3));
+
+    await scrollTo(2 * 26);
+    const alphaQty = await scrolledPoint(2, 2);
+    await clickGrid(alphaQty);
+    await waitForGlideCellSelected(page, glideCellId(2, 2));
+    const scrollBeforeContextDelete = await scroller.evaluate(el => el.scrollTop);
+    await clickGrid(alphaQty, { button: 'right' });
+    await page.getByLabel('Context menu').getByText('Delete line', { exact: true }).click();
+    await confirmDelete('Alpha');
+    await expectAccount(['Bravo']);
+    expect(await scroller.evaluate(el => el.scrollTop)).toBe(scrollBeforeContextDelete);
+    await waitForGlideCellSelected(page, glideCellId(2, 2));
   });
 
   test('one floating alert: Budget invalid clears on Cost switch, Cost ETC rejection anchors at the cell, switch back clears', async ({ page }) => {

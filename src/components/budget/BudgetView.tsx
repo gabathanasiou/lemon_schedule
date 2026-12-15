@@ -8,11 +8,11 @@ import { formatPercent, isMoneyInputBatchError, parseMoneyInputs } from '../../l
 import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, isBudgetJsonParseError, parseBudgetJsonResult } from '../../lib/budget/export';
 import { computeCostReport } from '../../lib/budget/costReport';
 import { PERIOD_LABELS, periodLabel, periodRange, type PeriodKey } from '../../lib/budget/period';
-import { varianceLabel } from '../../lib/budget/gridRows';
+import { buildBudgetRows, collapseBudgetRows, filterBudgetRows, varianceLabel } from '../../lib/budget/gridRows';
 import { nextBudgetLineSort, planBudgetLineInsertBelow } from '../../lib/budget/lineInsertion';
 import { BUDGET_SHEET_WIDTH, COST_SHEET_WIDTH } from '../../lib/budget/columnLayout';
 import { GLIDE_SCROLL_GUTTER, useGlideFill } from '../../lib/glideFill';
-import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
+import type { GlideScrollAnchor, GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
 import { useProject } from '../../store';
 import { useCurrentDocument } from '../../lib/popoutTarget';
 import { useDialog } from '../Dialog';
@@ -23,6 +23,7 @@ import {
   addFilterTag, computeBudgetReviewStatus, hasFilterTag, RATE_REVIEW_FILTER_TAG, toggleFilterTag,
 } from '../../lib/budget/priceReview';
 import { commitBudgetLineQty, isBudgetQtyParseError, parseBudgetQtyInputResult } from '../../lib/budget/lineQty';
+import { planBudgetLineCellReset } from '../../lib/budget/cellReset';
 import {
   commitBudgetLineMultiplier, isBudgetMultiplierBatchError, isBudgetMultiplierParseError,
   parseBudgetMultiplierInputResult, validateBudgetMultiplierEdits,
@@ -39,7 +40,7 @@ import { BudgetToolbar } from './BudgetToolbar';
 import { CategoryRail, type CategoryRailItem } from './CategoryRail';
 import { CostReportGrid } from './CostReportGrid';
 import { CostReportToolbar, type CostPeriodState } from './CostReportToolbar';
-import { clearBudgetCollapse } from './sheetCollapse';
+import { clearBudgetCollapse, collapsedAccountIds, collapsedCategoryIds } from './sheetCollapse';
 import { BudgetLineModal } from './BudgetLineModal';
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { BudgetMarkupModal } from './BudgetMarkupModal';
@@ -122,14 +123,14 @@ export function BudgetView({
   const focusGridCell = React.useCallback((
     rowKey: string,
     colKey = 'item',
-    options: { preserveScroll?: boolean } = {},
+    options: { preserveScroll?: boolean; scroll?: GlideScrollAnchor } = {},
   ) => {
     const currentScroll = sheetViewRef.current?.scroll;
     setSheetRestore({
       token: ++restoreSeqRef.current,
-      scroll: options.preserveScroll && currentScroll
+      scroll: options.scroll ?? (options.preserveScroll && currentScroll
         ? currentScroll
-        : { rowKey, rowIndex: 0, offset: 0 },
+        : { rowKey, rowIndex: 0, offset: 0 }),
       selection: { rowKey, rowIndex: 0, colKey },
     });
     requestAnimationFrame(() => {
@@ -143,9 +144,6 @@ export function BudgetView({
   }, [currentDocument]);
   const focusLineDescription = React.useCallback((lineId: string) => {
     focusGridCell(`line:${lineId}`, 'item');
-  }, [focusGridCell]);
-  const restoreGridCell = React.useCallback((rowKey: string, colKey: string) => {
-    focusGridCell(rowKey, colKey, { preserveScroll: true });
   }, [focusGridCell]);
   const budget = model.budget;
   const versionLocked = !!model.version.locked;
@@ -162,6 +160,28 @@ export function BudgetView({
     () => computeBudgetReviewStatus(project, model.version.id, { model, diff: reviewDiff ?? undefined }),
     [project, model, reviewDiff],
   );
+  /** Post-delete focus restore: keep the current scroll anchor unless the
+   *  target line is above the viewport (deleting the top visible line when it
+   *  was its account's last line falls back to the previous line), in which
+   *  case bring just that target row into view at the top. */
+  const restoreGridCell = React.useCallback((rowKey: string, colKey: string) => {
+    const currentScroll = sheetViewRef.current?.scroll;
+    if (!currentScroll) {
+      focusGridCell(rowKey, colKey);
+      return;
+    }
+    const allRows = buildBudgetRows(model, focusCategoryId, settings, reviewStatus);
+    const visibleRows = collapseBudgetRows(
+      filterBudgetRows(allRows, rowFilter),
+      collapsedCategoryIds(),
+      collapsedAccountIds(),
+    );
+    const targetIndex = visibleRows.findIndex(row => row.key === rowKey);
+    const scroll = targetIndex >= 0 && targetIndex < currentScroll.rowIndex
+      ? { rowKey, rowIndex: targetIndex, offset: 0 }
+      : currentScroll;
+    focusGridCell(rowKey, colKey, { scroll });
+  }, [focusGridCell, model, focusCategoryId, settings, reviewStatus, rowFilter]);
   const rateReviewActive = hasFilterTag(rowFilter, RATE_REVIEW_FILTER_TAG);
   const toggleRateReviewFilter = React.useCallback(() => {
     setRowFilter(prev => toggleFilterTag(prev, RATE_REVIEW_FILTER_TAG));
@@ -592,7 +612,7 @@ export function BudgetView({
     // backing number/override/source (roadmap 419). Structured schedule-link
     // commits from the Qty `@` overlay are also never parsed as numbers.
     const numericCommits = lineCommits.filter(({ commit }) =>
-      commit.formula === undefined && commit.scheduleLink === undefined);
+      !commit.reset && commit.formula === undefined && commit.scheduleLink === undefined);
     const rateCommits = numericCommits.filter(({ commit }) => commit.colKey === 'rate');
     const rateResult = parseMoneyInputs(rateCommits.map(({ commit }) => commit.value), 'error');
     if (isMoneyInputBatchError(rateResult)) {
@@ -745,7 +765,15 @@ export function BudgetView({
             continue;
           }
           const patch = lineUpdates.get(c.id) || {};
-          if (c.formula !== undefined) {
+          if (c.reset) {
+            if (!readOnly && !versionLocked) {
+              const resetPatch = planBudgetLineCellReset(current, c.colKey, {
+                units: budget.units,
+                locked: readOnly || versionLocked,
+              });
+              if (resetPatch) Object.assign(patch, resetPatch);
+            }
+          } else if (c.formula !== undefined) {
             if (isFormulaFieldKey(c.colKey)) {
               const formulaPatch = commitFormulaToLine(current, c.colKey, c.formula, {
                 ...formulaContext(current),
