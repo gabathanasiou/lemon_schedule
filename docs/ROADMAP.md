@@ -1760,6 +1760,65 @@ totals and saved values after undo/reload.
 
 **Relations:** extends 397/408/411; depends on 416; coordinate with 407/419.
 
+## 422. Expenses — reject unknown PO paste and align allocation pickers (`[~]`, P1)
+
+Pasting `BOGUS PO` over `PO-1001` silently detaches the PO. Preflight pasted
+references before writing; distinguish unknown from deliberate No PO. Show
+the effective line-first account in the modal's picker, checks and line choices,
+including line-only and mismatched records. Opening the dialog must not write.
+
+**Verify:** genuine clipboard paste, mixed batch rejection, explicit clearing,
+undo/reload, Cost Report attribution, read-only and both expense launch points.
+
+**Relations:** follows 398/409; uses their shared allocation and validation rules.
+
+## 423. Budget — prevent false exchange rates and missing base currencies (`[~]`, P0)
+
+New non-USD budgets inherit USD at 1. Set identity only for the chosen base,
+protect the base/last currency and prevent silently reusing rates under a
+different base. Explain the effect of changing base before altering saved data.
+Do not guess which existing USD=1 rates were intentional.
+
+**Verify:** GBP template with USD spend, missing-rate warning, explicit parity,
+currency switch, sync, undo/reload, locked versions and shared settings.
+
+**Relations:** follows 341/410; coordinate with 424/425.
+
+## 424. Library — validate numeric edits and apply entire paste batches (`[~]`, P0)
+
+Reject malformed numeric input before dispatch (FX, globals, units, fringes);
+never store NaN, truncate text or lose the second edit in a row. Preserve decimal
+input in financial fields. Avoid duplicate generated codes/symbols after delete.
+
+**Verify:** mixed valid/invalid clipboard data, decimal/zero cases, one undo,
+reload, duplicate name prevention, formula-owned values and locks.
+
+**Relations:** extends 396/410; coordinate with 417/419/423. OT policy changes
+remain discussion-only under 361.
+
+## 425. Library — protect references across budget versions (`[ ]`, P0)
+
+Deletion currently cleans the active lines alone. Check all versions and shared
+fringe dependencies, prevent damage to locked versions and dangling references.
+Prefer blocking destructive changes until a safe replacement is chosen.
+
+**Verify:** two versions including one locked, group-based fringe, flat unit,
+currency and formula dependencies. Check totals, references, undo and reload.
+
+**Relations:** extends 410; relates to 420/423.
+
+## 426. Budget — show group colors and clarify exclusion semantics (`[ ]`, P1)
+
+Use compact color marks with text on line group choices, selected labels and
+sheet group values. Keep multi-group lines readable. Confirm whether Excluded
+means category rollup or line membership before changing totals: `grp-atl`
+and category `atl` are different keys.
+
+**Verify:** no color, custom colors, multiple groups, narrow widths, locked
+inspection, contrast and keyboard navigation. No color-only information.
+
+**Relations:** follows 408/410; coordinate with 407/416.
+
 ## 361. Overtime — the Crew card's second lens, computed not posted (`[ ]`)
 
 **Asked 2026-11-05 (user):** the 358 standalone Day Manager **Overtime** card is wrong. OT must integrate into the existing **Crew** card as a **toggle between Timings and OT** — for crew **and** cast — with **no new card, section, modal or tab**. The department/crew organisation per day is already right and stays the one grouping. **Simplicity wins over accounting ceremony:** OT is computed, never posted as expenses.
