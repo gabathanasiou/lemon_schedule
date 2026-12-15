@@ -47,6 +47,7 @@ import {
   breakdownCopyColumns,
   breakdownCopyValue,
   describeBreakdownFilter,
+  isBreakdownSceneEmpty,
   openSceneDetailsActionLabel,
   resolveFollowColumnIndex,
   selectedBreakdownRows,
@@ -73,7 +74,7 @@ import { useGlideColumnWidths } from '../lib/glideColumns';
 import { useDedupeCellCommit } from '../lib/glideEditGuard';
 import { useGlideFlash } from '../lib/useGlideFlash';
 import { createBlankScene, getNextSceneNumber } from '../lib/sceneFactory';
-import { useLinkedEditGuard } from '../lib/useLinkedEditGuard';
+import { useLinkedEditGuard, type SceneEditPreview } from '../lib/useLinkedEditGuard';
 import { anchoredKeysFor } from '../lib/elementLinks';
 import { registerPresenceGridScope, type PresenceGridScope } from '../lib/presenceResolvers';
 import { usePresenceScrollSurface } from '../lib/supabase/usePresenceScrollSurface';
@@ -88,6 +89,12 @@ import { filterGlideRows, sceneFilterValues } from '../lib/glideFilter';
 import { sceneFilterVocabulary } from '../lib/glideFilterVocabulary';
 import { useFollowView } from '../lib/supabase/useFollowView';
 import { copyTableToClipboard, summarizeTableCopy, type TableCopyColumn, type TableCopyInput, type TableCopyScope } from '../lib/tableCopy';
+
+interface BulkSceneEdit {
+  scene: Scene;
+  colKey: string;
+  val: string;
+}
 
 /** Element pickers list in Board-ID order (unnumbered last, then name). */
 function sortByBoardId(list: { id: string; name: string; boardId?: string }[]) {
@@ -277,11 +284,14 @@ export function GlideBreakdownTab({
     setColumnWidth(key, Math.round(w / scale));
   }, [fontSize, setColumnWidth]);
 
+  /** Trailing add row + row-creation actions exist only when the grid is
+   *  writable (not connectivity/viewer-locked and not Select mode). */
+  const canAppendRows = !locked && marqueeMode !== 'tool';
   const glideColumns: GridColumn[] = useMemo(() => {
     const scale = fontSize / SS_FONT_SIZE_DEFAULT;
     return COLUMNS.map(c => {
       const base = { title: c.label, width: Math.round(c.width * scale) };
-      if (c.key === 'sceneNumber') {
+      if (c.key === 'sceneNumber' && canAppendRows) {
         // The trailing row's add button lives on the Scene # column; clicking
         // it appends and opens this cell on the new row. Adding rows never
         // lives in an action lane (the add button would sit under the pointer
@@ -290,7 +300,7 @@ export function GlideBreakdownTab({
       }
       return base as GridColumn;
     });
-  }, [COLUMNS, fontSize]);
+  }, [COLUMNS, fontSize, canAppendRows]);
 
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; row: number; col?: number } | null>(null);
   const handleCopyTable = useCallback((scope: TableCopyScope) => {
@@ -462,6 +472,26 @@ export function GlideBreakdownTab({
   }, [contextMenu, sortMenu, moreOpen, pendingCSVImport, deleteConfirm, clearHover]);
   const portalTarget = usePortalTarget();
   const currentDocument = useCurrentDocument();
+  // The kit's GlideViewMenu (View menu + its Manage-columns dialog) owns its
+  // open state and has no open callback, so clear the grid hover wash on any
+  // interaction with the toolbar View menu wrapper. (A future kit
+  // `onOpenChange` prop can replace this DOM capture.)
+  useEffect(() => {
+    const doc = currentDocument;
+    const onViewMenuInteraction = (e: Event) => {
+      const target = e.target as { closest?: (selector: string) => unknown } | null;
+      if (!target || typeof target.closest !== 'function') return;
+      if (target.closest('[data-testid="breakdown-view-menu"]')) clearHover();
+    };
+    doc.addEventListener('pointerdown', onViewMenuInteraction, true);
+    doc.addEventListener('click', onViewMenuInteraction, true);
+    doc.addEventListener('keydown', onViewMenuInteraction, true);
+    return () => {
+      doc.removeEventListener('pointerdown', onViewMenuInteraction, true);
+      doc.removeEventListener('click', onViewMenuInteraction, true);
+      doc.removeEventListener('keydown', onViewMenuInteraction, true);
+    };
+  }, [currentDocument, clearHover]);
   const portalRef = useRef<HTMLElement | null>(null);
   useEffect(() => { portalRef.current = portalTarget ?? document.getElementById('portal'); }, [portalTarget]);
   const gridPortalRef = useRef<HTMLElement | null>(null);
@@ -630,6 +660,7 @@ export function GlideBreakdownTab({
   const projectRef = useRef(project);
   projectRef.current = project;
   const linkGuard = useLinkedEditGuard(project.links, project.customCategories, dispatch);
+  const dialog = useDialog();
   const { trySetSceneNumber, modal: sceneNumberCollisionModal } = useSceneNumberCollisionGuard(dispatch, allScenes);
   const { queue } = useQueueCastNaming();
   const allBreakdownLabelsRef = useRef(allBreakdownLabels);
@@ -777,8 +808,13 @@ export function GlideBreakdownTab({
     }
   }, [allBreakdownCategories, dispatch, queue]);
 
-  const commitEdit = useCallback((sceneId: string, colKey: string, newVal: string, opts?: { cascadeRemovals?: boolean }) => {
-    const currentProject = projectRef.current;
+  const isGuardedColumn = useCallback((colKey: string) =>
+    colKey === 'cast' || allBreakdownCategories.includes(colKey),
+  [allBreakdownCategories]);
+
+  /** Normalized scene field updates for one committed column value (page
+   *  counts, script-day digits, uppercase sets). */
+  const sceneUpdatesFor = useCallback((colKey: string, newVal: string): Record<string, any> => {
     const updates: any = { [colKey]: newVal };
     if (colKey === 'pageCount') {
       if (newVal === '') { updates.pageCount = ''; updates.pageCountDecimal = 0; }
@@ -788,18 +824,7 @@ export function GlideBreakdownTab({
     } else if (colKey === 'set') {
       updates.set = newVal.toUpperCase();
     }
-    if (colKey === 'cast' || allBreakdownCategories.includes(colKey)) {
-      ensureElements(colKey, newVal);
-      const scene = currentProject.scenes.find((s: Scene) => s.id === sceneId);
-      if (scene) linkGuard.tryCommitSceneEdit(scene, { [colKey]: updates[colKey] }, opts);
-      return;
-    }
-    dispatch({ type: 'UPDATE_SCENE', payload: { id: sceneId, ...updates } });
-  }, [dispatch, allBreakdownCategories, linkGuard, queue, ensureElements]);
-
-  const getSceneValue = useCallback((scene: Scene, colKey: string): string => {
-    if (colKey === 'intExt' || colKey === 'dayNight') return (scene as any)[colKey] || '';
-    return String((scene as any)[colKey] ?? '');
+    return updates;
   }, []);
 
   const isEntityCol = useCallback((key: string) =>
@@ -814,6 +839,103 @@ export function GlideBreakdownTab({
     if (readOnlyRef.current || selectModeRef.current) return false;
     if (kbLockedRef.current && !isEntityColRef.current(colKey)) return false;
     return true;
+  }, []);
+
+  /**
+   * Applies many scene edits as ONE undo entry. Guarded element columns
+   * (cast + breakdown categories) pre-collect every linked-anchor removal for
+   * the WHOLE operation with `collectRemovals`, show ONE confirm, then apply
+   * every edit (cascade inline) inside a single BATCH_START/BATCH_COMMIT —
+   * never a per-cell guard dialog after the batch committed. Cancel leaves
+   * every cell/row untouched; mixed plain/guarded cells and pasted new rows
+   * share the same batch. Returns false when cancelled or nothing was applied.
+   */
+  const applyBulkEdits = useCallback(async (
+    edits: BulkSceneEdit[],
+    opts?: { newScenes?: Scene[]; beforeCommit?: () => Promise<void> | void },
+  ): Promise<boolean> => {
+    if (readOnlyRef.current || selectModeRef.current) return false;
+    const writableEdits = edits.filter(edit => isColumnWritable(edit.colKey));
+    const writableNewScenes = kbLockedRef.current ? [] : (opts?.newScenes ?? []);
+    if (writableEdits.length === 0 && writableNewScenes.length === 0) return false;
+
+    type Group = { scene: Scene; edits: BulkSceneEdit[]; guarded: boolean };
+    const groups = new Map<string, Group>();
+    for (const edit of writableEdits) {
+      let group = groups.get(edit.scene.id);
+      if (!group) {
+        group = { scene: edit.scene, edits: [], guarded: false };
+        groups.set(edit.scene.id, group);
+      }
+      group.edits.push(edit);
+      if (isGuardedColumn(edit.colKey)) group.guarded = true;
+    }
+    const updatesForGroup = (group: Group): Record<string, any> => {
+      const updates: Record<string, any> = {};
+      for (const edit of group.edits) Object.assign(updates, sceneUpdatesFor(edit.colKey, edit.val));
+      return updates;
+    };
+    const previews: SceneEditPreview[] = [];
+    for (const group of groups.values()) {
+      if (!group.guarded) continue;
+      previews.push({ scene: group.scene, updates: updatesForGroup(group) });
+    }
+    const cascadeNotes = previews.length > 0 ? linkGuard.collectRemovals(previews) : [];
+    if (cascadeNotes.length > 0) {
+      const ok = await dialog.confirm({
+        title: 'Remove linked elements?',
+        message: `Removing these anchors will also remove their linked elements: ${cascadeNotes.join('; ')}. The linked elements will be removed from the selected scenes too.`,
+        danger: true,
+      });
+      if (!ok) return false;
+    }
+    if (opts?.beforeCommit) await opts.beforeCommit();
+
+    dispatch({ type: 'BATCH_START' });
+    for (const scene of writableNewScenes) {
+      /* A pasted row is a NEW row: its entity cells get the same
+         create-missing-elements pass as an edit (cast → member + naming
+         modal), never a raw name in scene.cast. */
+      for (const c of COLUMNS) {
+        ensureElements(c.key, String((scene as any)[c.key] ?? ''));
+      }
+      dispatch({ type: 'ADD_SCENE', payload: scene });
+    }
+    for (const group of groups.values()) {
+      const updates = updatesForGroup(group);
+      for (const edit of group.edits) {
+        if (!isGuardedColumn(edit.colKey)) continue;
+        const value = updates[edit.colKey];
+        ensureElements(edit.colKey, String(value ?? edit.val));
+      }
+      if (group.guarded) {
+        // cascadeRemovals makes the guard dispatch synchronously here instead
+        // of opening its own dialog after the batch; removals were confirmed
+        // once above for the whole operation.
+        void linkGuard.tryCommitSceneEdit(group.scene, updates, { cascadeRemovals: true });
+      } else {
+        dispatch({ type: 'UPDATE_SCENE', payload: { id: group.scene.id, ...updates } });
+      }
+    }
+    dispatch({ type: 'BATCH_COMMIT' });
+    return true;
+  }, [COLUMNS, dispatch, dialog, ensureElements, isColumnWritable, isGuardedColumn, linkGuard, sceneUpdatesFor]);
+
+  const commitEdit = useCallback((sceneId: string, colKey: string, newVal: string, opts?: { cascadeRemovals?: boolean }) => {
+    const currentProject = projectRef.current;
+    const updates = sceneUpdatesFor(colKey, newVal);
+    if (isGuardedColumn(colKey)) {
+      ensureElements(colKey, newVal);
+      const scene = currentProject.scenes.find((s: Scene) => s.id === sceneId);
+      if (scene) linkGuard.tryCommitSceneEdit(scene, { [colKey]: updates[colKey] }, opts);
+      return;
+    }
+    dispatch({ type: 'UPDATE_SCENE', payload: { id: sceneId, ...updates } });
+  }, [dispatch, sceneUpdatesFor, isGuardedColumn, linkGuard, queue, ensureElements]);
+
+  const getSceneValue = useCallback((scene: Scene, colKey: string): string => {
+    if (colKey === 'intExt' || colKey === 'dayNight') return (scene as any)[colKey] || '';
+    return String((scene as any)[colKey] ?? '');
   }, []);
 
   const getCellContent = useCallback(([col, row]: Item): GridCell => {
@@ -900,9 +1022,12 @@ export function GlideBreakdownTab({
   }, [COLUMNS, getSceneValue, isEntityCol, kbLocked, marqueeMode, locked, flashStamp, hoverState.isHovered, wrapDescriptions, openSheetAt, selectGridCellAt]);
 
   const dedupeCellCommit = useDedupeCellCommit();
-  const dialog = useDialog();
 
   const onCellEdited = useCallback(([col, row]: Item, newValue: EditableGridCell) => {
+    // Connectivity/viewer lock + Select mode + kb-locked text cells: a cell
+    // edit commit is a no-op (Glide can still deliver a pending editor commit
+    // after the lock flipped).
+    if (readOnlyRef.current || selectModeRef.current) return;
     // The trailing add row is Glide's phantom row: its append creates the
     // scene through `onRowAppended`, then the editor lands on the NEW row.
     if (row >= scenesRef.current.length) return;
@@ -910,6 +1035,7 @@ export function GlideBreakdownTab({
     if (!scene) return;
     const colDef = COLUMNS[col];
     if (!colDef || colDef.key === 'actions') return;
+    if (!isColumnWritable(colDef.key)) return;
     if (newValue.kind === GridCellKind.Text) {
       if (colDef.key === 'sceneNumber') { trySetSceneNumber(scene, newValue.data); return; }
       // Glide fires onCellEdited twice per overlay commit (the editor's own
@@ -1030,6 +1156,8 @@ export function GlideBreakdownTab({
     // DataGrid invokes host onDelete even on read-only cells, so gate HERE
     // before any commitEdit can dispatch a scene edit.
     if (readOnlyRef.current || selectModeRef.current) return false;
+    // Column-only selection must never become a sheet-wide cell delete.
+    if (sel.columns.length > 0) return false;
     if (!sel.current) return false;
     const { range } = sel.current;
     const planned: { row: number; col: number; sceneId: string; colKey: string }[] = [];
@@ -1043,18 +1171,19 @@ export function GlideBreakdownTab({
       }
     }
     if (planned.length === 0) return false;
-    dispatch({ type: 'BATCH_START' });
-    const damageList: { cell: Item }[] = [];
-    const flashCells: { rowKey: string; colKey: string }[] = [];
-    for (const plan of planned) {
-      commitEdit(plan.sceneId, plan.colKey, '');
-      damageList.push({ cell: [plan.col, plan.row] });
-      flashCells.push({ rowKey: plan.sceneId, colKey: plan.colKey });
-    }
-    dispatch({ type: 'BATCH_COMMIT' });
-    setTimeout(() => markFlash(flashCells, damageList), 0);
+    const edits: BulkSceneEdit[] = planned.map(plan => ({
+      scene: scenesRef.current[plan.row],
+      colKey: plan.colKey,
+      val: '',
+    }));
+    void applyBulkEdits(edits).then(applied => {
+      if (!applied) return;
+      const damageList = planned.map(plan => ({ cell: [plan.col, plan.row] as Item }));
+      const flashCells = planned.map(plan => ({ rowKey: plan.sceneId, colKey: plan.colKey }));
+      setTimeout(() => markFlash(flashCells, damageList), 0);
+    });
     return false;
-  }, [COLUMNS, commitEdit, dispatch, markFlash, isColumnWritable]);
+  }, [COLUMNS, applyBulkEdits, markFlash, isColumnWritable]);
 
   const handlePaste = useCallback((target: Item, values: readonly (readonly string[])[]): boolean => {
     // Select mode / locked projects claim the paste but do nothing.
@@ -1070,53 +1199,49 @@ export function GlideBreakdownTab({
 
     if (writableEditRows.length === 0 && writableNewScenes.length === 0) return true;
 
-    dispatch({ type: 'BATCH_START' });
-    for (const s of writableNewScenes) {
-      /* A pasted row is a NEW row: its entity cells get the same
-         create-missing-elements pass as an edit (cast → member + naming
-         modal), never a raw name in scene.cast. */
-      for (const c of COLUMNS) {
-        ensureElements(c.key, String((s as any)[c.key] ?? ''));
-      }
-      dispatch({ type: 'ADD_SCENE', payload: s });
-    }
-    for (const edit of writableEditRows) {
-      commitEdit(currentScenes[edit.row].id, edit.colKey, edit.val);
-    }
-    dispatch({ type: 'BATCH_COMMIT' });
-    const damageList: { cell: Item }[] = [];
-    const flashCells: { rowKey: string; colKey: string }[] = [];
-    for (const edit of writableEditRows) {
-      for (let c = 0; c < COLUMNS.length; c++) {
-        if (COLUMNS[c].key === edit.colKey) {
-          damageList.push({ cell: [c, edit.row] });
-          flashCells.push({ rowKey: currentScenes[edit.row].id, colKey: edit.colKey });
-          break;
-        }
-      }
-    }
-    // New rows are appended: flash every pasted cell on them too (skip while a
-    // row filter is active — the new row may not be on screen and the visible
-    // index would point at a different scene).
-    if (scenesRef.current.length === allScenesRef.current.length) {
-      for (let i = 0; i < writableNewScenes.length; i++) {
+    const edits: BulkSceneEdit[] = writableEditRows.map(edit => ({
+      scene: currentScenes[edit.row],
+      colKey: edit.colKey,
+      val: edit.val,
+    }));
+    void applyBulkEdits(edits, { newScenes: writableNewScenes }).then(applied => {
+      if (!applied) return;
+      const damageList: { cell: Item }[] = [];
+      const flashCells: { rowKey: string; colKey: string }[] = [];
+      for (const edit of writableEditRows) {
         for (let c = 0; c < COLUMNS.length; c++) {
-          damageList.push({ cell: [c, currentScenes.length + i] });
-          flashCells.push({ rowKey: writableNewScenes[i].id, colKey: COLUMNS[c].key });
+          if (COLUMNS[c].key === edit.colKey) {
+            damageList.push({ cell: [c, edit.row] });
+            flashCells.push({ rowKey: currentScenes[edit.row].id, colKey: edit.colKey });
+            break;
+          }
         }
       }
-    }
-    markFlash(flashCells, damageList);
+      // New rows are appended: flash every pasted cell on them too (skip while a
+      // row filter is active — the new row may not be on screen and the visible
+      // index would point at a different scene).
+      if (scenesRef.current.length === allScenesRef.current.length) {
+        for (let i = 0; i < writableNewScenes.length; i++) {
+          for (let c = 0; c < COLUMNS.length; c++) {
+            damageList.push({ cell: [c, currentScenes.length + i] });
+            flashCells.push({ rowKey: writableNewScenes[i].id, colKey: COLUMNS[c].key });
+          }
+        }
+      }
+      markFlash(flashCells, damageList);
+    });
     return false;
-  }, [COLUMNS, dispatch, commitEdit, ensureElements, markFlash, syncSelectionLayout, isColumnWritable]);
+  }, [COLUMNS, applyBulkEdits, markFlash, syncSelectionLayout, isColumnWritable]);
 
   const addScene = useCallback(() => {
+    if (readOnlyRef.current || selectModeRef.current) return;
     const all = allScenesRef.current;
     const prev = all[all.length - 1];
     const nextNum = prev ? getNextSceneNumber(prev.sceneNumber) : '1';
     dispatch({ type: 'ADD_SCENE', payload: createBlankScene({ sceneNumber: nextNum, containerId: null } as any) });
   }, [dispatch]);
   const insertSceneAt = useCallback((gridIndex: number) => {
+    if (readOnlyRef.current || selectModeRef.current) return;
     // Insert BEFORE the visible row at `gridIndex` (Below passes +1). Map the
     // anchor back to the project list so a filtered view inserts in the right
     // place; past the last visible row appends.
@@ -1132,10 +1257,12 @@ export function GlideBreakdownTab({
   }, [dispatch]);
 
   const duplicateSceneAt = useCallback((gridIndex: number) => {
+    if (readOnlyRef.current || selectModeRef.current) return;
     const original = scenes[gridIndex];
     if (!original) return;
     const actual = allScenes.findIndex(s => s.id === original.id);
     requestSceneDuplicate({ scene: original, onConfirm: (duplicate) => {
+      if (readOnlyRef.current || selectModeRef.current) return;
       dispatch({ type: 'INSERT_SCENE_AT', payload: { index: actual >= 0 ? actual + 1 : allScenes.length, scene: duplicate } });
     } });
   }, [dispatch, scenes, allScenes, requestSceneDuplicate]);
@@ -1161,19 +1288,25 @@ export function GlideBreakdownTab({
     const { x, y, width, height } = range;
     const { text, committers } = buildCutPlan(scenes, COLUMNS, { x, y, width, height });
     const writableCommitters = committers.filter(c => isColumnWritable(c.colKey));
-    if (text.length > 0 && writableCommitters.length > 0) {
-      await clipboardWrite(text);
-      dispatch({ type: 'BATCH_START' });
-      for (const c of writableCommitters) commitEdit(scenes[c.row].id, c.colKey, '');
-      dispatch({ type: 'BATCH_COMMIT' });
-      const items = writableCommitters.map(c => {
-        const colIndex = COLUMNS.findIndex(col => col.key === c.colKey);
-        return { cell: [Math.max(0, colIndex), c.row] as Item };
-      });
-      markFlash(writableCommitters.map(c => ({ rowKey: scenes[c.row].id, colKey: c.colKey })), items);
-    }
     setContextMenu(null);
-  }, [scenes, COLUMNS, commitEdit, dispatch, getEffectiveRange, markFlash, isColumnWritable]);
+    if (text.length === 0 || writableCommitters.length === 0) return;
+    const edits: BulkSceneEdit[] = writableCommitters.map(c => ({
+      scene: scenes[c.row],
+      colKey: c.colKey,
+      val: '',
+    }));
+    const applied = await applyBulkEdits(edits, {
+      // Write the clipboard only after any linked-removal confirm so a
+      // cancelled cut leaves both cells and clipboard unchanged.
+      beforeCommit: () => clipboardWrite(text),
+    });
+    if (!applied) return;
+    const items = writableCommitters.map(c => {
+      const colIndex = COLUMNS.findIndex(col => col.key === c.colKey);
+      return { cell: [Math.max(0, colIndex), c.row] as Item };
+    });
+    markFlash(writableCommitters.map(c => ({ rowKey: scenes[c.row].id, colKey: c.colKey })), items);
+  }, [scenes, COLUMNS, applyBulkEdits, getEffectiveRange, markFlash, isColumnWritable]);
 
   const getPasteTarget = useCallback((): Item | null => {
     syncSelectionLayout();
@@ -1223,31 +1356,33 @@ export function GlideBreakdownTab({
     const range = getEffectiveRange();
     if (!range) return;
     const { x, y, width, height } = range;
+    const currentScenes = scenesRef.current;
     const planned: { row: number; col: number; sceneId: string; key: string }[] = [];
     for (let r = y; r < y + height; r++) {
-      if (r >= scenes.length) continue;
+      if (r >= currentScenes.length) continue;
       for (let c = x; c < x + width; c++) {
         const key = COLUMNS[c]?.key;
         if (!key || !isColumnWritable(key)) continue;
-        planned.push({ row: r, col: c, sceneId: scenes[r].id, key });
+        planned.push({ row: r, col: c, sceneId: currentScenes[r].id, key });
       }
     }
-    if (planned.length === 0) { setContextMenu(null); return; }
-    dispatch({ type: 'BATCH_START' });
-    const damageList: { cell: Item }[] = [];
-    const flashCells: { rowKey: string; colKey: string }[] = [];
-    for (const plan of planned) {
-      commitEdit(plan.sceneId, plan.key, '');
-      damageList.push({ cell: [plan.col, plan.row] });
-      flashCells.push({ rowKey: plan.sceneId, colKey: plan.key });
-    }
-    dispatch({ type: 'BATCH_COMMIT' });
-    setTimeout(() => markFlash(flashCells, damageList), 0);
     setContextMenu(null);
-  }, [scenes, COLUMNS, commitEdit, dispatch, getEffectiveRange, markFlash, isColumnWritable]);
+    if (planned.length === 0) return;
+    const edits: BulkSceneEdit[] = planned.map(plan => ({
+      scene: currentScenes[plan.row],
+      colKey: plan.key,
+      val: '',
+    }));
+    void applyBulkEdits(edits).then(applied => {
+      if (!applied) return;
+      const damageList = planned.map(plan => ({ cell: [plan.col, plan.row] as Item }));
+      const flashCells = planned.map(plan => ({ rowKey: plan.sceneId, colKey: plan.key }));
+      setTimeout(() => markFlash(flashCells, damageList), 0);
+    });
+  }, [COLUMNS, applyBulkEdits, getEffectiveRange, markFlash, isColumnWritable]);
 
   const onKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !isImeConfirm(e) && !selectModeRef.current) {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !isImeConfirm(e) && !readOnlyRef.current && !selectModeRef.current) {
       e.preventDefault();
       addScene();
     }
@@ -1441,13 +1576,25 @@ export function GlideBreakdownTab({
   }, [COLUMNS]);
 
   const cleanEmptyRows = useCallback(() => {
-    const toDelete: string[] = [];
-    for (const s of allScenes) {
-      const isEmpty = !s.sceneNumber && !s.set && !s.location && !s.description && !s.cast && !s.notes && !s.pageCount && !s.intExt && !s.dayNight;
-      if (isEmpty) toDelete.push(s.id);
-    }
-    for (const id of toDelete) dispatch({ type: 'DELETE_SCENE', payload: id });
-  }, [allScenes, dispatch]);
+    if (readOnlyRef.current || selectModeRef.current) return;
+    const currentProject = projectRef.current;
+    const context = {
+      customCategories: currentProject.customCategories,
+      breakdownElements: currentProject.breakdownElements,
+      categoryLabels: currentProject.categoryLabels,
+    };
+    const toDelete = allScenesRef.current
+      .filter(scene => isBreakdownSceneEmpty(scene as unknown as Record<string, unknown>, context))
+      .map(scene => scene.id);
+    if (toDelete.length === 0) return;
+    void dialog.confirm({
+      title: toDelete.length === 1 ? 'Delete empty scene?' : `Delete ${toDelete.length} empty scenes?`,
+      message: toDelete.length === 1
+        ? 'This scene has no breakdown data. Deleting it can be undone.'
+        : `These ${toDelete.length} scenes have no breakdown data. Deleting them can be undone.`,
+      danger: true,
+    }).then(ok => { if (ok) performDeleteIds(toDelete); });
+  }, [dialog, performDeleteIds]);
 
   const totalPagesDecimal = useMemo(() => allScenes.reduce((sum, s) => sum + (s.pageCountDecimal || 0), 0), [allScenes]);
 
@@ -1459,13 +1606,15 @@ export function GlideBreakdownTab({
     requestDeleteRows(selectedRows);
   }, [requestDeleteRows, selectedRows]);
   const handleDeleteFromContext = useCallback((row: number) => {
-    const range = getEffectiveRange();
+    // Only an explicit current range or the clicked row supplies rows — never
+    // effectiveGridRange, whose column fallback expands to every scene.
+    const range = gridSelectionRef.current?.current?.range;
     if (range && range.height > 1) {
       requestDeleteRows(Array.from({ length: range.height }, (_, i) => range.y + i));
     } else {
       requestDeleteRows([row]);
     }
-  }, [getEffectiveRange, requestDeleteRows]);
+  }, [requestDeleteRows]);
 
   const filterCue = useMemo(() => describeBreakdownFilter({
     query: filterQuery,
@@ -1618,8 +1767,8 @@ export function GlideBreakdownTab({
           columns={glideColumns}
           rows={scenes.length}
           overscrollY={5 * Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT)}
-          trailingRowOptions={{ hint: '' }}
-          onRowAppended={addScene}
+          trailingRowOptions={canAppendRows ? { hint: '' } : undefined}
+          onRowAppended={canAppendRows ? addScene : undefined}
           getCellContent={getCellContent}
           onCellEdited={onCellEdited}
           getCellsForSelection={true}

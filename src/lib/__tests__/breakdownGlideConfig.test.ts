@@ -19,6 +19,7 @@ import {
   breakdownCopyValue,
   describeBreakdownFilter,
   estimateWrappedLineCount,
+  isBreakdownSceneEmpty,
   openSceneDetailsActionLabel,
   resolveFollowColumnIndex,
   sceneReferenceLabel,
@@ -281,7 +282,7 @@ describe('contextual selection rows, follow fallback and table copy', () => {
     *[Symbol.iterator]() { yield* indices; },
   });
 
-  it('collects scene rows from ranges, row markers and column selections', () => {
+  it('collects scene rows from ranges and row markers, never from a column-only selection', () => {
     const rangeSel = {
       current: { cell: [1, 1] as [number, number], range: { x: 1, y: 1, width: 2, height: 2 }, rangeStack: [] },
       rows: rows([]),
@@ -290,9 +291,77 @@ describe('contextual selection rows, follow fallback and table copy', () => {
     expect(selectedBreakdownRows(rangeSel as any, 10)).toEqual([1, 2]);
     const rowSel = { current: undefined, rows: rows([0, 3]), columns: rows([]) };
     expect(selectedBreakdownRows(rowSel as any, 10)).toEqual([0, 3]);
+    // A column header selects the column for copy/clear, never all scene rows
+    // for the contextual row-delete action (R4 #16).
     const colSel = { current: undefined, rows: rows([]), columns: rows([0]) };
-    expect(selectedBreakdownRows(colSel as any, 3)).toEqual([0, 1, 2]);
+    expect(selectedBreakdownRows(colSel as any, 3)).toEqual([]);
+    expect(selectedBreakdownRows({ current: undefined, rows: rows([]), columns: rows([0, 2]) } as any, 3)).toEqual([]);
     expect(selectedBreakdownRows(null, 5)).toEqual([]);
+  });
+
+  it('Clean Empty is scene-wide: any built-in, breakdown or custom field keeps the scene', () => {
+    const blank: Record<string, unknown> = {
+      id: 's1',
+      sceneNumber: '',
+      pageCount: '',
+      pageCountDecimal: 0,
+      scriptDay: '',
+      intExt: '',
+      set: '',
+      location: '',
+      dayNight: '',
+      description: '',
+      cast: '',
+      notes: '',
+      backgroundActors: '',
+      stunts: '',
+      vehicles: '',
+      props: '',
+      wardrobe: '',
+      makeup: '',
+      sfx: '',
+      vfx: '',
+      sound: '',
+      music: '',
+      animalsAndWranglers: '',
+      weapons: '',
+      greenery: '',
+      artDept: '',
+    };
+    expect(isBreakdownSceneEmpty(blank)).toBe(true);
+    // Identity/internal metadata alone never counts as content.
+    expect(isBreakdownSceneEmpty({ ...blank, ghostOf: 'x', duplicateOf: 'y', duplicateKind: 'split', cutAnchor: 'z' })).toBe(true);
+    // Previously omitted built-in fields now keep their scene.
+    for (const [key, value] of [
+      ['props', 'LAMP'],
+      ['backgroundActors', 'CROWD'],
+      ['stunts', 'FALL'],
+      ['vehicles', 'CAR'],
+      ['scriptDay', '4'],
+      ['sheetNumber', '12'],
+      ['scriptPageNumbers', '21-24'],
+      ['description', 'Action'],
+      ['sceneNumber', '7'],
+      ['notes', 'note'],
+      ['cast', '1'],
+      ['pageCount', '1 2/8'],
+      ['pageCountDecimal', 1.25],
+    ] as const) {
+      expect(isBreakdownSceneEmpty({ ...blank, [key]: value }), key).toBe(false);
+    }
+    // Custom/breakdown element keys known to the project are checked too.
+    expect(isBreakdownSceneEmpty(
+      { ...blank, smokeTest: 'CUSTOM' },
+      { customCategories: [{ key: 'smokeTest' }], breakdownElements: { props: [] }, categoryLabels: {} },
+    )).toBe(false);
+    expect(isBreakdownSceneEmpty(
+      { ...blank, props: 'LAMP' },
+      { customCategories: [{ key: 'smokeTest' }], breakdownElements: { props: [] } },
+    )).toBe(false);
+    expect(isBreakdownSceneEmpty(
+      { ...blank, scriptDay: '2', props: 'LAMP' },
+      { customCategories: [{ key: 'smokeTest' }], breakdownElements: { props: [] } },
+    )).toBe(false);
   });
 
   it('follow column fallback clamps a hidden column to the nearest visible one', () => {

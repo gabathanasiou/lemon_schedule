@@ -118,6 +118,7 @@ export function BreakdownGlideToolbar(props: BreakdownGlideToolbarProps) {
         align="right"
         theme="light"
         presenceAnchor="toolbar:glide:view"
+        testId="breakdown-view-menu"
         extraItems={(
           <>
             <DropdownItem onClick={() => onFontSize(fontSize + 1.5)} keepOpen icon={<ZoomIn className="w-3.5 h-3.5" />}>
