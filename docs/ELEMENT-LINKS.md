@@ -85,8 +85,12 @@ next load. Runs on local load (`store/storage.ts`), the provider's load +
   apply; the category is not offered in linked rows). `notes` is not linkable.
 - **Single-value custom categories never comma-split (404/412):** a custom
   category with `multiValue === false` stores ONE element whose name may contain
-  a comma. Always pass `project.customCategories` to `isMultiValue` /
-  `getFieldItems` — and through the helpers that wrap them (`fieldContains`,
+  a comma (DOODs/print/reports workDays, DoodsTab, dayView
+  `categoryKeysOf`, SceneSheet, reports blockControls, elementLinks/
+  scriptTagging/import scriptDiff/linkDrafts/LinkManager/CrewLinkManager/
+  newCastNaming/SortableRibbon, store element rename/delete/merge). Always
+  pass `project.customCategories` to `isMultiValue` / `getFieldItems` — and
+  through the helpers that wrap them (`fieldContains`,
   `addValueToField`, `computePropagation`, `computeRemovedLinks`,
   `cascadeRemoval`, `applyLinkToScenes`, `draftRowsFromLinks`, `flattenLinkRows`,
   `getSceneElements`, `deriveDood`, day/report views, script tagging/diff,
