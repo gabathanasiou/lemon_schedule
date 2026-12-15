@@ -918,12 +918,26 @@ export function BudgetView({
               const formulaBase = c.colKey === 'qty' ? (currentComputed?.qty ?? current.qty)
                 : c.colKey === 'rate' ? (currentComputed?.rateCents ?? current.rateCents) / 100
                   : (currentComputed?.multiplier ?? current.multiplier);
-              const formulaPatch = commitFormulaToLine(current, c.colKey, replaceCellToken(c.formula, formulaBase), {
-                ...formulaContext(current),
-                readOnly,
-                locked: versionLocked,
-              });
-              if (formulaPatch) Object.assign(patch, formulaPatch);
+              const resolvedFormula = replaceCellToken(c.formula, formulaBase);
+              // If resolving CELL/ME leaves only literal math, store the number.
+              const literalValue = pureNumericFormulaValue(resolvedFormula);
+              if (literalValue !== null) {
+                const safeValue = c.colKey === 'rate' ? Math.max(0, literalValue)
+                  : c.colKey === 'qty' ? Math.max(0, Math.round(literalValue)) : literalValue;
+                const stored = c.colKey === 'rate' ? Math.round(safeValue * 100) : safeValue;
+                const numberPatch = replaceFormulaWithNumber(current, c.colKey, stored, {
+                  readOnly,
+                  locked: versionLocked,
+                });
+                if (numberPatch) Object.assign(patch, numberPatch);
+              } else {
+                const formulaPatch = commitFormulaToLine(current, c.colKey, resolvedFormula, {
+                  ...formulaContext(current),
+                  readOnly,
+                  locked: versionLocked,
+                });
+                if (formulaPatch) Object.assign(patch, formulaPatch);
+              }
             }
           } else if (isFormulaFieldKey(c.colKey) && current[FORMULA_FIELD_KEY[c.colKey]]) {
             // Typing a number over a formula replaces it atomically: clear the
