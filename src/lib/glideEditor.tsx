@@ -3,7 +3,7 @@ import { GridCellKind, TextCellEntry, type Item } from '@glideapps/glide-data-gr
 import { AutocompleteDropdown } from '../components/AutocompleteDropdown';
 import { EntityDropdown, type EntityItem } from '../components/EntityDropdown';
 import { FormulaField } from '../components/budget/FormulaField';
-import { markAbsoluteDraft, markRelativeDraft, relativeOperatorAt } from './relativeExpression';
+import { isInlineArithmeticText, markAbsoluteDraft, markRelativeDraft, relativeOperatorAt } from './relativeExpression';
 import { ScheduleLinkField, type ScheduleLinkEditorConfig } from '../components/budget/ScheduleLinkField';
 import type { BudgetLineSource } from '../types';
 import type { FormulaBookEntry } from './budget/formulaBook';
@@ -512,10 +512,10 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                 e.preventDefault();
                 e.stopPropagation();
                 const committed = resolveTextEnterCommit(committedCell(), { openedByKey, currentVal, storedValue });
-                // Keep Glide's stock Enter movement (one row down) so the
-                // committed selection/focus state is identical to the overlay
-                // wrapper's own Enter path — only the value source differs.
-                window.setTimeout(() => onFinishedEditing(committed, [0, 1] as any), 0);
+                // Inline math resolves in place; stay on the cell. Other commits
+                // keep Glide's stock Enter movement (one row down).
+                const stay = cfg?.kind === 'formula' && isInlineArithmeticText(String(committed ?? ''));
+                window.setTimeout(() => onFinishedEditing(committed, [stay ? 0 : 0, stay ? 0 : 1] as any), 0);
               }}
             />
           );
