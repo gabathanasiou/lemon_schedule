@@ -1348,126 +1348,17 @@ fallback; manual desktop morph + narrow-viewport fallback + iPad keyboard; docs
 extends 260/262 (File → Help); reuses 172/319 (`SearchMenu` / `MorphActionField`) and
 header chrome from 258.
 
-## 417. Budget — make formula suggestions visible and safe (`[~]`, P0)
+## 426. Budget — show group colors and clarify exclusion semantics (`[~]`, P1)
 
-Line Qty/Rate/X and Library global formulas: `FormulaField` waits for positioning
-before mounting the panel that must be measured. Invisible options consume Enter
-and Tab, appending `SHOOT_DAYS` to numbers. Mount for measurement, only accept
-visible matches on an identifier, separate dismissal from cancelling a draft,
-and respect the parent modal, keyboard, pointer and read-only state.
+Line edit → Adjustments now shows compact library color dots beside each group
+choice and selected label (`GroupColorDot`; name always present, decorative and
+`aria-hidden`, no color-only information). Remaining: show the same marks in the
+sheet Groups values (needs a shared color-mark picker cell seam) and confirm
+whether Excluded means category rollup or line membership before changing totals:
+`grp-atl` and category `atl` are different keys.
 
-**Verify:** in both dialogs type `SH`, select by mouse and keyboard, dismiss
-without losing draft, commit `2` and `SHOOT_DAYS * 100` unchanged; check stored
-values, computed totals, undo and reload. Update help to match.
-
-**Relations:** follows 346/357; relates to 334, 408, 410, 418.
-
-## 418. Budget — reject malformed multipliers without changing totals (`[~]`, P0)
-
-The sheet strips characters so `=1+0.1` silently becomes `10.1`. Validate X
-before any grid write, reuse strict input feedback and preserve legitimate
-decimal/zero values. Reject malformed and blank input without partial paste.
-
-**Verify:** single edit, mixed paste, persisted totals and undo. Check locked,
-read-only and formula-owned cells. Keep formula entry separate from numeric parsing.
-
-**Relations:** extends 396; relates to 334, 417.
-
-## 419. Budget — author and inspect formulas from the sheet (`[ ]`, P1)
-
-`=` on line Qty/Rate/X enters the shared formula editor; inspect and revise
-existing expressions without overwriting the backing number. Keep the entry
-prefix out of stored expressions. Preview the draft via existing calculation
-logic, label Rate's minor units, show evaluated globals and mark errors at their
-cells. Book insertion respects the caret. No new arithmetic or line references.
-
-**Verify:** Enter/Tab, Escape, paste, undo/reload, pinned and formula-owned
-values, error vs valid zero, multiple currencies, locked/viewer and pop-out.
-
-**Relations:** depends on 417/418; coordinate grid integration with 403/407/416.
-
-## 420. Budget — preserve charged quantity on direct pin, unlink and lock (`[ ]`, P1)
-
-`PIN_BUDGET_LINE` without `qty` can turn 30 live days into a stored 1. Check
-optional `keepQty` and `pinned` too. Use the canonical quantity resolver or
-reject incomplete operations safely. Preserve explicit zero and existing UI
-semantics. Cover worker/replay consistency before changing reducer behavior.
-
-**Verify:** reducer and bridge cases with stale stored quantity, changed schedule,
-formula, pin, undo and lock. Verify a locked total after a schedule change.
-
-**Relations:** extends 397; relates to 334/411 and 97.
-
-## 421. Budget — explain quantity links and effective line values (`[ ]`, P1)
-
-Use the Qty cell to distinguish following, pinned and formula states. Open the
-line's Schedule section directly; compare charged and live counts, explain the
-effect of following/unlinking and warn when editing will pin. Use canonical
-source labels including missing/element targets. Show/reset rate overrides,
-explain active caps and FX, align modal quantity validation with the sheet.
-
-**Verify:** following → pinned → follow → unlink including zero, raw-key
-fallbacks, formula precedence, locked inspection, touch and keyboard. Check
-totals and saved values after undo/reload.
-
-**Relations:** extends 397/408/411; depends on 416; coordinate with 407/419.
-
-## 422. Expenses — reject unknown PO paste and align allocation pickers (`[~]`, P1)
-
-Pasting `BOGUS PO` over `PO-1001` silently detaches the PO. Preflight pasted
-references before writing; distinguish unknown from deliberate No PO. Show
-the effective line-first account in the modal's picker, checks and line choices,
-including line-only and mismatched records. Opening the dialog must not write.
-
-**Verify:** genuine clipboard paste, mixed batch rejection, explicit clearing,
-undo/reload, Cost Report attribution, read-only and both expense launch points.
-
-**Relations:** follows 398/409; uses their shared allocation and validation rules.
-
-## 423. Budget — prevent false exchange rates and missing base currencies (`[~]`, P0)
-
-New non-USD budgets inherit USD at 1. Set identity only for the chosen base,
-protect the base/last currency and prevent silently reusing rates under a
-different base. Explain the effect of changing base before altering saved data.
-Do not guess which existing USD=1 rates were intentional.
-
-**Verify:** GBP template with USD spend, missing-rate warning, explicit parity,
-currency switch, sync, undo/reload, locked versions and shared settings.
-
-**Relations:** follows 341/410; coordinate with 424/425.
-
-## 424. Library — validate numeric edits and apply entire paste batches (`[~]`, P0)
-
-Reject malformed numeric input before dispatch (FX, globals, units, fringes);
-never store NaN, truncate text or lose the second edit in a row. Preserve decimal
-input in financial fields. Avoid duplicate generated codes/symbols after delete.
-
-**Verify:** mixed valid/invalid clipboard data, decimal/zero cases, one undo,
-reload, duplicate name prevention, formula-owned values and locks.
-
-**Relations:** extends 396/410; coordinate with 417/419/423. OT policy changes
-remain discussion-only under 361.
-
-## 425. Library — protect references across budget versions (`[ ]`, P0)
-
-Deletion currently cleans the active lines alone. Check all versions and shared
-fringe dependencies, prevent damage to locked versions and dangling references.
-Prefer blocking destructive changes until a safe replacement is chosen.
-
-**Verify:** two versions including one locked, group-based fringe, flat unit,
-currency and formula dependencies. Check totals, references, undo and reload.
-
-**Relations:** extends 410; relates to 420/423.
-
-## 426. Budget — show group colors and clarify exclusion semantics (`[ ]`, P1)
-
-Use compact color marks with text on line group choices, selected labels and
-sheet group values. Keep multi-group lines readable. Confirm whether Excluded
-means category rollup or line membership before changing totals: `grp-atl`
-and category `atl` are different keys.
-
-**Verify:** no color, custom colors, multiple groups, narrow widths, locked
-inspection, contrast and keyboard navigation. No color-only information.
+**Verify remaining:** sheet group values, no color, custom colors, multiple
+groups, narrow widths, locked inspection, contrast and keyboard navigation.
 
 **Relations:** follows 408/410; coordinate with 407/416.
 
