@@ -36,20 +36,20 @@ hit. When they disagree, DESIGN-LANGUAGE wins; update both in the same commit as
   GlideBreakdownTab, ColorsTab, RibbonTab, DayManagerPage/CallSheetEditPage.
 - **Sub-tab pop-outs mount the CONTENT, never the tab shell** (`App.tsx` SUB-TAB POPOUT WINDOWS):
   each popped sub-tab renders its content component (SceneSheet, ElementManager, DoodTab,
-  CrewManager/CrewGlideTab per `prodViews`) in a `SubTabPopoutFrame`; the main window shows
-  `PopoutPlaceholder`. Mounting the host tab component in its own pop-out re-triggers the
-  placeholder (its own id is in `poppedOutSubTabs`) and doubles the toolbar. Production → Days
-  pop-outs use the day-popout recipe (plain `PopoutWindow` + `DayManagerPage` local header).
+  CrewWorkspace/LocationsWorkspace — same unified workspaces, switches update shared `prodViews`)
+  in a `SubTabPopoutFrame`; the main window shows `PopoutPlaceholder`. Mounting the host tab
+  component in its own pop-out re-triggers the placeholder (its own id is in `poppedOutSubTabs`)
+  and doubles the toolbar. Production → Days pop-outs use the day-popout recipe (plain `PopoutWindow` + `DayManagerPage` local header).
 - **Icon audit** (`npm run icons:audit`, `tools/icon-audit.cjs`): renders ONE page with every
   lucide icon `src/` imports — live tab icons badged by where they're used (scanned from
   `AppHeader` `TAB_ICONS` + the `PageToolbar` callers), candidate alternatives under each, and the
   full name list. Use it to review/swap icons with the user before touching code.
-- **Merged-view switcher** (roadmap 177): sub-tabs that are two views of one surface (Crew
-  manager/Glide, Locations manager/Glide, Days Day Manager/Call Sheet) collapse to ONE sub-tab plus
+- **Merged-view switcher** (roadmaps 177/405): Days Day Manager/Call Sheet keeps ONE sub-tab plus
   a 2-segment icon control **pinned rightmost** in the `PageToolbar` — after the portaled controls,
-  so it never moves when the view changes. It is theme-aware (dark while the Call Sheet editor is
-  open); the view mode travels in the history place (roadmap 176). Recipe:
-  `docs/DESIGN-LANGUAGE.md` §Buttons + §Toolbar composition.
+  so it never moves; theme-aware (dark while the Call Sheet editor is open) and the view mode
+  travels in the history place (roadmap 176). Crew/Locations each use ONE sub-tab with the shared
+  Classic/Glide `WorkspaceViewSwitcher` in their own workspace header (classic + Glide), not the
+  PageToolbar. Recipe: `docs/DESIGN-LANGUAGE.md` §Buttons + §Toolbar composition.
 - **Toolbar composition rule** (`docs/DESIGN-LANGUAGE.md` §Toolbar composition): order controls by
   scope with shared controls in a fixed right slot, and divide groups with the shared
   `ToolbarDivider` (`src/components/ToolbarDivider.tsx`; light `bg-zinc-200` / dark `bg-zinc-700`)
@@ -127,11 +127,11 @@ hit. When they disagree, DESIGN-LANGUAGE wins; update both in the same commit as
   navigation. There is **no in-app back button** right now (user decision — browser buttons are the
   affordance).
 - **Production → Days has a sub-sub level** (like a sub-sub tab): `#/production/days` = Day Manager,
-  `#/production/days/callsheet` = Call Sheet editor. All three merged-view modes live in `prodViews`
-  (`usePersistState` key `lemon_schedule_prod_views` in `App.tsx`), passed to `ProductionTab`;
-  `DayManagerPage` receives `dayMode`/`onDayModeChange`. Memory persists across tab switches and app
-  restarts (a fresh open resumes the last-used view); the editor's Back button returns to the
-  manager without stacking duplicate entries.
+  `#/production/days/callsheet` = Call Sheet editor. `prodViews` (`usePersistState` key
+  `lemon_schedule_prod_views` in `App.tsx`, passed to `ProductionTab`) holds the Days mode; Crew/
+  Locations view also uses local pref `lemon_schedule_manager_view_v1:<crew|locations>:<user|local>:<project>`
+  (`#/production/crew|locations[/glide]`, `manager` = Classic; switches/routes write it, App restores
+  on project/auth adoption and Production nav; explicit hash wins). `DayManagerPage` receives `dayMode`/`onDayModeChange`; memory persists across tab switches and restarts (fresh open resumes last-used view); editor Back returns without duplicate entries.
 - **Day Manager category tabs are a fourth segment** (roadmap 315): `#/production/days/manager/scenes`
   (Overview is the default and is omitted; `all` is explicit). The centered strip is the mini-tab recipe — kit `Button variant="tab"` +
   `useSlidingPill`/`TAB_PILL`, an icon + label per tab (no counts) — inside

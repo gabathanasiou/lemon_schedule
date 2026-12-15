@@ -156,14 +156,22 @@ export function ScheduleToolsSections() {
 
       <HelpCard title="Crew Manager">
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>⇧</HelpKbd> + <HelpKbd>N</HelpKbd></>} action="Add a member" />
+        <HelpRow keys={<>Classic / Glide</>} action="Toolbar switch between the Classic table (default) and the Glide grid over the same members" />
+        <HelpRow keys={<>Remembered view</>} action="Crew reopens in the last view you used for this project on this device" />
+        <HelpRow keys={<>Sidebar & search</>} action="Roles and search work in both views; clicking a role in Glide jumps to its first member" />
+        <HelpRow keys={<>Switching views</>} action="Pending edits commit first; a merge prompt blocks switching until resolved" />
         <HelpRow keys={<>Merging people</>} action="Same name in a role asks before merging contacts" />
+        <HelpRow keys={<>Links</>} action="Open linked people, positions and elements from the toolbar in both views" />
         <HelpRow keys={<>Trash</>} action="Restore deleted members from File → Trash" />
-        <HelpRow keys={<>Copy table</>} action="Toolbar Copy ▾: current view or all data columns with headers, ready for spreadsheets" />
+        <HelpRow keys={<>Copy table</>} action="Both views: current view or all data columns with headers, ready for spreadsheets" />
       </HelpCard>
 
-      <HelpCard title="Locations & Glide">
-        <HelpRow keys={<>Glide toggle</>} action="Switch Locations / Crew between manager and spreadsheet" />
-        <HelpRow keys={<>Type cell</>} action="Autocomplete creates new types; manage them in the manager sidebar" />
+      <HelpCard title="Locations Manager">
+        <HelpRow keys={<>Classic / Glide</>} action="Toolbar switch between the Classic table (default) and the Glide grid over the same locations" />
+        <HelpRow keys={<>Remembered view</>} action="Locations reopens in the last view you used for this project on this device" />
+        <HelpRow keys={<>Sidebar & search</>} action="Types and search work in both views; clicking a type in Glide jumps to its first location" />
+        <HelpRow keys={<>Switching views</>} action="Pending edits commit first before the table swaps" />
+        <HelpRow keys={<>Type cell</>} action="Autocomplete creates new types; manage them in the sidebar's Types list" />
         <HelpRow keys={<>CSV</>} action="Import / export from Edit (Name, Type, Address, Contact, Phone, Email)" />
         <HelpRow keys={<>View menu</>} action="Manage columns…, Show all, personal presets and Reset order/widths; layout is personal per grid on this device" />
         <HelpRow keys={<>Hidden columns</>} action="Hidden fields stay searchable by the filter; reveal from Manage columns… search (Reveal hidden matches)" />

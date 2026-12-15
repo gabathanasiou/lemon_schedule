@@ -89,7 +89,7 @@ persisted, never in the project JSON, never a room action.
 
 - **Personal column layouts are local only (402):** each user chooses columns/
   order/freeze/presets per project/grid in `localStorage` (`glide-column-view:
-  v1:<user>:<project>:<grid>`); it never enters project state, undo, sync or presence. The grid scope includes Budget/Cost version ids, so their layout keys are per version. Colours/tags key off the logical scope, so two clients with different visible columns still resolve the same cell keys. A peer on a
+  v1:<user>:<project>:<grid>`); it never enters project state, undo, sync or presence. The grid scope includes Budget/Cost version ids, so their layout keys are per version. Colours/tags key off the logical scope, so two clients with different visible columns still resolve the same cell keys. The Crew/Locations workspace view pref `lemon_schedule_manager_view_v1:<crew|locations>:<user|local>:<project>` (roadmap 405) is likewise local-only, never presence. A peer on a
   column you hid (the grid knows — `knownColKeys` includes hidden personal
   columns) gets quiet header activity, never a ring on a neighbour. Follow never
   reveals hidden columns or mutates your layout; a hidden leader column still
@@ -119,7 +119,7 @@ persisted, never in the project JSON, never a room action.
 
 - **Visibility gates** — a peer's pointer renders ONLY while:
   - you are on their exact PLACE: same tab, sub-tab, sub-sub mode (Day
-    Manager vs Call Sheet, Crew/Locations manager vs Glide) **and Day Manager
+    Manager vs Call Sheet, Crew/Locations route `manager` = Classic vs `glide`) **and Day Manager
     category tab** (`dayTab` — Overview/All/Locations/…) — and
   - you have the same DOCUMENT open on document-scoped pages (roadmap 236,
     user decision 2026-10-15): the Sheet scene, the open Reports Designer
@@ -312,12 +312,12 @@ persisted, never in the project JSON, never a room action.
     canonical order (first-visible fallback) without mutating the personal
     layout. Two-client physical presence verification remains outstanding.
   - the **manager pages' selected sidebar category** (Element Manager,
-    `breakdown/elements`; Crew/Locations, `production/<sub>/manager`) —
-    `managerCategory`; category keys are project data (a key this client does
-    not have is ignored) — plus the **Day Manager's selected day + category
-    tab** and the **Call Sheet editor's day + Preview** (`daySection` /
-    `dayTab` / `preview`; the day and tab resolve through the App place, so a
-    follower's `go` switches both).
+    `breakdown/elements`; Crew/Locations classic only at `production/<sub>/manager` — shared
+    sidebar in Glide publishes `glideFilter`, not `managerCategory`) — category keys are
+    project data (a key this client does not have is ignored) — plus the **Day Manager's
+    selected day + category tab** and the **Call Sheet editor's day + Preview**
+    (`daySection` / `dayTab` / `preview`; the day and tab resolve through the App place, so
+    a follower's `go` switches both).
   - the **Script page's viewed scene** (roadmap 243) — published as the live
     scene id + scenes index and resolved back through scene NUMBERS, so a
     different doc order still lands right; the jump is rAF-deferred past the

@@ -116,6 +116,9 @@ Write for fast scanning: the user should understand a row in under two seconds.
   paragraph; acronyms start with the expansion (`Estimate at Completion — …`).
 - Keep all terms in `help/dictionaryData.ts`; each modal asks for the groups it
   needs (`schedule` / `budget` / `reports`).
+- Keep glossary terms in step with the UI labels — e.g. `Classic / Glide view`,
+  `Manager sidebar` and `Remembered view` cover the unified Crew/Locations
+  workspaces as well as Element Manager.
 
 ## Verification checklist
 

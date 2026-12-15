@@ -238,7 +238,8 @@ Sheet/Days buttons.
 | Chip button (dark-modal dropdown triggers) | `DD_CHIP_TRIGGER_CLASS` (`src/lib/dropdown.ts`): `flex items-center gap-1.5 px-2.5 py-1.5 bg-zinc-950 border border-zinc-700 rounded text-zinc-300 hover:bg-zinc-900` — the cast-dropdown/chip look. Text size NOT included (add `text-xs`), layout extras (`relative` for an absolute value overlay, `justify-between`, min-widths, `w-full px-3 py-2` for full-width) append on top. Single source for the EntityDropdown `variant="chip"` trigger AND every value-displaying menu trigger styled like it (day-status + event-type pickers, `CategoryDropdown`, rule-type picker, print-dialog ribbon-layout/page-size/category pickers) — never hand-write the strings |
 | Icon-only | `p-1.5 rounded-md transition-colors shrink-0 text-zinc-600 hover:text-red-400 hover:bg-zinc-800` (`LinkManagerModal.tsx:29-30`) |
 | Toolbar micro (dark) | desktop `h-7 px-2.5 text-[10px] font-medium rounded bg-zinc-800 border border-zinc-700 text-zinc-300 hover:bg-zinc-700`; touch `h-10 px-3.5 text-sm` (kit `TB_BTN`) |
-| **Merged-view switcher** (roadmap 177) | kit `Seg variant="track"` (roadmap 216) — `theme` follows the toolbar (`dark` while the Call Sheet editor is open), **icon-swap** segments (`iconCollapse` + `iconWithLabel={false}`: icon at rest, text-only on hover/selected, roadmap 323) with short labels (`Manager` / `Glide` / `Call Sheet`) and explicit `ariaLabel` = "Manager view"/"Glide view"/"Call Sheet view"), group/`aria-label="<Sub> view"`. Semantic pairing: segment 1 = manager (`List`), segment 2 = alternate view (`Table2` Glide / `Sheet` Call Sheet). Rendered by the host (`ProductionTab.tsx`) as the RIGHTMOST toolbar element so it never moves when the view's own portaled controls change | `ProductionTab.tsx` |
+| **Merged-view switcher** (roadmap 177; Days only since 405) | kit `Seg variant="track"` (roadmap 216) — `theme` follows the toolbar (`dark` while the Call Sheet editor is open), **icon-swap** segments (`iconCollapse` + `iconWithLabel={false}`: icon at rest, text-only on hover/selected, roadmap 323) with short labels (`Manager` / `Call Sheet`) and explicit `ariaLabel` = "Manager view"/"Call Sheet view"), group/`aria-label="Day Manager view"`. Semantic pairing: segment 1 = manager (`List`), segment 2 = alternate view (`Sheet` Call Sheet). Rendered by `ProductionTab.tsx` as the RIGHTMOST toolbar element so it never moves when the view's own portaled controls change. Crew/Locations no longer use it — their toolbar toggle is the shared workspace switcher row below | `ProductionTab.tsx` |
+| **Workspace view switcher** (roadmaps 330/405) | kit `Seg variant="track" dense` (`WorkspaceViewSwitcher.tsx`) — labels `Classic`/`Glide`, `ariaLabel` "Classic view"/"Glide view", presence anchors `toolbar:crew:view-classic|view-glide` / `toolbar:locations:view-classic|view-glide` (Element Manager keeps its own `toolbar:elements:view-*` header Seg). Lives in each unified workspace's own header: classic header portal (inline topBar fallback on pop-outs) and Glide header via `GlideShellConfig.extraHeader`; purely presentational (the composition root flushes pending edits, guards pending merges, preserves selection and writes the local view pref) | `components/managers/WorkspaceViewSwitcher.tsx`, `DatabaseManagerWorkspace.tsx` |
 | Danger ghost | `text-red-400 hover:bg-rose-950/40` (dark) / `text-rose-600 hover:bg-rose-50` (light) |
 
 ### Toolbar composition (EVERY page that shares controls)
@@ -469,7 +470,7 @@ Add to the rail; keep `npm run icons:audit` open when swapping any of these. NEV
 ### Tables (light managers)
 | Element | Classes | Source |
 |---|---|---|
-| Manager table rows | grid `border-b` / `border-r border-zinc-200` (lines must stay readable under the hover tint), zebra `bg-white` / `bg-zinc-50/30`, **row hover `hover:bg-zinc-100`** (gray — no blue), `transition-colors` | `managerShell.tsx:452`, `ElementManager.tsx:602` |
+| Manager table rows | grid `border-b` / `border-r border-zinc-200` (lines must stay readable under the hover tint), zebra `bg-white` / `bg-zinc-50/30`, **row hover `hover:bg-zinc-100`** (gray — no blue), `transition-colors` | `ClassicManagerTable.tsx`, `ElementManager.tsx:602` |
 
 **Grid cell colour = semantic role (shared `InlineGlideTable` rule, roadmap 400).** Roles come
 from `resolveGlideCellRole` (`lib/glideRoles.ts` / kit): **editable** = white input surface at rest
@@ -537,6 +538,18 @@ lane (`kitGlyphGroupCell` View info + Delete trash; read-only View only), comput
 (`role: 'calculated'`), cast booking details hidden by default via 402, `element-manager:<category>`
 grid/presence scope, and the Board ID `kitActionFieldCell` lane using kit `lock`/`unlock` glyphs
 (click/Alt+Enter toggles `TOGGLE_ELEMENT_LOCK`; inert locked/read-only).
+
+**Crew & Locations unified workspaces (405):** the same workspace pattern now backs Crew and
+Locations — one `DatabaseManagerWorkspace` per sub-tab configured by `crewWorkspaceConfig` /
+`locationWorkspaceConfig`, with the classic `ClassicManagerTable` and the full-height Glide
+`GlideGridShell` as peer renderers over the same records. The shared `ManagerWorkspaceSidebar`
+(Roles/Types, counts, add/rename/delete and deep record search) is visible in BOTH views, and the
+shared `WorkspaceViewSwitcher` sits in the classic header and Glide header (`extraHeader`); the
+view choice is a local per-user × project × area pref (`lemon_schedule_manager_view_v1:<area>:<user|local>:<project>`),
+never project state/undo/sync. Selection crosses views by stable row key; pending edits commit
+before switching and a pending merge blocks switching; the sidebar search jump selects/scrolls in
+Glide but does not paint the classic red row flash. Routes stay `#/production/crew|locations[/glide]`
+with back/forward, direct hashes and sub-tab pop-outs; details: `docs/GLIDE-BREAKDOWN.md` §Crew & Locations unified workspaces.
 
 ### Item cards & rows (dark modals)
 
