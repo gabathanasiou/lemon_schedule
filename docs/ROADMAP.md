@@ -1322,6 +1322,21 @@ behave) before changing financial totals?
 
 **Relations:** extends 432 / RM-430 formula editor; not blocking.
 
+## 444. Glide — reveal updated cell values in sync with their flash wave (`[ ]`, P2)
+
+**Request (owner 2026-12-15):** on staggered cascades, later waves currently show
+the new text immediately while their flash arrives later. Make each changed
+cell reveal its updated painted value together with its flash wave (or otherwise
+sync value-change paint with its flash timing), without delaying store commits,
+losing data, or breaking copy/formatting/editing. Keep reduced-motion immediate,
+respect the cascade cap and audio pan derived from the same wave timing.
+
+**Verify:** multi-cell edit/paste shows old value → flash + new value together
+per wave; non-flashing cells update normally; reduced-motion immediate; unit for
+wave-paint planning; manual visual check on long cascades.
+
+**Relations:** extends 364; relates to flash duration/easing work and `docs/CELL-MATH.md`.
+
 ## 361. Daily Production Report, Day Manager and computed overtime (`[ ]`, NEEDS CONVERSATION FIRST)
 
 **Master plan (2026-12-15):** `plans/daily-production-report.md` supersedes
