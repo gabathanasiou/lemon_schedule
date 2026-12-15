@@ -1,6 +1,4 @@
 import React, { useRef, useMemo, useCallback, useState, useEffect, useLayoutEffect } from 'react';
-import ToolbarDivider from './ToolbarDivider';
-import { createPortal } from 'react-dom';
 import { isImeConfirm } from '../lib/keys';
 import DataEditor, {
   GridCellKind,
@@ -13,33 +11,24 @@ import DataEditor, {
   CompactSelection,
 } from '@glideapps/glide-data-grid';
 import '@glideapps/glide-data-grid/dist/index.css';
-import { useProject, DEFAULT_CATEGORY_LABELS, useProjectTheme } from '../store';
+import { useProject, useProjectTheme } from '../store';
 import {
-  kitGlyphCell,
+  kitActionFieldCell,
   controlCellRenderers,
   isControlCell,
-  isKitGlyphCell,
+  isKitActionFieldCell,
+  wrapActionFieldActivation,
   pressControlCell,
 } from '@gabriel/ui-kit/glide-controls';
+import { ThemeScope } from '@gabriel/ui-kit';
 import { projectAccentOf } from '../lib/projectTheme';
-import { GlideViewMenu, type GlideColumnSpec } from '@gabriel/ui-kit';
 import { useGlideColumnView } from '../lib/glideColumnView';
 import { Scene } from '../types';
-import { generateUUID, formatPageCount, parsePageCount, clipboardWrite, clipboardRead } from '../lib/utils';
+import { formatPageCount, parsePageCount, clipboardWrite, clipboardRead } from '../lib/utils';
 import { useSceneDuplicate } from '../lib/sceneDuplicate';
-import {
-  Trash2, Copy, CopyPlus, Scissors, ClipboardPaste, Plus, ArrowDown, ArrowUp, ArrowUpDown, Eye, Info, Square, CheckSquare,
-  ChevronDown, ZoomIn, ZoomOut, RotateCcw, FileUp, Download, ExternalLink,
-} from 'lucide-react';
-import { ContextMenu, ContextMenuItem, ContextMenuDivider } from './ContextMenu';
 import { isMultiValue } from '../lib/categories';
 import { boardIdOf, getCategoryElements } from '../lib/elements';
-import DropdownMenu from './DropdownMenu';
-import Button from './Button';
-import { revealMenuTrigger } from './revealMenuTrigger';
-import { SceneScriptPane, ScriptPaneToggle, useScriptPanePref } from './script/SceneScriptPane';
-import DropdownItem from './DropdownItem';
-import DropdownDivider from './DropdownDivider';
+import { SceneScriptPane, useScriptPanePref } from './script/SceneScriptPane';
 import ImportDialog from './ImportDialog';
 import DeleteScenesModal from './schedule/DeleteScenesModal';
 import { exportBreakdownCSV, parseCSV } from '../lib/import';
@@ -48,10 +37,23 @@ import { useDialog } from './Dialog';
 import { useSpreadsheetFontSize, SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll, useKeyboardMode } from '../lib/persist';
 import { IS_COARSE, useHardwareKeyboard, isTouchLike } from '../lib/device';
 import { applyGlideHoverMode, createGlideTheme, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from '../lib/glideTheme';
-import { normalizeGlideHoverMode, stampGlideCellRole } from '../lib/glideRoles';
+import { normalizeGlideHoverMode, resolveGlideCellRole, stampGlideCellRole } from '../lib/glideRoles';
 import { applyGlideHoverTint, GLIDE_HOVER_COLORS, useGlideHoverState } from '../lib/glideHover';
-import { EntityDropdown } from './EntityDropdown';
 import { usePortalTarget, useCurrentDocument } from '../lib/popoutTarget';
+import { resolvedLocationName } from '../lib/locations';
+import { BREAKDOWN_BUILTIN_PRESETS, BREAKDOWN_DEFAULT_LAYOUT, buildBreakdownCatalog } from '../lib/breakdownGlideConfig';
+import {
+  BREAKDOWN_DESC_WRAP_STORAGE_KEY,
+  breakdownCopyColumns,
+  breakdownCopyValue,
+  describeBreakdownFilter,
+  openSceneDetailsActionLabel,
+  resolveFollowColumnIndex,
+  selectedBreakdownRows,
+  wrappedBreakdownRowHeight,
+} from '../lib/breakdownGlideView';
+import { BreakdownGlideToolbar, BreakdownGlideFilterBanner, BreakdownGlideStatusBar } from './breakdownGlide/BreakdownGlideToolbar';
+import { BreakdownGlideContextMenus } from './breakdownGlide/BreakdownGlideContextMenus';
 
 /* Preload Glide's lazy overlay-editor chunk at app boot (this module is
    statically imported by App). The overlay editor is React.lazy()-loaded by
@@ -85,35 +87,7 @@ import { isWarningSuppressed, suppressWarningFor24h } from '../lib/warnings';
 import { filterGlideRows, sceneFilterValues } from '../lib/glideFilter';
 import { sceneFilterVocabulary } from '../lib/glideFilterVocabulary';
 import { useFollowView } from '../lib/supabase/useFollowView';
-import { GlideFilter } from './GlideFilter';
-import { TableCopyContextItems, TableCopyDropdownItems } from './TableCopyMenu';
 import { copyTableToClipboard, summarizeTableCopy, type TableCopyColumn, type TableCopyInput, type TableCopyScope } from '../lib/tableCopy';
-
-const BREAKDOWN_CATEGORIES = [
-  'set', 'backgroundActors', 'stunts', 'vehicles', 'props', 'wardrobe', 'makeup',
-  'sfx', 'vfx', 'sound', 'music', 'animalsAndWranglers', 'weapons', 'greenery', 'artDept',
-];
-
-const BREAKDOWN_LABELS: Record<string, string> = {
-  set: 'Set', backgroundActors: 'Background Actors', stunts: 'Stunts', vehicles: 'Vehicles',
-  props: 'Props', wardrobe: 'Wardrobe', makeup: 'Makeup & Hair',
-  sfx: 'SFX', vfx: 'VFX', sound: 'Sound', music: 'Music',
-  animalsAndWranglers: 'Animals & Wranglers', weapons: 'Weapons', greenery: 'Greenery',
-  artDept: 'Art Dept',
-};
-
-const FIXED_COLS = [
-  { key: 'actions', label: '', width: IS_COARSE ? 48 : 36 },
-  { key: 'sceneNumber', label: 'Scene #', width: 60 },
-  { key: 'pageCount', label: 'Pages', width: 80 },
-  { key: 'scriptDay', label: 'Script Day', width: 80 },
-  { key: 'intExt', label: 'I/E', width: 80 },
-  { key: 'set', label: 'Set', width: 180 },
-  { key: 'dayNight', label: 'D/N', width: 90 },
-  { key: 'description', label: 'Description', width: 300 },
-  { key: 'cast', label: 'Cast', width: 120 },
-  { key: 'notes', label: 'Notes', width: 200 },
-];
 
 /** Element pickers list in Board-ID order (unnumbered last, then name). */
 function sortByBoardId(list: { id: string; name: string; boardId?: string }[]) {
@@ -162,17 +136,25 @@ export function GlideBreakdownTab({
     },
   });
 
-  const hiddenSet = useMemo(() => new Set(project.hiddenCategories || []), [project.hiddenCategories]);
-  const allBreakdownCategories = useMemo(() => [
-    ...BREAKDOWN_CATEGORIES.filter(k => !hiddenSet.has(k)),
-    ...(project.customCategories || []).map(c => c.key),
-  ], [project.customCategories, hiddenSet]);
-  const allBreakdownLabels = useMemo(() => {
-    const labels: Record<string, string> = {};
-    for (const k of BREAKDOWN_CATEGORIES) labels[k] = project.categoryLabels?.[k] || DEFAULT_CATEGORY_LABELS[k] || BREAKDOWN_LABELS[k] || k;
-    for (const c of project.customCategories || []) labels[c.key] = c.label;
-    return labels;
-  }, [project.customCategories, project.categoryLabels]);
+  // A project switch must never leave a stale hidden filter applied. Filters
+  // stay display-only view state (roadmap 172) — never project data.
+  const filterProjectRef = useRef(project.id);
+  useEffect(() => {
+    if (filterProjectRef.current === project.id) return;
+    filterProjectRef.current = project.id;
+    setFilterQuery('');
+  }, [project.id]);
+
+  // Column catalog (roadmap 413): registry order + explicit exclusions
+  // (cast/set already fixed; no duplicate cast), hidden project categories
+  // excluded, custom categories appended and always available in All.
+  const catalog = useMemo(() => buildBreakdownCatalog({
+    hiddenCategories: project.hiddenCategories,
+    customCategories: project.customCategories,
+    categoryLabels: project.categoryLabels,
+  }), [project.hiddenCategories, project.customCategories, project.categoryLabels]);
+  const allBreakdownCategories = catalog.categories;
+  const allBreakdownLabels = catalog.labels;
 
   const [columnWidths, setColumnWidth, resetColumnWidths, setAllColumnWidths] = useGlideColumnWidths(`lemon_schedule_glide_cols_${project.id}`);
 
@@ -184,49 +166,33 @@ export function GlideBreakdownTab({
   const hwKeyboard = useHardwareKeyboard();
   /** Keyboard off + no physical keyboard: text cells are read-only, entity cells become pickers. */
   const kbLocked = IS_COARSE && !hwKeyboard && keyboardMode === 'off';
+  const kbLockedRef = useRef(kbLocked);
+  kbLockedRef.current = kbLocked;
   const marqueeMode = useMarqueeMode();
+  const [wrapDescriptions, setWrapDescriptions] = useState<boolean>(() => {
+    try { return localStorage.getItem(BREAKDOWN_DESC_WRAP_STORAGE_KEY) === 'true'; } catch { return false; }
+  });
+  const [wrapGridVersion, setWrapGridVersion] = useState(0);
+  useEffect(() => {
+    try { localStorage.setItem(BREAKDOWN_DESC_WRAP_STORAGE_KEY, String(wrapDescriptions)); } catch { /* ignore */ }
+  }, [wrapDescriptions]);
+  const toggleWrapDescriptions = useCallback(() => {
+    setWrapDescriptions(v => !v);
+    setWrapGridVersion(v => v + 1);
+  }, []);
 
-  // Managed columns (everything except the fixed trash lane): widths keep
-  // their existing storage key; visibility/order/freeze/presets live in the
-  // personal Glide column view store (roadmap 402). Breakdown defaults to All.
-  const allManagedColumns = useMemo(() => [
-    ...FIXED_COLS.filter(c => c.key !== 'actions').map(c => ({ ...c, width: columnWidths[c.key] ?? c.width })),
-    ...allBreakdownCategories.filter(k => k !== 'set').map(key => ({
-      key, label: allBreakdownLabels[key], width: columnWidths[key] ?? 100,
-    })),
-  ], [allBreakdownCategories, allBreakdownLabels, columnWidths]);
-  const actionsColumn = useMemo(() => {
-    const base = FIXED_COLS.find(c => c.key === 'actions')!;
-    return { ...base, width: columnWidths.actions ?? base.width };
-  }, [columnWidths]);
-  const columnSpecs = useMemo<GlideColumnSpec[]>(() => {
-    const meta: Record<string, { group: string; identity?: boolean }> = {
-      sceneNumber: { group: 'Scene', identity: true },
-      pageCount: { group: 'Scene' },
-      scriptDay: { group: 'Script' },
-      intExt: { group: 'Scene' },
-      set: { group: 'Elements' },
-      dayNight: { group: 'Scene' },
-      description: { group: 'Scene' },
-      cast: { group: 'Elements', identity: true },
-      notes: { group: 'Notes' },
-    };
-    return [
-      ...FIXED_COLS.filter(c => c.key !== 'actions').map(c => ({
-        key: c.key,
-        label: c.label || c.key,
-        group: meta[c.key]?.group ?? 'Scene',
-        identity: meta[c.key]?.identity,
-        defaultWidth: c.width,
-      })),
-      ...allBreakdownCategories.filter(k => k !== 'set').map(key => ({
-        key,
-        label: allBreakdownLabels[key],
-        group: 'Breakdown',
-        defaultWidth: 100,
-      })),
-    ];
-  }, [allBreakdownCategories, allBreakdownLabels]);
+  // Widths keep their existing storage key; visibility/order/freeze/presets
+  // live in the personal Glide column view store (roadmap 402). Breakdown
+  // defaults to live All with Scene # pinned; the 413 built-in views sit
+  // between All and the user's personal presets.
+  const allManagedColumns = useMemo(() => catalog.columns.map(c => ({
+    key: c.key,
+    label: c.label,
+    width: columnWidths[c.key] ?? c.width,
+  })), [catalog.columns, columnWidths]);
+  const columnSpecs = catalog.specs;
+  const allLogicalColumnKeysRef = useRef<string[]>([]);
+  allLogicalColumnKeysRef.current = columnSpecs.map(spec => spec.key);
   const columnView = useGlideColumnView({
     gridKey: 'breakdown-glide',
     projectId: project.id,
@@ -234,6 +200,8 @@ export function GlideBreakdownTab({
     widths: columnWidths,
     setWidths: setAllColumnWidths,
     resetWidths: resetColumnWidths,
+    defaultLayout: BREAKDOWN_DEFAULT_LAYOUT,
+    builtinPresets: BREAKDOWN_BUILTIN_PRESETS,
   });
   const COLUMNS = useMemo(() => {
     const byKey = new Map(allManagedColumns.map(c => [c.key, c]));
@@ -242,8 +210,8 @@ export function GlideBreakdownTab({
       const col = byKey.get(key);
       if (col) visible.push(col);
     }
-    return [actionsColumn, ...visible];
-  }, [actionsColumn, allManagedColumns, columnView.resolved.visibleKeys]);
+    return visible;
+  }, [allManagedColumns, columnView.resolved.visibleKeys]);
 
   const COLUMNSRef = useRef(COLUMNS);
   COLUMNSRef.current = COLUMNS;
@@ -271,36 +239,28 @@ export function GlideBreakdownTab({
 
   /** Whole-table copy (roadmap 403): current-view columns in view order, and
    *  every permitted data column (including personally hidden categories) in
-   *  effective order, for the filtered/sorted scene list — never the canvas. */
+   *  effective order, for the filtered/sorted scene list — never the canvas.
+   *  Keys are real scene fields only: no row marker, no action/synthetic lane
+   *  (Scene # copies the raw stored scene number, never the sheet row). */
+  const copyLabelByKey = useMemo(() => new Map(allManagedColumns.map(c => [c.key, c.label])), [allManagedColumns]);
   const copyViewColumns = useMemo<TableCopyColumn[]>(
-    () => COLUMNS.filter(c => c.key !== 'actions').map(c => ({ key: c.key, label: c.label })),
-    [COLUMNS],
+    () => breakdownCopyColumns(COLUMNS.map(c => c.key), key => copyLabelByKey.get(key) || key),
+    [COLUMNS, copyLabelByKey],
   );
   const copyAllColumns = useMemo<TableCopyColumn[]>(() => {
-    const byKey = new Map(allManagedColumns.map(c => [c.key, c]));
-    const ordered: TableCopyColumn[] = [];
-    const seen = new Set<string>();
-    for (const resolved of columnView.resolved.ordered) {
-      const col = byKey.get(resolved.spec.key);
-      if (col && !seen.has(col.key)) {
-        seen.add(col.key);
-        ordered.push({ key: col.key, label: col.label || resolved.spec.label });
-      }
-    }
+    const orderedKeys = columnView.resolved.ordered.map(r => r.spec.key);
+    const seen = new Set(orderedKeys);
     for (const col of allManagedColumns) {
-      if (!seen.has(col.key)) {
-        seen.add(col.key);
-        ordered.push({ key: col.key, label: col.label });
-      }
+      if (!seen.has(col.key)) { seen.add(col.key); orderedKeys.push(col.key); }
     }
-    return ordered;
-  }, [allManagedColumns, columnView.resolved.ordered]);
+    return breakdownCopyColumns(orderedKeys, key => copyLabelByKey.get(key) || key);
+  }, [allManagedColumns, columnView.resolved.ordered, copyLabelByKey]);
   const copyFiltered = filterQuery.trim().length > 0;
   const copyInput = useMemo<TableCopyInput<Scene>>(() => ({
     rows: scenes,
     viewColumns: copyViewColumns,
     allColumns: copyAllColumns,
-    getValue: (scene, key) => String((scene as unknown as Record<string, unknown>)[key] ?? ''),
+    getValue: (scene, key) => breakdownCopyValue(scene as unknown as Record<string, unknown>, key),
     filtered: copyFiltered,
     totalRowCount: allScenes.length,
   }), [scenes, copyViewColumns, copyAllColumns, copyFiltered, allScenes.length]);
@@ -321,24 +281,16 @@ export function GlideBreakdownTab({
     const scale = fontSize / SS_FONT_SIZE_DEFAULT;
     return COLUMNS.map(c => {
       const base = { title: c.label, width: Math.round(c.width * scale) };
-      if (c.key === 'actions') {
-        // The trailing add row must NOT live in the trash column: after the
-        // append the new row's trash would sit under the pointer and the same
-        // click would delete the row it just created.
-        return { ...base, title: '', themeOverride: { textDark: '#ef4444' }, trailingRowOptions: { disabled: true } } as GridColumn;
-      }
       if (c.key === 'sceneNumber') {
         // The trailing row's add button lives on the Scene # column; clicking
-        // it appends and opens this cell on the new row.
+        // it appends and opens this cell on the new row. Adding rows never
+        // lives in an action lane (the add button would sit under the pointer
+        // of a follow-up click).
         return { ...base, trailingRowOptions: { hint: 'Add' } } as GridColumn;
       }
       return base as GridColumn;
     });
   }, [COLUMNS, fontSize]);
-
-  /* The action column is painted by the kit's canvas-native control cell
-     (`kitGlyphCell` — trash only). Adding rows is the trailing add-row button
-     on the Scene # column. No DOM controls, no image preloads. */
 
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; row: number; col?: number } | null>(null);
   const handleCopyTable = useCallback((scope: TableCopyScope) => {
@@ -454,6 +406,8 @@ export function GlideBreakdownTab({
   }, []);
   const [sortMenu, setSortMenu] = useState<{ x: number; y: number; colKey: string; label: string } | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ sceneId: string; sceneNumber: string } | null>(null);
+  const [pendingCSVImport, setPendingCSVImport] = useState<{ result: ImportResult; fileName: string } | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [gridSelection, setGridSelection] = useState<GridSelection>({
     columns: CompactSelection.empty(),
     rows: CompactSelection.empty(),
@@ -470,12 +424,12 @@ export function GlideBreakdownTab({
   // shows in the main grid AND in a popped-out/portalled one.
   const presenceRowKeys = useMemo(() => scenes.map(s => s.id), [scenes]);
   const presenceColKeys = useMemo(() => COLUMNS.map(c => c.key), [COLUMNS]);
-  // Every logical column (including a currently hidden project category) so a
-  // peer on a hidden category gets the quiet hidden-column hint, never a ring
-  // on the neighbouring category column.
+  // Every logical available column (personally hidden ones included) so a
+  // peer on a hidden column gets the quiet hidden-column hint, never a ring on
+  // the neighbouring column.
   const presenceKnownColKeys = useMemo(
-    () => [...new Set([...FIXED_COLS.map(c => c.key), ...Object.keys(allBreakdownLabels), ...COLUMNS.map(c => c.key)])],
-    [allBreakdownLabels, COLUMNS],
+    () => [...new Set([...columnSpecs.map(spec => spec.key), ...COLUMNS.map(c => c.key)])],
+    [columnSpecs, COLUMNS],
   );
   const { ranges: peerSelectionRanges, activities: peerSelectionActivities } = useGlidePeerSelection({
     scope: 'breakdown-glide',
@@ -486,23 +440,26 @@ export function GlideBreakdownTab({
     editing: cellEditing,
   });
   const gridRef = useRef<DataEditorRef>(null);
+  // Row-order identity: filter/delete/reorder must clear a stationary pointer's
+  // hover so it never tints a different record at the same index.
+  const rowOrderSignature = useMemo(() => scenes.map(s => s.id).join('\u0001'), [scenes]);
   const hoverState = useGlideHoverState({
     hoverMode,
     gridRef,
     rowCount: scenes.length,
     colCount: COLUMNS.length,
+    rowSignature: rowOrderSignature,
   });
-  // A dialog over the grid must never leave a stale hover wash on the trash
-  // cell behind it (Delete Scene confirm/cancel — roadmap 416 R2 audit).
+  // A dialog/menu over the grid must never leave a stale hover wash behind it.
   // Clear BOTH our host hover state and Glide's own hover-info/cursor state
-  // (the pointer never moves away when a dialog opens under it).
+  // (the pointer never moves away when an overlay opens under it).
   const clearHover = useCallback(() => {
     hoverState.clearHover();
     gridRef.current?.clearHover();
   }, [hoverState.clearHover]);
   useEffect(() => {
     clearHover();
-  }, [deleteConfirm, clearHover]);
+  }, [contextMenu, sortMenu, moreOpen, pendingCSVImport, deleteConfirm, clearHover]);
   const portalTarget = usePortalTarget();
   const currentDocument = useCurrentDocument();
   const portalRef = useRef<HTMLElement | null>(null);
@@ -522,9 +479,6 @@ export function GlideBreakdownTab({
   }, [scenes, COLUMNS, kbLocked]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [pendingCSVImport, setPendingCSVImport] = useState<{ result: ImportResult; fileName: string } | null>(null);
-  const [actionsOpen, setActionsOpen] = useState(false);
-  const [infoOpen, setInfoOpen] = useState(false);
 
   const setItems = useMemo(() => {
     const map = new Map<string, string>();
@@ -543,6 +497,24 @@ export function GlideBreakdownTab({
     }
     return [...map.entries()].map(([id, name]) => ({ id, name, boardId: boardIds.get(id) }));
   }, [allScenes, project.breakdownElements, project]);
+
+  const locationItems = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { id: string; name: string }[] = [];
+    for (const l of project.locations || []) {
+      const name = resolvedLocationName(l.name, l.address, l.place, l.lat, l.lng).trim();
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      out.push({ id: name, name });
+    }
+    for (const s of allScenes) {
+      const name = String(s.location || '').trim();
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      out.push({ id: name, name });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }, [project.locations, allScenes]);
 
   const castItems = useMemo(() => {
     const seen = new Set<string>();
@@ -580,7 +552,7 @@ export function GlideBreakdownTab({
   allScenesRef.current = allScenes;
   /** Roadmap 364 — changed-cell flash. Local commits mark the exact cells they
    *  wrote; peer edits (room actions / S3.5 reloads) diff the visible rows. */
-  const flashColKeys = useMemo(() => COLUMNS.filter(c => c.key !== 'actions').map(c => c.key), [COLUMNS]);
+  const flashColKeys = useMemo(() => COLUMNS.map(c => c.key), [COLUMNS]);
   const { mark: markFlash, stamp: flashStamp } = useGlideFlash({
     version: scenes,
     snapshot: () => scenesRef.current.map(s => ({
@@ -603,35 +575,58 @@ export function GlideBreakdownTab({
     const scene = scenesRef.current[gridRow];
     if (!scene) return;
     const index = actualSceneIndex(scene.id);
-    if (index >= 0) onOpenSheet?.(index);
-  }, [actualSceneIndex, onOpenSheet]);
+    if (index >= 0) {
+      clearHover();
+      onOpenSheet?.(index);
+    }
+  }, [actualSceneIndex, onOpenSheet, clearHover]);
   const openSheetInPopoutAt = useCallback((gridRow: number) => {
     const scene = scenesRef.current[gridRow];
     if (!scene) return;
     const index = actualSceneIndex(scene.id);
-    if (index >= 0) onOpenSheetInPopout?.(index);
-  }, [actualSceneIndex, onOpenSheetInPopout]);
+    if (index >= 0) {
+      clearHover();
+      onOpenSheetInPopout?.(index);
+    }
+  }, [actualSceneIndex, onOpenSheetInPopout, clearHover]);
   const readOnlyRef = useRef(locked);
   readOnlyRef.current = locked;
   const selectModeRef = useRef(false);
   selectModeRef.current = marqueeMode === 'tool';
-  /** Painted row-action intents (the kit control cells read this at activation
-   *  time, so `getCellContent` never needs the handlers declared below it). */
-  const controlActionsRef = useRef<{
-    remove: (row: number) => void;
-  }>({ remove: () => {} });
-  /** Deletes one scene through the shared confirmation path (the same one the
-   *  actions cell/context menu use). */
-  const requestDeleteAt = useCallback((row: number) => {
+  /** Deletes explicit scene ids as ONE undo entry (multi-scene deletes batch).
+   *  Contextual delete/actions never bypass read-only/selection locks. */
+  const performDeleteIds = useCallback((ids: string[], suppressWarning = false) => {
     if (readOnlyRef.current || selectModeRef.current) return;
-    const scene = scenesRef.current[row];
-    if (!scene) return;
-    if (isWarningSuppressed('lemon_schedule_suppress_delete_warning')) {
-      dispatch({ type: 'DELETE_SCENE', payload: scene.id });
-    } else {
-      setDeleteConfirm({ sceneId: scene.id, sceneNumber: scene.sceneNumber || String(row + 1) });
-    }
+    const unique = [...new Set(ids.filter(Boolean))];
+    if (unique.length === 0) return;
+    if (unique.length > 1) dispatch({ type: 'BATCH_START' });
+    for (const id of unique) dispatch({ type: 'DELETE_SCENE', payload: id });
+    if (unique.length > 1) dispatch({ type: 'BATCH_COMMIT' });
+    if (suppressWarning) suppressWarningFor24h('lemon_schedule_suppress_delete_warning');
   }, [dispatch]);
+  /** Deletes one or more visible rows through the shared confirmation path
+   *  (context menu, toolbar selection action, More menu and keyboard menu). */
+  const requestDeleteRows = useCallback((rows: number[]) => {
+    if (readOnlyRef.current || selectModeRef.current) return;
+    const valid = [...new Set(rows)]
+      .filter(row => Number.isInteger(row) && row >= 0 && row < scenesRef.current.length)
+      .sort((a, b) => a - b);
+    if (valid.length === 0) return;
+    const rowScenes = valid.map(row => scenesRef.current[row]);
+    const ids = rowScenes.map(scene => scene.id);
+    if (isWarningSuppressed('lemon_schedule_suppress_delete_warning')) {
+      performDeleteIds(ids);
+      return;
+    }
+    if (ids.length === 1) {
+      setDeleteConfirm({
+        sceneId: ids[0],
+        sceneNumber: rowScenes[0].sceneNumber || String(valid[0] + 1),
+      });
+    } else {
+      setDeleteConfirm({ sceneId: ids.join(','), sceneNumber: `${ids.length} scenes` });
+    }
+  }, [performDeleteIds]);
   const projectRef = useRef(project);
   projectRef.current = project;
   const linkGuard = useLinkedEditGuard(project.links, project.customCategories, dispatch);
@@ -641,6 +636,17 @@ export function GlideBreakdownTab({
   allBreakdownLabelsRef.current = allBreakdownLabels;
   const gridSelectionRef = useRef(gridSelection);
   gridSelectionRef.current = gridSelection;
+  /** Selects one cell/row before an in-cell details lane opens (416 contract). */
+  const selectGridCellAt = useCallback((col: number, row: number) => {
+    if (row < 0 || row >= scenesRef.current.length || col < 0 || col >= COLUMNSRef.current.length) return;
+    const next: GridSelection = {
+      columns: CompactSelection.empty(),
+      rows: CompactSelection.empty(),
+      current: { cell: [col, row], range: { x: col, y: row, width: 1, height: 1 }, rangeStack: [] },
+    };
+    gridSelectionRef.current = next;
+    setGridSelection(next);
+  }, []);
 
   // Roadmap 401 — reconcile the local selection by stable scene/column key
   // when rows or columns change (reorder, scene delete, project category
@@ -740,8 +746,16 @@ export function GlideBreakdownTab({
       const rows = scenesRef.current;
       const cols = COLUMNSRef.current;
       const ri = resolveKeyIndex(rows.map(s => s.id), rowKey);
-      const ci = resolveKeyIndex(cols.map(c => c.key), colKey);
-      if (ri == null || ci == null || !gridRef.current) return;
+      if (ri == null || !gridRef.current) return;
+      // Follow never mutates the personal layout: if the leader's column is
+      // hidden locally the row still scrolls and the column clamps to the
+      // nearest visible column in canonical order (first visible fallback).
+      const ci = resolveFollowColumnIndex(
+        cols.map(c => c.key),
+        colKey,
+        allLogicalColumnKeysRef.current,
+      );
+      if (ci == null) return;
       gridRef.current.scrollTo(ci, ri, 'both', 0, 0, { vAlign: 'start', hAlign: 'start' });
     },
   });
@@ -789,8 +803,18 @@ export function GlideBreakdownTab({
   }, []);
 
   const isEntityCol = useCallback((key: string) =>
-    key === 'cast' || key === 'set' || key === 'intExt' || key === 'dayNight' || allBreakdownCategories.includes(key),
+    key === 'cast' || key === 'set' || key === 'location' || key === 'intExt' || key === 'dayNight' || allBreakdownCategories.includes(key),
   [allBreakdownCategories]);
+  const isEntityColRef = useRef(isEntityCol);
+  isEntityColRef.current = isEntityCol;
+  /** Per-cell write gate for Delete/Cut/Paste/Clear: respects connectivity/
+   *  viewer lock, Select mode and the keyboard-off coarse lock (text cells
+   *  read-only, entity pickers still editable) — never a parallel write path. */
+  const isColumnWritable = useCallback((colKey: string): boolean => {
+    if (readOnlyRef.current || selectModeRef.current) return false;
+    if (kbLockedRef.current && !isEntityColRef.current(colKey)) return false;
+    return true;
+  }, []);
 
   const getCellContent = useCallback(([col, row]: Item): GridCell => {
     const scene = scenesRef.current[row];
@@ -804,31 +828,42 @@ export function GlideBreakdownTab({
     }
     if (!colDef) return stampGlideCellRole(textCell('', { readonly: true }), { columnEditable: false, gridReadOnly: true });
     const colKey = colDef.key;
-    if (colKey === 'actions') {
-      if (locked || selectLock) return stampGlideCellRole(textCell('', { readonly: true, allowOverlay: false, themeOverride: { bgCell: '#fef2f2' } }), { columnEditable: false, gridReadOnly: true });
-      const n = scene.sceneNumber || String(row + 1);
-      // ONE painted action per row: trash. Adding rows is the trailing
-      // add-row button, never a plus in a data cell.
-      return kitGlyphCell({
-        icon: 'trash',
-        label: `Delete scene ${n}`,
-        tone: 'danger',
-        lane: 'full',
-        onActivate: () => {
-          clearHover();
-          controlActionsRef.current.remove(row);
-        },
-      });
-    }
     const val = getSceneValue(scene, colKey);
     const hovered = hoverState.isHovered(col, row);
     const hoverPalette = GLIDE_HOVER_COLORS.light;
+    const gridLocked = selectLock || locked;
     // Roadmap 364: a freshly changed cell carries Glide's `lastUpdated` stamp
     // while the fade runs; the cell's own theme/flags stay untouched.
     const withFlash = (cell: GridCell): GridCell => {
       const stamp = flashStamp(scene.id, colKey);
       return stamp === undefined ? cell : { ...cell, lastUpdated: stamp };
     };
+    if (colKey === 'sceneNumber') {
+      // Scene # is editable text with ONE painted info lane (416): click the
+      // lane (or Alt+Enter) to select the scene and open its details sheet.
+      // The row marker stays separate: it is the sheet row position.
+      const lockedCell = gridLocked || kbLocked;
+      let actionCell = kitActionFieldCell({
+        value: val,
+        readonly: lockedCell,
+        allowOverlay: !lockedCell,
+        action: {
+          icon: 'info',
+          label: openSceneDetailsActionLabel(scene, row),
+          onActivate: () => openSheetAt(row),
+        },
+      });
+      actionCell = wrapActionFieldActivation(actionCell, () => selectGridCellAt(col, row));
+      const tinted = applyGlideHoverTint(
+        actionCell as unknown as GridCell,
+        hovered,
+        lockedCell ? hoverPalette.readonly : hoverPalette.editable,
+      );
+      return withFlash(stampGlideCellRole(tinted, {
+        columnEditable: !gridLocked,
+        gridReadOnly: gridLocked,
+      }));
+    }
     if (colKey === 'cast') {
       const members = projectRef.current.castMembers || [];
       const displayValue = val
@@ -850,8 +885,11 @@ export function GlideBreakdownTab({
       }));
     }
     const lockedCell = selectLock || locked || (kbLocked && !isEntityCol(colKey));
+    const cellOpts: Partial<{ readonly: boolean; allowOverlay: boolean; allowWrapping: boolean }> = {};
+    if (lockedCell) { cellOpts.readonly = true; cellOpts.allowOverlay = false; }
+    if (wrapDescriptions && colKey === 'description') cellOpts.allowWrapping = true;
     const cell = applyGlideHoverTint(
-      textCell(val, lockedCell ? { readonly: true, allowOverlay: false } : undefined),
+      textCell(val, cellOpts),
       hovered,
       lockedCell ? hoverPalette.readonly : hoverPalette.editable,
     );
@@ -859,7 +897,7 @@ export function GlideBreakdownTab({
       columnEditable: !(selectLock || locked),
       gridReadOnly: selectLock || locked,
     }));
-  }, [COLUMNS, getSceneValue, isEntityCol, kbLocked, marqueeMode, locked, flashStamp, hoverState.isHovered, clearHover]);
+  }, [COLUMNS, getSceneValue, isEntityCol, kbLocked, marqueeMode, locked, flashStamp, hoverState.isHovered, wrapDescriptions, openSheetAt, selectGridCellAt]);
 
   const dedupeCellCommit = useDedupeCellCommit();
   const dialog = useDialog();
@@ -954,6 +992,7 @@ export function GlideBreakdownTab({
       intExt: { kind: 'entity', mode: 'single', displayMode: 'name', items: intExtOptions.map(v => ({ id: v, name: v })), placeholder: 'INT, EXT, D/E...', keepAlphabetical: true, allowFreeText: false },
       dayNight: { kind: 'entity', mode: 'single', displayMode: 'name', items: dayNightOptions.map(v => ({ id: v, name: v })), placeholder: 'DAY, NIGHT, MORNING...', keepAlphabetical: true, allowFreeText: false },
       set: { kind: 'entity', mode: 'single', uppercase: true, sortItems: sortByBoardId, items: setItems, placeholder: 'Set', anchoredKeys: anchored('set') },
+      location: { kind: 'entity', mode: 'single', keepAlphabetical: true, items: locationItems, placeholder: 'Location' },
       cast: {
         kind: 'entity', mode: 'multi', displayMode: 'id', items: castItems, placeholder: 'Cast', anchoredKeys: anchored('cast'), sortItems: sortByBoardId,
         renderItem: (item: any, _sel: any) => (<><span className="text-[color:var(--ui-text-faint)] shrink-0">{item.id}.</span><span className="truncate flex-1">{item.name && item.name !== item.id ? item.name : '\u2014'}</span></>),
@@ -971,7 +1010,7 @@ export function GlideBreakdownTab({
       };
     }
     return editors;
-  }, [intExtOptions, dayNightOptions, setItems, castItems, allBreakdownCategories, allBreakdownLabels, project.customCategories, project.links, breakdownEditorItems]);
+  }, [intExtOptions, dayNightOptions, setItems, locationItems, castItems, allBreakdownCategories, allBreakdownLabels, project.customCategories, project.links, breakdownEditorItems]);
 
   // ONE stable provideEditor for the grid's lifetime — the current config
   // travels through a ref, so re-renders can never recreate the editor
@@ -987,55 +1026,67 @@ export function GlideBreakdownTab({
   const provideEditor = useMemo(() => createGlideCellEditor(() => editorOptsRef.current), []);
 
   const onDelete = useCallback((sel: GridSelection): boolean => {
-    if (selectModeRef.current) return false;
+    // Connectivity/viewer lock + Select mode: Delete/Backspace must be a no-op.
+    // DataGrid invokes host onDelete even on read-only cells, so gate HERE
+    // before any commitEdit can dispatch a scene edit.
+    if (readOnlyRef.current || selectModeRef.current) return false;
     if (!sel.current) return false;
-    dispatch({ type: 'BATCH_START' });
     const { range } = sel.current;
-    const damageList: { cell: Item }[] = [];
-    const flashCells: { rowKey: string; colKey: string }[] = [];
+    const planned: { row: number; col: number; sceneId: string; colKey: string }[] = [];
     for (let r = range.y; r < range.y + range.height; r++) {
       if (r >= scenesRef.current.length) continue;
       for (let c = range.x; c < range.x + range.width; c++) {
         const colDef = COLUMNS[c];
         if (!colDef) continue;
-        if (colDef.key === 'actions') continue;
-        commitEdit(scenesRef.current[r].id, colDef.key, '');
-        damageList.push({ cell: [c, r] });
-        flashCells.push({ rowKey: scenesRef.current[r].id, colKey: colDef.key });
+        if (!isColumnWritable(colDef.key)) continue;
+        planned.push({ row: r, col: c, sceneId: scenesRef.current[r].id, colKey: colDef.key });
       }
+    }
+    if (planned.length === 0) return false;
+    dispatch({ type: 'BATCH_START' });
+    const damageList: { cell: Item }[] = [];
+    const flashCells: { rowKey: string; colKey: string }[] = [];
+    for (const plan of planned) {
+      commitEdit(plan.sceneId, plan.colKey, '');
+      damageList.push({ cell: [plan.col, plan.row] });
+      flashCells.push({ rowKey: plan.sceneId, colKey: plan.colKey });
     }
     dispatch({ type: 'BATCH_COMMIT' });
     setTimeout(() => markFlash(flashCells, damageList), 0);
     return false;
-  }, [COLUMNS, commitEdit, dispatch, markFlash]);
+  }, [COLUMNS, commitEdit, dispatch, markFlash, isColumnWritable]);
 
   const handlePaste = useCallback((target: Item, values: readonly (readonly string[])[]): boolean => {
-    // Select mode claims the paste but does nothing — selection only.
-    if (selectModeRef.current) return true;
+    // Select mode / locked projects claim the paste but do nothing.
+    if (readOnlyRef.current || selectModeRef.current) return true;
     syncSelectionLayout();
     const currentScenes = scenesRef.current;
     const sel = gridSelectionRef.current?.current?.range;
     const { editRows, newScenes } = planPaste(target, values, currentScenes, COLUMNS, sel);
+    // Per-cell editability gate (kbLocked text cells stay locked; entity
+    // pickers keep working). A locked/kbLocked paste never writes a text cell.
+    const writableEditRows = editRows.filter(edit => isColumnWritable(edit.colKey));
+    const writableNewScenes = kbLockedRef.current ? [] : newScenes;
 
-    if (editRows.length === 0 && newScenes.length === 0) return false;
+    if (writableEditRows.length === 0 && writableNewScenes.length === 0) return true;
 
     dispatch({ type: 'BATCH_START' });
-    for (const s of newScenes) {
+    for (const s of writableNewScenes) {
       /* A pasted row is a NEW row: its entity cells get the same
          create-missing-elements pass as an edit (cast → member + naming
          modal), never a raw name in scene.cast. */
       for (const c of COLUMNS) {
-        if (c.key !== 'actions') ensureElements(c.key, String((s as any)[c.key] ?? ''));
+        ensureElements(c.key, String((s as any)[c.key] ?? ''));
       }
       dispatch({ type: 'ADD_SCENE', payload: s });
     }
-    for (const edit of editRows) {
+    for (const edit of writableEditRows) {
       commitEdit(currentScenes[edit.row].id, edit.colKey, edit.val);
     }
     dispatch({ type: 'BATCH_COMMIT' });
     const damageList: { cell: Item }[] = [];
     const flashCells: { rowKey: string; colKey: string }[] = [];
-    for (const edit of editRows) {
+    for (const edit of writableEditRows) {
       for (let c = 0; c < COLUMNS.length; c++) {
         if (COLUMNS[c].key === edit.colKey) {
           damageList.push({ cell: [c, edit.row] });
@@ -1048,17 +1099,16 @@ export function GlideBreakdownTab({
     // row filter is active — the new row may not be on screen and the visible
     // index would point at a different scene).
     if (scenesRef.current.length === allScenesRef.current.length) {
-      for (let i = 0; i < newScenes.length; i++) {
+      for (let i = 0; i < writableNewScenes.length; i++) {
         for (let c = 0; c < COLUMNS.length; c++) {
-          if (COLUMNS[c].key === 'actions') continue;
           damageList.push({ cell: [c, currentScenes.length + i] });
-          flashCells.push({ rowKey: newScenes[i].id, colKey: COLUMNS[c].key });
+          flashCells.push({ rowKey: writableNewScenes[i].id, colKey: COLUMNS[c].key });
         }
       }
     }
     markFlash(flashCells, damageList);
     return false;
-  }, [COLUMNS, dispatch, commitEdit, ensureElements, markFlash, syncSelectionLayout]);
+  }, [COLUMNS, dispatch, commitEdit, ensureElements, markFlash, syncSelectionLayout, isColumnWritable]);
 
   const addScene = useCallback(() => {
     const all = allScenesRef.current;
@@ -1081,10 +1131,6 @@ export function GlideBreakdownTab({
     dispatch({ type: 'INSERT_SCENE_AT', payload: { index: at, scene: newScene } });
   }, [dispatch]);
 
-  controlActionsRef.current = {
-    remove: requestDeleteAt,
-  };
-
   const duplicateSceneAt = useCallback((gridIndex: number) => {
     const original = scenes[gridIndex];
     if (!original) return;
@@ -1093,10 +1139,6 @@ export function GlideBreakdownTab({
       dispatch({ type: 'INSERT_SCENE_AT', payload: { index: actual >= 0 ? actual + 1 : allScenes.length, scene: duplicate } });
     } });
   }, [dispatch, scenes, allScenes, requestSceneDuplicate]);
-
-  const deleteScene = useCallback((id: string) => {
-    dispatch({ type: 'DELETE_SCENE', payload: id });
-  }, [dispatch]);
 
   const getEffectiveRange = useCallback((): { x: number; y: number; width: number; height: number } | null => {
     syncSelectionLayout();
@@ -1113,24 +1155,25 @@ export function GlideBreakdownTab({
   }, [scenes, COLUMNS, getEffectiveRange]);
 
   const handleCut = useCallback(async () => {
-    if (selectModeRef.current) { setContextMenu(null); return; }
+    if (readOnlyRef.current || selectModeRef.current) { setContextMenu(null); return; }
     const range = getEffectiveRange();
     if (!range) return;
     const { x, y, width, height } = range;
     const { text, committers } = buildCutPlan(scenes, COLUMNS, { x, y, width, height });
-    if (text.length > 0) {
+    const writableCommitters = committers.filter(c => isColumnWritable(c.colKey));
+    if (text.length > 0 && writableCommitters.length > 0) {
       await clipboardWrite(text);
       dispatch({ type: 'BATCH_START' });
-      for (const c of committers) commitEdit(scenes[c.row].id, c.colKey, '');
+      for (const c of writableCommitters) commitEdit(scenes[c.row].id, c.colKey, '');
       dispatch({ type: 'BATCH_COMMIT' });
-      const items = committers.map(c => {
+      const items = writableCommitters.map(c => {
         const colIndex = COLUMNS.findIndex(col => col.key === c.colKey);
         return { cell: [Math.max(0, colIndex), c.row] as Item };
       });
-      markFlash(committers.map(c => ({ rowKey: scenes[c.row].id, colKey: c.colKey })), items);
+      markFlash(writableCommitters.map(c => ({ rowKey: scenes[c.row].id, colKey: c.colKey })), items);
     }
     setContextMenu(null);
-  }, [scenes, COLUMNS, commitEdit, dispatch, getEffectiveRange, markFlash]);
+  }, [scenes, COLUMNS, commitEdit, dispatch, getEffectiveRange, markFlash, isColumnWritable]);
 
   const getPasteTarget = useCallback((): Item | null => {
     syncSelectionLayout();
@@ -1163,7 +1206,7 @@ export function GlideBreakdownTab({
     const text = await clipboardRead();
     if (!text) return;
     const pastedRows = text.split(/\r\n|\n|\r/);
-    handlePaste([1, scenesRef.current.length] as Item, pastedRows.map(r => r.split('\t')));
+    handlePaste([0, scenesRef.current.length] as Item, pastedRows.map(r => r.split('\t')));
     setContextMenu(null);
   }, [handlePaste]);
 
@@ -1171,32 +1214,37 @@ export function GlideBreakdownTab({
     const text = await clipboardRead();
     if (!text) return;
     const pastedRows = text.split(/\r\n|\n|\r/);
-    handlePaste([1, row] as Item, pastedRows.map(r => r.split('\t')));
+    handlePaste([0, row] as Item, pastedRows.map(r => r.split('\t')));
     setContextMenu(null);
   }, [handlePaste]);
 
   const handleClear = useCallback(() => {
-    if (selectModeRef.current) { setContextMenu(null); return; }
+    if (readOnlyRef.current || selectModeRef.current) { setContextMenu(null); return; }
     const range = getEffectiveRange();
     if (!range) return;
-    dispatch({ type: 'BATCH_START' });
     const { x, y, width, height } = range;
-    const damageList: { cell: Item }[] = [];
-    const flashCells: { rowKey: string; colKey: string }[] = [];
+    const planned: { row: number; col: number; sceneId: string; key: string }[] = [];
     for (let r = y; r < y + height; r++) {
       if (r >= scenes.length) continue;
       for (let c = x; c < x + width; c++) {
         const key = COLUMNS[c]?.key;
-        if (!key || key === 'actions') continue;
-        commitEdit(scenes[r].id, key, '');
-        damageList.push({ cell: [c, r] });
-        flashCells.push({ rowKey: scenes[r].id, colKey: key });
+        if (!key || !isColumnWritable(key)) continue;
+        planned.push({ row: r, col: c, sceneId: scenes[r].id, key });
       }
+    }
+    if (planned.length === 0) { setContextMenu(null); return; }
+    dispatch({ type: 'BATCH_START' });
+    const damageList: { cell: Item }[] = [];
+    const flashCells: { rowKey: string; colKey: string }[] = [];
+    for (const plan of planned) {
+      commitEdit(plan.sceneId, plan.key, '');
+      damageList.push({ cell: [plan.col, plan.row] });
+      flashCells.push({ rowKey: plan.sceneId, colKey: plan.key });
     }
     dispatch({ type: 'BATCH_COMMIT' });
     setTimeout(() => markFlash(flashCells, damageList), 0);
     setContextMenu(null);
-  }, [scenes, COLUMNS, commitEdit, dispatch, getEffectiveRange, markFlash]);
+  }, [scenes, COLUMNS, commitEdit, dispatch, getEffectiveRange, markFlash, isColumnWritable]);
 
   const onKeyDown = useCallback((e: React.KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !isImeConfirm(e) && !selectModeRef.current) {
@@ -1277,7 +1325,11 @@ export function GlideBreakdownTab({
 
   const onCellClicked = useCallback((cell: Item, e: any) => {
     const [col, row] = cell;
-    const penTouch = isTouchLike(lastPointerRef.current);
+    // Glide's own event carries `isTouch` (touchstart/pointerType touch) — use
+    // it alongside our pointer tracker so touch-deletion context menus work
+    // even when a platform/webview synthesizes touch events without a
+    // window-level pointerdown first.
+    const penTouch = Boolean(e?.isTouch) || isTouchLike(lastPointerRef.current);
     if (row < 0 || row > scenes.length) return;
     if (IS_COARSE || penTouch) {
       // iPadOS doesn't focus the grid canvas from a click/tap (activeElement
@@ -1290,16 +1342,22 @@ export function GlideBreakdownTab({
       if (col < 0 && (penTouch || e.button === 2)) {
         const x = (e.bounds?.x ?? 0) + (e.localEventX ?? 0);
         const y = (e.bounds?.y ?? 0) + (e.localEventY ?? 0);
-        setContextMenu({ x, y, row, col });
+        const menu = { x, y, row, col };
+        // A touch tap is followed by compatibility mouse/click events in some
+        // webviews/Chromium; defer the menu one tick so those events cannot
+        // immediately dismiss the freshly mounted Radix menu.
+        if (penTouch) window.setTimeout(() => setContextMenu(menu), 0);
+        else setContextMenu(menu);
       }
       return;
     }
     if (col >= 0) {
-      // Painted control cells own their clicks (add · trash). Repaint once on
-      // the next frame so the ~90ms press flash animates even when the action
-      // changes no grid data.
+      // Painted controls / in-cell action lanes repaint once on the next frame
+      // so the ~90ms press flash animates even when no grid data changes.
       const content = getCellContent(cell);
-      if (isControlCell(content)) requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
+      if (isControlCell(content) || isKitActionFieldCell(content)) {
+        requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
+      }
       return;
     }
     if (e.isDoubleClick) {
@@ -1337,23 +1395,33 @@ export function GlideBreakdownTab({
     if (penTouch || e.button === 2) {
       const x = (e.bounds?.x ?? 0) + (e.localEventX ?? 0);
       const y = (e.bounds?.y ?? 0) + (e.localEventY ?? 0);
-      setContextMenu({ x, y, row, col });
+      const menu = { x, y, row, col };
+      if (penTouch) window.setTimeout(() => setContextMenu(menu), 0);
+      else setContextMenu(menu);
     }
   }, [scenes.length, openSheetAt, openSheetInPopoutAt, getCellContent]);
 
-  /** Enter/Space on the painted trash fires it exactly once. */
+  /** Enter/Space activation follows the SHARED role rules: editable cells arm
+   *  the editor only when they actually allow an overlay; non-editable
+   *  action-field cells (locked Scene # details lane) run their action;
+   *  read-only/Select-mode cells stay inert (no stale cellEditing state). */
   const onCellActivated = useCallback((cell: Item) => {
     const content = getCellContent(cell);
-    const button = isKitGlyphCell(content) ? content.data : undefined;
-    if (!button) {
-      // A normal cell activation opens the cell editor.
-      if (!readOnlyRef.current) setCellEditing(true);
+    const selectLock = selectModeRef.current;
+    const gridReadOnly = readOnlyRef.current || selectLock;
+    const role = resolveGlideCellRole(content as any, {
+      columnEditable: !gridReadOnly,
+      gridReadOnly,
+    });
+    if (isKitActionFieldCell(content) && content.data.action && role !== 'editable') {
+      pressControlCell(cell, content.data.action.label);
+      content.data.action.onActivate?.();
+      requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
       return;
     }
-    if (readOnlyRef.current) return;
-    pressControlCell(cell, button.label);
-    button.onActivate?.();
-    requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
+    if (role === 'editable' && !isControlCell(content)) {
+      setCellEditing(true);
+    }
   }, [getCellContent]);
 
   const onHeaderContextMenu = useCallback((colIndex: number, e: any) => {
@@ -1365,7 +1433,7 @@ export function GlideBreakdownTab({
       return;
     }
     const colKey = COLUMNS[colIndex]?.key;
-    if (!colKey || colKey === 'actions') return;
+    if (!colKey) return;
     const label = COLUMNS[colIndex]?.label || colKey;
     const x = (e.bounds?.x ?? 0) + (e.localEventX ?? 0);
     const y = (e.bounds?.y ?? 0) + (e.localEventY ?? 0);
@@ -1375,7 +1443,7 @@ export function GlideBreakdownTab({
   const cleanEmptyRows = useCallback(() => {
     const toDelete: string[] = [];
     for (const s of allScenes) {
-      const isEmpty = !s.sceneNumber && !s.set && !s.description && !s.cast && !s.notes && !s.pageCount && !s.intExt && !s.dayNight;
+      const isEmpty = !s.sceneNumber && !s.set && !s.location && !s.description && !s.cast && !s.notes && !s.pageCount && !s.intExt && !s.dayNight;
       if (isEmpty) toDelete.push(s.id);
     }
     for (const id of toDelete) dispatch({ type: 'DELETE_SCENE', payload: id });
@@ -1385,6 +1453,85 @@ export function GlideBreakdownTab({
 
   const hasSelection = gridSelection.current?.range !== undefined || gridSelection.rows.length > 0 || gridSelection.columns.length > 0;
   const hasActiveCell = gridSelection.current?.cell !== undefined || gridSelection.rows.length > 0;
+  const selectedRows = useMemo(() => selectedBreakdownRows(gridSelection, scenes.length), [gridSelection, scenes.length]);
+  const activeRowIndex = gridSelection.current?.cell?.[1] ?? selectedRows[0] ?? null;
+  const requestDeleteSelection = useCallback(() => {
+    requestDeleteRows(selectedRows);
+  }, [requestDeleteRows, selectedRows]);
+  const handleDeleteFromContext = useCallback((row: number) => {
+    const range = getEffectiveRange();
+    if (range && range.height > 1) {
+      requestDeleteRows(Array.from({ length: range.height }, (_, i) => range.y + i));
+    } else {
+      requestDeleteRows([row]);
+    }
+  }, [getEffectiveRange, requestDeleteRows]);
+
+  const filterCue = useMemo(() => describeBreakdownFilter({
+    query: filterQuery,
+    shown: scenes.length,
+    total: allScenes.length,
+    hiddenColumns: columnView.resolved.hiddenCount,
+  }), [filterQuery, scenes.length, allScenes.length, columnView.resolved.hiddenCount]);
+
+  const baseRowHeight = Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT);
+  const descriptionColumnWidth = useMemo(() => {
+    const col = COLUMNS.find(c => c.key === 'description');
+    return col ? Math.round(col.width * fontSize / SS_FONT_SIZE_DEFAULT) : 0;
+  }, [COLUMNS, fontSize]);
+  const rowHeightFor = useCallback((row: number) => {
+    if (!wrapDescriptions || !descriptionColumnWidth) return baseRowHeight;
+    const scene = scenesRef.current[row];
+    if (!scene) return baseRowHeight;
+    return wrappedBreakdownRowHeight(scene.description || '', {
+      baseRowHeight,
+      columnWidthPx: descriptionColumnWidth,
+      fontSize,
+    });
+  }, [wrapDescriptions, descriptionColumnWidth, baseRowHeight, fontSize]);
+
+  const openContextMenuAtSelection = useCallback(() => {
+    const sel = gridSelectionRef.current;
+    let col = sel.current?.cell?.[0];
+    let row = sel.current?.cell?.[1];
+    if (row == null) {
+      const rows = selectedBreakdownRows(sel, scenesRef.current.length);
+      if (rows.length > 0) {
+        row = rows[0];
+        col = col ?? 0;
+      }
+    }
+    if (row == null || row < 0 || row >= scenesRef.current.length) return;
+    const colIndex = col != null && col >= 0 && col < COLUMNSRef.current.length ? col : 0;
+    const rect = gridRef.current?.getBounds(colIndex, row);
+    if (!rect) return;
+    setContextMenu({ x: rect.x + Math.min(24, rect.width / 2), y: rect.y + rect.height, row, col: colIndex });
+  }, []);
+
+  /** Keyboard access to the contextual row menu: Shift+F10 / ContextMenu key
+   *  opens it at the current selection; Alt+Enter runs the Scene # info lane. */
+  const onGridKeyDownCapture = useCallback((e: React.KeyboardEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault();
+      e.stopPropagation();
+      openContextMenuAtSelection();
+      return;
+    }
+    if (e.key === 'Enter' && e.altKey && !e.metaKey && !e.ctrlKey && !isImeConfirm(e)) {
+      const cell = gridSelectionRef.current?.current?.cell;
+      if (!cell) return;
+      const content = getCellContent(cell);
+      if (isKitActionFieldCell(content) && content.data.action) {
+        e.preventDefault();
+        e.stopPropagation();
+        pressControlCell(cell, content.data.action.label);
+        content.data.action.onActivate?.();
+        requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
+      }
+    }
+  }, [getCellContent, openContextMenuAtSelection]);
 
   const handleCSVFile = useCallback(async (file: File) => {
     try {
@@ -1397,100 +1544,57 @@ export function GlideBreakdownTab({
     }
   }, [project.castMembers, project.customCategories, project.categoryLabels]);
 
-  const headerContent = (
-    <div className="flex items-center justify-end gap-1">
-      <GlideFilter
-        value={filterQuery}
-        onChange={setFilterQuery}
-        total={allScenes.length}
-        shown={scenes.length}
-        placeholder="Filter scenes…"
-      />
-      <Button variant="primary" cloud={accent} onClick={addScene} disabled={locked} data-presence-anchor="toolbar:glide:add-scene">
-        <Plus className="w-3.5 h-3.5 shrink-0" /> Add Scene
-      </Button>
-      <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen} width="w-44" theme="light"
-        trigger={
-          <Button data-presence-anchor="toolbar:glide:edit">
-            Edit
-            <ChevronDown className="w-3 h-3 shrink-0 text-[color:var(--ui-text-faint)]" />
-          </Button>
-        }
-      >
-        <DropdownItem onClick={() => { setActionsOpen(false); dispatch({type: 'SORT_SCENES'}); }} icon={<ArrowUpDown className="w-3.5 h-3.5" />} disabled={locked}>
-          Sort by #
-        </DropdownItem>
-        <DropdownItem onClick={() => { setActionsOpen(false); cleanEmptyRows(); }} icon={<RotateCcw className="w-3.5 h-3.5" />} disabled={locked}>
-          Clean Empty
-        </DropdownItem>
-        <DropdownDivider />
-        <DropdownItem onClick={() => { setActionsOpen(false); fileInputRef.current?.click(); }} icon={<FileUp className="w-3.5 h-3.5" />} disabled={locked}>
-          Import CSV
-        </DropdownItem>
-        <DropdownItem onClick={() => { setActionsOpen(false); exportBreakdownCSV(project); }} icon={<Download className="w-3.5 h-3.5" />}>
-          Export Breakdown to CSV
-        </DropdownItem>
-      </DropdownMenu>
-
-      <GlideViewMenu
-        model={columnView}
-        reveal
-        align="right"
-        theme="light"
-        presenceAnchor="toolbar:glide:view"
-        extraItems={(
-          <>
-            <DropdownItem onClick={() => { setFontSize(fontSize + 1.5); }} keepOpen icon={<ZoomIn className="w-3.5 h-3.5" />}>
-              Bigger
-            </DropdownItem>
-            <DropdownItem onClick={() => { setFontSize(fontSize - 1.5); }} keepOpen icon={<ZoomOut className="w-3.5 h-3.5" />}>
-              Smaller
-            </DropdownItem>
-            <DropdownItem onClick={() => { setFontSize(IS_COARSE ? 12.5 : SS_FONT_SIZE_DEFAULT); }} keepOpen icon={<RotateCcw className="w-3.5 h-3.5" />}>
-              Reset
-            </DropdownItem>
-            <DropdownDivider />
-            <DropdownItem onClick={() => { setSmoothScroll(!smoothScroll); }} keepOpen icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
-              Smooth scroll
-            </DropdownItem>
-            <DropdownDivider />
-            <TableCopyDropdownItems summary={copySummary} onCopy={handleCopyTable} group="Copy" />
-          </>
-        )}
-      />
-
-      <DropdownMenu open={infoOpen} onOpenChange={setInfoOpen} width="w-48" theme="light"
-        trigger={revealMenuTrigger({
-          icon: <Info className="w-3.5 h-3.5 shrink-0" />,
-          label: 'Info',
-          presenceAnchor: 'toolbar:glide:info',
-        })}
-      >
-        <div className="px-4 py-2.5 text-xs text-[color:var(--ui-text-faint)] space-y-1.5">
-          <div className="flex items-center justify-between gap-6">
-            <span className="font-medium text-[color:var(--ui-text-faint)] uppercase tracking-wider text-[10px]">Scenes</span>
-            <span className="font-semibold text-[color:var(--ui-text-strong)]">{allScenes.length}</span>
-          </div>
-          <div className="flex items-center justify-between gap-6">
-            <span className="font-medium text-[color:var(--ui-text-faint)] uppercase tracking-wider text-[10px]">Pages</span>
-            <span className="font-semibold text-[color:var(--ui-text-strong)]">{formatPageCount(totalPagesDecimal)}</span>
-          </div>
-        </div>
-      </DropdownMenu>
-
-      <ToolbarDivider />
-      <ScriptPaneToggle open={scriptPane.open} onToggle={() => scriptPane.setOpen(!scriptPane.open)} />
-    </div>
-  );
+  const contextColKey = contextMenu && contextMenu.col !== undefined && contextMenu.col >= 0
+    ? COLUMNS[contextMenu.col]?.key
+    : undefined;
+  const elementColumnLabel = contextColKey && (contextColKey === 'cast' || contextColKey === 'set' || allBreakdownCategories.includes(contextColKey))
+    ? (allBreakdownLabels[contextColKey] || COLUMNS[contextMenu!.col!]?.label || contextColKey)
+    : null;
 
   return (
-    <div className="flex-1 flex h-full min-h-0 w-full">
+    // The grid/View menu/column-manager dialog are always the light Breakdown
+    // surface — including in a standalone pop-out window, where BreakdownTab's
+    // outer ThemeScope is not mounted (V2: dark dialog over the light grid).
+    <ThemeScope mode="light" surface="neutral" className="flex-1 flex h-full min-h-0 w-full">
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
-      {headerTarget ? createPortal(headerContent, headerTarget) : (
-        <div className="flex items-center justify-end gap-1 px-3 py-1.5 border-b border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] shrink-0">
-          {headerContent}
-        </div>
-      )}
+      <BreakdownGlideToolbar
+        headerTarget={headerTarget}
+        filterQuery={filterQuery}
+        onFilterChange={setFilterQuery}
+        totalScenes={allScenes.length}
+        shownScenes={scenes.length}
+        locked={locked}
+        accent={accent}
+        onAddScene={addScene}
+        selectedRowCount={selectedRows.length}
+        onDeleteSelection={requestDeleteSelection}
+        columnView={columnView}
+        fontSize={fontSize}
+        fontDefault={IS_COARSE ? 12.5 : SS_FONT_SIZE_DEFAULT}
+        onFontSize={setFontSize}
+        smoothScroll={smoothScroll}
+        onToggleSmoothScroll={() => setSmoothScroll(!smoothScroll)}
+        wrapDescriptions={wrapDescriptions}
+        onToggleWrapDescriptions={toggleWrapDescriptions}
+        copySummary={copySummary}
+        onCopyTable={handleCopyTable}
+        moreOpen={moreOpen}
+        onMoreOpenChange={setMoreOpen}
+        scenesCount={allScenes.length}
+        pagesLabel={formatPageCount(totalPagesDecimal)}
+        activeRow={activeRowIndex != null && activeRowIndex >= 0 && activeRowIndex < scenes.length ? activeRowIndex : null}
+        onOpenSheetAt={openSheetAt}
+        onDuplicateAt={duplicateSceneAt}
+        onInsertAt={insertSceneAt}
+        onSortByNumber={() => dispatch({ type: 'SORT_SCENES' })}
+        onCleanEmpty={cleanEmptyRows}
+        onImportCSV={() => fileInputRef.current?.click()}
+        onExportCSV={() => exportBreakdownCSV(project)}
+        scriptPaneOpen={scriptPane.open}
+        onToggleScriptPane={() => scriptPane.setOpen(!scriptPane.open)}
+      />
+
+      <BreakdownGlideFilterBanner cue={filterCue} onClear={() => setFilterQuery('')} />
 
       {/* Grid */}
       <div
@@ -1498,11 +1602,16 @@ export function GlideBreakdownTab({
         data-presence-grid="breakdown-glide"
         data-glide-visible-rows={scenes.length}
         data-glide-total-rows={allScenes.length}
+        data-glide-visible-columns={COLUMNS.map(c => c.key).join(',')}
+        data-glide-filtered={filterCue.active ? 'true' : 'false'}
+        data-glide-hidden-columns={columnView.resolved.hiddenCount}
+        data-glide-wrap-descriptions={wrapDescriptions ? 'true' : 'false'}
         onPointerLeave={clearHover}
+        onKeyDownCapture={onGridKeyDownCapture}
         style={{ position: 'relative', flex: 1, minHeight: 0, touchAction: 'none' }}
       >
         <DataEditor
-          key={fontVersion}
+          key={`${fontVersion}:${wrapGridVersion}`}
           ref={gridRef}
           width={gridWidth}
           height={gridHeight}
@@ -1517,7 +1626,7 @@ export function GlideBreakdownTab({
           gridSelection={gridSelection}
           onGridSelectionChange={setGridSelection}
           theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode)}
-          rowHeight={Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT)}
+          rowHeight={wrapDescriptions && descriptionColumnWidth > 0 ? rowHeightFor : baseRowHeight}
           headerHeight={headerH}
           onKeyDown={onKeyDown}
           onDelete={onDelete}
@@ -1537,8 +1646,14 @@ export function GlideBreakdownTab({
             presenceScroll.notify();
           }}
           provideEditor={provideEditor}
-          rowMarkers={{ kind: 'clickable-number', width: IS_COARSE ? 72 : 50, startIndex: 1, theme: { bgCell: '#fafafa', accentLight: '#e8e8ec' } }}
-          freezeColumns={1 + columnView.resolved.pinnedCount}
+          rowMarkers={{
+            kind: 'clickable-number',
+            width: IS_COARSE ? 72 : 50,
+            startIndex: 1,
+            theme: { bgCell: '#f1f2f4', textLight: '#64748b', accentLight: '#e4e4e7' },
+            headerTheme: { bgHeader: '#eceef1', bgHeaderHovered: '#e4e4e7', bgHeaderHasFocus: '#e4e4e7' },
+          }}
+          freezeColumns={columnView.resolved.pinnedCount}
           editOnType
           rangeSelect={IS_COARSE && !(hwKeyboard || marqueeMode === 'tool') ? "cell" : "rect"}
           cellActivationBehavior="double-click"
@@ -1552,109 +1667,38 @@ export function GlideBreakdownTab({
         <GlidePeerSelectionTags gridRef={gridRef} selections={peerSelectionRanges} activities={peerSelectionActivities} headerHeight={headerH} />
       </div>
 
-      {/* Context Menu */}
-      <ContextMenu open={!!contextMenu} x={contextMenu?.x ?? 0} y={contextMenu?.y ?? 0} onClose={() => setContextMenu(null)}>
-        {contextMenu && contextMenu.row < scenes.length && (
-          <>
-            {contextMenu.col !== undefined && (
-              <>
-                <ContextMenuItem onClick={handleCopy} icon={<Copy className="w-3 h-3 text-[color:var(--ui-text-faint)]" />} disabled={!hasSelection}>Copy</ContextMenuItem>
-                <ContextMenuItem onClick={handleCut} icon={<Scissors className="w-3 h-3 text-[color:var(--ui-text-faint)]" />} disabled={!hasSelection || locked || marqueeMode === 'tool'}>Cut</ContextMenuItem>
-                {contextMenu.col >= 0 ? (
-                  <ContextMenuItem onClick={handlePasteFromMenu} icon={<ClipboardPaste className="w-3 h-3 text-[color:var(--ui-text-faint)]" />} disabled={!hasActiveCell || locked || marqueeMode === 'tool'}>Paste</ContextMenuItem>
-                ) : (
-                  <ContextMenuItem onClick={() => handlePasteAtRow(contextMenu.row)} icon={<ClipboardPaste className="w-3 h-3 text-[color:var(--ui-text-faint)]" />} disabled={locked || marqueeMode === 'tool'}>Paste</ContextMenuItem>
-                )}
-                <ContextMenuItem onClick={handleClear} icon={<Trash2 className="w-3 h-3 text-[color:var(--ui-text-faint)]" />} disabled={!hasSelection || locked || marqueeMode === 'tool'}>Clear</ContextMenuItem>
-                <ContextMenuDivider />
-              </>
-            )}
-            <TableCopyContextItems summary={copySummary} onCopy={handleCopyTable} />
-            <ContextMenuDivider />
-            <ContextMenuItem onClick={() => { insertSceneAt(contextMenu.row); setContextMenu(null); }} icon={<Plus className="w-3 h-3 text-[color:var(--ui-text-faint)]" />} disabled={locked || marqueeMode === 'tool'}>Insert Above</ContextMenuItem>
-            <ContextMenuItem onClick={() => { insertSceneAt(contextMenu.row + 1); setContextMenu(null); }} icon={<ArrowDown className="w-3 h-3 text-[color:var(--ui-text-faint)]" />} disabled={locked || marqueeMode === 'tool'}>Insert Below</ContextMenuItem>
-            <ContextMenuItem onClick={() => { duplicateSceneAt(contextMenu.row); setContextMenu(null); }} icon={<CopyPlus className="w-3 h-3 text-[color:var(--ui-text-faint)]" />} disabled={locked || marqueeMode === 'tool'}>Duplicate</ContextMenuItem>
-            <ContextMenuDivider />
-            {!IS_COARSE && shiftHeld && onOpenSheetInPopout ? (
-              <ContextMenuItem onClick={() => { openSheetInPopoutAt(contextMenu.row); setContextMenu(null); }} icon={<ExternalLink className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}>Open in New Window</ContextMenuItem>
-            ) : (
-              <ContextMenuItem onClick={() => { openSheetAt(contextMenu.row); setContextMenu(null); }} icon={<Eye className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}>Open Sheet</ContextMenuItem>
-            )}
-            <ContextMenuDivider />
-            <ContextMenuItem
-              onClick={() => {
-                const range = getEffectiveRange();
-                const rowCount = range ? range.height : 1;
-                if (rowCount > 1 && range) {
-                  const ids = scenes.slice(range.y, range.y + range.height).map(s => s.id);
-                  const startScene = scenes[range.y];
-                  setDeleteConfirm({ sceneId: ids.join(','), sceneNumber: `${rowCount} scenes` });
-                } else {
-                  const scene = scenes[contextMenu.row];
-                  if (scene) {
-                    setDeleteConfirm({ sceneId: scene.id, sceneNumber: scene.sceneNumber || String(contextMenu.row + 1) });
-                  }
-                }
-                setContextMenu(null);
-              }}
-              variant="danger"
-              icon={<Trash2 className="w-3 h-3" />}
-              disabled={locked || marqueeMode === 'tool'}
-            >
-              {(() => {
-                const range = getEffectiveRange();
-                return range && range.height > 1 ? 'Delete Scenes' : 'Delete Scene';
-              })()}
-            </ContextMenuItem>
-            {contextMenu.col !== undefined && (() => {
-              const colKey = COLUMNS[contextMenu.col!]?.key;
-              const isElementColumn = colKey && (colKey === 'cast' || colKey === 'set' || allBreakdownCategories.includes(colKey));
-              if (!isElementColumn) return null;
-              const colLabel = colKey ? (allBreakdownLabels[colKey] || COLUMNS[contextMenu.col!]?.label || colKey) : '';
-              return (
-                <>
-                  <ContextMenuDivider />
-                  <ContextMenuItem onClick={() => {
-                    openSheetAt(contextMenu.row);
-                    setContextMenu(null);
-                  }} icon={<Eye className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}>
-                    Go to Element Manager → {colLabel}
-                  </ContextMenuItem>
-                </>
-              );
-            })()}
-          </>
-        )}
-        {contextMenu && contextMenu.row === scenes.length && (
-          <ContextMenuItem onClick={handlePasteToAddRow} icon={<ClipboardPaste className="w-3 h-3 text-[color:var(--ui-text-faint)]" />} disabled={locked}>Paste</ContextMenuItem>
-        )}
-      </ContextMenu>
+      <BreakdownGlideStatusBar cue={filterCue} />
 
-      {/* Sort Context Menu */}
-      <ContextMenu open={!!sortMenu} x={sortMenu?.x ?? 0} y={sortMenu?.y ?? 0} onClose={() => setSortMenu(null)}>
-        {sortMenu && (() => {
-          const numericKeys = new Set(['pageCount', 'scriptDay']);
-          const isNumeric = numericKeys.has(sortMenu.colKey);
-          return (
-            <>
-              <ContextMenuItem
-                onClick={() => { dispatch({ type: 'SORT_SCENES_BY', payload: { key: sortMenu.colKey, direction: 'asc' } }); setSortMenu(null); }}
-                icon={<ArrowUp className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
-                disabled={locked}
-              >
-                {isNumeric ? 'Sort Smallest to Largest' : 'Sort A to Z'}
-              </ContextMenuItem>
-              <ContextMenuItem
-                onClick={() => { dispatch({ type: 'SORT_SCENES_BY', payload: { key: sortMenu.colKey, direction: 'desc' } }); setSortMenu(null); }}
-                icon={<ArrowDown className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
-                disabled={locked}
-              >
-                {isNumeric ? 'Sort Largest to Smallest' : 'Sort Z to A'}
-              </ContextMenuItem>
-            </>
-          );
-        })()}
-      </ContextMenu>
+      <BreakdownGlideContextMenus
+        contextMenu={contextMenu}
+        onCloseContextMenu={() => setContextMenu(null)}
+        sceneCount={scenes.length}
+        locked={locked}
+        selectMode={marqueeMode === 'tool'}
+        hasSelection={hasSelection}
+        hasActiveCell={hasActiveCell}
+        copySummary={copySummary}
+        onCopy={handleCopy}
+        onCut={handleCut}
+        onClear={handleClear}
+        onPasteFromMenu={handlePasteFromMenu}
+        onPasteAtRow={handlePasteAtRow}
+        onPasteToAddRow={handlePasteToAddRow}
+        onCopyTable={handleCopyTable}
+        onInsertAbove={insertSceneAt}
+        onInsertBelow={(row) => insertSceneAt(row + 1)}
+        onDuplicate={duplicateSceneAt}
+        onOpenSheet={openSheetAt}
+        onOpenSheetInPopout={openSheetInPopoutAt}
+        showPopout={!IS_COARSE && shiftHeld && !!onOpenSheetInPopout}
+        deleteLabel={selectedRows.length > 1 ? 'Delete Scenes' : 'Delete Scene'}
+        onDeleteFromContext={handleDeleteFromContext}
+        elementColumnLabel={elementColumnLabel}
+        onOpenElementColumn={openSheetAt}
+        sortMenu={sortMenu}
+        onCloseSortMenu={() => setSortMenu(null)}
+        onSort={(key, direction) => dispatch({ type: 'SORT_SCENES_BY', payload: { key, direction } })}
+      />
 
       <input ref={fileInputRef} type="file" accept=".csv" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) handleCSVFile(f); }} />
       {pendingCSVImport && <ImportDialog initialResult={pendingCSVImport.result} initialFileName={pendingCSVImport.fileName} fileFilter=".csv" onClose={() => setPendingCSVImport(null)} />}
@@ -1667,13 +1711,7 @@ export function GlideBreakdownTab({
         onClose={() => setDeleteConfirm(null)}
         onConfirm={(suppressWarning) => {
           if (!deleteConfirm) return;
-          const ids = deleteConfirm.sceneId.split(',');
-          if (ids.length > 1) dispatch({ type: 'BATCH_START' });
-          for (const id of ids) deleteScene(id);
-          if (ids.length > 1) dispatch({ type: 'BATCH_COMMIT' });
-          if (suppressWarning) {
-            suppressWarningFor24h('lemon_schedule_suppress_delete_warning');
-          }
+          performDeleteIds(deleteConfirm.sceneId.split(','), suppressWarning);
           setDeleteConfirm(null);
         }}
       />
@@ -1685,6 +1723,6 @@ export function GlideBreakdownTab({
         width={scriptPane.width}
         onWidthChange={scriptPane.setWidth}
       />
-    </div>
+    </ThemeScope>
   );
 }
