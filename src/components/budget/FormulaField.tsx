@@ -619,10 +619,13 @@ export function FormulaField({
   const inlineCellH = inlineCell?.height ?? 24;
   const inlineMinW = Math.min(inlineMaxW, Math.max(INLINE_MIN_WIDTH, inlineCellW));
   const equationMeasureText = absoluteMathMode && relativeBaseLabel
-    ? `${relativeBaseLabel} → ${draft}`
+    ? `${relativeBaseLabel} → ${draft || placeholder || ''}`
     : relativeEquation
       ? `${relativeEquation.left} ${draft}`
       : draft;
+  const absolutePlaceholderWidth = absoluteMathMode && relativeBaseLabel
+    ? Math.ceil(measureInlineTextWidth(`${relativeBaseLabel} → ${placeholder || ''}`) + 24)
+    : 0;
   const inlineTextPx = inline ? measureInlineTextWidth(equationMeasureText) : 0;
   const compactMath = Boolean(relativeOperator || absoluteMathMode);
   const inlineContentW = inlineTextPx + (compactMath ? 24 : INLINE_RESERVED) + 2;
@@ -1137,7 +1140,7 @@ export function FormulaField({
       left: inlineLeft,
       top: inlineTop,
       width: compactMath ? 'max-content' : (inlineWidth ?? INLINE_MIN_WIDTH),
-      minWidth: compactMath ? Math.min(inlineMaxW, Math.max(inlineCellW, 72)) : undefined,
+      minWidth: compactMath ? Math.min(inlineMaxW, Math.max(inlineCellW, 72, absolutePlaceholderWidth)) : undefined,
       maxWidth: compactMath ? inlineMaxW : undefined,
       height: inlineHeight,
       visibility: inlineCell ? 'visible' : 'hidden',
