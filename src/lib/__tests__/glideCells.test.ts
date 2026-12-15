@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell } from '../glideCells';
 import { resolveGlideCellRole, isGlideCellEditable, stampGlideCellRole, isGlideCellHovered, DEFAULT_GLIDE_HOVER_MODE } from '../glideRoles';
 import { applyGlideHoverMode, createGlideTheme, createDayTimesTheme } from '../glideTheme';
+import { glideHoverDamageCells } from '../glideHover';
 
 /**
  * Roadmap 141 — resolved-value cells seed the editor with the displayed value
@@ -51,7 +52,10 @@ describe('glideRoles / theme — shared roles, hover policy and header contrast'
     expect(resolveGlideCellRole(editable, { columnEditable: true })).toBe('editable');
     expect(resolveGlideCellRole(editable, { columnEditable: true, gridReadOnly: true })).toBe('read-only');
     expect((infoGlyphCell({ label: 'Info' }) as any).glideRole).toBe('action');
-    expect((disclosureGlyphCell({ expanded: false, label: 'Expand' }) as any).glideRole).toBe('action');
+    const disclosure = disclosureGlyphCell({ expanded: false, label: 'Expand 1000 Above the Line' }) as any;
+    expect(disclosure.glideRole).toBe('action');
+    // Hidden ARIA mirror for Custom cells reads copyData — expose the label.
+    expect(disclosure.copyData).toBe('Expand 1000 Above the Line');
     expect((stampGlideCellRole(editable, { columnEditable: true }) as any).glideRole).toBe('editable');
     // R1 #5: explicit non-editable roles win before any writable check.
     const explicitReadOnly = textCell('locked', { role: 'read-only' }) as any;
@@ -72,6 +76,15 @@ describe('glideRoles / theme — shared roles, hover policy and header contrast'
     expect(isGlideCellHovered(undefined, [1, 2], 1, 3)).toBe(false);
     expect((applyGlideHoverMode(createGlideTheme(12), 'none') as any).glideHoverMode).toBe('none');
     expect((applyGlideHoverMode(createGlideTheme(12), undefined) as any).glideHoverMode).toBe('cell');
+  });
+
+  it('computes hover damage for cell/row opt-ins and nothing for none', () => {
+    expect(glideHoverDamageCells({ col: 1, row: 0 }, { col: 2, row: 0 }, 'cell', 4))
+      .toEqual([[1, 0], [2, 0]]);
+    expect(glideHoverDamageCells({ col: 1, row: 0 }, { col: 2, row: 1 }, 'row', 3))
+      .toEqual(expect.arrayContaining([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]));
+    expect(glideHoverDamageCells({ col: 1, row: 0 }, { col: 2, row: 1 }, 'none', 3)).toEqual([]);
+    expect(glideHoverDamageCells({ col: 1, row: 0 }, null, 'cell', 3)).toEqual([[1, 0]]);
   });
 
   it('keeps selected/range headers quiet and high contrast in light and dark', () => {

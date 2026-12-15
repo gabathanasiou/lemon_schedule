@@ -190,7 +190,11 @@ export function disclosureGlyphCell(data: Omit<DisclosureCellData, 'kind'>): Dis
   return {
     kind: GridCellKind.Custom,
     data: { kind: 'lemon-disclosure', ...data },
-    copyData: '',
+    // The disclosure cell lives in a synthetic `disclosure` column (excluded
+    // from copy/cut), but Glide's hidden aria mirror reads `copyData` for
+    // Custom cells — expose the accessible label so screen readers announce
+    // "Collapse/Expand <heading>" instead of only "Action".
+    copyData: data.label,
     allowOverlay: false,
     readonly: true,
     glideRole: 'action',

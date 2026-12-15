@@ -507,6 +507,8 @@ export interface DataEditorRef {
      * relative, independent of the scroll position).
      */
     getContentBounds: DataGridRef["getContentBounds"];
+    /** fork: clear stale hover state (dialogs/menus/pointer leave) + repaint. */
+    clearHover: DataGridRef["clearHover"];
     /**
      * Triggers the data grid to focus itself or the correct accessibility element.
      */

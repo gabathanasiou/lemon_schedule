@@ -3,7 +3,7 @@ import type { GridSelection, Rectangle } from '@glideapps/glide-data-grid';
 import { usePresenceActions, usePresenceSelections } from './supabase/presenceContext';
 import { useCurrentWindow } from './popoutTarget';
 import { avatarColor } from './avatarIdentity';
-import { effectiveGridRange, resolveGlideSelection, selectionRangeToWire } from './glideSelection';
+import { effectiveGridRange, peerSelectionPublishDecision, resolveGlideSelection, selectionRangeToWire } from './glideSelection';
 import { isItemSelection, selectionKey } from './supabase/presence';
 
 /**
@@ -119,20 +119,19 @@ export function useGlidePeerSelection(opts: {
   // Layout-change guard: on the render where row/column keys changed, the
   // adapter's reconciliation may not have committed its state yet. Skip this
   // publish so peers never see a transient stale position; the reconciled
-  // selection renders next and publishes. (Empty/stale-cleared selections
-  // publish from the reconciled state; an unchanged selection has the same
-  // keys and wire payload.)
+  // selection renders next and publishes. A SCOPE change publishes right away
+  // (the grid adopts its cached selection render-phase) — keying the guard by
+  // (scope, layoutSig) keeps scope switches from being swallowed when they
+  // also change the row/column keys (roadmap 416 R2).
   const layoutSig = `${rowKeys.join('\u0001')}\u0002${colKeys.join('\u0001')}`;
-  const prevLayoutSigRef = useRef<string | null>(null);
+  const prevPublishRef = useRef<{ scope: string; layoutSig: string } | null>(null);
 
   // Publish on every selection change (the channel idle-skips repeats).
   useEffect(() => {
     if (!scope) return;
-    if (prevLayoutSigRef.current !== null && prevLayoutSigRef.current !== layoutSig) {
-      prevLayoutSigRef.current = layoutSig;
-      return;
-    }
-    prevLayoutSigRef.current = layoutSig;
+    const decision = peerSelectionPublishDecision(prevPublishRef.current, scope, layoutSig);
+    prevPublishRef.current = decision.next;
+    if (!decision.publish) return;
     publish();
   }, [publish, scope, selection, rowKeys, colKeys, editing, layoutSig]);
 
