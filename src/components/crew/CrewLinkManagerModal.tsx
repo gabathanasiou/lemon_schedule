@@ -98,7 +98,7 @@ export function CrewLinkManagerModal({ onClose }: { onClose: () => void }) {
   const groupInit = useCallback((): PersonGroup[] => {
     const byPerson = new Map<string, PersonGroup>();
     const appendValue = (cat: string, current: string, value: string): string => {
-      const items = getFieldItems(cat, current || '');
+      const items = getFieldItems(cat, current || '', project.customCategories);
       const dup = cat === 'cast'
         ? items.some(v => v === value)
         : items.some(v => v.toLowerCase() === value.toLowerCase());
@@ -116,7 +116,7 @@ export function CrewLinkManagerModal({ onClose }: { onClose: () => void }) {
       else g.links.push({ id: l.id, category: l.category, elementKey: l.elementKey });
     }
     return [...byPerson.values()];
-  }, [project.links]);
+  }, [project.links, project.customCategories]);
 
   const [tab, setTab] = useState<'people' | 'positions'>('people');
   const [groups, setGroups] = useState<PersonGroup[]>(groupInit);
@@ -165,7 +165,7 @@ export function CrewLinkManagerModal({ onClose }: { onClose: () => void }) {
     const seen = new Set<string>();
     for (const l of g.links) {
       if (!l.category || !l.elementKey) continue;
-      for (const elementKey of getFieldItems(l.category, l.elementKey)) {
+      for (const elementKey of getFieldItems(l.category, l.elementKey, project.customCategories)) {
         const k = `${g.personId}|${l.category}|${l.category === 'cast' ? elementKey : elementKey.toLowerCase()}`;
         if (seen.has(k)) continue;
         seen.add(k);
@@ -173,7 +173,7 @@ export function CrewLinkManagerModal({ onClose }: { onClose: () => void }) {
       }
     }
     return out;
-  }, []);
+  }, [project.customCategories]);
 
   const commitGroups = (next: PersonGroup[]) => {
     setGroups(next);

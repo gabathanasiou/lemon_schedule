@@ -1,4 +1,4 @@
-import type { Link, LinkKind } from '../types';
+import type { CustomCategoryDef, Link, LinkKind } from '../types';
 import { getFieldItems } from './categories';
 import { getOutgoingLinks, makeLink } from './links';
 import { crewDeptOfTargetId, crewDeptTargetId, isCrewDeptTargetId } from './linkTargets';
@@ -63,6 +63,7 @@ export function draftRowsFromLinks(
   links: Link[] | undefined,
   anchorCategory: string,
   anchorValue: string,
+  customCategories?: CustomCategoryDef[],
 ): LinkDraftRow[] {
   const byCategory = new Map<string, LinkDraftRow>();
   for (const link of getOutgoingLinks(links, 'element', anchorCategory, anchorValue)) {
@@ -73,7 +74,7 @@ export function draftRowsFromLinks(
       byCategory.set(mapped.category, { id: link.id, linkedCategory: mapped.category, linkedValue: mapped.value });
       continue;
     }
-    const items = getFieldItems(mapped.category, row.linkedValue);
+    const items = getFieldItems(mapped.category, row.linkedValue, customCategories);
     const exists = items.some(v => mapped.category === 'cast' ? v === mapped.value : v.toLowerCase() === mapped.value.toLowerCase());
     if (!exists) row.linkedValue = [...items, mapped.value].join(', ');
   }
@@ -85,12 +86,13 @@ export function flattenLinkRows(
   anchorCategory: string,
   anchorValue: string,
   rows: LinkDraftRow[],
+  customCategories?: CustomCategoryDef[],
 ): Link[] {
   const out: Link[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
     if (!row.linkedCategory || !row.linkedValue.trim()) continue;
-    for (const rawValue of getFieldItems(row.linkedCategory, row.linkedValue)) {
+    for (const rawValue of getFieldItems(row.linkedCategory, row.linkedValue, customCategories)) {
       const target = targetFromDraftValue(row.linkedCategory, rawValue);
       const norm = target.linkedKind === 'element' && target.linkedCategory === 'cast'
         ? target.linkedValue

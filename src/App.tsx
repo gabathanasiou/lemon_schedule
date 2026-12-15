@@ -1151,6 +1151,7 @@ function AppContent() {
           showTotals={doodOptions.showTotals}
           category={category}
           dayTypes={project.dayTypes}
+          customCategories={project.customCategories}
         />
       </div>
     );

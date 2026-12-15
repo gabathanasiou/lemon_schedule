@@ -49,15 +49,15 @@ export function anchoredKeysFor(links: Link[], category: string): Set<string> {
   return keys;
 }
 
-const itemsOf = (category: string, raw: string | undefined | null): string[] => {
-  const items = getFieldItems(category, raw || '');
+const itemsOf = (category: string, raw: string | undefined | null, customCategories?: CustomCategoryDef[]): string[] => {
+  const items = getFieldItems(category, raw || '', customCategories);
   return category === 'cast' ? items : items.map(i => i.toLowerCase());
 };
 
-export function fieldContains(category: string, raw: string | undefined | null, value: string): boolean {
+export function fieldContains(category: string, raw: string | undefined | null, value: string, customCategories?: CustomCategoryDef[]): boolean {
   if (!raw) return false;
   const target = category === 'cast' ? value : value.toLowerCase();
-  return itemsOf(category, raw).includes(target);
+  return itemsOf(category, raw, customCategories).includes(target);
 }
 
 /**
@@ -68,9 +68,9 @@ export function fieldContains(category: string, raw: string | undefined | null, 
  */
 export function addValueToField(customCategories: CustomCategoryDef[] | undefined, category: string, current: string | undefined, value: string): string | null {
   if (!value) return null;
-  if (fieldContains(category, current, value)) return null;
+  if (fieldContains(category, current, value, customCategories)) return null;
   if (isMultiValue(category, customCategories)) {
-    const items = getFieldItems(category, current || '');
+    const items = getFieldItems(category, current || '', customCategories);
     items.push(category === 'cast' ? value : value.trim());
     return items.join(', ');
   }
@@ -102,8 +102,8 @@ export function computePropagation(
     const b = (before as any)[cat] as string | undefined;
     const a = (after as any)[cat] as string | undefined;
     if (b === a) continue;
-    const beforeItems = itemsOf(cat, b);
-    for (const added of itemsOf(cat, a)) {
+    const beforeItems = itemsOf(cat, b, customCategories);
+    for (const added of itemsOf(cat, a, customCategories)) {
       if (beforeItems.includes(added)) continue;
       for (const link of getAnchorLinks(links, cat, added)) {
         const linkedCategory = link.linkedCategory as string;
@@ -142,8 +142,8 @@ export function computeRemovedLinks(
     const b = (before as any)[cat] as string | undefined;
     const a = (after as any)[cat] as string | undefined;
     if (b === a) continue;
-    const afterItems = itemsOf(cat, a);
-    for (const removed of itemsOf(cat, b)) {
+    const afterItems = itemsOf(cat, a, customCategories);
+    for (const removed of itemsOf(cat, b, customCategories)) {
       if (afterItems.includes(removed)) continue;
       const anchorLinks = getAnchorLinks(links, cat, removed);
       if (anchorLinks.length > 0) out.push({ category: cat, value: removed, links: anchorLinks });
@@ -174,7 +174,7 @@ export function cascadeRemoval(
       const cur = current[linkedCategory] || '';
       let next: string | null = null;
       if (isMultiValue(linkedCategory, customCategories)) {
-        const items = getFieldItems(linkedCategory, cur).filter(v => {
+        const items = getFieldItems(linkedCategory, cur, customCategories).filter(v => {
           const target = linkedCategory === 'cast' ? v : v.toLowerCase();
           const val = linkedCategory === 'cast' ? link.linkedValue : link.linkedValue.toLowerCase();
           return target !== val;
@@ -212,7 +212,7 @@ export function applyLinkToScenes(
   const linkedCategory = link.linkedCategory as string;
   for (const s of scenes) {
     const anchorField = (s as any)[anchorCategory] as string | undefined;
-    if (!fieldContains(anchorCategory, anchorField, link.anchorValue)) continue;
+    if (!fieldContains(anchorCategory, anchorField, link.anchorValue, customCategories)) continue;
     const next = addValueToField(customCategories, linkedCategory, (s as any)[linkedCategory], link.linkedValue);
     if (next != null) out.push({ id: s.id, updates: { [linkedCategory]: next } });
   }

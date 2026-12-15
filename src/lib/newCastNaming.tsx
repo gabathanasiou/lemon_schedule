@@ -4,6 +4,7 @@ import type { Action } from '../store';
 import { NewCastNamingModal } from '../components/elements/NewCastNamingModal';
 import { getFieldItems } from './categories';
 import { isIdKeyed } from './elements';
+import type { CustomCategoryDef } from '../types';
 
 export type QueueCastNaming = (
   ids: string[],
@@ -78,10 +79,11 @@ export function addNewElements(
   category: string,
   value: string,
   existing: { id: string; name: string }[],
+  customCategories?: CustomCategoryDef[],
 ): void {
   const idKeyed = isIdKeyed(category);
   const known = new Set(existing.map(e => (idKeyed ? e.id : (e.name || e.id).toLowerCase())));
-  for (const item of getFieldItems(category, value)) {
+  for (const item of getFieldItems(category, value, customCategories)) {
     const key = idKeyed ? item : item.toLowerCase();
     if (known.has(key)) continue;
     known.add(key);

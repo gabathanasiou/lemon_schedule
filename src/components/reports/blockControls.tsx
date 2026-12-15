@@ -127,7 +127,7 @@ function filterValueOptions(project: Project, field: string): string[] | null {
   if (!isSceneField && !isCustom && !isCategory) return null;
   const vals = new Set<string>();
   for (const s of project.scenes || []) {
-    for (const it of getFieldItems(field, String((s as any)[field] ?? ''))) {
+    for (const it of getFieldItems(field, String((s as any)[field] ?? ''), project.customCategories)) {
       const v = it.trim();
       if (v) vals.add(v);
     }
@@ -159,7 +159,7 @@ const ItemFilterControl: React.FC<{
 
   const commit = () => {
     if (!filter?.field) return;
-    const values = draft.split(',').map(s => s.trim()).filter(Boolean);
+    const values = getFieldItems(filter.field, draft, project.customCategories);
     if (values.join(',') === (filter.values || []).join(',')) return;
     onPatch({ itemFilter: { field: filter.field, values } });
   };

@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
 import { useProject } from '../store';
 import { Scene, ScheduleRow, CustomCategoryDef } from '../types';
-import { getLabel, DEFAULT_CATEGORY_LABELS, getFieldItems } from '../lib/categories';
+import { DEFAULT_CATEGORY_LABELS } from '../lib/categories';
+import { getSceneElements } from '../lib/nonShootStats';
 import { useColumnResize } from '../lib/useColumnResize';
 import { useDaybreakSections } from '../lib/useDaybreakSections';
 import { addDays } from '../lib/daybreakUtils';
@@ -66,11 +67,6 @@ function getCategoryLabel(key: string, customCategories: CustomCategoryDef[]): s
   return custom?.label || key;
 }
 
-function getSceneElements(scene: Scene, category: string): string[] {
-  const raw = String((scene as any)[category] ?? '');
-  return getFieldItems(category, raw);
-}
-
 interface DoodsTabProps {
   selectedCategory: string;
 }
@@ -98,7 +94,7 @@ export default function DoodsTab({ selectedCategory }: DoodsTabProps) {
   const elementIds = useMemo(() => {
     const allIds = new Set<string>();
     for (const s of project.scenes) {
-      for (const id of getSceneElements(s, selectedCategory)) {
+      for (const id of getSceneElements(s, selectedCategory, project.customCategories)) {
         allIds.add(id);
       }
     }
@@ -112,7 +108,7 @@ export default function DoodsTab({ selectedCategory }: DoodsTabProps) {
       if (ba || bb) return ba && bb ? compareBoardIds(ba, bb) || a.localeCompare(b) : (ba ? -1 : 1);
       return a.localeCompare(b);
     });
-  }, [project.scenes, selectedCategory, isCast, boardIds]);
+  }, [project.scenes, project.customCategories, selectedCategory, isCast, boardIds]);
 
   const sectionDayEntries = useMemo(() => {
     const sectionByDate = new Map<string, { sectionIndex: number; label: string; isShooting: boolean }>();
@@ -173,7 +169,7 @@ export default function DoodsTab({ selectedCategory }: DoodsTabProps) {
       for (const d of sectionDayEntries) {
         const secScenes = scenesBySection.get(d.sectionIndex);
         if (!secScenes) continue;
-        if (secScenes.some(s => getSceneElements(s, selectedCategory).includes(elementId))) {
+        if (secScenes.some(s => getSceneElements(s, selectedCategory, project.customCategories).includes(elementId))) {
           appearSet.add(d.sectionIndex);
           if (!firstDate || d.isoDate < firstDate) firstDate = d.isoDate;
           if (!lastDate || d.isoDate > lastDate) lastDate = d.isoDate;
@@ -227,7 +223,7 @@ export default function DoodsTab({ selectedCategory }: DoodsTabProps) {
     }
 
     return { days: sectionDayEntries, rows: doodRows };
-  }, [project.scenes, sections, sectionDayEntries, sceneToSection, elementIds, castMembers, boardIds, selectedCategory, isCast, activeCalendarVersion, typeCodes]);
+  }, [project.scenes, project.customCategories, sections, sectionDayEntries, sceneToSection, elementIds, castMembers, boardIds, selectedCategory, isCast, activeCalendarVersion, typeCodes]);
 
   const chronoDayMap = useMemo(() => {
     const m = new Map<number, number>();

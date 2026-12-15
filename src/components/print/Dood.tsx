@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Scene, ScheduleRow, CastMember, NonShootDate, DayTypeDef } from '../../types';
+import { Scene, ScheduleRow, CastMember, NonShootDate, DayTypeDef, CustomCategoryDef } from '../../types';
 import { getElementsFromScenes } from '../../store';
 import { BASE_PRINT_RESET } from './shared/basePrintCss';
 import { DEFAULT_CATEGORY_LABELS } from '../../lib/categories';
@@ -85,6 +85,7 @@ interface DoodProps {
   showTotals: boolean;
   category?: string;
   dayTypes?: DayTypeDef[];
+  customCategories?: CustomCategoryDef[];
 }
 
 const Dood: React.FC<DoodProps> = ({
@@ -101,6 +102,7 @@ const Dood: React.FC<DoodProps> = ({
   showTotals,
   category = 'cast',
   dayTypes,
+  customCategories,
 }) => {
   const castMemberNames = useMemo(() => {
     const m = new Map<string, string>();
@@ -110,11 +112,11 @@ const Dood: React.FC<DoodProps> = ({
 
   const elementNameMap = useMemo(() => {
     const m = new Map<string, string>();
-    for (const e of getElementsFromScenes(scenes, category)) {
+    for (const e of getElementsFromScenes(scenes, category, customCategories)) {
       m.set(e.id.toLowerCase(), e.name);
     }
     return m;
-  }, [scenes, category]);
+  }, [scenes, category, customCategories]);
 
   const elementBoardIds = useMemo(
     () => boardIdMapFor({ breakdownElements: breakdownElements || {} }, category),
@@ -128,8 +130,8 @@ const Dood: React.FC<DoodProps> = ({
   }, [dayTypes]);
 
   const data = useMemo(() => deriveDood(
-    scenes, scheduleRows, productionStart || new Date().toISOString().slice(0, 10), nonShootDates || [], elementIds, dayInts, includeNonShooting, category, castMemberNames, elementNameMap, typeCodes, elementBoardIds,
-  ), [scenes, scheduleRows, productionStart, nonShootDates, elementIds, dayInts, includeNonShooting, category, castMemberNames, elementNameMap, elementBoardIds, typeCodes]);
+    scenes, scheduleRows, productionStart || new Date().toISOString().slice(0, 10), nonShootDates || [], elementIds, dayInts, includeNonShooting, category, castMemberNames, elementNameMap, typeCodes, elementBoardIds, customCategories,
+  ), [scenes, scheduleRows, productionStart, nonShootDates, elementIds, dayInts, includeNonShooting, category, castMemberNames, elementNameMap, elementBoardIds, typeCodes, customCategories]);
 
   const chronoDayMap = useMemo(() => {
     const m = new Map<number, number>();

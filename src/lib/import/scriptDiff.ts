@@ -152,7 +152,7 @@ export function sceneToView(
   const elements: Record<string, string[]> = {};
   for (const key of categoryKeys) {
     if (IGNORED_CATEGORIES.has(key)) continue;
-    const items = getFieldItems(key, ((scene as any)[key] as string) || '');
+    const items = getFieldItems(key, ((scene as any)[key] as string) || '', customCategories);
     if (items.length) elements[key] = items;
   }
   const cast = getFieldItems('cast', scene.cast || '').map(id => castNameById.get(id) || id);
@@ -268,7 +268,7 @@ function snapshotToView(snap: SceneFieldSnapshot, castNameById: Map<string, stri
   const elements: Record<string, string[]> = {};
   for (const key of categoryKeys) {
     if (IGNORED_CATEGORIES.has(key)) continue;
-    const items = getFieldItems(key, snap.fields[key] || '');
+    const items = getFieldItems(key, snap.fields[key] || '', customCategories);
     if (items.length) elements[key] = items;
   }
   const cast = getFieldItems('cast', snap.fields.cast || '').map(id => castNameById.get(id) || id);
