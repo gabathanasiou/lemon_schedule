@@ -622,7 +622,7 @@ export function BudgetGrid({
             return { lineId: line.id, colKey: field, expression };
           });
         },
-        relativeDirectTrigger: !multiSelected,
+        relativeDirectTrigger: field !== 'x',
         relativeBase: !formula
           ? (field === 'qty' ? (computed?.qty ?? line.qty)
             : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
