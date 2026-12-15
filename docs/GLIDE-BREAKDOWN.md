@@ -115,7 +115,7 @@ Every Glide grid participates through ONE shared seam — never per-surface copi
 Every grid with editable cells flashes cells a local commit wrote and cells a PEER actually changed, via Glide's `lastUpdated` fade (`bgSearchResult` underlay, 500 ms).
 
 - **Pure module** `src/lib/glideFlash.ts`: stamp map keyed by stable `rowKey:colKey` (`markGlideFlash` / `glideFlashStamp` / `pruneGlideFlash`, TTL 550 ms) + `diffGlideRows` (visible rows only); `glideFlash.test.ts`. **React seam** `src/lib/useGlideFlash.ts`: local paths call `mark(cells, damage?)`; peer edits arrive through `notifyGlidePeerChange()` (room actions + S3.5 baseline reloads) and the hook diffs rendered rows on next data change. Undo/redo, initial loads and welcomes never flash.
-- **Wrappers:** `BreakdownTabGlide` (paste/fill/cut/clear/delete-range + add-row paste), `InlineGlideTable` (`applyEdits`) and `GlideShell` (paste/fill/cut/clear); single-cell typing stays unmarked. Cells keep their own `themeOverride`/band; `lastUpdated` is added only while live, with a second repaint ~60 ms after TTL clears. Kit `GlideSheet` is out of scope.
+- **Wrappers:** `BreakdownTabGlide` (paste/fill/cut/clear/delete-range + add-row paste), `InlineGlideTable` (all `applyEdits` — typing, pickers, unit/rate/fringes/groups) and `GlideShell` (paste/fill/cut/clear). `InlineGlideTable` always flashes the directly edited cell and ripples dependent cells; Budget line/category/markup modals and Library edits broadcast a local change so sheet numbers they affect ripple too. Cells keep their own `themeOverride`/band; `lastUpdated` is added only while live, with a second repaint ~60 ms after TTL clears. Kit `GlideSheet` is out of scope.
 
 ## Element Manager (roadmaps 330/404) & Element Breakdown (412)
 

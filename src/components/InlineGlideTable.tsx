@@ -1758,7 +1758,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
    *  (single-cell typing stays unmarked — your own keystroke needs no echo). */
   const applyEdits = useCallback((
     edits: (PasteEdit & { formula?: string; scheduleLink?: BudgetLineSource | 'unlink' })[],
-    flash = false,
+    _flash = false,
     allowFormulaNumericReplacement = false,
   ) => {
     if (readOnlyRef.current) return;
@@ -1827,13 +1827,12 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       // `markFlash` broadcasts that signal itself (with these cells excluded);
       // unmarked commits (typing) use notifyLocalFlash directly. Exactly one
       // local-change signal per commit.
-      if (flash && cells.length > 0) {
-        markFlash(cells, items);
-        onCommit(out);
-      } else {
-        notifyLocalFlash(cells);
-        onCommit(out);
-      }
+      // Every local edit — typing a number, picking a unit/rate, changing
+      // fringes/groups — flashes the edited cell immediately and lets the
+      // local derived diff ripple any dependent cells. `markFlash` broadcasts
+      // one local signal with these direct cells excluded from that diff.
+      markFlash(cells, items);
+      onCommit(out);
     }
   }, [COLUMNS, editableKeys, onCommit, markFlash, rowKeyFor, getCellContent, getEditor, editors, notifyLocalFlash]);
 

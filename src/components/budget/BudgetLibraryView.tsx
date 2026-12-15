@@ -5,6 +5,7 @@ import type {
   Budget, BudgetCurrency, BudgetFringe, BudgetGlobal, BudgetGroup, BudgetMarkup,
   BudgetUnit, BudgetVersion, Project,
 } from '../../types';
+import { notifyGlideLocalChange } from '../../lib/glideFlash';
 import type { BudgetModel } from '../../lib/budget/calc';
 import {
   activeBudgetVersion, budgetGroupRollup,
@@ -200,6 +201,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   ]);
 
   const setLibrary = React.useCallback((key: LibraryTableKey, value: BudgetFringe[] | BudgetGroup[] | BudgetGlobal[] | BudgetUnit[] | BudgetCurrency[] | BudgetMarkup[]) => {
+    notifyGlideLocalChange();
     switch (key) {
       case 'fringes': return dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key, value: value as BudgetFringe[] } });
       case 'groups': return dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key, value: value as BudgetGroup[] } });

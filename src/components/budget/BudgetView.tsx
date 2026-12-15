@@ -1,6 +1,7 @@
 import React from 'react';
 import { Plus } from 'lucide-react';
 import type { BudgetFringe, BudgetGroup, BudgetLine, MoneyCents, Project, ReportDesign } from '../../types';
+import { notifyGlideLocalChange } from '../../lib/glideFlash';
 import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
 import { isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
@@ -895,7 +896,10 @@ export function BudgetView({
       }
     }
     if (!invalid) clearFeedback();
-    if (Object.keys(next).length > 0) dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates: next } });
+    if (Object.keys(next).length > 0) {
+      notifyGlideLocalChange();
+      dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates: next } });
+    }
   }, [dispatch, linesById, budget.units, model.globals, model.globalErrors, model.version.lines, model.quantities, project, showFeedback, clearFeedback]);
 
   /** Cost Report inline edits: one bulk action, one undo entry. */
@@ -1117,8 +1121,8 @@ export function BudgetView({
           account={editingAccount}
           readOnly={readOnly}
           onClose={() => setEditingNode(null)}
-          onUpdateCategory={(updates) => { if (editingCategory) dispatch({ type: 'UPDATE_BUDGET_CATEGORY', payload: { id: editingCategory.id, updates } }); }}
-          onUpdateAccount={(updates) => { if (editingAccount) dispatch({ type: 'UPDATE_BUDGET_ACCOUNT', payload: { id: editingAccount.id, updates } }); }}
+          onUpdateCategory={(updates) => { if (editingCategory) { notifyGlideLocalChange(); dispatch({ type: 'UPDATE_BUDGET_CATEGORY', payload: { id: editingCategory.id, updates } }); } }}
+          onUpdateAccount={(updates) => { if (editingAccount) { notifyGlideLocalChange(); dispatch({ type: 'UPDATE_BUDGET_ACCOUNT', payload: { id: editingAccount.id, updates } }); } }}
           onDelete={() => {
             if (editingCategory) void confirmDeleteCategory(editingCategory.id);
             if (editingAccount) void confirmDeleteAccount(editingAccount.id);
@@ -1142,6 +1146,7 @@ export function BudgetView({
           readOnly={readOnly}
           onClose={() => setEditingMarkupId(null)}
           onUpdate={(updates) => {
+            notifyGlideLocalChange();
             dispatch({
               type: 'SET_BUDGET_LIBRARY',
               payload: { key: 'markups', value: (budget.markups || []).map(m => m.id === editingMarkup.id ? { ...m, ...updates } : m) },
@@ -1163,9 +1168,9 @@ export function BudgetView({
           onUpdate={(updates) => updateLine(editingLine.id, updates)}
           onDelete={() => { void confirmDeleteLine(editingLine.id); closeLineModal(); }}
           onDuplicate={() => { duplicateLine(editingLine.id); closeLineModal(); }}
-          onLink={(source) => dispatch({ type: 'LINK_BUDGET_LINE', payload: { lineId: editingLine.id, source } })}
-          onUnlink={() => dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: editingLine.id, keepQty: linesById.get(editingLine.id)?.qty } })}
-          onPin={(qty) => dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: editingLine.id, qty } })}
+          onLink={(source) => { notifyGlideLocalChange(); dispatch({ type: 'LINK_BUDGET_LINE', payload: { lineId: editingLine.id, source } }); }}
+          onUnlink={() => { notifyGlideLocalChange(); dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: editingLine.id, keepQty: linesById.get(editingLine.id)?.qty } }); }}
+          onPin={(qty) => { notifyGlideLocalChange(); dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: editingLine.id, qty } }); }}
           onUnpin={() => unpinLine(editingLine.id)}
         />
       )}
