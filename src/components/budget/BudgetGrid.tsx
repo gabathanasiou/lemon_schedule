@@ -644,10 +644,10 @@ export function BudgetGrid({
             const shownRhs = field === 'rate'
               ? formatMoney(Math.round(rhs.value * 100), { ...moneySettings, decimals: 2 })
               : String(rhs.value);
-            const verb = relative.operator === '+' ? 'Add'
-              : relative.operator === '-' ? 'Subtract'
-                : relative.operator === '*' ? 'Multiply by' : 'Divide by';
-            return { result: `${verb} ${shownRhs}`, detail: `Final value: ${shownValue}` };
+            const action = relative.operator === '+' ? `Add ${shownRhs}`
+              : relative.operator === '-' ? `Subtract ${shownRhs}`
+                : relative.operator === '*' ? `×${shownRhs}` : `÷${shownRhs}`;
+            return { result: action, detail: `Final value: ${shownValue}` };
           }
           return previewFormulaDraft(field, draft, {
           globals: model.globals,
