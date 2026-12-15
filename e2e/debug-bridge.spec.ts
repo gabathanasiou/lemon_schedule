@@ -141,11 +141,11 @@ test.describe('Agentic Debug Bridge', () => {
       b.dispatch({ type: 'SET_PRODUCTION_INFO', payload: { production: 'Bridge Film' } });
     });
 
-    // A GENUINE UI edit (roadmap 296): the Breakdown tab's "+ Add Scene"
-    // button dispatches ADD_SCENE through the same guarded seam as every
+    // A GENUINE UI edit (roadmap 296): the empty-state Add Scene button
+    // dispatches ADD_SCENE through the same guarded seam as every
     // click/type in the app — the subscriber must see it too.
     await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
-    await page.locator('[data-presence-anchor="toolbar:glide:add-scene"]').click();
+    await page.getByRole('button', { name: /Add Scene/ }).first().click();
 
     const result = await page.evaluate(() => {
       const b = (window as any).__lemonSchedule;

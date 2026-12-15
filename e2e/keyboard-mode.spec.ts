@@ -14,7 +14,7 @@ async function openGlideWithScene(page: Page) {
   const glideBtn = page.getByRole('button', { name: 'Glide Breakdown' });
   await expect(glideBtn).toBeVisible({ timeout: 5000 });
   await glideBtn.click();
-    await page.getByRole('button', { name: /Add Scene/ }).click();
+    await page.evaluate(() => { const b = (window as any).__lemonSchedule; b.dispatch({ type: 'ADD_SCENE', payload: b.makeBlankScene({ description: 'Keyboard test scene' }) }); });
   await page.waitForTimeout(500);
 }
 
