@@ -12,10 +12,10 @@ import { pickBudgetRowAfterDelete } from '../../lib/budget/lineSelection';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetLineSource, BudgetSettings, Project } from '../../types';
-import { buildFormulaLineRefLabels, formulaTooltipExpression, type LineRefProperty } from '../../lib/budget/formula';
+import { buildFormulaLineRefLabels, type LineRefProperty } from '../../lib/budget/formula';
 import { formulaHighlights } from '../../lib/budget/formulaHighlights';
 import { buildFormulaLineRefTargets, type FormulaLineRefsContext } from '../../lib/budget/formulaLinePicker';
-import { lineLinkQtyContext, scheduleSourceKey } from '../../lib/budget/scheduleSync';
+import { lineLinkQtyContext, scheduleSourceDescription, scheduleSourceKey } from '../../lib/budget/scheduleSync';
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { budgetQtyState } from '../../lib/budget/lineQty';
 import { isBudgetLineResetField, planBudgetLineCellReset } from '../../lib/budget/cellReset';
@@ -32,9 +32,10 @@ import {
 } from '../../lib/budget/headerSpan';
 import { useSupabaseAuth } from '../../lib/supabase/auth';
 import {
-  buildScheduleLinkOptions, scheduleSourceDisplayLabel, scheduleSourcePhrase,
+  buildScheduleLinkOptions, scheduleSourceDisplayLabel,
   type ScheduleLinkEditorConfig,
 } from './ScheduleLinkField';
+import { FormulaTooltip } from './FormulaTooltip';
 import { useResponsiveBudgetColumns } from './useResponsiveBudgetColumns';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
 import {
@@ -71,13 +72,25 @@ const FORMULA_HIGHLIGHT_COLUMN: Record<LineRefProperty, string> = {
   Qty: 'qty', Rate: 'rate', Mult: 'x', Total: 'total',
 };
 /** Glide blends a highlight-region colour into the cell fill and strokes the
- *  ring at full opacity — turn the opaque palette background into a tint so
- *  cell text stays readable while the hue still matches the formula token. */
-function formulaHighlightTint(color: string, alpha = 0.2): string {
+ *  ring at full opacity — turn the opaque palette background (the saturated
+ *  hue shared with the formula editor token) into a clear tint, never a
+ *  near-white wash, so cell text stays readable while the colour matches. */
+function formulaHighlightTint(color: string, alpha = 0.32): string {
   const match = /^#([0-9a-f]{6})$/i.exec(color.trim());
   if (!match) return color;
   const hex = Number.parseInt(match[1], 16);
   return `rgba(${(hex >> 16) & 255}, ${(hex >> 8) & 255}, ${hex & 255}, ${alpha})`;
+}
+
+/** First character capitalized; source descriptions keep their own casing. */
+function capitalizeSourceLabel(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return text;
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+function scheduleDayCount(count: number): string {
+  return `${count} ${count === 1 ? 'day' : 'days'}`;
 }
 
 /** Roadmap 437 — a referenced target is only painted while its cell honestly
@@ -487,7 +500,9 @@ export function BudgetGrid({
       if (!computed || !formulaHighlightTargetVisible(computed, item.property)) continue;
       seen.add(pairKey);
       out.push({
-        color: formulaHighlightTint(item.backgroundColor || item.color),
+        // Same saturated palette hue as the editor token's background; the
+        // opaque ring + tinted fill stay readable on white/light surfaces.
+        color: formulaHighlightTint(item.backgroundColor),
         range: { x, y, width: 1, height: 1 },
         style: 'solid',
       });
@@ -937,20 +952,45 @@ export function BudgetGrid({
           const computed = computedByLineId.get(row.id);
           if (!computed) return null;
           const formula = formulaForCell(row, key);
-          const qty = key === 'qty' ? budgetQtyState(computed.line, computed) : null;
-          const sourcePhrase = computed.line.source
-            ? scheduleSourcePhrase(project, computed.line.source)
-            : '';
-          const hint = formula
-            ? `=${formulaTooltipExpression(formula, lineRefLabels)}`
-            : key === 'rate' && computed.line.rateOverride != null
-              ? 'Rate override · Change or clear it in Line details → General'
-              : qty?.mode === 'pinned'
-                ? `Pinned ${sourcePhrase || 'schedule'}`
-                : qty?.mode === 'linked'
-                  ? `Following ${sourcePhrase || 'schedule'}`
-                  : null;
-          return hint && <div className="max-w-xs break-words rounded bg-[var(--ui-tooltip-bg)] px-2 py-1 text-xs text-[var(--ui-tooltip-text)] shadow">{hint}</div>;
+          if (formula) {
+            const refs = formulaHighlights(formula, lineRefLabels);
+            const inexactTotal = refs.some(ref => {
+              if (ref.property !== 'Total') return false;
+              const target = computedByLineId.get(ref.lineId);
+              return !!target && target.localTotalCents !== target.localBaseCents;
+            });
+            return <FormulaTooltip expression={formula} labels={lineRefLabels} inexactTotal={inexactTotal} />;
+          }
+          if (key === 'rate' && computed.line.rateOverride != null) {
+            return (
+              <div className="max-w-xs break-words rounded bg-[var(--ui-tooltip-bg)] px-2 py-1.5 text-xs text-[var(--ui-tooltip-text)] shadow" data-budget-glyph-tooltip="rate-override">
+                <div className="font-medium" data-glyph-tooltip-title>Rate override</div>
+                <div className="mt-0.5 text-[11px] leading-4 opacity-90" data-glyph-tooltip-detail>Change or clear it in Line details → General</div>
+              </div>
+            );
+          }
+          if (key !== 'qty') return null;
+          const qty = budgetQtyState(computed.line, computed);
+          if (qty.mode !== 'linked' && qty.mode !== 'pinned') return null;
+          const source = computed.line.source;
+          if (!source) return null;
+          const sourceLabel = capitalizeSourceLabel(project ? scheduleSourceDescription(project, source) : 'Schedule source');
+          const scheduleCount = computed.scheduleQty ?? qty.scheduleQty ?? 0;
+          const pinned = qty.mode === 'pinned';
+          const detail = pinned
+            ? (qty.qty === scheduleCount
+              ? `${sourceLabel} · ${scheduleDayCount(qty.qty)}`
+              : `${sourceLabel} · ${scheduleDayCount(qty.qty)} (schedule ${scheduleDayCount(scheduleCount)})`)
+            : `${sourceLabel} · ${scheduleDayCount(scheduleCount)}`;
+          return (
+            <div
+              className="max-w-sm break-words rounded bg-[var(--ui-tooltip-bg)] px-2 py-1.5 text-xs text-[var(--ui-tooltip-text)] shadow"
+              data-budget-glyph-tooltip={pinned ? 'pin' : 'link'}
+            >
+              <div className="font-medium" data-glyph-tooltip-title>{pinned ? 'Pinned quantity' : 'Following schedule'}</div>
+              <div className="mt-0.5 text-[11px] leading-4 opacity-90" data-glyph-tooltip-detail>{detail}</div>
+            </div>
+          );
         }}
         editableKeys={EDITABLE}
         readOnly={readOnly}

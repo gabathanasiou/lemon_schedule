@@ -4012,7 +4012,7 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
     await expect(note).toHaveCount(0);
   });
 
-  test('glyph-only tooltips show short source phrases, hide over the cell body, and all three glyphs sit trailing/right', async ({ page }) => {
+  test('glyph-only tooltips show source + count / formula expression, hide over the cell body, and all three glyphs sit trailing/right', async ({ page }) => {
     await openFeature(page);
     await page.evaluate(() => {
       const b = (window as any).__lemonSchedule;
@@ -4048,28 +4048,40 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
       await page.mouse.move(body ? p.bodyX : p.x, p.y);
     };
 
-    // Linked row: short source phrase at the trailing glyph, hidden over the body.
+    // Linked row: two-line title + capitalized readable source with its count,
+    // hidden over the cell body (hover-only semantics).
     await hover(2);
-    const followingTip = page.getByText('Following production days', { exact: true });
+    const followingTip = page.locator('[data-budget-glyph-tooltip="link"]');
     await expect(followingTip).toBeVisible({ timeout: 3000 });
+    await expect(followingTip.locator('[data-glyph-tooltip-title]')).toHaveText('Following schedule');
+    await expect(followingTip.locator('[data-glyph-tooltip-title]')).toHaveCSS('text-transform', 'none');
+    await expect(followingTip.locator('[data-glyph-tooltip-detail]')).toContainText('Production days — set operations');
     const followingCopy = await followingTip.innerText();
-    expect(followingCopy).not.toMatch(/From the schedule|Delete to unpin|Following \d/);
+    expect(followingCopy).toMatch(/Production days — set operations · \d+ days?/);
+    expect(followingCopy).not.toMatch(/From the schedule|Delete to unpin/);
     await hover(2, true);
     await expect(followingTip).toHaveCount(0);
 
-    // Pinned row: same short source phrase, no numeric / instruction copy.
+    // Pinned row: pinned quantity with the source and both actual/schedule counts.
     await hover(3);
-    const pinnedTip = page.getByText('Pinned production days', { exact: true });
+    const pinnedTip = page.locator('[data-budget-glyph-tooltip="pin"]');
     await expect(pinnedTip).toBeVisible({ timeout: 3000 });
+    await expect(pinnedTip.locator('[data-glyph-tooltip-title]')).toHaveText('Pinned quantity');
+    await expect(pinnedTip.locator('[data-glyph-tooltip-detail]')).toContainText('Production days — set operations');
+    await expect(pinnedTip.locator('[data-glyph-tooltip-detail]')).toContainText('2 days');
     const pinnedCopy = await pinnedTip.innerText();
-    expect(pinnedCopy).not.toMatch(/Delete to unpin|Pinned \d|Pinned at/);
+    expect(pinnedCopy).not.toMatch(/Delete to unpin|Pinned at/);
     await hover(3, true);
     await expect(pinnedTip).toHaveCount(0);
 
-    // Formula row: Σ hint is the expression, hovered only at the trailing lane.
+    // Formula row: literal 'Formula' title + matched expression, hovered only
+    // at the trailing Σ lane.
     await hover(4);
-    const formulaTip = page.getByText('=SHOOT_DAYS * 2', { exact: true });
+    const formulaTip = page.locator('[data-budget-glyph-tooltip="formula"]');
     await expect(formulaTip).toBeVisible({ timeout: 3000 });
+    await expect(formulaTip.locator('[data-glyph-tooltip-title]')).toHaveText('Formula');
+    await expect(formulaTip.locator('[data-glyph-tooltip-title]')).toHaveCSS('text-transform', 'none');
+    await expect(formulaTip.locator('[data-glyph-tooltip-expression]')).toHaveText('=SHOOT_DAYS * 2');
     const formulaCopy = await formulaTip.innerText();
     expect(formulaCopy).not.toMatch(/From the schedule|Delete to unpin/);
     await hover(4, true);
