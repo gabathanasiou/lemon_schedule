@@ -8,7 +8,7 @@
  */
 
 /** Glide's fade runs 500 ms; the clear repaint lands just after it. */
-export const GLIDE_FLASH_TTL_MS = 700;
+export const GLIDE_FLASH_TTL_MS = 1150;
 
 export type GlideFlashMap = Map<string, number>;
 export type GlideFlashTone = 'up' | 'down';

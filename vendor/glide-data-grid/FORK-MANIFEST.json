@@ -342,9 +342,10 @@
     },
     {
       "id": 13,
-      "title": "Eased change-flash fade (smoothstep over 640 ms)",
+      "title": "Eased change-flash fade with batch-size duration cap",
       "files": [
-        "dist/esm/internal/data-grid/render/data-grid-lib.js"
+        "dist/esm/internal/data-grid/render/data-grid-lib.js",
+        "dist/esm/internal/data-grid/render/data-grid-render.cells.js"
       ],
       "markers": [
         {
@@ -526,9 +527,9 @@
     "dist/esm/internal/data-grid/data-grid.js": "422e222df135382e5a266bdf457b5b0a46bbcc67c226e2b779fc197f32ea73a8",
     "dist/esm/internal/data-grid/event-args.js": "95f30c89bc7dc7d6758014af8d6769d6e2db5b868b82f1ee27cd7a130aa22a1e",
     "dist/esm/internal/data-grid/image-window-loader-interface.js": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
-    "dist/esm/internal/data-grid/render/data-grid-lib.js": "df28886208abb3d8529f1f9a815aa69dc5ddfdca5e30b959d171794eb79c7542",
+    "dist/esm/internal/data-grid/render/data-grid-lib.js": "e4512b580f503014e34f685a05ea8e70b946fd26d0380d3f288b1290fba682ee",
     "dist/esm/internal/data-grid/render/data-grid-render.blit.js": "70d1dc7ad332049abba97ba52c1d56e8f1cc461619addfe367923146228c0ba7",
-    "dist/esm/internal/data-grid/render/data-grid-render.cells.js": "1acb9229161e53e3805269fa34fd9a1ae2d166ce20ca6746e9a1840db9b8ac4a",
+    "dist/esm/internal/data-grid/render/data-grid-render.cells.js": "084d8e3936df1852fcfe6e09d562ef5d6b277d8012d2625298c119e50a9b16cd",
     "dist/esm/internal/data-grid/render/data-grid-render.header.js": "b6185897494b0e0c27242b09b60dea22841fd6dbe8f680e5a6ba2d56118b0980",
     "dist/esm/internal/data-grid/render/data-grid-render.js": "933b989a7c8e5420a5876d2934321fffc53b1a741b3f7c5e1ed67bbac03faf84",
     "dist/esm/internal/data-grid/render/data-grid-render.lines.js": "a4308ef7eda3a49ec5a038ad4d61689fb4b2d914d3d7456e176f0d0ae9b5b59a",

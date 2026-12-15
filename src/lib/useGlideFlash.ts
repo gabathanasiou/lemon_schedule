@@ -68,9 +68,14 @@ interface GlideFlashOptions {
  * - A second repaint just after the TTL removes the stamp (Glide's fade is
  *   paint-time only — a stale `lastUpdated` on a cached cell would not show).
  */
+/** Longer cascades get a slightly longer fade, capped so it never drags. */
+function flashDurationForCount(count: number): number {
+  return Math.min(1050, 640 + Math.max(0, Math.min(count, 14) - 1) * 30);
+}
+
 export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: GlideFlashOptions) {
   const mapRef = useRef<GlideFlashMap>(new Map());
-  const toneMapRef = useRef<Map<string, { stamp: number; tone: GlideFlashTone }>>(new Map());
+  const toneMapRef = useRef<Map<string, { stamp: number; tone?: GlideFlashTone; duration: number }>>(new Map());
   const prevRef = useRef<GlideRowSnapshot[] | null>(null);
   /** Peer signal with a backstop so a stale signal cannot leak into a later
    *  local commit's diff if no rows render consumes it. */
@@ -157,16 +162,16 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
     cells: readonly GlideFlashCell[],
     damage?: readonly GlideFlashDamage[],
     tones?: ReadonlyMap<string, GlideFlashTone>,
+    durationMs?: number,
   ) => {
     if (cells.length === 0) return;
     const now = performance.now();
     markGlideFlash(mapRef.current, cells, now);
     playFlashTick();
+    const duration = durationMs ?? flashDurationForCount(cells.length);
     for (const cell of cells) {
       const key = glideFlashKey(cell.rowKey, cell.colKey);
-      const tone = tones?.get(key);
-      if (tone) toneMapRef.current.set(key, { stamp: now, tone });
-      else toneMapRef.current.delete(key);
+      toneMapRef.current.set(key, { stamp: now, tone: tones?.get(key), duration });
     }
     const paint: GlideFlashDamage[] = damage
       ? [...damage]
@@ -185,6 +190,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
     steps: readonly GlideFlashStaggerStep[],
     damageByKey?: ReadonlyMap<string, GlideFlashDamage> | null,
     tonesByKey?: ReadonlyMap<string, GlideFlashTone>,
+    durationMs?: number,
   ) => {
     waves.run(kind, steps, step => {
       const damage = damageByKey
@@ -193,7 +199,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
           return hit ? [hit] : [];
         })
         : undefined;
-      flashBatch(step.cells, damage, tonesByKey);
+      flashBatch(step.cells, damage, tonesByKey, durationMs);
     });
   }, [waves, flashBatch]);
 
@@ -227,7 +233,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
     waves.cancelDirect();
     if (cells.length === 0) return;
     if (cells.length === 1) {
-      flashBatch(cells, damage);
+      flashBatch(cells, damage, undefined, flashDurationForCount(cells.length));
       return;
     }
     const damageByKey = damage ? new Map<string, GlideFlashDamage>() : null;
@@ -242,6 +248,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
       positionOf,
       reducedMotion: glidePrefersReducedMotion(),
     });
+    const durationMs = flashDurationForCount(cells.length);
     waves.mark(steps, step => {
       const damage = damageByKey
         ? step.cells.flatMap(cell => {
@@ -249,7 +256,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
           return hit ? [hit] : [];
         })
         : undefined;
-      flashBatch(step.cells, damage);
+      flashBatch(step.cells, damage, undefined, durationMs);
     });
   }, [notifyLocal, waves, flashBatch, positionOf]);
 
@@ -268,6 +275,13 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
       return undefined;
     }
     return entry.tone;
+  }, []);
+
+  const flashDuration = useCallback((rowKey: string, colKey: string): number | undefined => {
+    const entry = toneMapRef.current.get(glideFlashKey(rowKey, colKey));
+    if (!entry) return undefined;
+    if (performance.now() - entry.stamp >= GLIDE_FLASH_TTL_MS) return undefined;
+    return entry.duration;
   }, []);
 
   // Peer/local consequential edits: diff the visible display snapshots
@@ -310,7 +324,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
       if (peerPending) waves.cancelPeer();
       if (peer.length > 0) {
         const steps = planGlideFlashCellWaves(peer, { positionOf, reducedMotion: glidePrefersReducedMotion() });
-        runWaves('peer', steps, null, tonesFor(peer));
+        runWaves('peer', steps, null, tonesFor(peer), flashDurationForCount(peer.length));
       }
       if (localDerived.length > 0) {
         // A new local derived diff supersedes any still-queued prior derived
@@ -318,7 +332,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
         // pending signal re-armed across renders).
         waves.localDerived();
         const steps = planGlideFlashStagger(localDerived, { reducedMotion: glidePrefersReducedMotion() });
-        runWaves('derived', steps, null, tonesFor(localDerived));
+        runWaves('derived', steps, null, tonesFor(localDerived), flashDurationForCount(localDerived.length));
       }
     }
     prevRef.current = next;
@@ -337,7 +351,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
     toneMapRef.current.clear();
   }, [waves]);
 
-  return { mark, stamp, tone, notifyLocal };
+  return { mark, stamp, tone, flashDuration, notifyLocal };
 }
 
 

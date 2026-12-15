@@ -756,7 +756,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     () => COLUMNS.filter(c => c.key !== 'info' && c.key !== 'actions').map(c => c.key),
     [COLUMNS],
   );
-  const { mark: markFlash, stamp: flashStamp, tone: flashTone, notifyLocal: notifyLocalFlash } = useGlideFlash({
+  const { mark: markFlash, stamp: flashStamp, tone: flashTone, flashDuration, notifyLocal: notifyLocalFlash } = useGlideFlash({
     version: rows,
     snapshot: () => snapshotGlideRows(rowsRef.current, rowKeyFor, flashColKeys, flashValue),
     colKeys: flashColKeys,
@@ -1476,14 +1476,16 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       const rowKey = rowKeyFor(r, row);
       const stamp = flashStamp(rowKey, colDef.key);
       if (stamp === undefined) return c;
+      const duration = flashDuration(rowKey, colDef.key);
+      const timed = { ...c, lastUpdated: stamp, ...(duration ? { flashDuration: duration } : {}) };
       // Numeric direction: cost reduced = calm green, increased = red.
       const direction = flashTone(rowKey, colDef.key);
-      if (!direction) return { ...c, lastUpdated: stamp };
+      if (!direction) return timed as GridCell;
       const flashBg = direction === 'up'
         ? (gridMode === 'dark' ? '#7f1d1d' : '#fecaca')
         : (gridMode === 'dark' ? '#14532d' : '#bbf7d0');
       const existing = (c as { themeOverride?: Record<string, unknown> }).themeOverride;
-      return { ...c, lastUpdated: stamp, themeOverride: { ...existing, bgSearchResult: flashBg } } as GridCell;
+      return { ...timed, themeOverride: { ...existing, bgSearchResult: flashBg } } as GridCell;
     };
     const hoveredAt = hoveredCellRef.current;
     const hovered = isGlideCellHovered(
@@ -1561,7 +1563,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     }
     // Structural / action: preserve bands, no disabled tint, no data wash.
     return withFormulaFillMarker(flash(stamped));
-  }, [COLUMNS, originalColumnKeys, visibleColumnKeys, getCellContent, getEditor, editors, rowActions, rowInfo, selectGridCell, EDITABLE_HOVER_BG, READONLY_BG, READONLY_HOVER_BG, CALCULATED_BG, CALCULATED_HOVER_BG, flashStamp, flashTone, gridMode, rowKeyFor, effectiveHoverMode, editableKeys]);
+  }, [COLUMNS, originalColumnKeys, visibleColumnKeys, getCellContent, getEditor, editors, rowActions, rowInfo, selectGridCell, EDITABLE_HOVER_BG, READONLY_BG, READONLY_HOVER_BG, CALCULATED_BG, CALCULATED_HOVER_BG, flashStamp, flashTone, flashDuration, gridMode, rowKeyFor, effectiveHoverMode, editableKeys]);
   getCellRef.current = getCell;
 
   // Glyph-only hover explanations (Budget formulas / pins / links): the hint

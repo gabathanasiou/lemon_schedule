@@ -284,11 +284,13 @@ function getMiddleCenterBiasInner(ctx, font) {
     });
     return bias;
 }
-export function drawLastUpdateUnderlay(args, lastUpdate, frameTime, lastPrep, isLastCol, isLastRow) {
+export function drawLastUpdateUnderlay(args, lastUpdate, frameTime, lastPrep, isLastCol, isLastRow, flashDuration) {
     const { ctx, rect, theme } = args;
     let progress = Number.MAX_SAFE_INTEGER;
     /* fork: eased change-flash fade */
-    const animTime = 640;
+    const animTime = typeof flashDuration === 'number' && Number.isFinite(flashDuration)
+        ? Math.max(200, Math.min(1050, flashDuration))
+        : 640;
     if (lastUpdate !== undefined) {
         progress = frameTime - lastUpdate;
         if (progress < animTime) {

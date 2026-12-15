@@ -383,7 +383,7 @@ export function drawCell(ctx, cell, col, row, isLastCol, isLastRow, x, y, w, h, 
         overrideCursor: hoverX !== undefined ? overrideCursor : undefined,
         requestAnimationFrame: animRequest,
     };
-    const needsAnim = drawLastUpdateUnderlay(args, cell.lastUpdated, frameTime, lastPrep, isLastCol, isLastRow);
+    const needsAnim = drawLastUpdateUnderlay(args, cell.lastUpdated, frameTime, lastPrep, isLastCol, isLastRow, cell.flashDuration);
     const r = getCellRenderer(cell);
     if (r !== undefined) {
         if (lastPrep?.renderer !== r) {
