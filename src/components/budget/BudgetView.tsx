@@ -9,6 +9,7 @@ import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, isBudg
 import { computeCostReport } from '../../lib/budget/costReport';
 import { PERIOD_LABELS, periodLabel, periodRange, type PeriodKey } from '../../lib/budget/period';
 import { varianceLabel } from '../../lib/budget/gridRows';
+import { nextBudgetLineSort, planBudgetLineInsertBelow } from '../../lib/budget/lineInsertion';
 import { BUDGET_SHEET_WIDTH, COST_SHEET_WIDTH } from '../../lib/budget/columnLayout';
 import { GLIDE_SCROLL_GUTTER, useGlideFill } from '../../lib/glideFill';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
@@ -115,15 +116,13 @@ export function BudgetView({
   const handleViewChange = React.useCallback((state: GlideViewState) => {
     sheetViewRef.current = state;
   }, []);
-  /** Move the sheet selection/scroll to a newly quick-added line's Description
-   *  cell and return keyboard focus to the canvas so typing edits it (the
-   *  shared grid's editOnType opens the overlay editor on the first key). */
-  const focusLineDescription = React.useCallback((lineId: string) => {
-    const rowKey = `line:${lineId}`;
+  /** Move the sheet selection/scroll to a row key + column key and return
+   *  keyboard focus to the canvas (typing edits via editOnType). */
+  const focusGridCell = React.useCallback((rowKey: string, colKey = 'item') => {
     setSheetRestore({
       token: ++restoreSeqRef.current,
       scroll: { rowKey, rowIndex: 0, offset: 0 },
-      selection: { rowKey, rowIndex: 0, colKey: 'item' },
+      selection: { rowKey, rowIndex: 0, colKey },
     });
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -134,6 +133,9 @@ export function BudgetView({
       });
     });
   }, [currentDocument]);
+  const focusLineDescription = React.useCallback((lineId: string) => {
+    focusGridCell(`line:${lineId}`, 'item');
+  }, [focusGridCell]);
   const budget = model.budget;
   const versionLocked = !!model.version.locked;
   const printDesigns = React.useMemo(() => budgetReportDesigns(budget), [budget]);
@@ -278,16 +280,24 @@ export function BudgetView({
   }, [dispatch, budget.categories]);
 
   const addLine = React.useCallback((accountId: string) => {
-    const line = makeBudgetLine({ accountId, description: 'New Line', qty: 1, rateCents: 0, unit: 'unit-flat' });
+    const line = makeBudgetLine({
+      accountId,
+      description: 'New Line',
+      qty: 1,
+      rateCents: 0,
+      unit: 'unit-flat',
+      sort: nextBudgetLineSort(model.version.lines, accountId),
+    });
     dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
     setEditingLineTab('general');
     setEditingLineId(line.id);
-  }, [dispatch]);
+  }, [dispatch, model.version.lines]);
 
   /** Category "+" (and Shift+Enter): create the line in the category's first
    *  account (or a General account when the category has none) without opening
    *  the modal. Returns the new line id so the grid can focus its row. */
   const quickAddLine = React.useCallback((categoryId: string): string | null => {
+    if (readOnly || versionLocked) return null;
     const category = budget.categories.find(c => c.id === categoryId);
     if (!category) return null;
     const accounts = budget.accounts
@@ -302,19 +312,64 @@ export function BudgetView({
         dispatch({ type: 'ADD_BUDGET_ACCOUNT', payload: account });
         accountId = account.id;
       }
-      dispatch({ type: 'ADD_BUDGET_LINE', payload: { ...line, accountId } });
+      dispatch({
+        type: 'ADD_BUDGET_LINE',
+        payload: { ...line, accountId, sort: nextBudgetLineSort(model.version.lines, accountId) },
+      });
     } finally {
       dispatch({ type: 'BATCH_COMMIT' });
     }
     return line.id;
-  }, [dispatch, budget.categories, budget.accounts]);
+  }, [dispatch, budget.categories, budget.accounts, model.version.lines, readOnly, versionLocked]);
 
   /** Account context "Add line" — same quick add, no modal. */
   const quickAddAccountLine = React.useCallback((accountId: string): string => {
-    const line = makeBudgetLine({ accountId, description: 'New Line', qty: 1, rateCents: 0, unit: 'unit-flat' });
+    const line = makeBudgetLine({
+      accountId,
+      description: 'New Line',
+      qty: 1,
+      rateCents: 0,
+      unit: 'unit-flat',
+      sort: nextBudgetLineSort(model.version.lines, accountId),
+    });
     dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
     return line.id;
-  }, [dispatch]);
+  }, [dispatch, model.version.lines]);
+
+  /** Line context "Add line below" / Shift+Enter on a line (roadmap 436):
+   *  insert immediately below the anchor in its account as one undo entry,
+   *  moving focus onto the new line. */
+  const quickAddLineBelow = React.useCallback((anchorLineId: string): string | null => {
+    if (readOnly || versionLocked) return null;
+    const anchor = linesById.get(anchorLineId)?.line;
+    if (!anchor || !budget.accounts.some(a => a.id === anchor.accountId)) return null;
+    const plan = planBudgetLineInsertBelow(model.version.lines, anchor.accountId, anchorLineId, {
+      locked: readOnly || versionLocked,
+    });
+    if (!plan) return null;
+    const line = makeBudgetLine({
+      accountId: anchor.accountId,
+      description: 'New Line',
+      qty: 1,
+      rateCents: 0,
+      unit: 'unit-flat',
+      sort: plan.sort,
+    });
+    dispatch({ type: 'BATCH_START' });
+    try {
+      if (plan.sortUpdates.length > 0) {
+        dispatch({
+          type: 'BULK_UPDATE_BUDGET_LINES',
+          payload: { updates: plan.sortUpdates.map(update => ({ id: update.id, updates: { sort: update.sort } })) },
+        });
+      }
+      dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+    } finally {
+      dispatch({ type: 'BATCH_COMMIT' });
+    }
+    focusLineDescription(line.id);
+    return line.id;
+  }, [dispatch, linesById, budget.accounts, model.version.lines, readOnly, versionLocked, focusLineDescription]);
 
   /** Nothing focused: append to the last category's first account. */
   const quickAddLastLine = React.useCallback((): string | null => {
@@ -407,16 +462,17 @@ export function BudgetView({
         accountId = account.id;
       }
       if (!accountId) return;
+      let sort = nextBudgetLineSort(model.version.lines, accountId);
       for (let i = 0; i < count; i++) {
         dispatch({
           type: 'ADD_BUDGET_LINE',
-          payload: makeBudgetLine({ accountId, description: 'New Line', qty: 1, rateCents: 0, unit: 'unit-flat' }),
+          payload: makeBudgetLine({ accountId, description: 'New Line', qty: 1, rateCents: 0, unit: 'unit-flat', sort: sort++ }),
         });
       }
     } finally {
       dispatch({ type: 'BATCH_COMMIT' });
     }
-  }, [dispatch, dialog, budget.accounts]);
+  }, [dispatch, dialog, budget.accounts, model.version.lines]);
 
   const addMultipleLines = React.useCallback(() => {
     const target = resolveSheetTarget();
@@ -474,12 +530,14 @@ export function BudgetView({
     if (ok) dispatch({ type: 'DELETE_BUDGET_ACCOUNT', payload: { id } });
   }, [budget.accounts, model, dialog, dispatch]);
 
-  const confirmDeleteLine = React.useCallback(async (id: string) => {
+  const confirmDeleteLine = React.useCallback(async (id: string): Promise<boolean> => {
     const line = linesById.get(id)?.line;
-    if (!line) return;
+    if (!line || readOnly || versionLocked) return false;
     const ok = await dialog.confirm({ title: 'Delete line?', suppressKey: 'lemon_schedule_budget_delete_line', message: `“${line.description}” will be removed. Undo is available.`, danger: true });
-    if (ok) dispatch({ type: 'DELETE_BUDGET_LINE', payload: id });
-  }, [linesById, dialog, dispatch]);
+    if (!ok || readOnly || versionLocked) return false;
+    dispatch({ type: 'DELETE_BUDGET_LINE', payload: id });
+    return true;
+  }, [linesById, dialog, dispatch, readOnly, versionLocked]);
 
   const confirmDeleteMarkup = React.useCallback(async (id: string) => {
     const markup = (budget.markups || []).find(m => m.id === id);
@@ -1025,6 +1083,7 @@ export function BudgetView({
               onAddAccount={addAccount}
               onQuickAddLine={quickAddLine}
               onQuickAddAccountLine={quickAddAccountLine}
+              onQuickAddLineBelow={quickAddLineBelow}
               onQuickAddLastLine={quickAddLastLine}
               onBulkAddLines={promptAddLines}
               onDuplicateLine={duplicateLine}
@@ -1035,6 +1094,7 @@ export function BudgetView({
               onOpenMarkup={(id) => setEditingMarkupId(id)}
               viewRestore={sheetRestore}
               onViewChange={handleViewChange}
+              onRestoreCell={focusGridCell}
               onRegisterCellAnchor={registerBudgetCellAnchor}
             />
           )}

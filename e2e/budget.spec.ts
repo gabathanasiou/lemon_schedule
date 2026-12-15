@@ -3618,6 +3618,125 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
     await expect.poll(async () => (await readLines()).lines.length).toBe(duplicated.lines.length);
   });
 
+  test('add-below and Alt+Delete keep the keyboard target on the intended line (RM-436)', async ({ page }) => {
+    await openFeature(page);
+    const ids = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const [account, otherAccount] = p.budget.accounts;
+      const add = (accountId: string, description: string, qty: number, sort: number) => {
+        const line = b.makeBudgetLine({ accountId, description, qty, rateCents: 100, sort });
+        b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+        return line.id as string;
+      };
+      return {
+        accountId: account.id as string,
+        otherAccountId: otherAccount.id as string,
+        alpha: add(account.id, 'Alpha', 11, 0),
+        bravo: add(account.id, 'Bravo', 22, 1),
+        charlie: add(account.id, 'Charlie', 33, 2),
+        other: add(otherAccount.id, 'Other account', 44, 0),
+      };
+    });
+    const readLines = () => page.evaluate(({ accountId, otherAccountId }) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      const all = [...(v?.lines || [])];
+      const inAccount = (id: string) => all
+        .filter((l: any) => l.accountId === id)
+        .sort((a: any, b: any) => a.sort - b.sort)
+        .map((l: any) => ({ id: l.id as string, description: l.description as string, qty: l.qty as number }));
+      return { account: inAccount(accountId), other: inAccount(otherAccountId), total: all.length };
+    }, ids);
+    const expectRenderedOrder = async (descriptions: string[]) => {
+      for (let i = 0; i < descriptions.length; i += 1) {
+        await expect(page.locator(`#${glideCellId(1, 2 + i)}`)).toContainText(descriptions[i]);
+      }
+    };
+    const expectAccount = async (expected: string[]) => {
+      await expect.poll(async () => (await readLines()).account.map(l => l.description)).toEqual(expected);
+      const state = await readLines();
+      expect(state.account.every(l => l.id !== ids.other)).toBe(true);
+      expect(state.other.map(l => l.id)).toEqual([ids.other]);
+      expect(state.total).toBe(expected.length + 1);
+    };
+    const base = ['Alpha', 'Bravo', 'Charlie'];
+    const clickGrid = async (point: { x: number; y: number }, opts?: { button: 'right' }) => {
+      const t0 = await page.evaluate(() => Date.now());
+      await page.waitForFunction((t) => Date.now() - t >= 550, t0, { polling: 50 });
+      await page.mouse.click(point.x, point.y, opts);
+    };
+
+    // Shift+Enter on the middle line inserts immediately below it in the same account.
+    const bravoDesc = await gridPoint(page, 1, 3);
+    await clickGrid(bravoDesc);
+    await waitForGlideCellSelected(page, glideCellId(1, 3));
+    await page.keyboard.press('Shift+Enter');
+    await expectAccount(['Alpha', 'Bravo', 'New Line', 'Charlie']);
+    await expectRenderedOrder(['Alpha', 'Bravo', 'New Line', 'Charlie']);
+    expect((await readLines()).account[2].id).not.toBe(ids.bravo);
+    await waitForGlideCellSelected(page, glideCellId(1, 4));
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expectAccount(base);
+    await expectRenderedOrder(base);
+
+    // Right-clicking a line other than the selected one attaches Add line below
+    // to the RIGHT-CLICKED line, not the stale selection.
+    const alphaDesc = await gridPoint(page, 1, 2);
+    await clickGrid(alphaDesc);
+    await waitForGlideCellSelected(page, glideCellId(1, 2));
+    const bravoQty = await gridPoint(page, 2, 3);
+    await clickGrid(bravoQty, { button: 'right' });
+    await page.getByLabel('Context menu').getByText('Add line below', { exact: true }).click();
+    await expectAccount(['Alpha', 'Bravo', 'New Line', 'Charlie']);
+    await expectRenderedOrder(['Alpha', 'Bravo', 'New Line', 'Charlie']);
+    await waitForGlideCellSelected(page, glideCellId(1, 4));
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expectAccount(base);
+    await expectRenderedOrder(base);
+
+    // Alt+Delete confirms, keeps the Qty column on the NEXT line, and the next
+    // keyboard action (duplicate) acts on that line — not the deleted one.
+    const confirmDelete = async (description: string) => {
+      const dialog = page.getByRole('dialog').last();
+      await expect(dialog).toContainText('Delete line?');
+      await expect(dialog).toContainText(`“${description}” will be removed.`);
+      await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    };
+    const bravoQtyCell = await gridPoint(page, 2, 3);
+    await clickGrid(bravoQtyCell);
+    await waitForGlideCellSelected(page, glideCellId(2, 3));
+    await page.keyboard.press('Alt+Delete');
+    await confirmDelete('Bravo');
+    await expectAccount(['Alpha', 'Charlie']);
+    await expect(page.locator(`#${glideCellId(2, 3)}`)).toContainText('33');
+    await waitForGlideCellSelected(page, glideCellId(2, 3));
+    await page.keyboard.press('Alt+Shift+Enter');
+    await expectAccount(['Alpha', 'Charlie', 'Charlie (copy)']);
+    await expectRenderedOrder(['Alpha', 'Charlie', 'Charlie (copy)']);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expectAccount(['Alpha', 'Charlie']);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expectAccount(base);
+    await expectRenderedOrder(base);
+
+    // Deleting the LAST line falls back to the PREVIOUS line in the same column;
+    // the next keyboard action duplicates that previous line.
+    const charlieQtyCell = await gridPoint(page, 2, 4);
+    await clickGrid(charlieQtyCell);
+    await waitForGlideCellSelected(page, glideCellId(2, 4));
+    await page.keyboard.press('Alt+Delete');
+    await confirmDelete('Charlie');
+    await expectAccount(['Alpha', 'Bravo']);
+    await expect(page.locator(`#${glideCellId(2, 3)}`)).toContainText('22');
+    await waitForGlideCellSelected(page, glideCellId(2, 3));
+    await page.keyboard.press('Alt+Shift+Enter');
+    await expectAccount(['Alpha', 'Bravo', 'Bravo (copy)']);
+    await expectRenderedOrder(['Alpha', 'Bravo', 'Bravo (copy)']);
+  });
+
   test('one floating alert: Budget invalid clears on Cost switch, Cost ETC rejection anchors at the cell, switch back clears', async ({ page }) => {
     await openFeature(page);
     const lineId = await page.evaluate(() => {

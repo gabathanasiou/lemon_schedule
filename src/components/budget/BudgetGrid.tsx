@@ -8,6 +8,7 @@ import { useGlideColumnWidths } from '../../lib/glideColumns';
 import { ContextMenuItem } from '../ContextMenu';
 import { buildBudgetRows, budgetGridPresenceScope, collapseBudgetRows, collapsedRowAnchorLookup, filterBudgetRows, type BudgetGridRow } from '../../lib/budget/gridRows';
 import { formatMoney } from '../../lib/budget/format';
+import { pickBudgetRowAfterDelete } from '../../lib/budget/lineSelection';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetLineSource, BudgetSettings, Project } from '../../types';
@@ -69,10 +70,10 @@ const FORMULA_ERROR_THEME = { textDark: '#b91c1c', textMedium: '#b91c1c', textLi
  */
 export function BudgetGrid({
   model, project, readOnly, focusCategoryId, filter, reviewStatus, onFilterCounts, viewEpoch = 0, projectId,
-  onCommit, onUnpinLine, onUnlinkLine, onOpenLine, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLastLine,
+  onCommit, onUnpinLine, onUnlinkLine, onOpenLine, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLineBelow, onQuickAddLastLine,
   onBulkAddLines, onDuplicateLine,
   onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup,
-  viewRestore, onViewChange, onRegisterCellAnchor,
+  viewRestore, onViewChange, onRestoreCell, onRegisterCellAnchor,
 }: {
   model: BudgetModel;
   /** Project read for schedule source health (LINK_QTY) and line refs. */
@@ -102,6 +103,8 @@ export function BudgetGrid({
   onQuickAddLine: (categoryId: string) => string | null;
   /** Account row context "Add line": add directly (no modal). Returns the line id. */
   onQuickAddAccountLine: (accountId: string) => string;
+  /** Line row "Add line below" / Shift+Enter on a line: insert directly below the anchor in its account. Returns the line id. */
+  onQuickAddLineBelow: (anchorLineId: string) => string | null;
   /** Shift+Enter with nothing focused: append to the sheet's last account. */
   onQuickAddLastLine: () => string | null;
   /** Context-menu "Add line…": ask a count, create N lines in one batch. */
@@ -109,12 +112,15 @@ export function BudgetGrid({
   onDuplicateLine: (lineId: string) => void;
   onDeleteCategory: (id: string) => void;
   onDeleteAccount: (id: string) => void;
-  onDeleteLine: (id: string) => void;
+  /** Confirms and deletes a line; resolves true only when the delete landed. */
+  onDeleteLine: (id: string) => Promise<boolean>;
   onDeleteMarkup: (id: string) => void;
   /** Opens the shared markup editor (roadmap 410). */
   onOpenMarkup: (id: string) => void;
   viewRestore?: GlideViewRestore | null;
   onViewChange?: (state: GlideViewState) => void;
+  /** Moves focus/selection to a row key + column key after a confirmed row delete. */
+  onRestoreCell?: (rowKey: string, colKey: string) => void;
   /** Registers the cell/grid rect resolver so BudgetView can anchor floating
    *  validation feedback near a rejected cell. */
   onRegisterCellAnchor?: (anchor: InlineGlideCellAnchor | null) => void;
@@ -208,12 +214,23 @@ export function BudgetGrid({
     [filteredRows, viewRev, viewEpoch],
   );
 
-  /** line id → its account id (Shift+Enter on a line row adds beside it). */
-  const accountByLineId = React.useMemo(() => {
-    const map = new Map<string, string>();
-    for (const cat of model.categories) for (const acc of cat.accounts) for (const line of acc.lines) map.set(line.line.id, acc.account.id);
-    return map;
-  }, [model]);
+  const rowsRef = React.useRef(rows);
+  rowsRef.current = rows;
+  const hoveredRowKeyRef = React.useRef<string | null>(null);
+  const viewStateRef = React.useRef<GlideViewState | null>(null);
+  const [pendingDelete, setPendingDelete] = React.useState<{
+    deletedKey: string;
+    accountId: string;
+    colKey: string;
+    beforeRows: { key: string; kind: string; accId?: string }[];
+  } | null>(null);
+  const handleRowHover = React.useCallback((rowIndex: number | null) => {
+    hoveredRowKeyRef.current = rowIndex != null ? rowsRef.current[rowIndex]?.key ?? null : null;
+  }, []);
+  const handleViewChange = React.useCallback((state: GlideViewState) => {
+    viewStateRef.current = state;
+    onViewChange?.(state);
+  }, [onViewChange]);
 
   const commit = React.useCallback((edits: InlineGlideEdit[]) => {
     const commits: BudgetGridCommit[] = [];
@@ -239,12 +256,33 @@ export function BudgetGrid({
     if (!row || row.kind !== 'line') return;
     onDuplicateLine(row.id);
   }, [readOnly, rowMeta, onDuplicateLine]);
-  const deleteRow = React.useCallback((rowIndex: number) => {
+  const deleteRow = React.useCallback(async (rowIndex: number) => {
     if (readOnly) return;
     const row = rowMeta.get(rowIndex);
     if (!row || row.kind !== 'line') return;
-    onDeleteLine(row.id);
+    const colKey = viewStateRef.current?.selection?.colKey || 'item';
+    const beforeRows = rowsRef.current.map(r => ({ key: r.key, kind: r.kind, accId: r.accId }));
+    const deleted = await onDeleteLine(row.id);
+    if (!deleted) return;
+    setPendingDelete({ deletedKey: row.key, accountId: row.accId, colKey, beforeRows });
   }, [readOnly, rowMeta, onDeleteLine]);
+
+  /** After a confirmed line delete, move the selection to the next visible
+   *  line in the same account (previous when it was the last line) in the
+   *  same column. Cancel/locked never raises pendingDelete. */
+  React.useEffect(() => {
+    if (!pendingDelete) return;
+    // Wait for the reducer's row update so we resolve against what is left.
+    if (rows.some(row => row.key === pendingDelete.deletedKey)) return;
+    const targetKey = pickBudgetRowAfterDelete({
+      beforeRows: pendingDelete.beforeRows,
+      afterRows: rows.map(row => ({ key: row.key, kind: row.kind, accId: row.accId })),
+      deletedKey: pendingDelete.deletedKey,
+      accountId: pendingDelete.accountId,
+    });
+    setPendingDelete(null);
+    if (targetKey) onRestoreCell?.(targetKey, pendingDelete.colKey);
+  }, [pendingDelete, rows, onRestoreCell]);
 
   const editors = React.useMemo(() => ({
     unit: { kind: 'enum' as const, options: units.map(u => u.name), placeholder: 'Unit' },
@@ -453,7 +491,7 @@ export function BudgetGrid({
   }, [rowMeta, computedByLineId, fringes, settings, editors, readOnly, formulaEntries, formulaEntriesByLinkedLine, lineRefTargets, lineRefLabels, scheduleLinkOptions, model.globals, model.globalErrors, model.version.lines, model.quantities, project]);
 
   /** The (i) action + the same actions as right-click items. */
-  const actionsFor = React.useCallback((row: BudgetGridRow): { label: string; run: () => void; danger?: boolean }[] => {
+  const actionsFor = React.useCallback((row: BudgetGridRow, rowIndex: number): { label: string; run: () => void; danger?: boolean }[] => {
     if (readOnly) return [];
     if (row.kind === 'category') {
       return [
@@ -476,15 +514,16 @@ export function BudgetGrid({
           const line = computedByLineId.get(row.id)?.line;
           if (line) onOpenLine(line);
         } },
+        { label: 'Add line below', run: () => { onQuickAddLineBelow(row.id); } },
         { label: 'Duplicate line', run: () => onDuplicateLine(row.id) },
-        { label: 'Delete line', run: () => onDeleteLine(row.id), danger: true },
+        { label: 'Delete line', run: () => { void deleteRow(rowIndex); }, danger: true },
       ];
     }
     return [
       { label: 'Edit markup', run: () => onOpenMarkup(row.id) },
       { label: 'Delete markup', run: () => onDeleteMarkup(row.id), danger: true },
     ];
-  }, [readOnly, computedByLineId, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onOpenLine, onDuplicateLine, onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup, onBulkAddLines]);
+  }, [readOnly, computedByLineId, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLineBelow, deleteRow, onOpenLine, onDuplicateLine, onDeleteCategory, onDeleteAccount, onDeleteMarkup, onOpenMarkup, onBulkAddLines]);
 
   /** The in-cell info lane is INSPECT/EDIT only (roadmap 335/416): its target
    *  is explicit per row kind, never the first context-menu action.
@@ -505,24 +544,29 @@ export function BudgetGrid({
     return null;
   }, [rowMeta, computedByLineId, onOpenNode, onOpenLine, onOpenMarkup]);
 
-  /** Shift+Enter (roadmap 337): add a line in the focused row's context (its
-   *  account), or append to the sheet when nothing is focused. Returns the new
-   *  row key so the grid can move the selection onto it. */
+  /** Shift+Enter (roadmap 337/436): on a focused line insert directly below
+   *  it in its account; with no focused row, fall back to a hovered line only;
+   *  category/account/no-target keep the existing quick-add fallbacks. Returns
+   *  the new row key so the grid can move the selection onto it. */
   const addRowFrom = React.useCallback((rowIndex: number | null): string | null => {
     if (readOnly) return null;
-    const row = rowIndex == null ? undefined : rowMeta.get(rowIndex);
+    let row = rowIndex == null ? undefined : rowMeta.get(rowIndex);
+    if (!row && rowIndex == null && hoveredRowKeyRef.current) {
+      const hovered = rowsRef.current.find(r => r.key === hoveredRowKeyRef.current);
+      if (hovered?.kind === 'line') row = hovered;
+    }
     if (row?.kind === 'category') {
       const id = onQuickAddLine(row.id);
       return id ? `line:${id}` : null;
     }
     if (row?.kind === 'account') return `line:${onQuickAddAccountLine(row.id)}`;
     if (row?.kind === 'line') {
-      const accountId = accountByLineId.get(row.id);
-      return accountId ? `line:${onQuickAddAccountLine(accountId)}` : null;
+      const id = onQuickAddLineBelow(row.id);
+      return id ? `line:${id}` : null;
     }
     const id = onQuickAddLastLine();
     return id ? `line:${id}` : null;
-  }, [rowMeta, accountByLineId, onQuickAddLine, onQuickAddAccountLine, onQuickAddLastLine]);
+  }, [readOnly, rowMeta, onQuickAddLine, onQuickAddAccountLine, onQuickAddLineBelow, onQuickAddLastLine]);
 
   /** Glyph cells are keyboard-activatable through `InlineGlideTable`'s
    *  `onCellActivated` (Enter/Space on the disclosure) — no arrow-key shortcut. */
@@ -535,7 +579,7 @@ export function BudgetGrid({
   const rowMenuItems = React.useCallback((rowIndex: number, close: () => void) => {
     const row = rowMeta.get(rowIndex);
     if (!row) return null;
-    const actions = actionsFor(row);
+    const actions = actionsFor(row, rowIndex);
     if (actions.length === 0) return null;
     return (
       <>
@@ -769,6 +813,7 @@ export function BudgetGrid({
         onColumnWidthsChange={setAllColumnWidths}
         onResetColumnWidths={resetColumnWidths}
         rowMenuItems={rowMenuItems}
+        onRowHover={handleRowHover}
         headerMenuItems={hasSavedWidths ? close => (
           <ContextMenuItem onClick={() => { close(); resetColumnWidths(); }}>Fit columns to width</ContextMenuItem>
         ) : undefined}
@@ -782,7 +827,7 @@ export function BudgetGrid({
         knownColumnKeys={responsive.knownKeys}
         presenceCollapsedRowAnchor={collapsedRowAnchor}
         viewRestore={viewRestore}
-        onViewChange={onViewChange}
+        onViewChange={handleViewChange}
       />
     </div>
   );
