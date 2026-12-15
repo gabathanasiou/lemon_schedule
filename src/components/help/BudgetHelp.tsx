@@ -59,7 +59,7 @@ export function BudgetSheetSections() {
       <HelpCard title="Formulas">
         <HelpRow keys={<>Formula field</>} action="Type to filter; ↑/↓ choose, Enter or Tab inserts, Esc dismisses" />
         <HelpRow keys={<>Commit / revert</>} action="Enter or leaving the field commits; Esc reverts" />
-        <HelpRow keys={<>Formula book</>} action="Book icon lists globals and functions with live values" />
+        <HelpRow keys={<>Formula book</>} action="Book icon lists globals and functions with live values; insertion follows the caret" />
       </HelpCard>
 
       <HelpCard title="Versions & Schedule Review">
@@ -99,7 +99,7 @@ export function BudgetCostSections() {
         <HelpRow keys={<>Ledger row</>} action="Edit inline; the Description cell’s info lane (or Alt+Enter) opens the expense dialog; right-click duplicates" />
         <HelpRow keys={<><HelpKbd>⌫</HelpKbd> Delete / Backspace</>} action="A Description cell keeps its prior text; clear descriptions in the expense dialog" />
         <HelpRow keys={<>Expense dialog</>} action="Spend, Allocation and Receipt & Notes tabs; amount and allocation stay in the header" />
-        <HelpRow keys={<>Allocation</>} action="Changing account confirms before clearing a line; unknown accounts are rejected" />
+        <HelpRow keys={<>Allocation</>} action="Pickers follow the effective line-first account; changing account confirms before clearing a line; unknown accounts/POs are rejected" />
         <HelpRow keys={<>View bar</>} action="Personal columns/order/freeze and presets (Manage columns…, Show all, hidden count); saved locally per grid" />
         <HelpRow keys={<>Copy table</>} action="View menu or right-click Copy: current view or all data columns; headers and scope labels" />
       </HelpCard>
