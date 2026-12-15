@@ -2583,6 +2583,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
       b.dispatch({ type: 'ADD_CAST_MEMBER', payload: { id: '1', name: 'GEORGE' } });
       b.dispatch({ type: 'ADD_ELEMENT', payload: { category: 'props', element: { id: 'Lamp', name: 'Lamp' } } });
       b.dispatch({ type: 'ADD_ELEMENT', payload: { category: 'wardrobe', element: { id: 'Coat', name: 'Coat' } } });
+      b.dispatch({ type: 'ADD_CUSTOM_CATEGORY', payload: { key: 'rigging', label: 'Rigging', icon: 'Tag', multiValue: true } });
+      b.dispatch({ type: 'ADD_ELEMENT', payload: { category: 'rigging', element: { id: 'Winch', name: 'Winch' } } });
       const scene = b.makeBlankScene({
         sceneNumber: '1', intExt: 'INT', dayNight: 'DAY', set: 'Kitchen', description: 'Kitchen', cast: '1',
       });
@@ -2637,6 +2639,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
       ['locations', 'Locations', '0'],
       ['element:props', 'Props', '1'],
       ['element:wardrobe', 'Wardrobe', '1'],
+      ['element:rigging', 'Rigging', '1'],
     ];
     await expect(panel.locator('[data-search-group="elements"]')).toHaveCount(0);
     for (const [key, label, count] of groupExpectations) {

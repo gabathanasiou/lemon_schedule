@@ -80,7 +80,8 @@ function locationLabel(project: Project, source: Extract<BudgetLineSource, { kin
 }
 
 function elementCategoryLabel(project: Project, category: string): string {
-  return getLabel(category, '', project.categoryLabels).trim();
+  const custom = (project.customCategories || []).find(item => item.key === category);
+  return (custom?.label || getLabel(category, '', project.categoryLabels)).trim();
 }
 
 function elementLabel(project: Project, source: Extract<BudgetLineSource, { kind: 'element' }>): string {
