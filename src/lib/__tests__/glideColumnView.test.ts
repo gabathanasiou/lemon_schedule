@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { GridSelection } from '@glideapps/glide-data-grid';
 import {
+  activeGlideColumnPresetId,
   ALL_COLUMNS_PRESET_ID,
   applyGlideColumnPreset,
   emptyGlideColumnStore,
@@ -9,13 +10,17 @@ import {
   resolveGlideColumns,
   saveGlideColumnPreset,
   serializeGlideColumnStore,
+  snapshotGlideColumnLayout,
   type GlideColumnSpec,
   type GlideColumnStore,
 } from '@gabriel/ui-kit';
 import {
   captureGlideViewLayout,
+  glideColumnListSignature,
   nextGlideColumnWidths,
   readGlideColumnViewStore,
+  resolveGlideInlineViewKey,
+  resolveGlideSelectionCacheKey,
   writeGlideColumnViewStore,
   type GlideViewStorage,
 } from '../glideColumnView';
@@ -200,5 +205,61 @@ describe('preset/layout storage serialization stays per-user', () => {
     const raw = serializeGlideColumnStore(saved.store);
     expect(JSON.parse(raw).presets.map((p: { id: string }) => p.id)).toEqual(['p1']);
     expect(raw).not.toContain('"builtin"');
+  });
+});
+
+describe('column content signature — inline array identity does not churn the view (R3 #3)', () => {
+  it('treats equal content in fresh arrays as identical and reflects any field change', () => {
+    const a = [{ key: 'name', label: 'Name', width: 120, group: 'A' }];
+    const b = [{ key: 'name', label: 'Name', width: 120, group: 'A' }];
+    const c = [{ key: 'name', label: 'Name', width: 140, group: 'A' }];
+    expect(glideColumnListSignature(a)).toBe(glideColumnListSignature(b));
+    expect(glideColumnListSignature(a)).not.toBe(glideColumnListSignature(c));
+    expect(glideColumnListSignature(SPECS)).toBe(glideColumnListSignature(SPECS.map(s => ({ ...s }))));
+  });
+});
+
+describe('selection cache key + viewKey=false behavior (R3 #5)', () => {
+  it('scopes per viewKey so modal crew-roster department grids never share a cache', () => {
+    expect(resolveGlideSelectionCacheKey({ viewKey: 'crew-roster:Camera', dataAttr: 'data-crew-roster-glide' }))
+      .not.toBe(resolveGlideSelectionCacheKey({ viewKey: 'crew-roster:Grip', dataAttr: 'data-crew-roster-glide' }));
+    expect(resolveGlideSelectionCacheKey({ viewKey: undefined, presenceScope: 'day:1:crew:Camera', dataAttr: 'x' }))
+      .toBe('day:1:crew:Camera');
+    expect(resolveGlideSelectionCacheKey({ viewKey: undefined, dataAttr: 'data-day-times-glide' }))
+      .toBe('data-day-times-glide');
+  });
+
+  it('viewKey=false disables the view key but keeps presence/data attr fallback and explicit selectionKey', () => {
+    expect(resolveGlideInlineViewKey(false, 'presence', 'data-x')).toBe('');
+    expect(resolveGlideInlineViewKey(null, 'presence', 'data-x')).toBe('');
+    expect(resolveGlideInlineViewKey(undefined, 'presence', 'data-x')).toBe('presence');
+    expect(resolveGlideInlineViewKey('custom', 'presence', 'data-x')).toBe('custom');
+    expect(resolveGlideSelectionCacheKey({ viewKey: false, presenceScope: 'presence', dataAttr: 'data-x' }))
+      .toBe('presence');
+    expect(resolveGlideSelectionCacheKey({ viewKey: false, dataAttr: 'data-x' })).toBe('data-x');
+    expect(resolveGlideSelectionCacheKey({ viewKey: false, selectionKey: 'crew-roster:Camera', dataAttr: 'data-x' }))
+      .toBe('crew-roster:Camera');
+    expect(resolveGlideSelectionCacheKey({ viewKey: false })).toBe('');
+  });
+});
+
+describe('active preset derives from live layout + widths (R3 #4)', () => {
+  it('does not keep a saved preset active when the committed layout is All, or after width/layout divergence', () => {
+    const hidden = { mode: 'custom' as const, order: SPECS.map(s => s.key), visible: ['scene', 'description'], frozen: [] };
+    const resolvedHidden = resolveGlideColumns(SPECS, hidden);
+    const snapshot = snapshotGlideColumnLayout(resolvedHidden, { scene: 80, description: 300 });
+    const saved = saveGlideColumnPreset(emptyGlideColumnStore(), 'Wide', snapshot, 'wide').store;
+    const applied = applyGlideColumnPreset(saved, 'wide', SPECS);
+    const resolved = resolveGlideColumns(SPECS, applied.layout);
+    expect(activeGlideColumnPresetId(resolved, saved.presets, SPECS, { scene: 80, description: 300 })).toBe('wide');
+    // Host width resize -> diverged.
+    expect(activeGlideColumnPresetId(resolved, saved.presets, SPECS, { scene: 80, description: 360 })).toBeNull();
+    // Layout divergence -> null.
+    const revealed = resolveGlideColumns(SPECS, { ...hidden, visible: ['scene', 'pages', 'description'] });
+    expect(activeGlideColumnPresetId(revealed, saved.presets, SPECS, { scene: 80, description: 300 })).toBeNull();
+    // Saving while the committed layout is All leaves built-in All active, not the new preset.
+    const all = resolveGlideColumns(SPECS, null);
+    const fromAll = saveGlideColumnPreset(emptyGlideColumnStore(), 'Snapshot', snapshotGlideColumnLayout(all, undefined), 'snap').store;
+    expect(activeGlideColumnPresetId(all, fromAll.presets, SPECS, undefined)).toBe(ALL_COLUMNS_PRESET_ID);
   });
 });

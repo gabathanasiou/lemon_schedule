@@ -125,10 +125,12 @@ export function useGlidePeerSelection(opts: {
   // also change the row/column keys (roadmap 416 R2).
   const layoutSig = `${rowKeys.join('\u0001')}\u0002${colKeys.join('\u0001')}`;
   const prevPublishRef = useRef<{ scope: string; layoutSig: string } | null>(null);
+  // (Reset on a disabled scope lives in peerSelectionPublishDecision.)
 
-  // Publish on every selection change (the channel idle-skips repeats).
+  // Publish on every selection change (the channel idle-skips repeats). When
+  // the scope is disabled the decision resets the guard (`next: null`), so an
+  // off→on re-enable with a changed layout publishes immediately.
   useEffect(() => {
-    if (!scope) return;
     const decision = peerSelectionPublishDecision(prevPublishRef.current, scope, layoutSig);
     prevPublishRef.current = decision.next;
     if (!decision.publish) return;

@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
+  activeGlideColumnPresetId,
   ALL_COLUMNS_PRESET_ID,
   applyGlideColumnPreset,
   defaultGlideColumnLayout,
@@ -116,6 +117,47 @@ export function captureGlideViewLayout(
   return snapshotGlideColumnLayout(resolved, widths);
 }
 
+/**
+ * Content signature for a plain-data column/spec list (no functions). Callers
+ * often build column arrays inline; comparing signatures lets the hook reuse
+ * the previous array when only identity changed, so layout resolution and the
+ * full-grid repaint do not re-run on every parent render (R3 #3).
+ */
+export function glideColumnListSignature(items: readonly unknown[]): string {
+  return JSON.stringify(items);
+}
+
+/** Resolve an InlineGlideTable/GlideViewMenu logical view key (402). */
+export function resolveGlideInlineViewKey(
+  viewKey: string | false | null | undefined,
+  presenceScope?: string | null,
+  dataAttr?: string | null,
+): string {
+  if (viewKey === false || viewKey === null) return '';
+  return viewKey ?? presenceScope ?? dataAttr ?? '';
+}
+
+/**
+ * Local selection-cache key for an InlineGlideTable. Prefer the resolved view
+ * key (which includes the per-dept crew-roster key), then presence scope, then
+ * the data attribute; `viewKey={false}` grids fall back to presence/data attr
+ * unless an explicit selection key is supplied (R3 #5).
+ */
+export function resolveGlideSelectionCacheKey(opts: {
+  selectionKey?: string | null;
+  viewKey?: string | false | null;
+  presenceScope?: string | null;
+  dataAttr?: string | null;
+}): string {
+  if (opts.selectionKey) return opts.selectionKey;
+  return (
+    resolveGlideInlineViewKey(opts.viewKey, opts.presenceScope, opts.dataAttr)
+    || opts.presenceScope
+    || opts.dataAttr
+    || ''
+  );
+}
+
 export interface UseGlideColumnViewOptions {
   /** False disables the View menu/store for this grid (modal template grids). */
   enabled?: boolean;
@@ -173,10 +215,21 @@ export function useGlideColumnView(options: UseGlideColumnViewOptions): GlideCol
   }
   const store = active.store;
 
-  const baseLayout = store.layout ?? defaultLayoutOverride ?? defaultGlideColumnLayout(specs);
+  // Inline callers can hand us a fresh array with identical content every
+  // render; reuse the previous array so resolution/paint stay stable (R3 #3).
+  const specsSignature = glideColumnListSignature(specs);
+  const stableSpecsRef = useRef({ signature: specsSignature, specs });
+  if (stableSpecsRef.current.signature !== specsSignature) {
+    stableSpecsRef.current = { signature: specsSignature, specs };
+  }
+  const stableSpecs = stableSpecsRef.current.specs;
+  const baseLayout = useMemo(
+    () => store.layout ?? defaultLayoutOverride ?? defaultGlideColumnLayout(stableSpecs),
+    [store.layout, defaultLayoutOverride, stableSpecs],
+  );
   const resolved = useMemo(
-    () => resolveGlideColumns(specs, baseLayout, { defaultLayout: defaultLayoutOverride }),
-    [specs, baseLayout, defaultLayoutOverride],
+    () => resolveGlideColumns(stableSpecs, baseLayout, { defaultLayout: defaultLayoutOverride }),
+    [stableSpecs, baseLayout, defaultLayoutOverride],
   );
 
   const commitStore = useCallback((mutate: (prev: GlideColumnStore) => GlideColumnStore) => {
@@ -240,11 +293,10 @@ export function useGlideColumnView(options: UseGlideColumnViewOptions): GlideCol
     const layoutSnapshot = snapshotGlideColumnLayout(resolved, widths);
     const existing = store.presets.find(p => p.name.trim().toLowerCase() === cleaned.toLowerCase());
     const targetId = existing?.id ?? newPresetId();
-    commitStore(prev => {
-      const { store: next, preset } = saveGlideColumnPreset(prev, cleaned, layoutSnapshot, targetId);
-      if (!preset) return prev;
-      return { ...next, activePresetId: preset.id };
-    });
+    // Saving does not force the preset active: activePresetId is derived below
+    // from the live layout + widths, so it only shows active when the snapshot
+    // really matches the committed layout (R3 #4).
+    commitStore(prev => saveGlideColumnPreset(prev, cleaned, layoutSnapshot, targetId).store);
   }, [commitStore, resolved, store.presets, widths]);
 
   const renamePreset = useCallback((id: string, name: string) => {
@@ -260,13 +312,15 @@ export function useGlideColumnView(options: UseGlideColumnViewOptions): GlideCol
       const preset = store.presets.find(p => p.id === id);
       if (!preset) return;
       const presetWidths = glidePresetWidths(preset);
-      if (presetWidths && setWidths) setWidths({ ...presetWidths });
+      if (setWidths) setWidths(presetWidths ? { ...presetWidths } : {});
+      else if (!presetWidths && resetWidths) resetWidths();
     }
-    commitStore(prev => applyGlideColumnPreset(prev, id, specs));
-  }, [commitStore, setWidths, specs, store.presets]);
+    commitStore(prev => applyGlideColumnPreset(prev, id, stableSpecs));
+  }, [commitStore, resetWidths, setWidths, stableSpecs, store.presets]);
 
-  const activePresetId = store.activePresetId
-    ?? (store.layout == null && resolved.layout.mode === 'all' ? ALL_COLUMNS_PRESET_ID : null);
+  // Derive the active preset from actual layout + width equality; a host width
+  // resize or any layout divergence immediately stops a preset reading active.
+  const activePresetId = activeGlideColumnPresetId(resolved, store.presets, stableSpecs, widths);
 
   return useMemo<GlideColumnViewModel>(() => ({
     specs: resolved.specs,
