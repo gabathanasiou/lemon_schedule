@@ -248,8 +248,7 @@ test.describe('Budget', () => {
       await expect.poll(descOf).toBe('');
       await page.evaluate(() => (window as any).__lemonSchedule.undo());
       await expect.poll(descOf).toBe('fresh label');
-      await page.mouse.click(linePoint.x, linePoint.y);
-      await waitForGlideCellSelected(page, glideCellId(1, 2));
+      // The cell is still selected after undo; a click would activate its editor.
       await page.keyboard.press('Backspace');
       await expect.poll(descOf).toBe('');
       await page.evaluate(() => (window as any).__lemonSchedule.undo());
@@ -3633,6 +3632,93 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
     await page.keyboard.press('Alt+Delete');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect.poll(async () => (await readLines()).lines.length).toBe(duplicated.lines.length);
+  });
+
+  test('single-cell Delete/Backspace/Clear resets Groups, Fringes, Unit, Rate, X and Description with undo (RM-442)', async ({ page }) => {
+    await openFeature(page);
+    const lineId = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const fringe = { id: 'fr-tax', name: 'Tax', calc: 'percent', percent: 10 };
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'fringes', value: [fringe] } });
+      const account = p.budget.accounts[0];
+      const line = b.makeBudgetLine({
+        accountId: account.id, description: 'Clear target', qty: 3, rateCents: 12500,
+        multiplier: 2, unit: 'unit-flat', fringes: [fringe.id], groups: ['grp-atl'],
+      });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return line.id as string;
+    });
+    const readLine = () => page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      const stored = v.lines.find((l: any) => l.id === id);
+      return {
+        description: stored?.description ?? null,
+        unit: stored?.unit ?? null,
+        rateCents: stored?.rateCents ?? null,
+        multiplier: stored?.multiplier ?? null,
+        fringes: stored?.fringes ?? null,
+        groups: stored?.groups ?? null,
+        pastCount: b.pastCount(),
+      };
+    }, lineId);
+    const select = async (col: number) => {
+      const point = await gridPoint(page, col, 2);
+      await page.mouse.click(point.x, point.y);
+      await waitForGlideCellSelected(page, glideCellId(col, 2));
+      return point;
+    };
+    const undo = async () => {
+      await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    };
+
+    // Unit: Delete resets to the canonical Day unit (one undo).
+    await select(3);
+    await page.keyboard.press('Delete');
+    await expect.poll(async () => (await readLine()).unit).toBe('unit-day');
+    await undo();
+    await expect.poll(async () => (await readLine()).unit).toBe('unit-flat');
+
+    // Fringes: Backspace clears the assignment to empty without touching the library.
+    await select(7);
+    await page.keyboard.press('Backspace');
+    await expect.poll(async () => (await readLine()).fringes).toEqual([]);
+    await undo();
+    await expect.poll(async () => (await readLine()).fringes).toEqual(['fr-tax']);
+
+    // Groups: context-menu Clear sets the same empty assignment.
+    const groupPoint = await select(8);
+    await page.mouse.click(groupPoint.x, groupPoint.y, { button: 'right' });
+    await page.getByLabel('Context menu').getByText('Clear', { exact: true }).click();
+    await expect.poll(async () => (await readLine()).groups).toEqual([]);
+    await undo();
+    await expect.poll(async () => (await readLine()).groups).toEqual(['grp-atl']);
+
+    // Rate: Delete resets to 0.
+    await select(4);
+    await page.keyboard.press('Delete');
+    await expect.poll(async () => (await readLine()).rateCents).toBe(0);
+    await undo();
+    await expect.poll(async () => (await readLine()).rateCents).toBe(12500);
+
+    // X/Mult: Backspace resets to 1.
+    await select(5);
+    await page.keyboard.press('Backspace');
+    await expect.poll(async () => (await readLine()).multiplier).toBe(1);
+    await undo();
+    await expect.poll(async () => (await readLine()).multiplier).toBe(2);
+
+    // Description: context-menu Clear empties the text only, keeping the line.
+    const descPoint = await select(1);
+    await page.mouse.click(descPoint.x, descPoint.y, { button: 'right' });
+    await page.getByLabel('Context menu').getByText('Clear', { exact: true }).click();
+    await expect.poll(async () => (await readLine()).description).toBe('');
+    const after = await readLine();
+    expect(after.pastCount).toBeGreaterThan(0);
+    await undo();
+    await expect.poll(async () => (await readLine()).description).toBe('Clear target');
   });
 
   test('add-below and Alt+Delete keep the keyboard target on the intended line (RM-436)', async ({ page }) => {
