@@ -545,7 +545,7 @@ export function FormulaField({
     return `min(${width}px, calc(100vw - 16px))`;
   }, [menuModel]);
   const suggestionsOpen = menuModel !== null && menuModel.items.length > 0;
-  const menuOpen = suggestionsOpen && !bookOpen;
+  const menuOpen = suggestionsOpen && !bookOpen && (!absoluteMathMode || /@[^\s]*$/.test(draft));
   const previewData = !readOnly && focused
     ? serializationError
       ? {
@@ -1178,7 +1178,9 @@ export function FormulaField({
         </button>
       )}
       {inline && !canToggleRelativeMode && !relativeOperator && (
-        <span aria-hidden="true" className="shrink-0 select-none text-[12px] leading-[16px] text-[color:var(--gdg-text-medium)]">=</span>
+        <span aria-hidden="true" className={`shrink-0 select-none text-[12px] leading-[16px] ${absoluteMathMode ? 'font-semibold text-emerald-600' : 'text-[color:var(--gdg-text-medium)]'}`}>
+          {absoluteMathMode ? '==' : '='}
+        </span>
       )}
       {relativeEquation && <RelativeEquationGhost kind="left">{relativeEquation.left}</RelativeEquationGhost>}
       <div className={inline
@@ -1238,7 +1240,7 @@ export function FormulaField({
         )}
       </div>
 
-      {!relativeOperator && <button
+      {!relativeOperator && !absoluteMathMode && <button
         type="button"
         disabled={readOnly}
         style={{
