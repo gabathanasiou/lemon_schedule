@@ -3,7 +3,7 @@ import { GridCellKind, TextCellEntry, type Item } from '@glideapps/glide-data-gr
 import { AutocompleteDropdown } from '../components/AutocompleteDropdown';
 import { EntityDropdown, type EntityItem } from '../components/EntityDropdown';
 import { FormulaField } from '../components/budget/FormulaField';
-import { parseRelativeDraft } from './relativeExpression';
+import { markRelativeDraft, relativeOperatorAt } from './relativeExpression';
 import { ScheduleLinkField, type ScheduleLinkEditorConfig } from '../components/budget/ScheduleLinkField';
 import type { BudgetLineSource } from '../types';
 import type { FormulaBookEntry } from './budget/formulaBook';
@@ -288,6 +288,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           ? (initialValue === '*' ? '×' : initialValue === '/' ? '÷' : String(initialValue))
           : undefined;
         const [relativeDraft, setRelativeDraft] = React.useState<string | undefined>(relativeSeed);
+        const [relativeMode, setRelativeMode] = React.useState(relativeSeed !== undefined);
         const [formulaSeed, setFormulaSeed] = React.useState<string | undefined>(() => {
           if (cfg?.kind !== 'formula') return undefined;
           // Edit-on-type: `=` opens a fresh formula draft; on a plain numeric
@@ -502,9 +503,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           // expression (not "="). Opening an existing formula cell (Enter /
           // double-click) seeds the stored expression for inspection/editing.
           const seedFormula = formulaSeed ?? '';
-          const relative = cfg.relativeBase !== undefined && relativeDraft !== undefined
-            ? parseRelativeDraft(relativeDraft)
-            : null;
+          const relativeOperator = relativeMode ? relativeOperatorAt(relativeDraft ?? seedFormula) : null;
           return (
             <FormulaField
               value={seedFormula}
@@ -519,16 +518,24 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                     onFinishedEditing(undefined, movement as any);
                     return;
                   }
-                  onFinishedEditing(formulaCommitCell(next), movement as any);
+                  onFinishedEditing(formulaCommitCell(relativeMode ? markRelativeDraft(next) : next), movement as any);
                 },
                 onCancel: () => onFinishedEditing(undefined, [0, 0] as any),
                 onEntryTrigger: () => setFormulaSeed(''),
               }}
-              preview={cfg.preview}
-              relativeOperator={relative?.operator ?? null}
+              preview={cfg.preview ? (relativeMode ? (draft: string) => cfg.preview!(markRelativeDraft(draft)) : cfg.preview) : undefined}
+              relativeOperator={relativeOperator}
+              canToggleRelativeMode={cfg.relativeBase !== undefined}
               onFormulaPreviewChange={cfg.onFormulaPreviewChange}
               onDraftChange={(draft) => {
                 setRelativeDraft(draft);
+                if (cfg.relativeBase !== undefined) {
+                  if (relativeMode) {
+                    if (!relativeOperatorAt(draft)) setRelativeMode(false);
+                  } else if (relativeOperatorAt(draft) && (draft.trim().length === 1 || (formulaSeed ?? '').trim() === '')) {
+                    setRelativeMode(true);
+                  }
+                }
                 // Keep Glide's overlay temp value in sync so a click-away
                 // commits once through onCellsEdited (unchanged -> cancel).
                 const baseline = formulaSeed ?? '';

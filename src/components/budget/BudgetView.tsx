@@ -817,7 +817,16 @@ export function BudgetView({
             const relative = parseRelativeDraft(c.formula)!;
             if (!readOnly && !versionLocked && isFormulaFieldKey(c.colKey)) {
               const computed = linesById.get(c.id);
-              const rhs = evaluateFormula(relative.rhs, model.globals, formulaContext(current) as any);
+              const rhs = evaluateFormula(relative.rhs, model.globals, {
+                globalErrors: model.globalErrors,
+                resolveLineRef: (id, prop) => {
+                  const dep = linesById.get(id);
+                  if (!dep) return { error: '#REF!' };
+                  const p = String(prop).toLowerCase();
+                  const value = p === 'qty' ? dep.qty : p === 'rate' ? dep.rateCents / 100 : p === 'mult' ? dep.multiplier : dep.localBaseCents / 100;
+                  return Number.isFinite(value) ? { value } : { error: '#REF!' };
+                },
+              });
               if (!rhs.error) {
                 const formulaOwned = c.colKey === 'qty' ? current.qtyFormula : c.colKey === 'rate' ? current.rateFormula : current.multiplierFormula;
                 if (!formulaOwned && computed) {

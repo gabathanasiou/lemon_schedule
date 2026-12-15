@@ -631,30 +631,37 @@ export function BudgetGrid({
         preview: (draft: string) => {
           const relative = parseRelativeDraft(draft);
           if (relative) {
-            const rhs = evaluateFormula(relative.rhs, model.globals, {});
-            if (rhs.error) return { result: '—', error: rhs.error };
             const base = field === 'qty' ? (computed?.qty ?? line.qty)
               : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
                 : (computed?.multiplier ?? line.multiplier);
+            const moneySettings = { ...settings, currencySymbol: computed?.currencySymbol || row.curSymbol || settings.currencySymbol };
+            const baseShown = field === 'rate'
+              ? formatMoney(Math.round(base * 100), { ...moneySettings, decimals: 2 })
+              : String(field === 'qty' ? Math.round(base) : base);
+            // No operand typed yet: stay calm, no red error while selecting an operator.
+            if (!relative.rhs) {
+              return { result: baseShown, detail: '', equation: { left: baseShown, right: '', result: baseShown } };
+            }
+            const rhs = evaluateFormula(relative.rhs, model.globals, {
+              globalErrors: model.globalErrors,
+              resolveLineRef: (id, prop) => {
+                const dep = computedByLineId.get(id);
+                if (!dep) return { error: '#REF!' };
+                const p = String(prop).toLowerCase();
+                const value = p === 'qty' ? dep.qty : p === 'rate' ? dep.rateCents / 100 : p === 'mult' ? dep.multiplier : dep.localBaseCents / 100;
+                return Number.isFinite(value) ? { value } : { error: '#REF!' };
+              },
+            });
+            if (rhs.error) return { result: '—', error: rhs.error };
             const next = applyRelativeOperator(base, relative.operator, rhs.value);
             if (next === null || next < 0) return { result: '—', error: 'Invalid result' };
-            const moneySettings = { ...settings, currencySymbol: computed?.currencySymbol || row.curSymbol || settings.currencySymbol };
             const shownValue = field === 'rate'
               ? formatMoney(Math.round(next * 100), { ...moneySettings, decimals: 2 })
               : String(field === 'qty' ? Math.round(next) : next);
-            const shownRhs = field === 'rate'
-              ? formatMoney(Math.round(rhs.value * 100), { ...moneySettings, decimals: 2 })
-              : String(rhs.value);
-            const action = relative.operator === '+' ? `Add ${shownRhs}`
-              : relative.operator === '-' ? `Subtract ${shownRhs}`
-                : relative.operator === '*' ? `×${shownRhs}` : `÷${shownRhs}`;
-            const baseShown = field === 'rate'
-              ? formatMoney(computed?.rateCents ?? line.rateCents, { ...moneySettings, decimals: 2 })
-              : String(base);
             return {
-              result: action,
-              detail: `Final value: ${shownValue}`,
-              equation: { left: baseShown, right: shownRhs, result: shownValue },
+              result: shownValue,
+              detail: '',
+              equation: { left: baseShown, right: '', result: shownValue },
             };
           }
           return previewFormulaDraft(field, draft, {

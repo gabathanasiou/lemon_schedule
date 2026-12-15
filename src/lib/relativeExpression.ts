@@ -1,16 +1,25 @@
-/** Relative numeric edits typed after `=` in a numeric cell: `+10`, `-3`,
- * `*2`, `/2`. A leading +/- followed by any formula-only token (@, letter or
- * underscore) is a normal formula (e.g. `-@Rate`), so the editor switches back. */
+/** Explicit math-adjustment drafts (marked internally) and operand parsing.
+ *  `+10`, `-3`, `*2`, `/@line.Rate` in Math mode; formula mode is separate. */
 export type RelativeOperator = '+' | '-' | '*' | '/';
 export interface RelativeDraft { operator: RelativeOperator; rhs: string; }
+const MARK = '\u0001';
+export function markRelativeDraft(draft: string): string { return MARK + draft; }
+export function isMarkedRelativeDraft(draft: string | undefined): boolean { return !!draft?.startsWith(MARK); }
+export function stripRelativeMark(draft: string): string { return draft.startsWith(MARK) ? draft.slice(1) : draft; }
+export function relativeOperatorAt(text: string | undefined): RelativeOperator | null {
+  const t = String(text ?? '').trimStart();
+  const lead = t[0];
+  const op = lead === '×' ? '*' : lead === '÷' ? '/' : lead;
+  return op === '+' || op === '-' || op === '*' || op === '/' ? op : null;
+}
+export function looksLikeRelativeStart(raw: string): boolean { return relativeOperatorAt(raw) !== null; }
+/** Parses ONLY marked math drafts; formula drafts never transform implicitly. */
 export function parseRelativeDraft(draft: string | undefined): RelativeDraft | null {
-  const text = String(draft ?? '').trimStart();
-  if (!text) return null;
-  const lead = text[0];
-  const operator = lead === '×' ? '*' : lead === '÷' ? '/' : lead;
-  if (operator !== '+' && operator !== '-' && operator !== '*' && operator !== '/') return null;
+  if (!draft || !draft.startsWith(MARK)) return null;
+  const text = draft.slice(1).trimStart();
+  const operator = relativeOperatorAt(text);
+  if (!operator) return null;
   const rhs = text.slice(1).replace(/×/g, '*').replace(/÷/g, '/').trim();
-  if ((operator === '+' || operator === '-') && /[@A-Za-z_]/.test(rhs)) return null;
   return { operator, rhs };
 }
 export function applyRelativeOperator(base: number, operator: RelativeOperator, rhs: number): number | null {

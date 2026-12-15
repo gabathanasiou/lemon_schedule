@@ -1,6 +1,6 @@
 import React from 'react';
 import { RelativeEquationGhost } from '../RelativeEquation';
-import { parseRelativeDraft } from '../../lib/relativeExpression';
+import { looksLikeRelativeStart } from '../../lib/relativeExpression';
 import { createPortal } from 'react-dom';
 import { BookOpen } from 'lucide-react';
 import {
@@ -153,6 +153,7 @@ export function FormulaField({
    *  colours without waiting for a commit. */
   onFormulaPreviewChange,
   relativeOperator,
+  canToggleRelativeMode,
 }: {
   value: string;
   onCommit: (value: string) => void;
@@ -167,6 +168,8 @@ export function FormulaField({
   onFormulaPreviewChange?: (canonicalExpression: string | null) => void;
   /** Leading operator switches the inline editor from formula to relative edit. */
   relativeOperator?: '+' | '-' | '*' | '/' | null;
+  /** Show a clickable mode badge that toggles Math ↔ Formula draft shape. */
+  canToggleRelativeMode?: boolean;
 }) {
   const doc = useCurrentDocument();
   const inputRef = React.useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -555,7 +558,7 @@ export function FormulaField({
   const relativeEquation = inline && !!relativeOperator && previewData && !previewData.error
     ? previewData.equation ?? null
     : null;
-  const popoverOpen = !menuOpen && !bookOpen && previewData !== null && !relativeOperator;
+  const popoverOpen = !menuOpen && !bookOpen && previewData !== null;
 
   // Drop the measured position when the panel closes so a reopen never treats a
   // stale rect as already ready.
@@ -607,7 +610,7 @@ export function FormulaField({
   const inlineCellH = inlineCell?.height ?? 24;
   const inlineMinW = Math.min(inlineMaxW, Math.max(INLINE_MIN_WIDTH, inlineCellW));
   const equationMeasureText = relativeEquation
-    ? `${relativeEquation.left} ${draft} = ${relativeEquation.result}`
+    ? `${relativeEquation.left} ${draft}`
     : draft;
   const inlineTextPx = inline ? measureInlineTextWidth(equationMeasureText) : 0;
   const inlineContentW = inlineTextPx + (relativeOperator ? 24 : INLINE_RESERVED) + 2;
@@ -994,7 +997,7 @@ export function FormulaField({
     if (pendingBase && !raw.includes(`${pendingBase.base}.`)) setPendingBase(null);
     // Relative edits show proper math glyphs in the input while normal
     // formulas keep `/` and `*`.
-    const shownRaw = parseRelativeDraft(raw) ? raw.replace(/\*/g, '×').replace(/\//g, '÷') : raw;
+    const shownRaw = relativeOperator && looksLikeRelativeStart(raw) ? raw.replace(/\*/g, '×').replace(/\//g, '÷') : raw;
     setDraft(shownRaw);
     const nextCaret = Math.min(e.target.selectionStart ?? raw.length, shownRaw.length);
     const nextEnd = Math.min(e.target.selectionEnd ?? nextCaret, raw.length);
@@ -1117,6 +1120,7 @@ export function FormulaField({
       display: 'flex',
       alignItems: inlineWrap ? 'flex-start' : 'center',
       gap: INLINE_GAP,
+      transition: 'box-shadow 180ms ease-out, background-color 180ms ease-out',
       background: 'var(--gdg-bg-cell, #fff)',
       borderRadius: 3,
       boxShadow: relativeOperator
@@ -1133,13 +1137,33 @@ export function FormulaField({
       data-formula-field
       data-formula-relative={relativeOperator ?? undefined}
     >
-      {inline && !relativeOperator && (
-        <span
-          aria-hidden="true"
-          className="shrink-0 select-none text-[12px] leading-[16px] text-[color:var(--gdg-text-medium)]"
+      {inline && canToggleRelativeMode && (
+        <button
+          type="button"
+          aria-label={relativeOperator ? 'Switch to formula mode' : 'Switch to math adjustment mode'}
+          title={relativeOperator ? 'Math adjustment — click for formula' : 'Formula — click for math adjustment'}
+          className={`shrink-0 select-none rounded px-0.5 text-[12px] leading-[16px] transition-all duration-150 ease-out active:scale-90 ${relativeOperator ? 'font-semibold text-amber-600' : 'text-[color:var(--gdg-text-medium)]'}`}
+          data-formula-mode-toggle
+          onPointerDown={e => { e.preventDefault(); e.stopPropagation(); }}
+          onMouseDown={e => { e.preventDefault(); e.stopPropagation(); }}
+          onClick={e => {
+            e.preventDefault(); e.stopPropagation();
+            if (readOnly) return;
+            const next = relativeOperator
+              ? draft.replace(/^[\s+\-*/×÷]+/, '')
+              : `+${draft}`;
+            setDraft(next);
+            savedCaretRef.current = next.length;
+            setCaret(next.length);
+            setDismissedAt(null);
+            requestAnimationFrame(() => inputRef.current?.setSelectionRange(next.length, next.length));
+          }}
         >
-          =
-        </span>
+          {relativeOperator ? '±' : '='}
+        </button>
+      )}
+      {inline && !canToggleRelativeMode && !relativeOperator && (
+        <span aria-hidden="true" className="shrink-0 select-none text-[12px] leading-[16px] text-[color:var(--gdg-text-medium)]">=</span>
       )}
       {relativeEquation && <RelativeEquationGhost kind="left">{relativeEquation.left}</RelativeEquationGhost>}
       <div className={inline
@@ -1198,11 +1222,7 @@ export function FormulaField({
           />
         )}
       </div>
-      {inline && relativeOperator && (relativeEquation || previewData?.error) && (
-        previewData?.error
-          ? <span aria-hidden="true" className="shrink-0 select-none font-sans text-[12px] font-normal leading-[16px] text-red-600" data-formula-equation-result>= {previewData.error}</span>
-          : <RelativeEquationGhost kind="result">= {relativeEquation?.result}</RelativeEquationGhost>
-      )}
+
       {!relativeOperator && <button
         type="button"
         disabled={readOnly}
@@ -1298,7 +1318,7 @@ export function FormulaField({
           onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
           onClick={(e) => e.stopPropagation()}
         >
-          {previewData && !relativeOperator && (
+          {previewData && (
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-2 py-1" data-budget-formula-preview>
               <span
                 className={`font-sans text-xs font-semibold break-words ${previewData.error ? 'text-red-600' : 'text-[color:var(--ui-text-strong)]'}`}
@@ -1307,7 +1327,7 @@ export function FormulaField({
               >
                 {previewData.result}
               </span>
-              {previewData.detail && (
+              {previewData.detail && !relativeOperator && (
                 <p className="break-words text-[11px] leading-snug text-[color:var(--ui-text-muted)]" data-budget-formula-detail>
                   {previewData.detail}
                 </p>
