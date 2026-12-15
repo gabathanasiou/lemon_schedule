@@ -36,17 +36,24 @@ does not do; verification counts at the end are confirmed runs only.
   (`#/production/days/report`), beside Manager / Call Sheet inside the Day
   Manager workspace; no new tab/designer/layout switch, Call Sheet separate
   (142 parked). Day Manager empty state offers History when no live days exist.
-- **Read-only plan preview** (`dayView`/`dayMeta`/`dayCrew`/`callTimes`): day
-  summary, planned crew calls by department, captured cast/called elements and
-  scenes. Locked users see preview with Start disabled (same UI gate for
-  offline read-only and viewer `!canEdit`; only offline read-only is
-  browser-tested — see Lock and permissions).
-- **Explicit Start gate** (kit Modal): day, date, source versions; Cancel
-  writes/queues nothing. Start recomputes the signature; a plan change while
-  open shows a stale notice and asks again. The reducer rechecks the
-  actor-captured snapshot against the live folded project, rejects stale or
-  duplicate starts, appends one Draft and anchors durable day identity in one
-  atomic action (one undo entry).
+- **Unstarted-day empty state:** mostly blank canvas with restrained centered
+  day/date and `No daily report yet`; no plan preview card, badges, counts,
+  grids, facts, planned rows or fake totals. Day navigation and History stay
+  available in the header; `Start daily report` is a primary action centered at
+  the bottom and visible without scrolling. Locked users see the same empty
+  canvas with Start disabled (same UI gate for offline read-only and viewer
+  `!canEdit`; only offline read-only is browser-tested — see Lock and
+  permissions). Only a started Draft decodes the captured baseline
+  (`dayView`/`dayMeta`/`dayCrew`/`callTimes`) into summary/crew/resources/
+  turnaround/cast sections.
+- **Explicit Start gate** (kit Modal): plain confirmation `Start a draft for
+  <day/date>?` explaining that Start saves current calls, people, resources and
+  scenes, later schedule changes won't update this report automatically, and
+  actuals start blank. Cancel writes/queues nothing. Start recomputes the
+  signature; a plan change while open shows a stale notice and asks again. The
+  reducer rechecks the actor-captured snapshot against the live folded project,
+  rejects stale or duplicate starts, appends one Draft and anchors durable day
+  identity in one atomic action (one undo entry).
 - **History lookup** (`ReportHistoryModal`): searches saved reports (including
   removed days) and earlier revisions; selecting opens the captured snapshot
   **read-only** with Back. In captured mode Reports menu, Print/Save-as-design,
@@ -274,7 +281,7 @@ actual (see Wave 2b). Baselines themselves are never polluted.
   plumbing; `reportFields.ts` `dailyReport*`; `ReportsMenu.tsx` shared
   template-first menu with optional History/Regenerate; `useSaveReportDesign.ts`.
 - `src/components/production/day/dailyReport/`: `DailyReportPage.tsx`
-  (preview/draft/history, plan-changed banner, regenerate guard),
+  (unstarted empty state/draft/history, plan-changed banner, regenerate guard),
   `DailyReportSummaryCard.tsx`, `DailyReportCrewSection.tsx`,
   `DailyReportResourcesSection.tsx`, `ReportTimesGrid.tsx`,
   `DailyReportCastResources.tsx`, `DailyReportStartModal.tsx`,
@@ -288,7 +295,7 @@ actual (see Wave 2b). Baselines themselves are never polluted.
 `locked = readOnly || !canEdit` from `useProject()` disables Start, makes grids
 read-only, makes regenerate inspectable but blocks apply, and marks Save as
 design read-only. Captured History snapshots are always read-only. **Offline
-read-only lock** is browser-verified (preview Start disabled; Draft edits/
+read-only lock** is browser-verified (unstarted Start disabled; Draft edits/
 paste open no editor and leave actuals/revision unchanged). **Online viewer
 (`!canEdit`) browser behavior is not explicitly tested** — it shares the
 `locked` UI gate; room-probe viewer refusals are server/worker-policy checks

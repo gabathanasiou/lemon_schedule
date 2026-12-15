@@ -162,7 +162,7 @@ test.describe('Day Manager (roadmap 98)', () => {
     expect(JSON.parse(beforeCancel).dailyReports).toBeNull();
     await page.locator('[data-daily-report-start]').click();
     const modal = page.getByRole('dialog').last();
-    await expect(modal.getByText('Keep today’s plan and start reporting?')).toBeVisible();
+    await expect(modal.getByText(/^Start a draft for .+\?$/)).toBeVisible();
     await modal.getByRole('button', { name: 'Cancel' }).click();
     await expect(modal).not.toBeVisible();
     await expect.poll(savedState).toBe(beforeCancel);

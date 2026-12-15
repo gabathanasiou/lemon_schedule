@@ -211,7 +211,7 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
     const signature = dailyReportPlanSignature(project, liveDay, activeVersion, activeCalendarVersion);
     if (signature !== startSigRef.current) {
       startSigRef.current = signature;
-      setStaleNotice('The plan changed since you opened this confirmation — review the updated preview and confirm again.');
+      setStaleNotice('The plan changed since you opened this confirmation — review the updated day and confirm again.');
       return;
     }
     const next = createDailyReport(project, liveDay, {
@@ -279,7 +279,6 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
   const gridProps = { baseline, scope, report, dispatch, readOnly: isCaptured || locked || !report };
 
   const plannedLunch = baseline.plannedLunchMin != null ? formatDuration(baseline.plannedLunchMin) : 'No lunch';
-  const versionBits = [activeVersion?.name, activeCalendarVersion?.name].filter(Boolean).join(' · ');
   const mode = isCaptured ? 'history' : report ? 'draft' : 'preview';
   const resourceCount = (baseline.resources || []).length;
   const removedResourceCount = (report?.actuals?.removedResources || []).length;
@@ -302,9 +301,11 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
           Back
         </Button>
       )}
-      <span className={!isCaptured && report ? DRAFT_PILL : STATUS_PILL} data-daily-report-status>
-        {isCaptured ? 'History' : report ? 'Draft' : 'Preview'}
-      </span>
+      {(isCaptured || report) && (
+        <span className={!isCaptured ? DRAFT_PILL : STATUS_PILL} data-daily-report-status>
+          {isCaptured ? 'History' : 'Draft'}
+        </span>
+      )}
       {report && !isCaptured && (
         <>
           <span className="hidden lg:inline text-[11px] text-[color:var(--ui-text-faint)]" data-daily-report-plan>
@@ -352,49 +353,35 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
       {dayPickerTarget && dayPickerNode ? createPortal(dayPickerNode, dayPickerTarget) : null}
 
       <div ref={scrollRef} className="flex-1 min-w-0 overflow-y-auto bg-[var(--ui-card-band)] p-4" data-daily-report-scroll>
-        <div key={scope} className="mx-auto w-full max-w-6xl space-y-3" data-daily-report data-daily-report-mode={mode} data-daily-report-readonly={isCaptured ? 'true' : undefined}>
+        <div key={scope} className={`mx-auto w-full max-w-6xl ${!report ? 'min-h-full flex flex-col' : 'space-y-3'}`} data-daily-report data-daily-report-mode={mode} data-daily-report-readonly={isCaptured ? 'true' : undefined}>
           {!report ? (
             liveDay && (
-              <section className="rounded-xl border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] shadow-sm overflow-hidden" data-daily-report-preview>
-                <div className="p-4 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={STATUS_PILL}>Preview</span>
-                      <h2 className="text-sm font-semibold text-[color:var(--ui-text-strong)]">
-                        Daily Report — {liveDay.label} · {formatDateShort(liveDay.date)}
-                      </h2>
-                    </div>
-                    <p className="text-xs leading-relaxed text-[color:var(--ui-text-muted)] max-w-2xl">
-                      This is today&rsquo;s plan, not a saved report yet. Starting the report freezes this snapshot before you record actuals.
-                    </p>
-                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[color:var(--ui-text-faint)]" data-daily-report-source>
-                      {versionBits && <span>{versionBits}</span>}
-                      <span>{liveDay.crew.length} crew</span>
-                      <span>{liveDay.cast.length} cast</span>
-                      <span>{baseline.elements.length} called elements</span>
-                      <span>{liveDay.scenes.length} scenes</span>
-                    </div>
-                  </div>
-                  <div className="shrink-0 flex flex-col items-start md:items-end gap-1">
-                    <Button
-                      variant="primary"
-                      theme="light"
-                      icon={<ClipboardList className="w-3.5 h-3.5" />}
-                      disabled={locked}
-                      onClick={openStart}
-                      data-daily-report-start
-                      title={locked ? 'View only — editing is locked' : 'Freeze this plan and start a Draft report'}
-                    >
-                      Start daily report
-                    </Button>
-                    {locked && (
-                      <span className="text-[10px] text-[color:var(--ui-text-faint)]" data-daily-report-locked>
-                        View only — starting and editing are locked.
-                      </span>
-                    )}
-                  </div>
+              <div className="flex-1 flex flex-col" data-daily-report-empty>
+                <div className="flex-1 flex flex-col items-center justify-center px-4 py-10 text-center">
+                  <h2 className="text-sm font-semibold text-[color:var(--ui-text-strong)]">
+                    {liveDay.label} · {formatDateShort(liveDay.date)}
+                  </h2>
+                  <p className="mt-1 text-xs text-[color:var(--ui-text-muted)]">No daily report yet</p>
                 </div>
-              </section>
+                <div className="shrink-0 flex flex-col items-center gap-1.5 pt-6 pb-2">
+                  <Button
+                    variant="primary"
+                    theme="light"
+                    icon={<ClipboardList className="w-3.5 h-3.5" />}
+                    disabled={locked}
+                    onClick={openStart}
+                    data-daily-report-start
+                    title={locked ? 'View only — editing is locked' : 'Start a draft for this day'}
+                  >
+                    Start daily report
+                  </Button>
+                  {locked && (
+                    <span className="text-[10px] text-[color:var(--ui-text-faint)]" data-daily-report-locked>
+                      View only — starting and editing are locked.
+                    </span>
+                  )}
+                </div>
+              </div>
             )
           ) : isCaptured ? (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-3 py-2 text-[11px] text-[color:var(--ui-text-muted)]" data-daily-report-banner data-daily-report-captured>
