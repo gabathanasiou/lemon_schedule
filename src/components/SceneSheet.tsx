@@ -202,7 +202,7 @@ export function SceneSheet({ initialIndex, onIndexChange, headerTarget, onOpenSc
 
   const commitField = useCallback((sceneId: string, field: string, value: string) => {
     if (field === 'cast' || allBreakdownCats.includes(field)) {
-      addNewElements(dispatch, queue, field, value, field === 'cast' ? castMembers : (breakdownElements[field] || []));
+      addNewElements(dispatch, queue, field, value, field === 'cast' ? castMembers : (breakdownElements[field] || []), project.customCategories);
       const scene = scenes.find(s => s.id === sceneId);
       if (scene) void linkGuard.tryCommitSceneEdit(scene, { [field]: value });
       return;
@@ -380,18 +380,18 @@ export function SceneSheet({ initialIndex, onIndexChange, headerTarget, onOpenSc
       for (const e of stored) addItem(e.id || e.name, e.name, isCast ? (e.id || e.name) : boardIdOf(e, cat));
       for (const s of scenes) {
         const raw = isCast ? s.cast : (s as any)[cat] || '';
-        for (const v of getFieldItems(cat, raw)) {
+        for (const v of getFieldItems(cat, raw, project.customCategories)) {
           const matched = nameMap.get(v.toLowerCase()); addItem(matched?.id || v, matched?.name || v, matched ? boardIdOf(matched, cat) : undefined);
         }
       }
       if (scene) {
         const ev = (edits[scene.id] as Record<string, any>)?.[cat];
-        if (ev) for (const v of getFieldItems(cat, ev)) { const matched = nameMap.get(v.toLowerCase()); addItem(matched?.id || v, matched?.name || v, matched ? boardIdOf(matched, cat) : undefined); }
+        if (ev) for (const v of getFieldItems(cat, ev, project.customCategories)) { const matched = nameMap.get(v.toLowerCase()); addItem(matched?.id || v, matched?.name || v, matched ? boardIdOf(matched, cat) : undefined); }
       }
       result[cat] = items;
     }
     return result;
-  }, [scenes, breakdownElements, castMembers, edits, scene]);
+  }, [scenes, breakdownElements, castMembers, edits, scene, project.customCategories]);
 
   const setItems = useMemo(() => {
     const sets = new Map<string, string>();

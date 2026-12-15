@@ -1192,6 +1192,8 @@ function computeElementStats(
     isCast ? ctx.castNames : undefined,
     isCast ? undefined : idToName,
     typeCodes,
+    undefined,
+    ctx.project.customCategories,
   );
   return { totals, typeDayDates: perElementTypeDayDates(ctx, category, elements, matchKey) };
 }

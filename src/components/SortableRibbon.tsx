@@ -169,7 +169,7 @@ const SortableRowContent: React.FC<{
       if (key === 'id') continue;
       if (typeof val === 'string' && val.trim() && (ENTITY_KEYS.has(key) || key.startsWith('_cat_'))) {
         entityKeys.push(key);
-        addNewElements(dispatch, queue, key, val, key === 'cast' ? (castMembers ?? []) : (breakdownElements?.[key] || []));
+        addNewElements(dispatch, queue, key, val, key === 'cast' ? (castMembers ?? []) : (breakdownElements?.[key] || []), customCategories);
       }
     }
     if (entityKeys.length > 0) {

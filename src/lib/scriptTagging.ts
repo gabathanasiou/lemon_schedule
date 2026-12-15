@@ -85,7 +85,7 @@ type ProjectElementLike = { id: string; name: string };
  *  for single-value categories such as Set). Case-insensitive dedupe. */
 function mergeIntoField(category: string, current: string, key: string, custom?: CustomCategoryDef[]): string {
   if (isMultiValue(category, custom)) {
-    const items = getFieldItems(category, current);
+    const items = getFieldItems(category, current, custom);
     if (!items.some(i => i.toUpperCase() === key.toUpperCase())) items.push(key);
     return items.join(', ');
   }
@@ -96,7 +96,7 @@ function mergeIntoField(category: string, current: string, key: string, custom?:
  *  clear only when it is exactly `key`). */
 function removeFromField(category: string, current: string, key: string, custom?: CustomCategoryDef[]): string {
   if (isMultiValue(category, custom)) {
-    return getFieldItems(category, current).filter(i => i.toUpperCase() !== key.toUpperCase()).join(', ');
+    return getFieldItems(category, current, custom).filter(i => i.toUpperCase() !== key.toUpperCase()).join(', ');
   }
   return current.trim().toUpperCase() === key.trim().toUpperCase() ? '' : current;
 }
@@ -420,7 +420,7 @@ export function attachedRanges(project: Project, scene: Scene): ScriptAnnotation
   for (const cat of tagCategories(project)) {
     if (cat.key === 'set') continue;
     const raw = String((scene as unknown as Record<string, string>)[cat.key] ?? '');
-    for (const value of getFieldItems(cat.key, raw)) {
+    for (const value of getFieldItems(cat.key, raw, project.customCategories)) {
       let elementKey = value;
       let name = value;
       if (cat.key === 'cast') {

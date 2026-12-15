@@ -51,7 +51,7 @@ export function ElementLinksSection({ category, elementKey: selectedKey, onSelec
   // Draft rows stay local so an EMPTY new row survives until it has a value
   // (the old derived-from-store version dropped it instantly — the add button
   // looked dead). The panel remounts this section per element (`key`).
-  const [rows, setRows] = useState<LinkDraftRow[]>(() => draftRowsFromLinks(links, category, selectedKey));
+  const [rows, setRows] = useState<LinkDraftRow[]>(() => draftRowsFromLinks(links, category, selectedKey, project.customCategories));
 
   const allCategoryKeys = useMemo(() => {
     const keys: { key: string; isCustom: boolean }[] = [];
@@ -98,7 +98,7 @@ export function ElementLinksSection({ category, elementKey: selectedKey, onSelec
       (category === 'cast' ? l.anchorValue === selectedKey : l.anchorValue.toLowerCase() === selectedKey.toLowerCase())));
     dispatch({
       type: 'UPDATE_PROJECT',
-      payload: { links: dedupeLinks([...kept, ...flattenLinkRows(category, selectedKey, next)]) },
+      payload: { links: dedupeLinks([...kept, ...flattenLinkRows(category, selectedKey, next, project.customCategories)]) },
     });
     setApplied(null);
   };

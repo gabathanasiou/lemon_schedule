@@ -155,11 +155,11 @@ function parsedFromScene(project: Project, scene: Scene, castNameById: Map<strin
   const taggedElements: Record<string, string[]> = {};
   for (const category of ELEMENT_CATEGORIES) {
     if (category.key === 'cast' || category.key === 'set') continue;
-    const items = getFieldItems(category.key, ((scene as unknown as Record<string, string>)[category.key] as string) || '');
+    const items = getFieldItems(category.key, ((scene as unknown as Record<string, string>)[category.key] as string) || '', project.customCategories);
     if (items.length) taggedElements[category.key] = items;
   }
   for (const custom of project.customCategories || []) {
-    const items = getFieldItems(custom.key, ((scene as unknown as Record<string, string>)[custom.key] as string) || '');
+    const items = getFieldItems(custom.key, ((scene as unknown as Record<string, string>)[custom.key] as string) || '', project.customCategories);
     if (items.length) taggedElements[custom.key] = items;
   }
   if (scene.location) taggedElements.location = [scene.location];
