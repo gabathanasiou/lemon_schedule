@@ -165,8 +165,10 @@ export function buildBudgetRows(
   return out;
 }
 
+/** Roadmap 407 — zero variance is stated explicitly as "On budget" (not an
+ *  ambiguous dash), and non-zero variance uses the canonical money formatter. */
 export function varianceLabel(cents: number, settings: BudgetSettings): string {
-  if (cents === 0) return '—';
+  if (cents === 0) return 'On budget';
   return cents > 0
     ? `↓ ${formatMoney(cents, settings)} under`
     : `↑ ${formatMoney(-cents, settings)} over`;
