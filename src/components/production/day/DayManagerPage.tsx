@@ -30,6 +30,7 @@ import { EventAdderModal } from '../../calendar/EventAdderModal';
 import { EventModal } from '../../calendar/EventModal';
 import CopyDayModal from './CopyDayModal';
 import CallSheetEditPage from './CallSheetEditPage';
+import DailyReportPage from './dailyReport/DailyReportPage';
 import AddCrewMemberModal from '../../crew/AddCrewMemberModal';
 import { ExpenseModal } from '../../budget/ExpenseModal';
 import { makeExpense } from '../../../lib/budget/model';
@@ -70,16 +71,18 @@ export interface DayManagerPageProps {
   dayPickerTarget?: HTMLElement | null;
   initialDayIndex?: number | null;
   onTargetSeen?: () => void;
-  /** Production → Days sub-sub mode (roadmap 176). Uncontrolled when omitted
-   *  (pop-out day windows); the main window passes App's history-backed state. */
-  dayMode?: 'manager' | 'callsheet';
-  onDayModeChange?: (mode: 'manager' | 'callsheet') => void;
+  /** Production → Days sub-sub mode (roadmap 176 + RM-361). Uncontrolled when
+   *  omitted (pop-out day windows); the main window passes App's
+   *  history-backed state. */
+  dayMode?: 'manager' | 'callsheet' | 'report';
+  onDayModeChange?: (mode: 'manager' | 'callsheet' | 'report') => void;
   /** Category tab (roadmap 315). Uncontrolled when omitted (pop-out windows
    *  remember their own tab); the main window passes the history-backed place. */
   dayTab?: DayManagerTab;
   onDayTabChange?: (tab: DayManagerTab) => void;
   onOpenScene?: (sceneId: string) => void;
   onPrintCallSheet?: (day: DayView, design: ReportDesign, zoneBlocks?: ReportBlock[]) => void;
+  onPrintDailyReport?: (day: DayView, design: ReportDesign) => void;
   onPopOutDay?: (day: DayView) => void;
   /** The call-sheet editor is a full-surface dark mode — report it so the
    *  host can darken the surrounding sub-tab chrome while it is open. */
@@ -102,6 +105,7 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
   onDayTabChange,
   onOpenScene,
   onPrintCallSheet,
+  onPrintDailyReport,
   onPopOutDay,
   onChromeModeChange,
   onOpenBudget,
@@ -132,12 +136,14 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
   const [copyOpen, setCopyOpen] = useState(false);
   // Controlled by App's history-backed place when provided (main window);
   // local state keeps pop-out day windows self-contained.
-  const [localEditCallSheet, setLocalEditCallSheet] = useState(false);
-  const editCallSheet = dayMode !== undefined ? dayMode === 'callsheet' : localEditCallSheet;
-  const setEditCallSheet = useCallback((value: boolean) => {
-    if (onDayModeChange) onDayModeChange(value ? 'callsheet' : 'manager');
-    else setLocalEditCallSheet(value);
+  const [localMode, setLocalMode] = useState<'manager' | 'callsheet' | 'report'>('manager');
+  const mode: 'manager' | 'callsheet' | 'report' = dayMode ?? localMode;
+  const editCallSheet = mode === 'callsheet';
+  const setMode = useCallback((next: 'manager' | 'callsheet' | 'report') => {
+    if (onDayModeChange) onDayModeChange(next);
+    else setLocalMode(next);
   }, [onDayModeChange]);
+  const setEditCallSheet = useCallback((value: boolean) => setMode(value ? 'callsheet' : 'manager'), [setMode]);
   const setTab = useCallback((next: DayManagerTab) => {
     setPrefs(p => ({ ...p, tab: next }));
     onDayTabChange?.(next);
@@ -185,13 +191,15 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
   // the call-sheet editor publishes its own view while it is open). The App
   // applier carries `daySection` in the place, so a follower's day follows.
   const follow = useFollowView({
-    place: { tab: 'production', sub: 'days', mode: 'manager' },
+    place: mode === 'report'
+      ? { tab: 'production', sub: 'days', mode: 'report' }
+      : { tab: 'production', sub: 'days', mode: 'manager' },
     fields: [
       { key: 'daySection', value: selected?.sectionIndex },
       // Publish the tab with the surface's own view too — App's place publish
       // carries it, but a day change re-publishes from here and must not strip
       // it (the presence gate/follow keys on `dayTab`).
-      { key: 'dayTab', value: tab },
+      ...(mode === 'report' ? [] : [{ key: 'dayTab', value: tab }]),
     ],
     enabled: !editCallSheet,
   });
@@ -271,9 +279,10 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
       setExpenseId(expense.id);
     },
     openBudget: onOpenBudget,
+    openDailyReport: () => setMode('report'),
     callSheetDesignId: callSheetDesign?.id || '',
     selectCallSheetDesign: id => setPrefs(p => ({ ...p, callSheetDesignId: id })),
-  }), [onOpenScene, onOpenBudget, callSheetDesign?.id, setPrefs, selected?.date, selected?.chronoDay, dispatch]);
+  }), [onOpenScene, onOpenBudget, setMode, callSheetDesign?.id, setPrefs, selected?.date, selected?.chronoDay, dispatch]);
 
   const toggleSection = (id: string) => setPrefs(p => ({
     ...p,
@@ -328,6 +337,29 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
   }
 
   const relevantRules = rulesRelevantToDay(project.rules || [], selected.date);
+  const dayPickerNode = (
+    <DayPicker theme="light" options={navOptions} selectedIndex={selected.sectionIndex} onSelect={selectDay} presenceKey="toolbar:days:day-picker" />
+  );
+
+  if (mode === 'report') {
+    return (
+      <ThemeScope mode="light" surface="neutral" className="flex-1 flex overflow-hidden bg-[var(--ui-card-band)]">
+        <div className="flex-1 flex overflow-hidden" data-day-manager data-day-manager-day={selected.sectionIndex} data-day-mode="report">
+          <DailyReportPage
+            day={selected}
+            project={project}
+            dispatch={dispatch}
+            locked={locked}
+            headerTarget={headerTarget}
+            dayPickerTarget={dayPickerTarget}
+            dayPickerNode={dayPickerNode}
+            onPrintDesign={design => onPrintDailyReport?.(selected, design)}
+            onBackToManager={!headerTarget ? () => setMode('manager') : undefined}
+          />
+        </div>
+      </ThemeScope>
+    );
+  }
 
   // Item 146 — the shared Add Crew Member modal, hosted here for BOTH the Day
   // Manager Crew section and the Call Sheet → Edit crew table.
@@ -430,10 +462,6 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
   // local header (the header-portal pattern — fallback inline). The day
   // selector portals into its own slot, immediately left of the view switcher,
   // in both Days views.
-  const dayPickerNode = (
-    <DayPicker theme="light" options={navOptions} selectedIndex={selected.sectionIndex} onSelect={selectDay} presenceKey="toolbar:days:day-picker" />
-  );
-
   const managerControls = (
     <>
       {/* The main window's toolbar owns the Day Manager/Call Sheet switcher

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openDayManager, openCallSheetEdit, seedDayDates } from './helpers';
+import { openDayManager, openCallSheetEdit, seedDayDates, openSeededProject, gotoDayManager, openGlideCellEditor, glideCellId } from './helpers';
 
 test.describe('Day Manager (roadmap 98)', () => {
   test('renders the sections and persists day notes on the governing daybreak', async ({ page }) => {
@@ -31,6 +31,80 @@ test.describe('Day Manager (roadmap 98)', () => {
     await openCallSheetEdit(page);
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.locator('[data-call-sheet-edit] .report-page').first()).toBeVisible({ timeout: 10000 });
+  });
+
+  test('daily report: explicit start freezes a baseline; cancel and no-op writes stay clean', async ({ page }) => {
+    await openSeededProject(page);
+    await gotoDayManager(page);
+    await page.getByRole('button', { name: 'Daily Report view' }).click();
+    await expect(page.locator('[data-daily-report-mode="preview"]')).toBeVisible({ timeout: 8000 });
+
+    // Cancel writes nothing.
+    await page.locator('[data-daily-report-start]').click();
+    const modal = page.getByRole('dialog').last();
+    await expect(modal.getByText('Keep today’s plan and start reporting?')).toBeVisible();
+    await modal.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__lemonSchedule.getProject().dailyReports || null)).toBeNull();
+
+    // Confirm creates exactly one Draft and captures the current plan.
+    await page.locator('[data-daily-report-start]').click();
+    await page.getByRole('dialog').last().getByRole('button', { name: 'Start report' }).click();
+    await expect(page.locator('[data-daily-report-mode="draft"]')).toBeVisible({ timeout: 8000 });
+    const started = await page.evaluate(() => {
+      const p = (window as any).__lemonSchedule.getProject();
+      return { count: (p.dailyReports || []).length, status: p.dailyReports?.[0]?.status, call: p.dailyReports?.[0]?.baseline?.generalCall };
+    });
+    expect(started.count).toBe(1);
+    expect(started.status).toBe('draft');
+    const baselineCall = started.call;
+
+    // A later live plan edit never rewrites the captured baseline.
+    await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const report = p.dailyReports[0];
+      b.dispatch({
+        type: 'UPDATE_ROW',
+        payload: {
+          versionId: report.source.scheduleVersionId,
+          rowId: report.source.governingRowId,
+          updates: { daybreakCallTime: '23:45' },
+        },
+      });
+    });
+    await expect.poll(() => page.evaluate(() => (window as any).__lemonSchedule.getProject().dailyReports[0].baseline.generalCall)).toBe(baselineCall);
+
+    // One sparse actual edit inherits to crew; undo clears it without touching the report.
+    const summary = page.locator('[data-daily-report-day-summary] .dvn-scroller');
+    const box = (await summary.boundingBox())!;
+    const wrap = await openGlideCellEditor(page, { x: box.x + box.width * 0.45, y: box.y + 72 }, glideCellId(2, 1));
+    await wrap.fill('20:00');
+    await wrap.press('Enter');
+    await expect.poll(() => page.evaluate(() => (window as any).__lemonSchedule.getProject().dailyReports[0].actuals.day?.wrap)).toBe('20:00');
+    const crew = page.locator('[data-daily-report-dept] .dvn-scroller').first();
+    await crew.scrollIntoViewIfNeeded();
+    const person = (await crew.boundingBox())!;
+    const finish = await openGlideCellEditor(page, { x: person.x + person.width * 0.58, y: person.y + 72 }, glideCellId(3, 1));
+    await expect(finish).toHaveValue('20:00');
+    await finish.press('Enter');
+    await expect(finish).not.toBeAttached();
+    // The crew grid retains its cursor. A summary paste must not write there
+    // as well or leave a second undo entry.
+    await summary.scrollIntoViewIfNeeded();
+    const target = (await summary.boundingBox())!;
+    await page.mouse.click(target.x + target.width * 0.25, target.y + 72);
+    await expect(page.locator('[data-daily-report-day-summary] #glide-cell-1-1')).toHaveAttribute('aria-selected', 'true');
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', '07:30\t22:15\tMissed');
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    const actuals = () => page.evaluate(() => (window as any).__lemonSchedule.getProject().dailyReports[0].actuals);
+    await expect.poll(actuals).toEqual({ day: { call: '07:30', wrap: '22:15', lunch: { kind: 'missed' } } });
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(actuals).toEqual({ day: { wrap: '20:00' } });
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(actuals).toEqual({});
   });
 
   test('master location flows into the call-sheet editor preview (report seam)', async ({ page }) => {

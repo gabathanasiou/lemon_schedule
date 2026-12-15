@@ -15,8 +15,8 @@ import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState'
 import { useProject } from '../../store';
 import { useCurrentDocument } from '../../lib/popoutTarget';
 import { useDialog } from '../Dialog';
-import { budgetReportDesigns, costReportDesign, reportDesignReplaceContent } from '../../lib/budget/reportTemplates';
-import { findReportDesignByName, normalizeReportDesignName, uniqueReportDesignName } from '../../lib/budget/reportDesignNames';
+import { budgetReportDesigns, costReportDesign } from '../../lib/budget/reportTemplates';
+import { useSaveReportDesign } from '../reports/useSaveReportDesign';
 import { buildScheduleDiffApply, computeScheduleBudgetDiff } from '../../lib/budget/diff';
 import {
   addFilterTag, computeBudgetReviewStatus, hasFilterTag, RATE_REVIEW_FILTER_TAG, toggleFilterTag,
@@ -56,9 +56,8 @@ export function BudgetView({
 }) {
   const { dispatch } = useProject();
   const dialog = useDialog();
+  const { saveReportDesign } = useSaveReportDesign();
   const currentDocument = useCurrentDocument();
-  const projectRef = React.useRef(project);
-  projectRef.current = project;
   const { ref: workspaceRef, width: workspaceWidth = 0 } = useGlideFill<HTMLDivElement>();
   const [focusCategoryId, setFocusCategoryId] = React.useState<string | null>(null);
   const [editingLineId, setEditingLineId] = React.useState<string | null>(null);
@@ -654,64 +653,6 @@ export function BudgetView({
     if (updates.length === 0) return;
     dispatch({ type: 'BULK_UPDATE_BUDGET_LINES', payload: { updates } });
   }, [dispatch]);
-
-  /** Roadmap 406 — Save as design is explicit: the prompt defaults to a
-   *  deterministic unique name (never a silent duplicate), and typing an
-   *  existing design name asks before replacing that target. */
-  const saveReportDesign = React.useCallback(async (design: ReportDesign) => {
-    const existingDesigns = projectRef.current.reportDesigns || [];
-    const defaultName = uniqueReportDesignName(design.name || 'Report', existingDesigns.map(d => d.name));
-    const raw = await dialog.prompt({
-      title: 'Save report design',
-      message: 'Saves this template as a new report design. Existing designs are kept; another save gets a unique name.',
-      defaultValue: defaultName,
-      placeholder: 'Design name',
-    });
-    if (raw == null) return;
-    const name = normalizeReportDesignName(raw);
-    if (!name) return;
-    const latestDesigns = projectRef.current.reportDesigns || [];
-    const existing = findReportDesignByName(latestDesigns, name);
-    if (existing) {
-      const replace = await dialog.confirm({
-        title: `Replace “${existing.name}”?`,
-        message: 'A report design with this name already exists. Replacing it overwrites its content with this template. Undo is available.',
-        danger: true,
-      });
-      if (!replace) return;
-      dispatch({ type: 'BATCH_START' });
-      try {
-        dispatch({
-          type: 'UPDATE_REPORT_DESIGN',
-          payload: {
-            id: existing.id,
-            ...reportDesignReplaceContent(design),
-          },
-        });
-        if (design.pageSetup) {
-          dispatch({ type: 'UPDATE_REPORT_PAGE_SETUP', payload: { id: existing.id, pageSetup: design.pageSetup } });
-        } else {
-          dispatch({ type: 'UPDATE_REPORT_PAGE', payload: { id: existing.id, page: design.page } });
-        }
-      } finally {
-        dispatch({ type: 'BATCH_COMMIT' });
-      }
-      return;
-    }
-    dispatch({
-      type: 'ADD_REPORT_DESIGN',
-      payload: {
-        name,
-        blocks: design.blocks,
-        page: design.page,
-        pageSetup: design.pageSetup,
-        header: design.header,
-        footer: design.footer,
-        headerSkipFirst: design.headerSkipFirst,
-        footerSkipFirst: design.footerSkipFirst,
-      },
-    });
-  }, [dialog, dispatch]);
 
   const exportCsv = () => downloadFile(exportBudgetCsv(project), budgetFilename(project, 'csv'), 'text/csv');
   const exportJson = () => downloadFile(exportBudgetJson(project), budgetFilename(project, 'json'), 'application/json');

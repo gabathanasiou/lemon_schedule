@@ -532,6 +532,14 @@
     {
       "type": "DELETE_PURCHASE_ORDER",
       "payload": "string"
+    },
+    {
+      "type": "START_DAILY_REPORT",
+      "payload": "{ report: DailyReport }"
+    },
+    {
+      "type": "SET_DAILY_REPORT_ACTUAL",
+      "payload": "{\n    reportId: string;\n    scope: DailyReportActualScope;\n    targetId?: string;\n    field: DailyReportActualField;\n    value: string | DailyReportMealActual | null;\n  }"
     }
   ],
   "entities": {
@@ -2227,8 +2235,8 @@
     }
   },
   "consistency": {
-    "unionCount": 133,
-    "mirrorCount": 133,
+    "unionCount": 135,
+    "mirrorCount": 135,
     "missingInMirror": [],
     "extraInMirror": []
   }

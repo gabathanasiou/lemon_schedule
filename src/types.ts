@@ -1246,6 +1246,120 @@ export interface DayOvertime {
   postedExpenseIds?: string[];
 }
 
+// ---- Daily Production Report (RM-361, Wave 0 prototype) --------------------
+// Project-level durable records keyed by generated report IDs. Draft actuals
+// are sparse; the baseline is captured once when the coordinator confirms
+// Start daily report. Legacy `DayMeta.overtime` stays untouched alongside this
+// model until the migration/import wave is approved.
+
+export type DailyReportStatus = 'draft';
+export type DailyReportMealKind = 'asPlanned' | 'minutes' | 'missed';
+
+/** Reported lunch/meal outcome. Blank/undefined = not reported (never zero). */
+export interface DailyReportMealActual {
+  kind: DailyReportMealKind;
+  /** Total break minutes when `kind === 'minutes'`. */
+  minutes?: number;
+  note?: string;
+}
+
+/** Sparse actuals at one scope (day / department / assignment). Fields inherit
+ *  per-field: assignment → department → day for wrap and shared meals. */
+export interface DailyReportActualFields {
+  /** Actual clock time `HH:MM` (absolute only). */
+  call?: string;
+  wrap?: string;
+  lunch?: DailyReportMealActual;
+  note?: string;
+}
+
+export interface DailyReportActuals {
+  day?: DailyReportActualFields;
+  departments?: Record<string, DailyReportActualFields>;
+  /** Keyed by baseline assignment `slotId` — one person can hold two roles. */
+  assignments?: Record<string, DailyReportActualFields>;
+}
+
+export interface DailyReportBaselineCrew {
+  slotId: string;
+  personId: string;
+  name: string;
+  roleKey: string;
+  roleLabel: string;
+  dept: string;
+  plannedCall: string;
+  noCall?: boolean;
+  note?: string;
+}
+
+export interface DailyReportBaselineElement {
+  category: string;
+  key: string;
+  name: string;
+  boardId?: string;
+  plannedCall: string;
+  added?: boolean;
+}
+
+export interface DailyReportBaselineBreak {
+  id: string;
+  label: string;
+  durationMin: number;
+  time: string;
+  isLunch: boolean;
+}
+
+export interface DailyReportBaselineScene {
+  rowId: string;
+  sceneId: string;
+  sceneNumber: string;
+  callTime: string;
+  durationMin: number;
+  pages?: number;
+}
+
+/** Immutable plan snapshot captured by Start daily report. */
+export interface DailyReportBaseline {
+  dayLabel: string;
+  date: string;
+  chronoDay: number;
+  generalCall: string;
+  plannedWrap: string;
+  firstCall: string;
+  plannedLunchMin?: number;
+  plannedLunchLabel?: string;
+  plannedLunchTime?: string;
+  breaks: DailyReportBaselineBreak[];
+  crew: DailyReportBaselineCrew[];
+  cast: DailyReportBaselineElement[];
+  elements: DailyReportBaselineElement[];
+  scenes: DailyReportBaselineScene[];
+  locations: { master?: string; keys: string[] };
+  notes?: string;
+}
+
+/** Provenance of the captured plan (source IDs are references, not identity). */
+export interface DailyReportSource {
+  scheduleVersionId: string;
+  scheduleVersionName?: string;
+  calendarVersionId: string;
+  calendarVersionName?: string;
+  governingRowId?: string;
+  sectionIndex: number;
+  date: string;
+  dayLabel: string;
+}
+
+export interface DailyReport {
+  id: string;
+  status: DailyReportStatus;
+  revision: number;
+  createdAt: string;
+  source: DailyReportSource;
+  baseline: DailyReportBaseline;
+  actuals: DailyReportActuals;
+}
+
 // ---- Cost tracking (roadmap 334 phase 2) ------------------------------------
 // Expenses and purchase orders are PROJECT state (`Project.expenses` /
 // `Project.purchaseOrders`), never a per-day ledger: the Day Manager filters by
@@ -1383,6 +1497,8 @@ export interface Project {
   /** LEGACY crew links (roadmap 11) — migrated into `links` on load. */
   crewLinks?: CrewLink[];
   reportDesigns?: ReportDesign[];
+  /** RM-361 Daily Production Report records (project-level, undoable, synced). */
+  dailyReports?: DailyReport[];
   activeReportId?: string;
   reportTrash?: ReportTrashItem[];
   reportTextStyles?: ReportTextStyle[];

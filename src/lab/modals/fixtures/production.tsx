@@ -6,6 +6,9 @@ import ProductionDetailsModal from '../../../components/production/day/Productio
 import CopyDayModal from '../../../components/production/day/CopyDayModal';
 import CallTimesSettingsModal from '../../../components/production/day/CallTimesSettingsModal';
 import AddCrewMemberModal from '../../../components/crew/AddCrewMemberModal';
+import DailyReportStartModal from '../../../components/production/day/dailyReport/DailyReportStartModal';
+import { createDailyReport } from '../../../lib/dailyReport';
+import { generateUUID } from '../../../lib/utils';
 
 /**
  * Production group (the Day Manager header modals + the shared Add Crew
@@ -70,9 +73,42 @@ const CrewAddFixture: React.FC<{ ctx: FixtureContext }> = ({ ctx }) => {
   );
 };
 
+const DailyReportStartFixture: React.FC<{ ctx: FixtureContext }> = ({ ctx }) => {
+  const { days } = useDayViews();
+  const project = ctx.project!;
+  const target = days.find(d => d.date === ctx.picks.dayDate) ?? days[0];
+  useEffect(() => {
+    if (!target) return;
+    ctx.select({ kind: 'day', id: target.date, label: `DAY ${target.chronoDay}` });
+    return () => ctx.select(undefined);
+  }, [ctx.select, target?.date, target?.chronoDay]);
+  if (!target) return <NoProductionDays />;
+  const activeVersion = project.versions.find(v => v.id === project.activeVersionId);
+  const activeCalendarVersion = project.calendarVersions.find(v => v.id === project.activeCalendarVersionId);
+  return (
+    <DailyReportStartModal
+      day={target}
+      scheduleVersionName={activeVersion?.name}
+      calendarVersionName={activeCalendarVersion?.name}
+      onClose={ctx.close}
+      onConfirm={() => {
+        const report = createDailyReport(project, target, {
+          id: generateUUID(),
+          createdAt: new Date().toISOString(),
+          activeVersion,
+          activeCalendarVersion,
+        });
+        ctx.dispatch({ type: 'START_DAILY_REPORT', payload: { report } });
+        ctx.close();
+      }}
+    />
+  );
+};
+
 export const render: Record<Id, SurfaceRender> = {
   'production-details': ctx => <ProductionDetailsModal onClose={ctx.close} />,
   'copy-day': ctx => <CopyDayFixture ctx={ctx} />,
   'call-times': ctx => <CallTimesSettingsModal onClose={ctx.close} />,
   'crew-add': ctx => <CrewAddFixture ctx={ctx} />,
+  'daily-report-start': ctx => <DailyReportStartFixture ctx={ctx} />,
 };

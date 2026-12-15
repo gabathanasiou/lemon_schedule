@@ -21,6 +21,7 @@ import { getDayTypes, codeForType } from './dayTypes';
 import { getStatusesWithLists, isElementMarked } from './nonShootHelpers';
 import { getBrowserTimeZone } from './timezones';
 import type { ReportLocation } from './reportWeather';
+import { findDailyReportForReportDay, resolveDailyReportCrew } from './dailyReport';
 
 // ---- the location seam (shared by the report location attributes, the map
 // block and sun/weather) --------------------------------------------------------
@@ -171,6 +172,8 @@ export interface ReportDayInfo {
   sceneCount: number;
   firstScene: string;
   lastScene: string;
+  /** Governing daybreak row id (RM-361 Daily Report lookup). */
+  governingRowId?: string;
   /** Master location from `daybreakMeta` (item 98) — the day's report location. */
   locationId?: string;
   /** Key locations from `daybreakMeta` (item 98), ordered. */
@@ -291,6 +294,13 @@ export interface ReportCrewItem {
   reportTo?: string;
   /** Department (crewOfDay only, item 146) — for department-grouped tables. */
   department?: string;
+  /** Stable day slot id (RM-361 assignment identity). */
+  slotId?: string;
+  /** RM-361 Daily Report resolved actuals (crewOfDay only; blank without report). */
+  dailyReportCall?: string;
+  dailyReportWrap?: string;
+  dailyReportBreak?: string;
+  dailyReportSpan?: string;
   /** Elements this person is explicitly linked to (roadmap 11) — comma list of
    *  display names ("1. FISHERMAN"). */
   linkedElements?: string;
@@ -878,6 +888,7 @@ export function buildReportCtx(
       sceneCount: sceneNums.length,
       firstScene: sceneNums[0] || '',
       lastScene: sceneNums[sceneNums.length - 1] || '',
+      governingRowId: gov?.id,
       locationId: gov?.daybreakMeta?.locationId,
       locationIds: gov?.daybreakMeta?.locationIds,
       sceneLocations,
@@ -1384,6 +1395,7 @@ export function resolveCollection(
       const out: ReportCrewItem[] = [];
       const overtimeDay = ctx.overtimeByDay?.get(day.section.index);
       const otByPerson = new Map((overtimeDay?.crew || []).map(r => [r.id, r]));
+      const dailyReport = findDailyReportForReportDay(ctx.project, day);
       for (const group of groups) {
         if (group.excluded) continue;
         for (const slot of group.slots) {
@@ -1392,6 +1404,11 @@ export function resolveCollection(
           if (!entry) continue;
           const base = byPerson.get(slot.personId);
           const ot = otByPerson.get(slot.personId);
+          const baselineCrew = dailyReport
+            ? (dailyReport.baseline.crew.find(c => c.slotId === slot.id)
+              || dailyReport.baseline.crew.find(c => c.personId === slot.personId && c.dept === group.dept))
+            : undefined;
+          const actual = dailyReport && baselineCrew ? resolveDailyReportCrew(dailyReport, baselineCrew) : null;
           out.push({
             rateCents: ot?.rateCents,
             rateUnit: ot?.rateUnit,
@@ -1401,11 +1418,16 @@ export function resolveCollection(
             dayCostCents: ot?.dayCostCents,
             roleKey: slot.role,
             id: slot.personId,
+            slotId: slot.id,
             role: base?.role || slot.role,
             name: entry.person.name,
             phone: base?.phone ?? entry.person.phone,
             email: base?.email ?? entry.person.email,
             department: group.dept,
+            dailyReportCall: actual?.callTime || undefined,
+            dailyReportWrap: actual?.wrapTime || undefined,
+            dailyReportBreak: actual?.lunch?.label || undefined,
+            dailyReportSpan: actual?.spanLabel || undefined,
             linkedElements: base?.linkedElements,
             linkedCrew: base?.linkedCrew,
             // Slot override anchored on the department call (item 146).

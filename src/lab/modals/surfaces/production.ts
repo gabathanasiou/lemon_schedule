@@ -34,4 +34,12 @@ export const meta = [
     kind: 'modal',
     sources: ['src/components/crew/AddCrewMemberModal.tsx'],
   },
+  {
+    id: 'daily-report-start',
+    title: 'Start daily report',
+    group: 'Production',
+    note: 'RM-361 Start confirmation — freezes today’s plan and creates a Draft Daily Report (Wave 0 prototype).',
+    kind: 'modal',
+    sources: ['src/components/production/day/dailyReport/DailyReportStartModal.tsx'],
+  },
 ] as const satisfies readonly ModalSurfaceMeta[];

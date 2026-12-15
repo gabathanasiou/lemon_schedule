@@ -191,6 +191,7 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>Pop out / Print</>} action="Open in a window or print the call sheet" />
         <HelpRow keys={<>Grid View bar</>} action="Times, Precalls, Crew, Locations, Overtime, Expenses and Call Sheet grids each keep personal columns/presets" />
         <HelpRow keys={<>Copy table</>} action="Grid View bar or right-click Copy: current view or all data columns with headers and scope" />
+        <HelpRow keys={<>Daily Report</>} action="Preview today's plan, then Start daily report to freeze a Draft and record day and crew actuals; Call Sheet stays separate" />
       </HelpCard>
     </>
   );

@@ -1371,6 +1371,14 @@ from the current day with recorded values retained or a fresh start. Preserve
 prior revisions and count each report once. See §2 for reconciliation and §10
 for verification. Design walkthrough and owner approval before implementation.
 
+**Wave 0 prototype (2026-12-15):** entry-only Daily Report surface beside
+Manager / Call Sheet, explicit Start confirmation + immutable baseline, sparse
+Draft day/crew actuals with per-field inheritance/reset, one edit/undo path and
+a starter Daily Production Report print template are in the worktree; see
+`docs/DAILY-PRODUCTION-REPORT.md` for what is functional vs prototype and the
+Wave 1–5 seams. Call Sheet remains separate; legacy `daybreakMeta.overtime` is
+preserved; no finalization/payroll/cost contracts were added.
+
 **Relations:** supersedes the merged-workspace direction of parked 142;
 coordinate with 300 (history protection) and 334 (Budget).
 
