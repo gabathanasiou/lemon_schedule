@@ -511,7 +511,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                 onCancel: () => onFinishedEditing(undefined, [0, 0] as any),
                 onEntryTrigger: () => setFormulaSeed(''),
               }}
-              preview={relative ? () => ({ result: 'Relative', detail: 'Changes this cell from its current value' }) : cfg.preview}
+              preview={cfg.preview}
               relativeOperator={relative?.operator ?? null}
               onFormulaPreviewChange={cfg.onFormulaPreviewChange}
               onDraftChange={(draft) => {

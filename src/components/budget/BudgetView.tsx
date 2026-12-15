@@ -723,7 +723,7 @@ export function BudgetView({
     });
     for (const { commit } of lineCommits) {
       if (commit.formula === undefined || !isFormulaFieldKey(commit.colKey)) continue;
-      if (parseRelativeDraft(commit.formula)) continue;
+      if (parseRelativeDraft(commit.formula) || /^\d+(\.\d+)?$/.test(commit.formula.trim())) continue;
       const current = linesById.get(commit.id)?.line;
       if (!current) continue;
       const validation = validateFormulaDraft(commit.colKey, commit.formula, formulaContext(current));
@@ -801,6 +801,17 @@ export function BudgetView({
                 });
                 if (qtyPatch) Object.assign(patch, qtyPatch);
               }
+            }
+          } else if (c.formula !== undefined && /^\d+(\.\d+)?$/.test(c.formula.trim())) {
+            // `=10` is not a formula: replace any stored formula with the number.
+            if (!readOnly && !versionLocked && isFormulaFieldKey(c.colKey)) {
+              const numeric = Number(c.formula.trim());
+              const stored = c.colKey === 'rate' ? Math.round(numeric * 100) : numeric;
+              const numberPatch = replaceFormulaWithNumber(current, c.colKey, stored, {
+                readOnly,
+                locked: versionLocked,
+              });
+              if (numberPatch) Object.assign(patch, numberPatch);
             }
           } else if (c.formula !== undefined && parseRelativeDraft(c.formula)) {
             const relative = parseRelativeDraft(c.formula)!;

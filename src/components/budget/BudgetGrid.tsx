@@ -13,8 +13,8 @@ import { pickBudgetRowAfterDelete } from '../../lib/budget/lineSelection';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetLineSource, BudgetSettings, Project } from '../../types';
-import { buildFormulaLineRefLabels, type LineRefProperty } from '../../lib/budget/formula';
-import { parseRelativeDraft } from '../../lib/relativeExpression';
+import { buildFormulaLineRefLabels, evaluateFormula, type LineRefProperty } from '../../lib/budget/formula';
+import { applyRelativeOperator, parseRelativeDraft } from '../../lib/relativeExpression';
 import { formulaHighlights } from '../../lib/budget/formulaHighlights';
 import { buildFormulaLineRefTargets, type FormulaLineRefsContext } from '../../lib/budget/formulaLinePicker';
 import { lineLinkQtyContext, scheduleSourceDescription, scheduleSourceKey } from '../../lib/budget/scheduleSync';
@@ -627,9 +627,26 @@ export function BudgetGrid({
             : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
               : (computed?.multiplier ?? line.multiplier))
           : undefined,
-        preview: (draft: string) => parseRelativeDraft(draft)
-          ? { result: 'Relative', detail: 'Changes this cell from its current value' }
-          : previewFormulaDraft(field, draft, {
+        preview: (draft: string) => {
+          const relative = parseRelativeDraft(draft);
+          if (relative) {
+            const rhs = evaluateFormula(relative.rhs, model.globals, {});
+            if (rhs.error) return { result: '—', error: rhs.error };
+            const base = field === 'qty' ? (computed?.qty ?? line.qty)
+              : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
+                : (computed?.multiplier ?? line.multiplier);
+            const next = applyRelativeOperator(base, relative.operator, rhs.value);
+            if (next === null || next < 0) return { result: '—', error: 'Invalid result' };
+            const moneySettings = { ...settings, currencySymbol: computed?.currencySymbol || row.curSymbol || settings.currencySymbol };
+            const shownValue = field === 'rate'
+              ? formatMoney(Math.round(next * 100), { ...moneySettings, decimals: 2 })
+              : String(field === 'qty' ? Math.round(next) : next);
+            const oldValue = field === 'rate'
+              ? formatMoney(computed?.rateCents ?? line.rateCents, { ...moneySettings, decimals: 2 })
+              : String(base);
+            return { result: shownValue, detail: `${oldValue} → ${shownValue}` };
+          }
+          return previewFormulaDraft(field, draft, {
           globals: model.globals,
           globalErrors: model.globalErrors,
           lines: model.version.lines,
@@ -642,7 +659,8 @@ export function BudgetGrid({
           linkQty,
           settings,
           currencySymbol: computed?.currencySymbol || row.curSymbol || settings.currencySymbol,
-        }),
+          });
+        },
       };
     }
     // The per-row hook exists for the fringe contribution detail. Everything

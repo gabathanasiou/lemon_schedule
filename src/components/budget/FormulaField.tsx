@@ -1105,7 +1105,9 @@ export function FormulaField({
       gap: INLINE_GAP,
       background: 'var(--gdg-bg-cell, #fff)',
       borderRadius: 3,
-      boxShadow: '0 0 0 1px var(--gdg-accent-color, #2563eb), 0 6px 16px rgba(0, 0, 0, 0.18)',
+      boxShadow: relativeOperator
+        ? '0 0 0 1px #d97706, 0 6px 16px rgba(0, 0, 0, 0.18)'
+        : '0 0 0 1px var(--gdg-accent-color, #2563eb), 0 6px 16px rgba(0, 0, 0, 0.18)',
     }
     : {};
 
@@ -1117,12 +1119,12 @@ export function FormulaField({
       data-formula-field
       data-formula-relative={relativeOperator ?? undefined}
     >
-      {inline && (
+      {inline && !relativeOperator && (
         <span
           aria-hidden="true"
           className="shrink-0 select-none text-[12px] leading-[16px] text-[color:var(--gdg-text-medium)]"
         >
-          {relativeOperator === '+' ? '+' : relativeOperator === '-' ? '−' : relativeOperator === '*' ? '×' : relativeOperator === '/' ? '÷' : '='}
+          =
         </span>
       )}
       <div className={inline ? 'relative min-w-0 flex-1' : 'relative w-full min-w-0 group/formula'}>
