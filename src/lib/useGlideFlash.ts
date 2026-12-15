@@ -186,22 +186,27 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
 
   /** Execute planned waves in one controller lane; each wave stamps + repaints. */
   const runWaves = useCallback((
-    kind: GlideFlashWaveKind,
+    _kind: GlideFlashWaveKind,
     steps: readonly GlideFlashStaggerStep[],
     damageByKey?: ReadonlyMap<string, GlideFlashDamage> | null,
     tonesByKey?: ReadonlyMap<string, GlideFlashTone>,
     durationMs?: number,
   ) => {
-    waves.run(kind, steps, step => {
+    // Stamp every wave immediately so text updates and flashes land together;
+    // the ripple reads through progressively longer fades farther from the source.
+    const last = steps.length - 1;
+    const overall = durationMs ?? flashDurationForCount(steps.reduce((sum, step) => sum + step.cells.length, 0));
+    steps.forEach((step, index) => {
       const damage = damageByKey
         ? step.cells.flatMap(cell => {
           const hit = damageByKey.get(glideFlashKey(cell.rowKey, cell.colKey));
           return hit ? [hit] : [];
         })
         : undefined;
-      flashBatch(step.cells, damage, tonesByKey, durationMs);
+      const duration = last <= 0 ? overall : Math.round(640 + (overall - 640) * (index / last));
+      flashBatch(step.cells, damage, tonesByKey, duration);
     });
-  }, [waves, flashBatch]);
+  }, [flashBatch]);
 
   const positionOf = useCallback((rowKey: string, colKey: string) => {
     const item = toItemRef.current(rowKey, colKey);
@@ -249,14 +254,16 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
       reducedMotion: glidePrefersReducedMotion(),
     });
     const durationMs = flashDurationForCount(cells.length);
-    waves.mark(steps, step => {
+    const last = steps.length - 1;
+    steps.forEach((step, index) => {
       const damage = damageByKey
         ? step.cells.flatMap(cell => {
           const hit = damageByKey.get(glideFlashKey(cell.rowKey, cell.colKey));
           return hit ? [hit] : [];
         })
         : undefined;
-      flashBatch(step.cells, damage, undefined, durationMs);
+      const duration = last <= 0 ? durationMs : Math.round(640 + (durationMs - 640) * (index / last));
+      flashBatch(step.cells, damage, undefined, duration);
     });
   }, [notifyLocal, waves, flashBatch, positionOf]);
 
