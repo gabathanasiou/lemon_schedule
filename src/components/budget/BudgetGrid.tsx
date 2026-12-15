@@ -134,15 +134,30 @@ export function BudgetGrid({
     [filteredRows, viewRev, viewEpoch],
   );
   /** Whole-table copy scope (403 + 407): the grid receives the current view
-   *  rows (text row filter + collapsed bands applied). `filtered`/`totalRowCount`
-   *  disclose the text filter scope against the unfiltered row list; collapsed
-   *  bands are part of the current view, so Copy table copies what is shown.
+   *  rows (text row filter + collapsed bands + category focus applied).
+   *  `filtered`/`totalRowCount`, `hiddenByCollapse` and the category-focus
+   *  label disclose every narrowing so hidden rows are never omitted silently.
    *  `copyAllColumns` carries the FULL canonical layout (before responsive
-   *  hiding) so Copy all data columns includes width-hidden optional columns.
-   *  Spread as a plain object so this branch type-checks before the 403/
-   *  FIX-A InlineGlideTable props land; the props reach the component at runtime. */
+   *  hiding) so Copy all data columns includes width-hidden optional columns. */
+  const focusLabel = React.useMemo(() => {
+    if (!focusCategoryId) return undefined;
+    const category = model.categories.find(c => c.category.id === focusCategoryId)?.category;
+    return category ? [category.number, category.name].filter(Boolean).join(' ') : undefined;
+  }, [model, focusCategoryId]);
+  /** Whole-sheet row count before the category focus (disclosure only). */
+  const focusTotalRowCount = React.useMemo(
+    () => (focusCategoryId ? buildBudgetRows(model, null, settings, reviewStatus).length : allRows.length),
+    [focusCategoryId, model, settings, reviewStatus, allRows.length],
+  );
+  const hiddenByCollapse = Math.max(0, filteredRows.length - rows.length);
+  const copyFilter = React.useMemo(() => ({
+    filtered: Boolean(filter.trim()),
+    totalRowCount: allRows.length,
+    ...(hiddenByCollapse > 0 ? { hiddenByCollapse } : {}),
+    ...(focusLabel ? { focusLabel, focusTotalRowCount } : {}),
+  }), [filter, allRows.length, hiddenByCollapse, focusLabel, focusTotalRowCount]);
   const copyProps = {
-    copyFilter: { filtered: Boolean(filter.trim()), totalRowCount: allRows.length },
+    copyFilter,
     copyAllColumns: responsive.allColumns,
   };
 
@@ -439,10 +454,11 @@ export function BudgetGrid({
         return textCell(row[col.key], {
           readonly: !editable,
           allowOverlay: editable,
+          displayData: col.key === 'fringes' ? row.fringesDisplay : row[col.key],
           role: kind === 'category' || kind === 'account' ? 'calculated' : undefined,
         });
       case 'total':
-        return textCell(row.total, { readonly: true, allowOverlay: false, align: 'right', role: 'calculated' });
+        return textCell(row.total, { readonly: true, allowOverlay: false, displayData: row.totalDisplay, align: 'right', role: 'calculated' });
       default:
         return textCell(row[col.key] ?? '', { readonly: true, allowOverlay: false });
     }

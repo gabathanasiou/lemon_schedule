@@ -165,7 +165,8 @@ describe('cost summary model (roadmap 407)', () => {
     expect(summary.breakdown.find(row => row.key === 'variance')?.tone).toBe('muted');
     const rows = buildCostRows(report, null, report.settings);
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every(row => row.variance === 'On budget' && row.varianceTone === '')).toBe(true);
+    // Raw copy value stays spreadsheet numeric; the display field carries prose.
+    expect(rows.every(row => row.variance === '0.00' && row.varianceDisplay === 'On budget' && row.varianceTone === '')).toBe(true);
     expect(varianceLabel(0, report.settings)).toBe('On budget');
   });
 
@@ -196,7 +197,8 @@ describe('cost summary model (roadmap 407)', () => {
     expect(overSummary.variance.label).toBe(`↑ ${formatMoney(-over.report.totals.varianceCents, over.report.settings)} over`);
     const overRows = buildCostRows(over.report, null, over.report.settings);
     const overLine = overRows.find(row => row.kind === 'line')!;
-    expect(overLine.variance).toBe(`↑ ${formatMoney(50000, over.report.settings)} over`);
+    expect(overLine.variance).toBe('-500.00');
+    expect(overLine.varianceDisplay).toBe(`↑ ${formatMoney(50000, over.report.settings)} over`);
     expect(overLine.varianceTone).toBe('bad');
 
     // Large negative overrun stays grouped (no truncation/float drift) and honours

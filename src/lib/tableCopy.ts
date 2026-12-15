@@ -48,6 +48,14 @@ export interface TableCopyInput<Row> {
   filtered?: boolean;
   /** Total rows before the active filter (label disclosure). */
   totalRowCount?: number;
+  /** Rows omitted by collapsed bands/groups in the current view (label
+   *  disclosure — they are already absent from `rows`). */
+  hiddenByCollapse?: number;
+  /** Category/record focus label when the host row list is narrowed to one
+   *  category (e.g. "1000 ATL"). */
+  focusLabel?: string;
+  /** Total rows in the unfocused sheet, to disclose the focus scope. */
+  focusTotalRowCount?: number;
 }
 
 /** Column keys that are action/structural lanes, never data (row actions,
@@ -113,12 +121,16 @@ export interface TableCopySummary {
   hiddenColumnCount: number;
   filtered: boolean;
   totalRowCount?: number;
+  hiddenByCollapse?: number;
+  focusLabel?: string;
+  focusTotalRowCount?: number;
   viewLabel: string;
   allLabel: string;
 }
 
-/** Cheap menu/summary data (no cell projection) — labels disclose filter
- *  scope, row count, column count and hidden column count. */
+/** Cheap menu/summary data (no cell projection) — labels disclose filter,
+ *  collapse and category-focus scope, row count, column count and hidden
+ *  column count. */
 export function summarizeTableCopy<Row>(input: TableCopyInput<Row>): TableCopySummary {
   const viewColumns = resolveTableCopyColumns(input, 'view');
   const allColumns = resolveTableCopyColumns(input, 'all');
@@ -127,6 +139,9 @@ export function summarizeTableCopy<Row>(input: TableCopyInput<Row>): TableCopySu
   const rowCount = countTableCopyRows(input.rows, input.isPhantomRow);
   const filtered = !!input.filtered;
   const totalRowCount = input.totalRowCount;
+  const hiddenByCollapse = input.hiddenByCollapse && input.hiddenByCollapse > 0 ? input.hiddenByCollapse : undefined;
+  const focusLabel = input.focusLabel?.trim() || undefined;
+  const focusTotalRowCount = input.focusTotalRowCount;
   const base = {
     rowCount,
     viewColumnCount: viewColumns.length,
@@ -134,6 +149,9 @@ export function summarizeTableCopy<Row>(input: TableCopyInput<Row>): TableCopySu
     hiddenColumnCount,
     filtered,
     ...(totalRowCount !== undefined ? { totalRowCount } : {}),
+    ...(hiddenByCollapse !== undefined ? { hiddenByCollapse } : {}),
+    ...(focusLabel !== undefined ? { focusLabel } : {}),
+    ...(focusTotalRowCount !== undefined ? { focusTotalRowCount } : {}),
   };
   return {
     ...base,
@@ -149,46 +167,84 @@ export interface CopyTableLabelInput {
   hiddenColumnCount: number;
   filtered?: boolean;
   totalRowCount?: number;
+  hiddenByCollapse?: number;
+  focusLabel?: string;
+  focusTotalRowCount?: number;
 }
 
 /** Explicit scope labels for the Copy table menu entries. */
 export function formatCopyTableLabel(scope: TableCopyScope, input: CopyTableLabelInput): string {
   const singular = input.rowCount === 1 && (input.totalRowCount === undefined || input.totalRowCount === 1);
   const rowWord = singular ? 'row' : 'rows';
-  const filterPhrase = input.filtered
-    ? (input.totalRowCount !== undefined
-      ? `${input.rowCount} of ${input.totalRowCount} filtered ${rowWord}`
-      : `${input.rowCount} filtered ${rowWord}`)
-    : `${input.rowCount} ${rowWord}`;
+  const hidden = input.hiddenByCollapse && input.hiddenByCollapse > 0 ? input.hiddenByCollapse : 0;
+  const focus = input.focusLabel?.trim() || '';
+  const extraScope = hidden > 0 || !!focus;
+  let rowPhrase: string;
+  if (!extraScope) {
+    rowPhrase = input.filtered
+      ? (input.totalRowCount !== undefined
+        ? `${input.rowCount} of ${input.totalRowCount} filtered ${rowWord}`
+        : `${input.rowCount} filtered ${rowWord}`)
+      : `${input.rowCount} ${rowWord}`;
+  } else if (hidden > 0) {
+    rowPhrase = input.filtered
+      ? (input.totalRowCount !== undefined
+        ? `${input.rowCount} ${rowWord} copied (${input.rowCount + hidden} of ${input.totalRowCount} rows match filter, ${hidden} hidden in collapsed bands)`
+        : `${input.rowCount} ${rowWord} copied (${input.rowCount + hidden} filtered, ${hidden} hidden in collapsed bands)`)
+      : `${input.rowCount} ${rowWord} copied, ${hidden} hidden in collapsed bands`;
+  } else {
+    rowPhrase = input.filtered
+      ? (input.totalRowCount !== undefined
+        ? `${input.rowCount} of ${input.totalRowCount} filtered ${rowWord}`
+        : `${input.rowCount} filtered ${rowWord}`)
+      : `${input.rowCount} ${rowWord}`;
+  }
+  if (focus) {
+    const focusCount = input.totalRowCount ?? input.rowCount + hidden;
+    rowPhrase += input.focusTotalRowCount !== undefined
+      ? ` · category focus: ${focus} (${focusCount} of ${input.focusTotalRowCount} rows)`
+      : ` · category focus: ${focus}`;
+  }
   if (scope === 'view') {
     const colWord = input.viewColumnCount === 1 ? 'column' : 'columns';
-    return `Copy table (current view) — ${filterPhrase}, ${input.viewColumnCount} ${colWord}`;
+    return `Copy table (current view) — ${rowPhrase}, ${input.viewColumnCount} ${colWord}`;
   }
   const colWord = input.allColumnCount === 1 ? 'column' : 'columns';
-  const hidden = input.hiddenColumnCount > 0
+  const hiddenCols = input.hiddenColumnCount > 0
     ? ` (${input.hiddenColumnCount} hidden in view)`
     : '';
-  return `Copy all data columns — ${filterPhrase}, ${input.allColumnCount} ${colWord}${hidden}`;
+  return `Copy all data columns — ${rowPhrase}, ${input.allColumnCount} ${colWord}${hiddenCols}`;
 }
 
-/** Compact trailing disclosure for menu rows (row/filter scope + column/hidden
- *  counts) — the full sentence lives in `formatCopyTableLabel` (title). */
+/** Compact trailing disclosure for menu rows (row/filter/collapse/focus scope
+ *  + column/hidden counts) — the full sentence lives in
+ *  `formatCopyTableLabel` (title). */
 export function copyTableTrailing(
   scope: TableCopyScope,
-  input: Pick<CopyTableLabelInput, 'rowCount' | 'viewColumnCount' | 'allColumnCount' | 'hiddenColumnCount' | 'filtered' | 'totalRowCount'>,
+  input: Pick<CopyTableLabelInput, 'rowCount' | 'viewColumnCount' | 'allColumnCount' | 'hiddenColumnCount' | 'filtered' | 'totalRowCount' | 'hiddenByCollapse' | 'focusLabel' | 'focusTotalRowCount'>,
 ): string {
-  const rowPhrase = input.filtered
-    ? (input.totalRowCount !== undefined
-      ? `${input.rowCount} of ${input.totalRowCount} filtered`
-      : `${input.rowCount} filtered`)
-    : `${input.rowCount} ${input.rowCount === 1 ? 'row' : 'rows'}`;
+  const hidden = input.hiddenByCollapse && input.hiddenByCollapse > 0 ? input.hiddenByCollapse : 0;
+  const focus = input.focusLabel?.trim() || '';
+  let rowPhrase: string;
+  if (hidden > 0 && input.filtered && input.totalRowCount !== undefined) {
+    rowPhrase = `${input.rowCount + hidden} of ${input.totalRowCount} filtered · ${hidden} collapsed`;
+  } else if (hidden > 0) {
+    rowPhrase = `${input.rowCount} ${input.rowCount === 1 ? 'row' : 'rows'} · ${hidden} collapsed`;
+  } else {
+    rowPhrase = input.filtered
+      ? (input.totalRowCount !== undefined
+        ? `${input.rowCount} of ${input.totalRowCount} filtered`
+        : `${input.rowCount} filtered`)
+      : `${input.rowCount} ${input.rowCount === 1 ? 'row' : 'rows'}`;
+  }
+  if (focus) rowPhrase += ` · focus ${focus}`;
   if (scope === 'view') {
     const cols = input.viewColumnCount === 1 ? 'col' : 'cols';
     return `${rowPhrase} · ${input.viewColumnCount} ${cols}`;
   }
   const cols = input.allColumnCount === 1 ? 'col' : 'cols';
-  const hidden = input.hiddenColumnCount > 0 ? ` · ${input.hiddenColumnCount} hidden` : '';
-  return `${rowPhrase} · ${input.allColumnCount} ${cols}${hidden}`;
+  const hiddenCols = input.hiddenColumnCount > 0 ? ` · ${input.hiddenColumnCount} hidden` : '';
+  return `${rowPhrase} · ${input.allColumnCount} ${cols}${hiddenCols}`;
 }
 
 function cellText(value: TableCopyValue): string {
@@ -206,6 +262,9 @@ export interface TableCopyModel {
   hiddenColumnCount: number;
   filtered: boolean;
   totalRowCount?: number;
+  hiddenByCollapse?: number;
+  focusLabel?: string;
+  focusTotalRowCount?: number;
   /** RFC-4180-style TSV clipboard text with headers. */
   tsv: string;
   /** HTML `<table>` clipboard flavor. */
@@ -231,6 +290,9 @@ export function buildTableCopyModel<Row>(
   }
   const filtered = !!input.filtered;
   const totalRowCount = input.totalRowCount;
+  const hiddenByCollapse = input.hiddenByCollapse && input.hiddenByCollapse > 0 ? input.hiddenByCollapse : undefined;
+  const focusLabel = input.focusLabel?.trim() || undefined;
+  const focusTotalRowCount = input.focusTotalRowCount;
   return {
     scope,
     headers,
@@ -240,6 +302,9 @@ export function buildTableCopyModel<Row>(
     hiddenColumnCount,
     filtered,
     ...(totalRowCount !== undefined ? { totalRowCount } : {}),
+    ...(hiddenByCollapse !== undefined ? { hiddenByCollapse } : {}),
+    ...(focusLabel !== undefined ? { focusLabel } : {}),
+    ...(focusTotalRowCount !== undefined ? { focusTotalRowCount } : {}),
     tsv: tableCopyToTSV(headers, rows),
     html: tableCopyToHTML(headers, rows),
   };
