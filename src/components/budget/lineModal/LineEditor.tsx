@@ -2,7 +2,7 @@ import React from 'react';
 import type { BudgetLine, BudgetLineSource, Project } from '../../../types';
 import type { BudgetModel, ComputedBudgetLine } from '../../../lib/budget/calc';
 import type { BudgetQtyState } from '../../../lib/budget/lineQty';
-import type { LineDialogTab, LineTabBadge } from '../../../lib/budget/lineDialog';
+import type { LineDialogTab, LineFieldError, LineFieldKey, LineTabBadge } from '../../../lib/budget/lineDialog';
 import { buildFormulaBook } from '../../../lib/budget/formulaBook';
 import { scheduleSourceKey } from '../../../lib/budget/scheduleSync';
 import { ModalTabPanel, ModalTabs, type ModalTabOption } from '../../ModalTabs';
@@ -23,7 +23,7 @@ export interface LineDialogCallbacks {
 /** The tabbed editor body. Keyed by line.id from the modal, so switching lines
  *  while the dialog is open remounts local tab/menu/draft state cleanly. */
 export function LineEditor({
-  line, computed, model, project, editable, qtyState, badges,
+  line, computed, model, project, editable, qtyState, badges, fieldErrors = [], onFieldValidationChange,
   onUpdate, onLink, onUnlink, onPin, onUnpin,
 }: {
   line: BudgetLine;
@@ -33,6 +33,8 @@ export function LineEditor({
   editable: boolean;
   qtyState: BudgetQtyState | null;
   badges: Record<LineDialogTab, LineTabBadge[]>;
+  fieldErrors?: LineFieldError[];
+  onFieldValidationChange?: (field: LineFieldKey, error: string | null) => void;
 } & LineDialogCallbacks) {
   const [tab, setTab] = React.useState<LineDialogTab>('general');
   const idBase = React.useId();
@@ -91,6 +93,10 @@ export function LineEditor({
             onPin={onPin}
             onUnpin={onUnpin}
             onOpenSchedule={() => selectTab('schedule')}
+            rateError={fieldErrors.find(error => error.field === 'rate')?.message ?? null}
+            multiplierError={fieldErrors.find(error => error.field === 'multiplier')?.message ?? null}
+            onRateValidationChange={error => onFieldValidationChange?.('rate', error)}
+            onMultiplierValidationChange={error => onFieldValidationChange?.('multiplier', error)}
           />
         )}
         {tab === 'schedule' && (

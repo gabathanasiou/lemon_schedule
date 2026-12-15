@@ -8,7 +8,10 @@ import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
 import { formatMoney } from '../../lib/budget/format';
 import { budgetQtyState } from '../../lib/budget/lineQty';
-import { deriveLineDialogBadges, deriveLineSummaryChips } from '../../lib/budget/lineDialog';
+import {
+  deriveLineDialogBadges, deriveLineSummaryChips, deriveLineDialogErrors,
+  type LineFieldError, type LineFieldKey,
+} from '../../lib/budget/lineDialog';
 import { LineContextHeader } from './lineModal/LineContextHeader';
 import { LineEditor } from './lineModal/LineEditor';
 
@@ -40,15 +43,31 @@ export function BudgetLineModal({
   const account = computed?.account ?? fallbackAccount;
   const qtyState = computed ? budgetQtyState(line, computed) : null;
   const errors = computed?.errors ?? [];
-  const badgeInput = { line, errors, qtyState };
-  const badges = deriveLineDialogBadges(badgeInput);
-  const chips = deriveLineSummaryChips(badgeInput);
   const editable = !readOnly && !model.version.locked;
   const [moreOpen, setMoreOpen] = React.useState(false);
+  const [fieldErrors, setFieldErrors] = React.useState<LineFieldError[]>([]);
 
   React.useEffect(() => {
     setMoreOpen(false);
   }, [line.id]);
+
+  React.useEffect(() => {
+    setFieldErrors([]);
+  }, [line.id, open]);
+
+  const setFieldValidation = React.useCallback((field: LineFieldKey, error: string | null) => {
+    setFieldErrors(prev => {
+      const exists = prev.some(item => item.field === field);
+      if (!error) return exists ? prev.filter(item => item.field !== field) : prev;
+      const rest = prev.filter(item => item.field !== field);
+      return [...rest, { field, message: error }];
+    });
+  }, []);
+
+  const badgeInput = { line, errors, qtyState, fieldErrors };
+  const badges = deriveLineDialogBadges(badgeInput);
+  const chips = deriveLineSummaryChips(badgeInput);
+  const displayErrors = deriveLineDialogErrors(badgeInput);
 
   return (
     <Modal
@@ -96,7 +115,7 @@ export function BudgetLineModal({
       }
     >
       <div className="flex min-h-0 flex-col">
-        <LineContextHeader category={category} account={account} chips={chips} errors={errors} />
+        <LineContextHeader category={category} account={account} chips={chips} errors={displayErrors} />
         <LineEditor
           key={line.id}
           line={line}
@@ -106,6 +125,8 @@ export function BudgetLineModal({
           editable={editable}
           qtyState={qtyState}
           badges={badges}
+          fieldErrors={fieldErrors}
+          onFieldValidationChange={setFieldValidation}
           onUpdate={onUpdate}
           onLink={onLink}
           onUnlink={onUnlink}

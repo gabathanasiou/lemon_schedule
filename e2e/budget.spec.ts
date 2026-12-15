@@ -896,6 +896,28 @@ test.describe('Budget', () => {
     await expect.poll(async () => (await readState()).qty).toBe(32);
     await expect.poll(async () => (await readState()).baseCents).toBe(1600000);
     await expect(qtyField).toHaveValue('32');
+
+    // Invalid multiplier: the rejection stays visible on the inactive tab
+    // (General badge + persistent context error) and returns inline on General.
+    const multiplierField = modal.getByRole('spinbutton', { name: 'Multiplier' });
+    const priorMultiplier = await multiplierField.inputValue();
+    await multiplierField.fill('1,5');
+    await multiplierField.blur();
+    await expect(multiplierField).toHaveValue(priorMultiplier);
+    await expect(modal.locator('p[role="alert"]')).toContainText('Enter a plain multiplier');
+    await expect(modal.locator('[data-budget-line-errors]')).toContainText('Multiplier: Enter a plain multiplier');
+    await modal.getByRole('tab', { name: /Schedule/ }).click();
+    await expect(modal.locator('[data-line-tab="general"] [data-modal-tab-badge="error"]')).toHaveCount(1);
+    await expect(modal.locator('[data-budget-line-errors]')).toContainText('Multiplier: Enter a plain multiplier');
+    expect((await readState()).baseCents).toBe(1600000);
+    await modal.locator('[data-line-tab="general"]').click();
+    await expect(modal.getByRole('spinbutton', { name: 'Multiplier' })).toHaveAttribute('aria-invalid', 'true');
+    await expect(modal.locator('p[role="alert"]')).toContainText('Enter a plain multiplier');
+    await modal.getByRole('spinbutton', { name: 'Multiplier' }).fill(priorMultiplier);
+    await modal.getByRole('spinbutton', { name: 'Multiplier' }).blur();
+    await expect(modal.locator('[data-budget-line-errors]')).toHaveCount(0);
+    await expect(modal.locator('p[role="alert"]')).toHaveCount(0);
+
     await modal.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
