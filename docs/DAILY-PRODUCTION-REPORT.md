@@ -1,139 +1,208 @@
-# Daily Production Report — Wave 0 prototype, Wave 1 implemented (RM-361)
+# Daily Production Report — Waves 0–2 verified (RM-361)
 
-**Status: read this before touching Daily Report code.** Wave 0 is committed;
-Wave 1 is implemented and verified (local commit). Roadmap 361 stays **open**
-for Waves 2–6. The authoritative product plan is `plans/daily-production-report.md`;
-unresolved owner decisions in §1/§10 (confirmation/correction policy, financial
-visibility, pay/meal/default terms, scene progress) are **not** encoded here.
-This manual records what the code does and does not do; verification results
-listed at the end are only the confirmed runs noted there, not a blanket claim
-for every path.
+**Status: read this before touching Daily Report code.** Waves 0–2 (including
+called resources) are verified and committed locally. Roadmap 361 stays
+**open** for Waves 3–6. The authoritative plan is
+`plans/daily-production-report.md`; unresolved owner decisions in §1/§10
+(confirmation/correction, financial visibility, pay/meal/default terms, scene
+progress) are **not** encoded here. This manual records what the code does and
+does not do; verification counts at the end are confirmed runs only.
 
 ## History, inherited and removed work
 
 - **Wave 0 (committed, 91eb351c):** entry-only Daily Report surface, explicit
   Start gate + immutable baseline, sparse Draft actuals with per-field
-  inheritance/reset, one edit/undo path, starter Daily Production Report print
-  template. Kept unchanged by Wave 1.
-- **Wave 1 (implemented and verified, local commit):** durable production-day
-  identity, clone protections, guarded Start/actual/regenerate store actions,
-  report history lookup, read-only captured snapshots, regeneration comparison
-  with Keep recorded values / Start fresh, retained "No longer scheduled"
-  crew, and Modals Studio entries for the two new modals.
+  inheritance/reset, one edit/undo path, starter print template.
+- **Wave 1 (verified, local commit):** durable production-day identity, clone
+  protections, guarded Start/actual/regenerate actions, report history lookup,
+  read-only captured snapshots, regeneration Keep/Fresh, retained "No longer
+  scheduled" crew, two Modals Studio entries.
+- **Waves 2a + 2b (verified, local commit):** Wave
+  2a factual break details, neutral rest card, relative clock parity, shared
+  timing-cell icons/tints/tooltips, grid flash waves and department band; Wave
+  2b factual called resources (tracking setting, planned-stage snapshot,
+  sparse actuals, strict action, regeneration retention, resources UI).
 - **Superseded / removed:** Wave 0's governing-row + source-date match is no
-  longer the sole identity — anchored reports match by durable
-  `productionDayId`; row + date remains only as the legacy fallback for Wave 0
-  reports. The Wave 0 reducer duplicate-start check likewise now uses the
-  durable id with the old row + date fallback. No user-facing Wave 0 feature
-  was removed. Legacy `daybreakMeta.overtime`, its Overtime card/posting and
-  `OvertimeSection` are **unchanged** — nothing was migrated, imported or cut
-  over. The roadmap 361 historical sketch (Crew-card OT lens / no posting) is
-  superseded history, not implemented by Waves 0–1.
+  longer sole identity — anchored reports match by durable `productionDayId`;
+  row + date stays the legacy fallback (and reducer duplicate-start check). No
+  user-facing Wave 0 feature was removed; legacy `daybreakMeta.overtime`, its
+  Overtime card/posting and `OvertimeSection` are **unchanged** — nothing was
+  migrated, imported or cut over. The roadmap 361 historical sketch (Crew-card
+  OT lens / no posting) is superseded, not implemented by Waves 0–2b.
 
-## What works (Waves 0 + 1)
+## What works (Waves 0, 1, 2a and 2b)
 
 - **Entry-only surface** at **Production → Days → Daily Report**
   (`#/production/days/report`), beside Manager / Call Sheet inside the Day
-  Manager day workspace. No new top-level tab, no embedded designer or layout
-  switch. Call Sheet stays separate (roadmap 142 remains parked). A History
-  button is also available on the Day Manager empty state when no live days
-  exist.
-- **Read-only plan preview** from `dayView`/`dayMeta`/`dayCrew`/`callTimes`:
-  day summary, planned crew calls by department, captured cast/called elements
-  and scenes. Locked users see the preview with Start disabled (same UI gate
-  for read-only offline and viewer/`canEdit === false`; only the offline
-  read-only path is browser-tested — see Lock and permissions).
-- **Explicit Start gate** (kit Modal): shows day, date and source version names.
-  Cancel writes nothing, adds no history entry and queues no write. Start
-  recomputes the signature before dispatching; a plan change while the dialog
-  is open shows a stale notice and asks for a second confirmation. The reducer
-  then rechecks the actor-captured snapshot against the live folded project,
-  rejects stale or duplicate starts, appends one Draft and anchors the durable
-  day identity in the **same** atomic action (one undo entry).
-- **History lookup** (`ReportHistoryModal`): searches every saved report
-  (including days later removed from the schedule) plus each report's earlier
-  revisions. Selecting a row opens that captured snapshot **read-only** with
-  Back; in captured History mode the Reports menu, Print/Save-as-design,
-  Regenerate and history button are all hidden — the captured view is a
-  read-only page with no print path (historical print context remains a later
-  wave). If the live report or Day Manager day disappears while open, the page
-  falls back to history/empty state rather than inventing a report.
+  Manager workspace; no new tab/designer/layout switch, Call Sheet separate
+  (142 parked). Day Manager empty state offers History when no live days exist.
+- **Read-only plan preview** (`dayView`/`dayMeta`/`dayCrew`/`callTimes`): day
+  summary, planned crew calls by department, captured cast/called elements and
+  scenes. Locked users see preview with Start disabled (same UI gate for
+  offline read-only and viewer `!canEdit`; only offline read-only is
+  browser-tested — see Lock and permissions).
+- **Explicit Start gate** (kit Modal): day, date, source versions; Cancel
+  writes/queues nothing. Start recomputes the signature; a plan change while
+  open shows a stale notice and asks again. The reducer rechecks the
+  actor-captured snapshot against the live folded project, rejects stale or
+  duplicate starts, appends one Draft and anchors durable day identity in one
+  atomic action (one undo entry).
+- **History lookup** (`ReportHistoryModal`): searches saved reports (including
+  removed days) and earlier revisions; selecting opens the captured snapshot
+  **read-only** with Back. In captured mode Reports menu, Print/Save-as-design,
+  Regenerate and history are hidden (historical print context is later). If
+  the live report/day disappears, the page falls back to history/empty state.
 - **Plan changed → Review changes / Regenerate daily report…** (Reports menu,
-  never automatic): compares the saved baseline with the current live day and
-  opens `RegenerateReportModal`. Opening it makes no changes; Cancel writes
-  nothing. Source check shows saved vs current day/date/schedule/calendar;
-  moved/ambiguous days require an explicit verification checkbox. Changes are
-  grouped **Updated / Added / Removed / Needs review** (old → new + outcome).
-  Any change to the report or live snapshot while the modal is open blocks
-  apply, resets confirmations and requires re-review.
-  - **Keep recorded values** (default): refreshes source + baseline in a new
-    draft revision; carries recorded day/department/assignment actuals onto
-    matching stable identities (same assignment slot + person), never turns a
-    revised planned time into an actual, and never transfers a removed/replaced
-    person's hours to a new occupant.
-  - **Start fresh**: current plan with blank actuals; requires an explicit
-    checkbox after showing how many recorded entries will be set aside; prior
-    revision remains in history for recovery.
-  - **Removed crew with recorded work** stay visible in a separate **No longer
-    scheduled** section in the crew report, keyed under a distinct stable key
-    and counted once. Removed rows without recorded work are dropped.
-  - Apply is one undoable revision on the **same report** (`revision + 1`,
-    flat `history` snapshot, original `id`/`createdAt`/`productionDayId`
-    preserved) — not a second production day.
+  never automatic): compares saved baseline with live day in
+  `RegenerateReportModal`; opening/Cancel writes nothing. Source check shows
+  saved vs current day/date/schedule/calendar; moved/ambiguous days require
+  explicit verification. Groups **Updated / Added / Removed / Needs review**
+  (old → new + outcome); any report/live change while open blocks apply,
+  resets confirmations and requires re-review.
+  - **Keep recorded values** (default): fresh revision, refreshed source +
+    baseline; recorded day/department/assignment/resource facts carry onto
+    matching stable identities, never turning revised planned times into
+    actuals or transferring a removed/replaced person's hours.
+  - **Start fresh**: current plan, blank actuals; explicit checkbox after
+    showing how many entries are set aside; prior revision stays in history.
+    **Removed crew with recorded work** stay visible under **No longer
+    scheduled**, distinct stable key, counted once (unrecorded drop). Apply is
+    one undoable revision on the **same report** (`revision + 1`, flat
+    `history`, original `id`/`createdAt`/`productionDayId`).
 - **Draft actuals** (sparse, project-level): actual general call, wrap, lunch
   (`As planned / 30m / 45m / 1h / Missed` or typed duration), on-duty span;
   crew lens with department wrap/meal overrides and per-assignment
-  Start/Finish/Break/On duty. Inheritance is per field (start defaults to
-  captured planned call; wrap/lunch inherit assignment → department → day);
-  clearing restores the parent; overriding lunch never pins wrap. Sources are
-  text (`Planned`, `Exception`, `Day`, `Dept`, `Not reported`) plus amber
-  exception text, not colour alone.
-- **One synchronous edit/undo path**: every edit dispatches
-  `SET_DAILY_REPORT_ACTUAL`; the reducer patches only the targeted scope and
-  returns the same state on invalid/no-op/stale writes (no empty undo entry).
-  Participates in undo/redo, local save, project export and the debug bridge.
-- **Starter print path**: Daily Report header `Reports ▾` lists the transient
-  **Daily Production Report** template (landscape draft/rev, planned vs
-  actual day/meals, crew table, notes) plus saved daily-report designs. `Print`
-  opens the existing `ReportPrintDialog`; `Save as design…` uses the shared
-  save hook. Call Sheet is untouched.
+  Start/Finish/Break/On duty; plus Wave 2b called-resource facts
+  (status/stage/released/note/variance). Inheritance per field (start defaults
+  to captured planned call; wrap/lunch inherit assignment → department → day);
+  clearing restores parent; overriding lunch never pins wrap. Time cells share
+  trailing source/status icons with icon-only tooltips (no text suffix/amber
+  `Exception`; blank muted `Not reported`, no icon); **Break facts** open from
+  row info lane / right-click menu.
+- **One synchronous edit/undo path**: `SET_DAILY_REPORT_ACTUAL` (resource facts:
+  `SET_DAILY_REPORT_RESOURCE_ACTUAL`) patches only the targeted scope/field and
+  returns same state on invalid/no-op/stale writes (no empty undo entry);
+  participates in undo/redo, local save, project export and debug bridge.
+- **Starter print path**: header `Reports ▾` lists the transient **Daily
+  Production Report** template (landscape draft/rev, planned vs actual
+  day/meals, crew table, notes) plus saved daily-report designs. `Print` opens
+  `ReportPrintDialog`; `Save as design…` uses shared save hook; Call Sheet
+  untouched.
+
+## Wave 2a — break facts, turnaround facts and timing-cell parity
+
+- **Break facts (`BreakFactsModal`, Modals Studio `daily-report-break-facts`):**
+  inline Break stays the fast path; modal expands `DailyReportMealActual` with
+  Actual start/end (absolute or relative ± anchored to planned lunch, else
+  row/day call; stored absolute `HH:MM`), interrupted + minutes, up to 20
+  additional breaks (label, minutes, start, end, note), Reason, optional Note.
+  Save uses one `SET_DAILY_REPORT_ACTUAL` (`lunch`, `expectedRevision`);
+  Cancel/Escape writes nothing; `Clear break`/`Restore inherited` clear the
+  row's own meal; changed meals elsewhere freeze a draft behind Reload latest;
+  locked/read-only is view-only; inline outcome edits keep details/note. **No
+  worked hours, unpaid deduction, pay, OT, penalties or thresholds.**
+- **Factual turnaround rest (`DailyReportTurnaroundCard` /
+  `dailyReportTurnaround.ts`):** read-only Draft card compares each crew
+  person's latest reported wrap to their earliest planned call on a strictly
+  later live day by stable `personId` across roles/dates; duplicate roles
+  collapse per person, retained removed crew included, report's own live day
+  excluded by canonical identity. Production timezone (browser/UTC fallback)
+  uses real DST offsets; cells show `Xh Ym`, `Not reported`, `Unknown`
+  (malformed/ambiguous/no later call) or `No later call`; unavailable without
+  live `days`. **No minimum-rest threshold, shortfall, warning, penalty, pay
+  or OT**; later-day edits only recalculate this live projection.
+- **Time-entry parity:** report grids share Day Manager's `InlineGlideTable`/
+  theme, source icons/tints/tooltips, change flash (`docs/DESIGN-LANGUAGE.md`
+  §Tables) and the one-table department band (`#e8edf5`, stronger label, 34px
+  row; department call read-only, wrap/break editable). Clocks accept absolute
+  or relative input anchored to row's planned context, store absolute
+  `HH:MM`; invalid/missing anchor ignored, clearing removes override; On-duty
+  stays gross call→wrap. Call Times: signed (`+2h`, `-1h`) and bare h/m
+  (`2h`, `2h30`, `30m`) are relative (negative/bare = **before** next stage,
+  positive = after); absolute clocks (`12.30`, `12:30`, `12:30pm`, `730`)
+  absolute; final anchor measures from first-scene call. Tooltips say
+  `2h before Costume`, `30m after first scene call` or `Custom value`;
+  calculated stages show `1h before Arrive`, `30m after On Set` or `First
+  scene call`. Editing seed/display, inheritance, reset and undo unchanged.
+
+## Wave 2b — called resources (factual only)
+
+- **Roster & snapshot (`src/lib/dailyReportResources.ts`):** tracked non-cast/
+  background categories on the live day via category-qualified roster from
+  `day.elements` (scene + extras deduped, custom categories included,
+  stage-less entries preserved with `plannedStages: {}`); cast/background
+  excluded. Planned stages snapshot at Start from configured category chain
+  (element first-scene call, else day call, day element overrides). Stable key
+  = `resourceKey(category, key)` = `JSON.stringify([category, key])`.
+- **Tracking setting (`CallTimeSettings.resourceTracking`):** optional
+  `Record<category, boolean>` in `productionInfo.callTimes`; default tracks
+  every category except `cast`/`backgroundActors`, explicit override wins,
+  custom categories included. Call Times → Categories has per-category "Track
+  on Daily Report" (stage-less trackable categories too; cast/background fixed
+  "Not tracked"); no per-day tracking override is built.
+- **Schema (`src/types.ts`, additive/optional):**
+  `DailyReportBaseline.resources` (`DailyReportBaselineResource`: category,
+  key, name, optional boardId/added, `plannedStages`), sparse
+  `DailyReportActuals.resources` keyed by `resourceKey`,
+  `DailyReportActuals.removedResources` (`DailyReportRemovedResource`).
+  `DailyReportResourceActual`: optional `status` (`used | unused | noShow`),
+  absolute `HH:MM` `stages`/`released`, `note` (trimmed, 500 chars). Legacy
+  reports without resources stay readable.
+- **Store action (`SET_DAILY_REPORT_RESOURCE_ACTUAL`):** `{ reportId,
+  expectedRevision?, resourceKey, field: 'status' | 'stage' | 'released' |
+  'note', stageKey?, value: string | null }`. Strict guards: explicit `value`
+  required (missing/non-string rejected, never a clear), revision check,
+  baseline-resource only (removed/unknown read-only), stage writes need a
+  captured planned stage key, invalid values rejected, same-value or absent
+  clear returns exact untouched state (no undo entry). In `Action` +
+  `ACTION_TYPES` and MCP schema (137 actions).
+- **Regeneration:** compare emits resource rows (add/remove/name/stage) only
+  when both baselines carry `resources`, de-duplicated from element rows. Keep
+  remaps facts onto still-planned keys and retains removed facts once as
+  deterministic `removedResources` read-only metadata (reappearing returns to
+  `resources`); fresh clears both; removed resources count as recorded work.
+- **UI (`DailyReportResourcesSection.tsx` on `DailyReportPage`
+  preview/draft/history):** one shared `InlineGlideTable` per tracked category
+  with time-entry parity (anchors: captured planned stage / last planned stage
+  / general call; invalid/missing ignored); status Used/Unused/No-show; blank
+  muted `Not reported`; override cells share trailing violet custom icon +
+  `Custom value` tooltip, planned baseline plain; variance is neutral signed
+  delta (`0m`, `+…`, `-…`, or `Not reported`). Locked/captured reports
+  read-only; removed resources render read-only under `No longer scheduled`.
+  **No pay, OT, rental, surcharge or delay causality.** Worker-safe pure
+  helpers live in `src/lib/timeUtils.ts` + `src/lib/ids.ts` (React-free,
+  re-exported by `utils.ts`) keeping the room worker module graph pure.
 
 ## Identity, ownership and clone protections
 
 - **Stored identity:** optional `DayMeta.productionDayId` on the governing
-  DAYBREAK row (pinned row for Day 1), plus `report.source.productionDayId`.
-  Start anchors the live row lazily with the actor-generated report id.
-- **Travels with the day:** because it lives in `daybreakMeta`, calendar day
-  rotations/swaps (`daybreakMeta` exchanged with day content, pinned included),
-  date changes and undo/redo carry it unchanged. Deleting a day removes it
-  from live days but not from saved reports/history.
-- **Survives ordinary edits:** `UPDATE_ROW` preserves an existing anchor via
-  `preserveDayMetaProductionDayId`; `patchDayMeta` never writes
-  `productionDayId`; `isEmptyDayMeta` treats an id-only anchor as real data
-  (warn before deleting a day). The identity helpers in
-  `src/lib/dailyReportIdentity.ts` / `src/lib/dayMeta.ts` are the only
-  writers/strippers.
-- **Matching:** an anchored report matches only a live day with the same
-  durable id (date/row/label changes do not break it; an unanchored new day
-  does not inherit a report). Unanchored legacy reports keep governing-row +
-  date (then date + label) fallback. Report-day projections
-  (`src/lib/reportData.ts`) carry `productionDayId` from the governing daybreak
-  meta, including Day 1 (pinned daybreak); lookup uses it when supplied and
-  keeps the legacy fallback for projections without it.
-- **Clone protections:** new schedule versions (`NEW_VERSION` with
-  `cloneFromId`) strip `productionDayId` from cloned rows; duplicating a
-  DAYBREAK row strips it; Copy-from-day patches via `patchDayMeta` so the
-  target keeps its own anchor and the source's is never copied. **Any new
-  duplicate/clone path MUST strip via `stripProductionDayIdsFromRows`** — a
-  copied planning row must never host a second live day with the same
-  durable identity. Two roles held by one person stay separate assignments
-  keyed by baseline `slotId`.
+  DAYBREAK row (pinned for Day 1), plus `report.source.productionDayId`; Start
+  anchors the live row lazily with the actor-generated report id.
+- **Travels with the day:** calendar rotations/swaps (`daybreakMeta` exchanged
+  with day content, pinned included), date changes and undo/redo carry it.
+  Deleting a day removes it from live days but not saved reports/history.
+- **Survives edits:** `UPDATE_ROW` preserves the anchor via
+  `preserveDayMetaProductionDayId`; `patchDayMeta` never writes it;
+  `isEmptyDayMeta` treats id-only anchor as real data (warn before delete).
+  `dailyReportIdentity.ts`/`dayMeta.ts` are the only writers/strippers.
+- **Matching:** anchored reports match only the same durable id (date/row/label
+  changes don't break it; a new unanchored day doesn't inherit one). Unanchored
+  legacy reports keep governing-row + date (then date + label) fallback.
+  Report-day projections (`reportData.ts`) carry `productionDayId` incl. Day 1;
+  lookup uses it when supplied and keeps legacy fallback.
+- **Clone protections:** `NEW_VERSION` (`cloneFromId`) strips
+  `productionDayId` from cloned rows; duplicating a DAYBREAK row strips it;
+  Copy-from-day patches via `patchDayMeta` so target keeps its own anchor.
+  **Any new duplicate/clone path MUST strip via
+  `stripProductionDayIdsFromRows`** — a copied planning row must never host a
+  second live day with the same durable identity. Two roles held by one person
+  stay separate assignments keyed by baseline `slotId`.
 
 ## Store actions and revision lineage
 
 IDs and timestamps are supplied by the actor; the reducer never calls
-`Date.now()`/`generateUUID()`. All three actions are in the `Action` union and
-`ACTION_TYPES`, and mirrored in `tools/mcp/action-schema.json`:
+`Date.now()`/`generateUUID()`. All four actions are in the `Action` union and
+`ACTION_TYPES`, and mirrored in `tools/mcp/action-schema.json` (137 actions):
 
 - `START_DAILY_REPORT`: `{ report }`. Rejects duplicate identity (durable
   `productionDayId`, legacy id or governing-row + date), rejects when the
@@ -146,196 +215,186 @@ IDs and timestamps are supplied by the actor; the reducer never calls
   `revision`, so two peers editing different fields are ordered,
   scope-patched and not per-field conflict-detected; regenerations compare the
   whole report.
+- `SET_DAILY_REPORT_RESOURCE_ACTUAL`: `{ reportId, resourceKey, field, value,
+  stageKey?, expectedRevision? }`. Patches one sparse resource fact on a
+  baseline resource; see Wave 2b for strict guards/no-op refusal.
 - `REGENERATE_DAILY_REPORT`: `{ reportId, expectedReport, current, mode:
   'keep' | 'fresh' }`. Rejects if the stored report (ignoring `history`)
-  differs from `expectedReport`, if durable day ids disagree, if `current`
-  no longer matches the live folded project, or on no-op. `regenerateDailyReport`
-  (`src/lib/dailyReportRegeneration.ts`) keeps the same id/status/createdAt,
-  increments `revision`, refreshes `source` + pristine `baseline`, appends the
-  previous revision (without nesting history) to flat `history`, and applies
-  keep remapping or clears actuals for fresh.
+  differs from `expectedReport`, durable day ids disagree, `current` no longer
+  matches the live project, or on no-op. `regenerateDailyReport` keeps
+  id/status/createdAt, increments `revision`, refreshes `source` + pristine
+  `baseline`, appends previous revision (no nested history) to flat `history`,
+  and applies keep remapping or clears actuals for fresh.
 
-**Removed crew retention:** keep mode rewrites recorded actuals for crew no
-longer present (or replaced/ambiguous) under
+**Removed crew/resource retention:** keep mode rewrites recorded crew actuals
+for people no longer present (or replaced/ambiguous) under
 `removed:<slotId>:<personId>` and marks the retained row `noCall` with a
-"No longer scheduled" note; `removedReportCrew` reconstructs these rows from
-the flat history snapshots. The baseline itself is never polluted.
+"No longer scheduled" note (`removedReportCrew` reconstructs rows from flat
+history). Removed resources retain facts as `removedResources` metadata +
+actual (see Wave 2b). Baselines themselves are never polluted.
 
 ## Data model (`src/types.ts`)
 
-- `Project.dailyReports?: DailyReport[]` — optional; existing projects load
-  unchanged, no storage migration.
-- `DailyReport`: `id`, `status: 'draft'`, `revision`, actor `createdAt`,
+- `Project.dailyReports?: DailyReport[]` — optional, no storage migration.
+  `DailyReport`: `id`, `status: 'draft'`, `revision`, actor `createdAt`,
   `source` (+ optional `productionDayId`), immutable `baseline`, sparse
-  `actuals`, optional flat `history` (prior revision snapshots, never nested).
+  `actuals`, optional flat `history` (prior snapshots, never nested).
 - `baseline`: day label/date/chrono day, general call, planned wrap, first
   call, planned lunch (label/time/minutes), breaks, crew assignments (stable
-  baseline `slotId`, person, role label/key, department, planned call, note),
-  cast, called elements, scenes, locations, day notes.
-- `actuals`: sparse `{ day?, departments?, assignments? }` with `call`, `wrap`,
-  `lunch`, `note` only.
+  `slotId`, person, role label/key, department, planned call, note), cast,
+  called elements, scenes, locations, day notes, optional Wave 2b `resources`.
+- `actuals`: sparse `{ day?, departments?, assignments?, resources?,
+  removedResources? }`; day/department/assignment fields are `call`, `wrap`,
+  `lunch`, `note` only. `DailyReportMealActual` extends
+  `DailyReportBreakDetails`: optional `start`, `end`, `interrupted`,
+  `interruptionMinutes`, `additionalBreaks` (`DailyReportExtraBreak`: `id`,
+  `label`, `minutes`, `start`, `end`, `note`), `reason`; legacy meals load
+  unchanged, normalization bounds text/labels (120/500), minutes (0–1440),
+  extra breaks (max 20). `CallTimeSettings.resourceTracking` optional
+  additive; Wave 2b resource types above.
 
 ## Pure modules and UI files
 
-- `src/lib/dailyReport.ts` — baseline capture, durable-id day lookup with
-  legacy fallback, plan signature, meal normalization, inheritance
-  (`resolveDailyReportCrew`/`resolveDailyReportDay`), overnight-safe span,
-  sparse actual writer and report-day fields.
-- `src/lib/dailyReportIdentity.ts` + `dayMeta.ts` — identity read/attach/strip.
+- `src/lib/dailyReport.ts` — baseline capture, durable-id day lookup + legacy
+  fallback, plan signature, meal normalization, inheritance, overnight-safe
+  span, sparse writer, report-day fields; `dailyReportIdentity.ts` + `dayMeta.ts`
+  — identity read/attach/strip.
 - `src/lib/dailyReportRegeneration.ts` — pure `compareDailyReport` (stable
-  identity matching for crew, scenes, cast/resources, breaks; review flags
-  for duplicates, replacements, moved assignments, split roles, moved dates;
-  names never the sole join key) and `regenerateDailyReport` / keep remapping /
+  identity matching for crew, scenes, cast/resources, breaks; review flags;
+  names never sole join key) and `regenerateDailyReport` / keep remapping /
   `removedReportCrew`.
-- `src/store/actions/dailyReport.ts` + `src/store/reducer.ts` — the three cases
-  and live-snapshot recheck.
-- `src/lib/dailyReportTemplate.ts` — transient starter design and saved-design
-  filter on existing print plumbing; `reportFields.ts` `dailyReport*` fields.
-- `src/components/ReportsMenu.tsx` — shared template-first Reports menu with
-  optional History / Regenerate items; `useSaveReportDesign.ts`.
+- `src/lib/dailyReportTurnaround.ts` — pure turnaround projection.
+- `src/lib/dailyReportResources.ts` — pure roster projection, tracking default,
+  strict sparse normalizers, stable `resourceKey`, neutral variance helper.
+- `src/lib/timeUtils.ts` + `src/lib/ids.ts` — React-free time/UUID helpers
+  re-exported by `utils.ts`, worker-module-graph safe.
+- `src/store/actions/dailyReport.ts` + `src/store/reducer.ts` — four cases and
+  live-snapshot recheck.
+- `src/lib/dailyReportTemplate.ts` — starter design/saved-design filter on print
+  plumbing; `reportFields.ts` `dailyReport*`; `ReportsMenu.tsx` shared
+  template-first menu with optional History/Regenerate; `useSaveReportDesign.ts`.
 - `src/components/production/day/dailyReport/`: `DailyReportPage.tsx`
-  (preview/draft/history composition, plan-changed banner, regenerate guard),
-  `DailyReportSummaryCard.tsx`, `DailyReportCrewSection.tsx` (shared preview +
-  report lens + removed-crew section), `ReportTimesGrid.tsx`,
+  (preview/draft/history, plan-changed banner, regenerate guard),
+  `DailyReportSummaryCard.tsx`, `DailyReportCrewSection.tsx`,
+  `DailyReportResourcesSection.tsx`, `ReportTimesGrid.tsx`,
   `DailyReportCastResources.tsx`, `DailyReportStartModal.tsx`,
-  `RegenerateReportModal.tsx`, `ReportHistoryModal.tsx`. The two new modals are
-  registered in Modals Studio (`production` group:
-  `daily-report-regenerate`, `daily-report-history`).
+  `RegenerateReportModal.tsx`, `ReportHistoryModal.tsx`, `BreakFactsModal.tsx`,
+  `DailyReportTurnaroundCard.tsx`. Modals Studio (`production`):
+  `daily-report-regenerate`, `daily-report-history`,
+  `daily-report-break-facts`; Call Times settings adds tracking toggles.
 
 ## Lock and permissions
 
-`locked = readOnly || !canEdit` comes from `useProject()`: it disables Start,
-makes grids read-only, makes the regenerate modal inspectable (view-only
-notice) while blocking apply, and marks Save as design read-only. Captured
-History snapshots are always read-only regardless of lock. **Offline
-read-only lock** browser behavior is verified: preview shows "View only —
-starting and editing are locked." with Start disabled; a Draft shows "View
-only — editing is locked." and cell edit/paste attempts open no editor and
-leave actuals and revision unchanged. **Online viewer (`!canEdit`) browser
-behavior is not explicitly tested** — it shares the `locked` UI gate, but no
-browser test exercises that flag; the room probe's viewer refusals are
-server/worker-policy checks only. The daily-report reducer cases themselves
-perform **no permission or version-lock check** — as with other schedule
-content actions, locking is a UI gate, not a store authorization boundary; do
-not add a new entry point that skips `locked`.
+`locked = readOnly || !canEdit` from `useProject()` disables Start, makes grids
+read-only, makes regenerate inspectable but blocks apply, and marks Save as
+design read-only. Captured History snapshots are always read-only. **Offline
+read-only lock** is browser-verified (preview Start disabled; Draft edits/
+paste open no editor and leave actuals/revision unchanged). **Online viewer
+(`!canEdit`) browser behavior is not explicitly tested** — it shares the
+`locked` UI gate; room-probe viewer refusals are server/worker-policy checks
+only. The daily-report reducer cases perform **no permission or version-lock
+check** — locking is a UI gate, not a store authorization boundary; never add
+an entry point that skips `locked`.
 
 ## Stale confirmation and room deployment
 
 - **Stale checks:** the reducer rechecks actor snapshots/revisions against the
-  project state it is folding (local store or room worker); the page/modal
-  additionally guards stale previews and resets confirmations when the report
-  or live plan changes. This is not a separate server revision/epoch service —
-  correctness depends on the worker folding the same reducer in the same order.
-- **Local room-worker probe passed:** `workers/rooms/test/daily-report-room-probe.ts`
-  ran against the real local Durable Object and passed **24 checks**: viewer
-  refusals for every RM-361 action; duplicate Start and stale
-  actual/Regenerate/plan-snapshot/replayed Regenerate rejected with no revision
-  bump, no log row and no broadcast; accepted editor actions folded and a
-  fresh welcome's snapshot + replay matched. Existing server/client room probes
-  also passed. The probe is wired into `e2e-rooms/room-probes.spec.ts`.
+  state it folds (local store or room worker); page/modal guards stale
+  previews and resets confirmations on changes. No separate server
+  revision/epoch service — correctness depends on the worker folding the same
+  reducer in the same order.
+- **Local room-worker probe passed (Wave 1 scope):**
+  `workers/rooms/test/daily-report-room-probe.ts` ran against the real local
+  Durable Object and passed **24 checks** (viewer refusals for every RM-361
+  action then present; duplicate Start and stale actual/Regenerate/plan-
+  snapshot/replayed Regenerate rejected with no revision bump, log row or
+  broadcast; welcome snapshot + replay matched). Existing server/client room
+  probes passed. Wired into `e2e-rooms/room-probes.spec.ts`. Wave 2b's new
+  action has not been separately added to this probe run.
 - **Production deployment still required:** `ACTION_TYPES` is bundled into the
-  room worker at deploy time and the worker refuses unknown action types.
-  **The worker is NOT deployed to production for Wave 0 or Wave 1** — only the
-  local worker code was probed. Until the app release and `npx wrangler deploy`
-  in `workers/rooms` ship together, the production worker will reject
-  `START_DAILY_REPORT`, `SET_DAILY_REPORT_ACTUAL` and
-  `REGENERATE_DAILY_REPORT`, and a stale worker would run the old reducer for
-  allowed actions. Drive/cloud projects carry `dailyReports` as ordinary
-  project data; offline recovery and retention were not separately assessed.
+  room worker at deploy time and unknown action types are refused. **The
+  worker is NOT deployed to production for Waves 0–2** — only local code was
+  probed. Until the app release and `npx wrangler deploy` in `workers/rooms`
+  ship together, the production worker rejects
+  `START_DAILY_REPORT`, `SET_DAILY_REPORT_ACTUAL`,
+  `SET_DAILY_REPORT_RESOURCE_ACTUAL` and `REGENERATE_DAILY_REPORT` (and a
+  stale worker runs the old reducer for allowed actions). Drive/cloud carry
+  `dailyReports` as ordinary project data; offline recovery and retention were
+  not separately assessed.
 
 ## Wave status and honest limitations (waves 0–6)
 
-Waves follow `plans/daily-production-report.md` §10. Waves 2–6 are **not
-started**; no claims are made beyond what is listed above.
+Waves follow `plans/daily-production-report.md` §10. Waves 2a and 2b are
+implemented (final integrated verification pending the lead's run); Waves 3–6
+are **not started**; no claims are made beyond what is listed above.
 
 0. **Owner-approved prototype — delivered as foundation.** Level of sign-off on
    hierarchy/wording and acceptance scenarios remains a product review item;
    Wave 0 commit exists.
 1. **Start gate, durable identity, baseline and regeneration — implemented
-   and verified (local commit).** Implemented as described above. Outstanding within this wave:
-   keep-mode carry covers only the actual fields that exist (day/department/
-   assignment call/wrap/lunch/note); there are no attendance, progress or
-   report-only additions yet. Department actuals are keyed by department label,
-   so a renamed department does not re-home recorded department values.
-   Actual edits do not bump `revision`, so concurrent edits to separate fields
-   are last-writer ordered rather than conflict-flagged. No confirmation flow
-   exists yet (status is always `draft`). Confirmed verification scope is
-   listed at the end: offline read-only lock browser behavior and the local
-   Durable Object room probe (including server-side viewer refusals) are
-   verified; online viewer (`!canEdit`) browser behavior is not explicitly
-   tested, and production room-worker deployment is still outstanding.
-2. **Entry, time inheritance, meals, resources, flags — not started.** Crew
-   call re-anchoring when day call moves, cast Arrival/paid-start profiles,
-   explicit break intervals, additional breaks, notes/acknowledgements,
-   vehicles/equipment actual stages, attendance/added-on-day rows are not
-   built. On-duty span is gross start→finish; no meal deduction because
-   pay/meal treatment is not approved. No worked-hours/OT/cost figures or
-   flags/penalties are invented.
-3. **Profiles, rates, OT engine and memo — not started.** No money, rates,
-   profiles, OT or Cost Report memo changes. Existing overtime engine/posting
-   and legacy `daybreakMeta.overtime` are preserved untouched; do not treat
-   Draft actuals as payroll.
-4. **Confirmation, corrections, turnaround — not started.** Status stays
-   `draft`; no Confirm report, revision 1 freeze, correction draft or
-   turnaround warning. These await owner decisions.
+   and verified (local commit).** Keep carry covers existing actual fields
+   (now also resource facts/removed resources); no attendance/progress/
+   report-only additions. Department actuals key by department label, so a
+   rename does not re-home values. Actual edits don't bump `revision`
+   (last-writer ordered, not conflict-flagged). Status stays `draft`. Offline
+   lock and Wave 1 room probe verified; online viewer untested, production
+   worker deployment outstanding.
+2. **Entry, time inheritance, meals, resources, flags — Waves 2a + 2b
+   implemented; remainder not started.** Wave 2a: factual break details,
+   neutral rest card, relative clock parity, shared icons/tooltips, flash
+   waves, department band. Wave 2b: factual called resources only (no per-day
+   tracking override). Not built: crew call re-anchoring when day call moves,
+   cast Arrival/paid-start profiles, break eligibility/lateness/deductions,
+   acknowledgements, attendance/added-on-day rows, flags/penalties, resource
+   costing/surcharge or delay causality. On-duty span is gross start→finish;
+   no meal deduction (pay/meal treatment unapproved) and no worked-hours/OT/
+   cost figures or flags/penalties.
+3. **Profiles, rates, OT engine and memo — not started.** No money/rates/
+   profiles/OT/Cost Report memo changes; existing overtime engine/posting and
+   legacy `daybreakMeta.overtime` stay untouched — Draft actuals are not
+   payroll.
+4. **Confirmation, corrections, turnaround — not started** (Wave 2a adds only
+   the factual rest card). Status stays `draft`; no Confirm report, revision 1
+   freeze, correction draft, minimum-rest profile or warning.
 5. **Historical print context, two templates, fields, repeaters and common
-   totals — not started.** The starter template prints saved day summary/
-   actuals via `days` + `dailyReport*` fields, but crew rows still resolve from
-   live `crewOfDay`; a moved/vanished day does not yet reprint faithfully.
-   The next seam is a `reportedDays` (and reported crew/cast/resource)
-   collection bound to saved snapshots, then cast/resource exceptions, delays,
-   department summaries, weekly selection, saved-design editing links and
-   legacy designs/page-break/permission checks.
-6. **Reusable Summary picker and footers — not started.** Filtered, grouped,
+   totals — not started.** Starter template prints saved day summary/actuals
+   via `days` + `dailyReport*`, but crew rows still resolve from live
+   `crewOfDay`; moved/vanished days don't reprint faithfully. Next seam is a
+   `reportedDays` (and reported crew/cast/resource) collection bound to saved
+   snapshots, then cast/resource exceptions, delays, department summaries,
+   weekly selection, saved-design editing links, legacy designs/page-break/
+   permission checks.
+6. **Reusable Summary picker and footers — not started.** Filtered/grouped/
    multi-page totals across free cells, tokens, print and export are not built.
 
-**Later (separate owner decisions):** scene progress and payroll
-reconciliation.
+**Later (separate owner decisions):** scene progress and payroll reconciliation.
 
 ## Verification results (confirmed)
 
-Confirmed final Wave 1 results:
+Confirmed final Wave 1 results (historical; not Wave 2a/2b):
 
-- `npm run lint` — exit 0 (typecheck, doc-budget/roadmap/e2e hygiene, eslint;
-  only pre-existing oversized-manual warnings).
-- Worker rooms typecheck: `npx tsc -p workers/rooms/tsconfig.json --noEmit` —
-  exit 0.
-- Full unit suite: **164 files / 1843 tests passed**, including **23
-  RoomClient tests** (`src/lib/__tests__/roomClient.test.ts`). Wave-specific
-  coverage includes `src/lib/__tests__/dailyReport.test.ts` (Wave 0 baseline,
-  inheritance/reset, meals, span, legacy overtime), `dailyReportIdentity.test.ts`
-  (anchoring, legacy matching, rotations/swaps/deletion, `UPDATE_ROW`/
-  `patchDayMeta` preservation, clone stripping, report-day projections
-  carrying `productionDayId` including Day 1), `dailyReportRegeneration.test.ts`
-  (comparison flags, legacy Wave 0 regenerate with replacements/removed crew
-  and actuals, repeated keep history, removed crew retention), and
-  `src/store/__tests__/dailyReportWave1.test.ts` (guarded start,
-  expectedRevision, keep/fresh reducer, repeated keep across undo/redo,
-  reducer calendar swap/insert identity, stale report/plan rejection,
-  deterministic worker replay).
-- Final full Playwright on settled source with `PLAYWRIGHT_WORKERS=3` and port
-  4307: **379 passed, 16 platform-skipped, 0 failed, 0 retries**. The
-  quarantined Crew Glide add-row test
-  (`e2e/crew-glide.spec.ts` · `add via add-row, create roles in cells, sort,
-  go-to-manager, CSV round trip`) is excluded from the default run per
-  documented policy — registry entry in `docs/TESTING.md`, known-failure entry
-  in `docs/KNOWN-TEST-FAILURES.md` §F — and remains explicitly runnable with
-  `npx playwright test --grep @quarantine`.
-- Focused **Permanent daily report** browser cases: **4 passed** — offline
-  read-only lock (preview Start disabled; Draft edits/paste blocked with
-  actuals/revision unchanged), explicit Start/undo (cancel/no-op clean),
-  regeneration Keep/Fresh with undo/reload, and removed-day History/Back
-  without writes. Online viewer (`!canEdit`) browser behavior remains
-  explicitly untested.
-- Local room-worker probe against the **real Durable Object** passed **24
-  checks** (`workers/rooms/test/daily-report-room-probe.ts`, wired into
-  `e2e-rooms/room-probes.spec.ts`): server-side viewer refusals; duplicate
-  Start and stale actual/Regenerate/plan-snapshot/replayed Regenerate rejected
-  with no revision bump, broadcast or log row; fresh welcome snapshot + replay
-  matched. Existing server/client room probes also passed.
-- Manual/visual: Modals Studio `#/lab/modals` surfaces
-  `daily-report-regenerate` and `daily-report-history`.
+- `npm run lint` exit 0; worker rooms typecheck (`npx tsc -p
+  workers/rooms/tsconfig.json --noEmit`) exit 0.
+- Full unit suite: **164 files / 1843 tests passed**, incl. **23 RoomClient
+  tests**; Wave 0/1 coverage in `dailyReport.test.ts`,
+  `dailyReportIdentity.test.ts`, `dailyReportRegeneration.test.ts`,
+  `dailyReportWave1.test.ts`.
+- Full Playwright: **379 passed, 16 platform-skipped, 0 failed, 0 retries**
+  (quarantined Crew Glide add-row excluded per `docs/TESTING.md` /
+  `docs/KNOWN-TEST-FAILURES.md` §F; runnable via `--grep @quarantine`).
+- Focused **Permanent daily report** browser cases: **4 passed** (offline
+  read-only lock, explicit Start/undo, regeneration Keep/Fresh with undo/
+  reload, removed-day History/Back); online viewer remains untested.
+- Local room-worker probe: **24 checks** passed (Wave 1 scope). Modals Studio
+  (`#/lab/modals`) shows `daily-report-regenerate` and `daily-report-history`.
 
-Still outstanding: **production room worker deployment** (not done; only the
-local worker code was probed), online viewer (`!canEdit`) browser coverage, and
-Waves 2–6.
+**Waves 2a + 2b final verification (2026-12-15, local commit):** lint exit 0
+(only pre-existing doc-cap warnings); worker rooms tsc exit 0; unit **169 files
+/ 1,963 tests passed**; full Playwright **376 passed, 16 platform-skipped, 3
+flaky retried-pass, 0 failed** (3 workers, port 4307, Crew Glide add-row
+quarantined). Logic is covered by focused unit/store tests; no separate browser
+test/pass was added for the resources UI or styling.
+
+Still outstanding: **worker deployment** (not done; only local Wave 1 worker
+probed; Wave 2b action not in probe), online viewer browser coverage, owner
+visual testing, Waves 3–6.

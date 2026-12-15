@@ -142,7 +142,7 @@ describe('Daily Production Report — regeneration comparison', () => {
     expect(sceneDuration).toMatchObject({ before: '60m', after: '90m' });
   });
 
-  it('flags renamed/recycled resource identities for review instead of silently matching', () => {
+  it('flags renamed/recycled cast identities for review and ignores untracked legacy elements', () => {
     const saved = report({
       actuals: {
         assignments: {
@@ -156,7 +156,7 @@ describe('Daily Production Report — regeneration comparison', () => {
         { category: 'cast', key: '2', boardId: '2', name: 'GEORGE', plannedCall: '08:00' },
       ],
       elements: [
-        // Same props Board ID, renamed label (Board ID may be reassigned).
+        // Untracked legacy element change; no resources snapshot exists.
         { category: 'props', key: 'RADIO', boardId: '10', name: 'RADIO', plannedCall: '08:15' },
       ],
     });
@@ -169,17 +169,11 @@ describe('Daily Production Report — regeneration comparison', () => {
     expect(result.changes.some(c => c.kind === 'updated' && c.label.includes('Cast'))).toBe(false);
     expect(result.changes.some(c => c.kind === 'removed' && c.before.includes('GEORGE'))).toBe(false);
     expect(result.changes.some(c => c.kind === 'added' && c.after.includes('GEORGE'))).toBe(false);
-
-    const radioReview = result.changes.find(c => c.kind === 'review' && c.label.startsWith('Resource identity'));
-    expect(radioReview).toBeTruthy();
-    expect(radioReview?.before).toContain('WATCH');
-    expect(radioReview?.before).toContain('08:00');
-    expect(radioReview?.after).toContain('RADIO');
-    expect(radioReview?.after).toContain('08:15');
-    expect(result.changes.some(c => c.kind === 'updated')).toBe(false);
+    expect(result.changes.some(c => c.label.startsWith('Resource'))).toBe(false);
+    expect(result.changes).toHaveLength(1);
   });
 
-  it('never matches solely on mutable Board ID or name; unchanged plans produce no rows', () => {
+  it('never matches cast solely on mutable Board ID or name; untracked legacy elements emit no resource rows', () => {
     // Exact unchanged plan: zero changes.
     expect(compareDailyReport(report(), baseline()).changes).toEqual([]);
 
@@ -192,22 +186,18 @@ describe('Daily Production Report — regeneration comparison', () => {
     expect(castRename.changes[0].label).toContain('Cast identity');
     expect(castRename.changes.some(c => c.kind === 'updated')).toBe(false);
 
-    // Non-cast: same name, reassigned Board ID -> review only, no duplicate rows.
+    // Legacy non-cast elements without a resources snapshot never emit rows,
+    // even when Board IDs or labels change.
     const boardReassigned = compareDailyReport(report(), baseline({
       elements: [{ category: 'props', key: 'WATCH', boardId: '11', name: 'WATCH', plannedCall: '08:00' }],
     }));
-    expect(boardReassigned.changes).toHaveLength(1);
-    expect(boardReassigned.changes[0].kind).toBe('review');
-    expect(boardReassigned.changes[0].label).toContain('Resource identity');
+    expect(boardReassigned.changes).toEqual([]);
 
-    // Non-cast: same Board ID, renamed/recycled label -> review only.
     const recycledBoard = compareDailyReport(report(), baseline({
       elements: [{ category: 'props', key: 'RADIO', boardId: '10', name: 'RADIO', plannedCall: '08:00' }],
     }));
-    expect(recycledBoard.changes).toHaveLength(1);
-    expect(recycledBoard.changes[0].kind).toBe('review');
+    expect(recycledBoard.changes).toEqual([]);
 
-    // Non-cast without Board IDs: unchanged is a no-op; a changed call is name-only review.
     const noBoard = baseline({
       elements: [{ category: 'props', key: 'WATCH', name: 'WATCH', plannedCall: '08:00' }],
     });
@@ -218,15 +208,28 @@ describe('Daily Production Report — regeneration comparison', () => {
     const nameOnlyChange = compareDailyReport(noBoardReport, baseline({
       elements: [{ category: 'props', key: 'WATCH', name: 'WATCH', plannedCall: '09:00' }],
     }));
-    expect(nameOnlyChange.changes).toHaveLength(1);
-    expect(nameOnlyChange.changes[0]).toMatchObject({ kind: 'review' });
-    expect(nameOnlyChange.changes[0].outcome).toContain('name only');
+    expect(nameOnlyChange.changes).toEqual([]);
 
-    // Genuinely different resource (different name and Board ID): removed + added.
     const replaced = compareDailyReport(report(), baseline({
       elements: [{ category: 'props', key: 'RADIO', boardId: '12', name: 'RADIO', plannedCall: '08:00' }],
     }));
-    expect(replaced.changes.map(c => c.kind).sort()).toEqual(['added', 'removed']);
+    expect(replaced.changes).toEqual([]);
+  });
+
+  it('does not invent resource rows for a legacy baseline with no resources snapshot', () => {
+    const saved = report();
+    const next = baseline({
+      elements: [{ category: 'props', key: 'WATCH', boardId: '10', name: 'WATCH', plannedCall: '09:00' }],
+      resources: [{
+        category: 'props',
+        key: 'WATCH',
+        name: 'WATCH',
+        boardId: '10',
+        plannedStages: { arrive: '08:00' },
+      }],
+    });
+    const result = compareDailyReport(saved, next);
+    expect(result.changes.some(c => c.label.startsWith('Resource'))).toBe(false);
   });
 
   it('flags slot replacements, duplicate assignments and moved assignments for review', () => {

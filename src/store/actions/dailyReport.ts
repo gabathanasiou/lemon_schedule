@@ -1,7 +1,8 @@
-import type { CalendarVersion, DailyReport, Project, ScheduleVersion } from '../../types';
+import type { CalendarVersion, DailyReport, DailyReportActuals, Project, ScheduleVersion } from '../../types';
 import type { Action, State } from '../reducer';
 import type { ApplyChange } from './budget';
 import { buildDailyReportBaseline, applyDailyReportActual, dailyReportMatchesDay } from '../../lib/dailyReport';
+import { normalizeResourceActual, normalizeResourceField, resourceKey } from '../../lib/dailyReportResources';
 import { attachProductionDayId } from '../../lib/dailyReportIdentity';
 import { regenerateDailyReport } from '../../lib/dailyReportRegeneration';
 import { buildNonShootSet, computeRowData } from '../../lib/daybreakUtils';
@@ -174,6 +175,72 @@ export function caseSetDailyReportActual(state: State, action: Action, applyChan
   const next = list.slice();
   next[index] = { ...report, actuals };
   return applyChange({ ...state.present, dailyReports: next });
+}
+
+export function caseSetDailyReportResourceActual(state: State, action: Action, applyChange: ApplyChange): State {
+  if (action.type !== 'SET_DAILY_REPORT_RESOURCE_ACTUAL') return state;
+  const payload = action.payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return state;
+  const { reportId, expectedRevision, resourceKey: rawResourceKey, field, stageKey, value } = payload;
+  if (typeof reportId !== 'string' || !reportId) return state;
+  if (typeof rawResourceKey !== 'string' || !rawResourceKey) return state;
+  if (field !== 'status' && field !== 'stage' && field !== 'released' && field !== 'note') return state;
+  // Raw/MCP payloads must carry an explicit field value: `null` clears, a
+  // string writes. Missing `value` (or any other type) is malformed and must
+  // never be coerced into a clear; return the exact untouched state reference
+  // so room replay refuses it without an undo entry or revision bump.
+  if (!('value' in payload)) return state;
+  if (value !== null && typeof value !== 'string') return state;
+  if (expectedRevision !== undefined && (typeof expectedRevision !== 'number' || !Number.isFinite(expectedRevision))) return state;
+  if (field === 'stage') {
+    if (typeof stageKey !== 'string' || !stageKey.trim()) return state;
+  }
+  const list = state.present.dailyReports || [];
+  const index = list.findIndex(r => r.id === reportId);
+  if (index < 0) return state;
+  const report = list[index];
+  if (!report?.baseline) return state;
+  // Same revision guard as SET_DAILY_REPORT_ACTUAL: stale actor writes after
+  // a regeneration revision bump are refused without an undo entry.
+  if (expectedRevision !== undefined && report.revision !== expectedRevision) return state;
+
+  // Only resources captured in the baseline are editable; removedResources (and
+  // unknown/legacy bare keys) are read-only. Legacy reports without resources
+  // simply never match here and stay readable (no-op).
+  const baselineResource = (report.baseline.resources || []).find(resource =>
+    resource && typeof resource.category === 'string' && typeof resource.key === 'string'
+    && resourceKey(resource.category, resource.key) === rawResourceKey);
+  if (!baselineResource) return state;
+
+  if (field === 'stage') {
+    const key = typeof stageKey === 'string' ? stageKey.trim() : '';
+    if (!key) return state;
+    const plannedStages = baselineResource.plannedStages || {};
+    if (!Object.prototype.hasOwnProperty.call(plannedStages, key)) return state;
+  }
+
+  const actuals = report.actuals || {};
+  const resources = actuals.resources || {};
+  const hasStored = Object.prototype.hasOwnProperty.call(resources, rawResourceKey);
+  const stored = hasStored ? resources[rawResourceKey] : undefined;
+  const nextActual = normalizeResourceField(field, value, stageKey, stored);
+  if (nextActual === undefined) return state;
+  const currentNormalized = normalizeResourceActual(stored);
+  // Same-value writes and clearing an absent field return the untouched state
+  // reference so room replay treats them as a refusal and never logs a no-op.
+  if (projectsEqual(currentNormalized, nextActual)) return state;
+
+  const nextResources = { ...resources };
+  if (nextActual === null) delete nextResources[rawResourceKey];
+  else nextResources[rawResourceKey] = nextActual;
+
+  const nextActuals: DailyReportActuals = { ...actuals };
+  if (Object.keys(nextResources).length > 0) nextActuals.resources = nextResources;
+  else delete nextActuals.resources;
+
+  const nextList = list.slice();
+  nextList[index] = { ...report, actuals: nextActuals };
+  return applyChange({ ...state.present, dailyReports: nextList });
 }
 
 export function caseRegenerateDailyReport(state: State, action: Action, applyChange: ApplyChange): State {

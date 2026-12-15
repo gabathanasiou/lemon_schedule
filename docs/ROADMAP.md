@@ -1378,6 +1378,22 @@ path and a starter Daily Production Report print template. Call Sheet remains
 separate; legacy `daybreakMeta.overtime` is preserved; no
 finalization/payroll/cost contracts were added.
 
+**Wave 2 implemented and verified (2026-12-15, local commit) — item remains
+open for Waves 3–6:** shared timing-cell language (trailing source icons,
+violet custom tint, Budget-style icon-only tooltips, 60 ms staggered flash
+waves, department band), time-entry parity with relative/bare durations,
+factual break details + neutral turnaround rest card, and factual called-resource
+tracking (Track on Daily Report setting, Start-time planned-stage snapshots,
+guarded resource action, keep/fresh retention, per-category shared grids,
+read-only removed resources). Verified on settled tree: lint exit 0; worker
+rooms tsc exit 0; full unit 169 files / 1963 tests; full Playwright 376 passed,
+16 platform-skipped, 3 flaky retried-pass, 0 failed (`PLAYWRIGHT_WORKERS=3`,
+port 4307, Crew Glide add-row quarantined). No Wave 2-specific browser test was
+added and the Wave 2b action is not in the local room probe; online viewer,
+owner visual review and production worker deployment remain outstanding. No
+financial/OT/pay logic, rental/surcharge, or causality rules were added.
+Waves 3–6 remain unstarted; see `docs/DAILY-PRODUCTION-REPORT.md`.
+
 **Wave 1 implemented and verified (2026-12-15, local commit) — item remains
 open for Waves 2–6:** durable production-day identity
 (`DayMeta.productionDayId`, clone/copy stripping), guarded

@@ -38,9 +38,6 @@ function crewRow(
       wrap: resolved.wrapTime,
       lunch: resolved.lunch?.label || '',
       span: resolved.spanLabel,
-      callSource: resolved.callSource === 'assignment' ? 'Exception' : person.noCall ? 'No call planned' : 'Planned',
-      wrapSource: sourceLabel(resolved.wrapSource),
-      lunchSource: sourceLabel(resolved.lunch?.source),
     },
     target: { scope: 'assignment', targetId: person.slotId, own: report.actuals.assignments?.[person.slotId] },
   };
@@ -57,11 +54,11 @@ function DepartmentGrid({ dept, crew, ...props }: ReportGridProps & { dept: stri
       rows.push({
         cells: {
           key: `department:${dept}`, role: 'Department', name: dept,
-          wrap: wrapTime, wrapSource: own?.wrap ? 'Exception' : wrapTime ? 'Day' : '',
+          wrap: wrapTime,
           lunch: lunch?.label || '',
-          lunchSource: own?.lunch ? 'Exception' : lunch ? 'Day' : '',
         },
         target: { scope: 'department', targetId: dept, own },
+        band: true,
       });
     }
     for (const person of crew) rows.push(crewRow(person, report, plan));
@@ -97,10 +94,6 @@ function RemovedCrewGrid({ dept, crew, ...props }: ReportGridProps & { dept: str
       columns={removedColumns}
     />
   );
-}
-
-function sourceLabel(source?: string | null) {
-  return source === 'assignment' ? 'Exception' : source === 'department' ? 'Dept' : source === 'day' ? 'Day' : '';
 }
 
 export default function DailyReportCrewSection(props: ReportGridProps) {

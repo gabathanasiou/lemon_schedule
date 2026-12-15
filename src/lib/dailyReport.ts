@@ -1,13 +1,17 @@
 import type {
   CalendarVersion, DailyReport, DailyReportActualFields, DailyReportActuals,
   DailyReportBaseline, DailyReportBaselineCrew, DailyReportBaselineElement,
-  DailyReportMealActual, DailyReportSource, Project, ScheduleVersion,
+  DailyReportBreakDetails, DailyReportExtraBreak, DailyReportMealActual,
+  DailyReportSource, Project, ScheduleVersion,
 } from '../types';
 import type { DayView } from './dayViewModel';
 import { roleLabelOf } from './dayCrew';
 import { productionDayId } from './dailyReportIdentity';
 import { productionDayIdOfMeta } from './dayMeta';
-import { formatDuration, normalizeTime } from './utils';
+import { projectDailyReportResources } from './dailyReportResources';
+import { formatDuration, normalizeTime } from './timeUtils';
+
+export { hasDailyReportBreakDetails } from '../types';
 
 /**
  * RM-361 Daily Production Report — Wave 0 pure model.
@@ -66,6 +70,7 @@ export function buildDailyReportBaseline(project: Project, day: DayView): DailyR
   const cast = day.cast.map(e => toElement(e, 'cast'));
   const elements = Object.entries(day.elements).flatMap(([category, list]) =>
     (list || []).map(e => toElement(e, category)));
+  const resources = projectDailyReportResources(day, project);
   const scenes = day.scenes.map((entry, index) => ({
     rowId: entry.row.id,
     sceneId: entry.scene?.id || '',
@@ -91,6 +96,7 @@ export function buildDailyReportBaseline(project: Project, day: DayView): DailyR
     crew,
     cast,
     elements,
+    resources,
     scenes,
     locations: {
       ...(day.masterLocation?.name ? { master: day.masterLocation.name } : {}),
@@ -344,27 +350,139 @@ export function resolveDailyReportDay(report: DailyReport): ResolvedDayActuals {
   };
 }
 
+const MAX_BREAK_LABEL = 120;
+const MAX_BREAK_TEXT = 500;
+const MAX_BREAK_ID = 64;
+const MAX_EXTRA_BREAKS = 20;
+const MAX_BREAK_MINUTES = 1440;
+
+type OptionalResult<T> = { ok: true; value?: T } | { ok: false };
+
+function trimmedBoundedText(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, max) : undefined;
+}
+
+function normalizeOptionalText(value: unknown, max: number): OptionalResult<string> {
+  if (value == null) return { ok: true };
+  if (typeof value !== 'string') return { ok: false };
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true };
+  return { ok: true, value: trimmed.slice(0, max) };
+}
+
+function normalizeOptionalClock(value: unknown): OptionalResult<string> {
+  if (value == null) return { ok: true };
+  if (typeof value !== 'string') return { ok: false };
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true };
+  const normalized = normalizeClockInput(trimmed);
+  return normalized ? { ok: true, value: normalized } : { ok: false };
+}
+
+function normalizeOptionalMinutes(value: unknown): OptionalResult<number> {
+  if (value == null) return { ok: true };
+  if (typeof value === 'string' && !value.trim()) return { ok: true };
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX_BREAK_MINUTES) {
+    return { ok: false };
+  }
+  return { ok: true, value: value === 0 ? 0 : value };
+}
+
+function normalizeOptionalBoolean(value: unknown): OptionalResult<boolean> {
+  if (value == null) return { ok: true };
+  if (typeof value === 'string' && !value.trim()) return { ok: true };
+  if (typeof value !== 'boolean') return { ok: false };
+  return { ok: true, value: value ? true : undefined };
+}
+
+function normalizeAdditionalBreaks(value: unknown): OptionalResult<DailyReportExtraBreak[]> {
+  if (value == null) return { ok: true };
+  if (!Array.isArray(value) || value.length > MAX_EXTRA_BREAKS) return { ok: false };
+  const out: DailyReportExtraBreak[] = [];
+  const seenIds = new Set<string>();
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false };
+    const entry = raw as Partial<DailyReportExtraBreak>;
+    if (typeof entry.id !== 'string') return { ok: false };
+    const id = entry.id.trim();
+    if (!id || id.length > MAX_BREAK_ID || seenIds.has(id)) return { ok: false };
+    seenIds.add(id);
+    const label = normalizeOptionalText(entry.label, MAX_BREAK_LABEL);
+    if (!label.ok) return { ok: false };
+    const minutes = normalizeOptionalMinutes(entry.minutes);
+    if (!minutes.ok) return { ok: false };
+    const start = normalizeOptionalClock(entry.start);
+    if (!start.ok) return { ok: false };
+    const end = normalizeOptionalClock(entry.end);
+    if (!end.ok) return { ok: false };
+    const note = normalizeOptionalText(entry.note, MAX_BREAK_TEXT);
+    if (!note.ok) return { ok: false };
+    const normalized: DailyReportExtraBreak = { id };
+    if (label.value !== undefined) normalized.label = label.value;
+    if (minutes.value !== undefined) normalized.minutes = minutes.value;
+    if (start.value !== undefined) normalized.start = start.value;
+    if (end.value !== undefined) normalized.end = end.value;
+    if (note.value !== undefined) normalized.note = note.value;
+    // Drop an entry that carries only an id and no factual detail.
+    if (Object.keys(normalized).length === 1) continue;
+    out.push(normalized);
+  }
+  return { ok: true, value: out.length ? out : undefined };
+}
+
+function normalizeBreakDetails(v: Partial<DailyReportMealActual>): { ok: true; value: DailyReportBreakDetails } | { ok: false } {
+  const start = normalizeOptionalClock(v.start);
+  if (!start.ok) return { ok: false };
+  const end = normalizeOptionalClock(v.end);
+  if (!end.ok) return { ok: false };
+  const interrupted = normalizeOptionalBoolean(v.interrupted);
+  if (!interrupted.ok) return { ok: false };
+  const interruptionMinutes = normalizeOptionalMinutes(v.interruptionMinutes);
+  if (!interruptionMinutes.ok) return { ok: false };
+  const additionalBreaks = normalizeAdditionalBreaks(v.additionalBreaks);
+  if (!additionalBreaks.ok) return { ok: false };
+  const reason = normalizeOptionalText(v.reason, MAX_BREAK_TEXT);
+  if (!reason.ok) return { ok: false };
+
+  const value: DailyReportBreakDetails = {};
+  if (start.value !== undefined) value.start = start.value;
+  if (end.value !== undefined) value.end = end.value;
+  if (interrupted.value === true) value.interrupted = true;
+  if (interruptionMinutes.value !== undefined) value.interruptionMinutes = interruptionMinutes.value;
+  if (additionalBreaks.value !== undefined) value.additionalBreaks = additionalBreaks.value;
+  if (reason.value !== undefined) value.reason = reason.value;
+  return { ok: true, value };
+}
+
 /** Normalize one actuals value for a field. `undefined` = invalid (ignore the
- *  write); `null` = clear; otherwise the sparse value to store. */
+ *  write); `null` = clear; otherwise the sparse value to store. Meal details
+ *  are factual only; no pay/OT/worked-hour treatment is inferred. */
 export function normalizeDailyReportFieldValue(
   field: DailyReportActualField,
   value: unknown,
 ): string | DailyReportMealActual | null | undefined {
   if (value == null) return null;
   if (field === 'lunch') {
-    if (typeof value !== 'object') return undefined;
+    if (typeof value !== 'object' || Array.isArray(value)) return undefined;
     const v = value as Partial<DailyReportMealActual>;
-    const note = typeof v.note === 'string' && v.note.trim() ? v.note.trim() : undefined;
+    const note = trimmedBoundedText(v.note, MAX_BREAK_TEXT);
+    let base: DailyReportMealActual;
     if (v.kind === 'missed' || v.kind === 'asPlanned') {
-      return note ? { kind: v.kind, note } : { kind: v.kind };
-    }
-    if (v.kind === 'minutes') {
+      base = { kind: v.kind };
+    } else if (v.kind === 'minutes') {
       const n = Number(v.minutes);
       if (!Number.isFinite(n) || n < 0) return undefined;
-      const minutes = Math.round(n);
-      return note ? { kind: 'minutes', minutes, note } : { kind: 'minutes', minutes };
+      const rounded = Math.round(n);
+      base = { kind: 'minutes', minutes: rounded === 0 ? 0 : rounded };
+    } else {
+      return undefined;
     }
-    return undefined;
+    const details = normalizeBreakDetails(v);
+    if (!details.ok) return undefined;
+    if (note !== undefined) base.note = note;
+    return { ...base, ...details.value };
   }
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();

@@ -6,8 +6,12 @@ import type {
   DailyReportBaselineBreak,
   DailyReportBaselineCrew,
   DailyReportBaselineElement,
+  DailyReportBaselineResource,
   DailyReportBaselineScene,
+  DailyReportRemovedResource,
+  DailyReportResourceActual,
 } from '../types';
+import { normalizeResourceActual, resourceKey } from './dailyReportResources';
 
 /**
  * RM-361 Daily Production Report — Wave 1 pure regeneration model.
@@ -57,6 +61,49 @@ function cleanFields(fields: DailyReportActualFields | undefined): DailyReportAc
   return Object.keys(out).length ? out : undefined;
 }
 
+function cleanPlannedStages(stages: Record<string, string> | undefined): Record<string, string> | undefined {
+  if (!stages || typeof stages !== 'object' || Array.isArray(stages)) return undefined;
+  const out: Record<string, string> = {};
+  for (const stageKey of Object.keys(stages).sort()) {
+    const key = String(stageKey ?? '').trim();
+    const value = stages[stageKey];
+    if (!key || typeof value !== 'string') continue;
+    const time = value.trim();
+    if (time) out[key] = time;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function cleanRemovedResources(list: DailyReportRemovedResource[] | undefined): DailyReportRemovedResource[] {
+  if (!Array.isArray(list)) return [];
+  const byKey = new Map<string, DailyReportRemovedResource>();
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object') continue;
+    const category = typeof raw.category === 'string' ? raw.category.trim() : '';
+    const key = typeof raw.key === 'string' ? raw.key.trim() : '';
+    if (!category || !key) continue;
+    const qualified = resourceKey(category, key);
+    if (byKey.has(qualified)) continue;
+    const actual = normalizeResourceActual(raw.actual);
+    if (!actual) continue;
+    const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : key;
+    const boardId = typeof raw.boardId === 'string' && raw.boardId.trim() ? raw.boardId.trim() : undefined;
+    const plannedStages = cleanPlannedStages(raw.plannedStages);
+    const entry: DailyReportRemovedResource = {
+      category,
+      key,
+      name,
+      ...(boardId ? { boardId } : {}),
+      ...(plannedStages ? { plannedStages } : {}),
+      actual,
+    };
+    byKey.set(qualified, entry);
+  }
+  return [...byKey.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, entry]) => entry);
+}
+
 function cleanActuals(actuals: DailyReportActuals | undefined): DailyReportActuals {
   const out: DailyReportActuals = {};
   if (!actuals) return out;
@@ -74,15 +121,26 @@ function cleanActuals(actuals: DailyReportActuals | undefined): DailyReportActua
     if (clean) assignments[key] = clean;
   }
   if (Object.keys(assignments).length) out.assignments = assignments;
+  const resources: Record<string, DailyReportResourceActual> = {};
+  for (const key of Object.keys(actuals.resources || {}).sort()) {
+    if (!key) continue;
+    const clean = normalizeResourceActual(actuals.resources?.[key]);
+    if (clean) resources[key] = clean;
+  }
+  if (Object.keys(resources).length) out.resources = resources;
+  const removedResources = cleanRemovedResources(actuals.removedResources);
+  if (removedResources.length) out.removedResources = removedResources;
   return out;
 }
 
-/** One recorded scope entry (day / department / assignment) = one entry. */
+/** One recorded scope entry (day / department / assignment / resource) = one entry. */
 function recordedEntryCount(actuals: DailyReportActuals | undefined): number {
   const clean = cleanActuals(actuals);
   let count = clean.day ? 1 : 0;
   count += Object.keys(clean.departments || {}).length;
   count += Object.keys(clean.assignments || {}).length;
+  count += Object.keys(clean.resources || {}).length;
+  count += (clean.removedResources || []).length;
   return count;
 }
 
@@ -119,6 +177,120 @@ function snapshotRevision(report: DailyReportWithLineage): Omit<DailyReport, 'hi
   const copy: Record<string, unknown> = { ...report };
   delete copy.history;
   return cloneValue(copy) as Omit<DailyReport, 'history'>;
+}
+
+function parseResourceKey(key: string): { category: string; key: string } | null {
+  try {
+    const parsed = JSON.parse(key);
+    if (
+      Array.isArray(parsed)
+      && parsed.length === 2
+      && typeof parsed[0] === 'string'
+      && typeof parsed[1] === 'string'
+      && parsed[0]
+      && parsed[1]
+    ) {
+      return { category: parsed[0], key: parsed[1] };
+    }
+  } catch {
+    // Malformed legacy key — ignored below.
+  }
+  return null;
+}
+
+/** Keep-mode resource remap: recorded facts for resources still in the new
+ *  baseline stay keyed by their qualified key; facts for resources no longer
+ *  planned are retained once as deterministic removedResources metadata +
+ *  fact (never nested history). Facts previously retained also carry forward
+ *  (or return to `resources` when the resource reappears in the plan). */
+function carryResources(
+  report: DailyReport,
+  oldActuals: DailyReportActuals,
+  nextBaseline: DailyReportBaseline,
+): { resources?: Record<string, DailyReportResourceActual>; removedResources?: DailyReportRemovedResource[] } {
+  const oldBaselineByKey = new Map<string, DailyReportBaselineResource>();
+  for (const resource of report.baseline?.resources || []) {
+    if (!resource || typeof resource.category !== 'string' || typeof resource.key !== 'string') continue;
+    const key = resourceKey(resource.category, resource.key);
+    if (!oldBaselineByKey.has(key)) oldBaselineByKey.set(key, resource);
+  }
+  const newKeys = new Set<string>();
+  for (const resource of nextBaseline.resources || []) {
+    if (!resource || typeof resource.category !== 'string' || typeof resource.key !== 'string') continue;
+    newKeys.add(resourceKey(resource.category, resource.key));
+  }
+  const removedByKey = new Map<string, DailyReportRemovedResource>();
+  for (const entry of oldActuals.removedResources || []) {
+    const key = resourceKey(entry.category, entry.key);
+    if (!removedByKey.has(key)) removedByKey.set(key, entry);
+  }
+
+  // Collect prior recorded facts (active + already-retained), one per key.
+  const facts = new Map<string, DailyReportResourceActual>();
+  for (const [key, actual] of Object.entries(oldActuals.resources || {})) {
+    if (!key || !actual) continue;
+    facts.set(key, cloneValue(actual));
+  }
+  for (const [key, entry] of removedByKey) {
+    if (!facts.has(key) && entry.actual) facts.set(key, cloneValue(entry.actual));
+  }
+
+  const resources: Record<string, DailyReportResourceActual> = {};
+  const removed: DailyReportRemovedResource[] = [];
+  for (const key of [...facts.keys()].sort()) {
+    const actual = facts.get(key)!;
+    if (newKeys.has(key)) {
+      resources[key] = cloneValue(actual);
+      continue;
+    }
+    const oldResource = oldBaselineByKey.get(key);
+    const priorRemoved = removedByKey.get(key);
+    let category = '';
+    let resourceId = '';
+    let name = '';
+    let boardId: string | undefined;
+    let plannedStages: Record<string, string> | undefined;
+    if (oldResource) {
+      category = oldResource.category;
+      resourceId = oldResource.key;
+      name = oldResource.name;
+      boardId = oldResource.boardId;
+      plannedStages = oldResource.plannedStages;
+    } else if (priorRemoved) {
+      category = priorRemoved.category;
+      resourceId = priorRemoved.key;
+      name = priorRemoved.name;
+      boardId = priorRemoved.boardId;
+      plannedStages = priorRemoved.plannedStages;
+    } else {
+      // Orphan legacy actual with no baseline metadata: recover the qualified
+      // identity from the key so its recorded facts are never dropped.
+      const parsed = parseResourceKey(key);
+      if (!parsed) continue;
+      category = parsed.category;
+      resourceId = parsed.key;
+      name = parsed.key;
+    }
+    const cleanStages = cleanPlannedStages(plannedStages);
+    const cleanBoard = typeof boardId === 'string' && boardId.trim() ? boardId.trim() : undefined;
+    const entry: DailyReportRemovedResource = {
+      category,
+      key: resourceId,
+      name: typeof name === 'string' && name.trim() ? name.trim() : resourceId,
+      ...(cleanBoard ? { boardId: cleanBoard } : {}),
+      ...(cleanStages ? { plannedStages: cleanStages } : {}),
+      actual: cloneValue(actual),
+    };
+    removed.push(entry);
+  }
+
+  const out: {
+    resources?: Record<string, DailyReportResourceActual>;
+    removedResources?: DailyReportRemovedResource[];
+  } = {};
+  if (Object.keys(resources).length) out.resources = resources;
+  if (removed.length) out.removedResources = removed;
+  return out;
 }
 
 /** Remap recorded actuals onto the current plan (keep mode). Sparse explicit
@@ -197,6 +369,9 @@ function carryActuals(report: DailyReport, currentBaseline: DailyReportBaseline)
   }
 
   if (Object.keys(assignments).length) out.assignments = assignments;
+  const carriedResources = carryResources(report, old, currentBaseline);
+  if (carriedResources.resources) out.resources = carriedResources.resources;
+  if (carriedResources.removedResources) out.removedResources = carriedResources.removedResources;
   return out;
 }
 
@@ -469,6 +644,116 @@ function compareElementPair(
       before: old.added ? 'Yes' : 'No',
       after: next.added ? 'Yes' : 'No',
       outcome: 'Updated plan — matched by stable identity',
+    });
+  }
+}
+
+function resourceSummary(resource: DailyReportBaselineResource): string {
+  const stages = Object.keys(resource.plannedStages || {})
+    .sort()
+    .map(key => `${key} ${resource.plannedStages[key]}`)
+    .join(', ');
+  return `${resource.name || resource.key || '—'} · ${stages || 'no planned stages'}`;
+}
+
+function recordedResourceActual(report: DailyReport, key: string): DailyReportResourceActual | null {
+  const direct = report.actuals?.resources?.[key];
+  if (direct) {
+    const clean = normalizeResourceActual(direct);
+    if (clean) return clean;
+  }
+  const removed = report.actuals?.removedResources || [];
+  for (const entry of removed) {
+    if (resourceKey(entry.category, entry.key) !== key) continue;
+    const clean = normalizeResourceActual(entry.actual);
+    if (clean) return clean;
+  }
+  return null;
+}
+
+function compareResources(
+  report: DailyReport,
+  oldBaseline: DailyReportBaseline,
+  nextBaseline: DailyReportBaseline,
+  changes: DailyReportChange[],
+): void {
+  // Resource comparison has one canonical seam. Legacy baselines without a
+  // tracked resources snapshot must not invent rows from legacy elements.
+  if (!Array.isArray(oldBaseline.resources) || !Array.isArray(nextBaseline.resources)) return;
+  const oldMap = new Map<string, DailyReportBaselineResource>();
+  for (const resource of oldBaseline.resources) {
+    if (!resource || typeof resource.category !== 'string' || typeof resource.key !== 'string') continue;
+    const key = resourceKey(resource.category, resource.key);
+    if (!oldMap.has(key)) oldMap.set(key, resource);
+  }
+  const newMap = new Map<string, DailyReportBaselineResource>();
+  for (const resource of nextBaseline.resources) {
+    if (!resource || typeof resource.category !== 'string' || typeof resource.key !== 'string') continue;
+    const key = resourceKey(resource.category, resource.key);
+    if (!newMap.has(key)) newMap.set(key, resource);
+  }
+
+  for (const [key, oldResource] of oldMap) {
+    const nextResource = newMap.get(key);
+    const label = `Resource · ${oldResource.category} · ${oldResource.name || oldResource.key}`;
+    if (!nextResource) {
+      const actual = recordedResourceActual(report, key);
+      const statusNote = actual?.status ? `recorded status "${actual.status}" and ` : '';
+      changes.push({
+        kind: 'removed',
+        label,
+        before: resourceSummary(oldResource),
+        after: '',
+        outcome: actual
+          ? `Removed — ${statusNote}recorded resource facts stay as removed on keep; recorded actuals are not rewritten`
+          : 'Removed — no recorded resource facts',
+      });
+      continue;
+    }
+
+    const oldName = oldResource.name || '';
+    const newName = nextResource.name || '';
+    if (oldName !== newName) {
+      changes.push({
+        kind: 'updated',
+        label: `Resource name · ${nextResource.category} · ${oldName || oldResource.key} → ${newName || nextResource.key}`,
+        before: oldName,
+        after: newName,
+        outcome: 'Updated plan — matched by stable resource key; recorded resource actuals are not rewritten',
+      });
+    }
+
+    const oldStages = oldResource.plannedStages || {};
+    const newStages = nextResource.plannedStages || {};
+    const stageKeys = [...new Set([...Object.keys(oldStages), ...Object.keys(newStages)])].sort();
+    for (const stageKey of stageKeys) {
+      const oldTime = oldStages[stageKey] || '';
+      const newTime = newStages[stageKey] || '';
+      if (oldTime === newTime) continue;
+      const labelText = `Resource stage · ${nextResource.category} · ${nextResource.name || nextResource.key} · ${stageKey}`;
+      const outcome = !oldTime
+        ? 'Updated plan — planned stage added; recorded resource actuals are not rewritten'
+        : !newTime
+          ? 'Updated plan — planned stage removed; recorded resource actuals are not rewritten'
+          : 'Updated plan — recorded resource actuals are not rewritten; a revised planned stage never becomes an actual';
+      changes.push({
+        kind: 'updated',
+        label: labelText,
+        before: oldTime,
+        after: newTime,
+        outcome,
+      });
+    }
+  }
+
+  for (const [key, added] of newMap) {
+    if (oldMap.has(key)) continue;
+    changes.push({
+      kind: 'added',
+      label: `Resource · ${added.category} · ${added.name || added.key}`,
+      before: '',
+      after: resourceSummary(added),
+      outcome: 'Added — starts unreported',
     });
   }
 }
@@ -1008,7 +1293,7 @@ export function compareDailyReport(
   compareBreaks(report.baseline.breaks || [], baseline.breaks || [], changes);
   compareCrew(report, report.baseline, baseline, changes);
   compareElements('Cast', report.baseline.cast || [], baseline.cast || [], changes);
-  compareElements('Resource', report.baseline.elements || [], baseline.elements || [], changes);
+  compareResources(report, report.baseline, baseline, changes);
   compareScenes(report.baseline.scenes || [], baseline.scenes || [], changes);
   return {
     changes,

@@ -269,3 +269,70 @@ describe('Daily Production Report — store actions', () => {
     });
   });
 });
+
+describe('Daily Production Report — called resources baseline', () => {
+  it('captures tracked resources on the baseline and round-trips through JSON', () => {
+    const { day, project, version, calendar } = seeded();
+    const report = createDailyReport(project, day, {
+      id: 'dr-res', createdAt: '2026-12-15T07:15:00.000Z',
+      activeVersion: version, activeCalendarVersion: calendar,
+    });
+    const resources = report.baseline.resources;
+    expect(Array.isArray(resources)).toBe(true);
+    for (const res of resources || []) {
+      expect(res.category).not.toBe('cast');
+      expect(res.category).not.toBe('backgroundActors');
+      expect(res.plannedStages).toBeTruthy();
+    }
+    const roundTripped = JSON.parse(JSON.stringify(report));
+    expect(roundTripped.baseline.resources).toEqual(resources);
+    expect(roundTripped.actuals).toEqual(report.actuals);
+  });
+
+  it('legacy saved reports without resources or resource actuals stay readable', () => {
+    const { day, project, version, calendar } = seeded();
+    const report = createDailyReport(project, day, {
+      id: 'dr-legacy', createdAt: '2026-12-15T07:15:00.000Z',
+      activeVersion: version, activeCalendarVersion: calendar,
+    });
+    const legacyBaseline = { ...report.baseline } as any;
+    delete legacyBaseline.resources;
+    const legacy = {
+      ...report,
+      baseline: legacyBaseline,
+      actuals: { day: { wrap: '20:00' } },
+    };
+    const saved = JSON.parse(JSON.stringify(legacy));
+    expect(saved.baseline.resources).toBeUndefined();
+    expect(saved.actuals.resources).toBeUndefined();
+    expect(saved.actuals.removedResources).toBeUndefined();
+    expect(resolveDailyReportDay(saved).actualWrap).toBe('20:00');
+    const anchoredDay = { ...day, meta: { ...day.meta, productionDayId: saved.source.productionDayId } };
+    expect(findDailyReportForDay({ ...project, dailyReports: [saved] }, anchoredDay)?.id).toBe('dr-legacy');
+  });
+
+  it('sparse resource actuals and removed resources round-trip in the report model', () => {
+    const { day, project, version, calendar } = seeded();
+    const report = createDailyReport(project, day, {
+      id: 'dr-res2', createdAt: '2026-12-15T07:15:00.000Z',
+      activeVersion: version, activeCalendarVersion: calendar,
+    });
+    const key = JSON.stringify(['vehicles', 'Van']);
+    const withActuals = {
+      ...report,
+      actuals: {
+        ...report.actuals,
+        resources: { [key]: { status: 'used' as const, stages: { arrive: '08:15' }, released: '17:10' } },
+        removedResources: [{
+          category: 'props',
+          key: 'Sword',
+          name: 'Sword',
+          actual: { status: 'unused' as const },
+        }],
+      },
+    };
+    const saved = JSON.parse(JSON.stringify(withActuals));
+    expect(saved.actuals.resources[key].status).toBe('used');
+    expect(saved.actuals.removedResources[0].actual.status).toBe('unused');
+  });
+});

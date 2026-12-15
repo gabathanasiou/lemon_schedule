@@ -58,4 +58,12 @@ export const meta = [
     kind: 'modal',
     sources: ['src/components/production/day/dailyReport/ReportHistoryModal.tsx'],
   },
+  {
+    id: 'daily-report-break-facts',
+    title: 'Break facts',
+    group: 'Production',
+    note: 'RM-361 Wave 2a — view/edit factual break details (actual start/end, interruption, additional breaks, reason, note) with inherited reset.',
+    kind: 'modal',
+    sources: ['src/components/production/day/dailyReport/BreakFactsModal.tsx'],
+  },
 ] as const satisfies readonly ModalSurfaceMeta[];

@@ -1,7 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FixtureContext, SurfaceRender } from '../types';
 import { meta } from '../surfaces/production';
 import { useDayViews } from '../../../lib/dayView';
+import type { Action } from '../../../store/reducer';
+import type { DailyReport } from '../../../types';
 import ProductionDetailsModal from '../../../components/production/day/ProductionDetailsModal';
 import CopyDayModal from '../../../components/production/day/CopyDayModal';
 import CallTimesSettingsModal from '../../../components/production/day/CallTimesSettingsModal';
@@ -9,7 +11,8 @@ import AddCrewMemberModal from '../../../components/crew/AddCrewMemberModal';
 import DailyReportStartModal from '../../../components/production/day/dailyReport/DailyReportStartModal';
 import RegenerateReportModal from '../../../components/production/day/dailyReport/RegenerateReportModal';
 import ReportHistoryModal from '../../../components/production/day/dailyReport/ReportHistoryModal';
-import { createDailyReport, findDailyReportForDay } from '../../../lib/dailyReport';
+import BreakFactsModal from '../../../components/production/day/dailyReport/BreakFactsModal';
+import { applyDailyReportActual, createDailyReport, findDailyReportForDay } from '../../../lib/dailyReport';
 import { generateUUID } from '../../../lib/utils';
 
 /**
@@ -186,6 +189,86 @@ const DailyReportHistoryFixture: React.FC<{ ctx: FixtureContext }> = ({ ctx }) =
   );
 };
 
+const DailyReportBreakFactsFixture: React.FC<{ ctx: FixtureContext }> = ({ ctx }) => {
+  const { days } = useDayViews();
+  const project = ctx.project!;
+  const target = days.find(d => d.date === ctx.picks.dayDate) ?? days[0];
+  const existing = target ? findDailyReportForDay(project, target) : undefined;
+  const activeVersion = project.versions.find(v => v.id === project.activeVersionId);
+  const activeCalendarVersion = project.calendarVersions.find(v => v.id === project.activeCalendarVersionId);
+  useEffect(() => {
+    if (!target) return;
+    ctx.select({ kind: 'day', id: target.date, label: `DAY ${target.chronoDay}` });
+    return () => ctx.select(undefined);
+  }, [ctx.select, target?.date, target?.chronoDay]);
+
+  // When the day has no saved report yet, render the real modal against a
+  // local draft preview with sample break facts (nothing is written to the
+  // project). Saves patch the local preview through the canonical actuals
+  // normalizer so every field and reset behaves exactly like the live grid.
+  const demo = useMemo<DailyReport | null>(() => {
+    if (!target || existing) return null;
+    const base = createDailyReport(project, target, {
+      id: `lab-break-facts-${target.date}`,
+      createdAt: new Date().toISOString(),
+      activeVersion,
+      activeCalendarVersion,
+    });
+    return {
+      ...base,
+      actuals: {
+        day: {
+          ...(base.baseline.generalCall ? { call: base.baseline.generalCall } : {}),
+          lunch: {
+            kind: 'minutes',
+            minutes: 45,
+            start: '12:05',
+            end: '12:50',
+            interrupted: true,
+            interruptionMinutes: 10,
+            additionalBreaks: [
+              { id: 'lab-extra-break-1', label: 'Coffee', minutes: 15, start: '10:00', end: '10:15' },
+            ],
+            reason: 'Camera setup overran',
+            note: 'Second unit resumed at 13:00',
+          },
+        },
+      },
+    };
+  }, [target, existing, project, activeVersion, activeCalendarVersion]);
+  const [localReport, setLocalReport] = useState<DailyReport | null>(demo);
+  useEffect(() => { setLocalReport(demo); }, [demo]);
+
+  const dispatch = useCallback<React.Dispatch<Action>>(action => {
+    if (!existing && localReport && action.type === 'SET_DAILY_REPORT_ACTUAL' && action.payload.reportId === localReport.id) {
+      const next = applyDailyReportActual(
+        localReport.actuals,
+        action.payload.scope,
+        action.payload.targetId,
+        action.payload.field,
+        action.payload.value,
+      );
+      if (next.changed) setLocalReport({ ...localReport, actuals: next.actuals });
+      return;
+    }
+    ctx.dispatch(action);
+  }, [existing, localReport, ctx.dispatch]);
+
+  if (!target) return <NoProductionDays />;
+  const report = existing ?? localReport;
+  if (!report) return <NoProductionDays />;
+  return (
+    <BreakFactsModal
+      report={report}
+      baseline={report.baseline}
+      scope="day"
+      subject={`${report.baseline.dayLabel || target.label} · Day summary`}
+      dispatch={dispatch}
+      onClose={ctx.close}
+    />
+  );
+};
+
 export const render: Record<Id, SurfaceRender> = {
   'production-details': ctx => <ProductionDetailsModal onClose={ctx.close} />,
   'copy-day': ctx => <CopyDayFixture ctx={ctx} />,
@@ -194,4 +277,5 @@ export const render: Record<Id, SurfaceRender> = {
   'daily-report-start': ctx => <DailyReportStartFixture ctx={ctx} />,
   'daily-report-regenerate': ctx => <DailyReportRegenerateFixture ctx={ctx} />,
   'daily-report-history': ctx => <DailyReportHistoryFixture ctx={ctx} />,
+  'daily-report-break-facts': ctx => <DailyReportBreakFactsFixture ctx={ctx} />,
 };

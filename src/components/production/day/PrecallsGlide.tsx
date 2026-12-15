@@ -1,11 +1,12 @@
 import React, { useCallback, useMemo } from 'react';
 import { Clock } from 'lucide-react';
+import { useKitTheme } from '@gabriel/ui-kit';
 import type { GridCell } from '@glideapps/glide-data-grid';
 import type { DayView } from '../../../lib/dayView';
 import type { DayMeta, Project } from '../../../types';
 import { dayDepartments, setDeptPrecall } from '../../../lib/dayCrew';
 import { createDayTimesTheme } from '../../../lib/glideTheme';
-import { isSeededNoop, seededTextCell, textCell } from '../../../lib/glideCells';
+import { isSeededNoop, multiActionFieldCell, sourceStatusTheme, textCell } from '../../../lib/glideCells';
 import type { GlideColumnEditor } from '../../../lib/glideEditor';
 import InlineGlideTable, { type InlineGlideColumn, type InlineGlideEdit } from '../../InlineGlideTable';
 import { ContextMenuItem } from '../../ContextMenu';
@@ -15,9 +16,10 @@ import { ContextMenuItem } from '../../ContextMenu';
  * Sheet → Edit canvas, structured exactly like the Call Times glide: a compact
  * InlineGlideTable over the canonical `dayDepartments` pool. Cells seed the
  * effective pre-call expression (`-30m`, the template value included) and show
- * the resolved call time (amber when a DAY override is stored). Every write
- * goes through the shared `setDeptPrecall` + `patchMeta`, so the grid, the Day
- * Manager Crew card and the call sheet can never drift.
+ * the resolved call time with a trailing source/status icon (custom day
+ * override vs planned). Every write goes through the shared `setDeptPrecall` +
+ * `patchMeta`, so the grid, the Day Manager Crew card and the call sheet can
+ * never drift.
  *
  * `layout: 'horizontal'` transposes to one column per department with a single
  * call row (the block stores the same preference).
@@ -40,7 +42,14 @@ export interface PrecallsGlideProps {
   presenceScope?: string;
 }
 
+/** Simple informative label for a precall cell's source state. */
+function sourceStatusLabel(overridden: boolean): 'Custom value' | 'Planned' {
+  return overridden ? 'Custom value' : 'Planned';
+}
+
 const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, readOnly, includeAll, include, layout = 'horizontal', onEditCallTimesSettings, presenceScope }) => {
+  const gridMode = useKitTheme()?.mode ?? 'light';
+  const dark = gridMode === 'dark';
   const departments = useMemo(
     () => dayDepartments(project, day.meta, day.callTime).filter(d => !d.excluded && (includeAll ? (!include || include.includes(d.dept)) : d.precall)),
     [project, day.meta, day.callTime, includeAll, include],
@@ -77,15 +86,27 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
   );
 
   /** One call cell: seed = effective expression (falls back to the resolved
-   *  time), display = resolved, amber = a day override is stored. */
-  const callCell = useCallback((precall: string, resolved: string, overridden: boolean): GridCell => (
-    seededTextCell(precall || resolved, {
-      displayData: resolved,
-      readonly: !!readOnly,
+   *  time), display = resolved, trailing source icon = day override vs planned. */
+  const callCell = useCallback((precall: string, resolved: string, overridden: boolean): GridCell => {
+    const seed = precall || resolved;
+    const cell = multiActionFieldCell({
+      value: seed,
+      displayValue: resolved,
       align: 'center',
-      themeOverride: overridden ? { textDark: '#b45309' } : undefined,
-    })
-  ), [readOnly]);
+      readonly: !!readOnly,
+      allowOverlay: !readOnly,
+      themeOverride: overridden ? sourceStatusTheme('custom', dark) : undefined,
+      state: overridden
+        ? { icon: 'custom', label: sourceStatusLabel(true), tone: 'violet' }
+        : { icon: 'plan', label: sourceStatusLabel(false), tone: 'neutral' },
+      statePlacement: 'trailing',
+      actions: [],
+    });
+    return {
+      ...cell,
+      selectionRange: seed.length > 0 ? ([0, seed.length] as const) : undefined,
+    } as GridCell;
+  }, [readOnly, dark]);
 
   /** Touch cells open the shared time keypad (roadmap 301 sweep). */
   const getEditor = useCallback((_row: number, colKey: string): GlideColumnEditor | undefined =>
@@ -129,6 +150,13 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
       rows={rows}
       getCellContent={getCellContent}
       onCommit={onCommit}
+      flashValue={(row, _rowIndex, colKey) => {
+        if (vertical) {
+          if (colKey === 'precall') return row.resolved ?? '';
+          return row[colKey] ?? '';
+        }
+        return departments.find(d => d.dept === colKey)?.deptCall ?? '';
+      }}
       getEditor={getEditor}
       editableKeys={editableKeys}
       readOnly={readOnly}
@@ -144,6 +172,16 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
           Edit Call Time Stages…
         </ContextMenuItem>
       ) : undefined}
+      iconTooltip={(_row, rowIndex, colKey) => {
+        if (!colKey) return null;
+        if (vertical) {
+          if (colKey !== 'precall' || !rows[rowIndex]) return null;
+          return sourceStatusLabel(rows[rowIndex].overridden === 'true');
+        }
+        const d = departments.find(x => x.dept === colKey);
+        if (!d) return null;
+        return sourceStatusLabel(!!day.meta.departmentPrecalls?.[d.dept]);
+      }}
     />
   );
 };

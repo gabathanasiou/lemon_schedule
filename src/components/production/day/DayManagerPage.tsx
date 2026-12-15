@@ -309,6 +309,7 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
               dispatch={dispatch}
               locked={locked}
               headerTarget={headerTarget}
+              days={days}
               capturedReport={capturedHistory}
               onBackFromCaptured={() => setCapturedHistory(null)}
             />
@@ -394,6 +395,7 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
             headerTarget={headerTarget}
             dayPickerTarget={dayPickerTarget}
             dayPickerNode={dayPickerNode}
+            days={days}
             onPrintDesign={design => onPrintDailyReport?.(selected, design)}
             onBackToManager={!headerTarget ? () => setMode('manager') : undefined}
           />

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Dispatch } from 'react';
-import { ArrowLeft, ClipboardList, Clock, History as HistoryIcon, Package, TriangleAlert, Users } from 'lucide-react';
+import { ArrowLeft, ClipboardList, Clock, History as HistoryIcon, Package, TriangleAlert, Truck, Users } from 'lucide-react';
 import type { DailyReport, Project, ReportDesign } from '../../../../types';
 import type { Action } from '../../../../store/reducer';
 import type { DayView } from '../../../../lib/dayView';
@@ -21,7 +21,9 @@ import ReportHistoryModal from './ReportHistoryModal';
 import RegenerateReportModal from './RegenerateReportModal';
 import DailyReportSummaryCard from './DailyReportSummaryCard';
 import DailyReportCrewSection from './DailyReportCrewSection';
+import DailyReportResourcesSection from './DailyReportResourcesSection';
 import DailyReportCastResources from './DailyReportCastResources';
+import DailyReportTurnaroundCard from './DailyReportTurnaroundCard';
 
 const STATUS_PILL = 'inline-flex items-center rounded-full border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]';
 const DRAFT_PILL = 'inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-800';
@@ -55,6 +57,9 @@ export interface DailyReportPageProps {
   /** Captured report selected from History (used even when no live day exists). */
   capturedReport?: DailyReport | null;
   onBackFromCaptured?: () => void;
+  /** Live production days (from the Day Manager's day views) used for the
+   *  turnaround card's next planned call lookup. Optional for other call sites. */
+  days?: readonly DayView[];
 }
 
 /**
@@ -67,7 +72,7 @@ export interface DailyReportPageProps {
  */
 const DailyReportPage: React.FC<DailyReportPageProps> = ({
   day, project, dispatch, locked, headerTarget, dayPickerTarget, dayPickerNode, onPrintDesign, onBackToManager,
-  capturedReport, onBackFromCaptured,
+  capturedReport, onBackFromCaptured, days,
 }) => {
   const liveDay = day ?? null;
   const activeVersion = project.versions.find(v => v.id === project.activeVersionId);
@@ -259,6 +264,10 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
   }, [locked, liveReport, current, liveDay, isCaptured, livePlanSignature, dispatch]);
 
   const crewDepts = useMemo(() => new Set((baseline?.crew || []).map(c => c.dept)).size, [baseline]);
+  const resourceCategories = useMemo(
+    () => new Set((baseline?.resources || []).map(r => r.category)).size,
+    [baseline],
+  );
   const designs = useMemo(() => dailyReportDesigns(project), [project]);
   const historyCount = (project.dailyReports || []).length;
 
@@ -272,6 +281,12 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
   const plannedLunch = baseline.plannedLunchMin != null ? formatDuration(baseline.plannedLunchMin) : 'No lunch';
   const versionBits = [activeVersion?.name, activeCalendarVersion?.name].filter(Boolean).join(' · ');
   const mode = isCaptured ? 'history' : report ? 'draft' : 'preview';
+  const resourceCount = (baseline.resources || []).length;
+  const removedResourceCount = (report?.actuals?.removedResources || []).length;
+  const hasResourceSection = resourceCount > 0 || removedResourceCount > 0;
+  const resourceSummary = resourceCount > 0
+    ? `${resourceCount} resource${resourceCount !== 1 ? 's' : ''}${resourceCategories > 0 ? ` · ${resourceCategories} categor${resourceCategories !== 1 ? 'ies' : 'y'}` : ''}${removedResourceCount > 0 ? ` · ${removedResourceCount} removed` : ''}`
+    : `${removedResourceCount} removed from current plan`;
 
   const headerControls = (
     <div className="flex items-center gap-2 flex-wrap" data-daily-report-controls>
@@ -459,6 +474,36 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
             <DailyReportCrewSection {...gridProps} />
           </DaySectionCard>
 
+          {hasResourceSection && (
+            <DaySectionCard
+              {...fixedCard}
+              title="Called resources"
+              icon={<Truck className="w-3.5 h-3.5" />}
+              summary={resourceSummary}
+              data-section="daily-report-resources"
+            >
+              <DailyReportResourcesSection {...gridProps} project={project} />
+            </DaySectionCard>
+          )}
+
+          {!isCaptured && (
+            <DaySectionCard
+              {...fixedCard}
+              title="Turnaround"
+              icon={<Clock className="w-3.5 h-3.5" />}
+              summary={report ? 'Reported wrap → earliest next call' : 'Available once the report starts'}
+              data-section="daily-report-turnaround"
+            >
+              <DailyReportTurnaroundCard
+                report={report}
+                days={days}
+                timezone={project.productionInfo?.timezone}
+                readOnly={isCaptured || locked || !report}
+                scope={`${scope}:turnaround`}
+              />
+            </DaySectionCard>
+          )}
+
           <DaySectionCard
             {...fixedCard}
             title="Cast & called elements"
@@ -471,7 +516,7 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
 
           {report && (
             <p className="text-[11px] text-[color:var(--ui-text-faint)]" data-daily-report-prototype-note>
-              Wave 0 prototype: Draft actuals cover day times, lunch and crew inheritance. Confirmation/corrections, cast/resource actuals, pay/OT terms and cost visibility are intentionally not in this slice.
+              Wave 0 prototype: Draft actuals cover day times, lunch, crew inheritance and called-resource facts. Confirmation/corrections, cast actuals, pay/OT terms and cost visibility are intentionally not in this slice.
             </p>
           )}
         </div>

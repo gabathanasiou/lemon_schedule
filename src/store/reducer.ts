@@ -61,7 +61,12 @@ import {
   caseAddExpense, caseUpdateExpense, caseDeleteExpense, caseBulkAddExpenses,
   caseAddPurchaseOrder, caseUpdatePurchaseOrder, caseDeletePurchaseOrder,
 } from './actions/cost';
-import { caseStartDailyReport, caseSetDailyReportActual, caseRegenerateDailyReport } from './actions/dailyReport';
+import {
+  caseStartDailyReport,
+  caseSetDailyReportActual,
+  caseSetDailyReportResourceActual,
+  caseRegenerateDailyReport,
+} from './actions/dailyReport';
 import { migrateBudget, migrateCostTracking } from '../lib/budget/model';
 import { snapshotSceneFields } from '../lib/script';
 
@@ -316,6 +321,14 @@ export type Action =
     value: string | DailyReportMealActual | null;
     expectedRevision?: number;
   } }
+  | { type: 'SET_DAILY_REPORT_RESOURCE_ACTUAL'; payload: {
+    reportId: string;
+    expectedRevision?: number;
+    resourceKey: string;
+    field: 'status' | 'stage' | 'released' | 'note';
+    stageKey?: string;
+    value: string | null;
+  } }
   | { type: 'REGENERATE_DAILY_REPORT'; payload: {
     reportId: string;
     expectedReport: DailyReport;
@@ -376,7 +389,8 @@ export const ACTION_TYPES = new Set<string>([
   'ADD_EXPENSE', 'UPDATE_EXPENSE', 'DELETE_EXPENSE', 'BULK_ADD_EXPENSES',
   'ADD_PURCHASE_ORDER', 'UPDATE_PURCHASE_ORDER', 'DELETE_PURCHASE_ORDER',
   // Daily Production Report (RM-361) — KEEP IN SYNC with the union above.
-  'START_DAILY_REPORT', 'SET_DAILY_REPORT_ACTUAL', 'REGENERATE_DAILY_REPORT',
+  'START_DAILY_REPORT', 'SET_DAILY_REPORT_ACTUAL', 'SET_DAILY_REPORT_RESOURCE_ACTUAL',
+  'REGENERATE_DAILY_REPORT',
 ]);
 
 export interface State {
@@ -721,6 +735,7 @@ export function reducer(state: State, action: Action): State {
     case 'DELETE_PURCHASE_ORDER': return caseDeletePurchaseOrder(state, action, applyChange);
     case 'START_DAILY_REPORT': return caseStartDailyReport(state, action, applyChange);
     case 'SET_DAILY_REPORT_ACTUAL': return caseSetDailyReportActual(state, action, applyChange);
+    case 'SET_DAILY_REPORT_RESOURCE_ACTUAL': return caseSetDailyReportResourceActual(state, action, applyChange);
     case 'REGENERATE_DAILY_REPORT': return caseRegenerateDailyReport(state, action, applyChange);
     default:
       return state;

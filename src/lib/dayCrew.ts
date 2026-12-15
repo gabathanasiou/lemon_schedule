@@ -1,7 +1,7 @@
 import type { CrewPerson, CrewRole, DayCrewSlot, DayMeta, Project } from '../types';
 import { CREW_DEPARTMENTS, crewRoleGroup } from './crewCatalog';
 import { resolveCrewCall } from './callTimes';
-import { generateUUID } from './utils';
+import { generateUUID } from './ids';
 
 /**
  * Item 146 — the ONE owner of per-day crew slots and the project crew template.
