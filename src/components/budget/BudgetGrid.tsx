@@ -635,7 +635,7 @@ export function BudgetGrid({
         preview: (draft: string) => {
           const absolute = parseAbsoluteDraft(draft);
           if (absolute) {
-            if (!absolute.rhs) return { result: 'Replace with…', detail: '' };
+            if (!absolute.rhs) return null;
             const result = evaluateFormula(absolute.rhs, model.globals, {
               globalErrors: model.globalErrors,
               resolveLineRef: (id, prop) => {
