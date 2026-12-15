@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { FileChartColumn, Printer, Save } from 'lucide-react';
+import { FileChartColumn, History, Printer, RotateCcw, Save } from 'lucide-react';
 import type { ReportDesign } from '../types';
 import { reportDesignMenuLabel } from '../lib/budget/reportDesignNames';
 import DropdownMenu from './DropdownMenu';
 import DropdownItem from './DropdownItem';
+import DropdownDivider from './DropdownDivider';
 import DropdownSubmenu from './DropdownSubmenu';
 import Button from './Button';
 
@@ -11,15 +12,19 @@ import Button from './Button';
  * ONE template-first Reports menu (Budget, Cost Report and the RM-361 Daily
  * Report): choose a report template first, then Print or Save as design. The
  * transient template designs pass straight to the Reports Designer print
- * dialog and the explicit save flow.
+ * dialog and the explicit save flow. Daily Report also adds History and
+ * Regenerate daily report… commands through the optional callbacks.
  */
 export function ReportsMenu({
-  designs, onPrintDesign, onSaveDesign, readOnly,
+  designs, onPrintDesign, onSaveDesign, readOnly, onHistory, historyCount, onRegenerate,
 }: {
   designs: ReportDesign[];
   onPrintDesign?: (design: ReportDesign) => void;
   onSaveDesign?: (design: ReportDesign) => void;
   readOnly?: boolean;
+  onHistory?: () => void;
+  historyCount?: number;
+  onRegenerate?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -64,6 +69,32 @@ export function ReportsMenu({
           </DropdownItem>
         </DropdownSubmenu>
       ))}
+      {(onHistory || onRegenerate) && (
+        <>
+          {designs.length > 0 && <DropdownDivider />}
+          {onHistory && (
+            <DropdownItem
+              icon={<History className="w-3.5 h-3.5" />}
+              onClick={() => { setOpen(false); onHistory(); }}
+            >
+              <span className="flex items-center gap-1.5">
+                History…
+                {typeof historyCount === 'number' && historyCount > 0 && (
+                  <span className="text-[10px] tabular-nums opacity-70">({historyCount})</span>
+                )}
+              </span>
+            </DropdownItem>
+          )}
+          {onRegenerate && (
+            <DropdownItem
+              icon={<RotateCcw className="w-3.5 h-3.5" />}
+              onClick={() => { setOpen(false); onRegenerate(); }}
+            >
+              Regenerate daily report…
+            </DropdownItem>
+          )}
+        </>
+      )}
     </DropdownMenu>
   );
 }

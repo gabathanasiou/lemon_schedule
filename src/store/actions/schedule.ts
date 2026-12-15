@@ -4,6 +4,8 @@ import { sanitizeReportDesignsHtml, sanitizeReportTrashHtml } from '../../lib/re
 import { pruneVersionTrash, pruneCalendarVersionTrash } from '../storage';
 import type { Action, State } from '../reducer';
 import { ensurePinnedDaybreak } from '../rows';
+import { preserveDayMetaProductionDayId } from '../../lib/dayMeta';
+import { stripProductionDayIdsFromRows } from '../../lib/dailyReportIdentity';
 
 export type ApplyChange = (p: Project) => State;
 
@@ -187,7 +189,13 @@ export function caseUpdateRow(state: State, action: Action, applyChange: ApplyCh
       const idx = v.rows.findIndex(r => r.id === rowId);
       if (idx === -1) return v;
       const rows = [...v.rows];
-      rows[idx] = { ...rows[idx], ...updates };
+      const current = rows[idx];
+      // Ordinary meta replacement/clearing must never drop a day's durable
+      // production-day anchor (clone stripping bypasses UPDATE_ROW).
+      const safeUpdates = current.type === 'DAYBREAK' && 'daybreakMeta' in updates
+        ? { ...updates, daybreakMeta: preserveDayMetaProductionDayId(current.daybreakMeta, updates.daybreakMeta) }
+        : updates;
+      rows[idx] = { ...current, ...safeUpdates };
       return { ...v, rows, updatedAt: Date.now() };
     }),
   });
@@ -208,7 +216,8 @@ export function caseNewVersion(state: State, action: Action, applyChange: ApplyC
       name: action.payload.name,
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      rows: parent.rows.map(r => ({ ...r, id: generateUUID() }))
+      // Clone planning only — never duplicate a live production-day anchor.
+      rows: stripProductionDayIdsFromRows(parent.rows).map(r => ({ ...r, id: generateUUID() }))
     };
   } else {
     const sceneRows = state.present.scenes.map((s, i) => ({

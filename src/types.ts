@@ -249,6 +249,10 @@ export interface DayMeta {
   /** Phase 3 (roadmap 334): actual times, policy overrides and the posted
    *  expense ids for this day's overtime. */
   overtime?: DayOvertime;
+  /** RM-361: durable production-day identity, anchored lazily on Start
+   *  (`report.source.productionDayId`). Travels with this day's meta; never
+   *  copied by day-copy or version cloning. */
+  productionDayId?: string;
 }
 
 export interface ScheduleRow {
@@ -1345,6 +1349,8 @@ export interface DailyReportSource {
   calendarVersionId: string;
   calendarVersionName?: string;
   governingRowId?: string;
+  /** RM-361: stable live production-day identity (anchored on DayMeta). */
+  productionDayId?: string;
   sectionIndex: number;
   date: string;
   dayLabel: string;
@@ -1358,6 +1364,8 @@ export interface DailyReport {
   source: DailyReportSource;
   baseline: DailyReportBaseline;
   actuals: DailyReportActuals;
+  /** RM-361: retained prior revisions (regeneration lineage) — never nested. */
+  history?: Omit<DailyReport, 'history'>[];
 }
 
 // ---- Cost tracking (roadmap 334 phase 2) ------------------------------------

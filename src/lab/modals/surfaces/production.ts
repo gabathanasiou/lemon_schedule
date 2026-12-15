@@ -42,4 +42,20 @@ export const meta = [
     kind: 'modal',
     sources: ['src/components/production/day/dailyReport/DailyReportStartModal.tsx'],
   },
+  {
+    id: 'daily-report-regenerate',
+    title: 'Regenerate daily report',
+    group: 'Production',
+    note: 'RM-361 Wave 1 — compare the saved plan with the current day, verify a moved day, review grouped changes, keep recorded values or explicitly start fresh.',
+    kind: 'modal',
+    sources: ['src/components/production/day/dailyReport/RegenerateReportModal.tsx'],
+  },
+  {
+    id: 'daily-report-history',
+    title: 'Daily report history',
+    group: 'Production',
+    note: 'RM-361 Wave 1 — look up saved Daily Reports even when the original production day no longer exists.',
+    kind: 'modal',
+    sources: ['src/components/production/day/dailyReport/ReportHistoryModal.tsx'],
+  },
 ] as const satisfies readonly ModalSurfaceMeta[];

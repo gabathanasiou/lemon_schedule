@@ -81,7 +81,11 @@ describe('Daily Production Report — baseline capture', () => {
     const { day, project, version, calendar } = seeded();
     const report = createDailyReport(project, day, { id: 'dr-1', createdAt: '2026-12-15T07:15:00.000Z', activeVersion: version, activeCalendarVersion: calendar });
     const withReport = { ...project, dailyReports: [report] };
-    expect(findDailyReportForDay(withReport, day)?.id).toBe('dr-1');
+    const anchoredDay = { ...day, meta: { ...day.meta, productionDayId: report.source.productionDayId } };
+    expect(findDailyReportForDay(withReport, anchoredDay)?.id).toBe('dr-1');
+    expect(findDailyReportForDay(withReport, day)).toBeUndefined();
+    // Durable identity survives a date change; an unanchored day on a stale/new date does not match.
+    expect(findDailyReportForDay(withReport, { ...anchoredDay, date: '2099-01-01' })?.id).toBe('dr-1');
     expect(findDailyReportForDay(withReport, { ...day, date: '2099-01-01' })).toBeUndefined();
     expect(dailyReportMatchesDay(undefined, day)).toBe(false);
   });

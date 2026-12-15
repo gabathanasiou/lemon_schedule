@@ -7,7 +7,9 @@ import CopyDayModal from '../../../components/production/day/CopyDayModal';
 import CallTimesSettingsModal from '../../../components/production/day/CallTimesSettingsModal';
 import AddCrewMemberModal from '../../../components/crew/AddCrewMemberModal';
 import DailyReportStartModal from '../../../components/production/day/dailyReport/DailyReportStartModal';
-import { createDailyReport } from '../../../lib/dailyReport';
+import RegenerateReportModal from '../../../components/production/day/dailyReport/RegenerateReportModal';
+import ReportHistoryModal from '../../../components/production/day/dailyReport/ReportHistoryModal';
+import { createDailyReport, findDailyReportForDay } from '../../../lib/dailyReport';
 import { generateUUID } from '../../../lib/utils';
 
 /**
@@ -105,10 +107,91 @@ const DailyReportStartFixture: React.FC<{ ctx: FixtureContext }> = ({ ctx }) => 
   );
 };
 
+function shiftClock(clock: string, minutes: number): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec((clock || '').trim());
+  if (!m) return clock;
+  const total = (Number(m[1]) * 60 + Number(m[2]) + minutes + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+const DailyReportRegenerateFixture: React.FC<{ ctx: FixtureContext }> = ({ ctx }) => {
+  const { days } = useDayViews();
+  const project = ctx.project!;
+  const target = days.find(d => d.date === ctx.picks.dayDate) ?? days[0];
+  useEffect(() => {
+    if (!target) return;
+    ctx.select({ kind: 'day', id: target.date, label: `DAY ${target.chronoDay}` });
+    return () => ctx.select(undefined);
+  }, [ctx.select, target?.date, target?.chronoDay]);
+  if (!target) return <NoProductionDays />;
+  const activeVersion = project.versions.find(v => v.id === project.activeVersionId);
+  const activeCalendarVersion = project.calendarVersions.find(v => v.id === project.activeCalendarVersionId);
+  // The live snapshot comes from the real day; the saved preview report is the
+  // same snapshot with one planned call moved an hour earlier, so the studio
+  // always shows a real Updated group built from this project's data.
+  const live = createDailyReport(project, target, {
+    id: `lab-regenerate-${target.date}`,
+    createdAt: new Date().toISOString(),
+    activeVersion,
+    activeCalendarVersion,
+  });
+  const baseline = live.baseline;
+  const crewIdx = baseline.crew.findIndex(c => !!c.plannedCall);
+  const sceneIdx = baseline.scenes.findIndex(s => !!s.callTime);
+  const castIdx = baseline.cast.findIndex(c => !!c.plannedCall);
+  const savedBaseline = crewIdx >= 0
+    ? { ...baseline, crew: baseline.crew.map((c, i) => i === crewIdx ? { ...c, plannedCall: shiftClock(c.plannedCall, 60) } : c) }
+    : sceneIdx >= 0
+      ? { ...baseline, scenes: baseline.scenes.map((s, i) => i === sceneIdx ? { ...s, callTime: shiftClock(s.callTime, 60) } : s) }
+      : castIdx >= 0
+        ? { ...baseline, cast: baseline.cast.map((c, i) => i === castIdx ? { ...c, plannedCall: shiftClock(c.plannedCall, 60) } : c) }
+        : baseline.generalCall
+          ? { ...baseline, generalCall: shiftClock(baseline.generalCall, 60) }
+          : baseline;
+  const existing = findDailyReportForDay(project, target);
+  const saved = {
+    ...live,
+    id: existing?.id ?? `lab-saved-${target.date}`,
+    baseline: savedBaseline,
+    actuals: existing?.actuals ?? (baseline.generalCall ? { day: { call: baseline.generalCall } } : {}),
+  };
+  return (
+    <RegenerateReportModal
+      report={saved}
+      current={live}
+      locked={false}
+      onClose={ctx.close}
+      onApply={() => ctx.close()}
+    />
+  );
+};
+
+const DailyReportHistoryFixture: React.FC<{ ctx: FixtureContext }> = ({ ctx }) => {
+  const project = ctx.project!;
+  const reports = project.dailyReports || [];
+  const first = reports[0];
+  const firstId = first?.id;
+  const firstLabel = first ? `${first.baseline.dayLabel} · ${first.baseline.date}` : '';
+  useEffect(() => {
+    if (!firstId) return;
+    ctx.select({ kind: 'report', id: firstId, label: firstLabel });
+    return () => ctx.select(undefined);
+  }, [ctx.select, firstId, firstLabel]);
+  return (
+    <ReportHistoryModal
+      reports={reports}
+      onClose={ctx.close}
+      onSelect={() => ctx.close()}
+    />
+  );
+};
+
 export const render: Record<Id, SurfaceRender> = {
   'production-details': ctx => <ProductionDetailsModal onClose={ctx.close} />,
   'copy-day': ctx => <CopyDayFixture ctx={ctx} />,
   'call-times': ctx => <CallTimesSettingsModal onClose={ctx.close} />,
   'crew-add': ctx => <CrewAddFixture ctx={ctx} />,
   'daily-report-start': ctx => <DailyReportStartFixture ctx={ctx} />,
+  'daily-report-regenerate': ctx => <DailyReportRegenerateFixture ctx={ctx} />,
+  'daily-report-history': ctx => <DailyReportHistoryFixture ctx={ctx} />,
 };

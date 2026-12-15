@@ -4,6 +4,7 @@ import { generateUUID } from './utils';
 import { renumberRows, insertionOrder, daybreakRegionFromTarget } from './daybreakUtils';
 import { useSceneDuplicate } from './sceneDuplicate';
 import { isEmptyDayMeta } from './dayMeta';
+import { stripProductionDayIdsFromRows } from './dailyReportIdentity';
 import { getMarqueeMode } from './useLongPressMenu';
 import { getNoteBannerColors } from './ribbonUtils';
 import { useDialog } from '../components/Dialog';
@@ -304,7 +305,10 @@ export function useStripboardContextMenu(config: StripboardContextMenuConfig) {
       }
     } else if ((action === 'duplicate' || action === 'duplicate_note' || action === 'duplicate_break' || (enableDaybreaks && action === 'duplicate_daybreak')) && (row.type === 'NOTE' || row.type === 'BREAK' || (enableDaybreaks && row.type === 'DAYBREAK'))) {
       const newId = generateUUID();
-      newRows.push({ ...row, id: newId, order: row.order + 0.5 });
+      const copy: ScheduleRow = { ...row, id: newId, order: row.order + 0.5 };
+      // A duplicated day is new planning — it must not inherit the source
+      // day's durable production-day anchor.
+      newRows.push(row.type === 'DAYBREAK' ? stripProductionDayIdsFromRows([copy])[0] : copy);
       newRowIds.push(newId);
     } else if (action === 'change_color' && row.type === 'NOTE') {
       setColorPicker({ rowId: row.id, bg: row.noteColor || getNoteBannerColors(project.colorPalette).background, text: row.noteTextColor || getNoteBannerColors(project.colorPalette).color, noteText: row.noteText || '', originalBg: row.noteColor || getNoteBannerColors(project.colorPalette).background, originalText: row.noteTextColor || getNoteBannerColors(project.colorPalette).color, originalNoteText: row.noteText || '' });

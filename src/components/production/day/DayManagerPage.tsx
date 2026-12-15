@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ThemeScope, useSlidingPill, TAB_PILL } from '@gabriel/ui-kit';
-import { ArrowLeft, CalendarDays, ChevronDown, Clapperboard, Clock, CopyPlus, ExternalLink, Flag, Info, LayoutGrid, MapPin, Plus, Receipt, Users } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ChevronDown, Clapperboard, Clock, CopyPlus, ExternalLink, Flag, History as HistoryIcon, Info, LayoutGrid, MapPin, Plus, Receipt, Users } from 'lucide-react';
 import ProductionDetailsModal from './ProductionDetailsModal';
 import CallTimesSettingsModal from './CallTimesSettingsModal';
 import { useProject, useProjectTheme } from '../../../store';
@@ -31,11 +31,12 @@ import { EventModal } from '../../calendar/EventModal';
 import CopyDayModal from './CopyDayModal';
 import CallSheetEditPage from './CallSheetEditPage';
 import DailyReportPage from './dailyReport/DailyReportPage';
+import ReportHistoryModal from './dailyReport/ReportHistoryModal';
 import AddCrewMemberModal from '../../crew/AddCrewMemberModal';
 import { ExpenseModal } from '../../budget/ExpenseModal';
 import { makeExpense } from '../../../lib/budget/model';
 import { findDesignCallSheetZone } from '../../../lib/reportBlocks';
-import type { DayMeta, ReportBlock, ReportDesign, ScheduleRow } from '../../../types';
+import type { DailyReport, DayMeta, ReportBlock, ReportDesign, ScheduleRow } from '../../../types';
 import { useReportCtx } from '../../../lib/useReportCtx';
 import { daySunWeather } from '../../../lib/reportWeather';
 import { useSunWeather } from '../../../lib/useSunWeather';
@@ -134,6 +135,8 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
   // editor instead.
   const [eventEditor, setEventEditor] = useState<{ date: string; status: string; category: string; elementKey: string } | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [emptyHistoryOpen, setEmptyHistoryOpen] = useState(false);
+  const [capturedHistory, setCapturedHistory] = useState<DailyReport | null>(null);
   // Controlled by App's history-backed place when provided (main window);
   // local state keeps pop-out day windows self-contained.
   const [localMode, setLocalMode] = useState<'manager' | 'callsheet' | 'report'>('manager');
@@ -297,6 +300,23 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
   };
 
   if (!selected) {
+    if (capturedHistory && mode === 'report') {
+      return (
+        <ThemeScope mode="light" surface="neutral" className="flex-1 flex overflow-hidden bg-[var(--ui-card-band)]">
+          <div className="flex-1 flex overflow-hidden" data-day-manager data-day-mode="report" data-day-manager-history>
+            <DailyReportPage
+              project={project}
+              dispatch={dispatch}
+              locked={locked}
+              headerTarget={headerTarget}
+              capturedReport={capturedHistory}
+              onBackFromCaptured={() => setCapturedHistory(null)}
+            />
+          </div>
+        </ThemeScope>
+      );
+    }
+    const historyCount = (project.dailyReports || []).length;
     return (
       <div className="flex-1 flex overflow-hidden bg-[var(--ui-card-band)]" data-day-manager>
         <div className="flex-1 flex flex-col items-center justify-center gap-5 p-8 text-center">
@@ -311,7 +331,17 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
               shooting day you can manage here.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap justify-center">
+            <Button
+              variant="subtle"
+              theme="light"
+              icon={<HistoryIcon className="w-3.5 h-3.5" />}
+              onClick={() => setEmptyHistoryOpen(true)}
+              data-daily-report-history-open
+              title="Open saved daily reports read-only"
+            >
+              History{historyCount > 0 ? ` (${historyCount})` : ''}
+            </Button>
             <button
               type="button"
               onClick={() => setDetailsOpen(true)}
@@ -332,6 +362,17 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
         </div>
         {detailsOpen && <ProductionDetailsModal onClose={() => setDetailsOpen(false)} />}
         {callTimesOpen && <CallTimesSettingsModal onClose={() => setCallTimesOpen(false)} />}
+        {emptyHistoryOpen && (
+          <ReportHistoryModal
+            reports={project.dailyReports || []}
+            onClose={() => setEmptyHistoryOpen(false)}
+            onSelect={report => {
+              setEmptyHistoryOpen(false);
+              setCapturedHistory(report);
+              setMode('report');
+            }}
+          />
+        )}
       </div>
     );
   }

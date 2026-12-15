@@ -89,7 +89,10 @@ export function ReportTimesGrid({ lines, columns, scope, report, dispatch, readO
       if (isSeededNoop(prior, line.cells[field], input)) continue;
       const value = !input ? null : field === 'lunch' ? mealInput(input) : normalizeClockInput(input);
       if (value === undefined) continue;
-      actions.push({ type: 'SET_DAILY_REPORT_ACTUAL', payload: { reportId: report.id, scope, targetId, field, value } });
+      actions.push({
+        type: 'SET_DAILY_REPORT_ACTUAL',
+        payload: { reportId: report.id, expectedRevision: report.revision, scope, targetId, field, value },
+      });
     }
     if (actions.length > 1) dispatch({ type: 'BATCH_START' });
     for (const action of actions) dispatch(action);

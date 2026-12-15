@@ -1,7 +1,7 @@
 import type { BudgetLineSource, Project } from '../../types';
 import { buildNonShootSet, computeRowData } from '../daybreakUtils';
 import { getLabel } from '../categories';
-import { buildDayViews } from '../dayView';
+import { buildDayViews } from '../dayViewModel';
 import { activeBudgetVersion } from './model';
 
 /**

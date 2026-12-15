@@ -45,10 +45,48 @@ export function getDayMeta(row?: ScheduleRow | null): DayMeta {
   return row?.daybreakMeta ?? EMPTY_DAY_META;
 }
 
+/** Canonical read of the durable production-day anchor (trimmed id or undefined). */
+export function productionDayIdOfMeta(meta?: Pick<DayMeta, 'productionDayId'> | null): string | undefined {
+  const raw = meta?.productionDayId;
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return trimmed || undefined;
+}
+
+/** Immutable meta with the production-day anchor set (identity writer). */
+export function withProductionDayId(meta: DayMeta | undefined, id: string): DayMeta {
+  return { ...(meta || {}), productionDayId: id };
+}
+
+/** Immutable meta with only the durable anchor removed; returns undefined
+ *  when no planning properties remain. */
+export function withoutProductionDayId(meta: DayMeta): DayMeta | undefined {
+  if (!('productionDayId' in meta)) return meta;
+  const { productionDayId: _dropped, ...rest } = meta;
+  return Object.keys(rest).length > 0 ? rest : undefined;
+}
+
+/**
+ * Ordinary day-meta replacement/clearing must never drop an existing
+ * production-day anchor. Preserves the previous id onto the incoming meta
+ * (even when incoming is empty/undefined or tries to set a different id).
+ */
+export function preserveDayMetaProductionDayId(
+  previous: DayMeta | undefined,
+  incoming: DayMeta | undefined,
+): DayMeta | undefined {
+  const anchor = productionDayIdOfMeta(previous);
+  if (!anchor) return incoming;
+  if (productionDayIdOfMeta(incoming) === anchor) return incoming;
+  return { ...(incoming || {}), productionDayId: anchor };
+}
+
 /** True when a day carries NO user data — the delete warning and bulk-op copy
  *  only fire for days that would actually lose something. */
 export function isEmptyDayMeta(meta?: DayMeta | null): boolean {
   if (!meta) return true;
+  // An id-only anchor is still durable report history — never treat it as empty.
+  if (productionDayIdOfMeta(meta)) return false;
   if (meta.locationId) return false;
   if (meta.locationIds && meta.locationIds.length > 0) return false;
   if (meta.note && meta.note.trim()) return false;
@@ -86,12 +124,15 @@ export function patchDayMeta(
   row: Pick<ScheduleRow, 'id' | 'daybreakMeta'>,
   patch: Partial<DayMeta>,
 ): void {
+  // Ordinary planning edits clear/patch planning fields only; the durable
+  // production-day anchor is owned by the identity helpers and stays intact.
+  const { productionDayId: _identity, ...planningPatch } = patch;
   dispatch({
     type: 'UPDATE_ROW',
     payload: {
       versionId,
       rowId: row.id,
-      updates: { daybreakMeta: { ...row.daybreakMeta, ...patch } },
+      updates: { daybreakMeta: { ...row.daybreakMeta, ...planningPatch } },
     },
   });
 }

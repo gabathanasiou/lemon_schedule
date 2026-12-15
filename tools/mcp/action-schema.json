@@ -539,7 +539,11 @@
     },
     {
       "type": "SET_DAILY_REPORT_ACTUAL",
-      "payload": "{\n    reportId: string;\n    scope: DailyReportActualScope;\n    targetId?: string;\n    field: DailyReportActualField;\n    value: string | DailyReportMealActual | null;\n  }"
+      "payload": "{\n    reportId: string;\n    scope: DailyReportActualScope;\n    targetId?: string;\n    field: DailyReportActualField;\n    value: string | DailyReportMealActual | null;\n    expectedRevision?: number;\n  }"
+    },
+    {
+      "type": "REGENERATE_DAILY_REPORT",
+      "payload": "{\n    reportId: string;\n    expectedReport: DailyReport;\n    current: DailyReport;\n    mode: 'keep' | 'fresh';\n  }"
     }
   ],
   "entities": {
@@ -2235,8 +2239,8 @@
     }
   },
   "consistency": {
-    "unionCount": 135,
-    "mirrorCount": 135,
+    "unionCount": 136,
+    "mirrorCount": 136,
     "missingInMirror": [],
     "extraInMirror": []
   }

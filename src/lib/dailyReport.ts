@@ -3,8 +3,10 @@ import type {
   DailyReportBaseline, DailyReportBaselineCrew, DailyReportBaselineElement,
   DailyReportMealActual, DailyReportSource, Project, ScheduleVersion,
 } from '../types';
-import type { DayView } from './dayView';
+import type { DayView } from './dayViewModel';
 import { roleLabelOf } from './dayCrew';
+import { productionDayId } from './dailyReportIdentity';
+import { productionDayIdOfMeta } from './dayMeta';
 import { formatDuration, normalizeTime } from './utils';
 
 /**
@@ -119,6 +121,7 @@ export function createDailyReport(
     calendarVersionId: calendar?.id || project.activeCalendarVersionId || '',
     calendarVersionName: calendar?.name || '',
     governingRowId: day.daybreakRow?.id || '',
+    productionDayId: productionDayId(day) ?? opts.id,
     sectionIndex: day.sectionIndex,
     date: baseline.date,
     dayLabel: baseline.dayLabel,
@@ -138,12 +141,18 @@ export interface DailyReportDayLike {
   date: string;
   label: string;
   daybreakRow?: { id: string } | null;
+  meta?: { productionDayId?: string };
 }
 
-/** Wave 0 day association: governing daybreak row + source date. Stale dates
- *  under a new calendar do NOT match (Wave 1 adds stable day identity). */
+/** Durable identity match travels across day rotations, date changes and row
+ *  renumbering. An anchored report REQUIRES the live day to carry the same
+ *  durable id — an unanchored/new day never matches by row/date alone. Legacy
+ *  reports without a productionDayId keep the row + date (then date + label)
+ *  fallback. */
 export function dailyReportMatchesDay(report: DailyReport | undefined, day: DailyReportDayLike): boolean {
   if (!report?.source) return false;
+  const reportDayId = productionDayIdOfMeta(report.source);
+  if (reportDayId) return productionDayIdOfMeta(day.meta) === reportDayId;
   const govId = day.daybreakRow?.id || '';
   if (report.source.governingRowId && govId) {
     return report.source.governingRowId === govId && report.source.date === day.date;
@@ -159,11 +168,19 @@ export interface DailyReportReportDayLike {
   governingRowId?: string;
   date: string;
   label?: string;
+  productionDayId?: string;
 }
 
-/** Print/report-field lookup against a live report day projection. */
+/** Print/report-field lookup against a live report day projection. A projection
+ *  that supplies `productionDayId` must match an anchored report exactly;
+ *  projections without that field (existing reportData) keep the legacy
+ *  row/date fallback so historical prints stay resolvable. */
 export function findDailyReportForReportDay(project: Project, day: DailyReportReportDayLike): DailyReport | undefined {
+  const hasLiveIdField = Object.prototype.hasOwnProperty.call(day, 'productionDayId');
   return (project.dailyReports || []).find(r => {
+    if (!r?.source) return false;
+    const reportDayId = productionDayIdOfMeta(r.source);
+    if (reportDayId && hasLiveIdField) return productionDayIdOfMeta(day) === reportDayId;
     if (r.source.governingRowId && day.governingRowId) {
       return r.source.governingRowId === day.governingRowId && r.source.date === day.date;
     }

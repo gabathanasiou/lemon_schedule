@@ -8,7 +8,7 @@ import { crewIdsForDepartment } from './linkTargets';
 import { computeElementCallChain, getCallTimeSettings, resolveCallExpression, ResolvedCall } from './callTimes';
 import { crewPeopleById, dayDepartments, departmentOfRole, groupSlotsByDept, projectDepartments, reportToIdForDay, resolveSlotCall, resolveSlotReportToId, rolesForDept, roleLabelOf, slotsForDay } from './dayCrew';
 import { SectionInfo, ComputedRow } from './daybreakUtils';
-import { sectionCallTime } from './dayMeta';
+import { productionDayIdOfMeta, sectionCallTime } from './dayMeta';
 import { loadCategoryElements, elementMatchId, boardIdOf, boardLabel, compareBoardIds } from './elements';
 import { summarizeElementPlacement, scenePlacementOf, type ScenePlacement } from './elementBreakdown';
 import { castDetailsOf, type CastDetails } from './castDetails';
@@ -174,6 +174,9 @@ export interface ReportDayInfo {
   lastScene: string;
   /** Governing daybreak row id (RM-361 Daily Report lookup). */
   governingRowId?: string;
+  /** Durable live production-day identity from the governing daybreak meta
+   *  (RM-361 Daily Report lookup) — strict match across day moves/swaps. */
+  productionDayId?: string;
   /** Master location from `daybreakMeta` (item 98) — the day's report location. */
   locationId?: string;
   /** Key locations from `daybreakMeta` (item 98), ordered. */
@@ -889,6 +892,7 @@ export function buildReportCtx(
       firstScene: sceneNums[0] || '',
       lastScene: sceneNums[sceneNums.length - 1] || '',
       governingRowId: gov?.id,
+      productionDayId: productionDayIdOfMeta(gov?.daybreakMeta),
       locationId: gov?.daybreakMeta?.locationId,
       locationIds: gov?.daybreakMeta?.locationIds,
       sceneLocations,
