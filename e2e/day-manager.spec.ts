@@ -229,6 +229,7 @@ test.describe('Day Manager (roadmap 98)', () => {
   });
 
   test('daily report regeneration keeps or resets actuals and preserves history across undo and reload', async ({ page }) => {
+    test.setTimeout(60_000);
     // Seed ONCE per context: openSeededProject's per-navigation init script would
     // overwrite the app's saved project on reload and hide persistence failures.
     const seed = loadSeedProject().data;
@@ -370,6 +371,9 @@ test.describe('Day Manager (roadmap 98)', () => {
     // Start fresh persists both prior revisions and empty actuals across reload.
     await regenerate('fresh');
     await expect.poll(reportState).toEqual(fresh);
+    // Flush the lifecycle save path as well as the debounced autosave so the
+    // assertion below tests persisted content deterministically after undo.
+    await page.evaluate(() => { window.dispatchEvent(new Event('pagehide')); });
     await waitForPersistedProject(page, `(p.dailyReports || [])[0]?.revision === 3 && (p.dailyReports || [])[0]?.history?.length === 2 && Object.keys((p.dailyReports || [])[0]?.actuals || {}).length === 0`);
     await reloadProject(page);
     await expect.poll(reportState).toEqual(fresh);

@@ -58,16 +58,23 @@ test.describe('Budget', () => {
     await expect(page.getByText('SHOOT_DAYS')).toBeVisible();
 
     // Item 354/358 — the budget owns the currency default and the OT policy.
+    // RM-361: the shared overtime-profile manager commits each field on blur
+    // into productionInfo.paySettings (no Save policy button).
     await page.locator('[data-library-section="overtime"]').click();
     const crewPolicy = page.locator('[data-overtime-policy="crew"]');
     await expect(crewPolicy).toBeVisible();
     await crewPolicy.click();
-    await expect(page.getByRole('heading', { name: 'Overtime policy — Crew' })).toBeVisible({ timeout: 5000 });
-    const paidDay = page.getByRole('spinbutton', { name: 'Paid day hours' });
+    await expect(page.getByRole('heading', { name: 'Overtime profiles' })).toBeVisible({ timeout: 5000 });
+    const paidDay = page.getByRole('textbox', { name: 'Paid day hours' });
+    await expect(paidDay).toHaveValue('10');
     await paidDay.fill('9');
     await paidDay.blur();
-    await page.getByRole('button', { name: 'Save policy' }).click();
-    await expect.poll(() => page.evaluate(() => (window as any).__lemonSchedule.getProject().productionInfo?.overtime?.dailyHours)).toBe(9);
+    await expect.poll(() => page.evaluate(() => {
+      const profiles = (window as any).__lemonSchedule.getProject().productionInfo?.paySettings?.profiles || [];
+      return profiles.find((profile: any) => profile.id === 'crew')?.dayMinutes;
+    })).toBe(540);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Overtime profiles' })).toHaveCount(0);
 
     await page.locator('[data-presence-anchor="nav:subtab:budget"]').click();
     await test.step('the category rail collapses and drag-resizes (item 355)', async () => {
@@ -593,12 +600,11 @@ test.describe('Budget', () => {
       await expect(page.locator('[data-expenses-section]')).toContainText(`${symbol}800`);
     });
 
-    await test.step('crew overtime computes, posts to expenses and persists', async () => {
-      const symbol = await page.evaluate(() => (window as any).__lemonSchedule.getProject().budget?.settings?.currencySymbol || '$');
-      await page.locator('[data-day-tab="crew"]').click();
+    await test.step('legacy overtime actuals and posted expenses stay saved without the Day Manager section', async () => {
       const seeded = await page.evaluate(() => {
         const b = (window as any).__lemonSchedule;
         const p = b.getProject();
+        const day = b.getDays().days[0];
         b.dispatch({ type: 'ADD_CREW_PERSON', payload: { role: 'cameraOperator', person: { id: 'ot-p1', name: 'OT ALEX', rateCents: 10000, rateUnit: 'day' } } });
         const version = p.versions.find((v: any) => v.id === p.activeVersionId);
         const pinned = version.rows.find((r: any) => r.type === 'DAYBREAK' && (r.pinned || (r.containerId === 1 && r.order === 0)));
@@ -607,40 +613,78 @@ test.describe('Budget', () => {
           payload: {
             versionId: p.activeVersionId,
             rowId: pinned.id,
-            updates: { daybreakMeta: { ...(pinned.daybreakMeta || {}), crewSlots: [{ id: 'slot-ot', role: 'cameraOperator', personId: 'ot-p1' }], overtime: { actualWrap: '21:00' } } },
+            updates: {
+              daybreakMeta: {
+                ...(pinned.daybreakMeta || {}),
+                crewSlots: [{ id: 'slot-ot', role: 'cameraOperator', personId: 'ot-p1' }],
+                overtime: {
+                  actualCall: '08:00',
+                  actualWrap: '21:00',
+                  postedAt: '2026-08-31T21:00:00.000Z',
+                  postedExpenseIds: ['legacy-ot-expense'],
+                },
+              },
+            },
           },
         });
-        return b.overtimeSummary();
+        b.dispatch({
+          type: 'ADD_EXPENSE',
+          payload: b.makeExpense({
+            id: 'legacy-ot-expense',
+            date: day.date,
+            dayDate: day.date,
+            dayNumber: day.chronoDay,
+            description: 'Overtime — OT ALEX',
+            amountCents: 5000,
+            method: 'payroll',
+            status: 'actual',
+          }),
+        });
+        return { summary: b.overtimeSummary(), chronoDay: day.chronoDay };
       });
-      // Day 1 call 08:00 → actual wrap 21:00 = 13h; 3h OT (10h paid, 2h×1.5 + 1h×2).
-      expect(seeded[0].otHours).toBe(3);
-      expect(seeded[0].costCents).toBe(5000);
-      expect(seeded[0].noRate).toEqual([]);
+      // Historical engine still reads the saved actuals: 08:00 → 21:00 = 13h,
+      // 10h paid → 3h OT (2h×1.5 + 1h×2 on the day rate).
+      expect(seeded.summary[0].otHours).toBe(3);
+      expect(seeded.summary[0].costCents).toBe(5000);
+      expect(seeded.summary[0].noRate).toEqual([]);
 
-      // The Overtime section (not a modal) reads the SAME engine.
-      const overtimeSection = page.locator('[data-section="overtime"]');
-      await expect(overtimeSection).toContainText(`3h · ${symbol}50`, { timeout: 5000 });
-      await expect(overtimeSection.locator('[data-overtime-glide]').first()).toBeVisible();
+      // The retired Overtime section and its posting button are gone.
+      await page.locator('[data-day-tab="all"]').click();
+      await expect(page.locator('[data-section="overtime"]')).toHaveCount(0);
+      await expect(page.locator('[data-overtime-section]')).toHaveCount(0);
+      await expect(page.locator('[data-overtime-post]')).toHaveCount(0);
 
-      await overtimeSection.locator('[data-overtime-post]').click();
-      await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-      await expect.poll(async () => {
-        const expenses = await page.evaluate(() => (window as any).__lemonSchedule.getProject().expenses || []);
-        const ot = expenses.find((e: any) => String(e.description).startsWith('Overtime — OT ALEX'));
-        return ot ? ot.amountCents : 0;
-      }).toBe(5000);
-      const posted = await page.evaluate(() => (window as any).__lemonSchedule.getProject().expenses.find((e: any) => String(e.description).startsWith('Overtime —')));
-      expect(posted.method).toBe('payroll');
-      expect(posted.status).toBe('actual');
-      expect(posted.dayNumber).toBe(1);
-      await waitForPersistedProject(page, 'p.expenses && p.expenses.some(e => String(e.description).startsWith("Overtime —")) && p.versions[0].rows.some(r => r.daybreakMeta && r.daybreakMeta.overtime)');
+      await waitForPersistedProject(page, 'p.expenses && p.expenses.some(e => e.id === "legacy-ot-expense" && e.amountCents === 5000 && e.method === "payroll") && p.versions.some(v => v.rows.some(r => r.daybreakMeta && r.daybreakMeta.overtime && r.daybreakMeta.overtime.actualWrap === "21:00" && r.daybreakMeta.overtime.postedAt === "2026-08-31T21:00:00.000Z" && Array.isArray(r.daybreakMeta.overtime.postedExpenseIds) && r.daybreakMeta.overtime.postedExpenseIds.includes("legacy-ot-expense")))');
       await page.reload();
       await ensureProject(page);
       await page.getByRole('button', { name: 'Production', exact: true }).click();
-      await page.locator('[data-day-tab="crew"]').click();
-      await expect(page.locator('[data-section="overtime"]')).toContainText(`3h · ${symbol}50`);
-      const afterReload = await page.evaluate(() => (window as any).__lemonSchedule.overtimeSummary());
-      expect(afterReload[0].costCents).toBe(5000);
+      await page.locator('[data-day-tab="all"]').click();
+      await expect(page.locator('[data-section="overtime"]')).toHaveCount(0);
+      await page.locator('[data-day-tab="expenses"]').click();
+      await expect(page.locator('[data-expenses-section]')).toBeVisible();
+
+      const afterReload = await page.evaluate(() => {
+        const b = (window as any).__lemonSchedule;
+        const p = b.getProject();
+        const posted = p.expenses.filter((e: any) => String(e.description).startsWith('Overtime —'));
+        const row = p.versions.find((v: any) => v.id === p.activeVersionId).rows.find((r: any) => r.daybreakMeta?.overtime);
+        return {
+          postedCount: posted.length,
+          posted,
+          overtime: row?.daybreakMeta?.overtime,
+          summary: b.overtimeSummary(),
+        };
+      });
+      expect(afterReload.postedCount).toBe(1);
+      expect(afterReload.posted[0]).toMatchObject({ id: 'legacy-ot-expense', amountCents: 5000, method: 'payroll', status: 'actual', dayNumber: seeded.chronoDay });
+      expect(afterReload.overtime).toMatchObject({
+        actualCall: '08:00',
+        actualWrap: '21:00',
+        postedAt: '2026-08-31T21:00:00.000Z',
+        postedExpenseIds: ['legacy-ot-expense'],
+      });
+      expect(afterReload.summary[0].otHours).toBe(3);
+      expect(afterReload.summary[0].costCents).toBe(5000);
     });
   });
 
@@ -2215,18 +2259,20 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expectFormulaPreviewGoneNow(page);
     expect(await readLine(page, lineId)).toEqual(base);
 
-    // Valid zero is not an error; the stored rate cents stay untouched.
+    // Valid zero is not an error; a pure literal formula collapses to a plain
+    // number (no stored formula), writing the numeric result to the line.
     input = await startFormula(page, 4);
     await input.fill('0');
     await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}0.00`);
     await expect(preview(page).locator('[data-budget-formula-result]')).toHaveAttribute('data-budget-formula-error', '');
     await input.press('Enter');
-    await expect.poll(async () => (await readLine(page, lineId)).rateFormula).toBe('0');
+    await expect.poll(async () => (await readLine(page, lineId)).rateCents).toBe(0);
     await expect(inlineInput(page)).toHaveCount(0);
-    expect(await readLine(page, lineId)).toMatchObject({ rateCents: 0, storedRateCents: 50000 });
+    expect(await readLine(page, lineId)).toMatchObject({ rateFormula: null, rateCents: 0, storedRateCents: 0 });
     await expect(page.locator('#glide-cell-4-2')).toContainText('0.00');
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
-    await expect.poll(async () => (await readLine(page, lineId)).rateFormula).toBeNull();
+    await expect.poll(async () => (await readLine(page, lineId)).rateCents).toBe(50000);
+    expect(await readLine(page, lineId)).toMatchObject({ rateFormula: null, rateCents: 50000, storedRateCents: 50000 });
 
     // Invalid formula: the live preview reports the error; Enter/Tab keep the
     // editor open and focused with no write; Escape cancels cleanly.
@@ -2274,36 +2320,38 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
 
     // X formula: preview, commit, clear; the stored multiplier stays 1.
     input = await startFormula(page, 5);
-    await input.fill('1 + 0.1');
+    await input.fill('SHOOT_DAYS + 0.1');
     await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('1.1');
     await input.press('Enter');
-    await expect.poll(async () => (await readLine(page, lineId)).multiplierFormula).toBe('1 + 0.1');
+    await expect.poll(async () => (await readLine(page, lineId)).multiplierFormula).toBe('SHOOT_DAYS + 0.1');
     await expect(inlineInput(page)).toHaveCount(0);
     expect(await readLine(page, lineId)).toMatchObject({ multiplier: 1.1, storedMultiplier: 1 });
     await paceClick(page);
     await selectCell(page, 5);
     await page.keyboard.press('Enter');
-    await expect(inlineInput(page)).toHaveValue('1 + 0.1');
+    await expect(inlineInput(page)).toHaveValue('SHOOT_DAYS + 0.1');
     await inlineInput(page).fill('');
     await inlineInput(page).press('Enter');
     await expect.poll(async () => (await readLine(page, lineId)).multiplierFormula).toBeNull();
     await expect(inlineInput(page)).toHaveCount(0);
     expect(await readLine(page, lineId)).toMatchObject({ multiplier: 1, storedMultiplier: 1 });
 
-    // Click-away commits the live draft once (blur semantics).
+    // Click-away commits the live draft once (blur semantics); a pure literal
+    // collapses to a plain multiplier without storing a formula.
     await paceClick(page);
     const beforeClickAway = await readLine(page, lineId);
     input = await startFormula(page, 5);
     await input.fill('3');
     const clickAwayPoint = await cellPoint(page, 2);
     await page.mouse.click(clickAwayPoint.x, clickAwayPoint.y);
-    await expect.poll(async () => (await readLine(page, lineId)).multiplierFormula).toBe('3');
+    await expect.poll(async () => (await readLine(page, lineId)).multiplier).toBe(3);
     await expect(inlineInput(page)).toHaveCount(0);
     expect(await readLine(page, lineId)).toMatchObject({
-      multiplier: 3, storedMultiplier: 1, pastCount: beforeClickAway.pastCount + 1,
+      multiplier: 3, multiplierFormula: null, storedMultiplier: 3, pastCount: beforeClickAway.pastCount + 1,
     });
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
-    await expect.poll(async () => (await readLine(page, lineId)).multiplierFormula).toBeNull();
+    await expect.poll(async () => (await readLine(page, lineId)).multiplier).toBe(1);
+    expect(await readLine(page, lineId)).toMatchObject({ multiplier: 1, multiplierFormula: null });
 
     // Bare `=` on a numeric cell does not overwrite its value.
     await paceClick(page);
@@ -3131,7 +3179,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(alert).toHaveCount(0);
   });
 
-  test('multi-cell numeric range fill skips formula cells and fills manual neighbors', async ({ page }) => {
+  test('multi-cell numeric range replacement clears selected formulas and fills manual neighbors', async ({ page }) => {
     await openFeatureSheet(page);
     const ids = await seedLines(page, [
       { description: 'Manual top', qty: 5, rateCents: 10000, unit: 'unit-flat' },
@@ -3146,11 +3194,13 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const ta = page.locator('#portal textarea:visible');
     await expect(ta).toHaveValue('7');
     await ta.press('Enter');
-    await expect.poll(async () => (await readSheetLines(page, ids)).map(l => l.qty)).toEqual([7, 2, 7]);
+    // CELL-MATH: typed numeric range replacement clears formula cells to the
+    // numeric result (paste/fill still protect formulas), in one undo batch.
+    await expect.poll(async () => (await readSheetLines(page, ids)).map(l => l.qty)).toEqual([7, 7, 7]);
     const after = await readSheetLines(page, ids);
-    expect(after[0]).toMatchObject({ qtyFormula: null, storedQty: 7, qtyOverride: null });
-    expect(after[1]).toMatchObject({ qtyFormula: 'SHOOT_DAYS * 2', qty: 2, storedQty: 1 });
-    expect(after[2]).toMatchObject({ qtyFormula: null, storedQty: 7, qtyOverride: null });
+    expect(after[0]).toMatchObject({ qtyFormula: null, qty: 7, storedQty: 7, qtyOverride: null });
+    expect(after[1]).toMatchObject({ qtyFormula: null, qty: 7, storedQty: 7, qtyOverride: null });
+    expect(after[2]).toMatchObject({ qtyFormula: null, qty: 7, storedQty: 7, qtyOverride: null });
     expect(after[0].pastCount).toBe(before[0].pastCount + 1);
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     await expect.poll(async () => (await readSheetLines(page, ids)).map(l => l.qty)).toEqual([5, 2, 9]);
@@ -3416,17 +3466,18 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     await expect(schedule.getByRole('combobox')).toHaveCount(1);
     await expect(input).toHaveAttribute('placeholder', 'Search schedule sources…');
     await expect(panel).toBeVisible();
-    for (const [key, label, count] of [
-      ['production-days', 'Production days', '1'],
-      ['cast', 'Cast', '1'],
-      ['crew', 'Crew', '0'],
-      ['locations', 'Locations', '0'],
+    // RM-361 picker: collapsed groups carry no header totals/counts.
+    for (const [key, label] of [
+      ['production-days', 'Production days'],
+      ['cast', 'Cast'],
+      ['crew', 'Crew'],
+      ['locations', 'Locations'],
     ] as const) {
       const group = panel.locator(`[data-search-group="${key}"]`);
       await expect(group).toBeVisible();
       await expect(group).toHaveAttribute('aria-expanded', 'false');
       await expect(group).toContainText(label);
-      await expect(group).toContainText(count);
+      await expect(group).not.toContainText(/\d/);
     }
 
     // Escape cancels without changing the source and returns focus to the trigger.
