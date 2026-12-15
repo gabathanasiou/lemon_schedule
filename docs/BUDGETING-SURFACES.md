@@ -1,6 +1,6 @@
 # Budgeting — surfaces manual (Budget tab, reports, later phases)
 
-Status: **phase 2 LANDED (2026-10-30, roadmap 334); safety/UX batch 396–398 + 406–411 (2026-12-14)**
+Status: **phase 2 LANDED (2026-10-30, roadmap 334); safety/UX batch 396–398 + 406–411 (2026-12-14); personal Glide column views (402) + strict X multiplier (396/416)**
 — Budget / Cost Report / Expenses / Library are peers, plus the Day Manager
 card. Companions: `BUDGETING.md`, `BUDGETING-RESEARCH.md`; this file owns the
 screens + `budgetTable` — read it before changing `src/components/budget/`.
@@ -10,9 +10,9 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 - `src/lib/appNav.ts`: Budget is an `AppTabId` between Production and Reports (⌘/Ctrl+8). **Four peer places:** Budget (`#/budget`), Cost Report (`#/budget/cost`), Expenses (`#/budget/expenses`), Library (`#/budget/library`); `SUB_TAB_LABELS.budget` covers all.
 - `src/components/AppHeader.tsx`: `TAB_ICONS.budget` = Wallet. `src/App.tsx` renders `<BudgetTab subTab onSubTabChange onPrintDesign>` and registers the Budget tab pop-out. All user navigation goes through `go()`; never raw `setActiveTab`. `isPhoneSupportedPlace` excludes Budget (desktop/iPad only).
 - `BudgetTab.tsx` is the composition root: one project/`computeBudget` read, version menu, empty state, JSON import (hidden input + replace confirm). It passes `readOnly` and the computed model down; `BudgetView`/`BudgetLibraryView` take the store only for `dispatch`; no row component calls `useProject()`.
-- **One toolbar, four peer tabs (406):** `PageToolbar` renders Budget | Cost Report | Expenses | Library as ONE tab strip with one active pill (`SUB_TABS`), plus `BudgetVersionMenu` + `?` **Help & Shortcuts** (`BudgetHelpModal.tsx`, `help/BudgetHelp.tsx`; visible on every sub-tab and the empty state) — **no inner `Seg` switch**. `onChange` routes through `onSubTabChange` → `go()`; pop-out switches use the same history-backed route. Light `ThemeScope`; chrome from `ProjectChromeScope`.
+- **One toolbar, four peer tabs (406):** `PageToolbar` renders Budget | Cost Report | Expenses | Library as ONE tab strip with one active pill (`SUB_TABS`), plus `BudgetVersionMenu` + `?` **Help & Shortcuts** (`BudgetHelpModal.tsx`, `help/BudgetHelp.tsx`; visible on every sub-tab and the empty state) — **no inner `Seg` switch**. `onChange` routes through `onSubTabChange` → `go()`; pop-out switches use the same history-backed route, except when the pop-out changes sub-tab while the main window is on another tab: then it updates shared state only (`setBudgetSubTab`) so it never pulls the main window onto the Budget placeholder or rewrites its history (R2 #10 / 406). Light `ThemeScope`; chrome from `ProjectChromeScope`.
 - **Budget ↔ Cost Report share state:** `BudgetView` stays mounted across those two modes and keeps the row filter, cost as-of/period and the sheet anchor (top visible row + selected cell via `GlideViewState`, keyed restore through the shared view-state resolver); switching Budget↔Cost Report preserves them (Expenses/Library unmount the view).
-- **Cost Report** (`CostReportGrid.tsx`): same sheet tree/`InlineGlideTable` recipe, cost KPI strip, inline ETC + reason, template-first Reports menu and More → Export CSV. **Expenses** (`ExpensesView.tsx`, §4b): focused ledger + shared `ExpenseModal`. Neither is a second budget engine (they read `computeCostReport`).
+- **Cost Report** (`CostReportGrid.tsx`): same sheet tree/`InlineGlideTable` recipe (same View bar with `item` identity + locked `disclosure` + Reset widths), cost KPI strip, inline ETC + reason, template-first Reports menu and More → Export CSV. **Expenses** (`ExpensesView.tsx`, §4b): focused ledger (`description` identity, View bar with personal columns/presets) + shared `ExpenseModal`. Neither is a second budget engine (they read `computeCostReport`).
 - **Empty state** (`BudgetEmptyState.tsx`) is the only trigger when `project.budget === undefined`, regardless of sub-tab: Blank, Feature, From schedule, Import JSON, and the "live links / reviewed sync" note. From schedule previews counts, not a wizard. The disclosure says budgets are project state and visible to viewers.
 
 ## 2. Budget view (`BudgetView.tsx`, `BudgetGrid.tsx`)
@@ -31,8 +31,9 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   submenu per built-in template → Print / Save as design…) and **More** (Import
   JSON…, Export CSV, Export JSON) as icon-first reveal buttons. Linked summary,
   separate Print/Save/Export/Import buttons and header/toolbar Category/Add
-  Markup are gone. No automatic sync, no View/columns menu, no Templates menu
-  after creation (templates live in the empty state).
+  Markup are gone. No automatic sync, no Templates menu after creation
+  (templates live in the empty state). Personal columns/order/freeze/presets live
+  in the shared compact Glide View bar (`data-glide-view-bar`), not the toolbar.
 - **KPI strip:** Grand total, ATL, BTL, Post, Fringes, Contingency via
   `formatMoney(model.settings)`; `SectionTile` stays view-local.
 - **Left rail:** "All categories" + one button per category (number, name, % of
@@ -53,7 +54,7 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 | Qty | line | Displays the effective qty from `computeBudget`; linked lines (following or pinned) always write `qtyOverride` on every edit (`commitBudgetLineQty`), unlinked write `qty`; formula qty is read-only; locked shows the effective value non-editable. Strict plain-number parse (`parseBudgetQtyInputResult`); negative clamps 0 |
 | Unit | line | Painted enum picker over the library units; typed unknown values are ignored |
 | Rate | line | Strict `parseMoneyInput` money text (currency symbols/grouping conventions accepted); commits `rateCents` (2dp display); invalid/ambiguous rejects the whole operation. Read-only when `rateFormula` or `rateOverride != null` (effective value still displayed; paste/fill/clear skip via the shared `isGlideCellEditable` gate) |
-| X | line | Numeric multiplier; read-only when `multiplierFormula` (effective value displayed; paste/fill/clear skip) |
+| X | line | Strict non-negative multiplier via `parseBudgetMultiplierInputResult` (accepts `0`, `1`, `1.5`, `.5`, surrounding whitespace; rejects blank, negatives, letters, commas, internal spaces, exponents, multiple dots, signs and trailing junk). Commits through `commitBudgetLineMultiplier` (refuses formula X, locked/read-only, unchanged); read-only when `multiplierFormula` (effective value displayed; paste/fill/clear skip) |
 | Cur | line | Painted enum picker over the currency codes; displays the symbol + code (`€ EUR`) when not editing |
 | Fringes | line | Painted entity multi-picker; typed unknown names create library fringes in the SAME batch |
 | Groups | line | Painted entity multi-picker; typed unknown names create library groups in the same batch |
@@ -63,13 +64,18 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   fill-width columns with a natural narrow fallback + user resize (item 362),
   fill height, one commit per edit, presence scope `budget:detail:<versionId>`
   keyed by row key (Cost Report `budget:cost:<versionId>` — versions share line
-  ids, so the version is part of the scope).
-- **Validation (396):** every rate/qty cell in a paste/fill/clear batch is
-  validated BEFORE any dispatch; one invalid/ambiguous/blank value rejects the
-  whole operation, leaves the previous cells intact, and `BudgetErrorBanner`
-  names the first bad cell + how many were rejected. The modal `MoneyField` is
-  the same validated input with inline error; CSV/expense imports reject whole
-  rows with `errors`.
+  ids, so the version is part of the scope). **Personal column views (402):**
+  the compact View bar opens `GlideViewMenu`/`GlideColumnManagerDialog` (see
+  `docs/GLIDE-BREAKDOWN.md` §Column manager) with `item` identity + locked
+  `disclosure`; Cost Report has the same, Expenses uses `description` identity,
+  and each Library table keeps its own key. Layouts are personal per user/project/grid in localStorage
+  `glide-column-view:v1:<user>:<project>:<grid>` (never project state/undo/sync); Reset widths is wired on Budget/Cost. The same compact View bar covers Expenses (`description` identity), each Library table (per-section key) and the Day Manager grids (Times, Precalls, Crew, Locations, Overtime, Expenses, Call Sheet) — hidden columns keep their data, hide the cursor clears selection, row filters still search hidden fields.
+- **Validation (396/416):** every rate/qty/X cell in a paste/fill/clear batch
+  is validated BEFORE any dispatch; one invalid/ambiguous/blank value rejects
+  the whole operation, leaves the previous cells intact, and `BudgetErrorBanner`
+  names the first bad cell + how many were rejected. `validateBudgetMultiplierEdits` rejects a bad X batch
+  naming the input/line; no dispatch occurs. The modal `MoneyField` and `MultiplierField` use the same validated
+  parsers with inline error (Escape reverts, prior value kept); CSV/expense imports reject whole rows with `errors`.
 - **Roles & colour (400):** editable cells are the white input surface at rest
   (near-white hover); **calculated** cells (totals, band fringes/groups, Cost
   Report money columns) use the quiet persistent calculated surface (`#eef3f8`
@@ -160,7 +166,8 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   line total, Done hero). Tab switches blur the focused field first so its
   commit lands before the panel unmounts; every write commits on blur/pick, no
   Save button. General: description, effective qty/rate/multiplier (formula or
-  override → read-only with explanatory note), unit/currency pickers, notes,
+  override → read-only with explanatory note; multiplier is `MultiplierField`,
+  label **Multiplier**, strict X parser + inline error), unit/currency pickers, notes,
   source summary with Pin/Unpin + Jump to Schedule. Schedule: source picker
   (shoot days, role/person, cast, locations), Link/Unlink, live qty state
   (following / pinned / formula-wins, effective + schedule count), impact
@@ -209,7 +216,7 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 
 ## 4. Library view (`BudgetLibraryView.tsx`)
 
-- **Section navigation (410):** `BudgetLibraryNav` lists General, Overtime, Fringes, Groups, Globals, Units, Currencies, Markups as a real tablist (counts; roving arrow/Home/End). ONE section is mounted at a time; the choice persists per user/device in `lemon_schedule_budget_library_section` (default `general`; stale/invalid falls back). Vertical rail from `lg` (≥1024), contained horizontal strip below `lg` (e.g. 768). Switching blurs the focused field first (commit-on-blur), saves each table's `GlideViewState` and restores the incoming table's scroll/selection. Tables carry presence scopes `budget:library:<key>`.
+- **Section navigation (410):** `BudgetLibraryNav` lists General, Overtime, Fringes, Groups, Globals, Units, Currencies, Markups as a real tablist (counts; roving arrow/Home/End). ONE section is mounted at a time; the choice persists per user/device in `lemon_schedule_budget_library_section` (default `general`; stale/invalid falls back). Vertical rail from `lg` (≥1024), contained horizontal strip below `lg` (e.g. 768). Switching blurs the focused field first (commit-on-blur), saves each table's `GlideViewState` and restores the incoming table's scroll/selection. Tables carry presence scopes `budget:library:<key>` and each has its own personal column layout/View bar key.
 - **General:** budget settings — base currency (new budgets default from project timezone, 354), decimals, negatives and fringe posting as kit dropdowns with one-line explanations (356), plus a read-only cost-context line. Symbol derives from Currencies (341).
 - **Overtime (358):** Crew/Cast policy cards (paid day, tiers, 6th/7th day, notes) open `OvertimePolicyModal` → one `SET_PRODUCTION_INFO` write; read-only still opens to inspect. Day Manager records actuals; Cost Report shows the outcome.
 - **Fringes / Groups / Units / Currencies / Markups:** one `InlineGlideTable` per section with add button and the dedicated `rowInfo` (i) column (Budget Library tables intentionally keep it), delete confirm (in-use fringe/group/unit/currency clears its reference from active-version lines in the same confirm/batch). Fringes: name, calc (Percent/Fixed per unit/Flat), percent, amount, cutoff, posting, groups picker (range-id stays model-only). Groups: name, colour swatch cell (canvas `colorSwatchCell`, no DOM cell; click opens `BudgetGroupModal` where `ColorField` picks), in-budget Yes/No. Units: name, plural, type (Time/Quantity/Flat/Percent), hours. Currencies: code, symbol, rate to base (blank = missing; capped `h-80` scroller within section); **Sync rates** fetches keyless ECB Frankfurter `.dev/v1` (base = 1, reciprocal `rateToBase`), writes rates + `ratesSyncedAt` in ONE batch (failure leaves rates untouched; hand editing wins; per-line `fxRate` untouched). Markups rows open shared **`BudgetMarkupModal`** (shared with the sheet); table is read-only except Add/Delete/(i). Deleting an in-use definition states "Used by N lines — those references will be cleared" (no where-used jump); deletes undoable.
@@ -225,7 +232,7 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 ### Expenses (`ExpensesView.tsx`, `ExpensesGrid.tsx`, `ExpenseModal.tsx`) — 409
 - **Toolbar:** primary **Add expense**; **Filters** toggle (badge count) opens a collapsed panel with From/To, Status, Method, Account (`SearchMenu` with All/Unallocated leading actions; matches the **effective line-first account** via `resolveExpenseAccount`, same as the Cost Report), Day (`DayPickerList`) and Reset; active filters render as removable **chips** + Reset. **CSV** menu groups Import CSV…, Export CSV (all) and (when filtered) Export filtered CSV (N). CSV import parses into `BULK_ADD_EXPENSES`; any `errors` row (bad/ambiguous money) rejects the WHOLE import with row/column details; unmatched accounts/POs stay Unallocated/blank.
 - **Ledger:** shared `InlineGlideTable` — Date, Description, Account / line, Vendor, Method, Status, Amount, PO. Account cell distinguishes line allocation (`account › line`), account-only (`account (account only)`) and `Unallocated`; PO shows `No PO`; stale refs surface a warning. Status cells tinted by `statusTones.ts` with label always painted. The Description cell carries the in-cell action lane (`Edit expense`, or `View expense` when read-only) and opens the modal; trash deletes, right-click mirrors; copy/paste/fill share plumbing. **One totals strip** (Actual · Committed · Petty cash · This period with row hint) + **footer row count** ("N of M expenses") and Filtered cue. Empty states are actionable: no expenses → Add first / Import CSV; no filter match → hidden count + Clear filters.
-- **Grid validation (396/398):** amount edits use `parseMoneyInput`; account edits resolve label/number/id/Unallocated via `expenseAllocation.ts`. One invalid amount/unknown pasted account rejects the whole batch (`BudgetErrorBanner` names rows; prior values kept). Same-account edits keep the existing line; a different account/clearing confirms first when it would clear a real line allocation (account-level/Unallocated). Only `accountId`/`lineId` patches are sent; other fields stay intact.
+- **Grid validation (396/398):** amount edits use `parseMoneyInput`; account edits resolve label/number/id/Unallocated via `expenseAllocation.ts`. One invalid amount/unknown pasted account rejects the whole batch (`BudgetErrorBanner` names rows; prior values kept). The compact personal View bar (Manage columns, presets, Show all, hidden count) sits above the ledger like the other embedded grids. Same-account edits keep the existing line; a different account/clearing confirms first when it would clear a real line allocation (account-level/Unallocated). Only `accountId`/`lineId` patches are sent; other fields stay intact.
 - **`ExpenseModal`** — ONE editor (Budget + Day Manager): **Spend / Allocation / Receipt & Notes** tabs (`Seg` tablist) + **persistent header** (amount, allocation shortcut chip with badge + account/line summary jumping to Allocation, PO label, stale-allocation warning, inactive-tab validation alerts `Fix on Spend` / `Open Receipt & Notes`). Panels stay mounted (`hidden`) so drafts survive switches; switching blurs the focused field (commit-on-blur). Spend: date, amount (`MoneyField` validated), description, vendor, method, status, currency, PO (incl. No purchase order). Allocation: status card + account picker (Unallocated / accounts grouped by category) + line picker (Account only (no line) / lines; picking a line pins its account) with consequence preview/confirm before clearing a line. Receipt & Notes: http(s)-only link (`Open receipt`) + notes. Every write is one `UPDATE_EXPENSE` on blur/pick; delete confirms with persistent suppress key; one Done hero; read-only disables every write.
 
 ### Day Manager → Expenses
@@ -374,7 +381,8 @@ silently duplicates or overwrites.
 - Already sufficient: `Button`, `Seg`, `DropdownMenu`/`ItemManagerDropdown`,
   `Checklist`, `Modal`/`ModalFooter`, `PageToolbar`, `ThemeScope`,
   `InlineGlideTable` + kit control cells, app glyphs, `SearchMenu`,
-  `DayPickerList`, `GlideFilter`, `FormulaField`.
+  `DayPickerList`, `GlideFilter`, `FormulaField`; Glide column views/manager =
+  kit `GlideViewMenu` / `GlideColumnManagerDialog` (v0.2.24, consumed).
 
 ## 9. Prefs & state
 
@@ -383,7 +391,8 @@ silently duplicates or overwrites.
   collapse, cost as-of/period (kept in `BudgetView` across Budget↔Cost), ledger
   filters/chips, library section. Persisted per-user prefs: library section
   `lemon_schedule_budget_library_section`, per-project column widths
-  (`lemon_schedule_glide_cols_budget_<projectId>` / `_cost_`), and dialog
+  (`lemon_schedule_glide_cols_budget_<projectId>` / `_cost_`), personal column
+  layouts (`glide-column-view:v1:<user>:<project>:<grid>`, local only) and dialog
   `suppressKey`s.
 - The budget is never in a second context/store; `BudgetTab` reads the project
   once and passes the model/readOnly down. Children take the store only for

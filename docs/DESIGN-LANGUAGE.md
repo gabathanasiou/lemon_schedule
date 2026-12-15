@@ -21,7 +21,14 @@ Glide canvas internals, reports-designer canvas (`docs/REPORTS-DESIGNER.md`).
   action lane (`kitActionFieldCell`, `after-text` for structural headings, `Action: <label>` ARIA,
   Alt+Enter/Enter activation) and explicit role precedence in `resolveGlideCellRole`; action cells
   paint a muted keyboard focus outline (no data fill/fill handle) and merged-span renderer clicks
-  expand to the full span.
+  expand to the full span. **v0.2.24 column manager (402):** shared kit `GlideViewMenu` (compact
+  embedded bar or toolbar trigger) + `GlideColumnManagerDialog` (Columns/Order/Presets tabs, searchable
+  grouped checklist with hidden-field Reveal, frozen/always-shown zones, hidden count, presets) drive
+  a personal per-user/project/grid layout stored locally only — never project state, undo or sync;
+  hidden columns stay in row data, a hidden cursor clears selection, row filters still search hidden
+  fields. R2 Glide fixes: action-field Delete/Backspace clears value keeping the lane, long labels
+  ellipsize with `…`, non-editable roles never open an overlay, disclosure ARIA names its action,
+  Breakdown/Crew/Locations honour `cell`/`row`/`none` hover and clear stale hover under menus/dialogs.
 - **New primitive / feedback pattern**: register it in the primitive matrix or feedback taxonomy in
   the same change that adds it.
 - **Single source of truth**: edit this booklet when shared patterns change — never fork the strings
@@ -478,7 +485,13 @@ band wins over the disabled tint. **Selected/range column headers** use the quie
 tooltips/touch keep working); **default is `cell`** across all Glide grids, with `row`/`none`
 explicit per-grid opt-ins. Never hand-tint editable cells blue or paint read-only white — the
 colour is the affordance. Canvas glyphs (`infoGlyphCell`, `colorSwatchCell`, `kitActionFieldCell`)
-draw on the canvas, never as DOM cells.
+draw on the canvas, never as DOM cells. **Personal column views** use the shared kit View menu /
+column manager (`GlideViewMenu`, `GlideColumnManagerDialog`): a small personal View trigger or the
+embedded compact `data-glide-view-bar`; hidden columns stay in the data model, a hidden cursor
+column clears selection, merged spans remap, and locked/frozen columns keep the leading edge.
+Hidden fields are revealable from the manager's search with a match count; presets (built-in All
+plus named personal presets with width snapshots) are local per user/project/grid on this device
+— never project data, undo or sync.
 
 ### Item cards & rows (dark modals)
 
@@ -587,7 +600,7 @@ Touch (`IS_COARSE`) bumps modal icons to `w-4 h-4` (`Modal.tsx:13`).
 | Call-time / duration input | `TimeField` / `DurationField` | Shared expression parsing + touch keypad; never a raw time input |
 | Grouped single/multi-select dropdown (locations/crew/categories) | `GroupedSelect` (`production/day/`) | Kit `DropdownMenu` + `DropdownItem group` — category headers, searchable by row/category, single/multi, light/dark. Never fork a second grouped panel |
 | Grouped item list (dark modals) | `ItemCard` + `ItemRow` (`src/components/cards/`) | Collapsible group card + interactive row — the element events manager's day-type sections and its Rules section (first migrations). §Item cards below |
-| Inline spreadsheet on a page card | `InlineGlideTable` (`src/components/InlineGlideTable.tsx`) | Compact Glide grid: auto-fit columns (no horizontal scroll), content height + `overflow: hidden` (no vertical scroll), **editable cells = white input surface / read-only = neutral grey disabled** (caller band `bgCell` wins; §Tables), centered headers, one commit per edit/paste/fill/clear. Header right-click exposes `headerMenuItems(close)` (e.g. Day Manager Call Times → "Edit Call Time Stages…"); cell right-click keeps Copy/Paste/Clear/Cut and adds `rowMenuItems`. In-cell action lane: `kitActionFieldCell` paints the info glyph in the item/description cell (Budget sheet merged headings `after-text` beside the label, line rows trailing; Expenses Description trailing): clicking it selects that cell/row first, then opens the row modal; Alt+Enter on editable cells, Enter/Space/double-click on non-editable headings/locked cells; never copied as data. A trailing `rowInfo` (i) column is still supported for tables that want one (Budget Library tables) just left of a persistent trailing `rowActions` glyph column (trash/plus/chevron) — both canvas-painted, never DOM cells. Hover defaults to `cell`; `row`/`none` are explicit opt-ins. The local cell/range selection is cached under its presence scope (or data attr), adopted synchronously on scope identity change (no stale row-key remap) and restored on remount, so a Day Manager tab switch doesn't drop it. Day Manager Call Times + Crew, budget sheet/Expenses + Library; reuse for manager pages |
+| Inline spreadsheet on a page card | `InlineGlideTable` (`src/components/InlineGlideTable.tsx`) | Compact Glide grid: auto-fit columns (no horizontal scroll), content height + `overflow: hidden` (no vertical scroll), **editable cells = white input surface / read-only = neutral grey disabled** (caller band `bgCell` wins; §Tables), centered headers, one commit per edit/paste/fill/clear. Header right-click exposes `headerMenuItems(close)` (e.g. Day Manager Call Times → "Edit Call Time Stages…"); cell right-click keeps Copy/Paste/Clear/Cut and adds `rowMenuItems`. A compact personal **View bar** (`data-glide-view-bar`, kit `GlideViewMenu` + `GlideColumnManagerDialog`) sits above embedded grids when a logical `viewKey` exists (defaults to presence scope/data attr; `false` disables): show/hide/reorder/freeze columns, Reset widths where the host passes `resetColumnWidths`, built-in All + personal presets. Layouts are local per user/project/grid (`glide-column-view:v1:<user>:<project>:<grid>`); hidden fields keep data, row filters search them, reveal via manager search. In-cell action lane: `kitActionFieldCell` paints the info glyph in the item/description cell (Budget sheet merged headings `after-text` beside the label, line rows trailing; Expenses Description trailing): clicking it selects that cell/row first, then opens the row modal; Alt+Enter on editable cells, Enter/Space/double-click on non-editable headings/locked cells; Delete/Backspace clears the value keeping the lane; long labels ellipsize with `…`; never copied as data. A trailing `rowInfo` (i) column is still supported for tables that want one (Budget Library tables) just left of a persistent trailing `rowActions` glyph column (trash/plus/chevron) — both canvas-painted, never DOM cells. Hover defaults to `cell`; `row`/`none` are explicit opt-ins (Breakdown/Crew/Locations shells share the same policy via `lib/glideHover.ts` and clear stale hover under dialogs/menus). Non-editable/calculated/locked roles never open an overlay on double-click. The local cell/range selection is cached WITH its row/column keys under its presence scope (or data attr), reconciled by key on remount/scope adoption, adopted synchronously on scope change (no stale row-key remap), and restored so a Day Manager tab switch doesn't drop it. Day Manager Call Times + Crew, budget sheet/Expenses + Library; reuse for manager pages |
 
 Dropdown **light picker** classes live in `src/lib/dropdown.ts` (panel `bg-white border-zinc-200
 rounded-lg shadow-lg`, `DD_PANEL_CLASS_LIB` `:21-24`; items `DD_ITEM_CLASS_LIB` `:16-17`; selected

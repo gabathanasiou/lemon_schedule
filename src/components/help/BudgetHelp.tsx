@@ -35,6 +35,10 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Rates to review</>} action="Toggles a filter to lines with zero, formula-zero or invalid rates; click again to clear" />
         <HelpRow keys={<>Rail</>} action="Click to filter; right-click to edit; drag the edge to resize" />
         <HelpRow keys={<>Column edges</>} action="Drag to resize; right-click the header → Fit columns to width" />
+        <HelpRow keys={<>View bar / View menu</>} action="Manage columns… to show, hide, reorder or freeze; save personal presets; Show all restores every column" />
+        <HelpRow keys={<>Hidden columns</>} action="Hidden columns keep their data and stay searchable by the filter; search hidden fields in Manage columns… and Reveal to bring them back" />
+        <HelpRow keys={<>Layout scope</>} action="Column views, order, freeze and presets are personal per grid, saved on this device only — never written to the project or shared" />
+        <HelpRow keys={<>Multiplier X</>} action="Plain non-negative number (0, 1, 1.5, .5); blank, negative, comma or malformed X rejects the whole edit" />
       </HelpCard>
 
       <HelpCard title="Formulas">
@@ -62,6 +66,7 @@ export function BudgetCostSections() {
         <HelpRow keys={<>ETC / Reason</>} action="The only editable line cells; clear ETC to go back to automatic" />
         <HelpRow keys={<>Right-click line</>} action="Use automatic ETC clears an override" />
         <HelpRow keys={<>Grid keys</>} action="Same keys, filter and collapse as the Budget sheet" />
+        <HelpRow keys={<>View bar</>} action="Personal columns/order/freeze and presets (Manage columns…, Show all, hidden count); saved locally per grid" />
       </HelpCard>
 
       <HelpCard title="Expenses">
@@ -72,6 +77,7 @@ export function BudgetCostSections() {
         <HelpRow keys={<>Ledger row</>} action="Edit inline; the Description cell’s info lane (or Alt+Enter) opens the expense dialog; right-click duplicates" />
         <HelpRow keys={<>Expense dialog</>} action="Spend, Allocation and Receipt & Notes tabs; amount and allocation stay in the header" />
         <HelpRow keys={<>Allocation</>} action="Changing account confirms before clearing a line; unknown accounts are rejected" />
+        <HelpRow keys={<>View bar</>} action="Personal columns/order/freeze and presets (Manage columns…, Show all, hidden count); saved locally per grid" />
       </HelpCard>
     </>
   );
@@ -91,6 +97,7 @@ export function BudgetLibrarySections() {
       <HelpRow keys={<>Formula book</>} action="Globals button, or the book icon in any formula field" />
       <HelpRow keys={<>Groups</>} action="Click a colour swatch to edit the group" />
       <HelpRow keys={<>Switching</>} action="Commit-on-blur: leaving a field or section saves typed values" />
+      <HelpRow keys={<>View bar</>} action="Each Library table keeps its own personal columns/order/freeze and presets; hidden fields stay searchable" />
     </HelpCard>
   );
 }
