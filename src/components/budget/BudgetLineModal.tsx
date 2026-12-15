@@ -67,16 +67,24 @@ export function BudgetLineModal({
   }, []);
 
   const badgeInput = { line, errors, qtyState, fieldErrors };
-  // Keep only error badges and subtle counts (e.g. Formulas 1); informational
-  // status pills (Rate override, Linked/Pinned, Formula wins) duplicate values
-  // already shown in the fields/tabs.
+  // All line fields live on General now: form/schedule errors roll up there.
+  // Informational pills (Rate override, Linked/Pinned, Formula wins) duplicate
+  // values already shown in the fields; keep only error badges and the active
+  // adjustment count.
   const derivedBadges = deriveLineDialogBadges(badgeInput);
-  const keepBadge = (badge: { tone: string; count?: number }) => badge.tone === 'error' || badge.count != null;
+  const generalErrorCount = [
+    ...derivedBadges.general,
+    ...derivedBadges.schedule,
+    ...derivedBadges.formulas,
+  ].filter(badge => badge.tone === 'error').reduce((sum, badge) => sum + (badge.count ?? 0), 0);
+  const keepAdjustmentBadge = (badge: { tone: string; count?: number }) => badge.tone === 'error' || badge.count != null;
   const badges: Record<LineDialogTab, typeof derivedBadges.general> = {
-    general: derivedBadges.general.filter(keepBadge),
-    schedule: derivedBadges.schedule.filter(keepBadge),
-    adjustments: derivedBadges.adjustments.filter(keepBadge),
-    formulas: derivedBadges.formulas.filter(keepBadge),
+    general: generalErrorCount > 0
+      ? [{ tone: 'error', count: generalErrorCount, label: generalErrorCount === 1 ? 'error' : 'errors' }]
+      : [],
+    schedule: [],
+    adjustments: derivedBadges.adjustments.filter(keepAdjustmentBadge),
+    formulas: [],
   };
   const displayErrors = deriveLineDialogErrors(badgeInput);
 

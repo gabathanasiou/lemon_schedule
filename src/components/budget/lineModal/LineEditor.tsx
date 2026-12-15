@@ -15,9 +15,9 @@ import {
 } from '../../../lib/budget/scheduleSync';
 import { ModalTabPanel, ModalTabs, type ModalTabOption } from '../../ModalTabs';
 import { LineGeneralPanel } from './LineGeneralPanel';
-import { LineSchedulePanel } from './LineSchedulePanel';
 import { LineAdjustmentsPanel } from './LineAdjustmentsPanel';
-import { LineFormulasPanel } from './LineFormulasPanel';
+
+export type LineEditorTab = 'general' | 'adjustments';
 
 export interface LineDialogCallbacks {
   onUpdate: (updates: Partial<BudgetLine>) => void;
@@ -40,13 +40,14 @@ export function LineEditor({
   editable: boolean;
   qtyState: BudgetQtyState | null;
   badges: Record<LineDialogTab, LineTabBadge[]>;
-  /** Opening section (e.g. the Qty cell glyph opens Schedule directly;
-   *  info-lane/details opens default General). */
+  /** Old schedule/formula shortcuts still open General (with their fields in
+   *  view); adjustments opens Adjustments; info-lane details defaults General. */
   initialTab?: LineDialogTab;
   fieldErrors?: LineFieldError[];
   onFieldValidationChange?: (field: LineFieldKey, error: string | null) => void;
 } & LineDialogCallbacks) {
-  const [tab, setTab] = React.useState<LineDialogTab>(initialTab);
+  const [tab, setTab] = React.useState<LineEditorTab>(initialTab === 'adjustments' ? 'adjustments' : 'general');
+  const initialGeneralFocus = initialTab === 'schedule' || initialTab === 'formulas' ? initialTab : null;
   const idBase = React.useId();
   const currentLinkId = scheduleSourceKey(line.source);
   const currentLinkLabel = line.source
@@ -116,7 +117,7 @@ export function LineEditor({
 
   /** Commit-on-blur before a tab switch: a still-focused field is blurred
    *  first, so its onBlur commit lands before the panel unmounts. */
-  const selectTab = (next: LineDialogTab) => {
+  const selectTab = (next: LineEditorTab) => {
     const active = typeof document !== 'undefined' ? document.activeElement : null;
     if (active instanceof HTMLElement && active.matches('input, textarea, [contenteditable="true"]')) {
       active.blur();
@@ -124,11 +125,9 @@ export function LineEditor({
     setTab(next);
   };
 
-  const options: ModalTabOption<LineDialogTab>[] = [
+  const options: ModalTabOption<LineEditorTab>[] = [
     { id: 'general', label: 'General', badges: badges.general, dataProps: { 'data-line-tab': 'general' } },
-    { id: 'schedule', label: 'Schedule', badges: badges.schedule, dataProps: { 'data-line-tab': 'schedule' } },
     { id: 'adjustments', label: 'Adjustments', badges: badges.adjustments, dataProps: { 'data-line-tab': 'adjustments' } },
-    { id: 'formulas', label: 'Formulas', badges: badges.formulas, dataProps: { 'data-line-tab': 'formulas' } },
   ];
 
   return (
@@ -146,44 +145,34 @@ export function LineEditor({
       <ModalTabPanel
         idBase={idBase}
         tab={tab}
-        className="max-h-[min(46vh,420px)] overflow-y-auto scrollbar-custom px-5 py-4"
+        className="max-h-[min(56vh,520px)] overflow-y-auto scrollbar-custom px-5 py-4"
       >
         {tab === 'general' && (
           <LineGeneralPanel
             line={line}
             computed={computed}
             model={model}
+            project={project}
             editable={editable}
             onUpdate={onUpdate}
             qtyState={qtyState}
+            currentLinkId={currentLinkId}
             currentLinkLabel={currentLinkLabel}
+            onLink={onLink}
+            onUnlink={onUnlink}
             onPin={onPin}
             onUnpin={onUnpin}
-            onOpenSchedule={() => selectTab('schedule')}
             sourceIssue={sourceIssue}
+            linkQty={linkQty}
+            lineRefsByField={lineRefsByField}
+            formulaEntries={formulaEntries}
+            initialFocus={initialGeneralFocus}
             qtyError={fieldErrors.find(error => error.field === 'qty')?.message ?? null}
             rateError={fieldErrors.find(error => error.field === 'rate')?.message ?? null}
             multiplierError={fieldErrors.find(error => error.field === 'multiplier')?.message ?? null}
             onQtyValidationChange={error => onFieldValidationChange?.('qty', error)}
             onRateValidationChange={error => onFieldValidationChange?.('rate', error)}
             onMultiplierValidationChange={error => onFieldValidationChange?.('multiplier', error)}
-          />
-        )}
-        {tab === 'schedule' && (
-          <LineSchedulePanel
-            line={line}
-            computed={computed}
-            model={model}
-            project={project}
-            editable={editable}
-            qtyState={qtyState}
-            currentLinkId={currentLinkId}
-            currentLinkLabel={currentLinkLabel}
-            sourceIssue={sourceIssue}
-            onLink={onLink}
-            onUnlink={onUnlink}
-            onPin={onPin}
-            onUnpin={onUnpin}
           />
         )}
         {tab === 'adjustments' && (
@@ -193,19 +182,6 @@ export function LineEditor({
             model={model}
             editable={editable}
             onUpdate={onUpdate}
-          />
-        )}
-        {tab === 'formulas' && (
-          <LineFormulasPanel
-            line={line}
-            computed={computed}
-            model={model}
-            project={project}
-            linkQty={linkQty}
-            lineRefsByField={lineRefsByField}
-            editable={editable}
-            onUpdate={onUpdate}
-            formulaEntries={formulaEntries}
           />
         )}
       </ModalTabPanel>

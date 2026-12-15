@@ -1,33 +1,48 @@
 import React from 'react';
-import { ArrowRight, ChevronDown, RotateCcw } from 'lucide-react';
-import type { BudgetLine } from '../../../types';
+import { ChevronDown, RotateCcw } from 'lucide-react';
+import type { BudgetLine, BudgetLineSource, Project } from '../../../types';
 import type { BudgetModel, ComputedBudgetLine } from '../../../lib/budget/calc';
 import type { BudgetQtyState } from '../../../lib/budget/lineQty';
 import { commitBudgetLineQty } from '../../../lib/budget/lineQty';
+import type { FormulaLinkQtyState } from '../../../lib/budget/formula';
+import type { FormulaBookEntry } from '../../../lib/budget/formulaBook';
+import { formulaFieldErrorCode, type FormulaFieldKey } from '../../../lib/budget/formulaEntry';
+import type { FormulaLineRefsContext } from '../../../lib/budget/formulaLinePicker';
 import { formatMoney } from '../../../lib/budget/format';
 import { commitBudgetLineMultiplier } from '../../../lib/budget/budgetNumber';
 import Button from '../../Button';
 import DropdownMenu from '../../DropdownMenu';
 import DropdownItem from '../../DropdownItem';
 import { BudgetInput, MoneyField, MultiplierField, QtyField } from '../fields';
-import { LineField, LineInfoHint, QtyStateSummary, lineCurrencySettings } from './lineModalShared';
+import { LineField, LineInfoHint, lineCurrencySettings } from './lineModalShared';
+import { LineSchedulePanel } from './LineSchedulePanel';
+import { LineFormulaValueField } from './LineFormulaValueField';
+import { useLineFormulaPreviews } from './LineFormulasPanel';
 
 export function LineGeneralPanel({
-  line, computed, model, editable, onUpdate, qtyState, currentLinkLabel,
-  onPin, onUnpin, onOpenSchedule, sourceIssue,
+  line, computed, model, project, editable, onUpdate, qtyState,
+  currentLinkId, currentLinkLabel, onLink, onUnlink, onPin, onUnpin,
+  sourceIssue, linkQty, lineRefsByField, formulaEntries, initialFocus = null,
   qtyError, rateError, multiplierError, onQtyValidationChange, onRateValidationChange, onMultiplierValidationChange,
 }: {
   line: BudgetLine;
   computed?: ComputedBudgetLine;
   model: BudgetModel;
+  project: Project;
   editable: boolean;
   onUpdate: (updates: Partial<BudgetLine>) => void;
   qtyState: BudgetQtyState | null;
+  currentLinkId: string;
   currentLinkLabel: string;
+  onLink: (source: BudgetLineSource) => void;
+  onUnlink: () => void;
   onPin: (qty: number) => void;
   onUnpin: () => void;
-  onOpenSchedule: () => void;
   sourceIssue?: string | null;
+  linkQty: FormulaLinkQtyState;
+  lineRefsByField: Record<FormulaFieldKey, FormulaLineRefsContext>;
+  formulaEntries: FormulaBookEntry[];
+  initialFocus?: 'schedule' | 'formulas' | null;
   qtyError?: string | null;
   rateError?: string | null;
   multiplierError?: string | null;
@@ -39,6 +54,22 @@ export function LineGeneralPanel({
   const currencies = model.budget.currencies || [];
   const [unitOpen, setUnitOpen] = React.useState(false);
   const [currencyOpen, setCurrencyOpen] = React.useState(false);
+  const sourceRef = React.useRef<HTMLDivElement>(null);
+  const formulaRowRef = React.useRef<HTMLDivElement>(null);
+  const { qtyPreview, ratePreview, xPreview } = useLineFormulaPreviews({
+    line, computed, model, project, linkQty, lineRefsByField,
+  });
+
+  React.useEffect(() => {
+    if (!initialFocus) return;
+    const target = initialFocus === 'schedule'
+      ? sourceRef.current
+      : (formulaRowRef.current?.querySelector('[data-budget-formula-active="true"]') ?? formulaRowRef.current);
+    if (!target) return;
+    requestAnimationFrame(() => {
+      target.scrollIntoView?.({ block: 'nearest' });
+    });
+  }, [initialFocus]);
 
   const currentUnit = units.find(u => u.id === line.unit);
   const currentCurrency = line.currency || model.settings.currency;
@@ -50,7 +81,6 @@ export function LineGeneralPanel({
   const effectiveQty = computed?.qty ?? line.qty;
   const effectiveRateCents = computed?.rateCents ?? line.rateCents;
   const effectiveMultiplier = computed?.multiplier ?? line.multiplier;
-  const rateLocked = !!line.rateFormula || line.rateOverride != null;
   const qtyFormulaNote = !!line.qtyFormula;
   const rateFormulaNote = !!line.rateFormula;
   const multiplierFormulaNote = !!line.multiplierFormula;
@@ -66,7 +96,7 @@ export function LineGeneralPanel({
   const capActive = line.capCents != null;
   const missingFx = needsFx && !fxOverrideActive && fxLibraryRate == null;
   const qtyHint = qtyFormulaNote
-    ? 'Qty comes from the Qty formula.\n• Clear it on Formulas to edit manually.'
+    ? 'Qty comes from the Qty formula.\n• Clear the formula to edit Qty manually.'
     : qtyState?.mode === 'linked'
       ? `Following the schedule.\n• Editing Qty pins it and stops following ${currentLinkLabel || 'the schedule'}.`
       : undefined;
@@ -77,11 +107,19 @@ export function LineGeneralPanel({
       'Reset returns to the stored rate.',
     ].join('\n• ')
     : rateFormulaNote
-      ? 'Rate comes from the Rate formula.\n• Clear it on Formulas to edit manually.'
+      ? 'Rate comes from the Rate formula.\n• Clear the formula to edit Rate manually.'
       : undefined;
   const multHint = multiplierFormulaNote
-    ? 'Multiplier comes from the X formula.\n• Clear it on Formulas to edit manually.'
+    ? 'Multiplier comes from the X formula.\n• Clear the formula to edit Multiplier manually.'
     : undefined;
+  const formulaResult = (field: FormulaFieldKey): { text: string; error?: boolean } | null => {
+    if (!computed) return null;
+    const code = formulaFieldErrorCode(computed.errors, field);
+    if (code) return { text: code, error: true };
+    if (field === 'qty') return { text: String(computed.qty) };
+    if (field === 'rate') return { text: formatMoney(computed.rateCents, { ...lineSettings, decimals: 2 }) };
+    return { text: String(computed.multiplier) };
+  };
   const currencyHint = [
     capActive ? `Cap active at ${formatMoney(line.capCents!, lineSettings)} — line base is capped before fringes and FX.` : '',
     fxOverrideActive
@@ -100,68 +138,121 @@ export function LineGeneralPanel({
         <BudgetInput value={line.description} onCommit={v => onUpdate({ description: v })} readOnly={!editable} />
       </LineField>
 
-      <div className="grid grid-cols-3 gap-3">
-        <LineField
-          label={qtyHint ? <span className="inline-flex items-center gap-1">Qty <LineInfoHint label="About Qty" content={qtyHint} /></span> : 'Qty'}
-          labelWidthClass="w-20"
-        >
-          <QtyField
-            value={effectiveQty}
-            onCommit={v => {
-              const patch = commitBudgetLineQty(line, v, { readOnly: !editable, locked: !!model.version.locked });
-              if (patch) onUpdate(patch);
-            }}
-            readOnly={!editable || qtyFormulaNote}
-            ariaLabel="Quantity"
-            validationError={qtyError}
-            onValidationChange={onQtyValidationChange}
-          />
-        </LineField>
-        <LineField
-          label={rateHint ? <span className="inline-flex items-center gap-1">Rate <LineInfoHint label="About Rate" content={rateHint} /></span> : 'Rate'}
-          labelWidthClass="w-20"
-        >
-          <div className="flex items-center gap-1 min-w-0">
-            <MoneyField
-              cents={effectiveRateCents}
-              onCommit={v => onUpdate({ rateCents: v })}
-              readOnly={!editable || rateLocked}
-              symbol={computed?.currencySymbol}
-              ariaLabel="Rate"
-              validationError={rateError}
-              onValidationChange={onRateValidationChange}
+      <div ref={formulaRowRef} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className={qtyFormulaNote ? 'min-w-0 sm:col-span-3' : 'min-w-0'}>
+          <LineField
+            label={qtyHint ? <span className="inline-flex items-center gap-1">Qty <LineInfoHint label="About Qty" content={qtyHint} /></span> : 'Qty'}
+          >
+            <LineFormulaValueField
+              field="qty"
+              formulaValue={line.qtyFormula || ''}
+              onCommitFormula={v => onUpdate({ qtyFormula: v || undefined })}
+              editable={editable}
+              addLabel="Add Qty formula"
+              ariaLabel="Qty formula"
+              placeholder="e.g. SHOOT_DAYS * 2"
+              entries={formulaEntries}
+              lineRefs={lineRefsByField.qty}
+              preview={qtyPreview}
+              result={formulaResult('qty')}
+              clearValidation={() => onQtyValidationChange?.(null)}
+              numeric={(
+                <QtyField
+                  value={effectiveQty}
+                  onCommit={v => {
+                    const patch = commitBudgetLineQty(line, v, { readOnly: !editable, locked: !!model.version.locked });
+                    if (patch) onUpdate(patch);
+                  }}
+                  readOnly={!editable}
+                  ariaLabel="Quantity"
+                  validationError={qtyError}
+                  onValidationChange={onQtyValidationChange}
+                />
+              )}
             />
-            {rateOverrideActive && (
-              <button
-                type="button"
-                data-budget-rate-override
-                onClick={() => onUpdate({ rateOverride: undefined })}
-                disabled={!editable}
-                title="Reset to stored rate"
-                aria-label="Reset rate to stored rate"
-                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] transition-colors hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-accent-focus)]"
-              >
-                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        </LineField>
-        <LineField
-          label={multHint ? <span className="inline-flex items-center gap-1">Multiplier <LineInfoHint label="About Multiplier" content={multHint} /></span> : 'Multiplier'}
-          labelWidthClass="w-20"
-        >
-          <MultiplierField
-            value={effectiveMultiplier}
-            onCommit={v => {
-              const patch = commitBudgetLineMultiplier(line, v, { readOnly: !editable, locked: !!model.version.locked });
-              if (patch) onUpdate(patch);
-            }}
-            readOnly={!editable || multiplierFormulaNote}
-            ariaLabel="Multiplier"
-            validationError={multiplierError}
-            onValidationChange={onMultiplierValidationChange}
-          />
-        </LineField>
+          </LineField>
+        </div>
+        <div className={rateFormulaNote ? 'min-w-0 sm:col-span-3' : 'min-w-0'}>
+          <LineField
+            label={rateHint ? <span className="inline-flex items-center gap-1">Rate <LineInfoHint label="About Rate" content={rateHint} /></span> : 'Rate'}
+          >
+            <LineFormulaValueField
+              field="rate"
+              formulaValue={line.rateFormula || ''}
+              onCommitFormula={v => onUpdate({ rateFormula: v || undefined })}
+              editable={editable}
+              addLabel="Add Rate formula"
+              ariaLabel="Rate formula"
+              placeholder="e.g. PREP_WEEKS * 500"
+              entries={formulaEntries}
+              lineRefs={lineRefsByField.rate}
+              preview={ratePreview}
+              result={formulaResult('rate')}
+              clearValidation={() => onRateValidationChange?.(null)}
+              numeric={(
+                <div className="flex min-w-0 items-center gap-1">
+                  <div className="min-w-0 flex-1">
+                    <MoneyField
+                      cents={effectiveRateCents}
+                      onCommit={v => onUpdate({ rateCents: v })}
+                      readOnly={!editable || rateOverrideActive}
+                      symbol={computed?.currencySymbol}
+                      ariaLabel="Rate"
+                      validationError={rateError}
+                      onValidationChange={onRateValidationChange}
+                    />
+                  </div>
+                  {rateOverrideActive && (
+                    <button
+                      type="button"
+                      data-budget-rate-override
+                      onClick={() => onUpdate({ rateOverride: undefined })}
+                      disabled={!editable}
+                      title="Reset to stored rate"
+                      aria-label="Reset rate to stored rate"
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] transition-colors hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-accent-focus)]"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              )}
+            />
+          </LineField>
+        </div>
+        <div className={multiplierFormulaNote ? 'min-w-0 sm:col-span-3' : 'min-w-0'}>
+          <LineField
+            label={multHint ? <span className="inline-flex items-center gap-1">Multiplier <LineInfoHint label="About Multiplier" content={multHint} /></span> : 'Multiplier'}
+          >
+            <LineFormulaValueField
+              field="x"
+              formulaValue={line.multiplierFormula || ''}
+              onCommitFormula={v => onUpdate({ multiplierFormula: v || undefined })}
+              editable={editable}
+              addLabel="Add X formula"
+              ariaLabel="X formula"
+              placeholder="e.g. 1 + 0.1"
+              entries={formulaEntries}
+              lineRefs={lineRefsByField.x}
+              preview={xPreview}
+              result={formulaResult('x')}
+              clearValidation={() => onMultiplierValidationChange?.(null)}
+              numeric={(
+                <MultiplierField
+                  value={effectiveMultiplier}
+                  onCommit={v => {
+                    const patch = commitBudgetLineMultiplier(line, v, { readOnly: !editable, locked: !!model.version.locked });
+                    if (patch) onUpdate(patch);
+                  }}
+                  readOnly={!editable}
+                  ariaLabel="Multiplier"
+                  validationError={multiplierError}
+                  onValidationChange={onMultiplierValidationChange}
+                />
+              )}
+            />
+          </LineField>
+        </div>
       </div>
 
       {missingFx && (
@@ -229,32 +320,30 @@ export function LineGeneralPanel({
         </LineField>
       </div>
 
+      <div ref={sourceRef} data-budget-general-source className="flex items-start gap-2 min-w-0">
+        <span className="w-24 shrink-0 pt-1.5 text-xs text-[color:var(--ui-text-muted)]">Source</span>
+        <div className="min-w-0 flex-1">
+          <LineSchedulePanel
+            line={line}
+            computed={computed}
+            model={model}
+            project={project}
+            editable={editable}
+            qtyState={qtyState}
+            currentLinkId={currentLinkId}
+            currentLinkLabel={currentLinkLabel}
+            sourceIssue={sourceIssue}
+            onLink={onLink}
+            onUnlink={onUnlink}
+            onPin={onPin}
+            onUnpin={onUnpin}
+          />
+        </div>
+      </div>
+
       <LineField label="Notes">
         <BudgetInput value={line.notes || ''} onCommit={v => onUpdate({ notes: v })} readOnly={!editable} placeholder="Notes" />
       </LineField>
-
-      <div className="rounded-md border border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] px-3 py-2 space-y-1.5" data-budget-general-source>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-[color:var(--ui-text-faint)]">Source</span>
-          <button
-            type="button"
-            onClick={onOpenSchedule}
-            className="inline-flex items-center gap-1 rounded text-[10px] font-medium text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-accent-focus)]"
-          >
-            Schedule details <ArrowRight className="w-3 h-3" />
-          </button>
-        </div>
-        <QtyStateSummary
-          line={line}
-          computed={computed}
-          qtyState={qtyState}
-          currentLinkLabel={currentLinkLabel}
-          editable={editable}
-          onPin={onPin}
-          onUnpin={onUnpin}
-          sourceIssue={sourceIssue}
-        />
-      </div>
     </div>
   );
 }
