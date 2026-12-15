@@ -1819,7 +1819,6 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       // is only accepted for a SINGLE-cell edit on a configured formula-editor
       // cell that is still writable (never locked/read-only, never paste/fill).
       const formulaNumericReplacement = allowFormulaNumericReplacement
-        && edits.length === 1
         && edit.val.trim() !== ''
         && getEditor?.(edit.row, edit.colKey)?.kind === 'formula'
         && rawAny.allowOverlay === true
@@ -1970,7 +1969,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     if (firstText !== null && range && range.width * range.height > 1) {
       const spread = expandRangeFill(range, COLUMNS, firstText);
       if (spread.length > 1) {
-        applyEdits(spread, true);
+        // Typing a plain number over a selected numeric range replaces any
+        // formula in those cells with the number (single-cell behaviour
+        // extended to the whole selection); paste/fill still protect formulas.
+        applyEdits(spread, true, singleEditorCfg?.kind === 'formula');
         return true;
       }
     }
