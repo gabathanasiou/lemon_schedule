@@ -547,7 +547,7 @@ export function FormulaField({
     return `min(${width}px, calc(100vw - 16px))`;
   }, [menuModel]);
   const suggestionsOpen = menuModel !== null && menuModel.items.length > 0;
-  const menuOpen = suggestionsOpen && !bookOpen && (!absoluteMathMode || /@[^\s]*$/.test(draft));
+  const menuOpen = suggestionsOpen && !bookOpen && (!absoluteMathMode || draft.includes('@'));
   const previewData = !readOnly && focused
     ? serializationError
       ? {
