@@ -1111,7 +1111,7 @@ export function FormulaField({
       height: inlineHeight,
       visibility: inlineCell ? 'visible' : 'hidden',
       zIndex: 20,
-      padding: `${INLINE_PAD_TOP}px ${INLINE_PAD_RIGHT}px ${INLINE_PAD_BOTTOM}px ${INLINE_PAD_LEFT}px`,
+      padding: `${INLINE_PAD_TOP}px ${relativeOperator ? INLINE_PAD_LEFT : INLINE_PAD_RIGHT}px ${INLINE_PAD_BOTTOM}px ${INLINE_PAD_LEFT}px`,
       boxSizing: 'border-box',
       display: 'flex',
       alignItems: inlineWrap ? 'flex-start' : 'center',
@@ -1183,7 +1183,7 @@ export function FormulaField({
             rows={1}
             wrap="soft"
             className={`${inlineFieldClass} relative block resize-none overflow-hidden${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`}
-            style={{ ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: `${Math.max(2, draft.length + 3)}ch`, flex: '0 0 auto', paddingRight: 2, marginRight: 2 } : {}) }}
+            style={{ ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: Math.ceil(measureInlineTextWidth(draft) + 4), flex: '0 0 auto', marginRight: 3 } : {}) }}
             data-formula-inline=""
           />
         ) : (
@@ -1195,7 +1195,7 @@ export function FormulaField({
               ? `${inlineFieldClass} relative${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`
               : `${inputCls('md')} w-full pr-8 font-sans relative${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`}
             style={inline
-              ? { ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: `${Math.max(2, draft.length + 3)}ch`, flex: '0 0 auto', paddingRight: 2, marginRight: 2 } : {}) }
+              ? { ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: Math.ceil(measureInlineTextWidth(draft) + 4), flex: '0 0 auto', marginRight: 3 } : {}) }
               : { textAlign: 'left', ...highlightTextStyle, zIndex: 1 }}
             data-formula-inline={inline ? '' : undefined}
           />
