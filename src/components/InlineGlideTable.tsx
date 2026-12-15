@@ -2035,6 +2035,17 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const range = getEffectiveRange();
     if (!range) return;
     if (resetSingleCell(range)) { setContextMenu(null); return; }
+    if (onClearCell) {
+      // Per-cell criteria for range Clear/Delete (Qty peels formula → pin/link
+      // → manual 0 on repeated presses), never one generic blank for all cells.
+      for (let r = range.y; r < range.y + range.height; r++) {
+        for (let c = range.x; c < range.x + range.width; c++) {
+          resetSingleCell({ x: c, y: r, width: 1, height: 1 });
+        }
+      }
+      setContextMenu(null);
+      return;
+    }
     const edits: (PasteEdit & { formula?: string; reset?: boolean })[] = [];
     for (let r = range.y; r < range.y + range.height; r++) {
       for (let c = range.x; c < range.x + range.width; c++) {
@@ -2047,7 +2058,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     }
     applyEdits(edits, true);
     setContextMenu(null);
-  }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange, getEditor, resetSingleCell]);
+  }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange, getEditor, onClearCell, resetSingleCell]);
 
   const getPasteTarget = useCallback((): Item | null => {
     syncSelectionWithLayout();
