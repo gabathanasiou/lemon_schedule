@@ -566,6 +566,7 @@ export function FormulaField({
   const relativeEquation = inline && !!relativeOperator
     ? previewData?.equation ?? (relativeBaseLabel ? { left: relativeBaseLabel, right: '', result: '' } : null)
     : null;
+  const compactInlineMath = inline && Boolean(relativeOperator || absoluteMathMode);
   const popoverOpen = !menuOpen && !bookOpen && previewData !== null;
 
   // Drop the measured position when the panel closes so a reopen never treats a
@@ -1202,7 +1203,7 @@ export function FormulaField({
         </>
       )}
       <div className={inline
-        ? relativeEquation ? 'relative shrink-0' : 'relative min-w-0 flex-1'
+        ? compactInlineMath ? 'relative shrink-0' : 'relative min-w-0 flex-1'
         : 'relative w-full min-w-0 group/formula'}>
         {hasHighlightLayer && (
           <div
@@ -1239,7 +1240,7 @@ export function FormulaField({
             rows={1}
             wrap="soft"
             className={`${inlineFieldClass} relative block resize-none overflow-hidden${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`}
-            style={{ ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: Math.ceil(measureInlineTextWidth(draft) + 4), flex: '0 0 auto', marginRight: 3 } : {}) }}
+            style={{ ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(compactInlineMath ? { width: Math.ceil(measureInlineTextWidth(draft) + 4), flex: '0 0 auto', marginRight: 3 } : {}) }}
             data-formula-inline=""
           />
         ) : (
@@ -1251,7 +1252,7 @@ export function FormulaField({
               ? `${inlineFieldClass} relative${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`
               : `${inputCls('md')} w-full pr-8 font-sans relative${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`}
             style={inline
-              ? { ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(relativeEquation ? { width: Math.ceil(measureInlineTextWidth(draft) + 4), flex: '0 0 auto', marginRight: 3 } : {}) }
+              ? { ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1, ...(compactInlineMath ? { width: Math.ceil(measureInlineTextWidth(draft) + 4), flex: '0 0 auto', marginRight: 3 } : {}) }
               : { textAlign: 'left', ...highlightTextStyle, zIndex: 1 }}
             data-formula-inline={inline ? '' : undefined}
           />
