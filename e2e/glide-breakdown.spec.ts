@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import {
   ensureProject, openSeededProject, glideCellId, openGlideCellEditor, waitForGlideCellSelected,
-  APP_URL, APP_BOOT_ANCHOR, loadSeedProject, seedProjectScript,
+  APP_URL, APP_BOOT_ANCHOR, loadSeedProject, seedProjectScript, seedLeadCast,
 } from './helpers';
 
 test.describe('Glide Breakdown Tab', () => {
@@ -763,6 +763,8 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
     await page.getByRole('button', { name: 'Glide Breakdown' }).click();
     const grid = page.locator('[data-presence-grid="breakdown-glide"]');
     await expect(grid).toBeVisible();
+    const sceneCount = () => page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes.length);
+    const totalBefore = await sceneCount();
     const before = await page.evaluate(() => JSON.stringify((window as any).__lemonSchedule.getProject().scenes.slice(0, 2)));
     const pastBefore = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
     const sr = (await page.locator('.dvn-scroller').boundingBox())!;
@@ -777,6 +779,9 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
       dt.setData('text/plain', 'HACKED\t99');
       document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     });
+    // Cmd/Ctrl+Enter must not add a scene while locked.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
+    await expect.poll(sceneCount).toBe(totalBefore);
     await expect.poll(() => page.evaluate(() => JSON.stringify((window as any).__lemonSchedule.getProject().scenes.slice(0, 2)))).toBe(before);
     expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBefore);
     const delBtn = page.locator('[data-glide-delete-selection]');
@@ -786,6 +791,21 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
     const deleteItem = page.getByRole('menuitem', { name: 'Delete Scene' }).last();
     await expect(deleteItem).toBeVisible({ timeout: 3000 });
     await expect(deleteItem).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    // The trailing add row is suppressed: narrow to one/few visible rows and
+    // click the trailing-row strip below them — no scene is appended.
+    const firstNum = await page.evaluate(() =>
+      String((window as any).__lemonSchedule.getProject().scenes[0]?.sceneNumber ?? ''));
+    if (firstNum) {
+      await page.locator('[data-glide-filter-root] [data-morph-search-trigger]').click();
+      await page.locator('[data-glide-filter-root] [data-morph-search-input]').fill(firstNum);
+      await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows'))).toBeGreaterThan(0);
+      const visible = Number(await grid.getAttribute('data-glide-visible-rows'));
+      if (visible < 12) {
+        await page.mouse.click(sr.x + 50 + 30, sr.y + 36 + 34 * visible + 17);
+      }
+    }
+    await expect.poll(sceneCount).toBe(totalBefore);
   });
 });
 
@@ -826,4 +846,220 @@ test('Breakdown pop-out: grid and Manage Columns dialog stay light (V2)', async 
   });
   expect(dark).toBeUndefined();
   await popup.close();
+});
+
+test.describe('Glide Breakdown R4 guards', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (const p of ['clipboard-read', 'clipboard-write']) {
+      try { await page.context().grantPermissions([p], { origin: APP_URL }); } catch { /* unsupported */ }
+    }
+  });
+
+  const pastCount = (page: any) => page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+  const hasScene = (page: any, id: string) => page.evaluate(
+    (sid) => (window as any).__lemonSchedule.getProject().scenes.some((s: any) => s.id === sid),
+    id,
+  );
+  const firstTwoFields = (page: any) => page.evaluate(() => {
+    const scenes = (window as any).__lemonSchedule.getProject().scenes;
+    return scenes.slice(0, 2).map((s: any) => ({ cast: s.cast || '', props: s.props || '' }));
+  });
+
+  test('Clean Empty keeps scenes with any breakdown/custom data, confirms, and deletes truly empty scenes in ONE undo step', async ({ page }) => {
+    await openSeededProject(page);
+    const ids = await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'ADD_CUSTOM_CATEGORY', payload: { key: 'smokeTest', label: 'Smoke Test', icon: 'Tag', multiValue: true } });
+      const make = (partial: Record<string, any>) => b.makeBlankScene({ sceneNumber: '', ...partial });
+      const items = {
+        propsOnly: make({ props: 'LAMP' }),
+        propsTime: make({ props: 'LAMP', scriptDay: '4' }),
+        customOnly: make({ smokeTest: 'CUSTOM PROP' }),
+        bgOnly: make({ backgroundActors: 'CROWD' }),
+        empty1: make({}),
+        empty2: make({ pageCountDecimal: 0 }),
+      };
+      b.batch(() => {
+        for (const scene of Object.values(items)) b.dispatch({ type: 'ADD_SCENE', payload: scene });
+      });
+      return Object.fromEntries(Object.entries(items).map(([key, scene]) => [key, scene.id]));
+    });
+    await page.getByRole('button', { name: 'Glide Breakdown' }).click();
+    const grid = page.locator('[data-presence-grid="breakdown-glide"]');
+    await expect(grid).toBeVisible({ timeout: 5000 });
+    const before = await pastCount(page);
+
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Clean Empty' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText(/empty scene/i);
+    await page.locator('[data-modal-confirm]').click();
+    await expect(dialog).toHaveCount(0, { timeout: 4000 });
+
+    for (const key of ['propsOnly', 'propsTime', 'customOnly', 'bgOnly']) {
+      await expect.poll(() => hasScene(page, ids[key]), { timeout: 5000 }).toBe(true);
+    }
+    await expect.poll(() => hasScene(page, ids.empty1)).toBe(false);
+    await expect.poll(() => hasScene(page, ids.empty2)).toBe(false);
+    // Both deletions are one batch (one undo entry).
+    expect(await pastCount(page)).toBe(before + 1);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(() => hasScene(page, ids.empty1)).toBe(true);
+    await expect.poll(() => hasScene(page, ids.empty2)).toBe(true);
+  });
+
+  test('column-only selection never offers or executes scene deletion', async ({ page }) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Glide Breakdown' }).click();
+    const grid = page.locator('[data-presence-grid="breakdown-glide"]');
+    await expect(grid).toBeVisible({ timeout: 5000 });
+    const sr = (await page.locator('.dvn-scroller').boundingBox())!;
+    const sceneCount = () => page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes.length);
+    const totalBefore = await sceneCount();
+    const before = await page.evaluate(() => JSON.stringify((window as any).__lemonSchedule.getProject().scenes));
+
+    // Click the Scene # column header: Glide selects the whole column, not rows.
+    await page.mouse.click(sr.x + 50 + 30, sr.y + 18);
+    await expect(page.locator('[data-glide-delete-selection]')).toHaveCount(0);
+    // Keyboard Delete on a column selection must not delete/clear scenes.
+    await page.keyboard.press('Delete');
+    await expect.poll(sceneCount).toBe(totalBefore);
+    expect(await page.evaluate(() => JSON.stringify((window as any).__lemonSchedule.getProject().scenes))).toBe(before);
+
+    await page.getByRole('button', { name: 'More actions' }).click();
+    const moreDelete = page.getByRole('menuitem', { name: 'Delete Scene' });
+    await expect(moreDelete).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+  });
+
+  const setupLinkedRows = async (page: any) => {
+    await openSeededProject(page);
+    const anchor = await seedLeadCast(page);
+    const { other } = await page.evaluate((aId: string) => {
+      const b: any = (window as any).__lemonSchedule;
+      if (!(b.getProject().breakdownElements?.props || []).some((e: any) => e.name === 'LINKED RIBBON')) {
+        b.dispatch({ type: 'ADD_ELEMENT', payload: { category: 'props', element: { id: 'LINKED RIBBON', name: 'LINKED RIBBON' } } });
+      }
+      b.dispatch({
+        type: 'UPDATE_PROJECT',
+        payload: {
+          links: [{
+            id: 'link-r4', anchorKind: 'element', anchorCategory: 'cast', anchorValue: String(aId),
+            linkedKind: 'element', linkedCategory: 'props', linkedValue: 'LINKED RIBBON',
+          }],
+        },
+      });
+      const p = b.getProject();
+      const otherCast = (p.castMembers || []).map((m: any) => String(m.id)).find((id: string) => id !== String(aId)) || '';
+      const ids = p.scenes.slice(0, 2).map((s: any) => s.id);
+      b.batch(() => {
+        for (const id of ids) {
+          b.dispatch({ type: 'UPDATE_SCENE', payload: { id, cast: String(aId), props: 'LINKED RIBBON' } });
+        }
+      });
+      return { other: otherCast };
+    }, anchor.id);
+    await page.getByRole('button', { name: 'Glide Breakdown' }).click();
+    await expect(page.locator('[data-presence-grid="breakdown-glide"]')).toBeVisible({ timeout: 5000 });
+    return { anchor, other };
+  };
+
+  const gridCastGeo = async (page: any) => {
+    const sr = (await page.locator('.dvn-scroller').boundingBox())!;
+    return {
+      sr,
+      castX: sr.x + 1100 + 60,
+      y0: sr.y + 36 + 17,
+      y1: sr.y + 36 + 34 + 17,
+    };
+  };
+
+  const selectTwoCastRows = async (page: any) => {
+    const g = await gridCastGeo(page);
+    await page.mouse.move(g.castX, g.y0);
+    await page.mouse.down();
+    await page.mouse.move(g.castX, g.y1, { steps: 8 });
+    await page.mouse.up();
+    await waitForGlideCellSelected(page, glideCellId(9, 0));
+    return g;
+  };
+
+  const openCastMenu = async (page: any, g: any, itemLabel: string) => {
+    await page.mouse.click(g.castX, g.y0, { button: 'right' });
+    const item = page.getByText(itemLabel, { exact: true }).last();
+    await expect(item).toBeVisible({ timeout: 3000 });
+    await item.click();
+  };
+
+  test('multi-cell guarded Clear shows ONE confirm; cancel keeps all cells/anchor, confirm cascades in one undo', async ({ page }) => {
+    await setupLinkedRows(page);
+    const g = await selectTwoCastRows(page);
+    const before = await firstTwoFields(page);
+    const pastBefore = await pastCount(page);
+
+    await openCastMenu(page, g, 'Clear');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('linked elements', { timeout: 4000 });
+    await expect(page.locator('[data-modal-confirm]')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 4000 });
+    await expect.poll(() => firstTwoFields(page)).toEqual(before);
+    expect(await pastCount(page)).toBe(pastBefore);
+
+    await openCastMenu(page, g, 'Clear');
+    await expect(page.getByRole('dialog')).toContainText('linked elements', { timeout: 4000 });
+    await expect(page.locator('[data-modal-confirm]')).toHaveCount(1);
+    await page.locator('[data-modal-confirm]').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 4000 });
+    await expect.poll(async () => (await firstTwoFields(page)).map((f: any) => [f.cast, f.props]))
+      .toEqual([['', ''], ['', '']]);
+    expect(await pastCount(page)).toBe(pastBefore + 1);
+  });
+
+  test('multi-cell guarded Cut shows ONE confirm and clears/cascades in one undo', async ({ page }) => {
+    await setupLinkedRows(page);
+    const g = await selectTwoCastRows(page);
+    const pastBefore = await pastCount(page);
+
+    await openCastMenu(page, g, 'Cut');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('linked elements', { timeout: 4000 });
+    await expect(page.locator('[data-modal-confirm]')).toHaveCount(1);
+    await page.locator('[data-modal-confirm]').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 4000 });
+    await expect.poll(async () => (await firstTwoFields(page)).map((f: any) => [f.cast, f.props]))
+      .toEqual([['', ''], ['', '']]);
+    expect(await pastCount(page)).toBe(pastBefore + 1);
+  });
+
+  test('multi-cell guarded Paste shows ONE confirm; cancel keeps cells, confirm replaces/cascades in one undo', async ({ page }) => {
+    const { other } = await setupLinkedRows(page);
+    const g = await gridCastGeo(page);
+    await page.mouse.click(g.castX, g.y0);
+    await waitForGlideCellSelected(page, glideCellId(9, 0));
+    const pasteValue = other ? `${other}\n${other}` : '\n';
+    await page.evaluate(async (text: string) => { await navigator.clipboard.writeText(text); }, pasteValue);
+    const before = await firstTwoFields(page);
+    const pastBefore = await pastCount(page);
+    const pasteKey = process.platform === 'darwin' ? 'Meta+v' : 'Control+v';
+
+    await page.keyboard.press(pasteKey);
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('linked elements', { timeout: 4000 });
+    await expect(page.locator('[data-modal-confirm]')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 4000 });
+    await expect.poll(() => firstTwoFields(page)).toEqual(before);
+    expect(await pastCount(page)).toBe(pastBefore);
+
+    await page.keyboard.press(pasteKey);
+    await expect(page.getByRole('dialog')).toContainText('linked elements', { timeout: 4000 });
+    await page.locator('[data-modal-confirm]').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 4000 });
+    const expected = other || '';
+    await expect.poll(async () => (await firstTwoFields(page)).map((f: any) => f.cast)).toEqual([expected, expected]);
+    await expect.poll(async () => (await firstTwoFields(page)).map((f: any) => f.props)).toEqual(['', '']);
+    expect(await pastCount(page)).toBe(pastBefore + 1);
+  });
 });

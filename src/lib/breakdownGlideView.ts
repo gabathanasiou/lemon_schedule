@@ -154,7 +154,9 @@ export function wrappedBreakdownRowHeight(text: string, opts: WrappedRowHeightOp
 /**
  * Scene grid rows covered by the current selection (for contextual delete /
  * row actions). Uses the current range plus any selected row markers; a
- * column-only selection covers every row. Result is sorted and deduped.
+ * column-only selection covers NO scene rows (a column header click must never
+ * turn a row Delete action into "delete every scene"). Result is sorted and
+ * deduped.
  */
 export function selectedBreakdownRows(
   selection: Pick<GridSelection, 'current' | 'rows' | 'columns'> | null | undefined,
@@ -173,11 +175,61 @@ export function selectedBreakdownRows(
   if (rows && typeof rows[Symbol.iterator] === 'function') {
     for (const row of rows as unknown as Iterable<number>) add(row);
   }
-  const columns = selection.columns as unknown as { length?: number } | undefined;
-  if (out.size === 0 && columns && columns.length && columns.length > 0) {
-    for (let r = 0; r < rowCount; r++) out.add(r);
-  }
   return [...out].sort((a, b) => a - b);
+}
+
+/** Scene fields that identify/relate a scene but are not user breakdown data. */
+const SCENE_NON_CONTENT_KEYS = new Set([
+  'id',
+  'ghostOf',
+  'duplicateOf',
+  'duplicateKind',
+  'cutAnchor',
+]);
+
+/** True when a scene field value carries any breakdown content. Empty strings,
+ *  zero (the blank pageCountDecimal default), null/undefined and empty arrays/
+ *  objects are empty; any other value counts as data. */
+function sceneFieldHasContent(value: unknown): boolean {
+  if (value == null) return false;
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (typeof value === 'number') return Number.isFinite(value) ? value !== 0 : false;
+  if (typeof value === 'boolean') return value;
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === 'object') return Object.keys(value as Record<string, unknown>).length > 0;
+  return true;
+}
+
+export interface BreakdownSceneEmptinessContext {
+  customCategories?: readonly { key?: string }[];
+  breakdownElements?: Record<string, unknown>;
+  categoryLabels?: Record<string, unknown>;
+}
+
+/**
+ * Generic "Clean Empty" predicate: a scene is empty only when EVERY non-
+ * identifier key — every built-in/custom field stored on the scene plus the
+ * project's custom-category / breakdown-element / label keys — has no content.
+ * Never whitelist a subset of built-ins: any new category or custom field
+ * (props, background actors, sheet/script page numbers, time, ...) keeps the
+ * scene.
+ */
+export function isBreakdownSceneEmpty(
+  scene: Record<string, unknown> | null | undefined,
+  context?: BreakdownSceneEmptinessContext,
+): boolean {
+  if (!scene) return true;
+  const keys = new Set<string>(Object.keys(scene));
+  for (const custom of context?.customCategories ?? []) {
+    if (custom?.key) keys.add(custom.key);
+  }
+  for (const key of Object.keys(context?.breakdownElements ?? {})) keys.add(key);
+  for (const key of Object.keys(context?.categoryLabels ?? {})) keys.add(key);
+  for (const key of keys) {
+    if (SCENE_NON_CONTENT_KEYS.has(key)) continue;
+    if (sceneFieldHasContent(scene[key])) return false;
+  }
+  return true;
 }
 
 /** Whole-table copy columns from field keys (synthetic lanes/row markers are

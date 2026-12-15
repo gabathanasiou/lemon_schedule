@@ -112,7 +112,7 @@ export function BreakdownGlideContextMenus(props: {
                   onClick={() => { onOpenElementColumn(contextMenu.row); onCloseContextMenu(); }}
                   icon={<Eye className={iconCls} />}
                 >
-                  Go to Element Manager → {elementColumnLabel}
+                  Open Scene Sheet
                 </ContextMenuItem>
               </>
             )}
