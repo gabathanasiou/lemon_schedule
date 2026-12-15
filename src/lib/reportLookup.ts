@@ -1,6 +1,7 @@
 import type { Project, ReportCollection } from '../types';
 import { ELEMENT_CATEGORIES, getLabel } from './categories';
 import { elementMatchId, getCategoryElements, boardIdOf, boardLabel } from './elements';
+import { summarizeElementPlacement, scenePlacementOf } from './elementBreakdown';
 import { formatDateCustom } from './utils';
 import { getDayTypes } from './dayTypes';
 import { resolveCollection, reportItemKey, reportItemLabel, reportSceneInfoFor, parentScenesOf, ancestorSceneScope, projectDepartmentItems, type ReportCtx, type ReportCollectionItem, type ReportCategoryInfo, type ReportCrewItem, type ReportElementInfo, type ReportSceneInfo } from './reportData';
@@ -617,9 +618,11 @@ export function lookupReferenceLabel(ctx: ReportCtx, allFields: ReportFieldDef[]
  * target reduces its Element List/counts to the scoped scenes — the SAME
  * `{{props}}` day-union semantics, so `@Props.Element List` inside a days
  * repeat prints that day's props. An element target reduces its scene-derived
- * fields (attached scenes/count/pages) to its scoped scenes; its day-list
- * timeline attributes stay element-wide. Bare refs and item shapes without
- * scene-derived attributes pass through unchanged.
+ * fields (attached scenes/count/pages, unique shoot days and unscheduled
+ * scenes) to its matching scenes inside the scope using the ONE Element
+ * Breakdown placement rule (scenes in undated sections count unscheduled);
+ * its day-list timeline attributes stay element-wide. Bare refs and item
+ * shapes without scene-derived attributes pass through unchanged.
  */
 export function scopeLookupTarget(
   ctx: ReportCtx,
@@ -640,16 +643,31 @@ export function scopeLookupTarget(
   }
   if (collection === 'elements') {
     const el = item as ReportElementInfo;
+    const category = el.category || 'props';
+    const matchLower = elementMatchId(el, category).toLowerCase();
+    // Scope filters the element's matching project scenes; placement (placed /
+    // unscheduled / unique shoot days) comes from the shared helper so the
+    // scoped counts agree with Element Breakdown and the unscoped element.
+    const scopedMatchingIds = ctx.project.scenes
+      .filter(scene =>
+        scope.has(scene.id)
+        && ctx.sceneFieldItems(scene, category).some(v => v.toLowerCase() === matchLower)
+      )
+      .map(scene => scene.id);
+    const stats = summarizeElementPlacement(scopedMatchingIds, ctx.scenePlacement);
+    const scheduledIds = new Set(scopedMatchingIds.filter(id => scenePlacementOf(ctx.scenePlacement, id).placed));
     const own = new Set(el.sceneIds || []);
-    const scenes = ctx.sceneInfos.filter(si => own.has(si.scene.id) && scope.has(si.scene.id));
+    const scenes = ctx.sceneInfos.filter(si =>
+      own.has(si.scene.id) && scope.has(si.scene.id) && scheduledIds.has(si.scene.id)
+    );
     return {
       ...el,
       sceneIds: scenes.map(si => si.scene.id),
       sceneCount: scenes.length,
       attachedScenes: scenes.map(si => si.scene.sceneNumber).join(', '),
       totalPages: scenes.reduce((sum, si) => sum + (si.scene.pageCountDecimal || 0), 0),
-      shootDayCount: new Set(scenes.map(si => si.sectionIndex)).size,
-      unscheduledSceneCount: 0,
+      shootDayCount: stats.shootDayCount,
+      unscheduledSceneCount: stats.unscheduledCount,
     };
   }
   return item;

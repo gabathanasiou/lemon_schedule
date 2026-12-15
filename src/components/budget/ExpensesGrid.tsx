@@ -1,5 +1,6 @@
 import React from 'react';
 import type { GridCell } from '@glideapps/glide-data-grid';
+import { kitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import type { Expense, ExpenseMethod, ExpenseStatus, Project } from '../../types';
 import {
   InlineGlideTable, type InlineGlideColumn, type InlineGlideEdit, type InlineGlideRowAction,
@@ -50,6 +51,7 @@ const COLUMNS: InlineGlideColumn[] = [
   { key: 'po', label: 'PO', width: 82, align: 'center' },
 ];
 
+const EXPENSE_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
 const EDITABLE = new Set(['date', 'description', 'account', 'vendor', 'method', 'status', 'amount', 'po']);
 const UNALLOCATED_ID = '__none';
 const NO_PO = 'No PO';
@@ -57,8 +59,9 @@ const NO_PO = 'No PO';
 /**
  * The expense ledger — the shared `InlineGlideTable` recipe. Editable cells
  * commit on blur/pick through the view's one `UPDATE_EXPENSE` per operation;
- * the (i) glyph opens the shared ExpenseModal, the trash column deletes, and
- * right-click lists the same actions above the generic copy/paste items.
+ * the Description cell's in-cell info lane (roadmap 416) opens the shared
+ * ExpenseModal, the trash column deletes, and right-click lists the same
+ * actions above the generic copy/paste items.
  */
 export function ExpensesGrid({
   project, expenses, readOnly, onOpenExpense, onDeleteExpense, onDuplicateExpense, onCommit,
@@ -266,11 +269,6 @@ export function ExpensesGrid({
     ];
   }, [readOnly, onOpenExpense, onDeleteExpense, onDuplicateExpense]);
 
-  const rowInfo = React.useCallback((rowIndex: number) => {
-    const expense = rowMeta.get(rowIndex);
-    return expense ? { title: 'Edit expense', onClick: () => onOpenExpense(expense) } : null;
-  }, [rowMeta, onOpenExpense]);
-
   const rowActions = React.useCallback((rowIndex: number): InlineGlideRowAction[] => {
     const expense = rowMeta.get(rowIndex);
     if (!expense || readOnly) return [];
@@ -298,8 +296,16 @@ export function ExpensesGrid({
     );
   }, [rowMeta, actionsFor]);
 
-  const getCellContent = React.useCallback((col: InlineGlideColumn, row: ExpenseRow): GridCell => {
+  const getCellContent = React.useCallback((col: InlineGlideColumn, row: ExpenseRow, rowIndex: number): GridCell => {
     const editable = !readOnly && EDITABLE.has(col.key);
+    const expense = rowMeta.get(rowIndex);
+    const infoAction = expense
+      ? {
+          icon: 'info' as const,
+          label: readOnly ? 'View expense' : 'Edit expense',
+          onActivate: () => onOpenExpense(expense),
+        }
+      : undefined;
     switch (col.key) {
       case 'amount':
         return textCell(row.amount, {
@@ -313,8 +319,18 @@ export function ExpensesGrid({
           align: 'left',
           displayData: row.accountDisplay,
         });
-      case 'date':
       case 'description':
+        // In-cell action lane (roadmap 416): no dedicated info column; clicking
+        // the info glyph selects this row's Description cell then opens the
+        // shared ExpenseModal (read-only when locked).
+        return kitActionFieldCell({
+          value: row.description,
+          readonly: !editable,
+          allowOverlay: editable,
+          align: 'left',
+          action: infoAction,
+        });
+      case 'date':
       case 'vendor':
         return textCell(row[col.key], { readonly: !editable, align: 'left' });
       case 'method':
@@ -336,7 +352,7 @@ export function ExpensesGrid({
       default:
         return textCell(row[col.key] ?? '', { readonly: true });
     }
-  }, [readOnly, settings]);
+  }, [readOnly, settings, rowMeta, onOpenExpense]);
 
   return (
     <>
@@ -353,7 +369,6 @@ export function ExpensesGrid({
             editableKeys={EDITABLE}
             readOnly={readOnly}
             rowActions={rowActions}
-            rowInfo={rowInfo}
             rowMenuItems={rowMenuItems}
             editors={editors}
             rowTooltip={(_row, rowIndex) => {
@@ -378,6 +393,7 @@ export function ExpensesGrid({
             baseHeaderHeight={30}
             presenceScope={presenceScope}
             presenceRowKey={row => row.key}
+            knownColumnKeys={EXPENSE_KNOWN_COLUMN_KEYS}
           />
         )}
       </div>

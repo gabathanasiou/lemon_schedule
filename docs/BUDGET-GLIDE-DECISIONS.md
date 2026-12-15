@@ -40,6 +40,7 @@ This records what to preserve and why. It does **not** claim the changes have sh
 | 412 | [Element Breakdown report](#managers-and-breakdown): summary plus full detail |
 | 413 | [Glide Breakdown](#managers-and-breakdown): All by default, optional presets |
 | 414 | [Schedule](#schedule): reproduce separately before changing the stripboard |
+| 416 | [Selection and hover](#selection-and-hover): in-cell actions, keyboard-visible glyphs, cell hover default |
 
 ## Shared Glide runtime
 
@@ -70,9 +71,9 @@ Use the same capability rules for paint, keyboard, paste and fill. Start at
 | Calculated | Subtle persistent surface even when idle; add a non-colour cue such as a labelled calculated header. |
 | Read-only or locked | Muted, legible focus. Still navigable, selectable and copyable; no invalid fill affordance. |
 | Linked with override | Identify the source but retain the editable cue where an override is allowed. |
-| Hover | Consistent and optional per grid. Support off, cell and row; exact API spelling is open. Off must preserve focus, clicks, tooltips and touch. |
+| Hover | Consistent and optional per grid. Support off, cell and row; **default to cell** across all Glide grids, with row hover opt-in per surface. Off must preserve focus, clicks, tooltips and touch. |
 | Column or range | Readable header, quiet tint and clear perimeter. Keep Shift selection, resize, fit and context actions. |
-| Structural or action | Preserve category bands. One outline for a directly focused merged heading. Disclosure, info and trash get press feedback, not a persistent data rectangle. |
+| Structural or action | Preserve category bands. One outline for a directly focused merged heading. Disclosure, info and trash get press feedback, not a persistent data rectangle; keyboard selection/navigation must keep these glyphs visible. Action affordances belong inside the cell where practical (e.g. the always-painted, quiet-at-rest in-cell info lane in the name/description cell; click selects the cell/row and opens details), so no dedicated (i) column in the Budget sheet. |
 
 **Regression case:** select Rate with Story & Rights expanded, then collapsed.
 The merged heading spans Description through Currency. It must not turn into

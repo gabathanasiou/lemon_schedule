@@ -3,6 +3,7 @@ import type { BudgetModel, ComputedBudgetLine } from './calc';
 import type { CostReportModel, CostRow } from './costReport';
 import type { BudgetSettings } from '../../types';
 import { formatMoney, formatPercent } from './format';
+import { RATE_REVIEW_FILTER_TAG, type BudgetReviewStatus } from './priceReview';
 
 /**
  * The Budget sheet's flattened row models (roadmap 334 phase 2 + 342 + 349).
@@ -81,6 +82,7 @@ export function buildBudgetRows(
   model: BudgetModel,
   focusCategoryId: string | null,
   settings: BudgetSettings,
+  reviewStatus?: BudgetReviewStatus | null,
 ): BudgetGridRow[] {
   const units = model.budget.units || [];
   const fringes = model.budget.fringes || [];
@@ -88,6 +90,9 @@ export function buildBudgetRows(
   const unitName = (id: string) => units.find(u => u.id === id)?.name || '';
   const namesById = (ids: string[] | undefined, list: { id: string; name: string }[]) =>
     (ids || []).map(id => list.find(x => x.id === id)?.name || '').filter(Boolean).join(', ');
+  /** Roadmap 411 — the shared read model drives the rate-review filter tag so
+   *  the sheet, the toolbar count and the review modal agree on the same set. */
+  const rateReviewIds = new Set(reviewStatus?.pricing.needsReviewLineIds ?? []);
 
   const out: BudgetGridRow[] = [];
   for (const cat of model.categories) {
@@ -128,6 +133,7 @@ export function buildBudgetRows(
           searchText: norm([
             catText, accText, line.line.description, line.line.notes, unit,
             line.currency, fringeNames, groupNames,
+            rateReviewIds.has(line.line.id) ? RATE_REVIEW_FILTER_TAG : '',
           ]),
           item: line.line.description,
           qty: String(line.qty),
@@ -300,4 +306,36 @@ export function collapseBudgetRows<T extends SheetRowBase>(
     if (row.kind === 'account') return true;
     return !row.accId || !collapsedAccounts.has(row.accId);
   });
+}
+
+/**
+ * Roadmap 401 — map a row key that is NOT visible in the collapsed grid to
+ * the visible collapsed heading that hides it (`cat:` / `acc:` key), or null
+ * when the row is filtered out / deleted / unknown. Shared by the Budget and
+ * Cost Report grids for BOTH local selection reconciliation (collapse keeps
+ * focus on the heading) and peer shadow-activity markers. A filtered row
+ * deliberately has no anchor, so a hidden peer target never lands on a
+ * neighbouring account.
+ */
+export function collapsedRowAnchorLookup<T extends SheetRowBase>(
+  rowsBeforeCollapse: readonly T[],
+  collapsedCategories: ReadonlySet<string>,
+  collapsedAccounts: ReadonlySet<string>,
+): (rowKey: string) => string | null {
+  const byKey = new Map(rowsBeforeCollapse.map(row => [row.key, row]));
+  return (rowKey: string) => {
+    const row = byKey.get(rowKey);
+    if (!row || row.kind === 'category') return null;
+    if (row.catId && collapsedCategories.has(row.catId)) return `cat:${row.catId}`;
+    if (row.kind !== 'account' && row.accId && collapsedAccounts.has(row.accId)) return `acc:${row.accId}`;
+    return null;
+  };
+}
+/** Roadmap 401 — Budget/Cost peer-selection scopes include the ACTIVE BUDGET
+ *  VERSION: duplicate versions share chart ids and line ids (copy-on-write
+ *  clone), so a version-less scope would let a peer outline land on the same
+ *  line id in a different version. Same version on both clients → same scope;
+ *  different version → no highlight at all. */
+export function budgetGridPresenceScope(mode: 'detail' | 'cost', versionId: string): string {
+  return `budget:${mode}:${versionId}`;
 }

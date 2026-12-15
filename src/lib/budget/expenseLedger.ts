@@ -1,6 +1,6 @@
 import type { BudgetAccount, Expense, Project } from '../../types';
-import { activeBudgetVersion, EXPENSE_METHOD_LABELS, EXPENSE_STATUS_LABELS } from './model';
-import { budgetAccountLabel } from './expenseAllocation';
+import { EXPENSE_METHOD_LABELS, EXPENSE_STATUS_LABELS } from './model';
+import { budgetAccountLabel, resolveExpenseAccount } from './expenseAllocation';
 import { formatDateShort } from '../utils';
 
 /**
@@ -44,14 +44,21 @@ export interface ExpenseDayRef {
 }
 
 export function matchesExpenseFilters(
+  project: Pick<Project, 'budget'>,
   expense: Expense,
   filters: ExpenseLedgerFilters,
   selectedDay?: Pick<ExpenseDayRef, 'date' | 'chronoDay'> | null,
 ): boolean {
   if (filters.status !== 'all' && expense.status !== filters.status) return false;
   if (filters.method !== 'all' && expense.method !== filters.method) return false;
-  if (filters.accountKey === 'none' && expense.accountId) return false;
-  if (filters.accountKey !== 'all' && filters.accountKey !== 'none' && expense.accountId !== filters.accountKey) return false;
+  if (filters.accountKey !== 'all') {
+    const effectiveAccountId = resolveExpenseAccount(project, expense).account?.id;
+    if (filters.accountKey === 'none') {
+      if (effectiveAccountId) return false;
+    } else if (effectiveAccountId !== filters.accountKey) {
+      return false;
+    }
+  }
   if (selectedDay && expense.dayDate !== selectedDay.date && (selectedDay.chronoDay == null || expense.dayNumber !== selectedDay.chronoDay)) return false;
   if (filters.from && expense.date < filters.from) return false;
   if (filters.to && expense.date > filters.to) return false;
@@ -60,12 +67,13 @@ export function matchesExpenseFilters(
 
 /** Filtered ledger rows, newest first (same ordering as the ledger always used). */
 export function filterExpenseLedger(
+  project: Pick<Project, 'budget'>,
   expenses: readonly Expense[],
   filters: ExpenseLedgerFilters,
   selectedDay?: Pick<ExpenseDayRef, 'date' | 'chronoDay'> | null,
 ): Expense[] {
   return expenses
-    .filter(expense => matchesExpenseFilters(expense, filters, selectedDay))
+    .filter(expense => matchesExpenseFilters(project, expense, filters, selectedDay))
     .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
 }
 
@@ -186,30 +194,24 @@ export function expenseAllocationSummary(
   project: Project,
   expense: Pick<Expense, 'accountId' | 'lineId' | 'poId'>,
 ): ExpenseAllocationSummary {
-  const budget = project.budget;
-  const lines = activeBudgetVersion(budget)?.lines || [];
-  const accounts = budget?.accounts || [];
   const po = expense.poId ? (project.purchaseOrders || []).find(p => p.id === expense.poId) : undefined;
   const poLabel = po ? po.number : 'No PO';
   const hasPo = !!po;
 
-  const line = expense.lineId ? lines.find(l => l.id === expense.lineId) : undefined;
-  const lineAccount = line ? accounts.find(a => a.id === line.accountId) : undefined;
-  const account = expense.accountId ? accounts.find(a => a.id === expense.accountId) : undefined;
-
+  const resolved = resolveExpenseAccount(project, expense);
   const warnings: string[] = [];
-  if (expense.lineId && !line) {
+  if (resolved.lineMissing) {
     warnings.push('Its budget line no longer exists');
-  } else if (line && !lineAccount) {
+  } else if (resolved.lineAccountMissing) {
     warnings.push('Its budget line has no valid account');
   }
-  if (expense.accountId && !account) {
+  if (resolved.accountMissing) {
     warnings.push('Its budget account no longer exists');
   }
 
-  if (line && lineAccount) {
-    const accountLabel = budgetAccountLabel(lineAccount);
-    const lineLabel = line.description || 'Untitled line';
+  if (resolved.kind === 'line' && resolved.account && resolved.line) {
+    const accountLabel = budgetAccountLabel(resolved.account);
+    const lineLabel = resolved.line.description || 'Untitled line';
     return {
       kind: 'line',
       badge: 'Line allocation',
@@ -224,8 +226,8 @@ export function expenseAllocationSummary(
     };
   }
 
-  if (account) {
-    const accountLabel = budgetAccountLabel(account);
+  if (resolved.kind === 'account' && resolved.account) {
+    const accountLabel = budgetAccountLabel(resolved.account);
     return {
       kind: 'account-only',
       badge: 'Account only',

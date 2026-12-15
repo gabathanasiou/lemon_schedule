@@ -20,14 +20,19 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Reports / More</>} action="Pick a report template to Print or Save as design (unique name or explicit replace); More groups Import JSON and CSV/JSON exports" />
         <HelpRow keys={<><HelpKbd>⇧</HelpKbd> + <HelpKbd>⏎</HelpKbd></>} action="Add a line in the focused row’s account (or append to the sheet)" />
         <HelpRow keys={<>Right-click row</>} action="Add line…, Edit, Duplicate or Delete" />
-        <HelpRow keys={<><HelpKbd>(i)</HelpKbd></>} action="Open Line details, Edit category or Edit account" />
+        <HelpRow keys={<>Info lane</>} action="Info glyph in the Account / Description cell opens Line details, Edit category, Edit account or Edit markup; works read-only" />
+        <HelpRow keys={<>Alt+Enter / Enter</>} action="Open the selected cell’s details: Alt+Enter on an editable line (Option+Enter), Enter or Space on a heading" />
         <HelpRow keys={<>Chevron</>} action="Fold / unfold a band (Enter / Space on the chevron too)" />
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>C</HelpKbd> / <HelpKbd>X</HelpKbd> / <HelpKbd>V</HelpKbd></>} action="Copy, cut, paste cells; paste fills the selection" />
         <HelpRow keys={<><HelpKbd>⏎</HelpKbd> / <HelpKbd>⎋</HelpKbd></>} action="Commit / cancel an edit; type or double-click to edit" />
         <HelpRow keys={<>Fill handle</>} action="Drag to fill down or across" />
         <HelpRow keys={<>Fringes / Groups</>} action="Comma-separated; unknown names create library entries" />
-        <HelpRow keys={<>Linked Qty</>} action="Editing Qty pins it; Pin / Unpin in Line details" />
+        <HelpRow keys={<>Linked Qty</>} action="Shows the live schedule count; editing Qty pins it and edits update the pin" />
+        <HelpRow keys={<>Money input</>} action="Accepts 1,250.00 or 1.250,00; malformed or ambiguous amounts are rejected" />
+        <HelpRow keys={<>Calculated cells</>} action="Quiet blue-grey cells and the ƒ header are computed — read-only, no fill" />
+        <HelpRow keys={<>Line dialog</>} action="General, Schedule, Adjustments and Formulas tabs; errors show on inactive tabs" />
         <HelpRow keys={<>Filter</>} action="Comma tags AND-match; totals stay whole-budget" />
+        <HelpRow keys={<>Rates to review</>} action="Toggles a filter to lines with zero, formula-zero or invalid rates; click again to clear" />
         <HelpRow keys={<>Rail</>} action="Click to filter; right-click to edit; drag the edge to resize" />
         <HelpRow keys={<>Column edges</>} action="Drag to resize; right-click the header → Fit columns to width" />
       </HelpCard>
@@ -41,7 +46,8 @@ export function BudgetSheetSections() {
       <HelpCard title="Versions & Schedule Review">
         <HelpRow keys={<>Version menu</>} action="New: blank version. Duplicate: clone. Delete moves to Trash" />
         <HelpRow keys={<>Lock / Unlock</>} action="Lock freezes editing and pins linked quantities; Unlock keeps the pins" />
-        <HelpRow keys={<>Schedule review</>} action="Review and apply schedule updates in one undo step" />
+        <HelpRow keys={<>Schedule review</>} action="Linked quantities update live; review refreshes stored quantity snapshots, adds missing sources and flags broken links in one undo step — it never changes rates" />
+        <HelpRow keys={<>Quantities vs prices</>} action="Freshness shows “Quantities up to date” or “N schedule changes”; rates have their own status — “zero rates to review” is ambiguous (may be intentional free), while formula errors and missing FX are invalid" />
       </HelpCard>
     </>
   );
@@ -59,9 +65,13 @@ export function BudgetCostSections() {
       </HelpCard>
 
       <HelpCard title="Expenses">
-        <HelpRow keys={<>Filters</>} action="From / To, Status, Method, Account and Day; Clear resets" />
-        <HelpRow keys={<>Import CSV</>} action="Unmatched accounts / POs stay blank; reported rows are skipped" />
-        <HelpRow keys={<>Ledger row</>} action="Edit inline; (i) opens the expense editor; right-click duplicates" />
+        <HelpRow keys={<>Filters</>} action="From / To, Status, Method, Account and Day; Reset clears them" />
+        <HelpRow keys={<>Filter chips</>} action="Remove one active filter from its chip or reset all" />
+        <HelpRow keys={<>CSV menu</>} action="Import CSV, export all, or export filtered when filters are active" />
+        <HelpRow keys={<>Import CSV</>} action="Invalid amounts reject the import; unmatched accounts stay Unallocated" />
+        <HelpRow keys={<>Ledger row</>} action="Edit inline; the Description cell’s info lane (or Alt+Enter) opens the expense dialog; right-click duplicates" />
+        <HelpRow keys={<>Expense dialog</>} action="Spend, Allocation and Receipt & Notes tabs; amount and allocation stay in the header" />
+        <HelpRow keys={<>Allocation</>} action="Changing account confirms before clearing a line; unknown accounts are rejected" />
       </HelpCard>
     </>
   );
@@ -70,13 +80,17 @@ export function BudgetCostSections() {
 export function BudgetLibrarySections() {
   return (
     <HelpCard title="Library">
+      <HelpRow keys={<>Sections</>} action="General, Overtime, Fringes, Groups, Globals, Units, Currencies, Markups — one at a time; remembered" />
       <HelpRow keys={<>Settings</>} action="Base currency, decimals, negatives, fringe posting — saves instantly" />
-      <HelpRow keys={<>Overtime</>} action="Crew and Cast policy cards; the Day Manager records actuals" />
-      <HelpRow keys={<>Tables</>} action="Fringes, Groups, Globals, Units, Currencies and Markups — same grid keys" />
+      <HelpRow keys={<>Overtime</>} action="Crew and Cast policy cards open paid day, tiers, 6th/7th day and notes" />
+      <HelpRow keys={<>Tables</>} action="Fringes, Groups, Globals, Units and Currencies use the same grid keys" />
+      <HelpRow keys={<>Markups</>} action="Add markup, the sheet info lane or Library row (i) opens the shared editor" />
       <HelpRow keys={<>Delete</>} action="Warns and clears references from lines (one undo step)" />
       <HelpRow keys={<>Sync rates</>} action="Fetches ECB rates; hand-edited rates win" />
-      <HelpRow keys={<>Globals</>} action="(i) opens the editor with formulas; System values are read-only" />
+      <HelpRow keys={<>Globals</>} action="(i) opens formulas; System values are read-only and identifiers select to copy" />
+      <HelpRow keys={<>Formula book</>} action="Globals button, or the book icon in any formula field" />
       <HelpRow keys={<>Groups</>} action="Click a colour swatch to edit the group" />
+      <HelpRow keys={<>Switching</>} action="Commit-on-blur: leaving a field or section saves typed values" />
     </HelpCard>
   );
 }

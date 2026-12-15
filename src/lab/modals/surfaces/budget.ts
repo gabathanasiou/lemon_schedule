@@ -119,6 +119,14 @@ export const meta = [
     sources: ['src/components/budget/ScheduleReviewModal.tsx'],
   },
   {
+    id: 'budget-markup',
+    title: 'Budget markup',
+    group: 'Budget',
+    note: 'Shared markup editor (roadmap 410) — opened from the Budget sheet and Library → Markups.',
+    kind: 'modal',
+    sources: ['src/components/budget/BudgetMarkupModal.tsx'],
+  },
+  {
     id: 'budget-trash',
     title: 'Budget version trash',
     group: 'Budget',

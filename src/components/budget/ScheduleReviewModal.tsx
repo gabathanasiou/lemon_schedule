@@ -3,8 +3,11 @@ import { RefreshCw } from 'lucide-react';
 import type { BudgetSettings, Project } from '../../types';
 import type { ScheduleBudgetDiff, ScheduleDiffRow, ScheduleDiffState } from '../../lib/budget/diff';
 import {
-  defaultScheduleDiffSelection, previewScheduleBudgetDiff,
+  defaultScheduleDiffSelection, previewScheduleBudgetDiff, prioritizeScheduleDiffForReview,
 } from '../../lib/budget/diff';
+import {
+  computeBudgetReviewStatus, pricingReviewBreakdown, type BudgetReviewStatus,
+} from '../../lib/budget/priceReview';
 import Modal, { ModalFooter } from '../Modal';
 import ModalFooterButton from '../ModalFooterButton';
 import Button from '../Button';
@@ -85,17 +88,28 @@ function ReviewRow({ row, selected, readOnly, onToggle }: {
 }
 
 export function ScheduleReviewModal({
-  open, onClose, project, diff, settings, readOnly, onApply,
+  open, onClose, project, diff, reviewStatus, settings, readOnly, onApply, onShowRateReview,
 }: {
   open: boolean;
   onClose: () => void;
   project: Project;
   diff: ScheduleBudgetDiff;
+  /** Shared read model (roadmap 411); computed from the diff when omitted. */
+  reviewStatus?: BudgetReviewStatus | null;
   settings: BudgetSettings;
   readOnly: boolean;
   onApply: (selectedIds: string[]) => void;
+  /** Close the modal and filter the sheet to lines needing rate review. */
+  onShowRateReview?: () => void;
 }) {
   const [selected, setSelected] = React.useState<Set<string>>(() => new Set(defaultScheduleDiffSelection(diff)));
+  const orderedDiff = React.useMemo(() => prioritizeScheduleDiffForReview(diff), [diff]);
+  const status = React.useMemo(
+    () => reviewStatus ?? computeBudgetReviewStatus(project, diff.versionId, { diff }),
+    [reviewStatus, project, diff],
+  );
+  const pricing = status?.pricing;
+  const schedule = status?.schedule;
 
   React.useEffect(() => {
     if (open) setSelected(new Set(defaultScheduleDiffSelection(diff)));
@@ -153,11 +167,51 @@ export function ScheduleReviewModal({
       )}
     >
       <div className="px-5 pt-4 pb-3 space-y-3">
-        <p className="text-[11px] text-[color:var(--ui-text-muted)]">
-          Linked quantities already follow the schedule in the sheet. This review refreshes the stored
-          snapshots, adds sources that have no line yet, and flags links that need attention. Rates,
-          fringes, globals, the chart and manual lines are never changed.
+        <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
+          Linked quantities already follow the schedule live in the sheet — moving a scene or a shoot day
+          updates them without syncing. This review refreshes each linked line’s stored quantity, adds
+          missing sources and flags broken links; it never changes a rate, fringe, global, chart or manual
+          line. Prices are reviewed separately below.
         </p>
+
+        {schedule && schedule.linkedCount > 0 && (
+          <p data-budget-review-freshness className="text-[11px] text-[color:var(--ui-text-muted)]">
+            {schedule.freshLinkCount} of {schedule.linkedCount} linked quantity snapshot{schedule.linkedCount === 1 ? ' is' : 's are'} in sync with the schedule
+            {schedule.staleLinkCount > 0 ? ` · ${schedule.staleLinkCount} need attention` : ''}
+            {schedule.pinnedLinkCount > 0 ? ` · ${schedule.pinnedLinkCount} pinned or formula-driven` : ''}.
+          </p>
+        )}
+
+        {pricing && pricing.totalLines > 0 && (
+          <div
+            data-budget-review-pricing
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-3 py-2"
+          >
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-[color:var(--ui-text-faint)]">Rates</span>
+            {pricing.reviewCount > 0 ? (
+              <>
+                <span data-budget-review-pricing-label className="text-xs font-medium text-[color:var(--ui-text-strong)]">
+                  {pricing.label}
+                </span>
+                {pricingReviewBreakdown(pricing).length > 1 && (
+                  <span className="text-[11px] text-[color:var(--ui-text-muted)]">
+                    {pricingReviewBreakdown(pricing).join(' · ')}
+                  </span>
+                )}
+                <span className="text-[10px] text-[color:var(--ui-text-faint)]">
+                  Zero rates may be intentional; formula errors and missing FX need fixing.
+                </span>
+                {onShowRateReview && (
+                  <Button variant="subtle" className="ml-auto" onClick={onShowRateReview}>
+                    Show these lines
+                  </Button>
+                )}
+              </>
+            ) : (
+              <span className="text-xs text-[color:var(--ui-text-muted)]">Prices complete — every line has a rate.</span>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-3 gap-2">
           <SectionTile label="Budget now" value={formatMoney(preview.beforeTotalCents, settings)} />
@@ -179,7 +233,7 @@ export function ScheduleReviewModal({
       </div>
 
       <div className="max-h-[52vh] overflow-y-auto scrollbar-custom border-t border-[color:var(--ui-border)]">
-        {diff.categories.map(cat => {
+        {orderedDiff.categories.map(cat => {
           const catIds = cat.rows.filter(row => row.applicable).map(row => row.id);
           return (
             <div key={cat.id} className="border-b border-[color:var(--ui-border)] last:border-b-0">

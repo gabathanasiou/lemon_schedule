@@ -70,7 +70,7 @@ export function computeElementDayStats(project: Project, category: string): Map<
       const scene = project.scenes.find(s => s.id === row.sceneId);
       if (!scene) continue;
       const raw = category === 'cast' ? (scene as any).cast : (scene as any)[category];
-      const items = getFieldItems(category, raw);
+      const items = getFieldItems(category, raw, project.customCategories);
       if (items.length === 0) continue;
       const seen = new Set<string>();
       for (const item of items) {

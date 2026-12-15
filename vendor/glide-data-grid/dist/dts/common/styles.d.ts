@@ -45,6 +45,9 @@ export interface Theme {
     horizontalBorderColor?: string;
     headerBottomBorderColor?: string;
     roundingRadius?: number;
+    /* fork: optional grid hover policy + muted focus colour (role-aware selection). */
+    glideHoverMode?: "none" | "cell" | "row";
+    glideMutedFocusColor?: string;
 }
 export interface FullTheme extends Theme {
     headerFontFull: string;

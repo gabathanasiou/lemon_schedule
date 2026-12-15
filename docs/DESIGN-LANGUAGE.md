@@ -17,6 +17,11 @@ Glide canvas internals, reports-designer canvas (`docs/REPORTS-DESIGNER.md`).
   pickers use native Tab unless the host owns navigation, Escape returns to the visible trigger;
   RadioList is a native radio group; DatePicker days carry full localized names, pressed/current
   state and roving arrow-key movement; violation-count toolbar names include the visible count.
+  **v0.2.23 Glide (416):** `DEFAULT_GLIDE_HOVER_MODE = 'cell'` (row/none are opt-ins), the in-cell
+  action lane (`kitActionFieldCell`, `after-text` for structural headings, `Action: <label>` ARIA,
+  Alt+Enter/Enter activation) and explicit role precedence in `resolveGlideCellRole`; action cells
+  paint a muted keyboard focus outline (no data fill/fill handle) and merged-span renderer clicks
+  expand to the full span.
 - **New primitive / feedback pattern**: register it in the primitive matrix or feedback taxonomy in
   the same change that adds it.
 - **Single source of truth**: edit this booklet when shared patterns change — never fork the strings
@@ -395,14 +400,14 @@ Modal property panels: `docs/MODAL-PROPERTY-PANELS.md` (pilot: Element View → 
 
 | Surface | Decision | Why |
 |---|---|---|
-| Budget toolbar Print / Save as / Export / Import | **Adopt** icon-first action buttons (`BudgetActionButton` / `BudgetMenuButton`) | Separate actions, never one Edit menu; glyph at rest, label on hover/focus/open. No chevron or arrow animation (user decision 2026-11-13) — the glyph names the action. |
+| Budget toolbar Add / Reports / More | **Adopt** primary `Add line` + contextual Add menu, template-first `Reports` menu and `More` (Import/Export) | Separate actions, never one Edit menu; Reports/More are icon-first reveal buttons (glyph at rest, label on hover/focus/open; no chevron animation — user decision 2026-11-13). Add menu holds category/account/multiple lines/markup; Reports picks a template then Print or Save as design (deterministic unique name / explicit replace). |
 | Budget toolbar row filter | **Adopt** `GlideFilter` + kit `MorphSearchField` | Button → field, term survives, `shown/total`; no inline search in the toolbar. |
 | Expenses → account filter | **Adopt** kit `SearchMenu` (`expandable`, `expandableGroups`, `groupExpandMode="single"`, `leadingActions` for All/Unallocated) | A grouped catalogue: accordion categories + morph trigger, replacing an always-inline searchable `DropdownMenu`. |
 | Expenses → day filter | **Adopt** `DayPickerList` inside a light `DropdownMenu` (`allLabel`) | The shared day list (week groups) — no second day selector. |
 | BudgetGrid unit/currency/fringe/group | **Keep** in-cell `EntityDropdown` through the shared Glide editor | Cell editors are `EntityDropdown`/`PickerField` by contract, never `SearchMenu`; the fringe editor is a per-row config. |
 | Budget category rail | **Keep** bespoke navigator + kit `ContextMenu` | It is a category navigator, not a record picker (same call as the Reports sidebar); right-click menu + trailing New category. |
 | ExpenseModal account/line/PO + method/status | **Keep** the shared `DropdownMenu` faces (entity pickers via `EntityDropdown`) | Short in-modal value fields; `SearchMenu` is a catalogue picker, not a modal field. |
-| ExpenseModal sections | **Keep** labelled field groups | They are not collapsible; adopting `CardSection` would add chrome with nothing to fold. New collapsible sections MUST use `CardSection`/`DaySectionCard`. |
+| ExpenseModal sections | **Keep** labelled field groups inside the Spend / Allocation / Receipt & Notes tabs (409) | Groups are not collapsible; adopting `CardSection` would add chrome with nothing to fold. New collapsible sections MUST use `CardSection`/`DaySectionCard`. |
 | Formula inputs | **New shared** `FormulaField` (app) | A caret editor with autocomplete cannot be a morph action field; the book is a kit `Modal`; ONE registry (`lib/budget/formulaBook.ts`) feeds both. |
 | Library “Sync rates” | **Keep** a kit `Button` | An action, not a control face. |
 
@@ -451,13 +456,29 @@ Add to the rail; keep `npm run icons:audit` open when swapping any of these. NEV
 |---|---|---|
 | Manager table rows | grid `border-b` / `border-r border-zinc-200` (lines must stay readable under the hover tint), zebra `bg-white` / `bg-zinc-50/30`, **row hover `hover:bg-zinc-100`** (gray — no blue), `transition-colors` | `managerShell.tsx:452`, `ElementManager.tsx:602` |
 
-**Grid cell colour = affordance (shared `InlineGlideTable` rule).** Editable cells are the
-**white input surface** at rest (near-white hover only — they read as fields, not chips);
-read-only cells are the **neutral grey disabled surface** (`#f4f4f5` light / `#1c1c1f` dark; a
-touch deeper on hover). A caller's own `themeOverride.bgCell` band (budget category/account
-rows) wins over the disabled tint. Never tint an editable cell blue and never paint a read-only
-cell white — the colour is the affordance, not decoration. Canvas glyphs (`infoGlyphCell`,
-`colorSwatchCell`) draw on the canvas, never as DOM cells.
+**Grid cell colour = semantic role (shared `InlineGlideTable` rule, roadmap 400).** Roles come
+from `resolveGlideCellRole` (`lib/glideRoles.ts` / kit): **editable** = white input surface at rest
+(near-white hover only — reads as a field, not a chip; thin accent focus outline, same weight while
+editing); **calculated** = quiet persistent surface even idle (`#eef3f8` light / `#1f2a36` dark;
+hover `#e3ebf3` / `#283646`) plus a header `ƒ` cue and ARIA description — never a blue cell;
+**read-only/locked** = neutral grey disabled surface (`#f4f4f5` light / `#1c1c1f` dark; a touch
+deeper on hover) with muted focus, still copyable/selectable and no fill handle; **structural**
+(band headings) preserves its band, never takes the range tint, and a directly focused merged
+heading gets ONE outline around its span; **action** glyphs (disclosure/info/trash) get press
+feedback only — no persistent data rectangle or fill handle, but a keyboard-focused action cell
+keeps ONE muted visible focus outline and its glyph stays painted through selection/collapse/nav.
+In-cell actions live in the cell itself: `kitActionFieldCell` puts the info lane in the
+Account/Description item cell (structural merged headings place it immediately after the label —
+`after-text`; editable line rows use the trailing lane; click selects that cell/row then opens
+details; Alt+Enter on an editable description, Enter/Space/double-click on a non-editable heading
+or locked cell). A caller's `themeOverride.bgCell`
+band wins over the disabled tint. **Selected/range column headers** use the quiet
+`bgHeaderHasFocus` + `textDark` contrast rule (never a bright accent slab/same-colour title).
+**Hover policy** is per grid (`none | cell | row`; `none` removes paint only — focus/clicks/
+tooltips/touch keep working); **default is `cell`** across all Glide grids, with `row`/`none`
+explicit per-grid opt-ins. Never hand-tint editable cells blue or paint read-only white — the
+colour is the affordance. Canvas glyphs (`infoGlyphCell`, `colorSwatchCell`, `kitActionFieldCell`)
+draw on the canvas, never as DOM cells.
 
 ### Item cards & rows (dark modals)
 
@@ -566,7 +587,7 @@ Touch (`IS_COARSE`) bumps modal icons to `w-4 h-4` (`Modal.tsx:13`).
 | Call-time / duration input | `TimeField` / `DurationField` | Shared expression parsing + touch keypad; never a raw time input |
 | Grouped single/multi-select dropdown (locations/crew/categories) | `GroupedSelect` (`production/day/`) | Kit `DropdownMenu` + `DropdownItem group` — category headers, searchable by row/category, single/multi, light/dark. Never fork a second grouped panel |
 | Grouped item list (dark modals) | `ItemCard` + `ItemRow` (`src/components/cards/`) | Collapsible group card + interactive row — the element events manager's day-type sections and its Rules section (first migrations). §Item cards below |
-| Inline spreadsheet on a page card | `InlineGlideTable` (`src/components/InlineGlideTable.tsx`) | Compact Glide grid: auto-fit columns (no horizontal scroll), content height + `overflow: hidden` (no vertical scroll), **editable cells = white input surface / read-only = neutral grey disabled** (caller band `bgCell` wins; §Tables), centered headers, one commit per edit/paste/fill/clear. Header right-click exposes `headerMenuItems(close)` (e.g. Day Manager Call Times → "Edit Call Time Stages…"); cell right-click keeps Copy/Paste/Clear/Cut and adds `rowMenuItems`. A trailing `rowInfo` (i) glyph opens the row editor just left of a persistent trailing `rowActions` glyph column (trash/plus/chevron) — both canvas-painted, never DOM cells. The local cell/range selection is cached under its presence scope (or data attr) and restored on remount, so a Day Manager tab switch doesn't drop it. Day Manager Call Times + Crew, budget sheet + Library; reuse for manager pages |
+| Inline spreadsheet on a page card | `InlineGlideTable` (`src/components/InlineGlideTable.tsx`) | Compact Glide grid: auto-fit columns (no horizontal scroll), content height + `overflow: hidden` (no vertical scroll), **editable cells = white input surface / read-only = neutral grey disabled** (caller band `bgCell` wins; §Tables), centered headers, one commit per edit/paste/fill/clear. Header right-click exposes `headerMenuItems(close)` (e.g. Day Manager Call Times → "Edit Call Time Stages…"); cell right-click keeps Copy/Paste/Clear/Cut and adds `rowMenuItems`. In-cell action lane: `kitActionFieldCell` paints the info glyph in the item/description cell (Budget sheet merged headings `after-text` beside the label, line rows trailing; Expenses Description trailing): clicking it selects that cell/row first, then opens the row modal; Alt+Enter on editable cells, Enter/Space/double-click on non-editable headings/locked cells; never copied as data. A trailing `rowInfo` (i) column is still supported for tables that want one (Budget Library tables) just left of a persistent trailing `rowActions` glyph column (trash/plus/chevron) — both canvas-painted, never DOM cells. Hover defaults to `cell`; `row`/`none` are explicit opt-ins. The local cell/range selection is cached under its presence scope (or data attr), adopted synchronously on scope identity change (no stale row-key remap) and restored on remount, so a Day Manager tab switch doesn't drop it. Day Manager Call Times + Crew, budget sheet/Expenses + Library; reuse for manager pages |
 
 Dropdown **light picker** classes live in `src/lib/dropdown.ts` (panel `bg-white border-zinc-200
 rounded-lg shadow-lg`, `DD_PANEL_CLASS_LIB` `:21-24`; items `DD_ITEM_CLASS_LIB` `:16-17`; selected

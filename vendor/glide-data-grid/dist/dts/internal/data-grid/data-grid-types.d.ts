@@ -131,6 +131,8 @@ export interface BaseGridColumn {
     readonly grow?: number;
     readonly style?: "normal" | "highlight";
     readonly themeOverride?: Partial<Theme>;
+    /* fork: semantic Glide cell role on a column (header cue). */
+    readonly glideRole?: "editable" | "calculated" | "read-only" | "structural" | "action";
     readonly trailingRowOptions?: {
         readonly hint?: string;
         readonly addIcon?: string;
@@ -207,6 +209,10 @@ export interface BaseGridCell {
     readonly cursor?: CSSProperties["cursor"];
     readonly copyData?: string;
     readonly activationBehaviorOverride?: CellActivationBehavior;
+    /* fork: semantic Glide cell role — drives focus/range/fill/accessibility. */
+    readonly glideRole?: "editable" | "calculated" | "read-only" | "structural" | "action";
+    /* fork: accessible action label for an in-cell action lane (roadmap 416). */
+    readonly glideActionLabel?: string;
 }
 /** @category Cells */
 export interface LoadingCell extends BaseGridCell {

@@ -1,9 +1,9 @@
 import React from 'react';
 import { Plus } from 'lucide-react';
-import type { BudgetFringe, BudgetGroup, BudgetLine, BudgetMarkup, MoneyCents, Project, ReportDesign } from '../../types';
+import type { BudgetFringe, BudgetGroup, BudgetLine, MoneyCents, Project, ReportDesign } from '../../types';
 import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
-import { isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeBudgetMarkup } from '../../lib/budget/model';
+import { isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
 import { formatMoney, formatPercent, isMoneyInputBatchError, parseMoneyInputs } from '../../lib/budget/format';
 import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, parseBudgetJson } from '../../lib/budget/export';
 import { computeCostReport } from '../../lib/budget/costReport';
@@ -13,10 +13,13 @@ import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState'
 import { useProject } from '../../store';
 import { useCurrentDocument } from '../../lib/popoutTarget';
 import { useDialog } from '../Dialog';
-import { budgetReportDesigns, costReportDesign } from '../../lib/budget/reportTemplates';
+import { budgetReportDesigns, costReportDesign, reportDesignReplaceContent } from '../../lib/budget/reportTemplates';
 import { findReportDesignByName, normalizeReportDesignName, uniqueReportDesignName } from '../../lib/budget/reportDesignNames';
 import { buildScheduleDiffApply, computeScheduleBudgetDiff } from '../../lib/budget/diff';
-import { commitBudgetLineQty, parseBudgetQtyInput } from '../../lib/budget/lineQty';
+import {
+  addFilterTag, computeBudgetReviewStatus, hasFilterTag, RATE_REVIEW_FILTER_TAG, toggleFilterTag,
+} from '../../lib/budget/priceReview';
+import { commitBudgetLineQty, isBudgetQtyParseError, parseBudgetQtyInputResult } from '../../lib/budget/lineQty';
 import { BudgetGrid, type BudgetGridCommit } from './BudgetGrid';
 import { BudgetKpis } from './BudgetKpis';
 import { BudgetToolbar } from './BudgetToolbar';
@@ -25,6 +28,7 @@ import { CostReportGrid } from './CostReportGrid';
 import { CostReportToolbar, type CostPeriodState } from './CostReportToolbar';
 import { clearBudgetCollapse } from './sheetCollapse';
 import { BudgetLineModal } from './BudgetLineModal';
+import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { BudgetNodeModal } from './BudgetNodeModal';
 import { BudgetErrorBanner } from './fields';
 import { ScheduleReviewModal } from './ScheduleReviewModal';
@@ -52,10 +56,11 @@ export function BudgetView({
   const [focusCategoryId, setFocusCategoryId] = React.useState<string | null>(null);
   const [editingLineId, setEditingLineId] = React.useState<string | null>(null);
   const [editingNode, setEditingNode] = React.useState<{ kind: 'category' | 'account'; id: string } | null>(null);
+  const [editingMarkupId, setEditingMarkupId] = React.useState<string | null>(null);
   const [railMenu, setRailMenu] = React.useState<{ x: number; y: number; categoryId?: string } | null>(null);
   const [rowFilter, setRowFilter] = React.useState('');
   const [filterCounts, setFilterCounts] = React.useState({ shown: 0, total: 0 });
-  const [moneyError, setMoneyError] = React.useState<string | null>(null);
+  const [gridError, setGridError] = React.useState<string | null>(null);
   // Rail picks unfold every band; the epoch forces a grid re-render even when
   // the focused category id does not change (e.g. "All categories" again).
   const [railEpoch, setRailEpoch] = React.useState(0);
@@ -106,6 +111,20 @@ export function BudgetView({
     () => computeScheduleBudgetDiff(project, model.version.id, { model }),
     [project, model],
   );
+  // Roadmap 411 — one shared read model feeds the toolbar, sheet filter and
+  // review modal; viewing/counting it never writes to the budget.
+  const reviewStatus = React.useMemo(
+    () => computeBudgetReviewStatus(project, model.version.id, { model, diff: reviewDiff ?? undefined }),
+    [project, model, reviewDiff],
+  );
+  const rateReviewActive = hasFilterTag(rowFilter, RATE_REVIEW_FILTER_TAG);
+  const toggleRateReviewFilter = React.useCallback(() => {
+    setRowFilter(prev => toggleFilterTag(prev, RATE_REVIEW_FILTER_TAG));
+  }, []);
+  const showRateReviewLines = React.useCallback(() => {
+    setRowFilter(prev => addFilterTag(prev, RATE_REVIEW_FILTER_TAG));
+    setReviewOpen(false);
+  }, []);
 
   // As-of/period stay mounted here so toggling views never resets them. The
   // cost read model is only built while the Cost Report view is showing.
@@ -172,6 +191,7 @@ export function BudgetView({
   const editingLine = editingLineId ? linesById.get(editingLineId)?.line : undefined;
   const editingCategory = editingNode?.kind === 'category' ? budget.categories.find(c => c.id === editingNode.id) : undefined;
   const editingAccount = editingNode?.kind === 'account' ? budget.accounts.find(a => a.id === editingNode.id) : undefined;
+  const editingMarkup = editingMarkupId ? (budget.markups || []).find(m => m.id === editingMarkupId) : undefined;
 
   /** Item 357 — the (i) modal's rollup: live budget total + cost-report figures. */
   const editingRollup = React.useMemo(() => {
@@ -415,7 +435,7 @@ export function BudgetView({
   const confirmDeleteMarkup = React.useCallback(async (id: string) => {
     const markup = (budget.markups || []).find(m => m.id === id);
     if (!markup) return;
-    const ok = await dialog.confirm({ title: `Delete ${markup.name}?`, message: 'The markup will be removed from the budget totals.', danger: true, suppressKey: 'lemon_schedule_budget_delete_markup' });
+    const ok = await dialog.confirm({ title: `Delete ${markup.name}?`, message: 'The markup will be removed from the budget totals in every version. Undo is available.', danger: true, suppressKey: 'lemon_schedule_budget_delete_markup' });
     if (ok) {
       dispatch({
         type: 'SET_BUDGET_LIBRARY',
@@ -425,24 +445,19 @@ export function BudgetView({
   }, [budget.markups, dialog, dispatch]);
 
   const addMarkup = React.useCallback(() => {
-    const markup: BudgetMarkup = makeBudgetMarkup({
-      name: 'New Markup',
-      kind: 'markup',
-      calc: 'percent',
-      percent: 10,
-      appliesTo: { all: true },
-      sort: (budget.markups || []).length,
-    });
+    const markup = makeDefaultBudgetMarkup((budget.markups || []).length);
     dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'markups', value: [...(budget.markups || []), markup] } });
+    setEditingMarkupId(markup.id);
   }, [dispatch, budget.markups]);
 
   const commitEdits = React.useCallback((commits: BudgetGridCommit[]) => {
-    // Roadmap 396: validate every money cell in the operation before starting
-    // the batch. One bad rate rejects the whole commit (no partial paste) and
-    // leaves the grid showing its prior model values.
-    const rateCommits = commits
+    // Roadmap 396/397: validate every money and quantity cell in the operation
+    // before starting the batch. One bad cell rejects the whole commit (no
+    // partial paste) and leaves the grid showing its prior model values.
+    const lineCommits = commits
       .map((commit, index) => ({ commit, index }))
-      .filter(({ commit }) => commit.kind === 'line' && commit.colKey === 'rate');
+      .filter(({ commit }) => commit.kind === 'line');
+    const rateCommits = lineCommits.filter(({ commit }) => commit.colKey === 'rate');
     const rateResult = parseMoneyInputs(rateCommits.map(({ commit }) => commit.value), 'error');
     if (isMoneyInputBatchError(rateResult)) {
       const first = rateResult.failures[0];
@@ -452,7 +467,25 @@ export function BudgetView({
       const more = rateResult.failures.length > 1
         ? ` (${rateResult.failures.length} rate cells rejected — nothing was changed)`
         : ' The previous rate was kept.';
-      setMoneyError(`Rate “${first.input}” rejected${where}: ${first.error}${more}`);
+      setGridError(`Rate “${first.input}” rejected${where}: ${first.error}${more}`);
+      return;
+    }
+    const qtyCommits = lineCommits.filter(({ commit }) => commit.colKey === 'qty');
+    const qtyResults = qtyCommits.map(({ commit }) => parseBudgetQtyInputResult(commit.value));
+    const qtyFailures = qtyCommits.flatMap(({ commit }, i) => {
+      const result = qtyResults[i];
+      return isBudgetQtyParseError(result)
+        ? [{ commit, input: commit.value, error: result.error }]
+        : [];
+    });
+    if (qtyFailures.length > 0) {
+      const first = qtyFailures[0];
+      const line = linesById.get(first.commit.id)?.line;
+      const where = line?.description ? ` for “${line.description}”` : '';
+      const more = qtyFailures.length > 1
+        ? ` (${qtyFailures.length} quantity cells rejected — nothing was changed)`
+        : ' The previous quantity was kept.';
+      setGridError(`Qty “${first.input}” rejected${where}: ${first.error}${more}`);
       return;
     }
     const rateCentsByCommit = new Map<number, MoneyCents>();
@@ -460,7 +493,12 @@ export function BudgetView({
       const cents = rateResult.cents[i];
       if (cents != null) rateCentsByCommit.set(index, cents);
     });
-    setMoneyError(null);
+    const qtyByCommit = new Map<number, number>();
+    qtyCommits.forEach(({ index }, i) => {
+      const result = qtyResults[i];
+      if (result.ok) qtyByCommit.set(index, result.qty);
+    });
+    setGridError(null);
 
     const lineUpdates = new Map<string, Partial<BudgetLine>>();
     const newFringes: BudgetFringe[] = [];
@@ -492,11 +530,14 @@ export function BudgetView({
           const patch = lineUpdates.get(c.id) || {};
           if (c.colKey === 'item') patch.description = c.value.trim() || current.description;
           else if (c.colKey === 'qty') {
-            const qtyPatch = commitBudgetLineQty(current, parseBudgetQtyInput(c.value), {
-              readOnly,
-              locked: versionLocked,
-            });
-            if (qtyPatch) Object.assign(patch, qtyPatch);
+            const parsedQty = qtyByCommit.get(index);
+            if (parsedQty != null) {
+              const qtyPatch = commitBudgetLineQty(current, parsedQty, {
+                readOnly,
+                locked: versionLocked,
+              });
+              if (qtyPatch) Object.assign(patch, qtyPatch);
+            }
           } else if (c.colKey === 'rate') {
             const cents = rateCentsByCommit.get(index);
             if (cents != null) patch.rateCents = cents;
@@ -582,11 +623,7 @@ export function BudgetView({
           type: 'UPDATE_REPORT_DESIGN',
           payload: {
             id: existing.id,
-            blocks: design.blocks,
-            header: design.header || [],
-            footer: design.footer || [],
-            headerSkipFirst: design.headerSkipFirst,
-            footerSkipFirst: design.footerSkipFirst,
+            ...reportDesignReplaceContent(design),
           },
         });
         if (design.pageSetup) {
@@ -663,7 +700,7 @@ export function BudgetView({
         {mode === 'budget' ? (
           <BudgetToolbar
             readOnly={readOnly}
-            reviewDiff={reviewDiff}
+            reviewStatus={reviewStatus}
             rowFilter={rowFilter}
             onRowFilterChange={setRowFilter}
             filterCounts={filterCounts}
@@ -674,6 +711,8 @@ export function BudgetView({
             onAddMultipleLines={addMultipleLines}
             categories={addCategoryOptions}
             onOpenReview={() => setReviewOpen(true)}
+            rateReviewActive={rateReviewActive}
+            onToggleRateReview={toggleRateReviewFilter}
             printDesigns={printDesigns}
             onPrintDesign={onPrintDesign}
             onSaveDesign={(design) => { void saveReportDesign(design); }}
@@ -724,7 +763,7 @@ export function BudgetView({
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {mode === 'budget' && (
-            <BudgetErrorBanner message={moneyError} onDismiss={() => setMoneyError(null)} />
+            <BudgetErrorBanner message={gridError} onDismiss={() => setGridError(null)} />
           )}
           {mode === 'cost' ? (
             costReport ? (
@@ -752,6 +791,7 @@ export function BudgetView({
               readOnly={readOnly}
               focusCategoryId={focusCategoryId}
               filter={rowFilter}
+              reviewStatus={reviewStatus}
               viewEpoch={railEpoch}
               onFilterCounts={updateFilterCounts}
               onCommit={commitEdits}
@@ -767,6 +807,7 @@ export function BudgetView({
               onDeleteAccount={confirmDeleteAccount}
               onDeleteLine={confirmDeleteLine}
               onDeleteMarkup={confirmDeleteMarkup}
+              onOpenMarkup={(id) => setEditingMarkupId(id)}
               viewRestore={sheetRestore}
               onViewChange={handleViewChange}
             />
@@ -836,6 +877,23 @@ export function BudgetView({
         />
       )}
 
+      {editingMarkup && (
+        <BudgetMarkupModal
+          open
+          markup={editingMarkup}
+          settings={settings}
+          readOnly={readOnly}
+          onClose={() => setEditingMarkupId(null)}
+          onUpdate={(updates) => {
+            dispatch({
+              type: 'SET_BUDGET_LIBRARY',
+              payload: { key: 'markups', value: (budget.markups || []).map(m => m.id === editingMarkup.id ? { ...m, ...updates } : m) },
+            });
+          }}
+          onDelete={() => { void confirmDeleteMarkup(editingMarkup.id); setEditingMarkupId(null); }}
+        />
+      )}
+
       {editingLine && (
         <BudgetLineModal
           open
@@ -860,9 +918,11 @@ export function BudgetView({
           onClose={() => setReviewOpen(false)}
           project={project}
           diff={reviewDiff}
+          reviewStatus={reviewStatus}
           settings={settings}
           readOnly={readOnly}
           onApply={applyReview}
+          onShowRateReview={showRateReviewLines}
         />
       )}
     </div>

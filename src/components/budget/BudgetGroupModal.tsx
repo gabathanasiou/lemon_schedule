@@ -50,7 +50,9 @@ export function BudgetGroupModal({
           <BudgetInput value={group.name} onCommit={v => onUpdate({ name: v })} readOnly={readOnly} />
         </Field>
         <Field label="Colour">
-          <ColorField value={group.color || ''} onChange={(v) => onUpdate({ color: v || undefined })} />
+          <fieldset disabled={readOnly} className="flex-1 min-w-0 border-0 p-0 m-0 disabled:opacity-50">
+            <ColorField value={group.color || ''} onChange={(v) => onUpdate({ color: v || undefined })} />
+          </fieldset>
         </Field>
         <Field label="In budget">
           <Seg

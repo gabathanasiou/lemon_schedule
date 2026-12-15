@@ -7,7 +7,7 @@ import { ContextMenuItem } from '../ContextMenu';
 import { textCell, disclosureGlyphCell } from '../../lib/glideCells';
 import { useGlideColumnWidths } from '../../lib/glideColumns';
 import {
-  buildCostRows, collapseBudgetRows, filterBudgetRows, type CostGridRow,
+  buildCostRows, budgetGridPresenceScope, collapseBudgetRows, collapsedRowAnchorLookup, filterBudgetRows, type CostGridRow,
 } from '../../lib/budget/gridRows';
 import type { CostReportModel } from '../../lib/budget/costReport';
 import type { BudgetLine } from '../../types';
@@ -23,15 +23,17 @@ import {
 const COLUMNS: InlineGlideColumn[] = [
   { key: 'disclosure', label: '', width: 22 },
   { key: 'item', label: 'Account / Description', width: 300 },
-  { key: 'budget', label: 'Budget', width: 92, align: 'right' },
-  { key: 'actual', label: 'Actual', width: 92, align: 'right' },
-  { key: 'committed', label: 'Committed', width: 92, align: 'right' },
+  { key: 'budget', label: 'Budget', width: 92, align: 'right', role: 'calculated' },
+  { key: 'actual', label: 'Actual', width: 92, align: 'right', role: 'calculated' },
+  { key: 'committed', label: 'Committed', width: 92, align: 'right', role: 'calculated' },
   { key: 'etc', label: 'ETC', width: 92, align: 'right' },
-  { key: 'efc', label: 'EFC', width: 92, align: 'right' },
-  { key: 'variance', label: 'Variance', width: 118, align: 'right' },
-  { key: 'percent', label: '% Used', width: 64, align: 'right' },
+  { key: 'efc', label: 'EFC', width: 92, align: 'right', role: 'calculated' },
+  { key: 'variance', label: 'Variance', width: 118, align: 'right', role: 'calculated' },
+  { key: 'percent', label: '% Used', width: 64, align: 'right', role: 'calculated' },
   { key: 'reason', label: 'Reason', width: 180 },
 ];
+
+const COST_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
 
 /** Only the two judgment fields are writable; every money cell is computed. */
 const EDITABLE = new Set(['etc', 'reason']);
@@ -90,6 +92,14 @@ export function CostReportGrid({
     [filteredRows, viewRev, viewEpoch],
   );
   const rowMeta = React.useMemo(() => new Map(rows.map((r, i) => [i, r])), [rows]);
+  /** Roadmap 401 — a row hidden by a collapsed band maps to that visible
+   *  heading (never a filtered-out sibling); used for peer hidden-activity
+   *  hints and local selection reconciliation on collapse. */
+  const collapsedRowAnchor = React.useMemo(
+    () => collapsedRowAnchorLookup(filteredRows, collapsedCategoryIds(), collapsedAccountIds()),
+    // viewRev/viewEpoch are the mutation signals for the module-level collapse sets.
+    [filteredRows, viewRev, viewEpoch],
+  );
   const [moneyError, setMoneyError] = React.useState<string | null>(null);
 
   const onFilterCountsRef = React.useRef(onFilterCounts);
@@ -186,15 +196,19 @@ export function CostReportGrid({
           onActivate: () => toggleAccount(row.id),
         });
       case 'item':
-        return textCell(row.item, { readonly: true, allowOverlay: false });
+        return textCell(row.item, {
+          readonly: true,
+          allowOverlay: false,
+          role: isLine ? undefined : 'structural',
+        });
       case 'budget':
       case 'actual':
       case 'committed':
       case 'efc':
       case 'percent':
-        return textCell(row[col.key] || '', { readonly: true, align: 'right' });
+        return textCell(row[col.key] || '', { readonly: true, align: 'right', role: 'calculated' });
       case 'etc':
-        if (!isLine) return textCell(row.etcDisplay, { readonly: true, align: 'right' });
+        if (!isLine) return textCell(row.etcDisplay, { readonly: true, align: 'right', role: 'calculated' });
         return readOnly
           ? textCell(row.etcDisplay, { readonly: true, align: 'right' })
           : textCell(row.etc, { displayData: row.etcDisplay, align: 'right' });
@@ -203,6 +217,7 @@ export function CostReportGrid({
         return textCell(row.variance, {
           readonly: true,
           align: 'right',
+          role: 'calculated',
           themeOverride: color ? { textDark: color, textMedium: color, textLight: color } : undefined,
         });
       }
@@ -237,8 +252,10 @@ export function CostReportGrid({
         ) : undefined}
         baseRowHeight={26}
         baseHeaderHeight={30}
-        presenceScope="budget:cost"
+        presenceScope={budgetGridPresenceScope('cost', report.versionId)}
         presenceRowKey={row => row.key}
+        knownColumnKeys={COST_KNOWN_COLUMN_KEYS}
+        presenceCollapsedRowAnchor={collapsedRowAnchor}
         viewRestore={viewRestore}
         onViewChange={onViewChange}
         dataAttr="cost-report-grid"

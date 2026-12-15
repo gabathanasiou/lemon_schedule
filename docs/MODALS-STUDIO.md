@@ -101,6 +101,21 @@ component with a **preview path** rather than a parallel mock. The first one is
 a share link and invite suggestions, with actions disabled and the access-mode
 segment still switchable. The studio never creates a shared project.
 
+Budget scenarios (`surfaces/budget.ts`, `fixtures/budget.tsx`) build real
+project/model states in the fixture: the line dialog has **seven** variants —
+`budget-line` (linked), `budget-line-unlinked`, `budget-line-pinned`,
+`budget-line-formula`, `budget-line-formula-error` (error badge on the inactive
+Formulas tab + persistent alert), `budget-line-fringes` (group-derived fringe +
+canonical contribution) and `budget-line-locked` (read-only/locked); the
+scenarios inject a deterministic 3-shoot-day schedule so live quantities always
+resolve. Other Budget surfaces include `budget-node` (partial rollup — only
+available metrics render), `budget-markup` (the shared editor),
+`expense` (Spend / Allocation / Receipt & Notes tabs with persistent summary),
+`schedule-review`, `formula-book`, `budget-trash`, `budget-help`, and the
+existing group/global/overtime policy modals. These cover the roadmap 408/409
+dialog states; fixture edits go through the real dispatch and stay undoable in
+the dock.
+
 ### Dock boundary
 
 The dock measures its occupied height and the studio caps every modal above it

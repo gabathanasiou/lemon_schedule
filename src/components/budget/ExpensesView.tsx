@@ -74,8 +74,8 @@ export function ExpensesView({
     setFilters(prev => ({ ...prev, ...patch }));
   };
   const filtered = React.useMemo(
-    () => filterExpenseLedger(project.expenses || [], filters, selectedDay),
-    [project.expenses, filters, selectedDay],
+    () => filterExpenseLedger(project, project.expenses || [], filters, selectedDay),
+    [project, filters, selectedDay],
   );
   const summary = React.useMemo(
     () => summarizeExpenses(filtered, { from: filters.from, to: filters.to }),

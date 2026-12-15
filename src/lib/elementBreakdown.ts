@@ -30,13 +30,66 @@ export interface ElementBreakdownProject {
   customCategories?: CustomCategoryDef[];
 }
 
-export interface ElementBreakdownPlacement {
+export interface ScenePlacement {
   /** sceneId → section index for scenes placed on the stripboard. */
   sceneToSection: ReadonlyMap<string, number>;
-  /** Formats a section's day/date label (e.g. "Day 1 (Dec 14)"). */
-  formatSectionDate: (sectionIndex: number) => string;
   /** A section without a date cannot place a scene; defaults to always dated. */
   hasSectionDate?: (sectionIndex: number) => boolean;
+}
+
+export interface ElementBreakdownPlacement extends ScenePlacement {
+  /** Formats a section's day/date label (e.g. "Day 1 (Dec 14)"). */
+  formatSectionDate: (sectionIndex: number) => string;
+}
+
+export interface ScenePlacementResult {
+  placed: boolean;
+  /** Dated section index when placed, otherwise null. */
+  sectionIndex: number | null;
+}
+
+/** ONE placement rule shared by the Element Breakdown read model, the report
+ *  element collection and scoped lookups: a scene is placed only when it maps
+ *  to a section that has a date. */
+export function scenePlacementOf(placement: ScenePlacement, sceneId: string): ScenePlacementResult {
+  const mapped = placement.sceneToSection.get(sceneId);
+  const placed = mapped != null && (!placement.hasSectionDate || placement.hasSectionDate(mapped));
+  return { placed, sectionIndex: placed ? mapped : null };
+}
+
+export interface ElementPlacementSummary {
+  /** Total scenes in the supplied set (placed + unplaced). */
+  sceneCount: number;
+  scheduledCount: number;
+  unscheduledCount: number;
+  /** Unique dated section indices (ascending) — the element's shoot days. */
+  sectionIndices: number[];
+  shootDayCount: number;
+}
+
+/** ONE unscheduled/shoot-day summary over a scene set. The Element Breakdown
+ *  read model, `reportData` element counts and scoped report lookups all call
+ *  this — never re-derive unscheduled or shoot-day counts separately. */
+export function summarizeElementPlacement(
+  sceneIds: readonly string[],
+  placement: ScenePlacement,
+): ElementPlacementSummary {
+  let scheduledCount = 0;
+  const indices = new Set<number>();
+  for (const sceneId of sceneIds) {
+    const { placed, sectionIndex } = scenePlacementOf(placement, sceneId);
+    if (!placed || sectionIndex == null) continue;
+    scheduledCount++;
+    indices.add(sectionIndex);
+  }
+  const sectionIndices = [...indices].sort((a, b) => a - b);
+  return {
+    sceneCount: sceneIds.length,
+    scheduledCount,
+    unscheduledCount: sceneIds.length - scheduledCount,
+    sectionIndices,
+    shootDayCount: sectionIndices.length,
+  };
 }
 
 export interface ElementBreakdownScene {
@@ -83,7 +136,7 @@ export function buildElementBreakdownRows(input: {
   placement: ElementBreakdownPlacement;
 }): ElementBreakdownRow[] {
   const { scenes, category, project, placement } = input;
-  const { sceneToSection, formatSectionDate, hasSectionDate } = placement;
+  const { formatSectionDate } = placement;
   const boardIds = boardIdMapFor(project, category);
   const customCategories = project.customCategories;
 
@@ -111,8 +164,7 @@ export function buildElementBreakdownRows(input: {
       naturalSortSceneStrings(a.sceneNumber || '', b.sceneNumber || '') || a.id.localeCompare(b.id),
     );
     const sceneRows: ElementBreakdownScene[] = sortedScenes.map(scene => {
-      const mapped = sceneToSection.get(scene.id);
-      const placed = mapped != null && (!hasSectionDate || hasSectionDate(mapped));
+      const { placed, sectionIndex } = scenePlacementOf(placement, scene.id);
       const pageCountDecimal = scene.pageCountDecimal || 0;
       return {
         id: scene.id,
@@ -124,17 +176,17 @@ export function buildElementBreakdownRows(input: {
         pageCountDecimal,
         pagesLabel: formatPageCount(pageCountDecimal),
         placed,
-        sectionIndex: placed ? mapped : null,
-        dayLabel: placed ? formatSectionDate(mapped) : null,
+        sectionIndex,
+        dayLabel: placed && sectionIndex != null ? formatSectionDate(sectionIndex) : null,
       };
     });
 
-    const scheduled = sceneRows.filter(s => s.placed);
-    const sectionIndices = [...new Set(scheduled.map(s => s.sectionIndex as number))].sort((a, b) => a - b);
+    const stats = summarizeElementPlacement(sortedScenes.map(scene => scene.id), placement);
+    const sectionIndices = stats.sectionIndices;
     const shootDayLabels = sectionIndices.map(index => formatSectionDate(index));
     const pageCountDecimal = sceneRows.reduce((sum, s) => sum + s.pageCountDecimal, 0);
-    const scheduledCount = scheduled.length;
-    const unscheduledCount = sceneRows.length - scheduledCount;
+    const scheduledCount = stats.scheduledCount;
+    const unscheduledCount = stats.unscheduledCount;
     const boardId = boardIds.get(key.toLowerCase()) || '';
 
     rows.push({

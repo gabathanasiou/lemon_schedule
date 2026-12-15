@@ -1,14 +1,16 @@
 import React from 'react';
 import type { GridCell } from '@glideapps/glide-data-grid';
+import { kitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import {
   InlineGlideTable, type InlineGlideColumn, type InlineGlideEdit, type InlineGlideRowAction,
 } from '../InlineGlideTable';
 import { textCell, disclosureGlyphCell } from '../../lib/glideCells';
 import { useGlideColumnWidths } from '../../lib/glideColumns';
 import { ContextMenuItem } from '../ContextMenu';
-import { buildBudgetRows, collapseBudgetRows, filterBudgetRows, type BudgetGridRow } from '../../lib/budget/gridRows';
+import { buildBudgetRows, budgetGridPresenceScope, collapseBudgetRows, collapsedRowAnchorLookup, filterBudgetRows, type BudgetGridRow } from '../../lib/budget/gridRows';
 import { formatMoney } from '../../lib/budget/format';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
+import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetSettings } from '../../types';
 import { budgetBandTheme } from './budgetBandTheme';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
@@ -36,8 +38,10 @@ const COLUMNS: InlineGlideColumn[] = [
   { key: 'cur', label: 'Cur', width: 58, align: 'center' },
   { key: 'fringes', label: 'Fringes', width: 118 },
   { key: 'groups', label: 'Groups', width: 96 },
-  { key: 'total', label: 'Total', width: 102, align: 'right' },
+  { key: 'total', label: 'Total', width: 102, align: 'right', role: 'calculated' },
 ];
+
+const BUDGET_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
 
 /** Item 355 — category/account labels run across the empty middle columns
  *  (Qty → Cur) instead of clipping at the Account column. Every cell in a
@@ -54,10 +58,10 @@ const EDITABLE = new Set(['item', 'qty', 'unit', 'rate', 'x', 'cur', 'fringes', 
  * fringes, groups); there is no second grid engine.
  */
 export function BudgetGrid({
-  model, readOnly, focusCategoryId, filter, onFilterCounts, viewEpoch = 0, projectId,
+  model, readOnly, focusCategoryId, filter, reviewStatus, onFilterCounts, viewEpoch = 0, projectId,
   onCommit, onOpenLine, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLastLine,
   onBulkAddLines, onDuplicateLine,
-  onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup,
+  onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup,
   viewRestore, onViewChange,
 }: {
   model: BudgetModel;
@@ -67,6 +71,9 @@ export function BudgetGrid({
   focusCategoryId: string | null;
   /** Display-only row filter (roadmap 342) — comma tags AND-match. */
   filter: string;
+  /** Shared freshness + pricing read model (roadmap 411) — drives the
+   *  `#rate-review` filter tag so sheet and toolbar agree. */
+  reviewStatus?: BudgetReviewStatus | null;
   /** Reports visible (filtered) vs all sheet rows for the toolbar count. */
   onFilterCounts?: (shown: number, total: number) => void;
   /** Bumped by the rail on every category pick (unfold-all re-render even when
@@ -89,6 +96,8 @@ export function BudgetGrid({
   onDeleteAccount: (id: string) => void;
   onDeleteLine: (id: string) => void;
   onDeleteMarkup: (id: string) => void;
+  /** Opens the shared markup editor (roadmap 410). */
+  onOpenMarkup: (id: string) => void;
   viewRestore?: GlideViewRestore | null;
   onViewChange?: (state: GlideViewState) => void;
 }) {
@@ -115,8 +124,8 @@ export function BudgetGrid({
 
   /** One builder feeds the grid + the filter (`lib/budget/gridRows.ts`). */
   const allRows = React.useMemo(
-    () => buildBudgetRows(model, focusCategoryId, settings),
-    [model, focusCategoryId, settings],
+    () => buildBudgetRows(model, focusCategoryId, settings, reviewStatus),
+    [model, focusCategoryId, settings, reviewStatus],
   );
   const filteredRows = React.useMemo(() => filterBudgetRows(allRows, filter), [allRows, filter]);
   const rows = React.useMemo(
@@ -132,6 +141,14 @@ export function BudgetGrid({
   }, [filteredRows.length, allRows.length]);
 
   const rowMeta = React.useMemo(() => new Map(rows.map((r, i) => [i, r])), [rows]);
+  /** Roadmap 401 — a row hidden by a collapsed band maps to that visible
+   *  heading (never a filtered-out sibling); used for peer hidden-activity
+   *  hints and local selection reconciliation on collapse. */
+  const collapsedRowAnchor = React.useMemo(
+    () => collapsedRowAnchorLookup(filteredRows, collapsedCategoryIds(), collapsedAccountIds()),
+    // viewRev/viewEpoch are the mutation signals for the module-level collapse sets.
+    [filteredRows, viewRev, viewEpoch],
+  );
 
   /** line id → its account id (Shift+Enter on a line row adds beside it). */
   const accountByLineId = React.useMemo(() => {
@@ -233,24 +250,30 @@ export function BudgetGrid({
         { label: 'Delete line', run: () => onDeleteLine(row.id), danger: true },
       ];
     }
-    return [{ label: 'Delete markup', run: () => onDeleteMarkup(row.id), danger: true }];
-  }, [readOnly, model, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onOpenLine, onDuplicateLine, onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onBulkAddLines]);
+    return [
+      { label: 'Edit markup', run: () => onOpenMarkup(row.id) },
+      { label: 'Delete markup', run: () => onDeleteMarkup(row.id), danger: true },
+    ];
+  }, [readOnly, model, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onOpenLine, onDuplicateLine, onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup, onBulkAddLines]);
 
-  /** The (i) glyph is INSPECT/EDIT only (roadmap 335): its target is explicit
-   *  per row kind, never the first context-menu action. Category/account rows
-   *  open their node editor, line rows open the line editor; markup rows have
-   *  no editor. Quick-add lives on the + glyph and the right-click menu. */
-  const rowInfo = React.useCallback((rowIndex: number) => {
+  /** The in-cell info lane is INSPECT/EDIT only (roadmap 335/416): its target
+   *  is explicit per row kind, never the first context-menu action.
+   *  Category/account rows open their node editor, line rows open the line
+   *  editor; markup rows open the shared markup editor (roadmap 410). It lives
+   *  in the item/description cell's trailing lane — there is no info column.
+   *  Viewing details stays available in read-only (the modal opens read-only). */
+  const infoForRow = React.useCallback((rowIndex: number) => {
     const row = rowMeta.get(rowIndex);
     if (!row) return null;
     if (row.kind === 'category') return { title: 'Edit category', onClick: () => onOpenNode('category', row.id) };
     if (row.kind === 'account') return { title: 'Edit account', onClick: () => onOpenNode('account', row.id) };
+    if (row.kind === 'markup') return { title: 'Edit markup', onClick: () => onOpenMarkup(row.id) };
     if (row.kind === 'line') {
       const line = model.categories.flatMap(c => c.accounts).flatMap(a => a.lines).find(l => l.line.id === row.id)?.line;
       return line ? { title: 'Line details', onClick: () => onOpenLine(line) } : null;
     }
     return null;
-  }, [rowMeta, model, onOpenNode, onOpenLine]);
+  }, [rowMeta, model, onOpenNode, onOpenLine, onOpenMarkup]);
 
   /** Shift+Enter (roadmap 337): add a line in the focused row's context (its
    *  account), or append to the sheet when nothing is focused. Returns the new
@@ -310,17 +333,32 @@ export function BudgetGrid({
     );
   }, [rowMeta, actionsFor]);
 
-  const getCellContent = React.useCallback((col: InlineGlideColumn, row: BudgetGridRow): GridCell => {
+  const getCellContent = React.useCallback((col: InlineGlideColumn, row: BudgetGridRow, rowIndex: number): GridCell => {
     const kind = row.kind;
     const isHeader = kind === 'category' || kind === 'account';
     const editable = !readOnly && kind === 'line' && EDITABLE.has(col.key);
-    // Item 355: a band label flows across the empty cells to its right.
+    const lineState = kind === 'line' ? computedByLineId.get(row.id)?.line : undefined;
+    const formulaQty = !!lineState?.qtyFormula;
+    // R1 #4: formula/override lines render their effective value; the raw
+    // stored Rate/X is inert, so the grid cell is read-only exactly like the
+    // line modal (LineGeneralPanel rateLocked / multiplierFormulaNote).
+    const rateLocked = !!lineState?.rateFormula || lineState?.rateOverride != null;
+    const xLocked = !!lineState?.multiplierFormula;
+    const info = infoForRow(rowIndex);
+    const infoAction = info ? { icon: 'info' as const, label: info.title, onActivate: info.onClick } : undefined;
+    // Item 355: a band label flows across the empty cells to its right. Every
+    // cell in the merged span reports the SAME action-field cell/range, so a
+    // click anywhere on the heading (including the info lane at the span's
+    // right edge) resolves the action and selects the span's first column.
     if (isHeader && HEADER_SPAN_KEYS.has(col.key)) {
-      return textCell(col.key === 'item' ? row.item : '', {
+      return kitActionFieldCell({
+        value: row.item,
         readonly: true,
         allowOverlay: false,
-        align: col.key === 'item' ? 'left' : col.align,
+        align: 'left',
         span: HEADER_SPAN,
+        role: 'structural',
+        action: infoAction,
       });
     }
     switch (col.key) {
@@ -343,19 +381,24 @@ export function BudgetGrid({
         }
         return textCell('', { readonly: true, allowOverlay: false });
       case 'item':
-        return textCell(row.item, {
+        return kitActionFieldCell({
+          value: row.item,
           readonly: !editable,
+          allowOverlay: editable,
           align: 'left',
+          action: infoAction,
           themeOverride: kind === 'markup' ? { textDark: '#71717a', textLight: '#71717a' } : undefined,
         });
-      case 'qty': {
-        const formulaQty = kind === 'line' && !!computedByLineId.get(row.id)?.line.qtyFormula;
+      case 'qty':
         return textCell(row.qty, { readonly: !editable || formulaQty, align: 'center' });
-      }
       case 'rate':
-        return textCell(row.rate, { readonly: !editable, align: 'right', displayData: row.rate ? formatMoney(Math.round(Number(row.rate) * 100), { ...settings, decimals: 2, currencySymbol: row.curSymbol || settings.currencySymbol }) : '' });
+        return textCell(row.rate, {
+          readonly: !editable || rateLocked,
+          align: 'right',
+          displayData: row.rate ? formatMoney(Math.round(Number(row.rate) * 100), { ...settings, decimals: 2, currencySymbol: row.curSymbol || settings.currencySymbol }) : '',
+        });
       case 'x':
-        return textCell(row.x, { readonly: !editable, align: 'center' });
+        return textCell(row.x, { readonly: !editable || xLocked, align: 'center' });
       case 'cur':
         return textCell(row.cur, {
           readonly: !editable,
@@ -366,13 +409,16 @@ export function BudgetGrid({
         return textCell(row.unit, { readonly: !editable, align: 'center' });
       case 'fringes':
       case 'groups':
-        return textCell(row[col.key], { readonly: !editable });
+        return textCell(row[col.key], {
+          readonly: !editable,
+          role: kind === 'category' || kind === 'account' ? 'calculated' : undefined,
+        });
       case 'total':
-        return textCell(row.total, { readonly: true, align: 'right' });
+        return textCell(row.total, { readonly: true, align: 'right', role: 'calculated' });
       default:
         return textCell(row[col.key] ?? '', { readonly: true });
     }
-  }, [readOnly, settings, toggleCategory, toggleAccount, computedByLineId]);
+  }, [readOnly, settings, toggleCategory, toggleAccount, computedByLineId, infoForRow]);
 
   if (model.categories.length === 0) {
     return (
@@ -395,7 +441,6 @@ export function BudgetGrid({
         editableKeys={EDITABLE}
         readOnly={readOnly}
         rowActions={rowActions}
-        rowInfo={rowInfo}
         rowThemeOverride={rowTheme}
         heightMode="fill"
         columnSizing="fill"
@@ -410,8 +455,10 @@ export function BudgetGrid({
         getEditor={getEditorCfg}
         baseRowHeight={26}
         baseHeaderHeight={30}
-        presenceScope="budget:detail"
+        presenceScope={budgetGridPresenceScope('detail', model.version.id)}
         presenceRowKey={(row) => row.key}
+        knownColumnKeys={BUDGET_KNOWN_COLUMN_KEYS}
+        presenceCollapsedRowAnchor={collapsedRowAnchor}
         viewRestore={viewRestore}
         onViewChange={onViewChange}
       />

@@ -92,10 +92,13 @@ persisted, never in the project JSON, never a room action.
   key / crew slot id) + `colKey` + indices; `locate(anchor)` maps that cell
   back with the receiver's OWN scroll/column widths/font scale (`getBounds`).
   Registered today: `breakdown-glide`, every `InlineGlideTable` instance (Day
-  Manager Call Times/Crew, Precalls, the Call Sheet grids — scopes like
+  Manager Call Times/Crew/Overtime, Precalls, the Call Sheet grids — scopes like
   `day:<sectionIndex>:times:<category>`, `callsheet:<sectionIndex>:…`, and the
-  Budget surfaces `budget:detail` / `budget:cost` / `budget:expenses` /
-  `budget:library:<key>`) and `GlideGridShell` (`crew-glide`,
+  Budget surfaces; roadmap 401 version-scopes the two budget sheets:
+  `budget:detail:<versionId>` / `budget:cost:<versionId>` — duplicate versions
+  share chart/line ids, so a version-less scope could land a peer outline on a
+  line in another version — plus `budget:expenses`, `budget:library:<key>`,
+  `day:<chronoDay>:expenses`) and `GlideGridShell` (`crew-glide`,
   `locations-glide`). A cell scrolled out of the grid's visible area is hidden,
   never painted over chrome. Budget view gates are the sub-tab itself
   (`budget` / `cost` / `expenses` / `library`), so a peer on another Budget view
@@ -175,25 +178,7 @@ persisted, never in the project JSON, never a room action.
   clear (provider owner check), so closing one window never wipes another
   window's live selection; a closed window's entry is pruned by clientId on
   the next presence sync.
-  - **Glide grids (stage 1)**: `{ scope, anchor, extent }` — two grid hits in
-    data coordinates (stable row/column KEYS plus the sender's indices as the
-    clamp fallback). `breakdown-glide`, `crew-glide`, `locations-glide`,
-    `day:<sectionIndex>:times:<category>`, `callsheet:<sectionIndex>:…`, the
-    Budget grids (`budget:detail`, `budget:cost`, `budget:expenses`,
-    `budget:library:<key>`). Every MOUNTED instance publishes its own selection
-    (multi-window = newest window wins per user) and paints the peers' ones
-    itself from its own geometry — one shared hook (`useGlidePeerSelection`) +
-    ONE overlay (`GlidePeerSelectionTags`), so it works in the main window AND
-    in pop-out windows / portalled canvases, correct through differing scroll,
-    column widths and font scale. **No background fill**: a peer range draws a
-    2px border in their colour. The **name tag appears only while they are
-    actively editing** a cell (carrying the same animated editing dots as the
-    overlay cue) — an idle selection is already identified by their live
-    cursor, which is hidden while the editor is open (`editing` rides the same
-    frame). A border whose first cell scrolled away keeps its visible remainder
-    but drops the tag. Opt-out = no `scope` (grids inside modals, e.g. the
-    crew-template editor). Manual: docs/GLIDE-BREAKDOWN.md §Peer selection
-    highlights.
+  - **Glide grids (stage 1; exact across layouts roadmap 401)**: `{ scope, anchor, extent }` — two grid hits in data coordinates (stable row/column KEYS; sender indices are diagnostic/legacy fallback only; wire format unchanged). Scopes: `breakdown-glide`, `crew-glide`, `locations-glide`, `day:<sectionIndex>:times:<category>`, `callsheet:<sectionIndex>:…`, Budget grids (`budget:detail:<versionId>`, `budget:cost:<versionId>`, `budget:expenses`, `budget:library:<key>`) and `day:<chronoDay>:expenses`. Every MOUNTED instance publishes its own selection (multi-window = newest window wins per user) and paints peers' ones from its own geometry — one shared hook (`useGlidePeerSelection`) + ONE overlay (`GlidePeerSelectionTags`), so main/pop-out/portalled canvases work through differing scroll, column widths and font scale. **Resolution (`resolveGlideSelection` → `{ range, activity, fullColumn }`) is strict key-only:** a missing key NEVER falls back to the sender's index/neighbour; legacy positional fallback only when both wire and local keys are genuinely unkeyed. A range resolves both corners by key and must be an exact visible span (or exact visible intersection); if the local span would cover more cells than the sender selected, it is suppressed. A row hidden by a collapsed ancestor shows a quiet dashed activity marker on the collapsed heading (`collapsedRowAnchorLookup`); a known hidden column (`knownColKeys`) shows a quiet header activity dot; filtered/deleted rows, unknown columns or version mismatch show nothing — never a ring on a neighbouring cell. `fullColumn` gets a quiet header tick. **Local reconciliation** (`reconcileGlideSelection`) runs on layout changes before clipboard actions/rebroadcast: surviving keys move, hidden/filtered/deleted targets clear, a collapsed descendant collapses focus to the heading as a single cell (never a sibling), and a reorder that would expand the rectangle clears. **No background wash:** a peer range draws a 2px inset border in their colour; overlapping peers nest rings/tags by 2px so every colour stays visible. The **name tag appears only while they are actively editing** a cell (same animated editing dots as the overlay cue); the idle selection is identified by their live cursor, hidden while editing (`editing` rides the frame). A border whose first cell scrolled away keeps its visible remainder but drops the tag. Opt-out = no `scope` (modals, e.g. crew-template editor). Manual: docs/GLIDE-BREAKDOWN.md §Peer selection highlights. **Verification note:** pure helpers + two-window harness cover resolution/geometry; real two-client physical/hardware verification is still outstanding.
   - **DOM surfaces (stage 2)**: `{ scope, items }` — the stable element ids the
     surface's own DOM already wears (`data-row-id` on stripboard rows and
     Calendar cards, `data-event-key` on events-mode cards, `data-block-id` on
@@ -326,9 +311,10 @@ persisted, never in the project JSON, never a room action.
     coarse day-block fallback for rows outside the receiver's render window
     (land → render → re-align). `GlideGridShell` and `BreakdownTabGlide` use
     their scope's top-left cell; every `InlineGlideTable` publishes under its
-    own presence scope (`budget:detail`, `day:3:times:cast`, …), so several
-    mounted grids follow independently. Only the main window publishes/applies
-    surface state — popout instances stay out, parity with the live-pointer rule.
+    own presence scope (`budget:detail:<versionId>`, `day:3:times:cast`, …), so
+    several mounted grids follow independently. Only the main window
+    publishes/applies surface state — popout instances stay out, parity with
+    the live-pointer rule.
   - **User decisions (2026-10-12, corrected same day): scrolling yourself
     NEVER ends follow** — look around freely; there is no pause state, your
     scroll is simply your position until the leader's next scroll sample

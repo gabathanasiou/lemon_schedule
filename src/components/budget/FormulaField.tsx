@@ -46,7 +46,7 @@ export function FormulaField({
 
   const { fragment } = formulaFragmentAt(draft, caret);
   const suggestions = React.useMemo(() => {
-    if (!focused || dismissedAt === caret) return [];
+    if (readOnly || !focused || dismissedAt === caret) return [];
     const matches = searchFormulaBook(entries, fragment);
     // Prefer prefix matches, then substring matches; registry order inside each.
     const lower = fragment.toLowerCase();
@@ -54,8 +54,15 @@ export function FormulaField({
       ...matches.filter(e => e.key.toLowerCase().startsWith(lower)),
       ...matches.filter(e => !e.key.toLowerCase().startsWith(lower)),
     ].slice(0, 12);
-  }, [entries, focused, fragment, dismissedAt, caret]);
-  const suggestionsOpen = suggestions.length > 0;
+  }, [entries, focused, fragment, dismissedAt, caret, readOnly]);
+  const suggestionsOpen = !readOnly && suggestions.length > 0;
+
+  React.useEffect(() => {
+    if (!readOnly) return;
+    setFocused(false);
+    setBookOpen(false);
+    setDraft(value);
+  }, [readOnly, value]);
 
   React.useEffect(() => { setHighlight(0); }, [fragment]);
   useDropdownPosition({
@@ -75,11 +82,16 @@ export function FormulaField({
   });
 
   const commit = () => {
+    if (readOnly) {
+      setDraft(value);
+      return;
+    }
     const next = draft.trim();
     if (next !== value.trim()) onCommit(next);
   };
 
   const applySuggestion = (entry: FormulaBookEntry) => {
+    if (readOnly) return;
     const { next, caret: after } = insertFormulaText(draft, caret, entry.insert);
     setDraft(next);
     setCaret(after);
@@ -96,6 +108,15 @@ export function FormulaField({
   const closeSuggestions = () => setFocused(false);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (readOnly) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setDraft(value);
+        inputRef.current?.blur();
+      }
+      return;
+    }
     if (suggestionsOpen) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setHighlight(h => (h + 1) % suggestions.length); return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); setHighlight(h => (h - 1 + suggestions.length) % suggestions.length); return; }
@@ -121,6 +142,7 @@ export function FormulaField({
 
   // The book inserts at the end of the expression (the field keeps focus).
   const insertFromBook = (entry: FormulaBookEntry) => {
+    if (readOnly) return;
     const { next, caret: after } = insertFormulaText(draft, draft.length, entry.insert);
     setDraft(next);
     setCaret(after);
@@ -143,22 +165,24 @@ export function FormulaField({
         placeholder={placeholder}
         spellCheck={false}
         onChange={(e) => {
+          if (readOnly) return;
           setDraft(e.target.value);
           setCaret(e.target.selectionStart ?? e.target.value.length);
           setDismissedAt(null);
           setFocused(true);
         }}
-        onSelect={(e) => setCaret((e.target as HTMLInputElement).selectionStart ?? 0)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => { setFocused(false); commit(); }}
+        onSelect={(e) => { if (!readOnly) setCaret((e.target as HTMLInputElement).selectionStart ?? 0); }}
+        onFocus={() => { if (!readOnly) setFocused(true); }}
+        onBlur={() => { setFocused(false); if (readOnly) setDraft(value); else commit(); }}
         onKeyDown={onKeyDown}
       />
       <button
         type="button"
-        className="absolute right-1.5 p-1 rounded text-[color:var(--ui-text-faint)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-item-hover-bg)]"
+        disabled={readOnly}
+        className="absolute right-1.5 p-1 rounded text-[color:var(--ui-text-faint)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-item-hover-bg)] disabled:opacity-40 disabled:pointer-events-none"
         title="Formula book"
         aria-label={`Formula book${ariaLabel ? ` for ${ariaLabel}` : ''}`}
-        onClick={() => setBookOpen(true)}
+        onClick={() => { if (!readOnly) setBookOpen(true); }}
       >
         <BookOpen className="w-3.5 h-3.5" />
       </button>

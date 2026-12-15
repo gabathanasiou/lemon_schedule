@@ -524,6 +524,66 @@ export function computeScheduleBudgetDiff(
   };
 }
 
+const REVIEW_STATE_RANK: Record<ScheduleDiffState, number> = {
+  add: 0,
+  update: 1,
+  remove: 2,
+  check: 3,
+  keep: 4,
+};
+
+function isActionableRow(row: ScheduleDiffRow): boolean {
+  return row.applicable && (row.state === 'add' || row.state === 'update' || row.state === 'remove');
+}
+
+function stablePartition<T>(items: T[], first: (item: T) => boolean): T[] {
+  return [...items.filter(first), ...items.filter(item => !first(item))];
+}
+
+function rowsForReview(rows: ScheduleDiffRow[]): ScheduleDiffRow[] {
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => REVIEW_STATE_RANK[a.row.state] - REVIEW_STATE_RANK[b.row.state] || a.index - b.index)
+    .map(entry => entry.row);
+}
+
+/**
+ * Roadmap 411 — present actionable changes before informational rows so the
+ * review modal leads with work the producer can apply. Stable within each
+ * rank; counts, ids and apply payloads are unchanged. Pure.
+ */
+export function prioritizeScheduleDiffForReview(diff: ScheduleBudgetDiff): ScheduleBudgetDiff {
+  const categories = stablePartition(
+    diff.categories.map(cat => {
+      const accounts = stablePartition(
+        cat.accounts.map(acc => {
+          const departments = stablePartition(
+            acc.departments.map(dept => ({ ...dept, rows: rowsForReview(dept.rows) })),
+            dept => dept.rows.some(isActionableRow),
+          );
+          return {
+            ...acc,
+            departments,
+            rows: departments.flatMap(dept => dept.rows),
+          };
+        }),
+        acc => acc.rows.some(isActionableRow),
+      );
+      return {
+        ...cat,
+        accounts,
+        rows: accounts.flatMap(acc => acc.rows),
+      };
+    }),
+    cat => cat.rows.some(isActionableRow),
+  );
+  return {
+    ...diff,
+    categories,
+    rows: categories.flatMap(cat => cat.rows),
+  };
+}
+
 /**
  * Turn an explicit selection into the writes the review may perform. Refuses a
  * locked version and any non-active version (the store's line actions only

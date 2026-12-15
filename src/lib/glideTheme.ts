@@ -1,5 +1,20 @@
 import { type Theme } from '@glideapps/glide-data-grid';
 import { getDefaultTheme } from '@glideapps/glide-data-grid';
+import {
+  DEFAULT_GLIDE_HOVER_MODE,
+  normalizeGlideHoverMode,
+  withGlideHoverMode,
+  type GlideHoverMode,
+} from '@gabriel/ui-kit/glide-controls';
+
+export { DEFAULT_GLIDE_HOVER_MODE };
+export type { GlideHoverMode };
+
+/** Apply a grid's hover policy to its canvas theme (the vendored fork reads
+ *  `glideHoverMode` to suppress decorative hover when `none`). */
+export function applyGlideHoverMode(theme: Theme, hoverMode?: GlideHoverMode | null): Theme {
+  return withGlideHoverMode(theme, normalizeGlideHoverMode(hoverMode)) as Theme;
+}
 
 export function createGlideTheme(fontSize: number, overrides?: Partial<Theme>): Theme {
   const base = getDefaultTheme();
@@ -15,11 +30,11 @@ export function createGlideTheme(fontSize: number, overrides?: Partial<Theme>): 
     bgIconHeader: '#71717a',
     fgIconHeader: '#ffffff',
     textHeader: '#71717a',
-    textHeaderSelected: '#1e40af',
+    textHeaderSelected: '#ffffff',
     bgCell: '#ffffff',
     bgCellMedium: '#fafafa',
     bgHeader: '#ffffff',
-    bgHeaderHasFocus: '#fafafa',
+    bgHeaderHasFocus: '#e4e4e7',
     bgHeaderHovered: '#f4f4f5',
     bgBubble: '#f4f4f5',
     bgBubbleSelected: '#dbeafe',
@@ -36,7 +51,7 @@ export function createGlideTheme(fontSize: number, overrides?: Partial<Theme>): 
     editorFontSize: `${fontSize}px`,
     lineHeight: 1.4,
     ...overrides,
-  };
+  } as Theme;
 }
 
 /** Cell colours the Day grid hosts use for their `themeOverride`s. Kept next
@@ -91,9 +106,9 @@ export function createDayTimesTheme(fontSize: number, mode: 'light' | 'dark' = '
     accentColor: '#18181b',
     accentFg: '#ffffff',
     accentLight: '#e4e4e7',
-    textHeaderSelected: '#18181b',
+    textHeaderSelected: '#ffffff',
     bgHeader: '#fafafa',
-    bgHeaderHasFocus: '#f4f4f5',
+    bgHeaderHasFocus: '#e4e4e7',
     bgHeaderHovered: '#f4f4f5',
     bgBubbleSelected: '#e4e4e7',
     bgIconHeader: '#fafafa',

@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { GridCellKind, TextCellEntry, type Item } from '@glideapps/glide-data-grid';
 import { AutocompleteDropdown } from '../components/AutocompleteDropdown';
 import { EntityDropdown, type EntityItem } from '../components/EntityDropdown';
+import { isKitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import TimeKeypad from '../components/TimeKeypad';
 import { useCurrentDocument } from './popoutTarget';
 import { useTouchMode } from './useMarquee';
@@ -116,6 +117,10 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
      *  CUSTOM while typing — flipping Custom→Text on the first keystroke
      *  remounts the overlay and re-opens it on the next key. */
     customPicker?: boolean;
+    /** The overlay was opened on a kit action-field cell (value + info lane):
+     *  keep the temp cell CUSTOM while typing and seed its `value` — the host
+     *  extracts the edited text via `actionFieldCellText`. */
+    customField?: boolean;
   }
   const boxes = new Map<string, { current: EditorBox | null }>();
   const components = new Map<string, React.ComponentType<any>>();
@@ -131,7 +136,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     if (!Editor) {
       Editor = (p: any) => {
         const { value: cellValue, onChange, onFinishedEditing, isHighlighted, validatedSelection, initialValue } = p;
-        const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker } = box!.current as EditorBox;
+        const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField } = box!.current as EditorBox;
         const isTouch = useTouchMode();
         // Type-to-open on a painted picker: Glide leaves a CUSTOM cell's data
         // untouched (a TEXT cell's data is replaced by the typed key), so the
@@ -149,10 +154,6 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         // first typed key even when the picker rejects it. Picker editors
         // only commit through their own onChange.
         const isPicker = cfg !== null && (cfg.kind === 'entity' || cfg.kind === 'enum');
-        useLayoutEffect(() => {
-          if (isPicker) onChange(undefined as any);
-          // eslint-disable-next-line react-hooks/exhaustive-deps
-        }, [activation]);
         // Only a value the editor actually COMMITTED (onChange) may close the
         // cell edit. The editing seed is NOT a value: a strict picker
         // (`allowFreeText: false` — I/E, D/N, crew role, categories) rejects
@@ -169,15 +170,29 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
             displayData: newVal,
             allowOverlay: true,
           };
+          // The COMMITTED value is always the plain Text cell (the host grid
+          // extracts `data`); a painted custom cell only keeps the overlay's
+          // live temp value on the same kind while typing (customPicker /
+          // customField) so it never remounts mid-edit.
           latestRef.current = { activation, cell: next };
-          if (customPicker && cellValue?.kind === GridCellKind.Custom) {
+          if ((customPicker || customField) && cellValue?.kind === GridCellKind.Custom) {
             // Stay on the SAME custom cell kind while typing (see EditorBox).
             const data = (cellValue.data ?? {}) as Record<string, unknown>;
-            onChange({ ...cellValue, copyData: newVal, data: { ...data, value: newVal } });
+            onChange(customField
+              ? { ...cellValue, copyData: newVal, data: { ...data, value: newVal, displayValue: newVal } }
+              : { ...cellValue, copyData: newVal, data: { ...data, value: newVal } });
           } else {
             onChange(next);
           }
         };
+        useLayoutEffect(() => {
+          if (isPicker) onChange(undefined as any);
+          // A custom action-field cell is not rewritten by Glide on
+          // edit-on-type: commit the typed first key as the editing seed so an
+          // outside click / Enter keeps it.
+          if (customField && openedByKey) handleChange(String(initialValue));
+          // eslint-disable-next-line react-hooks/exhaustive-deps
+        }, [activation]);
         // A free-text SINGLE picker (Set, a new cast name) treats the key that
         // opened the cell as its value — typing one char and leaving keeps it.
         // Strict catalogues never do: their seed is only a search query.
@@ -323,10 +338,12 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     if (readOnlyRef.current) return undefined;
     const loc = cellData.location;
     // Text cells use the configured editor; the kit's painted picker cell is
-    // the CLOSED face of the same picker (the chevron lane opens this overlay).
+    // the CLOSED face of the same picker (the chevron lane opens this overlay),
+    // and a kit action-field cell edits its text value the same way.
     const isKitPicker = cellData.kind === GridCellKind.Custom
       && (cellData.data as { kind?: string } | undefined)?.kind === 'kit-picker';
-    if (!loc || (cellData.kind !== GridCellKind.Text && !isKitPicker)) return undefined;
+    const isActionField = isKitActionFieldCell(cellData);
+    if (!loc || (cellData.kind !== GridCellKind.Text && !isKitPicker && !isActionField)) return undefined;
     const [col, row] = loc;
     const dataCol = col - columnOffset;
     const colDef = columns[dataCol];
@@ -343,18 +360,20 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     // cell's `contentAlign`, so the overlay text would sit left while the
     // committed value renders aligned (item 223).
     const alignedStock = !editorCfg && (colDef.align === 'center' || colDef.align === 'right');
-    if (!editorCfg && !alignedStock) return undefined;
+    if (!editorCfg && !alignedStock && !isActionField) return undefined;
 
     const seed = isKitPicker
       ? String((cellData.data as { seedValue?: string; value?: string }).seedValue
         ?? (cellData.data as { value?: string }).value ?? '')
-      : undefined;
+      : isActionField
+        ? String((cellData.data as { value?: string }).value ?? '')
+        : undefined;
     const cellText = seed ?? String(cellData.data ?? '');
     const storedVal = String(getValue(row, colKey) ?? '');
     const skipComma = storedVal !== cellText;
     const selectAllOnOpen = !skipComma;
     const { Editor, box } = editorFor(colKey);
-    box.current = { cfg: editorCfg ?? null, align: colDef.align, activation: ++activationCounter, skipComma, selectAllOnOpen, portal: portalRef.current, seed, customPicker: isKitPicker };
+    box.current = { cfg: editorCfg ?? null, align: colDef.align, activation: ++activationCounter, skipComma, selectAllOnOpen, portal: portalRef.current, seed, customPicker: isKitPicker, customField: isActionField };
     // Plain text (and time, whose desktop arm IS the stock text entry) keeps
     // Glide's default overlay chrome (padding); entity/enum editors use the
     // SAME padded box (roadmap 347) so the popout text sits exactly where the

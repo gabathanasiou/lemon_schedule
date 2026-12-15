@@ -19,6 +19,16 @@ async function renderedWidths(page: Page, selector: string): Promise<number[]> {
   return raw ? JSON.parse(raw) as number[] : [];
 }
 
+/** Pixel width of a painted grid label in the kit Glide theme font (12px). */
+async function canvasTextWidth(page: Page, text: string): Promise<number> {
+  return page.evaluate((value) => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return 0;
+    ctx.font = '12px Inter, Roboto, -apple-system, BlinkMacSystemFont, avenir next, avenir, segoe ui, helvetica neue, helvetica, Ubuntu, noto, arial, sans-serif';
+    return ctx.measureText(value).width;
+  }, text);
+}
+
 test.describe('Budget', () => {
   // The fill-width sheet (item 362) grows to the page; a wide viewport keeps
   // the trailing (i)/trash lanes visible for geometry clicks.
@@ -44,9 +54,11 @@ test.describe('Budget', () => {
     // The shared library/settings surface is reachable and shows live values.
     await page.locator(librarySubTab).click();
     await expect(page.getByText('Budget settings')).toBeVisible({ timeout: 5000 });
+    await page.locator('[data-library-section="globals"]').click();
     await expect(page.getByText('SHOOT_DAYS')).toBeVisible();
 
     // Item 354/358 — the budget owns the currency default and the OT policy.
+    await page.locator('[data-library-section="overtime"]').click();
     const crewPolicy = page.locator('[data-overtime-policy="crew"]');
     await expect(crewPolicy).toBeVisible();
     await crewPolicy.click();
@@ -87,22 +99,33 @@ test.describe('Budget', () => {
       await page.locator('[data-presence-anchor="nav:subtab:budget"]').click();
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
-      // Item 362: the sheet fills the page; the info lane follows the RENDERED
-      // data columns, and the actions lane (56px) follows it (30px).
+      // Item 416: the dedicated info column is gone; the info action is the
+      // trailing lane INSIDE the Account / Description cell (col 1). The
+      // trailing actions lane (56px) is the only synthetic column.
       const widths = await renderedWidths(page, '[data-budget-grid]');
-      expect(widths.length).toBe(12);
+      expect(widths.length).toBe(11);
       // Item 362: fill — the rendered columns consume the measured width.
       expect(widths.reduce((s, w) => s + w, 0)).toBeGreaterThanOrEqual(Math.floor(box!.width) - 2);
-      const contentW = widths.slice(0, -2).reduce((s, w) => s + w, 0);
-      const infoX = box!.x + contentW + widths[widths.length - 2] / 2;
+      // Band headings (category/account) span cols 1..6 and anchor their info
+      // lane just after the label (padding 8 + measured label + gap 4 + lane
+      // center 12); a line's Description cell keeps the trailing lane.
+      const bandInfoX = async (rowIndex: number): Promise<number> => {
+        await expect(page.locator(`#${glideCellId(1, rowIndex)}`)).toBeAttached({ timeout: 5000 });
+        const label = (await page.locator(`#${glideCellId(1, rowIndex)}`).textContent()) ?? '';
+        const textW = await canvasTextWidth(page, label);
+        return box!.x + widths[0] + 8 + textW + 4 + 12;
+      };
+      const lineInfoX = box!.x + widths[0] + widths[1] - 12;
       const rowY = (row: number) => box!.y + 30 + row * 26 + 13;
       const linesBefore = (await page.evaluate(() => (window as any).__lemonSchedule.budgetSummary())).lines;
 
-      await page.mouse.click(infoX, rowY(0));
+      await page.mouse.click(await bandInfoX(0), rowY(0));
+      await waitForGlideCellSelected(page, glideCellId(1, 0));
       await expect(page.getByRole('heading', { name: /^Category —/ })).toBeVisible({ timeout: 5000 });
       await page.getByRole('button', { name: 'Done', exact: true }).click();
 
-      await page.mouse.click(infoX, rowY(1));
+      await page.mouse.click(await bandInfoX(1), rowY(1));
+      await waitForGlideCellSelected(page, glideCellId(1, 1));
       await expect(page.getByRole('heading', { name: /^Account —/ })).toBeVisible({ timeout: 5000 });
       await page.getByRole('button', { name: 'Done', exact: true }).click();
 
@@ -114,7 +137,8 @@ test.describe('Budget', () => {
         b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
         return line.id;
       });
-      await page.mouse.click(infoX, rowY(2));
+      await page.mouse.click(lineInfoX, rowY(2));
+      await waitForGlideCellSelected(page, glideCellId(1, 2));
       await expect(page.getByRole('heading', { name: 'Line — Info row proof' })).toBeVisible({ timeout: 5000 });
       await page.getByRole('button', { name: 'Done', exact: true }).click();
 
@@ -348,7 +372,7 @@ test.describe('Budget', () => {
       expect(await storedQty()).toBe(0);
 
       // The toolbar advertises the drift; the modal reviews it before writing.
-      await page.getByRole('button', { name: /1 update from the schedule/ }).click();
+      await page.getByRole('button', { name: /1 schedule change/ }).click();
       await expect(page.getByRole('heading', { name: 'Updates from the schedule' })).toBeVisible();
       await expect(page.getByText('No cost change')).toBeVisible();
       await page.getByRole('button', { name: 'Apply 1 change' }).click();
@@ -356,7 +380,7 @@ test.describe('Budget', () => {
       await expect.poll(storedQty).toBe(2);
       expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBefore + 1);
       // The review cleared; the live quantity is unchanged.
-      await expect(page.getByRole('button', { name: 'Up to date' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Quantities up to date' })).toBeVisible();
       expect((await page.evaluate(() => (window as any).__lemonSchedule.budgetSummary())).totals.baseCents).toBe(q1 + 50000);
 
       // One batch = one undo entry; the stored snapshot returns to 0.
@@ -419,8 +443,11 @@ test.describe('Budget', () => {
       await section.locator('[data-expenses-grid] .dvn-scroller').first().scrollIntoViewIfNeeded();
       const box = await section.locator('[data-expenses-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
-      // Trailing lanes: info 30px, then actions 56px; 30px header, 26px rows.
-      await page.mouse.click(box!.x + box!.width - 56 - 15, box!.y + 30 + 13);
+      // Item 416: the info action is the trailing lane inside the Description
+      // cell (first column); the trailing actions lane (56px) is the trash.
+      const expenseWidths = await renderedWidths(page, '[data-expenses-section]');
+      const descInfoX = box!.x + expenseWidths[0] - 12;
+      await page.mouse.click(descInfoX, box!.y + 30 + 13);
       await expect(page.getByRole('heading', { name: /^Expense —/ })).toBeVisible({ timeout: 5000 });
 
       await page.getByRole('textbox', { name: 'What was bought' }).fill('Craft service');
@@ -433,8 +460,8 @@ test.describe('Budget', () => {
       await expect(section).toContainText(`${symbol}750`);
       expect((await page.evaluate(() => (window as any).__lemonSchedule.getProject().expenses)).find((e: any) => e.id === attributed.id).description).toBe('Craft service');
 
-      // Re-open the same row through (i) and edit it.
-      await page.mouse.click(box!.x + box!.width - 56 - 15, box!.y + 30 + 13);
+      // Re-open the same row through its info lane and edit it.
+      await page.mouse.click(descInfoX, box!.y + 30 + 13);
       const editAmount = page.getByRole('spinbutton', { name: 'Expense amount' });
       await editAmount.fill('800');
       await editAmount.blur();
@@ -498,6 +525,114 @@ test.describe('Budget', () => {
       const afterReload = await page.evaluate(() => (window as any).__lemonSchedule.overtimeSummary());
       expect(afterReload[0].costCents).toBe(5000);
     });
+  });
+
+  test('toolbar separates quantity freshness from zero-rate review and filters the sheet without writing', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+
+    const setup = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      b.dispatch({
+        type: 'UPDATE_VERSION',
+        payload: {
+          id: v.id,
+          rows: [...v.rows, { id: b.newId(), type: 'DAYBREAK', containerId: 1, order: 99999, daybreakCallTime: '08:00' }],
+        },
+      });
+      const budget = b.getProject().budget;
+      const account = budget.accounts[0];
+      const linkedZero = b.makeBudgetLine({
+        accountId: account.id, description: 'Linked zero day', qty: 1, rateCents: 0,
+        unit: 'unit-day', source: { kind: 'shootDays' },
+      });
+      const manualZero = b.makeBudgetLine({
+        accountId: account.id, description: 'Manual unpriced', qty: 1, rateCents: 0, unit: 'unit-flat',
+      });
+      const priced = b.makeBudgetLine({
+        accountId: account.id, description: 'Priced line', qty: 1, rateCents: 5000, unit: 'unit-flat',
+      });
+      for (const line of [linkedZero, manualZero, priced]) {
+        b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      }
+      return {
+        linkedId: linkedZero.id,
+        summary: b.budgetSummary(),
+        past: b.pastCount(),
+      };
+    });
+    expect(setup.summary.lines).toBe(3);
+    expect(setup.summary.totals.grandTotalCents).toBeGreaterThan(0);
+
+    // Freshness is explicit; pricing is a separate count.
+    await expect(page.locator('[data-budget-schedule-status]')).toHaveText(/Quantities up to date/);
+    const toggle = page.locator('[data-budget-rate-review-toggle]');
+    await expect(toggle).toHaveText(/2 zero rates to review/);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    // Toggling filters the sheet to review lines only, then resets cleanly.
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    const filterShowsTag = await page.locator('[data-glide-filter-root]').evaluate((root) => (
+      `${root.textContent || ''} ${Array.from(root.querySelectorAll('input')).map(input => input.value).join(' ')}`
+    ).includes('#rate-review'));
+    expect(filterShowsTag).toBe(true);
+    await expect(page.locator('[data-budget-filtered]')).toBeVisible();
+    const countText = await page.locator('[data-glide-filter-count]').textContent();
+    const countMatch = /(\d+)\s*\/\s*(\d+)/.exec(countText || '');
+    expect(countMatch).toBeTruthy();
+    expect(Number(countMatch![1])).toBeGreaterThan(0);
+    expect(Number(countMatch![1])).toBeLessThan(Number(countMatch![2]));
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('[data-budget-filtered]')).toHaveCount(0);
+    expect(await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      return { past: b.pastCount(), totals: b.budgetSummary().totals, storedQty: b.getProject().budget.versions[0].lines[0].qty };
+    })).toEqual({ past: setup.past, totals: setup.summary.totals, storedQty: 1 });
+
+    // A schedule change flips only freshness; pricing stays separate and viewing
+    // the modal or applying its "Show these lines" filter never writes.
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      b.dispatch({
+        type: 'UPDATE_VERSION',
+        payload: {
+          id: v.id,
+          rows: [...v.rows, { id: b.newId(), type: 'DAYBREAK', containerId: 1, order: 99999, daybreakCallTime: '08:00' }],
+        },
+      });
+    });
+    await expect(page.getByRole('button', { name: /1 schedule change/ })).toBeVisible();
+    await expect(toggle).toHaveText(/2 zero rates to review/);
+    // Capture the state AFTER the schedule change above (that dispatch is one
+    // real undo entry) so the assertion below proves only viewing writes nothing.
+    const beforeViewing = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      return { past: b.pastCount(), totals: b.budgetSummary().totals };
+    });
+    await page.getByRole('button', { name: /1 schedule change/ }).click();
+    await expect(page.getByRole('heading', { name: 'Updates from the schedule' })).toBeVisible();
+    await expect(page.locator('[data-budget-review-pricing-label]')).toHaveText('2 zero rates to review');
+    await page.getByRole('button', { name: 'Show these lines' }).click();
+    await expect(page.getByRole('heading', { name: 'Updates from the schedule' })).toHaveCount(0);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-budget-filtered]')).toBeVisible();
+    const afterViewing = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const stored = b.getProject().budget.versions[0].lines.find((l: any) => l.source);
+      return { past: b.pastCount(), totals: b.budgetSummary().totals, storedQty: stored?.qty };
+    });
+    expect(afterViewing.past).toBe(beforeViewing.past);
+    expect(afterViewing.totals).toEqual(beforeViewing.totals);
+    expect(afterViewing.storedQty).toBe(1);
   });
 
   test('linked quantity shows the effective count, pins at 12 then 14, follows again and respects reload/undo/lock', async ({ page }) => {
@@ -570,9 +705,8 @@ test.describe('Budget', () => {
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
-      const contentW = widths.slice(0, -2).reduce((s, w) => s + w, 0);
-      const infoX = box!.x + contentW + widths[widths.length - 2] / 2;
-      await page.mouse.click(infoX, box!.y + 30 + 2 * 26 + 13);
+      const lineInfoX = box!.x + widths[0] + widths[1] - 12;
+      await page.mouse.click(lineInfoX, box!.y + 30 + 2 * 26 + 13);
       await expect(page.getByRole('heading', { name: 'Line — Set operations day rate' })).toBeVisible({ timeout: 5000 });
       return page.getByRole('dialog').last();
     };

@@ -1,12 +1,6 @@
 # Budgeting & cost tracking — master manual
 
-Status: **phases 1-3 LANDED (2026-10-30, roadmap 334)** — budget authoring,
-versions, budget reports, expenses/POs, the live cost report and crew/cast
-overtime are built. Phase 4 below is forward-looking. Market/report evidence:
-`docs/BUDGETING-RESEARCH.md`. Screens and the report block:
-`docs/BUDGETING-SURFACES.md`. Execution packages:
-`docs/BUDGETING-PHASES.md`. Read this file before adding budget, expense,
-overtime or budget-report code.
+Status: **phases 1-3 LANDED (2026-10-30, roadmap 334)** — budget authoring, versions, budget reports, expenses/POs, live cost report and crew/cast overtime are built. **Safety/UX batch 396–398 + 406–411 landed (2026-12-14)** — strict money input, linked effective quantity, expense allocation, four peer tabs, tabbed dialogs, focused ledger, Library sections, split freshness/pricing review. Phase 4 is forward-looking. Market evidence: `docs/BUDGETING-RESEARCH.md`; screens/report block: `docs/BUDGETING-SURFACES.md`; packages: `docs/BUDGETING-PHASES.md`. Read this before adding budget, expense, overtime or budget-report code.
 
 ## 1. Decisions (standing)
 
@@ -15,8 +9,7 @@ overtime or budget-report code.
   `Library` — all live. Viewers see the project budget (share copy remains).
 - **Fixed three levels** — Category (top sheet) → Account (cost report) → Line
   (detail). No arbitrary nesting.
-- **Money is integer minor units (cents).** Percentages/quantities are plain
-  numbers; money rounds half-up once at the line boundary. No float dollars.
+- **Money is integer minor units (cents)**; percentages/quantities are plain numbers; money rounds half-up once at the line boundary; no float dollars. **Typed/pasted/imported money goes through `parseMoneyInput`/`parseMoneyInputs`** (396): `12,50` → 1250 cents, `1.234,56`/`1,234.56` → 123456; malformed (`12O.00`) and single-separator 3-digit ambiguity (`1,250`, `1.234`) are rejected; blank vs explicit zero vs optional clear are distinct; cents round half-up; overflow past `Number.MAX_SAFE_INTEGER` is rejected. Grids/modals validate the whole operation before dispatch — one bad cell rejects it and `BudgetErrorBanner` names the cell(s); CSV `errors` reject the whole import. `parseMoney` is the strict throwing wrapper (blank = 0); new code uses the result APIs.
 - **Per-line currency from day one.** Base currency + symbol in settings, a
   currency table, a per-line currency and optional `fxRate`; line amounts
   display in their currency, account/category/grand totals convert to base.
@@ -28,11 +21,7 @@ overtime or budget-report code.
 - **Budget versions are a third independent axis** (schedule / calendar /
   budget): chart/library shared, only lines per version; Create/Duplicate clone
   copy-on-write.
-- **Schedule links are live, with no automatic sync.** `source` lines derive
-  quantity at read time; `qtyOverride` pins it (`rateOverride` is an
-  agent/data seam); a locked version pins linked quantities. The manual
-  **review sync** (roadmap 348, §4) only refreshes stored snapshots, adds
-  missing sources and resolves dead links — it never changes a rate.
+- **Schedule links are live, with no automatic sync.** `source` lines derive quantity at read time; `qtyOverride` pins it (`rateOverride` is an agent/data seam); a locked version pins linked quantities. **Display and charge the effective qty** (`lib/budget/lineQty.ts`, 397): `budgetQtyState` reads effective qty/mode (formula | linked | pinned | manual) + schedule qty from `computeBudget`; `commitBudgetLineQty` is the ONE write seam — linked lines (following OR pinned) always write `qtyOverride` on every edit, formula lines refuse inert edits (read-only), unpin follows the schedule, zero is a real value, locked/no-op/invalid return null. Manual **review sync** (348, §4) only refreshes stored snapshots, adds missing sources and resolves dead links — never changes a rate; **schedule freshness and rate review are separate read models** (`priceReview.ts`, 411, §4).
 - **Reports use the Reports Designer engine**: one `budgetTable` leaf + budget
   collections/fields; no second report engine. Modes are `topsheet` /
   `accounts` / `lines` / `costReport` / `comparison`; `hotCost` / `cashflow`
@@ -40,8 +29,7 @@ overtime or budget-report code.
 - **Formula input is a small arithmetic evaluator** with safe functions, not
   the rich-text token editor (no `eval`, no cross-line refs). **The editable
   grid is the shared `InlineGlideTable`**; report/print tables are DOM.
-- **`NumberInput` is the one numeric primitive**; `MoneyField`/`PercentField`
-  are thin app-level adapters over it (`components/budget/fields.tsx`).
+- **`NumberInput` is the one numeric primitive**; `MoneyField`/`PercentField` are thin app-level adapters (`components/budget/fields.tsx`) — `MoneyField` is the validated text input over `parseMoneyInput` (inline error, prior amount kept); `parseBudgetQtyInputResult` is the strict qty parser (plain non-negative numbers; negative clamps 0; malformed/blank errors).
 - **Budget is project state** — undoable, synced, shared, in `.lemon`. A
   viewer or shared file sees it; do not claim secrecy (§6).
 
@@ -125,6 +113,8 @@ settings USD / symbol `$` / whole units / minus negatives / topsheet posting.
   the only per-version data; never clone the chart per version.
 - `makeBlankProject` never creates a budget; `migrateBudget` normalizes arrays
   and defaults on every LOAD but never auto-creates one.
+- **A locked active version is frozen at the reducer too** (`isActiveBudgetVersionLocked`, `store/actions/budget.ts`): budget content mutations (chart, lines/links/pin, library, settings, template/import) are refused as defense-in-depth; version management (lock/unlock, select, create/rename/duplicate/delete/restore) stays allowed.
+- **Expense allocation is line-first** (`lib/budget/expenseAllocation.ts`, 398): valid active-version line under an existing account wins, else valid `expense.accountId`, else project Unallocated. Same-account recommit keeps the line (no `lineId` key sent); a different account or explicit Unallocated clears an incompatible line only after confirmation (account-level allocation); unknown pasted/typed account text rejects the whole batch. `resolveExpenseAccount` is shared with the Cost Report and ledger filters (`expenseLedger.ts`).
 
 ### Overtime (phase 3, split in item 358)
 Project policy (`ProductionInfo.overtime`/`castOvertime`) is edited in Budget →
@@ -145,15 +135,21 @@ each other directly.
 | `calc.ts` | **`computeBudget(project)`** — the ONE read model: line maths, fringe/markup application, category/account/grand totals, errors, link counts |
 | `fringes.ts` | `roundHalfUp`, fringe applicability/amounts, range bases |
 | `scheduleSync.ts` | `computeScheduleQuantities`, `scheduleQtyFor`, `computeSystemGlobals`, `lockBudgetVersion`, the canonical source key/description/account map |
-| `diff.ts` | **`computeScheduleBudgetDiff(project, versionId)`** — the ONE review-sync read model: add/update/remove/keep/check rows grouped category → account → department → line, before/after totals, the apply payload |
-| `format.ts` | `formatMoney`, `parseMoney`, `formatPercent`, `currencySymbolOf` |
+| `diff.ts` | **`computeScheduleBudgetDiff(project, versionId)`** — the ONE review-sync read model: add/update/remove/keep/check rows grouped category → account → department → line, before/after totals, the apply payload; `prioritizeScheduleDiffForReview` puts actionable categories/accounts/departments first |
+| `format.ts` | `formatMoney`, strict money input `parseMoneyInput`/`parseMoneyInputs` (+ throwing `parseMoney` wrapper): exact integer cents, no float, blank/zero/clear policies, half-up rounding, overflow rejected, whole-batch failures indexed for cell naming; `formatPercent`, `currencySymbolOf` |
+| `lineQty.ts` | **ONE qty seam (397)**: `budgetQtyState` (effective qty/mode/scheduleQty), `commitBudgetLineQty` (linked always writes `qtyOverride`; formula refuses; unpin follows schedule), `parseBudgetQtyInputResult`/`parseBudgetQtyInput` strict plain-number parse (negative clamps 0) |
+| `expenseAllocation.ts` | **ONE allocation module (398)**: `resolveExpenseAccount` line-first (shared by costReport + ledger filters), `resolveExpenseAccountInput`, `planExpenseAccountChange`/`planExpenseLineChange`/`planExpenseAccountBatch` (same account keeps line; different/Unallocated clears after confirm; unknown account rejects whole batch; patches only `accountId`/`lineId`) |
+| `priceReview.ts` | **ONE review-status read model (411)**: `computeBudgetReviewStatus`, `classifyLinePrice`, `pricingReviewLabel`/`Breakdown`, `RATE_REVIEW_FILTER_TAG` (`#rate-review`), `add/remove/toggleFilterTag`; pure, never writes |
+| `lineDialog.ts` / `nodeDialog.ts` | Line dialog tab badges/summary chips + error-to-tab routing; node rollup metric filtering (real zeros stay, unavailable metrics omitted) |
+| `reportDesignNames.ts` | Deterministic unique save-design names (`base`, `base (2)`…), menu label shortening, explicit replace-target lookup |
+| `expenseLedger.ts` | Pure ledger filters (`filterExpenseLedger`/`matchesExpenseFilters` — account filter uses `resolveExpenseAccount`), filter chips/clear helpers, `expenseAllocationSummary` (Unallocated/account-only/line + stale-ref warnings + `No PO`) |
 | `templates/index.ts` | `templateBudget('blank'|'feature')`, feature chart, 10% contingency markup |
 | `templates/fromSchedule.ts` | Preview counts + `buildBudgetFromSchedule` |
 | `reportTemplates.ts` | Five transient `ReportDesign`s (Top Sheet, Account Detail, Budget Health, Cost Report, Version Comparison when two versions exist) |
 | `export.ts` | CSV + lossless JSON export, JSON import/parse, filename, cost-report CSV |
 | `expenseCsv.ts` | Expense CSV export + tolerant import (aliases, unmatched → Unallocated) |
-| `costReport.ts` | **`computeCostReport(project, {asOf, from, to})`** — the ONE cost read model: Actual/Committed/ETC/EFC/Variance/% used rows + expense/day rollups |
-| `gridRows.ts` | Budget sheet rows (`buildBudgetRows`) + the display-only filter (`filterBudgetRows`) + collapse (`collapseBudgetRows`) — never a component-side matcher |
+| `costReport.ts` | **`computeCostReport(project, {asOf, from, to})`** — the ONE cost read model: Actual/Committed/ETC/EFC/Variance/% used rows + expense/day rollups; posts expenses through `resolveExpenseAccount` |
+| `gridRows.ts` | Budget sheet rows (`buildBudgetRows`, accepts the shared `reviewStatus` for the `#rate-review` tag) + display-only filter (`filterBudgetRows`) + collapse (`collapseBudgetRows`) + `collapsedRowAnchorLookup`/`budgetGridPresenceScope` (version-scoped presence) — never a component-side matcher |
 | `rates.ts` | Manual FX sync: Frankfurter (keyless ECB) fetch, reciprocal `rateToBase`, `applyRatesToCurrencies`, stamp formatting |
 | `formulaBook.ts` | ONE registry for formula autocomplete + the book (system/project globals + safe functions, fragment/insert helpers) |
 | `statusTones.ts` | ONE status→tone map for Glide status cells (expense + PO lifecycles) |
@@ -195,6 +191,8 @@ totalCents = baseCents + fringeCents
   strip, but their computed rows stay visible.
 - Every computed line carries `fringes` (id/name/cents/percent), `errors`,
   `linked`, `pinned` and `scheduleQty` so the UI/report can explain a number.
+- The sheet and line dialog render `computed.qty` (effective) — never the
+  stored `qty` snapshot; an edited linked qty is always `qtyOverride`.
 
 ### Fringes (exact)
 
@@ -237,6 +235,9 @@ totalCents = baseCents + fringeCents
   map; the reducer applies `LOCK_BUDGET_VERSION` and never derives schedule
   data. `UNLOCK_BUDGET_VERSION` does not unpin.
 
+### Freshness vs pricing (`priceReview.ts`, roadmap 411)
+`computeBudgetReviewStatus(project, versionId?, { model?, diff?, quantities? })` returns `{ schedule, pricing, reviews }` (pure, read-only — viewing/counting never dispatches). **Schedule freshness** (`schedule`): linked snapshots vs the schedule; hidden when irrelevant (manual/blank budget with no links and nothing to add); label `Quantities up to date` or `N schedule changes` (plus `· N to check`; check-only label otherwise). **Pricing review** (`pricing`): stored zero rates count as `N zero rates to review` (ambiguous — may be intentional free, never "missing"); `explicit-zero` (`rateOverride: 0`) is exempt; `formula-zero` and `invalid` (formula error or missing FX) count as needs-review with their own labels/breakdown. `needsReviewLineIds` drives the `#rate-review` row-filter tag; sheet/toolbar/modal all read this one model. No new persisted flags.
+
 ### Review sync (`diff.ts`, roadmap 348)
 
 A reviewed diff, not a live-link replacement. `computeScheduleBudgetDiff`
@@ -253,12 +254,7 @@ classifies every linked line and every working source:
 - `check` — a missing account mapping or a stale target; informational, fix the
   line/chart first.
 
-Grouped category → account → department (crew) → line. `totalRows` is
-add+update+remove+check (the toolbar's "N updates"); keep rows are deliberate.
-Apply is ONE `BATCH_START`/`BATCH_COMMIT` (`BULK_UPDATE_BUDGET_LINES` + adds +
-explicit deletes) and `buildScheduleDiffApply` refuses a locked version or a
-non-active version. Read-only shows the review with Apply disabled. The money
-summary is cost-neutral by construction (links are live; adds are rate 0).
+Grouped category → account → department (crew) → line; the modal presents `prioritizeScheduleDiffForReview` (actionable categories/accounts/departments first; keep/check rows after) and a separate **Rates** section fed by `priceReview.ts` (breakdown, "Show these lines" applies `#rate-review` and closes; viewing writes nothing). `totalRows` is add+update+remove+check; keep rows are deliberate. Apply is ONE `BATCH_START`/`BATCH_COMMIT` (`BULK_UPDATE_BUDGET_LINES` + adds + explicit deletes); `buildScheduleDiffApply` refuses a locked or non-active version; read-only disables Apply — locked/non-active/read-only can inspect but never write. Money summary is cost-neutral by construction (links live; adds rate 0).
 
 ### Cost report maths (`costReport.ts`)
 
@@ -274,9 +270,7 @@ variance  = budget + approvedOverage − efc
 
 - Expense `amountCents` is base-currency cents; `currency` is a payment label
   and is never FX-converted in phase 2.
-- A `lineId` rolls into that line; account-level expenses roll into the
-  account's **Unallocated** child; no valid account = one project-level
-  Unallocated row. Stale ids degrade there.
+- Allocation is **line-first** via `resolveExpenseAccount` (shared with ledger filters/summaries): a valid active-version `lineId` under an existing account rolls into that line; else valid `accountId` rolls into the account's **Unallocated** child; else one project-level Unallocated row. Stale ids degrade exactly like that and surface a warning; an unknown allocation is never silently re-pointed by a paste (`expenseAllocation.ts`).
 - A `from`/`to` period narrows only the DISPLAYED Actual; EFC, variance and
   % used stay as-of. Void expenses never count; totals exclude out-of-budget
   categories while their rows remain visible.
@@ -319,9 +313,7 @@ ADD/UPDATE/DELETE_PURCHASE_ORDER    // UPDATE { id, updates }
 - `migrateBudget` + `migrateCostTracking` run in `LOAD` (local/Drive/online/
   room): fill arrays/defaults, repair activeVersion, prune `versionTrash`
   (30-day TTL + newest 10). Never auto-creates a budget or expense.
-- Expenses/POs are project arrays; the Day Manager filters by `dayDate`/
-  `dayNumber` and never stores a ledger in `daybreakMeta`. `ADD_PURCHASE_ORDER`
-  allocates `PO-####` when no number is supplied.
+- Expenses/POs are project arrays; Day Manager filters by `dayDate`/`dayNumber` and never stores a ledger in `daybreakMeta`. `ADD_PURCHASE_ORDER` allocates `PO-####` when no number is supplied. Allocation writes send only `accountId`/`lineId` patches from `expenseAllocation.ts` plans (one `UPDATE_EXPENSE` per row, batches wrapped by the view).
 - Persistence is plain JSON — no `projectCodec` change. Undo is the normal
   reducer history (50 states); room cases are pure/DOM-free. PO editing is
   action/bridge-only in phase 2; the expense modal links an existing PO.
@@ -341,23 +333,14 @@ ADD/UPDATE/DELETE_PURCHASE_ORDER    // UPDATE { id, updates }
 
 ## 7. Surfaces (summary — manual: `docs/BUDGETING-SURFACES.md`)
 
-- Budget tab (⌘8) between Production and Reports; sub-tabs Budget / Cost Report / Expenses / Library — all live. Phone unsupported.
-- Budget view: KPI strip, category rail, one sheet, toolbar (Category, Markup,
-  **GlideFilter**, linked summary, **schedule review**, Print/Export/Import),
-  footer totals. **+** quick-add, Shift+Enter in context, count-batched Add
-  line…, view-only band collapse, painted bands, pinned header.
-- Cost Report: as-of/period, Budget/Actual/Committed/EFC/Variance/%Used KPI,
-  expandable category → account → line, inline ETC + reason, Print/CSV.
-- Expenses: date/status/account/day/method filters, Add expense, Import CSV,
-  Glide ledger with the shared tone map, footer totals, shared `ExpenseModal`;
-  the Day Manager card is the same `ExpensesGrid` filtered by day.
-- Overtime: Crew card button + `OvertimeModal` (Day/Departments/Crew/Cast,
-  overrides, no-rate warning, **Post to expenses** in one batch).
-- Grid/library/versions: shared `InlineGlideTable` (painted pickers, (i) opens
-  the editor, trash deletes, display-only filter); ~30 currencies, derived
-  symbol, **Sync rates**, `ItemManagerDropdown` + trash; `FormulaField` book.
-- Reports: `budgetTable` leaf (five modes incl. Cost Report + Comparison),
-  budget/cost collections/fields, transient prints + Save as design.
+- Budget tab (⌘8) between Production and Reports; **four peer tabs** Budget / Cost Report / Expenses / Library via one PageToolbar pill strip; hash places (`#/budget`, `#/budget/cost`, `#/budget/expenses`, `#/budget/library`) via `go()`, including pop-out switches. Phone unsupported.
+- Budget view: KPI strip, category rail, one sheet; toolbar = primary **Add line**, contextual **Add** menu (category/account/multiple lines/markup), **GlideFilter**, schedule-freshness status (`Quantities up to date` / `N schedule changes`, hidden for manual/blank budgets), pricing-review chip (toggles `#rate-review`) or `Prices complete`, template-first **Reports** menu (Print / Save as design…) and **More** (Import JSON, Export CSV/JSON); footer totals; shared Budget↔Cost view state (filter, cost as-of/period, sheet scroll/selection) survives the tab switch. **+** quick-add, Shift+Enter in context, count-batched Add line…, view-only band collapse, painted bands, pinned header. Both sheets are `InlineGlideTable` with semantic roles (editable / calculated `ƒ` / read-only / structural / action), cell-hover default and version-scoped presence (`budget:detail:<versionId>` / `budget:cost:<versionId>`). The Budget sheet's info action lives in the item/description cell's in-cell action lane (`kitActionFieldCell`; structural headings place it beside the label) — no dedicated info column; Expenses' Description cell carries the same lane; the Library tables keep their dedicated `rowInfo` (i) column.
+- Cost Report: peer tab with as-of/period, Budget/Actual/Committed/EFC/Variance/%Used KPI, expandable category → account → line, inline ETC + reason; Reports template-first Print/Save as design, More → Export CSV.
+- Expenses: focused ledger (§4b of surfaces) — primary Add expense, collapsed Filters with active chips/reset, CSV menu (import, export all, export filtered), single totals strip + footer row count, actionable empty/filtered states, shared `ExpenseModal` (Spend / Allocation / Receipt & Notes tabs with persistent amount/allocation/PO summary); Day Manager card is the same `ExpensesGrid` filtered by day (no Date column).
+- Overtime: Crew card button + `OvertimeModal` (Day/Departments/Crew/Cast, overrides, no-rate warning, **Post to expenses** in one batch); Library → Overtime holds policy cards (read-only still inspects).
+- Library: section nav (General, Overtime, Fringes, Groups, Globals, Units, Currencies, Markups), one section at a time + remembered pref (`lemon_schedule_budget_library_section`); shared `InlineGlideTable` with painted pickers; ~30 currencies, derived symbol, **Sync rates**; shared `BudgetMarkupModal` from sheet and Library; `FormulaField` + formula book.
+- Dialogs: `ModalTabs` line dialog (General / Schedule / Adjustments / Formulas with persistent context header, badges, footer More/Total/Done); single-page node modal (available rollups, real zeros); `BudgetMarkupModal`.
+- Reports: `budgetTable` leaf (five modes incl. Cost Report + Comparison), budget/cost collections/fields, transient prints + Save as design with deterministic unique names/explicit replace.
 
 ## 8. Phases
 
@@ -386,10 +369,7 @@ text rate); no extra version-lock coupling.
 **4 — Advanced (each own branch).** Version compare LANDED (`budgetTable` `comparison`, `budgetForVersion`); remaining: cashflow, incentives/credits, currency report, AICP/episodic, approvals/petty cash, MMB import/export.
 
 ## 9. Verification & docs
-- `npm run lint` + `npm run test:unit` (budget/reportBudget/costReport/
-  budgetSurfaces/diff suites); full E2E for logic/data/store changes (rule 7) —
-  `e2e/budget.spec.ts` covers template/persistence, links/lock, the review
-  sync, expense → cost report, the Day Manager card and the grid invariants.
+- `npm run lint` + `npm run test:unit` (budget/reportBudget/costReport/budgetSurfaces/diff plus `budgetMoney`, `budgetQty`, `expenseAllocation`, `expenseLedger`, `budgetPriceReview`, `budgetLibrary`, `budgetDialogs`, `budgetReportDesignNames`, `modalTabs`); full E2E for logic/data/store changes (rule 7) — `e2e/budget.spec.ts` covers template/persistence, links/lock, review sync, expense → cost report, Day Manager card and grid invariants.
 - Perf: 1,000 lines / 500 expenses; no per-row `useProject()`; read models
   memoized once per surface. Security: viewer read-only, MCP refusal, no
   secrets/receipt blobs. Docs: this file, `BUDGETING-SURFACES.md`,

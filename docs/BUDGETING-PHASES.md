@@ -158,9 +158,9 @@ modals), `BudgetGrid`, `BudgetVersionMenu`, `BudgetEmptyState`,
   Wallet icon, App.tsx render/popout. Route through `go()`.
 - Grid: the shared `InlineGlideTable` recipe (NOT a bespoke Glide fork):
   auto-fit columns, content height, category/account inline bands, static
-  totals, painted `kitPickerCell` pickers (unit/currency/fringe/group), a
-  trailing (i) glyph + persistent trash column, right-click row menu,
-  presence scope `budget:detail`.
+  totals, painted `kitPickerCell` pickers (unit/currency/fringe/group), an
+  in-cell info lane on the item cell (416) + persistent trash column,
+  right-click row menu, presence scope `budget:detail`.
 - Shared grid colour rule: editable = white input surface at rest; read-only =
   neutral grey disabled; caller band colours win. `MoneyField`/`PercentField`
   wrap the kit `NumberInput`; no second numeric primitive.
@@ -298,8 +298,8 @@ expense/day/print. Docs: `BUDGETING*.md`, `REPORTS-DESIGNER.md` (collections/
 fields), `API.md`, roadmap.
 
 ### Phase-2 follow-ups (roadmap 335-348 SHIPPED)
-- **335** Budget sheet `(i)` = inspect/edit only: explicit per-row target (category/account → node modal, line → line modal), never context-menu-first.
-- **336** Day Manager Expenses onto the shared `InlineGlideTable`: inline commit-on-blur edits, (i) → `ExpenseModal`, modal-less quick-add row; keep the day filter, summary, CTA and read-only rules.
+- **335** Budget sheet info action = inspect/edit only: explicit per-row target (category/account → node modal, line → line modal), never context-menu-first. (In-cell since 416.)
+- **336** Day Manager Expenses onto the shared `InlineGlideTable`: inline commit-on-blur edits, info lane → `ExpenseModal`, modal-less quick-add row; keep the day filter, summary, CTA and read-only rules.
 - **337** Budget Glide bulk entry: context-menu "Add line…" count → N lines in one batch; Shift+Enter adds/focuses a row via the shared keyboard hook.
 - **338** Fringe pickers show each fringe's computed line contribution (`computeBudget` → `computedLine.fringes[].cents`), never re-derived.
 - **339/340** Category navigation: rail context menu + trailing "+ New category" (kit `ContextMenu`, no second editor); Glide category bands get a disclosure chevron that collapses children as view-only state.

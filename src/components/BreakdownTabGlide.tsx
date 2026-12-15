@@ -1,4 +1,4 @@
-import React, { useRef, useMemo, useCallback, useState, useEffect } from 'react';
+import React, { useRef, useMemo, useCallback, useState, useEffect, useLayoutEffect } from 'react';
 import ToolbarDivider from './ToolbarDivider';
 import { createPortal } from 'react-dom';
 import { isImeConfirm } from '../lib/keys';
@@ -45,7 +45,8 @@ import type { ImportResult } from '../lib/import';
 import { useDialog } from './Dialog';
 import { useSpreadsheetFontSize, SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll, useKeyboardMode } from '../lib/persist';
 import { IS_COARSE, useHardwareKeyboard, isTouchLike } from '../lib/device';
-import { createGlideTheme } from '../lib/glideTheme';
+import { applyGlideHoverMode, createGlideTheme, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from '../lib/glideTheme';
+import { normalizeGlideHoverMode, stampGlideCellRole } from '../lib/glideRoles';
 import { EntityDropdown } from './EntityDropdown';
 import { usePortalTarget, useCurrentDocument } from '../lib/popoutTarget';
 
@@ -73,7 +74,7 @@ import { registerPresenceGridScope, type PresenceGridScope } from '../lib/presen
 import { usePresenceScrollSurface } from '../lib/supabase/usePresenceScrollSurface';
 import { useGlidePeerSelection } from '../lib/useGlidePeerSelection';
 import { GlidePeerSelectionTags } from './GlidePeerSelectionTags';
-import { effectiveGridRange } from '../lib/glideSelection';
+import { effectiveGridRange, reconcileGlideSelection, resolveKeyIndex } from '../lib/glideSelection';
 import { useSceneNumberCollisionGuard } from './SceneNumberCollisionGuard';
 import { useQueueCastNaming, addNewElements } from '../lib/newCastNaming';
 import { useGlideFill } from '../lib/glideFill';
@@ -126,12 +127,16 @@ export function GlideBreakdownTab({
   onOpenSheet,
   onOpenSheetInPopout,
   headerTarget,
+  hoverMode = DEFAULT_GLIDE_HOVER_MODE,
 }: {
   onOpenSheet?: (rowIndex: number) => void;
   onOpenSheetInPopout?: (rowIndex: number) => void;
   headerTarget?: HTMLElement | null;
+  /** Decorative hover policy (`none` | `cell` | `row`). */
+  hoverMode?: GlideHoverMode;
 }) {
   const { state, dispatch, locked } = useProject();
+  const effectiveHoverMode = normalizeGlideHoverMode(hoverMode);
   const { request: requestSceneDuplicate } = useSceneDuplicate();
   const accent = projectAccentOf(useProjectTheme());
   const project = state.present;
@@ -358,11 +363,6 @@ export function GlideBreakdownTab({
   const [cellEditing, setCellEditing] = useState(false);
   const headerH = Math.round(36 * fontSize / SS_FONT_SIZE_DEFAULT);
   const scriptPane = useScriptPanePref('glide');
-  // Row indices change with the filter — drop the selection rather than leave
-  // it pointing at different scenes.
-  useEffect(() => {
-    setGridSelection({ columns: CompactSelection.empty(), rows: CompactSelection.empty() });
-  }, [filterQuery]);
   // The pane follows the grid's active cell (first row of the selection).
   const activeRow = gridSelection.current?.cell?.[1];
   const activeSceneNumber = activeRow != null && activeRow >= 0 && activeRow < scenes.length ? scenes[activeRow].sceneNumber : undefined;
@@ -372,11 +372,19 @@ export function GlideBreakdownTab({
   // shows in the main grid AND in a popped-out/portalled one.
   const presenceRowKeys = useMemo(() => scenes.map(s => s.id), [scenes]);
   const presenceColKeys = useMemo(() => COLUMNS.map(c => c.key), [COLUMNS]);
-  const peerSelectionRanges = useGlidePeerSelection({
+  // Every logical column (including a currently hidden project category) so a
+  // peer on a hidden category gets the quiet hidden-column hint, never a ring
+  // on the neighbouring category column.
+  const presenceKnownColKeys = useMemo(
+    () => [...new Set([...FIXED_COLS.map(c => c.key), ...Object.keys(allBreakdownLabels)])],
+    [allBreakdownLabels],
+  );
+  const { ranges: peerSelectionRanges, activities: peerSelectionActivities } = useGlidePeerSelection({
     scope: 'breakdown-glide',
     selection: gridSelection,
     rowKeys: presenceRowKeys,
     colKeys: presenceColKeys,
+    knownColKeys: presenceKnownColKeys,
     editing: cellEditing,
   });
   const gridRef = useRef<DataEditorRef>(null);
@@ -520,6 +528,39 @@ export function GlideBreakdownTab({
   const gridSelectionRef = useRef(gridSelection);
   gridSelectionRef.current = gridSelection;
 
+  // Roadmap 401 — reconcile the local selection by stable scene/column key
+  // when rows or columns change (reorder, scene delete, project category
+  // visibility): surviving keys move; missing/deleted/hidden clears (never a
+  // neighbour). The filter effect above still explicitly clears on query
+  // change, preserving the existing filter contract.
+  const prevSelectionLayoutRef = useRef<{ rowKeys: string[]; colKeys: string[] } | null>(null);
+  const prevFilterQueryRef = useRef(filterQuery);
+  useLayoutEffect(() => {
+    const prev = prevSelectionLayoutRef.current;
+    const next = { rowKeys: [...presenceRowKeys], colKeys: [...presenceColKeys] };
+    prevSelectionLayoutRef.current = next;
+    // Row indices change with the filter — explicitly clear the selection
+    // (before paint, clipboard actions and peer rebroadcast) instead of
+    // leaving it pointing at different scenes.
+    const filterChanged = prevFilterQueryRef.current !== filterQuery;
+    prevFilterQueryRef.current = filterQuery;
+    if (filterChanged) {
+      const cleared = { columns: CompactSelection.empty(), rows: CompactSelection.empty() };
+      gridSelectionRef.current = cleared;
+      setGridSelection(cleared);
+      return;
+    }
+    if (!prev) return;
+    const prevSig = `${prev.rowKeys.join('\u0001')}\u0002${prev.colKeys.join('\u0001')}`;
+    const nextSig = `${next.rowKeys.join('\u0001')}\u0002${next.colKeys.join('\u0001')}`;
+    if (prevSig === nextSig) return;
+    const result = reconcileGlideSelection(gridSelectionRef.current, prev, next);
+    if (!result.changed) return;
+    const nextSel = result.selection ?? { columns: CompactSelection.empty(), rows: CompactSelection.empty() };
+    gridSelectionRef.current = nextSel;
+    setGridSelection(nextSel);
+  }, [presenceRowKeys, presenceColKeys, filterQuery]);
+
   // Presence (S3): expose this grid to the live-pointer system. The sender
   // maps a pointer to a cell (scene id + column key); the receiver maps that
   // cell back with its OWN scroll/column widths (`getBounds`) — never pixels.
@@ -537,16 +578,16 @@ export function GlideBreakdownTab({
         const fy = bh > 0 ? Math.min(Math.max((y - by) / bh, 0), 1) : 0.5;
         return { rowKey: scene.id, colKey: colDef.key, rowIndex: row, colIndex: col, fx, fy };
       },
-      locate: ({ rowKey, colKey, rowIndex, colIndex }) => {
+      locate: ({ rowKey, colKey }) => {
         const rows = scenesRef.current;
         const cols = COLUMNSRef.current;
         if (rows.length === 0 || cols.length === 0) return null;
-        const ri = rows.findIndex(s => s.id === rowKey);
-        // Filtered out / deleted: hide the peer highlight instead of painting
-        // it over an unrelated visible row.
-        if (ri < 0) return null;
-        let ci = cols.findIndex(c => c.key === colKey);
-        if (ci < 0) ci = Math.min(Math.max(colIndex, 0), cols.length - 1);
+        // Exact stable keys only — filtered/deleted row or hidden column hides
+        // the pointer (hide-don't-fake, roadmap 401) instead of landing on a
+        // neighbouring cell.
+        const ri = resolveKeyIndex(rows.map(s => s.id), rowKey);
+        const ci = resolveKeyIndex(cols.map(c => c.key), colKey);
+        if (ri == null || ci == null) return null;
         const rect = gridRef.current?.getBounds(ci, ri);
         if (!rect) return null;
         // A cell scrolled out of the grid's own visible area (e.g. under the
@@ -578,10 +619,10 @@ export function GlideBreakdownTab({
       const [rowKey, colKey] = sample.key.split('|');
       const rows = scenesRef.current;
       const cols = COLUMNSRef.current;
-      const ri = rows.findIndex(s => s.id === rowKey);
-      if (ri < 0 || !gridRef.current) return;
-      const ci = cols.findIndex(c => c.key === colKey);
-      gridRef.current.scrollTo(ci >= 0 ? ci : 0, ri, 'both', 0, 0, { vAlign: 'start', hAlign: 'start' });
+      const ri = resolveKeyIndex(rows.map(s => s.id), rowKey);
+      const ci = resolveKeyIndex(cols.map(c => c.key), colKey);
+      if (ri == null || ci == null || !gridRef.current) return;
+      gridRef.current.scrollTo(ci, ri, 'both', 0, 0, { vAlign: 'start', hAlign: 'start' });
     },
   });
 
@@ -632,12 +673,12 @@ export function GlideBreakdownTab({
     const colDef = COLUMNS[col];
     if (!scene) {
       // The trailing add row is painted by Glide (it is NOT a data cell).
-      return { kind: GridCellKind.Text, data: '', displayData: '', allowOverlay: false, readonly: true, style: 'faded' } as GridCell;
+      return stampGlideCellRole({ kind: GridCellKind.Text, data: '', displayData: '', allowOverlay: false, readonly: true, style: 'faded', glideRole: 'read-only' } as GridCell, { columnEditable: false, gridReadOnly: true });
     }
-    if (!colDef) return textCell('', { readonly: true });
+    if (!colDef) return stampGlideCellRole(textCell('', { readonly: true }), { columnEditable: false, gridReadOnly: true });
     const colKey = colDef.key;
     if (colKey === 'actions') {
-      if (locked || selectLock) return textCell('', { readonly: true, allowOverlay: false, themeOverride: { bgCell: '#fef2f2' } });
+      if (locked || selectLock) return stampGlideCellRole(textCell('', { readonly: true, allowOverlay: false, themeOverride: { bgCell: '#fef2f2' } }), { columnEditable: false, gridReadOnly: true });
       const n = scene.sceneNumber || String(row + 1);
       // ONE painted action per row: trash. Adding rows is the trailing
       // add-row button, never a plus in a data cell.
@@ -666,9 +707,18 @@ export function GlideBreakdownTab({
             return member ? `${member.id}. ${member.name || trimmed}` : trimmed;
           }).filter(Boolean).join(', ')
         : '';
-      return withFlash(textCell(val, selectLock || locked ? { displayData: displayValue, readonly: true, allowOverlay: false } : { displayData: displayValue }));
+      const castCell = textCell(val, selectLock || locked ? { displayData: displayValue, readonly: true, allowOverlay: false } : { displayData: displayValue });
+      return withFlash(stampGlideCellRole(castCell, {
+        columnEditable: !(selectLock || locked),
+        gridReadOnly: selectLock || locked,
+      }));
     }
-    return withFlash(textCell(val, selectLock || locked || (kbLocked && !isEntityCol(colKey)) ? { readonly: true, allowOverlay: false } : undefined));
+    const lockedCell = selectLock || locked || (kbLocked && !isEntityCol(colKey));
+    const cell = textCell(val, lockedCell ? { readonly: true, allowOverlay: false } : undefined);
+    return withFlash(stampGlideCellRole(cell, {
+      columnEditable: !(selectLock || locked),
+      gridReadOnly: selectLock || locked,
+    }));
   }, [COLUMNS, getSceneValue, isEntityCol, kbLocked, marqueeMode, locked, flashStamp]);
 
   const dedupeCellCommit = useDedupeCellCommit();
@@ -1318,7 +1368,7 @@ export function GlideBreakdownTab({
           getCellsForSelection={true}
           gridSelection={gridSelection}
           onGridSelectionChange={setGridSelection}
-          theme={createGlideTheme(fontSize)}
+          theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode)}
           rowHeight={Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT)}
           headerHeight={headerH}
           onKeyDown={onKeyDown}
@@ -1350,7 +1400,7 @@ export function GlideBreakdownTab({
           readonly={locked}
           {...({ experimental: { eventTarget: currentDocument } } as any)}
         />
-        <GlidePeerSelectionTags gridRef={gridRef} selections={peerSelectionRanges} headerHeight={headerH} />
+        <GlidePeerSelectionTags gridRef={gridRef} selections={peerSelectionRanges} activities={peerSelectionActivities} headerHeight={headerH} />
       </div>
 
       {/* Context Menu */}

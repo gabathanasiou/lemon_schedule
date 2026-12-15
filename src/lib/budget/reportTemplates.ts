@@ -147,6 +147,26 @@ export function budgetComparisonDesign(primary: BudgetVersion, original: BudgetV
   };
 }
 
+/** Content payload for replacing an existing report design with a template.
+ *  Skip-first flags are written explicitly (omitted = false) so a replace
+ *  clears stale flags from the design being overwritten instead of leaving
+ *  the reducer's partial-update semantics to preserve them. */
+export function reportDesignReplaceContent(design: ReportDesign): {
+  blocks: ReportBlock[];
+  header: ReportBlock[];
+  footer: ReportBlock[];
+  headerSkipFirst: boolean;
+  footerSkipFirst: boolean;
+} {
+  return {
+    blocks: design.blocks,
+    header: design.header || [],
+    footer: design.footer || [],
+    headerSkipFirst: design.headerSkipFirst ?? false,
+    footerSkipFirst: design.footerSkipFirst ?? false,
+  };
+}
+
 /** All built-in budget prints, in menu order. The comparison design exists
  *  only when there is a second version to compare against. */
 export function budgetReportDesigns(budget?: Budget): ReportDesign[] {

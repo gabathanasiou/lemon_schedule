@@ -195,8 +195,11 @@ export interface PresenceOverlayState {
 }
 
 /** One endpoint of a peer's grid selection, in wire form (roadmap 234): the
- *  stable row/column KEYS plus the sender's indices as the fallback for a
- *  client whose row/column set differs (clamped on resolve). */
+ *  stable row/column KEYS plus the sender's indices. Since roadmap 401 the
+ *  keys are authoritative: a missing/empty local match NEVER clamps onto a
+ *  neighbouring cell. Indices are kept for span validation (range
+ *  suppression) and for the legacy genuinely-unkeyed fallback; `parseGridRef`
+ *  still requires non-empty keys, so old empty-key frames are dropped here. */
 export interface PresenceGridRef {
   rowKey: string;
   colKey: string;
