@@ -1351,6 +1351,16 @@ behave) before changing financial totals?
 
 **Relations:** `extends` 432 (line references), `relates to` 433 (formula chips), 437 (reference highlighting), 419/427 (inline formula editor); not blocking.
 
+## 439. Glide — column hiding, Columns manager and drag reorder on full-page grids only (`[ ]`, P2)
+
+**Request (owner):** Glide column hiding/manager (Columns page/presets) and direct header drag reorder are **full-page grid only** — never on nested mini grids, especially Day Manager grids, Reports grids and Daily Report grids. Preserve them on full-page Breakdown, Element Breakdown, Budget, Cost Report and the full-page managers (Element, Crew, Locations).
+
+**Approach:** make configurable columns an explicit full-page host capability in the shared Glide surfaces (`InlineGlideTable`/`GlideShell` + kit `GlideViewMenu`/header Column options) instead of inferring it from any grid; embedded/nested grids default to no column hide/manage/preset/header-drag handlers (no View-menu column entries, no header right-click Hide/Manage, no drag reorder, and no personal layout store), while keeping cell editing, widths, selection and copy/paste intact. Hosts on the preserved full-page surfaces opt in; audit every `viewKey`/presence-derived path (including Reports/Daily Report/Call Sheet/template/modal grids and Day Manager `viewKey={false}` grids) so no nested grid leaks the column UI.
+
+**Verify:** unit for shared capability gating; e2e assert nested Day Manager/Reports/Daily Report grid headers expose no hide/manage/drag while full-page Breakdown, Element Breakdown, Budget, Cost Report and managers still hide/manage/drag columns; check no `glide-column-view` writes from nested grids; manual check pop-outs and narrow layouts.
+
+**Relations:** `refines` 402 (personal column views) and 434 (Columns page + direct header drag), `relates to` 407 (Budget all columns visible), 413 (Breakdown columns); not blocking.
+
 ## 361. Daily Production Report, Day Manager and computed overtime (`[ ]`, NEEDS CONVERSATION FIRST)
 
 **Master plan (2026-12-15):** `plans/daily-production-report.md` supersedes
