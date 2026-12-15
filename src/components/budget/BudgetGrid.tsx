@@ -635,7 +635,7 @@ export function BudgetGrid({
         preview: (draft: string) => {
           const absolute = parseAbsoluteDraft(draft);
           if (absolute) {
-            if (!absolute.rhs) return { result: '0', detail: '' };
+            if (!absolute.rhs) return { result: 'Replace with…', detail: '' };
             const result = evaluateFormula(absolute.rhs, model.globals, {
               globalErrors: model.globalErrors,
               resolveLineRef: (id, prop) => {
@@ -652,7 +652,7 @@ export function BudgetGrid({
             if (!Number.isFinite(next) || next < 0) return { result: 'Invalid result', detail: '', error: 'Invalid result' };
             const shown = field === 'rate' ? formatMoney(Math.round(next * 100), { ...moneySettings, decimals: 2 })
               : String(field === 'qty' ? Math.round(next) : next);
-            return { result: shown, detail: '' };
+            return { result: `Replace with ${shown}`, detail: '' };
           }
           const relative = parseRelativeDraft(draft);
           if (relative) {

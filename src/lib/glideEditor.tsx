@@ -532,7 +532,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               onCommit={() => {}}
               entries={cfg.entries}
               ariaLabel={cfg.ariaLabel}
-              placeholder={cfg.placeholder}
+              placeholder={absoluteMode ? 'New value or expression…' : cfg.placeholder}
               lineRefs={cfg.lineRefs}
               inline={{
                 onCommit: (next, { changed, movement }) => {
