@@ -29,7 +29,8 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Chevron</>} action="Fold / unfold a band (Enter / Space on the chevron too)" />
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>C</HelpKbd> / <HelpKbd>X</HelpKbd> / <HelpKbd>V</HelpKbd></>} action="Copy, cut, paste cells; paste fills the selection" />
         <HelpRow keys={<>Copy table</>} action="View or right-click Copy: current visible rows and columns with headers; states scope" />
-        <HelpRow keys={<>Copy all data</>} action="Every responsive-visible data column, incl. personally hidden; width-hidden omitted" />
+        <HelpRow keys={<>Copy all data</>} action="Same rows with every data column, including personally hidden and width-hidden ones" />
+        <HelpRow keys={<><HelpKbd>⌫</HelpKbd> Delete / Backspace</>} action="A Description cell keeps its prior text; clear descriptions in the row dialog" />
         <HelpRow keys={<>Spreadsheets</>} action="Pastes into Excel, Numbers or text; keeps multiline cells, leading-zero IDs and amounts" />
         <HelpRow keys={<><HelpKbd>⏎</HelpKbd> / <HelpKbd>⎋</HelpKbd></>} action="Commit / cancel an edit; type or double-click to edit" />
         <HelpRow keys={<>Fill handle</>} action="Drag to fill down or across" />
@@ -85,7 +86,7 @@ export function BudgetCostSections() {
         <HelpRow keys={<>Grid keys</>} action="Same keys, filter, collapse and responsive columns as the Budget sheet" />
         <HelpRow keys={<>Responsive columns</>} action="Core Budget/Actual/EFC/Variance stay; Committed, ETC, % Used, Reason drop first" />
         <HelpRow keys={<>View bar</>} action="Personal columns/order/freeze and presets (Manage columns…, Show all, hidden count); saved locally per grid" />
-        <HelpRow keys={<>Copy table</>} action="View menu or right-click Copy: current visible rows; labels state column, row and scope" />
+        <HelpRow keys={<>Copy table</>} action="View menu or right-click Copy: current view or all data columns; labels state column, row and scope" />
       </HelpCard>
 
       <HelpCard title="Expenses">
@@ -94,6 +95,7 @@ export function BudgetCostSections() {
         <HelpRow keys={<>CSV menu</>} action="Import CSV, export all, or export filtered when filters are active" />
         <HelpRow keys={<>Import CSV</>} action="Invalid amounts reject the import; unmatched accounts stay Unallocated" />
         <HelpRow keys={<>Ledger row</>} action="Edit inline; the Description cell’s info lane (or Alt+Enter) opens the expense dialog; right-click duplicates" />
+        <HelpRow keys={<><HelpKbd>⌫</HelpKbd> Delete / Backspace</>} action="A Description cell keeps its prior text; clear descriptions in the expense dialog" />
         <HelpRow keys={<>Expense dialog</>} action="Spend, Allocation and Receipt & Notes tabs; amount and allocation stay in the header" />
         <HelpRow keys={<>Allocation</>} action="Changing account confirms before clearing a line; unknown accounts are rejected" />
         <HelpRow keys={<>View bar</>} action="Personal columns/order/freeze and presets (Manage columns…, Show all, hidden count); saved locally per grid" />
