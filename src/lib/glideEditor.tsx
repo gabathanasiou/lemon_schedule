@@ -135,6 +135,8 @@ export type GlideColumnEditor =
       scheduleLink?: ScheduleLinkEditorConfig;
     /** Base value for relative-operator edits (+10, /2) in this numeric cell. */
     relativeBase?: number;
+    /** Multi-cell selections only activate relative mode via the = key. */
+    relativeDirectTrigger?: boolean;
       /** RM437: live canonical preview while the inline editor is open (null
        *  when empty/invalid or closed) — hosts paint referenced cells in the
        *  same per-reference colours as the formula tokens. */
@@ -151,7 +153,7 @@ export interface GlideEditorOptions {
   /** Per-(row,column) editor config — wins over `editors`. Use when the editor
    *  options depend on the row (e.g. a crew slot's person list is its role's
    *  roster). Return null/undefined for the default text editor. */
-  getEditor?: (row: number, colKey: string) => GlideColumnEditor | undefined | null;
+  getEditor?: (row: number, colKey: string, multiSelected?: boolean) => GlideColumnEditor | undefined | null;
   portalRef: React.MutableRefObject<HTMLElement | null>;
   /** Offset from Glide's reported column to the data column. Grids with a row
    *  marker use 1 (default); grids without one use 0. */
@@ -278,6 +280,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         const scheduleLinkOpen = !!scheduleLinkConfig && (scheduleLinkMode || scheduleLinkForced);
         const relativeTrigger = cfg?.kind === 'formula'
           && cfg.relativeBase !== undefined
+          && cfg.relativeDirectTrigger !== false
           && cfg.formula === undefined
           && initialValue !== undefined
           && /^[+\-*/×÷]$/.test(String(initialValue));
@@ -385,8 +388,10 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         // caret at 0 and hide the line-ref picker. Move the caret past the `@`
         // once the inline field takes focus so the picker opens immediately.
         useEffect(() => {
-          if (cfg?.kind !== 'formula' || !cfg.formula || !cfg.lineRefs) return;
-          if (!openedByKey || formulaSeed !== '@') return;
+          if (cfg?.kind !== 'formula') return;
+          const atSeed = formulaSeed === '@' && !!cfg.formula && !!cfg.lineRefs;
+          const relativeOperatorSeed = relativeSeed !== undefined && formulaSeed === relativeSeed;
+          if (!openedByKey || (!atSeed && !relativeOperatorSeed)) return;
           let cancelled = false;
           let tries = 0;
           const placeCaret = () => {

@@ -231,7 +231,7 @@ export interface InlineGlideTableProps {
   editors?: Record<string, GlideColumnEditor>;
   /** Optional per-(row,column) editor — wins over `editors`. Use when the
    *  editor's options depend on the row (e.g. a crew slot's person list). */
-  getEditor?: (row: number, colKey: string) => GlideColumnEditor | undefined | null;
+  getEditor?: (row: number, colKey: string, multiSelected?: boolean) => GlideColumnEditor | undefined | null;
   /** Optional trailing actions column: shows each row's action glyphs and
    *  dispatches the one clicked. `info` renders the shared (i) glyph. */
   rowActions?: (rowIndex: number) => InlineGlideRowAction[];
@@ -709,7 +709,12 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     columns: COLUMNS,
     getValue: (row, colKey) => String(rowsRef.current[row]?.[colKey] ?? ''),
     editors,
-    getEditor,
+    getEditor: (row: number, colKey: string) => {
+      const current = gridSelectionRef.current.current;
+      const range = current?.range;
+      const multiSelected = !!(current && (current.rangeStack.length > 0 || (range && range.width * range.height > 1)));
+      return getEditor?.(row, colKey, multiSelected);
+    },
     portalRef: gridPortalRef,
     columnOffset: 0,
   };

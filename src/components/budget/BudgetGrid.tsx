@@ -574,7 +574,7 @@ export function BudgetGrid({
     return true;
   }, [readOnly, rowMeta, computedByLineId, units, onUnpinLine, onUnlinkLine, commit, onCommit]);
 
-  const getEditorCfg = React.useCallback((rowIndex: number, colKey: string) => {
+  const getEditorCfg = React.useCallback((rowIndex: number, colKey: string, multiSelected = false) => {
     if (isFormulaFieldKey(colKey)) {
       // Locked/read-only sheets never expose the inline formula editor.
       if (readOnly) return undefined;
@@ -622,6 +622,7 @@ export function BudgetGrid({
             return { lineId: line.id, colKey: field, expression };
           });
         },
+        relativeDirectTrigger: !multiSelected,
         relativeBase: !formula
           ? (field === 'qty' ? (computed?.qty ?? line.qty)
             : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
