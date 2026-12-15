@@ -207,7 +207,7 @@ are the #1 documented drift cause here (`docs/KNOWN-TEST-FAILURES.md`).
 
 | Spec · test | Why | Since |
 |---|---|---|
-| _(none)_ | | |
+| `e2e/crew-glide.spec.ts` · `add via add-row, create roles in cells, sort, go-to-manager, CSV round trip` | Chronic picker-commit-path flake (KNOWN-TEST-FAILURES §F): role Category multi-select drops/reorders commits (`line291 roleCats cast/set`, `line166 names ['ZED ZED','']`); pre-existing on clean HEAD, quarantined until the picker commit path is fixed | 2026-12-15 |
 
 ## "Was it me?" workflow (red run)
 
