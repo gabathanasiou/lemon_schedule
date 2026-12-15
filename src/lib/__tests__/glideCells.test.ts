@@ -237,11 +237,16 @@ describe('multi-action editable field cell (roadmap 421)', () => {
 
     const twoActions = multiActionFieldCell({
       value: '30',
+      placement: 'trailing',
       actions: [{ icon: 'open', label: 'Open' }, { icon: 'link', label: 'Link' }],
     });
-    // Two 24px lanes: [32, 80].
+    // Narrow saved width: the action lanes are capped at 40% of the cell
+    // (16px lanes → [48, 80]) so the middle of the value stays editable.
     expect(isMultiActionFieldLaneHit(twoActions, 31, 80)).toBe(false);
-    expect(isMultiActionFieldLaneHit(twoActions, 32, 80)).toBe(true);
+    expect(isMultiActionFieldLaneHit(twoActions, 47, 80)).toBe(false);
+    expect(isMultiActionFieldLaneHit(twoActions, 48, 80)).toBe(true);
+    expect(isMultiActionFieldLaneHit(twoActions, 80, 80)).toBe(true);
+    expect(isMultiActionFieldLaneHit(twoActions, 81, 80)).toBe(false);
   });
 
   it('matches after-text lane placement and treats cells without actions as no lane', () => {

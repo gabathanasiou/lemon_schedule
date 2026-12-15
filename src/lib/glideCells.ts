@@ -589,8 +589,10 @@ export function multiActionFieldLaneGeometry(
   const reserved = lane * data.actions.length;
   const start = data.placement === 'trailing' ? width - reserved : 0;
   const end = start + reserved;
-  const index = data.actions.length > 0 && lane > 0 && x !== undefined && x >= start && x < end
-    ? Math.floor((x - start) / lane)
+  // Inclusive right edge matches the kit's action-lane hit-test and tooltips
+  // at the cell boundary; the computed index clamps to the last action.
+  const index = data.actions.length > 0 && lane > 0 && x !== undefined && x >= start && x <= end
+    ? Math.min(data.actions.length - 1, Math.max(0, Math.floor((x - start) / lane)))
     : -1;
   return { lane, start, reserved, end, index };
 }
@@ -610,7 +612,7 @@ export function isGlideCellGlyphHit(
   localX: number,
   textWidth = 0,
 ): boolean {
-  if (isMultiActionFieldCell(cell)) return isMultiActionGlyphHit(cell, cellWidth, localX);
+  if (isMultiActionFieldCell(cell)) return isMultiActionFieldLaneHit(cell, localX, cellWidth, { textWidth });
   if (isKitActionFieldCell(cell) && cell.data.action) {
     const placement = cell.data.actionPlacement ?? 'trailing';
     const lane = cell.data.lane ?? ACTION_LANE;
