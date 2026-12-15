@@ -229,6 +229,7 @@ export function FormulaField({
   focusedRef.current = focused;
   const menu = React.useRef<SearchMenuHandle>(null);
   const [dismissedAt, setDismissedAt] = React.useState<number | null>(null);
+  const [preselectedSuggestionId, setPreselectedSuggestionId] = React.useState<string | undefined>(undefined);
   const [bookOpen, setBookOpen] = React.useState(false);
   const bookOpenRef = React.useRef(false);
   const savedCaretRef = React.useRef(seed.display.length);
@@ -548,6 +549,20 @@ export function FormulaField({
   }, [menuModel]);
   const suggestionsOpen = menuModel !== null && menuModel.items.length > 0;
   const menuOpen = suggestionsOpen && !bookOpen && (!absoluteMathMode || draft.includes('@') || /[A-Za-z_][A-Za-z0-9_]*$/.test(draft));
+  React.useEffect(() => {
+    if (!menuOpen || !menuModel || menuModel.propertyMenu || menuModel.queryEmpty) {
+      setPreselectedSuggestionId(undefined);
+      return;
+    }
+    const first = menuModel.items[0]?.id;
+    if (!first) { setPreselectedSuggestionId(undefined); return; }
+    // Seed the kit menu's keyboard highlight once, then clear selectedId so the
+    // row behaves like a normal movable highlight (hover/arrows) instead of a
+    // persistent blue selection.
+    setPreselectedSuggestionId(first);
+    const frame = requestAnimationFrame(() => setPreselectedSuggestionId(undefined));
+    return () => cancelAnimationFrame(frame);
+  }, [menuOpen, menuModel]);
   const previewData = !readOnly && focused
     ? serializationError
       ? {
@@ -1313,8 +1328,7 @@ export function FormulaField({
           expandableGroups={lineMode && !menuModel.propertyMenu}
           groupExpandMode="single"
           highlightOnOpen={menuModel.propertyMenu || !menuModel.queryEmpty}
-          selectedId={menuModel.propertyMenu && columnProperty ? `property:${columnProperty}`
-            : !menuModel.queryEmpty ? menuModel.items[0]?.id : undefined}
+          selectedId={menuModel.propertyMenu && columnProperty ? `property:${columnProperty}` : preselectedSuggestionId}
           query={menuModel.query}
           panelWidth={menuPanelWidth} maxMenuHeight={280}
           onSelect={item => {
