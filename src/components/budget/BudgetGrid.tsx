@@ -654,7 +654,7 @@ export function BudgetGrid({
             });
             if (rhs.error) return { result: '—', error: rhs.error };
             const next = applyRelativeOperator(base, relative.operator, rhs.value);
-            if (next === null || next < 0) return { result: '—', error: 'Invalid result' };
+            if (next === null || (field !== 'rate' && next < 0)) return { result: '—', error: 'Invalid result' };
             const shownValue = field === 'rate'
               ? formatMoney(Math.round(next * 100), { ...moneySettings, decimals: 2 })
               : String(field === 'qty' ? Math.round(next) : next);
