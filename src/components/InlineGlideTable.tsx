@@ -743,7 +743,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     () => COLUMNS.filter(c => c.key !== 'info' && c.key !== 'actions').map(c => c.key),
     [COLUMNS],
   );
-  const { mark: markFlash, stamp: flashStamp, notifyLocal: notifyLocalFlash } = useGlideFlash({
+  const { stamp: flashStamp, notifyLocal: notifyLocalFlash } = useGlideFlash({
     version: rows,
     snapshot: () => snapshotGlideRows(rowsRef.current, rowKeyFor, flashColKeys, flashValue),
     colKeys: flashColKeys,
@@ -1812,29 +1812,21 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       out.push({ row: edit.row, colKey: edit.colKey, value: edit.val });
     }
     if (out.length > 0) {
-      const items: { cell: Item }[] = [];
       const cells: { rowKey: string; colKey: string }[] = [];
       for (const edit of out) {
         const col = COLUMNS.findIndex(c => c.key === edit.colKey);
         const rowObj = rowsRef.current[edit.row];
         if (col < 0 || !rowObj) continue;
-        items.push({ cell: [col, edit.row] });
         cells.push({ rowKey: rowKeyFor(rowObj, edit.row), colKey: edit.colKey });
       }
       // Arm the consequential-change diff on every mounted grid BEFORE the
-      // commit renders; this grid excludes its directly edited cells so
-      // single-cell typing stays unmarked and dependent cells still flash.
-      // `markFlash` broadcasts that signal itself (with these cells excluded);
-      // unmarked commits (typing) use notifyLocalFlash directly. Exactly one
-      // local-change signal per commit.
-      // Every local edit — typing a number, picking a unit/rate, changing
-      // fringes/groups — flashes the edited cell immediately and lets the
-      // local derived diff ripple any dependent cells. `markFlash` broadcasts
-      // one local signal with these direct cells excluded from that diff.
-      markFlash(cells, items);
+      // commit renders. Directly edited/reset cells (typing, pickers, Delete/
+      // Backspace reset, paste/fill/cut) stay calm here; cells whose displayed
+      // values change because of this edit ripple in propagation order.
+      notifyLocalFlash(cells);
       onCommit(out);
     }
-  }, [COLUMNS, editableKeys, onCommit, markFlash, rowKeyFor, getCellContent, getEditor, editors, notifyLocalFlash]);
+  }, [COLUMNS, editableKeys, onCommit, rowKeyFor, getCellContent, getEditor, editors, notifyLocalFlash]);
 
   const getEffectiveRange = useCallback((): { x: number; y: number; width: number; height: number } | null => {
     // A hidden cursor column is cleared BEFORE any copy/cut/clear/fill runs —

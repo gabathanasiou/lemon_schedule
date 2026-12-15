@@ -56,6 +56,16 @@ import { ContextMenu, ContextMenuItem, ContextMenuDivider } from '../ContextMenu
  *  Report are peer tabs in the tab's PageToolbar; the view stays mounted across
  *  the two places so filter, cost period and sheet state survive the switch.
  *  Authoring lives in Budget mode; the Cost Report only edits ETC/reason. */
+const LINE_EDIT_FLASH_COLUMNS: Record<string, readonly string[]> = {
+  description: ['item'], qty: ['qty'], qtyOverride: ['qty'], qtyFormula: ['qty'], source: ['qty'],
+  rateCents: ['rate'], rateOverride: ['rate'], rateFormula: ['rate'],
+  multiplier: ['x'], multiplierFormula: ['x'], unit: ['unit'], currency: ['cur'],
+  fringes: ['fringes'], groups: ['groups'], capCents: ['rate'], fxRate: ['rate'],
+};
+const notifyLineEdit = (id: string, columns: readonly string[]) => notifyGlideLocalChange({
+  exclude: [...new Set(columns)].map(colKey => ({ rowKey: `line:${id}`, colKey })),
+});
+
 export function BudgetView({
   model, project, readOnly, onPrintDesign, mode,
 }: {
@@ -897,7 +907,7 @@ export function BudgetView({
     }
     if (!invalid) clearFeedback();
     if (Object.keys(next).length > 0) {
-      notifyGlideLocalChange();
+      notifyLineEdit(id, Object.keys(updates).flatMap(key => LINE_EDIT_FLASH_COLUMNS[key] || []));
       dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates: next } });
     }
   }, [dispatch, linesById, budget.units, model.globals, model.globalErrors, model.version.lines, model.quantities, project, showFeedback, clearFeedback]);
@@ -1168,9 +1178,9 @@ export function BudgetView({
           onUpdate={(updates) => updateLine(editingLine.id, updates)}
           onDelete={() => { void confirmDeleteLine(editingLine.id); closeLineModal(); }}
           onDuplicate={() => { duplicateLine(editingLine.id); closeLineModal(); }}
-          onLink={(source) => { notifyGlideLocalChange(); dispatch({ type: 'LINK_BUDGET_LINE', payload: { lineId: editingLine.id, source } }); }}
-          onUnlink={() => { notifyGlideLocalChange(); dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: editingLine.id, keepQty: linesById.get(editingLine.id)?.qty } }); }}
-          onPin={(qty) => { notifyGlideLocalChange(); dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: editingLine.id, qty } }); }}
+          onLink={(source) => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'LINK_BUDGET_LINE', payload: { lineId: editingLine.id, source } }); }}
+          onUnlink={() => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: editingLine.id, keepQty: linesById.get(editingLine.id)?.qty } }); }}
+          onPin={(qty) => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: editingLine.id, qty } }); }}
           onUnpin={() => unpinLine(editingLine.id)}
         />
       )}
