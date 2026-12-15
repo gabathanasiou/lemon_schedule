@@ -550,6 +550,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               absoluteMathMode={absoluteMode}
               canToggleRelativeMode={cfg.relativeBase !== undefined && !absoluteMode}
               onAbsoluteModeShortcut={cfg.absoluteMathBase !== undefined ? () => setAbsoluteMode(true) : undefined}
+              onAbsoluteModeExit={() => setAbsoluteMode(false)}
               relativeBaseLabel={cfg.relativeBaseLabel}
               onFormulaPreviewChange={cfg.onFormulaPreviewChange}
               onDraftChange={(draft) => {

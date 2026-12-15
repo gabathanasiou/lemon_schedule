@@ -157,6 +157,7 @@ export function FormulaField({
   relativeBaseLabel,
   absoluteMathMode,
   onAbsoluteModeShortcut,
+  onAbsoluteModeExit,
 }: {
   value: string;
   onCommit: (value: string) => void;
@@ -176,6 +177,7 @@ export function FormulaField({
   relativeBaseLabel?: string;
   absoluteMathMode?: boolean;
   onAbsoluteModeShortcut?: () => void;
+  onAbsoluteModeExit?: () => void;
 }) {
   const doc = useCurrentDocument();
   const inputRef = React.useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -903,6 +905,15 @@ export function FormulaField({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (!readOnly && absoluteMathMode && onAbsoluteModeExit && e.key === 'Backspace') {
+      const el = inputRef.current;
+      if (el && (el.selectionStart ?? 0) === 0 && (el.selectionEnd ?? 0) === 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        onAbsoluteModeExit();
+        return;
+      }
+    }
     if (!readOnly && e.key === '=' && draft === '' && onAbsoluteModeShortcut) {
       e.preventDefault(); e.stopPropagation();
       onAbsoluteModeShortcut();
