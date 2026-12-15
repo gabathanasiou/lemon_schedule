@@ -571,20 +571,33 @@ export interface FormulaDisplayResult {
   refs: FormulaDisplayRef[];
 }
 
+export interface FormulaDisplayOptions {
+  /** Readable fallback for referenced line ids absent from `labels` (e.g.
+   *  a deleted target in a tooltip). Omitted = the editor's id fallback,
+   *  which keeps round-trip serialization working for unresolved refs. */
+  missingLabel?: string;
+}
+
+/** Plain label for a referenced line that no longer exists in the version. */
+export const FORMULA_MISSING_LINE_LABEL = 'Missing line';
+
 /**
  * Render a canonical expression for the editor: canonical `@id.<Property>`
  * tokens become human `@Label.<Property>` tokens and the returned bindings map
  * each display token back to the line id. Labels come only from the caller's
- * map (never a budget-line lookup). Missing labels fall back to the id.
+ * map (never a budget-line lookup). Missing labels fall back to `missingLabel`
+ * when supplied, otherwise to the id.
  */
 export function formulaDisplayExpression(
   expression: string,
   labels?: FormulaLineRefLabelMap,
+  options: FormulaDisplayOptions = {},
 ): FormulaDisplayResult {
   const text = String(expression ?? '');
   const bindings: Record<string, string> = {};
   const usedTokens = new Map<string, string>();
   const refs: FormulaDisplayRef[] = [];
+  const missingLabel = options.missingLabel?.trim() || undefined;
   const re = /@([A-Za-z0-9_-]+)\.(Qty|Rate|Mult|Total)\b/gi;
   let out = '';
   let last = 0;
@@ -594,7 +607,7 @@ export function formulaDisplayExpression(
     const id = match[1];
     const property = canonicalLineRefProperty(match[2])!;
     const canonical = `@${id}.${property}`;
-    const label = labelFor(labels, id);
+    const label = labelFor(labels, id) ?? missingLabel;
     let token = `@${label ?? id}.${property}`;
     const owner = usedTokens.get(token);
     if (owner && owner !== id) {
@@ -612,6 +625,18 @@ export function formulaDisplayExpression(
   }
   out += text.slice(last);
   return { display: out, bindings, refs };
+}
+
+/**
+ * Readable tooltip expression for a stored formula: line references use the
+ * same display labels as the editor, and deleted/missing targets read as
+ * `Missing line` rather than leaking a raw line id/UUID.
+ */
+export function formulaTooltipExpression(
+  expression: string,
+  labels?: FormulaLineRefLabelMap,
+): string {
+  return formulaDisplayExpression(expression, labels, { missingLabel: FORMULA_MISSING_LINE_LABEL }).display;
 }
 
 export type FormulaSerializeResult =

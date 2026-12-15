@@ -11,7 +11,7 @@ import { formatMoney } from '../../lib/budget/format';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetLineSource, BudgetSettings, Project } from '../../types';
-import { buildFormulaLineRefLabels } from '../../lib/budget/formula';
+import { buildFormulaLineRefLabels, formulaTooltipExpression } from '../../lib/budget/formula';
 import { buildFormulaLineRefTargets, type FormulaLineRefsContext } from '../../lib/budget/formulaLinePicker';
 import { lineLinkQtyContext, scheduleSourceKey } from '../../lib/budget/scheduleSync';
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
@@ -750,7 +750,7 @@ export function BudgetGrid({
             ? scheduleSourcePhrase(project, computed.line.source)
             : '';
           const hint = formula
-            ? `=${formula}`
+            ? `=${formulaTooltipExpression(formula, lineRefLabels)}`
             : key === 'rate' && computed.line.rateOverride != null
               ? 'Rate override · Change or clear it in Line details → General'
               : qty?.mode === 'pinned'
