@@ -103,11 +103,19 @@ export function ScheduleToolsSections() {
       <HelpCard title="Breakdown Grid">
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>C</HelpKbd> / <HelpKbd>X</HelpKbd> / <HelpKbd>V</HelpKbd></>} action="Copy, cut, paste cells" />
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>⏎</HelpKbd></>} action="Add a scene at the end" />
-        <HelpRow keys={<>Right-click row number</>} action="Copy, Paste, Clear, Insert, Duplicate, Delete" />
-        <HelpRow keys={<>View menu</>} action="Manage columns… (show/hide, order, freeze, presets, Show all, hidden count); hidden columns stay searchable by the filter" />
-        <HelpRow keys={<>Hidden fields</>} action="Search hidden fields inside Manage columns… and Reveal; column layouts/presets are personal per grid on this device" />
+        <HelpRow keys={<>Right-click row / <HelpKbd>⇧</HelpKbd>+F10</>} action="Menu: copy, paste, clear, insert, duplicate, delete" />
+        <HelpRow keys={<>Contextual delete</>} action="Select rows, then toolbar Delete, More menu or row menu; touch: tap row marker" />
+        <HelpRow keys={<>View menu</>} action="Columns and presets, Bigger/Smaller/Reset zoom, Smooth scroll, Wrap descriptions, Copy table" />
+        <HelpRow keys={<>All columns</>} action="Live built-in view: every scene and category field, new customs included" />
+        <HelpRow keys={<>Presets</>} action="Essential, Cast, Art Department, Wardrobe, Locations; personal presets stay on this device" />
+        <HelpRow keys={<>Hidden fields</>} action="Search hidden fields inside Manage columns… and Reveal; hidden columns stay searchable by filter" />
+        <HelpRow keys={<>Wrap descriptions</>} action="Wraps long Description cells and grows row heights (saved on this device)" />
+        <HelpRow keys={<>Row # vs Scene #</>} action="Row # is sheet position; Scene # is the scene number — titles and copy use Scene #" />
+        <HelpRow keys={<>Scene details lane</>} action="Click the info lane in Scene # or press Alt+Enter to open scene details" />
+        <HelpRow keys={<>More menu</>} action="Info totals, open/insert/duplicate/delete, Sort by #, Clean Empty, CSV import/export" />
+        <HelpRow keys={<>Status bar</>} action="Filter state, hidden columns; legend: Row # = sheet position · Scene # = scene number" />
         <HelpRow keys={<>Copy table</>} action="View or right-click Copy: current view columns with headers; menu states row and filter scope" />
-        <HelpRow keys={<>Copy all data</>} action="Same rows with every data column, including personally hidden ones; pastes into spreadsheets" />
+        <HelpRow keys={<>Copy all data</>} action="Same rows with every data column, including personally hidden and width-hidden ones" />
       </HelpCard>
 
       <HelpCard title="Script — Cut Tool">
