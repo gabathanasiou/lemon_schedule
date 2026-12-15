@@ -291,6 +291,80 @@ test.describe('Crew Glide', () => {
       await expect.poll(roleCats).toEqual(['sound']);
     }
   });
+
+  test('Delete and Cut clear once (one undo entry, no Glide double-commit) (R3 #1)', async ({ page }) => {
+    await openSeededProject(page);
+    // Controlled 2-row crew so geometry/values are seed-agnostic and stable.
+    const roleKey = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const role = (p.crewRoles || [])[0]?.key;
+      b.dispatch({
+        type: 'UPDATE_PROJECT',
+        payload: {
+          crew: {
+            [role]: [
+              { id: 'e2e-clear-1', name: 'CLEAR ONE', phone: '555-0101', email: 'one@test.com' },
+              { id: 'e2e-clear-2', name: 'CUT TWO', phone: '555-0102', email: 'two@test.com' },
+            ],
+          },
+          crewOrder: ['e2e-clear-1', 'e2e-clear-2'],
+        },
+      });
+      return role as string;
+    });
+    expect(roleKey).toBeTruthy();
+    await openCrewGlide(page);
+
+    const isCoarse = () => page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    const geo = async () => {
+      const sr = await page.locator('.dvn-scroller').boundingBox();
+      const coarse = await isCoarse();
+      const fs = await page.evaluate(() => {
+        const v = parseFloat(localStorage.getItem('lemon_schedule_glide_font_size') || '');
+        return Number.isFinite(v) ? v : null;
+      });
+      const size = fs ?? (coarse ? 12.5 : 11);
+      const headerH = Math.round((36 * size) / 11);
+      const rowH = Math.round((34 * size) / 11);
+      const markerW = coarse ? 72 : 50;
+      const actionsW = Math.round(((coarse ? 48 : 36) * size) / 11);
+      const widths = [actionsW, 200, 160, 220, 130, 220].map(w => Math.round((w * size) / 11));
+      const colX = (i: number) => markerW + widths.slice(0, i).reduce((a, b) => a + b, 0) + widths[i] / 2;
+      return { x: sr!.x, y: sr!.y, headerH, rowH, colX };
+    };
+    const cellPoint = async (row: number, colIndex: number) => {
+      const g = await geo();
+      return { x: g.x + g.colX(colIndex), y: g.y + g.headerH + row * g.rowH + g.rowH / 2 };
+    };
+    const selectCell = async (row: number, colIndex: number) => {
+      const p = await cellPoint(row, colIndex);
+      await page.mouse.click(p.x, p.y);
+      // Crew glide has a row-marker column: a11y col = app col + 1.
+      await waitForGlideCellSelected(page, glideCellId(colIndex + 1, row));
+    };
+    const person = (id: string) => page.evaluate((pid) => {
+      const p = (window as any).__lemonSchedule.getProject();
+      return Object.values(p.crew || {}).flat().find((x: any) => x.id === pid) as any;
+    }, id);
+
+    // Delete on a Phone cell (col 4: actions/name/role/categories/phone):
+    // exactly ONE undo entry and no second per-cell Glide commit.
+    const past0 = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+    await selectCell(0, 4);
+    await page.keyboard.press('Delete');
+    await expect.poll(async () => (await person('e2e-clear-1'))?.phone, { timeout: 5000 }).toBe('');
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past0 + 1);
+    await page.evaluate(() => new Promise<void>(resolve => setTimeout(resolve, 120)));
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past0 + 1);
+
+    // Cut on a Name cell (col 1) also clears in one batched commit.
+    const past1 = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+    await selectCell(1, 1);
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+x' : 'Control+x');
+    await expect.poll(async () => (await person('e2e-clear-2'))?.name, { timeout: 5000 }).toBe('');
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past1 + 1);
+  });
 });
 
 test('row filter narrows the crew grid and restores every row (roadmap 172)', async ({ page }) => {
