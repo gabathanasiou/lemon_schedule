@@ -3,7 +3,6 @@ import {
   elementManagerGridKey,
   elementManagerPresenceScope,
   elementManagerWidthStorageKey,
-  nextElementColumnViewStep,
   resolveSearchFlashKeys,
   resolveSearchJumpIndex,
   resolveSearchJumpKey,
@@ -50,27 +49,3 @@ describe('Element Manager search jump helpers', () => {
   });
 });
 
-describe('Element column-view layout stepping', () => {
-  it('reveals missing keys, hides extras, then moves into the target order', () => {
-    expect(nextElementColumnViewStep(['name', 'boardId', 'occ'], ['boardId', 'name'])).toEqual({ kind: 'hide', key: 'occ' });
-    expect(nextElementColumnViewStep(['occ'], ['boardId', 'name'])).toEqual({ kind: 'reveal', keys: ['boardId', 'name'] });
-    expect(nextElementColumnViewStep(['name', 'boardId'], ['boardId', 'name', 'occ'])).toEqual({ kind: 'reveal', keys: ['occ'] });
-    expect(nextElementColumnViewStep(['name', 'boardId', 'occ'], ['boardId', 'name', 'occ'])).toEqual({ kind: 'move', key: 'boardId', direction: -1 });
-    expect(nextElementColumnViewStep(['boardId', 'occ', 'name'], ['boardId', 'name', 'occ'])).toEqual({ kind: 'move', key: 'name', direction: -1 });
-    expect(nextElementColumnViewStep(['boardId', 'name', 'occ'], ['boardId', 'name', 'occ'])).toBeNull();
-  });
-
-  it('unfreezes a blocking identity column instead of issuing a no-op move', () => {
-    // Freeze Name only, click Summary where Lock/Board ID lead Name: the old
-    // stepper asked for a boardId move that moveColumn silently no-oped
-    // (leaving a stale target for later manual changes).
-    const current = ['name', 'boardId', 'idLock', 'occ'];
-    const target = ['boardId', 'idLock', 'name', 'occ'];
-    expect(nextElementColumnViewStep(current, target, { frozenKeys: ['name'] })).toEqual({ kind: 'unfreeze', key: 'name' });
-    // Once unfrozen the move is legal within the unfrozen zone.
-    expect(nextElementColumnViewStep(current, target, { frozenKeys: [] })).toEqual({ kind: 'move', key: 'boardId', direction: -1 });
-    // A locked target-order impossibility returns null so the controller clears
-    // its target rather than retrying/hijacking manual column changes.
-    expect(nextElementColumnViewStep(['boardId', 'name'], ['name', 'boardId'], { lockedKeys: ['boardId'] })).toBeNull();
-  });
-});

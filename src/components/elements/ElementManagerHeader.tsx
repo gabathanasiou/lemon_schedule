@@ -3,7 +3,7 @@ import {
   ArrowUpDown, Check, CheckSquare, ChevronDown, Hash, Link2, Monitor, MoreHorizontal,
   RotateCcw, Square, ZoomIn, ZoomOut,
 } from 'lucide-react';
-import { GlideViewMenu, type GlideColumnPreset, type GlideColumnViewModel } from '@gabriel/ui-kit';
+import { GlideViewMenu, type GlideColumnViewModel } from '@gabriel/ui-kit';
 import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
 import DropdownSubmenu from '../DropdownSubmenu';
@@ -14,16 +14,9 @@ import type { ElementSortMode } from '../../lib/elementManagerData';
 import type { TableCopyScope, TableCopyInput } from '../../lib/tableCopy';
 import { copyTableToClipboard, summarizeTableCopy } from '../../lib/tableCopy';
 import type { GlideColumnDef, GlideRow } from '../../lib/glideShell';
-import { resolveColumnPresetLayout } from '../../lib/glideColumnView';
-import {
-  activeElementGlideNamedView,
-  buildElementGlideCopyColumns,
-  elementGlideNamedPresetId,
-  type ElementGlideNamedView,
-} from '../../lib/elementGlideConfig';
+import { buildElementGlideCopyColumns } from '../../lib/elementGlideConfig';
 import { SS_FONT_SIZE_DEFAULT } from '../../lib/persist';
 import { IS_COARSE } from '../../lib/device';
-import { useElementColumnViewTarget } from './useElementColumnViewTarget';
 
 export interface ElementGlideChrome {
   columnView: GlideColumnViewModel;
@@ -32,7 +25,6 @@ export interface ElementGlideChrome {
   smoothScroll: boolean;
   setSmoothScroll: (v: boolean) => void;
   presenceScope: string;
-  namedViews: readonly ElementGlideNamedView[];
   columnDefs: readonly GlideColumnDef[];
   /** Current filtered rows + all rows, for the lock-free copy projection. */
   copyRows: readonly GlideRow[];
@@ -67,54 +59,7 @@ export default function ElementManagerHeader({
 }: ElementManagerHeaderProps) {
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
-  const { columnView, fontSize, setFontSize, smoothScroll, setSmoothScroll, presenceScope, namedViews, columnDefs } = glideChrome;
-  const { applyTarget } = useElementColumnViewTarget(columnView);
-
-  // Named views are host built-ins listed inside the shared View → Column
-  // views submenu (and the Columns page). Applying one steps
-  // the shared 402 layout actions; personal presets are never touched.
-  const namedEntries = useMemo(() => namedViews.map(view => {
-    const id = elementGlideNamedPresetId(view.id);
-    const preset: GlideColumnPreset = {
-      id,
-      name: view.name,
-      builtin: true,
-      layout: resolveColumnPresetLayout({ id, name: view.name, keys: view.keys }, columnView.specs),
-    };
-    return { id, view, preset };
-  }), [namedViews, columnView.specs]);
-
-  const activeNamed = activeElementGlideNamedView(columnView.resolved.visibleKeys, namedViews);
-  const activeNamedPresetId = activeNamed ? elementGlideNamedPresetId(activeNamed.id) : null;
-
-  const viewModel = useMemo<GlideColumnViewModel>(() => ({
-    ...columnView,
-    presets: [...namedEntries.map(entry => entry.preset), ...columnView.presets],
-    // An explicit shared-store preset wins ties; otherwise the exact named
-    // view layout reads active.
-    activePresetId: columnView.activePresetId ?? activeNamedPresetId,
-    applyPreset: (id) => {
-      const named = namedEntries.find(entry => entry.id === id);
-      if (named) {
-        applyTarget(named.view.keys);
-        return;
-      }
-      columnView.applyPreset(id);
-    },
-    renamePreset: (id, name) => {
-      if (namedEntries.some(entry => entry.id === id)) return;
-      columnView.renamePreset(id, name);
-    },
-    deletePreset: (id) => {
-      if (namedEntries.some(entry => entry.id === id)) return;
-      columnView.deletePreset(id);
-    },
-    savePreset: (name) => {
-      const wanted = name.trim().toLowerCase();
-      if (namedEntries.some(entry => entry.view.name.trim().toLowerCase() === wanted)) return;
-      columnView.savePreset(name);
-    },
-  }), [columnView, namedEntries, activeNamedPresetId, applyTarget]);
+  const { columnView, fontSize, setFontSize, smoothScroll, setSmoothScroll, presenceScope, columnDefs } = glideChrome;
 
   // Whole-table copy skips the actions lane and the Board ID lock column; view
   // copy follows the visible column order, all-data copy every data column.
@@ -168,7 +113,7 @@ export default function ElementManagerHeader({
       <TableCopyMenuButton summary={copy.summary} onCopy={copy.onCopy} />
 
       <GlideViewMenu
-        model={viewModel}
+        model={columnView}
         align="right"
         theme="light"
         presenceAnchor={`toolbar:${presenceScope}:view`}

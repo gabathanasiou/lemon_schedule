@@ -21,9 +21,9 @@ import ElementManagerHeader from './elements/ElementManagerHeader';
 import ElementManagerSidebar from './elements/ElementManagerSidebar';
 import { useElementCategoryDialogs } from './elements/useElementCategoryDialogs';
 import {
+  buildElementGlideBuiltinPresets,
   buildElementGlideColumnDefs,
   buildElementGlideConfig,
-  buildElementGlideNamedViews,
 } from '../lib/elementGlideConfig';
 import {
   elementManagerPresenceScope,
@@ -560,7 +560,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   }, [dialog, category, project.categoryLabels, isCast, lockedIds, buf.applyRows]);
 
   const glideColumnDefs = useMemo(() => buildElementGlideColumnDefs(category, dayTypes), [category, dayTypes]);
-  const glideNamedViews = useMemo(() => buildElementGlideNamedViews(category, dayTypes), [category, dayTypes]);
+  const glideBuiltinPresets = useMemo(() => buildElementGlideBuiltinPresets(category, dayTypes), [category, dayTypes]);
   // Flash/rejection/lock/selection visuals are read through this live ref by
   // the cell renderer and painted via `repaintToken` — never by rebuilding the
   // grid config (which would churn DataEditor props while an editor is open).
@@ -572,6 +572,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     categoryLabel: currentCategoryLabel,
     dayTypes,
     columnDefs: glideColumnDefs,
+    builtinPresets: glideBuiltinPresets,
     rows,
     dayStats,
     lockedIds,
@@ -603,7 +604,6 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
           smoothScroll: ctx.smoothScroll,
           setSmoothScroll: ctx.setSmoothScroll,
           presenceScope: elementManagerPresenceScope(category),
-          namedViews: glideNamedViews,
           columnDefs: glideColumnDefs,
           copyRows: ctx.rows,
           copyAllRows: ctx.allRows,
@@ -611,7 +611,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
       />
     ),
   }), [
-    category, currentCategoryLabel, dayTypes, glideColumnDefs, glideNamedViews, rows, dayStats,
+    category, currentCategoryLabel, dayTypes, glideColumnDefs, glideBuiltinPresets, rows, dayStats,
     locked, commitGlideCell, toggleLock, openView, deleteRow, buf.deleteRows, addRow, applyGlidePaste,
     handleSelectionRowKey, sortMode, applySort, autoId, openLinks,
   ]);

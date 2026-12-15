@@ -11,6 +11,7 @@ import { formatDateShort } from './utils';
 import { kitActionFieldCell, kitGlyphCell } from '@gabriel/ui-kit/glide-controls';
 import type { PasteColumn, PasteRange } from './glidePaste';
 import { elementManagerPresenceScope, elementManagerWidthStorageKey } from './elementManagerView';
+import type { GlideBuiltinColumnPreset } from './glideColumnView';
 
 /**
  * Element Manager Glide view config (roadmaps 330, 434).
@@ -125,12 +126,31 @@ export function elementGlideNamedPresetId(viewId: string): string {
   return `element-named-${viewId}`;
 }
 
-/** The named view whose visible columns exactly match the current layout. */
-export function activeElementGlideNamedView(
-  visibleKeys: readonly string[],
-  views: readonly ElementGlideNamedView[],
-): ElementGlideNamedView | null {
-  return views.find(v => v.keys.length === visibleKeys.length && v.keys.every((k, i) => visibleKeys[i] === k)) ?? null;
+/** Named views as shared 402 host built-in presets: the same model drives the
+ *  View → Column views menu and the Columns dialog, resolved live against the
+ *  current specs (unknown/hidden columns never reappear; built-ins protected). */
+export function buildElementGlideBuiltinPresets(
+  category: string,
+  dayTypes: readonly Pick<DayTypeDef, 'key' | 'label'>[],
+): GlideBuiltinColumnPreset[] {
+  return buildElementGlideNamedViews(category, dayTypes).map(view => ({
+    id: elementGlideNamedPresetId(view.id),
+    name: view.name,
+    keys: view.keys,
+    // Summary's visible order is the default spec order; keep hidden columns
+    // in their natural slots so revealing one lands beside its neighbours.
+    ...(view.id === 'summary' ? { keepSpecOrder: true } : {}),
+  }));
+}
+
+/** Default host view when some available columns are hidden by default
+ *  (Summary matches the default visible layout); otherwise the shared default
+ *  live All layout wins, matching the rest of the app. */
+export function elementGlideDefaultPresetId(columnDefs: readonly GlideColumnDef[]): string | null {
+  const hidesByDefault = columnDefs.some(c =>
+    c.key !== ELEMENT_GLIDE_ACTIONS_KEY && !c.locked && c.defaultVisible === false,
+  );
+  return hidesByDefault ? elementGlideNamedPresetId('summary') : null;
 }
 
 export function isElementGlideCastDetailKey(key: string): boolean {
@@ -383,6 +403,9 @@ export interface ElementGlideConfigOptions {
   onSelectionRowKeyChange?: (rowKey: string | null) => void;
   renderToolbar: (ctx: GlideShellToolbarContext) => React.ReactNode;
   canRangeFill?: (colKey: string) => boolean;
+  /** Stable host built-in presets from the composition root (avoids churning
+   *  the shared column-view hook when rows change). */
+  builtinPresets?: readonly GlideBuiltinColumnPreset[];
 }
 
 /** Build the shared full-height shell config for the Element Manager Glide
@@ -501,11 +524,14 @@ export function buildElementGlideConfig(opts: ElementGlideConfigOptions): GlideS
   };
 
   const rowsVersion = [rows, dayStats, locked];
+  const builtinPresets = opts.builtinPresets ?? buildElementGlideBuiltinPresets(category, dayTypes);
 
   return {
     widthStorageKey: elementManagerWidthStorageKey(category),
     presenceScope: elementManagerPresenceScope(category),
     configurableColumns: true,
+    builtinPresets,
+    defaultPresetId: elementGlideDefaultPresetId(columnDefs),
     followPlace: { tab: 'breakdown', sub: 'elements' },
     disableFollow: true,
     disableHeaderSort: true,

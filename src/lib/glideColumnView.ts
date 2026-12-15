@@ -11,6 +11,7 @@ import {
   glidePresetWidths,
   moveGlideColumn,
   parseGlideColumnStore,
+  presetListFor,
   renameGlideColumnPreset,
   reorderGlideColumn,
   resetGlideColumnOrder,
@@ -223,6 +224,10 @@ export interface GlideBuiltinColumnPreset {
   keys: readonly string[];
   /** Identity keys to pin leading when they are visible and available. */
   frozen?: readonly string[];
+  /** Keep the full layout in current spec order (hidden fields stay in their
+   *  natural slots instead of moving after the chosen keys). Use when the
+   *  preset's visible key order already matches the spec's visible order. */
+  keepSpecOrder?: boolean;
 }
 
 /**
@@ -246,7 +251,9 @@ export function resolveColumnPresetLayout(
     visible.push(key);
   }
   const chosen = visible.length > 0 ? visible : available.slice(0, 1);
-  const order = [...chosen, ...available.filter(key => !seen.has(key))];
+  const order = preset.keepSpecOrder
+    ? [...available]
+    : [...chosen, ...available.filter(key => !seen.has(key))];
   const frozen = (preset.frozen ?? []).filter(key => chosen.includes(key) && identity.has(key));
   return { mode: 'custom', order, visible: chosen, frozen };
 }
@@ -335,19 +342,66 @@ export function resolveGlideActivePresetId(args: ResolveGlideActivePresetArgs): 
   return null;
 }
 
-/** Lower-cased names of host built-in presets (same id/name validation as the
- *  resolved extra presets, available before the presets memo runs). */
-export function hostBuiltinPresetNames(builtinPresets: readonly GlideBuiltinColumnPreset[]): Set<string> {
-  const out = new Set<string>();
+/** Reserved built-in All: id or name collides with the kit's synthesized All
+ *  preset. Host presets and menus must never create a second one. */
+function isReservedAllPreset(preset: { id?: unknown; name?: unknown }): boolean {
+  const id = String(preset?.id ?? '').trim();
+  const name = String(preset?.name ?? '').trim().toLowerCase();
+  return id === ALL_COLUMNS_PRESET_ID || name === ALL_COLUMNS_PRESET_NAME.toLowerCase();
+}
+
+/** Valid host built-in definitions shared by the name guard and the live
+ *  preset synthesis: normalized id/name, unique id/name, never All. */
+function validHostBuiltinPresets(
+  builtinPresets: readonly GlideBuiltinColumnPreset[],
+): GlideBuiltinColumnPreset[] {
+  const out: GlideBuiltinColumnPreset[] = [];
   const seenIds = new Set<string>([ALL_COLUMNS_PRESET_ID]);
+  const seenNames = new Set<string>([ALL_COLUMNS_PRESET_NAME.toLowerCase()]);
   for (const spec of builtinPresets) {
     const id = String(spec?.id ?? '').trim();
     const name = String(spec?.name ?? '').trim();
-    if (!id || !name || seenIds.has(id)) continue;
+    const lower = name.toLowerCase();
+    if (!id || !name || isReservedAllPreset(spec) || seenIds.has(id) || seenNames.has(lower)) continue;
     seenIds.add(id);
-    out.add(name.toLowerCase());
+    seenNames.add(lower);
+    out.push({ ...spec, id, name });
   }
   return out;
+}
+
+/** Lower-cased names of host built-in presets (same id/name validation as the
+ *  resolved extra presets, available before the presets memo runs). */
+export function hostBuiltinPresetNames(builtinPresets: readonly GlideBuiltinColumnPreset[]): Set<string> {
+  return new Set(validHostBuiltinPresets(builtinPresets).map(preset => preset.name.toLowerCase()));
+}
+
+/** One preset menu/dialog list: built-in All first, then host + personal
+ *  presets exactly once each. Guards the reserved All id/name and duplicate
+ *  ids/names so a quick menu can never show a second All or built-in copy. */
+export function glideViewPresetList(presets: readonly GlideColumnPreset[]): GlideColumnPreset[] {
+  const seenIds = new Set<string>([ALL_COLUMNS_PRESET_ID]);
+  const seenNames = new Set<string>([ALL_COLUMNS_PRESET_NAME.toLowerCase()]);
+  const unique: GlideColumnPreset[] = [];
+  for (const preset of presets) {
+    const id = String(preset?.id ?? '').trim();
+    const name = String(preset?.name ?? '').trim();
+    const lower = name.toLowerCase();
+    if (!id || !name || isReservedAllPreset(preset) || seenIds.has(id) || seenNames.has(lower)) continue;
+    seenIds.add(id);
+    seenNames.add(lower);
+    unique.push(preset);
+  }
+  return presetListFor(unique);
+}
+
+/** Active preset id for a View menu trigger: the shared derived id, with the
+ *  kit's All fallback for layouts that resolve to live All mode. */
+export function resolveGlideMenuActivePresetId(
+  view: Pick<GlideColumnViewModel, 'activePresetId' | 'resolved'>,
+): string | null {
+  if (view.activePresetId) return view.activePresetId;
+  return view.resolved.layout.mode === 'all' ? ALL_COLUMNS_PRESET_ID : null;
 }
 
 /** A personal preset name that never collides with a host built-in (roadmap
@@ -429,6 +483,9 @@ export interface UseGlideColumnViewOptions {
   resetWidths?: () => void;
   /** Optional explicit default layout override (otherwise spec defaults/All). */
   defaultLayout?: GlideColumnLayout | null;
+  /** Host built-in preset used as the base layout when the store has no
+   *  stored layout yet (e.g. Element Manager's hidden-by-default Summary). */
+  defaultPresetId?: string | null;
   /** Extra host built-ins between All and personal presets (roadmap 413). */
   builtinPresets?: readonly GlideBuiltinColumnPreset[];
   /** Override user scope (tests/storybook). */
@@ -454,6 +511,7 @@ export function useGlideColumnView(options: UseGlideColumnViewOptions): GlideCol
     setWidths,
     resetWidths,
     defaultLayout: defaultLayoutOverride = null,
+    defaultPresetId = null,
     builtinPresets = NO_BUILTIN_PRESETS,
     userId: userIdOverride,
     storage: storageOverride,
@@ -504,23 +562,23 @@ export function useGlideColumnView(options: UseGlideColumnViewOptions): GlideCol
    *  synthesized view state (never stored as personal presets) and always sit
    *  between the kit's All and the user's own presets. */
   const extraPresets = useMemo<GlideColumnPreset[]>(() => {
-    const out: GlideColumnPreset[] = [];
-    const seenIds = new Set<string>([ALL_COLUMNS_PRESET_ID]);
-    for (const spec of builtinPresets) {
-      const id = String(spec?.id ?? '').trim();
-      const name = String(spec?.name ?? '').trim();
-      if (!id || !name || seenIds.has(id)) continue;
-      seenIds.add(id);
-      const layout = resolveGlideColumns(stableSpecs, resolveColumnPresetLayout(spec, stableSpecs)).layout;
-      out.push({ id, name, builtin: true, layout });
-    }
-    return out;
+    return validHostBuiltinPresets(builtinPresets).map(spec => ({
+      id: spec.id,
+      name: spec.name,
+      builtin: true,
+      layout: resolveGlideColumns(stableSpecs, resolveColumnPresetLayout(spec, stableSpecs)).layout,
+    }));
   }, [stableSpecs, builtinPresets]);
   const extraPresetIds = useMemo(() => new Set(extraPresets.map(p => p.id)), [extraPresets]);
-  const baseLayout = useMemo(
-    () => store.layout ?? defaultLayoutOverride ?? defaultGlideColumnLayout(stableSpecs),
-    [store.layout, defaultLayoutOverride, stableSpecs],
-  );
+  const baseLayout = useMemo(() => {
+    if (store.layout) return store.layout;
+    if (defaultLayoutOverride) return defaultLayoutOverride;
+    if (defaultPresetId) {
+      const defaultPreset = extraPresets.find(preset => preset.id === defaultPresetId);
+      if (defaultPreset) return defaultPreset.layout;
+    }
+    return defaultGlideColumnLayout(stableSpecs);
+  }, [store.layout, defaultLayoutOverride, defaultPresetId, extraPresets, stableSpecs]);
   const resolved = useMemo(
     () => resolveGlideColumns(stableSpecs, baseLayout, { defaultLayout: defaultLayoutOverride }),
     [stableSpecs, baseLayout, defaultLayoutOverride],

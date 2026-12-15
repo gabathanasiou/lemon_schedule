@@ -220,6 +220,21 @@ describe('Glide Breakdown built-in presets (roadmap 413)', () => {
     expect(r.visibleKeys).toEqual(['sceneNumber', 'intExt', 'set', 'dayNight', 'description', 'makeup']);
     expect(r.hiddenCount).toBe(hiddenSpecs.length - r.visibleKeys.length);
   });
+
+  it('resolveColumnPresetLayout can keep hidden fields in their spec slots', () => {
+    const specs: GlideColumnSpec[] = [
+      { key: 'a', label: 'A', identity: true },
+      { key: 'hidden1', label: 'Hidden 1' },
+      { key: 'b', label: 'B' },
+      { key: 'hidden2', label: 'Hidden 2' },
+    ];
+    const layout = resolveColumnPresetLayout({
+      id: 'summary', name: 'Summary', keys: ['a', 'b'], keepSpecOrder: true,
+    }, specs);
+    expect(layout.order).toEqual(['a', 'hidden1', 'b', 'hidden2']);
+    expect(layout.visible).toEqual(['a', 'b']);
+    expect(resolveGlideColumns(specs, layout).visibleKeys).toEqual(['a', 'b']);
+  });
 });
 
 describe('row-marker vs scene-number wording', () => {

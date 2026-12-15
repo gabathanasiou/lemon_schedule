@@ -12,11 +12,12 @@ import {
   ELEMENT_GLIDE_START_KEY,
   ELEMENT_GLIDE_TOTAL_DAYS_KEY,
   ELEMENT_GLIDE_WIDTHS,
-  activeElementGlideNamedView,
+  buildElementGlideBuiltinPresets,
   buildElementGlideColumnDefs,
   buildElementGlideConfig,
   buildElementGlideCopyColumns,
   buildElementGlideNamedViews,
+  elementGlideDefaultPresetId,
   buildElementGlideRows,
   elementDayTypeColumnLabel,
   elementGlideDayKey,
@@ -91,10 +92,35 @@ describe('Element Manager Glide columns (roadmap 434)', () => {
       'boardId', 'idLock', 'name', 'performer', 'phone', 'email', 'agent', 'agentPhone', 'agentEmail', 'address', 'rate', 'per', 'notes',
     ]);
     expect(castViews[2].keys).toEqual(['boardId', 'idLock', 'name', 'totalDays', 'day_work', 'day_hold', 'day_travel']);
-    expect(activeElementGlideNamedView(castViews[0].keys, castViews)?.id).toBe('summary');
-    expect(activeElementGlideNamedView(['name', 'boardId'], castViews)).toBeNull();
     expect(buildElementGlideNamedViews('props', DAY_TYPES).map(v => v.name)).toEqual(['Summary', 'Day counts']);
     expect(elementGlideNamedPresetId('booking-details')).toBe('element-named-booking-details');
+  });
+
+  it('projects named views onto the shared built-in preset contract and default Summary only when columns start hidden', () => {
+    const builtins = buildElementGlideBuiltinPresets('cast', DAY_TYPES);
+    expect(builtins.map(p => ({ id: p.id, name: p.name }))).toEqual([
+      { id: 'element-named-summary', name: 'Summary' },
+      { id: 'element-named-booking-details', name: 'Booking details' },
+      { id: 'element-named-day-counts', name: 'Day counts' },
+    ]);
+    expect(builtins[0].keys).toEqual(buildElementGlideNamedViews('cast', DAY_TYPES)[0].keys);
+    expect(buildElementGlideBuiltinPresets('props', DAY_TYPES).map(p => p.id))
+      .toEqual(['element-named-summary', 'element-named-day-counts']);
+    // Cast booking details + non-work day counts are hidden by default -> Summary leads.
+    expect(elementGlideDefaultPresetId(buildElementGlideColumnDefs('cast', DAY_TYPES))).toBe('element-named-summary');
+    // With only the work day type and no cast-only fields, All equals Summary.
+    expect(elementGlideDefaultPresetId(buildElementGlideColumnDefs('props', [{ key: 'work', label: 'Work' }])))
+      .toBeNull();
+    // Built-in presets are synthesized through the shared shell config.
+    const config = buildElementGlideConfig({
+      category: 'cast', categoryLabel: 'Cast', dayTypes: DAY_TYPES,
+      columnDefs: buildElementGlideColumnDefs('cast', DAY_TYPES),
+      rows: [], dayStats: new Map(), lockedIds: new Set(), flashKeys: new Set(), rejectedKey: null, locked: false,
+      onCellEdit: () => {}, onToggleLock: () => {}, onOpenView: () => {}, onDeleteRow: () => {},
+      onAddRow: () => {}, onPaste: () => {}, renderToolbar: () => null,
+    });
+    expect(config.builtinPresets?.map(p => p.id)).toEqual(builtins.map(p => p.id));
+    expect(config.defaultPresetId).toBe('element-named-summary');
   });
 
   it('keeps cast Details category-specific and marks computed columns', () => {

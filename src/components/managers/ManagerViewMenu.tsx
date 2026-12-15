@@ -1,7 +1,6 @@
 import React, { useMemo } from 'react';
 import {
   GlideViewMenu,
-  builtInAllColumnsPreset,
   type GlideColumnSpec,
   type GlideColumnViewModel,
 } from '@gabriel/ui-kit';
@@ -9,7 +8,7 @@ import { Check, CheckSquare, Columns3, Eye, Monitor, RotateCcw, Square, ZoomIn, 
 import DropdownSubmenu from '../DropdownSubmenu';
 import DropdownItem from '../DropdownItem';
 import DropdownDivider from '../DropdownDivider';
-import { useGlideColumnView } from '../../lib/glideColumnView';
+import { glideViewPresetList, resolveGlideMenuActivePresetId, useGlideColumnView } from '../../lib/glideColumnView';
 import { useGlideColumnWidths } from '../../lib/glideColumns';
 import { SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll, useSpreadsheetFontSize } from '../../lib/persist';
 import { IS_COARSE } from '../../lib/device';
@@ -100,8 +99,8 @@ export function ManagerViewOverflowSubmenu({
   onClose: () => void;
 }) {
   const { model } = chrome;
-  const activePresetId = model.activePresetId ?? (model.resolved.layout.mode === 'all' ? 'all' : null);
-  const presets = useMemo(() => [builtInAllColumnsPreset(), ...model.presets], [model.presets]);
+  const activePresetId = resolveGlideMenuActivePresetId(model);
+  const presets = useMemo(() => glideViewPresetList(model.presets), [model.presets]);
   const closeAfter = (fn: () => void) => () => { fn(); onClose(); };
   return (
     <DropdownSubmenu id={id} label="View" icon={<Eye className="w-3.5 h-3.5" />} width="w-64">
@@ -122,16 +121,21 @@ export function ManagerViewOverflowSubmenu({
         {model.canResetWidths ? 'Reset order & widths' : 'Reset order'}
       </DropdownItem>
       <DropdownDivider />
-      {presets.map(preset => (
-        <DropdownItem
-          key={preset.id}
-          group="Column views"
-          icon={activePresetId === preset.id ? <Check className="w-3.5 h-3.5" /> : undefined}
-          onClick={closeAfter(() => model.applyPreset(preset.id))}
-        >
-          {preset.name}
-        </DropdownItem>
-      ))}
+      <DropdownSubmenu id={`${id}-column-views`} label="Column views" width="w-64">
+        {presets.map(preset => {
+          const active = activePresetId === preset.id;
+          return (
+            <DropdownItem
+              key={preset.id}
+              selected={active}
+              onClick={closeAfter(() => model.applyPreset(preset.id))}
+              trailing={active ? <Check className="w-3.5 h-3.5 shrink-0" /> : undefined}
+            >
+              {preset.name}
+            </DropdownItem>
+          );
+        })}
+      </DropdownSubmenu>
       <DropdownDivider />
       <ManagerDisplayItems
         id={`${id}-display`}

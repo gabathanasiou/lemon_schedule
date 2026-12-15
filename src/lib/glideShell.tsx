@@ -56,7 +56,7 @@ import {
   projectGlideCopyColumns,
   quietDestructiveGlyphs,
 } from './glideShellRows';
-import { resolveConfigurableGlideViewKey, useGlideColumnView } from './glideColumnView';
+import { resolveConfigurableGlideViewKey, useGlideColumnView, type GlideBuiltinColumnPreset } from './glideColumnView';
 import { TableCopyContextItems, TableCopyDropdownItems } from '../components/TableCopyMenu';
 import { copyTableToClipboard, summarizeTableCopy, type TableCopyColumn, type TableCopyInput, type TableCopyScope } from './tableCopy';
 import {
@@ -222,6 +222,12 @@ export interface GlideShellConfig {
    *  Defaults false so embedded/nested shells never expose column management
    *  or read stale personal layouts. */
   configurableColumns?: boolean;
+  /** Host built-in column views between All and personal presets (shared by
+   *  the View menu and Columns dialog, resolved live against available specs). */
+  builtinPresets?: readonly GlideBuiltinColumnPreset[];
+  /** Host built-in preset used as the default layout before a personal layout
+   *  is stored (e.g. Element Manager's Summary default). */
+  defaultPresetId?: string | null;
   /** Show the frozen row-number gutter (default true). False omits Glide's
    *  rowMarkers prop entirely (rowMarkerOffset 0) — e.g. Element Manager. */
   rowMarkers?: boolean;
@@ -396,6 +402,8 @@ export const GlideGridShell: React.FC<{
     widths: columnWidths,
     setWidths: setAllColumnWidths,
     resetWidths: resetColumnWidths,
+    defaultPresetId: config.defaultPresetId,
+    builtinPresets: config.builtinPresets,
   });
   const COLUMNS = useMemo(() => {
     const byKey = new Map(allManagedColumns.map(c => [c.key, c]));

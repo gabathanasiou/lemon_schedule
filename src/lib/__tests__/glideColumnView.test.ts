@@ -18,6 +18,7 @@ import {
 import {
   captureGlideViewLayout,
   glideColumnListSignature,
+  glideViewPresetList,
   hostBuiltinPresetNames,
   migratePresetNameConflicts,
   nextGlideColumnWidths,
@@ -25,6 +26,7 @@ import {
   readGlideColumnViewStore,
   resolveConfigurableGlideViewKey,
   resolveGlideInlineViewKey,
+  resolveGlideMenuActivePresetId,
   resolveGlideSelectionCacheKey,
   resolveGlideActivePresetId,
   resolvePersonalPresetName,
@@ -314,6 +316,40 @@ describe('legacy personal preset name collisions with host built-ins (R4 #17)', 
 
   it('collects valid host built-in names only', () => {
     expect([...builtinNames]).toEqual(['essential']);
+  });
+
+  it('reserves All by id and name and drops duplicate/blank host built-ins', () => {
+    const names = hostBuiltinPresetNames([
+      { id: 'all', name: 'All columns', keys: ['scene'] },
+      { id: 'renamed-all', name: 'all columns', keys: ['scene'] },
+      { id: 'essential', name: 'Essential', keys: ['scene'] },
+      { id: 'essential-dup', name: 'essential', keys: ['scene'] },
+      { id: 'blank', name: '  ', keys: ['scene'] },
+    ]);
+    expect([...names]).toEqual(['essential']);
+  });
+
+  it('builds one menu preset list: All first exactly once, then built-ins and personal presets', () => {
+    const layout = snapshotGlideColumnLayout(resolveGlideColumns(SPECS, null));
+    const list = glideViewPresetList([
+      { id: 'all', name: 'Duplicate All id', layout },
+      { id: 'sneaky-all', name: 'All columns', layout },
+      { id: 'host', name: 'Host view', builtin: true, layout },
+      { id: 'host', name: 'Host view dup id', builtin: true, layout },
+      { id: 'host-dup-name', name: 'host view', builtin: true, layout },
+      { id: 'mine', name: 'Mine', layout },
+    ]);
+    expect(list.map(p => p.id)).toEqual([ALL_COLUMNS_PRESET_ID, 'host', 'mine']);
+    expect(list.filter(p => p.name === 'All columns')).toHaveLength(1);
+    expect(list[0].builtin).toBe(true);
+  });
+
+  it('resolves the menu check id from the shared active preset with the kit All fallback', () => {
+    const all = resolveGlideColumns(SPECS, null);
+    expect(resolveGlideMenuActivePresetId({ activePresetId: null, resolved: all })).toBe(ALL_COLUMNS_PRESET_ID);
+    expect(resolveGlideMenuActivePresetId({ activePresetId: 'host', resolved: all })).toBe('host');
+    const hidden = resolveGlideColumns(SPECS, { mode: 'custom', order: SPECS.map(s => s.key), visible: ['scene'], frozen: [] });
+    expect(resolveGlideMenuActivePresetId({ activePresetId: null, resolved: hidden })).toBeNull();
   });
 
   it('renames colliding personal presets on load while preserving valid names, ids and layouts', () => {
