@@ -832,8 +832,9 @@ export function BudgetView({
                   const base = c.colKey === 'qty' ? computed.qty
                     : c.colKey === 'rate' ? computed.rateCents / 100
                       : computed.multiplier;
-                  const next = applyRelativeOperator(base, relative.operator, rhs.value);
-                  if (next !== null && (c.colKey === 'rate' || next >= 0)) {
+                  const rawNext = applyRelativeOperator(base, relative.operator, rhs.value);
+                  const next = rawNext !== null && c.colKey === 'rate' ? Math.max(0, rawNext) : rawNext;
+                  if (next !== null && next >= 0) {
                     if (c.colKey === 'qty') {
                       const qtyPatch = commitBudgetLineQty(current, Math.round(next), { readOnly, locked: versionLocked });
                       if (qtyPatch) Object.assign(patch, qtyPatch);
