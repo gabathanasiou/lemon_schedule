@@ -45,7 +45,7 @@ export function isInlineArithmeticText(raw: string): boolean {
 
 /** Replace the reserved current-cell token for evaluation; never stored raw. */
 export function replaceCellToken(expr: string, value: number): string {
-  if (!/\b(?:CELL|ME)\b/.test(expr)) return expr;
+  if (!/\b(?:CELL|ME)\b/i.test(expr)) return expr;
   const literal = Number.isFinite(value) ? String(Math.round(value * 1e6) / 1e6) : '0';
-  return expr.replace(/\b(?:CELL|ME)\b/g, `(${literal})`);
+  return expr.replace(/\b(?:CELL|ME)\b/gi, `(${literal})`);
 }
