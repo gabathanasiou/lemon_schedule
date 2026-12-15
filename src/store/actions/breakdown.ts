@@ -127,7 +127,7 @@ export function caseUpdateElement(state: State, action: Action, applyChange: App
       for (const s of state.present.scenes) {
         const val = getSceneFieldValue(s, category);
         if (!val) continue;
-        for (const item of getFieldItems(category, val)) ids.add(item);
+        for (const item of getFieldItems(category, val, state.present.customCategories)) ids.add(item);
       }
       list = [...ids].sort().map(item => ({ id: item, name: item }));
     }
@@ -252,7 +252,7 @@ export function caseDeleteElement(state: State, action: Action, applyChange: App
     scenes: state.present.scenes.map(scene => {
       const val = getSceneFieldValue(scene, category);
       if (!val) return scene;
-      const items = getFieldItems(category, val).filter(x => x.toLowerCase() !== matchLower);
+      const items = getFieldItems(category, val, state.present.customCategories).filter(x => x.toLowerCase() !== matchLower);
       return { ...scene, [category]: items.join(', ') };
     }),
     breakdownElements: isCast
@@ -335,7 +335,7 @@ export function caseMergeElements(state: State, action: Action, applyChange: App
   const scenes = state.present.scenes.map(scene => {
     const val = getSceneFieldValue(scene, category);
     if (!val) return scene;
-    const items = getFieldItems(category, val);
+    const items = getFieldItems(category, val, state.present.customCategories);
     let changed = false;
     const seen = new Set<string>();
     const out: string[] = [];
