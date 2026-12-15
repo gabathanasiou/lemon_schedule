@@ -10,8 +10,7 @@ import { previewBudgetLineQty } from '../../../lib/budget/lineQty';
 import { formatMoney } from '../../../lib/budget/format';
 import Button from '../../Button';
 import {
-  buildScheduleLinkOptions, SCHEDULE_LINK_GROUP_LABELS,
-  type ScheduleLinkGroupKey, type ScheduleLinkOption,
+  buildScheduleLinkOptions, buildScheduleLinkGroups, type ScheduleLinkOption,
 } from '../ScheduleLinkField';
 import { LineInfoHint, lineCurrencySettings, qtyStateDataAttrs } from './lineModalShared';
 
@@ -118,12 +117,7 @@ export function LineSchedulePanel({
       keywords: option.keywords,
       scheduleOption: option,
     }));
-    const groups: SearchMenuGroup[] = (Object.keys(SCHEDULE_LINK_GROUP_LABELS) as ScheduleLinkGroupKey[])
-      .map(key => ({
-        key,
-        label: SCHEDULE_LINK_GROUP_LABELS[key],
-        count: options.filter(option => option.group === key).length,
-      }));
+    const groups: SearchMenuGroup[] = buildScheduleLinkGroups(options);
     return { pickerItems: items, pickerGroups: groups };
   }, [options]);
   const baseCurrency = model.settings.currency || 'USD';

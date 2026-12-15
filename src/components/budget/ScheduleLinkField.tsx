@@ -11,17 +11,37 @@ import { isImeConfirm } from '../../lib/keys';
 import { useEscapeCapture } from '../../lib/dropdown';
 import { linkOptionsOf } from './lineModal/lineModalShared';
 
-export type ScheduleLinkGroupKey = 'production-days' | 'cast' | 'crew' | 'locations' | 'elements';
+export type ScheduleLinkGroupKey = string;
 
-export const SCHEDULE_LINK_GROUP_LABELS: Record<ScheduleLinkGroupKey, string> = {
+export const SCHEDULE_LINK_GROUP_LABELS: Record<string, string> = {
   'production-days': 'Production days',
   cast: 'Cast',
   crew: 'Crew',
   locations: 'Locations',
-  elements: 'Elements',
 };
 
-const GROUP_ORDER: ScheduleLinkGroupKey[] = ['production-days', 'cast', 'crew', 'locations', 'elements'];
+/** Accordion groups in display order: fixed production sections first, then
+ *  one group per element type that actually has elements. Shared by the Qty
+ *  overlay and the line inspector so every host splits elements the same way. */
+const GROUP_ORDER: ScheduleLinkGroupKey[] = ['production-days', 'cast', 'crew', 'locations'];
+
+export function buildScheduleLinkGroups(options: ScheduleLinkOption[]): SearchMenuGroup[] {
+  const groups: SearchMenuGroup[] = GROUP_ORDER.map(key => ({
+    key,
+    label: SCHEDULE_LINK_GROUP_LABELS[key],
+    count: options.filter(option => option.group === key).length,
+  }));
+  for (const option of options) {
+    if (GROUP_ORDER.includes(option.group)) continue;
+    let group = groups.find(candidate => candidate.key === option.group);
+    if (!group) {
+      group = { key: option.group, label: option.groupLabel, count: 0 };
+      groups.push(group);
+    }
+    group.count += 1;
+  }
+  return groups;
+}
 
 function safeText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : value == null ? '' : String(value).trim();
@@ -155,6 +175,8 @@ export function scheduleSourcePhrase(project: Project | undefined, source: Budge
 export interface ScheduleLinkOption {
   id: string;
   group: ScheduleLinkGroupKey;
+  /** Accordion heading for this group (element group label for element types). */
+  groupLabel: string;
   label: string;
   /** Secondary context (e.g. element category label). */
   detail?: string;
@@ -188,6 +210,7 @@ export function buildScheduleLinkOptions(
     out.push({
       id: option.id,
       group,
+      groupLabel: SCHEDULE_LINK_GROUP_LABELS[group],
       label,
       keywords: [label, SCHEDULE_LINK_GROUP_LABELS[group]].join(' '),
       source: option.source,
@@ -214,12 +237,12 @@ export function buildScheduleLinkOptions(
       const source: BudgetLineSource = { kind: 'element', category, key };
       out.push({
         id: scheduleSourceKey(source),
-        group: 'elements',
+        group: `element:${category}`,
+        groupLabel: categoryLabel,
         label,
         detail,
         keywords: [
-          label, element.boardId, key, categoryLabel,
-          SCHEDULE_LINK_GROUP_LABELS.elements, 'element',
+          label, element.boardId, key, categoryLabel, 'element',
         ].filter(Boolean).join(' '),
         source,
         count: scheduleQtyFor(source, quantities),
@@ -253,7 +276,7 @@ interface ScheduleLinkMenuItem extends SearchMenuItem {
 /**
  * In-place Qty `@` schedule-link overlay (shared Glide cell editor surface).
  * Leading `@` + one searchable accordion panel over the kit `SearchMenu`:
- * Production days / Cast / Crew / Locations / Elements start as compact,
+ * Production days / Cast / Crew / Locations plus one group per element type start as compact,
  * collapsed category rows with counts; clicking/Enter expands one category
  * (single-open accordion, chevron) to its options with live schedule counts.
  * Typing filters across all categories and shows matching rows. Linked lines
@@ -340,11 +363,7 @@ export function ScheduleLinkField({
         linkChoice: option.source,
       });
     }
-    const menuGroups: SearchMenuGroup[] = GROUP_ORDER.map(key => ({
-      key,
-      label: SCHEDULE_LINK_GROUP_LABELS[key],
-      count: options.filter(option => option.group === key).length,
-    }));
+    const menuGroups = buildScheduleLinkGroups(options);
     return { items: menuItems, groups: menuGroups };
   }, [options, hasCurrent, currentOptionId, currentOption, currentLabel, currentQty]);
 

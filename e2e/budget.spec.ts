@@ -2581,6 +2581,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const seeded = await page.evaluate(() => {
       const b = (window as any).__lemonSchedule;
       b.dispatch({ type: 'ADD_CAST_MEMBER', payload: { id: '1', name: 'GEORGE' } });
+      b.dispatch({ type: 'ADD_ELEMENT', payload: { category: 'props', element: { id: 'Lamp', name: 'Lamp' } } });
+      b.dispatch({ type: 'ADD_ELEMENT', payload: { category: 'wardrobe', element: { id: 'Coat', name: 'Coat' } } });
       const scene = b.makeBlankScene({
         sceneNumber: '1', intExt: 'INT', dayNight: 'DAY', set: 'Kitchen', description: 'Kitchen', cast: '1',
       });
@@ -2633,8 +2635,10 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
       ['cast', 'Cast', '1'],
       ['crew', 'Crew', '0'],
       ['locations', 'Locations', '0'],
-      ['elements', 'Elements', '0'],
+      ['element:props', 'Props', '1'],
+      ['element:wardrobe', 'Wardrobe', '1'],
     ];
+    await expect(panel.locator('[data-search-group="elements"]')).toHaveCount(0);
     for (const [key, label, count] of groupExpectations) {
       const row = panel.locator(`[data-search-group="${key}"]`);
       await expect(row).toBeVisible();
@@ -3417,7 +3421,6 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
       ['cast', 'Cast', '1'],
       ['crew', 'Crew', '0'],
       ['locations', 'Locations', '0'],
-      ['elements', 'Elements', '0'],
     ] as const) {
       const group = panel.locator(`[data-search-group="${key}"]`);
       await expect(group).toBeVisible();
@@ -4048,7 +4051,7 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
       await page.mouse.move(body ? p.bodyX : p.x, p.y);
     };
 
-    // Linked row: two-line title + capitalized readable source with its count,
+    // Linked row: two-line title + capitalized readable source (no duplicate count),
     // hidden over the cell body (hover-only semantics).
     await hover(2);
     const followingTip = page.locator('[data-budget-glyph-tooltip="link"]');
@@ -4056,9 +4059,9 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
     await expect(followingTip.locator('[data-glyph-tooltip-title]')).toHaveText('Following schedule');
     await expect(followingTip.locator('[data-glyph-tooltip-title]')).toHaveCSS('text-transform', 'none');
     await expect(followingTip.locator('[data-glyph-tooltip-detail]')).toContainText('Production days — set operations');
+    await expect(followingTip.locator('[data-glyph-tooltip-detail]')).toHaveText('Production days — set operations');
     const followingCopy = await followingTip.innerText();
-    expect(followingCopy).toMatch(/Production days — set operations · \d+ days?/);
-    expect(followingCopy).not.toMatch(/From the schedule|Delete to unpin/);
+    expect(followingCopy).not.toMatch(/\d+ days?|From the schedule|Delete to unpin/);
     await hover(2, true);
     await expect(followingTip).toHaveCount(0);
 
@@ -4068,7 +4071,7 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
     await expect(pinnedTip).toBeVisible({ timeout: 3000 });
     await expect(pinnedTip.locator('[data-glyph-tooltip-title]')).toHaveText('Pinned quantity');
     await expect(pinnedTip.locator('[data-glyph-tooltip-detail]')).toContainText('Production days — set operations');
-    await expect(pinnedTip.locator('[data-glyph-tooltip-detail]')).toContainText('2 days');
+    await expect(pinnedTip.locator('[data-glyph-tooltip-detail]')).toContainText('schedule 5 days');
     const pinnedCopy = await pinnedTip.innerText();
     expect(pinnedCopy).not.toMatch(/Delete to unpin|Pinned at/);
     await hover(3, true);

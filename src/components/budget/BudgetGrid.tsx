@@ -977,11 +977,11 @@ export function BudgetGrid({
           const sourceLabel = capitalizeSourceLabel(project ? scheduleSourceDescription(project, source) : 'Schedule source');
           const scheduleCount = computed.scheduleQty ?? qty.scheduleQty ?? 0;
           const pinned = qty.mode === 'pinned';
-          const detail = pinned
-            ? (qty.qty === scheduleCount
-              ? `${sourceLabel} · ${scheduleDayCount(qty.qty)}`
-              : `${sourceLabel} · ${scheduleDayCount(qty.qty)} (schedule ${scheduleDayCount(scheduleCount)})`)
-            : `${sourceLabel} · ${scheduleDayCount(scheduleCount)}`;
+          // The cell already shows the charged quantity; only a pinned value
+          // that differs needs the live schedule count for comparison.
+          const detail = pinned && qty.qty !== scheduleCount
+            ? `${sourceLabel} (schedule ${scheduleDayCount(scheduleCount)})`
+            : sourceLabel;
           return (
             <div
               className="max-w-sm break-words rounded bg-[var(--ui-tooltip-bg)] px-2 py-1.5 text-xs text-[var(--ui-tooltip-text)] shadow"
