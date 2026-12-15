@@ -67,7 +67,7 @@ import { BreakdownGlideContextMenus } from './breakdownGlide/BreakdownGlideConte
 void import('@glide-overlay-editor');
 import { useMarqueeMode, getMarqueeMode } from '../lib/useLongPressMenu';
 import { textCell, buildCopyText, buildCutPlan } from '../lib/glideCells';
-import { planPaste } from '../lib/glidePaste';
+import { planPaste, parseGlideClipboardTSV } from '../lib/glidePaste';
 import { createGlideCellEditor, type GlideColumnEditor, type GlideEditorOptions } from '../lib/glideEditor';
 import { useGlidePasteInterception } from '../lib/glidePasteIntercept';
 import { useGlideColumnWidths } from '../lib/glideColumns';
@@ -1324,8 +1324,7 @@ export function GlideBreakdownTab({
     if (readOnlyRef.current || selectModeRef.current) return;
     const cell = getPasteTarget();
     if (!cell) return;
-    const pastedRows = text.split(/\r\n|\n|\r/);
-    handlePaste(cell, pastedRows.map(r => r.split('\t')));
+    handlePaste(cell, parseGlideClipboardTSV(text));
   }, [getPasteTarget, handlePaste]);
 
   const handlePasteFromMenu = useCallback(async () => {
@@ -1338,16 +1337,14 @@ export function GlideBreakdownTab({
   const handlePasteToAddRow = useCallback(async () => {
     const text = await clipboardRead();
     if (!text) return;
-    const pastedRows = text.split(/\r\n|\n|\r/);
-    handlePaste([0, scenesRef.current.length] as Item, pastedRows.map(r => r.split('\t')));
+    handlePaste([0, scenesRef.current.length] as Item, parseGlideClipboardTSV(text));
     setContextMenu(null);
   }, [handlePaste]);
 
   const handlePasteAtRow = useCallback(async (row: number) => {
     const text = await clipboardRead();
     if (!text) return;
-    const pastedRows = text.split(/\r\n|\n|\r/);
-    handlePaste([0, row] as Item, pastedRows.map(r => r.split('\t')));
+    handlePaste([0, row] as Item, parseGlideClipboardTSV(text));
     setContextMenu(null);
   }, [handlePaste]);
 
