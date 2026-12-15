@@ -28,7 +28,8 @@ async function seedCrew(page: Page) {
 async function openCrewLinks(page: Page) {
   await page.getByRole('button', { name: 'Production' }).click();
   await page.getByRole('button', { name: 'Crew', exact: true }).click();
-  await page.getByRole('button', { name: 'Links', exact: true }).click();
+  await page.getByRole('button', { name: 'More ▾' }).click();
+  await page.getByRole('menuitem', { name: 'Links', exact: true }).click();
   const modal = page.getByRole('dialog');
   await expect(modal).toContainText('Crew Links');
   return modal;
@@ -85,11 +86,24 @@ test('crew links: seeded person→element and person→crew show on both sides, 
   await expect(modal).toBeHidden();
 
   // Element View → Links → Crew attached: the same record; unlink removes it.
+  // Element Manager is Glide-only now: focus the element through sidebar
+  // search, then open its View info lane (Alt+Enter) from the selected row.
   await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
   await page.getByRole('button', { name: 'Element Manager' }).click();
-  const row = page.locator('tr', { hasText: anchor.name }).first();
-  await row.getByTitle(/^Element view/).click();
+  const grid = page.locator('[data-presence-grid^="element-manager:"]');
+  await expect(grid).toBeVisible({ timeout: 8000 });
+  await page.locator('aside').getByRole('button', { name: /Cast/ }).click();
+  const search = page.locator('[data-search-input]');
+  await search.click();
+  await search.fill(anchor.name);
+  await page.locator(`[data-search-item="cast::${anchor.id}"]`).click();
+  await expect.poll(async () =>
+    page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => (e.textContent || '').trim())),
+  { timeout: 5000 }).toContain(anchor.name);
+  await grid.locator('canvas[data-testid="data-grid-canvas"]').first().focus();
+  await page.keyboard.press('Alt+Enter');
   const emModal = page.getByRole('dialog');
+  await expect(emModal).toBeVisible({ timeout: 5000 });
   await emModal.getByRole('tab', { name: 'Links' }).click();
   const crewRow = emModal.locator('[data-link-row="crew"]');
   await expect(crewRow).toContainText('1 selected');

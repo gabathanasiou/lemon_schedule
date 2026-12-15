@@ -16,6 +16,13 @@ const locationState = (page: AnyPage) =>
     } catch { return null; }
   });
 
+const expectNoCustomLocationPopovers = async (page: AnyPage) => {
+  await expect(page.locator('[data-location-type-menu]')).toHaveCount(0);
+  await expect(page.locator('[data-location-address-suggestions]')).toHaveCount(0);
+  await expect(page.getByText('Address suggestions', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Location type', { exact: true })).toHaveCount(0);
+};
+
 test.describe('Locations', () => {
   test('manager buffers add/save/merge across types; glide adds, creates types, sorts, go-to-manager, CSV', async ({ page }) => {
     await openSeededProject(page);
@@ -27,37 +34,57 @@ test.describe('Locations', () => {
     await expect(page.getByText('Types', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add Type' })).toBeVisible();
 
-    // Add a location to the first type (buffered → save)
+    // Add opens the shared Location Picker (naming mode); Save creates one record.
+    const addViaPicker = async (name: string) => {
+      await page.getByRole('button', { name: 'Add Location', exact: true }).click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByLabel('Location name')).toBeVisible();
+      await dialog.getByLabel('Location name').fill(name);
+      await dialog.getByRole('button', { name: 'Save location' }).click();
+      await expect(page.getByRole('dialog')).not.toBeVisible({ timeout: 5000 });
+    };
+
+    await addViaPicker('Studio One');
+    await expect(nameCell(page, 'Studio One')).toBeVisible();
+    await expect.poll(async () => (await locationState(page))!.locations.length, { timeout: 8000 }).toBe(1);
+
+    // Cancel creates no record at all (even after typing a name).
     await page.getByRole('button', { name: 'Add Location', exact: true }).click();
-    await page.getByPlaceholder('Name').last().fill('Studio One');
-    await page.getByPlaceholder('Name').last().press('Enter');
-        await expect(nameCell(page, 'Studio One')).toBeVisible();
+    const cancelDialog = page.getByRole('dialog');
+    await expect(cancelDialog).toBeVisible();
+    await cancelDialog.getByLabel('Location name').fill('Should Not Save');
+    await cancelDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByRole('dialog')).not.toBeVisible({ timeout: 5000 });
+    expect((await locationState(page))!.locations.some((l: any) => l.name === 'Should Not Save')).toBe(false);
 
     // A second, different-named location saves cleanly (no merge dialog)
-    await page.getByRole('button', { name: 'Add Location', exact: true }).click();
-    await page.getByPlaceholder('Name').last().fill('Studio Two');
-    await page.getByPlaceholder('Name').last().press('Enter');
+    await addViaPicker('Studio Two');
     await expect.poll(async () => (await locationState(page))!.locations.length, { timeout: 8000 }).toBe(2);
 
     // A same-name duplicate in the same type saves as its OWN row — locations
     // never merge on save (identical names are distinct locations).
-    await page.getByRole('button', { name: 'Add Location', exact: true }).click();
-    await page.getByPlaceholder('Name').last().fill('Studio One');
-    await page.getByPlaceholder('Name').last().press('Enter');
+    await addViaPicker('Studio One');
     await expect(page.getByText('Merge Locations', { exact: true })).not.toBeVisible({ timeout: 3000 });
     await expect.poll(async () => (await locationState(page))!.locations.length, { timeout: 8000 }).toBe(3);
 
-    // Switch to another type and add there — grouped by the sidebar
+    // Switch to another type: Add opens the picker with that active type
+    // preselected and the saved record inherits it.
     await page.locator('button', { hasText: 'Unit Base' }).first().click();
-    await page.getByRole('button', { name: 'Add Location', exact: true }).click();
-    await page.getByPlaceholder('Name').last().fill('River Lot');
-    await page.getByPlaceholder('Name').last().press('Enter');
-    await expect.poll(async () => (await locationState(page))!.locations.length, { timeout: 8000 }).toBe(4);
+    await addViaPicker('River Lot');
+    await expect.poll(async () => {
+      const s = await locationState(page);
+      return { count: s!.locations.length, type: s!.locations.find((l: any) => l.name === 'River Lot')?.type };
+    }, { timeout: 8000 }).toEqual({ count: 4, type: 'unitBase' });
 
     // ---- Glide ----
     await openLocationsGlide(page);
-        await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Info', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'More ▾' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add Location', exact: true })).toBeVisible();
+    // Keep the sidebar's active type filter on Unit Base in the Glide view.
+    await page.locator('[data-sidebar-row="unitBase"]').click();
+    const gridEl = page.locator('[data-presence-grid="locations-glide"]');
+    await expect.poll(async () => Number(await gridEl.getAttribute('data-glide-visible-rows')), { timeout: 5000 }).toBe(1);
 
     const isCoarse = () => page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
     const gridGeo = async () => {
@@ -81,11 +108,20 @@ test.describe('Locations', () => {
       if (await isCoarse()) await page.touchscreen.tap(x, y);
       else await page.mouse.click(x, y, { button });
     };
-    const editCell = async (row: number, colIndex: number, text: string) => {
+    const editCell = async (row: number, colIndex: number, text: string, opts: { selectAll?: boolean } = {}) => {
       const g = await gridGeo();
       const x = g.x + g.colX(colIndex);
       const y = g.y + g.headerH + row * g.rowH + g.rowH / 2;
-      if (await isCoarse()) {
+      const visibleRows = Number(await gridEl.getAttribute('data-glide-visible-rows'));
+      if (row >= visibleRows) {
+        // Trailing add row: the FIRST click/tap appends the row and opens the
+        // clicked cell — never double-click (it would toggle the editor).
+        if (await isCoarse()) await page.touchscreen.tap(x, y);
+        else await page.mouse.click(x, y);
+        const editor = page.locator('#portal textarea, #portal input').first();
+        await expect(editor).toBeAttached({ timeout: 5000 });
+        await editor.focus();
+      } else if (await isCoarse()) {
         // iPad: two taps open the editor; the mount settle keeps the first
         // keystroke off the canvas.
         await page.touchscreen.tap(x, y);
@@ -97,19 +133,29 @@ test.describe('Locations', () => {
         // the previous commit (docs/KNOWN-TEST-FAILURES.md §H).
         await openGlideCellEditor(page, { x, y }, glideCellId(colIndex + 1, row));
       }
+      if (opts.selectAll) await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.type(text, { delay: 30 });
       await page.keyboard.press('Enter');
     };
 
-    // Add a location via the add-row Name cell (falls back to the first type)
-    const base = (await locationState(page))!.locations.length;
-    await editCell(base, 1, 'Backlot B');
-    await expect.poll(async () => (await locationState(page))!.locations.length, { timeout: 8000 }).toBe(base + 1);
+    // Add a location via the add-row Name cell (inherits the active type).
+    // The Glide sidebar filter is Unit Base, so the trailing add row sits at
+    // the end of the visible (filtered) rows.
+    const visibleBase = Number(await page.locator('[data-presence-grid="locations-glide"]').getAttribute('data-glide-visible-rows'));
+    const totalBeforeAdd = (await locationState(page))!.locations.length;
+    await editCell(visibleBase, 1, 'Backlot B');
+    await expect.poll(async () => {
+      const s = await locationState(page);
+      return { count: s!.locations.length, type: s!.locations.find((l: any) => l.name === 'Backlot B')?.type };
+    }, { timeout: 8000 }).toEqual({ count: totalBeforeAdd + 1, type: 'unitBase' });
 
-    // Create a brand-new type from the add-row Type cell
-    await editCell(base + 1, 2, 'Studio');
+    // Let the appended row render before targeting the next trailing add row.
+    await expect.poll(async () => Number(await gridEl.getAttribute('data-glide-visible-rows')), { timeout: 5000 }).toBe(visibleBase + 1);
+    // Create a brand-new type from the add-row Type cell (select the inherited
+    // multi-word label first so typing replaces it).
+    await editCell(visibleBase + 1, 2, 'Studio', { selectAll: true });
     await expect.poll(async () => (await locationState(page))!.types.includes('studio'), { timeout: 8000 }).toBe(true);
-    await expect.poll(async () => (await locationState(page))!.locations.length, { timeout: 8000 }).toBe(base + 2);
+    await expect.poll(async () => (await locationState(page))!.locations.length, { timeout: 8000 }).toBe(totalBeforeAdd + 2);
 
     // Header right-click sort: Name A to Z
     {
@@ -136,7 +182,8 @@ test.describe('Locations', () => {
     // ---- CSV export from the glide ----
     await openLocationsGlide(page);
     const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('button', { name: 'More ▾' }).click();
+    await page.getByRole('menuitem', { name: 'Import / Export' }).click();
     await page.getByRole('menuitem', { name: 'Export Locations to CSV' }).click();
     const download = await downloadPromise;
     const csvText = (await import('node:fs')).readFileSync((await download.path())!, 'utf8');
@@ -299,6 +346,217 @@ test.describe('Locations', () => {
 });
 
 
+test.describe('Locations Glide picker integration (RM-433)', () => {
+  test('address cell pin opens the shared picker and inline edits work without any address suggestions popover', async ({ page }) => {
+    await page.route('**://tile.openstreetmap.org/**', route => route.abort());
+    await page.route('**://nominatim.openstreetmap.org/**', route => route.abort());
+    await openSeededProject(page, project => {
+      project.locationTypes = [...(project.locationTypes || []), { key: 'zzz433', label: 'ZZZ 433 Type' }];
+      project.locations = [
+        ...(project.locations || []),
+        { id: 'loc-433-a', type: 'zzz433', name: 'Bailey House', address: '12 Main Street', place: '12 Main Street, London', lat: 51.5, lng: -0.12, notes: 'Gate code 221' },
+        { id: 'loc-433-b', type: 'zzz433', name: 'Riverside Ward', address: '2 River Rd', place: '2 River Rd, London', lat: 51.51, lng: -0.11 },
+        { id: 'loc-433-auto', type: 'zzz433', name: '7 Auto Way', address: '7 Auto Way', place: '', lat: 48.85, lng: 2.35 },
+      ];
+    });
+
+    await page.getByRole('button', { name: 'Production', exact: true }).click();
+    await page.getByRole('button', { name: 'Locations', exact: true }).click();
+    await page.locator('[data-sidebar-row="zzz433"]').click();
+    await page.getByRole('button', { name: 'Glide view' }).click();
+    await expect(page).toHaveURL(/#\/production\/locations\/glide$/);
+    const grid = page.locator('[data-presence-grid="locations-glide"]');
+    await expect(grid).toBeVisible({ timeout: 8000 });
+
+    const isCoarse = () => page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    const gridGeo = async () => {
+      const sr = await page.locator('.dvn-scroller').boundingBox();
+      const coarse = await isCoarse();
+      const fs = await page.evaluate(() => {
+        const v = parseFloat(localStorage.getItem('lemon_schedule_glide_font_size') || '');
+        return Number.isFinite(v) ? v : null;
+      });
+      const size = fs ?? (coarse ? 12.5 : 11);
+      const headerH = Math.round((36 * size) / 11);
+      const rowH = Math.round((34 * size) / 11);
+      const markerW = coarse ? 72 : 50;
+      const actionsW = Math.round(((coarse ? 48 : 36) * size) / 11);
+      const widths = [actionsW, 200, 140, 220, 140, 120, 200, 200].map(w => Math.round((w * size) / 11));
+      const left = (i: number) => markerW + widths.slice(0, i).reduce((a, b) => a + b, 0);
+      const colX = (i: number) => left(i) + widths[i] / 2;
+      return { x: sr!.x, y: sr!.y, headerH, rowH, widths, left, colX };
+    };
+    const rowY = (g: Awaited<ReturnType<typeof gridGeo>>, row: number) => g.y + g.headerH + row * g.rowH + g.rowH / 2;
+    const clickAddressPin = async (row: number) => {
+      const g = await gridGeo();
+      // Address column (app index 3): ONE trailing 24px map-pin lane.
+      const x = g.x + g.left(3) + g.widths[3] - 12;
+      const y = rowY(g, row);
+      if (await isCoarse()) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+    };
+    const clickTypeLane = async (row: number) => {
+      const g = await gridGeo();
+      // Type column (app index 2): trailing 24px kit picker chevron lane.
+      const x = g.x + g.left(2) + g.widths[2] - 12;
+      const y = rowY(g, row);
+      if (await isCoarse()) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+    };
+    const storedA = async () => (await bridgeProject(page)).locations.find((l: any) => l.id === 'loc-433-a');
+    const locationCount = async () => ((await bridgeProject(page)).locations || []).length;
+
+    // ---- Address cell pin opens the shared picker seeded with name, address and pin ----
+    await clickAddressPin(0);
+    let dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible({ timeout: 5000 });
+    await expectNoCustomLocationPopovers(page);
+    await expect(dialog.getByText('Edit location')).toBeVisible();
+    await expect(dialog.getByLabel('Location name')).toHaveValue('Bailey House');
+    await expect(dialog.locator('[data-picker-field] input').last()).toHaveValue('12 Main Street');
+    await expect(dialog.getByText('51.5000, -0.1200')).toBeVisible();
+    await dialog.getByLabel('Location name').fill('Bailey House Annex');
+    await dialog.getByRole('button', { name: 'Save location' }).click();
+    await expect(page.getByRole('dialog')).not.toBeVisible({ timeout: 5000 });
+    await expect.poll(async () => {
+      const l = await storedA();
+      return l ? { name: l.name, address: l.address, lat: l.lat, lng: l.lng } : null;
+    }, { timeout: 8000 }).toEqual({ name: 'Bailey House Annex', address: '12 Main Street', lat: 51.5, lng: -0.12 });
+    expect(await locationCount()).toBe(3);
+
+    // ---- Cancel changes that same record nothing ----
+    await clickAddressPin(0);
+    dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible({ timeout: 5000 });
+    await dialog.getByLabel('Location name').fill('Discard Me');
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByRole('dialog')).not.toBeVisible({ timeout: 5000 });
+    await expect.poll(async () => (await storedA())?.name, { timeout: 5000 }).toBe('Bailey House Annex');
+    expect(await locationCount()).toBe(3);
+
+    // ---- Automatic names seed the picker as a blank suggestion, not a typed name ----
+    await clickAddressPin(2);
+    dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible({ timeout: 5000 });
+    await expect(dialog.getByLabel('Location name')).toHaveValue('');
+    await expect(dialog.getByLabel('Location name')).toHaveAttribute('placeholder', '7 Auto Way');
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByRole('dialog')).not.toBeVisible({ timeout: 5000 });
+
+    // ---- Inline Name remains editable; clearing it reverts to the suggestion ----
+    const activeCellEditor = () => page.locator('#portal .gdg-input').first();
+    {
+      const g = await gridGeo();
+      await openGlideCellEditor(page, { x: g.x + g.colX(1), y: rowY(g, 0) }, glideCellId(2, 0));
+      const editor = activeCellEditor();
+      await editor.fill('Bailey House Final');
+      await editor.press('Enter');
+    }
+    await expect.poll(async () => (await storedA())?.name, { timeout: 8000 }).toBe('Bailey House Final');
+    // Let the committed editor unmount before reopening the same cell.
+    await expect(activeCellEditor()).toHaveCount(0);
+    // Clearing Name (empty Enter, then empty blur) reverts to the suggestion
+    // and never deletes the location.
+    {
+      const g = await gridGeo();
+      await openGlideCellEditor(page, { x: g.x + g.colX(1), y: rowY(g, 0) }, glideCellId(2, 0));
+      const editor = activeCellEditor();
+      await editor.fill('');
+      await expect(editor).toHaveValue('');
+      await editor.press('Enter');
+    }
+    await expect(activeCellEditor()).toHaveCount(0);
+    await expect.poll(async () => (await storedA())?.name, { timeout: 8000 }).toBe('12 Main Street');
+    expect(await locationCount()).toBe(3);
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_LOCATION', payload: { id: 'loc-433-a', updates: { name: 'Blur Clear' } } });
+    });
+    {
+      const g = await gridGeo();
+      await openGlideCellEditor(page, { x: g.x + g.colX(1), y: rowY(g, 0) }, glideCellId(2, 0));
+      const editor = activeCellEditor();
+      await editor.fill('');
+      await expect(editor).toHaveValue('');
+      // Click another cell to commit via blur (no Enter).
+      await page.mouse.click(g.x + g.colX(1), rowY(g, 1));
+    }
+    await expect.poll(async () => (await storedA())?.name, { timeout: 8000 }).toBe('12 Main Street');
+    expect(await locationCount()).toBe(3);
+
+    // ---- Inline address edit: the automatic name follows it and the stale pin clears ----
+    {
+      const g = await gridGeo();
+      await openGlideCellEditor(page, { x: g.x + g.colX(3), y: rowY(g, 0) }, glideCellId(4, 0));
+      const editor = activeCellEditor();
+      await editor.fill('20 New Street');
+      await editor.press('Enter');
+    }
+    await expect.poll(async () => {
+      const l = await storedA();
+      return l ? { name: l.name, address: l.address, place: l.place ?? null, lat: l.lat ?? null, lng: l.lng ?? null } : null;
+    }, { timeout: 8000 }).toEqual({ name: '20 New Street', address: '20 New Street', place: null, lat: null, lng: null });
+    await expectNoCustomLocationPopovers(page);
+
+  });
+});
+
+test.describe('Locations Glide Type picker (RM-433)', () => {
+  const openTypeLaneGrid = async (page: AnyPage) => {
+    await openSeededProject(page, project => {
+      project.locationTypes = [...(project.locationTypes || []), { key: 'zzz433', label: 'ZZZ 433 Type' }];
+      project.locations = [
+        ...(project.locations || []),
+        { id: 'loc-433-a', type: 'zzz433', name: 'Bailey House', address: '12 Main Street', place: '12 Main Street, London', lat: 51.5, lng: -0.12 },
+        { id: 'loc-433-b', type: 'zzz433', name: 'Riverside Ward', address: '2 River Rd', place: '2 River Rd, London', lat: 51.51, lng: -0.11 },
+      ];
+    });
+    await page.getByRole('button', { name: 'Production', exact: true }).click();
+    await page.getByRole('button', { name: 'Locations', exact: true }).click();
+    await page.locator('[data-sidebar-row="zzz433"]').click();
+    await page.getByRole('button', { name: 'Glide view' }).click();
+    const grid = page.locator('[data-presence-grid="locations-glide"]');
+    await expect(grid).toBeVisible({ timeout: 8000 });
+    await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows')), { timeout: 5000 }).toBe(2);
+    await expect.poll(async () => (await page.locator('.dvn-scroller').boundingBox())?.width ?? 0, { timeout: 5000 }).toBeGreaterThan(300);
+    const sr = await page.locator('.dvn-scroller').boundingBox();
+    // Type column (app index 2): trailing 24px shared kitPickerCell lane on row 1.
+    const x = sr!.x + 50 + 36 + 200 + 140 - 12;
+    const y = sr!.y + 36 + 34 + 17;
+    await page.mouse.click(x, y);
+  };
+
+  test('Type opens the standard single dropdown and commits an existing type', async ({ page }) => {
+    await openTypeLaneGrid(page);
+    const panel = page.locator('[data-search-panel]');
+    await expect(panel).toBeVisible({ timeout: 5000 });
+    await expectNoCustomLocationPopovers(page);
+    await panel.getByRole('option', { name: 'Hospital', exact: true }).click();
+    await expect(panel).not.toBeVisible({ timeout: 5000 });
+    await expect.poll(async () => (await bridgeProject(page)).locations.find((l: any) => l.id === 'loc-433-b')?.type,
+      { timeout: 8000 }).toBe('hospital');
+  });
+
+  test('Type accepts a newly typed value through the same standard single dropdown', async ({ page }) => {
+    await openTypeLaneGrid(page);
+    const panel = page.locator('[data-search-panel]');
+    await expect(panel).toBeVisible({ timeout: 5000 });
+    await expectNoCustomLocationPopovers(page);
+    const input = page.locator('#portal input, #portal textarea').first();
+    await expect(input).toBeVisible();
+    await input.fill('ZZZ 434 New');
+    await input.press('Enter');
+    await expect(panel).not.toBeVisible({ timeout: 5000 });
+    await expect.poll(async () => {
+      const p = await bridgeProject(page);
+      return {
+        type: (p.locations || []).find((l: any) => l.id === 'loc-433-b')?.type,
+        created: (p.locationTypes || []).some((t: any) => t.key === 'zzz434new' && t.label === 'ZZZ 434 New'),
+      };
+    }, { timeout: 8000 }).toEqual({ type: 'zzz434new', created: true });
+  });
+});
+
 test.describe('Locations unified workspace (roadmap 405)', () => {
   function seedWorkspaceLocations(project: any) {
     project.locationTypes = [...(project.locationTypes || []), { key: 'zzz405', label: 'ZZZ 405 Type' }, { key: 'zzz406', label: 'ZZZ 406 Type' }];
@@ -390,8 +648,8 @@ test.describe('Locations unified workspace (roadmap 405)', () => {
     await page.getByRole('button', { name: 'Production', exact: true }).click();
     await expect(page).toHaveURL(/#\/production\/locations\/glide$/);
     await expect(grid).toBeVisible({ timeout: 8000 });
-    // The Glide header commands stay available beside the shared switcher.
-    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+    // The shared manager toolbar commands stay available beside the switcher.
+    await expect(page.getByRole('button', { name: 'More ▾' })).toBeVisible();
 
     // Pop-out: shift-click the Locations sub-tab opens the same unified
     // workspace; switching beside the main window keeps both views intact.
@@ -405,5 +663,40 @@ test.describe('Locations unified workspace (roadmap 405)', () => {
     await popup.locator('[data-sidebar-row="zzz405"]').click();
     await expect(popup.locator('table.manager-table')).toBeVisible({ timeout: 8000 });
     await popup.close();
+  });
+});
+
+test.describe('Locations picker pin choice (RM-433)', () => {
+  test('one click on Save after a manual address replacement closes the picker and clears the stale pin', async ({ page }) => {
+    await page.route('**://tile.openstreetmap.org/**', route => route.abort());
+    await page.route('**://nominatim.openstreetmap.org/**', route => route.abort());
+    await openSeededProject(page, project => {
+      project.locationTypes = [...(project.locationTypes || []), { key: 'zzzpin', label: 'ZZZ Pin Type' }];
+      project.locations = [
+        ...(project.locations || []),
+        { id: 'loc-pin-click', type: 'zzzpin', name: 'Bailey House', address: '12 Main St', place: '12 Main St, London', lat: 51.5, lng: -0.12 },
+      ];
+    });
+
+    await page.getByRole('button', { name: 'Production', exact: true }).click();
+    await page.getByRole('button', { name: 'Locations', exact: true }).click();
+    await page.locator('[data-sidebar-row="zzzpin"]').click();
+    await page.locator('tr', { has: nameCell(page, 'Bailey House') }).getByTitle('Set address').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    const address = dialog.locator('[data-picker-field] input').last();
+    await expect(address).toHaveValue('12 Main St');
+
+    // Typing leaves the search panel open (no matches); the blur commit on the
+    // first Save click must only reveal the reserved pin-choice block without
+    // moving the footer, so the same click completes the save.
+    await address.fill('99 Oak Ave');
+    await dialog.getByRole('button', { name: 'Save location' }).click();
+    await expect(page.getByRole('dialog')).not.toBeVisible({ timeout: 5000 });
+    await expect.poll(async () => {
+      const p = await bridgeProject(page);
+      const l = (p.locations || []).find((x: any) => x.id === 'loc-pin-click');
+      return l ? { name: l.name, address: l.address, place: l.place ?? null, lat: l.lat ?? null, lng: l.lng ?? null } : null;
+    }, { timeout: 8000 }).toEqual({ name: 'Bailey House', address: '99 Oak Ave', place: null, lat: null, lng: null });
   });
 });

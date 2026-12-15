@@ -1,7 +1,10 @@
-import { test, expect } from '@playwright/test';
-import { openSeededProject, seedLeadCast, seedElement, seedDayDates, nameCell, escRegExp as esc, MONTHS, dateButtonName } from './helpers';
+import { test, expect, type Page } from '@playwright/test';
+import {
+  openSeededProject, seedLeadCast, seedElement, seedDayDates, escRegExp as esc, MONTHS,
+  dateButtonName, glideCellId, waitForGlideCellSelected, waitForOverlaySettle,
+} from './helpers';
 
-// Element Manager Events (roadmap item 46): the per-row Events button opens
+// Element Manager Events (roadmap item 46): the element's View action opens
 // the element events manager — one collapsible card per day type with only
 // this element's dates (comment inline, Edit/Remove per group), a collapsed
 // Add-Event picker, a Violations section, and rules with Add Rule (pre-scoped
@@ -9,6 +12,67 @@ import { openSeededProject, seedLeadCast, seedElement, seedDayDates, nameCell, e
 // Travel column drops when the travel card is removed. State is asserted
 // through the debug bridge. Seed-agnostic: the member, a wardrobe element and
 // the production-day dates are resolved from the live bridge.
+//
+// Element Manager is Glide-only: the element's View action is the Name cell's
+// info lane (Alt+Enter after selecting the Name cell); headers/cells are read
+// from Glide's a11y table mirror.
+
+async function headers(page: Page): Promise<string[]> {
+  return page.locator('[role="columnheader"]').evaluateAll(els =>
+    els.map(e => (e.textContent || '').trim()),
+  );
+}
+
+async function findRowByName(page: Page, name: string): Promise<number> {
+  let found = -1;
+  await expect.poll(async () => {
+    const cells = await page.locator('[id^="glide-cell-3-"]').evaluateAll(els =>
+      els.map(e => ({ id: e.id, text: (e.textContent || '').trim() }))
+        .filter(x => /^glide-cell-3-\d+$/.test(x.id)),
+    );
+    const hit = cells.find(c => c.text === name);
+    found = hit ? Number(hit.id.split('-').pop()) : -1;
+    return found;
+  }, { timeout: 8000 }).toBeGreaterThanOrEqual(0);
+  return found;
+}
+
+async function applyColumnView(page: Page, name: string, waitLabel: string) {
+  await page.getByRole('button', { name: /^View/ }).first().click();
+  const trigger = page.getByRole('menuitem', { name: 'Column views', exact: true });
+  await expect(trigger).toBeVisible({ timeout: 3000 });
+  await trigger.hover();
+  const item = page.getByRole('menuitem', { name, exact: true });
+  await expect(item).toBeVisible({ timeout: 3000 });
+  await waitForOverlaySettle(page);
+  await item.evaluate(el => (el as HTMLElement).click());
+  await expect.poll(async () => (await headers(page)).includes(waitLabel), { timeout: 8000 }).toBe(true);
+}
+
+async function openElementView(page: Page, name: string) {
+  const row = await findRowByName(page, name);
+  const grid = page.locator('[data-presence-grid^="element-manager:"]').first();
+  const sr = (await grid.locator('.dvn-scroller').boundingBox())!;
+  const fs = await page.evaluate(() => {
+    const v = parseFloat(localStorage.getItem('lemon_schedule_glide_font_size') || '');
+    return Number.isFinite(v) ? v : 11;
+  });
+  const scale = fs / 11;
+  const headerH = Math.round(36 * scale);
+  const rowH = Math.round(34 * scale);
+  // Fixed actions lane 48 · Board ID 68 · Lock 44 · Name 190.
+  const colW = [48, 68, 44, 190].map(w => Math.round(w * scale));
+  const nameX = sr.x + colW.reduce((a, b) => a + b, 0) - colW[colW.length - 1] / 2;
+  const rowY = sr.y + headerH + row * rowH + rowH / 2;
+  await page.mouse.click(nameX, rowY);
+  await waitForGlideCellSelected(page, glideCellId(3, row));
+  // Name cell's info lane action (View) via its keyboard shortcut.
+  await page.keyboard.press('Alt+Enter');
+  const modal = page.getByRole('dialog');
+  await expect(modal).toBeVisible({ timeout: 5000 });
+  return modal;
+}
+
 test('element manager events: type cards, add/remove, violations, rules, count columns', async ({ page }) => {
   await openSeededProject(page);
 
@@ -59,7 +123,15 @@ test('element manager events: type cards, add/remove, violations, rules, count c
     }
     const travelIdx = p.dayTypes.findIndex((t: any) => t.key === 'travel');
     const defaultType = (p.dayTypes || []).filter((t: any) => t.key !== 'work' && t.attachable !== false)[0]?.key || 'hold';
-    return { fid, violationDate, workCount: workDates.length, travelIdx, defaultType };
+    const labelOf = (key: string) => {
+      const t = (p.dayTypes || []).find((x: any) => x.key === key);
+      if (!t) return key;
+      return key === 'work' ? 'Work Days' : t.label;
+    };
+    return {
+      fid, violationDate, workCount: workDates.length, travelIdx, defaultType,
+      travelLabel: labelOf('travel'), defaultLabel: labelOf(defaultType),
+    };
   }, { fid: member.id, travelDate, ruleDate, wardrobeName: wardrobe.name });
   expect(seedInfo.workCount).toBeGreaterThan(0);
 
@@ -68,12 +140,21 @@ test('element manager events: type cards, add/remove, violations, rules, count c
   await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
   await page.getByRole('button', { name: 'Element Manager' }).click();
 
-  const memberRow = page.locator('tr', { has: nameCell(page, member.name) });
-  await expect(memberRow).toBeVisible();
-  await memberRow.locator('button[title^="Element view"]').click();
-  const modal = page.getByRole('dialog');
+  const castGrid = page.locator('[data-presence-grid="element-manager:cast"]');
+  await expect(castGrid).toBeVisible({ timeout: 8000 });
+
+  // Reveal every day-type count column (Travel + the default attachable type)
+  // through the Day counts named view before opening the Events panel.
+  await applyColumnView(page, 'Day counts', seedInfo.travelLabel);
+  const castHeaders = await headers(page);
+  const travelCol = castHeaders.indexOf(seedInfo.travelLabel);
+  const defaultCol = castHeaders.indexOf(seedInfo.defaultLabel);
+  expect(travelCol).toBeGreaterThanOrEqual(0);
+  expect(defaultCol).toBeGreaterThanOrEqual(0);
+  const memberRow = await findRowByName(page, member.name);
+
+  const modal = await openElementView(page, member.name);
   await modal.getByRole('tab', { name: 'Events' }).click();
-  const travelCol = 6 + seedInfo.travelIdx;
 
   // ---- Events: one Travel card, one day row — plain date + actions (no
   //     element name in the rows; it's in the modal title)
@@ -152,12 +233,8 @@ test('element manager events: type cards, add/remove, violations, rules, count c
   await expect(modal.locator(`[data-element-event-type="${seedInfo.defaultType}"] [data-element-event-date="${addedDate}"]`)).toBeVisible();
   await expect(travelCard.locator('[data-element-event-date]')).toHaveCount(1);
   // Cards count in their manager columns (events count like day status)
-  const defaultCol = 6 + (await page.evaluate((t) => {
-    const p = (window as any).__lemonSchedule.getProject();
-    return p.dayTypes.findIndex((x: any) => x.key === t);
-  }, seedInfo.defaultType));
-  await expect(memberRow.locator('td').nth(travelCol)).toHaveText('1');
-  await expect(memberRow.locator('td').nth(defaultCol)).toHaveText('1');
+  await expect(castGrid.locator(`#glide-cell-${travelCol}-${memberRow}`)).toHaveText('1');
+  await expect(castGrid.locator(`#glide-cell-${defaultCol}-${memberRow}`)).toHaveText('1');
 
   // ---- Remove drops only the cast group: the Travel column drops, the day
   //     keeps its Wardrobe group (the wardrobe element survives in the store)
@@ -169,7 +246,7 @@ test('element manager events: type cards, add/remove, violations, rules, count c
     const e = (cal.nonShootDates || []).find((n: any) => n.date === travelDate);
     return e ? JSON.stringify({ cast: e.lists?.travel?.cast || [], wardrobe: e.lists?.travel?.wardrobe || [] }) : 'gone';
   }, { travelDate, wardrobeName: wardrobe.name })).toBe(JSON.stringify({ cast: [], wardrobe: [wardrobe.name] }));
-  await expect(memberRow.locator('td').nth(travelCol)).toHaveText('0');
+  await expect(castGrid.locator(`#glide-cell-${travelCol}-${memberRow}`)).toHaveText('0');
   // The wardrobe element is still on the day (only the cast group was removed)
   await expect(page.locator(`[data-element-event-date="${travelDate}"]`)).toHaveCount(0);
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).last().click();
@@ -177,10 +254,9 @@ test('element manager events: type cards, add/remove, violations, rules, count c
   // ---- Non-cast elements: day rows render, rules are cast-only (the Rules
   //     section is hidden entirely — it can never carry rules)
   await page.locator('aside').getByRole('button', { name: /Wardrobe/ }).click();
-  const wardrobeRow = page.locator('tr', { has: nameCell(page, wardrobe.name) });
-  await expect(wardrobeRow).toBeVisible();
-  await wardrobeRow.locator('button[title^="Element view"]').click();
-  const wardrobeModal = page.getByRole('dialog');
+  const wardrobeGrid = page.locator('[data-presence-grid="element-manager:wardrobe"]');
+  await expect(wardrobeGrid).toBeVisible({ timeout: 8000 });
+  const wardrobeModal = await openElementView(page, wardrobe.name);
   await wardrobeModal.getByRole('tab', { name: 'Events' }).click();
   await expect(wardrobeModal.getByText('Rules', { exact: true })).toHaveCount(0);
   await expect(page.locator('[data-element-event-type="travel"] [data-element-event-date]')).toHaveCount(1);

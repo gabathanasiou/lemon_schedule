@@ -366,7 +366,7 @@ export async function openSeededReportsDesigner(
 /** Selects a report design by name from the "Editing: …" picker. */
 export async function selectReportDesign(page: Page, name: string) {
   await page.getByText(/^Editing: /).click();
-  await page.getByRole('menuitem', { name }).click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
 /** Stubs `window.print` and fails the sun/weather + geocode fetches (they
@@ -481,7 +481,7 @@ export async function openCallSheetEdit(page: Page) {
   await expect(page.locator('[data-call-sheet-edit]')).toBeVisible({ timeout: 8000 });
 }
 
-/** Production → Crew with the Glide view active (toolbar segments, roadmap 177). */
+/** Production → Crew with the Glide view active (toolbar segments, roadmaps 405/433). */
 export async function openCrewGlide(page: Page) {
   await page.getByRole('button', { name: 'Production', exact: true }).click();
   await page.getByRole('button', { name: 'Crew', exact: true }).click();
@@ -490,7 +490,7 @@ export async function openCrewGlide(page: Page) {
   await expect(glide).toHaveAttribute('aria-pressed', 'true', { timeout: 8000 });
 }
 
-/** Production → Locations with the Glide view active (toolbar segments, roadmap 177). */
+/** Production → Locations with the Glide view active (toolbar segments, roadmaps 405/433). */
 export async function openLocationsGlide(page: Page) {
   await page.getByRole('button', { name: 'Production', exact: true }).click();
   await page.getByRole('button', { name: 'Locations', exact: true }).click();

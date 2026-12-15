@@ -7,7 +7,7 @@ test('chip affix editor: list-only section in the properties panel, no popover',
   // switch to the Scene Breakdown design (its repeat contains a Cast: {{cast}}
   // text block — a multi-value chip in scenes scope)
   await page.getByText('Editing: One-Liner', { exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Scene Breakdown' }).click();
+  await page.getByRole('menuitem', { name: 'Scene Breakdown', exact: true }).click();
 
   const chrome = page.locator('.block-chrome');
 

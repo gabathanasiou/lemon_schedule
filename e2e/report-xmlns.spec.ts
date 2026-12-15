@@ -33,7 +33,7 @@ test('xmlns fix: editor round-trip, old polluted data, keys/values modes, previe
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   await page.getByRole('button', { name: 'Reports Designer', exact: true }).click();
   await page.getByText('Editing: One-Liner', { exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Scene Breakdown' }).click();
+  await page.getByRole('menuitem', { name: 'Scene Breakdown', exact: true }).click();
   
   // 2) VALUES mode (default): no xmlns anywhere in the DOM
   const valuesDump = await page.evaluate(() => {

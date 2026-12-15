@@ -98,9 +98,18 @@ test.describe('Crew Glide', () => {
     await expect.poll(() => memberCount(page)).toBe(0);
 
     await openCrewGlide(page);
+    // Glide keeps the sidebar's chosen filter; All roles shows every role.
+    await page.locator('[data-sidebar-row="__all__"]').click();
     
-    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Info', exact: true })).toBeVisible();
+    // Unified manager toolbar (roadmap 433): Sort · Copy · View · More; the
+    // standalone Edit dropdown, top Filter and Info button are gone.
+    await expect(page.getByRole('button', { name: 'Sort ▾' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy ▾' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^View/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'More ▾' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Info', exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-glide-filter-root]')).toHaveCount(0);
 
     const isCoarse = () => page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
     const gridGeo = async () => {
@@ -116,7 +125,8 @@ test.describe('Crew Glide', () => {
       const rowH = Math.round((34 * size) / 11);
       const markerW = coarse ? 72 : 50;
       const actionsW = Math.round(((coarse ? 48 : 36) * size) / 11);
-      const widths = [actionsW, 200, 160, 220, 130, 220].map(w => Math.round((w * size) / 11));
+      // Visible default columns: actions, Name, Role, Phone, Email, Role Categories.
+      const widths = [actionsW, 200, 160, 130, 220, 220].map(w => Math.round((w * size) / 11));
       const colX = (i: number) => markerW + widths.slice(0, i).reduce((a, b) => a + b, 0) + widths[i] / 2;
       return { x: sr!.x, y: sr!.y, headerH, rowH, colX };
     };
@@ -179,17 +189,21 @@ test.describe('Crew Glide', () => {
       return s!.crew[secondRole]?.some((p: any) => p.name === 'ALICE SMITH') ?? false;
     }, { timeout: 8000 }).toBe(true);
 
-    // --- Header right-click sort: Name A to Z sorts within each role ---
+    // --- Header right-click sort: Name A to Z sorts the table locally ---
     {
       const g = await gridGeo();
       await tapAt(g.x + g.colX(1), g.y + g.headerH / 2, 'right');
             await page.getByText('Sort A to Z', { exact: true }).click();
+      // Empty sorts last; the sorted row order is local (project order is not rewritten).
+      await tapAt(g.x + g.colX(1), g.y + g.headerH + g.rowH / 2);
+      await waitForGlideCellSelected(page, glideCellId(2, 0));
+      await expect(page.locator('#glide-cell-2-0')).toContainText('ALICE SMITH');
     }
-    // The second role now holds Alice + the empty add-row member (empty sorts last)
+    // The second role still holds the empty add-row member before Alice in project order.
     await expect.poll(async () => {
       const s = await crewState(page);
       return s!.crew[secondRole]?.map((p: any) => p.name) ?? [];
-    }, { timeout: 8000 }).toEqual(['ALICE SMITH', '']);
+    }, { timeout: 8000 }).toEqual(['', 'ALICE SMITH']);
 
     // New members always land at the bottom (unless manually sorted)
     await editCell(base + 3, 1, 'BOTTOM PERSON', { addRow: true });
@@ -199,10 +213,10 @@ test.describe('Crew Glide', () => {
     }, { timeout: 8000 }).toEqual(['ZED ZED', 'BOTTOM PERSON']);
 
     // --- Right-click a row -> Go to Crew Manager → role ---
-    // Rows: 0=Zed, 1=Bottom Person (producer), 2=Alice (second role), 3=empty
+    // Local A–Z rows: 0=Alice (second role), 1=Bottom Person, 2=Zed, 3=empty
     {
       const g = await gridGeo();
-      await tapAt(g.x + g.colX(1), g.y + g.headerH + 2 * g.rowH + g.rowH / 2, 'right');
+      await tapAt(g.x + g.colX(1), g.y + g.headerH + g.rowH / 2, 'right');
             const item = page.getByText(`Go to Crew Manager → ${secondRoleLabel}`, { exact: true });
       await expect(item).toBeVisible();
       await item.click();
@@ -212,10 +226,11 @@ test.describe('Crew Glide', () => {
     await expect(page.locator('button[aria-current="true"]', { hasText: secondRoleLabel })).toBeVisible();
     await expect(nameCell(page, 'ALICE SMITH')).toBeVisible();
 
-    // --- Back to the glide: CSV export ---
+    // --- Back to the glide: CSV export lives under More → Import / Export ---
     await openCrewGlide(page);
     const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('button', { name: 'More ▾' }).click();
+    await page.getByRole('menuitem', { name: 'Import / Export' }).click();
     await page.getByRole('menuitem', { name: 'Export Crew to CSV' }).click();
     const download = await downloadPromise;
     const csvPath = await download.path();
@@ -230,12 +245,20 @@ test.describe('Crew Glide', () => {
       'Green Team,Stunt Two,,stunt2@test.com',
       'Grip,ALICE SMITH,555-9999,alice@new.test',
     ].join('\n');
-    await page.setInputFiles('input[type="file"][accept=".csv"]', {
+    const [fileChooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      (async () => {
+        await page.getByRole('button', { name: 'More ▾' }).click();
+        await page.getByRole('menuitem', { name: 'Import / Export' }).click();
+        await page.getByRole('menuitem', { name: 'Import Crew CSV' }).click();
+      })(),
+    ]);
+    await fileChooser.setFiles({
       name: 'crew-import.csv',
       mimeType: 'text/csv',
       buffer: Buffer.from(importCsv, 'utf8'),
     });
-    await expect(page.getByText('Import Crew CSV')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('heading', { name: 'Import Crew CSV' })).toBeVisible({ timeout: 5000 });
     await expect(page.getByText('3 crew members')).toBeVisible();
     await expect(page.getByText('Green Team', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Import', exact: true }).click();
@@ -256,9 +279,16 @@ test.describe('Crew Glide', () => {
     }, { timeout: 8000 }).toEqual(expect.objectContaining({ phone: '555-9999', email: 'alice@new.test' }));
 
     // --- Strict MULTI cell: a stray key keeps the committed categories ---
-    // Element Categories edits as a multi-select: typing a key to open the
+    // Role Categories edits as a multi-select: typing a key to open the
     // cell is a search query, never a replacement for the committed list.
     const firstRoleKey = (await crewState(page))!.roles[0];
+    await page.locator(`[data-sidebar-row="${firstRoleKey}"]`).click();
+    // The sidebar role jump filters + selects the role's first record on a
+    // rAF; wait for that selection to settle before clicking a grid cell
+    // (otherwise the jump can overwrite the cell selection we just made).
+    await expect.poll(async () =>
+      page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => e.id)),
+    { timeout: 5000 }).toContain('glide-cell-2-0');
     await page.evaluate((role) => {
       (window as any).__lemonSchedule.dispatch({
         type: 'SET_CREW_ROLE_CATEGORIES',
@@ -272,11 +302,11 @@ test.describe('Crew Glide', () => {
     }, firstRoleKey);
     {
       const g = await gridGeo();
-      const catsX = g.x + g.colX(3);
+      const catsX = g.x + g.colX(5);
       const nameX = g.x + g.colX(1);
       const y0 = g.y + g.headerH + g.rowH / 2;
       await page.mouse.click(catsX, y0);
-      await waitForGlideCellSelected(page, glideCellId(4, 0));
+      await waitForGlideCellSelected(page, glideCellId(6, 0));
       await page.keyboard.type('zz');
       await expect(page.locator('[data-search-panel]')).toContainText('No matches');
       await page.mouse.click(nameX, y0);
@@ -285,7 +315,7 @@ test.describe('Crew Glide', () => {
       // A full catalogue value still REPLACES the cell (normal table
       // behaviour) — only an unknown query is protected.
       await page.mouse.click(catsX, y0);
-      await waitForGlideCellSelected(page, glideCellId(4, 0));
+      await waitForGlideCellSelected(page, glideCellId(6, 0));
       await page.keyboard.type('Sound');
       await page.mouse.click(nameX, y0);
       await expect.poll(roleCats).toEqual(['sound']);
@@ -329,7 +359,8 @@ test.describe('Crew Glide', () => {
       const rowH = Math.round((34 * size) / 11);
       const markerW = coarse ? 72 : 50;
       const actionsW = Math.round(((coarse ? 48 : 36) * size) / 11);
-      const widths = [actionsW, 200, 160, 220, 130, 220].map(w => Math.round((w * size) / 11));
+      // Visible default columns: actions, Name, Role, Phone, Email, Role Categories.
+      const widths = [actionsW, 200, 160, 130, 220, 220].map(w => Math.round((w * size) / 11));
       const colX = (i: number) => markerW + widths.slice(0, i).reduce((a, b) => a + b, 0) + widths[i] / 2;
       return { x: sr!.x, y: sr!.y, headerH, rowH, colX };
     };
@@ -348,10 +379,10 @@ test.describe('Crew Glide', () => {
       return Object.values(p.crew || {}).flat().find((x: any) => x.id === pid) as any;
     }, id);
 
-    // Delete on a Phone cell (col 4: actions/name/role/categories/phone):
+    // Delete on a Phone cell (col 3: actions/name/role/phone/email/categories):
     // exactly ONE undo entry and no second per-cell Glide commit.
     const past0 = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
-    await selectCell(0, 4);
+    await selectCell(0, 3);
     await page.keyboard.press('Delete');
     await expect.poll(async () => (await person('e2e-clear-1'))?.phone, { timeout: 5000 }).toBe('');
     expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past0 + 1);
@@ -367,38 +398,126 @@ test.describe('Crew Glide', () => {
   });
 });
 
-test('row filter narrows the crew grid and restores every row (roadmap 172)', async ({ page }) => {
+test('sidebar role filter narrows the crew grid and All roles restores every row (roadmap 172/433)', async ({ page }) => {
   await openSeededProject(page);
   await openCrewGlide(page);
-
   const grid = page.locator('[data-presence-grid="crew-glide"]');
-  const filter = page.locator('[data-glide-filter-root]');
-  const trigger = filter.locator('[data-morph-search-trigger]');
-  const input = filter.locator('[data-morph-search-input]');
-  const total = Number(await grid.getAttribute('data-glide-total-rows'));
-  expect(total).toBeGreaterThan(1);
 
-  // A name unique across the seed's crew — filtering by it leaves exactly one row.
-  const term = await page.evaluate(() => {
+  // Pick a role with some but not all crew members — seed-agnostic.
+  const probe = await page.evaluate(() => {
     const p = (window as any).__lemonSchedule.getProject();
-    const names = Object.values(p.crew || {}).flat().map((c: any) => String(c.name || '').trim()).filter(Boolean);
-    return names.find(n => names.filter(m => m.toLowerCase().includes(n.toLowerCase())).length === 1) ?? null;
+    const counts: Record<string, number> = {};
+    for (const r of p.crewRoles || []) counts[r.key] = ((p.crew || {})[r.key] || []).length;
+    const total = Object.values(counts).reduce((a, n) => a + n, 0);
+    const role = (p.crewRoles || []).find((r: any) => counts[r.key] > 0 && counts[r.key] < total);
+    return role ? { key: role.key as string, count: counts[role.key], total } : null;
   });
-  test.skip(!term, 'seed has no uniquely named crew member');
-  const membersBefore = await page.evaluate(() =>
-    Object.values((window as any).__lemonSchedule.getProject().crew || {}).flat().length);
+  test.skip(!probe, 'seed needs a role with a partial crew count');
 
-  await trigger.click();
-  await expect(input).toBeFocused();
-  await input.fill(term!);
-  await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows'))).toBe(1);
-  await expect(filter.locator('[data-glide-filter-count]')).toHaveText(`1 / ${total}`);
+  // All roles shows everyone.
+  await page.locator('[data-sidebar-row="__all__"]').click();
+  await expect(page.locator('[data-sidebar-row="__all__"]')).toHaveAttribute('aria-current', 'true');
+  await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows')), { timeout: 5000 }).toBe(probe!.total);
 
-  // Escape clears; the whole crew is back and nothing was deleted.
-  await input.press('Escape');
-  await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows'))).toBe(total);
-  await expect(filter.locator('[data-glide-filter-count]')).toHaveCount(0);
+  // Selecting a role filters the grid to only that role's members.
+  await page.locator(`[data-sidebar-row="${probe!.key}"]`).click();
+  await expect(page.locator(`[data-sidebar-row="${probe!.key}"]`)).toHaveAttribute('aria-current', 'true');
+  await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows')), { timeout: 5000 }).toBe(probe!.count);
+
+  // All roles restores every row and nothing was deleted.
+  await page.locator('[data-sidebar-row="__all__"]').click();
+  await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows')), { timeout: 5000 }).toBe(probe!.total);
   const membersAfter = await page.evaluate(() =>
     Object.values((window as any).__lemonSchedule.getProject().crew || {}).flat().length);
-  expect(membersAfter).toBe(membersBefore);
+  expect(membersAfter).toBe(probe!.total);
+});
+
+test('Crew Glide Per is a single-select Hour/Day/Flat picker opened from its chevron lane (RM-433)', async ({ page }) => {
+  await openSeededProject(page);
+  const roleKey = await page.evaluate(() => {
+    const b = (window as any).__lemonSchedule;
+    const p = b.getProject();
+    const role = p.crewRoles[0].key;
+    const person = {
+      id: 'pay-picker-1', name: 'PAY PICKER', phone: '555-0100', email: 'pay@test.com',
+      rateCents: 50000, rateUnit: 'day', guaranteeHours: 10,
+    };
+    b.dispatch({ type: 'UPDATE_PROJECT', payload: { crew: { [role]: [person] }, crewOrder: [person.id] } });
+    return role as string;
+  });
+  const person = () => page.evaluate((role) => {
+    const p = (window as any).__lemonSchedule.getProject();
+    return ((p.crew || {})[role] || []).find((x: any) => x.id === 'pay-picker-1') as any;
+  }, roleKey);
+
+  await openCrewGlide(page);
+  await page.locator('[data-sidebar-row="__all__"]').click();
+
+  // Show the hidden Pay > Per column (and hide Role Categories so it fits without scrolling).
+  await page.getByRole('button', { name: /^View/ }).first().click();
+  await page.getByRole('menuitem', { name: /Manage columns/ }).click();
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('tab', { name: 'Columns' }).click();
+  const perRow = dialog.locator('[data-glide-column-row="rateUnit"]');
+  await expect(perRow).toHaveAttribute('data-column-visible', 'false');
+  await dialog.locator('[data-glide-column-row="categories"] label').click();
+  await perRow.locator('label').click();
+  await expect(perRow).toHaveAttribute('data-column-visible', 'true');
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog).toBeHidden();
+
+  const isCoarse = () => page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+  const perLanePoint = async () => {
+    const sr = await page.locator('.dvn-scroller').boundingBox();
+    const coarse = await isCoarse();
+    const fs = await page.evaluate(() => {
+      const v = parseFloat(localStorage.getItem('lemon_schedule_glide_font_size') || '');
+      return Number.isFinite(v) ? v : null;
+    });
+    const size = fs ?? (coarse ? 12.5 : 11);
+    const headerH = Math.round((36 * size) / 11);
+    const rowH = Math.round((34 * size) / 11);
+    const markerW = coarse ? 72 : 50;
+    const widths = [coarse ? 48 : 36, 200, 160, 130, 220, 90].map(w => Math.round((w * size) / 11));
+    const right = sr!.x + markerW + widths.reduce((a, b) => a + b, 0);
+    return {
+      x: right - Math.round((12 * size) / 11),
+      y: sr!.y + headerH + rowH / 2,
+      bodyX: right - widths[widths.length - 1] / 2,
+      yBody: sr!.y + headerH + rowH / 2,
+    };
+  };
+
+  const openPerPicker = async () => {
+    const p = await perLanePoint();
+    await page.mouse.click(p.x, p.y);
+    const panel = page.locator('[data-search-panel]');
+    await expect(panel).toBeVisible();
+    return panel;
+  };
+
+  // One click on the painted chevron lane opens the single-value catalogue.
+  let panel = await openPerPicker();
+  await expect(panel.getByRole('option', { name: 'Hour', exact: true })).toBeVisible();
+  await panel.getByRole('option', { name: 'Hour', exact: true }).click();
+  await expect.poll(async () => (await person())?.rateUnit).toBe('hour');
+  await expect(page.locator('#glide-cell-6-0')).toContainText('Hour');
+
+  // Choosing another option REPLACES it (never a comma list) and commits.
+  const secondPickerAt = await page.evaluate(() => Date.now());
+  panel = await openPerPicker();
+  await panel.getByRole('option', { name: 'Flat', exact: true }).click();
+  await expect.poll(async () => (await person())?.rateUnit).toBe('flat');
+
+  // Glide treats any two pointerups on the same cell <500ms apart as one
+  // double-click (see openGlideCellEditor). Pace the body click past that
+  // window so it selects the cell instead of reopening the picker overlay —
+  // otherwise Delete goes to the overlay input and never reaches the grid.
+  await page.waitForFunction((t) => Date.now() - t >= 650, secondPickerAt, { polling: 50 });
+  const p = await perLanePoint();
+  await page.mouse.click(p.bodyX, p.yBody);
+  await waitForGlideCellSelected(page, glideCellId(6, 0));
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => !(await person())?.rateUnit).toBe(true);
 });

@@ -107,7 +107,7 @@ test('picking a design in the designer is a per-user pref — the shared stripbo
     (window as any).__off = b.onAction((a: any) => (window as any).__seen.push(a.type));
   });
   await editing.click();
-  await page.getByRole('menuitem', { name: 'Focus Probe' }).click();
+  await page.getByRole('menuitem', { name: 'Focus Probe', exact: true }).click();
   await expect(page.getByText('RIBBON PROBE').first()).toBeVisible();
 
   const after = await page.evaluate(() => {

@@ -141,7 +141,7 @@ test('location types: All-types clear, per-type prefetch, delete records the lab
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Production', exact: true }).click();
   await page.getByRole('button', { name: 'Locations', exact: true }).first().click();
-  await page.locator('aside button', { hasText: 'Unit Base Site' }).getByTitle('Delete type').click();
+  await page.locator('aside [data-sidebar-row-actions="unitbase"] button[title="Delete type"]').click();
   await expect(page.getByText('Delete "Unit Base Site"?', { exact: true })).toBeVisible({ timeout: 3000 });
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
 
