@@ -743,7 +743,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     () => COLUMNS.filter(c => c.key !== 'info' && c.key !== 'actions').map(c => c.key),
     [COLUMNS],
   );
-  const { stamp: flashStamp, tone: flashTone, notifyLocal: notifyLocalFlash } = useGlideFlash({
+  const { mark: markFlash, stamp: flashStamp, tone: flashTone, notifyLocal: notifyLocalFlash } = useGlideFlash({
     version: rows,
     snapshot: () => snapshotGlideRows(rowsRef.current, rowKeyFor, flashColKeys, flashValue),
     colKeys: flashColKeys,
@@ -1767,7 +1767,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
    *  (single-cell typing stays unmarked — your own keystroke needs no echo). */
   const applyEdits = useCallback((
     edits: (PasteEdit & { formula?: string; scheduleLink?: BudgetLineSource | 'unlink' })[],
-    _flash = false,
+    flash = false,
     allowFormulaNumericReplacement = false,
   ) => {
     if (readOnlyRef.current) return;
@@ -1821,21 +1821,27 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       out.push({ row: edit.row, colKey: edit.colKey, value: edit.val });
     }
     if (out.length > 0) {
+      const items: { cell: Item }[] = [];
       const cells: { rowKey: string; colKey: string }[] = [];
       for (const edit of out) {
         const col = COLUMNS.findIndex(c => c.key === edit.colKey);
         const rowObj = rowsRef.current[edit.row];
         if (col < 0 || !rowObj) continue;
+        items.push({ cell: [col, edit.row] });
         cells.push({ rowKey: rowKeyFor(rowObj, edit.row), colKey: edit.colKey });
       }
-      // Arm the consequential-change diff on every mounted grid BEFORE the
-      // commit renders. Directly edited/reset cells (typing, pickers, Delete/
-      // Backspace reset, paste/fill/cut) stay calm here; cells whose displayed
-      // values change because of this edit ripple in propagation order.
-      notifyLocalFlash(cells);
+      // Multi-cell batches (range fill, paste, fill, cut, range clear) mark
+      // their directly written cells (like Breakdown range fill) and broadcast
+      // the derived diff. Single-cell edits/resets stay calm directly while
+      // other cells whose displayed values change ripple in propagation order.
+      if (flash && cells.length > 0) {
+        markFlash(cells, items);
+      } else {
+        notifyLocalFlash(cells);
+      }
       onCommit(out);
     }
-  }, [COLUMNS, editableKeys, onCommit, rowKeyFor, getCellContent, getEditor, editors, notifyLocalFlash]);
+  }, [COLUMNS, editableKeys, onCommit, markFlash, rowKeyFor, getCellContent, getEditor, editors, notifyLocalFlash]);
 
   const getEffectiveRange = useCallback((): { x: number; y: number; width: number; height: number } | null => {
     // A hidden cursor column is cleared BEFORE any copy/cut/clear/fill runs —
@@ -2016,7 +2022,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     if (!colKey) return false;
     const editor = getEditor?.(range.y, colKey);
     if (editor?.kind === 'formula' && editor.formula) {
-      applyEdits([{ row: range.y, colKey, val: '', formula: '' }], true);
+      applyEdits([{ row: range.y, colKey, val: '', formula: '' }], false);
       return true;
     }
     return onClearCell?.(range.y, colKey) ?? false;
