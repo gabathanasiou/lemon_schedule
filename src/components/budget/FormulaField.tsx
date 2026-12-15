@@ -1313,7 +1313,8 @@ export function FormulaField({
           expandableGroups={lineMode && !menuModel.propertyMenu}
           groupExpandMode="single"
           highlightOnOpen={menuModel.propertyMenu || !menuModel.queryEmpty}
-          selectedId={menuModel.propertyMenu && columnProperty ? `property:${columnProperty}` : undefined}
+          selectedId={menuModel.propertyMenu && columnProperty ? `property:${columnProperty}`
+            : !menuModel.queryEmpty ? menuModel.items[0]?.id : undefined}
           query={menuModel.query}
           panelWidth={menuPanelWidth} maxMenuHeight={280}
           onSelect={item => {
