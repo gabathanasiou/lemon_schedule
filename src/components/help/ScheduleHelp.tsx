@@ -143,9 +143,15 @@ export function ScheduleToolsSections() {
 
       <HelpCard title="Element Manager">
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>⇧</HelpKbd> + <HelpKbd>N</HelpKbd></>} action="Add a row" />
-        <HelpRow keys={<>Merging duplicates</>} action="Renaming onto an existing name asks first and lists affected scenes" />
-        <HelpRow keys={<>Day columns</>} action="Dates, total days and one column per day type" />
-        <HelpRow keys={<>Copy table</>} action="Toolbar Copy ▾: current view or all data columns (cast Details included) with headers" />
+        <HelpRow keys={<>Classic / Glide</>} action="Toolbar switch between the Classic table (default) and the full-height Glide grid over the same rows; remembered per user and project on this device" />
+        <HelpRow keys={<>Merging duplicates</>} action="Renaming onto an existing name asks first and lists affected scenes; resolve the prompt before switching views" />
+        <HelpRow keys={<>Day columns</>} action="Dates, occurrences and one column per day type; in Glide they are calculated and read-only" />
+        <HelpRow keys={<>Board ID lock</>} action="Padlock on a Board ID (classic button, or the Glide cell’s lock lane / Alt+Enter) keeps Auto-ID from renumbering it" />
+        <HelpRow keys={<>Glide columns</>} action="Board ID, Name, Occ, dates and work days show by default; cast booking details, Total Days and other day counts via View → Manage columns… / Show all" />
+        <HelpRow keys={<>Glide View / Delete</>} action="Actions column: info opens the Element View, trash deletes (View only when read-only)" />
+        <HelpRow keys={<>Cast details</>} action="Classic: Details button. Glide: reveal Booking details columns in the View menu (layouts and Details toggle are saved separately)" />
+        <HelpRow keys={<>Search</>} action="Search jumps to the element, switches category, selects it in Glide and flashes matching rows" />
+        <HelpRow keys={<>Copy table</>} action="Both views: current view or all data columns (cast details in all data) with headers; Glide follows its column order and visibility" />
       </HelpCard>
 
       <HelpCard title="Crew Manager">
