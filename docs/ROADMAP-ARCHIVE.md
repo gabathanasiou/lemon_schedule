@@ -2,7 +2,8 @@
 
 Status: **index only** — the live backlog is `docs/ROADMAP.md`; this file is consulted during
 triage (grep it before asking for/implementing anything). Full narrative for each item lives in git
-history (the commit that flipped `[ ]` → `[x]`); canonical knowledge lives in
+history (the commit that flipped `[ ]` → `[x]`; find the cluster with
+`git log --grep="RM-<id>"`); canonical knowledge lives in
 `AGENTS.md` / `docs/*.md` / the code pointers below.
 
 How to use: grep this file for a feature term before asking for or

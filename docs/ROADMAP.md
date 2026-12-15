@@ -11,6 +11,8 @@ skill, §Queries.
   pointers; full narratives in git history).
 - **New asks** go through the triage/dedupe gate (AGENTS.md, §Roadmap Work)
   before becoming an item here.
+- **Commits** for an item carry its reference in the subject — `feat(area): ... (RM-<id>)`
+  (`manage-roadmap` §Commit references); `/changelog` uses it to pull the narrative.
 - **December audit references** (382–393): [product and engineering](../audits/2026-12-12-product-and-engineering-review.md),
   [printing and tests](../audits/2026-12-12-design-print-performance-tests.md),
   [UI kit](../audits/2026-12-12-ui-kit-and-design-guidance.md).
@@ -1693,6 +1695,70 @@ fallback; manual desktop morph + narrow-viewport fallback + iPad keyboard; docs
 **Relations:** builds on 394/395 (per-tab Help & Shortcuts modals + Dictionary);
 extends 260/262 (File → Help); reuses 172/319 (`SearchMenu` / `MorphActionField`) and
 header chrome from 258.
+
+## 417. Budget — make formula suggestions visible and safe (`[~]`, P0)
+
+Line Qty/Rate/X and Library global formulas: `FormulaField` waits for positioning
+before mounting the panel that must be measured. Invisible options consume Enter
+and Tab, appending `SHOOT_DAYS` to numbers. Mount for measurement, only accept
+visible matches on an identifier, separate dismissal from cancelling a draft,
+and respect the parent modal, keyboard, pointer and read-only state.
+
+**Verify:** in both dialogs type `SH`, select by mouse and keyboard, dismiss
+without losing draft, commit `2` and `SHOOT_DAYS * 100` unchanged; check stored
+values, computed totals, undo and reload. Update help to match.
+
+**Relations:** follows 346/357; relates to 334, 408, 410, 418.
+
+## 418. Budget — reject malformed multipliers without changing totals (`[~]`, P0)
+
+The sheet strips characters so `=1+0.1` silently becomes `10.1`. Validate X
+before any grid write, reuse strict input feedback and preserve legitimate
+decimal/zero values. Reject malformed and blank input without partial paste.
+
+**Verify:** single edit, mixed paste, persisted totals and undo. Check locked,
+read-only and formula-owned cells. Keep formula entry separate from numeric parsing.
+
+**Relations:** extends 396; relates to 334, 417.
+
+## 419. Budget — author and inspect formulas from the sheet (`[ ]`, P1)
+
+`=` on line Qty/Rate/X enters the shared formula editor; inspect and revise
+existing expressions without overwriting the backing number. Keep the entry
+prefix out of stored expressions. Preview the draft via existing calculation
+logic, label Rate's minor units, show evaluated globals and mark errors at their
+cells. Book insertion respects the caret. No new arithmetic or line references.
+
+**Verify:** Enter/Tab, Escape, paste, undo/reload, pinned and formula-owned
+values, error vs valid zero, multiple currencies, locked/viewer and pop-out.
+
+**Relations:** depends on 417/418; coordinate grid integration with 403/407/416.
+
+## 420. Budget — preserve charged quantity on direct pin, unlink and lock (`[ ]`, P1)
+
+`PIN_BUDGET_LINE` without `qty` can turn 30 live days into a stored 1. Check
+optional `keepQty` and `pinned` too. Use the canonical quantity resolver or
+reject incomplete operations safely. Preserve explicit zero and existing UI
+semantics. Cover worker/replay consistency before changing reducer behavior.
+
+**Verify:** reducer and bridge cases with stale stored quantity, changed schedule,
+formula, pin, undo and lock. Verify a locked total after a schedule change.
+
+**Relations:** extends 397; relates to 334/411 and 97.
+
+## 421. Budget — explain quantity links and effective line values (`[ ]`, P1)
+
+Use the Qty cell to distinguish following, pinned and formula states. Open the
+line's Schedule section directly; compare charged and live counts, explain the
+effect of following/unlinking and warn when editing will pin. Use canonical
+source labels including missing/element targets. Show/reset rate overrides,
+explain active caps and FX, align modal quantity validation with the sheet.
+
+**Verify:** following → pinned → follow → unlink including zero, raw-key
+fallbacks, formula precedence, locked inspection, touch and keyboard. Check
+totals and saved values after undo/reload.
+
+**Relations:** extends 397/408/411; depends on 416; coordinate with 407/419.
 
 ## 361. Overtime — the Crew card's second lens, computed not posted (`[ ]`)
 

@@ -11,10 +11,18 @@ developers: plain human language, never a commit mirror.
 Everything the normal case needs — the existing day headings (dates + titles),
 the file's head (your insertion anchor), and the commits since the newest day:
 
-!`if [ -f CHANGELOG.md ] && last=$(grep -m1 '^## ' CHANGELOG.md | sed -E 's/^## ([0-9]{4}-[0-9]{2}-[0-9]{2}).*/\1/') && [ -n "$last" ]; then echo "existing day headings:"; grep '^## ' CHANGELOG.md; echo; echo "file head:"; head -6 CHANGELOG.md; echo; if [ -z "$(git log --no-merges --oneline --since="$last 00:00")" ]; then echo "NO NEW COMMITS since $last — stop; nothing to write."; else echo "commits since $last:"; git log --no-merges --date=short --format='%ad %h %s' --since="$last 00:00"; fi; else echo "full history (no entries yet):"; git log --no-merges --date=short --format='%ad %h %s'; fi`
+!`if [ -f CHANGELOG.md ] && last=$(grep -m1 '^## ' CHANGELOG.md | sed -E 's/^## ([0-9]{4}-[0-9]{2}-[0-9]{2}).*/\1/') && [ -n "$last" ]; then echo "existing day headings:"; grep '^## ' CHANGELOG.md; echo; echo "file head:"; head -6 CHANGELOG.md; echo; if [ -z "$(git log --no-merges --oneline --since="$last 00:00")" ]; then echo "NO NEW COMMITS since $last — stop; nothing to write."; else commits=$(git log --no-merges --date=short --format='%ad %h %s' --since="$last 00:00"); echo "commits since $last:"; printf '%s\n' "$commits"; ids=$(printf '%s\n' "$commits" | grep -oE 'RM-[0-9]+' | sort -u); if [ -n "$ids" ]; then for ref in $ids; do n=${ref#RM-}; echo; echo "roadmap context for $ref:"; if grep -q "^## $n\." docs/ROADMAP.md 2>/dev/null; then awk -v n="$n" '$0 ~ "^## " n "\\." {p=1; print; next} p && /^## / {exit} p {print}' docs/ROADMAP.md | head -40; else h=$(git log -S "## $n." --format=%H -- docs/ROADMAP.md 2>/dev/null | head -1); if [ -n "$h" ]; then git show "$h^:docs/ROADMAP.md" 2>/dev/null | awk -v n="$n" '$0 ~ "^## " n "\\." {p=1; print; next} p && /^## / {exit} p {print}' | head -40; else echo "(narrative not found in git history)"; fi; fi; done; fi; fi; else echo "full history (no entries yet):"; git log --no-merges --date=short --format='%ad %h %s'; fi`
 
 Work from what the block printed — do NOT read the whole CHANGELOG.md. If it
 says NO NEW COMMITS, stop without changing anything.
+
+Commits whose subject carries `(RM-<id>)` belong to a roadmap item; the block
+prints that item's planned narrative under "roadmap context for RM-<id>"
+(recovered from `docs/ROADMAP.md` or its git history once archived). Use it only
+to understand what the cluster of commits was trying to deliver: commits sharing
+an `RM-<id>` are ONE feature — merge them into one bullet. The commits and their
+diff say what actually shipped; never describe something the roadmap planned
+but the commits don't support, and never print the item number.
 
 Insert the new day sections directly under the `# Changelog` header (before
 the first existing day) with ONE targeted edit anchored on the head you were
