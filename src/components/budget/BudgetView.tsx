@@ -115,12 +115,21 @@ export function BudgetView({
   const handleViewChange = React.useCallback((state: GlideViewState) => {
     sheetViewRef.current = state;
   }, []);
-  /** Move the sheet selection/scroll to a row key + column key and return
-   *  keyboard focus to the canvas (typing edits via editOnType). */
-  const focusGridCell = React.useCallback((rowKey: string, colKey = 'item') => {
+  /** Move the sheet selection to a row key + column key and return keyboard
+   *  focus to the canvas (typing edits via editOnType). Row-adjacent actions
+   *  (insert below / post-delete focus) keep the current scroll anchor so the
+   *  surrounding rows stay put. */
+  const focusGridCell = React.useCallback((
+    rowKey: string,
+    colKey = 'item',
+    options: { preserveScroll?: boolean } = {},
+  ) => {
+    const currentScroll = sheetViewRef.current?.scroll;
     setSheetRestore({
       token: ++restoreSeqRef.current,
-      scroll: { rowKey, rowIndex: 0, offset: 0 },
+      scroll: options.preserveScroll && currentScroll
+        ? currentScroll
+        : { rowKey, rowIndex: 0, offset: 0 },
       selection: { rowKey, rowIndex: 0, colKey },
     });
     requestAnimationFrame(() => {
@@ -134,6 +143,9 @@ export function BudgetView({
   }, [currentDocument]);
   const focusLineDescription = React.useCallback((lineId: string) => {
     focusGridCell(`line:${lineId}`, 'item');
+  }, [focusGridCell]);
+  const restoreGridCell = React.useCallback((rowKey: string, colKey: string) => {
+    focusGridCell(rowKey, colKey, { preserveScroll: true });
   }, [focusGridCell]);
   const budget = model.budget;
   const versionLocked = !!model.version.locked;
@@ -366,9 +378,9 @@ export function BudgetView({
     } finally {
       dispatch({ type: 'BATCH_COMMIT' });
     }
-    focusLineDescription(line.id);
+    focusGridCell(`line:${line.id}`, 'item', { preserveScroll: true });
     return line.id;
-  }, [dispatch, linesById, budget.accounts, model.version.lines, readOnly, versionLocked, focusLineDescription]);
+  }, [dispatch, linesById, budget.accounts, model.version.lines, readOnly, versionLocked, focusGridCell]);
 
   /** Nothing focused: append to the last category's first account. */
   const quickAddLastLine = React.useCallback((): string | null => {
@@ -1035,7 +1047,7 @@ export function BudgetView({
               onOpenMarkup={(id) => setEditingMarkupId(id)}
               viewRestore={sheetRestore}
               onViewChange={handleViewChange}
-              onRestoreCell={focusGridCell}
+              onRestoreCell={restoreGridCell}
               onRegisterCellAnchor={registerBudgetCellAnchor}
             />
           )}
