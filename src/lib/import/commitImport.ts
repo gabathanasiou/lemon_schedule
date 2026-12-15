@@ -1,4 +1,4 @@
-import { CastMember, ScriptAnnotation } from '../../types';
+import { CastMember, CustomCategoryDef, ScriptAnnotation } from '../../types';
 import { ImportResult } from './shared';
 import { buildNewScene } from './sceneFields';
 import { emitImportSetup, collectImportedSets } from './commitShared';
@@ -14,6 +14,7 @@ export interface CommitImportParams {
   projectTitle?: string;
   reEnableCategories?: string[];
   existingCustomCategoryKeys?: string[];
+  customCategories?: CustomCategoryDef[];
 }
 
 /** Append import: every parsed scene becomes a new scene (fresh ids), landing
@@ -27,6 +28,7 @@ export function commitImport({
   projectTitle,
   reEnableCategories = [],
   existingCustomCategoryKeys = [],
+  customCategories = [],
 }: CommitImportParams): void {
   dispatch({ type: 'BATCH_START' });
   try {
@@ -41,6 +43,7 @@ export function commitImport({
       existingCastMembers,
       reEnableCategories,
       existingCustomCategoryKeys,
+      customCategories,
     });
 
     const importedSets = new Set<string>();

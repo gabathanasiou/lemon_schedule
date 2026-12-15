@@ -1,7 +1,7 @@
 import { diffWords } from 'diff';
 import type { Change } from 'diff';
 import type { CustomCategoryDef, Scene, SceneFieldSnapshot, ScriptDocument } from '../../types';
-import { ELEMENT_CATEGORIES, getFieldItems } from '../categories';
+import { ELEMENT_CATEGORIES, getFieldItems, isMultiValue } from '../categories';
 import { formatPageCount } from '../utils';
 import { normalizeSceneNumber, scriptSceneOf } from '../script';
 import type { ParsedScene } from './shared';
@@ -185,7 +185,14 @@ export function parsedToView(
   for (const key of categoryKeys) {
     if (IGNORED_CATEGORIES.has(key)) continue;
     const val = parsed.taggedElements[key];
-    if (val && val.length) elements[key] = [...val];
+    if (!val || val.length === 0) continue;
+    // Single-value categories are one scene value even when a parser (or a
+    // comma-containing element name) produced multiple fragments: join them so
+    // comparison matches sceneToView's getFieldItems(customCategories).
+    const items = isMultiValue(key, customCategories)
+      ? [...val]
+      : getFieldItems(key, val.join(', '), customCategories);
+    if (items.length) elements[key] = items;
   }
   const cast = parsed.characters.length
     ? [...parsed.characters]

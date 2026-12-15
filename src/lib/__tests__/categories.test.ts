@@ -3,6 +3,7 @@ import {
   ELEMENT_CATEGORIES,
   isMultiValue,
   getFieldItems,
+  collectDistinctFieldItems,
   getLabel,
   getCustomIcon,
   DEFAULT_CATEGORY_LABELS,
@@ -46,6 +47,22 @@ describe('getFieldItems', () => {
   it('is empty for blank input', () => {
     expect(getFieldItems('props', '')).toEqual([]);
     expect(getFieldItems('props', '   ')).toEqual([]);
+  });
+});
+
+describe('collectDistinctFieldItems', () => {
+  it('keeps a comma-containing single-value custom value whole and splits multi-value fields', () => {
+    const single = [{ key: 'unit', label: 'Unit', icon: 'Tag', multiValue: false } as any];
+    const multi = [{ key: 'unit', label: 'Unit', icon: 'Tag', multiValue: true } as any];
+    const scenes = [
+      { unit: 'Main Unit, Splinter', props: 'gun, rope' },
+      { unit: 'Main Unit, Splinter', props: 'gun, knife' },
+      { unit: 'Splinter', props: '' },
+    ];
+    expect(collectDistinctFieldItems(scenes, 'unit', single)).toEqual(['Main Unit, Splinter', 'Splinter']);
+    expect(collectDistinctFieldItems(scenes, 'unit', multi)).toEqual(['Main Unit', 'Splinter']);
+    expect(collectDistinctFieldItems(scenes, 'props', single)).toEqual(['gun', 'rope', 'knife']);
+    expect(collectDistinctFieldItems(scenes, 'set', single)).toEqual([]);
   });
 });
 

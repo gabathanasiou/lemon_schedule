@@ -7,7 +7,10 @@ import { buildNonShootSet, computeRowData } from '../daybreakUtils';
 import { buildDayViews } from '../dayView';
 import { fieldContains, addValueToField, computePropagation } from '../elementLinks';
 import { flattenLinkRows } from '../linkDrafts';
-import { sceneToView, diffScripts } from '../import/scriptDiff';
+import { sceneToView, parsedToView, diffScripts } from '../import/scriptDiff';
+import { parseCSV } from '../import/csv';
+import { emitImportSetup } from '../import/commitShared';
+import { formatBoardIdValues } from '../elements';
 import { attachedRanges, planTagCommit } from '../scriptTagging';
 import { addNewElements } from '../newCastNaming';
 import { makeBlankProject } from '../../store/reducer';
@@ -209,5 +212,87 @@ describe('single-value custom category with a comma is never split (R2 #5)', () 
     addNewElements((a: any) => actions.push(a), queue, 'unit', UNIT_VALUE, [], [UNIT_SINGLE]);
     expect(actions).toHaveLength(1);
     expect(actions[0].payload).toEqual({ category: 'unit', element: { id: UNIT_VALUE, name: UNIT_VALUE } });
+  });
+
+  it('CSV import keeps a comma-containing single-value custom category whole and still splits multi-value', async () => {
+    const csv = `Scene,Set,I/E,D/N,Description,Unit,Cast\n1,STAGE,INT,DAY,"Action","${UNIT_VALUE}",\n`;
+    const file = { text: async () => csv } as unknown as File;
+    const single = await parseCSV(file, [], [UNIT_SINGLE], { unit: 'Unit' });
+    expect(single.scenes[0].taggedElements.unit).toEqual([UNIT_VALUE]);
+    const multi = await parseCSV(file, [], [UNIT_MULTI], { unit: 'Unit' });
+    expect(multi.scenes[0].taggedElements.unit).toEqual(['Main Unit', 'Splinter']);
+    // Standard multi-value built-ins still split.
+    const propsCsv = `Scene,Set,I/E,D/N,Description,Props\n1,STAGE,INT,DAY,Action,"GUN, ROPE"\n`;
+    const props = await parseCSV({ text: async () => propsCsv } as unknown as File, [], [], {});
+    expect(props.scenes[0].taggedElements.props).toEqual(['GUN', 'ROPE']);
+  });
+
+  it('script diff has no false diff when parsed fragments / CSV keep a single-value comma element', () => {
+    const custom = [UNIT_SINGLE];
+    const scene = {
+      id: 's1', sceneNumber: '1', intExt: 'INT', set: 'STAGE', dayNight: 'DAY',
+      pageCount: '1', pageCountDecimal: 1, description: '', cast: '', notes: '',
+      location: '', backgroundActors: '', stunts: '', vehicles: '', props: '',
+      wardrobe: '', makeup: '', sfx: '', vfx: '', sound: '', music: '',
+      animalsAndWranglers: '', weapons: '', greenery: '', artDept: '', unit: UNIT_VALUE,
+    } as unknown as Scene;
+    const parsed = {
+      sceneNumber: '1', intExt: 'INT', set: 'STAGE', dayNight: 'DAY',
+      description: '', characters: [], taggedElements: { unit: ['Main Unit', 'Splinter'] },
+      pageCountDecimal: 1, pageCount: '1',
+    } as any;
+    expect(parsedToView(parsed, custom, '').elements.unit).toEqual([UNIT_VALUE]);
+    const diff = diffScripts([scene], [parsed], { castNameById: new Map(), customCategories: custom });
+    expect(diff.entries[0].status).toBe('unchanged');
+  });
+
+  it('import setup creates one element for a single-value comma custom category', () => {
+    const actions: any[] = [];
+    emitImportSetup({
+      dispatch: (action: any) => actions.push(action),
+      result: {
+        scenes: [{ taggedElements: { unit: ['Main Unit', 'Splinter'] } }],
+        characters: [],
+        unknownCategories: [],
+      } as any,
+      castIdMap: new Map(),
+      newCustomCategories: [],
+      existingCastMembers: [],
+      existingCustomCategoryKeys: ['unit'],
+      customCategories: [UNIT_SINGLE],
+    });
+    // Fragments are joined back into the one single-value element.
+    const unitAdds = actions.filter(a => a.type === 'ADD_ELEMENT' && a.payload.category === 'unit');
+    expect(unitAdds.map(a => a.payload.element)).toEqual([
+      { id: UNIT_VALUE, name: UNIT_VALUE },
+    ]);
+
+    const multiActions: any[] = [];
+    emitImportSetup({
+      dispatch: (action: any) => multiActions.push(action),
+      result: {
+        scenes: [{ taggedElements: { unit: [UNIT_VALUE] } }],
+        characters: [],
+        unknownCategories: [],
+      } as any,
+      castIdMap: new Map(),
+      newCustomCategories: [],
+      existingCastMembers: [],
+      existingCustomCategoryKeys: ['unit'],
+      customCategories: [UNIT_MULTI],
+    });
+    const multiAdds = multiActions.filter(a => a.type === 'ADD_ELEMENT' && a.payload.category === 'unit');
+    expect(multiAdds.map(a => a.payload.element.id)).toEqual(['Main Unit', 'Splinter']);
+  });
+
+  it('breakdown print Board IDs keep a comma-containing single-value custom value whole', () => {
+    const boardIds = new Map<string, string>([
+      [UNIT_VALUE.toLowerCase(), '5'],
+      ['main unit', '9'],
+      ['splinter', '6'],
+    ]);
+    expect(formatBoardIdValues(UNIT_VALUE, 'unit', boardIds, [UNIT_SINGLE])).toBe(`5. ${UNIT_VALUE}`);
+    expect(formatBoardIdValues(UNIT_VALUE, 'unit', boardIds, [UNIT_MULTI])).toBe('9. Main Unit, 6. Splinter');
+    expect(formatBoardIdValues(UNIT_VALUE, 'unit', undefined, [UNIT_SINGLE])).toBe(UNIT_VALUE);
   });
 });

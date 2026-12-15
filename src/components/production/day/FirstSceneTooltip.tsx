@@ -30,7 +30,7 @@ export interface FirstSceneTooltipProps {
 const FirstSceneTooltip: React.FC<FirstSceneTooltipProps> = ({ project, day, firstScene, callTime, title, categoryLabel, overridden, added }) => {
   const scene = day.scenes[firstScene - 1]?.scene;
   const style = scene
-    ? sceneStyle(scene, project.colorPalette?.sceneColors, getFallbackStripColors(project.colorPalette), project.colorPalette?.colorRules)
+    ? sceneStyle(scene, project.colorPalette?.sceneColors, getFallbackStripColors(project.colorPalette), project.colorPalette?.colorRules, project.customCategories)
     : undefined;
 
   return (

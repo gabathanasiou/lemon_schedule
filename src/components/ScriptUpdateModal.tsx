@@ -367,6 +367,8 @@ export default function ScriptUpdateModal({ result, fileName, onClose }: { resul
       fieldKeeps: diff.entries.map((_, i) => fieldKeeps[i]),
       finalAnnotations,
       headingValues,
+      existingCustomCategoryKeys: (project.customCategories || []).map(c => c.key),
+      customCategories: project.customCategories || [],
     });
     onClose();
   }, [dispatch, result, diff, decisions, castAssignments, selectedCategories, project, onClose, fieldKeeps, remapped.annotations, splitNotice, splitActions, sceneNumberRemap]);

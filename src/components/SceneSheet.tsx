@@ -569,7 +569,7 @@ export function SceneSheet({ initialIndex, onIndexChange, headerTarget, onOpenSc
       {headerTarget && headerContent ? createPortal(headerContent, headerTarget) : null}
 
       {scene && (() => {
-        const colors = sceneStyle(scene, project.colorPalette?.sceneColors, getFallbackStripColors(project.colorPalette), project.colorPalette?.colorRules);
+        const colors = sceneStyle(scene, project.colorPalette?.sceneColors, getFallbackStripColors(project.colorPalette), project.colorPalette?.colorRules, project.customCategories);
         return (
           <div
             data-sheet-sticky

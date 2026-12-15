@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScheduleRow, Scene, RibbonRow, RibbonCell, SceneColorEntry, ColorRule, SceneColorPalette } from '../../types';
+import { ScheduleRow, Scene, RibbonRow, RibbonCell, SceneColorEntry, ColorRule, SceneColorPalette, CustomCategoryDef } from '../../types';
 import { getRibbonCellBaseStyle, ribCellTextSize, getNoteBreakPad, sceneStyle, getCellBorderProps, computeMergeGroups, getDayHeaderColors, getDayFooterColors } from '../../lib/ribbonUtils';
 import { RibbonCellText } from '../RibbonCellText';
 import { formatDuration, formatPageCount, addMinutesToTime, formatDateLong } from '../../lib/utils';
@@ -32,6 +32,7 @@ export interface PrintRowCtx {
   fallbackOverride?: { background: string; color: string };
   colorRules?: ColorRule[];
   colorPalette?: SceneColorPalette;
+  customCategories?: CustomCategoryDef[];
   chronoDay: number;
   dateStr?: string;
   callTime?: string;
@@ -317,10 +318,10 @@ export const PrintDaybreakRow: React.FC<{ r: ScheduleRow & Partial<ComputedRow>;
 };
 
 export const PrintSceneRow: React.FC<{ r: ScheduleRow & Partial<ComputedRow>; ctx: PrintRowCtx }> = ({ r, ctx }) => {
-  const { cells, filteredWidths, filteredRibbon, renderSceneCellFlex, showTimes, showDurations, edgePadding, scenes, sceneColors, fallbackOverride, colorRules } = ctx;
+  const { cells, filteredWidths, filteredRibbon, renderSceneCellFlex, showTimes, showDurations, edgePadding, scenes, sceneColors, fallbackOverride, colorRules, customCategories } = ctx;
   const scene = scenes.find(s => s.id === r.sceneId);
   if (!scene) return null;
-  const rowStyle = sceneStyle(scene, sceneColors, fallbackOverride, colorRules);
+  const rowStyle = sceneStyle(scene, sceneColors, fallbackOverride, colorRules, customCategories);
   const bgColor = rowStyle.background || '#ffffff';
 
   if (cells) {

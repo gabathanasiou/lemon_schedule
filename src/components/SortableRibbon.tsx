@@ -7,7 +7,7 @@ import { formatDuration, parseDuration, parsePageCount, formatPageCount } from '
 import { getFieldValue, getFieldValueFromSample, FIELD_MAP, getRibbonCellBaseStyle, ribCellTextSize, formatCellText, getNoteBreakPad, sceneStyle, getSelectedStripColors, getNoteBannerColors, getDayHeaderColors, getDayFooterColors, getFallbackStripColors, getCellBorderProps, computeMergeGroups, getIntExtOptions, getDayNightOptions } from '../lib/ribbonUtils';
 import { RibbonCellText } from './RibbonCellText';
 import { CellBorders } from '../lib/persist';
-import { isMultiValue } from '../lib/categories';
+import { isMultiValue, collectDistinctFieldItems } from '../lib/categories';
 import { boardIdOf } from '../lib/elements';
 import { usePortalTarget } from '../lib/popoutTarget';
 import { useHoverTip } from '../lib/useHoverTip';
@@ -508,7 +508,7 @@ const SortableRowContent: React.FC<{
   const entityItemsMap = useMemo(() => {
     const map: Record<string, { id: string; name: string; boardId?: string }[]> = {};
     for (const field of ENTITY_FIELDS) {
-      const sceneValues = [...new Set(scenes.map(s => ((s as any)[field] as string) || '').filter(Boolean).flatMap(v => v.split(',').map(x => x.trim())))] as string[];
+      const sceneValues = collectDistinctFieldItems(scenes as unknown as Record<string, unknown>[], field, customCategories);
       const stored = breakdownElements?.[field] || [];
       const boardIds = new Map<string, string>();
       for (const e of stored) boardIds.set((e.name || e.id).toUpperCase(), boardIdOf(e, field));
@@ -525,7 +525,7 @@ const SortableRowContent: React.FC<{
       map[field] = items;
     }
     return map;
-  }, [scenes, breakdownElements]);
+  }, [scenes, breakdownElements, customCategories]);
 
   const castItems = useMemo(() => {
     const sceneValues = [...new Set(scenes.map(s => s.cast || '').filter(Boolean).flatMap(v => v.split(',').map(x => x.trim())))] as string[];
@@ -697,6 +697,7 @@ const SortableRowContent: React.FC<{
     cellPaddingV, cellPaddingH, textSize, edgePadding, cellBorders, nextDaybreakCallTime,
     onUpdateNextDaybreak, nextDateStr, textEditingEnabled: isEditable,
     palette: palette,
+    customCategories,
     nb, sel,
     sceneData, updateRow, updateScene, updateEntityField,
     inputClass, noteBreakPadPx, fmt, elapsedCaption, alignTextClass, isTouchMode,

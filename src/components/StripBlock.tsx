@@ -3,7 +3,7 @@ import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useProject } from '../store';
 import { SortableRibbon } from './SortableRibbon';
-import { ScheduleRow, Scene, RibbonRow, SceneColorPalette, RuleViolation } from '../types';
+import { ScheduleRow, Scene, RibbonRow, SceneColorPalette, RuleViolation, CustomCategoryDef } from '../types';
 import { CellBorders } from '../lib/persist';
 import { getFieldValue, FIELD_MAP, resolveSceneColor, getNoteBannerColors, getDayFooterColors, getFallbackStripColors, computeMergeGroups } from '../lib/ribbonUtils';
 import { checkSection } from '../lib/rulesEngine';
@@ -23,12 +23,12 @@ const CvChunk: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 
 const nextDateCache = new Map<string, string>();
 
-function getSceneCardStyle(scene?: Scene | null, palette?: SceneColorPalette): React.CSSProperties {
+function getSceneCardStyle(scene?: Scene | null, palette?: SceneColorPalette, customCategories?: CustomCategoryDef[]): React.CSSProperties {
   if (!scene) return { background: '#ffffff', color: '#18181b' };
-  return resolveSceneColor(scene.intExt || '', scene.dayNight || '', palette?.sceneColors, getFallbackStripColors(palette), scene, palette?.colorRules);
+  return resolveSceneColor(scene.intExt || '', scene.dayNight || '', palette?.sceneColors, getFallbackStripColors(palette), scene, palette?.colorRules, customCategories);
 }
 
-const GhostCard: React.FC<{ row: ComputedRowInput, scenes: Scene[]; compact?: boolean; ribbon?: RibbonRow[]; colWidths?: number[]; palette?: SceneColorPalette }> = ({ row, scenes, compact, ribbon, colWidths, palette }) => {
+const GhostCard: React.FC<{ row: ComputedRowInput, scenes: Scene[]; compact?: boolean; ribbon?: RibbonRow[]; colWidths?: number[]; palette?: SceneColorPalette; customCategories?: CustomCategoryDef[] }> = ({ row, scenes, compact, ribbon, colWidths, palette, customCategories }) => {
   const h = compact ? 'min-h-[30px]' : 'min-h-[44px]';
   const sz = compact ? 'text-[7pt]' : '';
   const noteColors = getNoteBannerColors(palette);
@@ -64,7 +64,7 @@ const GhostCard: React.FC<{ row: ComputedRowInput, scenes: Scene[]; compact?: bo
 
   if (ribbon && ribbon.length > 0 && ribbon[0].cells.length > 0) {
     const cw = colWidths ?? [];
-    const sc = getSceneCardStyle(scene, palette);
+    const sc = getSceneCardStyle(scene, palette, customCategories);
     const mgroups = computeMergeGroups(ribbon);
     const hiddenIds = new Set<string>();
     for (const g of mgroups) {
@@ -128,7 +128,7 @@ const GhostCard: React.FC<{ row: ComputedRowInput, scenes: Scene[]; compact?: bo
   }
 
   return (
-    <div className={`opacity-30 flex items-stretch border-b shrink-0 ${h} ${sz}`} style={getSceneCardStyle(scene, palette)}>
+    <div className={`opacity-30 flex items-stretch border-b shrink-0 ${h} ${sz}`} style={getSceneCardStyle(scene, palette, customCategories)}>
       <div className={`flex items-center justify-center shrink-0 px-1 border-r border-black/10 ${compact ? 'w-[30px]' : 'w-[50px]'}`}>{scene.sceneNumber}</div>
       <div className="flex-1 flex items-center px-3 gap-1 min-w-0">
         <span className="uppercase shrink-0">{scene.intExt}.</span>
@@ -140,15 +140,15 @@ const GhostCard: React.FC<{ row: ComputedRowInput, scenes: Scene[]; compact?: bo
   );
 };
 
-export const StackedGhosts: React.FC<{ rows: ComputedRowInput[]; scenes: Scene[]; ribbon?: RibbonRow[]; colWidths?: number[]; palette?: SceneColorPalette }> = ({ rows, scenes, ribbon, colWidths, palette }) => {
+export const StackedGhosts: React.FC<{ rows: ComputedRowInput[]; scenes: Scene[]; ribbon?: RibbonRow[]; colWidths?: number[]; palette?: SceneColorPalette; customCategories?: CustomCategoryDef[] }> = ({ rows, scenes, ribbon, colWidths, palette, customCategories }) => {
   if (rows.length === 0) return null;
-  if (rows.length === 1) return <GhostCard row={rows[0]} scenes={scenes} ribbon={ribbon} colWidths={colWidths} palette={palette} />;
+  if (rows.length === 1) return <GhostCard row={rows[0]} scenes={scenes} ribbon={ribbon} colWidths={colWidths} palette={palette} customCategories={customCategories} />;
   const maxShow = Math.min(rows.length, 5);
   const rest = rows.length - maxShow;
   return (
     <div className="flex flex-col shrink-0">
       {rows.slice(0, maxShow).map((r, i) => (
-        <GhostCard key={r.id} row={r} scenes={scenes} compact ribbon={ribbon} colWidths={colWidths} palette={palette} />
+        <GhostCard key={r.id} row={r} scenes={scenes} compact ribbon={ribbon} colWidths={colWidths} palette={palette} customCategories={customCategories} />
       ))}
       {rest > 0 && (
         <div className="opacity-30 flex items-center justify-center min-h-[30px] bg-zinc-100 text-zinc-500 text-[10px] font-bold border-b shrink-0">
@@ -305,7 +305,7 @@ export const StripBlock: React.FC<{ dayInt: number, rows: ScheduleRow[], selecte
       {/* Drop zone */}
       <div ref={setDropRef} className="flex flex-col min-h-0 bg-white items-stretch relative">
         {showGhosts && insertBeforeId === `day-${dayInt}` && (
-          <StackedGhosts rows={activeDragRows} scenes={project.scenes} ribbon={ribbon} colWidths={colWidths} palette={project.colorPalette} />
+          <StackedGhosts rows={activeDragRows} scenes={project.scenes} ribbon={ribbon} colWidths={colWidths} palette={project.colorPalette} customCategories={project.customCategories} />
         )}
         <SortableContext items={sortableItems} strategy={verticalListSortingStrategy}>
           {rowChunks.map((chunk, ci) => (
@@ -315,7 +315,7 @@ export const StripBlock: React.FC<{ dayInt: number, rows: ScheduleRow[], selecte
                 return (
                   <React.Fragment key={r.id}>
                     {showGhosts && insertBeforeId === r.id && (
-                      <StackedGhosts rows={activeDragRows} scenes={project.scenes} ribbon={ribbon} colWidths={colWidths} palette={project.colorPalette} />
+                      <StackedGhosts rows={activeDragRows} scenes={project.scenes} ribbon={ribbon} colWidths={colWidths} palette={project.colorPalette} customCategories={project.customCategories} />
                     )}
                       <SortableRibbon 
                         row={r} 
@@ -372,7 +372,7 @@ export const StripBlock: React.FC<{ dayInt: number, rows: ScheduleRow[], selecte
 
       {/* Day Footer - end drop target */}
       {showGhosts && insertBeforeId === `end-${dayInt}` && (
-        <StackedGhosts rows={activeDragRows} scenes={project.scenes} ribbon={ribbon} colWidths={colWidths} palette={project.colorPalette} />
+        <StackedGhosts rows={activeDragRows} scenes={project.scenes} ribbon={ribbon} colWidths={colWidths} palette={project.colorPalette} customCategories={project.customCategories} />
       )}
       <div ref={setFooterRef} className="pb-20" />
     </div>

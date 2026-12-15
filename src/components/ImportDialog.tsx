@@ -189,10 +189,12 @@ export default function ImportDialog({ initialResult, initialFileName, onClose, 
       existingCastMembers: project.castMembers || [],
       projectTitle: projectTitle.trim() || undefined,
       reEnableCategories: [...selectedHidden],
+      existingCustomCategoryKeys: (project.customCategories || []).map(c => c.key),
+      customCategories: project.customCategories || [],
     });
 
     onClose();
-  }, [result, mode, castAssignments, selectedCategories, selectedHidden, dispatch, project.castMembers, projectTitle, base, appliedMapping, onCreateProject, initialFileName, fileLabel, onClose]);
+  }, [result, mode, castAssignments, selectedCategories, selectedHidden, dispatch, project.castMembers, project.customCategories, projectTitle, base, appliedMapping, onCreateProject, initialFileName, fileLabel, onClose]);
 
   const newCategoryItems = useMemo(
     () => (result?.unknownCategories || []).map(cat => ({ key: cat, label: cat })),

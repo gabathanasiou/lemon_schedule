@@ -39,7 +39,7 @@ export const SceneCardContent: React.FC<{ row: ScheduleRow; scene?: Scene; displ
     }
     return (scene as any)[displayField] || '';
   };
-  const c = resolveSceneColor(scene.intExt || '', scene.dayNight || '', palette?.sceneColors, getFallbackStripColors(palette), scene, palette?.colorRules);
+  const c = resolveSceneColor(scene.intExt || '', scene.dayNight || '', palette?.sceneColors, getFallbackStripColors(palette), scene, palette?.colorRules, state.present.customCategories);
   const bg = isSelected && selBg ? selBg : c.background;
   const fg = ensureReadableText(bg, isSelected && selColor ? selColor : c.color);
   const vFlag = violations && violations.length > 0 ? (
