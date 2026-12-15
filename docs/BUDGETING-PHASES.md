@@ -1,13 +1,9 @@
 # Budgeting — AI phase work packages
 
-Status: **execution guide for roadmap 334.** **Phases 1-3 are LANDED
-(2026-10-30)** — shipped reality is in the phase sections and the two
-companion manuals. **Phase 4 package 1 (version compare) is LANDED**; the
-remaining packages are forward-looking. Read
-`docs/BUDGETING.md` (model, engine, store), `docs/BUDGETING-SURFACES.md`
-(UI/Day Manager/reports) and `docs/BUDGETING-RESEARCH.md` (market evidence)
-first. This file turns the plan into complete, AI-executable phases: scope,
-exact seams, actions, acceptance criteria, tests, docs and pitfalls.
+Status: **original RM-334 work packages.** Phases 1 to 3 and version comparison shipped.
+Read [Budget V1](../plans/budget-v1.md) for the current release plan and parked work.
+[Budget manual](BUDGETING.md) and [surfaces](BUDGETING-SURFACES.md) describe current behaviour.
+Use the original packages below for implementation history only.
 
 ## 0. How an agent should work
 
@@ -361,7 +357,7 @@ fields; viewer refusal. Vitest `overtime.test.ts`; e2e modal/post/reload.
 
 ## Phase 4 — Advanced (separate sub-packages)
 
-Ship each as its own branch/PR; do not bundle.
+Comparison shipped. Packages 2 to 7 are historical proposals. V1 uses the existing Credit adjustment for producer-estimated incentives. A dedicated incentive engine is parked.
 
 1. **Version compare — LANDED (2026-10-30).** `budgetTable` `comparison`
    (Original/Budget/Variance/Var %) + `budgetVersionId`/`budgetCompareVersionId`

@@ -1172,18 +1172,12 @@ surface); `relates to` 325.
 
 ## 334. Budgeting & cost tracking — master plan (big)
 
-**2026-12-14 audit follow-up:** read [the design decisions](BUDGET-GLIDE-DECISIONS.md) and the execution plan below.
-396–398 fix incorrect values first; 406–411 own the Budget UX changes. Keep
-the existing engines and shipped features. These are open follow-ups, not
-reopenings of the original delivery items.
-
-**2026-12-15 delivery update:** roadmap 396–414 and 416 are delivered and archived
-(money correctness, linked quantities, expense allocation, shared Glide runtime
-and column views, whole-table copy, managers, Budget/Cost UX and responsive
-layouts, Breakdown views, in-cell actions). The master plan stays open for the
-peer-tracked 417–426 follow-ups and phase-4 packages (cashflow, incentives/
-credits, currency report, AICP, episodic, approvals/petty-cash depth, MMB
-import/export).
+**Read first: [Budget V1 release plan](../plans/budget-v1.md) (2026-12-15).**
+This plan owns the remaining work, decisions, release checks and producer-request
+triggers. Deliver A through F using the existing engines. Coordinate group
+exclusions with 426. The Daily Report agreement work (361) and formula chips
+(433) do not block V1. Close 334 when the V1 checks pass. The older advanced
+packages below are parked unless explicitly included in the release plan.
 
 **Plan: `docs/BUDGETING.md` (model/engine/store/phases) + `docs/BUDGETING-SURFACES.md` (UI/Day Manager/reports) + `docs/BUDGETING-PHASES.md` (AI work packages) + `docs/BUDGETING-RESEARCH.md` (market evidence). Read them first.** Asked 2026-10-30 (user): a Budget tab, Day Manager expenses, crew + cast overtime (global/day/dept/person), budget attributes in the Reports Designer, UI-kit only, Glide tables. **No AI in the app** (user decision) — the debug bridge/MCP is the external-agent seam.
 
@@ -1192,12 +1186,12 @@ import/export).
 **Phases (each a complete vertical slice; detailed AI work packages in `docs/BUDGETING-PHASES.md`):**
 - **1 — Budget authoring, versions & reports:** model/shared chart/library, versions (picker/trash/active/lock, shared chart + per-version lines), tab/nav, Glide grid, templates, fringes/globals/groups/units/markups, live schedule links (no sync), blank/from-schedule creation, per-line currency + fx/base totals, `budgetTable` + budget fields/collections, Top Sheet/Account Detail/Budget Health prints, CSV/JSON.
 - **2 — Cost tracking — LANDED (2026-10-30):** expenses/POs, Cost Report view, Day Manager Expenses card/modal, actuals/committed/ETC/EFC/variance, cost report print, expense fields/CSV.
-- **3 — Overtime:** crew + cast rates/guarantee, project/day/dept/person overrides, Crew card modal (Day/Departments/Crew/Cast), hours/cost, post-to-expenses, OT report fields, version lock. **UI placement and posting superseded by 361** — OT is a Crew-card lens and a computed cost, never an expense (no 6th/7th multiplier).
+- **3 — Overtime:** the legacy Day Manager Overtime section still posts expenses. [RM-361](../plans/daily-production-report.md) owns the proposed move to computed overtime in Daily Report and a separate Cost Report memo.
 - **4 — Advanced (separate branches):** **version compare + Original/Variance
   — LANDED (2026-10-30):** `budgetTable` `comparison` mode reads two block-named
   versions through `ctx.budgetForVersion`, Original/Budget/Variance/Var % columns,
-  read-only, transient comparison print. Remaining: cashflow, incentives/credits,
-  currency report, AICP, episodic, approvals/petty-cash depth, MMB import/export.
+  read-only, transient comparison print. See the V1 plan for estimated credits
+  and the producer-request triggers for advanced work.
 
 **Status 2026-10-30:** **Phases 1-3 landed** (`feature/334-budgeting`,
 `feature/334-budgeting-phase2`). Phase 1: model/engine (`src/lib/budget/`),
@@ -1214,9 +1208,8 @@ Phase 3: overtime types/policy, `lib/budget/overtime.ts`, Crew card Overtime
 modal + badge (Day/Departments/Crew/Cast), copy-day, crew/cast/day/department
 report fields, `overtimeSummary` (bridge/MCP). **Phase 4 package 1 (version
 compare) landed:** `budgetTable` `comparison` + `ctx.budgetForVersion` +
-`buildComparisonReport` + the Budget/Compare-to picks and comparison print
-(`334` stays open for the remaining packages). PO authoring is action/bridge-only;
-numeric cast rates are data/bridge-editable.
+`buildComparisonReport` + the Budget/Compare-to picks and comparison print.
+PO authoring is action/bridge-only; numeric cast rates are data/bridge-editable.
 
 **Non-negotiables:** money in cents; one read model (`computeBudget`/`computeCostReport`); explicit store actions in `ACTION_TYPES`; bulk ops in one batch; no per-row `useProject()`; commits on blur, never per keystroke; `locked = readOnly || !canEdit`; no secrets/receipt blobs in project state; budget is readable by view-only collaborators (say so in sharing). Reports/exports use the Reports Designer block tree + budget fields/collections, never a second engine; PDF via the print dialog, CSV/JSON via budget exporters.
 
@@ -1230,7 +1223,7 @@ numeric cast rates are data/bridge-editable.
 
 **Relations:** `depends on` 315 (Day Manager tabs) for Expenses, 146 (crew slots) + 99 (call times) for OT, 157 (cast details) for cast rates, 66 (calendar versions) for schedule counts, 97 (MCP) for the agent seam; `relates to` 333, 311/248, 322, 202, 172, 123, 308, 230.
 
-### Budget, Glide & managers — execution plan (2026-12-14)
+### Budget, Glide & managers — historical execution order (2026-12-14, delivered)
 
 **Read first:** [Budget, Glide & manager decisions](BUDGET-GLIDE-DECISIONS.md) for 330, 334 and 396–414.
 Planning only. One owner per numbered item. Read the relevant
@@ -1306,11 +1299,12 @@ header chrome from 258.
 Adjustments and sheet Groups show library color dots beside names (427).
 Built-in group `inBudget: false` now excludes its category rollup
 (ATL/BTL/Post/Other) from grand totals; custom tag-only groups show `—` and
-have no In budget toggle. Remaining decision: should Excluded on a custom tag
-group also remove lines tagged with that group (and how multiple memberships
-behave) before changing financial totals?
+have no In budget toggle. [Budget V1, package D](../plans/budget-v1.md#d-make-a-cheaper-version-without-deleting-lines)
+owns the proposed behaviour and worked example. Confirm the overlap rule and
+version scope with the owner before changing totals. Verify exclusion, restore,
+duplicate, expense visibility and undo against that example.
 
-**Relations:** follows 408/410; coordinate with 407/416.
+**Relations:** follows 408/410; coordinate with 407/416; blocks 334 package E.
 
 ## 433. Budget — formula line-reference chips (future) (`[ ]`, P2)
 
