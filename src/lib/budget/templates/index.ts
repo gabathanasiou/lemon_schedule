@@ -1,7 +1,7 @@
 import type { Budget, BudgetSettings } from '../../../types';
 import {
-  DEFAULT_BUDGET_CURRENCIES, DEFAULT_BUDGET_GROUPS, DEFAULT_BUDGET_SETTINGS,
-  DEFAULT_BUDGET_UNITS, makeBudgetAccount, makeBudgetCategory, makeBudgetMarkup,
+  DEFAULT_BUDGET_GROUPS, DEFAULT_BUDGET_SETTINGS, DEFAULT_BUDGET_UNITS,
+  defaultCurrenciesForBase, makeBudgetAccount, makeBudgetCategory, makeBudgetMarkup,
   makeBudgetVersion,
 } from '../model';
 
@@ -44,6 +44,7 @@ export function featureBudget(settings?: Partial<BudgetSettings>): Budget {
     account(cats.other.id, '5200', 'Legal & Accounting', 1),
   ];
   const version = makeBudgetVersion({ name: 'v01' });
+  const mergedSettings = { ...DEFAULT_BUDGET_SETTINGS, ...settings };
   return {
     categories: [cats.atl, cats.btl, cats.post, cats.other],
     accounts,
@@ -52,11 +53,11 @@ export function featureBudget(settings?: Partial<BudgetSettings>): Budget {
     groups: DEFAULT_BUDGET_GROUPS.map(g => ({ ...g })),
     globals: [],
     units: DEFAULT_BUDGET_UNITS.map(u => ({ ...u })),
-    currencies: DEFAULT_BUDGET_CURRENCIES.map(c => ({ ...c })),
+    currencies: defaultCurrenciesForBase(mergedSettings.currency),
     markups: [
       makeBudgetMarkup({ name: 'Contingency', calc: 'percent', percent: 10, marksUp: 'both', appliesTo: { all: true }, sort: 0 }),
     ],
-    settings: { ...DEFAULT_BUDGET_SETTINGS, ...settings, templateKey: 'feature' },
+    settings: { ...mergedSettings, templateKey: 'feature' },
     versions: [version],
     activeVersionId: version.id,
     versionTrash: [],
@@ -69,6 +70,7 @@ export function featureBudget(settings?: Partial<BudgetSettings>): Budget {
 export function templateBudget(key: 'blank' | 'feature', settings?: Partial<BudgetSettings>): Budget {
   if (key === 'feature') return featureBudget(settings);
   const version = makeBudgetVersion({ name: 'v01' });
+  const mergedSettings = { ...DEFAULT_BUDGET_SETTINGS, ...settings };
   return {
     categories: [],
     accounts: [],
@@ -77,9 +79,9 @@ export function templateBudget(key: 'blank' | 'feature', settings?: Partial<Budg
     groups: DEFAULT_BUDGET_GROUPS.map(g => ({ ...g })),
     globals: [],
     units: DEFAULT_BUDGET_UNITS.map(u => ({ ...u })),
-    currencies: DEFAULT_BUDGET_CURRENCIES.map(c => ({ ...c })),
+    currencies: defaultCurrenciesForBase(mergedSettings.currency),
     markups: [],
-    settings: { ...DEFAULT_BUDGET_SETTINGS, ...settings, templateKey: 'blank' },
+    settings: { ...mergedSettings, templateKey: 'blank' },
     versions: [version],
     activeVersionId: version.id,
     versionTrash: [],

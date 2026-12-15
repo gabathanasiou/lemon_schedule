@@ -3,10 +3,11 @@ import type { BudgetLine, Project } from '../../types';
 import { makeBlankProject, reducer } from '../../store/reducer';
 import { computeBudget, flatBudgetLines } from '../budget/calc';
 import { templateBudget } from '../budget/templates';
-import { activeBudgetVersion, makeBudgetLine } from '../budget/model';
+import { activeBudgetVersion, makeBudgetLine, makeBudgetVersion } from '../budget/model';
 import { buildBudgetRows } from '../budget/gridRows';
 import { computeCostReport } from '../budget/costReport';
 import { computeScheduleQuantities, lockBudgetVersion } from '../budget/scheduleSync';
+import { normalizeBudgetSnapshotAction } from '../../store/actions/budget';
 import {
   budgetQtyState, commitBudgetLineQty, isBudgetQtyParseError, parseBudgetQtyInput, parseBudgetQtyInputResult,
 } from '../budget/lineQty';
@@ -231,5 +232,150 @@ describe('budget line quantity (roadmap 397)', () => {
     expect(computed.totalCents).toBe(1500000);
     // A locked version never commits from the shared quantity path.
     expect(commitBudgetLineQty(computed.line, 12, { locked: true })).toBeNull();
+  });
+});
+
+describe('budget quantity snapshots without optional payloads (roadmap 420)', () => {
+  const lineOf = (state: Parameters<typeof reducer>[0], lineId: string) =>
+    state.present.budget!.versions.find(v => v.id === state.present.budget!.activeVersionId)!.lines.find(l => l.id === lineId)!;
+  const formulaSetup = () => {
+    const p = makeProject(30);
+    const formula = addLine(p, {
+      accountId: 'a1', description: 'Formula days', qty: 1, qtyFormula: 'SHOOT_DAYS * 2',
+      rateCents: 10000, source: { kind: 'shootDays' },
+    });
+    const state = { past: [], present: p, future: [], _batchDepth: 0 } as Parameters<typeof reducer>[0];
+    return { formula, state };
+  };
+
+  it('pins the live effective quantity when qty is omitted and preserves explicit zero', () => {
+    let { lineId, state } = setup();
+    state = reducer(state, { type: 'PIN_BUDGET_LINE', payload: { lineId } });
+    expect(lineOf(state, lineId).qtyOverride).toBe(30);
+
+    state = reducer(addDaybreak(state, 'db31'), { type: 'PIN_BUDGET_LINE', payload: { lineId } });
+    expect(lineOf(state, lineId).qtyOverride).toBe(30);
+
+    state = reducer(state, { type: 'PIN_BUDGET_LINE', payload: { lineId, qty: 0 } });
+    expect(lineOf(state, lineId).qtyOverride).toBe(0);
+    expect(lineOf(reducer(state, { type: 'UNDO' }), lineId).qtyOverride).toBe(30);
+  });
+
+  it('skips omitted PIN no-ops on manual/formula lines at both boundaries', () => {
+    const { formula, state: formulaState } = formulaSetup();
+    const manual = addLine(formulaState.present, { accountId: 'a1', description: 'Manual', qty: 4, rateCents: 1000 });
+    const state = { ...formulaState };
+    for (const lineId of [formula.id, manual.id]) {
+      const action = { type: 'PIN_BUDGET_LINE', payload: { lineId } } as const;
+      expect(normalizeBudgetSnapshotAction(state.present, action)).toBeNull();
+      const next = reducer(state, action);
+      expect(next).toBe(state);
+      expect(lineOf(next, lineId).qtyOverride).toBeUndefined();
+    }
+    expect(lineOf(state, formula.id)).toMatchObject({ qty: 1, qtyFormula: 'SHOOT_DAYS * 2' });
+    expect(lineOf(state, manual.id)).toMatchObject({ qty: 4, qtyOverride: undefined });
+  });
+
+  it('unlinks at the canonical effective quantity and keeps pin/formula/zero state', () => {
+    let { state, lineId } = setup();
+    state = reducer(state, { type: 'UNLINK_BUDGET_LINE', payload: { lineId } });
+    expect(lineOf(state, lineId)).toMatchObject({ source: undefined, qtyOverride: undefined, qty: 30 });
+    expect(lineOf(reducer(state, { type: 'UNDO' }), lineId)).toMatchObject({ source: { kind: 'shootDays' }, qty: 1 });
+
+    state = reducer(reducer(state, { type: 'PIN_BUDGET_LINE', payload: { lineId, qty: 12 } }), {
+      type: 'UNLINK_BUDGET_LINE', payload: { lineId },
+    });
+    expect(lineOf(state, lineId).qty).toBe(12);
+    state = reducer(state, { type: 'UNLINK_BUDGET_LINE', payload: { lineId, keepQty: 0 } });
+    expect(lineOf(state, lineId).qty).toBe(0);
+
+    const { formula, state: formulaState } = formulaSetup();
+    const unlinked = reducer(formulaState, { type: 'UNLINK_BUDGET_LINE', payload: { lineId: formula.id } });
+    expect(lineOf(unlinked, formula.id)).toMatchObject({ qtyFormula: 'SHOOT_DAYS * 2', source: undefined, qty: 60 });
+  });
+
+  it('locks canonical quantities for omitted/partial maps with explicit zero, guards and undo', () => {
+    const { state: base, lineId } = setup();
+    const second = makeBudgetLine({
+      accountId: 'a1', description: 'Second linked', qty: 1, rateCents: 1000, source: { kind: 'shootDays' },
+    });
+    const state = reducer(base, { type: 'ADD_BUDGET_LINE', payload: second });
+    const versionId = state.present.budget!.activeVersionId;
+    const locked = reducer(state, { type: 'LOCK_BUDGET_VERSION', payload: { id: versionId } });
+    expect(lineOf(locked, lineId).qtyOverride).toBe(30);
+    expect(lineOf(locked, second.id).qtyOverride).toBe(30);
+
+    const lockedTotal = computeBudget(locked.present)!.totals.baseCents;
+    const afterSchedule = addDaybreak(locked, 'db-lock-fallback');
+    expect(computedLine(afterSchedule, lineId).scheduleQty).toBe(31);
+    expect(computeBudget(afterSchedule.present)!.totals.baseCents).toBe(lockedTotal);
+    expect(lineOf(afterSchedule, lineId).qtyOverride).toBe(30);
+
+    const partialId = 'v-partial';
+    const partialState = {
+      ...state,
+      present: {
+        ...state.present,
+        budget: {
+          ...state.present.budget!,
+          versions: [
+            ...state.present.budget!.versions,
+            makeBudgetVersion({
+              id: partialId, name: 'Partial',
+              lines: [{ ...lineOf(state, lineId), qtyOverride: undefined }, second],
+            }),
+          ],
+        },
+      },
+    };
+    const partialLocked = reducer(partialState, { type: 'LOCK_BUDGET_VERSION', payload: { id: partialId, pinned: { [lineId]: 0 } } });
+    const partialVersion = partialLocked.present.budget!.versions.find(v => v.id === partialId)!;
+    expect(partialVersion.lines.find(l => l.id === lineId)!.qtyOverride).toBe(0);
+    expect(partialVersion.lines.find(l => l.id === second.id)!.qtyOverride).toBe(30);
+    expect(lineOf(partialLocked, lineId).qtyOverride).toBeUndefined();
+
+    expect(reducer(afterSchedule, { type: 'PIN_BUDGET_LINE', payload: { lineId } })).toBe(afterSchedule);
+    expect(reducer(afterSchedule, { type: 'UNLINK_BUDGET_LINE', payload: { lineId } })).toBe(afterSchedule);
+    expect(lineOf(reducer(locked, { type: 'UNDO' }), lineId).qtyOverride).toBeUndefined();
+
+    const { formula, state: formulaState } = formulaSetup();
+    const formulaLocked = reducer(formulaState, { type: 'LOCK_BUDGET_VERSION', payload: { id: formulaState.present.budget!.activeVersionId } });
+    expect(lineOf(formulaLocked, formula.id).qtyFormula).toBe('SHOOT_DAYS * 2');
+    expect(computedLine(formulaLocked, formula.id).qty).toBe(60);
+  });
+
+  it('normalizes once for reducer and outbound transport with explicit payloads untouched', () => {
+    const { state, lineId } = setup();
+    const versionId = state.present.budget!.activeVersionId;
+    const normalize = (action: Parameters<typeof normalizeBudgetSnapshotAction>[1]) =>
+      normalizeBudgetSnapshotAction(state.present, action);
+
+    const pin = normalize({ type: 'PIN_BUDGET_LINE', payload: { lineId } });
+    expect(pin).toEqual({ type: 'PIN_BUDGET_LINE', payload: { lineId, qty: 30 } });
+    const viaNormalized = reducer(state, pin!);
+    const viaRaw = reducer(state, { type: 'PIN_BUDGET_LINE', payload: { lineId } });
+    expect(viaNormalized.present.budget!.versions[0].lines).toEqual(viaRaw.present.budget!.versions[0].lines);
+    expect(lineOf(viaNormalized, lineId).qtyOverride).toBe(30);
+    const clone = JSON.parse(JSON.stringify(state)) as Parameters<typeof reducer>[0];
+    expect(reducer(clone, pin!).present.budget!.versions[0].lines).toEqual(viaNormalized.present.budget!.versions[0].lines);
+
+    const explicitPin = { type: 'PIN_BUDGET_LINE', payload: { lineId, qty: 0 } } as const;
+    expect(normalize(explicitPin)).toBe(explicitPin);
+    expect(normalize({ type: 'UNLINK_BUDGET_LINE', payload: { lineId } }))
+      .toEqual({ type: 'UNLINK_BUDGET_LINE', payload: { lineId, keepQty: 30 } });
+    expect(normalize({ type: 'LOCK_BUDGET_VERSION', payload: { id: versionId } }))
+      .toEqual({ type: 'LOCK_BUDGET_VERSION', payload: { id: versionId, pinned: { [lineId]: 30 } } });
+    const completeLock = { type: 'LOCK_BUDGET_VERSION', payload: { id: versionId, pinned: { [lineId]: 0 } } } as const;
+    expect(normalize(completeLock)).toBe(completeLock);
+
+    const second = makeBudgetLine({
+      accountId: 'a1', description: 'Second linked', qty: 1, rateCents: 1000, source: { kind: 'shootDays' },
+    });
+    const withSecond = reducer(state, { type: 'ADD_BUDGET_LINE', payload: second });
+    expect(normalizeBudgetSnapshotAction(withSecond.present, {
+      type: 'LOCK_BUDGET_VERSION', payload: { id: versionId, pinned: { [lineId]: 0 } },
+    })).toEqual({
+      type: 'LOCK_BUDGET_VERSION', payload: { id: versionId, pinned: { [lineId]: 0, [second.id]: 30 } },
+    });
   });
 });

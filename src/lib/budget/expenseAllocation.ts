@@ -20,8 +20,10 @@ import { activeBudgetVersion } from './model';
  *    and also confirms first when it would clear a real budget line.
  *  - Unknown typed/pasted account text is rejected — never turned into an
  *    unallocated expense — and an invalid row rejects the whole batch.
- *  - Plans only ever carry `accountId`/`lineId`; amount, PO, vendor, date,
- *    status and notes are never touched here.
+ *  - PO text resolves against existing PO numbers; unknown text is rejected,
+ *    while the picker's `No PO` label or a blank/clear value detaches.
+ *  - Plans only ever carry `accountId`/`lineId`; amount, vendor, date,
+ *    status, notes and PO links are never touched by allocation plans.
  */
 
 export type ExpenseAccountIntent =
@@ -293,14 +295,23 @@ export function planExpenseLineChange(
   intent: ExpenseLineIntent,
 ): ExpenseLinePlanResult {
   if (intent.kind === 'account-level') {
-    if (!expense.lineId) {
-      return { ok: true, unchanged: true, patch: {}, accountId: expense.accountId, lineId: undefined };
+    // Account-level means the EFFECTIVE line-first account, not a stale raw
+    // expense.accountId. Line-only and mismatched records therefore keep (or
+    // normalise to) their effective account when the line is cleared.
+    const effectiveAccountId = resolveExpenseAccount(project, expense).account?.id;
+    const hasLineRef = !!expense.lineId;
+    const accountDiffers = expense.accountId !== effectiveAccountId;
+    if (!hasLineRef && !accountDiffers) {
+      return { ok: true, unchanged: true, patch: {}, accountId: effectiveAccountId, lineId: undefined };
     }
+    const patch: Partial<Pick<Expense, 'accountId' | 'lineId'>> = {};
+    if (hasLineRef) patch.lineId = undefined;
+    if (accountDiffers) patch.accountId = effectiveAccountId;
     return {
       ok: true,
       unchanged: false,
-      patch: { lineId: undefined },
-      accountId: expense.accountId,
+      patch,
+      accountId: effectiveAccountId,
       lineId: undefined,
     };
   }
@@ -309,13 +320,13 @@ export function planExpenseLineChange(
   if (!line) return { ok: false, error: 'That budget line no longer exists under the active budget.' };
   const account = projectAccounts(project).find(a => a.id === line.accountId);
   if (!account) return { ok: false, error: 'That budget line has no valid account.' };
-  if (expense.lineId === line.id && expense.accountId === line.accountId) {
-    return { ok: true, unchanged: true, patch: {}, accountId: line.accountId, lineId: line.id };
-  }
+  const patch: Partial<Pick<Expense, 'accountId' | 'lineId'>> = {};
+  if (expense.lineId !== line.id) patch.lineId = line.id;
+  if (expense.accountId !== line.accountId) patch.accountId = line.accountId;
   return {
     ok: true,
-    unchanged: false,
-    patch: { lineId: line.id, accountId: line.accountId },
+    unchanged: Object.keys(patch).length === 0,
+    patch,
     accountId: line.accountId,
     lineId: line.id,
   };
@@ -421,4 +432,28 @@ export function planExpenseAccountBatch(
       : undefined,
     confirmationMessage: requiresConfirmation ? messages.join(' ') : undefined,
   };
+}
+
+// ---- PO references (roadmap 422) -------------------------------------------
+
+export type ExpensePoResolution =
+  | { kind: 'po'; poId: string }
+  | { kind: 'none' }
+  | { kind: 'unknown'; input: string };
+
+/** Resolve a PO grid value against existing purchase orders. Only the
+ *  picker's explicit `No PO` label and a blank/clear value detach the PO; an
+ *  existing PO number (case-insensitive) selects it; anything else is unknown
+ *  and rejected by the grid's preflight before any write. */
+export function resolveExpensePoInput(
+  project: Pick<Project, 'purchaseOrders'>,
+  raw: string | null | undefined,
+): ExpensePoResolution {
+  const input = String(raw ?? '').trim();
+  if (!input) return { kind: 'none' };
+  const normalized = normalizeText(input);
+  if (normalized === 'no po') return { kind: 'none' };
+  const matches = (project.purchaseOrders || []).filter(po => normalizeText(po.number) === normalized);
+  if (matches.length === 1) return { kind: 'po', poId: matches[0].id };
+  return { kind: 'unknown', input };
 }

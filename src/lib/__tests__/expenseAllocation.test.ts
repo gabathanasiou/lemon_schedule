@@ -10,7 +10,9 @@ import {
   planExpenseAccountBatch,
   planExpenseAccountChange,
   planExpenseLineChange,
+  resolveExpenseAccount,
   resolveExpenseAccountInput,
+  resolveExpensePoInput,
 } from '../budget/expenseAllocation';
 import { computeCostReport, type CostReportModel } from '../budget/costReport';
 
@@ -450,5 +452,64 @@ describe('expense allocation — reducer batching, undo, persistence and cost re
     expect(expenseOf(updated).lineId).toBeUndefined();
     const afterLevel = computeCostReport(updated, { asOf: '2026-08-31' })!;
     expect(findCostAccount(afterLevel, a2.id).unallocated?.actualCents).toBe(25000);
+  });
+});
+
+describe('expense PO references (roadmap 422)', () => {
+  it('resolves existing numbers, detaches only explicit No PO/blank, rejects unknown and unemitted shortcuts', () => {
+    const { project } = setup();
+    project.purchaseOrders = [
+      ...project.purchaseOrders!,
+      makePurchaseOrder({ id: 'po-2', number: 'PO-2002', amountCents: 20000, status: 'open' }),
+    ];
+    expect(resolveExpensePoInput(project, 'po-1001')).toEqual({ kind: 'po', poId: 'po-1' });
+    expect(resolveExpensePoInput(project, 'PO-2002')).toEqual({ kind: 'po', poId: 'po-2' });
+    for (const text of ['No PO', ' no po ', '']) {
+      expect(resolveExpensePoInput(project, text), `input ${JSON.stringify(text)}`).toEqual({ kind: 'none' });
+    }
+    for (const text of ['BOGUS PO', 'PO-9999', 'none', '__none', 'no purchase order']) {
+      expect(resolveExpensePoInput(project, text), `input ${JSON.stringify(text)}`).toEqual({ kind: 'unknown', input: text.trim() });
+    }
+  });
+});
+
+describe('expense allocation — effective line-first choices (roadmap 422)', () => {
+  it('clears the line under the effective account for mismatched and line-only records', () => {
+    const { project, a1, line1 } = setup();
+    const cases = [
+      makeExpense({ id: 'exp-mismatch', description: 'Mismatch', accountId: project.budget!.accounts.find(a => a.number === '1200')!.id, lineId: line1.id, amountCents: 700, date: '2026-08-01' }),
+      makeExpense({ id: 'exp-line-only', description: 'Line only', lineId: line1.id, amountCents: 300, date: '2026-08-01' }),
+    ];
+    for (const expense of cases) {
+      const p = { ...project, expenses: [expense] };
+      expect(resolveExpenseAccount(p, expense)).toMatchObject({ kind: 'line', account: { id: a1.id }, line: { id: line1.id } });
+      const plan = planExpenseLineChange(p, expense, { kind: 'account-level' });
+      expect(plan.ok).toBe(true);
+      if (!plan.ok) return;
+      expect(plan.patch).toEqual({ lineId: undefined, accountId: a1.id });
+      const updated = JSON.parse(JSON.stringify(applyPatch(p, expense.id, plan.patch))) as Project;
+      const report = computeCostReport(updated, { asOf: '2026-08-31' })!;
+      expect(findCostLine(report, line1.id).actualCents).toBe(0);
+      expect(findCostAccount(report, a1.id).unallocated?.actualCents).toBe(expense.amountCents);
+    }
+  });
+
+  it('normalises mismatched/line-only accountId when the effective line or account is chosen', () => {
+    const { project, a1, line1 } = setup();
+    const cases = [
+      makeExpense({ id: 'exp-mismatch', description: 'Mismatch', accountId: 'stale-account', lineId: line1.id, amountCents: 700 }),
+      makeExpense({ id: 'exp-line-only', description: 'Line only', lineId: line1.id, amountCents: 300 }),
+    ];
+    for (const expense of cases) {
+      const sameLine = planExpenseLineChange(project, expense, { kind: 'line', lineId: line1.id });
+      expect(sameLine.ok).toBe(true);
+      if (!sameLine.ok) return;
+      expect(sameLine.patch).toEqual({ accountId: a1.id });
+      const keepAccount = planExpenseAccountChange(project, expense, { kind: 'account', accountId: a1.id });
+      expect(keepAccount.ok).toBe(true);
+      if (!keepAccount.ok) return;
+      expect(keepAccount.patch).toEqual({ accountId: a1.id });
+      expect(keepAccount.lineId).toBe(line1.id);
+    }
   });
 });

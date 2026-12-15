@@ -11,7 +11,7 @@ import { expenseStatusTone } from '../../lib/budget/statusTones';
 import { formatMoney, isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
 import { expenseAllocationSummary } from '../../lib/budget/expenseLedger';
 import {
-  isExpenseAccountBatchFailure, planExpenseAccountBatch,
+  isExpenseAccountBatchFailure, planExpenseAccountBatch, resolveExpensePoInput,
   type ExpenseAccountBatchSuccess,
 } from '../../lib/budget/expenseAllocation';
 import { useDialog } from '../Dialog';
@@ -131,9 +131,10 @@ export function ExpensesGrid({
   const [commitError, setCommitError] = React.useState<string | null>(null);
 
   const commit = React.useCallback(async (edits: InlineGlideEdit[]) => {
-    // Roadmap 396 + 398: validate ALL amount and account cells before
-    // dispatching anything. One invalid cell rejects the whole paste/edit;
-    // every row keeps its prior value and the error banner names the bad rows.
+    // Roadmaps 396 + 398 + 422: validate ALL amount, account and PO cells
+    // before dispatching anything. One invalid cell rejects the whole
+    // paste/edit; every row keeps its prior value and the error banner names
+    // the bad rows.
     const amountByEdit = new Map<number, number>();
     const failures: string[] = [];
     edits.forEach((edit, index) => {
@@ -168,6 +169,19 @@ export function ExpensesGrid({
         accountBatch = batch;
       }
     }
+
+    const poByEdit = new Map<number, string | undefined>();
+    edits.forEach((edit, index) => {
+      if (edit.colKey !== 'po') return;
+      const expense = rowMeta.get(edit.row);
+      if (!expense) return;
+      const resolution = resolveExpensePoInput(project, edit.value);
+      if (resolution.kind === 'unknown') {
+        failures.push(`PO “${resolution.input.trim()}” not found for “${expense.description || 'expense'}” — use an existing PO number or “No PO”.`);
+        return;
+      }
+      poByEdit.set(index, resolution.kind === 'none' ? undefined : resolution.poId);
+    });
 
     if (failures.length > 0) {
       const detail = failures.length <= 3
@@ -215,12 +229,9 @@ export function ExpensesGrid({
           if (cents != null) patch.amountCents = cents;
           break;
         }
-        case 'po': {
-          const text = edit.value.trim();
-          const po = purchaseOrders.find(p => p.number.toLowerCase() === text.toLowerCase());
-          patch.poId = po?.id;
+        case 'po':
+          if (poByEdit.has(index)) patch.poId = poByEdit.get(index);
           break;
-        }
         default: break;
       }
       byId.set(expense.id, patch);

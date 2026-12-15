@@ -211,6 +211,10 @@ identity/memoization.** Storage keys and the load/migrate pipeline live in `src/
   places: the app release AND `npx wrangler deploy` in `workers/rooms`. A stale worker looks like
   "the button does nothing" — the transient room note now says the edit was refused (2026-11-05:
   the budget release hit exactly this; every budget action was rejected until the worker redeploy).
+- **Reducer behavior changes on an EXISTING action need the same coordinated release.** RM-423
+  makes `UPDATE_BUDGET_SETTINGS` rebase/clear FX on a base change; a stale worker runs the old
+  reducer for that allowed action and diverges from clients. Ship app + worker together (do not
+  deploy one side alone; no deployment in the change branch itself).
 - **Room actions must be DETERMINISTIC.** The room runs the reducer separately on every client, so
   any id the reducer generates diverges: the ACTOR must generate ids/timestamps and carry them in
   the payload (`APPLY_BUDGET_TEMPLATE.budget` ships the whole actor-built template;
@@ -218,6 +222,18 @@ identity/memoization.** Storage keys and the load/migrate pipeline live in `src/
   for identity that later actions reference — 2026-11-05 the Feature template generated per-client
   category/account/line ids, so collaborators had the same-looking budget with different ids and
   peer edits/scrolled-follow targets resolved to nothing.
+- **Budget snapshot payloads are normalized before transport (roadmap 420).** ONE pure
+  `normalizeBudgetSnapshotAction` feeds both the reducer and `guardedDispatch`: it fills omitted
+  `PIN_BUDGET_LINE.qty`, `UNLINK_BUDGET_LINE.keepQty` and missing `LOCK_BUDGET_VERSION.pinned`
+  entries with canonical effective quantities BEFORE the local apply and `sendAction` (the offline
+  buffer and replay keep the completed action too). Unsupported omitted no-ops (PIN on
+  manual/formula/already-pinned lines) are skipped at both boundaries so nothing inert is stored or
+  sent. An existing stale room worker running the old reducer fallbacks therefore receives explicit
+  values, applies the same mutation and broadcasts/stores that same completed action — no
+  worker-side normalization before broadcast or redeploy is needed for new clients. Residual: an
+  old client/programmatic caller that still sends an omitted payload gets old-worker behavior while
+  new clients fold its remote action through the new reducer fallback; the UI always sent explicit
+  snapshots, and a future worker deploy may normalize those inbound payloads too.
 - **Local dev loop (roadmap 246).** The dev server (`vite.config.ts` `rooms-dev` plugin, serve-only)
   auto-starts the worker after listen through ONE launcher, `tools/rooms-dev.mjs`: health-probe →
   reuse a running worker (parallel worktree dev servers share ONE worker, its `.dev.vars` and its DO

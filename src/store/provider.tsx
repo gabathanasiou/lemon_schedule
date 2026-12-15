@@ -38,6 +38,7 @@ import {
   clearLastProject,
 } from './storage';
 import { Action, State, reducer, makeBlankProject } from './reducer';
+import { normalizeBudgetSnapshotAction } from './actions/budget';
 import { installAgentBridge, notifyAgentBridge } from '../lib/debugBridge';
 import { notifyGlidePeerChange } from '../lib/glideFlash';
 import {
@@ -1055,7 +1056,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const isCurrentOnlineProject = useCallback(() => {
     return !!projectListRef.current.find(p => p.id === currentProjectIdRef.current)?.onlineId;
   }, []);
-  const guardedDispatch = useCallback((action: Action, opts?: { notify?: boolean }) => {
+  const guardedDispatch = useCallback((rawAction: Action, opts?: { notify?: boolean }) => {
+    // Complete omitted budget snapshot payloads BEFORE the local apply and room
+    // send: a stale room worker still runs the old fallbacks, so it, the
+    // broadcast and this client all apply the same explicit values. Unsupported
+    // omitted no-ops are skipped at both boundaries.
+    const action = normalizeBudgetSnapshotAction(presentRef.current, rawAction);
+    if (!action) return;
     if (action.type !== 'LOAD') {
       if (!realOnline && isCurrentCloudProject()) return;
       if (isCurrentOnlineProject() && !canEditRef.current) return;

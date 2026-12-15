@@ -239,9 +239,13 @@ protected), `RESTORE_BUDGET_VERSION_FROM_TRASH`, `SET_ACTIVE_BUDGET_VERSION`,
 `dayDate`/`dayNumber`; never write a per-day ledger into `daybreakMeta`.
 Purchase-order authoring has no UI yet — use these actions.
 
-- **Lock is a two-step contract**: the caller computes pinned quantities with
-  `lockBudgetVersion(project, versionId)` and passes `{ id, pinned }`; the
-  reducer only applies the map. Unlock does not unpin.
+- **Lock contract**: callers should pass `lockBudgetVersion`'s `{ id, pinned }`
+  (the app's `guardedDispatch` completes omitted budget snapshot payloads before
+  dispatch/transport). Explicit entries (including `0`) win; omitted maps or
+  entries fall back to the same canonical resolver in the reducer, and omitted
+  `qty`/`keepQty` on `PIN_BUDGET_LINE`/`UNLINK_BUDGET_LINE` resolve to the
+  canonical effective quantity rather than a stale snapshot. Unlock does not
+  unpin.
 - `budgetSummary()` returns the active version's id/name/lock, every version's
   line count, chart counts, linked/pinned counts, base totals and errors.
 - Seams: `makeExpense`/`makePurchaseOrder` build valid entities;

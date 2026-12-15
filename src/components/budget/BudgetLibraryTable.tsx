@@ -23,7 +23,7 @@ export interface LibraryRow extends Record<string, string> {
  */
 export function BudgetLibraryTable({
   title, scopeKey, hint, summary, columns, rows, readOnly, onCommit, onAdd, onDelete, addLabel, editors, onEdit,
-  headerActions, footerNote, gridHeightClass, error, onDismissError, viewRestore, onViewChange,
+  headerActions, footerNote, gridHeightClass, error, onDismissError, viewRestore, onViewChange, cellReadOnly,
 }: {
   title: string;
   /** Stable presence scope for this library table (`budget:library:<key>`). */
@@ -51,6 +51,8 @@ export function BudgetLibraryTable({
   /** Restores the grid's viewport/selection after a section switch. */
   viewRestore?: GlideViewRestore | null;
   onViewChange?: (state: GlideViewState) => void;
+  /** Optional per-row override (e.g. formula-owned global values stay read-only). */
+  cellReadOnly?: (row: LibraryRow, colKey: string) => boolean;
 }) {
   const editable = React.useMemo(() => new Set(columns.filter(c => c.editable).map(c => c.key)), [columns]);
   const getCellContent = React.useCallback((col: InlineGlideColumn & { swatch?: boolean }, row: LibraryRow): GridCell => {
@@ -61,13 +63,13 @@ export function BudgetLibraryTable({
         onActivate: onEdit && !readOnly ? () => onEdit(row.id) : undefined,
       });
     }
-    const canEdit = !readOnly && editable.has(col.key);
+    const canEdit = !readOnly && editable.has(col.key) && !cellReadOnly?.(row, col.key);
     return textCell(row[col.key] ?? '', {
       readonly: !canEdit,
       allowOverlay: canEdit,
       align: col.align === 'right' ? 'right' : col.align === 'center' ? 'center' : 'left',
     });
-  }, [editable, readOnly, onEdit]);
+  }, [editable, readOnly, onEdit, cellReadOnly]);
   const rowInfo = React.useCallback((rowIndex: number) => {
     if (!onEdit) return null;
     const row = rows[rowIndex];
