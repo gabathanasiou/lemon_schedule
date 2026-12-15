@@ -828,8 +828,7 @@ export function BudgetView({
                 },
               });
               if (!rhs.error) {
-                const formulaOwned = c.colKey === 'qty' ? current.qtyFormula : c.colKey === 'rate' ? current.rateFormula : current.multiplierFormula;
-                if (!formulaOwned && computed) {
+                if (computed) {
                   const base = c.colKey === 'qty' ? computed.qty
                     : c.colKey === 'rate' ? computed.rateCents / 100
                       : computed.multiplier;
@@ -838,11 +837,16 @@ export function BudgetView({
                     if (c.colKey === 'qty') {
                       const qtyPatch = commitBudgetLineQty(current, Math.round(next), { readOnly, locked: versionLocked });
                       if (qtyPatch) Object.assign(patch, qtyPatch);
+                      if (current.qtyFormula) patch.qtyFormula = undefined;
                     } else if (c.colKey === 'rate') {
-                      if (current.rateOverride == null) patch.rateCents = Math.round(next * 100);
+                      if (current.rateOverride == null) {
+                        patch.rateCents = Math.round(next * 100);
+                        if (current.rateFormula) patch.rateFormula = undefined;
+                      }
                     } else {
                       const multPatch = commitBudgetLineMultiplier(current, next, { readOnly, locked: versionLocked });
                       if (multPatch) Object.assign(patch, multPatch);
+                      if (current.multiplierFormula) patch.multiplierFormula = undefined;
                     }
                   }
                 }

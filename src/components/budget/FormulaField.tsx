@@ -1111,6 +1111,7 @@ export function FormulaField({
       left: inlineLeft,
       top: inlineTop,
       width: relativeOperator ? 'max-content' : (inlineWidth ?? INLINE_MIN_WIDTH),
+      minWidth: relativeOperator ? Math.min(inlineMaxW, Math.max(inlineCellW, 72)) : undefined,
       maxWidth: relativeOperator ? inlineMaxW : undefined,
       height: inlineHeight,
       visibility: inlineCell ? 'visible' : 'hidden',
@@ -1137,7 +1138,7 @@ export function FormulaField({
       data-formula-field
       data-formula-relative={relativeOperator ?? undefined}
     >
-      {inline && canToggleRelativeMode && (
+      {inline && canToggleRelativeMode && !relativeOperator && (
         <button
           type="button"
           aria-label={relativeOperator ? 'Switch to formula mode' : 'Switch to math adjustment mode'}
@@ -1159,7 +1160,7 @@ export function FormulaField({
             requestAnimationFrame(() => inputRef.current?.setSelectionRange(next.length, next.length));
           }}
         >
-          {relativeOperator ? '±' : '='}
+          =
         </button>
       )}
       {inline && !canToggleRelativeMode && !relativeOperator && (
