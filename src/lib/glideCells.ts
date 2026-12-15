@@ -128,7 +128,7 @@ export function planGlideCut(
   const plan = buildCutPlan(rows, columns, range);
   const clearable = new Set(
     columns
-      .filter(col => col.key !== 'actions' && col.kind !== 'category' && col.kind !== 'computed' && col.clearable !== false)
+      .filter(col => col.key !== 'actions' && col.kind !== 'category' && col.kind !== 'computed')
       .map(col => col.key),
   );
   return { text: plan.text, committers: plan.committers.filter(c => clearable.has(c.colKey)) };
