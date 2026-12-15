@@ -48,7 +48,7 @@ import {
   pressControlCell,
   wrapActionFieldActivation,
 } from '@gabriel/ui-kit/glide-controls';
-import { useGlideFill } from '../lib/glideFill';
+import { GLIDE_SCROLL_GUTTER, useGlideFill } from '../lib/glideFill';
 import { drawLabelDots, type CellLabels } from '../lib/glideLabelDots';
 import { textCell, buildCopyText, buildCutPlan, infoGlyphCell, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer, multiActionFieldRenderer, isMultiActionFieldCell, multiActionFieldCellText, wrapMultiActionFieldActivation } from '../lib/glideCells';
 import { expandRangeFill, parseGlideClipboardTSV, planGridPaste, type PasteEdit } from '../lib/glidePaste';
@@ -442,6 +442,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // the table never scrolls sideways. The second column absorbs the rounding
   // remainder, so the widths always sum to exactly the available width.
   const { ref: gridSizeRef, width: gridWidth } = useGlideFill<HTMLDivElement>();
+  const rightGutter = heightMode === 'fill' ? GLIDE_SCROLL_GUTTER : 0;
 
   const [fontSize] = useSpreadsheetFontSize(IS_COARSE ? 12.5 : undefined);
   // Every Glide grid shares ONE smooth-scroll pref (default on).
@@ -486,7 +487,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     }
     if (columnSizing === 'natural') return withTrailing(viewColumns);
     if (!gridWidth || gridWidth <= 0 || total <= 0) return withTrailing(viewColumns);
-    const target = Math.max(120, Math.floor(gridWidth) - 1) - trailingWidth;
+    const target = Math.max(120, Math.floor(gridWidth) - rightGutter - 1) - trailingWidth;
     // `fill` grows the designed sheet to the page, but never shaves columns
     // below their designed width: a narrow window keeps natural + x-scroll.
     if (columnSizing === 'fill' && target < total) return withTrailing(viewColumns);
@@ -502,7 +503,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     if (hasRowInfo) out.push(INFO_COLUMN);
     if (hasRowActions) out.push(ACTIONS_COLUMN);
     return out;
-  }, [viewColumns, gridWidth, hasRowActions, hasRowInfo, columnSizing, columnWidths, fontSize]);
+  }, [viewColumns, gridWidth, rightGutter, hasRowActions, hasRowInfo, columnSizing, columnWidths, fontSize]);
 
   /** Glide's native header drag → the host persists the WHOLE map, so the
    *  first drag freezes the current fill instead of collapsing the other
@@ -525,7 +526,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const columnsWidth = COLUMNS.reduce((s, c) => s + c.width, 0);
   /** Horizontal scroll: natural sheets always, and any sheet whose saved
    *  widths (or a too-narrow window) exceed the measured container. */
-  const scrollX = columnSizing === 'natural' || (!!gridWidth && columnsWidth > gridWidth);
+  const scrollX = columnSizing === 'natural' || (!!gridWidth && columnsWidth + rightGutter > gridWidth);
 
   const glideColumns: GridColumn[] = useMemo(
     () => COLUMNS.map(c => ({
@@ -1066,14 +1067,14 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       }
       onRowHoverRef.current?.(row);
     }
-    if (effectiveHoverMode === 'none') return;
+    // Even without hover tint, entering/leaving a cell reveals/hides its ⓘ.
     const damage = new Map<string, { cell: Item }>();
     const addCell = (col: number, rowIndex: number) => {
       if (col >= 0 && col < COLUMNS.length && rowIndex >= 0) {
         damage.set(`${col}:${rowIndex}`, { cell: [col, rowIndex] });
       }
     };
-    if (effectiveHoverMode === 'cell') {
+    if (effectiveHoverMode !== 'row' || !rowChanged) {
       if (prevCell) addCell(prevCell.col, prevCell.row);
       if (nextCell) addCell(nextCell.col, nextCell.row);
     } else {
@@ -1207,7 +1208,16 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       // opens its details (the modal's opener / focus fallback is the grid).
       // A merged span selects its FIRST column (the Account / Description cell).
       const selectCol = cell.span ? cell.span[0] : col;
-      cell = wrapActionFieldActivation(cell, () => selectGridCell(row, selectCol)) as GridCell;
+      const endCol = cell.span?.[1] ?? col;
+      const hover = hoveredCellRef.current;
+      const selected = gridSelectionRef.current.current?.cell;
+      const showInfo = (hover?.row === row && hover.col >= selectCol && hover.col <= endCol)
+        || (selected?.[1] === row && selected[0] >= selectCol && selected[0] <= endCol);
+      // Remove the hit target along with the glyph. Keep the kit field, its
+      // editor and its accessible action description even when idle.
+      cell = cell.data.action.icon === 'info' && !showInfo
+        ? { ...cell, data: { ...cell.data, action: undefined } }
+        : wrapActionFieldActivation(cell, () => selectGridCell(row, selectCol));
     }
     if (isMultiActionFieldCell(cell) && cell.data.actions?.length) {
       // Same select-then-act contract for the app multi-action field cell.
@@ -1712,18 +1722,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         // action (details) without stealing plain Enter/double-click/type-to-
         // edit from the text editor. Non-editable action-field cells also open
         // on plain Enter/Space via onCellActivated.
-        if (e.key === 'Enter' && !isImeConfirm(e) && e.altKey && !e.metaKey && !e.ctrlKey) {
+        if (e.key === 'Enter' && !isImeConfirm(e) && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
           const sel = gridSelectionRef.current?.current?.cell;
           if (sel) {
             const content = getCell(sel);
-            if (e.shiftKey) {
-              if (isMultiActionFieldCell(content) && content.data.state?.inspect) {
-                e.preventDefault();
-                e.stopPropagation();
-                content.data.state.inspect.run();
-              }
-              return;
-            }
             if (isKitActionFieldCell(content) && content.data.action) {
               e.preventDefault();
               e.stopPropagation();
@@ -1772,12 +1774,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         const prev = hoveredCellRef.current;
         if (prev != null) {
           hoveredCellRef.current = null;
-          if (effectiveHoverMode !== 'none') {
-            const damage: { cell: Item }[] = [];
-            if (effectiveHoverMode === 'cell') damage.push({ cell: [prev.col, prev.row] });
-            else for (let c = 0; c < COLUMNS.length; c++) damage.push({ cell: [c, prev.row] });
-            gridRef.current?.updateCells(damage);
-          }
+          const damage: { cell: Item }[] = [];
+          if (effectiveHoverMode !== 'row') damage.push({ cell: [prev.col, prev.row] });
+          else for (let c = 0; c < COLUMNS.length; c++) damage.push({ cell: [c, prev.row] });
+          gridRef.current?.updateCells(damage);
           onRowHoverRef.current?.(null);
         }
       }}
@@ -1854,7 +1854,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
             minColumnWidth={1}
             maxColumnWidth={10000}
             freezeColumns={resolvedViewKey ? columnView.resolved.pinnedCount : 0}
-            {...({ experimental: { eventTarget: currentDocument } } as any)}
+            {...({ experimental: { eventTarget: currentDocument, paddingRight: rightGutter } } as any)}
           />
         ) : (
           <div style={{ height: gridHeight }} />

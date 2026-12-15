@@ -487,7 +487,10 @@ In-cell actions live in the cell itself: `kitActionFieldCell` puts the info lane
 Account/Description item cell (structural merged headings place it immediately after the label —
 `after-text`; editable line rows use the trailing lane; click selects that cell/row then opens
 details; Alt+Enter on an editable description, Enter/Space/double-click on a non-editable heading
-or locked cell). A caller's `themeOverride.bgCell`
+or locked cell). In Budget and Expenses, reveal ⓘ only on the hovered or selected
+cell (a merged label is one cell). Link, pin and Σ stay visible as the single
+leading action; keep 12px clear of the vertical scrollbar on fill-height grids.
+A caller's `themeOverride.bgCell`
 band wins over the disabled tint. **Selected/range column headers** use the quiet
 `bgHeaderHasFocus` + `textDark` contrast rule (never a bright accent slab/same-colour title).
 **Hover policy** is per grid (`none | cell | row`; `none` removes paint only — focus/clicks/

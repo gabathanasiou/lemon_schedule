@@ -10,7 +10,7 @@ import { computeCostReport } from '../../lib/budget/costReport';
 import { PERIOD_LABELS, periodLabel, periodRange, type PeriodKey } from '../../lib/budget/period';
 import { varianceLabel } from '../../lib/budget/gridRows';
 import { BUDGET_SHEET_WIDTH, COST_SHEET_WIDTH } from '../../lib/budget/columnLayout';
-import { useGlideFill } from '../../lib/glideFill';
+import { GLIDE_SCROLL_GUTTER, useGlideFill } from '../../lib/glideFill';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
 import { useProject } from '../../store';
 import { useCurrentDocument } from '../../lib/popoutTarget';
@@ -834,7 +834,7 @@ export function BudgetView({
           onAddCategory={mode === 'budget' ? addCategory : undefined}
           onMenu={mode === 'budget' ? (e, categoryId) => setRailMenu({ x: e.clientX, y: e.clientY, categoryId }) : undefined}
           workspaceWidth={workspaceWidth}
-          sheetFullWidth={mode === 'cost' ? COST_SHEET_WIDTH : BUDGET_SHEET_WIDTH}
+          sheetFullWidth={(mode === 'cost' ? COST_SHEET_WIDTH : BUDGET_SHEET_WIDTH) + GLIDE_SCROLL_GUTTER}
         />
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0">

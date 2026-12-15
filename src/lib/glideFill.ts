@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
+/** Fill-height sheets scroll vertically. Allow for the 10px overlay
+ * scrollbar and keep two clear pixels beyond the last cell. */
+export const GLIDE_SCROLL_GUTTER = 12;
+
 /**
  * Measures a glide grid's container so the DataEditor can be given explicit
  * `width`/`height`. glide-data-grid sizes itself to its CONTENT (the summed

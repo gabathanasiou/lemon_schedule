@@ -419,11 +419,6 @@ export function BudgetGrid({
     const formulaQty = !!lineState?.qtyFormula;
     const formulaRate = !!lineState?.rateFormula;
     const formulaX = !!lineState?.multiplierFormula;
-    // R1 #4: formula/override lines render their effective value; the raw
-    // stored Rate/X is inert, so the grid cell is read-only exactly like the
-    // line modal (LineGeneralPanel rateLocked / multiplierFormulaNote).
-    const rateLocked = formulaRate || lineState?.rateOverride != null;
-    const xLocked = formulaX;
     const qtyError = formulaFieldErrorCode(lineErrors, 'qty');
     const rateError = formulaFieldErrorCode(lineErrors, 'rate');
     const xError = formulaFieldErrorCode(lineErrors, 'x');
@@ -495,87 +490,42 @@ export function BudgetGrid({
           action: infoAction,
           themeOverride: kind === 'markup' ? { textDark: '#71717a', textLight: '#71717a' } : undefined,
         });
-      case 'qty': {
-        const shown = formulaQty ? (qtyError || row.qty) : row.qty;
-        const qtyState = lineState && computedLine ? budgetQtyState(lineState, computedLine) : null;
+      case 'qty':
+      case 'rate':
+      case 'x': {
+        const field = col.key;
+        const formula = field === 'qty' ? formulaQty : field === 'rate' ? formulaRate : formulaX;
+        const error = field === 'qty' ? qtyError : field === 'rate' ? rateError : xError;
+        const value = error || row[field];
+        const align = field === 'rate' ? 'right' : 'center';
+        const displayValue = field === 'rate' && !error && row.rate
+          ? formatMoney(Math.round(Number(row.rate) * 100), { ...settings, decimals: 2, currencySymbol: row.curSymbol || settings.currencySymbol })
+          : value;
+        const qty = field === 'qty' && lineState && computedLine ? budgetQtyState(lineState, computedLine) : null;
+        const icon = formula ? 'formula' : qty?.mode === 'pinned' ? 'pin' : qty?.mode === 'linked' ? 'link' : null;
+        if (!lineState || !icon) {
+          const writable = editable && !(field === 'rate' && lineState?.rateOverride != null);
+          return textCell(value, { align, displayData: displayValue, readonly: !writable, allowOverlay: writable });
+        }
         const scheduleQty = computedLine?.scheduleQty;
-        const state = formulaQty
-          ? { icon: 'formula' as const, label: 'Qty formula', tone: qtyError ? 'danger' as const : 'neutral' as const }
-          : qtyState?.mode === 'pinned'
-            ? {
-                icon: 'pin' as const,
-                label: scheduleQty != null ? `Pinned at ${row.qty}, schedule ${scheduleQty}` : `Pinned at ${row.qty}`,
-                tone: 'neutral' as const,
-              }
-            : qtyState?.mode === 'linked'
-              ? { icon: 'link' as const, label: 'Following schedule', tone: 'neutral' as const }
-              : { label: 'Manual quantity', tone: 'neutral' as const };
-        const actions = lineState && onOpenLine
-          ? [{
-              icon: 'open' as const,
-              label: `Open schedule for ${lineState.description || 'line'}`,
-              tone: 'neutral' as const,
-              onActivate: () => onOpenLine(lineState, 'schedule'),
-            }]
-          : [];
-        // Multi-action editable field (roadmap 421): body edits normally (or
-        // opens the inline formula editor when `qtyFormula` owns the cell —
-        // roadmap 419), while the state mark + trailing open-schedule lane
-        // keep the link/pin/formula state visible in text and ARIA. Formula
-        // cells stay `calculated` for paste/fill/clear protection.
+        const status = formula ? `${FORMULA_FIELD_LABEL[field]} formula` : icon === 'pin'
+          ? `Pinned at ${row.qty}${scheduleQty == null ? '' : `, schedule ${scheduleQty}`}`
+          : 'Following schedule';
+        const tab = formula ? 'formulas' : 'schedule';
         return multiActionFieldCell({
-          value: shown,
-          displayValue: shown,
-          align: 'center',
+          value, displayValue, align,
           readonly: !editable,
           allowOverlay: editable,
-          role: formulaQty ? 'calculated' : undefined,
-          themeOverride: qtyError ? FORMULA_ERROR_THEME : undefined,
-          state: lineState && state.icon ? {
-            ...state,
-            inspect: {
-              label: `Open ${formulaQty ? 'Formulas' : 'General'} (Alt+Shift+Enter)`,
-              run: () => onOpenLine(lineState, formulaQty ? 'formulas' : 'general'),
-            },
-          } : state,
-          actions,
+          role: formula ? 'calculated' : undefined,
+          themeOverride: error ? FORMULA_ERROR_THEME : undefined,
+          actions: [{
+            icon,
+            label: `${status} / Open ${tab} for ${lineState.description || 'line'}`,
+            tone: error ? 'danger' : 'neutral',
+            onActivate: () => onOpenLine(lineState, tab),
+          }],
         });
       }
-      case 'rate': {
-        const rateDisplay = rateError || (row.rate
-          ? formatMoney(Math.round(Number(row.rate) * 100), { ...settings, decimals: 2, currencySymbol: row.curSymbol || settings.currencySymbol })
-          : '');
-        if (formulaRate) {
-          return textCell(rateError || row.rate, {
-            readonly: !editable,
-            allowOverlay: editable,
-            align: 'right',
-            displayData: rateDisplay,
-            role: 'calculated',
-            themeOverride: rateError ? FORMULA_ERROR_THEME : undefined,
-          });
-        }
-        return textCell(row.rate, {
-          readonly: !editable || rateLocked,
-          allowOverlay: editable && !rateLocked,
-          align: 'right',
-          displayData: rateDisplay,
-          themeOverride: rateError ? FORMULA_ERROR_THEME : undefined,
-        });
-      }
-      case 'x':
-        if (formulaX) {
-          const shown = xError || row.x;
-          return textCell(shown, {
-            readonly: !editable,
-            allowOverlay: editable,
-            align: 'center',
-            displayData: shown,
-            role: 'calculated',
-            themeOverride: xError ? FORMULA_ERROR_THEME : undefined,
-          });
-        }
-        return textCell(row.x, { readonly: !editable || xLocked, allowOverlay: editable && !xLocked, align: 'center' });
       case 'cur':
         return textCell(row.cur, {
           readonly: !editable,

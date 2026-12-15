@@ -131,18 +131,19 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 | Column | Editable | Notes |
 | --- | --- | --- |
 | Account / Description | line: description; category/account: number + name | Category/account commit parses `"1200  Producers"` → number + name; a bare name keeps the number; band headings are structural (span Qty→Currency when contiguous; `headerSpan.ts` fallback) |
-| Qty | line | Displays the effective qty from `computeBudget` with a state mark (link following / pin pinned / Σ formula / manual) and a trailing open-schedule glyph; the state mark (Alt+Shift+Enter) opens General or Formulas; the body edits normally (inline `=` opens a formula expression), while the glyph selects the row and opens the line dialog directly on **Schedule**. Linked lines (following or pinned) write `qtyOverride` on every edit (`commitBudgetLineQty`); formula qty is calculated for paste/fill/range clear. Locked shows the effective value non-editable but the glyph still inspects Schedule. Strict plain-number parse (`parseBudgetQtyInputResult`); negative clamps 0 with an explicit notice in the modal. Copy/paste yields the raw value only. |
+| Qty | line | Effective `computeBudget` qty. One leading action (click or Alt+Enter): link or pin → Schedule; Σ on Qty/Rate/Mult → Formulas, even when linked. Manual numbers have no button. The body edits normally; locked lines allow inspection only. Linked edits write `qtyOverride` (`commitBudgetLineQty`); paste/fill/range clear skip formulas. `parseBudgetQtyInputResult` clamps negatives to zero with modal notice. Clipboard uses the raw value. |
 | Unit | line | Painted enum picker over the library units; typed unknown values are ignored |
 | Rate | line | Strict `parseMoneyInput` money text (currency symbols/grouping conventions accepted); commits `rateCents` (2dp display); invalid/ambiguous rejects the whole operation. Read-only when `rateFormula` or `rateOverride != null` (effective value displayed; stored formulas open inline, override-only cells stay locked; paste/fill/clear skip via the shared `isGlideCellEditable` gate) |
 | Mult (was X) | line | Strict non-negative multiplier via `parseBudgetMultiplierInputResult` (accepts `0`, `1`, `1.5`, `.5`, surrounding whitespace; rejects blank, negatives, letters, commas, internal spaces, exponents, multiple dots, signs and trailing junk). Commits through `commitBudgetLineMultiplier` (refuses formula X, locked/read-only, unchanged); read-only when `multiplierFormula` (inline `=` opens its expression; effective value displayed; paste/fill/clear skip). Header/View label **Mult**; description "Multiplier applied to Qty × Rate" |
 | Currency (was Cur) | line | Painted enum picker over the currency codes; displays the symbol + code (`€ EUR`) when not editing. Header/View label **Currency**; line Rate/Total use it, band totals convert to base |
-| Fringes | line | Painted entity multi-picker with library dots (`glideLabelDots.ts`, `groupDotColor`) beside names even when locked; typed unknown names create library fringes in the SAME batch |
+| Fringes | line | Painted entity multi-picker; typed unknown names create library fringes in the SAME batch |
 | Groups | line | Painted entity multi-picker with library dots (`glideLabelDots.ts`, `groupDotColor`) beside names even when locked; typed unknown names create library groups in the same batch |
 | Total | calculated | The line's LOCAL total (line currency); category/account totals are base; `calculated` role + header `ƒ` cue |
 
 - The grid is the shared **`InlineGlideTable`**, not a bespoke Glide fork:
   fill-width columns with a natural narrow fallback + user resize (item 362),
-  responsive priority subset on top (407, §2 One sheet), fill height, one
+  responsive priority subset on top (407, §2 One sheet), fill height with
+  `GLIDE_SCROLL_GUTTER` reserved in both fit and scroll math (428), one
   commit per edit, presence scope `budget:detail:<versionId>` keyed by row key
   (Cost Report `budget:cost:<versionId>` — versions share line ids, so the
   version is part of the scope). **Personal column views (402):** the compact

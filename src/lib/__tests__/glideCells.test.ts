@@ -172,14 +172,13 @@ describe('multi-action editable field cell (roadmap 421)', () => {
     const cell = multiActionFieldCell({
       value: '30',
       align: 'center',
-      state: { icon: 'link', label: 'Following schedule' },
-      actions: [{ icon: 'open', label: 'Open schedule for Shoot days', onActivate: () => opened.push('open') }],
+      actions: [{ icon: 'link', label: 'Following schedule / Open schedule for Shoot days', onActivate: () => opened.push('open') }],
     });
     expect(isMultiActionFieldCell(cell)).toBe(true);
     expect(cell.data.kind).toBe('lemon-multi-action-field');
     expect(cell.copyData).toBe('30');
     expect((cell as any).glideActionLabel).toBe('Following schedule / Open schedule for Shoot days');
-    expect(cell.data.state).toEqual({ icon: 'link', label: 'Following schedule' });
+    expect(cell.data.actions.map(action => action.icon)).toEqual(['link']);
     expect(cell.allowOverlay).toBe(true);
     expect(cell.readonly).toBe(false);
     expect(multiActionFieldCellText(cell)).toBe('30');
@@ -199,19 +198,17 @@ describe('multi-action editable field cell (roadmap 421)', () => {
   it('separates calculated formula cells, read-only cells and Delete clearing', () => {
     const formula = multiActionFieldCell({
       value: '#REF!', displayValue: '#REF!', readonly: false, allowOverlay: true, role: 'calculated',
-      state: { icon: 'formula', label: 'Qty formula', tone: 'danger' },
-      actions: [{ icon: 'open', label: 'Open schedule' }],
+      actions: [{ icon: 'formula', label: 'Qty formula / Open formulas', tone: 'danger' }],
     });
     expect(formula.glideRole).toBe('calculated');
     expect(formula.copyData).toBe('#REF!');
-    expect((formula as any).glideActionLabel).toBe('Qty formula / Open schedule');
+    expect((formula as any).glideActionLabel).toBe('Qty formula / Open formulas');
     expect(resolveGlideCellRole(formula, { columnEditable: true, gridReadOnly: false })).toBe('calculated');
     expect(isGlideCellEditable(formula, { columnEditable: true, gridReadOnly: false })).toBe(false);
 
     const locked = multiActionFieldCell({
       value: '12', readonly: true, allowOverlay: false,
-      state: { icon: 'pin', label: 'Pinned at 12' },
-      actions: [{ icon: 'open', label: 'Open schedule' }],
+      actions: [{ icon: 'pin', label: 'Pinned at 12 / Open schedule' }],
     });
     expect(resolveGlideCellRole(locked, { columnEditable: true, gridReadOnly: true })).toBe('read-only');
     expect(locked.allowOverlay).toBe(false);
@@ -221,6 +218,5 @@ describe('multi-action editable field cell (roadmap 421)', () => {
     expect(cleared.data.value).toBe('');
     expect(cleared.data.displayValue).toBe('');
     expect(cleared.data.actions).toEqual(formula.data.actions);
-    expect(cleared.data.state).toEqual(formula.data.state);
   });
 });

@@ -105,8 +105,10 @@ test.describe('Budget', () => {
       // the row modal and right-click menu), so no synthetic column remains.
       const widths = await renderedWidths(page, '[data-budget-grid]');
       expect(widths.length).toBe(10);
-      // Item 362: fill — the rendered columns consume the measured width.
-      expect(widths.reduce((s, w) => s + w, 0)).toBeGreaterThanOrEqual(Math.floor(box!.width) - 2);
+      // Item 362: fill — the rendered columns consume the measured width minus
+      // the reserved 12px right scroll gutter (a narrow window keeps the
+      // natural-width fallback, which still reaches the fill target).
+      expect(widths.reduce((s, w) => s + w, 0)).toBeGreaterThanOrEqual(Math.floor(box!.width) - 12 - 2);
       // Band headings (category/account) span cols 1..6 and anchor their info
       // lane just after the label (padding 8 + measured label + gap 4 + lane
       // center 12); a line's Description cell keeps the trailing lane.
@@ -335,8 +337,9 @@ test.describe('Budget', () => {
         const box = await scroller.boundingBox();
         expect(box).toBeTruthy();
         // Item 362: fill or a natural-width narrow fallback — either way the
-        // columns consume at least the measured width.
-        expect(widths.reduce((s, w) => s + w, 0)).toBeGreaterThanOrEqual(Math.floor(box!.width) - 2);
+        // columns consume at least the measured width minus the reserved 12px
+        // right scrollbar gutter.
+        expect(widths.reduce((s, w) => s + w, 0)).toBeGreaterThanOrEqual(Math.floor(box!.width) - 12 - 2);
         const etcX = widths.slice(0, 5).reduce((s, w) => s + w, 0) + widths[5] / 2;
         await page.mouse.click(box!.x + etcX, box!.y + 30 + 2 * 26 + 13);
         await waitForGlideCellSelected(page, glideCellId(5, 2));
@@ -1820,20 +1823,20 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     }, seeded.lineId);
 
     const qtyCell = page.locator(`#${glideCellId(2, 2)}`);
-    const qtyLanePoint = async () => {
+    const qtyIconPoint = async () => {
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
-      const right = box!.x + widths.slice(0, 3).reduce((sum, width) => sum + width, 0);
-      return { x: right - 12, y: box!.y + 30 + 2 * 26 + 13 };
+      const left = box!.x + widths.slice(0, 2).reduce((sum, width) => sum + width, 0);
+      return { x: left + 12, y: box!.y + 30 + 2 * 26 + 13 };
     };
-    const openScheduleFromQtyGlyph = async () => {
-      const point = await qtyLanePoint();
+    const openLineFromQtyIcon = async (tab: 'schedule' | 'formulas' = 'schedule') => {
+      const point = await qtyIconPoint();
       await page.mouse.click(point.x, point.y);
       await waitForGlideCellSelected(page, glideCellId(2, 2));
       await expect(page.getByRole('heading', { name: 'Line — Set operations day rate' })).toBeVisible({ timeout: 5000 });
       const modal = page.getByRole('dialog').last();
-      await expect(modal.locator('[data-line-tab="schedule"]')).toHaveAttribute('aria-selected', 'true');
+      await expect(modal.locator(`[data-line-tab="${tab}"]`)).toHaveAttribute('aria-selected', 'true');
       return modal;
     };
     const closeModal = async () => {
@@ -1841,11 +1844,11 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
     };
 
-    // Following state: icon + accessible copy, editable role, open-schedule lane.
+    // Following state: icon + accessible copy, editable role, opens Schedule.
     await expect(qtyCell).toHaveText('5');
     await expect(qtyCell).toHaveAttribute('data-glide-role', 'editable');
     await expect(qtyCell).toHaveAttribute('aria-description', /Action: Following schedule \/ Open schedule for Set operations day rate/);
-    let modal = await openScheduleFromQtyGlyph();
+    let modal = await openLineFromQtyIcon();
     await expect(modal.locator('[data-budget-line-comparison]')).toHaveAttribute('data-budget-qty-state', 'linked');
     await expect(modal.locator('[data-budget-line-qty]')).toContainText('Following the schedule live');
     await expect(modal.locator('[data-budget-unlink-note]')).toContainText('5 days');
@@ -1857,7 +1860,7 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     }, seeded.lineId);
     await expect(qtyCell).toHaveText('2');
     await expect(qtyCell).toHaveAttribute('aria-description', /Action: Pinned at 2, schedule 5 \/ Open schedule/);
-    modal = await openScheduleFromQtyGlyph();
+    modal = await openLineFromQtyIcon();
     await expect(modal.locator('[data-budget-line-comparison]')).toHaveAttribute('data-budget-qty-state', 'pinned');
     const followPreview = modal.locator('[data-budget-follow-preview]');
     await expect(followPreview).toContainText(`${symbol}2,500`);
@@ -1875,28 +1878,30 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     }, seeded.lineId);
     await expect(qtyCell).toHaveText('0');
     await expect(qtyCell).toHaveAttribute('aria-description', /Action: Pinned at 0, schedule 5 \/ Open schedule/);
-    modal = await openScheduleFromQtyGlyph();
+    modal = await openLineFromQtyIcon();
     await expect(modal.locator('[data-budget-follow-preview]')).toContainText(`${symbol}2,500`);
     await modal.getByRole('button', { name: 'Unlink', exact: true }).click();
     await expect.poll(async () => (await readLine()).source).toBeNull();
     expect(await readLine()).toMatchObject({ qty: 0, qtyOverride: null });
     await expect(modal.locator('[data-budget-line-comparison]')).toHaveAttribute('data-budget-qty-state', 'manual');
-    await expect(qtyCell).toHaveAttribute('aria-description', /Action: Manual quantity \/ Open schedule/);
+    // Manual Qty is plain Text with no state icon/action.
+    await expect(qtyCell).toHaveText('0');
+    await expect(qtyCell).toHaveAttribute('data-glide-role', 'editable');
+    await expect(qtyCell).not.toHaveAttribute('aria-description', /Action:/);
     await closeModal();
 
-    // Formula wins over a re-link: state mark is distinct and body keeps the
-    // inline formula editor (asserted in the RM-419 suite) while the lane
-    // still opens Schedule for inspection.
+    // Formula wins over a re-link: the formula mark opens Formulas (not
+    // Schedule), with the stored expression in the Qty formula input.
     await page.evaluate((id) => {
       const b = (window as any).__lemonSchedule;
       b.dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates: { source: { kind: 'shootDays' }, qty: 1, qtyOverride: undefined, qtyFormula: 'SHOOT_DAYS * 2' } } });
     }, seeded.lineId);
     await expect(qtyCell).toHaveText('10');
-    await expect(qtyCell).toHaveAttribute('aria-description', /Action: Qty formula \/ Open schedule/);
+    await expect(qtyCell).toHaveAttribute('aria-description', /Action: Qty formula \/ Open formulas for Set operations day rate/);
     await expect(qtyCell).toHaveAttribute('data-glide-role', 'calculated');
-    modal = await openScheduleFromQtyGlyph();
-    await expect(modal.locator('[data-budget-line-qty]')).toContainText('Formula wins');
-    await expect(modal.locator('[data-budget-follow-preview]')).toHaveCount(0);
+    modal = await openLineFromQtyIcon('formulas');
+    await expect(modal.locator('[data-line-tab="schedule"]')).toHaveAttribute('aria-selected', 'false');
+    await expect(modal.getByRole('textbox', { name: 'Qty formula' })).toHaveValue('SHOOT_DAYS * 2');
     await closeModal();
     expect(await readLine()).toMatchObject({ qty: 10, qtyFormula: 'SHOOT_DAYS * 2', qtyOverride: null });
   });

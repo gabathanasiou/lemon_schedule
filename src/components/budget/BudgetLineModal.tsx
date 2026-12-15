@@ -29,7 +29,7 @@ export function BudgetLineModal({
   model: BudgetModel;
   project: Project;
   readOnly: boolean;
-  /** Section to open on (Qty glyph → Schedule; info lane defaults General). */
+  /** Link/pin → Schedule, Σ → Formulas, info → General. */
   initialTab?: LineDialogTab;
   onUpdate: (updates: Partial<BudgetLine>) => void;
   onDelete: () => void;

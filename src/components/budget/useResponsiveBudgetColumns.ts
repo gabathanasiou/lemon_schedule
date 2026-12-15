@@ -1,6 +1,6 @@
 import React from 'react';
 import type { InlineGlideColumn } from '../InlineGlideTable';
-import { useGlideFill } from '../../lib/glideFill';
+import { GLIDE_SCROLL_GUTTER, useGlideFill } from '../../lib/glideFill';
 import { IS_COARSE } from '../../lib/device';
 import { SS_FONT_SIZE_DEFAULT, useSpreadsheetFontSize } from '../../lib/persist';
 import { useSupabaseAuth } from '../../lib/supabase/auth';
@@ -46,7 +46,8 @@ export function useResponsiveBudgetColumns({
   projectId: string;
   widths: Record<string, number>;
 }): ResponsiveBudgetColumnsState {
-  const { ref, width: availableWidth = 0 } = useGlideFill<HTMLDivElement>();
+  const { ref, width } = useGlideFill<HTMLDivElement>();
+  const availableWidth = Math.max(0, width - GLIDE_SCROLL_GUTTER);
   const auth = useSupabaseAuth();
   const userId = auth.account?.id ?? 'local';
   const storageKey = React.useMemo(

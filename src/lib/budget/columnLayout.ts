@@ -49,8 +49,8 @@ export const BUDGET_COLUMN_LAYOUT: readonly BudgetColumnLayout[] = [
     description: 'Account or line description — click the info lane for row details',
   },
   {
-    key: 'qty', label: 'Qty', width: 96, compactWidth: 82, priority: 1, align: 'center', group: 'Rate & quantity',
-    description: 'Effective quantity — state mark + schedule lane; linked lines follow the schedule unless pinned',
+    key: 'qty', label: 'Qty', width: 76, compactWidth: 68, priority: 1, align: 'center', group: 'Rate & quantity',
+    description: 'Effective quantity — link or pin opens Schedule, Σ opens Formulas. Editing a linked quantity pins it.',
   },
   {
     key: 'unit', label: 'Unit', width: 68, compactWidth: 52, priority: 1, align: 'center', group: 'Rate & quantity',
@@ -61,7 +61,7 @@ export const BUDGET_COLUMN_LAYOUT: readonly BudgetColumnLayout[] = [
     description: 'Rate per unit in the line currency',
   },
   {
-    key: 'x', label: 'Mult', width: 42, compactWidth: 42, priority: 3, align: 'center', group: 'Rate & quantity',
+    key: 'x', label: 'Mult', width: 62, compactWidth: 62, priority: 3, align: 'center', group: 'Rate & quantity',
     description: 'Multiplier applied to Qty × Rate',
   },
   {
