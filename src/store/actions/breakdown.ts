@@ -6,6 +6,7 @@ import { getFieldItems, isMultiValue } from '../../lib/categories';
 import { nextBoardId } from '../../lib/boardIds';
 import { dedupeLinks, renameElementInLinks } from '../../lib/links';
 import { cascadeAnnotationRename } from '../../lib/scriptAnnotations';
+import { reconcileCastPayIdentity, type CastPayIdentityChange } from '../../lib/payCastIdentity';
 import type { RuleTrashItem, ElementTrashItem, CategoryTrashItem } from '../../types';
 
 export type ApplyChange = (p: Project) => State;
@@ -52,13 +53,22 @@ export function caseRestoreRuleFromTrash(state: State, action: Action, applyChan
   });
 }
 
+function withCastPayIdentity(project: Project, change: CastPayIdentityChange): Project {
+  return reconcileCastPayIdentity(project, change).project;
+}
+
 export function caseAddCastMember(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'ADD_CAST_MEMBER') return state;
-  const cms = [...(state.present.castMembers || []), action.payload];
-  return applyChange({
+  const existing = state.present.castMembers || [];
+  const recycled = !existing.some(c => c.id === action.payload.id);
+  const cms = [...existing, action.payload];
+  const next: Project = {
     ...state.present,
     castMembers: cms,
-  });
+  };
+  return applyChange(recycled
+    ? withCastPayIdentity(next, { kind: 'create', id: action.payload.id })
+    : next);
 }
 
 export function caseUpdateCastMember(state: State, action: Action, applyChange: ApplyChange): State {
@@ -76,14 +86,15 @@ export function caseDeleteCastMember(state: State, action: Action, applyChange: 
   if (action.type !== 'DELETE_CAST_MEMBER') return state;
   const id = action.payload;
   const cms = (state.present.castMembers || []).filter(c => c.id !== id);
-  return applyChange({
+  const next: Project = {
     ...state.present,
     scenes: state.present.scenes.map(scene => {
       const items = scene.cast.split(',').map(x => x.trim()).filter(x => x !== id);
       return { ...scene, cast: items.join(', ') };
     }),
     castMembers: cms,
-  });
+  };
+  return applyChange(withCastPayIdentity(next, { kind: 'delete', id }));
 }
 
 export function caseAddElement(state: State, action: Action, applyChange: ApplyChange): State {
@@ -95,7 +106,8 @@ export function caseAddElement(state: State, action: Action, applyChange: ApplyC
     const updated = dup
       ? existing.map(c => c.id === element.id ? { ...c, ...element } : c)
       : [...existing, element];
-    return applyChange({ ...state.present, castMembers: updated });
+    const next: Project = { ...state.present, castMembers: updated };
+    return applyChange(dup ? next : withCastPayIdentity(next, { kind: 'create', id: element.id }));
   }
   const existing = state.present.breakdownElements[category] || [];
   const dedupKey = element.id || element.name.toLowerCase();
@@ -138,13 +150,16 @@ export function caseUpdateElement(state: State, action: Action, applyChange: App
     : list.find(e => e.id.toLowerCase() === id.toLowerCase());
   if (!old) {
     const newElement = { id: updates.id || id, name: updates.name || '', ...(updates.boardId !== undefined ? { boardId: updates.boardId } : {}) };
-    return applyChange({
+    const next: Project = {
       ...state.present,
       breakdownElements: { ...state.present.breakdownElements, [category]: [...list, newElement] },
       castMembers: isCast
         ? [...(state.present.castMembers || []), newElement]
         : state.present.castMembers || [],
-    });
+    };
+    return applyChange(isCast
+      ? withCastPayIdentity(next, { kind: 'create', id: newElement.id })
+      : next);
   }
   const newElement = { ...old, ...updates, id: updates.id || old.id };
   const newList = list.map(e => (isCast ? e.id === id : e.id.toLowerCase() === id.toLowerCase()) ? newElement : e);
@@ -219,7 +234,7 @@ export function caseUpdateElement(state: State, action: Action, applyChange: App
     }
   }
 
-  return applyChange({
+  const next: Project = {
     ...state.present,
     scenes: newScenes,
     scriptAnnotations: newAnnotations,
@@ -230,7 +245,10 @@ export function caseUpdateElement(state: State, action: Action, applyChange: App
     castMembers: isCast
       ? (state.present.castMembers || []).map(c => c.id === id ? newElement : c)
       : state.present.castMembers,
-  });
+  };
+  return applyChange(isCast && updates.id && updates.id !== id
+    ? withCastPayIdentity(next, { kind: 'rename', fromId: id, toId: updates.id })
+    : next);
 }
 
 export function caseDeleteElement(state: State, action: Action, applyChange: ApplyChange): State {
@@ -247,7 +265,7 @@ export function caseDeleteElement(state: State, action: Action, applyChange: App
     element: el ? { ...el } : { id, name: '' },
     deletedAt: Date.now(),
   };
-  return applyChange({
+  const next: Project = {
     ...state.present,
     scenes: state.present.scenes.map(scene => {
       const val = getSceneFieldValue(scene, category);
@@ -265,7 +283,10 @@ export function caseDeleteElement(state: State, action: Action, applyChange: App
       ? (state.present.castMembers || []).filter(c => c.id !== id)
       : state.present.castMembers,
     elementsTrash: [...state.present.elementsTrash, trashItem],
-  });
+  };
+  return applyChange(isCast
+    ? withCastPayIdentity(next, { kind: 'delete', id: String(id) })
+    : next);
 }
 
 /**
@@ -392,11 +413,17 @@ export function caseRestoreElementFromTrash(state: State, action: Action, applyC
   const { category, element } = item;
   if (category === 'cast') {
     const existing = state.present.castMembers || [];
-    return applyChange({
+    const recycled = !existing.some(c => c.id === element.id);
+    const next: Project = {
       ...state.present,
       castMembers: [...existing, element],
       elementsTrash: state.present.elementsTrash.filter(t => t.element.id !== action.payload),
-    });
+    };
+    // Restore brings the person back but never revives a stale/recycled live
+    // agreement or Budget link from a previous holder of the Board ID.
+    return applyChange(recycled
+      ? withCastPayIdentity(next, { kind: 'delete', id: String(element.id) })
+      : next);
   }
   const existing = state.present.breakdownElements[category] || [];
   // Roadmap 257: a restored element keeps its number; one trashed before the

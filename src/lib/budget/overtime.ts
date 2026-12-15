@@ -1,13 +1,16 @@
 import type {
-  CastMember, CrewPerson, DayMeta, Expense, OvertimeOverride, OvertimePolicy,
+  CastMember, CrewPerson, DayMeta, OvertimeOverride, OvertimePolicy,
   OvertimeTier, Project,
 } from '../../types';
 import { roleLabelOf } from '../dayCrew';
 
 /**
- * Overtime engine (roadmap 334 phase 3). Pure and framework-free: the Day
- * Manager, the Overtime modal and the reports all read this ONE model. No
- * hardcoded union rules — the policy is editable data with presets.
+ * Legacy overtime engine (roadmap 334 phase 3), retained for read-only
+ * historical reporting of saved `DayMeta.overtime` actuals, overrides and
+ * posting stamps. The Day Manager Overtime section and its expense posting
+ * flow are retired (RM-361 wave 3): nothing writes legacy actuals or posts
+ * overtime expenses anymore. Wave 3 pay uses `assignmentPay.ts` (re-exported
+ * below so both engines share one import surface).
  *
  * Hours come from the day's actual call/wrap (falling back to the scheduled
  * section times). The paid day is the guarantee (policy `dailyHours`, or the
@@ -15,6 +18,8 @@ import { roleLabelOf } from '../dayCrew';
  * through the tiers, then the 6th/7th-consecutive-day multiplier, then the
  * person's own multiplier.
  */
+
+export { calculateAssignmentPay } from './assignmentPay';
 
 export const DEFAULT_CREW_OT_POLICY: OvertimePolicy = {
   dailyHours: 10,
@@ -421,24 +426,7 @@ export function computeDayOvertime(project: Project, day: OvertimeDay): Overtime
   };
 }
 
-/** The overtime costs to post, as actual payroll expenses (one batch). */
-export function overtimeExpensesForDay(project: Project, day: OvertimeDay, result: OvertimeDayResult): Partial<Expense>[] {
-  void project;
-  const rows = [...result.crew, ...result.cast].filter(r => r.otCostCents > 0);
-  return rows.map(r => ({
-    date: day.date,
-    description: `Overtime — ${r.name}`,
-    amountCents: r.otCostCents,
-    method: 'payroll' as const,
-    status: 'actual' as const,
-    vendor: undefined,
-    notes: `${r.otHours.toFixed(r.otHours % 1 === 0 ? 0 : 1)}h OT · ${r.role}`,
-    dayDate: day.date,
-    dayNumber: day.chronoDay,
-  }));
-}
-
-/** Build the engine input from a Day Manager `DayView` (structurally typed). */
+/** Build the historical engine input from a `DayView` (structurally typed). */
 export function overtimeDayFromView(project: Project, day: {
   sectionIndex: number;
   chronoDay: number;

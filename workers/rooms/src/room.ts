@@ -12,7 +12,7 @@ import { ROOM_REDO_BLOCKED, ROOM_UNDO_BLOCKED } from '../../../src/lib/rooms/roo
 import { parseDevToken, verifyRoomToken, type VerifiedRoomToken } from '../../../src/lib/rooms/roomToken';
 import { deserializeProject, serializeProject } from '../../../src/lib/projectCodec';
 import { reducer, type Action, type State } from '../../../src/store/reducer';
-import type { Project } from '../../../src/types';
+import type { DailyReport, Project } from '../../../src/types';
 
 export interface Env {
   ROOMS: DurableObjectNamespace;
@@ -33,6 +33,36 @@ const MAX_MESSAGE_CHARS = 1_000_000;
 /** Per-socket message budget (OWASP: rate-limit incoming WebSocket messages). */
 const RATE_BURST = 60;
 const RATE_PER_SECOND = 20;
+/** Refused report-boundary undo (confirmed/correction history is protected). */
+const UNDO_REPORT_LOCKED = "Can't undo — confirmed reports and corrections are protected";
+const REPORT_BOUNDARY_ACTIONS = new Set<string>(['CONFIRM_DAILY_REPORT', 'CORRECT_DAILY_REPORT']);
+
+function isCorrectionDraft(report: DailyReport): boolean {
+  return report.status === 'draft'
+    && (!!report.correctionReason
+      || (report.history || []).some(entry => entry.status === 'confirmed'));
+}
+
+/** True when removing an undo unit would alter or erase any confirmed report
+ *  or correction draft's protected boundary (status/revision/reason/history). */
+function crossesReportBoundary(current: Project, rebuilt: Project): boolean {
+  const nextById = new Map((rebuilt.dailyReports || []).map(report => [report.id, report]));
+  for (const report of current.dailyReports || []) {
+    const next = nextById.get(report.id);
+    if (report.status === 'confirmed') {
+      if (!next || next.status !== 'confirmed' || !projectsEqual(report, next)) return true;
+    } else if (isCorrectionDraft(report)) {
+      if (
+        !next
+        || next.status !== 'draft'
+        || next.revision !== report.revision
+        || (next.correctionReason || '') !== (report.correctionReason || '')
+        || !projectsEqual(next.history, report.history)
+      ) return true;
+    }
+  }
+  return false;
+}
 
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://gabathanasiou.github.io',
@@ -546,6 +576,12 @@ export class Room extends DurableObject<Env> {
       this.send(ws, { t: 'error', message: 'nothing to undo' });
       return;
     }
+    // A batch is one undo unit: any confirm/correct inside it protects the unit.
+    // Keep the rows (deleting a boundary action would break later replays).
+    if (unit.rows.some(row => REPORT_BOUNDARY_ACTIONS.has(row.action.type))) {
+      this.send(ws, { t: 'error', message: UNDO_REPORT_LOCKED });
+      return;
+    }
     const base = this.ctx.storage.sql
       .exec<{ rev: number; blob: string }>(
         `SELECT rev, blob FROM room_snapshots WHERE rev < ? ORDER BY rev DESC LIMIT 1`,
@@ -556,11 +592,19 @@ export class Room extends DurableObject<Env> {
       this.send(ws, { t: 'error', message: 'action too old to undo' });
       return;
     }
-    let project: Project;
+    let rebuilt: { project: Project; replayLoss: boolean };
     try {
-      project = this.rebuildFrom(base, new Set(unit.rows.map((row) => row.rev)));
+      rebuilt = this.rebuildFrom(base, new Set(unit.rows.map((row) => row.rev)));
     } catch {
       this.send(ws, { t: 'error', message: 'undo failed' });
+      return;
+    }
+    const { project, replayLoss } = rebuilt;
+    // Refuse any undo that would silently lose a later accepted action during
+    // replay, or cross a confirmed/correction report boundary. Keep the unit
+    // rows intact so later rebuilds can still replay the boundary actions.
+    if (replayLoss || crossesReportBoundary(this.present, project)) {
+      this.send(ws, { t: 'error', message: UNDO_REPORT_LOCKED });
       return;
     }
     // Roadmap 242 — BLOCKED undo: a peer's later whole-value edit can make the
@@ -726,9 +770,15 @@ export class Room extends DurableObject<Env> {
     return { batchId: latest.batch_id, rows };
   }
 
-  /** Re-fold the retained log from `base` (a snapshot row), skipping `skipRevs`. */
-  private rebuildFrom(base: { rev: number; blob: string }, skipRevs: ReadonlySet<number>): Project {
+  /** Re-fold the retained log from `base` (a snapshot row), skipping `skipRevs`.
+   *  A later accepted action that becomes a no-op in the rebuilt state is
+   *  replay loss: undoing the skipped unit would silently erase it. */
+  private rebuildFrom(base: { rev: number; blob: string }, skipRevs: ReadonlySet<number>): {
+    project: Project;
+    replayLoss: boolean;
+  } {
     let project = deserializeProject(base.blob);
+    let replayLoss = false;
     const rows = this.ctx.storage.sql
       .exec<{ rev: number; action_json: string }>(
         `SELECT rev, action_json FROM room_actions WHERE rev > ? ORDER BY rev ASC`,
@@ -737,9 +787,18 @@ export class Room extends DurableObject<Env> {
       .toArray();
     for (const row of rows) {
       if (skipRevs.has(row.rev)) continue;
-      project = this.applyAction(project, JSON.parse(row.action_json) as Action);
+      const action = JSON.parse(row.action_json) as Action;
+      const before = project;
+      project = this.applyAction(project, action);
+      if (
+        project === before
+        && action.type !== 'BATCH_START'
+        && action.type !== 'BATCH_COMMIT'
+      ) {
+        replayLoss = true;
+      }
     }
-    return project;
+    return { project, replayLoss };
   }
 
   private rewelcome(): void {

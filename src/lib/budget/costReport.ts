@@ -1,5 +1,5 @@
 import type {
-  BudgetLine, BudgetSettings, Expense, ExpenseStatus, MoneyCents, Project, PurchaseOrder,
+  BudgetCurrency, BudgetLine, BudgetSettings, Expense, ExpenseStatus, MoneyCents, Project, PurchaseOrder,
 } from '../../types';
 import { computeBudget, type BudgetModel } from './calc';
 import { isoToday } from './model';
@@ -95,6 +95,8 @@ export interface CostTotals {
 
 export interface CostReportModel {
   settings: BudgetSettings;
+  /** Budget currency table — used only for read-only memo conversion (never totals). */
+  currencies: BudgetCurrency[];
   versionId: string;
   asOf: string;
   from?: string;
@@ -386,6 +388,7 @@ export function computeCostReport(project: Project, options: CostReportOptions =
 
   return {
     settings,
+    currencies: model.budget.currencies || [],
     versionId: model.version.id,
     asOf,
     from,

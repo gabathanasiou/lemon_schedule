@@ -1,4 +1,19 @@
 import { Project, ScheduleVersion, CalendarVersion, Scene, ScheduleRow, NonShootDate, ReportCollection, ReportBlock, ReportDesign, CastMember, CrewPerson, RuleViolation, ProjectLocation, DayCrewCall, DayCrewSlot, DayMeta, DayOvertime, DayWeatherOverride, ElementCallTimes, BudgetAccount, BudgetCategory, Expense, PurchaseOrder } from '../types';
+import type { ReportPayRow } from './dailyReportPay';
+import {
+  buildReportedDays,
+  reportedBreaksOf,
+  reportedCastOf,
+  reportedCrewOf,
+  reportedDepartmentsOf,
+  reportedExceptionsOf,
+  reportedResourcesOf,
+  type ReportedBreak,
+  type ReportedDay,
+  type ReportedDepartment,
+  type ReportedException,
+  type ReportedResource,
+} from './reportedDays';
 import { computeBudget, flatBudgetLines, type BudgetFilter, type BudgetModel, type ComputedBudgetAccount, type ComputedBudgetCategory, type ComputedBudgetLine } from './budget/calc';
 import { computeCostReport, expensesOfDay as expensesForDay, flatCostRows, type CostReportModel, type CostRow } from './budget/costReport';
 import { computeDayOvertime, type OvertimeDayResult } from './budget/overtime';
@@ -513,6 +528,15 @@ export function reportItemKey(collection: ReportCollection, item: ReportCollecti
     case 'costReport': return (item as CostRow).key;
     case 'expenses': case 'expensesOfDay': return (item as Expense).id;
     case 'purchaseOrders': return (item as PurchaseOrder).id;
+    case 'reportedDays': {
+      const day = item as ReportedDay;
+      return `${day.report.id || ''}:${day.report.revision ?? ''}`;
+    }
+    case 'reportedCrew': case 'reportedCast': return (item as ReportPayRow).key;
+    case 'reportedResources': return (item as ReportedResource).id;
+    case 'reportedBreaks': return (item as ReportedBreak).id;
+    case 'reportedDepartments': return (item as ReportedDepartment).key;
+    case 'reportedExceptions': return (item as ReportedException).id;
     default: return 0;
   }
 }
@@ -580,6 +604,21 @@ export function reportItemLabel(collection: ReportCollection, it: ReportCollecti
       const po = it as PurchaseOrder;
       return `${po.number}${po.vendor ? ` · ${po.vendor}` : ''}`;
     }
+    case 'reportedDays': {
+      const day = it as ReportedDay;
+      return day.label || day.date;
+    }
+    case 'reportedCrew': case 'reportedCast': {
+      const row = it as ReportPayRow;
+      return `${row.role || 'Crew'}: ${row.name || row.key}`;
+    }
+    case 'reportedResources': {
+      const resource = it as ReportedResource;
+      return resource.name || resource.key;
+    }
+    case 'reportedBreaks': return (it as ReportedBreak).label;
+    case 'reportedDepartments': return (it as ReportedDepartment).label;
+    case 'reportedExceptions': return (it as ReportedException).message;
     default: return '';
   }
 }
@@ -754,6 +793,31 @@ export interface ReportCtx {
   costReport?: CostReportModel;
   /** Overtime per production day (phase 3) — computed ONCE from the engine. */
   overtimeByDay?: Map<number, OvertimeDayResult>;
+  /** Historical reported days (RM-361 Wave 5). When absent, the canonical
+   *  resolver builds them lazily ONCE per context from captured report data. */
+  reportedDays?: ReportedDay[];
+}
+
+/** Per-context lazy cache for the default reported-day read model. */
+const reportedDaysCache = new WeakMap<ReportCtx, ReportedDay[]>();
+
+/** Historical reported days for this context: explicit `ctx.reportedDays`
+ *  (e.g. scoped from a design) or one lazy `buildReportedDays(project)` read.
+ *  Never resolves live schedule/crew data. */
+export function reportedDaysOf(ctx: ReportCtx): ReportedDay[] {
+  if (ctx.reportedDays) return ctx.reportedDays;
+  let cached = reportedDaysCache.get(ctx);
+  if (!cached) {
+    cached = buildReportedDays(ctx.project);
+    reportedDaysCache.set(ctx, cached);
+  }
+  return cached;
+}
+
+function reportedDayItemOf(item: any): ReportedDay | undefined {
+  return item && item.report && Array.isArray(item.rows) && typeof item.date === 'string'
+    ? item as ReportedDay
+    : undefined;
 }
 
 export function todayIso(): string {
@@ -806,6 +870,7 @@ export function buildReportCtx(
   daybreak: ReportDaybreakData,
   budgetFilter?: BudgetFilter,
   costScope?: CostReportScope,
+  reportedDays?: ReportedDay[],
 ): ReportCtx {
   const { sections, computedRows } = daybreak;
 
@@ -1136,6 +1201,7 @@ export function buildReportCtx(
     }) ?? undefined,
     // ONE overtime computation per day, reused by the crew/day/department fields.
     overtimeByDay,
+    ...(reportedDays ? { reportedDays } : {}),
   };
 }
 
@@ -1321,7 +1387,13 @@ export type ReportCollectionItem =
   | ComputedBudgetLine
   | CostRow
   | Expense
-  | PurchaseOrder;
+  | PurchaseOrder
+  | ReportPayRow
+  | ReportedDay
+  | ReportedResource
+  | ReportedBreak
+  | ReportedDepartment
+  | ReportedException;
 
 /** The DAY item behind a repeat/table parent, when one is in scope — the same
  *  shape check the renderer uses for `aux.dayDate` (a day item carries a
@@ -1643,6 +1715,31 @@ export function resolveCollection(
       return expensesForDay(ctx.project, { date: day.date, chronoDay: day.chronoDay });
     }
     case 'purchaseOrders': return ctx.project.purchaseOrders || [];
+    case 'reportedDays': return reportedDaysOf(ctx);
+    case 'reportedCrew': {
+      const day = reportedDayItemOf(parentItem);
+      return day ? reportedCrewOf(day) : [];
+    }
+    case 'reportedCast': {
+      const day = reportedDayItemOf(parentItem);
+      return day ? reportedCastOf(day) : [];
+    }
+    case 'reportedResources': {
+      const day = reportedDayItemOf(parentItem);
+      return day ? reportedResourcesOf(day) : [];
+    }
+    case 'reportedBreaks': {
+      const day = reportedDayItemOf(parentItem);
+      return day ? reportedBreaksOf(day) : [];
+    }
+    case 'reportedDepartments': {
+      const day = reportedDayItemOf(parentItem);
+      return day ? reportedDepartmentsOf(day) : [];
+    }
+    case 'reportedExceptions': {
+      const day = reportedDayItemOf(parentItem);
+      return day ? reportedExceptionsOf(day) : [];
+    }
     default: return [];
   }
 }

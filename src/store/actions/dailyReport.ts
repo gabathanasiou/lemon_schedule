@@ -4,7 +4,8 @@ import type { ApplyChange } from './budget';
 import { buildDailyReportBaseline, applyDailyReportActual, dailyReportMatchesDay } from '../../lib/dailyReport';
 import { normalizeResourceActual, normalizeResourceField, resourceKey } from '../../lib/dailyReportResources';
 import { attachProductionDayId } from '../../lib/dailyReportIdentity';
-import { regenerateDailyReport } from '../../lib/dailyReportRegeneration';
+import { captureReportPay } from '../../lib/dailyReportCapturePay';
+import { mergeRegeneratedPay, regenerateDailyReport } from '../../lib/dailyReportRegeneration';
 import { buildNonShootSet, computeRowData } from '../../lib/daybreakUtils';
 import { buildDayViews, type DayView } from '../../lib/dayViewModel';
 import { projectsEqual } from '../../lib/rooms/projectCompare';
@@ -82,8 +83,9 @@ function findLiveDayForSnapshot(snapshot: DailyReport, days: DayView[]): DayView
 }
 
 /** Recheck that an actor-captured report snapshot still matches the live day
- *  resolved from `project` (active schedule + calendar versions). */
-function matchSnapshotToLiveProject(project: Project, snapshot: DailyReport): { ok: boolean; liveDay?: DayView } {
+ *  resolved from `project` (active schedule + calendar versions). Exported so
+ *  the pay-capture action can reuse the same trusted snapshot match. */
+export function matchSnapshotToLiveProject(project: Project, snapshot: DailyReport): { ok: boolean; liveDay?: DayView } {
   if (!snapshot?.source || !snapshot?.baseline) return { ok: false };
   const fallbackDate = snapshot.source.date || snapshot.baseline.date || '';
   const { version, calendar, days } = computeLiveDays(project, fallbackDate);
@@ -97,10 +99,6 @@ function matchSnapshotToLiveProject(project: Project, snapshot: DailyReport): { 
   if (snapshot.source.sectionIndex !== liveDay.sectionIndex) return { ok: false };
   if (!projectsEqual(snapshot.baseline, buildDailyReportBaseline(project, liveDay))) return { ok: false };
   return { ok: true, liveDay };
-}
-
-function snapshotMatchesLiveProject(project: Project, snapshot: DailyReport): boolean {
-  return matchSnapshotToLiveProject(project, snapshot).ok;
 }
 
 function withoutHistory(report: DailyReport): Omit<DailyReport, 'history'> {
@@ -129,7 +127,7 @@ export function caseStartDailyReport(state: State, action: Action, applyChange: 
   if (!report?.id || !report.source || !report.baseline) return state;
   // Fresh Start only: canonical createDailyReport emits draft / revision 1 /
   // empty actuals / no history. Reject raw/MCP payloads trying to prefill any.
-  if (report.status !== 'draft' || report.revision !== 1) return state;
+  if (report.status !== 'draft' || report.revision !== 1 || report.confirmation || report.correctionReason) return state;
   if (!report.actuals || typeof report.actuals !== 'object' || Array.isArray(report.actuals)) return state;
   if (Object.keys(report.actuals).length > 0) return state;
   if (report.history !== undefined) return state;
@@ -147,11 +145,16 @@ export function caseStartDailyReport(state: State, action: Action, applyChange: 
   // the candidate's own id on an unanchored day. A mismatched raw id is invalid.
   const liveDayId = productionDayIdOfMeta(match.liveDay.meta);
   if (liveDayId ? candidateDayId !== liveDayId : candidateDayId !== report.id) return state;
+  // Never trust incoming pay terms/overrides: derive the immutable snapshot
+  // from the folded project + live day in the reducer. History is already
+  // guarded above (fresh Start rejects any lineage payload).
+  const { pay: _incomingPay, payOverrides: _incomingOverrides, history: _incomingHistory, ...rest } = report;
   const started: DailyReport = {
-    ...report,
+    ...rest,
     status: 'draft',
     revision: 1,
     actuals: {},
+    pay: captureReportPay(project, report, match.liveDay),
   };
   const list = project.dailyReports || [];
   const withReport = { ...project, dailyReports: [...list, started] };
@@ -169,7 +172,12 @@ export function caseSetDailyReportActual(state: State, action: Action, applyChan
   const index = list.findIndex(r => r.id === reportId);
   if (index < 0) return state;
   const report = list[index];
+  if (report.status !== 'draft') return state;
   if (expectedRevision !== undefined && report.revision !== expectedRevision) return state;
+  if (scope === 'cast') {
+    const castKey = typeof targetId === 'string' ? targetId.trim() : '';
+    if (!castKey || !(report.baseline?.cast || []).some(cast => cast.key === castKey)) return state;
+  }
   const { actuals, changed } = applyDailyReportActual(report.actuals, scope, targetId, field, value);
   if (!changed) return state;
   const next = list.slice();
@@ -199,7 +207,7 @@ export function caseSetDailyReportResourceActual(state: State, action: Action, a
   const index = list.findIndex(r => r.id === reportId);
   if (index < 0) return state;
   const report = list[index];
-  if (!report?.baseline) return state;
+  if (!report?.baseline || report.status !== 'draft') return state;
   // Same revision guard as SET_DAILY_REPORT_ACTUAL: stale actor writes after
   // a regeneration revision bump are refused without an undo entry.
   if (expectedRevision !== undefined && report.revision !== expectedRevision) return state;
@@ -252,6 +260,7 @@ export function caseRegenerateDailyReport(state: State, action: Action, applyCha
   const index = list.findIndex(r => r.id === reportId);
   if (index < 0) return state;
   const stored = list[index];
+  if (stored.status !== 'draft' || stored.correctionReason || current.status !== 'draft' || current.confirmation || current.correctionReason) return state;
   // The actor based its preview on this exact report; concurrent actual edits
   // (or another regeneration) must invalidate the action. History is compared
   // separately so a stale/omitted lineage array never blocks an otherwise
@@ -262,9 +271,23 @@ export function caseRegenerateDailyReport(state: State, action: Action, applyCha
   const currentDayId = current.source?.productionDayId || '';
   if (storedDayId && currentDayId && storedDayId !== currentDayId) return state;
   // Peer-race guard: the fresh actor snapshot must still match the live source.
-  if (!snapshotMatchesLiveProject(project, current)) return state;
-  const next = regenerateDailyReport(stored, current, mode);
-  if (!next || next.id !== reportId) return state;
+  const match = matchSnapshotToLiveProject(project, current);
+  if (!match.ok || !match.liveDay) return state;
+  const regenerated = regenerateDailyReport(stored, current, mode);
+  if (!regenerated || regenerated.id !== reportId) return state;
+  // Derive trusted terms in the reducer; never inherit any incoming `current`
+  // pay. Keep preserves frozen terms on retained identities; fresh uses new.
+  const freshPay = captureReportPay(project, regenerated, match.liveDay);
+  const next: DailyReport = {
+    ...regenerated,
+    pay: mergeRegeneratedPay(
+      stored.pay,
+      freshPay,
+      stored.baseline,
+      regenerated.baseline,
+      mode,
+    ),
+  };
   if (projectsEqual(stored, next)) return state;
   const nextList = list.slice();
   nextList[index] = next;

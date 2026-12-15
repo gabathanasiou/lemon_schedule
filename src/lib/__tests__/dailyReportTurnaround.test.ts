@@ -1,6 +1,21 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../components/InlineGlideTable', async () => {
+  const ReactModule = await import('react');
+  return {
+    default: (props: { rows?: unknown[]; columns?: { key: string; label: string }[] }) =>
+      ReactModule.createElement(
+        'div',
+        {
+          'data-daily-report-turnaround-grid': 'true',
+          'data-mock-columns': (props.columns || []).map(column => `${column.key}:${column.label}`).join('|'),
+        },
+        JSON.stringify(props.rows || []),
+      ),
+  };
+});
 import type { DailyReport, DailyReportActuals, DailyReportBaselineCrew, DailyReportSource } from '../../types';
 import DailyReportTurnaroundCard from '../../components/production/day/dailyReport/DailyReportTurnaroundCard';
 import {
@@ -10,6 +25,8 @@ import {
   turnaroundRestMinutes,
   type TurnaroundDayLike,
 } from '../dailyReportTurnaround';
+import { starterPayProfiles } from '../payProfiles';
+import type { CapturedPay, PayProfile } from '../payTypes';
 
 const UTC = 'UTC';
 
@@ -115,6 +132,41 @@ function projectUTC(report: DailyReport, days: readonly TurnaroundDayLike[]) {
   return projectDailyReportTurnaround(report, days, UTC);
 }
 
+function profileWith(over: Partial<PayProfile> = {}): PayProfile {
+  return {
+    id: 'crew',
+    name: 'Crew',
+    dayMinutes: 600,
+    tiers: [
+      { afterMinutes: 600, multiplier: 1.5 },
+      { afterMinutes: 720, multiplier: 2 },
+    ],
+    roundMinutes: 1,
+    paidBreaks: false,
+    startStage: 'call',
+    ...over,
+  };
+}
+
+function paySnapshot(
+  profiles: PayProfile[],
+  extra: Partial<CapturedPay['settings']> = {},
+): CapturedPay {
+  return {
+    currency: 'GBP',
+    settings: { profiles, ...extra },
+    sources: {},
+  };
+}
+
+function withPay(report: DailyReport, pay: CapturedPay, payOverrides?: DailyReport['payOverrides']): DailyReport {
+  return {
+    ...report,
+    pay,
+    ...(payOverrides ? { payOverrides } : {}),
+  };
+}
+
 describe('Daily Report turnaround facts — pure projection', () => {
   it('computes overnight rest between a night wrap and the next morning call', () => {
     const report = makeReport('2026-12-15', [crew('s1', 'p1', 'ANNA')], { day: { wrap: '23:30' } });
@@ -130,7 +182,10 @@ describe('Daily Report turnaround facts — pure projection', () => {
       reportedWrap: '23:30',
       nextCall: 'Day 2 · Wed, Dec 16 · 06:00',
       rest: '6h 30m',
+      restCheck: '',
     });
+    expect(row.restCheck).toBeNull();
+    expect(row.warning).toBeNull();
     expect(formatTurnaroundNextCall(row.nextCall!)).toBe('Day 2 · Wed, Dec 16 · 06:00');
   });
 
@@ -456,5 +511,254 @@ describe('Daily Report turnaround facts — pure projection', () => {
     expect(unavailable).not.toContain('data-daily-report-turnaround-grid');
     // A provided empty days list is still projected as no later call by the helper.
     expect(projectDailyReportTurnaround(report, [], UTC)[0].cells.nextCall).toBe('No later call');
+  });
+});
+
+describe('Daily Report turnaround — Wave 4 live rest warnings', () => {
+  const nextMorning = () => [makeDay('2026-12-16', 'Day 2', 2, [{ personId: 'p1', resolvedCall: '06:00' }])];
+
+  it('warns when known rest is below the optional minimum saved on the pay profile', () => {
+    const report = withPay(
+      makeReport('2026-12-15', [crew('s1', 'p1', 'ANNA')], { day: { wrap: '23:30' } }),
+      paySnapshot([profileWith({ minimumRestMinutes: 660 }), ...starterPayProfiles().slice(1)]),
+    );
+    const [row] = projectUTC(report, nextMorning());
+    expect(row.rest).toEqual({ status: 'known', minutes: 390, label: '6h 30m' });
+    expect(row.minimumRestMinutes).toBe(660);
+    expect(row.restCheck).toEqual({
+      minimumMinutes: 660,
+      shortfallMinutes: 270,
+      short: true,
+      profileId: 'crew',
+      profileName: 'Crew',
+      profileSource: 'default',
+      label: '4h 30m short of 11h 0m minimum',
+    });
+    expect(row.warning).toEqual(row.restCheck);
+    expect(row.cells.restCheck).toBe('4h 30m short of 11h 0m minimum');
+
+    const html = renderToStaticMarkup(React.createElement(DailyReportTurnaroundCard, {
+      report,
+      days: nextMorning(),
+      timezone: UTC,
+    }));
+    expect(html).toContain('data-daily-report-turnaround-warnings');
+    expect(html).toContain('data-daily-report-turnaround-warning="p1"');
+    expect(html).toContain('ANNA');
+    expect(html).toContain('4h 30m short of 11h 0m minimum');
+    expect(html).toContain('restCheck:Rest check');
+  });
+
+  it('shows a met check but no warning when rest meets the minimum exactly', () => {
+    const report = withPay(
+      makeReport('2026-12-15', [crew('s1', 'p1', 'ANNA')], { day: { wrap: '20:00' } }),
+      paySnapshot([profileWith({ minimumRestMinutes: 600 }), ...starterPayProfiles().slice(1)]),
+    );
+    const [row] = projectUTC(report, nextMorning());
+    expect(row.rest).toEqual({ status: 'known', minutes: 600, label: '10h 0m' });
+    expect(row.warning).toBeNull();
+    expect(row.restCheck).toMatchObject({
+      short: false,
+      shortfallMinutes: 0,
+      minimumMinutes: 600,
+      label: 'Meets 10h 0m minimum',
+    });
+    expect(row.cells.restCheck).toBe('Meets 10h 0m minimum');
+    const html = renderToStaticMarkup(React.createElement(DailyReportTurnaroundCard, {
+      report,
+      days: nextMorning(),
+      timezone: UTC,
+    }));
+    expect(html).not.toContain('data-daily-report-turnaround-warnings');
+  });
+
+  it('applies no threshold and no warning when no saved profile sets a minimum', () => {
+    const report = withPay(
+      makeReport('2026-12-15', [crew('s1', 'p1', 'ANNA')], { day: { wrap: '23:30' } }),
+      paySnapshot(starterPayProfiles()),
+    );
+    expect(starterPayProfiles().every(profile => profile.minimumRestMinutes === undefined)).toBe(true);
+    const [row] = projectUTC(report, nextMorning());
+    expect(row.minimumRestMinutes).toBeUndefined();
+    expect(row.restCheck).toBeNull();
+    expect(row.warning).toBeNull();
+    expect(row.cells.restCheck).toBe('');
+    const html = renderToStaticMarkup(React.createElement(DailyReportTurnaroundCard, {
+      report,
+      days: nextMorning(),
+      timezone: UTC,
+    }));
+    expect(html).not.toContain('data-daily-report-turnaround-warnings');
+  });
+
+  it('keeps no next call and unreported wrap unknown — never a warning', () => {
+    const pay = paySnapshot([profileWith({ minimumRestMinutes: 660 }), ...starterPayProfiles().slice(1)]);
+    const noNext = withPay(
+      makeReport('2026-12-15', [crew('s1', 'p1', 'ANNA')], { day: { wrap: '23:30' } }),
+      pay,
+    );
+    const [unknownRow] = projectUTC(noNext, []);
+    expect(unknownRow.rest).toEqual({ status: 'unknown', reason: 'no-next-call', label: 'Unknown' });
+    expect(unknownRow.minimumRestMinutes).toBe(660);
+    expect(unknownRow.restCheck).toBeNull();
+    expect(unknownRow.warning).toBeNull();
+    expect(unknownRow.cells.restCheck).toBe('Unknown');
+
+    const noWrap = withPay(
+      makeReport('2026-12-15', [crew('s1', 'p1', 'ANNA')], {}),
+      pay,
+    );
+    const [notReported] = projectUTC(noWrap, nextMorning());
+    expect(notReported.rest.status).toBe('not-reported');
+    expect(notReported.restCheck).toBeNull();
+    expect(notReported.warning).toBeNull();
+    expect(notReported.cells.restCheck).toBe('Not reported');
+
+    const html = renderToStaticMarkup(React.createElement(DailyReportTurnaroundCard, {
+      report: noNext,
+      days: [],
+      timezone: UTC,
+    }));
+    expect(html).not.toContain('data-daily-report-turnaround-warnings');
+  });
+
+  it('resolves the minimum from the saved snapshot with day > individual > department > default precedence', () => {
+    const profiles = [
+      profileWith({ id: 'crew', name: 'Crew', minimumRestMinutes: 720 }),
+      profileWith({ id: 'dept-9', name: 'Camera 9h', minimumRestMinutes: 540 }),
+      profileWith({ id: 'person-10', name: 'ANNA 10h', minimumRestMinutes: 600 }),
+      profileWith({ id: 'day-11', name: 'Day 11h', minimumRestMinutes: 660 }),
+      ...starterPayProfiles().slice(1),
+    ];
+    const base = makeReport(
+      '2026-12-15',
+      [crew('s1', 'p1', 'ANNA')],
+      { day: { wrap: '23:30' } },
+    );
+
+    const defaultReport = withPay(base, paySnapshot(profiles));
+    expect(projectUTC(defaultReport, nextMorning())[0].minimumRestMinutes).toBe(720);
+
+    const deptReport = withPay(base, paySnapshot(profiles, { departments: { Camera: 'dept-9' } }));
+    expect(projectUTC(deptReport, nextMorning())[0].minimumRestMinutes).toBe(540);
+
+    const personReport = withPay(
+      base,
+      paySnapshot(profiles, { departments: { Camera: 'dept-9' }, people: { 'crew:p1': { profileId: 'person-10' } } }),
+    );
+    expect(projectUTC(personReport, nextMorning())[0].minimumRestMinutes).toBe(600);
+
+    const dayReport = withPay(
+      personReport,
+      paySnapshot(profiles, { departments: { Camera: 'dept-9' }, people: { 'crew:p1': { profileId: 'person-10' } } }),
+      { 'crew:s1': { profileId: 'day-11' } },
+    );
+    const [row] = projectUTC(dayReport, nextMorning());
+    expect(row.minimumRestMinutes).toBe(660);
+    expect(row.restCheck?.profileId).toBe('day-11');
+    expect(row.restCheck?.profileSource).toBe('day');
+  });
+
+  it('uses the strictest configured minimum across a person’s paid roles and ignores covered duplicates', () => {
+    const profiles = [
+      profileWith({ id: 'crew', name: 'Crew' }),
+      profileWith({ id: 'camera-10', name: 'Camera 10h', minimumRestMinutes: 600 }),
+      profileWith({ id: 'sound-12', name: 'Sound 12h', minimumRestMinutes: 720 }),
+      ...starterPayProfiles().slice(1),
+    ];
+    const report = withPay(
+      makeReport(
+        '2026-12-15',
+        [
+          crew('s1', 'p1', 'ANNA', { dept: 'Camera' }),
+          crew('s2', 'p1', 'ANNA', { dept: 'Sound', roleLabel: 'Sound Mixer' }),
+        ],
+        { assignments: { s1: { wrap: '22:00' }, s2: { wrap: '23:30' } } },
+      ),
+      paySnapshot(profiles, { departments: { Camera: 'camera-10', Sound: 'sound-12' } }),
+    );
+    const days = [makeDay('2026-12-16', 'Day 2', 2, [
+      { personId: 'p1', role: 'camera', resolvedCall: '09:00' },
+      { personId: 'p1', role: 'sound', resolvedCall: '06:00' },
+    ])];
+    const [row] = projectUTC(report, days);
+    expect(row.reportedWrap).toBe('23:30');
+    expect(row.nextCall?.time).toBe('06:00');
+    expect(row.minimumRestMinutes).toBe(720);
+    expect(row.warning?.shortfallMinutes).toBe(330);
+    expect(row.warning?.profileName).toBe('Sound 12h');
+
+    const covered = withPay(report, report.pay!, { 'crew:s2': { disposition: 'covered' } });
+    const [coveredRow] = projectUTC(covered, days);
+    expect(coveredRow.minimumRestMinutes).toBe(600);
+    expect(coveredRow.warning?.shortfallMinutes).toBe(210);
+  });
+
+  it('uses the production timezone across DST and keeps ambiguous times unknown without warning', () => {
+    const pay = paySnapshot([profileWith({ minimumRestMinutes: 660 }), ...starterPayProfiles().slice(1)]);
+    const report = withPay(
+      makeReport('2026-03-28', [crew('s1', 'p1', 'ANNA')], { day: { wrap: '23:30' } }),
+      pay,
+    );
+    const days = [makeDay('2026-03-29', 'Day 2', 2, [{ personId: 'p1', resolvedCall: '06:00' }])];
+    // London springs forward: 23:30 → 06:00 is 5h 30m, 5h 30m short of 11h.
+    const [london] = projectDailyReportTurnaround(report, days, 'Europe/London');
+    expect(london.rest).toEqual({ status: 'known', minutes: 330, label: '5h 30m' });
+    expect(london.warning).toMatchObject({
+      minimumMinutes: 660,
+      shortfallMinutes: 330,
+      label: '5h 30m short of 11h 0m minimum',
+    });
+    const [utc] = projectDailyReportTurnaround(report, days, 'UTC');
+    expect(utc.warning?.shortfallMinutes).toBe(270);
+
+    const ambiguous = withPay(
+      makeReport(
+        '2026-10-25',
+        [crew('s1', 'p1', 'ANNA', { plannedCall: '00:30' })],
+        { assignments: { s1: { wrap: '01:30' } } },
+        '00:30',
+      ),
+      pay,
+    );
+    const later = [makeDay('2026-10-26', 'Day 2', 2, [{ personId: 'p1', resolvedCall: '06:00' }])];
+    const [ambiguousRow] = projectDailyReportTurnaround(ambiguous, later, 'Europe/London');
+    expect(ambiguousRow.rest.status).toBe('unknown');
+    expect(ambiguousRow.restCheck).toBeNull();
+    expect(ambiguousRow.warning).toBeNull();
+  });
+
+  it('is pure and never rewrites the saved report or its history', () => {
+    const report = withPay(
+      makeReport('2026-12-15', [crew('s1', 'p1', 'ANNA')], { day: { wrap: '23:30' } }),
+      paySnapshot([profileWith({ minimumRestMinutes: 660 }), ...starterPayProfiles().slice(1)]),
+    );
+    const withHistory: DailyReport = {
+      ...report,
+      history: [{ ...report, revision: 1 }],
+    };
+    const before = JSON.stringify(withHistory);
+    projectUTC(withHistory, nextMorning());
+    renderToStaticMarkup(React.createElement(DailyReportTurnaroundCard, {
+      report: withHistory,
+      days: nextMorning(),
+      timezone: UTC,
+    }));
+    expect(JSON.stringify(withHistory)).toBe(before);
+    expect(withHistory.revision).toBe(1);
+    expect(withHistory.history).toHaveLength(1);
+  });
+
+  it('treats an invalid stored minimum as no threshold', () => {
+    const report = withPay(
+      makeReport('2026-12-15', [crew('s1', 'p1', 'ANNA')], { day: { wrap: '23:30' } }),
+      paySnapshot([
+        profileWith({ minimumRestMinutes: 0 }),
+        ...starterPayProfiles().slice(1),
+      ]),
+    );
+    const [row] = projectUTC(report, nextMorning());
+    expect(row.minimumRestMinutes).toBeUndefined();
+    expect(row.warning).toBeNull();
   });
 });

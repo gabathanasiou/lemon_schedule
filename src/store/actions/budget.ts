@@ -13,6 +13,7 @@ import {
 } from '../../lib/budget/libraryReferences';
 import { computeBudget, flatBudgetLines } from '../../lib/budget/calc';
 import { lockBudgetVersion } from '../../lib/budget/scheduleSync';
+import { propagateCastPayStaleLinks } from '../../lib/payCastIdentity';
 
 export type ApplyChange = (p: Project) => State;
 
@@ -427,9 +428,22 @@ export function caseImportBudget(state: State, action: Action, applyChange: Appl
 export function caseNewBudgetVersion(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'NEW_BUDGET_VERSION') return state;
   const { name, cloneFromId, id } = action.payload;
-  return withBudget(state, applyChange, b => {
-    const { budgetPatch } = cloneBudgetVersion(b, name, cloneFromId ?? b.activeVersionId, id);
-    return { ...b, ...budgetPatch };
+  const budget = state.present.budget;
+  if (!budget) return state;
+  const sourceVersionId = cloneFromId ?? budget.activeVersionId;
+  const { version, budgetPatch } = cloneBudgetVersion(budget, name, cloneFromId ?? budget.activeVersionId, id);
+  // A duplicated version keeps line ids and cast sources: carry stale-link
+  // markers to the new version id so a retired ID cannot price in the copy.
+  const markers = propagateCastPayStaleLinks(
+    sourceVersionId,
+    version.id,
+    version.lines,
+    state.present.castPayStaleLinks,
+  );
+  return applyChange({
+    ...state.present,
+    budget: stamp({ ...budget, ...budgetPatch }),
+    ...(markers ? { castPayStaleLinks: markers } : {}),
   });
 }
 

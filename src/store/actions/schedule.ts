@@ -11,6 +11,8 @@ export type ApplyChange = (p: Project) => State;
 
 export function caseUpdateProject(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'UPDATE_PROJECT') return state;
+  // Only revision-aware actions can replace historical records.
+  if (Object.hasOwn(action.payload, 'dailyReports')) return state;
   // The payload is a broad `Partial<Project>` spread — report fields carried
   // through it get the same ingest strip as the dedicated report actions
   // (roadmap 274; `text`/`blocks` never ride UPDATE_PROJECT today, but the

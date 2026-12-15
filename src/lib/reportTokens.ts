@@ -5,6 +5,7 @@ import { resolveReportTextStyleSpans } from './reportTextStyles';
 import type { ReportCtx } from './reportData';
 import { fieldValueSafe, parseLookupKey, lookupIdentityField, lookupItemLabel, lookupTargetItem, referenceOffer, scopeLookupTarget, chainSceneScope, type LookupPath, type LookupRef, type ParsedLookupKey } from './reportLookup';
 import type { ReportFieldDef, FieldAux } from './reportFields';
+import { parseSummaryToken, evalReportSummary, SUMMARY_TOKEN_PREFIX } from './reportSummary';
 
 // Token vocabulary + resolution for the Reports Designer (roadmap 190
 // extraction): `{{field}}` token parse/compose, plain + HTML token resolution,
@@ -73,6 +74,10 @@ export interface TokenResolveOptions {
    *  cell's own stable ids — relative offsets resolve from that index and
    *  absolute refs look the target up in the same block. */
   cellRef?: CellRefContext;
+  /** Table footer / filtered rows backing a `summary.parentRows` token. */
+  summaryRows?: any[];
+  /** Current reported day backing a child `summary.<reported…>` token. */
+  summaryItem?: any;
 }
 
 // ---- free-table cell references (roadmap 190) --------------------------------
@@ -370,7 +375,14 @@ function pathExtends(prev: ParsedLookupKey, next: ParsedLookupKey): boolean {
   return np.root.collection === prev.collection && np.root.itemKey === prev.itemKey && np.hops.length === 1;
 }
 
-function resolveToken(ctx: ReportCtx, fieldMap: Record<string, ReportFieldDef>, raw: string, item: any, aux?: FieldAux): string {
+function resolveToken(ctx: ReportCtx, fieldMap: Record<string, ReportFieldDef>, raw: string, item: any, aux?: FieldAux, opts?: TokenResolveOptions): string {
+  if (raw.startsWith(SUMMARY_TOKEN_PREFIX)) {
+    const spec = parseSummaryToken(raw);
+    if (!spec) return '#VALUE!';
+    // The containing reportedDays repeat already passes its ReportedDay as
+    // `item`; use it when no explicit summaryItem override is supplied.
+    return evalReportSummary(ctx, fieldMap, spec, opts?.summaryRows, opts?.summaryItem ?? item).text;
+  }
   const lookup = parseLookupKey(raw);
   if (lookup) {
     const hit = lookupTargetItem(ctx, lookup.collection, lookup.itemKey, lookup.path);
@@ -386,7 +398,7 @@ function resolveToken(ctx: ReportCtx, fieldMap: Record<string, ReportFieldDef>, 
     const target = scopeLookupTarget(ctx, fieldMap, lookup.collection, hit, scope);
     return fieldValueSafe(def, ctx, target, lookupTargetAux(aux, lookup.path ? scope : undefined));
   }
-  const { field, opts } = parseToken(raw);
+  const { field, opts: itemOpts } = parseToken(raw);
   const [base, sub] = field.split('.');
   const def = fieldMap[base];
   if (!def) return '';
@@ -400,8 +412,8 @@ function resolveToken(ctx: ReportCtx, fieldMap: Record<string, ReportFieldDef>, 
   // Item affixes only apply to multi-value attributes (the same rule as the
   // retired attribute block) — single values are formatted by typing around
   // the token, and link fields must stay unaffixed so their hrefs stay valid.
-  if (def.multiValue && (opts.itemPrefix !== undefined || opts.itemSuffix !== undefined || opts.itemSeparator !== undefined)) {
-    return applyItemAffixes(value, opts);
+  if (def.multiValue && (itemOpts.itemPrefix !== undefined || itemOpts.itemSuffix !== undefined || itemOpts.itemSeparator !== undefined)) {
+    return applyItemAffixes(value, itemOpts);
   }
   return value;
 }
@@ -431,7 +443,7 @@ function resolveTextInner(
         r.nextSeen,
       );
     }
-    const value = resolveToken(ctx, fieldMap, raw, item, aux);
+    const value = resolveToken(ctx, fieldMap, raw, item, aux, opts);
     return opts?.showUnresolved && !value ? `{{${raw}}}` : value;
   });
 }
@@ -495,7 +507,7 @@ function resolveTokenHtml(
   }
   const lookup = parseLookupKey(raw);
   const { field } = parseToken(raw);
-  const value = resolveToken(ctx, fieldMap, raw, item, aux);
+  const value = resolveToken(ctx, fieldMap, raw, item, aux, opts);
   // Lookup tokens reference an existing field — reuse its group color + link
   // behavior so a looked-up phone/email still renders as a link.
   const baseKey = lookup ? lookup.field : field.split('.')[0];

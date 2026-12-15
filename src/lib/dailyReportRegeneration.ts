@@ -12,6 +12,19 @@ import type {
   DailyReportResourceActual,
 } from '../types';
 import { normalizeResourceActual, resourceKey } from './dailyReportResources';
+import {
+  carryCastActuals,
+  carryPayOverrides,
+  carryPayTerms,
+} from './dailyReportPayRegeneration';
+
+export {
+  payIdentityMismatches,
+  retainedPayKeys,
+  carryPayTerms,
+  mergeRegeneratedPay,
+  type PayIdentityMismatch,
+} from './dailyReportPayRegeneration';
 
 /**
  * RM-361 Daily Production Report — Wave 1 pure regeneration model.
@@ -447,6 +460,12 @@ export function regenerateDailyReport(
     snapshotRevision(oldReport),
   ];
   const actuals = mode === 'keep' ? carryActuals(report, nextBaseline) : {};
+  if (mode === 'keep') {
+    const castActuals = carryCastActuals(report, nextBaseline);
+    if (castActuals) actuals.cast = castActuals;
+  }
+  const payOverrides = mode === 'keep' ? carryPayOverrides(report, nextBaseline) : undefined;
+  const pay = mode === 'keep' ? carryPayTerms(oldReport.pay, report.baseline, nextBaseline) : undefined;
   const source = cloneValue(current.source);
   // The stable production-day identity is preserved from the original report;
   // the current snapshot supplies the refreshed provenance fields only.
@@ -463,6 +482,8 @@ export function regenerateDailyReport(
     actuals,
     history,
   };
+  if (payOverrides) next.payOverrides = payOverrides;
+  if (pay) next.pay = pay;
   return next;
 }
 

@@ -41,6 +41,7 @@ const PROJECT_ID = process.env.DAILY_REPORT_PROBE_ID
   ?? `daily-report-probe-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const WS_URL = BASE.replace(/^http/, 'ws') + `/room/${PROJECT_ID}`;
 const SEED = fileURLToPath(new URL('../../../e2e/fixtures/seed.lemon', import.meta.url));
+const UNDO_REPORT_LOCKED = "Can't undo — confirmed reports and corrections are protected";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown): void {
@@ -211,6 +212,31 @@ async function expectRejected(
       && undoState.t === 'undoState'
       && broadcasts.length === 0,
     { rejected, broadcasts },
+  );
+}
+
+async function expectUndoProtected(
+  client: Client,
+  projectId: string,
+  expectedRev: number,
+  label: string,
+): Promise<void> {
+  const mark = client.mark();
+  client.send({ t: 'undo' });
+  const error = await client.waitForAfter(mark, m => m.t === 'error');
+  const undoState = await client.waitForAfter(mark, m => m.t === 'undoState');
+  // Ignore a peer's earlier accepted broadcast that may still be in flight when
+  // the mark is taken; a refused undo must never broadcast a NEW rev.
+  const broadcasts = client.since(mark).filter(m => m.t === 'remote' && m.rev > expectedRev);
+  const info = await roomInfo(projectId);
+  check(
+    label,
+    error.t === 'error'
+      && error.message === UNDO_REPORT_LOCKED
+      && undoState.t === 'undoState'
+      && broadcasts.length === 0
+      && info.rev === expectedRev,
+    { error, broadcasts, info },
   );
 }
 
@@ -457,6 +483,303 @@ async function main(): Promise<void> {
     JSON.stringify(foldedWelcome?.dailyReports) === JSON.stringify(folded.dailyReports),
     foldedWelcome?.dailyReports,
   );
+
+  // --- undo protection: confirmation/correction boundaries, batches, replay loss
+  const sendAccepted = async (
+    client: Client,
+    actionId: string,
+    action: Action,
+    expectedRev: number,
+  ): Promise<void> => {
+    const markAt = client.mark();
+    client.send({ t: 'act', actionId, action });
+    const remote = await client.waitForAfter(markAt, m => m.t === 'remote' && m.actionId === actionId);
+    check(
+      `${actionId} accepted at rev ${expectedRev}`,
+      remote.t === 'remote' && remote.rev === expectedRev,
+      remote,
+    );
+  };
+
+  // U1: confirmed/correction boundaries; safe undo inside a correction draft
+  // and unrelated undo stay available; boundary rows remain replayable.
+  const UNDO_ROOM = `${PROJECT_ID}-undo`;
+  const UNDO_WS_URL = BASE.replace(/^http/, 'ws') + `/room/${UNDO_ROOM}`;
+  const undoSeed = JSON.parse(fs.readFileSync(SEED, 'utf8')) as Project;
+  const undoAlice = new Client(UNDO_WS_URL);
+  await undoAlice.open();
+  undoAlice.send({ t: 'hello', token: 'dev:alice:editor', projectId: UNDO_ROOM });
+  await undoAlice.waitFor(m => m.t === 'needInit');
+  undoAlice.send({ t: 'init', project: serializeProject(undoSeed) });
+  await undoAlice.waitFor(m => m.t === 'welcome');
+  const undoBob = new Client(UNDO_WS_URL);
+  await undoBob.open();
+  undoBob.send({ t: 'hello', token: 'dev:bob:editor', projectId: UNDO_ROOM });
+  await undoBob.waitFor(m => m.t === 'welcome');
+
+  const undoStartAction: Action = {
+    type: 'START_DAILY_REPORT',
+    payload: { report: snapshot(undoSeed, 'undo-dr-1', '2026-12-15T07:15:00.000Z') },
+  };
+  await sendAccepted(undoAlice, 'u-start', undoStartAction, 1);
+  let undoState = applyOne(undoSeed, undoStartAction);
+  const undoWrapAction: Action = {
+    type: 'SET_DAILY_REPORT_ACTUAL',
+    payload: {
+      reportId: 'undo-dr-1', scope: 'day', field: 'wrap', value: '20:30', expectedRevision: 1,
+    },
+  };
+  await sendAccepted(undoAlice, 'u-wrap', undoWrapAction, 2);
+  undoState = applyOne(undoState, undoWrapAction);
+  const undoConfirmAction: Action = {
+    type: 'CONFIRM_DAILY_REPORT',
+    payload: {
+      expectedReport: undoState.dailyReports![0],
+      confirmedAt: '2026-12-15T18:00:00.000Z',
+      acknowledged: true,
+    },
+  };
+  await sendAccepted(undoBob, 'u-confirm', undoConfirmAction, 3);
+  undoState = applyOne(undoState, undoConfirmAction);
+  check('undo room: Bob confirmation accepted', undoState.dailyReports?.[0]?.status === 'confirmed');
+  await expectUndoProtected(
+    undoAlice,
+    UNDO_ROOM,
+    3,
+    'Alice undo of a pre-confirmation edit is refused (peer confirmation protected)',
+  );
+  await expectUndoProtected(
+    undoBob,
+    UNDO_ROOM,
+    3,
+    'Bob undo of the confirmation itself is refused',
+  );
+
+  const undoCorrectAction: Action = {
+    type: 'CORRECT_DAILY_REPORT',
+    payload: { expectedReport: undoState.dailyReports![0], reason: 'Fix wrap' },
+  };
+  await sendAccepted(undoBob, 'u-correct', undoCorrectAction, 4);
+  undoState = applyOne(undoState, undoCorrectAction);
+  await expectUndoProtected(
+    undoBob,
+    UNDO_ROOM,
+    4,
+    'Bob undo of the correction itself is refused',
+  );
+  await expectUndoProtected(
+    undoAlice,
+    UNDO_ROOM,
+    4,
+    'Alice undo of an earlier edit is refused after the correction boundary',
+  );
+
+  const undoCallAction: Action = {
+    type: 'SET_DAILY_REPORT_ACTUAL',
+    payload: {
+      reportId: 'undo-dr-1', scope: 'day', field: 'call', value: '08:10', expectedRevision: 2,
+    },
+  };
+  await sendAccepted(undoBob, 'u-call', undoCallAction, 5);
+  undoState = applyOne(undoState, undoCallAction);
+  const safeUndoMark = undoBob.mark();
+  undoBob.send({ t: 'undo' });
+  const safeUndo = await undoBob.waitForAfter(safeUndoMark, m => m.t === 'remote' && m.rev === 6);
+  const safeUndoState = safeUndo.t === 'remote' && safeUndo.action.type === 'LOAD'
+    ? safeUndo.action.payload
+    : null;
+  const safeDraft = safeUndoState?.dailyReports?.[0];
+  check(
+    'undo inside an open correction draft is allowed and keeps the correction boundary',
+    safeDraft?.status === 'draft'
+      && safeDraft.revision === 2
+      && safeDraft.correctionReason === 'Fix wrap'
+      && safeDraft.history?.length === 1
+      && safeDraft.history[0].status === 'confirmed'
+      && safeDraft.actuals.day?.wrap === '20:30'
+      && safeDraft.actuals.day?.call === undefined,
+    safeDraft,
+  );
+
+  const unrelatedTitle: Action = {
+    type: 'UPDATE_PROJECT',
+    payload: { title: 'Unrelated undo title' },
+  };
+  await sendAccepted(undoAlice, 'u-title', unrelatedTitle, 7);
+  const titleUndoMark = undoAlice.mark();
+  undoAlice.send({ t: 'undo' });
+  const titleUndo = await undoAlice.waitForAfter(titleUndoMark, m => m.t === 'remote' && m.rev === 8);
+  const titleUndoState = titleUndo.t === 'remote' && titleUndo.action.type === 'LOAD'
+    ? titleUndo.action.payload
+    : null;
+  check(
+    'unrelated undo is preserved while a correction draft is protected',
+    titleUndoState?.title === undoSeed.title
+      && titleUndoState?.dailyReports?.[0]?.status === 'draft'
+      && titleUndoState?.dailyReports?.[0]?.revision === 2
+      && titleUndoState?.dailyReports?.[0]?.correctionReason === 'Fix wrap'
+      && titleUndoState?.dailyReports?.[0]?.history?.[0]?.status === 'confirmed',
+    { title: titleUndoState?.title, report: titleUndoState?.dailyReports?.[0] },
+  );
+
+  const { client: undoReader, welcome: undoWelcome } = await connectReader(UNDO_ROOM);
+  const undoSnapshot = foldWelcome(undoWelcome);
+  check(
+    'protected undo refusals kept boundary rows replayable in the welcome snapshot',
+    undoSnapshot?.dailyReports?.[0]?.status === 'draft'
+      && undoSnapshot?.dailyReports?.[0]?.revision === 2
+      && undoSnapshot?.dailyReports?.[0]?.correctionReason === 'Fix wrap'
+      && undoSnapshot?.dailyReports?.[0]?.history?.[0]?.status === 'confirmed',
+    undoSnapshot?.dailyReports?.[0],
+  );
+  undoAlice.close();
+  undoBob.close();
+  undoReader.close();
+
+  // U2: a whole batch is protected when it contains confirmation or correction.
+  const BATCH_ROOM = `${PROJECT_ID}-undo-batch`;
+  const BATCH_WS_URL = BASE.replace(/^http/, 'ws') + `/room/${BATCH_ROOM}`;
+  const batchSeed = JSON.parse(fs.readFileSync(SEED, 'utf8')) as Project;
+  const batchAlice = new Client(BATCH_WS_URL);
+  await batchAlice.open();
+  batchAlice.send({ t: 'hello', token: 'dev:alice:editor', projectId: BATCH_ROOM });
+  await batchAlice.waitFor(m => m.t === 'needInit');
+  batchAlice.send({ t: 'init', project: serializeProject(batchSeed) });
+  await batchAlice.waitFor(m => m.t === 'welcome');
+
+  const batchStartAction: Action = {
+    type: 'START_DAILY_REPORT',
+    payload: { report: snapshot(batchSeed, 'undo-batch-1', '2026-12-15T07:20:00.000Z') },
+  };
+  await sendAccepted(batchAlice, 'b-start', batchStartAction, 1);
+  let batchState = applyOne(batchSeed, batchStartAction);
+  await sendAccepted(batchAlice, 'b-confirm-open', { type: 'BATCH_START' }, 2);
+  const batchConfirmAction: Action = {
+    type: 'CONFIRM_DAILY_REPORT',
+    payload: {
+      expectedReport: batchState.dailyReports![0],
+      confirmedAt: '2026-12-15T18:10:00.000Z',
+      acknowledged: true,
+    },
+  };
+  await sendAccepted(batchAlice, 'b-confirm', batchConfirmAction, 3);
+  batchState = applyOne(batchState, batchConfirmAction);
+  await sendAccepted(batchAlice, 'b-confirm-close', { type: 'BATCH_COMMIT' }, 4);
+  await expectUndoProtected(
+    batchAlice,
+    BATCH_ROOM,
+    4,
+    'batch containing a confirmation cannot be undone',
+  );
+
+  await sendAccepted(batchAlice, 'b-correct-open', { type: 'BATCH_START' }, 5);
+  const batchCorrectAction: Action = {
+    type: 'CORRECT_DAILY_REPORT',
+    payload: { expectedReport: batchState.dailyReports![0], reason: 'Batch correction' },
+  };
+  await sendAccepted(batchAlice, 'b-correct', batchCorrectAction, 6);
+  batchState = applyOne(batchState, batchCorrectAction);
+  const batchEditAction: Action = {
+    type: 'SET_DAILY_REPORT_ACTUAL',
+    payload: {
+      reportId: 'undo-batch-1', scope: 'day', field: 'call', value: '08:15', expectedRevision: 2,
+    },
+  };
+  await sendAccepted(batchAlice, 'b-correct-edit', batchEditAction, 7);
+  batchState = applyOne(batchState, batchEditAction);
+  await sendAccepted(batchAlice, 'b-correct-close', { type: 'BATCH_COMMIT' }, 8);
+  await expectUndoProtected(
+    batchAlice,
+    BATCH_ROOM,
+    8,
+    'batch containing a correction cannot be undone',
+  );
+  const { client: batchReader, welcome: batchWelcome } = await connectReader(BATCH_ROOM);
+  const batchSnapshot = foldWelcome(batchWelcome);
+  check(
+    'batch boundary refusals preserved the exact correction draft',
+    JSON.stringify(batchSnapshot?.dailyReports) === JSON.stringify(batchState.dailyReports),
+    batchSnapshot?.dailyReports,
+  );
+  batchAlice.close();
+  batchReader.close();
+
+  // U3: peer replay loss without any confirmed/correction boundary is refused.
+  const DEP_ROOM = `${PROJECT_ID}-undo-dep`;
+  const DEP_WS_URL = BASE.replace(/^http/, 'ws') + `/room/${DEP_ROOM}`;
+  const depSeed = JSON.parse(fs.readFileSync(SEED, 'utf8')) as Project;
+  const depAlice = new Client(DEP_WS_URL);
+  await depAlice.open();
+  depAlice.send({ t: 'hello', token: 'dev:alice:editor', projectId: DEP_ROOM });
+  await depAlice.waitFor(m => m.t === 'needInit');
+  depAlice.send({ t: 'init', project: serializeProject(depSeed) });
+  await depAlice.waitFor(m => m.t === 'welcome');
+  const depBob = new Client(DEP_WS_URL);
+  await depBob.open();
+  depBob.send({ t: 'hello', token: 'dev:bob:editor', projectId: DEP_ROOM });
+  await depBob.waitFor(m => m.t === 'welcome');
+
+  const depStartAction: Action = {
+    type: 'START_DAILY_REPORT',
+    payload: { report: snapshot(depSeed, 'undo-dep-1', '2026-12-15T07:25:00.000Z') },
+  };
+  await sendAccepted(depAlice, 'd-start', depStartAction, 1);
+  let depState = applyOne(depSeed, depStartAction);
+  const depWrapAction: Action = {
+    type: 'SET_DAILY_REPORT_ACTUAL',
+    payload: {
+      reportId: 'undo-dep-1', scope: 'day', field: 'wrap', value: '20:30', expectedRevision: 1,
+    },
+  };
+  await sendAccepted(depAlice, 'd-wrap', depWrapAction, 2);
+  depState = applyOne(depState, depWrapAction);
+  const depBuilt = buildDays(depState);
+  const depDay = depBuilt.days[0];
+  const depRowId = depDay.daybreakRow?.id ?? '';
+  const depCall = depDay.daybreakRow?.daybreakCallTime || '08:00';
+  const depShiftAction: Action = {
+    type: 'UPDATE_ROW',
+    payload: {
+      versionId: depBuilt.version.id,
+      rowId: depRowId,
+      updates: { daybreakCallTime: depCall === '09:15' ? '09:30' : '09:15' },
+    },
+  };
+  await sendAccepted(depBob, 'd-shift', depShiftAction, 3);
+  depState = applyOne(depState, depShiftAction);
+  const depPrior = depState.dailyReports![0];
+  const { history: _depHistory, ...depExpected } = depPrior;
+  const depBuiltAfter = buildDays(depState);
+  const depCurrent = createDailyReport(depState, depBuiltAfter.days[0], {
+    id: depPrior.id,
+    createdAt: depPrior.createdAt,
+    activeVersion: depBuiltAfter.version,
+    activeCalendarVersion: depBuiltAfter.calendar,
+  });
+  const depRegenAction: Action = {
+    type: 'REGENERATE_DAILY_REPORT',
+    payload: { reportId: depPrior.id, expectedReport: depExpected, current: depCurrent, mode: 'keep' },
+  };
+  await sendAccepted(depBob, 'd-regen', depRegenAction, 4);
+  depState = applyOne(depState, depRegenAction);
+  await expectUndoProtected(
+    depAlice,
+    DEP_ROOM,
+    4,
+    'undo of an earlier edit is refused when peer regeneration replay would be lost',
+  );
+  const { client: depReader, welcome: depWelcome } = await connectReader(DEP_ROOM);
+  const depSnapshot = foldWelcome(depWelcome);
+  check(
+    'peer regeneration survived the refused replay-loss undo',
+    JSON.stringify(depSnapshot?.dailyReports) === JSON.stringify(depState.dailyReports)
+      && depSnapshot?.dailyReports?.[0]?.revision === 2
+      && depSnapshot?.dailyReports?.[0]?.actuals.day?.wrap === '20:30',
+    depSnapshot?.dailyReports,
+  );
+  depAlice.close();
+  depBob.close();
+  depReader.close();
 
   editor.close();
   viewer.close();

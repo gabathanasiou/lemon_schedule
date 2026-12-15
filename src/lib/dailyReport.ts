@@ -23,7 +23,7 @@ export { hasDailyReportBreakDetails } from '../types';
  * lookup with a stable production-day identity across swaps/deletions.
  */
 
-export type DailyReportActualScope = 'day' | 'department' | 'assignment';
+export type DailyReportActualScope = 'day' | 'department' | 'assignment' | 'cast';
 export type DailyReportActualField = 'call' | 'wrap' | 'lunch' | 'note';
 export type DailyReportInheritSource = 'assignment' | 'department' | 'day';
 export type DailyReportCallSource = 'assignment' | 'planned';
@@ -521,7 +521,7 @@ export function applyDailyReportActual(
   } else {
     const id = (targetId || '').trim();
     if (!id) return { actuals: current, changed: false };
-    const collectionKey = scope === 'department' ? 'departments' : 'assignments';
+    const collectionKey = scope === 'department' ? 'departments' : scope === 'cast' ? 'cast' : 'assignments';
     const map = { ...(current[collectionKey] || {}) };
     const entry = setActualField(map[id], field, value);
     if (entry) map[id] = entry; else delete map[id];

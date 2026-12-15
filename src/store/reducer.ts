@@ -1,5 +1,8 @@
 import { Project, Scene, ScheduleVersion, CalendarVersion, ScheduleRow, ProjectRule, CastMember, SceneRibbonColumn, SCENE_RIBBON_DEFAULTS, RibbonDesign, RibbonRow, CustomCategoryDef, SceneColorPalette, ColorRule, ReportBlock, ReportPageSetup, CrewRole, CrewPerson, ProductionInfo, ReportTextStyle, ProjectLocation, DayTypeDef, ScriptDocument, ScriptAnnotation, Budget, BudgetCategory, BudgetAccount, BudgetLine, BudgetSettings, BudgetLineSource, Expense, PurchaseOrder, DailyReport, DailyReportMealActual } from '../types';
 import type { DailyReportActualScope, DailyReportActualField } from '../lib/dailyReport';
+import type { PayAssignment, PaySettings } from '../lib/payTypes';
+import { caseReportPay } from './actions/reportPay';
+import { caseReportRevision } from './actions/reportRevision';
 import { generateUUID, makeBlankCalendarVersion } from '../lib/utils';
 import { getBrowserTimeZone } from '../lib/timezones';
 import { getDefaultRibbonRows, getDefaultColWidths, DEFAULT_COLOR_PALETTE } from '../lib/ribbonUtils';
@@ -316,6 +319,13 @@ export type Action =
   | { type: 'DELETE_PURCHASE_ORDER'; payload: string }
   // Daily Production Report (RM-361)
   | { type: 'START_DAILY_REPORT'; payload: { report: DailyReport } }
+  | { type: 'CONFIRM_DAILY_REPORT'; payload: { expectedReport: DailyReport; confirmedAt: string; acknowledged: boolean } }
+  | { type: 'CORRECT_DAILY_REPORT'; payload: { expectedReport: DailyReport; reason: string } }
+  | { type: 'SET_PAY_SETTINGS'; payload: PaySettings }
+  | { type: 'CAPTURE_REPORT_PAY'; payload: { reportId: string; expectedRevision: number } }
+  | { type: 'SET_REPORT_PAY_OVERRIDE'; payload: {
+      reportId: string; expectedRevision: number; key: string; assignment: PayAssignment | null;
+    } }
   | { type: 'SET_DAILY_REPORT_ACTUAL'; payload: {
     reportId: string;
     scope: DailyReportActualScope;
@@ -393,6 +403,8 @@ export const ACTION_TYPES = new Set<string>([
   'ADD_PURCHASE_ORDER', 'UPDATE_PURCHASE_ORDER', 'DELETE_PURCHASE_ORDER',
   // Daily Production Report (RM-361) — KEEP IN SYNC with the union above.
   'START_DAILY_REPORT', 'SET_DAILY_REPORT_ACTUAL', 'SET_DAILY_REPORT_RESOURCE_ACTUAL',
+  'SET_PAY_SETTINGS', 'CAPTURE_REPORT_PAY', 'SET_REPORT_PAY_OVERRIDE',
+  'CONFIRM_DAILY_REPORT', 'CORRECT_DAILY_REPORT',
   'REGENERATE_DAILY_REPORT',
 ]);
 
@@ -738,6 +750,11 @@ export function reducer(state: State, action: Action): State {
     case 'UPDATE_PURCHASE_ORDER': return caseUpdatePurchaseOrder(state, action, applyChange);
     case 'DELETE_PURCHASE_ORDER': return caseDeletePurchaseOrder(state, action, applyChange);
     case 'START_DAILY_REPORT': return caseStartDailyReport(state, action, applyChange);
+    case 'CONFIRM_DAILY_REPORT':
+    case 'CORRECT_DAILY_REPORT': return caseReportRevision(state, action, applyChange);
+    case 'SET_PAY_SETTINGS':
+    case 'CAPTURE_REPORT_PAY':
+    case 'SET_REPORT_PAY_OVERRIDE': return caseReportPay(state, action, applyChange);
     case 'SET_DAILY_REPORT_ACTUAL': return caseSetDailyReportActual(state, action, applyChange);
     case 'SET_DAILY_REPORT_RESOURCE_ACTUAL': return caseSetDailyReportResourceActual(state, action, applyChange);
     case 'REGENERATE_DAILY_REPORT': return caseRegenerateDailyReport(state, action, applyChange);

@@ -584,9 +584,23 @@ export const COLLECTION_LABELS: Record<string, string> = {
   expenses: 'Expenses',
   expensesOfDay: 'Expenses (of this day)',
   purchaseOrders: 'Purchase Orders',
+  // Daily Production Report historical print (RM-361 Wave 5).
+  reportedDays: 'Reported Days',
+  reportedCrew: 'Reported Crew (of this day)',
+  reportedCast: 'Reported Cast (of this day)',
+  reportedResources: 'Reported Resources (of this day)',
+  reportedBreaks: 'Reported Breaks (of this day)',
+  reportedDepartments: 'Reported Departments (of this day)',
+  reportedExceptions: 'Reported Exceptions (of this day)',
 };
 
-export const COLLECTION_ORDER: ReportCollection[] = ['scenes', 'days', 'dayTypes', 'cast', 'elements', 'categories', 'crew', 'departments', 'violationTypes', 'locations', 'locationTypes', 'budgetCategories', 'budgetAccounts', 'budgetLines', 'costReport', 'expenses', 'purchaseOrders', 'scenesOfDay', 'crewOfDay', 'elementCallsOfDay', 'departmentCallsOfDay', 'locationsOfDay', 'expensesOfDay', 'budgetLinesOfAccount', 'scenesOfElement', 'scenesOfCast', 'daysOfCast', 'elementsOfCategory', 'elementsOfScene', 'locationsOfType', 'dayTypesOfElement'];
+export const COLLECTION_ORDER: ReportCollection[] = ['scenes', 'days', 'dayTypes', 'cast', 'elements', 'categories', 'crew', 'departments', 'violationTypes', 'locations', 'locationTypes', 'budgetCategories', 'budgetAccounts', 'budgetLines', 'costReport', 'expenses', 'purchaseOrders', 'reportedDays', 'scenesOfDay', 'crewOfDay', 'elementCallsOfDay', 'departmentCallsOfDay', 'locationsOfDay', 'expensesOfDay', 'budgetLinesOfAccount', 'scenesOfElement', 'scenesOfCast', 'daysOfCast', 'elementsOfCategory', 'elementsOfScene', 'locationsOfType', 'dayTypesOfElement', 'reportedCrew', 'reportedCast', 'reportedResources', 'reportedBreaks', 'reportedDepartments', 'reportedExceptions'];
+
+/** Historical reported-day child collections (RM-361 Wave 5) — only inside a
+ *  Reported Days repeat, bound to that historical day item. */
+export const REPORTED_CHILD_COLLECTIONS = new Set<ReportCollection>([
+  'reportedCrew', 'reportedCast', 'reportedResources', 'reportedBreaks', 'reportedDepartments', 'reportedExceptions',
+]);
 
 /** Budget-tab collections — rendered under one `Budget` group header in the
  *  repeat/table "over" pickers so the schedule and cost options never read as
@@ -650,6 +664,8 @@ export function validCollections(parentCollection?: ReportCollection): ReportCol
     if (c === 'locationsOfType') return parentCollection === 'locationTypes';
     if (c === 'dayTypesOfElement') return parentCollection === 'elements' || parentCollection === 'cast';
     if (c === 'budgetLinesOfAccount') return parentCollection === 'budgetAccounts';
+    if (c === 'reportedDays') return !parentCollection;
+    if (REPORTED_CHILD_COLLECTIONS.has(c)) return parentCollection === 'reportedDays';
     return true;
   });
 }
@@ -708,6 +724,8 @@ export function isSelfRepeat(
   if (collection === 'expenses') return parent === 'expenses' || parent === 'expensesOfDay';
   if (collection === 'costReport') return parent === 'costReport';
   if (collection === 'purchaseOrders') return parent === 'purchaseOrders';
+  if (collection === 'reportedDays') return parent === 'reportedDays';
+  if (REPORTED_CHILD_COLLECTIONS.has(collection)) return parent === collection;
   // Elements submenu: the parent's own category under element/cast-item parents
   if (collection === 'elements') {
     if ((parent === 'elements' || parent === 'elementsOfCategory') && category !== undefined && category === parentCategory) return true;
@@ -721,6 +739,7 @@ export function contextualCollectionsFor(parentCollection?: ReportCollection): R
   const typed = TYPED_PARENT_COLLECTIONS.find(t => t.parent === parentCollection);
   if (typed) return [typed.child];
   if (parentCollection === 'days') return ['scenesOfDay', 'crewOfDay', 'elementCallsOfDay', 'departmentCallsOfDay', 'locationsOfDay', 'expensesOfDay'];
+  if (parentCollection === 'reportedDays') return ['reportedCrew', 'reportedCast', 'reportedResources', 'reportedBreaks', 'reportedDepartments', 'reportedExceptions'];
   if (parentCollection === 'elements') return ['scenesOfElement', 'dayTypesOfElement'];
   if (parentCollection === 'cast') return ['scenesOfCast', 'daysOfCast', 'dayTypesOfElement'];
   if (parentCollection === 'scenes') return ['elementsOfScene'];
@@ -784,12 +803,12 @@ export function selfRepeatDisabledCategories(
   return categoryKeys.filter(({ key }) => isSelfRepeat(parentCollection, 'elements', parentCategory, key)).map(({ key }) => key);
 }
 
-export const CONTEXTUAL_COLLECTIONS = new Set(['scenesOfDay', 'crewOfDay', 'elementCallsOfDay', 'departmentCallsOfDay', 'locationsOfDay', 'expensesOfDay', 'scenesOfElement', 'scenesOfCast', 'daysOfCast', 'elementsOfCategory', 'elementsOfScene', 'locationsOfType', 'dayTypesOfElement', 'budgetLinesOfAccount']);
+export const CONTEXTUAL_COLLECTIONS = new Set(['scenesOfDay', 'crewOfDay', 'elementCallsOfDay', 'departmentCallsOfDay', 'locationsOfDay', 'expensesOfDay', 'scenesOfElement', 'scenesOfCast', 'daysOfCast', 'elementsOfCategory', 'elementsOfScene', 'locationsOfType', 'dayTypesOfElement', 'budgetLinesOfAccount', ...REPORTED_CHILD_COLLECTIONS]);
 
 /** Collections with NO Lego scene-rule — the "Only … in this …" scope checkbox
  *  is hidden for them and ancestor scoping is a no-op. Crew is scopable since
  *  roadmap 11 (position → categories: "only crew in this day"). */
-export const NON_SCOPABLE_COLLECTIONS = new Set(['crewOfDay', 'locations', 'locationTypes', 'departmentCallsOfDay', 'departments', 'locationsOfDay', 'budgetCategories', 'budgetAccounts', 'budgetLines', 'budgetLinesOfAccount', 'costReport', 'expenses', 'expensesOfDay', 'purchaseOrders']);
+export const NON_SCOPABLE_COLLECTIONS = new Set(['crewOfDay', 'locations', 'locationTypes', 'departmentCallsOfDay', 'departments', 'locationsOfDay', 'budgetCategories', 'budgetAccounts', 'budgetLines', 'budgetLinesOfAccount', 'costReport', 'expenses', 'expensesOfDay', 'purchaseOrders', 'reportedDays', ...REPORTED_CHILD_COLLECTIONS]);
 
 /**
  * Menu options: BASE collections only — the contextual variants ("Scenes (of
@@ -816,6 +835,7 @@ export function parentNoun(parentCollection?: ReportCollection): string {
     case 'budgetCategories': return 'category';
     case 'budgetAccounts': return 'account';
     case 'budgetLines': case 'budgetLinesOfAccount': return 'budget line';
+    case 'reportedDays': return 'reported day';
     default: return 'item';
   }
 }

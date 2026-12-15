@@ -724,6 +724,7 @@ export interface CrewTemplate {
 }
 
 export interface ProductionInfo {
+  paySettings?: import('./lib/payTypes').PaySettings;
   company?: string;
   studio?: string;
   productionOffice?: string;
@@ -749,7 +750,10 @@ export type ReportCollection =
   // Budgeting (roadmap 334 phase 1)
   | 'budgetCategories' | 'budgetAccounts' | 'budgetLines' | 'budgetLinesOfAccount'
   // Cost tracking (roadmap 334 phase 2)
-  | 'costReport' | 'expenses' | 'expensesOfDay' | 'purchaseOrders';
+  | 'costReport' | 'expenses' | 'expensesOfDay' | 'purchaseOrders'
+  // Daily Production Report historical print (RM-361 Wave 5)
+  | 'reportedDays' | 'reportedCrew' | 'reportedCast' | 'reportedResources'
+  | 'reportedBreaks' | 'reportedDepartments' | 'reportedExceptions';
 
 export type EmptyBehavior = 'show' | 'hideText' | 'hideBlock';
 export type RepeatAxis = 'rows' | 'columns';
@@ -871,6 +875,9 @@ export interface ReportBlock {
    *  189) — reset clears them back to the column/table defaults. */
   cellStyles?: Record<string, ReportCellStyle>;
   showHeader?: boolean;
+  /** Wave 6: table footer cells (typed summaries or literal text), built by
+   *  the separate footer builder — absent on existing designs. */
+  summaryFooter?: { cells: (import('./lib/reportSummary').ReportSummary | string)[] };
   showBorders?: boolean;          // table cell borders — on unless explicitly off
   skipEmptyRows?: boolean;        // hide items whose cells are all/partly empty
   headerField?: string;          // columns-mode: item identity row
@@ -990,6 +997,8 @@ export interface ReportDesign {
   footer?: ReportBlock[];        // rendered at the bottom of every page
   headerSkipFirst?: boolean;     // hide the header on page 1
   footerSkipFirst?: boolean;     // hide the footer on page 1
+  /** Historical scope for `reported*` collections (RM-361 Wave 5). */
+  reportedScope?: import('./lib/reportedDays').ReportedScope;
 }
 
 /** Reports-designer display mode (roadmap 203). Fields = chips/keys everywhere
@@ -1260,7 +1269,7 @@ export interface DayOvertime {
 // Start daily report. Legacy `DayMeta.overtime` stays untouched alongside this
 // model until the migration/import wave is approved.
 
-export type DailyReportStatus = 'draft';
+export type DailyReportStatus = 'draft' | 'confirmed';
 export type DailyReportMealKind = 'asPlanned' | 'minutes' | 'missed';
 
 /** Optional factual detail for an additional break taken in the day. */
@@ -1353,6 +1362,7 @@ export interface DailyReportRemovedResource {
 }
 
 export interface DailyReportActuals {
+  cast?: Record<string, DailyReportActualFields>;
   day?: DailyReportActualFields;
   departments?: Record<string, DailyReportActualFields>;
   /** Keyed by baseline assignment `slotId` — one person can hold two roles. */
@@ -1438,6 +1448,10 @@ export interface DailyReportSource {
 }
 
 export interface DailyReport {
+  confirmation?: import('./lib/dailyReportReview').ReportConfirmation;
+  correctionReason?: string;
+  pay?: import('./lib/payTypes').CapturedPay;
+  payOverrides?: Record<string, import('./lib/payTypes').PayAssignment>;
   id: string;
   status: DailyReportStatus;
   revision: number;
@@ -1588,6 +1602,8 @@ export interface Project {
   reportDesigns?: ReportDesign[];
   /** RM-361 Daily Production Report records (project-level, undoable, synced). */
   dailyReports?: DailyReport[];
+  /** Budget version + line key → retired Board ID. Never reuse its rate for a new performer. */
+  castPayStaleLinks?: Record<string, string>;
   activeReportId?: string;
   reportTrash?: ReportTrashItem[];
   reportTextStyles?: ReportTextStyle[];

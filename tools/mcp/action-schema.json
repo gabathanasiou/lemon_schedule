@@ -542,6 +542,26 @@
       "payload": "{ report: DailyReport }"
     },
     {
+      "type": "CONFIRM_DAILY_REPORT",
+      "payload": "{ expectedReport: DailyReport; confirmedAt: string; acknowledged: boolean }"
+    },
+    {
+      "type": "CORRECT_DAILY_REPORT",
+      "payload": "{ expectedReport: DailyReport; reason: string }"
+    },
+    {
+      "type": "SET_PAY_SETTINGS",
+      "payload": "PaySettings"
+    },
+    {
+      "type": "CAPTURE_REPORT_PAY",
+      "payload": "{ reportId: string; expectedRevision: number }"
+    },
+    {
+      "type": "SET_REPORT_PAY_OVERRIDE",
+      "payload": "{\n      reportId: string; expectedRevision: number; key: string; assignment: PayAssignment | null;\n    }"
+    },
+    {
       "type": "SET_DAILY_REPORT_ACTUAL",
       "payload": "{\n    reportId: string;\n    scope: DailyReportActualScope;\n    targetId?: string;\n    field: DailyReportActualField;\n    value: string | DailyReportMealActual | null;\n    expectedRevision?: number;\n  }"
     },
@@ -1324,6 +1344,11 @@
       "name": "ProductionInfo",
       "fields": [
         {
+          "name": "paySettings",
+          "optional": true,
+          "type": "import('./lib/payTypes').PaySettings"
+        },
+        {
           "name": "company",
           "optional": true,
           "type": "string"
@@ -1467,6 +1492,11 @@
           "name": "footerSkipFirst",
           "optional": true,
           "type": "boolean"
+        },
+        {
+          "name": "reportedScope",
+          "optional": true,
+          "type": "import('./lib/reportedDays').ReportedScope"
         }
       ]
     },
@@ -1652,6 +1682,11 @@
           "name": "showHeader",
           "optional": true,
           "type": "boolean"
+        },
+        {
+          "name": "summaryFooter",
+          "optional": true,
+          "type": "{ cells: (import('./lib/reportSummary').ReportSummary | string)[] }"
         },
         {
           "name": "showBorders",
@@ -2247,8 +2282,8 @@
     }
   },
   "consistency": {
-    "unionCount": 138,
-    "mirrorCount": 138,
+    "unionCount": 143,
+    "mirrorCount": 143,
     "missingInMirror": [],
     "extraInMirror": []
   }

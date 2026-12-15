@@ -17,6 +17,7 @@ import { crewPeopleById, dayDepartments, deptPrecallExpr, groupSlotsByDept, role
 import { getCallTimeSettings } from './callTimes';
 import { fieldValueSafe } from './reportLookup';
 import { findDailyReportForReportDay, formatDailyReportCapturedAt, resolveDailyReportDay } from './dailyReport';
+import { REPORTED_FIELDS } from './reportedFields';
 
 // Single field registry for the Reports Designer. Attributes only exist in the
 // context where they make sense — the palette, token picker and table pickers
@@ -31,7 +32,7 @@ export interface ReportFieldDef {
   key: string;
   label: string;
   group: string;
-  scope: 'scenes' | 'elements' | 'cast' | 'categories' | 'document' | 'days' | 'crew' | 'departments' | 'production' | 'project' | 'smart' | 'violationTypes' | 'locations' | 'locationTypes' | 'dayTypes' | 'elementCallsOfDay' | 'departmentCallsOfDay' | 'budget' | 'costReport' | 'expenses' | 'purchaseOrders';
+  scope: 'scenes' | 'elements' | 'cast' | 'categories' | 'document' | 'days' | 'crew' | 'departments' | 'production' | 'project' | 'smart' | 'violationTypes' | 'locations' | 'locationTypes' | 'dayTypes' | 'elementCallsOfDay' | 'departmentCallsOfDay' | 'budget' | 'costReport' | 'expenses' | 'purchaseOrders' | 'reportedDays' | 'reportedCrew' | 'reportedCast' | 'reportedResources' | 'reportedBreaks' | 'reportedDepartments' | 'reportedExceptions';
   align?: 'left' | 'center' | 'right';
   defaultWidth?: number;
   multiValue?: boolean;  // value is a comma-separated list → per-item affixes apply
@@ -56,6 +57,13 @@ export interface ReportFieldDef {
   /** Offer this budget field at the top-level document too (a dual
    *  document/item field such as per-line fringes). */
   budgetDocument?: boolean;
+  /** Raw numeric value contract for typed aggregators (Wave 6 summaries):
+   *  minutes / integer cents / plain number. Unset = not summable. */
+  numeric?: 'minutes' | 'cents' | 'number';
+  /** Raw numeric value in `numeric` units, or null when missing/unknown. */
+  getNumeric?: (ctx: ReportCtx, item?: any, aux?: FieldAux) => number | null;
+  /** ISO currency of a `cents` field's raw value (undefined when unknown). */
+  getCurrency?: (ctx: ReportCtx, item?: any, aux?: FieldAux) => string | undefined;
   get: (ctx: ReportCtx, item?: any, aux?: FieldAux) => string;
 }
 
@@ -1117,6 +1125,7 @@ export function getReportFieldDefs(project: Project): ReportFieldDef[] {
     ...PROJECT_FIELDS,
     ...BUDGET_FIELDS,
     ...COST_FIELDS,
+    ...REPORTED_FIELDS,
     ...SMART_FIELDS,
   ];
   const existing = new Set(base.map(f => f.key));

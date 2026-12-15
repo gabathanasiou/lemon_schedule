@@ -5,6 +5,7 @@ import { buildNonShootSet, computeRowData } from '../../lib/daybreakUtils';
 import { buildDayViews } from '../../lib/dayView';
 import { createDailyReport, findDailyReportForDay } from '../../lib/dailyReport';
 import { removedReportCrew } from '../../lib/dailyReportRegeneration';
+import { starterPayProfiles } from '../../lib/payProfiles';
 import { moveProductionDay } from '../../lib/calendarDayMove';
 import { reducer, ACTION_TYPES } from '../reducer';
 import type { State } from '../reducer';
@@ -90,6 +91,52 @@ function shiftPlan(project: Project): Project {
       : row);
   return next;
 }
+
+describe('Daily Report pay editing', () => {
+  it('attaches terms once to an older draft and rejects stale or misattributed exceptions', () => {
+    const { project, report } = makeReport(seeded().project, { id: 'older' });
+    const state = stateOf({ ...project, dailyReports: [report] });
+    const target = { reportId: report.id, expectedRevision: report.revision };
+    const capture = { type: 'CAPTURE_REPORT_PAY', payload: target } as const;
+    const captured = reducer(state, capture);
+    const draft = captured.present.dailyReports![0];
+    expect(draft.pay).toBeDefined();
+    expect(reducer(captured, capture)).toBe(captured);
+    const key = Object.keys(draft.pay!.sources)[0];
+    expect(key).toBeTruthy();
+    const payload = { ...target, key, assignment: { rate: {
+      unit: 'hour' as const, cents: 1555, currency: draft.pay!.currency, fx: 1,
+    } } };
+    const type = 'SET_REPORT_PAY_OVERRIDE';
+    for (const change of [
+      { key: 'crew:unknown' }, { expectedRevision: report.revision + 1 },
+      { assignment: { profileId: 'unknown' } },
+      { assignment: { rate: { ...payload.assignment.rate, cents: -1 } } },
+    ]) {
+      expect(reducer(captured, { type, payload: { ...payload, ...change } })).toBe(captured);
+    }
+    const edited = reducer(captured, { type, payload });
+    expect(edited.present.dailyReports![0].payOverrides?.[key]).toEqual(payload.assignment);
+    expect(edited.present.expenses).toEqual(project.expenses);
+    expect(reducer(edited, { type: 'UNDO' }).present.dailyReports).toEqual(captured.present.dailyReports);
+    const cleared = reducer(edited, { type, payload: { ...payload, assignment: null } });
+    expect(cleared.present.dailyReports).toEqual(captured.present.dailyReports);
+  });
+
+  it('keeps profile edits out of earlier day snapshots and rejects malformed settings', () => {
+    const { project, report } = makeReport(seeded().project, { id: 'settings' });
+    const started = reducer(stateOf(project), { type: 'START_DAILY_REPORT', payload: { report } });
+    const type = 'SET_PAY_SETTINGS';
+    const profiles = starterPayProfiles();
+    profiles[0].dayMinutes = 0;
+    expect(reducer(started, { type, payload: { profiles } })).toBe(started);
+    profiles[0].dayMinutes = 570;
+    const after = reducer(started, { type, payload: { profiles } });
+    expect(after.present.productionInfo?.paySettings?.profiles[0].dayMinutes).toBe(570);
+    expect(after.present.dailyReports![0].pay?.settings.profiles[0].dayMinutes).toBe(600);
+    expect(reducer(after, { type, payload: { profiles } })).toBe(after);
+  });
+});
 
 describe('Daily Production Report — Wave 1 guarded start', () => {
   it('starts once, anchors the durable production-day id and undoes atomically', () => {

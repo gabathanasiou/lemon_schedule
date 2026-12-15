@@ -1,17 +1,21 @@
 import type { DailyReport, DailyReportBaselineCrew } from '../types';
 import { normalizeClockInput, resolveDailyReportCrew } from './dailyReport';
+import { resolveReportPay } from './dailyReportPay';
 import { removedReportCrew } from './dailyReportRegeneration';
 import { productionDayIdOfMeta } from './dayMeta';
 import { getBrowserTimeZone } from './timezones';
 
 /**
  * RM-361 Wave 2a — neutral turnaround facts for a captured Daily Report.
+ * Wave 4 adds a live rest-shortfall warning only where the report's saved pay
+ * snapshot configures `minimumRestMinutes` on the person's profile. There is
+ * no statutory default: absent terms mean no threshold and no warning.
  *
  * Pure, React-free projection. It compares each crew person's last reported
  * wrap on the report's captured baseline with their earliest planned call on a
  * strictly later live production day (matched by stable personId, across roles
- * and dates). It reports elapsed rest only: no minimum-rest threshold, profile,
- * shortfall, warning, penalty, pay or overtime calculation.
+ * and dates). Rest is elapsed time in the production timezone; the warning is
+ * recalculated live and never mutates the saved report or its history.
  */
 
 /** Narrow DayView shape needed by the projection (a full DayView is assignable). */
@@ -48,6 +52,21 @@ export type TurnaroundRest =
   | { status: 'not-reported'; label: string }
   | { status: 'unknown'; reason: 'no-next-call' | 'malformed'; label: string };
 
+/** Live comparison of known rest with a configured optional minimum. */
+export interface TurnaroundRestCheck {
+  /** Optional minimum rest configured on the saved pay profile, in minutes. */
+  minimumMinutes: number;
+  /** Minutes short of the minimum (0 when the minimum is met). */
+  shortfallMinutes: number;
+  /** True only when known rest is below the configured minimum. */
+  short: boolean;
+  profileId: string;
+  profileName: string;
+  profileSource: string;
+  /** Human-readable status, e.g. "4h 30m short of 11h 0m minimum". */
+  label: string;
+}
+
 export interface DailyReportTurnaroundRow {
   personId: string;
   name: string;
@@ -60,12 +79,23 @@ export interface DailyReportTurnaroundRow {
   nextCall: TurnaroundNextCall | null;
   nextCallMalformed: boolean;
   rest: TurnaroundRest;
-  /** Display-ready grid cells (Person, Reported wrap, Next planned call, Rest). */
+  /**
+   * Strictest optional minimum rest configured on this person's paid
+   * assignments in the report's saved pay snapshot. Undefined when none is set
+   * or the pay snapshot has no terms for the person.
+   */
+  minimumRestMinutes?: number;
+  /** Known rest compared with the configured minimum; null otherwise. */
+  restCheck: TurnaroundRestCheck | null;
+  /** Non-null only when a configured minimum is short (never for unknown). */
+  warning: TurnaroundRestCheck | null;
+  /** Display-ready grid cells (Person, Reported wrap, Next planned call, Rest, Rest check). */
   cells: {
     person: string;
     reportedWrap: string;
     nextCall: string;
     rest: string;
+    restCheck: string;
   };
 }
 
@@ -301,6 +331,35 @@ export function formatTurnaroundRest(minutes: number): string {
   return `${hours}h ${mins}m`;
 }
 
+/** Defensive read of the optional saved-profile minimum (positive integer). */
+function validMinimumRest(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+    ? value
+    : undefined;
+}
+
+/** Compare known rest with an optional configured minimum. */
+function buildRestCheck(
+  rest: TurnaroundRest,
+  minimum: { minutes: number; profileId: string; profileName: string; profileSource: string } | null,
+): TurnaroundRestCheck | null {
+  if (!minimum || rest.status !== 'known') return null;
+  const short = rest.minutes < minimum.minutes;
+  const shortfallMinutes = short ? minimum.minutes - rest.minutes : 0;
+  const label = short
+    ? `${formatTurnaroundRest(shortfallMinutes)} short of ${formatTurnaroundRest(minimum.minutes)} minimum`
+    : `Meets ${formatTurnaroundRest(minimum.minutes)} minimum`;
+  return {
+    minimumMinutes: minimum.minutes,
+    shortfallMinutes,
+    short,
+    profileId: minimum.profileId,
+    profileName: minimum.profileName,
+    profileSource: minimum.profileSource,
+    label,
+  };
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -419,6 +478,31 @@ export function projectDailyReportTurnaround(
   const timeZone = resolveTurnaroundTimeZone(timezone);
   const identity = reportDayIdentity(report);
 
+  // Optional minimum rest comes only from the report's saved pay snapshot
+  // (never today's live pay settings). Covered duplicate roles are not paid
+  // assignments; retained removed crew are not in the current pay rows.
+  const payRowsBySlot = new Map<string, {
+    profileId: string;
+    profileName: string;
+    profileSource: string;
+    minimumMinutes: number;
+  }>();
+  if (report.pay) {
+    for (const payRow of resolveReportPay(report)) {
+      if (payRow.covered || !payRow.key.startsWith('crew:')) continue;
+      const minimumMinutes = validMinimumRest(payRow.profile?.minimumRestMinutes);
+      if (minimumMinutes === undefined) continue;
+      const slotId = payRow.key.slice('crew:'.length);
+      if (!slotId) continue;
+      payRowsBySlot.set(slotId, {
+        profileId: payRow.profile.id,
+        profileName: payRow.profile.name,
+        profileSource: payRow.profileSource,
+        minimumMinutes,
+      });
+    }
+  }
+
   const groups = new Map<string, {
     personId: string;
     name: string;
@@ -521,6 +605,30 @@ export function projectDailyReportTurnaround(
         : { status: 'known', minutes, label: formatTurnaroundRest(minutes) };
     }
 
+    // Across multiple roles one person must satisfy the strictest configured
+    // minimum among their paid assignments in the saved pay snapshot.
+    let configuredMinimum: {
+      minutes: number;
+      profileId: string;
+      profileName: string;
+      profileSource: string;
+    } | null = null;
+    for (const crew of group.rows) {
+      const payTerm = payRowsBySlot.get(crew.slotId);
+      if (!payTerm) continue;
+      if (!configuredMinimum || payTerm.minimumMinutes > configuredMinimum.minutes) {
+        configuredMinimum = {
+          minutes: payTerm.minimumMinutes,
+          profileId: payTerm.profileId,
+          profileName: payTerm.profileName,
+          profileSource: payTerm.profileSource,
+        };
+      }
+    }
+    const minimumRestMinutes = configuredMinimum?.minutes;
+    const restCheck = buildRestCheck(rest, configuredMinimum);
+    const warning = restCheck?.short ? restCheck : null;
+
     const reportedWrap = bestWrap?.normalized || '';
     const reportedWrapDayOffset: 0 | 1 = bestWrap?.offset || 0;
     const offsetKnown = !!bestWrap?.offsetKnown;
@@ -535,8 +643,14 @@ export function projectDailyReportTurnaround(
       : nextCallMalformed
         ? 'Unknown'
         : 'No later call';
+    // Unknown rest — including no later call — is never a warning.
+    const restCheckCell = restCheck
+      ? restCheck.label
+      : minimumRestMinutes !== undefined
+        ? (rest.status === 'not-reported' ? 'Not reported' : 'Unknown')
+        : '';
 
-    return {
+    const row: DailyReportTurnaroundRow = {
       personId: group.personId,
       name: personName,
       roleLabels: group.roleLabels,
@@ -546,12 +660,17 @@ export function projectDailyReportTurnaround(
       nextCall,
       nextCallMalformed,
       rest,
+      restCheck,
+      warning,
       cells: {
         person: personName,
         reportedWrap: reportedWrapCell,
         nextCall: nextCallCell,
         rest: rest.label,
+        restCheck: restCheckCell,
       },
     };
+    if (minimumRestMinutes !== undefined) row.minimumRestMinutes = minimumRestMinutes;
+    return row;
   });
 }

@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import type { Project } from '../../types';
 import { makeBlankProject } from '../../store/reducer';
+import { calculateAssignmentPay as calculateAssignmentPayDirect } from '../budget/assignmentPay';
 import {
-  DEFAULT_CREW_OT_POLICY, computeDayOvertime, consecutiveWorkDayNumber,
-  hoursBetween, overtimeExpensesForDay, resolveOvertimePolicy, type OvertimeDay,
+  DEFAULT_CREW_OT_POLICY, calculateAssignmentPay, computeDayOvertime, consecutiveWorkDayNumber,
+  hoursBetween, resolveOvertimePolicy, type OvertimeDay,
 } from '../budget/overtime';
 
 function projectWithCrew(partialRate: Partial<{ rateCents: number; rateUnit: 'hour' | 'day' | 'flat'; guaranteeHours: number }> = {}, castRate = 8000): Project {
@@ -95,12 +96,38 @@ describe('overtime engine (roadmap 334 phase 3)', () => {
     expect(cast.totalCostCents).toBe(cast.crewCostCents + cast.castCostCents);
   });
 
-  it('flags missing rates and posts only positive OT costs', () => {
+  it('flags missing rates for read-only historical readings (no posting flow)', () => {
     const p = projectWithCrew({ rateCents: undefined as any, rateUnit: 'flat' });
     const result = computeDayOvertime(p, day({ wrap: '21:00' }));
     expect(result.noRate).toContain('ALEX');
-    const expenses = overtimeExpensesForDay(p, day({ wrap: '21:00' }), result);
-    expect(expenses.every(e => (e.amountCents || 0) > 0)).toBe(true);
-    expect(expenses.every(e => e.method === 'payroll' && e.status === 'actual')).toBe(true);
+    expect(result.crew[0].noRate).toBe(true);
+    expect(result.crew[0].otCostCents).toBe(0);
+    // The priced cast row still contributes to the historical total.
+    expect(result.cast[0].otCostCents).toBeGreaterThan(0);
+    expect(result.totalCostCents).toBe(result.crewCostCents + result.castCostCents);
+  });
+
+  it('keeps legacy actuals, overrides and posting stamps readable after retirement', () => {
+    const p = projectWithCrew();
+    const legacyMeta = {
+      overtime: {
+        actualCall: '08:00',
+        actualWrap: '21:00',
+        policy: { dailyHours: 8 },
+        overrides: [{ target: 'department' as const, targetId: 'Camera', multiplier: 2 }],
+        postedAt: '2026-08-31T21:00:00.000Z',
+        postedExpenseIds: ['legacy-ot-expense'],
+      },
+    };
+    const result = computeDayOvertime(p, day({ meta: legacyMeta }));
+    // 13h worked; 8h paid → 5h OT, but the legacy override scales to 2x.
+    expect(result.hours).toBe(13);
+    expect(result.crew[0].otHours).toBe(5);
+    expect(result.crew[0].otCostCents).toBeGreaterThan(0);
+    expect(result.totalCostCents).toBe(result.crewCostCents + result.castCostCents);
+  });
+
+  it('re-exports the wave 3 assignment pay calculator', () => {
+    expect(calculateAssignmentPay).toBe(calculateAssignmentPayDirect);
   });
 });
