@@ -1311,6 +1311,46 @@ behave) before changing financial totals?
 
 **Relations:** extends 432 / RM-430 formula editor; not blocking.
 
+## 435. Budget — Σ formula tooltip shows readable line references (`[ ]`, P2)
+
+**Bug (screenshot):** hovering the Σ glyph on a formula cell shows the raw canonical expression `=@<UUID>.Total` (line id) instead of a readable line reference (`=@Director of Photography.Total`) across Qty, Rate and X/Mult.
+
+**Approach:** in `BudgetGrid.tsx` `rowTooltip`, render formula text through the existing display serializer (`formulaDisplayExpression` + `buildFormulaLineRefLabels`/line-ref targets, same as `FormulaField`/sheet previews) — never raw `line[FORMULA_FIELD_KEY[key]]`; keep error honesty (`#REF!`/`#CYCLE!`/unresolved ids) and the existing short link/pin phrases. Stored canonical `@<lineId>.<Property>` stays unchanged.
+
+**Verify:** unit for display conversion (renamed target line updates tooltip while stored ref stays id-bound); hover Σ on Qty/Rate/X formulas shows readable labels, matching `FormulaField`, not UUIDs; manual check of the screenshot case.
+
+**Relations:** `relates to` 432 (line-property references), 433 (formula chips); not blocking.
+
+## 436. Budget — Add line below the focused or right-clicked line (`[ ]`, P2)
+
+**Request (owner):** adding a line from a selected line must insert directly below it in the same account, not at the bottom of the account: right-click a line row → **Add line below**, and **Shift+Enter** on a focused/selected line does the same; selection lands on the new line. **Closely related keyboard contract (confirmed):** **Option/Alt+Delete** on a line deletes it and keeps focus in the same column on the next available line, or the previous line if the deleted line was last.
+
+**Approach:** add a read-only/version-lock-gated `Add line below` action to line rows in `BudgetGrid.tsx` `actionsFor` and thread the anchor line/insertion position through the existing quick-add path (`onAddRow` → `addRowFrom` → `BudgetView.tsx` `ADD_BUDGET_LINE`) so the new line is inserted immediately after the anchor within its account; account/category/header quick-adds keep appending, and Shift+Enter with nothing focused still appends. One undo entry; no new action type unless the existing add payload cannot carry the position. Keep/align the row-delete selection fallback (`InlineGlideTable`/`BudgetGrid` `deleteRow`) so same-column focus moves next, else previous.
+
+**Verify:** unit for insertion ordering and lock gate; e2e right-click middle line → Add line below and Shift+Enter on a middle line both insert below in the same account, selection moves to the new line, undo restores order; Option/Alt+Delete keeps the same column on the next line, falls back to the previous line when deleting the last line; manual check both paths.
+
+**Relations:** `relates to` 352 (quick-add/bulk add-line foundation), 416/429 (row actions and keyboard); not blocking.
+
+## 437. Budget — Σ hover highlights referenced cells with matching formula colours (`[ ]`, P2)
+
+**Request (owner):** hovering the Σ glyph on a formula cell highlights the cells referenced by that formula, each reference in a different colour; the same colours mark the matching `@line.Property` reference in the formula editor.
+
+**Approach:** derive the formula's references from the canonical expression via `formulaLineRefDetails`/`formulaLineRefs` (`lib/budget/formula.ts`) and map each `@<lineId>.<Property>` to its target line's property cell (`Qty`/`Rate`/`Mult`/X, `Total` where rendered). While hovering Σ, paint a transient distinct colour per reference on those cells (row theme/highlight layer that clears on pointer leave/blur/row/column change and never fights selection or peer highlights 234); unresolved `#REF!`/`#CYCLE!` targets stay honestly unhighlighted. Render the same per-reference colours on matching tokens inside shared `FormulaField` (token/chip colour layer once 433 lands or a lightweight highlight overlay) without breaking plain-text editing, caret, IME, paste or the two-stage `@` picker; colours need sufficient contrast in light/dark themes and a non-colour cue/palette shared with the tooltip.
+
+**Verify:** unit for reference→cell mapping plus stable distinct colour assignment and unresolved refs; e2e edit a formula with 2+ refs, see matching token colours, hover Σ → correct cells highlighted in matching colours, leave → cleared, locked/read-only inspection safe; manual check with duplicate refs and same line different properties.
+
+**Relations:** `relates to` 432 (line-property references), 433 (formula editor chips), 435 (Σ tooltip readable references); not blocking.
+
+## 438. Budget — fast formula entry with column-matched defaults and `/n` reciprocal shorthand (`[ ]`, P2)
+
+**Request (owner):** speed up formula authoring without the extra picker step: selecting a `@line.` completes the reference's default property from the **current column** — `Qty` in the Qty column, `Rate` in Rate, `Mult` in X/Mult — while still allowing another `@line.Property` to be chosen. In X/Mult, entering `/n` (e.g. `/2`) is reciprocal shorthand meaning `1/n` (e.g. `0.5×` for `/2`).
+
+**Approach:** in the shared two-stage `@` picker (`formulaLinePicker.ts` + `FormulaField.tsx`), let the field context's current column (`qty`/`rate`/`x`) supply the default property when a line is selected (and on the compact property re-pick), keeping explicit property choices and typed `.Total`/`.Mult` overrides working; serialize to the canonical `@<lineId>.<Property>` as today. Treat leading `/n` as formula shorthand in X/Mult cells (normalize/commit as `=1/n` or equivalent canonical formula so preview/validation/undo/export all stay on the existing formula pipeline; non-formula numeric entry unchanged). Do not regress 432's validation or 433's future chips.
+
+**Verify:** unit for column default mapping (`qty→Qty`, `rate→Rate`, `x→Mult`), explicit override and `/2` → 0.5× normalization/validation; e2e edit formulas in Qty/Rate/X columns — picking a line lands the matching property, `/2` in X commits 0.5× and undoes cleanly; manual check mixed refs and total/error handling.
+
+**Relations:** `extends` 432 (line references), `relates to` 433 (formula chips), 437 (reference highlighting), 419/427 (inline formula editor); not blocking.
+
 ## 361. Daily Production Report, Day Manager and computed overtime (`[ ]`, NEEDS CONVERSATION FIRST)
 
 **Master plan (2026-12-15):** `plans/daily-production-report.md` supersedes
