@@ -89,6 +89,32 @@ export function resolveKeyIndex(keys: readonly string[], key: string): number | 
   return i >= 0 ? i : null;
 }
 
+/**
+ * Resolve a followed peer's scroll sample (`rowKey|colKey`) against THIS
+ * client's visible keys. Rows stay strict: a hidden/filtered row has no
+ * target (never scroll to a neighbouring record). Columns: when the leader's
+ * column is hidden by a personal layout (402), the ROW must still come into
+ * view — clamp to the first visible data column (skipping synthetic `actions`/
+ * `info` lanes) instead of skipping the whole scroll. The follower's personal
+ * layout is never mutated (follow never reveals hidden columns).
+ */
+export function resolveFollowScrollTarget(
+  rowKeys: readonly string[],
+  colKeys: readonly string[],
+  sampleKey: string,
+): { rowIndex: number; colIndex: number } | null {
+  if (rowKeys.length === 0 || colKeys.length === 0) return null;
+  const sep = sampleKey.indexOf('|');
+  const rowKey = sep >= 0 ? sampleKey.slice(0, sep) : sampleKey;
+  const colKey = sep >= 0 ? sampleKey.slice(sep + 1) : '';
+  const rowIndex = resolveKeyIndex(rowKeys, rowKey);
+  if (rowIndex == null) return null;
+  const exactCol = resolveKeyIndex(colKeys, colKey);
+  if (exactCol != null) return { rowIndex, colIndex: exactCol };
+  const firstData = colKeys.findIndex(key => key !== 'actions' && key !== 'info');
+  return { rowIndex, colIndex: firstData >= 0 ? firstData : 0 };
+}
+
 /** A genuinely unkeyed grid uses index strings ("0", "1", …) or blanks. */
 function isPositionalKeys(keys: readonly string[]): boolean {
   if (keys.length === 0) return false;
@@ -654,13 +680,17 @@ export function resolveGlideCachedScopeSelection(
  * a same-scope layout change defers one render so the grid can reconcile the
  * selection first; a SCOPE change must publish immediately (the new grid's
  * cached selection was adopted render-phase) — the old layout guard skipped
- * this when the scope changed together with its rows/columns.
+ * this when the scope changed together with its rows/columns. A disabled grid
+ * (`scope` falsy) resets the guard (`next: null`) so re-enabling the same
+ * scope with a CHANGED layout publishes right away instead of being swallowed
+ * by the stale pre-disable layout signature (R3 follow-up).
  */
 export function peerSelectionPublishDecision(
   prev: { scope: string; layoutSig: string } | null,
-  scope: string,
+  scope: string | null | undefined,
   layoutSig: string,
-): { publish: boolean; next: { scope: string; layoutSig: string } } {
+): { publish: boolean; next: { scope: string; layoutSig: string } | null } {
+  if (!scope) return { publish: false, next: null };
   const next = { scope, layoutSig };
   if (prev === null) return { publish: true, next };
   if (prev.scope !== scope) return { publish: true, next };

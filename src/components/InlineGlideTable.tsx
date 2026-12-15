@@ -13,7 +13,13 @@ import DataEditor, {
 import '@glideapps/glide-data-grid/dist/index.css';
 import { ClipboardPaste, Copy, Scissors, Trash2 } from 'lucide-react';
 import { useSpreadsheetFontSize, SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll } from '../lib/persist';
-import { nextGlideColumnWidths, useGlideColumnView } from '../lib/glideColumnView';
+import {
+  glideColumnListSignature,
+  nextGlideColumnWidths,
+  resolveGlideInlineViewKey,
+  resolveGlideSelectionCacheKey,
+  useGlideColumnView,
+} from '../lib/glideColumnView';
 import { useProject } from '../store';
 import { IS_COARSE } from '../lib/device';
 import { applyGlideHoverMode, createGlideTheme, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from '../lib/glideTheme';
@@ -55,6 +61,7 @@ import {
   adoptGlideCachedSelection,
   effectiveGridRange,
   reconcileGlideSelection,
+  resolveFollowScrollTarget,
   resolveGlideCachedScopeSelection,
   resolveKeyIndex,
   type GlideCachedSelection,
@@ -231,6 +238,10 @@ export interface InlineGlideTableProps {
    *  402); defaults to `presenceScope || dataAttr`. Pass `false` to disable
    *  (modal-owned template grids). Category/day/version belong in the key. */
   viewKey?: string | false | null;
+  /** Optional explicit local selection-cache key (defaults to the resolved
+   *  view key, then presenceScope, then dataAttr). Lets a grid keep per-section
+   *  selection memory when the View menu is disabled (viewKey={false}). */
+  selectionKey?: string;
   /** Explicit column specs for the manager (groups/identity/locked/etc.);
    *  derived from `columns` when omitted. */
   columnSpecs?: readonly GlideColumnSpec[];
@@ -264,7 +275,7 @@ const INFO_COLUMN: InlineGlideColumn = { key: 'info', label: '', width: 30 };
 const NO_KEYS: string[] = [];
 
 export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
-  columns,
+  columns: columnsProp,
   rows,
   getCellContent,
   onCommit,
@@ -300,7 +311,8 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   viewRestore,
   onViewChange,
   viewKey,
-  columnSpecs,
+  selectionKey: explicitSelectionKey,
+  columnSpecs: columnSpecsProp,
   onResetColumnWidths,
   copyFilter,
 }) => {
@@ -326,9 +338,23 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // scope (already includes day/category/version) or the data attribute.
   const { state: projectState } = useProject();
   const projectId = projectState.present.id;
-  const resolvedViewKey = viewKey === false || viewKey === null
-    ? ''
-    : (viewKey ?? presenceScope ?? dataAttr ?? '');
+  const resolvedViewKey = resolveGlideInlineViewKey(viewKey, presenceScope, dataAttr);
+  // Callers often pass a literal columns array per render; keep the previous
+  // array when its content is unchanged so the column view, rendered COLUMNS
+  // and full-grid damage effect stay stable across unrelated parent renders
+  // (R3 #3).
+  const columnsSignature = glideColumnListSignature(columnsProp);
+  const stableColumnsRef = useRef({ signature: columnsSignature, columns: columnsProp });
+  if (stableColumnsRef.current.signature !== columnsSignature) {
+    stableColumnsRef.current = { signature: columnsSignature, columns: columnsProp };
+  }
+  const columns = stableColumnsRef.current.columns;
+  const columnSpecsSignature = columnSpecsProp ? glideColumnListSignature(columnSpecsProp) : '';
+  const stableSpecsRef = useRef({ signature: columnSpecsSignature, specs: columnSpecsProp });
+  if (columnSpecsProp && stableSpecsRef.current.signature !== columnSpecsSignature) {
+    stableSpecsRef.current = { signature: columnSpecsSignature, specs: columnSpecsProp };
+  }
+  const columnSpecs = columnSpecsProp ? stableSpecsRef.current.specs : columnSpecsProp;
   const derivedColumnSpecs = useMemo<GlideColumnSpec[]>(() => {
     if (columnSpecs) return columnSpecs.map(spec => ({ ...spec }));
     const firstUnlocked = columns.find(c => !c.locked && c.key !== 'actions' && c.key !== 'info')?.key;
@@ -422,13 +448,15 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     return () => ro.disconnect();
   }, [heightMode, gridSizeRef]);
 
+  const hasRowInfo = !!rowInfo;
+  const hasRowActions = !!rowActions;
   const COLUMNS = useMemo(() => {
     const total = viewColumns.reduce((s, c) => s + c.width, 0);
-    const trailingWidth = (rowInfo ? INFO_COLUMN.width : 0) + (rowActions ? ACTIONS_COLUMN.width : 0);
+    const trailingWidth = (hasRowInfo ? INFO_COLUMN.width : 0) + (hasRowActions ? ACTIONS_COLUMN.width : 0);
     const withTrailing = (list: InlineGlideColumn[]) => [
       ...list,
-      ...(rowInfo ? [INFO_COLUMN] : []),
-      ...(rowActions ? [ACTIONS_COLUMN] : []),
+      ...(hasRowInfo ? [INFO_COLUMN] : []),
+      ...(hasRowActions ? [ACTIONS_COLUMN] : []),
     ];
     // Saved widths are stored unscaled (the Breakdown contract) — the font
     // size preference scales them, never the designed widths.
@@ -456,10 +484,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       if (sum < target) widths[flexIdx] += target - sum;
     }
     const out = viewColumns.map((c, i) => ({ ...c, width: widths[i] }));
-    if (rowInfo) out.push(INFO_COLUMN);
-    if (rowActions) out.push(ACTIONS_COLUMN);
+    if (hasRowInfo) out.push(INFO_COLUMN);
+    if (hasRowActions) out.push(ACTIONS_COLUMN);
     return out;
-  }, [viewColumns, gridWidth, rowActions, rowInfo, columnSizing, columnWidths, fontSize]);
+  }, [viewColumns, gridWidth, hasRowActions, hasRowInfo, columnSizing, columnWidths, fontSize]);
 
   /** Glide's native header drag → the host persists the WHOLE map, so the
    *  first drag freezes the current fill instead of collapsing the other
@@ -600,7 +628,12 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       return row >= 0 && col >= 0 ? [col, row] as Item : null;
     },
   });
-  const selectionKey = presenceScope || dataAttr || '';
+  const selectionKey = resolveGlideSelectionCacheKey({
+    selectionKey: explicitSelectionKey,
+    viewKey,
+    presenceScope,
+    dataAttr,
+  });
   // Layout changes (roadmap 401, extending 400's row reconciliation):
   // collapse/expand/filter/delete/reorder rows AND hide/reorder/restore
   // columns follow the selected cell by STABLE KEY. A surviving key moves to
@@ -744,14 +777,14 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       return { key: `${rowKeyFor(row, rowIndex)}|${columnsRef.current[colIndex]?.key ?? ''}`, off: 0 };
     },
     apply: (sample) => {
-      const [rowKey, colKey] = sample.key.split('|');
+      if (!gridRef.current) return;
       const list = rowsRef.current;
-      const rowIndex = list.findIndex((row, index) => rowKeyFor(row, index) === rowKey);
-      if (rowIndex < 0 || !gridRef.current) return;
-      const colIndex = resolveKeyIndex(columnsRef.current.map(c => c.key), colKey);
-      // Hidden column / filtered row: never scroll to a neighbouring cell.
-      if (colIndex == null) return;
-      gridRef.current.scrollTo(colIndex, rowIndex, 'both', 0, 0, { vAlign: 'start', hAlign: 'start' });
+      const rowKeys = list.map((row, index) => rowKeyFor(row, index));
+      const target = resolveFollowScrollTarget(rowKeys, columnsRef.current.map(c => c.key), sample.key);
+      // Filtered/deleted row (not visible): no target. A hidden leader column
+      // keeps the row in view and clamps to the first visible data column.
+      if (!target) return;
+      gridRef.current.scrollTo(target.colIndex, target.rowIndex, 'both', 0, 0, { vAlign: 'start', hAlign: 'start' });
     },
   });
 

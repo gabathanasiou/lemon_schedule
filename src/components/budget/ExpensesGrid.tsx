@@ -50,6 +50,7 @@ const COLUMNS: InlineGlideColumn[] = [
   { key: 'amount', label: 'Amount', width: 96, align: 'right', group: 'Amount' },
   { key: 'po', label: 'PO', width: 82, align: 'center', group: 'Expense' },
 ];
+const COLUMNS_NO_DATE: InlineGlideColumn[] = COLUMNS.filter(c => c.key !== 'date');
 
 const EXPENSE_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
 const EDITABLE = new Set(['date', 'description', 'account', 'vendor', 'method', 'status', 'amount', 'po']);
@@ -366,7 +367,7 @@ export function ExpensesGrid({
           emptyContent
         ) : (
           <InlineGlideTable
-            columns={hideDate ? COLUMNS.filter(c => c.key !== 'date') : COLUMNS}
+            columns={hideDate ? COLUMNS_NO_DATE : COLUMNS}
             rows={rows}
             getCellContent={getCellContent}
             onCommit={commit}

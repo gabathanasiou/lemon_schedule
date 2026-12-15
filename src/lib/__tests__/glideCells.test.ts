@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell } from '../glideCells';
+import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell, planGlideClear, planGlideCut } from '../glideCells';
 import { resolveGlideCellRole, isGlideCellEditable, stampGlideCellRole, isGlideCellHovered, DEFAULT_GLIDE_HOVER_MODE } from '../glideRoles';
 import { applyGlideHoverMode, createGlideTheme, createDayTimesTheme } from '../glideTheme';
 import { glideHoverDamageCells } from '../glideHover';
@@ -41,6 +41,34 @@ describe('glideCells — seeded resolved cells', () => {
   });
 });
 
+
+describe('shell clear/cut plans — locked grids write nothing (R3 #1)', () => {
+  const rows = [{ key: 'r1', name: 'A' }, { key: 'r2', name: 'B' }];
+  const columns = [
+    { key: 'actions', label: '', width: 36, kind: 'text' },
+    { key: 'name', label: 'Name', width: 100, kind: 'text' },
+    { key: 'role', label: 'Role', width: 100, kind: 'category' },
+    { key: 'id', label: 'ID', width: 60, kind: 'text', clearable: false },
+  ];
+  const range = { x: 0, y: 0, width: 4, height: 2 };
+
+  it('a locked grid plans zero clear edits and an empty cut (no clipboard/commits)', () => {
+    expect(planGlideClear(rows, columns, range, true)).toEqual([]);
+    expect(planGlideCut(rows, columns, range, true)).toEqual({ text: '', committers: [] });
+  });
+
+  it('an unlocked grid plans each writable cell exactly once, skipping synthetic/category/non-clearable lanes', () => {
+    const cells = planGlideClear(rows, columns, range, false);
+    expect(cells).toEqual([
+      { row: 0, colKey: 'name', colIndex: 1, rowKey: 'r1' },
+      { row: 1, colKey: 'name', colIndex: 1, rowKey: 'r2' },
+    ]);
+    const cut = planGlideCut(rows, columns, range, false);
+    expect(cut.text.split('\n')).toHaveLength(2);
+    // Category (required) is copied but never cleared.
+    expect(cut.committers.map(c => c.colKey)).toEqual(['name', 'id', 'name', 'id']);
+  });
+});
 
 describe('glideRoles / theme — shared roles, hover policy and header contrast', () => {
   it('tags semantic roles and derives editability from the shared rules', () => {

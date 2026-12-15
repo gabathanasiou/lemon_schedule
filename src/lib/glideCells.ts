@@ -82,7 +82,7 @@ export interface CutCommit {
 }
 
 /** Builds clipboard text + the cells to clear for a cut operation. */
-export function buildCutPlan(rows: any[], columns: GlideColumnDef[], range: { x: number; y: number; width: number; height: number }): { text: string; committers: CutCommit[] } {
+export function buildCutPlan(rows: any[], columns: readonly GlideColumnDef[], range: { x: number; y: number; width: number; height: number }): { text: string; committers: CutCommit[] } {
   const { x, y, width, height } = range;
   const lines: string[] = [];
   const committers: CutCommit[] = [];
@@ -98,6 +98,61 @@ export function buildCutPlan(rows: any[], columns: GlideColumnDef[], range: { x:
     lines.push(cols.join('\t'));
   }
   return { text: lines.join('\n'), committers };
+}
+
+export interface GlideClearColumn extends GlideColumnDef {
+  kind?: string;
+  clearable?: boolean;
+}
+
+export interface GlideClearCell {
+  row: number;
+  colKey: string;
+  colIndex: number;
+  rowKey: string;
+}
+
+/**
+ * Cut plan gated by the grid lock/read-only flag: a locked grid copies
+ * nothing and clears nothing (the shell's one batch never starts). Category
+ * columns are required, so they stay in the copied text but never clear.
+ */
+export function planGlideCut(
+  rows: any[],
+  columns: readonly GlideClearColumn[],
+  range: { x: number; y: number; width: number; height: number },
+  readOnly = false,
+): { text: string; committers: CutCommit[] } {
+  if (readOnly) return { text: '', committers: [] };
+  const plan = buildCutPlan(rows, columns, range);
+  const kindByKey = new Map(columns.map(col => [col.key, col.kind]));
+  return { text: plan.text, committers: plan.committers.filter(c => kindByKey.get(c.colKey) !== 'category') };
+}
+
+/**
+ * Clear/Delete plan for the shell: one entry per writable cell in the range.
+ * A locked grid clears nothing; synthetic actions, category columns (required)
+ * and `clearable: false` fields are skipped. The shell commits this plan in a
+ * single batch, and Glide's own delete pass is suppressed (onDelete -> false).
+ */
+export function planGlideClear(
+  rows: readonly { key?: string }[],
+  columns: readonly GlideClearColumn[],
+  range: { x: number; y: number; width: number; height: number },
+  readOnly = false,
+): GlideClearCell[] {
+  if (readOnly) return [];
+  const out: GlideClearCell[] = [];
+  for (let r = range.y; r < range.y + range.height; r++) {
+    const row = rows[r];
+    if (!row) continue;
+    for (let c = range.x; c < range.x + range.width; c++) {
+      const col = columns[c];
+      if (!col || col.key === 'actions' || col.kind === 'category' || col.clearable === false) continue;
+      out.push({ row: r, colKey: col.key, colIndex: c, rowKey: String(row.key ?? r) });
+    }
+  }
+  return out;
 }
 
 

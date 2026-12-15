@@ -444,7 +444,11 @@ const DeptTable: React.FC<DeptTableProps> = ({
         <InlineGlideTable
           dataAttr="data-crew-roster-glide"
           presenceScope={presenceScope}
-          viewKey={presenceScope ?? `crew-roster:${dept}`}
+          // Page-level roster grids carry the View menu under their presence
+          // scope; the modal-owned crew template editor disables it (402 docs)
+          // but keeps per-department selection memory via selectionKey.
+          viewKey={presenceScope ?? false}
+          selectionKey={presenceScope ?? `crew-roster:${dept}`}
           columns={columns}
           rows={rows}
           getCellContent={getCellContent}

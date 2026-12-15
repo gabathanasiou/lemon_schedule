@@ -8,6 +8,7 @@ import {
   isGlideSelectionInBounds,
   peerSelectionPublishDecision,
   reconcileGlideSelection,
+  resolveFollowScrollTarget,
   resolveGlideCachedScopeSelection,
   resolveGlideScopeSelection,
   resolveGlideSelection,
@@ -143,6 +144,41 @@ describe('peerSelectionPublishDecision (roadmap 416 R2)', () => {
   it('publishes on same-scope same-layout selection changes', () => {
     expect(peerSelectionPublishDecision({ scope: 'day:1', layoutSig: 'x' }, 'day:1', 'x').publish).toBe(true);
     expect(peerSelectionPublishDecision(null, 'day:1', 'x').publish).toBe(true);
+  });
+
+  it('resets the layout guard while disabled so off→on with a changed layout publishes (R3 #6)', () => {
+    const initial = peerSelectionPublishDecision(null, 'day:1', 'a|b');
+    expect(initial.publish).toBe(true);
+    const disabled = peerSelectionPublishDecision(initial.next, undefined, 'a|b');
+    expect(disabled).toEqual({ publish: false, next: null });
+    // Re-enabled same scope, CHANGED layout keys: must publish immediately.
+    const reenabled = peerSelectionPublishDecision(disabled.next, 'day:1', 'a|b|c');
+    expect(reenabled.publish).toBe(true);
+    expect(reenabled.next).toEqual({ scope: 'day:1', layoutSig: 'a|b|c' });
+    // Empty scope string behaves the same as undefined/null.
+    expect(peerSelectionPublishDecision(initial.next, '', 'x')).toEqual({ publish: false, next: null });
+  });
+});
+
+describe('resolveFollowScrollTarget — hidden leader column keeps the row in view (R3 #2)', () => {
+  it('resolves an exact visible row + column by key', () => {
+    expect(resolveFollowScrollTarget(['r1', 'r2'], ['actions', 'name', 'phone'], 'r2|phone'))
+      .toEqual({ rowIndex: 1, colIndex: 2 });
+  });
+
+  it('keeps the row scrolling and clamps to the first visible data column when the leader column is hidden', () => {
+    // Leader is on `role`; follower hid `role` but still sees actions + name/phone.
+    expect(resolveFollowScrollTarget(['r1', 'r2'], ['actions', 'name', 'phone'], 'r2|role'))
+      .toEqual({ rowIndex: 1, colIndex: 1 });
+    // Inline grid without synthetic lanes clamps to index 0.
+    expect(resolveFollowScrollTarget(['r1'], ['name', 'phone'], 'r1|role'))
+      .toEqual({ rowIndex: 0, colIndex: 0 });
+  });
+
+  it('never retargets a missing/filtered row', () => {
+    expect(resolveFollowScrollTarget(['r1', 'r2'], ['name'], 'gone|name')).toBeNull();
+    expect(resolveFollowScrollTarget([], ['name'], 'r1|name')).toBeNull();
+    expect(resolveFollowScrollTarget(['r1'], [], 'r1|name')).toBeNull();
   });
 });
 
