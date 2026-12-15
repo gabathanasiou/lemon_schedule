@@ -1,6 +1,6 @@
 # Budgeting — surfaces manual (Budget tab, reports, later phases)
 
-Status: **phase 2 LANDED (2026-10-30, roadmap 334); safety/UX batch 396–398 + 406–411 (2026-12-14); personal Glide column views (402) + strict X multiplier (396/416)**
+Status: **phase 2 LANDED (2026-10-30, roadmap 334); safety/UX batch 396–398 + 406–411 (2026-12-14); personal Glide column views (402) + strict X multiplier (396/416); responsive priorities + compact summary (407, 2026-12-15)**
 — Budget / Cost Report / Expenses / Library are peers, plus the Day Manager
 card. Companions: `BUDGETING.md`, `BUDGETING-RESEARCH.md`; this file owns the
 screens + `budgetTable` — read it before changing `src/components/budget/`.
@@ -12,14 +12,12 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 - `BudgetTab.tsx` is the composition root: one project/`computeBudget` read, version menu, empty state, JSON import (hidden input + replace confirm). It passes `readOnly` and the computed model down; `BudgetView`/`BudgetLibraryView` take the store only for `dispatch`; no row component calls `useProject()`.
 - **One toolbar, four peer tabs (406):** `PageToolbar` renders Budget | Cost Report | Expenses | Library as ONE tab strip with one active pill (`SUB_TABS`), plus `BudgetVersionMenu` + `?` **Help & Shortcuts** (`BudgetHelpModal.tsx`, `help/BudgetHelp.tsx`; visible on every sub-tab and the empty state) — **no inner `Seg` switch**. `onChange` routes through `onSubTabChange` → `go()`; pop-out switches use the same history-backed route, except when the pop-out changes sub-tab while the main window is on another tab: then it updates shared state only (`setBudgetSubTab`) so it never pulls the main window onto the Budget placeholder or rewrites its history (R2 #10 / 406). Light `ThemeScope`; chrome from `ProjectChromeScope`.
 - **Budget ↔ Cost Report share state:** `BudgetView` stays mounted across those two modes and keeps the row filter, cost as-of/period and the sheet anchor (top visible row + selected cell via `GlideViewState`, keyed restore through the shared view-state resolver); switching Budget↔Cost Report preserves them (Expenses/Library unmount the view).
-- **Cost Report** (`CostReportGrid.tsx`): same sheet tree/`InlineGlideTable` recipe (same View bar with `item` identity + locked `disclosure` + Reset widths), cost KPI strip, inline ETC + reason, template-first Reports menu and More → Export CSV. **Expenses** (`ExpensesView.tsx`, §4b): focused ledger (`description` identity, View bar with personal columns/presets) + shared `ExpenseModal`. Neither is a second budget engine (they read `computeCostReport`).
+- **Cost Report** (`CostReportGrid.tsx`): same sheet tree/`InlineGlideTable` recipe (same View bar with `item` identity + locked `disclosure` + Reset widths), compact summary bar (EFC headline + variance badge + budget/actual/% chips, expandable), inline ETC + reason, template-first Reports menu and More → Export CSV. **Expenses** (`ExpensesView.tsx`, §4b): focused ledger (`description` identity, View bar with personal columns/presets) + shared `ExpenseModal`. Neither is a second budget engine (they read `computeCostReport`).
 - **Empty state** (`BudgetEmptyState.tsx`) is the only trigger when `project.budget === undefined`, regardless of sub-tab: Blank, Feature, From schedule, Import JSON, and the "live links / reviewed sync" note. From schedule previews counts, not a wizard. The disclosure says budgets are project state and visible to viewers.
 
 ## 2. Budget view (`BudgetView.tsx`, `BudgetGrid.tsx`)
 
-- **Layout:** KPI strip, category rail on the left, one always-expanded sheet in
-  the centre and a footer totals line. Category and account rows are inline
-  bands (grey), line rows white; markup rows sit beneath with signed totals.
+- **Layout (407):** one compact summary bar with an expandable breakdown, category rail on the left, one always-expanded sheet in the centre and a slim scope footer (no duplicate totals). Category and account rows are inline bands (grey), line rows white; markup rows sit beneath with signed totals.
 - **Toolbar (406 + 411):** primary **Add line** + contextual **Add** menu (New
   category, New account submenu per category, Add multiple lines…, New markup);
   shared **GlideFilter**; the **schedule-freshness** button (only when
@@ -34,42 +32,119 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   Markup are gone. No automatic sync, no Templates menu after creation
   (templates live in the empty state). Personal columns/order/freeze/presets live
   in the shared compact Glide View bar (`data-glide-view-bar`), not the toolbar.
-- **KPI strip:** Grand total, ATL, BTL, Post, Fringes, Contingency via
-  `formatMoney(model.settings)`; `SectionTile` stays view-local.
-- **Left rail:** "All categories" + one button per category (number, name, % of
-  grand, total). Clicking filters the sheet (local state); right-click edits a
-  category/account or deletes (roadmap 339). **+ New category** stays in the
-  rail. Item 355: collapse to a 40px icon rail + drag-resize (shared
-  `usePaneResize`, session-only width) — the `SidebarNav` mechanics.
-- **One sheet.** Category/account bands, line rows and markups with signed
-  totals. Item 362: fills the page when the designed columns fit, else designed
-  widths + scroll; drag boundaries to resize, header → **Fit columns to width**.
-  Copy/paste/fill ride `InlineGlideTable`; labels **span** Qty→Cur.
+- **Compact summary (407):** `BudgetKpis.tsx` renders ONE bar (`data-budget-summary`,
+  `data-budget-summary-mode`, `aria-label="Budget summary"` / `"Cost report
+  summary"`) plus a Show/Hide breakdown toggle (`data-budget-summary-toggle`,
+  `aria-controls="budget-summary-breakdown"`) replacing the six-tile KPI strip
+  and duplicate footer totals. Every string comes from the pure builders in
+  `lib/budget/summary.ts` over canonical `computeBudget`/`computeCostReport`
+  fields (no component arithmetic). **Budget:** headline Grand total + Whole
+  budget; muted ATL/BTL/Post chips (plus Other only when non-zero); breakdown
+  Base costs, Fringes, Contingency & markups, full group names Above the line
+  (ATL) / Below the line (BTL) / Post-production (Post) (+ Other) with % of
+  grand, scope notes (Whole budget · version, selected category, filtered view
+  counts), export notes (CSV = active version lines · whole budget · file dated
+  today; JSON = whole budget with chart/library/all versions) and a glossary
+  legend (ATL/BTL/Post, Mult, Currency, fringes/markups order). **Cost:**
+  headline EFC + Whole cost report; variance badge
+  `data-budget-summary-variance="under|over|on"` (`On budget` / `↓ $ under` / `↑ $ over`, green/red/muted
+  with arrow); Budget / Actual (period) or Actual (as of) / % Used chips;
+  breakdown Budget (includes contingency & markups), Actual period/as-of (plus
+  Actual as-of when a period is applied), Committed, ETC — estimate to
+  complete, EFC — estimate at completion, Variance, % Used; scope/period notes
+  (`As of … · Period: …`, period narrows Actual only), export scope/date and
+  definitions. BudgetScopeFooter carries only the selected category total /
+  variance (or Whole budget · N lines / Whole cost report · N expenses · N POs),
+  the `Filtered · totals stay whole budget|cost report` cue
+  (`data-budget-filtered`) and `X of Y rows shown`.
+- **Left rail (339/349/355/407):** "All categories" + one button per category
+  (number, name, % of grand/used, total/EFC, cost variance); clicking filters
+  the sheet (local state), right-click edits/deletes in Budget (339).
+  **+ New category** stays in the rail. Collapse to a 40px icon rail (session
+  width via `usePaneResize`; **Show/Hide categories** icons). Responsive
+  (407): the default `auto` preference auto-collapses to the icon strip when
+  `workspaceWidth < expandedRailWidth + designedSheetWidth + 8`
+  (`shouldAutoCollapseRail`; Budget designed 962, Cost 1150 — 1440 open,
+  1024/768/narrow Cost collapses; a widened rail raises the threshold). Manual
+  Hide/Show categories set a sticky session preference that overrides auto
+  until reload; reload returns to auto; session width survives collapse/expand.
+  The strip keeps every category reachable as a numbered/initialled button with
+  full tooltip + aria (`data-budget-rail-item`), plus All categories, Show
+  categories expand (`data-budget-rail-expand`) and New category. Attrs:
+  `data-budget-category-rail`, `data-collapsed`, `data-auto-collapsed`,
+  `data-rail-preference="auto|expanded|collapsed"`.
+- **One sheet (362/402/407).** Category/account bands, line rows and markups
+  with signed totals; fills the page when the designed columns fit, else
+  designed widths + scroll; drag boundaries to resize, header → **Fit columns
+  to width**. Copy/paste/fill ride `InlineGlideTable`; band headings **span**
+  Qty→Currency. **Responsive priorities** are layered over the 402 personal
+  layout: canonical `lib/budget/columnLayout.ts` (`BUDGET_COLUMN_LAYOUT` /
+  `COST_COLUMN_LAYOUT`, `CORE_PRIORITY_MAX = 1`, designed widths 962 / 1150)
+  also feeds the 402 View specs (`glideColumnSpecsFromLayout`: groups,
+  identity, locked, priority, descriptions), so the two never drift. Core
+  columns never hide or shrink text; optional columns are admitted in ascending
+  priority and the first non-fitting one stops the scan (less essential drop
+  too):
+  **Budget** core `disclosure, item, qty, unit, rate, total`; optional
+  `cur`→Currency (2), `x`→Mult (3), `fringes` (4), `groups` (5). **Cost** core
+  `disclosure, item, budget, actual, efc, variance`; optional `committed` (2),
+  `etc` (3), `percent`→% Used (4), `reason` (5). Compact core widths apply
+  only when the core set overflows the designed widths AND no saved widths
+  exist (Budget item 300→180, Qty 54→44, Unit 68→52, Rate 88→74, Total 102→88;
+  Cost item 300→200, Budget/Actual/EFC 92→78, Variance 124→110); any saved
+  width disables compacting entirely, is never rewritten, and the sheet scrolls
+  with the notice cue `saved widths need sideways scroll`. `useResponsiveBudgetColumns`
+  measures the sheet, resolves the subset (`resolveResponsiveColumns`) and
+  exposes the explicit override; it never mutates the 402 store or width map.
+  `ResponsiveColumnsNotice` above the sheet (`data-budget-responsive-columns`,
+  `data-responsive-forced`, `data-responsive-overflowing`,
+  `data-hidden-columns`; action `data-budget-responsive-action`) says
+  `Hidden at this width: …` + **Show all columns**, or `Showing all columns —
+  scroll sideways to see the rest` + **Fit to width** (forced all eligible at
+  chosen widths); persisted per user/project/sheet in
+  `lemon_schedule_budget_show_all_columns_{mode}_{projectId}` (`'1'`/`'0'`).
+  Grid roots expose `data-columns-visible`. **Known limitation:** the 402 View
+  menu All/Show all cannot force width-hidden columns — the notice's Show all
+  columns is the path. **Band heading fallback (R3):** `headerSpan.ts` +
+  `BudgetGrid` merge the heading across `item, qty, unit, rate, x, cur` only
+  while those members are contiguous in the resolved visible order; if a 402
+  reorder/hide splits them, only the FIRST visible member paints `row.item` +
+  info lane (no span) and the other members are blank structural cells (no
+  duplicate heading/info/ARIA); member-only contiguous permutations stay
+  merged, hiding members keeps it merged, hiding all paints none. Unit tests:
+  `budgetResponsive.test.ts`, `budgetSummary.test.ts`, `budgetHeaderSpan.test.ts`.
+- **Column labels (407):** View/header labels are `Mult` (was X) and `Currency`
+  (was Cur), with descriptions in `columnLayout.ts` (Mult = multiplier on Qty ×
+  Rate; Currency = line Rate/Total currency while band totals convert to base;
+  ETC/EFC/Variance etc.); budget groups Sheet / Rate & quantity / Adjustments /
+  Totals, cost Sheet / Cost / Forecast.
 
 ### Grid columns & editability
 
 | Column | Editable | Notes |
 | --- | --- | --- |
-| Account / Description | line: description; category/account: number + name | Category/account commit parses `"1200  Producers"` → number + name; a bare name keeps the number; band headings are structural (span Qty→Cur) |
+| Account / Description | line: description; category/account: number + name | Category/account commit parses `"1200  Producers"` → number + name; a bare name keeps the number; band headings are structural (span Qty→Currency when contiguous; `headerSpan.ts` fallback) |
 | Qty | line | Displays the effective qty from `computeBudget`; linked lines (following or pinned) always write `qtyOverride` on every edit (`commitBudgetLineQty`), unlinked write `qty`; formula qty is read-only; locked shows the effective value non-editable. Strict plain-number parse (`parseBudgetQtyInputResult`); negative clamps 0 |
 | Unit | line | Painted enum picker over the library units; typed unknown values are ignored |
 | Rate | line | Strict `parseMoneyInput` money text (currency symbols/grouping conventions accepted); commits `rateCents` (2dp display); invalid/ambiguous rejects the whole operation. Read-only when `rateFormula` or `rateOverride != null` (effective value still displayed; paste/fill/clear skip via the shared `isGlideCellEditable` gate) |
-| X | line | Strict non-negative multiplier via `parseBudgetMultiplierInputResult` (accepts `0`, `1`, `1.5`, `.5`, surrounding whitespace; rejects blank, negatives, letters, commas, internal spaces, exponents, multiple dots, signs and trailing junk). Commits through `commitBudgetLineMultiplier` (refuses formula X, locked/read-only, unchanged); read-only when `multiplierFormula` (effective value displayed; paste/fill/clear skip) |
-| Cur | line | Painted enum picker over the currency codes; displays the symbol + code (`€ EUR`) when not editing |
+| Mult (was X) | line | Strict non-negative multiplier via `parseBudgetMultiplierInputResult` (accepts `0`, `1`, `1.5`, `.5`, surrounding whitespace; rejects blank, negatives, letters, commas, internal spaces, exponents, multiple dots, signs and trailing junk). Commits through `commitBudgetLineMultiplier` (refuses formula X, locked/read-only, unchanged); read-only when `multiplierFormula` (effective value displayed; paste/fill/clear skip). Header/View label **Mult**; description "Multiplier applied to Qty × Rate" |
+| Currency (was Cur) | line | Painted enum picker over the currency codes; displays the symbol + code (`€ EUR`) when not editing. Header/View label **Currency**; line Rate/Total use it, band totals convert to base |
 | Fringes | line | Painted entity multi-picker; typed unknown names create library fringes in the SAME batch |
 | Groups | line | Painted entity multi-picker; typed unknown names create library groups in the same batch |
 | Total | calculated | The line's LOCAL total (line currency); category/account totals are base; `calculated` role + header `ƒ` cue |
 
 - The grid is the shared **`InlineGlideTable`**, not a bespoke Glide fork:
   fill-width columns with a natural narrow fallback + user resize (item 362),
-  fill height, one commit per edit, presence scope `budget:detail:<versionId>`
-  keyed by row key (Cost Report `budget:cost:<versionId>` — versions share line
-  ids, so the version is part of the scope). **Personal column views (402):**
-  the compact View bar opens `GlideViewMenu`/`GlideColumnManagerDialog` (see
+  responsive priority subset on top (407, §2 One sheet), fill height, one
+  commit per edit, presence scope `budget:detail:<versionId>` keyed by row key
+  (Cost Report `budget:cost:<versionId>` — versions share line ids, so the
+  version is part of the scope). **Personal column views (402):** the compact
+  View bar opens `GlideViewMenu`/`GlideColumnManagerDialog` (see
   `docs/GLIDE-BREAKDOWN.md` §Column manager) with `item` identity + locked
   `disclosure`; Cost Report has the same, Expenses uses `description` identity,
-  and each Library table keeps its own key. Layouts are personal per user/project/grid in localStorage
-  `glide-column-view:v1:<user>:<project>:<grid>` (never project state/undo/sync); Reset widths is wired on Budget/Cost. The same compact View bar covers Expenses (`description` identity), each Library table (per-section key) and the Day Manager grids (Times, Precalls, Crew, Locations, Overtime, Expenses, Call Sheet) — hidden columns keep their data, hide the cursor clears selection, row filters still search hidden fields. **Whole-table copy (403):** every Budget-tab grid carries the shared View menu **Copy** group and context-menu copy — `Copy table (current view)` and `Copy all data columns` copy the host's current rows (incl. virtualised ones) with headers and scope disclosure, TSV + HTML, never an edit/undo; `copyFilter` scope metadata wiring for host filters is a follow-up.
+  and each Library table keeps its own key. Layouts are personal per
+  user/project/grid in localStorage
+  `glide-column-view:v1:<user>:<project>:<grid>` (never project state/undo/sync); Reset widths is wired on Budget/Cost. The same compact View bar covers Expenses (`description` identity), each Library table (per-section key) and the Day Manager grids (Times, Precalls, Crew, Locations, Overtime, Expenses, Call Sheet) — hidden columns keep their data, hide the cursor clears selection, row filters still search hidden fields. **Whole-table copy (403):** every Budget-tab grid carries the shared View menu **Copy** group and context-menu copy — `Copy table (current view)` copies the current visible columns in view order (current visible/collapsed rows; menu states row/filter scope) and `Copy all data columns` copies the same rows with every responsive-visible data column, including personally hidden ones, with headers, TSV + HTML, never an edit/undo. Budget and Cost pass `copyFilter` (`{ filtered: Boolean(filter.trim()), totalRowCount: allRows.length }`) so the text-filter scope is disclosed; **width-hidden columns are omitted from both copies** (responsive-visible props only — known follow-up; ExpensesGrid `copyFilter` also pending).
 - **Validation (396/416):** every rate/qty/X cell in a paste/fill/clear batch
   is validated BEFORE any dispatch; one invalid/ambiguous/blank value rejects
   the whole operation, leaves the previous cells intact, and `BudgetErrorBanner`
@@ -82,9 +157,10 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   light / `#1f2a36` dark; hover `#e3ebf3` / `#283646`) and a `ƒ` header cue;
   read-only cells are the neutral grey disabled surface; **structural** band
   headings preserve the band and never take range tint; **action** glyphs
-  (disclosure/info/trash) get press feedback only (no data rectangle/fill).
+  (disclosure/info; trash remains on Expenses/Library) get press feedback only
+  (no data rectangle/fill).
   A row's own `themeOverride.bgCell` (category/account bands) wins over role
-  tints. Action glyphs (disclosure/info/trash) stay painted through
+  tints. Action glyphs (disclosure/info) stay painted through
   selection/collapse/keyboard navigation; a keyboard-focused action cell gets
   a muted visible outline (no data fill/fill handle). Selection/header uses the
   quiet `bgHeaderHasFocus` + `textDark` contrast rule (no blue slab) and
@@ -108,8 +184,10 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   Library, Expenses, Day Times, Crew, Breakdown) uses Glide's cell padding —
   no `disablePadding` picker overlay — so the popout text sits at the cell's
   own margins/size/alignment.
-- **Actions (416):** no dedicated info column — the info action is an in-cell
-  lane (`kitActionFieldCell`) inside the Account / Description item cell.
+- **Actions (416/407):** no dedicated info column and **no persistent trailing
+  trash column** (407 retired the repeated delete glyph; the designed Budget
+  sheet is 10 columns, e2e asserts 10). The info action is an in-cell lane
+  (`kitActionFieldCell`) inside the Account / Description item cell.
   Category/account merged headings place the lane immediately beside the label
   (`after-text`, `ACTION_LANE_GAP = 4`, clamped near the trailing edge for long
   labels); line rows use the trailing lane in the editable Description cell.
@@ -117,20 +195,20 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   first column) then opens the row's **inspect/edit** target — category/account
   → `BudgetNodeModal`, line → `BudgetLineModal`, markup → `BudgetMarkupModal`
   (roadmap 335: the target is explicit per row kind, NEVER "the first
-  context-menu action"). Keyboard: **Alt+Enter** (Option+Enter) opens details
-  on editable action-field cells; non-editable structural/locked cells open on
-  Enter/Space/double-click. The lane is always painted (quiet at rest,
+  context-menu action"). **Delete paths:** the row modal's Delete / More menu
+  (category/account/markup footer Delete, line footer More → Duplicate/Delete),
+  the right-click row menu (`rowMenuItems`: Delete category/account/line/
+  markup, plus Add line…, Edit, Duplicate) and keyboard activation (Alt+Enter
+  / Enter / Space opens the modal). The lane is always painted (quiet at rest,
   emphasized on hover/selection), announced as `Action: <label>` in the ARIA
   mirror, and never copied as data (text editing, type-to-edit, double-click,
-  paste/fill/copy/cut/undo unchanged). Right-click (`rowMenuItems`) still lists
-  the row actions above the generic copy/paste items. Adding a line is the
-  context menu / **Shift+Enter** (quick-adds in the focused row's context via
+  paste/fill/copy/cut/undo unchanged). Adding a line is the context menu /
+  **Shift+Enter** (quick-adds in the focused row's context via
   `InlineGlideTable.onAddRow`, or appends when nothing is focused; selection
   lands on the new row). Right-click **Add line…** asks a count (1–100) and
   creates N lines in ONE batch (`BATCH_START`/`BATCH_COMMIT`) in the row's
-  account. Both are disabled by `readOnly || version.locked`. The trash column
-  (`rowActions`) deletes category/account/line/markup after a confirm.
-  Markup rows have the info lane + trash only.
+  account. Both are disabled by `readOnly || version.locked`. Markup rows have
+  the info lane (opens the shared markup editor) and the row context menu only.
 - **Collapse/expand (roadmap 340):** a leading canvas disclosure glyph
   (`disclosureGlyphCell`) folds a category's accounts+lines or an account's
   lines; totals stay. It is drawn ONLY when the band has child rows and stays
@@ -147,13 +225,15 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   (`MorphSearchField`) filters the sheet display-only; comma tags AND over
   category/account/line text (unit, currency, fringe/group names, notes). Bands
   survive when a child matches and rows never reorder. The filtered list is the
-  grid's own row list (edits/paste/fill use its indices); totals/KPIs stay
-  whole-budget and the footer shows a **Filtered** cue. Per-user view state;
+  grid's own row list (edits/paste/fill use its indices); summary totals stay
+  whole-budget/whole cost report and the scope footer shows
+  `Filtered · totals stay whole budget|cost report` (`data-budget-filtered`,
+  title explains the row filter) + `X of Y rows shown`. Per-user view state;
   works read-only.
 - **Locked/read-only:** `readOnly = !canWrite || version.locked` hides the add
-  buttons, trash and context write actions; cells render on the grey disabled
-  surface; the in-cell info lane stays and opens the row modal read-only. The
-  disclosure stays usable; print/export remain.
+  buttons and context write actions; cells render on the grey disabled surface;
+  the in-cell info lane stays and opens the row modal read-only (no Delete).
+  The disclosure stays usable; print/export remain.
 
 ### Modals (408 — `docs/MODALS-STUDIO.md` scenarios)
 
@@ -199,20 +279,10 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 
 ## 3. Versions & lock (`BudgetVersionMenu.tsx`)
 
-- Trigger: `Budget: <name>` + lock icon + chevron; the kit
-  `ItemManagerDropdown` (`theme="light"`, label "Budget", minItems 1) with
-  create, rename, duplicate, select, delete and trash restore.
-- **Create adds a BLANK version**; **Duplicate clones the active version
-  copy-on-write**. The chart and library are shared across every version.
-- Delete moves the version to `versionTrash` (30-day TTL + newest 10); the
-  last version is protected; trash is a modal with Restore per row.
-- **Lock:** lock/unlock button; `BudgetTab` computes the pinned map with
-  `lockBudgetVersion` and dispatches `LOCK_BUDGET_VERSION`. **Unlock does not
-  unpin.** A locked version hides budget editing and the reducer refuses budget
-  content mutations (`isActiveBudgetVersionLocked`: chart/lines/links/pin/
-  library/settings/template/import); version management (select/create/rename/
-  duplicate/delete/restore, lock/unlock), expenses/POs, printing and export
-  still work. Compare is phase 4.
+- Trigger: `Budget: <name>` + lock icon + chevron; the kit `ItemManagerDropdown` (`theme="light"`, label "Budget", minItems 1) with create, rename, duplicate, select, delete and trash restore.
+- **Create adds a BLANK version**; **Duplicate clones the active version copy-on-write**. The chart and library are shared across every version.
+- Delete moves the version to `versionTrash` (30-day TTL + newest 10); the last version is protected; trash is a modal with Restore per row.
+- **Lock:** lock/unlock button; `BudgetTab` computes the pinned map with `lockBudgetVersion` and dispatches `LOCK_BUDGET_VERSION`. **Unlock does not unpin.** A locked version hides budget editing and the reducer refuses budget content mutations (`isActiveBudgetVersionLocked`: chart/lines/links/pin/library/settings/template/import); version management (select/create/rename/duplicate/delete/restore, lock/unlock), expenses/POs, printing and export still work. Compare is phase 4.
 
 ## 4. Library view (`BudgetLibraryView.tsx`)
 
@@ -225,8 +295,8 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 ## 4b. Cost Report & Expenses views
 
 ### Cost Report — peer tab (`CostReportGrid.tsx`)
-- Same rail (EFC + variance), filter/collapse and cost KPI strip (Budget, Actual, Committed, EFC, Variance, % Used). Shared `InlineGlideTable` over `buildCostRows`: category → account → line bands, account "Unallocated" child, project bucket; Budget/Actual/Committed/ETC/EFC/Variance/% Used/Reason columns. Money columns are `calculated`; ETC/reason are the only editable line cells. No second table renderer.
-- Toolbar: as-of date, period menu, filter/counts context, **Reports** template-first menu (Cost Report template → Print / Save as design…) and **More → Export CSV**. `computeCostReport(project, { asOf, from, to })` feeds every number; **period narrows Actual only — EFC/variance/% used stay as-of**. Out-of-budget categories show a "not in budget" cue; variance is colour + arrow + text.
+- Same rail (EFC + variance; 407 auto-collapse/prefs as §2), filter/collapse and **compact summary** (EFC headline + variance badge `On budget` / `↓ $ under` / `↑ $ over` + Budget/Actual/% Used chips + Show breakdown — see §2 Compact summary). Shared `InlineGlideTable` over `buildCostRows`: category → account → line bands, account "Unallocated" child, project bucket; columns Budget/Actual/Committed/ETC/EFC/Variance/% Used/Reason with 407 responsive priorities (core disclosure/item/Budget/Actual/EFC/Variance; optional Committed 2, ETC 3, % Used 4, Reason 5; designed width 1150) and the same `ResponsiveColumnsNotice` / Show-all pref (`lemon_schedule_budget_show_all_columns_cost_<projectId>`). Money columns are `calculated`; ETC/reason are the only editable line cells. No second table renderer.
+- Toolbar: as-of date (`As of` label tooltip "Actual includes expenses dated on or before this date; EFC, variance and % used use this cutoff"), period menu, filter/counts context, period note `data-cost-period-note` (`Actual = <period> · EFC, variance & % used stay as of <date>` or `Actual as of <date> · N expenses · N POs`), **Reports** template-first menu (Cost Report template → Print / Save as design…) and **More → Export CSV** (title states whole report + as-of date). `computeCostReport(project, { asOf, from, to })` feeds every number; **period narrows Actual only — EFC/variance/% used stay as-of**. CSV columns/shape, report templates and the Reports menu are unchanged. Out-of-budget categories show a "not in budget" cue; variance is colour + arrow + text (`On budget` at exactly zero; large negatives via `formatMoney`; Variance column designed 124 / compact 110).
 - Line rows edit `ETC` (strict `parseMoneyInput`; blank clears override; malformed/ambiguous rejects whole operation via `BudgetErrorBanner`) and `Reason`; right-click → **Use automatic ETC** clears it. Edits gated by `readOnly || version.locked`; print keeps the DOM report table (never canvas).
 
 ### Expenses (`ExpensesView.tsx`, `ExpensesGrid.tsx`, `ExpenseModal.tsx`) — 409
@@ -243,11 +313,7 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 
 ### Block + inspector
 
-`ReportBlock.type` includes `'budgetTable'`; it is a project-wide LEAF — top
-level or inside `columns`, **never inside any repeat** (the commit guard
-`budgetTableOffenders` rejects it) or a Call Sheet zone. Palette: "Budget Table"
-first, then the "Budget View" starter (Repeat Categories → Accounts → Lines);
-`makeReportBlock` defaults `budgetMode: 'topsheet'`.
+`ReportBlock.type` includes `'budgetTable'`; it is a project-wide LEAF — top level or inside `columns`, **never inside any repeat** (the commit guard `budgetTableOffenders` rejects it) or a Call Sheet zone. Palette: "Budget Table" first, then the "Budget View" starter (Repeat Categories → Accounts → Lines); `makeReportBlock` defaults `budgetMode: 'topsheet'`.
 
 ```ts
 budgetMode?: 'topsheet' | 'accounts' | 'lines' | 'costReport' | 'hotCost' | 'cashflow' | 'comparison';
@@ -258,14 +324,9 @@ showZero?: boolean; showFringes?: boolean; showNotes?: boolean; showPercent?: bo
 costAsOf?: string; costPeriod?: { from; to };
 ```
 
-`BudgetBlockControls.tsx`: Mode Seg, category/account/column checklists, Zero
-rows / % / Fringes / Notes toggles, As-of/Period, Budget/Compare-to picks;
-`hotCost`/`cashflow` stay reserved and fall back to `topsheet`.
+`BudgetBlockControls.tsx`: Mode Seg, category/account/column checklists, Zero rows / % / Fringes / Notes toggles, As-of/Period, Budget/Compare-to picks; `hotCost`/`cashflow` stay reserved and fall back to `topsheet`.
 
-**Print scope:** `ReportPrintDialog` shows ONE Budget scope card for every
-budget table/repeat — ATL/BTL/Post, categories, accounts, Library line groups.
-The print context rebuilds from `computeBudget(project, { filter })`, so nested
-repeats and tables print the same subset and recomputed totals (markups too).
+**Print scope:** `ReportPrintDialog` shows ONE Budget scope card for every budget table/repeat — ATL/BTL/Post, categories, accounts, Library line groups. The print context rebuilds from `computeBudget(project, { filter })`, so nested repeats and tables print the same subset and recomputed totals (markups too).
 
 ### Read model (`src/lib/reportBudget.ts`)
 
@@ -273,127 +334,41 @@ repeats and tables print the same subset and recomputed totals (markups too).
 - **topsheet** — one category row per category + subtotal/markups/grand; `#`, Account, %, Subtotal, Fringes, Total.
 - **accounts** — category header + account rows + totals; `#`, Account, %, Base, Fringes, (Notes), Total.
 - **lines** — category/account headers, line rows, account subtotal (>1 line), totals; Account, Description, Qty, Unit, Rate, X, Cur, Fringes, %, (Notes), Total (base).
-- **costReport** — `buildCostReportReport` on `computeCostReport`: category/
-  account/line rows + Unallocated; Budget/Actual/Committed/ETC/EFC/Variance/
-  % Used/Reason. `costAsOf`/`costPeriod` narrow Actual only.
-- **comparison** — `buildComparisonReport(primary, original, options)` reads two
-  versions from `ctx.budgetForVersion` (memoized): category/account rows +
-  subtotal/markups/grand with `#`, Account, Original, Budget, Variance
-  (`budget − original`, signed cents), Var % (blank when original 0). Read-only.
+- **costReport** — `buildCostReportReport` on `computeCostReport`: category/account/line rows + Unallocated; Budget/Actual/Committed/ETC/EFC/Variance/% Used/Reason. `costAsOf`/`costPeriod` narrow Actual only.
+- **comparison** — `buildComparisonReport(primary, original, options)` reads two versions from `ctx.budgetForVersion` (memoized): category/account rows + subtotal/markups/grand with `#`, Account, Original, Budget, Variance (`budget − original`, signed cents), Var % (blank when original 0). Read-only.
 
-`showZero` hides zero rows; `showFringes`/`showPercent` drop columns; `showNotes`
-adds Notes. Category selection filters all modes; account selection does not hide
-a top-sheet category. `ReportBudgetTable.tsx` renders the shared
-`.report-table-cols`/`.rm-row` recipe (header repeat + keep-with-next; budget
-money settings). No budget → designer hint; print renders nothing (compare hints).
+`showZero` hides zero rows; `showFringes`/`showPercent` drop columns; `showNotes` adds Notes. Category selection filters all modes; account selection does not hide a top-sheet category. `ReportBudgetTable.tsx` renders the shared `.report-table-cols`/`.rm-row` recipe (header repeat + keep-with-next; budget money settings). No budget → designer hint; print renders nothing (compare hints).
 
 ### Collections + fields (`reportData.ts`, `reportFields.ts`)
 
-Collections: `budgetCategories`, `budgetAccounts`, `budgetLines`,
-`budgetLinesOfAccount` (child), plus `costReport`, `expenses`, `expensesOfDay`
-(child of `days`) and `purchaseOrders` — all carry canonical computed totals.
-Nested Accounts/Lines narrow through the record chain (category → account →
-line); budget collections are gated to the top level or their own hierarchy,
-and `budgetKinds` filters the one field family per level. Budget categories/
-accounts/lines are also `@` reference items (stage 2 offers only item fields).
+Collections: `budgetCategories`, `budgetAccounts`, `budgetLines`, `budgetLinesOfAccount` (child), plus `costReport`, `expenses`, `expensesOfDay` (child of `days`) and `purchaseOrders` — all carry canonical computed totals. Nested Accounts/Lines narrow through the record chain (category → account → line); budget collections are gated to the top level or their own hierarchy, and `budgetKinds` filters the one field family per level. Budget categories/accounts/lines are also `@` reference items (stage 2 offers only item fields).
 
-**Custom view:** Repeat Budget Categories → Repeat Budget Accounts → Table
-Budget Lines (or the "Budget View" starter). Tables are leaves, so the line
-table sits INSIDE the accounts repeat; print groups/lines filters apply.
-Fields: document totals (`budgetGrandTotal/BaseTotal/Atl/Btl/Post/Fringes/
-Contingency/Net/CostPerShootDay`), per-level item fields (`budgetCategory*`,
-`budgetAccount*`, `budgetDescription/Qty/Unit/Rate/Multiplier/Currency/
-LineTotal/LineTotalBase/PercentOfGrand/Notes`), plus `cr*`/`expense*`/`po*` in
-`docs/REPORTS-DESIGNER.md`. `ctx.budget`/`ctx.costReport` compute ONCE in
-`buildReportCtx`; `ctx.budgetForVersion` memoizes comparisons.
+**Custom view:** Repeat Budget Categories → Repeat Budget Accounts → Table Budget Lines (or the "Budget View" starter). Tables are leaves, so the line table sits INSIDE the accounts repeat; print groups/lines filters apply. Fields: document totals (`budgetGrandTotal/BaseTotal/Atl/Btl/Post/Fringes/Contingency/Net/CostPerShootDay`), per-level item fields (`budgetCategory*`, `budgetAccount*`, `budgetDescription/Qty/Unit/Rate/Multiplier/Currency/LineTotal/LineTotalBase/PercentOfGrand/Notes`), plus `cr*`/`expense*`/`po*` in `docs/REPORTS-DESIGNER.md`. `ctx.budget`/`ctx.costReport` compute ONCE in `buildReportCtx`; `ctx.budgetForVersion` memoizes comparisons.
 
 ### Built-in transient prints (`src/lib/budget/reportTemplates.ts`)
 
-`budgetReportDesigns(budget)` returns fresh designs (never seeded): Top Sheet,
-Account Detail, Budget Health, Cost Report — Budget vs Actual and Version
-Comparison (two versions); the Cost Report tab also offers `costReportDesign()`.
-The toolbar's template-first **Reports** menu (`BudgetReportsMenu`, menu labels
-shortened by `reportDesignMenuLabel`) passes a template to `ReportPrintDialog`
-(never `window.print()`) or saves it via `ADD_REPORT_DESIGN`. Save as design
-defaults to a deterministic unique name (`reportDesignNames.ts`:
-`uniqueReportDesignName` → `base`, `base (2)`, …), and typing an existing name
-asks before replacing that explicit target (`findReportDesignByName`); it never
-silently duplicates or overwrites.
+`budgetReportDesigns(budget)` returns fresh designs (never seeded): Top Sheet, Account Detail, Budget Health, Cost Report — Budget vs Actual and Version Comparison (two versions); the Cost Report tab also offers `costReportDesign()`. The toolbar's template-first **Reports** menu (`BudgetReportsMenu`, menu labels shortened by `reportDesignMenuLabel`) passes a template to `ReportPrintDialog` (never `window.print()`) or saves it via `ADD_REPORT_DESIGN`. Save as design defaults to a deterministic unique name (`reportDesignNames.ts`: `uniqueReportDesignName` → `base`, `base (2)`, …), and typing an existing name asks before replacing that explicit target (`findReportDesignByName`); it never silently duplicates or overwrites.
 
 ## 6. Schedule-driven budget (live links + reviewed sync)
 
-- `computeScheduleQuantities` (`lib/budget/scheduleSync.ts`) reads the SAME
-  canonical day model as the Day Manager/DOOD (`computeRowData` + `buildDayViews`):
-  shoot/prep/post days, per-person/per-role crew days, cast days, location days
-  and element days.
-- **From schedule** = Feature chart + linked lines (shoot days → 2400; one per
-  working crew person → 2100; one per working cast member → 1400 `N. NAME`; one
-  per used location → 3200). Rates start at zero; the empty-state card previews
-  counts only.
-- **Live links (397):** a `source` line derives quantity at read time; the sheet
-  and modal display the **effective** qty (`budgetQtyState` mode formula/linked/
-  pinned/manual + live schedule count). Editing Qty ALWAYS writes `qtyOverride`
-  (pinned), including a second/third edit (updating the pin); formula Qty is
-  read-only; Pin/Unpin freezes/restores following the schedule; locked/read-only
-  shows the effective value non-editable and refuses writes. A missing target is
-  0 + an amber warning. Rate is stored `rateCents` (`rateOverride` stays a
-  data/agent seam). **There is no automatic sync**; locking a version pins
-  linked quantities. System globals work without generation (`=SHOOT_DAYS * 2`);
-  `WRAP_DAYS`/`WRAP_WEEKS` are 0, prep/post weeks divide days by 5.
-- **Schedule review (348 + 411):** `computeScheduleBudgetDiff` (`lib/budget/
-  diff.ts`) returns add/update/remove/keep/check rows; the modal prioritizes
-  actionable categories/accounts/departments first. The toolbar shows schedule
-  freshness only when relevant — `Quantities up to date` or `N schedule changes`
-  (manual/blank budgets with no links show nothing) — and a separate pricing
-  chip (`N zero rates to review` / `Prices complete`) toggles the `#rate-review`
-  sheet filter. `computeBudgetReviewStatus` (`priceReview.ts`) is the ONE read
-  model behind toolbar, filter, modal. Rates section: zero rates are ambiguous
-  (may be intentional free) and counted for review; explicit `rateOverride: 0`
-  is exempt; formula-zero and invalid (formula error/missing FX) count as
-  needs-review; "Show these lines" closes the modal and filters the sheet.
-  Viewing/counting never writes.
-- The review modal explains links are already live, shows before/after
-  (cost-neutral) and lets each group or row apply or stay. Apply refreshes
-  stored snapshots + requested adds + explicit removes only — never rates,
-  chart/library, fringes/globals or manual lines. Locked/read-only/non-active
-  versions can inspect but refuse Apply (`buildScheduleDiffApply` refuses locked/
-  non-active; UI disables Apply when read-only).
+- `computeScheduleQuantities` (`lib/budget/scheduleSync.ts`) reads the SAME canonical day model as the Day Manager/DOOD (`computeRowData` + `buildDayViews`): shoot/prep/post days, per-person/per-role crew days, cast days, location days and element days.
+- **From schedule** = Feature chart + linked lines (shoot days → 2400; one per working crew person → 2100; one per working cast member → 1400 `N. NAME`; one per used location → 3200). Rates start at zero; the empty-state card previews counts only.
+- **Live links (397):** a `source` line derives quantity at read time; the sheet and modal display the **effective** qty (`budgetQtyState` mode formula/linked/pinned/manual + live schedule count). Editing Qty ALWAYS writes `qtyOverride` (pinned), including a second/third edit (updating the pin); formula Qty is read-only; Pin/Unpin freezes/restores following the schedule; locked/read-only shows the effective value non-editable and refuses writes. A missing target is 0 + an amber warning. Rate is stored `rateCents` (`rateOverride` stays a data/agent seam). **There is no automatic sync**; locking a version pins linked quantities. System globals work without generation (`=SHOOT_DAYS * 2`); `WRAP_DAYS`/`WRAP_WEEKS` are 0, prep/post weeks divide days by 5.
+- **Schedule review (348 + 411):** `computeScheduleBudgetDiff` (`lib/budget/diff.ts`) returns add/update/remove/keep/check rows; the modal prioritizes actionable categories/accounts/departments first. The toolbar shows schedule freshness only when relevant — `Quantities up to date` or `N schedule changes` (manual/blank budgets with no links show nothing) — and a separate pricing chip (`N zero rates to review` / `Prices complete`) toggles the `#rate-review` sheet filter. `computeBudgetReviewStatus` (`priceReview.ts`) is the ONE read model behind toolbar, filter, modal. Rates section: zero rates are ambiguous (may be intentional free) and counted for review; explicit `rateOverride: 0` is exempt; formula-zero and invalid (formula error/missing FX) count as needs-review; "Show these lines" closes the modal and filters the sheet. Viewing/counting never writes.
+- The review modal explains links are already live, shows before/after (cost-neutral) and lets each group or row apply or stay. Apply refreshes stored snapshots + requested adds + explicit removes only — never rates, chart/library, fringes/globals or manual lines. Locked/read-only/non-active versions can inspect but refuse Apply (`buildScheduleDiffApply` refuses locked/non-active; UI disables Apply when read-only).
 
 ## 7. Later phases (forward-looking — do not treat as built)
 
-- **Phase 2 — Cost Report & Expenses — LANDED.** §4b. PO authoring is
-  action/bridge-only (no PO modal yet).
-- **Phase 3 — Overtime — SPLIT (item 358).** Project policy lives in Budget →
-  Library → **Overtime** (crew + cast); the Day Manager's **Overtime** section
-  records actual call/wrap, carries per-department daily-hours/OT-multiplier
-  overrides (same header fields as pre-calls) and shows the crew/cast hours and
-  cost grids, with **Post to expenses** in one batch. The Crew-card button/modal
-  is retired; report fields and copy-from-day are unchanged.
-- **Phase 4 — Advanced.** Version compare (+ Original/Variance) — LANDED;
-  cashflow, incentives/credits, currency report, AICP/episodic, approvals/
-  petty-cash, MMB import/export remain; each its own branch.
+- **Phase 2 — Cost Report & Expenses — LANDED.** §4b. PO authoring is action/bridge-only (no PO modal yet).
+- **Phase 3 — Overtime — SPLIT (item 358).** Project policy lives in Budget → Library → **Overtime** (crew + cast); the Day Manager's **Overtime** section records actual call/wrap, carries per-department daily-hours/OT-multiplier overrides (same header fields as pre-calls) and shows the crew/cast hours and cost grids, with **Post to expenses** in one batch. The Crew-card button/modal is retired; report fields and copy-from-day are unchanged.
+- **Phase 4 — Advanced.** Version compare (+ Original/Variance) — LANDED; cashflow, incentives/credits, currency report, AICP/episodic, approvals/petty-cash, MMB import/export remain; each its own branch.
 
 ## 8. UI-kit gaps (actual)
 
-- `NumberInput` is the one numeric primitive (`fields.tsx` adapters:
-  `NumberField`, `MoneyField`, `PercentField`); `ColorField` is reused. No
-  generic `Stat`/`EmptyState`: `SectionTile`/`BudgetEmptyState` stay local.
-- Already sufficient: `Button`, `Seg`, `DropdownMenu`/`ItemManagerDropdown`,
-  `Checklist`, `Modal`/`ModalFooter`, `PageToolbar`, `ThemeScope`,
-  `InlineGlideTable` + kit control cells, app glyphs, `SearchMenu`,
-  `DayPickerList`, `GlideFilter`, `FormulaField`; Glide column views/manager =
-  kit `GlideViewMenu` / `GlideColumnManagerDialog` (v0.2.24, consumed).
+- `NumberInput` is the one numeric primitive (`fields.tsx` adapters: `NumberField`, `MoneyField`, `PercentField`); `ColorField` is reused. No generic `Stat`/`EmptyState`: `SectionTile`/`BudgetEmptyState` stay local.
+- Already sufficient: `Button`, `Seg`, `DropdownMenu`/`ItemManagerDropdown`, `Checklist`, `Modal`/`ModalFooter`, `PageToolbar`, `ThemeScope`, `InlineGlideTable` + kit control cells, app glyphs, `SearchMenu`, `DayPickerList`, `GlideFilter`, `FormulaField`; Glide column views/manager = kit `GlideViewMenu` / `GlideColumnManagerDialog` (v0.2.24, consumed).
 
 ## 9. Prefs & state
 
-- Project state: the entire `Budget` + `project.expenses`/`purchaseOrders`.
-  Local view state: focused category/rail menu, open modals, row filter, band
-  collapse, cost as-of/period (kept in `BudgetView` across Budget↔Cost), ledger
-  filters/chips, library section. Persisted per-user prefs: library section
-  `lemon_schedule_budget_library_section`, per-project column widths
-  (`lemon_schedule_glide_cols_budget_<projectId>` / `_cost_`), personal column
-  layouts (`glide-column-view:v1:<user>:<project>:<grid>`, local only) and dialog
-  `suppressKey`s.
-- The budget is never in a second context/store; `BudgetTab` reads the project
-  once and passes the model/readOnly down. Children take the store only for
-  `dispatch`; no row component calls `useProject()`.
+- Project state: the entire `Budget` + `project.expenses`/`purchaseOrders`. Local view state: focused category/rail menu, open modals, row filter, band collapse, cost as-of/period (kept in `BudgetView` across Budget↔Cost), ledger filters/chips, library section, rail session width + preference (auto resumes on reload), summary breakdown open state. Persisted per-user prefs: library section `lemon_schedule_budget_library_section`, per-project column widths (`lemon_schedule_glide_cols_budget_<projectId>` / `_cost_`), personal column layouts (`glide-column-view:v1:<user>:<project>:<grid>`, local only), responsive **Show all columns** override `lemon_schedule_budget_show_all_columns_{mode}_{projectId}` (`budget`/`cost`; `'1'`/`'0'`, never touches 402 or width keys) and dialog `suppressKey`s.
+- The budget is never in a second context/store; `BudgetTab` reads the project once and passes the model/readOnly down. Children take the store only for `dispatch`; no row component calls `useProject()`.
