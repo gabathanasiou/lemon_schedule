@@ -116,7 +116,13 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
 
   useEffect(() => subscribeGlideLocalChange(signal => {
     const origin = signal.origin === instanceIdRef.current;
-    armLocal(origin ? (signal.exclude ?? []) : [], origin);
+    // Origin grids exclude their own direct cells; other grids compare every
+    // visible cell. An origin-less signal carrying exclusions (modal/Library
+    // edits) applies those exclusions to every mounted grid.
+    const exclude = signal.origin
+      ? (origin ? (signal.exclude ?? []) : [])
+      : (signal.exclude ?? []);
+    armLocal(exclude, origin);
   }), [armLocal]);
 
   /** Broadcast a local commit. The origin grid excludes its directly edited

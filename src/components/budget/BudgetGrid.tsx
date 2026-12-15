@@ -4,6 +4,7 @@ import { kitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import { glideColumnStoreKey } from '@gabriel/ui-kit';
 import { InlineGlideTable, type InlineGlideCellAnchor, type InlineGlideColumn, type InlineGlideEdit } from '../InlineGlideTable';
 import { textCell, disclosureGlyphCell, multiActionFieldCell } from '../../lib/glideCells';
+import { notifyGlideLocalChange } from '../../lib/glideFlash';
 import { useGlideColumnWidths } from '../../lib/glideColumns';
 import { ContextMenuItem } from '../ContextMenu';
 import { buildBudgetRows, budgetGridPresenceScope, collapseBudgetRows, collapsedRowAnchorLookup, filterBudgetRows, type BudgetGridRow } from '../../lib/budget/gridRows';
@@ -538,15 +539,19 @@ export function BudgetGrid({
     const computed = computedByLineId.get(row.id);
     if (!computed) return false;
     const line = computed.line;
+    const notifyReset = () => notifyGlideLocalChange({
+      exclude: [{ rowKey: row.key, colKey: key }],
+    });
     if (key === 'qty') {
       const { mode, qty } = budgetQtyState(line, computed);
       // Layered single-cell Delete: formula → pin/live (handled by the formula
       // editor path) → pinned unpins → live linked unlinks keeping the current
       // charged qty as manual → manual resets to 0.
-      if (mode === 'pinned') { onUnpinLine(line.id); return true; }
-      if (mode === 'linked') { onUnlinkLine?.(line.id, qty); return true; }
+      if (mode === 'pinned') { notifyReset(); onUnpinLine(line.id); return true; }
+      if (mode === 'linked') { notifyReset(); onUnlinkLine?.(line.id, qty); return true; }
       if (mode !== 'manual') return true;
       if (line.qty === 0 && line.qtyOverride == null) return true;
+      notifyReset();
       commit([{ row: rowIndex, colKey: key, value: '0' }]);
       return true;
     }
@@ -556,9 +561,11 @@ export function BudgetGrid({
     if (key === 'rate' || key === 'x') {
       // Preserve the existing validated numeric/formula replacement path
       // (rate override protection included); blank edits/pastes stay invalid.
+      notifyReset();
       commit([{ row: rowIndex, colKey: key, value: key === 'x' ? '1' : '0' }]);
       return true;
     }
+    notifyReset();
     onCommit([{ kind: 'line', id: row.id, rowKey: row.key, colKey: key, value: '', reset: true }]);
     return true;
   }, [readOnly, rowMeta, computedByLineId, units, onUnpinLine, onUnlinkLine, commit, onCommit]);

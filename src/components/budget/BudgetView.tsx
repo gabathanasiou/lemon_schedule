@@ -553,6 +553,7 @@ export function BudgetView({
     });
     if (ok) {
       if (focusCategoryId === id) setFocusCategoryId(null);
+      notifyGlideLocalChange();
       dispatch({ type: 'DELETE_BUDGET_CATEGORY', payload: id });
     }
   }, [budget, model, dialog, dispatch, focusCategoryId]);
@@ -569,7 +570,7 @@ export function BudgetView({
       danger: true,
       suppressKey: 'lemon_schedule_budget_delete_account',
     });
-    if (ok) dispatch({ type: 'DELETE_BUDGET_ACCOUNT', payload: { id } });
+    if (ok) { notifyGlideLocalChange(); dispatch({ type: 'DELETE_BUDGET_ACCOUNT', payload: { id } }); }
   }, [budget.accounts, model, dialog, dispatch]);
 
   const confirmDeleteLine = React.useCallback(async (id: string): Promise<boolean> => {
@@ -577,6 +578,7 @@ export function BudgetView({
     if (!line || readOnly || versionLocked) return false;
     const ok = await dialog.confirm({ title: 'Delete line?', suppressKey: 'lemon_schedule_budget_delete_line', message: `“${line.description}” will be removed. Undo is available.`, danger: true });
     if (!ok || readOnly || versionLocked) return false;
+    notifyGlideLocalChange();
     dispatch({ type: 'DELETE_BUDGET_LINE', payload: id });
     return true;
   }, [linesById, dialog, dispatch, readOnly, versionLocked]);
@@ -586,6 +588,7 @@ export function BudgetView({
     if (!markup) return;
     const ok = await dialog.confirm({ title: `Delete ${markup.name}?`, message: 'The markup will be removed from the budget totals in every version. Undo is available.', danger: true, suppressKey: 'lemon_schedule_budget_delete_markup' });
     if (ok) {
+      notifyGlideLocalChange();
       dispatch({
         type: 'SET_BUDGET_LIBRARY',
         payload: { key: 'markups', value: (budget.markups || []).filter(m => m.id !== id) },
