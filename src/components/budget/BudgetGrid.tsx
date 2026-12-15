@@ -18,6 +18,7 @@ import { buildFormulaLineRefTargets, type FormulaLineRefsContext } from '../../l
 import { lineLinkQtyContext, scheduleSourceKey } from '../../lib/budget/scheduleSync';
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { budgetQtyState } from '../../lib/budget/lineQty';
+import { isBudgetLineResetField, planBudgetLineCellReset } from '../../lib/budget/cellReset';
 import { budgetBandTheme } from './budgetBandTheme';
 import { buildFormulaBook } from '../../lib/budget/formulaBook';
 import { groupDotColor } from './GroupColorDot';
@@ -57,6 +58,9 @@ export interface BudgetGridCommit {
   /** Structured schedule-link choice from the Qty `@` overlay (canonical
    *  BudgetLineSource or 'unlink'), never numeric/formula text. */
   scheduleLink?: BudgetLineSource | 'unlink';
+  /** Deliberate single-cell Delete/Backspace/Clear (roadmap 442): the view
+   *  applies the canonical reset patch instead of parsing `value`. */
+  reset?: boolean;
 }
 
 const EDITABLE = new Set(['item', 'qty', 'unit', 'rate', 'x', 'cur', 'fringes', 'groups']);
@@ -509,24 +513,40 @@ export function BudgetGrid({
   }, [rowMeta, computedByLineId, groups]);
 
   const clearCell = React.useCallback((rowIndex: number, key: string) => {
-    if (readOnly || !isFormulaFieldKey(key)) return false;
+    if (readOnly) return false;
     const row = rowMeta.get(rowIndex);
-    const computed = row?.kind === 'line' && computedByLineId.get(row.id);
+    if (!row) return false;
+    // Structural band headings keep their number/name and identifiers: a
+    // single-cell clear on a category/account row is consumed as a no-op.
+    if (row.kind === 'category' || row.kind === 'account') return key === 'item';
+    if (row.kind !== 'line') return false;
+    const computed = computedByLineId.get(row.id);
     if (!computed) return false;
+    const line = computed.line;
     if (key === 'qty') {
-      const { mode, qty } = budgetQtyState(computed.line, computed);
+      const { mode, qty } = budgetQtyState(line, computed);
       // Layered single-cell Delete: formula → pin/live (handled by the formula
       // editor path) → pinned unpins → live linked unlinks keeping the current
       // charged qty as manual → manual resets to 0.
-      if (mode === 'pinned') { onUnpinLine(computed.line.id); return true; }
-      if (mode === 'linked') { onUnlinkLine?.(computed.line.id, qty); return true; }
+      if (mode === 'pinned') { onUnpinLine(line.id); return true; }
+      if (mode === 'linked') { onUnlinkLine?.(line.id, qty); return true; }
       if (mode !== 'manual') return true;
+      if (line.qty === 0 && line.qtyOverride == null) return true;
+      commit([{ row: rowIndex, colKey: key, value: '0' }]);
+      return true;
     }
-    if (key === 'rate' && computed.line.rateOverride != null) return true;
-    // Intentional clear has a numeric default. Blank edits/pastes remain invalid.
-    commit([{ row: rowIndex, colKey: key, value: key === 'x' ? '1' : '0' }]);
+    if (!isBudgetLineResetField(key)) return false;
+    const resetPatch = planBudgetLineCellReset(line, key, { units });
+    if (!resetPatch) return true;
+    if (key === 'rate' || key === 'x') {
+      // Preserve the existing validated numeric/formula replacement path
+      // (rate override protection included); blank edits/pastes stay invalid.
+      commit([{ row: rowIndex, colKey: key, value: key === 'x' ? '1' : '0' }]);
+      return true;
+    }
+    onCommit([{ kind: 'line', id: row.id, rowKey: row.key, colKey: key, value: '', reset: true }]);
     return true;
-  }, [readOnly, rowMeta, computedByLineId, onUnpinLine, onUnlinkLine, commit]);
+  }, [readOnly, rowMeta, computedByLineId, units, onUnpinLine, onUnlinkLine, commit, onCommit]);
 
   const getEditorCfg = React.useCallback((rowIndex: number, colKey: string) => {
     if (isFormulaFieldKey(colKey)) {
