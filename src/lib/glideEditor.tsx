@@ -259,7 +259,10 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                 e.preventDefault();
                 e.stopPropagation();
                 const committed = committedCell();
-                window.setTimeout(() => onFinishedEditing(committed), 0);
+                // Keep Glide's stock Enter movement (one row down) so the
+                // committed selection/focus state is identical to the overlay
+                // wrapper's own Enter path — only the value source differs.
+                window.setTimeout(() => onFinishedEditing(committed, [0, 1] as any), 0);
               }}
             />
           );
