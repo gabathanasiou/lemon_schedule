@@ -555,7 +555,7 @@ export function FormulaField({
         ? preview(canonicalDraft)
         : null
     : null;
-  const relativeEquation = inline && !!relativeOperator && previewData && !previewData.error
+  const relativeEquation = inline && !!relativeOperator && previewData
     ? previewData.equation ?? null
     : null;
   const popoverOpen = !menuOpen && !bookOpen && previewData !== null;

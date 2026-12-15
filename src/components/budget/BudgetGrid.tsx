@@ -652,10 +652,10 @@ export function BudgetGrid({
                 return Number.isFinite(value) ? { value } : { error: '#REF!' };
               },
             });
-            if (rhs.error) return { result: '—', error: rhs.error };
+            if (rhs.error) return { result: '—', error: rhs.error, equation: { left: baseShown, right: '', result: baseShown } };
             const rawNext = applyRelativeOperator(base, relative.operator, rhs.value);
             const next = rawNext !== null && field === 'rate' ? Math.max(0, rawNext) : rawNext;
-            if (next === null || next < 0) return { result: '—', error: 'Invalid result' };
+            if (next === null || next < 0) return { result: '—', error: 'Invalid result', equation: { left: baseShown, right: '', result: baseShown } };
             const shownValue = field === 'rate'
               ? formatMoney(Math.round(next * 100), { ...moneySettings, decimals: 2 })
               : String(field === 'qty' ? Math.round(next) : next);
