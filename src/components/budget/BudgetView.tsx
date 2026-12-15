@@ -5,7 +5,7 @@ import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
 import { isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
 import { formatPercent, isMoneyInputBatchError, parseMoneyInputs } from '../../lib/budget/format';
-import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, parseBudgetJson } from '../../lib/budget/export';
+import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, isBudgetJsonParseError, parseBudgetJsonResult } from '../../lib/budget/export';
 import { computeCostReport } from '../../lib/budget/costReport';
 import { periodRange, type PeriodKey } from '../../lib/budget/period';
 import { varianceLabel } from '../../lib/budget/gridRows';
@@ -682,9 +682,9 @@ export function BudgetView({
 
   const importJson = async (file: File) => {
     const text = await file.text();
-    const parsed = parseBudgetJson(text);
-    if (!parsed) {
-      await dialog.alert({ title: 'Could not read this budget', message: 'The file is not a Lemon budget export (JSON).' });
+    const result = parseBudgetJsonResult(text);
+    if (isBudgetJsonParseError(result)) {
+      await dialog.alert({ title: 'Could not read this budget', message: result.error });
       return;
     }
     const ok = await dialog.confirm({
@@ -693,7 +693,7 @@ export function BudgetView({
       danger: true,
       suppressKey: 'lemon_schedule_budget_import_replace',
     });
-    if (ok) dispatch({ type: 'IMPORT_BUDGET', payload: { budget: parsed } });
+    if (ok) dispatch({ type: 'IMPORT_BUDGET', payload: { budget: result.budget } });
   };
 
   const categoryTotal = focusCategoryId ? model.categories.find(c => c.category.id === focusCategoryId) : undefined;
