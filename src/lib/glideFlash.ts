@@ -11,6 +11,7 @@
 export const GLIDE_FLASH_TTL_MS = 550;
 
 export type GlideFlashMap = Map<string, number>;
+export type GlideFlashTone = 'up' | 'down';
 
 export interface GlideFlashCell {
   rowKey: string;

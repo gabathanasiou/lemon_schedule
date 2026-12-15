@@ -20,11 +20,19 @@ import {
   type GlideFlashCell,
   type GlideFlashMap,
   type GlideFlashStaggerStep,
+  type GlideFlashTone,
   type GlideFlashWaveController,
   type GlideFlashWaveKind,
   type GlidePendingSignal,
   type GlideRowSnapshot,
 } from './glideFlash';
+
+function flashToneOf(prev: string | undefined, next: string | undefined): GlideFlashTone | undefined {
+  const a = Number(prev), b = Number(next);
+  if (prev === undefined || next === undefined || prev.trim() === '' || next.trim() === '') return undefined;
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return undefined;
+  return b > a ? 'up' : 'down';
+}
 
 interface PendingLocalChange {
   /** This grid originated the commit (order by distance from direct cells). */
@@ -61,6 +69,7 @@ interface GlideFlashOptions {
  */
 export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: GlideFlashOptions) {
   const mapRef = useRef<GlideFlashMap>(new Map());
+  const toneMapRef = useRef<Map<string, { stamp: number; tone: GlideFlashTone }>>(new Map());
   const prevRef = useRef<GlideRowSnapshot[] | null>(null);
   /** Peer signal with a backstop so a stale signal cannot leak into a later
    *  local commit's diff if no rows render consumes it. */
@@ -122,7 +131,9 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
     const exclude = signal.origin
       ? (origin ? (signal.exclude ?? []) : [])
       : (signal.exclude ?? []);
-    armLocal(exclude, origin);
+    // Targeted external edits (cell reset/modal field) order their ripple from
+    // the excluded cell just like an origin grid's own edit.
+    armLocal(exclude, origin || (!signal.origin && exclude.length > 0));
   }), [armLocal]);
 
   /** Broadcast a local commit. The origin grid excludes its directly edited
@@ -141,9 +152,20 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
   }, []);
 
   /** Stamp + repaint a set of cells once (then once after the fade). */
-  const flashBatch = useCallback((cells: readonly GlideFlashCell[], damage?: readonly GlideFlashDamage[]) => {
+  const flashBatch = useCallback((
+    cells: readonly GlideFlashCell[],
+    damage?: readonly GlideFlashDamage[],
+    tones?: ReadonlyMap<string, GlideFlashTone>,
+  ) => {
     if (cells.length === 0) return;
-    markGlideFlash(mapRef.current, cells);
+    const now = performance.now();
+    markGlideFlash(mapRef.current, cells, now);
+    for (const cell of cells) {
+      const key = glideFlashKey(cell.rowKey, cell.colKey);
+      const tone = tones?.get(key);
+      if (tone) toneMapRef.current.set(key, { stamp: now, tone });
+      else toneMapRef.current.delete(key);
+    }
     const paint: GlideFlashDamage[] = damage
       ? [...damage]
       : cells.flatMap(cell => {
@@ -160,6 +182,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
     kind: GlideFlashWaveKind,
     steps: readonly GlideFlashStaggerStep[],
     damageByKey?: ReadonlyMap<string, GlideFlashDamage> | null,
+    tonesByKey?: ReadonlyMap<string, GlideFlashTone>,
   ) => {
     waves.run(kind, steps, step => {
       const damage = damageByKey
@@ -168,7 +191,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
           return hit ? [hit] : [];
         })
         : undefined;
-      flashBatch(step.cells, damage);
+      flashBatch(step.cells, damage, tonesByKey);
     });
   }, [waves, flashBatch]);
 
@@ -232,6 +255,19 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
   const stamp = useCallback((rowKey: string, colKey: string) =>
     glideFlashStamp(mapRef.current, rowKey, colKey), []);
 
+  /** Direction of a live numeric change (`up` cost increase / `down` cost
+   *  reduction), undefined for neutral text/structural flashes. */
+  const tone = useCallback((rowKey: string, colKey: string): GlideFlashTone | undefined => {
+    const key = glideFlashKey(rowKey, colKey);
+    const entry = toneMapRef.current.get(key);
+    if (!entry) return undefined;
+    if (performance.now() - entry.stamp >= GLIDE_FLASH_TTL_MS) {
+      toneMapRef.current.delete(key);
+      return undefined;
+    }
+    return entry.tone;
+  }, []);
+
   // Peer/local consequential edits: diff the visible display snapshots
   // against the last render they saw. Both peer changes and local derived
   // cells flash in ordered waves ~60 ms apart (peer row-major; local derived
@@ -249,6 +285,16 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
       }
     }
     if (prev) {
+      const prevValues = new Map(prev.map(row => [row.key, row.values]));
+      const nextValues = new Map(next.map(row => [row.key, row.values]));
+      const tonesFor = (cells: readonly GlideFlashCell[]) => {
+        const tones = new Map<string, GlideFlashTone>();
+        for (const cell of cells) {
+          const direction = flashToneOf(prevValues.get(cell.rowKey)?.[cell.colKey], nextValues.get(cell.rowKey)?.[cell.colKey]);
+          if (direction) tones.set(glideFlashKey(cell.rowKey, cell.colKey), direction);
+        }
+        return tones;
+      };
       const { peer, localDerived } = planGlideRenderFlash({
         prev,
         next,
@@ -262,7 +308,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
       if (peerPending) waves.cancelPeer();
       if (peer.length > 0) {
         const steps = planGlideFlashCellWaves(peer, { positionOf, reducedMotion: glidePrefersReducedMotion() });
-        runWaves('peer', steps);
+        runWaves('peer', steps, null, tonesFor(peer));
       }
       if (localDerived.length > 0) {
         // A new local derived diff supersedes any still-queued prior derived
@@ -270,7 +316,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
         // pending signal re-armed across renders).
         waves.localDerived();
         const steps = planGlideFlashStagger(localDerived, { reducedMotion: glidePrefersReducedMotion() });
-        runWaves('derived', steps);
+        runWaves('derived', steps, null, tonesFor(localDerived));
       }
     }
     prevRef.current = next;
@@ -286,9 +332,10 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
     pendingLocalRef.current = null;
     peerSignalRef.current?.clear();
     waves.cancelAll();
+    toneMapRef.current.clear();
   }, [waves]);
 
-  return { mark, stamp, notifyLocal };
+  return { mark, stamp, tone, notifyLocal };
 }
 
 
