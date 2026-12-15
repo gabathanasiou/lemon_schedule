@@ -12,15 +12,7 @@ import DataEditor, {
 } from '@glideapps/glide-data-grid';
 import '@glideapps/glide-data-grid/dist/index.css';
 import { useProject, useProjectTheme } from '../store';
-import {
-  kitActionFieldCell,
-  controlCellRenderers,
-  isControlCell,
-  isKitActionFieldCell,
-  wrapActionFieldActivation,
-  pressControlCell,
-} from '@gabriel/ui-kit/glide-controls';
-import { ThemeScope } from '@gabriel/ui-kit';
+import { GlideColumnManagerDialog, ThemeScope } from '@gabriel/ui-kit';
 import { projectAccentOf } from '../lib/projectTheme';
 import { useGlideColumnView } from '../lib/glideColumnView';
 import { Scene } from '../types';
@@ -48,13 +40,13 @@ import {
   breakdownCopyValue,
   describeBreakdownFilter,
   isBreakdownSceneEmpty,
-  openSceneDetailsActionLabel,
   resolveFollowColumnIndex,
   selectedBreakdownRows,
   wrappedBreakdownRowHeight,
 } from '../lib/breakdownGlideView';
 import { BreakdownGlideToolbar, BreakdownGlideFilterBanner, BreakdownGlideStatusBar } from './breakdownGlide/BreakdownGlideToolbar';
-import { BreakdownGlideContextMenus } from './breakdownGlide/BreakdownGlideContextMenus';
+import { BreakdownGlideContextMenus, type BreakdownHeaderMenuState } from './breakdownGlide/BreakdownGlideContextMenus';
+import { sceneLabel } from '../lib/a11yLabels';
 
 /* Preload Glide's lazy overlay-editor chunk at app boot (this module is
    statically imported by App). The overlay editor is React.lazy()-loaded by
@@ -222,6 +214,40 @@ export function GlideBreakdownTab({
 
   const COLUMNSRef = useRef(COLUMNS);
   COLUMNSRef.current = COLUMNS;
+  const gridColumnKeysRef = useRef<string[]>([]);
+  gridColumnKeysRef.current = COLUMNS.map(c => c.key);
+  const columnViewRef = useRef(columnView);
+  columnViewRef.current = columnView;
+  /** Direct grid-header drag: map rendered visible indices ↔ stable keys and
+   *  allow moves only inside one zone (locked columns fixed; frozen vs
+   *  unfrozen never cross). Hidden columns are not rendered and stay in their
+   *  saved order slots via the kit reorder actually applied on drop. */
+  const resolveGridColumnMove = useCallback((fromIndex: number, toIndex: number) => {
+    const keys = gridColumnKeysRef.current;
+    const fromKey = keys[fromIndex];
+    const toKey = keys[toIndex];
+    if (!fromKey || !toKey || fromKey === toKey) return null;
+    const view = columnViewRef.current;
+    const { resolved, specs } = view;
+    const fromSpec = specs.find(spec => spec.key === fromKey);
+    const toSpec = specs.find(spec => spec.key === toKey);
+    if (!fromSpec || !toSpec || fromSpec.locked || toSpec.locked) return null;
+    const visible = new Set(resolved.visibleKeys);
+    if (!visible.has(fromKey) || !visible.has(toKey)) return null;
+    if (resolved.lockedKeys.includes(fromKey) || resolved.lockedKeys.includes(toKey)) return null;
+    const fromFrozen = resolved.frozenKeys.includes(fromKey);
+    const toFrozen = resolved.frozenKeys.includes(toKey);
+    if (fromFrozen !== toFrozen) return null;
+    return { fromKey, toKey };
+  }, []);
+  const onGridColumnProposeMove = useCallback((fromIndex: number, toIndex: number) => (
+    resolveGridColumnMove(fromIndex, toIndex) !== null
+  ), [resolveGridColumnMove]);
+  const onGridColumnMoved = useCallback((fromIndex: number, toIndex: number) => {
+    const move = resolveGridColumnMove(fromIndex, toIndex);
+    if (!move) return;
+    columnViewRef.current.reorderColumn?.(move.fromKey, move.toKey);
+  }, [resolveGridColumnMove]);
 
   /* Roadmap 172 — display-only row filter. Every GRID callback indexes this
      list, so editing / copy / paste / delete / presence act on the visible
@@ -311,6 +337,10 @@ export function GlideBreakdownTab({
    *  flags two taps anywhere in the grid within ~1s as a double-click even on
    *  different cells, which would wrongly open the scene sheet). */
   const lastMarkerClickRef = useRef<{ col: number; row: number } | null>(null);
+  /** Same-cell guard for data-cell double-clicks (Glide's isDoubleClick is
+   *  time-based across the whole canvas, so a fast click after another cell
+   *  or toolbar button must not count as a double-click). */
+  const lastDataClickRef = useRef<{ col: number; row: number; at: number } | null>(null);
   /** Glide computes isTouch from pointerType === 'touch' only, so Apple Pencil
    *  (pointerType 'pen') arrives as a "mouse" click. Track the real pointer so
    *  pencil taps behave like finger taps. */
@@ -338,6 +368,7 @@ export function GlideBreakdownTab({
     const isOnGrid = (t: EventTarget | null) => !!gridContainerRef.current?.contains(t as Node);
     const onDown = (e: PointerEvent) => {
       lastPointerRef.current = e.pointerType;
+      if (!isOnGrid(e.target)) lastDataClickRef.current = null;
       if (!isTouchLike(e.pointerType) || !isOnGrid(e.target)) return;
       const loc = gridRef.current?.getMouseArgsForPosition(e.clientX, e.clientY, e)?.location;
       const col = loc?.[0] ?? -2;
@@ -414,10 +445,11 @@ export function GlideBreakdownTab({
       window.removeEventListener('blur', onBlur);
     };
   }, []);
-  const [sortMenu, setSortMenu] = useState<{ x: number; y: number; colKey: string; label: string } | null>(null);
+  const [headerMenu, setHeaderMenu] = useState<BreakdownHeaderMenuState | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ sceneId: string; sceneNumber: string } | null>(null);
   const [pendingCSVImport, setPendingCSVImport] = useState<{ result: ImportResult; fileName: string } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [columnManagerOpen, setColumnManagerOpen] = useState(false);
   const [gridSelection, setGridSelection] = useState<GridSelection>({
     columns: CompactSelection.empty(),
     rows: CompactSelection.empty(),
@@ -450,6 +482,9 @@ export function GlideBreakdownTab({
     editing: cellEditing,
   });
   const gridRef = useRef<DataEditorRef>(null);
+  const menusStateRef = useRef({ contextMenu, headerMenu, moreOpen });
+  menusStateRef.current = { contextMenu, headerMenu, moreOpen };
+  const escapeReturnRef = useRef(false);
   // Row-order identity: filter/delete/reorder must clear a stationary pointer's
   // hover so it never tints a different record at the same index.
   const rowOrderSignature = useMemo(() => scenes.map(s => s.id).join('\u0001'), [scenes]);
@@ -469,9 +504,72 @@ export function GlideBreakdownTab({
   }, [hoverState.clearHover]);
   useEffect(() => {
     clearHover();
-  }, [contextMenu, sortMenu, moreOpen, pendingCSVImport, deleteConfirm, clearHover]);
+  }, [contextMenu, headerMenu, moreOpen, columnManagerOpen, pendingCSVImport, deleteConfirm, clearHover]);
   const portalTarget = usePortalTarget();
   const currentDocument = useCurrentDocument();
+  // Escape closes a Breakdown menu and returns keyboard focus to the grid:
+  // context menus get focus here directly; toolbar View/More menus would let
+  // Radix restore focus to their trigger, so while an Escape close is settling
+  // a capture-phase focusin on those triggers hands focus back to the grid
+  // (normal click/item focus restoration to the trigger stays untouched). A
+  // submenu consumes Escape first while its root stays open — the polling
+  // check waits for the whole menu tree to finish closing.
+  useEffect(() => {
+    const doc = currentDocument;
+    const TOOLBAR_MENU_TRIGGER =
+      '[data-testid="breakdown-view-menu"] button, [data-presence-anchor="toolbar:glide:more"]';
+    let escapeReturnTimer = 0;
+    const clearEscapeReturn = () => {
+      escapeReturnRef.current = false;
+      if (escapeReturnTimer) { window.clearTimeout(escapeReturnTimer); escapeReturnTimer = 0; }
+    };
+    const menusOpen = () => {
+      const m = menusStateRef.current;
+      if (m.contextMenu || m.headerMenu || m.moreOpen) return true;
+      return !!doc.querySelector(
+        '[data-testid="breakdown-view-menu"] [data-state="open"], [data-presence-anchor="toolbar:glide:more"][data-state="open"]',
+      );
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if (!escapeReturnRef.current) return;
+      const target = e.target as Element | null;
+      if (!target || typeof target.closest !== 'function') return;
+      if (!target.closest(TOOLBAR_MENU_TRIGGER)) return;
+      gridRef.current?.focus();
+    };
+    const onPointerDown = () => clearEscapeReturn();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') {
+        // A non-Escape key ends the post-Escape window (e.g. Enter on a row
+        // keeps the normal trigger focus restoration).
+        if (escapeReturnRef.current) clearEscapeReturn();
+        return;
+      }
+      if (!menusOpen()) return;
+      escapeReturnRef.current = true;
+      if (escapeReturnTimer) window.clearTimeout(escapeReturnTimer);
+      escapeReturnTimer = window.setTimeout(clearEscapeReturn, 1500);
+      let tries = 0;
+      const check = () => {
+        if (menusOpen()) {
+          tries += 1;
+          if (tries <= 70) window.setTimeout(check, 16);
+          return;
+        }
+        gridRef.current?.focus();
+      };
+      window.setTimeout(check, 0);
+    };
+    doc.addEventListener('focusin', onFocusIn, true);
+    doc.addEventListener('pointerdown', onPointerDown, true);
+    doc.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      clearEscapeReturn();
+      doc.removeEventListener('focusin', onFocusIn, true);
+      doc.removeEventListener('pointerdown', onPointerDown, true);
+      doc.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [currentDocument]);
   // The kit's GlideViewMenu (View menu + its Manage-columns dialog) owns its
   // open state and has no open callback, so clear the grid hover wash on any
   // interaction with the toolbar View menu wrapper. (A future kit
@@ -619,6 +717,11 @@ export function GlideBreakdownTab({
       onOpenSheetInPopout?.(index);
     }
   }, [actualSceneIndex, onOpenSheetInPopout, clearHover]);
+  /** Shift+double-click opens the sheet in a new window on desktop. */
+  const openRowSheet = useCallback((gridRow: number) => {
+    if (!IS_COARSE && shiftHeld) openSheetInPopoutAt(gridRow);
+    else openSheetAt(gridRow);
+  }, [shiftHeld, openSheetAt, openSheetInPopoutAt]);
   const readOnlyRef = useRef(locked);
   readOnlyRef.current = locked;
   const selectModeRef = useRef(false);
@@ -635,7 +738,7 @@ export function GlideBreakdownTab({
     if (suppressWarning) suppressWarningFor24h('lemon_schedule_suppress_delete_warning');
   }, [dispatch]);
   /** Deletes one or more visible rows through the shared confirmation path
-   *  (context menu, toolbar selection action, More menu and keyboard menu). */
+   *  (context menu, toolbar selection action and keyboard menu). */
   const requestDeleteRows = useCallback((rows: number[]) => {
     if (readOnlyRef.current || selectModeRef.current) return;
     const valid = [...new Set(rows)]
@@ -667,18 +770,6 @@ export function GlideBreakdownTab({
   allBreakdownLabelsRef.current = allBreakdownLabels;
   const gridSelectionRef = useRef(gridSelection);
   gridSelectionRef.current = gridSelection;
-  /** Selects one cell/row before an in-cell details lane opens (416 contract). */
-  const selectGridCellAt = useCallback((col: number, row: number) => {
-    if (row < 0 || row >= scenesRef.current.length || col < 0 || col >= COLUMNSRef.current.length) return;
-    const next: GridSelection = {
-      columns: CompactSelection.empty(),
-      rows: CompactSelection.empty(),
-      current: { cell: [col, row], range: { x: col, y: row, width: 1, height: 1 }, rangeStack: [] },
-    };
-    gridSelectionRef.current = next;
-    setGridSelection(next);
-  }, []);
-
   // Roadmap 401 — reconcile the local selection by stable scene/column key
   // when rows or columns change (reorder, scene delete, project category
   // visibility): surviving keys move; missing/deleted/hidden clears (never a
@@ -960,32 +1051,6 @@ export function GlideBreakdownTab({
       const stamp = flashStamp(scene.id, colKey);
       return stamp === undefined ? cell : { ...cell, lastUpdated: stamp };
     };
-    if (colKey === 'sceneNumber') {
-      // Scene # is editable text with ONE painted info lane (416): click the
-      // lane (or Alt+Enter) to select the scene and open its details sheet.
-      // The row marker stays separate: it is the sheet row position.
-      const lockedCell = gridLocked || kbLocked;
-      let actionCell = kitActionFieldCell({
-        value: val,
-        readonly: lockedCell,
-        allowOverlay: !lockedCell,
-        action: {
-          icon: 'info',
-          label: openSceneDetailsActionLabel(scene, row),
-          onActivate: () => openSheetAt(row),
-        },
-      });
-      actionCell = wrapActionFieldActivation(actionCell, () => selectGridCellAt(col, row));
-      const tinted = applyGlideHoverTint(
-        actionCell as unknown as GridCell,
-        hovered,
-        lockedCell ? hoverPalette.readonly : hoverPalette.editable,
-      );
-      return withFlash(stampGlideCellRole(tinted, {
-        columnEditable: !gridLocked,
-        gridReadOnly: gridLocked,
-      }));
-    }
     if (colKey === 'cast') {
       const members = projectRef.current.castMembers || [];
       const displayValue = val
@@ -1019,7 +1084,7 @@ export function GlideBreakdownTab({
       columnEditable: !(selectLock || locked),
       gridReadOnly: selectLock || locked,
     }));
-  }, [COLUMNS, getSceneValue, isEntityCol, kbLocked, marqueeMode, locked, flashStamp, hoverState.isHovered, wrapDescriptions, openSheetAt, selectGridCellAt]);
+  }, [COLUMNS, getSceneValue, isEntityCol, kbLocked, marqueeMode, locked, flashStamp, hoverState.isHovered, wrapDescriptions]);
 
   const dedupeCellCommit = useDedupeCellCommit();
 
@@ -1471,6 +1536,7 @@ export function GlideBreakdownTab({
       gridRef.current?.focus();
     }
     if (row === scenes.length) {
+      lastDataClickRef.current = null;
       if (col < 0 && (penTouch || e.button === 2)) {
         const x = (e.bounds?.x ?? 0) + (e.localEventX ?? 0);
         const y = (e.bounds?.y ?? 0) + (e.localEventY ?? 0);
@@ -1484,14 +1550,23 @@ export function GlideBreakdownTab({
       return;
     }
     if (col >= 0) {
-      // Painted controls / in-cell action lanes repaint once on the next frame
-      // so the ~90ms press flash animates even when no grid data changes.
-      const content = getCellContent(cell);
-      if (isControlCell(content) || isKitActionFieldCell(content)) {
-        requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
+      const colDef = COLUMNS[col];
+      if (!colDef) return;
+      const prev = lastDataClickRef.current;
+      const now = Date.now();
+      const sameCell = prev !== null && prev.col === col && prev.row === row && now - prev.at < 500;
+      lastDataClickRef.current = { col, row, at: now };
+      // Scene # is plain editable text (no info lane): a mouse double-click
+      // opens the Scene Sheet. Other cells keep double-click for their overlay
+      // editor and edit-on-type (or do nothing when the grid is locked, so
+      // keyboard-off/Select mode never opens an editor-bearing surface).
+      if (e.isDoubleClick && sameCell && !penTouch && colDef.key === 'sceneNumber') {
+        e.preventDefault?.();
+        openRowSheet(row);
       }
       return;
     }
+    lastDataClickRef.current = null;
     if (e.isDoubleClick) {
       const prev = lastMarkerClickRef.current;
       const sameCell = prev !== null && prev.col === col && prev.row === row;
@@ -1499,11 +1574,7 @@ export function GlideBreakdownTab({
       if (sameCell && !penTouch) {
         // Double-CLICK (mouse) opens the scene sheet. Touch/pen double-taps do
         // not — the context menu's "Open Sheet" is the mobile path.
-        if (!IS_COARSE && shiftHeld) {
-          openSheetInPopoutAt(row);
-        } else {
-          openSheetAt(row);
-        }
+        openRowSheet(row);
         return;
       }
       // Spurious cross-cell double-click (Glide only checks timing) or a
@@ -1531,11 +1602,10 @@ export function GlideBreakdownTab({
       if (penTouch) window.setTimeout(() => setContextMenu(menu), 0);
       else setContextMenu(menu);
     }
-  }, [scenes.length, openSheetAt, openSheetInPopoutAt, getCellContent]);
+  }, [scenes.length, openRowSheet, getCellContent]);
 
   /** Enter/Space activation follows the SHARED role rules: editable cells arm
-   *  the editor only when they actually allow an overlay; non-editable
-   *  action-field cells (locked Scene # details lane) run their action;
+   *  the editor only when they actually allow an overlay;
    *  read-only/Select-mode cells stay inert (no stale cellEditing state). */
   const onCellActivated = useCallback((cell: Item) => {
     const content = getCellContent(cell);
@@ -1545,32 +1615,43 @@ export function GlideBreakdownTab({
       columnEditable: !gridReadOnly,
       gridReadOnly,
     });
-    if (isKitActionFieldCell(content) && content.data.action && role !== 'editable') {
-      pressControlCell(cell, content.data.action.label);
-      content.data.action.onActivate?.();
-      requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
-      return;
-    }
-    if (role === 'editable' && !isControlCell(content)) {
+    if (role === 'editable') {
       setCellEditing(true);
     }
   }, [getCellContent]);
 
   const onHeaderContextMenu = useCallback((colIndex: number, e: any) => {
     e.preventDefault();
+    const x = (e.bounds?.x ?? 0) + (e.localEventX ?? 0);
+    const y = (e.bounds?.y ?? 0) + (e.localEventY ?? 0);
     if (colIndex === -1) {
-      const x = (e.bounds?.x ?? 0) + (e.localEventX ?? 0);
-      const y = (e.bounds?.y ?? 0) + (e.localEventY ?? 0);
-      setSortMenu({ x, y, colKey: 'sceneNumber', label: 'Scene #' });
+      setHeaderMenu({ x, y, colKey: 'sceneNumber', label: 'Scene #', columnKey: null });
       return;
     }
     const colKey = COLUMNS[colIndex]?.key;
     if (!colKey) return;
     const label = COLUMNS[colIndex]?.label || colKey;
-    const x = (e.bounds?.x ?? 0) + (e.localEventX ?? 0);
-    const y = (e.bounds?.y ?? 0) + (e.localEventY ?? 0);
-    setSortMenu({ x, y, colKey, label });
+    setHeaderMenu({ x, y, colKey, label, columnKey: colKey });
   }, [COLUMNS]);
+
+  /* Header-menu column actions are personal view state (localStorage only),
+     so they stay available while the project is locked/view-only. */
+  const headerCanHideColumn = useMemo(() => {
+    const key = headerMenu?.columnKey;
+    if (!key) return false;
+    const spec = columnView.specs.find(s => s.key === key);
+    if (!spec || spec.locked) return false;
+    return columnView.resolved.visibleKeys.length > 1 && columnView.resolved.visibleKeys.includes(key);
+  }, [headerMenu?.columnKey, columnView.specs, columnView.resolved]);
+  const handleHideColumn = useCallback((colKey: string) => {
+    columnView.toggleColumn(colKey, false);
+  }, [columnView]);
+  const handleShowAllColumns = useCallback(() => {
+    columnView.showAll();
+  }, [columnView]);
+  const handleManageColumns = useCallback(() => {
+    setColumnManagerOpen(true);
+  }, []);
 
   const cleanEmptyRows = useCallback(() => {
     if (readOnlyRef.current || selectModeRef.current) return;
@@ -1593,12 +1674,9 @@ export function GlideBreakdownTab({
     }).then(ok => { if (ok) performDeleteIds(toDelete); });
   }, [dialog, performDeleteIds]);
 
-  const totalPagesDecimal = useMemo(() => allScenes.reduce((sum, s) => sum + (s.pageCountDecimal || 0), 0), [allScenes]);
-
   const hasSelection = gridSelection.current?.range !== undefined || gridSelection.rows.length > 0 || gridSelection.columns.length > 0;
   const hasActiveCell = gridSelection.current?.cell !== undefined || gridSelection.rows.length > 0;
   const selectedRows = useMemo(() => selectedBreakdownRows(gridSelection, scenes.length), [gridSelection, scenes.length]);
-  const activeRowIndex = gridSelection.current?.cell?.[1] ?? selectedRows[0] ?? null;
   const requestDeleteSelection = useCallback(() => {
     requestDeleteRows(selectedRows);
   }, [requestDeleteRows, selectedRows]);
@@ -1654,8 +1732,9 @@ export function GlideBreakdownTab({
     setContextMenu({ x: rect.x + Math.min(24, rect.width / 2), y: rect.y + rect.height, row, col: colIndex });
   }, []);
 
-  /** Keyboard access to the contextual row menu: Shift+F10 / ContextMenu key
-   *  opens it at the current selection; Alt+Enter runs the Scene # info lane. */
+  /** Keyboard access to the contextual row menu and the selected scene:
+   *  Shift+F10 / ContextMenu opens the row menu; Alt+Enter opens the Scene
+   *  Sheet for the current selection. */
   const onGridKeyDownCapture = useCallback((e: React.KeyboardEvent) => {
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
@@ -1666,18 +1745,18 @@ export function GlideBreakdownTab({
       return;
     }
     if (e.key === 'Enter' && e.altKey && !e.metaKey && !e.ctrlKey && !isImeConfirm(e)) {
-      const cell = gridSelectionRef.current?.current?.cell;
-      if (!cell) return;
-      const content = getCellContent(cell);
-      if (isKitActionFieldCell(content) && content.data.action) {
-        e.preventDefault();
-        e.stopPropagation();
-        pressControlCell(cell, content.data.action.label);
-        content.data.action.onActivate?.();
-        requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
+      const sel = gridSelectionRef.current;
+      let row = sel?.current?.cell?.[1];
+      if (row == null) {
+        const rows = selectedBreakdownRows(sel, scenesRef.current.length);
+        row = rows[0];
       }
+      if (row == null || row < 0 || row >= scenesRef.current.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openRowSheet(row);
     }
-  }, [getCellContent, openContextMenuAtSelection]);
+  }, [openContextMenuAtSelection, openRowSheet]);
 
   const handleCSVFile = useCallback(async (file: File) => {
     try {
@@ -1689,13 +1768,6 @@ export function GlideBreakdownTab({
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   }, [project.castMembers, project.customCategories, project.categoryLabels]);
-
-  const contextColKey = contextMenu && contextMenu.col !== undefined && contextMenu.col >= 0
-    ? COLUMNS[contextMenu.col]?.key
-    : undefined;
-  const elementColumnLabel = contextColKey && (contextColKey === 'cast' || contextColKey === 'set' || allBreakdownCategories.includes(contextColKey))
-    ? (allBreakdownLabels[contextColKey] || COLUMNS[contextMenu!.col!]?.label || contextColKey)
-    : null;
 
   return (
     // The grid/View menu/column-manager dialog are always the light Breakdown
@@ -1726,12 +1798,6 @@ export function GlideBreakdownTab({
         onCopyTable={handleCopyTable}
         moreOpen={moreOpen}
         onMoreOpenChange={setMoreOpen}
-        scenesCount={allScenes.length}
-        pagesLabel={formatPageCount(totalPagesDecimal)}
-        activeRow={activeRowIndex != null && activeRowIndex >= 0 && activeRowIndex < scenes.length ? activeRowIndex : null}
-        onOpenSheetAt={openSheetAt}
-        onDuplicateAt={duplicateSceneAt}
-        onInsertAt={insertSceneAt}
         onSortByNumber={() => dispatch({ type: 'SORT_SCENES' })}
         onCleanEmpty={cleanEmptyRows}
         onImportCSV={() => fileInputRef.current?.click()}
@@ -1778,12 +1844,13 @@ export function GlideBreakdownTab({
           onDelete={onDelete}
           onPaste={handlePaste}
           onColumnResize={onColumnResize}
+          onColumnMoved={onGridColumnMoved}
+          onColumnProposeMove={onGridColumnProposeMove}
           onCellContextMenu={onCellContextMenu}
           onCellClicked={onCellClicked}
           onCellActivated={onCellActivated}
           onItemHovered={hoverState.onItemHovered}
           onFinishedEditing={() => setCellEditing(false)}
-          customRenderers={controlCellRenderers}
           onHeaderContextMenu={onHeaderContextMenu}
           onVisibleRegionChanged={(range) => {
             const row = scenesRef.current[range.y];
@@ -1819,6 +1886,7 @@ export function GlideBreakdownTab({
         contextMenu={contextMenu}
         onCloseContextMenu={() => setContextMenu(null)}
         sceneCount={scenes.length}
+        sceneTitle={contextMenu && contextMenu.row < scenes.length ? sceneLabel(scenes[contextMenu.row]) : null}
         locked={locked}
         selectMode={marqueeMode === 'tool'}
         hasSelection={hasSelection}
@@ -1839,11 +1907,21 @@ export function GlideBreakdownTab({
         showPopout={!IS_COARSE && shiftHeld && !!onOpenSheetInPopout}
         deleteLabel={selectedRows.length > 1 ? 'Delete Scenes' : 'Delete Scene'}
         onDeleteFromContext={handleDeleteFromContext}
-        elementColumnLabel={elementColumnLabel}
-        onOpenElementColumn={openSheetAt}
-        sortMenu={sortMenu}
-        onCloseSortMenu={() => setSortMenu(null)}
+        headerMenu={headerMenu}
+        onCloseHeaderMenu={() => setHeaderMenu(null)}
         onSort={(key, direction) => dispatch({ type: 'SORT_SCENES_BY', payload: { key, direction } })}
+        canHideColumn={headerCanHideColumn}
+        onHideColumn={handleHideColumn}
+        onManageColumns={handleManageColumns}
+        showAllColumns={columnView.resolved.hiddenCount > 0}
+        onShowAllColumns={handleShowAllColumns}
+      />
+
+      <GlideColumnManagerDialog
+        open={columnManagerOpen}
+        onClose={() => setColumnManagerOpen(false)}
+        model={columnView}
+        theme="light"
       />
 
       <input ref={fileInputRef} type="file" accept=".csv" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) handleCSVFile(f); }} />

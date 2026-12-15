@@ -1,8 +1,109 @@
+import type { GridCell } from '@glideapps/glide-data-grid';
+import { ACTION_LANE, controlCellRenderers } from '@gabriel/ui-kit/glide-controls';
 import type { Project, ProjectLocation, CrewRole } from '../types';
 import { generateUUID } from './utils';
-import { resolveTypeKey, typeLabelOf } from './locations';
+import {
+  multiActionFieldCell,
+  multiActionFieldRenderer,
+  type MultiActionGlyphButton,
+} from './glideCells';
+import { resolveTypeKey, typeLabelOf, resolvedLocationName } from './locations';
 import type { GlideRow, GlideCsvImport } from './glideShell';
 import Papa from 'papaparse';
+
+/** True for the pin-only address cell (a kit action-field-shaped cell whose
+ *  one trailing action is painted by the app multi-action field renderer). */
+function isLocationPinCell(cell: unknown): boolean {
+  const data = (cell as { data?: { kind?: string; lemonLocationPin?: boolean } } | null | undefined)?.data;
+  return data?.kind === 'kit-action-field' && data.lemonLocationPin === true;
+}
+
+// The shell only mounts the kit's control renderers, so enable the existing
+// app multi-action renderer for this one pin-lane cell (no custom renderer /
+// no wrapper: the same renderer the other grids use, widened for this marker).
+{
+  const renderer = multiActionFieldRenderer as any;
+  if (!renderer.__lemonLocationPinAware) {
+    const baseMatch = renderer.isMatch;
+    renderer.isMatch = (cell: unknown) => baseMatch(cell) || isLocationPinCell(cell);
+    renderer.__lemonLocationPinAware = true;
+  }
+  const list = controlCellRenderers as unknown as any[];
+  if (!list.includes(renderer)) list.unshift(renderer);
+}
+
+/** Builds the Locations Glide address cell: inline-editable address text +
+ *  ONE map-pin action lane opening the shared LocationPickerModal. Locked
+ *  hides the lane; read-only keeps the lane live but disables text editing
+ *  (kbLocked iPad behavior). */
+export function buildLocationAddressCell(opts: {
+  raw: string;
+  labelBase: string;
+  readOnly: boolean;
+  locked: boolean;
+  onPin: () => void;
+}): GridCell {
+  const { raw, labelBase, readOnly, locked, onPin } = opts;
+  const actions: MultiActionGlyphButton[] = locked
+    ? []
+    : [{ icon: 'pin', label: `Find ${labelBase} on map`, tone: 'neutral', onActivate: onPin }];
+  const base = multiActionFieldCell({
+    value: raw,
+    displayValue: raw,
+    placeholder: 'Set address…',
+    readonly: readOnly,
+    allowOverlay: !readOnly,
+    actions,
+    lane: ACTION_LANE,
+    actionPlacement: 'trailing',
+  });
+  // Keep the cell's data.kind = 'kit-action-field' so the shell's editor seed,
+  // blur/Enter text extraction and clear paths work (the multi-action renderer
+  // draws the pin lane from data.actions/lane/actionPlacement).
+  const cell = {
+    ...base,
+    data: { ...base.data, kind: 'kit-action-field', lemonLocationPin: true },
+  };
+  return cell as unknown as GridCell;
+}
+
+/** Location type change plan for one record: the target key + the type to
+ *  create when the typed label names a new one. Null when unresolvable or
+ *  unchanged. Shared by the Glide type cell editor and its lane dropdown. */
+export function resolveLocationTypeChange(
+  label: string,
+  currentTypeKey: string,
+  types: CrewRole[],
+): { typeKey: string; newType?: CrewRole } | null {
+  const key = resolveTypeKey(label, types);
+  if (!key || key === currentTypeKey) return null;
+  if (types.some(t => t.key === key)) return { typeKey: key };
+  return { typeKey: key, newType: { key, label: label.trim() || key } };
+}
+
+/** Dispatches one record's type change (creating a new type in the same batch
+ *  when needed). ONE mapping for inline edits, add-row creation and dropdown
+ *  picks. */
+export function commitLocationTypeChange(
+  dispatch: (action: any) => void,
+  locationId: string,
+  currentTypeKey: string,
+  label: string,
+  project: Project,
+): boolean {
+  const types = project.locationTypes || [];
+  const change = resolveLocationTypeChange(label, currentTypeKey, types);
+  if (!change) return false;
+  if (change.newType) {
+    dispatch({ type: 'BATCH_START' });
+    dispatch({ type: 'ADD_LOCATION_TYPE', payload: { type: change.newType } });
+    dispatch({ type: 'UPDATE_LOCATION', payload: { id: locationId, updates: { type: change.typeKey } } });
+    dispatch({ type: 'BATCH_COMMIT' });
+  } else {
+    dispatch({ type: 'UPDATE_LOCATION', payload: { id: locationId, updates: { type: change.typeKey } } });
+  }
+  return true;
+}
 
 /** Flattens the locations store into grid rows in catalog order. */
 export function buildLocationRows(project: Project): GlideRow[] {
@@ -14,11 +115,13 @@ export function buildLocationRows(project: Project): GlideRow[] {
       categoryKey: l.type,
       categoryLabel: label,
       type: label,
-      name: l.name,
+      // Blank stored names resolve address → place → pin, same as Classic.
+      name: resolvedLocationName(l.name, l.address, l.place, l.lat, l.lng),
       address: l.address || '',
       contactName: l.contactName || '',
       phone: l.phone || '',
       email: l.email || '',
+      notes: l.notes || '',
     };
   });
 }
@@ -106,7 +209,13 @@ export function commitLocationsImport(
     const existing = m.get(r.name.toLowerCase());
     if (existing) {
       const updates: Partial<ProjectLocation> = {};
-      if (r.address && (existing.address || '') !== r.address) updates.address = r.address;
+      if (r.address && (existing.address || '') !== r.address) {
+        updates.address = r.address;
+        // A new CSV address invalidates the old place/pin.
+        updates.lat = undefined;
+        updates.lng = undefined;
+        updates.place = undefined;
+      }
       if (r.contactName && (existing.contactName || '') !== r.contactName) updates.contactName = r.contactName;
       if (r.phone && (existing.phone || '') !== r.phone) updates.phone = r.phone;
       if (r.email && (existing.email || '') !== r.email) updates.email = r.email;
@@ -142,7 +251,7 @@ export function exportLocationsCSV(project: Project): void {
   const types = project.locationTypes || [];
   for (const l of project.locations || []) {
     lines.push([
-      l.name,
+      resolvedLocationName(l.name, l.address, l.place, l.lat, l.lng),
       typeLabelOf(l, types),
       l.address || '',
       l.contactName || '',

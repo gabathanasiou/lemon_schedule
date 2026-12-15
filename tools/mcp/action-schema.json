@@ -331,7 +331,7 @@
     },
     {
       "type": "UPDATE_CREW_PERSON",
-      "payload": "{ role: string; id: string; updates: Partial<CrewPerson>; toRole?: string }"
+      "payload": "{ role: string; id: string; updates: CrewPersonUpdatesPatch; toRole?: string }"
     },
     {
       "type": "DELETE_CREW_PERSON",
@@ -367,7 +367,7 @@
     },
     {
       "type": "UPDATE_LOCATION",
-      "payload": "{ id: string; updates: Partial<ProjectLocation> }"
+      "payload": "{ id: string; updates: LocationUpdatesPatch }"
     },
     {
       "type": "DELETE_LOCATION",

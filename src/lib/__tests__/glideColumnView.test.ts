@@ -12,6 +12,7 @@ import {
   serializeGlideColumnStore,
   snapshotGlideColumnLayout,
   type GlideColumnSpec,
+  type GlideColumnPreset,
   type GlideColumnStore,
 } from '@gabriel/ui-kit';
 import {
@@ -24,6 +25,7 @@ import {
   readGlideColumnViewStore,
   resolveGlideInlineViewKey,
   resolveGlideSelectionCacheKey,
+  resolveGlideActivePresetId,
   resolvePersonalPresetName,
   writeGlideColumnViewStore,
   type GlideViewStorage,
@@ -353,6 +355,55 @@ describe('legacy personal preset name collisions with host built-ins (R4 #17)', 
     expect(result.changed).toBe(false);
     expect(result.renamed).toEqual([]);
     expect(result.store).toBe(store);
+  });
+});
+
+describe('explicit preset wins ties with identical columns', () => {
+  const layout = { mode: 'custom' as const, order: SPECS.map(s => s.key), visible: ['scene', 'description'], frozen: [] };
+  const snapshot = snapshotGlideColumnLayout(resolveGlideColumns(SPECS, layout), { scene: 80, description: 300 });
+  const resolved = resolveGlideColumns(SPECS, snapshot);
+  const widths = { scene: 80, description: 300 };
+
+  it('keeps the explicitly chosen personal preset active when another has the same layout and widths', () => {
+    const first: GlideColumnPreset = { id: 'p-first', name: 'First', layout: snapshot };
+    const second: GlideColumnPreset = { id: 'p-second', name: 'Second', layout: snapshot };
+    const base = { resolved, widths, specs: SPECS, personalPresets: [first, second] };
+    expect(resolveGlideActivePresetId({ ...base, explicitPresetId: 'p-second' })).toBe('p-second');
+    expect(resolveGlideActivePresetId({ ...base, explicitPresetId: 'p-first' })).toBe('p-first');
+    // Without an explicit choice the first matching personal preset is derived.
+    expect(resolveGlideActivePresetId({ ...base, explicitPresetId: null })).toBe('p-first');
+    expect(resolveGlideActivePresetId({ ...base, explicitPresetId: 'missing' })).toBe('p-first');
+    // Width divergence still stops the explicit preset reading active.
+    expect(resolveGlideActivePresetId({ ...base, explicitPresetId: 'p-second', widths: { scene: 120, description: 300 } })).toBeNull();
+  });
+
+  it('keeps an explicitly chosen host view active over an identical personal preset (and vice versa)', () => {
+    const personal: GlideColumnPreset = { id: 'p-mine', name: 'Mine', layout: snapshot };
+    const host: GlideColumnPreset = { id: 'host-view', name: 'Host view', builtin: true, layout: { ...snapshot } };
+    const base = { resolved, widths, specs: SPECS, personalPresets: [personal], extraPresets: [host] };
+    expect(resolveGlideActivePresetId({ ...base, explicitPresetId: 'host-view' })).toBe('host-view');
+    expect(resolveGlideActivePresetId({ ...base, explicitPresetId: 'p-mine' })).toBe('p-mine');
+    // Without explicit choice the personal preset derives first, then the host signature.
+    expect(resolveGlideActivePresetId({ ...base, explicitPresetId: null })).toBe('p-mine');
+    expect(resolveGlideActivePresetId({ ...base, personalPresets: [], explicitPresetId: null })).toBe('host-view');
+  });
+
+  it('keeps explicit All active over a matching preset and returns to All when explicit All no longer matches', () => {
+    const allResolved = resolveGlideColumns(SPECS, null);
+    expect(resolveGlideActivePresetId({
+      resolved: allResolved,
+      widths: {},
+      specs: SPECS,
+      personalPresets: [],
+      explicitPresetId: ALL_COLUMNS_PRESET_ID,
+    })).toBe(ALL_COLUMNS_PRESET_ID);
+    expect(resolveGlideActivePresetId({
+      resolved,
+      widths,
+      specs: SPECS,
+      personalPresets: [],
+      explicitPresetId: ALL_COLUMNS_PRESET_ID,
+    })).toBeNull();
   });
 });
 

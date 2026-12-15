@@ -80,6 +80,8 @@ const FallbackElementGrid: React.FC<{ entries: DayElementEntry[]; presenceScope?
       editableKeys={FALLBACK_EDITABLE}
       readOnly
       presenceScope={presenceScope}
+      viewKey={false}
+      selectionKey={presenceScope ?? `elements:${entries[0]?.category ?? 'unknown'}`}
       createTheme={createDayTimesTheme}
       rowMenuItems={onRemoveExtra ? (rowIndex, close) => {
         const entry = entries[rowIndex];
@@ -159,7 +161,7 @@ const CallTimesSection: React.FC<DaySectionProps> = ({ day, project, patchMeta, 
               <span className="text-[11px] font-semibold text-[color:var(--ui-text)]">{categoryLabel(category)}</span>
               <span className="text-[10px] text-[color:var(--ui-text-faint)]">{entries.length}</span>
               {stageDefs.length > 0
-                ? <span className="ml-auto text-[10px] text-[color:var(--ui-text-faint)]">7:30 · 730 · -1h</span>
+                ? <span className="ml-auto text-[10px] text-[color:var(--ui-text-faint)]">Hint: 7:30 · 730 · -1h</span>
                 : <span className="ml-auto text-[10px] text-[color:var(--ui-text-faint)]">no call stages — DOOD + first scene</span>}
             </div>
             {stageDefs.length > 0 ? (

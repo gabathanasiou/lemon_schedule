@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo } from 'react';
-import { MapPin, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type { GridCell } from '@glideapps/glide-data-grid';
 import type { DayCrewSlot, DayMeta, Project } from '../../../types';
 import {
@@ -444,10 +444,10 @@ const DeptTable: React.FC<DeptTableProps> = ({
         <InlineGlideTable
           dataAttr="data-crew-roster-glide"
           presenceScope={presenceScope}
-          // Page-level roster grids carry the View menu under their presence
-          // scope; the modal-owned crew template editor disables it (402 docs)
-          // but keeps per-department selection memory via selectionKey.
-          viewKey={presenceScope ?? false}
+          // Embedded roster grids omit the View menu / personal column prefs
+          // (no hidden columns can be stranded); selection memory stays per
+          // department via selectionKey.
+          viewKey={false}
           selectionKey={presenceScope ?? `crew-roster:${dept}`}
           columns={columns}
           rows={rows}
@@ -633,16 +633,13 @@ export const CrewRosterEditor: React.FC<CrewRosterEditorProps> = ({
             readOnly={readOnly}
             placeholder="—"
             browse="accordion"
-            /* The everyone default is the hero of the crew section: a primary
-               face with the location cue, at a field-sized width. It stays
-               primary whatever it holds — no "custom" tint here (roadmap 324
-               follow-up). */
-            icon={<MapPin className="w-3.5 h-3.5" />}
+            /* Calm outlined field, same face as the per-department Report-to
+               pickers — no decorative pin or primary emphasis. */
             collapsedWidth={170}
             expandedWidth={320}
             panelWidth={320}
             theme={ambientTheme}
-            variant="primary"
+            variant="outline"
           />
         </div>
       )}

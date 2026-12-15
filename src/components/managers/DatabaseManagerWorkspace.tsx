@@ -1,22 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, UserPlus } from 'lucide-react';
-import { ThemeScope, searchMenuContent } from '@gabriel/ui-kit';
-import type { SearchMenuItem } from '@gabriel/ui-kit';
+import { ThemeScope } from '@gabriel/ui-kit';
 import { useProject, useProjectTheme } from '../../store';
 import { projectAccentOf } from '../../lib/projectTheme';
 import { useDialog } from '../Dialog';
 import { useFollowView } from '../../lib/supabase/useFollowView';
-import ToolbarDivider from '../ToolbarDivider';
-import DropdownMenu from '../DropdownMenu';
-import DropdownItem from '../DropdownItem';
-import Button from '../Button';
-import { TableCopyMenuButton } from '../TableCopyMenu';
-import { LabelModal } from '../elements/CategoryModals';
-import { MergeRowsModal } from '../elements/MergeRowsModal';
 import ClassicManagerTable from './ClassicManagerTable';
 import ManagerWorkspaceSidebar from './ManagerWorkspaceSidebar';
 import WorkspaceViewSwitcher from './WorkspaceViewSwitcher';
+import { ManagerClassicToolbar, ManagerUnifiedToolbar, type ManagerSortOption } from './ManagerToolbarControls';
+import { useManagerWorkspaceToolbar } from './useManagerWorkspaceToolbar';
+import ManagerWorkspaceDialogs, { type ManagerMergeInfo } from './ManagerWorkspaceDialogs';
+import ManagerSidebarFrame from './ManagerSidebarFrame';
+import { useManagerSearchJump } from './useManagerSearchJump';
+import { useManagerLocationPicker, locationAddressCell } from './useManagerLocationPicker';
+import { useNarrowManager } from './useManagerResponsive';
+import { useManagerViewSwitch } from './useManagerViewSwitch';
+import { useManagerCategoryAdmin } from './useManagerCategoryAdmin';
 import { GlideGridShell, type GlideRow, type GlideShellApi, type GlideShellConfig } from '../../lib/glideShell';
 import { useRowBuffer, type CommitResult } from '../../lib/rowBuffer';
 import { useScrolledLeft } from '../../lib/useScrolledLeft';
@@ -26,19 +26,21 @@ import {
   computeManagerDiff,
   type ManagerRow,
   type ManagerSavePlan,
-  type ManagerSortMode,
 } from '../../lib/managerShell';
 import type { ManagerWorkspaceConfig } from '../../lib/managerWorkspaceConfig';
 import {
-  canSwitchWorkspaceView,
+  MANAGER_ALL_CATEGORY_KEY,
+  filterManagerGlideRows,
+  findManagerGlideFocusTarget,
   indexWorkspaceRowsByKey,
+  isManagerAllCategory,
+  managerAllCategoryLabel,
+  nextManagerSortState,
   normalizeWorkspaceCategory,
-  resolveSearchFlashKeys,
-  resolveSearchJumpKey,
-  writeManagerWorkspaceViewPref,
+  sortManagerGlideRows,
+  type ManagerGlideSort,
   type WorkspaceView,
 } from '../../lib/managerWorkspace';
-import type { ManagerSearchHit, ManagerSearchRecord } from '../../lib/managerSearch';
 import { copyTableToClipboard, summarizeTableCopy, type TableCopyInput, type TableCopyScope } from '../../lib/tableCopy';
 import type { CrewRole } from '../../types';
 
@@ -51,25 +53,14 @@ export interface DatabaseManagerWorkspaceProps {
   onCategoryChange?: (key: string) => void;
 }
 
-interface MergeInfo {
-  sourceNames: string[];
-  targetName: string;
-}
-
-interface SearchJump {
-  categoryKey: string;
-  rowKeys: string[];
-  rowKey: string;
-}
-
 /**
  * Unified database manager workspace (roadmap 405, following 330's Element
- * Manager pattern). One composition root owns the category sidebar + deep
- * search, the shared `useRowBuffer` write/merge engine, selected-record
- * identity, pending-edit flushing, the local Classic/Glide view preference
- * and the route/view callback. The classic editable table and the full-height
- * Glide shell are peer renderers over the same records; domain rules stay in
- * the manager and Glide configs.
+ * Manager pattern; filter/search/scope work roadmap 433). One composition root
+ * owns the category sidebar + deep search, the shared `useRowBuffer` write/merge
+ * engine, selected-record identity, pending-edit flushing, the local
+ * Classic/Glide view preference and the route/view callback. The classic
+ * editable table and the full-height Glide shell are peer renderers over the
+ * same records; domain rules stay in the manager and Glide configs.
  */
 export default function DatabaseManagerWorkspace({
   config,
@@ -88,6 +79,10 @@ export default function DatabaseManagerWorkspace({
   const currentDocument = useCurrentDocument();
   const auth = useSupabaseAuth();
   const authUserId = auth.account?.id ?? 'local';
+  const narrow = useNarrowManager();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [narrowHeaderEl, setNarrowHeaderEl] = useState<HTMLElement | null>(null);
+  const { node: locationPickerNode, open: openLocationPicker } = useManagerLocationPicker();
 
   const categories = useMemo(() => manager.categories(project), [manager, project]);
   const categoriesRef = useRef(categories);
@@ -97,21 +92,29 @@ export default function DatabaseManagerWorkspace({
   const categoryKeyRef = useRef(categoryKey);
   categoryKeyRef.current = categoryKey;
 
+  // Glide's sidebar filter: a real category key or the All pseudo-key. Kept in
+  // sync with category choices in both views so switching Classic/Glide keeps
+  // the chosen filter; All is Glide-only (Classic supports one scoped buffer).
+  const [glideFilterKey, setGlideFilterState] = useState(() => normalizeWorkspaceCategory(categories, initialCategory));
+  const glideFilterKeyRef = useRef(glideFilterKey);
+  const applyGlideFilter = useCallback((key: string) => {
+    glideFilterKeyRef.current = key;
+    setGlideFilterState(key);
+  }, []);
+
   const [showAddCategory, setShowAddCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryGroup, setNewCategoryGroup] = useState('Other');
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [showSortMenu, setShowSortMenu] = useState(false);
-  const [sortMode, setSortMode] = useState(manager.sortModes[0]?.key || '');
+  const [classicSort, setClassicSort] = useState<ManagerGlideSort | null>(null);
+  const [glideSort, setGlideSort] = useState<ManagerGlideSort | null>(null);
 
-  const [mergeDialog, setMergeDialog] = useState<{ label: string; merges: MergeInfo[] } | null>(null);
+  const [mergeDialog, setMergeDialog] = useState<{ label: string; merges: ManagerMergeInfo[] } | null>(null);
   const pendingPlanRef = useRef<{ scope: string; plan: ManagerSavePlan } | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const tableScrolled = useScrolledLeft(scrollRef);
-  const [pendingSearchJump, setPendingSearchJump] = useState<SearchJump | null>(null);
-  const [flashKeys, setFlashKeys] = useState<ReadonlySet<string>>(new Set());
 
   // Shared record selection by stable key (row id in both views). The Glide
   // grid updates the ref only (no re-render while an editor is open); the
@@ -120,6 +123,11 @@ export default function DatabaseManagerWorkspace({
   const selectedCategoryRef = useRef<string | null>(null);
   const [selectedKey, setSelectedKeyState] = useState<string | null>(null);
   const glideApiRef = useRef<GlideShellApi | null>(null);
+
+  // Pending add/select jobs resolved after the relevant rows render.
+  const classicFocusPendingRef = useRef<Set<string> | null>(null);
+  const glideAddPendingRef = useRef<Set<string> | null>(null);
+  const pendingGlideJumpRef = useRef<string | null>(null);
 
   const categoryLabelOf = useCallback((key: string) => (
     categoriesRef.current.find(c => c.key === key)?.label || key
@@ -180,7 +188,7 @@ export default function DatabaseManagerWorkspace({
   }, [copyInput]);
 
   // ---- Category scope ---------------------------------------------------------
-  /** Switch the category + classic row buffer without touching selection. */
+  /** Switch the classic row buffer + category without touching selection. */
   const applyCategoryKey = useCallback((newKey: string): boolean => {
     if (newKey === categoryKeyRef.current) return true;
     if (pendingPlanRef.current) return false;
@@ -195,26 +203,21 @@ export default function DatabaseManagerWorkspace({
   const switchCategoryRaw = useCallback((newKey: string, opts?: { preserveSelection?: boolean }): boolean => {
     const changed = newKey !== categoryKeyRef.current;
     if (!applyCategoryKey(newKey)) return false;
+    applyGlideFilter(newKey);
     if (changed && !opts?.preserveSelection) {
       selectedKeyRef.current = null;
       selectedCategoryRef.current = null;
       setSelectedKeyState(null);
     }
     return true;
-  }, [applyCategoryKey]);
+  }, [applyCategoryKey, applyGlideFilter]);
 
-  const glideRows = useMemo<GlideRow[]>(() => baseGlide.buildRows(project), [baseGlide, project]);
+  const allGlideRows = useMemo<GlideRow[]>(() => baseGlide.buildRows(project), [baseGlide, project]);
+  const glideRows = useMemo<GlideRow[]>(
+    () => sortManagerGlideRows(filterManagerGlideRows(allGlideRows, glideFilterKey), glideSort),
+    [allGlideRows, glideFilterKey, glideSort],
+  );
   const glideRowsByKey = useMemo(() => indexWorkspaceRowsByKey(glideRows), [glideRows]);
-
-  const jumpToGlideCategory = useCallback((key: string) => {
-    const row = glideRows.find(r => r.categoryKey === key);
-    if (!row) return;
-    selectedKeyRef.current = row.key;
-    selectedCategoryRef.current = row.categoryKey;
-    requestAnimationFrame(() => {
-      glideApiRef.current?.scrollToRowKey(row.key, { select: true, colKey: 'name' });
-    });
-  }, [glideRows]);
 
   // Follow (roadmap 243): the selected sidebar category mirrors through the
   // shared registration — category keys are project data, so a key this
@@ -234,19 +237,41 @@ export default function DatabaseManagerWorkspace({
   const switchCategory = useCallback((newKey: string) => {
     // A category click is a view-changing click: it ends follow (S3 rule).
     follow.noteUserChange();
+    if (isManagerAllCategory(newKey)) {
+      if (view !== 'glide') return;
+      applyGlideFilter(newKey);
+      selectedKeyRef.current = null;
+      selectedCategoryRef.current = null;
+      setSelectedKeyState(null);
+      return;
+    }
     const prev = categoryKeyRef.current;
+    const prevFilter = glideFilterKeyRef.current;
     const changed = newKey !== prev;
     if (!applyCategoryKey(newKey)) return;
+    applyGlideFilter(newKey);
     if (view === 'glide') {
       selectedKeyRef.current = null;
       selectedCategoryRef.current = null;
-      jumpToGlideCategory(newKey);
+      setSelectedKeyState(null);
+      // Select the category's first record. If the filter did not change, the
+      // effect below would not re-run, so jump here instead.
+      if (prevFilter === newKey) {
+        const row = glideRows.find(r => r.categoryKey === newKey);
+        if (row) {
+          selectedKeyRef.current = row.key;
+          selectedCategoryRef.current = row.categoryKey;
+          requestAnimationFrame(() => glideApiRef.current?.scrollToRowKey(row.key, { select: true, colKey: 'name' }));
+        }
+      } else {
+        pendingGlideJumpRef.current = newKey;
+      }
     } else if (changed) {
       selectedKeyRef.current = null;
       selectedCategoryRef.current = null;
       setSelectedKeyState(null);
     }
-  }, [follow, applyCategoryKey, view, jumpToGlideCategory]);
+  }, [follow, applyCategoryKey, applyGlideFilter, view, glideRows]);
 
   // Categories changing externally (role/type deleted): fall back to the first.
   useEffect(() => {
@@ -257,199 +282,124 @@ export default function DatabaseManagerWorkspace({
     categoryKeyRef.current = next;
     buf.switchScope(next);
     setCategoryKey(next);
+    if (!isManagerAllCategory(glideFilterKeyRef.current)
+      && !categories.some(c => c.key === glideFilterKeyRef.current)) {
+      applyGlideFilter(next);
+    }
     selectedKeyRef.current = null;
     selectedCategoryRef.current = null;
     setSelectedKeyState(null);
-    onCategoryChange?.(next);
+    if (next) onCategoryChange?.(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [categories, buf.switchScope, onCategoryChange]);
+  }, [categories, buf.switchScope, onCategoryChange, applyGlideFilter]);
 
   // External category target (ProductionTab crewRoleTarget/locationTypeTarget
   // or a search surface): open that category in either view.
   useEffect(() => {
-    if (!initialCategory || initialCategory === categoryKeyRef.current) return;
+    if (!initialCategory || isManagerAllCategory(initialCategory) || initialCategory === categoryKeyRef.current) return;
     if (pendingPlanRef.current) return;
     if (!applyCategoryKey(initialCategory)) return;
-    if (view === 'glide') {
-      selectedKeyRef.current = null;
-      selectedCategoryRef.current = null;
-      jumpToGlideCategory(initialCategory);
-    } else {
-      selectedKeyRef.current = null;
-      selectedCategoryRef.current = null;
-      setSelectedKeyState(null);
-    }
-  }, [initialCategory, view, applyCategoryKey, jumpToGlideCategory]);
+    applyGlideFilter(initialCategory);
+    selectedKeyRef.current = null;
+    selectedCategoryRef.current = null;
+    setSelectedKeyState(null);
+    if (view === 'glide') pendingGlideJumpRef.current = initialCategory;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialCategory, view, applyCategoryKey, applyGlideFilter]);
 
-  // ---- Shared deep search (roadmap 172) across all categories ----------------
-  const searchRecords = useMemo<ManagerSearchRecord[]>(() => {
-    const identityKey = manager.fields[0]?.key || 'name';
-    const out: ManagerSearchRecord[] = [];
-    for (const c of categories) {
-      for (const r of manager.loadRows(project, c.key)) {
-        const label = r[identityKey] || r.id || r.key;
-        // Subtitle = a bare VALUE, never "Label: value" — the kit matches the
-        // detail text, so a field label would make searching it ("phone",
-        // "address") match every row (roadmap 305).
-        const subtitle = manager.fields.find(field =>
-          field.key !== identityKey
-          && (r[field.key] || '').trim()
-          && (r[field.key] || '').trim().toLowerCase() !== label.trim().toLowerCase());
-        out.push({
-          categoryKey: c.key,
-          categoryLabel: c.label,
-          rowKey: r.key,
-          label,
-          detail: subtitle ? r[subtitle.key] : undefined,
-          fields: manager.fields.map(f => ({ key: f.key, label: f.label, value: r[f.key] || '' })),
+  // ---- Shared deep search (roadmap 172/433) across all categories ------------
+  const { searchItems, searchGroups, jumpToSearchHit, flashKeys } = useManagerSearchJump({
+    manager,
+    categories,
+    project,
+    view,
+    categoryKey,
+    categoryKeyRef,
+    glideFilterKeyRef,
+    rows,
+    glideRows,
+    glideRowsByKey,
+    scrollRef,
+    glideApiRef,
+    selectedKeyRef,
+    selectedCategoryRef,
+    setSelectedKeyState,
+    applyCategoryKey,
+    applyGlideFilter,
+    noteUserChange: follow.noteUserChange,
+  });
+
+  // First-row jump after a Glide sidebar category click / external target.
+  useEffect(() => {
+    if (view !== 'glide') return;
+    const targetCat = pendingGlideJumpRef.current;
+    if (!targetCat || glideFilterKey !== targetCat) return;
+    pendingGlideJumpRef.current = null;
+    const row = glideRows.find(r => r.categoryKey === targetCat);
+    if (!row) return;
+    selectedKeyRef.current = row.key;
+    selectedCategoryRef.current = row.categoryKey;
+    requestAnimationFrame(() => glideApiRef.current?.scrollToRowKey(row.key, { select: true, colKey: 'name' }));
+  }, [view, glideFilterKey, glideRows]);
+
+  // Focus a newly added Classic row's name input.
+  useEffect(() => {
+    const before = classicFocusPendingRef.current;
+    if (!before || view !== 'classic') return;
+    const added = rows.find(r => !before.has(r.key));
+    if (!added) return;
+    classicFocusPendingRef.current = null;
+    selectedKeyRef.current = added.key;
+    selectedCategoryRef.current = categoryKeyRef.current;
+    setSelectedKeyState(added.key);
+    requestAnimationFrame(() => {
+      const el = scrollRef.current?.querySelector<HTMLElement>(
+        `[data-manager-row="${added.key}"] textarea, [data-manager-row="${added.key}"] input`,
+      );
+      el?.focus();
+    });
+  }, [rows, view]);
+
+  // Select (and focus, when the grid is focusable) a newly added Glide row's name cell.
+  useEffect(() => {
+    const pending = glideAddPendingRef.current;
+    if (!pending || view !== 'glide') return;
+    const added = glideRows.find(r => !pending.has(r.key));
+    if (!added) return;
+    glideAddPendingRef.current = null;
+    selectedKeyRef.current = added.key;
+    selectedCategoryRef.current = added.categoryKey;
+    requestAnimationFrame(() => {
+      glideApiRef.current?.selectRowKey(added.key, 'name');
+      glideApiRef.current?.scrollToRowKey(added.key, { select: true, colKey: 'name' });
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          findManagerGlideFocusTarget(currentDocument, baseGlide.presenceScope)?.focus();
         });
-      }
-    }
-    return out;
-  }, [categories, project, manager]);
-
-  const searchItems = useMemo<SearchMenuItem[]>(() => searchRecords.map(record => ({
-    id: `${record.categoryKey}::${record.rowKey}`,
-    label: record.label,
-    group: record.categoryKey,
-    fields: record.fields.map(field => ({ label: field.label, value: field.value })),
-    detail: record.detail,
-  })), [searchRecords]);
-
-  const searchGroups = useMemo(
-    () => categories.map(c => ({ key: c.key, label: c.label })),
-    [categories],
-  );
-
-  /** A search hit opens its category (classic) or selects the row in the
-   *  flat Glide grid, flashing every matching classic row. */
-  const jumpToSearchHit = useCallback((hit: ManagerSearchHit, query: string) => {
-    const rowKeys = searchMenuContent(searchItems, searchGroups, query).hits
-      .filter(h => h.item.group === hit.categoryKey)
-      .map(h => h.item.id.slice(hit.categoryKey.length + 2));
-    setPendingSearchJump({ categoryKey: hit.categoryKey, rowKeys, rowKey: hit.rowKey });
-    follow.noteUserChange();
-    if (hit.categoryKey !== categoryKeyRef.current) {
-      applyCategoryKey(hit.categoryKey);
-      selectedKeyRef.current = null;
-      selectedCategoryRef.current = null;
-      setSelectedKeyState(null);
-    }
-  }, [searchItems, searchGroups, applyCategoryKey, follow]);
-
-  useEffect(() => {
-    if (!pendingSearchJump || categoryKey !== pendingSearchJump.categoryKey) return;
-    if (view === 'glide') {
-      const rowKeys = glideRows.map(r => r.key);
-      const target = resolveSearchJumpKey(rowKeys, pendingSearchJump.rowKeys)
-        ?? (glideRowsByKey.has(pendingSearchJump.rowKey) ? pendingSearchJump.rowKey : null);
-      if (!target) { setPendingSearchJump(null); return; }
-      selectedKeyRef.current = target;
-      const row = glideRowsByKey.get(target);
-      if (row) selectedCategoryRef.current = row.categoryKey;
-      glideApiRef.current?.scrollToRowKey(target, { select: true, colKey: 'name' });
-      setPendingSearchJump(null);
-      return;
-    }
-    const rowKeys = rows.map(r => r.key);
-    const flash = resolveSearchFlashKeys(rowKeys, pendingSearchJump.rowKeys);
-    if (flash.length === 0) return;
-    const container = scrollRef.current;
-    if (!container) return;
-    const trs = Array.from(container.querySelectorAll<HTMLElement>('[data-manager-row]'));
-    const els = pendingSearchJump.rowKeys
-      .map(key => trs.find(el => el.dataset.managerRow === key))
-      .filter((el): el is HTMLElement => !!el);
-    if (els.length === 0) return;
-    els[0].scrollIntoView({ block: 'center' });
-    const targetKey = resolveSearchJumpKey(rowKeys, pendingSearchJump.rowKeys);
-    if (targetKey) {
-      selectedKeyRef.current = targetKey;
-      selectedCategoryRef.current = categoryKeyRef.current;
-      setSelectedKeyState(targetKey);
-    }
-    setFlashKeys(new Set(flash));
-    setPendingSearchJump(null);
-  }, [pendingSearchJump, categoryKey, rows, view, glideRows, glideRowsByKey]);
-
-  useEffect(() => {
-    if (flashKeys.size === 0) return;
-    const t = setTimeout(() => setFlashKeys(new Set()), 1400);
-    return () => clearTimeout(t);
-  }, [flashKeys]);
+      });
+    });
+  }, [glideRows, view, baseGlide.presenceScope, currentDocument]);
 
   // ---- View switching (classic ↔ glide) -------------------------------------
-  /** Finish pending classic edits, preserve a pending merge and the selected
-   *  record by identity, then request the controlled view change. */
-  const requestViewSwitch = useCallback((
-    nextView: WorkspaceView,
-    target?: { categoryKey: string; rowKey?: string },
-  ) => {
-    if (nextView === view) {
-      if (target?.categoryKey) {
-        if (!applyCategoryKey(target.categoryKey)) return;
-        if (target.rowKey) {
-          selectedKeyRef.current = target.rowKey;
-          selectedCategoryRef.current = target.categoryKey;
-          setSelectedKeyState(nextView === 'classic' ? target.rowKey : selectedKeyRef.current);
-        }
-        if (nextView === 'glide' && target.rowKey) {
-          glideApiRef.current?.scrollToRowKey(target.rowKey, { select: true, colKey: 'name' });
-        }
-      }
-      return;
-    }
-    if (!canSwitchWorkspaceView(view, nextView, pendingPlanRef.current !== null)) return;
-
-    if (view === 'classic') {
-      const active = currentDocument.activeElement as HTMLElement | null;
-      if (active && typeof active.blur === 'function' && active.closest('#portal, table.manager-table')) active.blur();
-      buf.commitEdit();
-      if (pendingPlanRef.current) return;
-    }
-
-    // Keep the selected record's category when returning to the classic table
-    // (a Glide row selection may belong to another role/type than the sidebar).
-    const desiredCategory = target?.categoryKey && categoriesRef.current.some(c => c.key === target.categoryKey)
-      ? target.categoryKey
-      : nextView === 'classic' && selectedKeyRef.current && selectedCategoryRef.current
-        && categoriesRef.current.some(c => c.key === selectedCategoryRef.current)
-        ? selectedCategoryRef.current
-        : categoryKeyRef.current;
-    if (desiredCategory !== categoryKeyRef.current) {
-      if (!applyCategoryKey(desiredCategory)) return;
-    }
-    if (target?.rowKey) {
-      selectedKeyRef.current = target.rowKey;
-      selectedCategoryRef.current = desiredCategory;
-    } else if (selectedKeyRef.current) {
-      selectedCategoryRef.current = desiredCategory;
-    }
-    if (nextView === 'classic') setSelectedKeyState(selectedKeyRef.current);
-    writeManagerWorkspaceViewPref(config.area, authUserId, project.id, nextView);
-    onViewChange(nextView);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, currentDocument, buf.commitEdit, applyCategoryKey, onViewChange, config.area, authUserId, project.id]);
-
-  // View prop changes made outside the switcher (history/back-forward/direct
-  // route): finish any buffered classic text and restore selection by key.
-  const prevViewRef = useRef<WorkspaceView>(view);
-  useEffect(() => {
-    const prev = prevViewRef.current;
-    if (prev === view) return;
-    prevViewRef.current = view;
-    if (prev === 'classic' && !pendingPlanRef.current) buf.commitEdit();
-    if (view === 'classic') {
-      setSelectedKeyState(selectedKeyRef.current);
-      return;
-    }
-    if (!selectedKeyRef.current) return;
-    const raf = requestAnimationFrame(() => {
-      if (selectedKeyRef.current) glideApiRef.current?.scrollToRowKey(selectedKeyRef.current, { select: true, colKey: 'name' });
-    });
-    return () => cancelAnimationFrame(raf);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view]);
+  const requestViewSwitch = useManagerViewSwitch({
+    view,
+    currentDocument,
+    pendingPlanRef,
+    commitEdit: buf.commitEdit,
+    applyCategoryKey,
+    applyGlideFilter,
+    categoriesRef,
+    categoryKeyRef,
+    glideFilterKeyRef,
+    selectedKeyRef,
+    selectedCategoryRef,
+    setSelectedKeyState,
+    glideApiRef,
+    area: config.area,
+    authUserId,
+    projectId: project.id,
+    onViewChange,
+  });
 
   const selectClassicRow = useCallback((key: string) => {
     selectedKeyRef.current = key;
@@ -467,126 +417,237 @@ export default function DatabaseManagerWorkspace({
     requestViewSwitch('classic', { categoryKey, rowKey });
   }, [requestViewSwitch]);
 
-  const viewSwitcher = useMemo(() => (
-    <WorkspaceViewSwitcher
-      area={config.area}
-      viewLabel={config.viewLabel}
-      view={view}
-      onViewChange={requestViewSwitch}
-    />
-  ), [config.area, config.viewLabel, view, requestViewSwitch]);
+  const viewSwitcher = (
+    <WorkspaceViewSwitcher area={config.area} viewLabel={config.viewLabel} view={view} onViewChange={requestViewSwitch} />
+  );
+
+  // ---- Scoped Glide create / local sort / location cell ----------------------
+  const scopedGlideCategory = isManagerAllCategory(glideFilterKey) ? undefined : glideFilterKey;
+  const createGlideFromAddRow = useCallback((
+    dispatchAction: (action: any) => void,
+    colKey: string,
+    val: string,
+    proj: typeof project,
+    categoryKey?: string,
+  ) => {
+    baseGlide.createFromAddRow(dispatchAction, colKey, val, proj, scopedGlideCategory ?? categoryKey);
+  }, [baseGlide, scopedGlideCategory]);
+
+  const addGlideCrewRow = useCallback((categoryOverride?: string) => {
+    if (locked) return;
+    const scope = categoryOverride ?? scopedGlideCategory;
+    glideAddPendingRef.current = new Set(allGlideRows.map(r => r.key));
+    createGlideFromAddRow(dispatch, 'name', '', project, scope);
+  }, [locked, scopedGlideCategory, allGlideRows, createGlideFromAddRow, dispatch, project]);
+
+  const addClassicRow = useCallback(() => {
+    if (locked || pendingPlanRef.current) return;
+    if (!categoriesRef.current.some(c => c.key === categoryKeyRef.current)) return;
+    classicFocusPendingRef.current = new Set(buf.getRows().map(r => r.key));
+    buf.addNew();
+  }, [locked, buf.getRows, buf.addNew]);
+
+  /** Toolbar primary Add: Classic keeps its scoped buffer/add; Locations opens
+   *  the shared Location Picker seeded with the active type in either view;
+   *  Crew Glide adds into the active role (All offers a role picker instead). */
+  const openAdd = useCallback(() => {
+    if (locked) return;
+    if (config.area === 'locations') {
+      const typeKey = view === 'glide'
+        ? (isManagerAllCategory(glideFilterKey) ? '' : glideFilterKey)
+        : categoryKeyRef.current;
+      openLocationPicker(typeKey);
+      return;
+    }
+    if (view === 'classic') {
+      addClassicRow();
+      return;
+    }
+    if (!isManagerAllCategory(glideFilterKey)) addGlideCrewRow();
+  }, [locked, config.area, view, glideFilterKey, openLocationPicker, addClassicRow, addGlideCrewRow]);
+
+  const handleGlideSortPick = useCallback((key: string) => {
+    setGlideSort(prev => nextManagerSortState(prev, key));
+  }, []);
+
+  const glideSortOptions = useMemo<ManagerSortOption[]>(
+    () => baseGlide.columnDefs
+      .filter(c => c.key !== 'actions')
+      .map(c => ({ key: c.key, label: c.label || c.key })),
+    [baseGlide.columnDefs],
+  );
+  const classicSortOptions = useMemo<ManagerSortOption[]>(
+    () => manager.sortModes.map(m => ({ key: m.key, label: m.label })),
+    [manager.sortModes],
+  );
+  const handleClassicSort = useCallback((key: string) => {
+    const mode = manager.sortModes.find(m => m.key === key);
+    if (!mode) return;
+    const next = nextManagerSortState(classicSort, key);
+    setClassicSort(next);
+    const comparator = next.direction === 'asc'
+      ? mode.comparator
+      : (a: ManagerRow, b: ManagerRow) => -mode.comparator(a, b);
+    buf.sortRows(comparator);
+  }, [manager.sortModes, classicSort, buf.sortRows]);
+
+  const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), []);
+  const { commonToolbar, csvNode, linksNode } = useManagerWorkspaceToolbar({
+    area: config.area,
+    manager,
+    baseGlide,
+    project,
+    dispatch,
+    locked,
+    accent,
+    view,
+    categoryKey,
+    glideFilterKey,
+    categories,
+    openAdd,
+    addGlideCrewRow,
+    viewSwitcher,
+    narrow,
+    sidebarOpen,
+    onToggleSidebar: toggleSidebar,
+  });
 
   const glideConfig = useMemo<GlideShellConfig>(() => ({
     ...baseGlide,
-    extraHeader: (
-      <>
-        <ToolbarDivider />
-        {viewSwitcher}
-      </>
+    buildRows: (proj) => sortManagerGlideRows(
+      filterManagerGlideRows(baseGlide.buildRows(proj), glideFilterKey),
+      glideSort,
+    ),
+    createFromAddRow: createGlideFromAddRow,
+    // Local table sort only: the header sort menu never rewrites project order.
+    sortAction: (_dispatch, key, direction) => {
+      setGlideSort(prev => nextManagerSortState(prev, key, direction));
+    },
+    renderCell: (ctx) => {
+      if (config.area === 'locations' && ctx.colKey === 'address') {
+        return locationAddressCell(ctx, openLocationPicker);
+      }
+      return baseGlide.renderCell?.(ctx) ?? null;
+    },
+    // Host-owned unified toolbar (roadmap 433): no default Filter/Edit/Info
+    // chrome, identical controls to Classic.
+    renderToolbar: (ctx) => (
+      <ManagerUnifiedToolbar
+        {...commonToolbar}
+        idPrefix={`${config.area}-glide`}
+        sortOptions={glideSortOptions}
+        sort={glideSort}
+        onSort={handleGlideSortPick}
+        copySummary={ctx.copySummary}
+        onCopy={ctx.handleCopyTable}
+        viewChrome={{
+          presenceScope: baseGlide.presenceScope,
+          model: ctx.columnView,
+          fontSize: ctx.fontSize,
+          setFontSize: ctx.setFontSize,
+          smoothScroll: ctx.smoothScroll,
+          setSmoothScroll: ctx.setSmoothScroll,
+        }}
+      />
     ),
     onSelectionRowKeyChange: handleGlideSelectionRowKey,
-  }), [baseGlide, viewSwitcher, handleGlideSelectionRowKey]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [
+    baseGlide, glideFilterKey, glideSort, createGlideFromAddRow, config.area, openLocationPicker,
+    glideSortOptions, handleGlideSortPick, handleGlideSelectionRowKey, commonToolbar,
+  ]);
 
   // ---- Classic header controls -------------------------------------------------
-  const openAdd = () => buf.addNew();
+  const { addCategory, deleteCategory } = useManagerCategoryAdmin({
+    manager,
+    categories,
+    project,
+    dispatch,
+    dialog,
+    newCategoryGroup,
+    onCategoryChange,
+    switchScope: buf.switchScope,
+    setCategoryKey,
+    applyGlideFilter,
+    categoryKeyRef,
+    glideFilterKeyRef,
+    selectedKeyRef,
+    selectedCategoryRef,
+    setSelectedKeyState,
+  });
 
-  const addCategory = (label: string): string | null => {
-    const key = manager.addCategory(dispatch, label, categories, newCategoryGroup);
-    if (key) onCategoryChange?.(key);
-    return key;
-  };
-
-  const deleteCategory = async (key: string) => {
-    if (pendingPlanRef.current) return; // a merge confirmation owns the commit
-    const itemCount = manager.loadRows(project, key).length;
-    const cat = categories.find(c => c.key === key) || { key, label: key };
-    const conf = manager.deleteCategoryConfirm(cat, itemCount);
-    const ok = await dialog.confirm({ ...conf });
-    if (ok) {
-      manager.deleteCategory(dispatch, key);
-      if (categoryKeyRef.current === key) {
-        const next = categories.filter(c => c.key !== key)[0];
-        const nextKey = next?.key || '';
-        selectedKeyRef.current = null;
-        selectedCategoryRef.current = null;
-        setSelectedKeyState(null);
-        categoryKeyRef.current = nextKey;
-        setCategoryKey(nextKey);
-        buf.switchScope(nextKey);
-        onCategoryChange?.(nextKey);
-      }
-    }
-  };
-
-  const applySort = (mode: ManagerSortMode) => {
-    setSortMode(mode.key);
-    setShowSortMenu(false);
-    buf.sortRows(mode.comparator);
-  };
-
-  const headerActions = manager.renderHeaderActions?.({ dispatch, readOnly: locked, project });
-
-  const addButton = (
-    <Button variant="primary" cloud={accent} onClick={openAdd} disabled={!categories.some(c => c.key === categoryKey) || locked}>
-      <UserPlus className="w-3.5 h-3.5" /> Add {manager.addNoun}
-    </Button>
-  );
-
-  const classicHeaderContent = (
-    <>
-      {headerActions}
-      <ToolbarDivider />
-      <DropdownMenu open={showSortMenu} onOpenChange={setShowSortMenu} width="w-40" theme="light"
-        trigger={<Button>Sort ▾</Button>}
-      >
-        {manager.sortModes.map(mode => (
-          <DropdownItem key={mode.key} onClick={() => applySort(mode)} icon={sortMode === mode.key ? <Check className="w-3.5 h-3.5" /> : undefined}>
-            {mode.label}
-          </DropdownItem>
-        ))}
-      </DropdownMenu>
-      <TableCopyMenuButton summary={copySummary} onCopy={handleCopyTable} />
-      {addButton}
-      <ToolbarDivider />
-      {viewSwitcher}
-    </>
+  const classicToolbar = (
+    <ManagerClassicToolbar
+      {...commonToolbar}
+      idPrefix={`${config.area}-classic`}
+      sortOptions={classicSortOptions}
+      sort={classicSort}
+      onSort={handleClassicSort}
+      copySummary={copySummary}
+      onCopy={handleCopyTable}
+      columnDefs={baseGlide.columnDefs}
+      widthStorageKey={baseGlide.widthStorageKey}
+      presenceScope={baseGlide.presenceScope}
+      projectId={project.id}
+    />
   );
 
   const topBar = (
     <div className="flex items-center justify-end px-4 py-2.5 rounded-xl bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] shadow-sm shrink-0">
-      <div className="flex items-center gap-1.5">{classicHeaderContent}</div>
+      <div className="flex items-center gap-1.5">{classicToolbar}</div>
     </div>
   );
 
-  const category = categories.find(c => c.key === categoryKey);
-  const countTotal = (key: string) => (key === categoryKey ? rows.length : manager.loadRows(project, key).length);
+  const countTotal = useCallback((key: string): number => {
+    const countOf = (k: string) => (k === categoryKey ? rows.length : manager.loadRows(project, k).length);
+    if (key === MANAGER_ALL_CATEGORY_KEY) return categories.reduce((sum, c) => sum + countOf(c.key), 0);
+    return countOf(key);
+  }, [categoryKey, rows.length, categories, manager, project]);
+
+  const sidebarNode = (
+    <ManagerWorkspaceSidebar
+      config={manager}
+      categories={categories}
+      categoryKey={view === 'glide' ? glideFilterKey : categoryKey}
+      countTotal={countTotal}
+      all={view === 'glide' ? { label: managerAllCategoryLabel(manager.categoryPlural), count: countTotal(MANAGER_ALL_CATEGORY_KEY) } : null}
+      onSelect={key => { switchCategory(key); if (narrow) setSidebarOpen(false); }}
+      onAdd={() => { setNewCategoryName(''); setNewCategoryGroup('Other'); setShowAddCategory(true); }}
+      onRename={row => { setRenamingKey(row.key); setRenameDraft(row.label); }}
+      onDelete={key => { void deleteCategory(key); }}
+      searchItems={searchItems}
+      onSearchSelect={(hit, query) => { jumpToSearchHit(hit, query); if (narrow) setSidebarOpen(false); }}
+      locked={locked}
+      drawer={narrow}
+      onCloseSidebar={() => setSidebarOpen(false)}
+    />
+  );
 
   return (
-    <ThemeScope mode="light" surface="neutral" className="flex-1 flex overflow-hidden">
-      {view === 'classic' && headerTarget ? createPortal(classicHeaderContent, headerTarget) : null}
-      <ManagerWorkspaceSidebar
-        config={manager}
-        categories={categories}
-        categoryKey={categoryKey}
-        countTotal={countTotal}
-        onSelect={switchCategory}
-        onAdd={() => { setNewCategoryName(''); setNewCategoryGroup('Other'); setShowAddCategory(true); }}
-        onRename={row => { setRenamingKey(row.key); setRenameDraft(row.label); }}
-        onDelete={key => { void deleteCategory(key); }}
-        searchItems={searchItems}
-        onSearchSelect={jumpToSearchHit}
-        locked={locked}
-      />
+    <ThemeScope mode="light" surface="neutral" className="relative flex-1 flex overflow-hidden">
+      {view === 'classic' && (narrow
+        ? (narrowHeaderEl ? createPortal(classicToolbar, narrowHeaderEl) : null)
+        : (headerTarget ? createPortal(classicToolbar, headerTarget) : null))}
+      <ManagerSidebarFrame narrow={narrow} open={sidebarOpen} onClose={() => setSidebarOpen(false)}>
+        {sidebarNode}
+      </ManagerSidebarFrame>
 
-      <div className="flex-1 flex flex-col h-full bg-[var(--ui-card-band)] overflow-hidden">
-        {view === 'classic' && !headerTarget && topBar}
+      <div className="flex-1 flex flex-col h-full bg-[var(--ui-card-band)] overflow-hidden min-w-0">
+        {narrow && (
+          <div
+            ref={el => setNarrowHeaderEl(el)}
+            data-manager-narrow-header=""
+            className="flex items-center justify-end gap-1 px-3 py-1.5 border-b border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] shrink-0"
+          />
+        )}
+        {view === 'classic' && !headerTarget && !narrow && topBar}
         <div className="flex-1 flex flex-col h-full px-4 py-4 gap-3 min-h-0">
           <div className="flex-1 overflow-hidden rounded-xl bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] shadow-sm min-h-0 flex flex-col">
             {view === 'classic' ? (
               <ClassicManagerTable
                 config={manager}
                 project={project}
-                category={category as CrewRole | undefined}
+                category={categories.find(c => c.key === categoryKey) as CrewRole | undefined}
                 rows={rows}
                 locked={locked}
                 flashKeys={flashKeys}
@@ -600,12 +661,12 @@ export default function DatabaseManagerWorkspace({
                 noteFocus={buf.noteFocus}
                 focusNext={buf.focusNext}
                 deleteRow={buf.deleteRow}
-                addNew={openAdd}
+                addNew={addClassicRow}
               />
             ) : (
               <GlideGridShell
                 config={glideConfig}
-                headerTarget={headerTarget}
+                headerTarget={narrow ? narrowHeaderEl : headerTarget}
                 onGoToManager={handleGoToManager}
                 apiRef={glideApiRef}
               />
@@ -613,67 +674,55 @@ export default function DatabaseManagerWorkspace({
           </div>
         </div>
 
-        {mergeDialog && (
-          <MergeRowsModal
-            title={manager.mergeTitle}
-            intro={manager.mergeIntro}
-            groups={[{
-              label: mergeDialog.label,
-              merges: mergeDialog.merges.map(m => ({ sourceNames: m.sourceNames, targetName: m.targetName, summary: manager.mergeSummary })),
-            }]}
-            onCancel={() => {
-              const pending = pendingPlanRef.current;
-              pendingPlanRef.current = null;
-              setMergeDialog(null);
-              buf.revertUncommitted();
-              // Local-only rows absorbed by the cancelled merge are discarded
-              // (never silently re-committed on the next view switch).
-              if (pending) buf.discardLocalRows(pending.plan.dropKeys);
-            }}
-            onConfirm={() => {
-              const pending = pendingPlanRef.current;
-              pendingPlanRef.current = null;
-              setMergeDialog(null);
-              if (pending) {
-                // The plan is resolved either way — a merge that dispatches
-                // nothing (a duplicate name carrying no new details) still
-                // absorbs its local-only row.
-                applyPlanRef.current(pending.scope, pending.plan);
-                buf.settleCommit();
-              }
-            }}
-          />
-        )}
-
-        <LabelModal
-          title={manager.addScopeLabel}
-          submitLabel="Create"
-          open={showAddCategory}
-          onClose={() => setShowAddCategory(false)}
-          name={newCategoryName}
-          onNameChange={setNewCategoryName}
-          group={newCategoryGroup}
-          groupOptions={manager.categoryGroupOptions}
-          onGroupChange={setNewCategoryGroup}
-          onSubmit={() => {
+        <ManagerWorkspaceDialogs
+          manager={manager}
+          mergeDialog={mergeDialog}
+          onCancelMerge={() => {
+            const pending = pendingPlanRef.current;
+            pendingPlanRef.current = null;
+            setMergeDialog(null);
+            buf.revertUncommitted();
+            // Local-only rows absorbed by the cancelled merge are discarded
+            // (never silently re-committed on the next view switch).
+            if (pending) buf.discardLocalRows(pending.plan.dropKeys);
+          }}
+          onConfirmMerge={() => {
+            const pending = pendingPlanRef.current;
+            pendingPlanRef.current = null;
+            setMergeDialog(null);
+            if (pending) {
+              // The plan is resolved either way — a merge that dispatches
+              // nothing (a duplicate name carrying no new details) still
+              // absorbs its local-only row.
+              applyPlanRef.current(pending.scope, pending.plan);
+              buf.settleCommit();
+            }
+          }}
+          showAddCategory={showAddCategory}
+          onCloseAddCategory={() => setShowAddCategory(false)}
+          newCategoryName={newCategoryName}
+          onNewCategoryNameChange={setNewCategoryName}
+          newCategoryGroup={newCategoryGroup}
+          onNewCategoryGroupChange={setNewCategoryGroup}
+          onAddCategorySubmit={() => {
             const key = addCategory(newCategoryName);
             setShowAddCategory(false);
             if (key) switchCategory(key);
           }}
-        />
-        <LabelModal
-          title={manager.renameScopeLabel}
-          open={renamingKey !== null}
-          onClose={() => setRenamingKey(null)}
-          name={renameDraft}
-          onNameChange={setRenameDraft}
-          onSubmit={() => {
+          renamingKey={renamingKey}
+          renameDraft={renameDraft}
+          onRenameDraftChange={setRenameDraft}
+          onCloseRename={() => setRenamingKey(null)}
+          onRenameSubmit={() => {
             if (renamingKey && renameDraft.trim()) {
               manager.renameCategory(dispatch, renamingKey, renameDraft.trim());
             }
             setRenamingKey(null);
           }}
+          locationPickerNode={locationPickerNode}
         />
+        {csvNode}
+        {linksNode}
       </div>
     </ThemeScope>
   );

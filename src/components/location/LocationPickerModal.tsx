@@ -20,15 +20,19 @@ import {
   OSM_TILES,
   OSM_ATTRIBUTION,
 } from '../map/MapPrimitives';
-import { PickerField } from '@gabriel/ui-kit';
+import { PickerField, TB_INPUT } from '@gabriel/ui-kit';
 import type { PickerItem } from '@gabriel/ui-kit';
+import { suggestedLocationName } from '../../lib/locations';
+import Checkbox from '../Checkbox';
 
 type PlaceHit = { key: string; label: string; result: PlaceResult };
 
 // Location picker for map surfaces: ONE address field — typing searches places
 // and picking fills the field; unpicked text commits as the manual address (the
 // override for streets the geocoder can't match, e.g. "Mikras Asias 92" in a
-// thinly-mapped area). Apple Maps–style static center pin (drag the map to
+// thinly-mapped area). When `locationName` is passed, an independent Location
+// name field sits above it (production name, never overwritten by the map).
+// Apple Maps–style static center pin (drag the map to
 // place — the pin never moves) + a "center on my location" button. The picked
 // location is the map's current center at confirm time; the place label settles
 // via debounced reverse geocode after each move and shows under the map.
@@ -57,13 +61,18 @@ export const LocationPickerModal: React.FC<{
   locationTypes?: CrewRole[];
   /** The type key preselected in that selector (default: the first type). */
   defaultType?: string;
+  /** Production name: `undefined` keeps the picker map-only (report map blocks);
+   *  a string (even empty) shows the independent Location name field. */
+  locationName?: string;
   /** Editing an EXISTING location (Locations manager address cell): changes the
    *  title/action and hides the type selector. Never inferred from `initial` —
    *  a prefilled address can also seed a NEW location (typed in the board). */
   editing?: boolean;
-}> = ({ open, onClose, onConfirm, initial, locationTypes, defaultType, editing = false }) => {
+}> = ({ open, onClose, onConfirm, initial, locationTypes, defaultType, locationName, editing = false }) => {
   const typeOptions = locationTypes || [];
   const [typeLabel, setTypeLabel] = useState('');
+  const [name, setName] = useState('');
+  const [keepExistingPin, setKeepExistingPin] = useState(false);
   const [place, setPlace] = useState('');
   const [parts, setParts] = useState<PlaceParts | null>(null);
   // ONE field: the editable address is what gets saved AND what searches the
@@ -86,8 +95,15 @@ export const LocationPickerModal: React.FC<{
   const addressTouched = useRef(false);
   // Whether the map holds a REAL pin. A text-only location opens at the
   // default center without one — confirming must save the address, not stamp
-  // the default coordinates onto it. Any user move/search/geolocate sets this.
+  // the default coordinates onto it. Any user move/search/geolocate sets this;
+  // an inherited pin is never kept automatically after a manual address change
+  // in named mode unless the user explicitly opts in.
   const pinTouched = useRef(false);
+  // True when the pin came from an explicit pick / map drag / geolocate in
+  // this open session (retained through later manual address edits).
+  const pinExplicit = useRef(false);
+  // The address the picker opened with — unchanged keeps an inherited pin.
+  const initialAddressRef = useRef('');
 
   // Reset on open — centered on the location being edited when there is one
   // (no geolocation auto-center — the locate-me button does it). `initial` is
@@ -96,11 +112,17 @@ export const LocationPickerModal: React.FC<{
     if (!open) return;
     const start: [number, number] =
       initial?.lat != null && initial.lng != null ? [initial.lat, initial.lng] : DEFAULT_MAP_CENTER;
-    setPlace(initial?.place || '');
+    const initialPlace = initial?.place || '';
+    const initialAddress = initial?.address || initialPlace;
+    setName(locationName ?? initial?.name ?? '');
+    setKeepExistingPin(false);
+    setPlace(initialPlace);
     setParts(initial ? { address: initial.address, city: initial.city, postcode: initial.postcode, country: initial.country } : null);
-    setAddress(initial?.address || initial?.place || '');
+    setAddress(initialAddress);
+    initialAddressRef.current = initialAddress;
     addressTouched.current = false;
     pinTouched.current = initial?.lat != null && initial?.lng != null;
+    pinExplicit.current = false;
     setCenter(start);
     centerRef.current = start;
     skipNextGeocode.current = false;
@@ -147,22 +169,26 @@ export const LocationPickerModal: React.FC<{
 
   const pickResult = useCallback((hit: PlaceHit) => {
     const { result } = hit;
+    const pickedAddress = result.parts.address || result.label;
     skipNextGeocode.current = true;
     pinTouched.current = true;
+    pinExplicit.current = true;
     setCenter([result.lat, result.lng]);
     centerRef.current = [result.lat, result.lng];
     setPlace(result.label);
     setParts(result.parts);
     // The field is the saved ADDRESS: take the structured street when the
     // geocoder has one, else the label (a venue with no street line).
-    setAddress(result.parts.address || result.label);
+    setAddress(pickedAddress);
     // A pick is an explicit choice — let the map's reverse geocode take over
     // again until the user types over it.
     addressTouched.current = false;
   }, []);
 
   /** Field commit (close): a picked result re-centres the map; anything else
-   *  is the manual address override (streets the geocoder can't match). */
+   *  is the manual address override (streets the geocoder can't match). The
+   *  confirm step decides whether an inherited pin survives a changed address —
+   *  no heuristic guessing here. */
   const commitAddress = useCallback((next: string[]) => {
     const value = (next[0] ?? '').trim();
     const hit = resultsByAddress.current.get(value);
@@ -184,6 +210,7 @@ export const LocationPickerModal: React.FC<{
     centerRef.current = [lat, lng];
     setCenter([lat, lng]);
     pinTouched.current = true;
+    pinExplicit.current = true;
     if (skipNextGeocode.current) {
       skipNextGeocode.current = false;
       return;
@@ -218,6 +245,44 @@ export const LocationPickerModal: React.FC<{
     ? place
     : !place && !address.trim() ? 'Search or drag the map to place the pin' : '';
 
+  const namedMode = locationName !== undefined;
+  const trimmedName = name.trim();
+  const trimmedAddress = address.trim();
+  // Named mode: a manually replaced address invalidates an inherited pin unless
+  // the user explicitly ticks "Keep existing pin". Search picks / dragged pins
+  // and an unchanged original address keep their pin.
+  const changedManualAddress = namedMode && trimmedAddress !== initialAddressRef.current.trim();
+  // Reserve the choice block's exact height from the first render of a named
+  // edit with an inherited pin: blurring the address commits mid-click, so the
+  // block must only change visibility — never move the footer under the pointer.
+  const reservePinChoice = namedMode && pinTouched.current && !pinExplicit.current;
+  const showKeepPinChoice = changedManualAddress && reservePinChoice;
+  const dropExistingPin = showKeepPinChoice && !keepExistingPin;
+  const keptPin = !dropExistingPin && pinTouched.current;
+  const keptPlace = dropExistingPin ? '' : place.trim();
+
+  // Suggested production name while the name field is blank — the same shared
+  // suggestedLocationName fallback a blank name saves as.
+  const suggestedName = suggestedLocationName(
+    trimmedAddress || undefined,
+    keptPlace || undefined,
+    keptPin ? center[0] : undefined,
+    keptPin ? center[1] : undefined,
+  );
+  const canConfirm = !namedMode || !!(trimmedName || trimmedAddress || keptPlace || keptPin);
+
+  const confirmPick = () => {
+    if (!canConfirm) return;
+    const picked: PickedLocation = {
+      ...(keptPin ? { lat: center[0], lng: center[1] } : {}),
+      ...(keptPlace ? { place: keptPlace } : {}),
+      ...(dropExistingPin ? {} : (parts || {})),
+      address: trimmedAddress || undefined,
+      ...(namedMode ? { name: trimmedName || suggestedName } : {}),
+    };
+    onConfirm(picked, editing ? undefined : (typeOptions.find(t => t.label === typeLabel)?.key ?? defaultType));
+  };
+
   return (
     <Modal
       open={open}
@@ -228,20 +293,29 @@ export const LocationPickerModal: React.FC<{
       footer={
         <ModalFooter>
           <ModalFooterButton variant="ghost" onClick={onClose}>Cancel</ModalFooterButton>
-          <ModalFooterButton
-            onClick={() => onConfirm({
-              ...(pinTouched.current ? { lat: center[0], lng: center[1] } : {}),
-              ...(place ? { place } : {}),
-              ...(parts || {}),
-              address: address.trim() || undefined,
-            }, editing ? undefined : (typeOptions.find(t => t.label === typeLabel)?.key ?? defaultType))}
-          >
-            {editing ? 'Save location' : 'Attach pin'}
+          <ModalFooterButton onClick={confirmPick} disabled={!canConfirm}>
+            {editing || namedMode ? 'Save location' : 'Attach pin'}
           </ModalFooterButton>
         </ModalFooter>
       }
     >
       <div className="p-6 space-y-4">
+        {locationName !== undefined && (
+          <div>
+            <label htmlFor="location-picker-name" className="block text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)] mb-1">Location name</label>
+            <input
+              id="location-picker-name"
+              type="text"
+              aria-label="Location name"
+              data-location-name-input
+              value={name}
+              onChange={e => setName(e.target.value)}
+              placeholder={suggestedName || 'Name this location'}
+              autoComplete="off"
+              className={`${TB_INPUT} w-full`}
+            />
+          </div>
+        )}
         {!editing && typeOptions.length > 0 && (
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)] mb-1">Location type</div>
@@ -270,6 +344,28 @@ export const LocationPickerModal: React.FC<{
           theme="dark"
           panelMinWidth={320}
         />
+        {reservePinChoice && (
+          <div
+            className="rounded-md border border-[color:var(--ui-card-border)] bg-[var(--ui-card-bg)] px-3 py-2"
+            style={showKeepPinChoice ? undefined : { visibility: 'hidden' }}
+            aria-hidden={!showKeepPinChoice}
+          >
+            <Checkbox
+              variant="plain"
+              theme="dark"
+              checked={keepExistingPin}
+              onChange={setKeepExistingPin}
+              label={
+                <span className="text-xs text-[color:var(--ui-text)]">
+                  Keep existing pin
+                  <span className="block text-[10px] text-[color:var(--ui-text-muted)]">
+                    Keeps the existing coordinates and place label. Leave unchecked to clear them and use the new address.
+                  </span>
+                </span>
+              }
+            />
+          </div>
+        )}
         <div className="rounded-md overflow-hidden border border-[color:var(--ui-card-border)] relative">
           <MapContainer
             center={center}

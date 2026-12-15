@@ -1,11 +1,10 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { useProject } from '../store';
 import { useDialog } from './Dialog';
 import { ELEMENT_CATEGORIES, getLabel } from '../lib/categories';
 import { loadCategoryElements, elementKey, boardIdOf, isDuplicateBoardId, nextBoardId } from '../lib/elements';
 import { canonicalBoardId } from '../lib/boardIds';
-import { CAST_DETAIL_FIELDS, castDetailsOf, useCastDetailsOpen } from '../lib/castDetails';
+import { CAST_DETAIL_FIELDS, castDetailsOf } from '../lib/castDetails';
 import { computeElementDayStats } from '../lib/elementDayStats';
 import { buildElementRows, buildElementSearchRecords, compareElementRows, createOccurrenceCounter, defaultElementSortMode, sceneCategorySignature, sortElementRows, type ElementManagerRow, type ElementSortMode } from '../lib/elementManagerData';
 import { getDayTypes } from '../lib/dayTypes';
@@ -17,26 +16,24 @@ import { useFollowView } from '../lib/supabase/useFollowView';
 import { MergeRowsModal } from './elements/MergeRowsModal';
 import { LinkManagerModal } from './elements/LinkManagerModal';
 import { ElementViewModal } from './elements/ElementViewModal';
-import ElementManagerClassicTable from './elements/ElementManagerClassicTable';
 import ElementManagerGlideView from './elements/ElementManagerGlideView';
-import ElementManagerHeader, { ElementGlideViewMenu } from './elements/ElementManagerHeader';
+import ElementManagerHeader from './elements/ElementManagerHeader';
 import ElementManagerSidebar from './elements/ElementManagerSidebar';
 import { useElementCategoryDialogs } from './elements/useElementCategoryDialogs';
 import {
-  buildElementClassicCopyColumns,
   buildElementGlideColumnDefs,
   buildElementGlideConfig,
+  buildElementGlideNamedViews,
 } from '../lib/elementGlideConfig';
 import {
   elementManagerPresenceScope,
   resolveSearchFlashKeys,
-  resolveSearchJumpKey,
-  useElementManagerView,
-  type ElementManagerView,
+  resolveSearchJumpTarget,
 } from '../lib/elementManagerView';
 import { applyCategoryDiff, commitCastRows, computeCategoryDiff, resolveElementGlidePaste, sanitizeElementGlideColumnValue, type CategoryDiff } from '../lib/elementManagerCommit';
 import type { GlideShellApi } from '../lib/glideShell';
-import { copyTableToClipboard, summarizeTableCopy, type TableCopyInput, type TableCopyScope } from '../lib/tableCopy';
+import { useCurrentDocument } from '../lib/popoutTarget';
+import { focusElementManagerGlideCanvas } from '../lib/elementManagerFocus';
 
 type LocalRow = ElementManagerRow;
 
@@ -46,35 +43,46 @@ interface MergeInfo {
   sceneNumbers: string[];
 }
 
+interface QuickAddFollow {
+  category: string;
+  key: string;
+  name: string;
+  boardId: string;
+  handled: boolean;
+  /** Set by a commit of this tracked row; re-focus the canvas once the
+   *  post-commit render settles. */
+  focusAfterCommit?: boolean;
+}
+
 /**
- * Element Manager composition root (roadmap 330).
+ * Element Manager composition root (roadmaps 330, 433) — Glide only.
  *
  * ONE manager workspace owns the category/search state, the shared
- * `useRowBuffer` write engine, validation/merge confirmation, dialogs and the
- * remembered Classic/Glide view preference. The classic editable table and
- * the full-height kit Glide view are peer renderers over the same rows,
- * selection and commit flow (split into `elements/` modules).
+ * `useRowBuffer` write engine, validation/merge confirmation, dialogs,
+ * selection, quick-add follow and the single Glide grid config. Classic table
+ * / view switching was removed (roadmap 433).
  */
 export function ElementManager({ initialCategory, onCategoryChange, headerTarget }: { initialCategory?: string; onCategoryChange?: (cat: string) => void; headerTarget?: HTMLElement | null }) {
   const { state, dispatch, locked } = useProject();
   const dialog = useDialog();
+  const currentDocument = useCurrentDocument();
   const project = state.present;
 
   const [category, setCategory] = useState(initialCategory || 'cast');
   const isCast = category === 'cast';
   const isSet = category === 'set';
-  const [view, setView] = useElementManagerView(project.id);
-  // Shared record selection by stable element key. The Glide grid updates the
-  // ref only (selection feedback must not re-render the manager while a cell
-  // overlay editor is open); the classic table keeps React state for its
-  // selected-row attribute. Switching views syncs state from the ref.
+  /** Shared record selection by stable element key. The ref mirrors the
+   *  callback without triggering renders; the state paints the persistent
+   *  selected-row highlight (search/selection feedback). */
   const selectedKeyRef = useRef<string | null>(null);
-  const [selectedKey, setSelectedKeyState] = useState<string | null>(null);
-  const selectClassicRow = useCallback((key: string | null) => {
-    selectedKeyRef.current = key;
-    setSelectedKeyState(key);
-  }, []);
+  const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
   const glideApiRef = useRef<GlideShellApi | null>(null);
+  /** Keys present before a trailing + Add click; finds the new local row. */
+  const pendingAddTrackRef = useRef<Set<string> | null>(null);
+  /** Follows a quick-added row across its first commit (the store assigns a
+   *  new stable key), so selection + edit-on-type survive the key change. */
+  const quickAddRef = useRef<QuickAddFollow | null>(null);
+  const quickAddMissTimerRef = useRef<number | null>(null);
 
   // Occurrence counts memoized per category slice (roadmap 404).
   const occurrenceCounter = useMemo(() => createOccurrenceCounter(), [project.id]);
@@ -106,8 +114,6 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     scope: category,
     mode: defaultElementSortMode(category),
   });
-  /** Cast performer/booking columns are hidden by default (roadmap 157). */
-  const [castDetailsOpen, setCastDetailsOpen] = useCastDetailsOpen();
 
   // Safety net for a category change that did not go through switchCategoryRaw.
   useEffect(() => {
@@ -125,7 +131,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   }, []);
 
   // The commit flow is manager-specific (diff + merge confirmation); the hook
-  // calls it on every finished field edit (blur / Enter / Tab / Glide commit).
+  // calls it on every finished field edit (Enter / Tab / Glide commit).
   const commitRef = useRef<(cat: string, current: LocalRow[]) => { status: 'committed' | 'pending' | 'none' }>(() => ({ status: 'none' }));
 
   const buf = useRowBuffer<LocalRow>({
@@ -141,10 +147,8 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     hasContent: r => !!(r.name.trim() || r.id.trim()),
   });
   const { rows } = buf;
-
-  /** Board ID shown/edited in the first column: cast's id, else `boardId`. */
-  const boardIdValue = (r: LocalRow) => (isCast ? r.id : r.boardId);
-  const boardIdField = (): 'id' | 'boardId' => (isCast ? 'id' : 'boardId');
+  const liveRowsRef = useRef<LocalRow[]>(rows);
+  liveRowsRef.current = rows;
 
   // Roadmap 257: duplicate numbers are rejected on commit (the edit does not
   // land; the cell reverts and flashes). Numbers stay unique per category.
@@ -159,22 +163,10 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     if (rejectTimer.current != null) window.clearTimeout(rejectTimer.current);
   }, []);
 
-  /** Blur guard for the Classic Board ID cell — false = rejected (cell reverted). */
-  const guardBoardId = (row: LocalRow): boolean => {
-    const value = boardIdValue(row).trim();
-    if (!value) return true;
-    const elems = loadCategoryElements(project, category);
-    if (!isDuplicateBoardId(elems, category, value, row.key)) return true;
-    const storedEl = elems.find(e => elementKey(e) === row.key);
-    flashReject(row.key);
-    buf.updateRow(row.key, boardIdField(), storedEl ? boardIdOf(storedEl, category) : '');
-    return false;
-  };
-
   /**
-   * Shared Glide cell write through the SAME buffer: sanitises/normalises like
-   * the classic inputs, rejects duplicate Board IDs (reverts + flashes) and
-   * feeds `useRowBuffer` (its commit diff/merge flow stays the one engine).
+   * Shared Glide cell write through the buffer: sanitises/normalises values,
+   * rejects duplicate Board IDs (reverts + flashes) and feeds `useRowBuffer`
+   * (its commit diff/merge flow stays the one engine).
    */
   const applyGlideCellEdit = useCallback((rowKey: string, colKey: string, rawValue: string): boolean => {
     if (locked) return false;
@@ -240,11 +232,37 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   }, [dispatch, category]);
   const openView = useCallback((key: string) => setViewTarget({ key }), []);
   const deleteRow = useCallback((key: string) => buf.deleteRow(key), [buf.deleteRow]);
-  const addRow = useCallback(() => buf.addNew(), [buf.addNew]);
+  const addRow = useCallback(() => {
+    if (locked || pendingDiffRef.current) return;
+    pendingAddTrackRef.current = new Set(buf.getRows().map(r => r.key));
+    buf.addNew();
+  }, [locked, buf.getRows, buf.addNew]);
   const openLinks = useCallback(() => setShowLinks(true), []);
   const handleSelectionRowKey = useCallback((key: string | null) => {
-    if (key) selectedKeyRef.current = key;
+    selectedKeyRef.current = key;
+    setSelectedRowKey(key);
   }, []);
+
+  /** Select the row's Name cell once (no repeated select churn) and put real
+   *  keyboard focus on the grid canvas so edit-on-type works immediately.
+   *  Uses the current document so pop-outs target their own grid/canvas. */
+  const focusGlideRowName = useCallback((rowKey: string, forceFocus = false) => {
+    glideApiRef.current?.scrollToRowKey(rowKey, { select: false, colKey: 'name' });
+    let attempts = 0;
+    const select = () => {
+      if (glideApiRef.current?.selectRowKey(rowKey, 'name')) {
+        // Let the selection render commit before moving real keyboard focus,
+        // so the very first edit-on-type key sees the selected cell.
+        currentDocument.defaultView?.requestAnimationFrame(() =>
+          focusElementManagerGlideCanvas(currentDocument, category, { force: forceFocus, frames: 18 }),
+        );
+        return;
+      }
+      attempts += 1;
+      if (attempts <= 10) currentDocument.defaultView?.requestAnimationFrame(select);
+    };
+    select();
+  }, [category, currentDocument]);
 
   // Follow (roadmap 243): the selected category mirrors through the shared
   // registration — category keys are project data, so a key this client does
@@ -261,7 +279,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
       sortModeRef.current = { scope: newCat, mode };
       setSortMode(mode);
       selectedKeyRef.current = null;
-      setSelectedKeyState(null);
+      setSelectedRowKey(null);
     }
     buf.switchScope(newCat);
     setCategory(newCat);
@@ -300,62 +318,44 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   /** One finished field edit: diff against store truth; a same-name collision
    *  hands over to the merge confirmation. */
   const commitCategory = useCallback((cat: string, current: LocalRow[]): { status: 'committed' | 'pending' | 'none' } => {
+    const quick = quickAddRef.current;
+    let quickRow = false;
+    if (quick && quick.category === cat) {
+      const row = current.find(r => r.key === quick.key);
+      if (row) {
+        // Snapshot the committed identity before the buffer swaps the local
+        // key for the store row's stable key.
+        quick.name = row.name || '';
+        quick.boardId = (cat === 'cast' ? row.id : row.boardId) || '';
+        quickRow = true;
+      }
+    }
     const snap = loadRows(cat);
-    if (cat === 'cast') return commitCastRows(dispatch, snap, current);
+    if (cat === 'cast') {
+      const result = commitCastRows(dispatch, snap, current);
+      if (quickRow && result.status === 'committed') quick!.focusAfterCommit = true;
+      return result;
+    }
     const d = computeCategoryDiff(project, cat, snap, current);
     if (d.merges.length > 0) {
       pendingDiffRef.current = { cat, diff: d };
       setMergeDialog({ label: getLabel(cat, ELEMENT_CATEGORIES.find(c => c.key === cat)?.label || cat, project.categoryLabels), merges: d.merges });
       return { status: 'pending' };
     }
-    return applyCategoryDiff(dispatch, cat, d);
+    const result = applyCategoryDiff(dispatch, cat, d);
+    if (quickRow && result.status === 'committed') quick!.focusAfterCommit = true;
+    return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, dispatch]);
   commitRef.current = commitCategory;
 
   const hiddenSet = useMemo(() => new Set(project.hiddenCategories || []), [project.hiddenCategories]);
   const lockedIds = useMemo(() => new Set((project.lockedElementIds || {})[category] || []), [project.lockedElementIds, category]);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [pendingSearchJump, setPendingSearchJump] = useState<{ categoryKey: string; rowKeys: string[] } | null>(null);
+  const [pendingSearchJump, setPendingSearchJump] = useState<{ categoryKey: string; clickedKey: string; rowKeys: string[] } | null>(null);
   const [flashKeys, setFlashKeys] = useState<ReadonlySet<string>>(new Set());
 
   const dayTypes = useMemo(() => getDayTypes(project), [project.dayTypes]);
   const dayStats = useMemo(() => computeElementDayStats(project, category), [project.versions, project.activeVersionId, project.calendarVersions, project.activeCalendarVersionId, project.scenes, project.castMembers, project.breakdownElements, project.customCategories, project.dayTypes, category]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Whole-table copy (roadmap 403) — the classic Element Manager's current
-  // visible columns (cast details are hidden unless expanded) and all data
-  // columns (cast details included) in the current sorted order. The Glide
-  // view's shell copy reads the same raw row values via its 402 layout.
-  const classicCopyColumns = useMemo(
-    () => buildElementClassicCopyColumns(isCast, castDetailsOpen, dayTypes),
-    [isCast, castDetailsOpen, dayTypes],
-  );
-  const classicCopyInput = useMemo<TableCopyInput<LocalRow>>(() => ({
-    rows,
-    viewColumns: classicCopyColumns.view,
-    allColumns: classicCopyColumns.all,
-    getValue: (row, key) => {
-      if (key === '__boardId') return boardIdValue(row);
-      if (key === '__occ') return String(row.occ ?? '');
-      if (key === '__startDate') return dayStats.get(row.key)?.startDate ?? '';
-      if (key === '__finishDate') return dayStats.get(row.key)?.finishDate ?? '';
-      if (key === '__totalDays') return String(dayStats.get(row.key)?.totalDays ?? 0);
-      if (key.startsWith('__day_')) {
-        const typeKey = key.slice('__day_'.length);
-        const st = dayStats.get(row.key);
-        return String(typeKey === 'work' ? (st?.workDays ?? 0) : (st?.statusCounts[typeKey] ?? 0));
-      }
-      return String((row as unknown as Record<string, unknown>)[key] ?? '');
-    },
-    isPhantomRow: row =>
-      !String(row.name ?? '').trim()
-      && !String(boardIdValue(row) ?? '').trim()
-      && !CAST_DETAIL_FIELDS.some(f => String((row as unknown as Record<string, unknown>)[f.key] ?? '').trim()),
-  }), [rows, classicCopyColumns, dayStats, isCast, category]); // eslint-disable-line react-hooks/exhaustive-deps
-  const classicCopySummary = useMemo(() => summarizeTableCopy(classicCopyInput), [classicCopyInput]);
-  const handleClassicCopyTable = useCallback((scope: TableCopyScope) => {
-    void copyTableToClipboard(classicCopyInput, scope);
-  }, [classicCopyInput]);
 
   const allCategoryKeys = useMemo(() => {
     const keys: { key: string; isCustom: boolean; isHidden: boolean }[] = [];
@@ -413,73 +413,132 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     const rowKeys = searchMenuContent(searchItems, searchGroups, query).hits
       .filter(h => h.item.group === hit.categoryKey)
       .map(h => h.item.id.slice(hit.categoryKey.length + 2));
-    setPendingSearchJump({ categoryKey: hit.categoryKey, rowKeys });
+    setPendingSearchJump({ categoryKey: hit.categoryKey, clickedKey: hit.rowKey, rowKeys });
     switchCategory(hit.categoryKey);
   }, [searchItems, searchGroups, switchCategory]);
 
-  // Scroll only the first match into view; flash every matching row. Classic
-  // scrolls its DOM row; Glide scrolls/selects by stable row key and paints the
-  // flash through the cell theme override.
+  // Focus the EXACT clicked record; every matching row (the selected target
+  // included, like Classic) visibly flashes, while the selected row keeps a
+  // persistent accent tint after the flash clears.
   useEffect(() => {
     if (!pendingSearchJump || category !== pendingSearchJump.categoryKey) return;
     const rowKeys = rows.map(r => r.key);
-    const flash = resolveSearchFlashKeys(rowKeys, pendingSearchJump.rowKeys);
-    const firstKey = resolveSearchJumpKey(rowKeys, pendingSearchJump.rowKeys);
-    if (flash.length === 0 || !firstKey) {
+    const targetKey = resolveSearchJumpTarget(rowKeys, pendingSearchJump.clickedKey, pendingSearchJump.rowKeys);
+    if (!targetKey) {
       // No current row matches (e.g. stale hit / deleted row): drop the pending
       // jump so clearing a filter later never fires a surprise jump/flash.
       setPendingSearchJump(null);
       return;
     }
-    if (view === 'classic') {
-      const container = scrollRef.current;
-      const trs = container ? Array.from(container.querySelectorAll<HTMLElement>('[data-manager-row]')) : [];
-      const els = pendingSearchJump.rowKeys
-        .map(key => trs.find(el => el.dataset.managerRow === key))
-        .filter((el): el is HTMLElement => !!el);
-      if (els.length === 0) {
-        setPendingSearchJump(null);
-        return;
-      }
-      els[0].scrollIntoView({ block: 'center' });
-      selectClassicRow(firstKey);
-    } else {
-      // Glide: reveals a row hidden by the active view filter, then selects it.
-      glideApiRef.current?.scrollToRowKey(firstKey, { select: true, colKey: 'name' });
-    }
+    const flash = resolveSearchFlashKeys(rowKeys, pendingSearchJump.rowKeys);
+    // Glide: reveals a row hidden by the active view filter, then selects it.
+    glideApiRef.current?.scrollToRowKey(targetKey, { select: true, colKey: 'name' });
     setFlashKeys(new Set(flash));
     setPendingSearchJump(null);
-  }, [pendingSearchJump, category, rows, view, selectClassicRow]);
+  }, [pendingSearchJump, category, rows]);
+
+  // Trailing + Add row: track the local row so its first commit can keep
+  // selection + edit-on-type on the committed record's stable key.
+  useEffect(() => {
+    const before = pendingAddTrackRef.current;
+    if (!before) return;
+    const added = rows.find(r => !before.has(r.key));
+    if (!added) return;
+    pendingAddTrackRef.current = null;
+    if (quickAddMissTimerRef.current != null) {
+      window.clearTimeout(quickAddMissTimerRef.current);
+      quickAddMissTimerRef.current = null;
+    }
+    quickAddRef.current = {
+      category,
+      key: added.key,
+      name: added.name || '',
+      boardId: (category === 'cast' ? added.id : added.boardId) || '',
+      handled: false,
+    };
+  }, [rows, category]);
+
+  // Quick-add commit: the store assigns the new row its stable key. Follow the
+  // row to that key (selection + focus) so the user can keep typing without
+  // clicking or reselecting; never steal focus if they moved elsewhere.
+  useEffect(() => {
+    const quick = quickAddRef.current;
+    if (!quick) return;
+    if (quick.category !== category) {
+      quickAddRef.current = null;
+      if (quickAddMissTimerRef.current != null) {
+        window.clearTimeout(quickAddMissTimerRef.current);
+        quickAddMissTimerRef.current = null;
+      }
+      return;
+    }
+    const temp = rows.find(r => r.key === quick.key);
+    if (temp) {
+      quick.name = temp.name || '';
+      quick.boardId = (category === 'cast' ? temp.id : temp.boardId) || '';
+      if (quick.focusAfterCommit) {
+        quick.focusAfterCommit = false;
+        if (selectedKeyRef.current === quick.key) {
+          focusElementManagerGlideCanvas(currentDocument, category, { frames: 18 });
+        }
+      }
+      return;
+    }
+    if (selectedKeyRef.current && selectedKeyRef.current !== quick.key) {
+      quickAddRef.current = null;
+      return;
+    }
+    const wantedName = quick.name.trim().toUpperCase();
+    const wantedBoard = quick.boardId.trim();
+    if (!wantedName && !wantedBoard) {
+      quickAddRef.current = null;
+      return;
+    }
+    if (quick.handled) {
+      quickAddRef.current = null;
+      return;
+    }
+    const boardIdOfRow = (r: LocalRow) => (category === 'cast' ? r.id : r.boardId) || '';
+    const replacement = rows.find(r => r.key !== quick.key && (
+      (wantedName && (r.name || '').trim().toUpperCase() === wantedName)
+      || (wantedBoard && boardIdOfRow(r).trim() === wantedBoard)
+    ));
+    if (!replacement) {
+      // The store reload lands on a following render; if the row was simply
+      // deleted, drop the tracker shortly instead of holding it indefinitely.
+      if (quickAddMissTimerRef.current == null) {
+        quickAddMissTimerRef.current = window.setTimeout(() => {
+          quickAddMissTimerRef.current = null;
+          if (quickAddRef.current === quick && !liveRowsRef.current.some(r => r.key === quick.key)) {
+            quickAddRef.current = null;
+          }
+        }, 600);
+      }
+      return;
+    }
+    if (quickAddMissTimerRef.current != null) {
+      window.clearTimeout(quickAddMissTimerRef.current);
+      quickAddMissTimerRef.current = null;
+    }
+    quick.key = replacement.key;
+    quick.handled = true;
+    quick.focusAfterCommit = false;
+    quick.name = replacement.name || quick.name;
+    quick.boardId = boardIdOfRow(replacement) || quick.boardId;
+    selectedKeyRef.current = replacement.key;
+    setSelectedRowKey(replacement.key);
+    focusGlideRowName(replacement.key);
+  }, [rows, category, currentDocument, focusGlideRowName]);
+
+  useEffect(() => () => {
+    if (quickAddMissTimerRef.current != null) window.clearTimeout(quickAddMissTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (flashKeys.size === 0) return;
     const t = setTimeout(() => setFlashKeys(new Set()), 1400);
     return () => clearTimeout(t);
   }, [flashKeys]);
-
-  // Restore the shared selected record by identity when entering the Glide view.
-  useEffect(() => {
-    if (view !== 'glide' || !selectedKeyRef.current) return;
-    const raf = requestAnimationFrame(() => {
-      if (selectedKeyRef.current) glideApiRef.current?.scrollToRowKey(selectedKeyRef.current, { select: true, colKey: 'name' });
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [view, category]);
-
-  /** Switch Classic ↔ Glide: finish pending edits first, keep a pending merge
-   *  confirmation intact (it owns the commit until resolved). */
-  const switchView = useCallback((next: ElementManagerView) => {
-    if (next === view) return;
-    if (pendingDiffRef.current) return;
-    const active = document.activeElement as HTMLElement | null;
-    if (active && typeof active.blur === 'function' && active.closest('#portal, table.manager-table')) {
-      active.blur();
-    }
-    buf.commitEdit();
-    if (pendingDiffRef.current) return;
-    if (next === 'classic') setSelectedKeyState(selectedKeyRef.current);
-    setView(next);
-  }, [view, buf, setView]);
 
   const autoId = useCallback(async () => {
     const ok = await dialog.confirm({
@@ -501,12 +560,13 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   }, [dialog, category, project.categoryLabels, isCast, lockedIds, buf.applyRows]);
 
   const glideColumnDefs = useMemo(() => buildElementGlideColumnDefs(category, dayTypes), [category, dayTypes]);
-  // Flash/rejection/lock visuals are read through this live ref by the cell
-  // renderer and painted via `repaintToken` — never by rebuilding the grid
-  // config (which would churn DataEditor props while an editor is open).
-  const glideVisualRef = useRef({ flashKeys, rejectedKey, lockedIds });
-  glideVisualRef.current = { flashKeys, rejectedKey, lockedIds };
-  const glideVisualToken = `${rejectedKey ?? ''}|${[...flashKeys].join(',')}|${[...lockedIds].join(',')}`;
+  const glideNamedViews = useMemo(() => buildElementGlideNamedViews(category, dayTypes), [category, dayTypes]);
+  // Flash/rejection/lock/selection visuals are read through this live ref by
+  // the cell renderer and painted via `repaintToken` — never by rebuilding the
+  // grid config (which would churn DataEditor props while an editor is open).
+  const glideVisualRef = useRef({ flashKeys, rejectedKey, lockedIds, selectedRowKey });
+  glideVisualRef.current = { flashKeys, rejectedKey, lockedIds, selectedRowKey };
+  const glideVisualToken = `${rejectedKey ?? ''}|${selectedRowKey ?? ''}|${[...flashKeys].join(',')}|${[...lockedIds].join(',')}`;
   const glideConfig = useMemo(() => buildElementGlideConfig({
     category,
     categoryLabel: currentCategoryLabel,
@@ -517,6 +577,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     lockedIds,
     flashKeys,
     rejectedKey,
+    selectedRowKey,
     getVisualState: () => glideVisualRef.current,
     locked,
     onCellEdit: (rowKey, colKey, value) => commitGlideCell(rowKey, colKey, value),
@@ -529,57 +590,34 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     onSelectionRowKeyChange: handleSelectionRowKey,
     renderToolbar: (ctx) => (
       <ElementManagerHeader
-        view="glide"
-        onViewChange={switchView}
         locked={locked}
         linksDisabled={locked}
         onOpenLinks={openLinks}
         sortMode={sortMode}
         onSort={applySort}
-        copySummary={ctx.copySummary}
-        onCopyTable={ctx.handleCopyTable}
-        isCast={isCast}
-        showDetailsButton={false}
-        castDetailsOpen={castDetailsOpen}
-        onToggleCastDetails={() => {}}
         onAutoId={() => { void autoId(); }}
-        viewMenu={<ElementGlideViewMenu ctx={ctx} presenceScope={elementManagerPresenceScope(category)} />}
+        glideChrome={{
+          columnView: ctx.columnView,
+          fontSize: ctx.fontSize,
+          setFontSize: ctx.setFontSize,
+          smoothScroll: ctx.smoothScroll,
+          setSmoothScroll: ctx.setSmoothScroll,
+          presenceScope: elementManagerPresenceScope(category),
+          namedViews: glideNamedViews,
+          columnDefs: glideColumnDefs,
+          copyRows: ctx.rows,
+          copyAllRows: ctx.allRows,
+        }}
       />
     ),
   }), [
-    category, currentCategoryLabel, dayTypes, glideColumnDefs, rows, dayStats,
+    category, currentCategoryLabel, dayTypes, glideColumnDefs, glideNamedViews, rows, dayStats,
     locked, commitGlideCell, toggleLock, openView, deleteRow, buf.deleteRows, addRow, applyGlidePaste,
-    handleSelectionRowKey, switchView, openLinks, sortMode, applySort, isCast, castDetailsOpen, autoId,
+    handleSelectionRowKey, sortMode, applySort, autoId, openLinks,
   ]);
-
-  const classicHeader = (
-    <ElementManagerHeader
-      view="classic"
-      onViewChange={switchView}
-      locked={locked}
-      linksDisabled={locked}
-      onOpenLinks={openLinks}
-      sortMode={sortMode}
-      onSort={applySort}
-      copySummary={classicCopySummary}
-      onCopyTable={handleClassicCopyTable}
-      isCast={isCast}
-      showDetailsButton={isCast}
-      castDetailsOpen={castDetailsOpen}
-      onToggleCastDetails={() => setCastDetailsOpen(!castDetailsOpen)}
-      onAutoId={() => { void autoId(); }}
-    />
-  );
-
-  const actionBar = (
-    <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] shadow-sm flex-wrap shrink-0">
-      {classicHeader}
-    </div>
-  );
 
   return (
     <ThemeScope mode="light" surface="neutral" className="flex-1 flex overflow-hidden">
-      {view === 'classic' && headerTarget ? createPortal(classicHeader, headerTarget) : null}
       <ElementManagerSidebar
         project={project}
         category={category}
@@ -595,47 +633,15 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
       />
 
       <div className="flex-1 flex flex-col h-full bg-[var(--ui-card-band)] overflow-hidden">
-        {view === 'classic' && !headerTarget && actionBar}
         <div className="flex flex-col h-full px-4 py-4 gap-3">
           <div className="flex-1 overflow-hidden rounded-xl bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] shadow-sm min-h-0 flex flex-col">
-            {view === 'classic' ? (
-              <ElementManagerClassicTable
-                category={category}
-                isCast={isCast}
-                isSet={isSet}
-                categoryLabel={currentCategoryLabel}
-                addLabel={`Add ${getLabel(category, 'element', project.categoryLabels)}`}
-                rows={rows}
-                dayStats={dayStats}
-                dayTypes={dayTypes}
-                castDetailsOpen={castDetailsOpen}
-                locked={locked}
-                lockedIds={lockedIds}
-                rejectedKey={rejectedKey}
-                flashKeys={flashKeys}
-                selectedKey={selectedKey}
-                onSelectRow={selectClassicRow}
-                scrollRef={scrollRef}
-                updateRow={buf.updateRow}
-                commitEdit={buf.commitEdit}
-                registerInput={buf.registerInput}
-                noteFocus={buf.noteFocus}
-                focusNext={buf.focusNext}
-                deleteRow={buf.deleteRow}
-                toggleLock={toggleLock}
-                openView={openView}
-                addNew={addRow}
-                guardBoardId={guardBoardId}
-              />
-            ) : (
-              <ElementManagerGlideView
-                key={category}
-                config={glideConfig}
-                headerTarget={headerTarget}
-                apiRef={glideApiRef}
-                repaintToken={glideVisualToken}
-              />
-            )}
+            <ElementManagerGlideView
+              key={category}
+              config={glideConfig}
+              headerTarget={headerTarget}
+              apiRef={glideApiRef}
+              repaintToken={glideVisualToken}
+            />
           </div>
         </div>
 
@@ -691,5 +697,4 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
       </div>
     </ThemeScope>
   );
-
 }

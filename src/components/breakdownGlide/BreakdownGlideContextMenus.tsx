@@ -1,7 +1,7 @@
 import {
-  ArrowDown, ArrowUp, ClipboardPaste, Copy, CopyPlus, ExternalLink, Eye, Plus, Scissors, Trash2,
+  ArrowDown, ArrowUp, ClipboardPaste, Columns3, Copy, CopyPlus, ExternalLink, Eye, EyeOff, Plus, Scissors, Trash2,
 } from 'lucide-react';
-import { ContextMenu, ContextMenuItem, ContextMenuDivider } from '../ContextMenu';
+import { ContextMenu, ContextMenuDivider, ContextMenuItem, ContextMenuSub } from '../ContextMenu';
 import { TableCopyContextItems } from '../TableCopyMenu';
 import type { TableCopyScope, TableCopySummary } from '../../lib/tableCopy';
 
@@ -12,24 +12,30 @@ export interface BreakdownRowContextMenuState {
   col?: number;
 }
 
-export interface BreakdownSortMenuState {
+export interface BreakdownHeaderMenuState {
   x: number;
   y: number;
+  /** Column key used for sorting (Scene # for the row-marker header). */
   colKey: string;
   label: string;
+  /** Actual column header right-clicked; null for the row-marker header. */
+  columnKey: string | null;
 }
 
 /**
- * Row + header sort context menus for the Glide Breakdown (extracted from
+ * Row + header context menus for the Glide Breakdown (extracted from
  * BreakdownTabGlide, roadmap 413). Presentational only — every action is a
  * callback into the grid composition root. The contextual Delete Scene(s)
  * entry lives here (keyboard: Shift+F10 / ContextMenu key opens this menu at
- * the current selection; touch: tap the row marker).
+ * the current selection; touch: tap the row marker). The header menu keeps
+ * the sort actions and adds user-local Hide / Manage / Show all column
+ * actions (available to viewers — never project writes).
  */
 export function BreakdownGlideContextMenus(props: {
   contextMenu: BreakdownRowContextMenuState | null;
   onCloseContextMenu: () => void;
   sceneCount: number;
+  sceneTitle: string | null;
   locked: boolean;
   selectMode: boolean;
   hasSelection: boolean;
@@ -51,29 +57,71 @@ export function BreakdownGlideContextMenus(props: {
   showPopout: boolean;
   deleteLabel: string;
   onDeleteFromContext: (row: number) => void;
-  elementColumnLabel: string | null;
-  onOpenElementColumn: (row: number) => void;
 
-  sortMenu: BreakdownSortMenuState | null;
-  onCloseSortMenu: () => void;
+  headerMenu: BreakdownHeaderMenuState | null;
+  onCloseHeaderMenu: () => void;
   onSort: (colKey: string, direction: 'asc' | 'desc') => void;
+  /** False when the column is locked or is the last visible column. */
+  canHideColumn: boolean;
+  onHideColumn: (colKey: string) => void;
+  onManageColumns: () => void;
+  showAllColumns: boolean;
+  onShowAllColumns: () => void;
 }) {
   const {
-    contextMenu, onCloseContextMenu, sceneCount, locked, selectMode, hasSelection, hasActiveCell,
-    copySummary, onCopy, onCut, onClear, onPasteFromMenu, onPasteAtRow, onPasteToAddRow, onCopyTable,
-    onInsertAbove, onInsertBelow, onDuplicate, onOpenSheet, onOpenSheetInPopout, showPopout,
-    deleteLabel, onDeleteFromContext, elementColumnLabel, onOpenElementColumn,
-    sortMenu, onCloseSortMenu, onSort,
+    contextMenu, onCloseContextMenu, sceneCount, sceneTitle, locked, selectMode, hasSelection,
+    hasActiveCell, copySummary, onCopy, onCut, onClear, onPasteFromMenu, onPasteAtRow, onPasteToAddRow,
+    onCopyTable, onInsertAbove, onInsertBelow, onDuplicate, onOpenSheet, onOpenSheetInPopout, showPopout,
+    deleteLabel, onDeleteFromContext,
+    headerMenu, onCloseHeaderMenu, onSort, canHideColumn, onHideColumn, onManageColumns,
+    showAllColumns, onShowAllColumns,
   } = props;
   const iconCls = 'w-3 h-3 text-[color:var(--ui-text-faint)]';
 
   return (
     <>
-      <ContextMenu open={!!contextMenu} x={contextMenu?.x ?? 0} y={contextMenu?.y ?? 0} onClose={onCloseContextMenu} label="Scene actions">
+      <ContextMenu
+        open={!!contextMenu}
+        x={contextMenu?.x ?? 0}
+        y={contextMenu?.y ?? 0}
+        onClose={onCloseContextMenu}
+        label={sceneTitle ? `Scene actions: ${sceneTitle}` : 'Scene actions'}
+      >
         {contextMenu && contextMenu.row < sceneCount && (
           <>
+            {sceneTitle && (
+              <>
+                <div
+                  data-context-menu-scene-title
+                  className="truncate px-3 py-1.5 text-[11px] font-semibold tracking-wide text-[color:var(--ui-text-faint)]"
+                  title={sceneTitle}
+                >
+                  {sceneTitle}
+                </div>
+                <ContextMenuDivider />
+              </>
+            )}
+            {showPopout && onOpenSheetInPopout ? (
+              <ContextMenuItem onClick={() => { onOpenSheetInPopout(contextMenu.row); onCloseContextMenu(); }} icon={<ExternalLink className={iconCls} />}>Open in New Window</ContextMenuItem>
+            ) : (
+              <ContextMenuItem onClick={() => { onOpenSheet(contextMenu.row); onCloseContextMenu(); }} icon={<Eye className={iconCls} />}>Open Scene Sheet</ContextMenuItem>
+            )}
+            <ContextMenuSub id="breakdown-row-insert" label="Insert" icon={<Plus className={iconCls} />} width="w-44">
+              <ContextMenuItem onClick={() => { onInsertAbove(contextMenu.row); onCloseContextMenu(); }} icon={<ArrowUp className={iconCls} />} disabled={locked || selectMode}>Insert Above</ContextMenuItem>
+              <ContextMenuItem onClick={() => { onInsertBelow(contextMenu.row); onCloseContextMenu(); }} icon={<ArrowDown className={iconCls} />} disabled={locked || selectMode}>Insert Below</ContextMenuItem>
+            </ContextMenuSub>
+            <ContextMenuItem onClick={() => { onDuplicate(contextMenu.row); onCloseContextMenu(); }} icon={<CopyPlus className={iconCls} />} disabled={locked || selectMode}>Duplicate</ContextMenuItem>
+            <ContextMenuItem
+              onClick={() => { onDeleteFromContext(contextMenu.row); onCloseContextMenu(); }}
+              variant="danger"
+              icon={<Trash2 className="w-3 h-3" />}
+              disabled={locked || selectMode}
+            >
+              {deleteLabel}
+            </ContextMenuItem>
             {contextMenu.col !== undefined && (
               <>
+                <ContextMenuDivider />
                 <ContextMenuItem onClick={onCopy} icon={<Copy className={iconCls} />} disabled={!hasSelection}>Copy</ContextMenuItem>
                 <ContextMenuItem onClick={onCut} icon={<Scissors className={iconCls} />} disabled={!hasSelection || locked || selectMode}>Cut</ContextMenuItem>
                 {contextMenu.col >= 0 ? (
@@ -83,37 +131,9 @@ export function BreakdownGlideContextMenus(props: {
                 )}
                 <ContextMenuItem onClick={onClear} icon={<Trash2 className={iconCls} />} disabled={!hasSelection || locked || selectMode}>Clear</ContextMenuItem>
                 <ContextMenuDivider />
-              </>
-            )}
-            <TableCopyContextItems summary={copySummary} onCopy={onCopyTable} />
-            <ContextMenuDivider />
-            <ContextMenuItem onClick={() => { onInsertAbove(contextMenu.row); onCloseContextMenu(); }} icon={<Plus className={iconCls} />} disabled={locked || selectMode}>Insert Above</ContextMenuItem>
-            <ContextMenuItem onClick={() => { onInsertBelow(contextMenu.row); onCloseContextMenu(); }} icon={<ArrowDown className={iconCls} />} disabled={locked || selectMode}>Insert Below</ContextMenuItem>
-            <ContextMenuItem onClick={() => { onDuplicate(contextMenu.row); onCloseContextMenu(); }} icon={<CopyPlus className={iconCls} />} disabled={locked || selectMode}>Duplicate</ContextMenuItem>
-            <ContextMenuDivider />
-            {showPopout && onOpenSheetInPopout ? (
-              <ContextMenuItem onClick={() => { onOpenSheetInPopout(contextMenu.row); onCloseContextMenu(); }} icon={<ExternalLink className={iconCls} />}>Open in New Window</ContextMenuItem>
-            ) : (
-              <ContextMenuItem onClick={() => { onOpenSheet(contextMenu.row); onCloseContextMenu(); }} icon={<Eye className={iconCls} />}>Open Sheet</ContextMenuItem>
-            )}
-            <ContextMenuDivider />
-            <ContextMenuItem
-              onClick={() => { onDeleteFromContext(contextMenu.row); onCloseContextMenu(); }}
-              variant="danger"
-              icon={<Trash2 className="w-3 h-3" />}
-              disabled={locked || selectMode}
-            >
-              {deleteLabel}
-            </ContextMenuItem>
-            {contextMenu.col !== undefined && elementColumnLabel && (
-              <>
-                <ContextMenuDivider />
-                <ContextMenuItem
-                  onClick={() => { onOpenElementColumn(contextMenu.row); onCloseContextMenu(); }}
-                  icon={<Eye className={iconCls} />}
-                >
-                  Open Scene Sheet
-                </ContextMenuItem>
+                <ContextMenuSub id="breakdown-row-copy-table" label="Copy table" icon={<Copy className={iconCls} />} width="w-72">
+                  <TableCopyContextItems summary={copySummary} onCopy={onCopyTable} />
+                </ContextMenuSub>
               </>
             )}
           </>
@@ -123,26 +143,53 @@ export function BreakdownGlideContextMenus(props: {
         )}
       </ContextMenu>
 
-      <ContextMenu open={!!sortMenu} x={sortMenu?.x ?? 0} y={sortMenu?.y ?? 0} onClose={onCloseSortMenu} label="Sort options">
-        {sortMenu && (() => {
+      <ContextMenu open={!!headerMenu} x={headerMenu?.x ?? 0} y={headerMenu?.y ?? 0} onClose={onCloseHeaderMenu} label="Column options">
+        {headerMenu && (() => {
           const numericKeys = new Set(['pageCount', 'scriptDay']);
-          const isNumeric = numericKeys.has(sortMenu.colKey);
+          const isNumeric = numericKeys.has(headerMenu.colKey);
           return (
             <>
               <ContextMenuItem
-                onClick={() => { onSort(sortMenu.colKey, 'asc'); onCloseSortMenu(); }}
+                onClick={() => { onSort(headerMenu.colKey, 'asc'); onCloseHeaderMenu(); }}
                 icon={<ArrowUp className={iconCls} />}
                 disabled={locked}
               >
                 {isNumeric ? 'Sort Smallest to Largest' : 'Sort A to Z'}
               </ContextMenuItem>
               <ContextMenuItem
-                onClick={() => { onSort(sortMenu.colKey, 'desc'); onCloseSortMenu(); }}
+                onClick={() => { onSort(headerMenu.colKey, 'desc'); onCloseHeaderMenu(); }}
                 icon={<ArrowDown className={iconCls} />}
                 disabled={locked}
               >
                 {isNumeric ? 'Sort Largest to Smallest' : 'Sort Z to A'}
               </ContextMenuItem>
+              {headerMenu.columnKey && (
+                <>
+                  <ContextMenuDivider />
+                  <ContextMenuItem
+                    onClick={() => { onHideColumn(headerMenu.columnKey!); onCloseHeaderMenu(); }}
+                    icon={<EyeOff className={iconCls} />}
+                    disabled={!canHideColumn}
+                  >
+                    Hide “{headerMenu.label}”
+                  </ContextMenuItem>
+                </>
+              )}
+              <ContextMenuDivider />
+              <ContextMenuItem
+                onClick={() => { onManageColumns(); onCloseHeaderMenu(); }}
+                icon={<Columns3 className={iconCls} />}
+              >
+                Manage columns…
+              </ContextMenuItem>
+              {showAllColumns && (
+                <ContextMenuItem
+                  onClick={() => { onShowAllColumns(); onCloseHeaderMenu(); }}
+                  icon={<Eye className={iconCls} />}
+                >
+                  Show all columns
+                </ContextMenuItem>
+              )}
             </>
           );
         })()}

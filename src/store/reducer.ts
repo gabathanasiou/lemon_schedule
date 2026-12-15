@@ -56,6 +56,8 @@ import {
   caseLockBudgetVersion, caseUnlockBudgetVersion,
 } from './actions/budget';
 import type { BudgetLibraryPayload } from './actions/budget';
+import type { LocationUpdatesPatch } from './actions/locationUpdates';
+import type { CrewPersonUpdatesPatch } from './actions/crewUpdates';
 import {
   caseAddExpense, caseUpdateExpense, caseDeleteExpense, caseBulkAddExpenses,
   caseAddPurchaseOrder, caseUpdatePurchaseOrder, caseDeletePurchaseOrder,
@@ -251,7 +253,7 @@ export type Action =
   | { type: 'SET_CREW_ROLE_CATEGORIES'; payload: { key: string; categories?: string[] } }
   | { type: 'DELETE_CREW_ROLE'; payload: string }
   | { type: 'ADD_CREW_PERSON'; payload: { role: string; person: CrewPerson } }
-  | { type: 'UPDATE_CREW_PERSON'; payload: { role: string; id: string; updates: Partial<CrewPerson>; toRole?: string } }
+  | { type: 'UPDATE_CREW_PERSON'; payload: { role: string; id: string; updates: CrewPersonUpdatesPatch; toRole?: string } }
   | { type: 'DELETE_CREW_PERSON'; payload: { role: string; id: string } }
   | { type: 'REORDER_CREW_PERSON'; payload: { role: string; id: string; dir: -1 | 1 } }
   | { type: 'RESTORE_CREW_PERSON_FROM_TRASH'; payload: string }
@@ -260,7 +262,7 @@ export type Action =
   | { type: 'RENAME_LOCATION_TYPE'; payload: { key: string; label: string } }
   | { type: 'DELETE_LOCATION_TYPE'; payload: string }
   | { type: 'ADD_LOCATION'; payload: { location: ProjectLocation } }
-  | { type: 'UPDATE_LOCATION'; payload: { id: string; updates: Partial<ProjectLocation> } }
+  | { type: 'UPDATE_LOCATION'; payload: { id: string; updates: LocationUpdatesPatch } }
   | { type: 'DELETE_LOCATION'; payload: string }
   | { type: 'RESTORE_LOCATION'; payload: string }
   | { type: 'SORT_LOCATIONS_BY'; payload: { key: 'type' | 'name' | 'address' | 'contactName' | 'phone' | 'email'; direction: 'asc' | 'desc' } }

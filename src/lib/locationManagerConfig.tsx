@@ -1,12 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Project, ProjectLocation } from '../types';
 import { generateUUID } from './utils';
-import { resolveTypeKey, typeLabelOf, resolvedLocationName as resolvedName } from './locations';
+import {
+  resolveTypeKey,
+  typeLabelOf,
+  resolvedLocationName as resolvedName,
+  isAutomaticLocationName,
+  locationPickUpdates,
+  resolveLocationNameDraft,
+} from './locations';
 import { LocationPickerModal } from '../components/location/LocationPickerModal';
 import { type PickedLocation } from './places';
 import DropdownMenu from '../components/DropdownMenu';
 import DropdownItem from '../components/DropdownItem';
 import { Check, ChevronDown } from 'lucide-react';
+import { MT_INPUT, useManagerTableSizes } from './managerTable';
 import {
   computeManagerDiff,
   type ManagerRow,
@@ -99,11 +107,85 @@ function commitLocationPlan(dispatch: (action: any) => void, plan: ManagerSavePl
   }
 }
 
+/** Inline Name cell: local draft, commits on blur / Enter, reverts on Escape.
+ *  Clearing the identity never blanks a saved row (the manager diff deletes
+ *  blank identities): on commit a blank draft resolves to the shared automatic
+ *  suggestion, or keeps the current name when there is nothing to resolve from. */
+const LocationNameCell: React.FC<{ row: ManagerRow; update: (f: string, v: string) => void; readOnly: boolean }> = ({ row, update, readOnly }) => {
+  const sizes = useManagerTableSizes();
+  const committed = row.name || '';
+  const [draft, setDraft] = useState(committed);
+  const draftRef = useRef(committed);
+  const focusedRef = useRef(false);
+  useEffect(() => {
+    if (!focusedRef.current) {
+      draftRef.current = committed;
+      setDraft(committed);
+    }
+  }, [committed]);
+  const commitDraft = () => {
+    focusedRef.current = false;
+    const next = resolveLocationNameDraft(draftRef.current, {
+      name: committed,
+      address: row.address || undefined,
+      place: row.place || undefined,
+      lat: numOrUndef(row.lat),
+      lng: numOrUndef(row.lng),
+    });
+    draftRef.current = next;
+    setDraft(next);
+    if (next !== committed) update('name', next);
+  };
+  return (
+    <textarea
+      rows={1}
+      data-manager-name=""
+      aria-label="Name"
+      value={draft}
+      placeholder="Name"
+      readOnly={readOnly}
+      onFocus={() => { focusedRef.current = true; }}
+      onChange={e => {
+        const value = e.target.value.replace(/\n/g, ' ');
+        draftRef.current = value;
+        setDraft(value);
+      }}
+      onKeyDown={e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          draftRef.current = committed;
+          setDraft(committed);
+          focusedRef.current = false;
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={commitDraft}
+      style={sizes.input}
+      className={`${MT_INPUT} [field-sizing:content] resize-none overflow-hidden leading-snug align-middle`}
+    />
+  );
+};
+
+const nameField = (row: ManagerRow, update: (f: string, v: string) => void, readOnly: boolean) => (
+  <LocationNameCell row={row} update={update} readOnly={readOnly} />
+);
+
 /** An address cell: opens the shared location modal; buffered through flat row fields. */
 const AddressCell: React.FC<{ row: ManagerRow; update: (f: string, v: string) => void; readOnly: boolean }> = ({ row, update, readOnly }) => {
   const [open, setOpen] = useState(false);
   const hasPin = row.lat !== '' && row.lng !== '';
   const label = row.address || row.place || (hasPin ? `${row.lat}, ${row.lng}` : 'Set address…');
+  const automaticName = isAutomaticLocationName({
+    name: row.name,
+    address: row.address || undefined,
+    place: row.place || undefined,
+    lat: numOrUndef(row.lat),
+    lng: numOrUndef(row.lng),
+  });
   // Seed the modal from the row even without a pin — an imported/type-only
   // location still opens with its address written (the map starts at the
   // default center until a pin is placed).
@@ -113,15 +195,15 @@ const AddressCell: React.FC<{ row: ManagerRow; update: (f: string, v: string) =>
       ? { place: row.place || undefined, address: row.address || undefined }
       : null;
   const apply = (loc: PickedLocation) => {
-    if (!(row.name || '').trim()) update('name', (loc.address || loc.place || '').trim());
-    // Text-only save (no pin placed): keep the row pin-less — never stamp the
-    // map's default center onto it.
-    if (loc.lat != null && loc.lng != null) {
-      update('lat', String(loc.lat));
-      update('lng', String(loc.lng));
-    }
-    update('place', loc.place || '');
-    update('address', loc.address || '');
+    // The shared picker patch resolves the name (typed → suggestedLocationName)
+    // and includes explicit blank lat/lng on a pin-less save so a replaced
+    // address never keeps a stale pin. Never stamp the map's default center.
+    const updates = locationPickUpdates(loc);
+    update('name', updates.name || '');
+    update('place', updates.place || '');
+    update('address', updates.address || '');
+    update('lat', updates.lat != null ? String(updates.lat) : '');
+    update('lng', updates.lng != null ? String(updates.lng) : '');
   };
   return (
     <>
@@ -139,6 +221,7 @@ const AddressCell: React.FC<{ row: ManagerRow; update: (f: string, v: string) =>
         onClose={() => setOpen(false)}
         onConfirm={loc => { apply(loc); setOpen(false); }}
         initial={initial}
+        locationName={automaticName ? '' : (row.name || '')}
         editing
       />
     </>
@@ -220,7 +303,7 @@ export const locationManagerConfig: ManagerShellConfig = {
   mergeIntro: 'The following locations now share a name within this type. Merging collapses each set into a single location and combines their details.',
   mergeSummary: 'details combined',
   fields: [
-    { key: 'name', label: 'Name', width: 'min-w-44 max-w-56' },
+    { key: 'name', label: 'Name', width: 'min-w-44 max-w-56', render: nameField },
     { key: 'address', label: 'Address', width: 'min-w-56', render: addressField },
     { key: 'contactName', label: 'Contact', width: 'min-w-36' },
     { key: 'phone', label: 'Phone', width: 'min-w-32' },

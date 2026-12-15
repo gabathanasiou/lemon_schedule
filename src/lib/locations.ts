@@ -81,6 +81,50 @@ export function resolvedLocationName(
   return '';
 }
 
+/** Suggested production name from map fields: a short meaningful place label
+ *  (e.g. "Big Ben" from "Big Ben, Bridge Street, …") when available; a numeric
+ *  street address is preserved when the place starts with a number; otherwise
+ *  address → coordinates. Shared by the picker placeholder and pick mappings. */
+export function suggestedLocationName(
+  address?: string | null,
+  place?: string | null,
+  lat?: string | number | null,
+  lng?: string | number | null,
+): string {
+  const addr = (address || '').trim();
+  const fullPlace = (place || '').trim();
+  const first = fullPlace.split(',')[0]?.trim() || '';
+  if (first) {
+    if (/^\d/.test(first)) return /^\d/.test(addr) ? addr : first;
+    if (/\p{L}/u.test(first)) return first;
+  }
+  if (addr) return addr;
+  if (lat != null && lat !== '' && lng != null && lng !== '') return `${lat}, ${lng}`;
+  return '';
+}
+
+/** True when a saved location's name is automatic rather than user-custom:
+ *  blank, or equal to the picker's actual automatic suggestion. Raw address /
+ *  full-place equality is NOT enough — a deliberately typed production name
+ *  may match those and must stay put when the address changes. */
+export function isAutomaticLocationName(location: Partial<ProjectLocation>): boolean {
+  const name = (location.name || '').trim();
+  if (!name) return true;
+  const suggestion = suggestedLocationName(location.address, location.place, location.lat, location.lng);
+  return !!suggestion && name.toLowerCase() === suggestion.toLowerCase();
+}
+
+/** Final inline Name value on commit: a non-blank draft wins; a cleared draft
+ *  resolves to the shared suggestion, or keeps the current name when there is
+ *  nothing to suggest (so clearing never blanks/deletes the row). */
+export function resolveLocationNameDraft(draft: string, location: Partial<ProjectLocation>): string {
+  const value = draft.replace(/\n/g, ' ');
+  if (value.trim()) return value;
+  return suggestedLocationName(location.address, location.place, location.lat, location.lng)
+    || location.name
+    || '';
+}
+
 /** Compact CLOSED-STATE location label: the main street/place name only —
  *  first comma segment, leading street number removed (no city/postcode/
  *  country). The picker panel still shows the full record. */
@@ -97,17 +141,62 @@ export function locationLabelById(project: Project, id?: string): string {
   return loc ? resolvedLocationName(loc.name, loc.address, loc.place, loc.lat, loc.lng) : '';
 }
 
-/** Builds a Locations-DB entry from the map picker's confirm result — the ONE
+/** Trimmed picker fields shared by creation and edits. A pick without BOTH
+ *  coordinates carries no pin (a text-only confirm never invents one). */
+function pickedLocationFields(picked: PickedLocation) {
+  const hasPin = picked.lat != null && picked.lng != null;
+  const address = picked.address?.trim() || undefined;
+  const place = picked.place?.trim() || undefined;
+  const typedName = (picked.name || '').trim();
+  return {
+    name: typedName || suggestedLocationName(address, place, hasPin ? picked.lat : undefined, hasPin ? picked.lng : undefined),
+    address,
+    place,
+    hasPin,
+  };
+}
+
+/** Builds a Locations-DB entry from the picker's confirm result — the ONE
  *  creation mapping shared by the day Locations section and the crew "Report
- *  to" picker. A text-only confirm carries no coordinates: never invent a pin. */
+ *  to" picker. A typed production name wins; a blank one uses the shared
+ *  suggestedLocationName (short place label → address → coordinates), never a
+ *  placeholder record. */
 export function locationFromPick(picked: PickedLocation, type = 'set'): ProjectLocation {
-  const coords = picked.lat != null && picked.lng != null ? { lat: picked.lat, lng: picked.lng } : {};
+  const fields = pickedLocationFields(picked);
+  const coords = fields.hasPin ? { lat: picked.lat, lng: picked.lng } : {};
   return {
     id: generateUUID(),
-    name: (picked.place || picked.address || 'New location').trim(),
+    name: fields.name,
     type,
-    address: picked.address,
-    place: picked.place,
+    address: fields.address,
+    place: fields.place,
     ...coords,
   };
+}
+
+/** Field updates for editing an EXISTING location from the picker's confirm
+ *  result. Includes explicit lat/lng (undefined when the pick has no pin) so
+ *  a pin-less save clears a stale pin instead of keeping the old coordinates.
+ *  The patch serializes those clears as null/'' — JSON drops undefined keys,
+ *  and UPDATE_LOCATION merges with spread, so serialized room actions would
+ *  otherwise resurrect the old coords/place. */
+export function locationPickUpdates(picked: PickedLocation): Partial<ProjectLocation> {
+  const fields = pickedLocationFields(picked);
+  const updates: Partial<ProjectLocation> = {
+    name: fields.name,
+    address: fields.address,
+    place: fields.place,
+    lat: fields.hasPin ? picked.lat : undefined,
+    lng: fields.hasPin ? picked.lng : undefined,
+  };
+  Object.defineProperty(updates, 'toJSON', {
+    enumerable: false,
+    value: () => ({
+      ...updates,
+      ...(fields.address === undefined ? { address: null } : {}),
+      ...(fields.place === undefined ? { place: '' } : {}),
+      ...(fields.hasPin ? {} : { lat: null, lng: null }),
+    }),
+  });
+  return updates;
 }

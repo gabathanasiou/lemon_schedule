@@ -180,40 +180,37 @@ export const BREAKDOWN_BUILTIN_PRESETS: readonly GlideBuiltinColumnPreset[] = [
     id: 'essential',
     name: 'Essential',
     keys: BREAKDOWN_FIXED_COLUMNS.map(column => column.key),
-    frozen: ['sceneNumber'],
   },
   {
     id: 'cast',
     name: 'Cast',
     keys: ['sceneNumber', 'intExt', 'set', 'dayNight', 'description', 'cast'],
-    frozen: ['sceneNumber'],
   },
   {
     id: 'art-dept',
     name: 'Art Department',
     keys: [...SCENE_CONTEXT_KEYS, ...departmentKeys(BREAKDOWN_DEPARTMENT_CATEGORIES.artDepartment)],
-    frozen: ['sceneNumber'],
   },
   {
     id: 'wardrobe',
     name: 'Wardrobe',
     keys: [...SCENE_CONTEXT_KEYS, ...departmentKeys(BREAKDOWN_DEPARTMENT_CATEGORIES.wardrobe)],
-    frozen: ['sceneNumber'],
   },
   {
     id: 'locations',
     name: 'Locations',
     keys: ['sceneNumber', 'intExt', 'set', 'location', 'dayNight', 'description'],
-    frozen: ['sceneNumber'],
   },
 ];
 
-/** Default All layout for Breakdown: live All fields with Scene # pinned. */
+/** Default All layout for Breakdown: live All fields, no columns pinned.
+ *  Scene # remains a pinnable identity field — only an explicit user pin
+ *  (saved layout/preset) freezes it. */
 export const BREAKDOWN_DEFAULT_LAYOUT: GlideColumnLayout = {
   mode: 'all',
   order: [],
   visible: null,
-  frozen: ['sceneNumber'],
+  frozen: [],
 };
 
 /** Resolve the current column specs for a project (convenience for hosts). */

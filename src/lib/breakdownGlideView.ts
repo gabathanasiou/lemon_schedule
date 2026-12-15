@@ -18,14 +18,6 @@ export function sceneReferenceLabel(scene: { sceneNumber?: string } | null | und
   return number ? `scene ${number}` : `row ${rowIndex + 1}`;
 }
 
-/** Accessible label for the in-cell Scene # details lane. */
-export function openSceneDetailsActionLabel(
-  scene: { sceneNumber?: string } | null | undefined,
-  rowIndex: number,
-): string {
-  return `Open details for ${sceneReferenceLabel(scene, rowIndex)}`;
-}
-
 /** Accessible label for the toolbar/contextual delete action. */
 export function deleteScenesActionLabel(rowCount: number): string {
   return rowCount > 1 ? `Delete ${rowCount} selected scenes` : 'Delete selected scene';
@@ -207,7 +199,7 @@ export interface BreakdownSceneEmptinessContext {
 }
 
 /**
- * Generic "Clean Empty" predicate: a scene is empty only when EVERY non-
+ * Generic "Remove empty scenes…" predicate: a scene is empty only when EVERY non-
  * identifier key — every built-in/custom field stored on the scene plus the
  * project's custom-category / breakdown-element / label keys — has no content.
  * Never whitelist a subset of built-ins: any new category or custom field

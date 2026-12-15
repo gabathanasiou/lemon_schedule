@@ -12,6 +12,7 @@ import {
   moveGlideColumn,
   parseGlideColumnStore,
   renameGlideColumnPreset,
+  reorderGlideColumn,
   resetGlideColumnOrder,
   resolveGlideColumns,
   revealGlideColumns,
@@ -26,6 +27,7 @@ import {
   type GlideColumnSpec,
   type GlideColumnStore,
   type GlideColumnViewModel,
+  type ResolvedGlideColumns,
 } from '@gabriel/ui-kit';
 import { useSupabaseAuth } from './supabase/auth';
 
@@ -235,6 +237,85 @@ export function resolveColumnPresetLayout(
 /** Layout identity for active-built-in matching (ignores transient widths). */
 export function glideColumnLayoutSignature(layout: GlideColumnLayout): string {
   return JSON.stringify([layout.mode, layout.order, layout.mode === 'custom' ? layout.visible : null, layout.frozen]);
+}
+
+function normalizedWidthMap(widths?: Record<string, number> | null): Record<string, number> | undefined {
+  if (!widths) return undefined;
+  const out: Record<string, number> = {};
+  let any = false;
+  for (const [key, value] of Object.entries(widths)) {
+    if (!key || typeof value !== 'number' || !Number.isFinite(value)) continue;
+    out[key] = Math.max(40, Math.round(value));
+    any = true;
+  }
+  return any ? out : undefined;
+}
+
+function widthMapsEqual(
+  a: Record<string, number> | undefined,
+  b: Record<string, number> | undefined,
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  const ak = Object.keys(a);
+  const bk = Object.keys(b);
+  if (ak.length !== bk.length) return false;
+  return ak.every(key => a[key] === b[key]);
+}
+
+export interface ResolveGlideActivePresetArgs {
+  resolved: Pick<ResolvedGlideColumns, 'layout'>;
+  widths?: Record<string, number> | null;
+  specs: readonly GlideColumnSpec[];
+  personalPresets: readonly GlideColumnPreset[];
+  extraPresets?: readonly GlideColumnPreset[];
+  explicitPresetId?: string | null;
+}
+
+/**
+ * Which preset reads active for the live layout + widths. An explicitly
+ * chosen preset keeps the check even when another preset (the built-in All,
+ * a host view or another personal preset) has identical columns — it only
+ * stops matching once the live layout/widths actually diverge from it.
+ * Without an explicit match the kit's layout+width derivation runs first,
+ * then host built-ins match by layout signature.
+ */
+export function resolveGlideActivePresetId(args: ResolveGlideActivePresetArgs): string | null {
+  const { resolved, widths, specs, personalPresets, extraPresets = [], explicitPresetId = null } = args;
+  const layout = resolved.layout;
+  const currentSig = glideColumnLayoutSignature(layout);
+  if (explicitPresetId) {
+    if (explicitPresetId === ALL_COLUMNS_PRESET_ID) {
+      if (layout.mode === 'all') return ALL_COLUMNS_PRESET_ID;
+    } else {
+      const personal = personalPresets.find(p => p.id === explicitPresetId);
+      if (personal) {
+        const presetLayout = resolveGlideColumns(specs, personal.layout).layout;
+        if (
+          glideColumnLayoutSignature(presetLayout) === currentSig
+          && widthMapsEqual(glidePresetWidths(personal), normalizedWidthMap(widths))
+        ) {
+          return personal.id;
+        }
+      } else {
+        const hostPreset = extraPresets.find(p => p.id === explicitPresetId && p.id !== ALL_COLUMNS_PRESET_ID);
+        if (hostPreset) {
+          const presetLayout = resolveGlideColumns(specs, hostPreset.layout).layout;
+          if (glideColumnLayoutSignature(presetLayout) === currentSig) return hostPreset.id;
+        }
+      }
+    }
+  }
+  const derived = activeGlideColumnPresetId(resolved, personalPresets, specs, widths);
+  if (derived) return derived;
+  if (layout.mode === 'custom') {
+    for (const preset of extraPresets) {
+      if (preset.id === ALL_COLUMNS_PRESET_ID) continue;
+      const presetLayout = resolveGlideColumns(specs, preset.layout).layout;
+      if (glideColumnLayoutSignature(presetLayout) === currentSig) return preset.id;
+    }
+  }
+  return null;
 }
 
 /** Lower-cased names of host built-in presets (same id/name validation as the
@@ -473,6 +554,12 @@ export function useGlideColumnView(options: UseGlideColumnViewOptions): GlideCol
     commitLayout(next, null);
   }, [commitLayout, resolved.layout, specs]);
 
+  const reorderColumn = useCallback((key: string, overKey: string) => {
+    const next = reorderGlideColumn(resolved.layout, specs, key, overKey);
+    if (next === resolved.layout) return;
+    commitLayout(next, null);
+  }, [commitLayout, resolved.layout, specs]);
+
   const setFrozen = useCallback((key: string, frozen: boolean) => {
     const next = setGlideColumnFrozen(resolved.layout, specs, key, frozen);
     if (next === resolved.layout) return;
@@ -537,18 +624,17 @@ export function useGlideColumnView(options: UseGlideColumnViewOptions): GlideCol
     commitStore(prev => applyGlideColumnPreset(prev, id, stableSpecs));
   }, [commitLayout, commitStore, extraPresets, resetWidths, setWidths, stableSpecs, store.presets]);
 
-  // Derive the active preset from actual layout + width equality; a host width
-  // resize or any layout divergence immediately stops a preset reading active.
-  const derivedActivePresetId = activeGlideColumnPresetId(resolved, store.presets, stableSpecs, widths);
-  const activePresetId = useMemo(() => {
-    if (derivedActivePresetId) return derivedActivePresetId;
-    if (resolved.layout.mode === 'custom' && extraPresets.length > 0) {
-      const sig = glideColumnLayoutSignature(resolved.layout);
-      const match = extraPresets.find(p => glideColumnLayoutSignature(p.layout) === sig);
-      if (match) return match.id;
-    }
-    return null;
-  }, [derivedActivePresetId, extraPresets, resolved.layout]);
+  // Derive the active preset from actual layout + width equality; an explicit
+  // choice wins ties with an identical preset, and any layout/width divergence
+  // immediately stops a preset reading active.
+  const activePresetId = useMemo(() => resolveGlideActivePresetId({
+    resolved,
+    widths,
+    specs: stableSpecs,
+    personalPresets: store.presets,
+    extraPresets,
+    explicitPresetId: store.activePresetId,
+  }), [resolved, widths, stableSpecs, store.presets, extraPresets, store.activePresetId]);
 
   const presets = useMemo<readonly GlideColumnPreset[]>(
     () => (extraPresets.length > 0 ? [...extraPresets, ...store.presets] : store.presets),
@@ -565,6 +651,7 @@ export function useGlideColumnView(options: UseGlideColumnViewOptions): GlideCol
     revealColumns,
     showAll,
     moveColumn,
+    reorderColumn,
     setFrozen,
     resetOrder,
     resetWidths: handleResetWidths,
@@ -574,7 +661,7 @@ export function useGlideColumnView(options: UseGlideColumnViewOptions): GlideCol
     applyPreset,
   }), [
     resolved, presets, activePresetId, resetWidths,
-    toggleColumn, revealColumns, showAll, moveColumn, setFrozen,
+    toggleColumn, revealColumns, showAll, moveColumn, reorderColumn, setFrozen,
     resetOrder, handleResetWidths, savePreset, renamePreset, deletePreset, applyPreset,
   ]);
 }

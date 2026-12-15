@@ -28,6 +28,11 @@ const DETAIL_ID = (key: string) => `element-breakdown-detail-${encodeURIComponen
 
 const STICKY_SHADOW = '4px 0 6px -2px rgba(0,0,0,0.5)';
 
+/** Page unit for a page-count value: "1 pg", "3/8 pgs", "2 pgs". */
+function pageUnit(count: number): 'pg' | 'pgs' {
+  return count === 1 ? 'pg' : 'pgs';
+}
+
 function SortIndicator({ active, direction }: { active: boolean; direction: 'asc' | 'desc' }) {
   if (!active) return <ArrowUpDown className="w-3 h-3 shrink-0 opacity-40" aria-hidden="true" />;
   return direction === 'asc'
@@ -84,13 +89,7 @@ function DetailRow({ row, detailId }: { row: ElementBreakdownRow; detailId: stri
     <tr id={detailId} className="bg-[var(--ui-panel-bg)]">
       <td colSpan={5} className="border-b border-[color:var(--ui-border)] px-4 py-2.5">
         <div className="flex flex-col gap-1.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-            <span className="font-medium text-[color:var(--ui-text-strong)]">{row.placementSummary}</span>
-            <span className="text-[color:var(--ui-text-muted)]">Scenes: {row.sceneNumbers || '—'}</span>
-            <span className="text-[color:var(--ui-text-muted)]">
-              Shoot dates: {row.shootDayCount > 0 ? row.shootDaysText : 'Not on the schedule'}
-            </span>
-          </div>
+          <div className="text-[11px] font-medium text-[color:var(--ui-text-strong)]">{row.placementSummary}</div>
           <ul className="flex flex-wrap gap-1.5" aria-label={`Scenes for ${row.name}`}>
             {row.scenes.map(scene => (
               <li
@@ -102,7 +101,9 @@ function DetailRow({ row, detailId }: { row: ElementBreakdownRow; detailId: stri
                   {' · '}
                   {scene.placed ? scene.dayLabel : 'Unscheduled'}
                 </span>
-                <span className="text-[color:var(--ui-text-faint)]">{' · '}{scene.pagesLabel} pgs</span>
+                <span className="text-[color:var(--ui-text-faint)]">
+                  {' · '}{scene.pagesLabel} {pageUnit(scene.pageCountDecimal)}
+                </span>
               </li>
             ))}
           </ul>
@@ -152,6 +153,7 @@ export default function ElementBreakdownView({ selectedCategory }: ElementBreakd
   );
 
   const selectedLabel = getCategoryLabel(selectedCategory, project.customCategories || []);
+  const totalWidth = widths.name + widths.scenes + widths.pages + widths.days + widths.unscheduled;
   const activeQuery = query.trim().length > 0;
   const allExpanded = visibleRows.length > 0 && visibleRows.every(row => expandedKeys.has(row.key));
 
@@ -225,7 +227,7 @@ export default function ElementBreakdownView({ selectedCategory }: ElementBreakd
       </div>
 
       <div className="flex-1 overflow-auto">
-        <table className="border-separate border-spacing-0 text-[11px] table-fixed">
+        <table className="w-full border-separate border-spacing-0 text-[11px] table-fixed" style={{ minWidth: totalWidth }}>
           <caption className="sr-only">Element breakdown — scenes, pages, shoot days and unscheduled scenes per element</caption>
           <colgroup>
             <col style={{ width: widths.name }} />
@@ -277,7 +279,7 @@ export default function ElementBreakdownView({ selectedCategory }: ElementBreakd
                       <div className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-[var(--ui-card-hover)]" onPointerDown={(e) => startResize('scenes', e)} />
                     </td>
                     <td className="relative px-2 py-1.5 text-[color:var(--ui-text-muted)] border-b border-r border-[color:var(--ui-border)] whitespace-nowrap tabular-nums cursor-default">
-                      {row.pagesLabel} pgs
+                      {row.pagesLabel} {pageUnit(row.pageCountDecimal)}
                       <div className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-[var(--ui-card-hover)]" onPointerDown={(e) => startResize('pages', e)} />
                     </td>
                     <td className="relative px-2 py-1.5 text-[color:var(--ui-text-muted)] border-b border-r border-[color:var(--ui-border)] whitespace-nowrap cursor-default">

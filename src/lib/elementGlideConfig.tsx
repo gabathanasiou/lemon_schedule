@@ -8,21 +8,22 @@ import { buildCategoryPastePlan } from './glideShell';
 import { CAST_DETAIL_FIELDS } from './castDetails';
 import { textCell } from './glideCells';
 import { formatDateShort } from './utils';
-import { kitActionFieldCell, kitGlyphCell, kitGlyphGroupCell } from '@gabriel/ui-kit/glide-controls';
+import { kitActionFieldCell, kitGlyphCell } from '@gabriel/ui-kit/glide-controls';
 import type { PasteColumn, PasteRange } from './glidePaste';
 import { elementManagerPresenceScope, elementManagerWidthStorageKey } from './elementManagerView';
 
 /**
- * Element Manager Glide view config (roadmap 330).
+ * Element Manager Glide view config (roadmaps 330, 433).
  *
- * Pure column/row builders + the shared full-height `GlideGridShell` config.
- * The classic table and this view share the SAME `useRowBuffer` write engine
- * (`onCellEdit` feeds the buffer), category/search/actions and validation; the
- * pure helpers below are unit-tested for column keys, default visibility,
- * priorities, day statistics and raw copy values.
+ * One Glide view over the shared `useRowBuffer` write engine. Pure column/row
+ * builders + the full-height `GlideGridShell` config. The Board ID lock is its
+ * own narrow leading column immediately before Board ID; the actions lane is
+ * Delete-only; View lives in the Name cell's info lane and is revealed only on
+ * the hovered/selected row. Whole-table copy skips both synthetic lanes.
  */
 
 export const ELEMENT_GLIDE_ACTIONS_KEY = 'actions';
+export const ELEMENT_GLIDE_LOCK_KEY = 'idLock';
 export const ELEMENT_GLIDE_BOARD_ID_KEY = 'boardId';
 export const ELEMENT_GLIDE_NAME_KEY = 'name';
 export const ELEMENT_GLIDE_OCC_KEY = 'occ';
@@ -30,15 +31,113 @@ export const ELEMENT_GLIDE_START_KEY = 'startDate';
 export const ELEMENT_GLIDE_FINISH_KEY = 'finishDate';
 export const ELEMENT_GLIDE_TOTAL_DAYS_KEY = 'totalDays';
 
+/** Shared column vocabulary (headers, named views and whole-table copy). */
+export const ELEMENT_COLUMN_LABELS = {
+  lock: 'Lock',
+  boardId: 'Board ID',
+  name: 'Name',
+  scenes: 'Scenes',
+  totalDays: 'Total Days',
+  start: 'Start',
+  finish: 'Finish',
+  workDays: 'Work Days',
+} as const;
+
+/** Compact default widths for the dense Element Manager grid (roadmap 433). */
+export const ELEMENT_GLIDE_WIDTHS = {
+  actions: 48,
+  lock: 44,
+  boardId: 68,
+  name: 190,
+  dayStat: 80,
+  totalDays: 84,
+  date: 104,
+  scenes: 66,
+} as const;
+
+export const ELEMENT_GLIDE_SELECTED_BG = '#e8f0fe';
+export const ELEMENT_GLIDE_FLASH_BG = '#fee2e2';
+
 export function elementGlideDayKey(typeKey: string): string {
   return `day_${typeKey}`;
+}
+
+/** Built-in `work` day count reads "Work Days" in headers/copy; custom day
+ *  types keep their project label. */
+export function elementDayTypeColumnLabel(type: Pick<DayTypeDef, 'key' | 'label'>): string {
+  return type.key === 'work' ? ELEMENT_COLUMN_LABELS.workDays : type.label;
+}
+
+export function isElementGlideSyntheticKey(key: string): boolean {
+  return key === ELEMENT_GLIDE_ACTIONS_KEY || key === ELEMENT_GLIDE_LOCK_KEY;
+}
+
+/** Default Glide visible keys, in resolved order:
+ *  Board ID · Lock · Name · Scenes · Work Days · Total Days · Start · Finish. */
+export function elementGlideDefaultColumnKeys(
+  dayTypes: readonly Pick<DayTypeDef, 'key' | 'label'>[],
+): string[] {
+  const keys: string[] = [
+    ELEMENT_GLIDE_BOARD_ID_KEY,
+    ELEMENT_GLIDE_LOCK_KEY,
+    ELEMENT_GLIDE_NAME_KEY,
+    ELEMENT_GLIDE_OCC_KEY,
+  ];
+  if (dayTypes.some(t => t.key === 'work')) keys.push(elementGlideDayKey('work'));
+  keys.push(ELEMENT_GLIDE_TOTAL_DAYS_KEY, ELEMENT_GLIDE_START_KEY, ELEMENT_GLIDE_FINISH_KEY);
+  return keys;
+}
+
+export interface ElementGlideNamedView {
+  id: string;
+  name: string;
+  /** Visible column keys in display order (includes locked leading columns). */
+  keys: readonly string[];
+}
+
+/** Host named views offered in View → Column views. They are live layout
+ *  templates: switching never touches saved personal presets. */
+export function buildElementGlideNamedViews(
+  category: string,
+  dayTypes: readonly Pick<DayTypeDef, 'key' | 'label'>[],
+): ElementGlideNamedView[] {
+  const base = [ELEMENT_GLIDE_BOARD_ID_KEY, ELEMENT_GLIDE_LOCK_KEY, ELEMENT_GLIDE_NAME_KEY];
+  const views: ElementGlideNamedView[] = [
+    { id: 'summary', name: 'Summary', keys: elementGlideDefaultColumnKeys(dayTypes) },
+  ];
+  if (category === 'cast') {
+    views.push({
+      id: 'booking-details',
+      name: 'Booking details',
+      keys: [...base, ...CAST_DETAIL_FIELDS.map(f => f.key)],
+    });
+  }
+  views.push({
+    id: 'day-counts',
+    name: 'Day counts',
+    keys: [...base, ELEMENT_GLIDE_TOTAL_DAYS_KEY, ...dayTypes.map(t => elementGlideDayKey(t.key))],
+  });
+  return views;
+}
+
+/** Stable built-in preset id for a named view in the shared View model. */
+export function elementGlideNamedPresetId(viewId: string): string {
+  return `element-named-${viewId}`;
+}
+
+/** The named view whose visible columns exactly match the current layout. */
+export function activeElementGlideNamedView(
+  visibleKeys: readonly string[],
+  views: readonly ElementGlideNamedView[],
+): ElementGlideNamedView | null {
+  return views.find(v => v.keys.length === visibleKeys.length && v.keys.every((k, i) => visibleKeys[i] === k)) ?? null;
 }
 
 export function isElementGlideCastDetailKey(key: string): boolean {
   return CAST_DETAIL_FIELDS.some(f => f.key === key);
 }
 
-/** Identity / editability of a column key in the Glide view. */
+/** Identity / editability of a data column key in the Glide view. */
 export function isElementGlideEditableKey(key: string): boolean {
   return key === ELEMENT_GLIDE_BOARD_ID_KEY
     || key === ELEMENT_GLIDE_NAME_KEY
@@ -56,8 +155,9 @@ export function isElementGlideComputedKey(key: string): boolean {
 /**
  * Available columns for one category. Cast-only booking details are hidden by
  * default via 402 `defaultVisible: false`; every day statistic is always
- * available (All / Manage columns). Defaults: Board ID, Name, Occ, Start,
- * Finish and the built-in Work day count — full stats + cast Details via 402.
+ * available (All / Manage columns). Defaults: Board ID, Lock, Name, Scenes,
+ * Work Days, Total Days, Start and Finish — Booking details / Day counts /
+ * Summary are named views in View → Column views.
  */
 export function buildElementGlideColumnDefs(
   category: string,
@@ -65,26 +165,40 @@ export function buildElementGlideColumnDefs(
 ): GlideColumnDef[] {
   const isCast = category === 'cast';
   const defs: GlideColumnDef[] = [
-    // Fixed painted View/Delete lane (never managed by the column manager).
-    { key: ELEMENT_GLIDE_ACTIONS_KEY, label: '', width: 66 },
+    // Fixed painted delete lane (never managed by the column manager / copy).
+    { key: ELEMENT_GLIDE_ACTIONS_KEY, label: '', width: ELEMENT_GLIDE_WIDTHS.actions },
     {
       key: ELEMENT_GLIDE_BOARD_ID_KEY,
-      label: 'Board ID',
-      width: 96,
+      label: ELEMENT_COLUMN_LABELS.boardId,
+      width: ELEMENT_GLIDE_WIDTHS.boardId,
       align: 'center',
       group: 'Element',
       identity: true,
+      locked: true,
       priority: 1,
-      description: 'Board ID label (lock it so Auto-ID never renumbers it)',
+      description: 'Board ID label — lock it in the Lock column to skip this ID during Auto-ID',
+    },
+    {
+      // Narrow Board ID lock toggle, pinned immediately before Board ID.
+      key: ELEMENT_GLIDE_LOCK_KEY,
+      label: ELEMENT_COLUMN_LABELS.lock,
+      width: ELEMENT_GLIDE_WIDTHS.lock,
+      align: 'center',
+      kind: 'computed',
+      group: 'Element',
+      identity: false,
+      locked: true,
+      priority: 1,
+      description: 'Board ID lock — skip this ID during Auto-ID (only the ID; the rest of the row stays editable)',
     },
     {
       key: ELEMENT_GLIDE_NAME_KEY,
-      label: 'Name',
-      width: 240,
+      label: ELEMENT_COLUMN_LABELS.name,
+      width: ELEMENT_GLIDE_WIDTHS.name,
       group: 'Element',
       identity: true,
       priority: 1,
-      description: 'Element name (cast and sets are uppercase)',
+      description: 'Element name (cast and sets are uppercase) — View details from the lane beside the name when the row is active',
     },
   ];
   if (isCast) {
@@ -96,56 +210,25 @@ export function buildElementGlideColumnDefs(
         group: 'Booking details',
         defaultVisible: false,
         priority: 5,
-        description: `Cast ${f.label.toLowerCase()} — hidden by default; reveal via View`,
+        description: `Cast ${f.label.toLowerCase()} — hidden by default; use Booking details`,
       });
     }
   }
-  defs.push(
-    {
-      key: ELEMENT_GLIDE_OCC_KEY,
-      label: 'Occ',
-      width: 66,
-      align: 'center',
-      kind: 'computed',
-      group: 'Schedule',
-      priority: 2,
-      description: 'Scenes that reference this element',
-    },
-    {
-      key: ELEMENT_GLIDE_START_KEY,
-      label: 'Start Date',
-      width: 104,
-      kind: 'computed',
-      group: 'Schedule',
-      priority: 3,
-      description: 'First scheduled or attached day',
-    },
-    {
-      key: ELEMENT_GLIDE_FINISH_KEY,
-      label: 'Finish Date',
-      width: 104,
-      kind: 'computed',
-      group: 'Schedule',
-      priority: 3,
-      description: 'Last scheduled or attached day',
-    },
-    {
-      key: ELEMENT_GLIDE_TOTAL_DAYS_KEY,
-      label: 'Total Days',
-      width: 84,
-      align: 'center',
-      kind: 'computed',
-      group: 'Schedule',
-      defaultVisible: false,
-      priority: 4,
-      description: 'Production days + attached day-type days',
-    },
-  );
+  defs.push({
+    key: ELEMENT_GLIDE_OCC_KEY,
+    label: ELEMENT_COLUMN_LABELS.scenes,
+    width: ELEMENT_GLIDE_WIDTHS.scenes,
+    align: 'center',
+    kind: 'computed',
+    group: 'Schedule',
+    priority: 2,
+    description: 'Scenes that reference this element',
+  });
   for (const t of dayTypes) {
     defs.push({
       key: elementGlideDayKey(t.key),
-      label: t.label,
-      width: 80,
+      label: elementDayTypeColumnLabel(t),
+      width: ELEMENT_GLIDE_WIDTHS.dayStat,
       align: 'center',
       kind: 'computed',
       group: 'Day types',
@@ -154,6 +237,36 @@ export function buildElementGlideColumnDefs(
       description: t.key === 'work' ? 'Production days scheduled' : `Days attached as ${t.label}`,
     });
   }
+  defs.push(
+    {
+      key: ELEMENT_GLIDE_TOTAL_DAYS_KEY,
+      label: ELEMENT_COLUMN_LABELS.totalDays,
+      width: ELEMENT_GLIDE_WIDTHS.totalDays,
+      align: 'center',
+      kind: 'computed',
+      group: 'Schedule',
+      priority: 3,
+      description: 'Production days + attached day-type days',
+    },
+    {
+      key: ELEMENT_GLIDE_START_KEY,
+      label: ELEMENT_COLUMN_LABELS.start,
+      width: ELEMENT_GLIDE_WIDTHS.date,
+      kind: 'computed',
+      group: 'Schedule',
+      priority: 3,
+      description: 'First scheduled or attached day',
+    },
+    {
+      key: ELEMENT_GLIDE_FINISH_KEY,
+      label: ELEMENT_COLUMN_LABELS.finish,
+      width: ELEMENT_GLIDE_WIDTHS.date,
+      kind: 'computed',
+      group: 'Schedule',
+      priority: 3,
+      description: 'Last scheduled or attached day',
+    },
+  );
   return defs;
 }
 
@@ -204,38 +317,43 @@ export function elementGlideDisplayValue(colKey: string, raw: string): string {
   return raw;
 }
 
-/** Classic table whole-table copy columns (kept in one pure helper so both
- *  manager views share the same data-column vocabulary and order). */
+/** Copy column projection: synthetic lanes (actions + Board ID lock) are
+ *  skipped in both current-view and all-data-columns scopes. */
 export interface ElementCopyColumn {
   key: string;
   label: string;
 }
 
-export function buildElementClassicCopyColumns(
-  isCast: boolean,
-  castDetailsOpen: boolean,
-  dayTypes: readonly Pick<DayTypeDef, 'key' | 'label'>[],
+export function buildElementGlideCopyColumns(
+  columnDefs: readonly GlideColumnDef[],
+  visibleKeys: readonly string[],
+  orderedKeys: readonly string[],
 ): { view: ElementCopyColumn[]; all: ElementCopyColumn[] } {
-  const base: ElementCopyColumn[] = [{ key: '__boardId', label: 'Board ID' }, { key: 'name', label: 'Name' }];
-  const detailCols: ElementCopyColumn[] = isCast ? CAST_DETAIL_FIELDS.map(f => ({ key: f.key, label: f.label })) : [];
-  const visibleDetails = isCast && castDetailsOpen ? detailCols : [];
-  const stats: ElementCopyColumn[] = [
-    { key: '__occ', label: 'Occ' },
-    { key: '__startDate', label: 'Start Date' },
-    { key: '__finishDate', label: 'Finish Date' },
-    { key: '__totalDays', label: 'Total Days' },
-    ...dayTypes.map(t => ({ key: `__day_${t.key}`, label: t.label })),
-  ];
-  return {
-    view: [...base, ...visibleDetails, ...stats],
-    all: [...base, ...detailCols, ...stats],
+  const labels = new Map<string, string>();
+  for (const def of columnDefs) {
+    if (isElementGlideSyntheticKey(def.key)) continue;
+    labels.set(def.key, def.label || def.key);
+  }
+  const project = (keys: readonly string[]): ElementCopyColumn[] => {
+    const out: ElementCopyColumn[] = [];
+    const seen = new Set<string>();
+    for (const key of keys) {
+      if (seen.has(key)) continue;
+      const label = labels.get(key);
+      if (label === undefined) continue;
+      seen.add(key);
+      out.push({ key, label });
+    }
+    return out;
   };
+  return { view: project(visibleKeys), all: project(orderedKeys) };
 }
 
 export interface ElementGlideVisualState {
   flashKeys: ReadonlySet<string>;
   rejectedKey: string | null;
   lockedIds: ReadonlySet<string>;
+  selectedRowKey: string | null;
 }
 
 export interface ElementGlideConfigOptions {
@@ -248,9 +366,10 @@ export interface ElementGlideConfigOptions {
   lockedIds: ReadonlySet<string>;
   flashKeys: ReadonlySet<string>;
   rejectedKey: string | null;
+  selectedRowKey?: string | null;
   /** Live visual state override (root passes a ref getter so rejection/flash/
-   *  lock repaints never rebuild the grid config or churn DataEditor props
-   *  while an overlay editor is open). */
+   *  lock/selection repaints never rebuild the grid config or churn
+   *  DataEditor props while an overlay editor is open). */
   getVisualState?: () => ElementGlideVisualState;
   locked: boolean;
   onCellEdit: (rowKey: string, colKey: string, value: string) => void;
@@ -267,15 +386,15 @@ export interface ElementGlideConfigOptions {
 }
 
 /** Build the shared full-height shell config for the Element Manager Glide
- *  view (one manager workspace, both views over the same write buffer). */
+ *  view (the manager's one write buffer). */
 export function buildElementGlideConfig(opts: ElementGlideConfigOptions): GlideShellConfig {
   const { category, categoryLabel, dayTypes, columnDefs, rows, dayStats, locked } = opts;
   const glideRows = buildElementGlideRows(rows, dayStats, dayTypes, category, categoryLabel);
-  const flashBg = '#fee2e2';
   const visualState = (): ElementGlideVisualState => opts.getVisualState?.() ?? {
     flashKeys: opts.flashKeys,
     rejectedKey: opts.rejectedKey,
     lockedIds: opts.lockedIds,
+    selectedRowKey: opts.selectedRowKey ?? null,
   };
 
   const renderCell = (ctx: GlideShellCellContext): GridCell | null => {
@@ -283,63 +402,84 @@ export function buildElementGlideConfig(opts: ElementGlideConfigOptions): GlideS
     const visual = visualState();
     const flash = visual.flashKeys.has(row.key);
     const rejected = visual.rejectedKey === row.key && colKey === ELEMENT_GLIDE_BOARD_ID_KEY;
-    const themeOverride = flash || rejected ? { bgCell: flashBg, bgCellMedium: flashBg } : undefined;
+    const selected = visual.selectedRowKey === row.key;
+    // Search flash wins while live; the selected row keeps its persistent tint.
+    const themeOverride = flash || rejected
+      ? { bgCell: ELEMENT_GLIDE_FLASH_BG, bgCellMedium: ELEMENT_GLIDE_FLASH_BG }
+      : selected
+        ? { bgCell: ELEMENT_GLIDE_SELECTED_BG, bgCellMedium: ELEMENT_GLIDE_SELECTED_BG }
+        : undefined;
     const raw = String(row[colKey] ?? '');
 
     if (colKey === ELEMENT_GLIDE_ACTIONS_KEY) {
       const labelBase = row.name || row[ELEMENT_GLIDE_BOARD_ID_KEY] || row.key;
-      const viewButton = {
-        icon: 'info' as const,
-        label: `View ${labelBase}`,
-        tone: 'neutral' as const,
-        onActivate: () => opts.onOpenView(row.key),
-      };
-      let cell: GridCell;
       if (rowLocked) {
-        // Read-only/viewer: View stays live (read-only-safe), trash hidden.
-        // Only the real lock (`locked`) hides Delete; kbLocked (iPad keyboard
-        // off) gates text editing, never lock/trash actions.
-        cell = kitGlyphCell({ ...viewButton, lane: 'full' });
-      } else {
-        cell = kitGlyphGroupCell({
-          lane: 'full',
-          buttons: [
-            viewButton,
-            {
-              icon: 'trash',
-              label: `Delete ${labelBase}`,
-              tone: 'danger',
-              onActivate: () => opts.onDeleteRow(row.key),
-            },
-          ],
-        });
+        // Read-only/viewer: View lives beside the Name (read-only-safe), so
+        // the row-action lane is blank. Only the real lock (`locked`) hides
+        // Delete; kbLocked (iPad keyboard off) keeps row actions live.
+        return textCell('', { readonly: true, allowOverlay: false, themeOverride }) as unknown as GridCell;
       }
+      const cell = kitGlyphCell({
+        icon: 'trash',
+        label: `Delete ${labelBase}`,
+        // Quiet at rest; danger only under hover (reduces repeated red bins).
+        tone: ctx.hovered ? 'danger' : 'neutral',
+        hoverBg: 'rgba(220,38,38,0.14)',
+        lane: 'full',
+        onActivate: () => opts.onDeleteRow(row.key),
+      });
+      return themeOverride ? { ...cell, themeOverride } as GridCell : cell;
+    }
+
+    if (colKey === ELEMENT_GLIDE_LOCK_KEY) {
+      const isLocked = visual.lockedIds.has(row.key);
+      const labelBase = row.name || row[ELEMENT_GLIDE_BOARD_ID_KEY] || row.key;
+      const cell = kitGlyphCell({
+        icon: isLocked ? 'lock' : 'unlock',
+        label: isLocked
+          ? `Unlock Board ID ${labelBase} — locked: Auto-ID skips this ID`
+          : `Lock Board ID ${labelBase} — unlocked: skip this ID during Auto-ID`,
+        // Closed padlock reads accented; the open padlock stays muted.
+        tone: isLocked ? 'accent' : 'neutral',
+        lane: 'full',
+        // Lock/unlock stays live whenever the grid is not truly locked
+        // (kbLocked only disables text editing above via `readOnly`).
+        onActivate: rowLocked ? undefined : () => opts.onToggleLock(row.key),
+      });
       return themeOverride ? { ...cell, themeOverride } as GridCell : cell;
     }
 
     if (colKey === ELEMENT_GLIDE_BOARD_ID_KEY) {
-      const isLocked = visual.lockedIds.has(row.key);
-      const labelBase = row.name || raw || row.key;
+      return textCell(raw, {
+        readonly: readOnly,
+        allowOverlay: !readOnly,
+        align: 'center',
+        themeOverride,
+      });
+    }
+
+    if (colKey === ELEMENT_GLIDE_NAME_KEY) {
+      const labelBase = raw || row[ELEMENT_GLIDE_BOARD_ID_KEY] || row.key;
+      const rowActive = ctx.rowActive ?? (Boolean(ctx.rowHovered) || Boolean(ctx.rowSelected));
+      // Details sit beside the name ONLY on the hovered, selected, active or
+      // keyboard-focused row (and on touch once selected); never at rest.
       const cell = kitActionFieldCell({
         value: raw,
-        displayValue: raw,
-        align: 'center',
+        displayValue: elementGlideDisplayValue(colKey, raw),
         readonly: readOnly,
         allowOverlay: !readOnly,
         themeOverride,
-        action: {
-          icon: isLocked ? 'lock' : 'unlock',
-          label: `${isLocked ? 'Unlock' : 'Lock'} Board ID ${labelBase}`,
+        action: rowActive ? {
+          icon: 'info',
+          label: `View ${labelBase}`,
           tone: 'neutral',
-          // Lock/unlock stays live whenever the grid is not truly locked
-          // (kbLocked only disables text editing above via `readOnly`).
-          onActivate: rowLocked ? undefined : () => opts.onToggleLock(row.key),
-        },
+          onActivate: () => opts.onOpenView(row.key),
+        } : undefined,
       });
       return cell as unknown as GridCell;
     }
 
-    if (colKey === ELEMENT_GLIDE_NAME_KEY || isElementGlideCastDetailKey(colKey)) {
+    if (isElementGlideCastDetailKey(colKey)) {
       return textCell(raw, {
         displayData: elementGlideDisplayValue(colKey, raw),
         readonly: readOnly,
@@ -368,6 +508,8 @@ export function buildElementGlideConfig(opts: ElementGlideConfigOptions): GlideS
     followPlace: { tab: 'breakdown', sub: 'elements' },
     disableFollow: true,
     disableHeaderSort: true,
+    // Element Manager hides the left row-number gutter (roadmap 433).
+    rowMarkers: false,
     hoverMode: 'cell',
     columnDefs,
     rowsVersion,
@@ -427,7 +569,7 @@ export function buildElementGlideConfig(opts: ElementGlideConfigOptions): GlideS
     },
     renderCell,
     renderToolbar: opts.renderToolbar,
-    canRangeFill: opts.canRangeFill ?? (colKey => colKey !== ELEMENT_GLIDE_BOARD_ID_KEY),
+    canRangeFill: opts.canRangeFill ?? (colKey => colKey !== ELEMENT_GLIDE_BOARD_ID_KEY && colKey !== ELEMENT_GLIDE_LOCK_KEY),
     onSelectionRowKeyChange: opts.onSelectionRowKeyChange,
   };
 }

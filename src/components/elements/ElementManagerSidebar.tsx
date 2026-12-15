@@ -32,7 +32,7 @@ export interface ElementManagerSidebarProps {
 /**
  * Element Manager category sidebar + row actions (roadmap 330 split from the
  * composition root). Keeps the existing SidebarNav, category search DOM and
- * edit/hide/unhide/delete actions intact across both manager views.
+ * edit/hide/unhide/delete actions intact.
  */
 export default function ElementManagerSidebar({
   project,

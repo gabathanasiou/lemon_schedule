@@ -1,13 +1,14 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, CheckSquare, ChevronDown, CopyPlus, Download, Eye, FileUp, MoreHorizontal,
+  ArrowUpDown, CheckSquare, ChevronDown, Copy, Download, FileUp, Monitor, MoreHorizontal,
   Plus, RotateCcw, Square, Trash2, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import type { GlideColumnViewModel } from '@gabriel/ui-kit';
 import { GlideViewMenu } from '@gabriel/ui-kit';
 import Button from '../Button';
 import DropdownMenu from '../DropdownMenu';
+import DropdownSubmenu from '../DropdownSubmenu';
 import DropdownItem from '../DropdownItem';
 import DropdownDivider from '../DropdownDivider';
 import ToolbarDivider from '../ToolbarDivider';
@@ -46,13 +47,6 @@ export interface BreakdownGlideToolbarProps {
   onCopyTable: (scope: TableCopyScope) => void;
   moreOpen: boolean;
   onMoreOpenChange: (open: boolean) => void;
-  scenesCount: number;
-  pagesLabel: string;
-  /** Visible grid row of the active cell/selection (for row commands). */
-  activeRow: number | null;
-  onOpenSheetAt: (row: number) => void;
-  onDuplicateAt: (row: number) => void;
-  onInsertAt: (gridIndex: number) => void;
   onSortByNumber: () => void;
   onCleanEmpty: () => void;
   onImportCSV: () => void;
@@ -63,10 +57,11 @@ export interface BreakdownGlideToolbarProps {
 
 /**
  * Glide Breakdown toolbar (roadmap 413): one fast Add Scene primary action,
- * one View menu (columns/presets/zoom/wrap/smooth scroll/copy) and one More
- * menu (row actions, Info summary, table edits and CSV import/export). The
- * per-row red trash column is gone; deletion lives contextually here, in the
- * row context menu and on the Scene # in-cell details lane.
+ * one View menu (columns/presets, wrap descriptions, display zoom/smooth
+ * scroll) and one More menu (Copy table, Import / Export, sort by scene
+ * number and Remove empty scenes). The per-row red trash column is gone;
+ * deletion lives contextually in the toolbar selection action and the row
+ * context menu.
  */
 export function BreakdownGlideToolbar(props: BreakdownGlideToolbarProps) {
   const {
@@ -74,8 +69,7 @@ export function BreakdownGlideToolbar(props: BreakdownGlideToolbarProps) {
     locked, accent, onAddScene, selectedRowCount, onDeleteSelection, columnView,
     fontSize, fontDefault, onFontSize, smoothScroll, onToggleSmoothScroll,
     wrapDescriptions, onToggleWrapDescriptions, copySummary, onCopyTable,
-    moreOpen, onMoreOpenChange, scenesCount, pagesLabel, activeRow,
-    onOpenSheetAt, onDuplicateAt, onInsertAt, onSortByNumber, onCleanEmpty,
+    moreOpen, onMoreOpenChange, onSortByNumber, onCleanEmpty,
     onImportCSV, onExportCSV, scriptPaneOpen, onToggleScriptPane,
   } = props;
 
@@ -83,7 +77,6 @@ export function BreakdownGlideToolbar(props: BreakdownGlideToolbarProps) {
     onMoreOpenChange(false);
     fn();
   };
-  const hasActiveRow = activeRow != null;
   const deleteLabel = deleteScenesActionLabel(selectedRowCount);
 
   const headerContent = (
@@ -114,31 +107,43 @@ export function BreakdownGlideToolbar(props: BreakdownGlideToolbarProps) {
 
       <GlideViewMenu
         model={columnView}
-        reveal
         align="right"
         theme="light"
         presenceAnchor="toolbar:glide:view"
         testId="breakdown-view-menu"
         extraItems={(
           <>
-            <DropdownItem onClick={() => onFontSize(fontSize + 1.5)} keepOpen icon={<ZoomIn className="w-3.5 h-3.5" />}>
-              Bigger
-            </DropdownItem>
-            <DropdownItem onClick={() => onFontSize(fontSize - 1.5)} keepOpen icon={<ZoomOut className="w-3.5 h-3.5" />}>
-              Smaller
-            </DropdownItem>
-            <DropdownItem onClick={() => onFontSize(fontDefault)} keepOpen icon={<RotateCcw className="w-3.5 h-3.5" />}>
-              Reset zoom
-            </DropdownItem>
-            <DropdownDivider />
-            <DropdownItem onClick={onToggleSmoothScroll} keepOpen icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
-              Smooth scroll
-            </DropdownItem>
-            <DropdownItem onClick={onToggleWrapDescriptions} keepOpen icon={wrapDescriptions ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
+            <DropdownItem
+              onClick={onToggleWrapDescriptions}
+              keepOpen
+              icon={wrapDescriptions ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
+            >
               Wrap descriptions
             </DropdownItem>
-            <DropdownDivider />
-            <TableCopyDropdownItems summary={copySummary} onCopy={onCopyTable} group="Copy" />
+            <DropdownSubmenu
+              id="breakdown-display"
+              label="Display"
+              icon={<Monitor className="w-3.5 h-3.5" />}
+              width="w-48"
+            >
+              <DropdownItem onClick={() => onFontSize(fontSize + 1.5)} keepOpen icon={<ZoomIn className="w-3.5 h-3.5" />}>
+                Bigger
+              </DropdownItem>
+              <DropdownItem onClick={() => onFontSize(fontSize - 1.5)} keepOpen icon={<ZoomOut className="w-3.5 h-3.5" />}>
+                Smaller
+              </DropdownItem>
+              <DropdownItem onClick={() => onFontSize(fontDefault)} keepOpen icon={<RotateCcw className="w-3.5 h-3.5" />}>
+                Reset zoom
+              </DropdownItem>
+              <DropdownDivider />
+              <DropdownItem
+                onClick={onToggleSmoothScroll}
+                keepOpen
+                icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
+              >
+                Smooth scroll
+              </DropdownItem>
+            </DropdownSubmenu>
           </>
         )}
       />
@@ -146,7 +151,7 @@ export function BreakdownGlideToolbar(props: BreakdownGlideToolbarProps) {
       <DropdownMenu
         open={moreOpen}
         onOpenChange={onMoreOpenChange}
-        width="w-60"
+        width="w-56"
         theme="light"
         align="right"
         trigger={(
@@ -156,67 +161,45 @@ export function BreakdownGlideToolbar(props: BreakdownGlideToolbarProps) {
           </Button>
         )}
       >
-        <div data-glide-info-summary className="px-4 py-2.5 text-xs text-[color:var(--ui-text-faint)] space-y-1.5">
-          <div className="flex items-center justify-between gap-6">
-            <span className="font-medium uppercase tracking-wider text-[10px]">Scenes</span>
-            <span className="font-semibold text-[color:var(--ui-text-strong)]">{scenesCount}</span>
-          </div>
-          <div className="flex items-center justify-between gap-6">
-            <span className="font-medium uppercase tracking-wider text-[10px]">Pages</span>
-            <span className="font-semibold text-[color:var(--ui-text-strong)]">{pagesLabel}</span>
-          </div>
-        </div>
+        <DropdownSubmenu
+          id="breakdown-copy-table"
+          label="Copy table"
+          icon={<Copy className="w-3.5 h-3.5" />}
+          width="w-72"
+        >
+          <TableCopyDropdownItems
+            summary={copySummary}
+            onCopy={(scope) => { onMoreOpenChange(false); onCopyTable(scope); }}
+          />
+        </DropdownSubmenu>
+        <DropdownSubmenu
+          id="breakdown-import-export"
+          label="Import / Export"
+          icon={<FileUp className="w-3.5 h-3.5" />}
+          width="w-56"
+        >
+          <DropdownItem
+            icon={<FileUp className="w-3.5 h-3.5" />}
+            disabled={locked}
+            onClick={closeAnd(onImportCSV)}
+          >
+            Import CSV
+          </DropdownItem>
+          <DropdownItem icon={<Download className="w-3.5 h-3.5" />} onClick={closeAnd(onExportCSV)}>
+            Export Breakdown to CSV
+          </DropdownItem>
+        </DropdownSubmenu>
         <DropdownDivider />
         <DropdownItem
-          group="Scene"
-          icon={<Eye className="w-3.5 h-3.5" />}
-          disabled={!hasActiveRow}
-          onClick={closeAnd(() => { if (activeRow != null) onOpenSheetAt(activeRow); })}
+          group="Table"
+          icon={<ArrowUpDown className="w-3.5 h-3.5" />}
+          disabled={locked}
+          onClick={closeAnd(onSortByNumber)}
         >
-          Open Sheet
-        </DropdownItem>
-        <DropdownItem
-          icon={<ArrowUp className="w-3.5 h-3.5" />}
-          disabled={locked || !hasActiveRow}
-          onClick={closeAnd(() => { if (activeRow != null) onInsertAt(activeRow); })}
-        >
-          Insert Above
-        </DropdownItem>
-        <DropdownItem
-          icon={<ArrowDown className="w-3.5 h-3.5" />}
-          disabled={locked || !hasActiveRow}
-          onClick={closeAnd(() => { if (activeRow != null) onInsertAt(activeRow + 1); })}
-        >
-          Insert Below
-        </DropdownItem>
-        <DropdownItem
-          icon={<CopyPlus className="w-3.5 h-3.5" />}
-          disabled={locked || !hasActiveRow}
-          onClick={closeAnd(() => { if (activeRow != null) onDuplicateAt(activeRow); })}
-        >
-          Duplicate Scene
-        </DropdownItem>
-        <DropdownItem
-          variant="danger"
-          icon={<Trash2 className="w-3.5 h-3.5" />}
-          disabled={locked || selectedRowCount === 0}
-          onClick={closeAnd(onDeleteSelection)}
-        >
-          {selectedRowCount > 1 ? `Delete ${selectedRowCount} Selected Scenes` : 'Delete Scene'}
-        </DropdownItem>
-        <DropdownDivider />
-        <DropdownItem group="Table" icon={<ArrowUpDown className="w-3.5 h-3.5" />} disabled={locked} onClick={closeAnd(onSortByNumber)}>
-          Sort by #
+          Sort by scene number
         </DropdownItem>
         <DropdownItem icon={<RotateCcw className="w-3.5 h-3.5" />} disabled={locked} onClick={closeAnd(onCleanEmpty)}>
-          Clean Empty
-        </DropdownItem>
-        <DropdownDivider />
-        <DropdownItem group="CSV" icon={<FileUp className="w-3.5 h-3.5" />} disabled={locked} onClick={closeAnd(onImportCSV)}>
-          Import CSV
-        </DropdownItem>
-        <DropdownItem icon={<Download className="w-3.5 h-3.5" />} onClick={closeAnd(onExportCSV)}>
-          Export Breakdown to CSV
+          Remove empty scenes…
         </DropdownItem>
       </DropdownMenu>
 

@@ -125,6 +125,8 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
     <InlineGlideTable
       dataAttr="data-precalls-glide"
       presenceScope={presenceScope}
+      viewKey={false}
+      selectionKey={presenceScope ?? `precalls:${day.sectionIndex}:${layout}`}
       columns={columns}
       rows={rows}
       getCellContent={getCellContent}

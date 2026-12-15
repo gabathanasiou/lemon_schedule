@@ -2,8 +2,9 @@ import { clipboardWrite } from './utils';
 
 /**
  * Whole-table copy projection (roadmap 403) — ONE pure model shared by every
- * Glide grid (`InlineGlideTable`, `GlideGridShell`, `BreakdownTabGlide`) and
- * the classic manager tables (`ElementManager`, `DatabaseManagerView`).
+ * Glide grid (`InlineGlideTable`, `GlideGridShell`, `BreakdownTabGlide`,
+ * Element Manager) and the Crew/Locations manager workspace
+ * (`DatabaseManagerWorkspace`).
  *
  * Distinct from range selection copy (Cmd/Ctrl+C), which stays a plain TSV
  * block of the selected cells with no headers. Here:

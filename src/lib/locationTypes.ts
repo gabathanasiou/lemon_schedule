@@ -6,6 +6,8 @@
  *  absent when the user only typed an address — a saved location may have no
  *  pin (imported/typed rows), and saving must not invent one. */
 export interface PickedLocation {
+  /** Production name typed in the picker's naming field (never the map label). */
+  name?: string;
   lat?: number;
   lng?: number;
   place?: string;

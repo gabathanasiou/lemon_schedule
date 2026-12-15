@@ -6,6 +6,9 @@ import { LocationPickerModal } from './LocationPickerModal';
 export interface LocationPickRequest {
   /** Seed the picker (e.g. a typed address for a new location). */
   initial?: Partial<PickedLocation> | null;
+  /** Seed the independent production-name field (default: blank — create
+   *  hosts always show the naming field, unlike map-only report pickers). */
+  locationName?: string;
 }
 
 /**
@@ -33,6 +36,7 @@ export function useLocationPicker<T>(
         if (current) onConfirm(current.target, picked, type || 'set');
       }}
       initial={pending?.request.initial ?? null}
+      locationName={pending?.request.locationName ?? ''}
       locationTypes={project.locationTypes || []}
       defaultType="set"
     />
