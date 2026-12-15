@@ -257,6 +257,8 @@ export interface ElementGlideConfigOptions {
   onToggleLock: (rowKey: string) => void;
   onOpenView: (rowKey: string) => void;
   onDeleteRow: (rowKey: string) => void;
+  /** Multi-row delete (one buffer update/commit/undo). */
+  onDeleteRows?: (rowKeys: string[]) => void;
   onAddRow: () => void;
   onPaste: (edits: { rowKey: string; colKey: string; value: string }[], newRows: Record<string, string>[]) => void;
   onSelectionRowKeyChange?: (rowKey: string | null) => void;
@@ -277,7 +279,7 @@ export function buildElementGlideConfig(opts: ElementGlideConfigOptions): GlideS
   };
 
   const renderCell = (ctx: GlideShellCellContext): GridCell | null => {
-    const { row, colDef, colKey, readOnly } = ctx;
+    const { row, colDef, colKey, readOnly, locked: rowLocked } = ctx;
     const visual = visualState();
     const flash = visual.flashKeys.has(row.key);
     const rejected = visual.rejectedKey === row.key && colKey === ELEMENT_GLIDE_BOARD_ID_KEY;
@@ -293,8 +295,10 @@ export function buildElementGlideConfig(opts: ElementGlideConfigOptions): GlideS
         onActivate: () => opts.onOpenView(row.key),
       };
       let cell: GridCell;
-      if (readOnly) {
+      if (rowLocked) {
         // Read-only/viewer: View stays live (read-only-safe), trash hidden.
+        // Only the real lock (`locked`) hides Delete; kbLocked (iPad keyboard
+        // off) gates text editing, never lock/trash actions.
         cell = kitGlyphCell({ ...viewButton, lane: 'full' });
       } else {
         cell = kitGlyphGroupCell({
@@ -327,7 +331,9 @@ export function buildElementGlideConfig(opts: ElementGlideConfigOptions): GlideS
           icon: isLocked ? 'lock' : 'unlock',
           label: `${isLocked ? 'Unlock' : 'Lock'} Board ID ${labelBase}`,
           tone: 'neutral',
-          onActivate: readOnly ? undefined : () => opts.onToggleLock(row.key),
+          // Lock/unlock stays live whenever the grid is not truly locked
+          // (kbLocked only disables text editing above via `readOnly`).
+          onActivate: rowLocked ? undefined : () => opts.onToggleLock(row.key),
         },
       });
       return cell as unknown as GridCell;
@@ -396,6 +402,13 @@ export function buildElementGlideConfig(opts: ElementGlideConfigOptions): GlideS
     deleteRow: (_dispatch, row) => {
       if (locked) return;
       opts.onDeleteRow(row.key);
+    },
+    deleteRows: (_dispatch, rowsToDelete) => {
+      if (locked) return;
+      const keys = rowsToDelete.map(row => row.key);
+      if (keys.length === 0) return;
+      if (opts.onDeleteRows) opts.onDeleteRows(keys);
+      else for (const key of keys) opts.onDeleteRow(key);
     },
     sortAction: () => { /* header sort disabled — the shared Sort menu owns order */ },
     async parseCSV() {

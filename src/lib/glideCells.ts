@@ -2,6 +2,7 @@ import React from 'react';
 import type { CustomCell, CustomRenderer, GridCell } from '@glideapps/glide-data-grid';
 import { GridCellKind } from '@glideapps/glide-data-grid';
 import type { GlideCellRole } from '@gabriel/ui-kit/glide-controls';
+import { escapeTableCopyField } from './tableCopy';
 
 /** Builds a plain text Glide grid cell. */
 export function textCell(data: string, opts?: Partial<{ readonly: boolean; displayData: string; allowOverlay: boolean; allowWrapping: boolean; align: 'left' | 'right' | 'center'; cursor?: React.CSSProperties['cursor']; themeOverride?: { bgCell?: string; textDark?: string; textMedium?: string; textLight?: string }; selectionRange?: number | readonly [number, number]; span: readonly [number, number]; role: GlideCellRole }>): GridCell {
@@ -70,7 +71,7 @@ export function buildCopyText(rows: any[], columns: GlideColumnDef[], range: { x
     for (let c = x; c < x + width; c++) {
       const key = columns[c]?.key;
       if (!key || SYNTHETIC_COLUMN_KEYS.has(key)) continue;
-      cols.push(String((rows[r] as any)[key] ?? ''));
+      cols.push(escapeTableCopyField(String((rows[r] as any)[key] ?? '')));
     }
     lines.push(cols.join('\t'));
   }
@@ -93,7 +94,7 @@ export function buildCutPlan(rows: any[], columns: readonly GlideColumnDef[], ra
     for (let c = x; c < x + width; c++) {
       const key = columns[c]?.key;
       if (!key || SYNTHETIC_COLUMN_KEYS.has(key)) continue;
-      cols.push(String((rows[r] as any)[key] ?? ''));
+      cols.push(escapeTableCopyField(String((rows[r] as any)[key] ?? '')));
       committers.push({ row: r, colKey: key });
     }
     lines.push(cols.join('\t'));
@@ -128,7 +129,7 @@ export function planGlideCut(
   const plan = buildCutPlan(rows, columns, range);
   const clearable = new Set(
     columns
-      .filter(col => col.key !== 'actions' && col.kind !== 'category' && col.kind !== 'computed')
+      .filter(col => col.key !== 'actions' && col.kind !== 'category' && col.kind !== 'computed' && col.clearable !== false)
       .map(col => col.key),
   );
   return { text: plan.text, committers: plan.committers.filter(c => clearable.has(c.colKey)) };

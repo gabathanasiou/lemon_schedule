@@ -26,8 +26,6 @@ import {
   buildElementClassicCopyColumns,
   buildElementGlideColumnDefs,
   buildElementGlideConfig,
-  isElementGlideCastDetailKey,
-  isElementGlideEditableKey,
 } from '../lib/elementGlideConfig';
 import {
   elementManagerPresenceScope,
@@ -36,7 +34,7 @@ import {
   useElementManagerView,
   type ElementManagerView,
 } from '../lib/elementManagerView';
-import { applyCategoryDiff, commitCastRows, computeCategoryDiff, type CategoryDiff } from '../lib/elementManagerCommit';
+import { applyCategoryDiff, commitCastRows, computeCategoryDiff, resolveElementGlidePaste, sanitizeElementGlideColumnValue, type CategoryDiff } from '../lib/elementManagerCommit';
 import type { GlideShellApi } from '../lib/glideShell';
 import { copyTableToClipboard, summarizeTableCopy, type TableCopyInput, type TableCopyScope } from '../lib/tableCopy';
 
@@ -180,36 +178,24 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
    */
   const applyGlideCellEdit = useCallback((rowKey: string, colKey: string, rawValue: string): boolean => {
     if (locked) return false;
-    let field: string;
-    let value = rawValue;
-    if (colKey === 'boardId') {
-      field = isCast ? 'id' : 'boardId';
-      value = rawValue.replace(/[^0-9]/g, '');
-      if (value.trim()) {
-        const elems = loadCategoryElements(project, category);
-        if (isDuplicateBoardId(elems, category, value, rowKey)) {
-          flashReject(rowKey);
-          return false;
-        }
-        const wanted = canonicalBoardId(value);
-        const liveDup = wanted
-          ? buf.getRows().some(r => r.key !== rowKey && canonicalBoardId(isCast ? r.id : r.boardId) === wanted)
-          : false;
-        if (liveDup) {
-          flashReject(rowKey);
-          return false;
-        }
+    const sanitized = sanitizeElementGlideColumnValue(colKey, rawValue, { isCast, isSet });
+    if (!sanitized) return false;
+    if (colKey === 'boardId' && sanitized.value.trim()) {
+      const elems = loadCategoryElements(project, category);
+      if (isDuplicateBoardId(elems, category, sanitized.value, rowKey)) {
+        flashReject(rowKey);
+        return false;
       }
-    } else if (colKey === 'name') {
-      field = 'name';
-      value = isCast || isSet ? rawValue.toUpperCase() : rawValue.replace(/\n/g, ' ');
-    } else if (isElementGlideCastDetailKey(colKey)) {
-      field = colKey;
-      value = rawValue.replace(/\n/g, ' ');
-    } else {
-      return false;
+      const wanted = canonicalBoardId(sanitized.value);
+      const liveDup = wanted
+        ? buf.getRows().some(r => r.key !== rowKey && canonicalBoardId(isCast ? r.id : r.boardId) === wanted)
+        : false;
+      if (liveDup) {
+        flashReject(rowKey);
+        return false;
+      }
     }
-    buf.updateRow(rowKey, field, value);
+    buf.updateRow(rowKey, sanitized.field, sanitized.value);
     return true;
   }, [locked, project, category, isCast, isSet, buf, flashReject]);
 
@@ -219,38 +205,35 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   }, [locked, applyGlideCellEdit]);
 
   /** Paste / multi-cell edit plan → the same buffer (one commit / undo entry).
-   *  New pasted rows append locally and commit through the normal diff. */
+   *  Board ID uniqueness is validated atomically against the live rows and
+   *  in-batch (a conflicting paste is rejected whole + flashes the row);
+   *  Board-ID-only pasted rows are kept. */
   const applyGlidePaste = useCallback((edits: { rowKey: string; colKey: string; value: string }[], newRows: Record<string, string>[]) => {
     if (locked || pendingDiffRef.current) return;
-    for (const e of edits) applyGlideCellEdit(e.rowKey, e.colKey, e.value);
-    if (newRows.length > 0) {
-      const stamp = Date.now();
-      const added: LocalRow[] = [];
-      newRows.forEach((raw, idx) => {
-        const row: LocalRow = {
-          key: `__glide_paste_${stamp}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
-          id: '', name: '', boardId: '', occ: 0, ...castDetailsOf(null),
-        };
-        for (const [colKey, rawVal] of Object.entries(raw)) {
-          if (!isElementGlideEditableKey(colKey)) continue;
-          const str = String(rawVal ?? '');
-          if (colKey === 'boardId') {
-            const val = str.replace(/[^0-9]/g, '');
-            if (isCast) row.id = val; else row.boardId = val;
-          } else if (colKey === 'name') {
-            row.name = isCast || isSet ? str.toUpperCase() : str.replace(/\n/g, ' ');
-          } else {
-            (row as unknown as Record<string, string>)[colKey] = str.replace(/\n/g, ' ');
-          }
-        }
-        if (row.name.trim() || row.id.trim()) added.push(row);
-      });
-      if (added.length > 0) buf.applyRows(prev => [...prev, ...added]);
-      else if (edits.length > 0) buf.commitEdit();
-    } else if (edits.length > 0) {
-      buf.commitEdit();
+    const liveRows = buf.getRows();
+    const liveKeys = new Set(liveRows.map(r => r.key));
+    const extraBoardIds = loadCategoryElements(project, category)
+      .filter(e => !liveKeys.has(elementKey(e)))
+      .map(e => boardIdOf(e, category));
+    const stamp = Date.now();
+    const resolution = resolveElementGlidePaste({
+      isCast,
+      isSet,
+      liveRows,
+      edits,
+      newRows,
+      extraBoardIds,
+      newRowKey: idx => `__glide_paste_${stamp}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
+    });
+    if (resolution.rejected) {
+      const key = resolution.rejectedRowKeys[0];
+      if (key) flashReject(key);
+      return;
     }
-  }, [locked, applyGlideCellEdit, buf, isCast, isSet]);
+    for (const e of resolution.edits) buf.updateRow(e.rowKey, e.field, e.value);
+    if (resolution.newRows.length > 0) buf.appendNewRows(resolution.newRows);
+    else if (resolution.edits.length > 0) buf.commitEdit();
+  }, [locked, project, category, buf, isCast, isSet, flashReject]);
 
   const toggleLock = useCallback((key: string) => {
     dispatch({ type: 'TOGGLE_ELEMENT_LOCK', payload: { category, id: key } });
@@ -441,23 +424,32 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     if (!pendingSearchJump || category !== pendingSearchJump.categoryKey) return;
     const rowKeys = rows.map(r => r.key);
     const flash = resolveSearchFlashKeys(rowKeys, pendingSearchJump.rowKeys);
-    if (flash.length === 0) return;
     const firstKey = resolveSearchJumpKey(rowKeys, pendingSearchJump.rowKeys);
+    if (flash.length === 0 || !firstKey) {
+      // No current row matches (e.g. stale hit / deleted row): drop the pending
+      // jump so clearing a filter later never fires a surprise jump/flash.
+      setPendingSearchJump(null);
+      return;
+    }
     if (view === 'classic') {
       const container = scrollRef.current;
-      if (!container) return;
-      const trs = Array.from(container.querySelectorAll<HTMLElement>('[data-manager-row]'));
+      const trs = container ? Array.from(container.querySelectorAll<HTMLElement>('[data-manager-row]')) : [];
       const els = pendingSearchJump.rowKeys
         .map(key => trs.find(el => el.dataset.managerRow === key))
         .filter((el): el is HTMLElement => !!el);
-      if (els.length === 0) return;
+      if (els.length === 0) {
+        setPendingSearchJump(null);
+        return;
+      }
       els[0].scrollIntoView({ block: 'center' });
-    } else if (firstKey) {
+      selectClassicRow(firstKey);
+    } else {
+      // Glide: reveals a row hidden by the active view filter, then selects it.
       glideApiRef.current?.scrollToRowKey(firstKey, { select: true, colKey: 'name' });
     }
     setFlashKeys(new Set(flash));
     setPendingSearchJump(null);
-  }, [pendingSearchJump, category, rows, view]);
+  }, [pendingSearchJump, category, rows, view, selectClassicRow]);
 
   useEffect(() => {
     if (flashKeys.size === 0) return;
@@ -531,6 +523,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     onToggleLock: toggleLock,
     onOpenView: openView,
     onDeleteRow: deleteRow,
+    onDeleteRows: buf.deleteRows,
     onAddRow: addRow,
     onPaste: applyGlidePaste,
     onSelectionRowKeyChange: handleSelectionRowKey,
@@ -555,7 +548,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     ),
   }), [
     category, currentCategoryLabel, dayTypes, glideColumnDefs, rows, dayStats,
-    locked, commitGlideCell, toggleLock, openView, deleteRow, addRow, applyGlidePaste,
+    locked, commitGlideCell, toggleLock, openView, deleteRow, buf.deleteRows, addRow, applyGlidePaste,
     handleSelectionRowKey, switchView, openLinks, sortMode, applySort, isCast, castDetailsOpen, autoId,
   ]);
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell, planGlideClear, planGlideCut } from '../glideCells';
+import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell, planGlideClear, planGlideCut, buildCopyText, buildCutPlan } from '../glideCells';
+import { escapeTableCopyField } from '../tableCopy';
 import { resolveGlideCellRole, isGlideCellEditable, stampGlideCellRole, isGlideCellHovered, DEFAULT_GLIDE_HOVER_MODE } from '../glideRoles';
 import { applyGlideHoverMode, createGlideTheme, createDayTimesTheme } from '../glideTheme';
 import { glideHoverDamageCells, glideHoverResetCells } from '../glideHover';
@@ -43,7 +44,7 @@ describe('glideCells — seeded resolved cells', () => {
 
 
 describe('shell clear/cut plans — locked grids write nothing (R3 #1)', () => {
-  const rows = [{ key: 'r1', name: 'A' }, { key: 'r2', name: 'B' }];
+  const rows = [{ key: 'r1', name: 'A', role: 'Cast', id: '7' }, { key: 'r2', name: 'B', role: 'Crew', id: '8' }];
   const columns = [
     { key: 'actions', label: '', width: 36, kind: 'text' },
     { key: 'name', label: 'Name', width: 100, kind: 'text' },
@@ -57,7 +58,7 @@ describe('shell clear/cut plans — locked grids write nothing (R3 #1)', () => {
     expect(planGlideCut(rows, columns, range, true)).toEqual({ text: '', committers: [] });
   });
 
-  it('an unlocked grid plans each writable cell exactly once, skipping synthetic/category/non-clearable lanes', () => {
+  it('an unlocked grid plans clear/cut committers only for writable cells, skipping synthetic/category/non-clearable lanes', () => {
     const cells = planGlideClear(rows, columns, range, false);
     expect(cells).toEqual([
       { row: 0, colKey: 'name', colIndex: 1, rowKey: 'r1' },
@@ -65,8 +66,37 @@ describe('shell clear/cut plans — locked grids write nothing (R3 #1)', () => {
     ]);
     const cut = planGlideCut(rows, columns, range, false);
     expect(cut.text.split('\n')).toHaveLength(2);
-    // Category (required) is copied but never cleared.
-    expect(cut.committers.map(c => c.colKey)).toEqual(['name', 'id', 'name', 'id']);
+    // Category (required) and clearable:false Board ID are copied but never cleared.
+    expect(cut.committers.map(c => c.colKey)).toEqual(['name', 'name']);
+    // The copied block still includes the non-clearable id column text.
+    expect(cut.text.split('\n')[0].split('\t')).toEqual(['A', 'Cast', '7']);
+    expect(buildCutPlan(rows, columns, range).committers.map(c => c.colKey)).toEqual(['name', 'role', 'id', 'name', 'role', 'id']);
+  });
+});
+
+describe('selection copy escaping + quoted TSV round-trip (R4 #12)', () => {
+  const columns = [
+    { key: 'name', label: 'Name', width: 100 },
+    { key: 'notes', label: 'Notes', width: 200 },
+    { key: 'actions', label: '', width: 36 },
+  ];
+
+  it('escapes tabs, newlines and quotes in selection copy/cut text', () => {
+    const rows = [{ name: 'GEORGE', notes: 'line one\nline two\twith tab', actions: '' }];
+    const text = buildCopyText(rows, columns, { x: 0, y: 0, width: 3, height: 1 });
+    expect(text).toBe(`GEORGE\t${escapeTableCopyField('line one\nline two\twith tab')}`);
+    expect(text).toBe('GEORGE\t"line one\nline two\twith tab"');
+    const cut = buildCutPlan(rows, columns, { x: 0, y: 0, width: 3, height: 1 });
+    expect(cut.text).toBe(text);
+  });
+
+  it('leaves ordinary unquoted TSV byte-for-byte unchanged and skips synthetic columns', () => {
+    const rows = [
+      { name: '0012', notes: 'plain', actions: '' },
+      { name: 'A "B"', notes: 'x', actions: '' },
+    ];
+    expect(buildCopyText(rows, columns, { x: 0, y: 0, width: 3, height: 2 }))
+      .toBe('0012\tplain\n"A ""B"""\tx');
   });
 });
 

@@ -1,6 +1,7 @@
 import type { Project } from '../types';
 import { getFieldItems } from './categories';
 import { CAST_DETAIL_FIELDS, castDetailsOf } from './castDetails';
+import { canonicalBoardId } from './boardIds';
 import type { CommitResult } from './rowBuffer';
 import type { ElementManagerRow } from './elementManagerData';
 
@@ -12,6 +13,143 @@ import type { ElementManagerRow } from './elementManagerData';
  * Board-ID edits, cast Detail patches and the Auto-ID contract — never fork
  * them per view.
  */
+
+/** Sanitize one editable Element Manager Glide column value (Board ID digits,
+ *  cast/set names uppercased, single-line details). Null when not editable. */
+export function sanitizeElementGlideColumnValue(
+  colKey: string,
+  rawValue: string,
+  opts: { isCast: boolean; isSet: boolean },
+): { field: string; value: string } | null {
+  if (colKey === 'boardId') {
+    return { field: opts.isCast ? 'id' : 'boardId', value: rawValue.replace(/[^0-9]/g, '') };
+  }
+  if (colKey === 'name') {
+    return {
+      field: 'name',
+      value: opts.isCast || opts.isSet ? rawValue.toUpperCase() : rawValue.replace(/\n/g, ' '),
+    };
+  }
+  if (CAST_DETAIL_FIELDS.some(f => f.key === colKey)) {
+    return { field: colKey, value: rawValue.replace(/\n/g, ' ') };
+  }
+  return null;
+}
+
+export interface ElementGlidePasteEdit {
+  rowKey: string;
+  colKey: string;
+  value: string;
+}
+
+export interface ElementGlidePasteResolution {
+  /** True when at least one Board ID conflict rejected the whole paste. */
+  rejected: boolean;
+  /** Existing-row cell writes (already sanitized), applied in order. */
+  edits: { rowKey: string; field: string; value: string }[];
+  /** New local rows that carry content (Board ID or name). */
+  newRows: ElementManagerRow[];
+  /** Existing row keys to flash red (edited row first, then existing owners). */
+  rejectedRowKeys: string[];
+}
+
+/**
+ * Validate + resolve one Element Manager Glide paste atomically.
+ *
+ * Board IDs are unique per category (roadmap 257): the final state of the
+ * paste (all existing edits + new rows together) is checked against itself
+ * and live/store owners. A conflict rejects the WHOLE paste (no partial write
+ * → every edited cell reverts) and reports the rows to flash. New-row content
+ * checks the category's Board ID field too (`boardId` for non-cast rows, `id`
+ * for cast), so a Board-ID-only pasted row is never silently dropped.
+ */
+export function resolveElementGlidePaste(opts: {
+  isCast: boolean;
+  isSet: boolean;
+  liveRows: readonly ElementManagerRow[];
+  edits: readonly ElementGlidePasteEdit[];
+  newRows: readonly Record<string, string>[];
+  /** Board IDs owned by store elements that are not in `liveRows` (safety
+   *  against a not-yet-reloaded store snapshot). */
+  extraBoardIds?: readonly string[];
+  newRowKey: (index: number) => string;
+}): ElementGlidePasteResolution {
+  const { isCast, isSet, liveRows, edits, newRows, extraBoardIds = [], newRowKey } = opts;
+  const boardIdOfRow = (r: ElementManagerRow) => (isCast ? r.id : r.boardId);
+  const working = new Map<string, ElementManagerRow>();
+  for (const r of liveRows) working.set(r.key, { ...r });
+  const originalCanon = new Map<string, string>();
+  for (const r of liveRows) originalCanon.set(r.key, canonicalBoardId(boardIdOfRow(r)));
+
+  const resolvedEdits: { rowKey: string; field: string; value: string }[] = [];
+  const boardChanged = new Set<string>();
+  for (const edit of edits) {
+    const row = working.get(edit.rowKey);
+    if (!row) continue;
+    const sanitized = sanitizeElementGlideColumnValue(edit.colKey, edit.value, { isCast, isSet });
+    if (!sanitized) continue;
+    (row as unknown as Record<string, string>)[sanitized.field] = sanitized.value;
+    resolvedEdits.push({ rowKey: edit.rowKey, ...sanitized });
+    if (edit.colKey === 'boardId') boardChanged.add(edit.rowKey);
+  }
+
+  const madeRows: ElementManagerRow[] = [];
+  for (let idx = 0; idx < newRows.length; idx++) {
+    const raw = newRows[idx] ?? {};
+    const row: ElementManagerRow = {
+      key: newRowKey(idx), id: '', name: '', boardId: '', occ: 0, ...castDetailsOf(null),
+    };
+    for (const [colKey, rawVal] of Object.entries(raw)) {
+      const sanitized = sanitizeElementGlideColumnValue(colKey, String(rawVal ?? ''), { isCast, isSet });
+      if (!sanitized) continue;
+      (row as unknown as Record<string, string>)[sanitized.field] = sanitized.value;
+    }
+    // A Board-ID-only non-cast row (or id-only cast row) still carries content.
+    if (row.name.trim() || boardIdOfRow(row).trim()) madeRows.push(row);
+  }
+
+  // Final Board ID ownership counts (existing rows + pasted new rows + owners
+  // not currently in the live buffer).
+  const counts = new Map<string, number>();
+  const addCount = (canon: string) => {
+    if (!canon) return;
+    counts.set(canon, (counts.get(canon) || 0) + 1);
+  };
+  for (const row of working.values()) addCount(canonicalBoardId(boardIdOfRow(row)));
+  for (const row of madeRows) addCount(canonicalBoardId(boardIdOfRow(row)));
+  for (const id of extraBoardIds) addCount(canonicalBoardId(id));
+
+  const candidates: { key: string; canon: string }[] = [];
+  for (const key of boardChanged) {
+    const row = working.get(key);
+    if (!row) continue;
+    const canon = canonicalBoardId(boardIdOfRow(row));
+    if (canon && canon !== originalCanon.get(key)) candidates.push({ key, canon });
+  }
+  for (const row of madeRows) {
+    const canon = canonicalBoardId(boardIdOfRow(row));
+    if (canon) candidates.push({ key: row.key, canon });
+  }
+  const conflictCanons = new Set<string>();
+  for (const candidate of candidates) {
+    if ((counts.get(candidate.canon) || 0) > 1) conflictCanons.add(candidate.canon);
+  }
+  if (conflictCanons.size > 0) {
+    const rejected: string[] = [];
+    const addRejected = (key: string) => { if (!rejected.includes(key)) rejected.push(key); };
+    // Edited existing rows first (the cell the user pasted into).
+    for (const c of candidates) if (working.has(c.key) && conflictCanons.has(c.canon)) addRejected(c.key);
+    // Then the existing owners of any conflicting number (useful flash target
+    // when a pasted NEW row collides with an existing element).
+    for (const row of working.values()) {
+      const canon = canonicalBoardId(boardIdOfRow(row));
+      if (canon && conflictCanons.has(canon)) addRejected(row.key);
+    }
+    return { rejected: true, edits: [], newRows: [], rejectedRowKeys: rejected };
+  }
+
+  return { rejected: false, edits: resolvedEdits, newRows: madeRows, rejectedRowKeys: [] };
+}
 
 export interface MergeInfo {
   sourceNames: string[];

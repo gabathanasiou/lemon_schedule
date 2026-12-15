@@ -94,6 +94,28 @@ export interface GlideEditorOptions {
  * reads at render time (identity never changes, so a re-render during typing
  * cannot remount the overlay and re-fire select-on-open).
  */
+/**
+ * Resolve what a plain text editor's Enter commits. Glide's overlay temp value
+ * is authoritative when the editor fired onChange (fast Fill→Enter stale fix),
+ * but edit-on-type on the stock TextCellEntry opens with a seeded character
+ * WITHOUT firing onChange — `committedCell()` is still undefined. In that case
+ * (opened by a key, or the editor's value already differs from the stored
+ * value) commit a plain Text cell carrying the editor's current value.
+ */
+export function resolveTextEnterCommit<T>(
+  committed: T | undefined,
+  opts: { openedByKey: boolean; currentVal: string; storedValue: string },
+): T | { kind: GridCellKind.Text; data: string; displayData: string; allowOverlay: true } | undefined {
+  if (committed !== undefined) return committed;
+  if (!opts.openedByKey && opts.currentVal === opts.storedValue) return undefined;
+  return {
+    kind: GridCellKind.Text,
+    data: opts.currentVal,
+    displayData: opts.currentVal,
+    allowOverlay: true,
+  };
+}
+
 export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) {
   interface EditorBox {
     /** null = Glide's stock TextCellEntry, aligned to `align` (item 223). */
@@ -121,6 +143,10 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
      *  keep the temp cell CUSTOM while typing and seed its `value` — the host
      *  extracts the edited text via `actionFieldCellText`. */
     customField?: boolean;
+    /** Stored value when the overlay opened — the baseline for edit-on-type
+     *  Enter commits on the stock text entry (no onChange fires for the key
+     *  that opened the editor). */
+    storedValue: string;
   }
   const boxes = new Map<string, { current: EditorBox | null }>();
   const components = new Map<string, React.ComponentType<any>>();
@@ -146,7 +172,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         // fresh snapshot.
         const sessionRef = useRef<EditorBox | null>(null);
         if (sessionRef.current === null) sessionRef.current = { ...current };
-        const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField } = sessionRef.current;
+        const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField, storedValue } = sessionRef.current;
         const isTouch = useTouchMode();
         // Type-to-open on a painted picker: Glide leaves a CUSTOM cell's data
         // untouched (a TEXT cell's data is replaced by the typed key), so the
@@ -258,7 +284,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                 if (e.key !== 'Enter' || e.shiftKey) return;
                 e.preventDefault();
                 e.stopPropagation();
-                const committed = committedCell();
+                const committed = resolveTextEnterCommit(committedCell(), { openedByKey, currentVal, storedValue });
                 // Keep Glide's stock Enter movement (one row down) so the
                 // committed selection/focus state is identical to the overlay
                 // wrapper's own Enter path — only the value source differs.
@@ -411,7 +437,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     const skipComma = storedVal !== cellText;
     const selectAllOnOpen = !skipComma;
     const { Editor, box } = editorFor(colKey);
-    box.current = { cfg: editorCfg ?? null, align: colDef.align, activation: ++activationCounter, skipComma, selectAllOnOpen, portal: portalRef.current, seed, customPicker: isKitPicker, customField: isActionField };
+    box.current = { cfg: editorCfg ?? null, align: colDef.align, activation: ++activationCounter, skipComma, selectAllOnOpen, portal: portalRef.current, seed, customPicker: isKitPicker, customField: isActionField, storedValue: storedVal };
     // Plain text (and time, whose desktop arm IS the stock text entry) keeps
     // Glide's default overlay chrome (padding); entity/enum editors use the
     // SAME padded box (roadmap 347) so the popout text sits exactly where the

@@ -3,6 +3,62 @@ import { formatPageCount, parsePageCount } from './utils';
 import { createBlankScene } from './sceneFactory';
 import type { Item } from '@glideapps/glide-data-grid';
 
+/**
+ * Parse clipboard TSV/CSV-style text into rows of cell strings. Handles the
+ * quoted fields `escapeTableCopyField` writes: a field wrapped in double quotes
+ * may contain tabs, newlines (LF/CRLF/CR) and doubled quotes (`""`). Unquoted
+ * text without quotes parses exactly like `text.split(/\r\n|\n|\r/).map(r => r.split('\t'))`,
+ * so ordinary spreadsheet paste is unchanged.
+ */
+export function parseGlideClipboardTSV(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+  let atFieldStart = true;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+    if (ch === '"' && atFieldStart) {
+      inQuotes = true;
+      atFieldStart = false;
+      continue;
+    }
+    if (ch === '\t') {
+      row.push(field);
+      field = '';
+      atFieldStart = true;
+      continue;
+    }
+    if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+      atFieldStart = true;
+      continue;
+    }
+    field += ch;
+    atFieldStart = false;
+  }
+  row.push(field);
+  rows.push(row);
+  return rows;
+}
+
 export interface PasteEdit {
   row: number;
   colKey: string;
