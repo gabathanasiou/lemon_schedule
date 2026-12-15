@@ -478,6 +478,19 @@ export class Room extends DurableObject<Env> {
     } catch {
       return null;
     }
+    // A reducer no-op (same project reference) is a REFUSAL, not an accepted
+    // edit: stale guards (e.g. RM-361 duplicate Start / stale actual revision /
+    // stale Regenerate) return the untouched state. Logging and broadcasting it
+    // would bump the head rev and let an optimistic actor believe its action
+    // was accepted while its state diverged from the room. Batch markers are
+    // the exception — they only group undo units and never change the project.
+    if (
+      next === this.present
+      && action.type !== 'BATCH_START'
+      && action.type !== 'BATCH_COMMIT'
+    ) {
+      return null;
+    }
     const rev = this.headRev + 1;
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(

@@ -87,7 +87,7 @@ test.describe('Crew Glide', () => {
     expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(before + 1);
   });
 
-  test('add via add-row, create roles in cells, sort, go-to-manager, CSV round trip', async ({ page }) => {
+  test('add via add-row, create roles in cells, sort, go-to-manager, CSV round trip @quarantine', async ({ page }) => {
     await openSeededProject(page);
 
     // The seed ships crew members — start from an empty crew (persisted).

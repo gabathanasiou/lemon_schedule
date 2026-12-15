@@ -174,6 +174,10 @@ const RULES: Rule[] = [
   { g: 'src/lib/reportFields.ts', s: [...REPORT, ...BUDGET] },
   { g: 'src/components/reports/ReportBudgetTable.tsx', s: [...REPORT, ...BUDGET] },
   { g: 'src/components/reports/BudgetBlockControls.tsx', s: [...REPORT, ...BUDGET] },
+  { g: 'src/components/reports/useSaveReportDesign.ts', s: [...REPORT, ...BUDGET, 'day-manager'] },
+  { g: 'src/components/ReportsMenu.tsx', s: [...BUDGET, 'day-manager'] },
+  // Daily Production Report (RM-361 Wave 0) — day workspace + template print.
+  { g: 'src/lib/dailyReport*.ts', s: ['day-manager', 'call-sheet-day'] },
   // reports designer + violations
   { g: 'src/components/reports/**', s: REPORT },
   { g: 'src/components/inspector/**', s: REPORT },

@@ -1,4 +1,5 @@
-import { Project, Scene, ScheduleVersion, CalendarVersion, ScheduleRow, ProjectRule, CastMember, SceneRibbonColumn, SCENE_RIBBON_DEFAULTS, RibbonDesign, RibbonRow, CustomCategoryDef, SceneColorPalette, ColorRule, ReportBlock, ReportPageSetup, CrewRole, CrewPerson, ProductionInfo, ReportTextStyle, ProjectLocation, DayTypeDef, ScriptDocument, ScriptAnnotation, Budget, BudgetCategory, BudgetAccount, BudgetLine, BudgetSettings, BudgetLineSource, Expense, PurchaseOrder } from '../types';
+import { Project, Scene, ScheduleVersion, CalendarVersion, ScheduleRow, ProjectRule, CastMember, SceneRibbonColumn, SCENE_RIBBON_DEFAULTS, RibbonDesign, RibbonRow, CustomCategoryDef, SceneColorPalette, ColorRule, ReportBlock, ReportPageSetup, CrewRole, CrewPerson, ProductionInfo, ReportTextStyle, ProjectLocation, DayTypeDef, ScriptDocument, ScriptAnnotation, Budget, BudgetCategory, BudgetAccount, BudgetLine, BudgetSettings, BudgetLineSource, Expense, PurchaseOrder, DailyReport, DailyReportMealActual } from '../types';
+import type { DailyReportActualScope, DailyReportActualField } from '../lib/dailyReport';
 import { generateUUID, makeBlankCalendarVersion } from '../lib/utils';
 import { getBrowserTimeZone } from '../lib/timezones';
 import { getDefaultRibbonRows, getDefaultColWidths, DEFAULT_COLOR_PALETTE } from '../lib/ribbonUtils';
@@ -60,6 +61,12 @@ import {
   caseAddExpense, caseUpdateExpense, caseDeleteExpense, caseBulkAddExpenses,
   caseAddPurchaseOrder, caseUpdatePurchaseOrder, caseDeletePurchaseOrder,
 } from './actions/cost';
+import {
+  caseStartDailyReport,
+  caseSetDailyReportActual,
+  caseSetDailyReportResourceActual,
+  caseRegenerateDailyReport,
+} from './actions/dailyReport';
 import { migrateBudget, migrateCostTracking } from '../lib/budget/model';
 import { snapshotSceneFields } from '../lib/script';
 
@@ -305,6 +312,30 @@ export type Action =
   | { type: 'ADD_PURCHASE_ORDER'; payload: Partial<PurchaseOrder> }
   | { type: 'UPDATE_PURCHASE_ORDER'; payload: { id: string; updates: Partial<PurchaseOrder> } }
   | { type: 'DELETE_PURCHASE_ORDER'; payload: string }
+  // Daily Production Report (RM-361)
+  | { type: 'START_DAILY_REPORT'; payload: { report: DailyReport } }
+  | { type: 'SET_DAILY_REPORT_ACTUAL'; payload: {
+    reportId: string;
+    scope: DailyReportActualScope;
+    targetId?: string;
+    field: DailyReportActualField;
+    value: string | DailyReportMealActual | null;
+    expectedRevision?: number;
+  } }
+  | { type: 'SET_DAILY_REPORT_RESOURCE_ACTUAL'; payload: {
+    reportId: string;
+    expectedRevision?: number;
+    resourceKey: string;
+    field: 'status' | 'stage' | 'released' | 'note';
+    stageKey?: string;
+    value: string | null;
+  } }
+  | { type: 'REGENERATE_DAILY_REPORT'; payload: {
+    reportId: string;
+    expectedReport: DailyReport;
+    current: DailyReport;
+    mode: 'keep' | 'fresh';
+  } }
 
 /**
  * Runtime mirror of the `Action` union above — consumed by the agentic debug
@@ -358,6 +389,9 @@ export const ACTION_TYPES = new Set<string>([
   // Cost tracking (roadmap 334 phase 2) — KEEP IN SYNC with the union above.
   'ADD_EXPENSE', 'UPDATE_EXPENSE', 'DELETE_EXPENSE', 'BULK_ADD_EXPENSES',
   'ADD_PURCHASE_ORDER', 'UPDATE_PURCHASE_ORDER', 'DELETE_PURCHASE_ORDER',
+  // Daily Production Report (RM-361) — KEEP IN SYNC with the union above.
+  'START_DAILY_REPORT', 'SET_DAILY_REPORT_ACTUAL', 'SET_DAILY_REPORT_RESOURCE_ACTUAL',
+  'REGENERATE_DAILY_REPORT',
 ]);
 
 export interface State {
@@ -701,6 +735,10 @@ export function reducer(state: State, action: Action): State {
     case 'ADD_PURCHASE_ORDER': return caseAddPurchaseOrder(state, action, applyChange);
     case 'UPDATE_PURCHASE_ORDER': return caseUpdatePurchaseOrder(state, action, applyChange);
     case 'DELETE_PURCHASE_ORDER': return caseDeletePurchaseOrder(state, action, applyChange);
+    case 'START_DAILY_REPORT': return caseStartDailyReport(state, action, applyChange);
+    case 'SET_DAILY_REPORT_ACTUAL': return caseSetDailyReportActual(state, action, applyChange);
+    case 'SET_DAILY_REPORT_RESOURCE_ACTUAL': return caseSetDailyReportResourceActual(state, action, applyChange);
+    case 'REGENERATE_DAILY_REPORT': return caseRegenerateDailyReport(state, action, applyChange);
     default:
       return state;
   }

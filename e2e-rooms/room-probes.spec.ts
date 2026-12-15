@@ -44,3 +44,7 @@ test('server probe — protocol, replay, hardening, per-user undo', () => {
 test('client probe — the app RoomClient transport, end to end', () => {
   expect(runProbe('workers/rooms/test/room-client-probe.ts')).toContain('CLIENT PROBE PASSED');
 });
+
+test('daily report probe — RM-361 actions, stale guards, viewer refusals against the real room', () => {
+  expect(runProbe('workers/rooms/test/daily-report-room-probe.ts')).toContain('DAILY REPORT ROOM PROBE PASSED');
+});

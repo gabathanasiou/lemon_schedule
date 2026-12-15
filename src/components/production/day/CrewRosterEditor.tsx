@@ -17,12 +17,12 @@ import {
   setSlotReportToId,
 } from '../../../lib/dayCrew';
 import { crewRoleGroup } from '../../../lib/crewCatalog';
-import { resolveCrewCall } from '../../../lib/callTimes';
+import { resolveCallExpression, resolveCrewCall } from '../../../lib/callTimes';
 import { locationLabelById } from '../../../lib/locations';
 import { ADD_LOCATION_SENTINEL, locationOptions } from '../../../lib/locationOptions';
 import type { PickedLocation } from '../../../lib/places';
 import InlineGlideTable, { type InlineGlideColumn, type InlineGlideEdit, type InlineGlideRowAction } from '../../InlineGlideTable';
-import { seededTextCell, textCell } from '../../../lib/glideCells';
+import { multiActionFieldCell, seededTextCell, sourceStatusTheme, textCell } from '../../../lib/glideCells';
 import { createDayTimesTheme, dayTimesCellColors } from '../../../lib/glideTheme';
 import { SearchMenu, useKitTheme } from '@gabriel/ui-kit';
 import type { SearchMenuGroup, SearchMenuItem } from '@gabriel/ui-kit';
@@ -136,6 +136,11 @@ const ADD_NEW_SENTINEL = '__add_new_crew__';
 /** Stable empty map — default for boards with no department report-to values. */
 const EMPTY_DEPT_REPORT_TO: Record<string, string> = {};
 
+/** Simple informative label for a crew call cell's source state. */
+function crewCallSourceLabel(source: string | undefined): 'Custom value' | 'Department' | 'Planned' {
+  return source === 'custom' ? 'Custom value' : source === 'department' ? 'Department' : 'Planned';
+}
+
 const DeptTable: React.FC<DeptTableProps> = ({
   dept, slots, excluded, precall, templatePrecall, dayCall, project, readOnly,
   allSlots, onSlotsChange, onExcludedChange, onDeptPrecallChange, excludedDepts, onCreatePerson, contacts,
@@ -146,6 +151,7 @@ const DeptTable: React.FC<DeptTableProps> = ({
   /* A pre-call that differs from the project template is a local override. */
   const customPrecall = precall !== templatePrecall;
   const gridMode = useKitTheme()?.mode ?? 'light';
+  const dark = gridMode === 'dark';
   const cellColors = useMemo(() => dayTimesCellColors(gridMode), [gridMode]);
   const createTheme = useMemo(() => (fontSize: number) => createDayTimesTheme(fontSize, gridMode), [gridMode]);
   const locationItems = useMemo(() => locationOptions(project), [project]);
@@ -177,6 +183,12 @@ const DeptTable: React.FC<DeptTableProps> = ({
         reportTo: locationLabelById(project, resolvedReportToId),
         isOverride: slot.callTime ? 'true' : '',
         isNoCall: slot.noCall ? 'true' : '',
+        /** Source state: own slot override, inherited department pre-call, or day plan. */
+        callSource: slot.callTime
+          ? 'custom'
+          : !slot.noCall && !!resolveCallExpression(precall, dayCall)
+            ? 'department'
+            : 'plan',
         call: slot.callTime || '',
         precall,
         resolved: resolveSlotCall(slot, precall, dayCall),
@@ -272,16 +284,32 @@ const DeptTable: React.FC<DeptTableProps> = ({
     }
     // call — the editor seeds the row's OWN override (empty when none) so a
     // double-click never shows the department pre-call; the display shows the
-    // resolved call. A literal "-" means no call; empty restores the default.
+    // resolved call, with a trailing source/status icon (own override,
+    // department pre-call, or planned day call). A literal "-" means no call;
+    // empty restores the default.
     const noCall = row.isNoCall === 'true';
-    const overridden = row.isOverride === 'true';
-    return seededTextCell(noCall ? '' : row.call, {
-      displayData: noCall ? '—' : row.resolved,
-      readonly: !!readOnly,
+    const seed = noCall ? '' : row.call;
+    const source = row.callSource === 'custom' ? 'custom' : row.callSource === 'department' ? 'department' : 'plan';
+    const cell = multiActionFieldCell({
+      value: seed,
+      displayValue: noCall ? '—' : row.resolved,
       align: 'center',
-      themeOverride: overridden ? { textDark: cellColors.override } : undefined,
+      readonly: !!readOnly,
+      allowOverlay: !readOnly,
+      themeOverride: source === 'custom' ? sourceStatusTheme('custom', dark) : undefined,
+      state: source === 'custom'
+        ? { icon: 'custom', label: crewCallSourceLabel('custom'), tone: 'violet' }
+        : source === 'department'
+          ? { icon: 'department', label: crewCallSourceLabel('department'), tone: 'blue' }
+          : { icon: 'plan', label: crewCallSourceLabel('plan'), tone: 'neutral' },
+      statePlacement: 'trailing',
+      actions: [],
     });
-  }, [readOnly, cellColors]);
+    return {
+      ...cell,
+      selectionRange: seed.length > 0 ? ([0, seed.length] as const) : undefined,
+    } as GridCell;
+  }, [readOnly, cellColors, dark]);
 
   const onCommit = useCallback((edits: InlineGlideEdit[]) => {
     let next = allSlots;
@@ -453,10 +481,18 @@ const DeptTable: React.FC<DeptTableProps> = ({
           rows={rows}
           getCellContent={getCellContent}
           onCommit={onCommit}
+          flashValue={(row, _rowIndex, colKey) => {
+            if (colKey === 'call') return row.isNoCall === 'true' ? '—' : row.resolved ?? '';
+            return row[colKey] ?? '';
+          }}
           editableKeys={new Set(['person', 'reportTo', 'call'])}
           readOnly={readOnly}
           createTheme={createTheme}
           getEditor={getEditor}
+          iconTooltip={(row, _rowIndex, colKey) => {
+            if (colKey !== 'call') return null;
+            return crewCallSourceLabel(row.callSource);
+          }}
           rowActions={rowActions}
         />
       )}

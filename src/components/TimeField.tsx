@@ -5,6 +5,7 @@ import { useTouchMode } from '../lib/useMarquee';
 import { useAmbientKitMode } from '../lib/useAmbientKitMode';
 import TimeKeypad from './TimeKeypad';
 import { isImeConfirm } from '../lib/keys';
+import { useCommittedGlideNotify } from '../lib/useGlideFlash';
 
 /**
  * Shared call-time expression input (D11/D19). DISPLAYS the resolved absolute
@@ -40,6 +41,10 @@ export interface TimeFieldProps {
    *  face as the SearchMenu textbox — instead of the borderless inline cell.
    *  For chrome-level fields (crew pre-calls) that sit beside pickers. */
   boxed?: boolean;
+  /** Broadcast a Glide local change after a committed `value` prop change
+   *  (default true). Pass false for draft-only forms (e.g. a modal draft that
+   *  saves explicitly) so draft edits never arm the derived diff. */
+  notifyGlide?: boolean;
 }
 
 export const TimeField: React.FC<TimeFieldProps> = ({
@@ -56,7 +61,9 @@ export const TimeField: React.FC<TimeFieldProps> = ({
   ariaLabel,
   align = 'center',
   boxed = false,
+  notifyGlide = true,
 }) => {
+  const armGlideNotify = useCommittedGlideNotify(value, notifyGlide);
   const isTouch = useTouchMode();
   const ambient = useAmbientKitMode();
   const dark = (theme ?? ambient) === 'dark';
@@ -78,6 +85,14 @@ export const TimeField: React.FC<TimeFieldProps> = ({
     if (autoFocus) inputRef.current?.focus();
   }, [autoFocus]);
 
+  /** Commit a time expression. The committed `value` prop change (observed by
+   *  useCommittedGlideNotify) broadcasts the local change only if the parent
+   *  actually accepted it — rejected/no-op/draft edits stay silent. */
+  const commitChange = (raw: string) => {
+    armGlideNotify();
+    onChange(raw);
+  };
+
   const openKeypad = () => {
     setDraft(value);
     setOpen(true);
@@ -88,7 +103,7 @@ export const TimeField: React.FC<TimeFieldProps> = ({
       type="button"
       aria-label="Reset to calculated"
       title="Reset to calculated"
-      onClick={onReset}
+      onClick={() => { armGlideNotify(); onReset(); }}
       className={`p-1 rounded transition-colors ${dark ? 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-700' : 'text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100'}`}
     >
       <RotateCcw className="w-3 h-3" />
@@ -125,7 +140,7 @@ export const TimeField: React.FC<TimeFieldProps> = ({
             else if (e.key === 'Escape') { e.preventDefault(); cancelRef.current = true; e.currentTarget.blur(); }
           }}
           onBlur={() => {
-            if (!cancelRef.current && draft.trim() !== value) onChange(draft.trim());
+            if (!cancelRef.current && draft.trim() !== value) commitChange(draft.trim());
             cancelRef.current = false;
             setFocused(false);
           }}
@@ -157,7 +172,7 @@ export const TimeField: React.FC<TimeFieldProps> = ({
       {open && (
         <TimeKeypad
           value={draft}
-          onCommit={v => { onChange(v.trim()); setOpen(false); }}
+          onCommit={v => { commitChange(v.trim()); setOpen(false); }}
           onCancel={() => setOpen(false)}
         />
       )}

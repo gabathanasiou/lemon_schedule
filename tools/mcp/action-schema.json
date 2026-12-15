@@ -536,6 +536,22 @@
     {
       "type": "DELETE_PURCHASE_ORDER",
       "payload": "string"
+    },
+    {
+      "type": "START_DAILY_REPORT",
+      "payload": "{ report: DailyReport }"
+    },
+    {
+      "type": "SET_DAILY_REPORT_ACTUAL",
+      "payload": "{\n    reportId: string;\n    scope: DailyReportActualScope;\n    targetId?: string;\n    field: DailyReportActualField;\n    value: string | DailyReportMealActual | null;\n    expectedRevision?: number;\n  }"
+    },
+    {
+      "type": "SET_DAILY_REPORT_RESOURCE_ACTUAL",
+      "payload": "{\n    reportId: string;\n    expectedRevision?: number;\n    resourceKey: string;\n    field: 'status' | 'stage' | 'released' | 'note';\n    stageKey?: string;\n    value: string | null;\n  }"
+    },
+    {
+      "type": "REGENERATE_DAILY_REPORT",
+      "payload": "{\n    reportId: string;\n    expectedReport: DailyReport;\n    current: DailyReport;\n    mode: 'keep' | 'fresh';\n  }"
     }
   ],
   "entities": {
@@ -2231,8 +2247,8 @@
     }
   },
   "consistency": {
-    "unionCount": 134,
-    "mirrorCount": 134,
+    "unionCount": 138,
+    "mirrorCount": 138,
     "missingInMirror": [],
     "extraInMirror": []
   }

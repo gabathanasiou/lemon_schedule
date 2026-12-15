@@ -1,7 +1,7 @@
 import { ScheduleRow, Scene, NonShootDate } from '../types';
 import { addMinutesToTime, formatDuration } from './utils';
 import { TEST_IDS } from './testIds';
-import type { AddBannerConfig } from '../components/AddBannerModal';
+import type { AddBannerConfig } from './bannerTypes';
 
 /** Which visual half of a daybreak row a pointer event landed on: the
  *  "START OF DAY N" header region or the footer/rest ("End of Day N").

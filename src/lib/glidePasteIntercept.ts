@@ -10,8 +10,8 @@ import { useEffect } from 'react';
  * before any DataEditor exists, guarantees our capture listener runs first,
  * claims the event, and Glide never sees it.
  *
- * Active only while at least one glide grid is mounted. Multiple mounted grids
- * in the same window each receive the paste (only one is ever visible).
+ * Active only while at least one glide grid is mounted. Hosts with multiple
+ * visible grids must route the event to the active selection only.
  */
 
 let installed = false;

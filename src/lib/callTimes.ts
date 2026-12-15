@@ -1,13 +1,17 @@
-import { addMinutesToTime, normalizeTime, parseDuration } from './utils';
+import { addMinutesToTime, formatDuration, normalizeTime, parseDuration } from './timeUtils';
 import type { CallStageDef, CallTimeSettings, ElementCallTimes, Project } from '../types';
 
 /**
  * Optional 1st-AD call-time helper (item 99, D9-D11). Computed on read from
  * the settings + schedule; only OVERRIDES are stored (`daybreakMeta.elementCalls`).
  * A box accepts an ABSOLUTE time (`7:30`, `730`, `7:30am`) or a RELATIVE offset
- * (`-1h`, `-45m`, `+30m`) measured from the NEXT (later) stage. This module is
- * the single parser + chain computer — TimeField, the call-times section and
- * the report collections all go through it.
+ * (`-1h`, `-45m`, `+30m`) measured from the NEXT (later) stage. A bare duration
+ * (`2h`, `30m`, `2h 30m`) with no sign also means BEFORE the next stage
+ * (same as `-2h`). Precedence: signed expression → signed relative; otherwise
+ * an absolute clock (normalizeTime) → absolute; otherwise a bare duration
+ * containing h/m units → negative relative. This module is the single parser +
+ * chain computer — TimeField, the call-times section and the report
+ * collections all go through it.
  */
 
 export type TimeExpression =
@@ -27,6 +31,15 @@ export function parseTimeExpression(raw: string | undefined | null): TimeExpress
   }
   const time = normalizeTime(s);
   if (time) return { kind: 'absolute', time };
+  // Bare duration with h/m units (no sign) → BEFORE the next stage (negative).
+  // Checked AFTER normalizeTime so clock formats like `7:30am` stay absolute;
+  // formats like `12.30`, `12:30`, `1230` contain no h/m units anyway.
+  if (/\d\s*[hm]/i.test(s)) {
+    const minutes = parseDuration(s);
+    if (!Number.isNaN(minutes) && minutes > 0) {
+      return { kind: 'relative', minutes: -minutes };
+    }
+  }
   return { kind: 'empty' };
 }
 
@@ -89,6 +102,7 @@ export function getCallTimeSettings(project: Project): CallTimeSettings {
   return {
     stages: s?.stages?.length ? s.stages : DEFAULT_CALL_STAGES,
     categoryStages: { ...DEFAULT_CATEGORY_STAGES, ...(s?.categoryStages || {}) },
+    ...(s?.resourceTracking ? { resourceTracking: { ...s.resourceTracking } } : {}),
   };
 }
 
@@ -159,6 +173,81 @@ export function computeElementCallChain(
     }
   }
   return out;
+}
+
+/**
+ * Plain-words explanation of a calculated (non-overridden) stage's default
+ * time from the configured ordered stage chain: relative to the next stage's
+ * configured lead, the first-scene call for the final anchor stage, or a short
+ * neutral fallback when the stage/lead is unknown or unparseable.
+ */
+function describeRelativeMinutes(minutes: number, target: string): string | null {
+  if (minutes < 0) return `${formatDuration(-minutes)} before ${target}`;
+  if (minutes > 0) return `${formatDuration(minutes)} after ${target}`;
+  return null;
+}
+
+export function describeCalculatedCallStage(
+  stages: CallStageDef[],
+  stageKeys: string[],
+  stageKey: string,
+): string {
+  const keySet = new Set(stageKeys);
+  const ordered = stages.filter(s => keySet.has(s.key));
+  const index = ordered.findIndex(s => s.key === stageKey);
+  if (index < 0) return 'Calculated';
+  const stage = ordered[index];
+  if (index === ordered.length - 1) return 'First scene call';
+  const next = ordered[index + 1];
+  const nextLabel = next.label || next.key;
+  const rawLead = (stage.lead || '').trim();
+  if (!rawLead) return `Same as ${nextLabel}`;
+  const parsed = parseTimeExpression(rawLead);
+  if (parsed.kind === 'relative') {
+    const phrase = describeRelativeMinutes(parsed.minutes, nextLabel);
+    if (phrase) return phrase;
+  }
+  if (parsed.kind === 'absolute') return `Same as ${nextLabel}`;
+  return 'Calculated';
+}
+
+/**
+ * Plain-words explanation of a STORED stage override, in the same configured
+ * stage order as the chain: a relative override (signed or bare duration, e.g.
+ * `-2h`, `2h`, `+30m`) reads `2h before Costume` / `30m after On Set`, or
+ * `30m after first scene call` when the stage is the chain anchor. Only an
+ * actual absolute clock override (e.g. `12.30`) is a `Custom value`; unknown
+ * stages/invalid text also fall back to `Custom value`, while blank/zero
+ * expresses no override and falls back to the calculated description.
+ */
+export function describeCallStageOverride(
+  stages: CallStageDef[],
+  stageKeys: string[],
+  stageKey: string,
+  expression: string | undefined | null,
+): string {
+  const keySet = new Set(stageKeys);
+  const ordered = stages.filter(s => keySet.has(s.key));
+  const index = ordered.findIndex(s => s.key === stageKey);
+  if (index < 0) return 'Custom value';
+  const raw = (expression || '').trim();
+  if (!raw) return describeCalculatedCallStage(stages, stageKeys, stageKey);
+  const parsed = parseTimeExpression(raw);
+  if (parsed.kind === 'absolute') return 'Custom value';
+  if (parsed.kind === 'relative') {
+    const target = index === ordered.length - 1
+      ? 'first scene call'
+      : (ordered[index + 1].label || ordered[index + 1].key);
+    const phrase = describeRelativeMinutes(parsed.minutes, target);
+    if (phrase) return phrase;
+  }
+  // Zero-offset relative forms (`0m`, `0h`, `0h 0m`, `+0m`, `-0m`) express no
+  // override and fall back to the calculated description. Bare `0`/`00` are
+  // absolute clock expressions (midnight) and already returned above.
+  if (/^[+-]?\s*(?:0+\s*h(?:\s*0+\s*m)?|0+\s*m)$/i.test(raw)) {
+    return describeCalculatedCallStage(stages, stageKeys, stageKey);
+  }
+  return 'Custom value';
 }
 
 /**

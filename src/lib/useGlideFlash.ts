@@ -1,15 +1,37 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { Item } from '@glideapps/glide-data-grid';
 import {
+  GLIDE_FLASH_PENDING_BACKSTOP_MS,
   GLIDE_FLASH_TTL_MS,
-  diffGlideRows,
+  createGlideCommitNotifier,
+  createGlideFlashWaveController,
+  createGlidePendingSignal,
+  glideFlashKey,
   glideFlashStamp,
+  glidePrefersReducedMotion,
   markGlideFlash,
+  notifyGlideLocalChange,
+  notifyGlideLocalCommit,
+  planGlideFlashCellWaves,
+  planGlideFlashStagger,
+  planGlideRenderFlash,
+  subscribeGlideLocalChange,
   subscribeGlidePeerChange,
   type GlideFlashCell,
   type GlideFlashMap,
+  type GlideFlashStaggerStep,
+  type GlideFlashWaveController,
+  type GlideFlashWaveKind,
+  type GlidePendingSignal,
   type GlideRowSnapshot,
 } from './glideFlash';
+
+interface PendingLocalChange {
+  /** This grid originated the commit (order by distance from direct cells). */
+  origin: boolean;
+  /** Directly edited cells, excluded from this grid's derived diff. */
+  exclude: Map<string, GlideFlashCell>;
+}
 
 /** One cell damage entry — the shared shape every wrapper hands to `updateCells`. */
 export type GlideFlashDamage = { cell: Item };
@@ -40,8 +62,22 @@ interface GlideFlashOptions {
 export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: GlideFlashOptions) {
   const mapRef = useRef<GlideFlashMap>(new Map());
   const prevRef = useRef<GlideRowSnapshot[] | null>(null);
-  const pendingPeerRef = useRef(false);
+  /** Peer signal with a backstop so a stale signal cannot leak into a later
+   *  local commit's diff if no rows render consumes it. */
+  const peerSignalRef = useRef<GlidePendingSignal | null>(null);
+  if (peerSignalRef.current === null) {
+    peerSignalRef.current = createGlidePendingSignal(GLIDE_FLASH_PENDING_BACKSTOP_MS);
+  }
+  /** Non-null while a local commit's derived diff is armed; the map holds the
+   *  origin grid's directly edited cells to exclude from its own diff. */
+  const pendingLocalRef = useRef<PendingLocalChange | null>(null);
+  const pendingLocalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const wavesRef = useRef<GlideFlashWaveController | null>(null);
+  if (wavesRef.current === null) wavesRef.current = createGlideFlashWaveController();
+  const waves = wavesRef.current;
+  const instanceIdRef = useRef<symbol | null>(null);
+  if (instanceIdRef.current === null) instanceIdRef.current = Symbol('glide-flash-local');
 
   const repaintRef = useRef(repaint);
   repaintRef.current = repaint;
@@ -52,7 +88,42 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
   const toItemRef = useRef(toItem);
   toItemRef.current = toItem;
 
-  useEffect(() => subscribeGlidePeerChange(() => { pendingPeerRef.current = true; }), []);
+  useEffect(() => {
+    const signal = peerSignalRef.current!;
+    return subscribeGlidePeerChange(() => {
+      // A newer peer signal supersedes queued peer waves from an earlier one.
+      waves.peerSignal();
+      signal.arm();
+    });
+  }, [waves]);
+
+  /** Arm (or extend) the next-render derived diff, with an origin's direct
+   *  exclusions; a timer backstop clears a stale arm if no render arrives. */
+  const armLocal = useCallback((exclude: readonly GlideFlashCell[], origin: boolean) => {
+    // Any newer local commit/notify/mark supersedes queued direct, derived and
+    // peer waves. Direct marks schedule AFTER this so their own waves survive.
+    waves.localCommit();
+    const pending = pendingLocalRef.current ?? { origin, exclude: new Map<string, GlideFlashCell>() };
+    pending.origin = pending.origin || origin;
+    for (const cell of exclude) pending.exclude.set(glideFlashKey(cell.rowKey, cell.colKey), cell);
+    pendingLocalRef.current = pending;
+    if (pendingLocalTimerRef.current !== null) clearTimeout(pendingLocalTimerRef.current);
+    pendingLocalTimerRef.current = setTimeout(() => {
+      pendingLocalTimerRef.current = null;
+      pendingLocalRef.current = null;
+    }, GLIDE_FLASH_PENDING_BACKSTOP_MS);
+  }, [waves]);
+
+  useEffect(() => subscribeGlideLocalChange(signal => {
+    const origin = signal.origin === instanceIdRef.current;
+    armLocal(origin ? (signal.exclude ?? []) : [], origin);
+  }), [armLocal]);
+
+  /** Broadcast a local commit. The origin grid excludes its directly edited
+   *  cells; every other mounted grid diffs without exclusions. */
+  const notifyLocal = useCallback((exclude: readonly GlideFlashCell[] = []) => {
+    notifyGlideLocalCommit(instanceIdRef.current, exclude);
+  }, []);
 
   const scheduleClear = useCallback((cells: GlideFlashDamage[]) => {
     if (cells.length === 0) return;
@@ -63,8 +134,8 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
     timersRef.current.add(id);
   }, []);
 
-  /** Stamp a local commit's cells and repaint them once (then once after the fade). */
-  const mark = useCallback((cells: readonly GlideFlashCell[], damage?: readonly GlideFlashDamage[]) => {
+  /** Stamp + repaint a set of cells once (then once after the fade). */
+  const flashBatch = useCallback((cells: readonly GlideFlashCell[], damage?: readonly GlideFlashDamage[]) => {
     if (cells.length === 0) return;
     markGlideFlash(mapRef.current, cells);
     const paint: GlideFlashDamage[] = damage
@@ -78,41 +149,166 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
     scheduleClear(paint);
   }, [scheduleClear]);
 
+  /** Execute planned waves in one controller lane; each wave stamps + repaints. */
+  const runWaves = useCallback((
+    kind: GlideFlashWaveKind,
+    steps: readonly GlideFlashStaggerStep[],
+    damageByKey?: ReadonlyMap<string, GlideFlashDamage> | null,
+  ) => {
+    waves.run(kind, steps, step => {
+      const damage = damageByKey
+        ? step.cells.flatMap(cell => {
+          const hit = damageByKey.get(glideFlashKey(cell.rowKey, cell.colKey));
+          return hit ? [hit] : [];
+        })
+        : undefined;
+      flashBatch(step.cells, damage);
+    });
+  }, [waves, flashBatch]);
+
+  const positionOf = useCallback((rowKey: string, colKey: string) => {
+    const item = toItemRef.current(rowKey, colKey);
+    return item ? { col: item[0], row: item[1] } : null;
+  }, []);
+
+  /**
+   * Stamp a local commit's directly edited cells. Single-cell marks stay
+   * immediate; multi-cell marks wave sequentially (row-major/natural unless
+   * `order` is supplied, reduced-motion immediate). A new mark cancels any
+   * superseded queued waves; already stamped cells keep their fade timer.
+   *
+   * `mark` is ONLY for direct local commit callers: it also broadcasts the
+   * local-change signal once with these cells as origin exclusions, arming the
+   * derived diff on every mounted grid (including this one). Peer/derived wave
+   * code uses `markGlideFlash` directly and never broadcasts.
+   */
+  const mark = useCallback((
+    cells: readonly GlideFlashCell[],
+    damage?: readonly GlideFlashDamage[],
+    order?: readonly GlideFlashCell[],
+  ) => {
+    // Even an empty direct set (e.g. paste that only appends rows, or a
+    // filtered-out new row) still broadcasts the local commit so other grids
+    // and derived cells can flash. Broadcast first: the local listener cancels
+    // every queued lane (incl. this grid's old direct waves) BEFORE this mark
+    // schedules its own waves below, so a mark never cancels itself.
+    notifyLocal(cells);
+    waves.cancelDirect();
+    if (cells.length === 0) return;
+    if (cells.length === 1) {
+      flashBatch(cells, damage);
+      return;
+    }
+    const damageByKey = damage ? new Map<string, GlideFlashDamage>() : null;
+    if (damage && damageByKey) {
+      cells.forEach((cell, index) => {
+        const hit = damage[index];
+        if (hit) damageByKey.set(glideFlashKey(cell.rowKey, cell.colKey), hit);
+      });
+    }
+    const steps = planGlideFlashCellWaves(cells, {
+      order,
+      positionOf,
+      reducedMotion: glidePrefersReducedMotion(),
+    });
+    waves.mark(steps, step => {
+      const damage = damageByKey
+        ? step.cells.flatMap(cell => {
+          const hit = damageByKey.get(glideFlashKey(cell.rowKey, cell.colKey));
+          return hit ? [hit] : [];
+        })
+        : undefined;
+      flashBatch(step.cells, damage);
+    });
+  }, [notifyLocal, waves, flashBatch, positionOf]);
+
   /** The live stamp for one cell (`lastUpdated`), undefined once faded. */
   const stamp = useCallback((rowKey: string, colKey: string) =>
     glideFlashStamp(mapRef.current, rowKey, colKey), []);
 
-  // Peer edits: diff the visible rows against the last render they saw.
+  // Peer/local consequential edits: diff the visible display snapshots
+  // against the last render they saw. Both peer changes and local derived
+  // cells flash in ordered waves ~60 ms apart (peer row-major; local derived
+  // in propagation order), with peer cells filtered out of local waves.
   useEffect(() => {
     const next = snapshotRef.current();
-    if (pendingPeerRef.current) {
-      pendingPeerRef.current = false;
-      const prev = prevRef.current;
-      if (prev) {
-        const changes = diffGlideRows(prev, next, colKeysRef.current);
-        if (changes.length > 0) {
-          const now = performance.now();
-          markGlideFlash(mapRef.current, changes.flatMap(change =>
-            change.colKeys.map(colKey => ({ rowKey: change.rowKey, colKey }))), now);
-          const paint = changes.flatMap(change =>
-            change.colKeys.flatMap(colKey => {
-              const item = toItemRef.current(change.rowKey, colKey);
-              return item ? [{ cell: item }] : [];
-            }));
-          if (paint.length > 0) {
-            repaintRef.current(paint);
-            scheduleClear(paint);
-          }
-        }
+    const prev = prevRef.current;
+    const peerPending = peerSignalRef.current!.consume();
+    const localPending = pendingLocalRef.current;
+    if (localPending !== null) {
+      pendingLocalRef.current = null;
+      if (pendingLocalTimerRef.current !== null) {
+        clearTimeout(pendingLocalTimerRef.current);
+        pendingLocalTimerRef.current = null;
+      }
+    }
+    if (prev) {
+      const { peer, localDerived } = planGlideRenderFlash({
+        prev,
+        next,
+        colKeys: colKeysRef.current,
+        peerPending,
+        localPending: localPending
+          ? { origin: localPending.origin, exclude: [...localPending.exclude.values()] }
+          : null,
+        positionOf,
+      });
+      if (peerPending) waves.cancelPeer();
+      if (peer.length > 0) {
+        const steps = planGlideFlashCellWaves(peer, { positionOf, reducedMotion: glidePrefersReducedMotion() });
+        runWaves('peer', steps);
+      }
+      if (localDerived.length > 0) {
+        // A new local derived diff supersedes any still-queued prior derived
+        // waves (armLocal already cancelled at signal time; this covers a
+        // pending signal re-armed across renders).
+        waves.localDerived();
+        const steps = planGlideFlashStagger(localDerived, { reducedMotion: glidePrefersReducedMotion() });
+        runWaves('derived', steps);
       }
     }
     prevRef.current = next;
-  }, [version, scheduleClear]);
+  }, [version, waves, positionOf, runWaves]);
 
   useEffect(() => () => {
     for (const timer of timersRef.current) clearTimeout(timer);
     timersRef.current.clear();
-  }, []);
+    if (pendingLocalTimerRef.current !== null) {
+      clearTimeout(pendingLocalTimerRef.current);
+      pendingLocalTimerRef.current = null;
+    }
+    pendingLocalRef.current = null;
+    peerSignalRef.current?.clear();
+    waves.cancelAll();
+  }, [waves]);
 
-  return { mark, stamp };
+  return { mark, stamp, notifyLocal };
+}
+
+
+/**
+ * Generic form-field guard for the Glide derived-flash signal (TimeField /
+ * DurationField). Call `arm()` right before invoking `onChange`, then the
+ * layout effect broadcasts a local change ONLY when the committed `value`
+ * prop actually changes from its pre-commit baseline. Layout timing matters:
+ * the broadcast arms `useGlideFlash` before the grid's passive rows-diff
+ * effect consumes it. Draft-only/no-op/rejected onChange calls stay silent.
+ * Pass `enabled=false` for draft-only forms (e.g. modals that save later and
+ * notify explicitly).
+ */
+export function useCommittedGlideNotify(value: string, enabled = true) {
+  const notifierRef = useRef<ReturnType<typeof createGlideCommitNotifier> | null>(null);
+  if (notifierRef.current === null) notifierRef.current = createGlideCommitNotifier();
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  useLayoutEffect(() => {
+    if (enabled && notifierRef.current!.observe(value)) notifyGlideLocalChange();
+  }, [value, enabled]);
+
+  useEffect(() => () => { notifierRef.current?.clear(); }, []);
+
+  return useCallback(() => {
+    if (enabled) notifierRef.current!.arm(valueRef.current);
+  }, [enabled]);
 }

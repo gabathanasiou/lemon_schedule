@@ -1378,6 +1378,50 @@ from the current day with recorded values retained or a fresh start. Preserve
 prior revisions and count each report once. See §2 for reconciliation and §10
 for verification. Design walkthrough and owner approval before implementation.
 
+**Wave 0 prototype (2026-12-15, committed):** entry-only Daily Report surface
+beside Manager / Call Sheet, explicit Start confirmation + immutable baseline,
+sparse Draft day/crew actuals with per-field inheritance/reset, one edit/undo
+path and a starter Daily Production Report print template. Call Sheet remains
+separate; legacy `daybreakMeta.overtime` is preserved; no
+finalization/payroll/cost contracts were added.
+
+**Wave 2 implemented and verified (2026-12-15, local commit) — item remains
+open for Waves 3–6:** shared timing-cell language (trailing source icons,
+violet custom tint, Budget-style icon-only tooltips, 60 ms staggered flash
+waves, department band), time-entry parity with relative/bare durations,
+factual break details + neutral turnaround rest card, and factual called-resource
+tracking (Track on Daily Report setting, Start-time planned-stage snapshots,
+guarded resource action, keep/fresh retention, per-category shared grids,
+read-only removed resources). Verified on settled tree: lint exit 0; worker
+rooms tsc exit 0; full unit 169 files / 1963 tests; full Playwright 376 passed,
+16 platform-skipped, 3 flaky retried-pass, 0 failed (`PLAYWRIGHT_WORKERS=3`,
+port 4307, Crew Glide add-row quarantined). No Wave 2-specific browser test was
+added and the Wave 2b action is not in the local room probe; online viewer,
+owner visual review and production worker deployment remain outstanding. No
+financial/OT/pay logic, rental/surcharge, or causality rules were added.
+Waves 3–6 remain unstarted; see `docs/DAILY-PRODUCTION-REPORT.md`.
+
+**Wave 1 implemented and verified (2026-12-15, local commit) — item remains
+open for Waves 2–6:** durable production-day identity
+(`DayMeta.productionDayId`, clone/copy stripping), guarded
+Start/actual/regenerate store actions, searchable report history with
+read-only captured revisions, explicit Plan changed → regenerate comparison
+(Keep recorded values / Start fresh with retained flat revision history), and
+"No longer scheduled" retained crew with recorded work. The reducer rechecks
+stale snapshots/revisions against the folded project; locking is a UI gate.
+Verified on settled source: lint exit 0; worker rooms tsc exit 0; full unit
+164 files / 1843 tests (incl. 23 RoomClient tests); final full Playwright 379
+passed, 16 platform-skipped, 0 failed, 0 retries on port 4307 with
+`PLAYWRIGHT_WORKERS=3` (Crew Glide add-row test excluded via the documented
+`@quarantine` registry/known-failure entry; runnable with `--grep
+@quarantine`); focused Daily Report browser cases 4 passed; real local
+Durable Object daily-report probe 24 checks passed plus existing room probes.
+Online viewer (`!canEdit`) browser behavior remains explicitly untested. New
+actions are in `ACTION_TYPES`/bridge schema, but **no room worker deployment
+was done** — app + worker must ship together for rooms. Waves 2–6 remain
+unstarted; see `docs/DAILY-PRODUCTION-REPORT.md` for inherited vs superseded
+work, honest limitations and full verification results.
+
 **Relations:** supersedes the merged-workspace direction of parked 142;
 coordinate with 300 (history protection) and 334 (Budget).
 

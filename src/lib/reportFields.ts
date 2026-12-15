@@ -16,6 +16,7 @@ import { formatMoney, formatPercent } from './budget/format';
 import { crewPeopleById, dayDepartments, deptPrecallExpr, groupSlotsByDept, roleLabelOf, rolesForDept, slotsForDay } from './dayCrew';
 import { getCallTimeSettings } from './callTimes';
 import { fieldValueSafe } from './reportLookup';
+import { findDailyReportForReportDay, formatDailyReportCapturedAt, resolveDailyReportDay } from './dailyReport';
 
 // Single field registry for the Reports Designer. Attributes only exist in the
 // context where they make sense — the palette, token picker and table pickers
@@ -254,6 +255,45 @@ const DAY_FIELDS: ReportFieldDef[] = [
   { key: 'dayFirstScene', label: 'First Scene', group: 'Days', scope: 'days', align: 'center', defaultWidth: 8, separator: true, get: (_c, it: ReportDayInfo) => s(it.firstScene) },
   { key: 'dayLastScene', label: 'Last Scene', group: 'Days', scope: 'days', align: 'center', defaultWidth: 8, get: (_c, it: ReportDayInfo) => s(it.lastScene) },
   { key: 'dayWarnings', label: 'Warnings', group: 'Days', scope: 'days', multiValue: true, defaultWidth: 26, get: (ctx, it: ReportDayInfo) => crewLinkWarningsForReportDay(ctx, it).map(w => w.message).join('; ') },
+  // RM-361 Wave 0 — Daily Production Report snapshot fields (report first;
+  // planned columns fall back to the live plan, actuals stay blank without one).
+  { key: 'dailyReportStatus', label: 'Report Status', group: 'Daily Report', scope: 'days', defaultWidth: 12, separator: true, get: (ctx, it: ReportDayInfo) => {
+    const report = findDailyReportForReportDay(ctx.project, it);
+    return report ? `${report.status === 'draft' ? 'Draft' : report.status} · rev ${report.revision}` : 'No report';
+  } },
+  { key: 'dailyReportPlanSource', label: 'Plan Source', group: 'Daily Report', scope: 'days', defaultWidth: 28, get: (ctx, it: ReportDayInfo) => {
+    const report = findDailyReportForReportDay(ctx.project, it);
+    if (!report) return '';
+    const v = report.source.scheduleVersionName || report.source.scheduleVersionId;
+    const c = report.source.calendarVersionName || report.source.calendarVersionId;
+    return `${v}${c ? ` · ${c}` : ''} · captured ${formatDailyReportCapturedAt(report.createdAt)}`;
+  } },
+  { key: 'dailyReportDayLabel', label: 'Report Day', group: 'Daily Report', scope: 'days', defaultWidth: 10, get: (ctx, it: ReportDayInfo) => s(findDailyReportForReportDay(ctx.project, it)?.baseline.dayLabel || it.label) },
+  { key: 'dailyReportDayDate', label: 'Report Date', group: 'Daily Report', scope: 'days', defaultWidth: 14, get: (ctx, it: ReportDayInfo) => formatDateCustom(findDailyReportForReportDay(ctx.project, it)?.baseline.date || it.date, dateKey(ctx)) },
+  { key: 'dailyReportGeneralCall', label: 'Planned Call', group: 'Daily Report', scope: 'days', align: 'center', defaultWidth: 9, get: (ctx, it: ReportDayInfo) => s(findDailyReportForReportDay(ctx.project, it)?.baseline.generalCall ?? it.callTime) },
+  { key: 'dailyReportPlannedWrap', label: 'Planned Wrap', group: 'Daily Report', scope: 'days', align: 'center', defaultWidth: 9, get: (ctx, it: ReportDayInfo) => s(findDailyReportForReportDay(ctx.project, it)?.baseline.plannedWrap ?? it.endTime) },
+  { key: 'dailyReportPlannedLunch', label: 'Planned Lunch', group: 'Daily Report', scope: 'days', align: 'center', defaultWidth: 9, get: (ctx, it: ReportDayInfo) => {
+    const report = findDailyReportForReportDay(ctx.project, it);
+    if (!report || report.baseline.plannedLunchMin == null) return '';
+    return formatDuration(report.baseline.plannedLunchMin);
+  } },
+  { key: 'dailyReportActualCall', label: 'Actual Call', group: 'Daily Report', scope: 'days', align: 'center', defaultWidth: 9, get: (ctx, it: ReportDayInfo) => {
+    const report = findDailyReportForReportDay(ctx.project, it);
+    return report ? s(resolveDailyReportDay(report).actualCall || '') : '';
+  } },
+  { key: 'dailyReportActualWrap', label: 'Actual Wrap', group: 'Daily Report', scope: 'days', align: 'center', defaultWidth: 9, get: (ctx, it: ReportDayInfo) => {
+    const report = findDailyReportForReportDay(ctx.project, it);
+    return report ? s(resolveDailyReportDay(report).actualWrap || '') : '';
+  } },
+  { key: 'dailyReportActualLunch', label: 'Actual Lunch', group: 'Daily Report', scope: 'days', align: 'center', defaultWidth: 10, get: (ctx, it: ReportDayInfo) => {
+    const report = findDailyReportForReportDay(ctx.project, it);
+    return report ? s(resolveDailyReportDay(report).lunch?.label || '') : '';
+  } },
+  { key: 'dailyReportActualSpan', label: 'Actual On-duty Span', group: 'Daily Report', scope: 'days', align: 'center', defaultWidth: 10, get: (ctx, it: ReportDayInfo) => {
+    const report = findDailyReportForReportDay(ctx.project, it);
+    return report ? s(resolveDailyReportDay(report).spanLabel || '') : '';
+  } },
+  { key: 'dailyReportNotes', label: 'Report Notes', group: 'Daily Report', scope: 'days', defaultWidth: 26, get: (ctx, it: ReportDayInfo) => s(findDailyReportForReportDay(ctx.project, it)?.baseline.notes || '') },
 ];
 
 /** The day's DOOD cell letter (deriveDood precedence): the status letter wins,
@@ -295,6 +335,7 @@ const DAY_TYPE_FIELDS: ReportFieldDef[] = [
 const CREW_FIELDS: ReportFieldDef[] = [
   { key: 'role', label: 'Role', group: 'Crew', scope: 'crew', defaultWidth: 18, get: (_c, it: ReportCrewItem) => s(it.role) },
   { key: 'crewName', label: 'Name', group: 'Crew', scope: 'crew', defaultWidth: 18, get: (_c, it: ReportCrewItem) => s(it.name) },
+  { key: 'crewDepartment', label: 'Department', group: 'Crew', scope: 'crew', defaultWidth: 12, get: (_c, it: ReportCrewItem) => s(it.department || '') },
   { key: 'phone', label: 'Phone', group: 'Crew', scope: 'crew', defaultWidth: 14, link: true, linkKind: 'tel', get: (_c, it: ReportCrewItem) => s(it.phone) },
   { key: 'email', label: 'Email', group: 'Crew', scope: 'crew', defaultWidth: 20, link: true, linkKind: 'mailto', get: (_c, it: ReportCrewItem) => s(it.email) },
   { key: 'crewCallTime', label: 'Call Time', group: 'Crew', scope: 'crew', align: 'center', defaultWidth: 9, get: (_c, it: ReportCrewItem) => s(it.callTime || '') },
@@ -308,6 +349,11 @@ const CREW_FIELDS: ReportFieldDef[] = [
   { key: 'crewOtHours', label: 'OT Hours', group: 'Crew', scope: 'crew', align: 'right', defaultWidth: 8, get: (_c, it: ReportCrewItem) => String(it.otHours ?? '') },
   { key: 'crewOtCost', label: 'OT Cost', group: 'Crew', scope: 'crew', align: 'right', money: true, defaultWidth: 10, get: (ctx, it: ReportCrewItem) => budgetMoney(ctx, it.otCostCents) },
   { key: 'crewDayCost', label: 'Day Cost', group: 'Crew', scope: 'crew', align: 'right', money: true, defaultWidth: 10, get: (ctx, it: ReportCrewItem) => budgetMoney(ctx, it.dayCostCents) },
+  // RM-361 Wave 0 — Daily Report resolved crew actuals (crewOfDay items).
+  { key: 'dailyReportCrewCall', label: 'Report Start', group: 'Daily Report', scope: 'crew', align: 'center', defaultWidth: 9, separator: true, get: (_c, it: ReportCrewItem) => s(it.dailyReportCall || '') },
+  { key: 'dailyReportCrewWrap', label: 'Report Finish', group: 'Daily Report', scope: 'crew', align: 'center', defaultWidth: 9, get: (_c, it: ReportCrewItem) => s(it.dailyReportWrap || '') },
+  { key: 'dailyReportCrewBreak', label: 'Report Break', group: 'Daily Report', scope: 'crew', align: 'center', defaultWidth: 12, get: (_c, it: ReportCrewItem) => s(it.dailyReportBreak || '') },
+  { key: 'dailyReportCrewSpan', label: 'Report On-duty', group: 'Daily Report', scope: 'crew', align: 'center', defaultWidth: 10, get: (_c, it: ReportCrewItem) => s(it.dailyReportSpan || '') },
 ];
 
 // ---- day call times (item 99 contextual collections) -------------------------

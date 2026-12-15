@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback } from 'react';
 import ToolbarDivider from './ToolbarDivider';
-import { List, Sheet, CalendarClock, Users, Map } from 'lucide-react';
+import { List, Sheet, ClipboardList, CalendarClock, Users, Map } from 'lucide-react';
 import { Seg } from '@gabriel/ui-kit';
 import { ReportBlock, ReportDesign } from '../types';
 import PageToolbar from './PageToolbar';
@@ -16,8 +16,10 @@ export type ProductionSubTab = 'days' | 'crew' | 'locations';
 
 /** Per-sub-sub view modes (roadmap 177): the merged Crew/Locations sub-tabs
  *  toggle manager ↔ Glide; Days toggles Day Manager ↔ Call Sheet editor. */
+export type DaysViewMode = 'manager' | 'callsheet' | 'report';
+
 export interface ProdViews {
-  days: 'manager' | 'callsheet';
+  days: DaysViewMode;
   crew: 'manager' | 'glide';
   locations: 'manager' | 'glide';
 }
@@ -44,6 +46,7 @@ interface ProductionTabProps {
   onDayTabChange?: (tab: DayManagerTab) => void;
   onOpenScene?: (sceneId: string) => void;
   onPrintCallSheet?: (day: DayView, design: ReportDesign, zoneBlocks?: ReportBlock[]) => void;
+  onPrintDailyReport?: (day: DayView, design: ReportDesign) => void;
   onPopOutDay?: (day: DayView) => void;
   /** Day Manager Expenses → "Create a budget" jumps to the Budget tab. */
   onOpenBudget?: () => void;
@@ -55,7 +58,7 @@ interface ProductionTabProps {
  *  switcher living in each workspace's own toolbar. Project Details and the
  *  Call Times settings live in the Day Manager header as draggable modals
  *  (ProductionDetailsModal / CallTimesSettingsModal). */
-export default function ProductionTab({ subTab, onSubTabChange, views, onViewChange, poppedOutSubTabs, onToggleSubPopout, onCloseSubPopout, headerTarget, crewRoleTarget, onCrewRoleTargetChange, locationTypeTarget, onLocationTypeTargetChange, dayTarget, onDayTargetSeen, dayTab, onDayTabChange, onOpenScene, onPrintCallSheet, onPopOutDay, onOpenBudget }: ProductionTabProps) {
+export default function ProductionTab({ subTab, onSubTabChange, views, onViewChange, poppedOutSubTabs, onToggleSubPopout, onCloseSubPopout, headerTarget, crewRoleTarget, onCrewRoleTargetChange, locationTypeTarget, onLocationTypeTargetChange, dayTarget, onDayTargetSeen, dayTab, onDayTabChange, onOpenScene, onPrintCallSheet, onPrintDailyReport, onPopOutDay, onOpenBudget }: ProductionTabProps) {
   const portalTargetRef = useRef<HTMLDivElement>(null);
   const [portalTarget, setPortalTarget] = useState<HTMLDivElement | null>(null);
   // Second slot, immediately left of the view switcher: the day selector is
@@ -84,9 +87,9 @@ export default function ProductionTab({ subTab, onSubTabChange, views, onViewCha
 
   const subTabLabels: Record<string, string> = { days: 'Day Manager', crew: 'Crew', locations: 'Locations' };
 
-  /** Days view switcher (roadmap 177): one 2-segment icon control expressing
-   *  "Day Manager ↔ Call Sheet". Crew/Locations switchers live in their own
-   *  unified workspace toolbar (roadmap 405), matching Element Manager (330). */
+  /** Days view switcher (roadmap 177 + RM-361): one icon control expressing
+   *  "Day Manager ↔ Call Sheet ↔ Daily Report". Crew/Locations switchers live
+   *  in their own unified workspace toolbar (roadmap 405). */
   const daysViewToggle = () => {
     const dark = daysChromeDark;
     return (
@@ -99,6 +102,7 @@ export default function ProductionTab({ subTab, onSubTabChange, views, onViewCha
         options={[
           { v: 'manager', l: 'Manager', title: 'Day Manager manager view', ariaLabel: 'Manager view', icon: <List className="w-3.5 h-3.5" />, dataProps: { 'data-presence-anchor': 'toolbar:days:manager' } },
           { v: 'callsheet', l: 'Call Sheet', title: 'Call sheet editor', ariaLabel: 'Call Sheet view', icon: <Sheet className="w-3.5 h-3.5" />, dataProps: { 'data-presence-anchor': 'toolbar:days:callsheet' } },
+          { v: 'report', l: 'Daily Report', title: 'Daily production report — entry and actuals', ariaLabel: 'Daily Report view', icon: <ClipboardList className="w-3.5 h-3.5" />, dataProps: { 'data-presence-anchor': 'toolbar:days:report' } },
         ]}
         onChange={m => { if (views.days !== m) onViewChange('days', m); }}
         ariaLabel="Day Manager view"
@@ -147,6 +151,7 @@ export default function ProductionTab({ subTab, onSubTabChange, views, onViewCha
           onDayTabChange={onDayTabChange}
           onOpenScene={onOpenScene}
           onPrintCallSheet={onPrintCallSheet}
+          onPrintDailyReport={onPrintDailyReport}
           onPopOutDay={onPopOutDay}
           onChromeModeChange={handleDaysChrome}
           onOpenBudget={onOpenBudget}
