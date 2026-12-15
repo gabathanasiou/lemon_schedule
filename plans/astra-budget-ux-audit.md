@@ -385,3 +385,47 @@ Do not implement until owner approves.
 **Decisions:** release scope (time report vs full progress report), day confirmation
 and revision policy, financial visibility. Confirm proposed pay defaults using a
 worked example before implementation; leave automatic payroll reconciliation for later.
+
+### Day history and report totals
+
+**Three views, same selected day.** Day Manager holds the evolving plan. Call
+Sheet is the communication sent to cast and crew, with numbered issues. Daily
+Report compares actuals to a named plan revision. Keep the Manager usable
+without either document. Crew → Report and a future review view read the same
+actuals. One edit path; never infer history by rendering today's schedule.
+
+**Capture at issue or start, not just at wrap.** Issuing a call sheet freezes
+that revision's facts and the document as issued. Starting a report references
+the applicable issue or captures the current plan explicitly if there was none.
+If only a later plan is available, mark the baseline as reconstructed. Allow
+later issues to be compared without replacing the original. Do not silently
+rebaseline an open day or replace completed work on reschedule.
+
+Preserve a stable production-day identity across renumbering, swaps, version
+changes and rescheduling. A date, mutable day number or daybreak alone is not
+a historical key. Keep the governing daybreak for live day details, but retain
+issued/confirmed records independently of current rows and schedule trash.
+Include day identity, unit, original date, revision and relevant stable scene and
+assignment references plus the display facts needed to reproduce history.
+Review lifecycle and storage costs before implementation; no whole-project copies.
+
+**Progress example:** Day 12 planned scenes 14 and 15. Scene 14 completed;
+15 partly shot, 16 added and completed. Day 12 retains those facts when 15
+moves to Day 13. Report partial work as a dated contribution against the same
+scene identity. Never sum the full page count for 15 twice. Carry-forward is a
+reviewed scheduling action; no automatic second scene row or calendar edit.
+Record first, reconcile remaining work later. Do not add percentages unless
+the coordinator can supply meaningful measurements.
+
+**Report totals:** expose common computed fields first, then a reusable
+Summary picker in Free Table cells, text tokens and table footers. Use the
+existing field registry and resolver, not spreadsheet cell coordinates. Example:
+Sum → Crew of this day → OT cost. A table footer follows that table's filters
+and groups; a free cell names its scope (this day, specific filtered table or
+the selected report period). Make the scope visible in the designer. Aggregate
+numeric cents, minutes or eighths before formatting, never printed strings.
+Never add currencies without a common conversion basis. Keep zero, missing and
+unreported distinct. Sum leaf assignments OR their day totals, never both;
+pagination and repeated headers must not multiply results. Use recorded reports
+for historical period totals, not only current scheduled days. Verify reprints,
+corrections, filter changes, multiple units and partial payroll data.

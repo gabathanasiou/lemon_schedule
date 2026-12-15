@@ -448,7 +448,13 @@ accuracy, consent and cost decisions first.
 
 **Verify**: TBD when unparked.
 
-## 142. Unified Day workspace — the Call Sheet becomes the Day Manager (`[ ]`, big)
+## 142. Day Manager and Call Sheet — reconsider workspace merge (`[ ]`, parked)
+
+**Hold 2026-12-15:** owner is reconsidering the merge. Keep Day Manager for
+planning, Call Sheet for issued instructions and Daily Report for actuals.
+Do not implement the original merge below without renewed agreement. Discuss
+day navigation, issued revisions and planned-vs-actual history with 361/300
+first. See `plans/astra-budget-ux-audit.md` §Day history and report totals.
 
 **Request**: merge the Day Manager and the Call Sheet editor. Production →
 Days lands on the day's call sheet as the main view; the day's data panels
