@@ -40,6 +40,8 @@ import { useFollowView } from './supabase/useFollowView';
 import type { AppPlace } from './appNav';
 import { effectiveGridRange, reconcileGlideSelection, resolveKeyIndex } from './glideSelection';
 import Button from '../components/Button';
+import { GlideViewMenu, type GlideColumnSpec } from '@gabriel/ui-kit';
+import { useGlideColumnView } from './glideColumnView';
 import { revealMenuTrigger } from '../components/revealMenuTrigger';
 import { GlideFilter } from '../components/GlideFilter';
 import {
@@ -84,6 +86,14 @@ export interface GlideColumnDef {
   entityItems?: (project: Project) => { id: string; name: string }[];
   /** Text columns: force typed values UPPERCASE live (e.g. crew names). */
   uppercase?: boolean;
+  /** Column manager group heading (roadmap 402). */
+  group?: string;
+  /** Identity field that may be frozen; defaults to the first non-actions column. */
+  identity?: boolean;
+  /** Structural column: always visible, pinned leading, never reordered. */
+  locked?: boolean;
+  /** Default visibility outside All (defaults true). */
+  defaultVisible?: boolean;
 }
 
 /** A flat grid row. `categoryKey`/`categoryLabel` anchor the category column
@@ -221,7 +231,7 @@ export const GlideGridShell: React.FC<{
   // hand the size back to the DataEditor explicitly.
   const { ref: gridSizeRef, width: gridWidth, height: gridHeight } = useGlideFill<HTMLDivElement>();
 
-  const [columnWidths, setColumnWidth] = useGlideColumnWidths(`lemon_schedule_glide_${config.widthStorageKey}_cols_${project.id}`);
+  const [columnWidths, setColumnWidth, resetColumnWidths, setAllColumnWidths] = useGlideColumnWidths(`lemon_schedule_glide_${config.widthStorageKey}_cols_${project.id}`);
   const [fontSize, setFontSizeBase] = useSpreadsheetFontSize(IS_COARSE ? 12.5 : undefined);
   const [fontVersion, setFontVersion] = useState(0);
   const setFontSize = useCallback((n: number) => { setFontSizeBase(n); setFontVersion(v => v + 1); }, [setFontSizeBase]);
@@ -230,7 +240,47 @@ export const GlideGridShell: React.FC<{
   const hwKeyboard = useHardwareKeyboard();
   const kbLocked = IS_COARSE && !hwKeyboard && keyboardMode === 'off';
 
-  const COLUMNS = useMemo(() => config.columnDefs.map(c => ({ ...c, width: columnWidths[c.key] ?? c.width })), [config, columnWidths]);
+  // Personal column view (roadmap 402): managed columns exclude the fixed
+  // actions/trash lane; visibility/order/freeze/presets are stored per
+  // user × project × grid, widths remain in the existing width prefs key.
+  const allManagedColumns = useMemo(
+    () => config.columnDefs.filter(c => c.key !== 'actions').map(c => ({ ...c, width: columnWidths[c.key] ?? c.width })),
+    [config.columnDefs, columnWidths],
+  );
+  const actionsColumn = useMemo(() => {
+    const base = config.columnDefs.find(c => c.key === 'actions');
+    return base ? { ...base, width: columnWidths.actions ?? base.width } : null;
+  }, [config.columnDefs, columnWidths]);
+  const columnSpecs = useMemo<GlideColumnSpec[]>(() => {
+    const managed = config.columnDefs.filter(c => c.key !== 'actions');
+    const firstIdentity = managed.find(c => c.identity !== false)?.key;
+    return managed.map(c => ({
+      key: c.key,
+      label: c.label || c.key,
+      group: c.group ?? 'Columns',
+      identity: c.identity ?? c.key === firstIdentity,
+      locked: c.locked ?? false,
+      defaultWidth: c.width,
+      defaultVisible: c.defaultVisible,
+    }));
+  }, [config.columnDefs]);
+  const columnView = useGlideColumnView({
+    gridKey: config.presenceScope,
+    projectId: project.id,
+    specs: columnSpecs,
+    widths: columnWidths,
+    setWidths: setAllColumnWidths,
+    resetWidths: resetColumnWidths,
+  });
+  const COLUMNS = useMemo(() => {
+    const byKey = new Map(allManagedColumns.map(c => [c.key, c]));
+    const visible: typeof allManagedColumns = [];
+    for (const key of columnView.resolved.visibleKeys) {
+      const col = byKey.get(key);
+      if (col) visible.push(col);
+    }
+    return actionsColumn ? [actionsColumn, ...visible] : visible;
+  }, [actionsColumn, allManagedColumns, columnView.resolved.visibleKeys]);
   const COLUMNSRef = useRef(COLUMNS);
   COLUMNSRef.current = COLUMNS;
 
@@ -300,11 +350,18 @@ export const GlideGridShell: React.FC<{
   // selection and paints the peers' ones under `config.presenceScope`.
   const presenceRowKeys = useMemo(() => rows.map(r => r.key), [rows]);
   const presenceColKeys = useMemo(() => COLUMNS.map(c => c.key), [COLUMNS]);
+  // Known keys include hidden personal columns so a peer on a hidden field
+  // gets quiet header activity instead of a ring on a neighbour (roadmap 401).
+  const presenceKnownColKeys = useMemo(
+    () => [...new Set([...config.columnDefs.map(c => c.key), ...COLUMNS.map(c => c.key)])],
+    [config.columnDefs, COLUMNS],
+  );
   const { ranges: peerSelectionRanges, activities: peerSelectionActivities } = useGlidePeerSelection({
     scope: config.presenceScope,
     selection: gridSelection,
     rowKeys: presenceRowKeys,
     colKeys: presenceColKeys,
+    knownColKeys: presenceKnownColKeys,
     editing: cellEditing,
   });
 
@@ -312,7 +369,7 @@ export const GlideGridShell: React.FC<{
   // rows or columns change (reorder/sort, delete row, column visibility):
   // surviving keys move; missing/hidden clears rather than retargeting.
   const prevSelectionLayoutRef = useRef<{ rowKeys: string[]; colKeys: string[] } | null>(null);
-  useLayoutEffect(() => {
+  const syncSelectionLayout = useCallback(() => {
     const prev = prevSelectionLayoutRef.current;
     const next = { rowKeys: presenceRowKeys, colKeys: presenceColKeys };
     prevSelectionLayoutRef.current = next;
@@ -326,6 +383,9 @@ export const GlideGridShell: React.FC<{
     gridSelectionRef.current = nextSel;
     setGridSelection(nextSel);
   }, [presenceRowKeys, presenceColKeys]);
+  useLayoutEffect(() => {
+    syncSelectionLayout();
+  }, [syncSelectionLayout]);
 
 
   // Follow completeness (docs/PRESENCE.md): mirror this grid's top-left
@@ -576,6 +636,7 @@ export const GlideGridShell: React.FC<{
 
   const handlePaste = useCallback((target: Item, values: readonly (readonly string[])[]) => {
     if (readOnlyRef.current) return;
+    syncSelectionLayout();
     const selection = gridSelectionRef.current?.current?.range ?? null;
     const plan = config.planPaste(target, values, rowsRef.current, COLUMNS, selection, projectRef.current);
     if (plan.editRows.length === 0 && plan.newRows.length === 0) return;
@@ -587,11 +648,12 @@ export const GlideGridShell: React.FC<{
         return { cell: [Math.max(0, colIndex), e.row] as Item };
       }),
     );
-  }, [COLUMNS, config, dispatch, markFlash]);
+  }, [COLUMNS, config, dispatch, markFlash, syncSelectionLayout]);
 
-  const getEffectiveRange = useCallback((): { x: number; y: number; width: number; height: number } | null =>
-    effectiveGridRange(gridSelection, rows.length, COLUMNS.length),
-  [gridSelection, rows.length, COLUMNS.length]);
+  const getEffectiveRange = useCallback((): { x: number; y: number; width: number; height: number } | null => {
+    syncSelectionLayout();
+    return effectiveGridRange(gridSelectionRef.current, rows.length, COLUMNS.length);
+  }, [syncSelectionLayout, rows.length, COLUMNS.length]);
 
   const handleCopy = useCallback(async () => {
     const range = getEffectiveRange();
@@ -626,6 +688,7 @@ export const GlideGridShell: React.FC<{
   }, [rows, COLUMNS, commitEdit, dispatch, getEffectiveRange, markFlash]);
 
   const getPasteTarget = useCallback((): Item | null => {
+    syncSelectionLayout();
     const sel = gridSelectionRef.current;
     let cell = sel.current?.cell;
     if (!cell && sel.rows.length > 0) {
@@ -634,7 +697,7 @@ export const GlideGridShell: React.FC<{
       }
     }
     return cell ?? null;
-  }, []);
+  }, [syncSelectionLayout]);
 
   const pasteTextAtSelection = useCallback((text: string) => {
     if (readOnlyRef.current) return;
@@ -813,7 +876,6 @@ export const GlideGridShell: React.FC<{
   }, [config]);
 
   const [actionsOpen, setActionsOpen] = useState(false);
-  const [viewOpen, setViewOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
 
   const infoCounts = useMemo(() => config.labels.infoCounts(allRows, project), [config, allRows, project]);
@@ -845,28 +907,30 @@ export const GlideGridShell: React.FC<{
         </DropdownItem>
       </DropdownMenu>
 
-      <DropdownMenu open={viewOpen} onOpenChange={setViewOpen} width="w-44" theme="light"
-        trigger={revealMenuTrigger({
-          icon: <Eye className="w-3.5 h-3.5 shrink-0" />,
-          label: 'View',
-          presenceAnchor: `toolbar:${config.presenceScope}:view`,
-        })}
-      >
-        <DropdownItem onClick={() => { setFontSize(fontSize + 1.5); }} keepOpen icon={<ZoomIn className="w-3.5 h-3.5" />}>
-          Bigger
-        </DropdownItem>
-        <DropdownItem onClick={() => { setFontSize(fontSize - 1.5); }} keepOpen icon={<ZoomOut className="w-3.5 h-3.5" />}>
-          Smaller
-        </DropdownItem>
-        <DropdownDivider />
-        <DropdownItem onClick={() => { setFontSize(IS_COARSE ? 12.5 : SS_FONT_SIZE_DEFAULT); }} keepOpen icon={<RotateCcw className="w-3.5 h-3.5" />}>
-          Reset
-        </DropdownItem>
-        <DropdownDivider />
-        <DropdownItem onClick={() => { setSmoothScroll(!smoothScroll); }} keepOpen icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
-          Smooth scroll
-        </DropdownItem>
-      </DropdownMenu>
+      <GlideViewMenu
+        model={columnView}
+        reveal
+        align="right"
+        theme="light"
+        presenceAnchor={`toolbar:${config.presenceScope}:view`}
+        extraItems={(
+          <>
+            <DropdownItem onClick={() => { setFontSize(fontSize + 1.5); }} keepOpen icon={<ZoomIn className="w-3.5 h-3.5" />}>
+              Bigger
+            </DropdownItem>
+            <DropdownItem onClick={() => { setFontSize(fontSize - 1.5); }} keepOpen icon={<ZoomOut className="w-3.5 h-3.5" />}>
+              Smaller
+            </DropdownItem>
+            <DropdownItem onClick={() => { setFontSize(IS_COARSE ? 12.5 : SS_FONT_SIZE_DEFAULT); }} keepOpen icon={<RotateCcw className="w-3.5 h-3.5" />}>
+              Reset
+            </DropdownItem>
+            <DropdownDivider />
+            <DropdownItem onClick={() => { setSmoothScroll(!smoothScroll); }} keepOpen icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
+              Smooth scroll
+            </DropdownItem>
+          </>
+        )}
+      />
 
       <DropdownMenu open={infoOpen} onOpenChange={setInfoOpen} width="w-48" theme="light"
         trigger={revealMenuTrigger({
@@ -939,7 +1003,7 @@ export const GlideGridShell: React.FC<{
           onHeaderContextMenu={onHeaderContextMenu}
           provideEditor={provideEditor}
           rowMarkers={{ kind: 'clickable-number', width: IS_COARSE ? 72 : 50, startIndex: 1, theme: { bgCell: '#fafafa', accentLight: '#e8e8ec' } }}
-          freezeColumns={1}
+          freezeColumns={1 + columnView.resolved.pinnedCount}
           editOnType
           rangeSelect={IS_COARSE && !hwKeyboard ? "cell" : "rect"}
           cellActivationBehavior="double-click"

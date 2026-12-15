@@ -118,16 +118,16 @@ interface DeptTableProps {
 type NewLocationTarget = { kind: 'all' } | { kind: 'dept'; dept: string } | { kind: 'slot'; slotId: string };
 
 const COLUMNS: InlineGlideColumn[] = [
-  { key: 'role', label: 'Role', width: 150 },
-  { key: 'person', label: 'Person', width: 170 },
-  { key: 'reportTo', label: 'Report To', width: 150 },
-  { key: 'call', label: 'Call', width: 90, align: 'center' },
+  { key: 'role', label: 'Role', width: 150, group: 'Crew', identity: false },
+  { key: 'person', label: 'Person', width: 170, group: 'Crew', identity: true },
+  { key: 'reportTo', label: 'Report To', width: 150, group: 'Contact' },
+  { key: 'call', label: 'Call', width: 90, align: 'center', group: 'Crew' },
 ];
 
 /** Contact columns appended in the call-sheet crew table (item 156 parity). */
 const CONTACT_COLUMNS: InlineGlideColumn[] = [
-  { key: 'phone', label: 'Phone', width: 110 },
-  { key: 'email', label: 'Email', width: 150 },
+  { key: 'phone', label: 'Phone', width: 110, group: 'Contact' },
+  { key: 'email', label: 'Email', width: 150, group: 'Contact' },
 ];
 
 /** Person-dropdown item that opens the Add Crew Member modal. */
@@ -444,6 +444,7 @@ const DeptTable: React.FC<DeptTableProps> = ({
         <InlineGlideTable
           dataAttr="data-crew-roster-glide"
           presenceScope={presenceScope}
+          viewKey={presenceScope ?? `crew-roster:${dept}`}
           columns={columns}
           rows={rows}
           getCellContent={getCellContent}
