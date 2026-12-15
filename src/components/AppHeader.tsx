@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, Plus, FolderOpen, FileUp, Download, Printer, LogOut, Cloud, Trash2, X, NotebookText, Rows3, CalendarDays, Palette, Scale, Clapperboard, Wallet, FileChartColumn, CircleHelp, Sparkles, TriangleAlert } from 'lucide-react';
+import { ChevronDown, Plus, FolderOpen, FileUp, Download, Printer, LogOut, Cloud, Trash2, X, NotebookText, Rows3, CalendarDays, Palette, Scale, Clapperboard, Wallet, FileChartColumn, CircleHelp, Sparkles, TriangleAlert, Settings, Volume2, VolumeX } from 'lucide-react';
 import { useProject, useProjectTheme } from '../store';
+import { isGlideSoundOn, toggleGlideSound } from '../lib/glideSound';
 import { MorphActionField, useSlidingPill } from '@gabriel/ui-kit';
 import { useDialog } from './Dialog';
 import { IS_COARSE } from '../lib/device';
@@ -107,6 +108,7 @@ export default function AppHeader(props: AppHeaderProps) {
   } = props;
   const hasPhoneChrome = !!phone;
   const [showFileMenu, setShowFileMenu] = useState(false);
+  const [soundOn, setSoundOn] = useState(() => isGlideSoundOn());
   // Local draft while renaming: the store (and the index meta / Drive / online
   // push) see ONE commit on submit, never a per-character UPDATE_PROJECT.
   const [titleDraft, setTitleDraft] = useState('');
@@ -321,6 +323,15 @@ export default function AppHeader(props: AppHeaderProps) {
             <DropdownSubmenu id="help-file" label="Help" icon={<CircleHelp className="w-3.5 h-3.5" />} width="w-56">
               <DropdownItem onClick={() => { setShowFileMenu(false); onShowWhatsNew(); }} icon={<Sparkles className="w-3.5 h-3.5" />}>
                 What's New
+              </DropdownItem>
+            </DropdownSubmenu>
+            <DropdownSubmenu id="settings-file" label="Settings" icon={<Settings className="w-3.5 h-3.5" />} width="w-60">
+              <DropdownItem
+                keepOpen
+                onClick={() => setSoundOn(toggleGlideSound())}
+                icon={soundOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              >
+                Sound effects — {soundOn ? 'On' : 'Muted'}
               </DropdownItem>
             </DropdownSubmenu>
             <DropdownDivider />

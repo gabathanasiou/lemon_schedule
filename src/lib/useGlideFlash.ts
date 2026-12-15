@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { Item } from '@glideapps/glide-data-grid';
+import { playFlashTick } from './glideSound';
 import {
   GLIDE_FLASH_PENDING_BACKSTOP_MS,
   GLIDE_FLASH_TTL_MS,
@@ -160,6 +161,7 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
     if (cells.length === 0) return;
     const now = performance.now();
     markGlideFlash(mapRef.current, cells, now);
+    playFlashTick();
     for (const cell of cells) {
       const key = glideFlashKey(cell.rowKey, cell.colKey);
       const tone = tones?.get(key);
