@@ -22,6 +22,8 @@ import {
   pressControlCell,
 } from '@gabriel/ui-kit/glide-controls';
 import { projectAccentOf } from '../lib/projectTheme';
+import { GlideViewMenu, type GlideColumnSpec } from '@gabriel/ui-kit';
+import { useGlideColumnView } from '../lib/glideColumnView';
 import { Scene } from '../types';
 import { generateUUID, formatPageCount, parsePageCount, clipboardWrite, clipboardRead } from '../lib/utils';
 import { useSceneDuplicate } from '../lib/sceneDuplicate';
@@ -169,7 +171,7 @@ export function GlideBreakdownTab({
     return labels;
   }, [project.customCategories, project.categoryLabels]);
 
-  const [columnWidths, setColumnWidth] = useGlideColumnWidths(`lemon_schedule_glide_cols_${project.id}`);
+  const [columnWidths, setColumnWidth, resetColumnWidths, setAllColumnWidths] = useGlideColumnWidths(`lemon_schedule_glide_cols_${project.id}`);
 
   const [fontSize, setFontSizeBase] = useSpreadsheetFontSize(IS_COARSE ? 12.5 : undefined);
   const [fontVersion, setFontVersion] = useState(0);
@@ -181,12 +183,64 @@ export function GlideBreakdownTab({
   const kbLocked = IS_COARSE && !hwKeyboard && keyboardMode === 'off';
   const marqueeMode = useMarqueeMode();
 
-  const COLUMNS = useMemo(() => [
-    ...FIXED_COLS.map(c => ({ ...c, width: columnWidths[c.key] ?? c.width })),
+  // Managed columns (everything except the fixed trash lane): widths keep
+  // their existing storage key; visibility/order/freeze/presets live in the
+  // personal Glide column view store (roadmap 402). Breakdown defaults to All.
+  const allManagedColumns = useMemo(() => [
+    ...FIXED_COLS.filter(c => c.key !== 'actions').map(c => ({ ...c, width: columnWidths[c.key] ?? c.width })),
     ...allBreakdownCategories.filter(k => k !== 'set').map(key => ({
       key, label: allBreakdownLabels[key], width: columnWidths[key] ?? 100,
     })),
   ], [allBreakdownCategories, allBreakdownLabels, columnWidths]);
+  const actionsColumn = useMemo(() => {
+    const base = FIXED_COLS.find(c => c.key === 'actions')!;
+    return { ...base, width: columnWidths.actions ?? base.width };
+  }, [columnWidths]);
+  const columnSpecs = useMemo<GlideColumnSpec[]>(() => {
+    const meta: Record<string, { group: string; identity?: boolean }> = {
+      sceneNumber: { group: 'Scene', identity: true },
+      pageCount: { group: 'Scene' },
+      scriptDay: { group: 'Script' },
+      intExt: { group: 'Scene' },
+      set: { group: 'Elements' },
+      dayNight: { group: 'Scene' },
+      description: { group: 'Scene' },
+      cast: { group: 'Elements', identity: true },
+      notes: { group: 'Notes' },
+    };
+    return [
+      ...FIXED_COLS.filter(c => c.key !== 'actions').map(c => ({
+        key: c.key,
+        label: c.label || c.key,
+        group: meta[c.key]?.group ?? 'Scene',
+        identity: meta[c.key]?.identity,
+        defaultWidth: c.width,
+      })),
+      ...allBreakdownCategories.filter(k => k !== 'set').map(key => ({
+        key,
+        label: allBreakdownLabels[key],
+        group: 'Breakdown',
+        defaultWidth: 100,
+      })),
+    ];
+  }, [allBreakdownCategories, allBreakdownLabels]);
+  const columnView = useGlideColumnView({
+    gridKey: 'breakdown-glide',
+    projectId: project.id,
+    specs: columnSpecs,
+    widths: columnWidths,
+    setWidths: setAllColumnWidths,
+    resetWidths: resetColumnWidths,
+  });
+  const COLUMNS = useMemo(() => {
+    const byKey = new Map(allManagedColumns.map(c => [c.key, c]));
+    const visible: typeof allManagedColumns = [];
+    for (const key of columnView.resolved.visibleKeys) {
+      const col = byKey.get(key);
+      if (col) visible.push(col);
+    }
+    return [actionsColumn, ...visible];
+  }, [actionsColumn, allManagedColumns, columnView.resolved.visibleKeys]);
 
   const COLUMNSRef = useRef(COLUMNS);
   COLUMNSRef.current = COLUMNS;
@@ -376,8 +430,8 @@ export function GlideBreakdownTab({
   // peer on a hidden category gets the quiet hidden-column hint, never a ring
   // on the neighbouring category column.
   const presenceKnownColKeys = useMemo(
-    () => [...new Set([...FIXED_COLS.map(c => c.key), ...Object.keys(allBreakdownLabels)])],
-    [allBreakdownLabels],
+    () => [...new Set([...FIXED_COLS.map(c => c.key), ...Object.keys(allBreakdownLabels), ...COLUMNS.map(c => c.key)])],
+    [allBreakdownLabels, COLUMNS],
   );
   const { ranges: peerSelectionRanges, activities: peerSelectionActivities } = useGlidePeerSelection({
     scope: 'breakdown-glide',
@@ -409,7 +463,6 @@ export function GlideBreakdownTab({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pendingCSVImport, setPendingCSVImport] = useState<{ result: ImportResult; fileName: string } | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
-  const [viewOpen, setViewOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
 
   const setItems = useMemo(() => {
@@ -535,7 +588,10 @@ export function GlideBreakdownTab({
   // change, preserving the existing filter contract.
   const prevSelectionLayoutRef = useRef<{ rowKeys: string[]; colKeys: string[] } | null>(null);
   const prevFilterQueryRef = useRef(filterQuery);
-  useLayoutEffect(() => {
+  /** Reconcile the local selection with the visible row/column keys. Called
+   *  from the layout effect AND synchronously before clipboard/fill/paste so
+   *  hiding the cursor column clears the target instead of retargeting. */
+  const syncSelectionLayout = useCallback(() => {
     const prev = prevSelectionLayoutRef.current;
     const next = { rowKeys: [...presenceRowKeys], colKeys: [...presenceColKeys] };
     prevSelectionLayoutRef.current = next;
@@ -560,6 +616,9 @@ export function GlideBreakdownTab({
     gridSelectionRef.current = nextSel;
     setGridSelection(nextSel);
   }, [presenceRowKeys, presenceColKeys, filterQuery]);
+  useLayoutEffect(() => {
+    syncSelectionLayout();
+  }, [syncSelectionLayout]);
 
   // Presence (S3): expose this grid to the live-pointer system. The sender
   // maps a pointer to a cell (scene id + column key); the receiver maps that
@@ -872,6 +931,7 @@ export function GlideBreakdownTab({
   const handlePaste = useCallback((target: Item, values: readonly (readonly string[])[]): boolean => {
     // Select mode claims the paste but does nothing — selection only.
     if (selectModeRef.current) return true;
+    syncSelectionLayout();
     const currentScenes = scenesRef.current;
     const sel = gridSelectionRef.current?.current?.range;
     const { editRows, newScenes } = planPaste(target, values, currentScenes, COLUMNS, sel);
@@ -917,7 +977,7 @@ export function GlideBreakdownTab({
     }
     markFlash(flashCells, damageList);
     return false;
-  }, [COLUMNS, dispatch, commitEdit, ensureElements, markFlash]);
+  }, [COLUMNS, dispatch, commitEdit, ensureElements, markFlash, syncSelectionLayout]);
 
   const addScene = useCallback(() => {
     const all = allScenesRef.current;
@@ -957,9 +1017,10 @@ export function GlideBreakdownTab({
     dispatch({ type: 'DELETE_SCENE', payload: id });
   }, [dispatch]);
 
-  const getEffectiveRange = useCallback((): { x: number; y: number; width: number; height: number } | null =>
-    effectiveGridRange(gridSelection, scenes.length, COLUMNS.length),
-  [gridSelection, scenes.length, COLUMNS.length]);
+  const getEffectiveRange = useCallback((): { x: number; y: number; width: number; height: number } | null => {
+    syncSelectionLayout();
+    return effectiveGridRange(gridSelectionRef.current, scenes.length, COLUMNS.length);
+  }, [syncSelectionLayout, scenes.length, COLUMNS.length]);
 
   const handleCopy = useCallback(async () => {
     const range = getEffectiveRange();
@@ -991,6 +1052,7 @@ export function GlideBreakdownTab({
   }, [scenes, COLUMNS, commitEdit, dispatch, getEffectiveRange, markFlash]);
 
   const getPasteTarget = useCallback((): Item | null => {
+    syncSelectionLayout();
     const sel = gridSelectionRef.current;
     let cell = sel.current?.cell;
     if (!cell && sel.rows.length > 0) {
@@ -999,7 +1061,7 @@ export function GlideBreakdownTab({
       }
     }
     return cell ?? null;
-  }, []);
+  }, [syncSelectionLayout]);
 
   const pasteTextAtSelection = useCallback((text: string) => {
     if (readOnlyRef.current || selectModeRef.current) return;
@@ -1289,28 +1351,30 @@ export function GlideBreakdownTab({
         </DropdownItem>
       </DropdownMenu>
 
-      <DropdownMenu open={viewOpen} onOpenChange={setViewOpen} width="w-44" theme="light"
-        trigger={revealMenuTrigger({
-          icon: <Eye className="w-3.5 h-3.5 shrink-0" />,
-          label: 'View',
-          presenceAnchor: 'toolbar:glide:view',
-        })}
-      >
-        <DropdownItem onClick={() => { setFontSize(fontSize + 1.5); }} keepOpen icon={<ZoomIn className="w-3.5 h-3.5" />}>
-          Bigger
-        </DropdownItem>
-        <DropdownItem onClick={() => { setFontSize(fontSize - 1.5); }} keepOpen icon={<ZoomOut className="w-3.5 h-3.5" />}>
-          Smaller
-        </DropdownItem>
-        <DropdownDivider />
-        <DropdownItem onClick={() => { setFontSize(IS_COARSE ? 12.5 : SS_FONT_SIZE_DEFAULT); }} keepOpen icon={<RotateCcw className="w-3.5 h-3.5" />}>
-          Reset
-        </DropdownItem>
-        <DropdownDivider />
-        <DropdownItem onClick={() => { setSmoothScroll(!smoothScroll); }} keepOpen icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
-          Smooth scroll
-        </DropdownItem>
-      </DropdownMenu>
+      <GlideViewMenu
+        model={columnView}
+        reveal
+        align="right"
+        theme="light"
+        presenceAnchor="toolbar:glide:view"
+        extraItems={(
+          <>
+            <DropdownItem onClick={() => { setFontSize(fontSize + 1.5); }} keepOpen icon={<ZoomIn className="w-3.5 h-3.5" />}>
+              Bigger
+            </DropdownItem>
+            <DropdownItem onClick={() => { setFontSize(fontSize - 1.5); }} keepOpen icon={<ZoomOut className="w-3.5 h-3.5" />}>
+              Smaller
+            </DropdownItem>
+            <DropdownItem onClick={() => { setFontSize(IS_COARSE ? 12.5 : SS_FONT_SIZE_DEFAULT); }} keepOpen icon={<RotateCcw className="w-3.5 h-3.5" />}>
+              Reset
+            </DropdownItem>
+            <DropdownDivider />
+            <DropdownItem onClick={() => { setSmoothScroll(!smoothScroll); }} keepOpen icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
+              Smooth scroll
+            </DropdownItem>
+          </>
+        )}
+      />
 
       <DropdownMenu open={infoOpen} onOpenChange={setInfoOpen} width="w-48" theme="light"
         trigger={revealMenuTrigger({
@@ -1389,7 +1453,7 @@ export function GlideBreakdownTab({
           }}
           provideEditor={provideEditor}
           rowMarkers={{ kind: 'clickable-number', width: IS_COARSE ? 72 : 50, startIndex: 1, theme: { bgCell: '#fafafa', accentLight: '#e8e8ec' } }}
-          freezeColumns={1}
+          freezeColumns={1 + columnView.resolved.pinnedCount}
           editOnType
           rangeSelect={IS_COARSE && !(hwKeyboard || marqueeMode === 'tool') ? "cell" : "rect"}
           cellActivationBehavior="double-click"
