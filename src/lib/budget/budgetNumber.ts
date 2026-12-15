@@ -21,19 +21,49 @@ const MULTIPLIER_INPUT_PATTERN = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
 const MULTIPLIER_ERROR_BLANK = 'Enter a multiplier — use 1 or 0.';
 const MULTIPLIER_ERROR_NEGATIVE = 'Enter a non-negative multiplier — for example 1 or 1.5.';
 const MULTIPLIER_ERROR_MALFORMED = 'Enter a plain multiplier — for example 1 or 1.5.';
+const MULTIPLIER_ERROR_TOO_LARGE = 'Enter a multiplier of 1,000,000 or less.';
+
+/** Upper bound for a line multiplier. Money totals are qty × rate × X, so an
+ *  unbounded 308-digit "finite" X overflows every downstream total to
+ *  Infinity/NaN. One million is far beyond real budgeting multipliers while
+ *  staying inside safe integer cent arithmetic. */
+export const MAX_SAFE_MULTIPLIER = 1_000_000;
+
+/** Validate an already-numeric multiplier (calc/import/commit defense). */
+export function budgetMultiplierValueError(value: number): string | null {
+  if (!Number.isFinite(value)) return MULTIPLIER_ERROR_MALFORMED;
+  if (value < 0) return MULTIPLIER_ERROR_NEGATIVE;
+  if (value > MAX_SAFE_MULTIPLIER) return MULTIPLIER_ERROR_TOO_LARGE;
+  return null;
+}
 
 /** Strict non-negative multiplier parser. Accepts plain integers/decimals
  *  (optional single decimal point, surrounding whitespace trimmed), rejects
  *  blanks, negatives, letters, commas, internal spaces, exponents, multiple
- *  dots, signs and trailing junk. Never silently transforms the input. */
+ *  dots, signs, trailing junk and values above MAX_SAFE_MULTIPLIER. Never
+ *  silently transforms the input. */
 export function parseBudgetMultiplierInputResult(raw: string): BudgetMultiplierParseResult {
   const text = String(raw ?? '').trim();
   if (!text) return { ok: false, error: MULTIPLIER_ERROR_BLANK };
   if (text.startsWith('-')) return { ok: false, error: MULTIPLIER_ERROR_NEGATIVE };
   if (!MULTIPLIER_INPUT_PATTERN.test(text)) return { ok: false, error: MULTIPLIER_ERROR_MALFORMED };
   const n = Number(text);
-  if (!Number.isFinite(n)) return { ok: false, error: MULTIPLIER_ERROR_MALFORMED };
+  if (!Number.isFinite(n) || n > MAX_SAFE_MULTIPLIER) return { ok: false, error: MULTIPLIER_ERROR_TOO_LARGE };
   return { ok: true, multiplier: n === 0 ? 0 : n };
+}
+
+/** Validate a raw imported/JSON multiplier value (number or string) using the
+ *  same strict rules as typed input. Null/missing/blank are rejected rather
+ *  than silently becoming zero. */
+export function validateBudgetMultiplierValue(raw: unknown): BudgetMultiplierParseResult {
+  if (raw == null) return { ok: false, error: MULTIPLIER_ERROR_BLANK };
+  if (typeof raw === 'number') {
+    const error = budgetMultiplierValueError(raw);
+    if (error) return { ok: false, error };
+    return { ok: true, multiplier: raw === 0 ? 0 : raw };
+  }
+  if (typeof raw === 'string') return parseBudgetMultiplierInputResult(raw);
+  return { ok: false, error: MULTIPLIER_ERROR_MALFORMED };
 }
 
 /** Parse a multiplier input into a non-negative finite number, or null when
@@ -57,7 +87,7 @@ export function commitBudgetLineMultiplier(
   options: CommitBudgetLineMultiplierOptions = {},
 ): Partial<BudgetLine> | null {
   if (options.readOnly || options.locked) return null;
-  if (multiplier == null || !Number.isFinite(multiplier) || multiplier < 0) return null;
+  if (multiplier == null || budgetMultiplierValueError(multiplier) !== null) return null;
   if (line.multiplierFormula) return null;
   const next = multiplier === 0 ? 0 : multiplier;
   if (line.multiplier === next) return null;
