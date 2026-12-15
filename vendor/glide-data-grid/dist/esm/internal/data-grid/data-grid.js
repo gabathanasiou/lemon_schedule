@@ -153,10 +153,16 @@ const DataGrid = (p, forwardedRef) => {
         const effectiveCols = getEffectiveColumns(mappedColumns, cellXOffset, width, undefined, translateX);
         let button = 0;
         let buttons = 0;
-        const isMouse = (typeof PointerEvent !== "undefined" && ev instanceof PointerEvent && ev.pointerType === "mouse") ||
-            (typeof MouseEvent !== "undefined" && ev instanceof MouseEvent);
-        const isTouch = (typeof PointerEvent !== "undefined" && ev instanceof PointerEvent && ev.pointerType === "touch") ||
-            (typeof TouchEvent !== "undefined" && ev instanceof TouchEvent);
+        /* fork: realm-safe pointer/mouse/touch detection — popout windows own
+           their PointerEvent/MouseEvent/TouchEvent constructors, so instanceof
+           against the opener realm fails for real events. */
+        const evPointerType = ev && typeof ev.pointerType === "string" ? ev.pointerType : null;
+        const evHasChangedTouches = !!ev && ev.changedTouches !== undefined && ev.changedTouches !== null;
+        const evIsTouchEvent = evHasChangedTouches || (!!ev && typeof ev.touches !== "undefined" && typeof ev.button !== "number");
+        const isMouse = evPointerType === "mouse" ||
+            (evPointerType === null && !evIsTouchEvent && !!ev && typeof ev.clientX === "number" && typeof ev.button === "number");
+        const isTouch = evPointerType === "touch" ||
+            (evPointerType === null && evIsTouchEvent);
         if (isMouse) {
             button = ev.button;
             buttons = ev.buttons;
@@ -712,17 +718,25 @@ const DataGrid = (p, forwardedRef) => {
             return;
         const eventTarget = eventTargetRef?.current;
         const isOutside = ev.target !== canvas && ev.target !== eventTarget;
+        /* fork: realm-safe click/tap coordinates — a popout window's
+           MouseEvent fails `instanceof MouseEvent` in the opener realm and fell
+           into the touch branch, reading changedTouches[0] on a mouse event. */
+        const changedTouches = ev && ev.changedTouches !== undefined && ev.changedTouches !== null
+            ? ev.changedTouches
+            : null;
+        const isTouchClick = !!changedTouches && typeof changedTouches.length === "number";
         let clientX;
         let clientY;
         let canCancel = true;
-        if (ev instanceof MouseEvent) {
-            clientX = ev.clientX;
-            clientY = ev.clientY;
-            canCancel = ev.button < 3;
+        if (isTouchClick) {
+            const touch = changedTouches[0] ?? changedTouches.item?.(0);
+            clientX = touch?.clientX ?? 0;
+            clientY = touch?.clientY ?? 0;
         }
         else {
-            clientX = ev.changedTouches[0].clientX;
-            clientY = ev.changedTouches[0].clientY;
+            clientX = ev && typeof ev.clientX === "number" ? ev.clientX : 0;
+            clientY = ev && typeof ev.clientY === "number" ? ev.clientY : 0;
+            canCancel = !ev || typeof ev.button !== "number" || ev.button < 3;
         }
         const args = getMouseArgsForPosition(canvas, clientX, clientY, ev);
         if (lastWasTouchRef.current !== args.isTouch) {
@@ -782,18 +796,70 @@ const DataGrid = (p, forwardedRef) => {
         am.setHovered(cellNeedsHover ? hoveredItem : undefined);
     }, [getCellContent, getCellRenderer, hoveredItem]);
     const hoveredRef = React.useRef();
+    /* fork: hover coordinates + bounds cover a merged span cell (roadmap 416
+       R2). Merged span cells are painted once at their FIRST column; normalize
+       the hovered column/localX/bounds to that span so renderer hover fills,
+       pointer cursors and hover damage hit the cell that is actually drawn. */
+    const expandSpanHoverArgs = React.useCallback((raw) => {
+        if (raw?.kind !== "cell" || raw.location === undefined || raw.bounds === undefined)
+            return raw;
+        const cell = getCellContent(raw.location);
+        const span = cell?.span;
+        if (span === undefined || span[1] <= span[0])
+            return raw;
+        const clickedCol = raw.location[0];
+        if (clickedCol < span[0] || clickedCol > span[1])
+            return raw;
+        const clickedWidth = mappedColumns[clickedCol]?.width ?? raw.bounds.width;
+        const scale = clickedWidth > 0 ? raw.bounds.width / clickedWidth : 1;
+        let before = 0;
+        for (let c = span[0]; c < clickedCol; c++)
+            before += mappedColumns[c]?.width ?? 0;
+        let total = 0;
+        for (let c = span[0]; c <= span[1]; c++)
+            total += mappedColumns[c]?.width ?? 0;
+        before *= scale;
+        total *= scale;
+        const localX = raw.localEventX ?? 0;
+        return {
+            ...raw,
+            location: [span[0], raw.location[1]],
+            bounds: { ...raw.bounds, x: raw.bounds.x - before, width: total },
+            localEventX: localX + before,
+        };
+    }, [getCellContent, mappedColumns]);
+    /* fork: imperative clearHover (roadmap 416 R2) — hosts clear the grid's
+       stale hover state when a dialog/menu opens or closes (and on pointer
+       leave) without waiting for the next pointer event. */
+    const clearHover = React.useCallback(() => {
+        const prevHover = hoveredRef.current;
+        if (prevHover === undefined)
+            return;
+        hoveredRef.current = undefined;
+        hoverInfoRef.current = undefined;
+        setHoveredItemInfo(undefined);
+        setDrawCursorOverride(undefined);
+        if (prevHover.location !== undefined)
+            damageInternal(new CellSet([prevHover.location]));
+        onItemHovered?.({ ...prevHover, kind: outOfBoundsKind });
+    }, [damageInternal, onItemHovered]);
     const onPointerMove = React.useCallback((ev) => {
         const canvas = ref.current;
         if (canvas === null)
             return;
         const eventTarget = eventTargetRef?.current;
         const isIndirect = ev.target !== canvas && ev.target !== eventTarget;
-        const args = getMouseArgsForPosition(canvas, ev.clientX, ev.clientY, ev);
-        if (args.kind !== "out-of-bounds" && isIndirect && !mouseDown.current && !args.isTouch) {
+        const rawArgs = getMouseArgsForPosition(canvas, ev.clientX, ev.clientY, ev);
+        if (rawArgs.kind !== "out-of-bounds" && isIndirect && !mouseDown.current && !rawArgs.isTouch) {
+            // fork: clear stale hover when the pointer is obscured by a modal /
+            // dialog (roadmap 416 R2 visual audit) so hover fills don't linger
+            // after the dialog closes until the pointer re-enters the grid.
+            clearHover();
             // we are obscured by something else, so we want to not register events if we are not doing anything
             // important already
             return;
         }
+        const args = expandSpanHoverArgs(rawArgs);
         // the point here is not to trigger re-renders every time the mouse moves over a cell
         // that doesn't care about the mouse positon.
         const maybeSetHoveredInfo = (newVal, needPosition) => {
@@ -851,6 +917,8 @@ const DataGrid = (p, forwardedRef) => {
         getCellContent,
         getCellRenderer,
         damageInternal,
+        expandSpanHoverArgs,
+        clearHover,
     ]);
     useEventListener("pointermove", onPointerMove, windowEventTarget, true);
     const onKeyDownImpl = React.useCallback((event) => {
@@ -1109,13 +1177,14 @@ const DataGrid = (p, forwardedRef) => {
             return getContentBoundsForItem(canvasRef.current, col ?? 0, row ?? -1);
         },
         damage,
+        clearHover,
         getMouseArgsForPosition: (posX, posY, ev) => {
             if (canvasRef === undefined || canvasRef.current === null) {
                 return undefined;
             }
             return getMouseArgsForPosition(canvasRef.current, posX, posY, ev);
         },
-    }), [canvasRef, damage, getBoundsForItem, getContentBoundsForItem, getMouseArgsForPosition]);
+    }), [canvasRef, damage, clearHover, getBoundsForItem, getContentBoundsForItem, getMouseArgsForPosition]);
     const lastFocusedSubdomNode = React.useRef();
     const accessibilityTree = useDebouncedMemo(() => {
         if (width < 50 || experimental?.disableAccessibilityTree === true)

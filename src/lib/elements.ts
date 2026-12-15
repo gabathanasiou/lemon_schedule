@@ -119,6 +119,23 @@ export function boardIdMapFor(project: any, category: string): Map<string, strin
   return out;
 }
 
+/** Prefix every item in a scene's category value with its Board ID ("3. GUN") —
+ *  values without a stored number stay plain. Honors the category's
+ *  multi-value flag so a single-value custom value containing a comma stays
+ *  one element instead of being split into bogus lookups. */
+export function formatBoardIdValues(
+  raw: string,
+  category: string,
+  boardIds: Map<string, string> | undefined,
+  customCategories?: CustomCategoryDef[],
+): string {
+  if (!raw || !boardIds || boardIds.size === 0) return raw;
+  return getFieldItems(category, raw, customCategories).map(v => {
+    const id = boardIds.get(v.toLowerCase());
+    return id ? `${id}. ${v}` : v;
+  }).join(', ');
+}
+
 /** True when `value` is already used by a DIFFERENT element of the category.
  *  `exceptKey` is the edited row's `elementKey` (it may keep its own number). */
 export function isDuplicateBoardId(

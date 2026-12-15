@@ -30,6 +30,16 @@ export interface SheetRowBase extends Record<string, string> {
   item: string;
 }
 
+/**
+ * Copy contract (roadmap 403): every data column key holds a spreadsheet-ready
+ * raw value — numbers/IDs/names with no currency symbols, grouping commas or
+ * prose — so whole-table copy and TSV round-trip into Excel/Numbers/Sheets.
+ * Money amounts are decimal display units with two places (`(cents/100).toFixed(2)`);
+ * signed variance keeps the engine sign (positive = under budget, negative =
+ * over); percent is the engine's 0–100 value with one decimal (no `%` sign).
+ * Formatted display strings live in the companion `*Display` fields and are
+ * passed to Glide as `displayData` by the grids.
+ */
 export interface BudgetGridRow extends SheetRowBase {
   kind: BudgetRowKind;
   qty: string;
@@ -38,9 +48,13 @@ export interface BudgetGridRow extends SheetRowBase {
   x: string;
   cur: string;
   curSymbol: string;
+  /** Line: fringe names. Band: raw base-currency fringe amount (decimal). */
   fringes: string;
+  fringesDisplay: string;
   groups: string;
+  /** Raw amount in the line currency (lines) or base currency (bands/markups). */
   total: string;
+  totalDisplay: string;
 }
 
 export interface CostGridRow extends SheetRowBase {
@@ -52,18 +66,32 @@ export interface CostGridRow extends SheetRowBase {
   /** `'1'` for an out-of-budget category and its children. */
   notInBudget: string;
   budget: string;
+  budgetDisplay: string;
   actual: string;
+  actualDisplay: string;
   committed: string;
-  /** Editable seed for the ETC cell (2dp); '' on bands/unallocated. */
+  committedDisplay: string;
+  /** Editable seed on lines; raw numeric ETC on band/unallocated rows. */
   etc: string;
   etcDisplay: string;
   /** Resolved ETC in integer cents (the no-op guard for inline edits). */
   etcCents: string;
   efc: string;
+  efcDisplay: string;
+  /** Signed raw variance (positive = under, negative = over, zero = 0.00). */
   variance: string;
+  /** Human wording ("On budget", "↓ £500 under", …) for the grid cell only. */
+  varianceDisplay: string;
   varianceTone: '' | 'good' | 'bad';
+  /** Raw percent (0–100, one decimal, no % sign). */
   percent: string;
+  percentDisplay: string;
   reason: string;
+}
+
+/** Spreadsheet-ready raw money value from integer cents. */
+function rawMoney(cents: number): string {
+  return (cents / 100).toFixed(2);
 }
 
 function itemLabel(number: string | undefined, name: string): string {
@@ -105,9 +133,11 @@ export function buildBudgetRows(
       searchText: catText,
       item: itemLabel(cat.category.number, cat.category.name),
       qty: '', unit: '', rate: '', x: '', cur: '', curSymbol: '',
-      fringes: formatMoney(cat.fringeCents, settings),
+      fringes: rawMoney(cat.fringeCents),
+      fringesDisplay: formatMoney(cat.fringeCents, settings),
       groups: '',
-      total: formatMoney(cat.totalCents, settings),
+      total: rawMoney(cat.totalCents),
+      totalDisplay: formatMoney(cat.totalCents, settings),
     });
     for (const acc of cat.accounts) {
       const accText = norm([cat.category.number, cat.category.name, acc.account.number, acc.account.name]);
@@ -118,9 +148,11 @@ export function buildBudgetRows(
         searchText: accText,
         item: itemLabel(acc.account.number, acc.account.name),
         qty: '', unit: '', rate: '', x: '', cur: '', curSymbol: '',
-        fringes: formatMoney(acc.fringeCents, settings),
+        fringes: rawMoney(acc.fringeCents),
+        fringesDisplay: formatMoney(acc.fringeCents, settings),
         groups: '',
-        total: formatMoney(acc.totalCents, settings),
+        total: rawMoney(acc.totalCents),
+        totalDisplay: formatMoney(acc.totalCents, settings),
       });
       for (const line of acc.lines) {
         const unit = unitName(line.line.unit);
@@ -143,8 +175,10 @@ export function buildBudgetRows(
           cur: line.currency,
           curSymbol: line.currencySymbol,
           fringes: fringeNames,
+          fringesDisplay: fringeNames,
           groups: groupNames,
-          total: lineTotalLabel(line, settings),
+          total: rawMoney(line.localTotalCents),
+          totalDisplay: lineTotalLabel(line, settings),
         });
       }
     }
@@ -158,15 +192,19 @@ export function buildBudgetRows(
       hasChildren: '',
       searchText: norm([markup.markup.name, item]),
       item,
-      qty: '', unit: '', rate: '', x: '', cur: '', curSymbol: '', fringes: '', groups: '',
-      total: formatMoney(signed, settings),
+      qty: '', unit: '', rate: '', x: '', cur: '', curSymbol: '',
+      fringes: '', fringesDisplay: '', groups: '',
+      total: rawMoney(signed),
+      totalDisplay: formatMoney(signed, settings),
     });
   }
   return out;
 }
 
+/** Roadmap 407 — zero variance is stated explicitly as "On budget" (not an
+ *  ambiguous dash), and non-zero variance uses the canonical money formatter. */
 export function varianceLabel(cents: number, settings: BudgetSettings): string {
-  if (cents === 0) return '—';
+  if (cents === 0) return 'On budget';
   return cents > 0
     ? `↓ ${formatMoney(cents, settings)} under`
     : `↑ ${formatMoney(-cents, settings)} over`;
@@ -174,16 +212,25 @@ export function varianceLabel(cents: number, settings: BudgetSettings): string {
 
 function costAmounts(row: CostRow, settings: BudgetSettings) {
   return {
-    budget: formatMoney(row.budgetCents, settings),
-    actual: formatMoney(row.actualCents, settings),
-    committed: formatMoney(row.committedCents, settings),
-    etc: row.kind === 'line' ? (row.etcCents / 100).toFixed(2) : '',
+    budget: rawMoney(row.budgetCents),
+    budgetDisplay: formatMoney(row.budgetCents, settings),
+    actual: rawMoney(row.actualCents),
+    actualDisplay: formatMoney(row.actualCents, settings),
+    committed: rawMoney(row.committedCents),
+    committedDisplay: formatMoney(row.committedCents, settings),
+    // Raw numeric ETC on every row (bands carry the computed aggregate) so
+    // whole-table copy stays spreadsheet-ready; the line cell still uses it as
+    // its editable seed and renders etcDisplay.
+    etc: rawMoney(row.etcCents),
     etcDisplay: formatMoney(row.etcCents, settings),
     etcCents: String(row.etcCents),
-    efc: formatMoney(row.efcCents, settings),
-    variance: varianceLabel(row.varianceCents, settings),
+    efc: rawMoney(row.efcCents),
+    efcDisplay: formatMoney(row.efcCents, settings),
+    variance: rawMoney(row.varianceCents),
+    varianceDisplay: varianceLabel(row.varianceCents, settings),
     varianceTone: row.varianceCents > 0 ? 'good' as const : row.varianceCents < 0 ? 'bad' as const : '' as const,
-    percent: formatPercent(row.percentUsed, 1),
+    percent: row.percentUsed.toFixed(1),
+    percentDisplay: formatPercent(row.percentUsed, 1),
     reason: row.etcReason || '',
     hasEtc: row.etcOverride ? '1' : '',
   };

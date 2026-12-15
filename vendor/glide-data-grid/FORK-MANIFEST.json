@@ -218,7 +218,9 @@
         "dist/esm/internal/data-grid/render/data-grid-render.header.js",
         "dist/esm/internal/data-grid/render/data-grid.render.rings.js",
         "dist/dts/common/styles.d.ts",
-        "dist/dts/internal/data-grid/data-grid-types.d.ts"
+        "dist/dts/internal/data-grid/data-grid-types.d.ts",
+        "dist/dts/internal/data-grid/data-grid.d.ts",
+        "dist/dts/data-editor/data-editor.d.ts"
       ],
       "markers": [
         {
@@ -245,14 +247,18 @@
           "contains": [
             "/* fork: role-aware focus + range outline",
             "/* fork: action controls keep a muted keyboard focus outline",
-            "/* fork: renderer click coordinates cover a merged span cell"
+            "/* fork: renderer click coordinates cover a merged span cell",
+            "/* fork: imperative clearHover"
           ]
         },
         {
           "file": "dist/esm/internal/data-grid/data-grid.js",
           "contains": [
             "/* fork: accessible role description",
-            "/* fork: announce the in-cell action label"
+            "/* fork: announce the in-cell action label",
+            "/* fork: hover coordinates + bounds cover a merged span cell",
+            "/* fork: imperative clearHover",
+            "// fork: clear stale hover when the pointer is obscured"
           ]
         },
         {
@@ -281,6 +287,34 @@
           "contains": [
             "/* fork: a fill handle is only valid when the active cell accepts a fill"
           ]
+        },
+        {
+          "file": "dist/dts/internal/data-grid/data-grid.d.ts",
+          "contains": [
+            "/** fork: clear stale hover state"
+          ]
+        },
+        {
+          "file": "dist/dts/data-editor/data-editor.d.ts",
+          "contains": [
+            "/** fork: clear stale hover state"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Realm-safe pointer/mouse/touch detection for popout-window events",
+      "files": [
+        "dist/esm/internal/data-grid/data-grid.js"
+      ],
+      "markers": [
+        {
+          "file": "dist/esm/internal/data-grid/data-grid.js",
+          "contains": [
+            "/* fork: realm-safe pointer/mouse/touch detection",
+            "/* fork: realm-safe click/tap coordinates"
+          ]
         }
       ]
     }
@@ -288,7 +322,7 @@
   "fileCount": 194,
   "files": {
     "LICENSE": "2b170413ac49c921a3aa773706367d11d149ddd6b9d536ce460f2860da0d7636",
-    "README.md": "fd8e92af84887db4c19c63b768d8a509785a982402298c458ca2f09caf053208",
+    "README.md": "f01f0ef92db57a8c8101d3ad430c01961a21fffe9ecb1d29702440f870c73253",
     "UPSTREAM-README.md": "9c63cf5ae2242ddb8c3e91d982db0335dcbe46a3f827a08cfe8702273f65befb",
     "dist/dts/cells/boolean-cell.d.ts": "458fa164dfbe0df4709718e10d784e1a6a9f7472a64902f8c92ea34aba46738e",
     "dist/dts/cells/bubble-cell.d.ts": "e49b8fe26eb88fb5973f886ca78733aabae6571e4561e790d38f716db907751b",
@@ -318,7 +352,7 @@
     "dist/dts/data-editor/copy-paste.d.ts": "c59e31d6498f06a2a3dce91ea745d1e858ddecb2b9da02aca1b683300d18e178",
     "dist/dts/data-editor/data-editor-fns.d.ts": "c59d2ed60c77d790b2102aa24c420e1cd3b878768cf3f931671ba781a3ea203b",
     "dist/dts/data-editor/data-editor-keybindings.d.ts": "19078435b130d395053ce7829b0f276c445c1fd2c9dc22009b32529b563771b7",
-    "dist/dts/data-editor/data-editor.d.ts": "6511f732a42fd52ddee9ea69e35dfc95107cfb9f105a197fd10434883fb07ef5",
+    "dist/dts/data-editor/data-editor.d.ts": "a1bae24eb03ebb90fd3c542e7372e3c473db48f4769fba6dc9f9a6c7b8face19",
     "dist/dts/data-editor/group-rename.d.ts": "5bd85d9d04a765728298d044153798a93569d1f68fd457a2f953c123b2b3685e",
     "dist/dts/data-editor/row-grouping-api.d.ts": "523537b309cc8257f984ce816b8bfe22aa12582b5ce4c70f9990155afe928f5b",
     "dist/dts/data-editor/row-grouping.d.ts": "1d9737facca6b008b9d5d22d6374a234ec68a792193334b17298d297a15e3c9c",
@@ -354,7 +388,7 @@
     "dist/dts/internal/data-grid/color-parser.d.ts": "b271642c64190e1fc0caaa3c172e44cd8a03c22144cad7d693f891e466ef0ef3",
     "dist/dts/internal/data-grid/data-grid-sprites.d.ts": "c2fe128a85b4547249aa2abe438797adb3f8202dd468c39aa228a969591d7630",
     "dist/dts/internal/data-grid/data-grid-types.d.ts": "2a53d7e889fa6a2e511d60f69640d5b820814881da99498c21e7e772c1fcce5b",
-    "dist/dts/internal/data-grid/data-grid.d.ts": "84265cbba3b8710625e68093ec3d0ab19df7fcf124e21a00eede989b8d999e7a",
+    "dist/dts/internal/data-grid/data-grid.d.ts": "3b6124c4cb4bcda00149ded9a4b198b00257c13ea19f22011c01d9cb6904b540",
     "dist/dts/internal/data-grid/event-args.d.ts": "44ba307d48e5310864429ea6501580802f1abba7bbb4ca1b4ea6d5e9a5e52d48",
     "dist/dts/internal/data-grid/image-window-loader-interface.d.ts": "6ae370311f1dd50f17c8446c841a60875a1a71c8b1c4605fe28421dbf028b6ff",
     "dist/dts/internal/data-grid/render/data-grid-lib.d.ts": "ba590956b9eade55e963c3f1fc20acf6476dc23ad938288c7a3554ecc64d37ec",
@@ -406,7 +440,7 @@
     "dist/esm/data-editor/copy-paste.js": "fde99c8d3cbd38bd75c1988d3ab800a157bfafeeb2b53ee8402b29a577c9448a",
     "dist/esm/data-editor/data-editor-fns.js": "740cdcbf30173bfa05ec7d4754d4f9851cb240aaca47f5378d013ab6b91295f1",
     "dist/esm/data-editor/data-editor-keybindings.js": "65b21b615756075a5d19e3b326395b532fcbf817b8cf06b33dccfdc7c1daefec",
-    "dist/esm/data-editor/data-editor.js": "1cb4b3bec63527612b3720d9eb8f7b8ef8a6430ba141f6d135adf7f9195755a9",
+    "dist/esm/data-editor/data-editor.js": "14f390fa0b09f9dfe56da65f2d22358f0d9ee91d14618f5e0a056ec4ae7c283b",
     "dist/esm/data-editor/group-rename.css": "4ae757c9b996ccb4b45bce87700b360004161fe7bd0b5a74fd37f910ff34f621",
     "dist/esm/data-editor/group-rename.js": "a9e977ec7fc074a9e936bd1f998596c25f08e7357a74c84488f7296262993f3c",
     "dist/esm/data-editor/row-grouping-api.js": "7ee8346cb0bd117bb2f98602a5f60c167366aed973f248b31fec2748673e1742",
@@ -452,7 +486,7 @@
     "dist/esm/internal/data-grid/color-parser.js": "17de3af724fd54fe95a11b2b20ce0487e85ec4d91e9866ca86854df9badd0c1e",
     "dist/esm/internal/data-grid/data-grid-sprites.js": "3694fe2124572f50849e1b1fbf77c5a8cc9796936a2c01280352ece3f006d815",
     "dist/esm/internal/data-grid/data-grid-types.js": "fa8eeebac5571116960a5a9d805ae01b0652f046f7283820e881826d2085f2e2",
-    "dist/esm/internal/data-grid/data-grid.js": "1f4e97fa54ca962312b07f42a28930bb6d24c94616a9ab4e59242b2a21690b6b",
+    "dist/esm/internal/data-grid/data-grid.js": "422e222df135382e5a266bdf457b5b0a46bbcc67c226e2b779fc197f32ea73a8",
     "dist/esm/internal/data-grid/event-args.js": "95f30c89bc7dc7d6758014af8d6769d6e2db5b868b82f1ee27cd7a130aa22a1e",
     "dist/esm/internal/data-grid/image-window-loader-interface.js": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
     "dist/esm/internal/data-grid/render/data-grid-lib.js": "a320bd940ec5d163387271c799a408720cecb03c588226c069e47b0c93fdb130",

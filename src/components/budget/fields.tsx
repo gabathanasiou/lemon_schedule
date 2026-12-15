@@ -2,6 +2,7 @@ import React from 'react';
 import { NumberInput, inputCls } from '@gabriel/ui-kit';
 import { CommitInput } from '../CommitInput';
 import { isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
+import { isBudgetMultiplierParseError, parseBudgetMultiplierInputResult } from '../../lib/budget/budgetNumber';
 import { isImeConfirm } from '../../lib/keys';
 
 /** Shared modal field row: fixed label column + flexible control. */
@@ -86,7 +87,7 @@ function centsToInput(cents: number): string {
  * Commits integer cents on blur/Enter; Escape reverts.
  */
 export function MoneyField({
-  cents, onCommit, readOnly, symbol, ariaLabel, onValidationChange,
+  cents, onCommit, readOnly, symbol, ariaLabel, onValidationChange, validationError,
 }: {
   cents: number;
   onCommit: (cents: number) => void;
@@ -96,12 +97,17 @@ export function MoneyField({
   /** Reports the inline validation error (or null) so a host such as the
    *  tabbed ExpenseModal can surface it while the field's panel is inactive. */
   onValidationChange?: (error: string | null) => void;
+  /** Parent-held error (controlled when defined) so a remounted tab still
+   *  shows the rejection message after keeping the prior amount. */
+  validationError?: string | null;
 }) {
   const priorCents = Number.isFinite(cents) ? Math.round(cents) : 0;
   const [draft, setDraft] = React.useState(() => centsToInput(priorCents));
   const [active, setActive] = React.useState(false);
-  const [error, setErrorState] = React.useState<string | null>(null);
-  const errorRef = React.useRef<string | null>(null);
+  const [localError, setLocalErrorState] = React.useState<string | null>(null);
+  const error = validationError !== undefined ? validationError : localError;
+  const errorRef = React.useRef<string | null>(error);
+  errorRef.current = error;
   const cancelRef = React.useRef(false);
   const validationRef = React.useRef(onValidationChange);
   validationRef.current = onValidationChange;
@@ -109,7 +115,7 @@ export function MoneyField({
   const setError = React.useCallback((next: string | null) => {
     if (errorRef.current === next) return;
     errorRef.current = next;
-    setErrorState(next);
+    setLocalErrorState(next);
     validationRef.current?.(next);
   }, []);
 
@@ -191,6 +197,122 @@ export function MoneyField({
           }}
         />
       </div>
+      {error && <p role="alert" className="text-[10px] text-rose-600 mt-1">{error}</p>}
+    </div>
+  );
+}
+
+function multiplierToInput(value: number): string {
+  return String(Number.isFinite(value) && value >= 0 ? value : 1);
+}
+
+/**
+ * Modal multiplier field — the ONE validated X input (roadmap 396/416). Uses
+ * the same strict parser as the grid: blank/malformed/negative input keeps the
+ * prior multiplier and shows an inline error instead of falling back to 0.
+ */
+export function MultiplierField({
+  value, onCommit, readOnly, ariaLabel, onValidationChange, validationError,
+}: {
+  value: number;
+  onCommit: (value: number) => void;
+  readOnly?: boolean;
+  ariaLabel?: string;
+  /** Reports the inline validation error (or null) so the tabbed line dialog
+   *  can surface it while the field's General panel is inactive. */
+  onValidationChange?: (error: string | null) => void;
+  /** Parent-held error (controlled when defined) so remounting the General
+   *  tab still shows the rejection message after keeping the prior value. */
+  validationError?: string | null;
+}) {
+  const priorValue = Number.isFinite(value) ? value : 1;
+  const [draft, setDraft] = React.useState(() => multiplierToInput(priorValue));
+  const [active, setActive] = React.useState(false);
+  const [localError, setLocalErrorState] = React.useState<string | null>(null);
+  const error = validationError !== undefined ? validationError : localError;
+  const errorRef = React.useRef<string | null>(error);
+  errorRef.current = error;
+  const cancelRef = React.useRef(false);
+  const validationRef = React.useRef(onValidationChange);
+  validationRef.current = onValidationChange;
+
+  const setError = React.useCallback((next: string | null) => {
+    if (errorRef.current === next) return;
+    errorRef.current = next;
+    setLocalErrorState(next);
+    validationRef.current?.(next);
+  }, []);
+
+  const commit = () => {
+    setActive(false);
+    const parsed = parseBudgetMultiplierInputResult(draft);
+    if (isBudgetMultiplierParseError(parsed)) {
+      setError(parsed.error);
+      setDraft(multiplierToInput(priorValue));
+      return;
+    }
+    setError(null);
+    setDraft(multiplierToInput(parsed.multiplier));
+    if (parsed.multiplier !== priorValue) onCommit(parsed.multiplier);
+  };
+
+  return (
+    <div className="min-w-0">
+      <input
+        type="text"
+        role="spinbutton"
+        inputMode="decimal"
+        autoComplete="off"
+        aria-label={ariaLabel}
+        aria-valuenow={priorValue}
+        aria-invalid={error ? true : undefined}
+        disabled={readOnly}
+        value={active ? draft : multiplierToInput(priorValue)}
+        className={`${inputCls('md')} w-full min-w-0`}
+        onFocus={e => {
+          setDraft(multiplierToInput(priorValue));
+          setActive(true);
+          e.currentTarget.select();
+        }}
+        onChange={e => {
+          setDraft(e.target.value);
+          setActive(true);
+          if (error) setError(null);
+        }}
+        onBlur={() => {
+          if (cancelRef.current) {
+            cancelRef.current = false;
+            setActive(false);
+            setDraft(multiplierToInput(priorValue));
+            return;
+          }
+          commit();
+        }}
+        onKeyDown={e => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            cancelRef.current = true;
+            setError(null);
+            setDraft(multiplierToInput(priorValue));
+            e.currentTarget.blur();
+            return;
+          }
+          if (e.key === 'Enter' && !isImeConfirm(e)) {
+            e.currentTarget.blur();
+            return;
+          }
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            const parsed = parseBudgetMultiplierInputResult(draft);
+            const base = parsed.ok ? parsed.multiplier : priorValue;
+            const next = Math.max(0, base + (e.key === 'ArrowUp' ? 1 : -1));
+            if (!Number.isFinite(next)) return;
+            setError(null);
+            setDraft(multiplierToInput(next));
+            if (next !== priorValue) onCommit(next);
+          }
+        }}
+      />
       {error && <p role="alert" className="text-[10px] text-rose-600 mt-1">{error}</p>}
     </div>
   );

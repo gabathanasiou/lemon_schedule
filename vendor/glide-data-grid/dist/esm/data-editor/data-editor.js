@@ -2757,6 +2757,8 @@ const DataEditorImpl = (p, forwardedRef) => {
         getContentBounds: (col, row) => {
             return gridRef.current?.getContentBounds((col ?? 0) + rowMarkerOffset, row);
         },
+        /* fork: imperative clearHover (roadmap 416 R2). */
+        clearHover: () => gridRef.current?.clearHover(),
         focus: () => gridRef.current?.focus(),
         /* fork: open a cell's overlay editor imperatively — the same path a
            double-click takes (a DOM dropdown button inside the cell can call

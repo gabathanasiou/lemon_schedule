@@ -1,7 +1,7 @@
 import { diffWords } from 'diff';
 import type { Change } from 'diff';
 import type { CustomCategoryDef, Scene, SceneFieldSnapshot, ScriptDocument } from '../../types';
-import { ELEMENT_CATEGORIES, getFieldItems } from '../categories';
+import { ELEMENT_CATEGORIES, getFieldItems, isMultiValue } from '../categories';
 import { formatPageCount } from '../utils';
 import { normalizeSceneNumber, scriptSceneOf } from '../script';
 import type { ParsedScene } from './shared';
@@ -152,7 +152,7 @@ export function sceneToView(
   const elements: Record<string, string[]> = {};
   for (const key of categoryKeys) {
     if (IGNORED_CATEGORIES.has(key)) continue;
-    const items = getFieldItems(key, ((scene as any)[key] as string) || '');
+    const items = getFieldItems(key, ((scene as any)[key] as string) || '', customCategories);
     if (items.length) elements[key] = items;
   }
   const cast = getFieldItems('cast', scene.cast || '').map(id => castNameById.get(id) || id);
@@ -185,7 +185,14 @@ export function parsedToView(
   for (const key of categoryKeys) {
     if (IGNORED_CATEGORIES.has(key)) continue;
     const val = parsed.taggedElements[key];
-    if (val && val.length) elements[key] = [...val];
+    if (!val || val.length === 0) continue;
+    // Single-value categories are one scene value even when a parser (or a
+    // comma-containing element name) produced multiple fragments: join them so
+    // comparison matches sceneToView's getFieldItems(customCategories).
+    const items = isMultiValue(key, customCategories)
+      ? [...val]
+      : getFieldItems(key, val.join(', '), customCategories);
+    if (items.length) elements[key] = items;
   }
   const cast = parsed.characters.length
     ? [...parsed.characters]
@@ -268,7 +275,7 @@ function snapshotToView(snap: SceneFieldSnapshot, castNameById: Map<string, stri
   const elements: Record<string, string[]> = {};
   for (const key of categoryKeys) {
     if (IGNORED_CATEGORIES.has(key)) continue;
-    const items = getFieldItems(key, snap.fields[key] || '');
+    const items = getFieldItems(key, snap.fields[key] || '', customCategories);
     if (items.length) elements[key] = items;
   }
   const cast = getFieldItems('cast', snap.fields.cast || '').map(id => castNameById.get(id) || id);

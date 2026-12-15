@@ -4,11 +4,13 @@ import type { BudgetFringe, BudgetGroup, BudgetLine, MoneyCents, Project, Report
 import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
 import { isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
-import { formatMoney, formatPercent, isMoneyInputBatchError, parseMoneyInputs } from '../../lib/budget/format';
-import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, parseBudgetJson } from '../../lib/budget/export';
+import { formatPercent, isMoneyInputBatchError, parseMoneyInputs } from '../../lib/budget/format';
+import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, isBudgetJsonParseError, parseBudgetJsonResult } from '../../lib/budget/export';
 import { computeCostReport } from '../../lib/budget/costReport';
-import { periodRange, type PeriodKey } from '../../lib/budget/period';
+import { PERIOD_LABELS, periodLabel, periodRange, type PeriodKey } from '../../lib/budget/period';
 import { varianceLabel } from '../../lib/budget/gridRows';
+import { BUDGET_SHEET_WIDTH, COST_SHEET_WIDTH } from '../../lib/budget/columnLayout';
+import { useGlideFill } from '../../lib/glideFill';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
 import { useProject } from '../../store';
 import { useCurrentDocument } from '../../lib/popoutTarget';
@@ -20,8 +22,10 @@ import {
   addFilterTag, computeBudgetReviewStatus, hasFilterTag, RATE_REVIEW_FILTER_TAG, toggleFilterTag,
 } from '../../lib/budget/priceReview';
 import { commitBudgetLineQty, isBudgetQtyParseError, parseBudgetQtyInputResult } from '../../lib/budget/lineQty';
+import { commitBudgetLineMultiplier, isBudgetMultiplierBatchError, validateBudgetMultiplierEdits } from '../../lib/budget/budgetNumber';
 import { BudgetGrid, type BudgetGridCommit } from './BudgetGrid';
 import { BudgetKpis } from './BudgetKpis';
+import { BudgetScopeFooter } from './BudgetScopeFooter';
 import { BudgetToolbar } from './BudgetToolbar';
 import { CategoryRail, type CategoryRailItem } from './CategoryRail';
 import { CostReportGrid } from './CostReportGrid';
@@ -53,6 +57,7 @@ export function BudgetView({
   const currentDocument = useCurrentDocument();
   const projectRef = React.useRef(project);
   projectRef.current = project;
+  const { ref: workspaceRef, width: workspaceWidth = 0 } = useGlideFill<HTMLDivElement>();
   const [focusCategoryId, setFocusCategoryId] = React.useState<string | null>(null);
   const [editingLineId, setEditingLineId] = React.useState<string | null>(null);
   const [editingNode, setEditingNode] = React.useState<{ kind: 'category' | 'account'; id: string } | null>(null);
@@ -138,7 +143,19 @@ export function BudgetView({
     [mode, project, costPeriod.asOf, costRange.from, costRange.to, model],
   );
   const costSettings = costReport?.settings || settings;
-  const costPrintDesigns = React.useMemo(() => [costReportDesign()], []);
+  const costPeriodApplied = Boolean(costRange.from || costRange.to);
+  const costPeriodText = costPeriodApplied
+    ? periodLabel(costPeriod.period, costPeriod.customFrom, costPeriod.customTo)
+    : PERIOD_LABELS.all;
+  // Print/PDF matches the on-screen as-of/period: the transient design carries
+  // costAsOf/costPeriod on its budget table block (print context derives the
+  // same scope) and names the period in its header.
+  const costPrintDesigns = React.useMemo(() => [costReportDesign({
+    asOf: costPeriod.asOf,
+    from: costRange.from,
+    to: costRange.to,
+    periodLabel: costPeriodText,
+  })], [costPeriod.asOf, costRange.from, costRange.to, costPeriodText]);
   const addCategoryOptions = React.useMemo(
     () => budget.categories.map(c => ({ id: c.id, label: `${c.number} ${c.name}`.trim() || c.name })),
     [budget.categories],
@@ -488,6 +505,16 @@ export function BudgetView({
       setGridError(`Qty “${first.input}” rejected${where}: ${first.error}${more}`);
       return;
     }
+    const xCommits = lineCommits.filter(({ commit }) => commit.colKey === 'x');
+    const xValidation = validateBudgetMultiplierEdits(xCommits.map(({ commit }) => ({
+      lineId: commit.id,
+      input: commit.value,
+      description: linesById.get(commit.id)?.line?.description,
+    })));
+    if (isBudgetMultiplierBatchError(xValidation)) {
+      setGridError(xValidation.error);
+      return;
+    }
     const rateCentsByCommit = new Map<number, MoneyCents>();
     rateCommits.forEach(({ index }, i) => {
       const cents = rateResult.cents[i];
@@ -497,6 +524,11 @@ export function BudgetView({
     qtyCommits.forEach(({ index }, i) => {
       const result = qtyResults[i];
       if (result.ok) qtyByCommit.set(index, result.qty);
+    });
+    const xByCommit = new Map<number, number>();
+    xCommits.forEach(({ index }, i) => {
+      const result = xValidation.results[i];
+      if (result.ok) xByCommit.set(index, result.multiplier);
     });
     setGridError(null);
 
@@ -542,8 +574,14 @@ export function BudgetView({
             const cents = rateCentsByCommit.get(index);
             if (cents != null) patch.rateCents = cents;
           } else if (c.colKey === 'x') {
-            const n = Number(c.value.replace(/[^0-9.\-]/g, ''));
-            if (Number.isFinite(n)) patch.multiplier = n;
+            const parsedX = xByCommit.get(index);
+            if (parsedX != null) {
+              const xPatch = commitBudgetLineMultiplier(current, parsedX, {
+                readOnly,
+                locked: versionLocked,
+              });
+              if (xPatch) Object.assign(patch, xPatch);
+            }
           } else if (c.colKey === 'unit') {
             const unit = (budget.units || []).find(u => u.name.trim().toLowerCase() === c.value.trim().toLowerCase());
             if (unit) patch.unit = unit.id;
@@ -656,9 +694,9 @@ export function BudgetView({
 
   const importJson = async (file: File) => {
     const text = await file.text();
-    const parsed = parseBudgetJson(text);
-    if (!parsed) {
-      await dialog.alert({ title: 'Could not read this budget', message: 'The file is not a Lemon budget export (JSON).' });
+    const result = parseBudgetJsonResult(text);
+    if (isBudgetJsonParseError(result)) {
+      await dialog.alert({ title: 'Could not read this budget', message: result.error });
       return;
     }
     const ok = await dialog.confirm({
@@ -667,11 +705,14 @@ export function BudgetView({
       danger: true,
       suppressKey: 'lemon_schedule_budget_import_replace',
     });
-    if (ok) dispatch({ type: 'IMPORT_BUDGET', payload: { budget: parsed } });
+    if (ok) dispatch({ type: 'IMPORT_BUDGET', payload: { budget: result.budget } });
   };
 
-  const totals = model.totals;
   const categoryTotal = focusCategoryId ? model.categories.find(c => c.category.id === focusCategoryId) : undefined;
+  const filterScope = React.useMemo(
+    () => ({ active: !!rowFilter.trim(), counts: filterCounts }),
+    [rowFilter, filterCounts],
+  );
   const costCategoryTotal = mode === 'cost' && focusCategoryId
     ? costReport?.categories.find(c => c.categoryId === focusCategoryId)
     : undefined;
@@ -747,9 +788,18 @@ export function BudgetView({
         />
       </div>
 
-      <BudgetKpis mode={mode} model={model} report={costReport} />
+      <BudgetKpis
+        mode={mode}
+        model={model}
+        report={costReport}
+        costPeriod={costPeriod}
+        versionName={model.version.name}
+        focusCategory={categoryTotal}
+        focusCostCategory={costCategoryTotal}
+        filter={filterScope}
+      />
 
-      <div className="flex-1 flex min-h-0">
+      <div ref={workspaceRef} className="flex-1 flex min-h-0">
         <CategoryRail
           items={railItems}
           settings={mode === 'cost' ? costSettings : settings}
@@ -759,6 +809,8 @@ export function BudgetView({
           readOnly={readOnly}
           onAddCategory={mode === 'budget' ? addCategory : undefined}
           onMenu={mode === 'budget' ? (e, categoryId) => setRailMenu({ x: e.clientX, y: e.clientY, categoryId }) : undefined}
+          workspaceWidth={workspaceWidth}
+          sheetFullWidth={mode === 'cost' ? COST_SHEET_WIDTH : BUDGET_SHEET_WIDTH}
         />
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
@@ -812,31 +864,16 @@ export function BudgetView({
               onViewChange={handleViewChange}
             />
           )}
-          {mode === 'cost' ? (
-            <div className="flex items-center gap-3 px-3 py-1.5 border-t border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] text-[10px] text-[color:var(--ui-text-muted)] shrink-0">
-              <span>Actual <strong className="text-[color:var(--ui-text-strong)]">{formatMoney(costReport?.totals.actualCents || 0, costSettings)}</strong></span>
-              <span>Committed <strong className="text-[color:var(--ui-text-strong)]">{formatMoney(costReport?.totals.committedCents || 0, costSettings)}</strong></span>
-              {rowFilter.trim() && (
-                <span data-budget-filtered className="rounded-full bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[color:var(--ui-text-muted)]">Filtered</span>
-              )}
-              <span className="ml-auto">
-                {costCategoryTotal ? `${costCategoryTotal.name}: ` : 'Grand total: '}
-                <strong className="text-[color:var(--ui-text-strong)]">{formatMoney(costCategoryTotal ? costCategoryTotal.row.efcCents : costReport?.totals.efcCents || 0, costSettings)}</strong>
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-3 px-3 py-1.5 border-t border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] text-[10px] text-[color:var(--ui-text-muted)] shrink-0">
-              <span>Fringes <strong className="text-[color:var(--ui-text-strong)]">{formatMoney(totals.fringeCents, settings)}</strong></span>
-              <span>Contingency <strong className="text-[color:var(--ui-text-strong)]">{formatMoney(totals.markupCents, settings)}</strong></span>
-              {rowFilter.trim() && (
-                <span data-budget-filtered className="rounded-full bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[color:var(--ui-text-muted)]">Filtered</span>
-              )}
-              <span className="ml-auto">
-                {categoryTotal ? `${categoryTotal.category.name}: ` : 'Grand total: '}
-                <strong className="text-[color:var(--ui-text-strong)]">{formatMoney(categoryTotal ? categoryTotal.totalCents : totals.grandTotalCents, settings)}</strong>
-              </span>
-            </div>
-          )}
+          <BudgetScopeFooter
+            mode={mode}
+            settings={mode === 'cost' ? costSettings : settings}
+            costReport={costReport}
+            categoryTotal={categoryTotal}
+            costCategoryTotal={costCategoryTotal}
+            rowFilter={rowFilter}
+            filterCounts={filterCounts}
+            lineCount={linesById.size}
+          />
         </div>
       </div>
 

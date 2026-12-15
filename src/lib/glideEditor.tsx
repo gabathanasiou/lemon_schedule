@@ -94,6 +94,28 @@ export interface GlideEditorOptions {
  * reads at render time (identity never changes, so a re-render during typing
  * cannot remount the overlay and re-fire select-on-open).
  */
+/**
+ * Resolve what a plain text editor's Enter commits. Glide's overlay temp value
+ * is authoritative when the editor fired onChange (fast Fill→Enter stale fix),
+ * but edit-on-type on the stock TextCellEntry opens with a seeded character
+ * WITHOUT firing onChange — `committedCell()` is still undefined. In that case
+ * (opened by a key, or the editor's value already differs from the stored
+ * value) commit a plain Text cell carrying the editor's current value.
+ */
+export function resolveTextEnterCommit<T>(
+  committed: T | undefined,
+  opts: { openedByKey: boolean; currentVal: string; storedValue: string },
+): T | { kind: GridCellKind.Text; data: string; displayData: string; allowOverlay: true } | undefined {
+  if (committed !== undefined) return committed;
+  if (!opts.openedByKey && opts.currentVal === opts.storedValue) return undefined;
+  return {
+    kind: GridCellKind.Text,
+    data: opts.currentVal,
+    displayData: opts.currentVal,
+    allowOverlay: true,
+  };
+}
+
 export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) {
   interface EditorBox {
     /** null = Glide's stock TextCellEntry, aligned to `align` (item 223). */
@@ -121,6 +143,10 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
      *  keep the temp cell CUSTOM while typing and seed its `value` — the host
      *  extracts the edited text via `actionFieldCellText`. */
     customField?: boolean;
+    /** Stored value when the overlay opened — the baseline for edit-on-type
+     *  Enter commits on the stock text entry (no onChange fires for the key
+     *  that opened the editor). */
+    storedValue: string;
   }
   const boxes = new Map<string, { current: EditorBox | null }>();
   const components = new Map<string, React.ComponentType<any>>();
@@ -136,7 +162,17 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     if (!Editor) {
       Editor = (p: any) => {
         const { value: cellValue, onChange, onFinishedEditing, isHighlighted, validatedSelection, initialValue } = p;
-        const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField } = box!.current as EditorBox;
+        const current = box!.current as EditorBox;
+        // Snapshot the activation's config ONCE per mounted editor session.
+        // `provideEditor` can be called again while this editor is still open
+        // (a parent/DataEditor re-render bumps box.current.activation); reading
+        // the mutable box would re-run the activation effect with the stale
+        // initialValue and reset the typed text to the first key (roadmap 416
+        // R2 HIGH). Closing unmounts the overlay, so a new session mounts a
+        // fresh snapshot.
+        const sessionRef = useRef<EditorBox | null>(null);
+        if (sessionRef.current === null) sessionRef.current = { ...current };
+        const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField, storedValue } = sessionRef.current;
         const isTouch = useTouchMode();
         // Type-to-open on a painted picker: Glide leaves a CUSTOM cell's data
         // untouched (a TEXT cell's data is replaced by the typed key), so the
@@ -145,9 +181,22 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         const openedByKey = initialValue !== undefined;
         const selectOnOpen = selectAllOnOpen && !openedByKey;
         const skipLeadingComma = skipComma || openedByKey;
-        const currentVal = openedByKey && seed !== undefined
-          ? String(initialValue)
-          : seed ?? cellValue?.data ?? '';
+        const liveValRef = useRef<{ activation: number; value: string } | null>(null);
+        // Action-field overlays stay CUSTOM while typing (live temp value is
+        // `cellValue.data.value`). The activation seed only applies until the
+        // first onChange of this session — using the stale `seed` on every
+        // re-render reset the typed characters back to the original/first key
+        // (roadmap 416 R2 HIGH). Painted pickers keep their seed contract.
+        const liveFieldText = customField && cellValue?.kind === GridCellKind.Custom
+          ? String((cellValue.data as { value?: unknown } | undefined)?.value ?? '')
+          : undefined;
+        const currentVal = customField
+          ? (liveValRef.current?.activation === activation
+            ? liveValRef.current.value
+            : (openedByKey ? String(initialValue) : liveFieldText ?? seed ?? ''))
+          : openedByKey && seed !== undefined
+            ? String(initialValue)
+            : seed ?? cellValue?.data ?? '';
         // Glide seeds its overlay temp value with the typed key that OPENED
         // the editor (edit-on-type rewrites the TEXT cell's data). That seed
         // is a search query, not a value: an outside click would commit the
@@ -175,6 +224,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           // live temp value on the same kind while typing (customPicker /
           // customField) so it never remounts mid-edit.
           latestRef.current = { activation, cell: next };
+          liveValRef.current = { activation, value: newVal };
           if ((customPicker || customField) && cellValue?.kind === GridCellKind.Custom) {
             // Stay on the SAME custom cell kind while typing (see EditorBox).
             const data = (cellValue.data ?? {}) as Record<string, unknown>;
@@ -226,6 +276,20 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               value={currentVal}
               validatedSelection={validatedSelection}
               onChange={e => handleChange(e.target.value)}
+              // Commit from the editor's own latest value instead of letting
+              // the overlay wrapper read its async tempValue state: a fast
+              // Fill→Enter (or typing + Enter right after a repaint) could
+              // otherwise close with the stale `undefined` and drop the edit.
+              onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+                if (e.key !== 'Enter' || e.shiftKey) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const committed = resolveTextEnterCommit(committedCell(), { openedByKey, currentVal, storedValue });
+                // Keep Glide's stock Enter movement (one row down) so the
+                // committed selection/focus state is identical to the overlay
+                // wrapper's own Enter path — only the value source differs.
+                window.setTimeout(() => onFinishedEditing(committed, [0, 1] as any), 0);
+              }}
             />
           );
         }
@@ -373,7 +437,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     const skipComma = storedVal !== cellText;
     const selectAllOnOpen = !skipComma;
     const { Editor, box } = editorFor(colKey);
-    box.current = { cfg: editorCfg ?? null, align: colDef.align, activation: ++activationCounter, skipComma, selectAllOnOpen, portal: portalRef.current, seed, customPicker: isKitPicker, customField: isActionField };
+    box.current = { cfg: editorCfg ?? null, align: colDef.align, activation: ++activationCounter, skipComma, selectAllOnOpen, portal: portalRef.current, seed, customPicker: isKitPicker, customField: isActionField, storedValue: storedVal };
     // Plain text (and time, whose desktop arm IS the stock text entry) keeps
     // Glide's default overlay chrome (padding); entity/enum editors use the
     // SAME padded box (roadmap 347) so the popout text sits exactly where the

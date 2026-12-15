@@ -13,27 +13,15 @@ import type { CostReportModel } from '../../lib/budget/costReport';
 import type { BudgetLine } from '../../types';
 import { isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
 import { budgetBandTheme } from './budgetBandTheme';
+import { COST_COLUMN_LAYOUT } from '../../lib/budget/columnLayout';
+import { ResponsiveColumnsNotice } from './ResponsiveColumnsNotice';
+import { useResponsiveBudgetColumns } from './useResponsiveBudgetColumns';
 import { BudgetErrorBanner } from './fields';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
 import {
   collapsedAccountIds, collapsedCategoryIds, isAccountCollapsed, isCategoryCollapsed,
   toggleAccountCollapse, toggleCategoryCollapse,
 } from './sheetCollapse';
-
-const COLUMNS: InlineGlideColumn[] = [
-  { key: 'disclosure', label: '', width: 22 },
-  { key: 'item', label: 'Account / Description', width: 300 },
-  { key: 'budget', label: 'Budget', width: 92, align: 'right', role: 'calculated' },
-  { key: 'actual', label: 'Actual', width: 92, align: 'right', role: 'calculated' },
-  { key: 'committed', label: 'Committed', width: 92, align: 'right', role: 'calculated' },
-  { key: 'etc', label: 'ETC', width: 92, align: 'right' },
-  { key: 'efc', label: 'EFC', width: 92, align: 'right', role: 'calculated' },
-  { key: 'variance', label: 'Variance', width: 118, align: 'right', role: 'calculated' },
-  { key: 'percent', label: '% Used', width: 64, align: 'right', role: 'calculated' },
-  { key: 'reason', label: 'Reason', width: 180 },
-];
-
-const COST_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
 
 /** Only the two judgment fields are writable; every money cell is computed. */
 const EDITABLE = new Set(['etc', 'reason']);
@@ -71,6 +59,9 @@ export function CostReportGrid({
   /** Item 362 — the user's column widths win over the fill sizing. */
   const [columnWidths, , resetColumnWidths, setAllColumnWidths] = useGlideColumnWidths(`lemon_schedule_glide_cols_cost_${projectId}`);
   const hasSavedWidths = Object.keys(columnWidths).length > 0;
+  const responsive = useResponsiveBudgetColumns({
+    layout: COST_COLUMN_LAYOUT, mode: 'cost', projectId, widths: columnWidths,
+  });
   const [viewRev, bumpView] = React.useReducer((x: number) => x + 1, 0);
   const toggleCategory = React.useCallback((id: string) => {
     toggleCategoryCollapse(id);
@@ -101,6 +92,34 @@ export function CostReportGrid({
     [filteredRows, viewRev, viewEpoch],
   );
   const [moneyError, setMoneyError] = React.useState<string | null>(null);
+
+  /** Whole-table copy scope (403 + 407): the grid receives the current view
+   *  rows (text row filter + collapsed bands + category focus applied).
+   *  `filtered`/`totalRowCount`, `hiddenByCollapse` and the category-focus
+   *  label disclose every narrowing so hidden rows are never omitted silently.
+   *  `copyAllColumns` carries the FULL canonical layout (before responsive
+   *  hiding) so Copy all data columns includes width-hidden optional columns. */
+  const focusLabel = React.useMemo(() => {
+    if (!focusCategoryId) return undefined;
+    const category = report.categories.find(c => c.categoryId === focusCategoryId);
+    return category ? [category.number, category.name].filter(Boolean).join(' ') : undefined;
+  }, [report, focusCategoryId]);
+  /** Whole-sheet row count before the category focus (disclosure only). */
+  const focusTotalRowCount = React.useMemo(
+    () => (focusCategoryId ? buildCostRows(report, null, settings).length : allRows.length),
+    [focusCategoryId, report, settings, allRows.length],
+  );
+  const hiddenByCollapse = Math.max(0, filteredRows.length - rows.length);
+  const copyFilter = React.useMemo(() => ({
+    filtered: Boolean(filter.trim()),
+    totalRowCount: allRows.length,
+    ...(hiddenByCollapse > 0 ? { hiddenByCollapse } : {}),
+    ...(focusLabel ? { focusLabel, focusTotalRowCount } : {}),
+  }), [filter, allRows.length, hiddenByCollapse, focusLabel, focusTotalRowCount]);
+  const copyProps = {
+    copyFilter,
+    copyAllColumns: responsive.allColumns,
+  };
 
   const onFilterCountsRef = React.useRef(onFilterCounts);
   onFilterCountsRef.current = onFilterCounts;
@@ -205,17 +224,27 @@ export function CostReportGrid({
       case 'actual':
       case 'committed':
       case 'efc':
-      case 'percent':
-        return textCell(row[col.key] || '', { readonly: true, align: 'right', role: 'calculated' });
+      case 'percent': {
+        const display = col.key === 'budget' ? row.budgetDisplay
+          : col.key === 'actual' ? row.actualDisplay
+            : col.key === 'committed' ? row.committedDisplay
+              : col.key === 'efc' ? row.efcDisplay
+                : row.percentDisplay;
+        return textCell(row[col.key] || '', {
+          readonly: true, allowOverlay: false, displayData: display, align: 'right', role: 'calculated',
+        });
+      }
       case 'etc':
-        if (!isLine) return textCell(row.etcDisplay, { readonly: true, align: 'right', role: 'calculated' });
+        if (!isLine) return textCell(row.etc, { readonly: true, allowOverlay: false, displayData: row.etcDisplay, align: 'right', role: 'calculated' });
         return readOnly
-          ? textCell(row.etcDisplay, { readonly: true, align: 'right' })
-          : textCell(row.etc, { displayData: row.etcDisplay, align: 'right' });
+          ? textCell(row.etc, { readonly: true, allowOverlay: false, displayData: row.etcDisplay, align: 'right' })
+          : textCell(row.etc, { allowOverlay: true, displayData: row.etcDisplay, align: 'right' });
       case 'variance': {
         const color = row.varianceTone === 'good' ? '#047857' : row.varianceTone === 'bad' ? '#b91c1c' : undefined;
         return textCell(row.variance, {
           readonly: true,
+          allowOverlay: false,
+          displayData: row.varianceDisplay,
           align: 'right',
           role: 'calculated',
           themeOverride: color ? { textDark: color, textMedium: color, textLight: color } : undefined,
@@ -225,17 +254,26 @@ export function CostReportGrid({
         if (!isLine) return textCell('', { readonly: true, allowOverlay: false });
         return readOnly
           ? textCell(row.reason, { readonly: true, allowOverlay: false })
-          : textCell(row.reason, { align: 'left' });
+          : textCell(row.reason, { allowOverlay: true, align: 'left' });
       default:
-        return textCell(row[col.key] ?? '', { readonly: true, align: col.align });
+        return textCell(row[col.key] ?? '', { readonly: true, allowOverlay: false, align: col.align });
     }
   }, [readOnly, toggleAccount, toggleCategory]);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col" data-cost-report>
+    <div ref={responsive.ref} className="flex-1 min-h-0 flex flex-col" data-cost-report data-columns-visible={responsive.columns.length}>
       <BudgetErrorBanner message={moneyError} onDismiss={() => setMoneyError(null)} />
+      <ResponsiveColumnsNotice
+        hiddenLabels={responsive.hiddenColumns.map(column => column.label || column.key)}
+        forced={responsive.forced}
+        overflowing={responsive.overflowing}
+        onShowAll={() => responsive.setShowAll(true)}
+        onFitToWidth={() => responsive.setShowAll(false)}
+      />
       <InlineGlideTable
-        columns={COLUMNS}
+        {...copyProps}
+        columns={responsive.columns}
+        columnSpecs={responsive.specs}
         rows={rows}
         getCellContent={getCellContent}
         onCommit={commit}
@@ -246,6 +284,7 @@ export function CostReportGrid({
         columnSizing="fill"
         columnWidths={columnWidths}
         onColumnWidthsChange={setAllColumnWidths}
+        onResetColumnWidths={resetColumnWidths}
         rowMenuItems={rowMenuItems}
         headerMenuItems={hasSavedWidths ? close => (
           <ContextMenuItem onClick={() => { close(); resetColumnWidths(); }}>Fit columns to width</ContextMenuItem>
@@ -254,7 +293,7 @@ export function CostReportGrid({
         baseHeaderHeight={30}
         presenceScope={budgetGridPresenceScope('cost', report.versionId)}
         presenceRowKey={row => row.key}
-        knownColumnKeys={COST_KNOWN_COLUMN_KEYS}
+        knownColumnKeys={responsive.knownKeys}
         presenceCollapsedRowAnchor={collapsedRowAnchor}
         viewRestore={viewRestore}
         onViewChange={onViewChange}

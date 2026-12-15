@@ -1,7 +1,11 @@
 import React from 'react';
-import { DatabaseManagerView } from '../lib/managerShell';
-import { crewManagerConfig } from '../lib/crewManagerConfig';
+import { useProject } from '../store';
+import { CrewWorkspace } from './crew/CrewWorkspace';
+import { useManagerWorkspaceViewPreference } from '../lib/managerWorkspace';
 
+/** Legacy classic manager entry point — now renders the unified Crew workspace. */
 export function CrewManager({ headerTarget, initialRole, onRoleChange }: { headerTarget?: HTMLElement | null; initialRole?: string | null; onRoleChange?: (role: string) => void }) {
-  return <DatabaseManagerView config={crewManagerConfig} headerTarget={headerTarget} initialCategory={initialRole} onCategoryChange={onRoleChange} presenceSub="crew" />;
+  const { state } = useProject();
+  const [view, setView] = useManagerWorkspaceViewPreference('crew', state.present.id);
+  return <CrewWorkspace view={view} onViewChange={setView} headerTarget={headerTarget} initialRole={initialRole} onRoleChange={onRoleChange} />;
 }

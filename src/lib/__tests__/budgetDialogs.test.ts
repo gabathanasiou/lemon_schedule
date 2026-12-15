@@ -9,7 +9,9 @@ import {
   activeFormulaFields,
   classifyLineErrorTab,
   deriveLineDialogBadges,
+  deriveLineDialogErrors,
   deriveLineSummaryChips,
+  formatLineFieldError,
   lineQtyModeLabel,
   type LineDialogBadgeInput,
 } from '../budget/lineDialog';
@@ -34,6 +36,7 @@ function input(overrides: Partial<LineDialogBadgeInput> = {}): LineDialogBadgeIn
     qtyState: overrides.qtyState ?? null,
     selectedFringeCount: overrides.selectedFringeCount,
     selectedGroupCount: overrides.selectedGroupCount,
+    fieldErrors: overrides.fieldErrors,
   };
 }
 
@@ -149,6 +152,41 @@ describe('budget line dialog badge derivation (roadmap 408)', () => {
       qtyState: { mode: 'pinned', qty: 12, scheduleQty: 3 },
     }));
     expect(pinned.map(chip => chip.label)).toEqual(['Qty 12 · Pinned', 'Rate override']);
+  });
+
+  it('surfaces field-local validation rejections on the General tab and persistent header errors', () => {
+    const fieldErrors = [{
+      field: 'multiplier' as const,
+      message: 'Enter a plain multiplier — for example 1 or 1.5.',
+    }];
+    expect(formatLineFieldError(fieldErrors[0])).toBe(
+      'Multiplier: Enter a plain multiplier — for example 1 or 1.5. The previous value was kept.',
+    );
+    const onlyField = deriveLineDialogBadges(input({ fieldErrors }));
+    expect(onlyField.general).toEqual([{ tone: 'error', count: 1, label: 'error' }]);
+    expect(onlyField.schedule).toEqual([]);
+    expect(onlyField.formulas).toEqual([]);
+
+    const combined = deriveLineDialogBadges(input({
+      errors: ['Missing FX rate for EUR'],
+      fieldErrors: [
+        ...fieldErrors,
+        { field: 'rate', message: 'Amount is too large.' },
+      ],
+    }));
+    expect(combined.general).toEqual([{ tone: 'error', count: 3, label: 'errors' }]);
+
+    const errors = deriveLineDialogErrors({
+      errors: ['Missing FX rate for EUR'],
+      fieldErrors,
+    });
+    expect(errors).toEqual([
+      'Missing FX rate for EUR',
+      'Multiplier: Enter a plain multiplier — for example 1 or 1.5. The previous value was kept.',
+    ]);
+    // Clearing a field error removes the badge/header message.
+    expect(deriveLineDialogBadges(input({ fieldErrors: [] })).general).toEqual([]);
+    expect(deriveLineDialogErrors({ errors: [], fieldErrors: [] })).toEqual([]);
   });
 
   it('reads real computed formula errors from computeBudget without UI math', () => {

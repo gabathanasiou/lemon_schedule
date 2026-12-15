@@ -95,11 +95,11 @@ const DayTimesGlide: React.FC<DayTimesGlideProps> = ({ day, category, patchMeta,
   }), [entries, day.meta.elementCalls, category, stageKeys]);
 
   const columns = useMemo<SheetColumn[]>(() => [
-    { key: ID_COL, label: 'ID', width: 48, align: 'center' },
-    { key: NAME_COL, label: 'Character', width: 220 },
-    ...(category === 'cast' ? [{ key: ARTISTE_COL, label: 'Artiste', width: 180 } as SheetColumn] : []),
-    { key: SWF_COL, label: 'SWF', width: 48, align: 'center' },
-    ...stageDefs.map<SheetColumn>(def => ({ key: def.key, label: def.abbrev || def.label, width: 88, align: 'center' })),
+    { key: ID_COL, label: 'ID', width: 48, align: 'center', group: 'Element', identity: false },
+    { key: NAME_COL, label: 'Character', width: 220, group: 'Element', identity: true },
+    ...(category === 'cast' ? [{ key: ARTISTE_COL, label: 'Artiste', width: 180, group: 'Element' } as SheetColumn] : []),
+    { key: SWF_COL, label: 'SWF', width: 48, align: 'center', group: 'Element' },
+    ...stageDefs.map<SheetColumn>(def => ({ key: def.key, label: def.abbrev || def.label, width: 88, align: 'center', group: 'Call times' })),
   ], [stageDefs, category]);
 
   const getCellContent = useCallback((col: InlineGlideColumn, row: Record<string, string>, _rowIndex: number): GridCell => {

@@ -1,4 +1,4 @@
-import { CastMember, ScriptAnnotation } from '../../types';
+import { CastMember, CustomCategoryDef, ScriptAnnotation } from '../../types';
 import { ImportResult } from './shared';
 import { buildNewScene, buildSceneFields } from './sceneFields';
 import { emitImportSetup, collectImportedSets } from './commitShared';
@@ -54,6 +54,7 @@ export interface CommitScriptDiffParams {
   projectTitle?: string;
   reEnableCategories?: string[];
   existingCustomCategoryKeys?: string[];
+  customCategories?: CustomCategoryDef[];
 }
 
 /** Apply an accepted script diff in place — matched scenes keep their ids (and
@@ -74,6 +75,7 @@ export function commitScriptDiff({
   reEnableCategories = [],
   existingCustomCategoryKeys = [],
   finalAnnotations = [],
+  customCategories = [],
 }: CommitScriptDiffParams): void {
   const addedSceneIdByNumber = new Map<string, string>();
   dispatch({ type: 'BATCH_START' });
@@ -96,6 +98,7 @@ export function commitScriptDiff({
       existingCastMembers,
       reEnableCategories,
       existingCustomCategoryKeys,
+      customCategories,
     });
 
     const importedSets = new Set<string>();

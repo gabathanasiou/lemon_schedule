@@ -41,15 +41,16 @@ interface ExpenseRow extends Record<string, string> {
 }
 
 const COLUMNS: InlineGlideColumn[] = [
-  { key: 'date', label: 'Date', width: 82 },
-  { key: 'description', label: 'Description', width: 230 },
-  { key: 'account', label: 'Account / line', width: 190 },
-  { key: 'vendor', label: 'Vendor', width: 118 },
-  { key: 'method', label: 'Method', width: 82, align: 'center' },
-  { key: 'status', label: 'Status', width: 82, align: 'center' },
-  { key: 'amount', label: 'Amount', width: 96, align: 'right' },
-  { key: 'po', label: 'PO', width: 82, align: 'center' },
+  { key: 'date', label: 'Date', width: 82, group: 'Expense' },
+  { key: 'description', label: 'Description', width: 230, group: 'Expense', identity: true },
+  { key: 'account', label: 'Account / line', width: 190, group: 'Allocation' },
+  { key: 'vendor', label: 'Vendor', width: 118, group: 'Expense' },
+  { key: 'method', label: 'Method', width: 82, align: 'center', group: 'Expense' },
+  { key: 'status', label: 'Status', width: 82, align: 'center', group: 'Expense' },
+  { key: 'amount', label: 'Amount', width: 96, align: 'right', group: 'Amount' },
+  { key: 'po', label: 'PO', width: 82, align: 'center', group: 'Expense' },
 ];
+const COLUMNS_NO_DATE: InlineGlideColumn[] = COLUMNS.filter(c => c.key !== 'date');
 
 const EXPENSE_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
 const EDITABLE = new Set(['date', 'description', 'account', 'vendor', 'method', 'status', 'amount', 'po']);
@@ -66,7 +67,7 @@ const NO_PO = 'No PO';
 export function ExpensesGrid({
   project, expenses, readOnly, onOpenExpense, onDeleteExpense, onDuplicateExpense, onCommit,
   presenceScope = 'budget:expenses', emptyLabel = 'No expenses yet — add one or import a CSV.', fill = true,
-  hideDate = false, emptyContent,
+  hideDate = false, emptyContent, copyFilter,
 }: {
   project: Project;
   expenses: Expense[];
@@ -83,6 +84,9 @@ export function ExpensesGrid({
   emptyContent?: React.ReactNode;
   /** Item 359 — the Day Manager card already names the date; drop the column. */
   hideDate?: boolean;
+  /** Whole-table copy filter disclosure (403): rows are already filtered by
+   *  the host; pass filtered scope + total row count so the menu states it. */
+  copyFilter?: { filtered?: boolean; totalRowCount?: number };
   /** `true` (Budget ledger) fills its flex column; `false` (Day card) sits at
    *  content height inside the card. */
   fill?: boolean;
@@ -310,12 +314,14 @@ export function ExpensesGrid({
       case 'amount':
         return textCell(row.amount, {
           readonly: !editable,
+          allowOverlay: editable,
           align: 'right',
           displayData: row.amount ? formatMoney(Math.round(Number(row.amount) * 100), settings) : '',
         });
       case 'account':
         return textCell(row.account, {
           readonly: !editable,
+          allowOverlay: editable,
           align: 'left',
           displayData: row.accountDisplay,
         });
@@ -332,11 +338,12 @@ export function ExpensesGrid({
         });
       case 'date':
       case 'vendor':
-        return textCell(row[col.key], { readonly: !editable, align: 'left' });
+        return textCell(row[col.key], { readonly: !editable, allowOverlay: editable, align: 'left' });
       case 'method':
       case 'status':
         return textCell(row[col.key], {
           readonly: !editable,
+          allowOverlay: editable,
           align: 'center',
           // Status colour is the ONE shared tone map (roadmap 345); the label
           // always stays painted so colour is never the only signal.
@@ -345,12 +352,13 @@ export function ExpensesGrid({
       case 'po':
         return textCell(row.po, {
           readonly: !editable,
+          allowOverlay: editable,
           align: 'center',
           // "No PO" is the visible label, not just an empty cell.
           themeOverride: row.po === NO_PO ? { textDark: '#71717a', textMedium: '#71717a', textLight: '#71717a' } : undefined,
         });
       default:
-        return textCell(row[col.key] ?? '', { readonly: true });
+        return textCell(row[col.key] ?? '', { readonly: true, allowOverlay: false });
     }
   }, [readOnly, settings, rowMeta, onOpenExpense]);
 
@@ -362,7 +370,7 @@ export function ExpensesGrid({
           emptyContent
         ) : (
           <InlineGlideTable
-            columns={hideDate ? COLUMNS.filter(c => c.key !== 'date') : COLUMNS}
+            columns={hideDate ? COLUMNS_NO_DATE : COLUMNS}
             rows={rows}
             getCellContent={getCellContent}
             onCommit={commit}
@@ -394,6 +402,7 @@ export function ExpensesGrid({
             presenceScope={presenceScope}
             presenceRowKey={row => row.key}
             knownColumnKeys={EXPENSE_KNOWN_COLUMN_KEYS}
+            copyFilter={copyFilter}
           />
         )}
       </div>

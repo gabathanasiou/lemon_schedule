@@ -101,9 +101,25 @@ export function ScheduleToolsSections() {
   return (
     <>
       <HelpCard title="Breakdown Grid">
-        <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>C</HelpKbd> / <HelpKbd>X</HelpKbd> / <HelpKbd>V</HelpKbd></>} action="Copy, cut, paste cells" />
-        <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>⏎</HelpKbd></>} action="Add a scene at the end" />
-        <HelpRow keys={<>Right-click row number</>} action="Copy, Paste, Clear, Insert, Duplicate, Delete" />
+        <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>C</HelpKbd> / <HelpKbd>X</HelpKbd> / <HelpKbd>V</HelpKbd></>} action="Copy, cut, paste cells; quoted TSV keeps multiline cells and quotes" />
+        <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>⏎</HelpKbd></>} action="Add a scene at the end (blocked when locked or in Select mode)" />
+        <HelpRow keys={<>Right-click row / <HelpKbd>⇧</HelpKbd>+F10</>} action="Menu: copy, paste, clear, insert, duplicate, delete, Open Scene Sheet" />
+        <HelpRow keys={<>Contextual delete</>} action="Select rows, then toolbar Delete, More menu or row menu; touch: tap row marker" />
+        <HelpRow keys={<>Column selection</>} action="Selecting whole columns never deletes or clears rows" />
+        <HelpRow keys={<>Locked / Select</>} action="Add, insert, duplicate and Cmd+Enter are blocked; trailing add row hides" />
+        <HelpRow keys={<>View menu</>} action="Columns and presets, Bigger/Smaller/Reset zoom, Smooth scroll, Wrap descriptions, Copy table" />
+        <HelpRow keys={<>All columns</>} action="Live built-in view: every scene and category field, new customs included" />
+        <HelpRow keys={<>Presets</>} action="Essential, Cast, Art Department, Wardrobe, Locations; personal presets stay on this device" />
+        <HelpRow keys={<>Preset names</>} action="Built-in names are reserved; a clashing personal preset becomes “Name (personal)”" />
+        <HelpRow keys={<>Hidden fields</>} action="Search hidden fields inside Manage columns… and Reveal; hidden columns stay searchable by filter" />
+        <HelpRow keys={<>Wrap descriptions</>} action="Wraps long Description cells and grows row heights (saved on this device)" />
+        <HelpRow keys={<>Row # vs Scene #</>} action="Row # is sheet position; Scene # is the scene number — titles and copy use Scene #" />
+        <HelpRow keys={<>Scene details lane</>} action="Click the info lane in Scene # or press Alt+Enter to open scene details" />
+        <HelpRow keys={<>More menu</>} action="Info totals, open/insert/duplicate/delete, Sort by #, Clean Empty, CSV import/export" />
+        <HelpRow keys={<>Clean Empty</>} action="Confirms first, then deletes scenes with no data across every field and custom category" />
+        <HelpRow keys={<>Status bar</>} action="Filter state, hidden columns; legend: Row # = sheet position · Scene # = scene number" />
+        <HelpRow keys={<>Copy table</>} action="View or right-click Copy: current view columns with headers; menu states scope" />
+        <HelpRow keys={<>Copy all data</>} action="Same rows with every data column, including personally hidden and width-hidden ones" />
       </HelpCard>
 
       <HelpCard title="Script — Cut Tool">
@@ -131,26 +147,50 @@ export function ScheduleToolsSections() {
 
       <HelpCard title="Element Manager">
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>⇧</HelpKbd> + <HelpKbd>N</HelpKbd></>} action="Add a row" />
-        <HelpRow keys={<>Merging duplicates</>} action="Renaming onto an existing name asks first and lists affected scenes" />
-        <HelpRow keys={<>Day columns</>} action="Dates, total days and one column per day type" />
+        <HelpRow keys={<>Classic / Glide</>} action="Toolbar switch between the Classic table (default) and the full-height Glide grid over the same rows; remembered per user and project on this device" />
+        <HelpRow keys={<>Merging duplicates</>} action="Renaming onto an existing name asks first and lists affected scenes; resolve the prompt before switching views" />
+        <HelpRow keys={<>Day columns</>} action="Dates, occurrences and one column per day type; in Glide they are calculated and read-only" />
+        <HelpRow keys={<>Board ID lock</>} action="Padlock on a Board ID (classic button, or the Glide cell’s lock lane / Alt+Enter) keeps Auto-ID from renumbering it" />
+        <HelpRow keys={<>Glide columns</>} action="Board ID, Name, Occ, dates and work days show by default; cast booking details, Total Days and other day counts via View → Manage columns… / Show all" />
+        <HelpRow keys={<>Glide View / Delete</>} action="Actions column: info opens the Element View, trash deletes (multi-row delete is one undo; View only read-only)" />
+        <HelpRow keys={<>Soft keyboard off</>} action="Typing pauses; lock, View and Delete lanes stay live (only true read-only disables them)" />
+        <HelpRow keys={<>Cast details</>} action="Classic: Details button. Glide: reveal Booking details columns in the View menu (layouts and Details toggle are saved separately)" />
+        <HelpRow keys={<>Search</>} action="Search jumps to the element, switches category, selects it in Classic and Glide and flashes matches" />
+        <HelpRow keys={<>Paste</>} action="Board ID clashes reject the whole paste and flash the cell; Board-ID-only pasted rows are kept" />
+        <HelpRow keys={<>Type then Enter</>} action="Commits the single-key edit with its typed value, then moves down one row" />
+        <HelpRow keys={<>Copy table</>} action="Both views: current view or all data columns (cast details in all data) with headers and quoted TSV; Glide follows its column order and visibility" />
       </HelpCard>
 
       <HelpCard title="Crew Manager">
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>⇧</HelpKbd> + <HelpKbd>N</HelpKbd></>} action="Add a member" />
+        <HelpRow keys={<>Classic / Glide</>} action="Toolbar switch between the Classic table (default) and the Glide grid over the same members" />
+        <HelpRow keys={<>Remembered view</>} action="Crew reopens in the last view you used for this project on this device" />
+        <HelpRow keys={<>Sidebar & search</>} action="Roles and search work in both views; clicking a role in Glide jumps to its first member" />
+        <HelpRow keys={<>Switching views</>} action="Pending edits commit first; a merge prompt blocks switching until resolved" />
         <HelpRow keys={<>Merging people</>} action="Same name in a role asks before merging contacts" />
+        <HelpRow keys={<>Links</>} action="Open linked people, positions and elements from the toolbar in both views" />
         <HelpRow keys={<>Trash</>} action="Restore deleted members from File → Trash" />
+        <HelpRow keys={<>Copy table</>} action="Both views: current view or all data columns with headers, ready for spreadsheets" />
       </HelpCard>
 
-      <HelpCard title="Locations & Glide">
-        <HelpRow keys={<>Glide toggle</>} action="Switch Locations / Crew between manager and spreadsheet" />
-        <HelpRow keys={<>Type cell</>} action="Autocomplete creates new types; manage them in the manager sidebar" />
+      <HelpCard title="Locations Manager">
+        <HelpRow keys={<>Classic / Glide</>} action="Toolbar switch between the Classic table (default) and the Glide grid over the same locations" />
+        <HelpRow keys={<>Remembered view</>} action="Locations reopens in the last view you used for this project on this device" />
+        <HelpRow keys={<>Sidebar & search</>} action="Types and search work in both views; clicking a type in Glide jumps to its first location" />
+        <HelpRow keys={<>Switching views</>} action="Pending edits commit first before the table swaps" />
+        <HelpRow keys={<>Type cell</>} action="Autocomplete creates new types; manage them in the sidebar's Types list" />
         <HelpRow keys={<>CSV</>} action="Import / export from Edit (Name, Type, Address, Contact, Phone, Email)" />
+        <HelpRow keys={<>View menu</>} action="Manage columns…, Show all, personal presets and Reset order/widths; layout is personal per grid on this device" />
+        <HelpRow keys={<>Hidden columns</>} action="Hidden fields stay searchable by the filter; reveal from Manage columns… search (Reveal hidden matches)" />
+        <HelpRow keys={<>Copy table</>} action="View menu or Copy ▾: current view or all data columns with headers and scope" />
       </HelpCard>
 
       <HelpCard title="Day Manager">
         <HelpRow keys={<>Call field</>} action="Type 7:30, 730 or 7:30am — or -1h / +30m offsets" />
         <HelpRow keys={<>Copy from day</>} action="Copy ticked sections into this day (one undo step)" />
         <HelpRow keys={<>Pop out / Print</>} action="Open in a window or print the call sheet" />
+        <HelpRow keys={<>Grid View bar</>} action="Times, Precalls, Crew, Locations, Overtime, Expenses and Call Sheet grids each keep personal columns/presets" />
+        <HelpRow keys={<>Copy table</>} action="Grid View bar or right-click Copy: current view or all data columns with headers and scope" />
       </HelpCard>
     </>
   );

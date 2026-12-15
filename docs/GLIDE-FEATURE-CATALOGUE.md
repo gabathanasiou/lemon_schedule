@@ -245,9 +245,9 @@ Ranked by value ÷ effort. **Not scheduled** — this is input for the roadmap.
 | `rowGrouping` | Native collapsible sections for Budget or manager tables; replaces hand-built bands | High / high | 337/340/343 |
 | Drag in/out (`isDraggable`, `onDrop`) | Drag a cast member or location onto a scene cell | High / high | — |
 
-Already planned elsewhere: **328** covers scene-colour row bands through
-`getRowThemeOverride`; **330** moves the Element Manager onto the kit Glide
-runtime; **326/327** are the canvas-control / DOM-grid experiments.
+Landed elsewhere: **328** covers scene-colour row bands through
+`getRowThemeOverride`; **330** adds the Element Manager Glide view on the kit
+Glide runtime; **326/327** are the canvas-control / DOM-grid experiments.
 
 ## 8. Storybook index
 

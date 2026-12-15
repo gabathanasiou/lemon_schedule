@@ -1,5 +1,5 @@
 import React from 'react';
-import { Scene, ScheduleRow, RibbonCell, RibbonRow, SceneColorPalette } from '../../types';
+import { Scene, ScheduleRow, RibbonCell, RibbonRow, SceneColorPalette, CustomCategoryDef } from '../../types';
 
 /** Shared render context passed from SortableRowContent to the per-row-type components. */
 export interface RowRenderCtx {
@@ -20,6 +20,7 @@ export interface RowRenderCtx {
   nextDateStr?: string;
   textEditingEnabled?: boolean;
   palette: SceneColorPalette;
+  customCategories?: CustomCategoryDef[];
   nb: { background: string; color: string };
   sel: { background: string; color: string };
   // closures / values from the parent render

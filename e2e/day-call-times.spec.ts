@@ -206,8 +206,9 @@ test.describe('Day call times + crew (roadmap 99)', () => {
     const grid = section.locator('[data-day-times-glide]').first();
     await expect(grid).toBeVisible({ timeout: 8000 });
     await grid.scrollIntoViewIfNeeded();
-    const box = (await grid.boundingBox())!;
-    // The grid's header row is the top ~15px of the canvas.
+    // The wrapper also carries the View menu bar (roadmap 402); measure the
+    // canvas itself so +15px lands in the painted header row.
+    const box = (await grid.locator('canvas').first().boundingBox())!;
     await page.mouse.click(box.x + 200, box.y + 15, { button: 'right' });
 
     const item = page.getByRole('menuitem', { name: 'Edit Call Time Stages…' });

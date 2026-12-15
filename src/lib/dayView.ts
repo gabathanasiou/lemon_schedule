@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useProject } from '../store';
-import { CalendarVersion, CrewPerson, DayMeta, NonShootDate, Project, ProjectLocation, RuleViolation, ScheduleRow, Scene } from '../types';
+import { CalendarVersion, CrewPerson, CustomCategoryDef, DayMeta, NonShootDate, Project, ProjectLocation, RuleViolation, ScheduleRow, Scene } from '../types';
 import { useDaybreakSections, ComputedRow, SectionInfo, SectionSums } from './useDaybreakSections';
 import { daybreakAbove, getDayMeta, sectionCallTime } from './dayMeta';
 import { ELEMENT_CATEGORIES, getFieldItems } from './categories';
@@ -139,10 +139,10 @@ function resolveBoardId(key: string, category: string, project: any): string {
   return el ? boardIdOf(el, category) : '';
 }
 
-function categoryKeysOf(scene: Scene, category: string): string[] {
+function categoryKeysOf(scene: Scene, category: string, customCategories?: CustomCategoryDef[]): string[] {
   const raw = (scene as any)[category];
   if (typeof raw !== 'string') return [];
-  return getFieldItems(category, raw);
+  return getFieldItems(category, raw, customCategories);
 }
 
 /** Dedupe key for a day's element set — cast ids are exact, names are
@@ -216,7 +216,7 @@ export function buildDayViews(input: DayViewInputs): DayView[] {
       const scene = project.scenes.find(sc => sc.id === row.sceneId);
       if (!scene) continue;
       for (const category of ['cast', ...categoryKeys]) {
-        for (const key of categoryKeysOf(scene, category)) {
+        for (const key of categoryKeysOf(scene, category, project.customCategories)) {
           const mk = `${category}\u0000${key}`;
           const arr = elemWorkDates.get(mk);
           if (arr) { if (arr[arr.length - 1] !== wDate) arr.push(wDate); }
@@ -270,7 +270,7 @@ export function buildDayViews(input: DayViewInputs): DayView[] {
     sceneEntries.forEach((entry, idx) => {
       if (!entry.scene) return;
       for (const category of ['cast', ...categoryKeys]) {
-        for (const key of categoryKeysOf(entry.scene, category)) {
+        for (const key of categoryKeysOf(entry.scene, category, project.customCategories)) {
           const mapKey = dayElementKey(category, key);
           if (seen.has(mapKey)) continue;
           const item: DayElementEntry = {

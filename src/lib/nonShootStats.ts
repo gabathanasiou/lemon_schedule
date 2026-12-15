@@ -1,4 +1,4 @@
-import { Scene, ScheduleRow, NonShootDate } from '../types';
+import { Scene, ScheduleRow, NonShootDate, CustomCategoryDef } from '../types';
 import { getFieldItems } from './categories';
 import { addDays, buildNonShootSet, splitSections } from './daybreakUtils';
 import { isElementMarked } from './nonShootHelpers';
@@ -34,8 +34,8 @@ export interface DoodTotals {
   typeDayLists: Record<string, string[]>;
 }
 
-export function getSceneElements(scene: Scene, category: string): string[] {
-  return getFieldItems(category, String((scene as any)[category] ?? ''));
+export function getSceneElements(scene: Scene, category: string, customCategories?: CustomCategoryDef[]): string[] {
+  return getFieldItems(category, String((scene as any)[category] ?? ''), customCategories);
 }
 
 export function getElementDisplayName(
@@ -67,6 +67,7 @@ export function deriveDood(
   elementNameMap?: Map<string, string>,
   typeCodes?: Map<string, string> | null,
   elementBoardIds?: Map<string, string>,
+  customCategories?: CustomCategoryDef[],
 ): { days: DoodDay[]; rows: DoodRow[]; totals: Map<string, DoodTotals> } {
   const isCast = category === 'cast';
   const nonShootByDate = new Map(nonShootDates?.map(n => [n.date, n]) || []);
@@ -141,7 +142,7 @@ export function deriveDood(
     for (const d of sortedDayInts) {
       const secScenes = scenesBySection.get(d);
       if (!secScenes) continue;
-      if (secScenes.some(s => getSceneElements(s, category).some(e => e.toLowerCase() === matchId))) {
+      if (secScenes.some(s => getSceneElements(s, category, customCategories).some(e => e.toLowerCase() === matchId))) {
         appearSet.add(d);
         const date = sectionDateMap.get(d) || '';
         if (!firstDate || date < firstDate) firstDate = date;

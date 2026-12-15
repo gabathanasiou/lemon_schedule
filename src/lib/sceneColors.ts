@@ -1,5 +1,5 @@
 import React from 'react';
-import { Scene, SceneColorEntry, SceneColorPalette, ColorRule } from '../types';
+import { Scene, SceneColorEntry, SceneColorPalette, ColorRule, CustomCategoryDef } from '../types';
 import { isMultiValue } from './categories';
 
 export const INT_EXT_OPTIONS: string[] = ['INT', 'EXT', 'INT/EXT'];
@@ -49,7 +49,7 @@ const SCENE_COLOR_FALLBACKS: Record<string, { background: string; color: string 
 
 const DEFAULT_FALLBACK = { background: '#ffffff', color: '#000000' };
 
-export function sceneMatchesRule(scene: Scene, rule: ColorRule): boolean {
+export function sceneMatchesRule(scene: Scene, rule: ColorRule, customCategories?: CustomCategoryDef[]): boolean {
   for (const condition of rule.conditions) {
     const cat = condition.category;
     const search = condition.elementId.trim().toLowerCase();
@@ -58,7 +58,7 @@ export function sceneMatchesRule(scene: Scene, rule: ColorRule): boolean {
     if (cat === 'cast') {
       const items = (scene.cast || '').split(',').map(x => x.trim().toLowerCase());
       if (!items.includes(search)) return false;
-    } else if (!isMultiValue(cat)) {
+    } else if (!isMultiValue(cat, customCategories)) {
       const val = (String((scene as any)[cat] ?? '')).trim().toLowerCase();
       if (val !== search) return false;
     } else {
@@ -77,11 +77,12 @@ export function resolveSceneColor(
   fallbackOverride?: { background: string; color: string },
   scene?: Scene,
   colorRules?: ColorRule[],
+  customCategories?: CustomCategoryDef[],
 ): { background: string; color: string } {
   if (scene && colorRules && colorRules.length > 0) {
     for (const rule of colorRules) {
       if (!rule.enabled) continue;
-      if (!sceneMatchesRule(scene, rule)) continue;
+      if (!sceneMatchesRule(scene, rule, customCategories)) continue;
       if (rule.override.type === 'single') {
         return { background: rule.override.background, color: rule.override.text };
       }
@@ -109,9 +110,10 @@ export function sceneStyle(
   colorEntries?: SceneColorEntry[],
   fallbackOverride?: { background: string; color: string },
   colorRules?: ColorRule[],
+  customCategories?: CustomCategoryDef[],
 ): React.CSSProperties {
   if (!scene) return fallbackOverride || DEFAULT_FALLBACK;
-  return resolveSceneColor(scene.intExt || '', scene.dayNight || '', colorEntries, fallbackOverride, scene, colorRules);
+  return resolveSceneColor(scene.intExt || '', scene.dayNight || '', colorEntries, fallbackOverride, scene, colorRules, customCategories);
 }
 
 export function getDefaultSceneColors(intExtOptions?: string[], dayNightOptions?: string[]): SceneColorEntry[] {

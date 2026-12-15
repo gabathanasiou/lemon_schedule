@@ -45,7 +45,10 @@ export function CostReportToolbar({
 
   return (
     <>
-      <span className="text-[10px] uppercase tracking-wide text-[color:var(--ui-text-faint)]">As of</span>
+      <span
+        className="text-[10px] uppercase tracking-wide text-[color:var(--ui-text-faint)]"
+        title="Actual includes expenses dated on or before this date; EFC, variance and % used use this cutoff"
+      >As of</span>
       <DateField
         value={[state.asOf]}
         onChange={dates => { if (dates.length) onChange({ asOf: dates[dates.length - 1] }); }}
@@ -96,8 +99,16 @@ export function CostReportToolbar({
         shown={filterCounts.shown}
         placeholder="Filter the cost report…"
       />
-      <span className="text-[10px] text-[color:var(--ui-text-faint)]">
-        {report?.periodApplied ? 'Actual is the selected period · EFC stays as-of' : `${report?.expenseCount || 0} expenses · ${report?.purchaseOrderCount || 0} POs`}
+      <span
+        className="text-[10px] text-[color:var(--ui-text-faint)]"
+        data-cost-period-note
+        title={report?.periodApplied
+          ? 'The period narrows Actual only; EFC, variance and % used always use the as-of actual'
+          : 'No period selected — Actual is everything up to the as-of date'}
+      >
+        {report?.periodApplied
+          ? `Actual = ${periodText} · EFC, variance & % used stay as of ${state.asOf}`
+          : `Actual as of ${state.asOf} · ${report?.expenseCount || 0} expense${(report?.expenseCount || 0) === 1 ? '' : 's'} · ${report?.purchaseOrderCount || 0} PO${(report?.purchaseOrderCount || 0) === 1 ? '' : 's'}`}
       </span>
       <div className="ml-auto flex items-center gap-1">
         <BudgetReportsMenu
@@ -112,10 +123,17 @@ export function CostReportToolbar({
             label: 'Export CSV',
             icon: <Download className="w-3.5 h-3.5" />,
             disabled: !report,
-            onClick: () => { if (report) downloadFile(exportCostReportCsv(report), costReportFilename(project), 'text/csv'); },
+            onClick: () => {
+              if (!report) return;
+              downloadFile(
+                exportCostReportCsv(report, report.periodApplied ? periodText : undefined),
+                costReportFilename(project, 'csv', report.asOf || state.asOf),
+                'text/csv',
+              );
+            },
           }]}
           width="w-44"
-          title="Export the Cost Report"
+          title={`Export the whole cost report as of ${state.asOf} (CSV; filename and scope row carry the as-of date and period)`}
         />
       </div>
     </>

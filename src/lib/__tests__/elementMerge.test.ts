@@ -235,3 +235,91 @@ describe('cast details', () => {
     expect(s.present.castMembers[0]).toMatchObject({ performer: 'James Stewart', phone: '213-555-2345' });
   });
 });
+
+/** R2 #5 follow-up — element actions must honour single-value custom categories. */
+describe('element actions with custom categories', () => {
+  const UNIT = 'Main Unit, Splinter';
+  const custom = (multiValue: boolean) => [{ key: 'unit', label: 'Unit', icon: 'Tag', multiValue }];
+
+  const stateFor = (multiValue: boolean, scenes: any[], elements: any[]): State => ({
+    past: [],
+    future: [],
+    _batchDepth: 0,
+    present: {
+      scenes,
+      breakdownElements: { unit: elements },
+      elementsTrash: [],
+      customCategories: custom(multiValue),
+      scriptAnnotations: [],
+      links: [],
+    } as any,
+  });
+
+  it('UPDATE_ELEMENT derives the scene-only single-value element without splitting, then renames whole', () => {
+    const s0 = stateFor(false, [
+      { id: 's1', sceneNumber: '1', cast: '', unit: UNIT },
+    ], []);
+    const s = reducer(s0, {
+      type: 'UPDATE_ELEMENT',
+      payload: { category: 'unit', id: UNIT, updates: { name: 'Stage B, Rig 2' } },
+    } as Action);
+    expect(s.present.breakdownElements.unit).toHaveLength(1);
+    expect(s.present.breakdownElements.unit[0]).toMatchObject({ id: UNIT, name: 'Stage B, Rig 2' });
+    expect((s.present.scenes.find((x: any) => x.id === 's1') as any).unit).toBe('Stage B, Rig 2');
+  });
+
+  it('DELETE_ELEMENT removes the whole single-value value, leaving its comma intact elsewhere', () => {
+    const s0 = stateFor(false, [
+      { id: 's1', sceneNumber: '1', cast: '', unit: UNIT },
+      { id: 's2', sceneNumber: '2', cast: '', unit: 'Other' },
+    ], [{ id: UNIT, name: UNIT, boardId: '1' }]);
+    const s = reducer(s0, { type: 'DELETE_ELEMENT', payload: { category: 'unit', id: UNIT } } as Action);
+    expect((s.present.scenes.find((x: any) => x.id === 's1') as any).unit).toBe('');
+    expect((s.present.scenes.find((x: any) => x.id === 's2') as any).unit).toBe('Other');
+    expect(s.present.breakdownElements.unit).toHaveLength(0);
+  });
+
+  it('MERGE_ELEMENTS renames/removes single-value values whole, never splitting the comma', () => {
+    const s0 = stateFor(false, [
+      { id: 's1', sceneNumber: '1', cast: '', unit: UNIT },
+      { id: 's2', sceneNumber: '2', cast: '', unit: 'Main Unit' },
+    ], [
+      { id: 'Main Unit', name: 'Main Unit', boardId: '1' },
+      { id: UNIT, name: UNIT, boardId: '2' },
+    ]);
+    const s = reducer(s0, {
+      type: 'MERGE_ELEMENTS',
+      payload: {
+        category: 'unit',
+        renames: [{ oldName: UNIT, newName: 'Stage B, Rig' }],
+        removes: [{ id: 'Main Unit', name: 'Main Unit', toTrash: false }],
+        adds: [],
+      },
+    } as Action);
+    expect((s.present.scenes.find((x: any) => x.id === 's1') as any).unit).toBe('Stage B, Rig');
+    expect((s.present.scenes.find((x: any) => x.id === 's2') as any).unit).toBe('');
+    expect(s.present.breakdownElements.unit.map((e: any) => e.name)).toEqual(['Stage B, Rig']);
+  });
+
+  it('multi-value custom categories still split on commas for rename/delete/merge', () => {
+    const s0 = stateFor(true, [
+      { id: 's1', sceneNumber: '1', cast: '', unit: 'Alpha, Beta' },
+    ], [
+      { id: 'Alpha', name: 'Alpha', boardId: '1' },
+      { id: 'Beta', name: 'Beta', boardId: '2' },
+    ]);
+    const renamed = reducer(s0, {
+      type: 'MERGE_ELEMENTS',
+      payload: {
+        category: 'unit',
+        renames: [{ oldName: 'Alpha', newName: 'Gamma' }],
+        removes: [],
+        adds: [],
+      },
+    } as Action);
+    expect((renamed.present.scenes[0] as any).unit).toBe('Gamma, Beta');
+
+    const deleted = reducer(s0, { type: 'DELETE_ELEMENT', payload: { category: 'unit', id: 'Alpha' } } as Action);
+    expect((deleted.present.scenes[0] as any).unit).toBe('Beta');
+  });
+});

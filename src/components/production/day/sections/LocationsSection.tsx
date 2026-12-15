@@ -28,12 +28,12 @@ import type { GlideColumnEditor } from '../../../../lib/glideEditor';
  */
 
 const COLUMNS: InlineGlideColumn[] = [
-  { key: 'master', label: 'Master', width: 62, align: 'center' },
-  { key: 'type', label: 'Type', width: 112 },
-  { key: 'location', label: 'Location', width: 240 },
-  { key: 'address', label: 'Address', width: 260 },
-  { key: 'contact', label: 'Contact', width: 150 },
-  { key: 'phone', label: 'Phone', width: 130 },
+  { key: 'master', label: 'Master', width: 62, align: 'center', group: 'Location', identity: false },
+  { key: 'type', label: 'Type', width: 112, group: 'Location' },
+  { key: 'location', label: 'Location', width: 240, group: 'Location', identity: true },
+  { key: 'address', label: 'Address', width: 260, group: 'Location' },
+  { key: 'contact', label: 'Contact', width: 150, group: 'Contact' },
+  { key: 'phone', label: 'Phone', width: 130, group: 'Contact' },
 ];
 
 interface LocationRow extends Record<string, string> {

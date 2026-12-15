@@ -12,6 +12,7 @@ import {
   ScheduleQuantities,
 } from './scheduleSync';
 import { currencySymbolOf } from './format';
+import { budgetMultiplierValueError } from './budgetNumber';
 
 /**
  * `computeBudget(project)` — the ONE read model for budget totals
@@ -296,16 +297,31 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
       : line.rateFormula
         ? rateFormula.value
         : (line.rateOverride ?? line.rateCents);
-    const multiplier = multFormula.error
+    let multiplier = multFormula.error
       ? 0
       : line.multiplierFormula
         ? multFormula.value
         : line.multiplier;
+    if (!multFormula.error) {
+      const multiplierError = budgetMultiplierValueError(multiplier);
+      if (multiplierError) {
+        lineErrors.push(line.multiplierFormula ? `X ${multiplierError}` : `Multiplier: ${multiplierError}`);
+        multiplier = 0;
+      }
+    }
     const unit = (budget.units || []).find(u => u.id === line.unit);
-    const rawBase = unit?.type === 'percent'
-      ? roundToCents((rateCents * qty * multiplier) / 100)
-      : roundToCents(qty * rateCents * multiplier);
-    const localBaseCents = line.capCents != null ? Math.min(rawBase, line.capCents) : rawBase;
+    const rawProduct = unit?.type === 'percent'
+      ? (rateCents * qty * multiplier) / 100
+      : rateCents * qty * multiplier;
+    const roundedProduct = roundToCents(rawProduct);
+    const cappedBase = line.capCents != null ? Math.min(roundedProduct, line.capCents) : roundedProduct;
+    const overflowed = !Number.isFinite(rawProduct)
+      || !Number.isFinite(cappedBase)
+      || !Number.isSafeInteger(cappedBase);
+    if (overflowed) {
+      lineErrors.push('Line total is too large — check Qty, Rate and X.');
+    }
+    const localBaseCents = overflowed ? 0 : cappedBase;
     mathById.set(line.id, { qty, rateCents, multiplier, localBaseCents, errors: lineErrors });
   }
 

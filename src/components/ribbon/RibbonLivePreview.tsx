@@ -1,6 +1,6 @@
 import React from 'react';
 import { Eye } from 'lucide-react';
-import { RibbonRow, RibbonCell, SceneColorPalette } from '../../types';
+import { RibbonRow, RibbonCell, SceneColorPalette, CustomCategoryDef } from '../../types';
 import {
   resolveSceneColor, getFallbackStripColors, computeMergeGroups,
   getFieldValueFromSample, getCellBorderProps, getRibbonCellBaseStyle, ribCellTextSize, formatCellText, FIELD_MAP,
@@ -13,6 +13,7 @@ interface RibbonLivePreviewProps {
   rows: RibbonRow[];
   colWidths: number[];
   palette?: SceneColorPalette;
+  customCategories?: CustomCategoryDef[];
   cellBorders: CellBorders;
   customFieldLabels: Record<string, string>;
   previewSectionRef: React.MutableRefObject<HTMLDivElement | null>;
@@ -23,7 +24,7 @@ interface RibbonLivePreviewProps {
 }
 
 export default function RibbonLivePreview({
-  rows, colWidths, palette, cellBorders, customFieldLabels, previewSectionRef,
+  rows, colWidths, palette, customCategories, cellBorders, customFieldLabels, previewSectionRef,
   cellPaddingV, cellPaddingH, textSize, edgePadding,
 }: RibbonLivePreviewProps) {
   return (
@@ -39,7 +40,7 @@ export default function RibbonLivePreview({
         marginBottom: '20px',
       }}>
         {rows.length >= 1 && PREVIEW_SAMPLES.map((sample, si) => {
-          const rowStyle = resolveSceneColor(sample.intExt || '', sample.dayNight || '', palette?.sceneColors, getFallbackStripColors(palette));
+          const rowStyle = resolveSceneColor(sample.intExt || '', sample.dayNight || '', palette?.sceneColors, getFallbackStripColors(palette), undefined, palette?.colorRules, customCategories);
           return (
             <div key={si} className="flex items-stretch min-w-0" style={{ borderBottom: si < PREVIEW_SAMPLES.length - 1 ? '2px solid #000' : 'none' }}>
               <div className="flex-1 min-w-0 flex flex-col" style={{ ...rowStyle, paddingTop: (edgePadding ?? 2), paddingBottom: (edgePadding ?? 2), paddingLeft: (edgePadding ?? 2), paddingRight: (edgePadding ?? 2) }}>

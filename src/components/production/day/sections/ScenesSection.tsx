@@ -30,7 +30,7 @@ const ScenesSection: React.FC<DaySectionProps> = ({ day, project, actions }) => 
           {day.scenes.map(entry => {
             const scene = entry.scene;
             const castIds = getFieldItems('cast', scene?.cast || '');
-            const color = sceneStyle(scene, project.colorPalette?.sceneColors, getFallbackStripColors(project.colorPalette), project.colorPalette?.colorRules);
+            const color = sceneStyle(scene, project.colorPalette?.sceneColors, getFallbackStripColors(project.colorPalette), project.colorPalette?.colorRules, project.customCategories);
             return (
               <tr
                 key={entry.row.id}

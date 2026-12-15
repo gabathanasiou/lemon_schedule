@@ -157,11 +157,15 @@ manifest verifies those markers and every file hash. Patch numbers are stable
     range target). Header selection keeps readable contrast (`accentFg` on a
     selected column, `textDark` on the range tint) and calculated columns paint
     an `ƒ` cue (paired with an ARIA description on the hidden accessibility
-    table). Custom renderer click/select coordinates for a merged span expand
-    to the full span (bounds + cell-local X), so a painted lane at a span's
-    right edge hit-tests where it is drawn. Cells carrying `glideActionLabel`
-    (an in-cell action lane, roadmap 416) announce `Action: <label>` in the
-    hidden accessibility table's `aria-description`. `theme.glideHoverMode = 'none'` removes decorative
+    table). Custom renderer click/select AND hover coordinates for a merged
+    span expand to the full span (bounds + cell-local X, hover normalized to
+    the span's first column so hover fill/cursor/damage match the painted
+    cell); omitting the pointer onto an overlay/modal clears stale hover so
+    hover fills never linger after a dialog closes, and `DataEditorRef.clearHover()`
+    lets a host clear stale hover explicitly when a dialog/menu opens or closes. Cells carrying
+    `glideActionLabel` (an in-cell action lane, roadmap 416) announce
+    `Action: <label>` in the hidden accessibility table's `aria-description`.
+    `theme.glideHoverMode = 'none'` removes decorative
     cell/header hover and renderer hover while preserving focus, clicks and
     touch; `glideMutedFocusColor` tunes the muted focus ring. Markers:
     `/* fork: semantic Glide cell role`, `/* fork: accessible action label for
@@ -172,7 +176,21 @@ manifest verifies those markers and every file hash. Patch numbers are stable
     focus + range outline`, `/* fork: action controls keep a muted keyboard
     focus outline`, `/* fork: renderer click coordinates cover a merged span
     cell`, `/* fork: accessible role description`, `/* fork: announce the
-    in-cell action label`, `/* fork: a fill handle is only valid`.
+    in-cell action label`, `/* fork: hover coordinates + bounds cover a merged
+    span cell`, `/* fork: imperative clearHover`,
+    `// fork: clear stale hover when the pointer is obscured`,
+    `/** fork: clear stale hover state`, `/* fork: a fill handle is only valid`.
+
+11. **Realm-safe popout-window event detection** —
+    `dist/esm/internal/data-grid/data-grid.js`. Popout windows have their own
+    `PointerEvent`/`MouseEvent`/`TouchEvent` constructors, so stock
+    `instanceof MouseEvent` fails for events from a popout document; a click
+    fell into the touch branch and read `ev.changedTouches[0]` on a mouse event
+    (`TypeError: Cannot read properties of undefined (reading '0')`). Pointer
+    kind and touch detection now duck-type the event shape (`pointerType`,
+    `changedTouches`) instead of relying on realm-local constructors. Markers:
+    `/* fork: realm-safe pointer/mouse/touch detection`,
+    `/* fork: realm-safe click/tap coordinates`.
 
 ## Commands
 

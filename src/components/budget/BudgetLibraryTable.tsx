@@ -64,6 +64,7 @@ export function BudgetLibraryTable({
     const canEdit = !readOnly && editable.has(col.key);
     return textCell(row[col.key] ?? '', {
       readonly: !canEdit,
+      allowOverlay: canEdit,
       align: col.align === 'right' ? 'right' : col.align === 'center' ? 'center' : 'left',
     });
   }, [editable, readOnly, onEdit]);

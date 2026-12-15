@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell } from '../glideCells';
+import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell, planGlideClear, planGlideCut, buildCopyText, buildCutPlan } from '../glideCells';
+import { escapeTableCopyField } from '../tableCopy';
 import { resolveGlideCellRole, isGlideCellEditable, stampGlideCellRole, isGlideCellHovered, DEFAULT_GLIDE_HOVER_MODE } from '../glideRoles';
 import { applyGlideHoverMode, createGlideTheme, createDayTimesTheme } from '../glideTheme';
+import { glideHoverDamageCells, glideHoverResetCells } from '../glideHover';
 
 /**
  * Roadmap 141 — resolved-value cells seed the editor with the displayed value
@@ -41,6 +43,63 @@ describe('glideCells — seeded resolved cells', () => {
 });
 
 
+describe('shell clear/cut plans — locked grids write nothing (R3 #1)', () => {
+  const rows = [{ key: 'r1', name: 'A', role: 'Cast', id: '7' }, { key: 'r2', name: 'B', role: 'Crew', id: '8' }];
+  const columns = [
+    { key: 'actions', label: '', width: 36, kind: 'text' },
+    { key: 'name', label: 'Name', width: 100, kind: 'text' },
+    { key: 'role', label: 'Role', width: 100, kind: 'category' },
+    { key: 'id', label: 'ID', width: 60, kind: 'text', clearable: false },
+  ];
+  const range = { x: 0, y: 0, width: 4, height: 2 };
+
+  it('a locked grid plans zero clear edits and an empty cut (no clipboard/commits)', () => {
+    expect(planGlideClear(rows, columns, range, true)).toEqual([]);
+    expect(planGlideCut(rows, columns, range, true)).toEqual({ text: '', committers: [] });
+  });
+
+  it('an unlocked grid plans clear/cut committers only for writable cells, skipping synthetic/category/non-clearable lanes', () => {
+    const cells = planGlideClear(rows, columns, range, false);
+    expect(cells).toEqual([
+      { row: 0, colKey: 'name', colIndex: 1, rowKey: 'r1' },
+      { row: 1, colKey: 'name', colIndex: 1, rowKey: 'r2' },
+    ]);
+    const cut = planGlideCut(rows, columns, range, false);
+    expect(cut.text.split('\n')).toHaveLength(2);
+    // Category (required) and clearable:false Board ID are copied but never cleared.
+    expect(cut.committers.map(c => c.colKey)).toEqual(['name', 'name']);
+    // The copied block still includes the non-clearable id column text.
+    expect(cut.text.split('\n')[0].split('\t')).toEqual(['A', 'Cast', '7']);
+    expect(buildCutPlan(rows, columns, range).committers.map(c => c.colKey)).toEqual(['name', 'role', 'id', 'name', 'role', 'id']);
+  });
+});
+
+describe('selection copy escaping + quoted TSV round-trip (R4 #12)', () => {
+  const columns = [
+    { key: 'name', label: 'Name', width: 100 },
+    { key: 'notes', label: 'Notes', width: 200 },
+    { key: 'actions', label: '', width: 36 },
+  ];
+
+  it('escapes tabs, newlines and quotes in selection copy/cut text', () => {
+    const rows = [{ name: 'GEORGE', notes: 'line one\nline two\twith tab', actions: '' }];
+    const text = buildCopyText(rows, columns, { x: 0, y: 0, width: 3, height: 1 });
+    expect(text).toBe(`GEORGE\t${escapeTableCopyField('line one\nline two\twith tab')}`);
+    expect(text).toBe('GEORGE\t"line one\nline two\twith tab"');
+    const cut = buildCutPlan(rows, columns, { x: 0, y: 0, width: 3, height: 1 });
+    expect(cut.text).toBe(text);
+  });
+
+  it('leaves ordinary unquoted TSV byte-for-byte unchanged and skips synthetic columns', () => {
+    const rows = [
+      { name: '0012', notes: 'plain', actions: '' },
+      { name: 'A "B"', notes: 'x', actions: '' },
+    ];
+    expect(buildCopyText(rows, columns, { x: 0, y: 0, width: 3, height: 2 }))
+      .toBe('0012\tplain\n"A ""B"""\tx');
+  });
+});
+
 describe('glideRoles / theme — shared roles, hover policy and header contrast', () => {
   it('tags semantic roles and derives editability from the shared rules', () => {
     const calculated = textCell('$1,200', { readonly: true, role: 'calculated' }) as any;
@@ -51,7 +110,10 @@ describe('glideRoles / theme — shared roles, hover policy and header contrast'
     expect(resolveGlideCellRole(editable, { columnEditable: true })).toBe('editable');
     expect(resolveGlideCellRole(editable, { columnEditable: true, gridReadOnly: true })).toBe('read-only');
     expect((infoGlyphCell({ label: 'Info' }) as any).glideRole).toBe('action');
-    expect((disclosureGlyphCell({ expanded: false, label: 'Expand' }) as any).glideRole).toBe('action');
+    const disclosure = disclosureGlyphCell({ expanded: false, label: 'Expand 1000 Above the Line' }) as any;
+    expect(disclosure.glideRole).toBe('action');
+    // Hidden ARIA mirror for Custom cells reads copyData — expose the label.
+    expect(disclosure.copyData).toBe('Expand 1000 Above the Line');
     expect((stampGlideCellRole(editable, { columnEditable: true }) as any).glideRole).toBe('editable');
     // R1 #5: explicit non-editable roles win before any writable check.
     const explicitReadOnly = textCell('locked', { role: 'read-only' }) as any;
@@ -72,6 +134,26 @@ describe('glideRoles / theme — shared roles, hover policy and header contrast'
     expect(isGlideCellHovered(undefined, [1, 2], 1, 3)).toBe(false);
     expect((applyGlideHoverMode(createGlideTheme(12), 'none') as any).glideHoverMode).toBe('none');
     expect((applyGlideHoverMode(createGlideTheme(12), undefined) as any).glideHoverMode).toBe('cell');
+  });
+
+  it('computes hover damage for cell/row opt-ins and nothing for none', () => {
+    expect(glideHoverDamageCells({ col: 1, row: 0 }, { col: 2, row: 0 }, 'cell', 4))
+      .toEqual([[1, 0], [2, 0]]);
+    expect(glideHoverDamageCells({ col: 1, row: 0 }, { col: 2, row: 1 }, 'row', 3))
+      .toEqual(expect.arrayContaining([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]));
+    expect(glideHoverDamageCells({ col: 1, row: 0 }, { col: 2, row: 1 }, 'none', 3)).toEqual([]);
+    expect(glideHoverDamageCells({ col: 1, row: 0 }, null, 'cell', 3)).toEqual([[1, 0]]);
+    // Layout-change reset damages only the previously hovered cell/row, clipped
+    // to the new bounds — never a full rows × cols allocation.
+    expect(glideHoverResetCells({ col: 1, row: 2 }, 'cell', 4, 3)).toEqual([[1, 2]]);
+    expect(glideHoverResetCells({ col: 1, row: 2 }, 'cell', 2, 3)).toEqual([]);
+    expect(glideHoverResetCells({ col: 1, row: 1 }, 'row', 4, 2)).toEqual([[0, 1], [1, 1]]);
+    expect(glideHoverResetCells(null, 'cell', 10, 10)).toEqual([]);
+  });
+
+  it('supports wrapped description text cells only when requested', () => {
+    expect((textCell('line') as any).allowWrapping).toBeUndefined();
+    expect((textCell('line', { allowWrapping: true }) as any).allowWrapping).toBe(true);
   });
 
   it('keeps selected/range headers quiet and high contrast in light and dark', () => {

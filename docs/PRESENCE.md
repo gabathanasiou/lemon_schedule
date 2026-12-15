@@ -87,6 +87,15 @@ persisted, never in the project JSON, never a room action.
 
 ## Canvas grids
 
+- **Personal column layouts are local only (402):** each user chooses columns/
+  order/freeze/presets per project/grid in `localStorage` (`glide-column-view:
+  v1:<user>:<project>:<grid>`); it never enters project state, undo, sync or presence. The grid scope includes Budget/Cost version ids, so their layout keys are per version. Colours/tags key off the logical scope, so two clients with different visible columns still resolve the same cell keys. The Crew/Locations workspace view pref `lemon_schedule_manager_view_v1:<crew|locations>:<user|local>:<project>` (roadmap 405) is likewise local-only, never presence. A peer on a
+  column you hid (the grid knows — `knownColKeys` includes hidden personal
+  columns) gets quiet header activity, never a ring on a neighbour. Follow never
+  reveals hidden columns or mutates your layout; a hidden leader column still
+  scrolls the row and clamps to a visible column (see §Follow). Template modal
+  grids disable View (`viewKey={false}`, no View bar) and keep per-department
+  selection memory via `selectionKey`.
 - **Canvas grids register a grid scope** (`src/lib/presenceResolvers.ts`):
   `probe(x, y)` maps a pointer to a cell → stable `rowKey` (scene id / element
   key / crew slot id) + `colKey` + indices; `locate(anchor)` maps that cell
@@ -99,16 +108,18 @@ persisted, never in the project JSON, never a room action.
   share chart/line ids, so a version-less scope could land a peer outline on a
   line in another version — plus `budget:expenses`, `budget:library:<key>`,
   `day:<chronoDay>:expenses`) and `GlideGridShell` (`crew-glide`,
-  `locations-glide`). A cell scrolled out of the grid's visible area is hidden,
+  `locations-glide`, `element-manager:<category>`). A cell scrolled out of the grid's visible area is hidden,
   never painted over chrome. Budget view gates are the sub-tab itself
   (`budget` / `cost` / `expenses` / `library`), so a peer on another Budget view
-  shows no pointer or selection there.
+  shows no pointer or selection there. Popout-window grid events use vendor fork
+  patch 11 realm-safe pointer/mouse/touch detection (shipped in kit v0.2.25),
+  avoiding cross-realm `MouseEvent` `instanceof` TypeErrors.
 
 ## Visibility gates
 
 - **Visibility gates** — a peer's pointer renders ONLY while:
   - you are on their exact PLACE: same tab, sub-tab, sub-sub mode (Day
-    Manager vs Call Sheet, Crew/Locations manager vs Glide) **and Day Manager
+    Manager vs Call Sheet, Crew/Locations route `manager` = Classic vs `glide`) **and Day Manager
     category tab** (`dayTab` — Overview/All/Locations/…) — and
   - you have the same DOCUMENT open on document-scoped pages (roadmap 236,
     user decision 2026-10-15): the Sheet scene, the open Reports Designer
@@ -178,7 +189,7 @@ persisted, never in the project JSON, never a room action.
   clear (provider owner check), so closing one window never wipes another
   window's live selection; a closed window's entry is pruned by clientId on
   the next presence sync.
-  - **Glide grids (stage 1; exact across layouts roadmap 401)**: `{ scope, anchor, extent }` — two grid hits in data coordinates (stable row/column KEYS; sender indices are diagnostic/legacy fallback only; wire format unchanged). Scopes: `breakdown-glide`, `crew-glide`, `locations-glide`, `day:<sectionIndex>:times:<category>`, `callsheet:<sectionIndex>:…`, Budget grids (`budget:detail:<versionId>`, `budget:cost:<versionId>`, `budget:expenses`, `budget:library:<key>`) and `day:<chronoDay>:expenses`. Every MOUNTED instance publishes its own selection (multi-window = newest window wins per user) and paints peers' ones from its own geometry — one shared hook (`useGlidePeerSelection`) + ONE overlay (`GlidePeerSelectionTags`), so main/pop-out/portalled canvases work through differing scroll, column widths and font scale. **Resolution (`resolveGlideSelection` → `{ range, activity, fullColumn }`) is strict key-only:** a missing key NEVER falls back to the sender's index/neighbour; legacy positional fallback only when both wire and local keys are genuinely unkeyed. A range resolves both corners by key and must be an exact visible span (or exact visible intersection); if the local span would cover more cells than the sender selected, it is suppressed. A row hidden by a collapsed ancestor shows a quiet dashed activity marker on the collapsed heading (`collapsedRowAnchorLookup`); a known hidden column (`knownColKeys`) shows a quiet header activity dot; filtered/deleted rows, unknown columns or version mismatch show nothing — never a ring on a neighbouring cell. `fullColumn` gets a quiet header tick. **Local reconciliation** (`reconcileGlideSelection`) runs on layout changes before clipboard actions/rebroadcast: surviving keys move, hidden/filtered/deleted targets clear, a collapsed descendant collapses focus to the heading as a single cell (never a sibling), and a reorder that would expand the rectangle clears. **No background wash:** a peer range draws a 2px inset border in their colour; overlapping peers nest rings/tags by 2px so every colour stays visible. The **name tag appears only while they are actively editing** a cell (same animated editing dots as the overlay cue); the idle selection is identified by their live cursor, hidden while editing (`editing` rides the frame). A border whose first cell scrolled away keeps its visible remainder but drops the tag. Opt-out = no `scope` (modals, e.g. crew-template editor). Manual: docs/GLIDE-BREAKDOWN.md §Peer selection highlights. **Verification note:** pure helpers + two-window harness cover resolution/geometry; real two-client physical/hardware verification is still outstanding.
+  - **Glide grids (stage 1; exact across layouts roadmap 401)**: `{ scope, anchor, extent }` — two grid hits in data coordinates (stable row/column KEYS; sender indices are diagnostic/legacy fallback only; wire format unchanged). Scopes: `breakdown-glide`, `crew-glide`, `locations-glide`, `element-manager:<category>`, `day:<sectionIndex>:times:<category>`, `callsheet:<sectionIndex>:…`, Budget grids (`budget:detail:<versionId>`, `budget:cost:<versionId>`, `budget:expenses`, `budget:library:<key>`) and `day:<chronoDay>:expenses`. Every MOUNTED instance publishes its own selection (multi-window = newest window wins per user) and paints peers' ones from its own geometry — one shared hook (`useGlidePeerSelection`) + ONE overlay (`GlidePeerSelectionTags`), so main/pop-out/portalled canvases work through differing scroll, column widths and font scale. **Resolution (`resolveGlideSelection` → `{ range, activity, fullColumn }`) is strict key-only:** a missing key NEVER falls back to the sender's index/neighbour; legacy positional fallback only when both wire and local keys are genuinely unkeyed. A range resolves both corners by key and must be an exact visible span (or exact visible intersection); if the local span would cover more cells than the sender selected, it is suppressed. A row hidden by a collapsed ancestor shows a quiet dashed activity marker on the collapsed heading (`collapsedRowAnchorLookup`); a known hidden column (`knownColKeys`) shows a quiet header activity dot; filtered/deleted rows, unknown columns or version mismatch show nothing — never a ring on a neighbouring cell. `fullColumn` gets a quiet header tick. **Local reconciliation** (`reconcileGlideSelection`) runs on layout changes before clipboard actions/rebroadcast: surviving keys move, hidden/filtered/deleted targets clear, a collapsed descendant collapses focus to the heading as a single cell (never a sibling), and a reorder that would expand the rectangle clears. The per-scope selection cache stores the row/column keys with the selection (`adoptGlideCachedSelection`/`resolveGlideCachedScopeSelection`), so remount/scope adoption reconciles by key (a stale cache can never retarget copy/fill/paste); `InlineGlideTable.selectionKey` keeps that memory for View-disabled (`viewKey={false}`) template grids; a scope change publishes immediately (`peerSelectionPublishDecision`) instead of being swallowed by the same-layout guard. **No background wash:** a peer range draws a 2px inset border in their colour; overlapping peers nest rings/tags by 2px so every colour stays visible. The **name tag appears only while they are actively editing** a cell (same animated editing dots as the overlay cue); the idle selection is identified by their live cursor, hidden while editing (`editing` rides the frame). A border whose first cell scrolled away keeps its visible remainder but drops the tag. Opt-out = no `scope` (modals, e.g. crew-template editor). Manual: docs/GLIDE-BREAKDOWN.md §Peer selection highlights. **Verification note:** pure helpers + two-window harness cover resolution/geometry; real two-client physical/hardware verification is still outstanding.
   - **DOM surfaces (stage 2)**: `{ scope, items }` — the stable element ids the
     surface's own DOM already wears (`data-row-id` on stripboard rows and
     Calendar cards, `data-event-key` on events-mode cards, `data-block-id` on
@@ -291,13 +302,22 @@ persisted, never in the project JSON, never a room action.
     same rows. Typing your own filter is scroll-like (does NOT end follow); the
     leader's next view sync re-applies. Rows your own override hides suppress
     the peer's highlight/follow anchor — never clamped onto a different row.
+  - **Glide personal columns & presets (402, decision):** a peer's hidden/
+    reordered/frozen columns are their own local view — follow NEVER reveals a
+    hidden column or target and never mutates the follower's layout. A peer on
+    a column hidden locally shows quiet header activity (no ring on a neighbour).
+    A hidden leader column still scrolls the row: 402 `InlineGlideTable`/
+    `GlideShell` clamp to the FIRST visible data column (skipping synthetic
+    `actions`/`info` lanes); Breakdown clamps to the nearest visible column in
+    canonical order (first-visible fallback) without mutating the personal
+    layout. Two-client physical presence verification remains outstanding.
   - the **manager pages' selected sidebar category** (Element Manager,
-    `breakdown/elements`; Crew/Locations, `production/<sub>/manager`) —
-    `managerCategory`; category keys are project data (a key this client does
-    not have is ignored) — plus the **Day Manager's selected day + category
-    tab** and the **Call Sheet editor's day + Preview** (`daySection` /
-    `dayTab` / `preview`; the day and tab resolve through the App place, so a
-    follower's `go` switches both).
+    `breakdown/elements`; Crew/Locations classic only at `production/<sub>/manager` — shared
+    sidebar in Glide publishes `glideFilter`, not `managerCategory`) — category keys are
+    project data (a key this client does not have is ignored) — plus the **Day Manager's
+    selected day + category tab** and the **Call Sheet editor's day + Preview**
+    (`daySection` / `dayTab` / `preview`; the day and tab resolve through the App place, so
+    a follower's `go` switches both).
   - the **Script page's viewed scene** (roadmap 243) — published as the live
     scene id + scenes index and resolved back through scene NUMBERS, so a
     different doc order still lands right; the jump is rAF-deferred past the

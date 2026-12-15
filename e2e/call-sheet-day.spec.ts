@@ -316,7 +316,9 @@ test.describe('Call Sheet Designer (roadmap 10)', () => {
     const grid = page.locator('[data-call-sheet-page] [data-day-times-glide]').first();
     await expect(grid).toBeVisible({ timeout: 10000 });
     await grid.scrollIntoViewIfNeeded();
-    const box = (await grid.boundingBox())!;
+    // The wrapper also carries the View menu bar (roadmap 402); measure the
+    // canvas itself so +15px lands in the painted header row.
+    const box = (await grid.locator('canvas').first().boundingBox())!;
     await page.mouse.click(box.x + 120, box.y + 15, { button: 'right' });
 
     const item = page.getByRole('menuitem', { name: 'Edit Call Time Stages…' });
@@ -390,7 +392,9 @@ test.describe('Call Sheet Designer (roadmap 10)', () => {
     const grid = page.locator('[data-report-grid="elementCalls"] [data-day-times-glide]').first();
     await expect(grid).toBeAttached({ timeout: 8000 });
     await grid.scrollIntoViewIfNeeded();
-    const box = (await grid.boundingBox())!;
+    // Measure the canvas below the wrapper's View menu bar (roadmap 402) so
+    // +45px lands on the first data row under the header.
+    const box = (await grid.locator('canvas').first().boundingBox())!;
     await page.mouse.move(box.x + 100, box.y + 45);
 
     const tip = page.getByTestId('first-scene-tooltip').first();

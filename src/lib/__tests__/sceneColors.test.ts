@@ -46,6 +46,24 @@ describe('sceneMatchesRule', () => {
     expect(sceneMatchesRule(scene({ set: 'Stage 7' }), singleRule({ conditions: [{ category: 'set', elementId: 'stage 7' }] }))).toBe(true);
     expect(sceneMatchesRule(scene({ set: 'Stage 7' }), singleRule({ conditions: [{ category: 'set', elementId: 'stage' }] }))).toBe(false);
   });
+
+  it('honors a single-value custom category whose value contains a comma', () => {
+    const single = [{ key: 'unit', label: 'Unit', icon: 'Tag', multiValue: false }];
+    const multi = [{ key: 'unit', label: 'Unit', icon: 'Tag', multiValue: true }];
+    const p = scene({ unit: 'Main Unit, Splinter' });
+    const whole = singleRule({ conditions: [{ category: 'unit', elementId: 'Main Unit, Splinter' }] });
+    const partial = singleRule({ conditions: [{ category: 'unit', elementId: 'Main Unit' }] });
+    expect(sceneMatchesRule(p, whole, single)).toBe(true);
+    expect(sceneMatchesRule(p, partial, single)).toBe(false);
+    // Multi-value custom categories still split into separate elements.
+    expect(sceneMatchesRule(p, partial, multi)).toBe(true);
+    expect(sceneMatchesRule(p, whole, multi)).toBe(false);
+    // Backward-compatible omitted customCategories keeps the multi default.
+    expect(sceneMatchesRule(p, partial)).toBe(true);
+    // Built-in multi/single behavior is unchanged.
+    expect(sceneMatchesRule(scene({ props: 'gun, rope' }), singleRule())).toBe(true);
+    expect(sceneMatchesRule(scene({ set: 'Stage 7' }), singleRule({ conditions: [{ category: 'set', elementId: 'stage 7' }] }))).toBe(true);
+  });
 });
 
 describe('resolveSceneColor', () => {
@@ -81,6 +99,15 @@ describe('resolveSceneColor', () => {
 
   it('uses the fallbackOverride when nothing else matches', () => {
     expect(resolveSceneColor('WIDE', 'DAY', undefined, { background: '#aabbcc', color: '#000000' })).toEqual({ background: '#aabbcc', color: '#000000' });
+  });
+
+  it('applies a color rule for a comma-containing single-value custom category through resolveSceneColor/sceneStyle', () => {
+    const single = [{ key: 'unit', label: 'Unit', icon: 'Tag', multiValue: false }];
+    const rule = singleRule({ conditions: [{ category: 'unit', elementId: 'Main Unit, Splinter' }] });
+    const p = scene({ unit: 'Main Unit, Splinter' });
+    expect(resolveSceneColor('INT', 'DAY', undefined, undefined, p, [rule], single)).toEqual({ background: '#111111', color: '#ffffff' });
+    expect(resolveSceneColor('INT', 'DAY', undefined, undefined, p, [rule], [])).toEqual({ background: '#ffffff', color: '#000000' });
+    expect(sceneStyle(p, undefined, undefined, [rule], single)).toEqual({ background: '#111111', color: '#ffffff' });
   });
 });
 

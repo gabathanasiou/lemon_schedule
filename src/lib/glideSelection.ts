@@ -89,6 +89,32 @@ export function resolveKeyIndex(keys: readonly string[], key: string): number | 
   return i >= 0 ? i : null;
 }
 
+/**
+ * Resolve a followed peer's scroll sample (`rowKey|colKey`) against THIS
+ * client's visible keys. Rows stay strict: a hidden/filtered row has no
+ * target (never scroll to a neighbouring record). Columns: when the leader's
+ * column is hidden by a personal layout (402), the ROW must still come into
+ * view — clamp to the first visible data column (skipping synthetic `actions`/
+ * `info` lanes) instead of skipping the whole scroll. The follower's personal
+ * layout is never mutated (follow never reveals hidden columns).
+ */
+export function resolveFollowScrollTarget(
+  rowKeys: readonly string[],
+  colKeys: readonly string[],
+  sampleKey: string,
+): { rowIndex: number; colIndex: number } | null {
+  if (rowKeys.length === 0 || colKeys.length === 0) return null;
+  const sep = sampleKey.indexOf('|');
+  const rowKey = sep >= 0 ? sampleKey.slice(0, sep) : sampleKey;
+  const colKey = sep >= 0 ? sampleKey.slice(sep + 1) : '';
+  const rowIndex = resolveKeyIndex(rowKeys, rowKey);
+  if (rowIndex == null) return null;
+  const exactCol = resolveKeyIndex(colKeys, colKey);
+  if (exactCol != null) return { rowIndex, colIndex: exactCol };
+  const firstData = colKeys.findIndex(key => key !== 'actions' && key !== 'info');
+  return { rowIndex, colIndex: firstData >= 0 ? firstData : 0 };
+}
+
 /** A genuinely unkeyed grid uses index strings ("0", "1", …) or blanks. */
 function isPositionalKeys(keys: readonly string[]): boolean {
   if (keys.length === 0) return false;
@@ -566,6 +592,110 @@ export function resolveGlideScopeSelection<T>(
   }
   const next = nextKey ? cache.get(nextKey) ?? empty : empty;
   return { changed: true, state: { selectionKey: nextKey, selection: next } };
+}
+
+/** A cached per-window selection WITH the row/column keys it was made under
+ *  (roadmap 416 R2): restoring by index alone can land on a different line
+ *  after a delete/reorder, so scope adoption reconciles by key first. */
+export interface GlideCachedSelection {
+  selection: GridSelection;
+  rowKeys?: readonly string[];
+  colKeys?: readonly string[];
+}
+
+function isCachedSelectionEntry(value: GlideCachedSelection | GridSelection): value is GlideCachedSelection {
+  return (value as GlideCachedSelection).selection !== undefined;
+}
+
+/** Bounds check for a cached selection without key snapshots (legacy entry):
+ *  anything pointing outside the current grid clears instead of clamping. */
+export function isGlideSelectionInBounds(
+  selection: GridSelection | null | undefined,
+  rowCount: number,
+  colCount: number,
+): boolean {
+  if (!selection) return true;
+  const inRows = (i: number) => Number.isInteger(i) && i >= 0 && i < rowCount;
+  const inCols = (i: number) => Number.isInteger(i) && i >= 0 && i < colCount;
+  for (const i of selection.rows) if (!inRows(i)) return false;
+  for (const i of selection.columns) if (!inCols(i)) return false;
+  const cur = selection.current;
+  if (cur) {
+    const r = cur.range;
+    if (!r || r.width <= 0 || r.height <= 0) return false;
+    if (!inCols(r.x) || !inRows(r.y) || !inCols(r.x + r.width - 1) || !inRows(r.y + r.height - 1)) return false;
+    if (!Array.isArray(cur.cell) || cur.cell.length < 2 || !inCols(cur.cell[0]) || !inRows(cur.cell[1])) return false;
+  }
+  return true;
+}
+
+/** Validate/reconcile a cached selection against the CURRENT layout keys.
+ *  - Cached WITH key snapshots: follow surviving row/column keys (reorder
+ *    remaps, collapsed descendant maps to its heading, deleted/hidden
+ *    clears) via `reconcileGlideSelection` — never target a neighbouring row.
+ *  - Legacy/no keys: keep only when every selected index is in bounds.
+ *  - No cache: empty selection. */
+export function adoptGlideCachedSelection(
+  cached: GlideCachedSelection | GridSelection | null | undefined,
+  current: { rowKeys: readonly string[]; colKeys: readonly string[] },
+  empty: GridSelection,
+  collapsedRowAnchor?: ((rowKey: string) => string | null) | null,
+): GridSelection {
+  if (!cached) return empty;
+  const entry: GlideCachedSelection = isCachedSelectionEntry(cached) ? cached : { selection: cached };
+  const selection = entry.selection;
+  if (!selection) return empty;
+  if (entry.rowKeys && entry.colKeys) {
+    const result = reconcileGlideSelection(selection, { rowKeys: entry.rowKeys, colKeys: entry.colKeys }, {
+      rowKeys: current.rowKeys,
+      colKeys: current.colKeys,
+      collapsedRowAnchor,
+    });
+    if (!result.changed) return selection;
+    return result.selection ?? empty;
+  }
+  return isGlideSelectionInBounds(selection, current.rowKeys.length, current.colKeys.length) ? selection : empty;
+}
+
+/** Scope change adoption using the keyed cache (see `adoptGlideCachedSelection`). */
+export function resolveGlideCachedScopeSelection(
+  prevKey: string,
+  nextKey: string,
+  currentSelection: GridSelection,
+  cache: { get(key: string): GlideCachedSelection | undefined },
+  empty: GridSelection,
+  current: { rowKeys: readonly string[]; colKeys: readonly string[] },
+  collapsedRowAnchor?: ((rowKey: string) => string | null) | null,
+): { changed: boolean; state: GlideScopeSelection<GridSelection> } {
+  if (prevKey === nextKey) {
+    return { changed: false, state: { selectionKey: nextKey, selection: currentSelection } };
+  }
+  const entry = nextKey ? cache.get(nextKey) : undefined;
+  const next = adoptGlideCachedSelection(entry, current, empty, collapsedRowAnchor);
+  return { changed: true, state: { selectionKey: nextKey, selection: next } };
+}
+
+/**
+ * Peer-selection publish decision on a layout/scope change (roadmap 416 R2):
+ * a same-scope layout change defers one render so the grid can reconcile the
+ * selection first; a SCOPE change must publish immediately (the new grid's
+ * cached selection was adopted render-phase) — the old layout guard skipped
+ * this when the scope changed together with its rows/columns. A disabled grid
+ * (`scope` falsy) resets the guard (`next: null`) so re-enabling the same
+ * scope with a CHANGED layout publishes right away instead of being swallowed
+ * by the stale pre-disable layout signature (R3 follow-up).
+ */
+export function peerSelectionPublishDecision(
+  prev: { scope: string; layoutSig: string } | null,
+  scope: string | null | undefined,
+  layoutSig: string,
+): { publish: boolean; next: { scope: string; layoutSig: string } | null } {
+  if (!scope) return { publish: false, next: null };
+  const next = { scope, layoutSig };
+  if (prev === null) return { publish: true, next };
+  if (prev.scope !== scope) return { publish: true, next };
+  if (prev.layoutSig !== layoutSig) return { publish: false, next };
+  return { publish: true, next };
 }
 
 /** `#rgb` / `#rrggbb` → `rgba(…)`; anything else passes through untouched. */

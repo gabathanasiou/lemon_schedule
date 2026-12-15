@@ -246,8 +246,10 @@ const RULES: Rule[] = [
   { g: 'src/components/RibbonPreview.tsx', s: RIBBON },
   // shared numeric box (kit NumberInput shim) — every number surface consumes it
   { g: 'src/components/LiveNumberInput.tsx', s: RIBBON },
-  // glide breakdown
+  // glide breakdown (413 config/view helpers + extracted toolbar/context menus)
   { g: 'src/components/BreakdownTabGlide.tsx', s: [...GLIDE, ...LINKED, ...ENTITY_CTX] },
+  { g: 'src/components/breakdownGlide/**', s: [...GLIDE, ...LINKED, ...ENTITY_CTX] },
+  { g: 'src/lib/breakdownGlide*.ts', s: [...GLIDE, ...LINKED, ...ENTITY_CTX] },
   { g: 'src/components/InlineGlideTable.tsx', s: [...GLIDE, ...BUDGET] },
   // budgeting (roadmap 334) — own spec; store/** already escalates to ALL
   { g: 'src/components/budget/**', s: BUDGET },
@@ -256,10 +258,14 @@ const RULES: Rule[] = [
   // line dialog (unit coverage: src/lib/__tests__/modalTabs.test.ts)
   { g: 'src/components/ModalTabs.tsx', s: BUDGET },
   // shared Glide DB shell + the row-filter field also serve crew/locations
-  { g: 'src/lib/glideShell.tsx', s: [...GLIDE, ...CREW, 'locations'] },
+  { g: 'src/lib/glideShell.tsx', s: [...GLIDE, ...CREW, 'locations', ...ELEM, ...CAST] },
   { g: 'src/lib/glideFilter.ts', s: [...GLIDE, ...CREW, 'locations'] },
   { g: 'src/components/GlideFilter.tsx', s: [...GLIDE, ...CREW, 'locations'] },
   { g: 'src/lib/glide*', s: GLIDE },
+  // shared whole-table copy projection + menu (roadmap 403) — every Glide and
+  // classic manager surface copies through it.
+  { g: 'src/lib/tableCopy.ts', s: [...GLIDE, ...MANAGERS, ...BUDGET] },
+  { g: 'src/components/TableCopyMenu.tsx', s: [...GLIDE, ...MANAGERS, ...BUDGET] },
   { g: 'src/lib/useGlidePeerSelection.ts', s: GLIDE },
   { g: 'src/components/SceneSheet*.tsx', s: [...CAST, ...ELEM, ...LINKED, ...SHEET, ...ENTITY_CTX] },
   // pop-out windows: the portaled UI lives in a second document (the entity
@@ -276,6 +282,9 @@ const RULES: Rule[] = [
   // element / cast / crew / locations managers (buffered editor managers)
   { g: 'src/components/ElementManager.tsx', s: [...ELEM, ...LINKED, ...CREWLINKS] },
   { g: 'src/lib/elementManagerData.ts', s: [...ELEM, ...LINKED, ...CREWLINKS] },
+  { g: 'src/lib/elementGlideConfig.tsx', s: [...ELEM, ...LINKED, ...CREWLINKS, ...CAST] },
+  { g: 'src/lib/elementManagerCommit.ts', s: [...ELEM, ...LINKED, ...CREWLINKS, ...CAST] },
+  { g: 'src/lib/elementManagerView.ts', s: [...ELEM, ...LINKED, ...CREWLINKS, ...CAST] },
   { g: 'src/lib/elementDayStats.ts', s: ELEM },
   { g: 'src/lib/elementEvents.ts', s: ELEM },
   { g: 'src/lib/elementLinks.ts', s: LINKED },
@@ -294,7 +303,10 @@ const RULES: Rule[] = [
   { g: 'src/lib/legacyMigration.ts', s: [...CAST, ...IMPORT] },
   { g: 'src/components/CrewGlideTab.tsx', s: CREW },
   { g: 'src/components/CrewManager.tsx', s: CREW },
-  { g: 'src/components/crew/**', s: CREWLINKS },
+  { g: 'src/components/crew/**', s: [...CREW, ...CREWLINKS] },
+  { g: 'src/components/managers/**', s: MANAGERS },
+  { g: 'src/lib/managerWorkspace.ts', s: MANAGERS },
+  { g: 'src/lib/managerWorkspaceConfig.ts', s: MANAGERS },
   { g: 'src/lib/crew*.ts', s: [...CREW, ...CREWLINKS] },
   { g: 'src/components/Locations*.tsx', s: LOC },
   { g: 'src/lib/location*', s: LOC },

@@ -2,15 +2,17 @@ import React from 'react';
 import type { CustomCell, CustomRenderer, GridCell } from '@glideapps/glide-data-grid';
 import { GridCellKind } from '@glideapps/glide-data-grid';
 import type { GlideCellRole } from '@gabriel/ui-kit/glide-controls';
+import { escapeTableCopyField } from './tableCopy';
 
 /** Builds a plain text Glide grid cell. */
-export function textCell(data: string, opts?: Partial<{ readonly: boolean; displayData: string; allowOverlay: boolean; align: 'left' | 'right' | 'center'; cursor?: React.CSSProperties['cursor']; themeOverride?: { bgCell?: string; textDark?: string; textMedium?: string; textLight?: string }; selectionRange?: number | readonly [number, number]; span: readonly [number, number]; role: GlideCellRole }>): GridCell {
+export function textCell(data: string, opts?: Partial<{ readonly: boolean; displayData: string; allowOverlay: boolean; allowWrapping: boolean; align: 'left' | 'right' | 'center'; cursor?: React.CSSProperties['cursor']; themeOverride?: { bgCell?: string; textDark?: string; textMedium?: string; textLight?: string }; selectionRange?: number | readonly [number, number]; span: readonly [number, number]; role: GlideCellRole }>): GridCell {
   return {
     kind: GridCellKind.Text,
     data,
     displayData: opts?.displayData ?? data,
     allowOverlay: opts?.allowOverlay ?? true,
     readonly: opts?.readonly ?? false,
+    ...(opts?.allowWrapping ? { allowWrapping: true } : {}),
     contentAlign: opts?.align,
     cursor: opts?.cursor,
     themeOverride: opts?.themeOverride,
@@ -69,7 +71,7 @@ export function buildCopyText(rows: any[], columns: GlideColumnDef[], range: { x
     for (let c = x; c < x + width; c++) {
       const key = columns[c]?.key;
       if (!key || SYNTHETIC_COLUMN_KEYS.has(key)) continue;
-      cols.push(String((rows[r] as any)[key] ?? ''));
+      cols.push(escapeTableCopyField(String((rows[r] as any)[key] ?? '')));
     }
     lines.push(cols.join('\t'));
   }
@@ -82,7 +84,7 @@ export interface CutCommit {
 }
 
 /** Builds clipboard text + the cells to clear for a cut operation. */
-export function buildCutPlan(rows: any[], columns: GlideColumnDef[], range: { x: number; y: number; width: number; height: number }): { text: string; committers: CutCommit[] } {
+export function buildCutPlan(rows: any[], columns: readonly GlideColumnDef[], range: { x: number; y: number; width: number; height: number }): { text: string; committers: CutCommit[] } {
   const { x, y, width, height } = range;
   const lines: string[] = [];
   const committers: CutCommit[] = [];
@@ -92,12 +94,71 @@ export function buildCutPlan(rows: any[], columns: GlideColumnDef[], range: { x:
     for (let c = x; c < x + width; c++) {
       const key = columns[c]?.key;
       if (!key || SYNTHETIC_COLUMN_KEYS.has(key)) continue;
-      cols.push(String((rows[r] as any)[key] ?? ''));
+      cols.push(escapeTableCopyField(String((rows[r] as any)[key] ?? '')));
       committers.push({ row: r, colKey: key });
     }
     lines.push(cols.join('\t'));
   }
   return { text: lines.join('\n'), committers };
+}
+
+export interface GlideClearColumn extends GlideColumnDef {
+  kind?: string;
+  clearable?: boolean;
+}
+
+export interface GlideClearCell {
+  row: number;
+  colKey: string;
+  colIndex: number;
+  rowKey: string;
+}
+
+/**
+ * Cut plan gated by the grid lock/read-only flag: a locked grid copies
+ * nothing and clears nothing (the shell's one batch never starts). Category
+ * columns are required, so they stay in the copied text but never clear.
+ */
+export function planGlideCut(
+  rows: any[],
+  columns: readonly GlideClearColumn[],
+  range: { x: number; y: number; width: number; height: number },
+  readOnly = false,
+): { text: string; committers: CutCommit[] } {
+  if (readOnly) return { text: '', committers: [] };
+  const plan = buildCutPlan(rows, columns, range);
+  const clearable = new Set(
+    columns
+      .filter(col => col.key !== 'actions' && col.kind !== 'category' && col.kind !== 'computed' && col.clearable !== false)
+      .map(col => col.key),
+  );
+  return { text: plan.text, committers: plan.committers.filter(c => clearable.has(c.colKey)) };
+}
+
+/**
+ * Clear/Delete plan for the shell: one entry per writable cell in the range.
+ * A locked grid clears nothing; synthetic actions, category columns (required)
+ * and `clearable: false` fields are skipped. The shell commits this plan in a
+ * single batch, and Glide's own delete pass is suppressed (onDelete -> false).
+ */
+export function planGlideClear(
+  rows: readonly { key?: string }[],
+  columns: readonly GlideClearColumn[],
+  range: { x: number; y: number; width: number; height: number },
+  readOnly = false,
+): GlideClearCell[] {
+  if (readOnly) return [];
+  const out: GlideClearCell[] = [];
+  for (let r = range.y; r < range.y + range.height; r++) {
+    const row = rows[r];
+    if (!row) continue;
+    for (let c = range.x; c < range.x + range.width; c++) {
+      const col = columns[c];
+      if (!col || col.key === 'actions' || col.kind === 'category' || col.kind === 'computed' || col.clearable === false) continue;
+      out.push({ row: r, colKey: col.key, colIndex: c, rowKey: String(row.key ?? r) });
+    }
+  }
+  return out;
 }
 
 
@@ -190,7 +251,11 @@ export function disclosureGlyphCell(data: Omit<DisclosureCellData, 'kind'>): Dis
   return {
     kind: GridCellKind.Custom,
     data: { kind: 'lemon-disclosure', ...data },
-    copyData: '',
+    // The disclosure cell lives in a synthetic `disclosure` column (excluded
+    // from copy/cut), but Glide's hidden aria mirror reads `copyData` for
+    // Custom cells — expose the accessible label so screen readers announce
+    // "Collapse/Expand <heading>" instead of only "Action".
+    copyData: data.label,
     allowOverlay: false,
     readonly: true,
     glideRole: 'action',

@@ -44,12 +44,21 @@ export interface RowBufferOptions<T extends BufferedRow> {
 
 export interface RowBufferResult<T extends BufferedRow> {
   rows: T[];
+  /** Fresh synchronous snapshot of the local rows (validators/handlers read
+   *  this inside a burst of edits before React re-renders). */
+  getRows: () => T[];
   updateRow: (key: string, field: string, value: string) => void;
   /** Remove a row and commit the removal (the diff decides absorb vs trash). */
   deleteRow: (key: string) => void;
+  /** Remove several rows in ONE buffer update + ONE commit (one undo entry,
+   *  one diff — never stale per-row snapshots). */
+  deleteRows: (keys: readonly string[]) => void;
   addNew: () => void;
   /** Mutate rows and commit the result as one unit (e.g. Auto-ID). */
   applyRows: (updater: (rows: T[]) => T[]) => void;
+  /** Append new local rows (tracked as uncommitted new rows so they survive
+   *  external reloads while blank/unpersistable) and commit the result once. */
+  appendNewRows: (rows: readonly T[]) => void;
   /** Local view sort — never dispatched (row order is not persisted). */
   sortRows: (compare: (a: T, b: T) => number) => void;
   /** The focused field finished (blur / Enter / Tab): commit it. */
@@ -58,6 +67,10 @@ export interface RowBufferResult<T extends BufferedRow> {
   settleCommit: () => void;
   /** A confirmation was cancelled: restore committed field values. */
   revertUncommitted: () => void;
+  /** Drop local-only rows by key (e.g. a merge confirmation cancelled: the
+   *  newly added duplicate that triggered it is discarded, never re-committed
+   *  on the next view/category switch). */
+  discardLocalRows: (keys: readonly string[]) => void;
   switchScope: (newScope: string) => void;
   registerInput: (key: string, field: string, el: HTMLInputElement | HTMLTextAreaElement | null) => void;
   focusNext: (key: string, field: string) => boolean;
@@ -214,6 +227,16 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
     commitNow();
   }, [commitNow, hasPending, setRowsNow]);
 
+  const deleteRows = useCallback((keys: readonly string[]) => {
+    if (lockedRef.current || hasPending() || keys.length === 0) return;
+    const drop = new Set(keys);
+    for (const key of drop) newKeysRef.current.delete(key);
+    editedKeyRef.current = drop.size === 1 ? keys[0] : undefined;
+    const next = rowsRef.current.filter(r => !drop.has(r.key));
+    setRowsNow(next);
+    commitNow();
+  }, [commitNow, hasPending, setRowsNow]);
+
   const addNew = useCallback(() => {
     if (lockedRef.current || hasPending()) return;
     const row = makeBlankRowRef.current();
@@ -225,6 +248,14 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
     if (lockedRef.current || hasPending()) return;
     editedKeyRef.current = undefined;
     setRowsNow(updater(rowsRef.current));
+    commitNow();
+  }, [commitNow, hasPending, setRowsNow]);
+
+  const appendNewRows = useCallback((added: readonly T[]) => {
+    if (lockedRef.current || hasPending() || added.length === 0) return;
+    for (const row of added) newKeysRef.current.add(row.key);
+    editedKeyRef.current = undefined;
+    setRowsNow([...rowsRef.current, ...added]);
     commitNow();
   }, [commitNow, hasPending, setRowsNow]);
 
@@ -245,6 +276,14 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
       const committed = storeByKey.get(r.key);
       return committed ? { ...committed } : r;
     }));
+  }, [setRowsNow]);
+
+  const discardLocalRows = useCallback((keys: readonly string[]) => {
+    if (keys.length === 0) return;
+    const drop = new Set(keys);
+    for (const key of drop) newKeysRef.current.delete(key);
+    const next = rowsRef.current.filter(r => !drop.has(r.key));
+    if (next.length !== rowsRef.current.length) setRowsNow(next);
   }, [setRowsNow]);
 
   const switchScope = useCallback((newScope: string) => {
@@ -372,14 +411,18 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
 
   return {
     rows,
+    getRows: () => rowsRef.current,
     updateRow,
     deleteRow,
+    deleteRows,
     addNew,
     applyRows,
+    appendNewRows,
     sortRows,
     commitEdit,
     settleCommit,
     revertUncommitted,
+    discardLocalRows,
     switchScope,
     registerInput,
     focusNext,

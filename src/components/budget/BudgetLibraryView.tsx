@@ -15,7 +15,7 @@ import { applyRatesToCurrencies, fetchDailyRates, formatRatesSyncedAt } from '..
 import { useProject } from '../../store';
 import { useDialog } from '../Dialog';
 import Button from '../Button';
-import type { InlineGlideEdit } from '../InlineGlideTable';
+import type { InlineGlideColumn, InlineGlideEdit } from '../InlineGlideTable';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
 import {
   FRINGE_CALC_OPTIONS, FRINGE_POSTING_OPTIONS, MARKUP_KIND_OPTIONS, UNIT_TYPE_OPTIONS,
@@ -37,6 +37,50 @@ import { FormulaBookModal } from './FormulaBookModal';
 import { OvertimePolicyModal } from './OvertimePolicyModal';
 
 const TABLE_SECTIONS: readonly BudgetLibrarySectionId[] = ['fringes', 'groups', 'globals', 'units', 'currencies', 'markups'];
+
+/* Stable column arrays (module constants): building a fresh literal in render
+ * would re-resolve the personal column view and schedule a full-grid repaint
+ * on every parent render (R3 #3). */
+type LibraryColumn = InlineGlideColumn & { editable?: boolean; swatch?: boolean };
+const FRINGES_COLUMNS: LibraryColumn[] = [
+  { key: 'name', label: 'Name', width: 200, editable: true },
+  { key: 'calc', label: 'Calc', width: 110, editable: true },
+  { key: 'percent', label: 'Percent', width: 70, align: 'right', editable: true },
+  { key: 'amount', label: 'Amount', width: 80, align: 'right', editable: true },
+  { key: 'cutoff', label: 'Cutoff', width: 80, align: 'right', editable: true },
+  { key: 'posting', label: 'Posting', width: 90, editable: true },
+  { key: 'groups', label: 'Groups', width: 120, editable: true },
+];
+const GROUPS_COLUMNS: LibraryColumn[] = [
+  { key: 'name', label: 'Name', width: 220, editable: true },
+  { key: 'color', label: 'Colour', width: 130, swatch: true, editable: true },
+  { key: 'inBudget', label: 'In budget', width: 80, align: 'center', editable: true },
+];
+const GLOBALS_COLUMNS: LibraryColumn[] = [
+  { key: 'symbol', label: 'Symbol', width: 110, editable: true },
+  { key: 'description', label: 'Description', width: 220, editable: true },
+  { key: 'value', label: 'Value', width: 80, align: 'right', editable: true },
+  { key: 'formula', label: 'Formula', width: 160 },
+];
+const UNITS_COLUMNS: LibraryColumn[] = [
+  { key: 'name', label: 'Name', width: 140, editable: true },
+  { key: 'plural', label: 'Plural', width: 140, editable: true },
+  { key: 'type', label: 'Type', width: 100, editable: true },
+  { key: 'hours', label: 'Hours', width: 70, align: 'right', editable: true },
+];
+const CURRENCIES_COLUMNS: LibraryColumn[] = [
+  { key: 'code', label: 'Code', width: 90 },
+  { key: 'symbol', label: 'Symbol', width: 80, editable: true },
+  { key: 'rate', label: 'Rate to base', width: 110, align: 'right', editable: true },
+];
+const MARKUPS_COLUMNS: LibraryColumn[] = [
+  { key: 'name', label: 'Name', width: 180 },
+  { key: 'kind', label: 'Kind', width: 100 },
+  { key: 'calc', label: 'Calc', width: 90 },
+  { key: 'percent', label: 'Percent', width: 70, align: 'right' },
+  { key: 'amount', label: 'Amount', width: 80, align: 'right' },
+  { key: 'compound', label: 'Compound', width: 80, align: 'center' },
+];
 
 function isTableSection(id: BudgetLibrarySectionId): id is LibraryTableKey {
   return TABLE_SECTIONS.includes(id);
@@ -414,15 +458,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
               posting: { kind: 'enum', options: FRINGE_POSTING_OPTIONS.map(o => o.l) },
               groups: { kind: 'entity', mode: 'multi', displayMode: 'name', allowFreeText: false, items: (budget.groups || []).map(g => ({ id: g.id, name: g.name })), placeholder: 'Groups' },
             }}
-            columns={[
-              { key: 'name', label: 'Name', width: 200, editable: true },
-              { key: 'calc', label: 'Calc', width: 110, editable: true },
-              { key: 'percent', label: 'Percent', width: 70, align: 'right', editable: true },
-              { key: 'amount', label: 'Amount', width: 80, align: 'right', editable: true },
-              { key: 'cutoff', label: 'Cutoff', width: 80, align: 'right', editable: true },
-              { key: 'posting', label: 'Posting', width: 90, editable: true },
-              { key: 'groups', label: 'Groups', width: 120, editable: true },
-            ]}
+            columns={FRINGES_COLUMNS}
             viewRestore={viewRestore}
             onViewChange={handleLibraryViewChange}
           />
@@ -440,11 +476,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             onDelete={deleteItemFor('groups')}
             onEdit={(id) => setEditingGroupId(id)}
             editors={{ inBudget: { kind: 'enum', options: ['Yes', 'No'] } }}
-            columns={[
-              { key: 'name', label: 'Name', width: 220, editable: true },
-              { key: 'color', label: 'Colour', width: 130, swatch: true, editable: true },
-              { key: 'inBudget', label: 'In budget', width: 80, align: 'center', editable: true },
-            ]}
+            columns={GROUPS_COLUMNS}
             viewRestore={viewRestore}
             onViewChange={handleLibraryViewChange}
           />
@@ -469,12 +501,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
                   <BookOpen className="w-3.5 h-3.5" /> Formula book
                 </Button>
               )}
-              columns={[
-                { key: 'symbol', label: 'Symbol', width: 110, editable: true },
-                { key: 'description', label: 'Description', width: 220, editable: true },
-                { key: 'value', label: 'Value', width: 80, align: 'right', editable: true },
-                { key: 'formula', label: 'Formula', width: 160 },
-              ]}
+              columns={GLOBALS_COLUMNS}
               viewRestore={viewRestore}
               onViewChange={handleLibraryViewChange}
             />
@@ -492,12 +519,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             onAdd={() => setLibrary('units', [...(budget.units || []), makeBudgetUnit({ name: 'New Unit', plural: 'New Units', type: 'quantity' })])}
             onDelete={deleteItemFor('units')}
             editors={{ type: { kind: 'enum', options: UNIT_TYPE_OPTIONS.map(o => o.l) } }}
-            columns={[
-              { key: 'name', label: 'Name', width: 140, editable: true },
-              { key: 'plural', label: 'Plural', width: 140, editable: true },
-              { key: 'type', label: 'Type', width: 100, editable: true },
-              { key: 'hours', label: 'Hours', width: 70, align: 'right', editable: true },
-            ]}
+            columns={UNITS_COLUMNS}
             viewRestore={viewRestore}
             onViewChange={handleLibraryViewChange}
           />
@@ -528,11 +550,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
                 Rates synced {formatRatesSyncedAt(settings.ratesSyncedAt)} · base {settings.currency} = 1 · ECB daily rates
               </p>
             ) : undefined}
-            columns={[
-              { key: 'code', label: 'Code', width: 90 },
-              { key: 'symbol', label: 'Symbol', width: 80, editable: true },
-              { key: 'rate', label: 'Rate to base', width: 110, align: 'right', editable: true },
-            ]}
+            columns={CURRENCIES_COLUMNS}
             viewRestore={viewRestore}
             onViewChange={handleLibraryViewChange}
           />
@@ -550,14 +568,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             onAdd={addMarkup}
             onDelete={deleteItemFor('markups')}
             onEdit={(id) => setEditingMarkupId(id)}
-            columns={[
-              { key: 'name', label: 'Name', width: 180 },
-              { key: 'kind', label: 'Kind', width: 100 },
-              { key: 'calc', label: 'Calc', width: 90 },
-              { key: 'percent', label: 'Percent', width: 70, align: 'right' },
-              { key: 'amount', label: 'Amount', width: 80, align: 'right' },
-              { key: 'compound', label: 'Compound', width: 80, align: 'center' },
-            ]}
+            columns={MARKUPS_COLUMNS}
             viewRestore={viewRestore}
             onViewChange={handleLibraryViewChange}
           />

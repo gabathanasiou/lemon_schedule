@@ -149,7 +149,7 @@ export default function DoodDialog({ selectedCategory: initialCategory, onPrint,
     return Array.from(merged.entries())
       .map(([id, v]) => ({ id, name: v.name, boardId: v.boardId }))
       .sort((a, b) => compareBoardIds(a.boardId || '', b.boardId || '') || a.name.localeCompare(b.name));
-  }, [isCast, allCastIds, castMembers, project.breakdownElements, project.scenes, category]);
+  }, [isCast, allCastIds, castMembers, project.breakdownElements, project.scenes, project.customCategories, category]);
 
   const allElementIds: string[] = useMemo(() => {
     if (isCast) return allCastIds;

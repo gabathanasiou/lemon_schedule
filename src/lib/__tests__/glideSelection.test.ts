@@ -2,15 +2,21 @@ import { describe, it, expect } from 'vitest';
 import type { GridSelection } from '@glideapps/glide-data-grid';
 import { budgetGridPresenceScope, collapsedRowAnchorLookup } from '../budget/gridRows';
 import {
+  adoptGlideCachedSelection,
   effectiveGridRange,
   indexOfKey,
+  isGlideSelectionInBounds,
+  peerSelectionPublishDecision,
   reconcileGlideSelection,
+  resolveFollowScrollTarget,
+  resolveGlideCachedScopeSelection,
   resolveGlideScopeSelection,
   resolveGlideSelection,
   resolveKeyIndex,
   resolveSelectionRange,
   selectionRangeToWire,
   withAlpha,
+  type GlideCachedSelection,
   type GlideSelectionLayout,
 } from '../glideSelection';
 
@@ -41,6 +47,138 @@ describe('resolveGlideScopeSelection — logical grid identity change (R1 #3)', 
     const cleared = resolveGlideScopeSelection('day:1', '', oldSel, cache, empty);
     expect(cleared.changed).toBe(true);
     expect(cleared.state.selection).toBe(empty);
+  });
+});
+
+describe('keyed selection cache restore (roadmap 416 R2)', () => {
+  const empty = selection({});
+  const cachedRow = (row: number, col: number): GridSelection => selection({ range: { x: col, y: row, width: 1, height: 1 } });
+
+  it('remaps a reordered row by key instead of trusting the old index', () => {
+    const cache: GlideCachedSelection = {
+      selection: cachedRow(1, 1),
+      rowKeys: ['r1', 'r2', 'r3'],
+      colKeys: ['c1', 'c2'],
+    };
+    // r2 moved from index 1 to index 0: the selection follows r2, not row 1 (now r1).
+    const restored = adoptGlideCachedSelection(cache, { rowKeys: ['r2', 'r1', 'r3'], colKeys: ['c1', 'c2'] }, empty);
+    expect(restored.current?.cell).toEqual([1, 0]);
+    expect(restored.current?.range).toEqual({ x: 1, y: 0, width: 1, height: 1 });
+  });
+
+  it('clears when the cached row was deleted (never retargets a neighbour)', () => {
+    const cache: GlideCachedSelection = {
+      selection: cachedRow(1, 1),
+      rowKeys: ['r1', 'r2', 'r3'],
+      colKeys: ['c1', 'c2'],
+    };
+    const restored = adoptGlideCachedSelection(cache, { rowKeys: ['r1', 'r3'], colKeys: ['c1', 'c2'] }, empty);
+    expect(restored).toBe(empty);
+  });
+
+  it('clears when the cached column was hidden/removed', () => {
+    const cache: GlideCachedSelection = {
+      selection: cachedRow(0, 1),
+      rowKeys: ['r1', 'r2'],
+      colKeys: ['c1', 'c2'],
+    };
+    const restored = adoptGlideCachedSelection(cache, { rowKeys: ['r1', 'r2'], colKeys: ['c1'] }, empty);
+    expect(restored).toBe(empty);
+  });
+
+  it('reconciles a cached collapsed-descendant row to its visible heading', () => {
+    const cache: GlideCachedSelection = {
+      selection: cachedRow(1, 0),
+      rowKeys: ['cat:1', 'line:1'],
+      colKeys: ['item'],
+    };
+    const restored = adoptGlideCachedSelection(
+      cache,
+      { rowKeys: ['cat:1'], colKeys: ['item'] },
+      empty,
+      key => (key === 'line:1' ? 'cat:1' : null),
+    );
+    expect(restored.current?.cell).toEqual([0, 0]);
+  });
+
+  it('handles a legacy cache without keys gracefully (in-bounds kept, out-of-bounds cleared)', () => {
+    const inBounds = cachedRow(1, 1);
+    expect(adoptGlideCachedSelection(inBounds, { rowKeys: ['r1', 'r2'], colKeys: ['c1', 'c2'] }, empty)).toBe(inBounds);
+    expect(adoptGlideCachedSelection(cachedRow(3, 0), { rowKeys: ['r1', 'r2'], colKeys: ['c1', 'c2'] }, empty)).toBe(empty);
+    expect(isGlideSelectionInBounds(cachedRow(0, 2), 2, 2)).toBe(false);
+    expect(isGlideSelectionInBounds(cachedRow(0, 1), 2, 2)).toBe(true);
+  });
+
+  it('scope adoption uses the keyed cache for the NEW scope', () => {
+    const cache = new Map<string, GlideCachedSelection>([
+      ['v1', { selection: cachedRow(1, 1), rowKeys: ['r1', 'r2'], colKeys: ['c1', 'c2'] }],
+      ['v2', { selection: cachedRow(0, 1), rowKeys: ['r2', 'r1'], colKeys: ['c1', 'c2'] }],
+    ]);
+    const out = resolveGlideCachedScopeSelection(
+      'v1', 'v2', cachedRow(1, 1), cache, empty,
+      { rowKeys: ['r2', 'r1'], colKeys: ['c1', 'c2'] },
+    );
+    expect(out.changed).toBe(true);
+    expect(out.state.selectionKey).toBe('v2');
+    // v2's cached cell was r2/c2 at index 0,0? Its own key snapshot maps by key.
+    expect(out.state.selection.current?.cell).toEqual([1, 0]);
+  });
+});
+
+describe('peerSelectionPublishDecision (roadmap 416 R2)', () => {
+  it('publishes immediately on a scope change even when the layout keys also changed', () => {
+    const prev = { scope: 'day:1', layoutSig: 'a|b' };
+    const changed = peerSelectionPublishDecision(prev, 'day:2', 'c|d');
+    expect(changed.publish).toBe(true);
+    expect(changed.next).toEqual({ scope: 'day:2', layoutSig: 'c|d' });
+  });
+
+  it('defers one render for a same-scope layout change, then publishes', () => {
+    const prev = { scope: 'day:1', layoutSig: 'a|b' };
+    const deferred = peerSelectionPublishDecision(prev, 'day:1', 'a|b|c');
+    expect(deferred.publish).toBe(false);
+    const next = peerSelectionPublishDecision(deferred.next, 'day:1', 'a|b|c');
+    expect(next.publish).toBe(true);
+  });
+
+  it('publishes on same-scope same-layout selection changes', () => {
+    expect(peerSelectionPublishDecision({ scope: 'day:1', layoutSig: 'x' }, 'day:1', 'x').publish).toBe(true);
+    expect(peerSelectionPublishDecision(null, 'day:1', 'x').publish).toBe(true);
+  });
+
+  it('resets the layout guard while disabled so off→on with a changed layout publishes (R3 #6)', () => {
+    const initial = peerSelectionPublishDecision(null, 'day:1', 'a|b');
+    expect(initial.publish).toBe(true);
+    const disabled = peerSelectionPublishDecision(initial.next, undefined, 'a|b');
+    expect(disabled).toEqual({ publish: false, next: null });
+    // Re-enabled same scope, CHANGED layout keys: must publish immediately.
+    const reenabled = peerSelectionPublishDecision(disabled.next, 'day:1', 'a|b|c');
+    expect(reenabled.publish).toBe(true);
+    expect(reenabled.next).toEqual({ scope: 'day:1', layoutSig: 'a|b|c' });
+    // Empty scope string behaves the same as undefined/null.
+    expect(peerSelectionPublishDecision(initial.next, '', 'x')).toEqual({ publish: false, next: null });
+  });
+});
+
+describe('resolveFollowScrollTarget — hidden leader column keeps the row in view (R3 #2)', () => {
+  it('resolves an exact visible row + column by key', () => {
+    expect(resolveFollowScrollTarget(['r1', 'r2'], ['actions', 'name', 'phone'], 'r2|phone'))
+      .toEqual({ rowIndex: 1, colIndex: 2 });
+  });
+
+  it('keeps the row scrolling and clamps to the first visible data column when the leader column is hidden', () => {
+    // Leader is on `role`; follower hid `role` but still sees actions + name/phone.
+    expect(resolveFollowScrollTarget(['r1', 'r2'], ['actions', 'name', 'phone'], 'r2|role'))
+      .toEqual({ rowIndex: 1, colIndex: 1 });
+    // Inline grid without synthetic lanes clamps to index 0.
+    expect(resolveFollowScrollTarget(['r1'], ['name', 'phone'], 'r1|role'))
+      .toEqual({ rowIndex: 0, colIndex: 0 });
+  });
+
+  it('never retargets a missing/filtered row', () => {
+    expect(resolveFollowScrollTarget(['r1', 'r2'], ['name'], 'gone|name')).toBeNull();
+    expect(resolveFollowScrollTarget([], ['name'], 'r1|name')).toBeNull();
+    expect(resolveFollowScrollTarget(['r1'], [], 'r1|name')).toBeNull();
   });
 });
 

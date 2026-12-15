@@ -2,6 +2,7 @@ import type { Budget, BudgetLine, Project } from '../../types';
 import { activeBudgetVersion, migrateBudget } from './model';
 import { computeBudget, flatBudgetLines } from './calc';
 import { formatMoney } from './format';
+import { MAX_SAFE_MULTIPLIER, isBudgetMultiplierParseError, validateBudgetMultiplierValue } from './budgetNumber';
 import type { CostReportModel } from './costReport';
 
 /**
@@ -59,19 +60,96 @@ export function exportBudgetJson(project: Project): string {
   return JSON.stringify({ format: 'lemon-budget', version: 1, budget: project.budget }, null, 2);
 }
 
-/** Parse the JSON export back to a Budget. Returns null on an invalid shape;
- *  the load migration fills any missing library arrays. */
-export function parseBudgetJson(text: string): Budget | null {
+export type BudgetJsonParseResult =
+  | { ok: true; budget: Budget }
+  | { ok: false; error: string };
+
+export function isBudgetJsonParseError(
+  result: BudgetJsonParseResult,
+): result is { ok: false; error: string } {
+  return !result.ok;
+}
+
+function describeImportedValue(raw: unknown): string {
+  if (raw === undefined) return 'missing';
+  if (raw === null) return 'null';
+  if (typeof raw === 'string') return `"${raw}"`;
+  return String(raw);
+}
+
+/** Reject imported files whose line multipliers would corrupt totals (roadmap
+ *  396): every persisted version (and trash) goes through the same strict
+ *  parser as typed input. Returns the first named failure or null when valid. */
+function validateImportedBudgetMultipliers(budget: Budget): string | null {
+  const versions: { label: string; lines: unknown[] }[] = [];
+  for (const version of budget.versions || []) {
+    versions.push({
+      label: version?.name || 'untitled version',
+      lines: Array.isArray(version?.lines) ? version.lines : [],
+    });
+  }
+  for (const item of budget.versionTrash || []) {
+    const version = item?.version;
+    if (!version) continue;
+    versions.push({
+      label: `${version.name || 'untitled version'} (trash)`,
+      lines: Array.isArray(version.lines) ? version.lines : [],
+    });
+  }
+  for (const { label, lines } of versions) {
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index] as Partial<BudgetLine> | null;
+      const lineLabel = line && typeof line === 'object'
+        ? (line.description || line.id || `line ${index + 1}`)
+        : `line ${index + 1}`;
+      const rawMultiplier = line && typeof line === 'object' ? line.multiplier : undefined;
+      const result = validateBudgetMultiplierValue(rawMultiplier);
+      if (isBudgetMultiplierParseError(result)) {
+        return `The budget file has an invalid multiplier ${describeImportedValue(rawMultiplier)} for line "${lineLabel}" in version "${label}": ${result.error}`;
+      }
+      if (line && typeof line === 'object') line.multiplier = result.multiplier;
+      const original = line && typeof line === 'object' ? line.original : undefined;
+      if (original && typeof original === 'object' && 'multiplier' in original) {
+        const originalResult = validateBudgetMultiplierValue((original as { multiplier?: unknown }).multiplier);
+        if (isBudgetMultiplierParseError(originalResult)) {
+          return `The budget file has an invalid original multiplier ${describeImportedValue((original as { multiplier?: unknown }).multiplier)} for line "${lineLabel}" in version "${label}": ${originalResult.error}`;
+        }
+        (original as { multiplier: number }).multiplier = originalResult.multiplier;
+      }
+      const fxRate = line && typeof line === 'object' ? line.fxRate : undefined;
+      if (fxRate !== undefined && (typeof fxRate !== 'number' || !Number.isFinite(fxRate) || fxRate < 0 || fxRate > MAX_SAFE_MULTIPLIER)) {
+        return `The budget file has an invalid FX rate ${describeImportedValue(fxRate)} for line "${lineLabel}" in version "${label}": Enter a non-negative FX rate of 1,000,000 or less.`;
+      }
+    }
+  }
+  return null;
+}
+
+/** Parse the JSON export back to a Budget with a named error on an invalid
+ *  shape or unsafe multiplier; the load migration fills missing library arrays. */
+export function parseBudgetJsonResult(text: string): BudgetJsonParseResult {
   try {
     const parsed = JSON.parse(text) as { budget?: Budget } | Budget;
     const budget = (parsed as { budget?: Budget }).budget || (parsed as Budget);
-    if (!budget || !Array.isArray(budget.versions) || budget.versions.length === 0) return null;
+    if (!budget || !Array.isArray(budget.versions) || budget.versions.length === 0) {
+      return { ok: false, error: 'The file is not a Lemon budget export (JSON).' };
+    }
+    const multiplierError = validateImportedBudgetMultipliers(budget);
+    if (multiplierError) return { ok: false, error: multiplierError };
     const project = { budget } as Project;
     migrateBudget(project);
-    return project.budget || null;
+    if (!project.budget) return { ok: false, error: 'The file is not a Lemon budget export (JSON).' };
+    return { ok: true, budget: project.budget };
   } catch {
-    return null;
+    return { ok: false, error: 'The file is not valid JSON.' };
   }
+}
+
+/** Backward-compatible wrapper: returns null when the file is invalid (use
+ *  `parseBudgetJsonResult` to show the named validation error). */
+export function parseBudgetJson(text: string): Budget | null {
+  const result = parseBudgetJsonResult(text);
+  return result.ok ? result.budget : null;
 }
 
 export function downloadFile(text: string, filename: string, mime: string): void {
@@ -106,8 +184,11 @@ const COST_CSV_HEADER = [
 const centsText = (cents: number) => (cents / 100).toFixed(2);
 
 /** Flat cost report CSV — one row per category/account/line/Unallocated, then
- *  the grand totals. Money in display units (cents/100) for Excel. */
-export function exportCostReportCsv(model: CostReportModel): string {
+ *  the grand totals. Money in display units (cents/100) for Excel. A trailing
+ *  `# Scope: …` metadata line records the as-of date and applied period so a
+ *  downloaded period-scoped file is self-describing (kept after the data rows
+ *  so header/first-row consumers are unaffected). */
+export function exportCostReportCsv(model: CostReportModel, periodText?: string): string {
   const rows: string[] = [COST_CSV_HEADER.join(',')];
   const line = (kind: string, category: string, account: string, description: string, row: {
     budgetCents: number; actualCents: number; actualAsOfCents: number;
@@ -140,13 +221,20 @@ export function exportCostReportCsv(model: CostReportModel): string {
     varianceCents: model.totals.varianceCents,
     percentUsed: model.totals.percentUsed,
   });
+  const periodScope = model.periodApplied
+    ? `${periodText || 'Selected period'}${model.from || model.to ? ` (${model.from || '…'} → ${model.to || '…'})` : ''}`
+    : (periodText || 'All time');
+  rows.push(csvCell(`# Scope: As of ${model.asOf} · Period: ${periodScope} · EFC/variance/% used stay as of ${model.asOf}`));
   return rows.join('\n');
 }
 
-/** Filename-safe base for the cost report export. */
-export function costReportFilename(project: Project, ext = 'csv'): string {
+/** Filename-safe base for the cost report export. The date stamp is the
+ *  report's SELECTED as-of date (not the download date) when supplied; falls
+ *  back to today only for callers without a report scope. */
+export function costReportFilename(project: Project, ext = 'csv', asOf?: string): string {
   const base = (project.title || 'Cost-Report').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-');
-  return `${base}-cost-report-${modelDateStamp()}.${ext}`;
+  const stamp = asOf && /^\d{4}-\d{2}-\d{2}$/.test(asOf) ? asOf : modelDateStamp();
+  return `${base}-cost-report-as-of-${stamp}.${ext}`;
 }
 
 function modelDateStamp(): string {

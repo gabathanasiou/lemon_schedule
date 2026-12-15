@@ -11,12 +11,12 @@ import { sceneFieldLabel } from '../../lib/a11yLabels';
 export default function SortableRowScene({ row, scene, ctx }: { row: ComputedRowInput; scene: Scene | null; ctx: RowRenderCtx }) {
   const {
     isSelected, isFaded, isCompact, ribbon, colWidths, cellPaddingV, cellPaddingH, edgePadding,
-    palette, violationBadge, renderCellFlex, updateScene, inputClass, sel,
+    palette, customCategories, violationBadge, renderCellFlex, updateScene, inputClass, sel,
   } = ctx;
 
   if (!scene) return null;
 
-  const rowStyle = sceneStyle(scene, palette?.sceneColors, getFallbackStripColors(palette), palette?.colorRules);
+  const rowStyle = sceneStyle(scene, palette?.sceneColors, getFallbackStripColors(palette), palette?.colorRules, customCategories);
   if (isSelected && !isFaded) {
     rowStyle.background = sel.background;
     rowStyle.color = sel.color;

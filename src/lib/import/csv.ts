@@ -1,7 +1,7 @@
 import { IntExt, DayNight, CastMember, CustomCategoryDef } from '../../types';
 import Papa from 'papaparse';
 import { parsePageCount } from '../utils';
-import { ELEMENT_CATEGORIES } from '../categories';
+import { ELEMENT_CATEGORIES, getFieldItems } from '../categories';
 import { FDX_CATEGORY_MAP, ImportCharacter, ImportResult, ParsedScene, categoryNameToKey } from './shared';
 
 export function buildCSVLabelToKeyMap(customCategories: CustomCategoryDef[], categoryLabels: Record<string, string>): Map<string, string> {
@@ -109,7 +109,7 @@ export async function parseCSV(
             if (!info) continue;
 
             if (info.isUnknown) {
-              taggedElements[info.key] = val.split(',').map(x => x.trim()).filter(Boolean);
+              taggedElements[info.key] = getFieldItems(info.key, val, customCategories);
               continue;
             }
 
@@ -154,7 +154,7 @@ export async function parseCSV(
                 taggedElements.notes = [val];
                 break;
               default:
-                taggedElements[info.key] = val.split(',').map(x => x.trim()).filter(Boolean);
+                taggedElements[info.key] = getFieldItems(info.key, val, customCategories);
                 break;
             }
           }

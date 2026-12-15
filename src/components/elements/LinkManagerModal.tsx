@@ -65,7 +65,7 @@ export function LinkManagerModal({ initialAnchorCategory, onClose }: { initialAn
   const groupInit = useCallback((): AnchorGroup[] => {
     const byAnchor = new Map<string, AnchorGroup>();
     const appendValue = (cat: string, current: string, value: string): string => {
-      const items = getFieldItems(cat, current || '');
+      const items = getFieldItems(cat, current || '', project.customCategories);
       if (items.some(v => v.toLowerCase() === value.toLowerCase())) return current;
       return [...items, value].join(', ');
     };
@@ -92,7 +92,7 @@ export function LinkManagerModal({ initialAnchorCategory, onClose }: { initialAn
       });
     }
     return list;
-  }, [project.links, initialAnchorCategory]);
+  }, [project.links, project.customCategories, initialAnchorCategory]);
 
   const [groups, setGroups] = useState<AnchorGroup[]>(groupInit);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
@@ -160,7 +160,7 @@ export function LinkManagerModal({ initialAnchorCategory, onClose }: { initialAn
   const anchorDisplay = (g: AnchorGroup): string => {
     if (!g.anchorValue) return '';
     const elems = elementsFor(g.category);
-    return getFieldItems(g.category, g.anchorValue).map(v => {
+    return getFieldItems(g.category, g.anchorValue, project.customCategories).map(v => {
       const e = elems.find(x => g.category === 'cast' ? String(x.id) === v : (x.name || '').toLowerCase() === v.toLowerCase());
       return e ? boardLabelForDisplay(boardIdOf(e, g.category), e.name, g.category) : v;
     }).join(', ');
@@ -181,13 +181,13 @@ export function LinkManagerModal({ initialAnchorCategory, onClose }: { initialAn
    *  to one link per value; incomplete rows and exact duplicates are dropped. */
   const flatten = useCallback((g: AnchorGroup): Link[] => {
     if (!g.category || !g.anchorValue) return [];
-    const anchors = getFieldItems(g.category, g.anchorValue);
+    const anchors = getFieldItems(g.category, g.anchorValue, project.customCategories);
     if (anchors.length === 0) return [];
     const out: Link[] = [];
     const seen = new Set<string>();
     for (const l of g.links) {
       if (!l.linkedCategory || !l.linkedValue) continue;
-      for (const rawValue of getFieldItems(l.linkedCategory, l.linkedValue)) {
+      for (const rawValue of getFieldItems(l.linkedCategory, l.linkedValue, project.customCategories)) {
         const target = targetFromDraftValue(l.linkedCategory, rawValue);
         for (const anchorValue of anchors) {
           const k = `${g.category}|${anchorValue}|${target.linkedKind}|${target.linkedValue}`.toLowerCase();
@@ -206,7 +206,7 @@ export function LinkManagerModal({ initialAnchorCategory, onClose }: { initialAn
       }
     }
     return out;
-  }, []);
+  }, [project.customCategories]);
 
   /** Flattens cards into the storage shape, then persists immediately. */
   const commitGroups = (next: AnchorGroup[]) => {
