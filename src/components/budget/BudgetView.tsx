@@ -752,7 +752,10 @@ export function BudgetView({
       const baseForCell = commit.colKey === 'qty' ? currentComputed.qty
         : commit.colKey === 'rate' ? currentComputed.rateCents / 100
           : currentComputed.multiplier;
-      const validation = validateFormulaDraft(commit.colKey, replaceCellToken(commit.formula, baseForCell), formulaContext(current));
+      const validation = validateFormulaDraft(commit.colKey, commit.formula, {
+        ...formulaContext(current),
+        globals: { ...model.globals, CELL: baseForCell, ME: baseForCell },
+      });
       if (isFormulaValidationFailure(validation)) {
         showFeedback(`${FORMULA_FIELD_LABEL[commit.colKey]} formula: ${validation.error}`, {
           anchor: budgetFeedbackCellAnchor(
@@ -835,7 +838,7 @@ export function BudgetView({
               const cellBase = c.colKey === 'qty' ? (currentCell?.qty ?? current.qty)
                 : c.colKey === 'rate' ? (currentCell?.rateCents ?? current.rateCents) / 100
                   : (currentCell?.multiplier ?? current.multiplier);
-              const result = evaluateFormula(replaceCellToken(absolute.rhs, cellBase), model.globals, {
+              const result = evaluateFormula(absolute.rhs, { ...model.globals, CELL: cellBase, ME: cellBase }, {
                 globalErrors: model.globalErrors,
                 resolveLineRef: (id, prop) => {
                   const dep = linesById.get(id);
@@ -876,7 +879,7 @@ export function BudgetView({
               const relBase = c.colKey === 'qty' ? (relCell?.qty ?? current.qty)
                 : c.colKey === 'rate' ? (relCell?.rateCents ?? current.rateCents) / 100
                   : (relCell?.multiplier ?? current.multiplier);
-              const rhs = evaluateFormula(replaceCellToken(relative.rhs, relBase), model.globals, {
+              const rhs = evaluateFormula(relative.rhs, { ...model.globals, CELL: relBase, ME: relBase }, {
                 globalErrors: model.globalErrors,
                 resolveLineRef: (id, prop) => {
                   const dep = linesById.get(id);

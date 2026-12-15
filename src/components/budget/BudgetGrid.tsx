@@ -646,7 +646,7 @@ export function BudgetGrid({
             const base = field === 'qty' ? (computed?.qty ?? line.qty)
               : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
                 : (computed?.multiplier ?? line.multiplier);
-            const result = evaluateFormula(replaceCellToken(absolute.rhs, base), model.globals, {
+            const result = evaluateFormula(absolute.rhs, { ...model.globals, CELL: base, ME: base }, {
               globalErrors: model.globalErrors,
               resolveLineRef: (id, prop) => {
                 const dep = computedByLineId.get(id);
@@ -677,7 +677,7 @@ export function BudgetGrid({
             if (!relative.rhs) {
               return { result: baseShown, detail: '', equation: { left: baseShown, right: '', result: baseShown } };
             }
-            const rhs = evaluateFormula(replaceCellToken(relative.rhs, base), model.globals, {
+            const rhs = evaluateFormula(relative.rhs, { ...model.globals, CELL: base, ME: base }, {
               globalErrors: model.globalErrors,
               resolveLineRef: (id, prop) => {
                 const dep = computedByLineId.get(id);
@@ -700,8 +700,8 @@ export function BudgetGrid({
               equation: { left: baseShown, right: '', result: shownValue },
             };
           }
-          return previewFormulaDraft(field, replaceCellToken(draft, cellBaseValue), {
-          globals: model.globals,
+          return previewFormulaDraft(field, draft, {
+          globals: { ...model.globals, CELL: cellBaseValue, ME: cellBaseValue },
           globalErrors: model.globalErrors,
           lines: model.version.lines,
           quantities: model.quantities,
