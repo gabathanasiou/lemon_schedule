@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   activeGlideColumnPresetId,
   ALL_COLUMNS_PRESET_ID,
+  ALL_COLUMNS_PRESET_NAME,
   applyGlideColumnPreset,
   defaultGlideColumnLayout,
   deleteGlideColumnPreset,
@@ -236,6 +237,86 @@ export function glideColumnLayoutSignature(layout: GlideColumnLayout): string {
   return JSON.stringify([layout.mode, layout.order, layout.mode === 'custom' ? layout.visible : null, layout.frozen]);
 }
 
+/** Lower-cased names of host built-in presets (same id/name validation as the
+ *  resolved extra presets, available before the presets memo runs). */
+export function hostBuiltinPresetNames(builtinPresets: readonly GlideBuiltinColumnPreset[]): Set<string> {
+  const out = new Set<string>();
+  const seenIds = new Set<string>([ALL_COLUMNS_PRESET_ID]);
+  for (const spec of builtinPresets) {
+    const id = String(spec?.id ?? '').trim();
+    const name = String(spec?.name ?? '').trim();
+    if (!id || !name || seenIds.has(id)) continue;
+    seenIds.add(id);
+    out.add(name.toLowerCase());
+  }
+  return out;
+}
+
+/** A personal preset name that never collides with a host built-in (roadmap
+ *  413). Legacy stores may hold a personal preset called "Essential" from
+ *  before Breakdown added its built-in; saving with a built-in name would be
+ *  silently rejected by the kit UI, so save/migrate disambiguates with a
+ *  visible " (personal)" suffix instead. */
+export function resolvePersonalPresetName(name: string, builtinNames: ReadonlySet<string>): string {
+  const cleaned = name.trim();
+  if (!cleaned) return cleaned;
+  if (!builtinNames.has(cleaned.toLowerCase())) return cleaned;
+  let candidate = `${cleaned} (personal)`;
+  let n = 2;
+  while (builtinNames.has(candidate.toLowerCase())) {
+    candidate = `${cleaned} (personal ${n})`;
+    n += 1;
+  }
+  return candidate;
+}
+
+export interface PresetNameMigration {
+  store: GlideColumnStore;
+  changed: boolean;
+  /** Personal presets renamed by the migration (same ids kept). */
+  renamed: { id: string; from: string; to: string }[];
+}
+
+/**
+ * Rename legacy personal presets whose names collide with host built-in
+ * presets or with another personal preset (case-insensitive), keeping every
+ * preset's layout/id and making the resulting list free of duplicate names.
+ * Names that are already valid and unique keep their exact spelling; any
+ * reserved "All columns" name is left to the kit parser/hook guard.
+ */
+export function migratePresetNameConflicts(
+  store: GlideColumnStore,
+  builtinNames: ReadonlySet<string>,
+): PresetNameMigration {
+  const builtin = new Set<string>([...builtinNames].map(name => name.toLowerCase()));
+  const trimmed = store.presets.map(preset => preset.name.trim());
+  const keep = trimmed.map(() => false);
+  const keptNames = new Set<string>(builtin);
+  trimmed.forEach((name, index) => {
+    const lower = name.toLowerCase();
+    if (!lower || keptNames.has(lower)) return;
+    keep[index] = true;
+    keptNames.add(lower);
+  });
+  const taken = new Set<string>(keptNames);
+  const renamed: { id: string; from: string; to: string }[] = [];
+  const presets = store.presets.map((preset, index) => {
+    if (keep[index]) return preset;
+    const base = trimmed[index];
+    let candidate = `${base} (personal)`;
+    let n = 2;
+    while (taken.has(candidate.toLowerCase())) {
+      candidate = `${base} (personal ${n})`;
+      n += 1;
+    }
+    taken.add(candidate.toLowerCase());
+    renamed.push({ id: preset.id, from: preset.name, to: candidate });
+    return { ...preset, name: candidate };
+  });
+  if (renamed.length === 0) return { store, changed: false, renamed };
+  return { store: { ...store, presets }, changed: true, renamed };
+}
+
 export interface UseGlideColumnViewOptions {
   /** False disables the View menu/store for this grid (modal template grids). */
   enabled?: boolean;
@@ -284,19 +365,34 @@ export function useGlideColumnView(options: UseGlideColumnViewOptions): GlideCol
   const userId = userIdOverride ?? auth.account?.id ?? 'local';
   const storage = storageOverride === undefined ? defaultStorage() : storageOverride;
   const storageKey = enabled ? glideColumnStoreKey({ userId, projectId, gridKey }) : '';
+  const builtinNames = useMemo(() => hostBuiltinPresetNames(builtinPresets), [builtinPresets]);
+  /** Load one scope and migrate legacy personal names that collide with the
+   *  host built-ins (roadmap 413) so the list never shows duplicates and
+   *  saving/updating a preset never fails silently. */
+  const readScopeStore = useCallback((key: string): GlideColumnStore => {
+    const loaded = readGlideColumnViewStore(key, storage);
+    return migratePresetNameConflicts(loaded, builtinNames).store;
+  }, [builtinNames, storage]);
 
   const [state, setState] = useState<{ key: string; store: GlideColumnStore }>(() => ({
     key: storageKey,
-    store: readGlideColumnViewStore(storageKey, storage),
+    store: readScopeStore(storageKey),
   }));
   let active = state;
   if (state.key !== storageKey) {
     // Switching project / user / grid: load that scope before any render or
     // action can see or write the previous scope's store.
-    active = { key: storageKey, store: readGlideColumnViewStore(storageKey, storage) };
+    active = { key: storageKey, store: readScopeStore(storageKey) };
     setState(active);
   }
   const store = active.store;
+  // Persist the one-time rename of legacy colliding personal presets.
+  useEffect(() => {
+    if (!enabled || !storageKey) return;
+    const raw = readGlideColumnViewStore(storageKey, storage);
+    const migrated = migratePresetNameConflicts(raw, builtinNames);
+    if (migrated.changed) writeGlideColumnViewStore(storageKey, migrated.store, storage);
+  }, [enabled, storageKey, storage, builtinNames]);
 
   // Inline callers can hand us a fresh array with identical content every
   // render; reuse the previous array so resolution/paint stay stable (R3 #3).
@@ -323,10 +419,6 @@ export function useGlideColumnView(options: UseGlideColumnViewOptions): GlideCol
     return out;
   }, [stableSpecs, builtinPresets]);
   const extraPresetIds = useMemo(() => new Set(extraPresets.map(p => p.id)), [extraPresets]);
-  const extraPresetNames = useMemo(
-    () => new Set(extraPresets.map(p => p.name.trim().toLowerCase())),
-    [extraPresets],
-  );
   const baseLayout = useMemo(
     () => store.layout ?? defaultLayoutOverride ?? defaultGlideColumnLayout(stableSpecs),
     [store.layout, defaultLayoutOverride, stableSpecs],
@@ -401,23 +493,26 @@ export function useGlideColumnView(options: UseGlideColumnViewOptions): GlideCol
   const savePreset = useCallback((name: string) => {
     const cleaned = name.trim();
     if (!cleaned) return;
-    // Names of host built-ins are reserved so the preset list stays unambiguous.
-    if (extraPresetNames.has(cleaned.toLowerCase())) return;
+    // The kit reserves its built-in "All columns" name; guard direct hook calls.
+    if (cleaned.toLowerCase() === ALL_COLUMNS_PRESET_NAME.toLowerCase()) return;
+    // A typed host built-in name becomes a visible personal variant instead of
+    // silently doing nothing (the kit View menu allows existing-update saves).
+    const resolvedName = resolvePersonalPresetName(cleaned, builtinNames);
     const layoutSnapshot = snapshotGlideColumnLayout(resolved, widths);
-    const existing = store.presets.find(p => p.name.trim().toLowerCase() === cleaned.toLowerCase());
+    const existing = store.presets.find(p => p.name.trim().toLowerCase() === resolvedName.toLowerCase());
     const targetId = existing?.id ?? newPresetId();
     // Saving does not force the preset active: activePresetId is derived below
     // from the live layout + widths, so it only shows active when the snapshot
     // really matches the committed layout (R3 #4).
-    commitStore(prev => saveGlideColumnPreset(prev, cleaned, layoutSnapshot, targetId).store);
-  }, [commitStore, extraPresetNames, resolved, store.presets, widths]);
+    commitStore(prev => saveGlideColumnPreset(prev, resolvedName, layoutSnapshot, targetId).store);
+  }, [builtinNames, commitStore, resolved, store.presets, widths]);
 
   const renamePreset = useCallback((id: string, name: string) => {
     if (extraPresetIds.has(id)) return;
     const cleaned = name.trim();
-    if (!cleaned || extraPresetNames.has(cleaned.toLowerCase())) return;
+    if (!cleaned || builtinNames.has(cleaned.toLowerCase())) return;
     commitStore(prev => renameGlideColumnPreset(prev, id, name));
-  }, [commitStore, extraPresetIds, extraPresetNames]);
+  }, [builtinNames, commitStore, extraPresetIds]);
 
   const deletePreset = useCallback((id: string) => {
     if (extraPresetIds.has(id)) return;

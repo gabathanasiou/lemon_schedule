@@ -17,11 +17,14 @@ import {
 import {
   captureGlideViewLayout,
   glideColumnListSignature,
+  hostBuiltinPresetNames,
+  migratePresetNameConflicts,
   nextGlideColumnWidths,
   orderGlideCopyColumns,
   readGlideColumnViewStore,
   resolveGlideInlineViewKey,
   resolveGlideSelectionCacheKey,
+  resolvePersonalPresetName,
   writeGlideColumnViewStore,
   type GlideViewStorage,
 } from '../glideColumnView';
@@ -279,6 +282,77 @@ describe('copy-all column projection with responsive-hidden columns (R3 #3)', ()
       .toEqual(['disclosure', 'item', 'qty', 'rate', 'fringes', 'total']);
     expect(orderGlideCopyColumns([...full, { key: 'qty', label: 'Dup' }], null).map(c => c.key))
       .toEqual(['disclosure', 'item', 'qty', 'rate', 'fringes', 'total']);
+  });
+});
+
+describe('legacy personal preset name collisions with host built-ins (R4 #17)', () => {
+  const builtinNames = hostBuiltinPresetNames([
+    { id: 'essential', name: 'Essential', keys: ['scene'] },
+    { id: 'all', name: 'Should be skipped', keys: ['scene'] },
+  ]);
+  const snapshot = snapshotGlideColumnLayout(
+    resolveGlideColumns(SPECS, { mode: 'custom', order: SPECS.map(s => s.key), visible: ['scene', 'description'], frozen: [] }),
+    { scene: 80 },
+  );
+
+  it('collects valid host built-in names only', () => {
+    expect([...builtinNames]).toEqual(['essential']);
+  });
+
+  it('renames colliding personal presets on load while preserving valid names, ids and layouts', () => {
+    const store: GlideColumnStore = {
+      ...emptyGlideColumnStore(),
+      presets: [
+        { id: 'p-legacy', name: 'Essential', layout: snapshot },
+        { id: 'p-personal', name: 'Essential (personal)', layout: snapshot },
+        { id: 'p-mine', name: 'Mine', layout: snapshot },
+      ],
+      activePresetId: 'p-legacy',
+    };
+    const migrated = migratePresetNameConflicts(store, builtinNames);
+    expect(migrated.changed).toBe(true);
+    expect(migrated.renamed.map(r => [r.id, r.from, r.to])).toEqual([
+      ['p-legacy', 'Essential', 'Essential (personal 2)'],
+    ]);
+    expect(migrated.store.presets.map(p => [p.id, p.name])).toEqual([
+      ['p-legacy', 'Essential (personal 2)'],
+      ['p-personal', 'Essential (personal)'],
+      ['p-mine', 'Mine'],
+    ]);
+    expect(migrated.store.presets.map(p => p.layout)).toEqual([snapshot, snapshot, snapshot]);
+    expect(migrated.store.activePresetId).toBe('p-legacy');
+    // Displayed list (built-ins + personal) has unique names.
+    const displayedNames = ['Essential', ...migrated.store.presets.map(p => p.name)].map(n => n.toLowerCase());
+    expect(new Set(displayedNames).size).toBe(displayedNames.length);
+    // Idempotent: a second migration changes nothing.
+    const again = migratePresetNameConflicts(migrated.store, builtinNames);
+    expect(again.changed).toBe(false);
+    expect(again.store).toBe(migrated.store);
+  });
+
+  it('disambiguates save names that collide with a built-in instead of silently failing', () => {
+    expect(resolvePersonalPresetName('Essential', builtinNames)).toBe('Essential (personal)');
+    expect(resolvePersonalPresetName('essential', builtinNames)).toBe('essential (personal)');
+    expect(resolvePersonalPresetName('Mine', builtinNames)).toBe('Mine');
+    // Saving the resolved name updates/adds a distinct personal preset, never a duplicate.
+    const saved = saveGlideColumnPreset(emptyGlideColumnStore(), resolvePersonalPresetName('Essential', builtinNames), snapshot, 'p-new');
+    expect(saved.preset?.name).toBe('Essential (personal)');
+    const displayedNames = ['Essential', ...saved.store.presets.map(p => p.name)].map(n => n.toLowerCase());
+    expect(new Set(displayedNames).size).toBe(displayedNames.length);
+    const updated = saveGlideColumnPreset(saved.store, resolvePersonalPresetName('Essential', builtinNames), snapshot, 'p-other');
+    expect(updated.store.presets).toHaveLength(1);
+    expect(updated.store.presets[0].id).toBe('p-new');
+  });
+
+  it('leaves non-colliding stores untouched (same reference)', () => {
+    const store: GlideColumnStore = {
+      ...emptyGlideColumnStore(),
+      presets: [{ id: 'p-mine', name: 'Mine', layout: snapshot }],
+    };
+    const result = migratePresetNameConflicts(store, builtinNames);
+    expect(result.changed).toBe(false);
+    expect(result.renamed).toEqual([]);
+    expect(result.store).toBe(store);
   });
 });
 
