@@ -76,7 +76,7 @@ describe('budget summary model (roadmap 407)', () => {
     const exportText = summary.exportNotes.join('\n');
     expect(exportText).toContain('CSV export: active version');
     expect(exportText).toContain('whole budget');
-    expect(exportText).toContain('2026-12-15');
+    expect(exportText).toContain('file named with project + version (no date stamp)');
     expect(exportText).toContain('JSON export: whole budget with chart, library and all versions');
     // Filter off omits the filtered scope line.
     const plain = buildBudgetSummaryModel({ model, today: '2026-12-15' });
@@ -145,7 +145,8 @@ describe('cost summary model (roadmap 407)', () => {
     expect(summary.scopeNotes.join('\n')).toContain('As of 2026-12-31');
     expect(summary.exportNotes.join('\n')).toContain('CSV export: whole cost report');
     expect(summary.exportNotes.join('\n')).toContain('as of 2026-12-31');
-    expect(summary.exportNotes.join('\n')).toContain('2026-12-15');
+    expect(summary.exportNotes.join('\n')).toContain('filename dated 2026-12-31 (as-of date)');
+    expect(summary.exportNotes.join('\n')).toContain('scope metadata row appended');
   });
 
   it('zero variance reads "On budget" in the summary, legend and grid rows', () => {

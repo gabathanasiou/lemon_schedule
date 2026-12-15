@@ -2,7 +2,6 @@ import type { BudgetModel, ComputedBudgetCategory } from './calc';
 import type { CostCategoryNode, CostReportModel } from './costReport';
 import { formatMoney, formatPercent } from './format';
 import { varianceLabel } from './gridRows';
-import { isoToday } from './model';
 import { periodLabel, type PeriodKey } from './period';
 
 /**
@@ -75,7 +74,7 @@ export interface BudgetSummaryInput {
   model: BudgetModel;
   focusCategory?: ComputedBudgetCategory | null;
   filter?: SummaryFilterScope;
-  /** Today's ISO date (injectable for deterministic tests). */
+  /** Retained for callers; export notes now describe the real filename scope. */
   today?: string;
 }
 
@@ -85,6 +84,7 @@ export interface CostSummaryInput {
   versionName?: string;
   focusCategory?: CostCategoryNode | null;
   filter?: SummaryFilterScope;
+  /** Retained for callers; export notes now use the report's as-of scope. */
   today?: string;
 }
 
@@ -103,7 +103,7 @@ function filterLine(filter: SummaryFilterScope | undefined, scopeName: string): 
 }
 
 export function buildBudgetSummaryModel({
-  model, focusCategory = null, filter, today = isoToday(),
+  model, focusCategory = null, filter,
 }: BudgetSummaryInput): BudgetSummaryModel {
   const settings = model.settings;
   const totals = model.totals;
@@ -177,8 +177,8 @@ export function buildBudgetSummaryModel({
   if (filtered) scopeNotes.push(filtered);
 
   const exportNotes = [
-    `CSV export: active version (${model.version.name}) lines · whole budget · file dated ${today}`,
-    `JSON export: whole budget with chart, library and all versions · file dated ${today}`,
+    `CSV export: active version (${model.version.name}) lines · whole budget · file named with project + version (no date stamp)`,
+    `JSON export: whole budget with chart, library and all versions · file named with project + version (no date stamp)`,
   ];
 
   const legend = [
@@ -205,7 +205,7 @@ export function buildBudgetSummaryModel({
 }
 
 export function buildCostSummaryModel({
-  report, period, versionName, focusCategory = null, filter, today = isoToday(),
+  report, period, versionName, focusCategory = null, filter,
 }: CostSummaryInput): CostSummaryModel {
   const settings = report.settings;
   const totals = report.totals;
@@ -299,7 +299,7 @@ export function buildCostSummaryModel({
   if (filtered) scopeNotes.push(filtered);
 
   const exportNotes = [
-    `CSV export: whole cost report${versionName ? ` (version ${versionName})` : ''} · as of ${asOf} · period ${periodText} · file dated ${today}`,
+    `CSV export: whole cost report${versionName ? ` (version ${versionName})` : ''} · as of ${asOf} · period ${periodText} · filename dated ${asOf} (as-of date) · scope metadata row appended`,
   ];
 
   const legend = [

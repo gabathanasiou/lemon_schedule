@@ -748,12 +748,51 @@ export function todayIso(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** Cost Report scope carried by a print design (roadmap 407): the budgetTable
+ *  block's `costAsOf`/`costPeriod` define the printed report's as-of date and
+ *  period so print/PDF context tokens and the table agree. */
+export interface CostReportScope {
+  asOf?: string;
+  from?: string;
+  to?: string;
+}
+
+function findCostScopeBlock(blocks: readonly ReportBlock[] | undefined): ReportBlock | undefined {
+  if (!blocks) return undefined;
+  for (const block of blocks) {
+    if (
+      block.type === 'budgetTable' && block.budgetMode === 'costReport'
+      && (block.costAsOf || block.costPeriod?.from || block.costPeriod?.to)
+    ) return block;
+    const child = findCostScopeBlock(block.children);
+    if (child) return child;
+  }
+  return undefined;
+}
+
+/** Extract the printed Cost Report as-of/period from a design's costReport
+ *  budgetTable block (top-level/header/footer/nested). Undefined = defaults. */
+export function costReportScopeFromDesign(design: ReportDesign | null | undefined): CostReportScope | undefined {
+  if (!design) return undefined;
+  const block = findCostScopeBlock(design.blocks)
+    ?? findCostScopeBlock(design.header)
+    ?? findCostScopeBlock(design.footer);
+  if (!block) return undefined;
+  const scope: CostReportScope = {
+    ...(block.costAsOf ? { asOf: block.costAsOf } : {}),
+    ...(block.costPeriod?.from ? { from: block.costPeriod.from } : {}),
+    ...(block.costPeriod?.to ? { to: block.costPeriod.to } : {}),
+  };
+  return scope.asOf || scope.from || scope.to ? scope : undefined;
+}
+
 export function buildReportCtx(
   project: Project,
   version: ScheduleVersion,
   calendarVersion: CalendarVersion,
   daybreak: ReportDaybreakData,
   budgetFilter?: BudgetFilter,
+  costScope?: CostReportScope,
 ): ReportCtx {
   const { sections, computedRows } = daybreak;
 
@@ -1072,8 +1111,14 @@ export function buildReportCtx(
     computedByRowId,
     budget,
     budgetForVersion,
-    // ONE cost computation, reused by every cost report block/field.
-    costReport: computeCostReport(project, { budget: budget ?? null }) ?? undefined,
+    // ONE cost computation, reused by every cost report block/field. A printed
+    // design's as-of/period scope feeds the same options as the Cost Report tab.
+    costReport: computeCostReport(project, {
+      budget: budget ?? null,
+      ...(costScope?.asOf ? { asOf: costScope.asOf } : {}),
+      ...(costScope?.from ? { from: costScope.from } : {}),
+      ...(costScope?.to ? { to: costScope.to } : {}),
+    }) ?? undefined,
     // ONE overtime computation per day, reused by the crew/day/department fields.
     overtimeByDay,
   };

@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Project, ScheduleVersion, CalendarVersion, ReportBlock, ReportDesign } from '../../types';
-import { buildReportCtx, ReportDaybreakData, ReportScopeFilter, ReportPrintOptions } from '../../lib/reportData';
+import { buildReportCtx, costReportScopeFromDesign, ReportDaybreakData, ReportScopeFilter, ReportPrintOptions } from '../../lib/reportData';
 import { getReportFieldMap } from '../../lib/reportFields';
 import { ReportChunkPage } from './ReportBlockView';
 import { paginateBlocks } from '../../lib/reportPagination';
@@ -23,7 +23,11 @@ interface ReportPrintProps {
 }
 
 const ReportPrint: React.FC<ReportPrintProps> = ({ project, version, calendarVersion, design, daybreak, scopeFilter, printOptions, callSheetBlocks, onReady }) => {
-  const ctx = useMemo(() => buildReportCtx(project, version, calendarVersion, daybreak, scopeFilter?.budget), [project, version, calendarVersion, daybreak, scopeFilter?.budget]);
+  const costScope = useMemo(() => costReportScopeFromDesign(design), [design]);
+  const ctx = useMemo(
+    () => buildReportCtx(project, version, calendarVersion, daybreak, scopeFilter?.budget, costScope),
+    [project, version, calendarVersion, daybreak, scopeFilter?.budget, costScope],
+  );
   const fieldMap = useMemo(() => getReportFieldMap(project), [project]);
   // The dialog's page control overrides the ORIENTATION for this one run only;
   // margins/scale/paper always come from the design (item 160).
