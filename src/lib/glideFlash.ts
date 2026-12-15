@@ -133,8 +133,9 @@ export function diffGlideRowsExcluding(
 // timers/Glide.
 
 export const GLIDE_FLASH_STAGGER_MS = 60;
-/** Cap on stagger intervals: steps 0..6 flush by 360 ms. */
-export const GLIDE_FLASH_MAX_STAGGER_STEPS = 6;
+/** Cap on accelerating stagger intervals (each interval shrinks ~22%). */
+export const GLIDE_FLASH_MAX_STAGGER_STEPS = 14;
+const GLIDE_FLASH_STAGGER_DECAY = 0.78;
 
 export interface GlideFlashPosition {
   row: number;
@@ -297,8 +298,10 @@ export function orderGlideFlashCellList(
 }
 
 /**
- * Group ordered cells into delayed waves ~60 ms apart. Waves beyond the cap
- * share the final delay (360 ms) so large cascades still flash promptly.
+ * Group ordered cells into delayed waves with an accelerating ripple: the
+ * first interval is ~60 ms and each following interval shrinks by 22% so long
+ * cascades finish quickly (~265 ms) without dumping everything into one final
+ * bucket. Only waves beyond the high step cap share the final delay.
  * Reduced motion (or an explicit 0 stagger) marks every cell immediately.
  */
 export function planGlideFlashStagger(
@@ -311,9 +314,15 @@ export function planGlideFlashStagger(
   if (opts.reducedMotion || staggerMs === 0) {
     return [{ delay: 0, cells: [...cells] }];
   }
+  const delays: number[] = [0];
+  let elapsed = 0;
+  for (let step = 1; step <= maxSteps; step++) {
+    elapsed += staggerMs * Math.pow(GLIDE_FLASH_STAGGER_DECAY, step - 1);
+    delays.push(Math.round(elapsed));
+  }
   const byDelay = new Map<number, GlideFlashCell[]>();
   cells.forEach((cell, index) => {
-    const delay = Math.min(index, maxSteps) * staggerMs;
+    const delay = delays[Math.min(index, maxSteps)];
     let bucket = byDelay.get(delay);
     if (!bucket) { bucket = []; byDelay.set(delay, bucket); }
     bucket.push(cell);

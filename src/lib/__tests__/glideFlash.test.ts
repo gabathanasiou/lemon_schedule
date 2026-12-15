@@ -417,16 +417,18 @@ describe('derived-flash ordering & stagger plan', () => {
     ]);
   });
 
-  it('staggers waves ~60ms apart and caps large cascades at 360ms', () => {
+  it('staggers waves with accelerating intervals so long cascades finish promptly', () => {
     const cells = Array.from({ length: 10 }, (_, i) => ({ rowKey: 'r1', colKey: `s${i}` }));
     const steps = planGlideFlashStagger(cells);
     expect(GLIDE_FLASH_STAGGER_MS).toBe(60);
-    expect(GLIDE_FLASH_MAX_STAGGER_STEPS).toBe(6);
-    expect(steps.map(step => step.delay)).toEqual([0, 60, 120, 180, 240, 300, 360]);
+    expect(GLIDE_FLASH_MAX_STAGGER_STEPS).toBe(14);
+    expect(steps.map(step => step.delay)).toEqual([0, 60, 107, 143, 172, 194, 211, 225, 235, 244]);
     expect(steps[0].cells).toEqual([cells[0]]);
     expect(steps[5].cells).toEqual([cells[5]]);
-    // Anything beyond the cap batches into the final 360ms wave.
-    expect(steps[6].cells).toEqual(cells.slice(6));
+    // Each wave contains one cell until the high cap; intervals shrink over time.
+    expect(steps.map(step => step.cells.length)).toEqual(Array(10).fill(1));
+    const intervals = steps.slice(1).map((step, i) => step.delay - steps[i].delay);
+    expect(intervals.every((gap, i) => i === 0 || gap <= intervals[i - 1])).toBe(true);
     expect(steps.reduce((sum, step) => sum + step.cells.length, 0)).toBe(cells.length);
   });
 
@@ -443,7 +445,7 @@ describe('derived-flash ordering & stagger plan', () => {
   it('supports custom stagger spacing and step caps', () => {
     const cells = Array.from({ length: 4 }, (_, i) => ({ rowKey: 'r1', colKey: `s${i}` }));
     const steps = planGlideFlashStagger(cells, { staggerMs: 50, maxSteps: 2 });
-    expect(steps.map(step => step.delay)).toEqual([0, 50, 100]);
+    expect(steps.map(step => step.delay)).toEqual([0, 50, 89]);
     expect(steps[2].cells).toEqual([cells[2], cells[3]]);
   });
 });
@@ -486,19 +488,19 @@ describe('shared mark/peer waves & timer cleanup', () => {
 
     const cells = Array.from({ length: 9 }, (_, i) => cell(i < 5 ? 'r1' : 'r2', String(i < 5 ? i : i - 5)));
     const steps = planGlideFlashCellWaves(cells.reverse(), { positionOf, reducedMotion: false });
-    expect(steps.map(step => step.delay)).toEqual([0, 60, 120, 180, 240, 300, 360]);
+    expect(steps.map(step => step.delay)).toEqual([0, 60, 107, 143, 172, 194, 211, 225, 235]);
     expect(steps.flatMap(step => step.cells).map(c => `${c.rowKey}.${c.colKey}`)).toEqual([
       'r1.0', 'r1.1', 'r1.2', 'r1.3', 'r1.4', 'r2.0', 'r2.1', 'r2.2', 'r2.3',
     ]);
     expect(steps[0].cells).toEqual([cell('r1', '0')]);
-    expect(steps[6].cells).toEqual([cell('r2', '1'), cell('r2', '2'), cell('r2', '3')]);
+    expect(steps[8].cells).toEqual([cell('r2', '3')]);
   });
 
   it('plans peer waves row-major and supports explicit order and reduced motion', () => {
     const cells = [cell('r2', 'b'), cell('r1', 'c'), cell('r1', 'a')];
     const peerSteps = planGlideFlashCellWaves(cells, { positionOf, reducedMotion: false });
     expect(peerSteps.map(step => step.cells.map(c => c.colKey))).toEqual([['a'], ['c'], ['b']]);
-    expect(peerSteps.map(step => step.delay)).toEqual([0, 60, 120]);
+    expect(peerSteps.map(step => step.delay)).toEqual([0, 60, 107]);
 
     const explicit = planGlideFlashCellWaves(cells, {
       positionOf,
