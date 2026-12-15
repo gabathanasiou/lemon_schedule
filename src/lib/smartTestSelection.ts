@@ -256,7 +256,7 @@ const RULES: Rule[] = [
   // line dialog (unit coverage: src/lib/__tests__/modalTabs.test.ts)
   { g: 'src/components/ModalTabs.tsx', s: BUDGET },
   // shared Glide DB shell + the row-filter field also serve crew/locations
-  { g: 'src/lib/glideShell.tsx', s: [...GLIDE, ...CREW, 'locations'] },
+  { g: 'src/lib/glideShell.tsx', s: [...GLIDE, ...CREW, 'locations', ...ELEM, ...CAST] },
   { g: 'src/lib/glideFilter.ts', s: [...GLIDE, ...CREW, 'locations'] },
   { g: 'src/components/GlideFilter.tsx', s: [...GLIDE, ...CREW, 'locations'] },
   { g: 'src/lib/glide*', s: GLIDE },
@@ -280,6 +280,9 @@ const RULES: Rule[] = [
   // element / cast / crew / locations managers (buffered editor managers)
   { g: 'src/components/ElementManager.tsx', s: [...ELEM, ...LINKED, ...CREWLINKS] },
   { g: 'src/lib/elementManagerData.ts', s: [...ELEM, ...LINKED, ...CREWLINKS] },
+  { g: 'src/lib/elementGlideConfig.tsx', s: [...ELEM, ...LINKED, ...CREWLINKS, ...CAST] },
+  { g: 'src/lib/elementManagerCommit.ts', s: [...ELEM, ...LINKED, ...CREWLINKS, ...CAST] },
+  { g: 'src/lib/elementManagerView.ts', s: [...ELEM, ...LINKED, ...CREWLINKS, ...CAST] },
   { g: 'src/lib/elementDayStats.ts', s: ELEM },
   { g: 'src/lib/elementEvents.ts', s: ELEM },
   { g: 'src/lib/elementLinks.ts', s: LINKED },

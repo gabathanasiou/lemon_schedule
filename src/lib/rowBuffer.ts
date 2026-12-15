@@ -44,6 +44,9 @@ export interface RowBufferOptions<T extends BufferedRow> {
 
 export interface RowBufferResult<T extends BufferedRow> {
   rows: T[];
+  /** Fresh synchronous snapshot of the local rows (validators/handlers read
+   *  this inside a burst of edits before React re-renders). */
+  getRows: () => T[];
   updateRow: (key: string, field: string, value: string) => void;
   /** Remove a row and commit the removal (the diff decides absorb vs trash). */
   deleteRow: (key: string) => void;
@@ -372,6 +375,7 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
 
   return {
     rows,
+    getRows: () => rowsRef.current,
     updateRow,
     deleteRow,
     addNew,

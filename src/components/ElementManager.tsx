@@ -1,33 +1,44 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useProject, PROTECTED_CATEGORIES } from '../store';
+import { useProject } from '../store';
 import { useDialog } from './Dialog';
-import { Trash2, Plus, Pencil, Eye, EyeOff, Check, Link2, Lock, LockOpen, PanelRight, ArrowUpDown, ChevronDown } from 'lucide-react';
-import { ELEMENT_CATEGORIES, CAT_ICONS, getCustomIcon, getLabel, getFieldItems } from '../lib/categories';
-import { isImeConfirm } from '../lib/keys';
-import DropdownMenu from './DropdownMenu';
-import DropdownItem from './DropdownItem';
+import { ELEMENT_CATEGORIES, getLabel } from '../lib/categories';
 import { loadCategoryElements, elementKey, boardIdOf, isDuplicateBoardId, nextBoardId } from '../lib/elements';
+import { canonicalBoardId } from '../lib/boardIds';
 import { CAST_DETAIL_FIELDS, castDetailsOf, useCastDetailsOpen } from '../lib/castDetails';
 import { computeElementDayStats } from '../lib/elementDayStats';
 import { buildElementRows, buildElementSearchRecords, compareElementRows, createOccurrenceCounter, defaultElementSortMode, sceneCategorySignature, sortElementRows, type ElementManagerRow, type ElementSortMode } from '../lib/elementManagerData';
 import { getDayTypes } from '../lib/dayTypes';
-import { formatDateShort } from '../lib/utils';
-import { useRowBuffer, type CommitResult } from '../lib/rowBuffer';
+import { useRowBuffer } from '../lib/rowBuffer';
 import type { SearchMenuItem } from '@gabriel/ui-kit';
 import { searchMenuContent, ThemeScope } from '@gabriel/ui-kit';
 import type { ManagerSearchHit, ManagerSearchRecord } from '../lib/managerSearch';
-import { useScrolledLeft } from '../lib/useScrolledLeft';
 import { useFollowView } from '../lib/supabase/useFollowView';
-import { AddCustomCategoryModal, EditCustomCategoryModal, EditBuiltinLabelModal } from './elements/CategoryModals';
 import { MergeRowsModal } from './elements/MergeRowsModal';
 import { LinkManagerModal } from './elements/LinkManagerModal';
 import { ElementViewModal } from './elements/ElementViewModal';
-import { MT_INPUT, MT_HEADER, MT_CELL_SMALL, MT_ADD, useManagerTableSizes } from '../lib/managerTable';
-import Button from './Button';
-import SidebarNav, { SidebarNavRow } from './SidebarNav';
-import { TableCopyMenuButton } from './TableCopyMenu';
-import { copyTableToClipboard, summarizeTableCopy, type TableCopyColumn, type TableCopyInput, type TableCopyScope } from '../lib/tableCopy';
+import ElementManagerClassicTable from './elements/ElementManagerClassicTable';
+import ElementManagerGlideView from './elements/ElementManagerGlideView';
+import ElementManagerHeader, { ElementGlideViewMenu } from './elements/ElementManagerHeader';
+import ElementManagerSidebar from './elements/ElementManagerSidebar';
+import { useElementCategoryDialogs } from './elements/useElementCategoryDialogs';
+import {
+  buildElementClassicCopyColumns,
+  buildElementGlideColumnDefs,
+  buildElementGlideConfig,
+  isElementGlideCastDetailKey,
+  isElementGlideEditableKey,
+} from '../lib/elementGlideConfig';
+import {
+  elementManagerPresenceScope,
+  resolveSearchFlashKeys,
+  resolveSearchJumpKey,
+  useElementManagerView,
+  type ElementManagerView,
+} from '../lib/elementManagerView';
+import { applyCategoryDiff, commitCastRows, computeCategoryDiff, type CategoryDiff } from '../lib/elementManagerCommit';
+import type { GlideShellApi } from '../lib/glideShell';
+import { copyTableToClipboard, summarizeTableCopy, type TableCopyInput, type TableCopyScope } from '../lib/tableCopy';
 
 type LocalRow = ElementManagerRow;
 
@@ -37,24 +48,35 @@ interface MergeInfo {
   sceneNumbers: string[];
 }
 
-interface CategoryDiff {
-  renames: { oldName: string; newName: string }[];
-  removes: { id: string; name: string; toTrash: boolean }[];
-  adds: { key: string; id: string; name: string; boardId: string }[];
-  /** Board ID edits on surviving rows (kept separate from name merges). */
-  boardIds: { id: string; name: string; boardId: string }[];
-  merges: MergeInfo[];
-}
-
+/**
+ * Element Manager composition root (roadmap 330).
+ *
+ * ONE manager workspace owns the category/search state, the shared
+ * `useRowBuffer` write engine, validation/merge confirmation, dialogs and the
+ * remembered Classic/Glide view preference. The classic editable table and
+ * the full-height kit Glide view are peer renderers over the same rows,
+ * selection and commit flow (split into `elements/` modules).
+ */
 export function ElementManager({ initialCategory, onCategoryChange, headerTarget }: { initialCategory?: string; onCategoryChange?: (cat: string) => void; headerTarget?: HTMLElement | null }) {
   const { state, dispatch, locked } = useProject();
   const dialog = useDialog();
   const project = state.present;
-  const sizes = useManagerTableSizes();
 
   const [category, setCategory] = useState(initialCategory || 'cast');
   const isCast = category === 'cast';
   const isSet = category === 'set';
+  const [view, setView] = useElementManagerView(project.id);
+  // Shared record selection by stable element key. The Glide grid updates the
+  // ref only (selection feedback must not re-render the manager while a cell
+  // overlay editor is open); the classic table keeps React state for its
+  // selected-row attribute. Switching views syncs state from the ref.
+  const selectedKeyRef = useRef<string | null>(null);
+  const [selectedKey, setSelectedKeyState] = useState<string | null>(null);
+  const selectClassicRow = useCallback((key: string | null) => {
+    selectedKeyRef.current = key;
+    setSelectedKeyState(key);
+  }, []);
+  const glideApiRef = useRef<GlideShellApi | null>(null);
 
   // Occurrence counts memoized per category slice (roadmap 404).
   const occurrenceCounter = useMemo(() => createOccurrenceCounter(), [project.id]);
@@ -77,14 +99,6 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
 
   const [mergeDialog, setMergeDialog] = useState<{ label: string; merges: MergeInfo[] } | null>(null);
   const pendingDiffRef = useRef<{ cat: string; diff: CategoryDiff } | null>(null);
-  const [showAddCustom, setShowAddCustom] = useState(false);
-  const [showEditCustom, setShowEditCustom] = useState(false);
-  const [showEditBuiltin, setShowEditBuiltin] = useState(false);
-  const [editCatKey, setEditCatKey] = useState('');
-  const [newCatName, setNewCatName] = useState('');
-  const [newCatIcon, setNewCatIcon] = useState('Tag');
-  const [newCatMultiValue, setNewCatMultiValue] = useState(true);
-  const [showSortMenu, setShowSortMenu] = useState(false);
   const [showLinks, setShowLinks] = useState(false);
   const [viewTarget, setViewTarget] = useState<{ key: string } | null>(null);
 
@@ -113,8 +127,8 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   }, []);
 
   // The commit flow is manager-specific (diff + merge confirmation); the hook
-  // calls it on every finished field edit (blur / Enter / Tab).
-  const commitRef = useRef<(cat: string, current: LocalRow[]) => CommitResult>(() => ({ status: 'none' }));
+  // calls it on every finished field edit (blur / Enter / Tab / Glide commit).
+  const commitRef = useRef<(cat: string, current: LocalRow[]) => { status: 'committed' | 'pending' | 'none' }>(() => ({ status: 'none' }));
 
   const buf = useRowBuffer<LocalRow>({
     projectId: project.id,
@@ -147,7 +161,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     if (rejectTimer.current != null) window.clearTimeout(rejectTimer.current);
   }, []);
 
-  /** Blur guard for the Board ID cell — false = rejected (cell already reverted). */
+  /** Blur guard for the Classic Board ID cell — false = rejected (cell reverted). */
   const guardBoardId = (row: LocalRow): boolean => {
     const value = boardIdValue(row).trim();
     if (!value) return true;
@@ -159,6 +173,95 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     return false;
   };
 
+  /**
+   * Shared Glide cell write through the SAME buffer: sanitises/normalises like
+   * the classic inputs, rejects duplicate Board IDs (reverts + flashes) and
+   * feeds `useRowBuffer` (its commit diff/merge flow stays the one engine).
+   */
+  const applyGlideCellEdit = useCallback((rowKey: string, colKey: string, rawValue: string): boolean => {
+    if (locked) return false;
+    let field: string;
+    let value = rawValue;
+    if (colKey === 'boardId') {
+      field = isCast ? 'id' : 'boardId';
+      value = rawValue.replace(/[^0-9]/g, '');
+      if (value.trim()) {
+        const elems = loadCategoryElements(project, category);
+        if (isDuplicateBoardId(elems, category, value, rowKey)) {
+          flashReject(rowKey);
+          return false;
+        }
+        const wanted = canonicalBoardId(value);
+        const liveDup = wanted
+          ? buf.getRows().some(r => r.key !== rowKey && canonicalBoardId(isCast ? r.id : r.boardId) === wanted)
+          : false;
+        if (liveDup) {
+          flashReject(rowKey);
+          return false;
+        }
+      }
+    } else if (colKey === 'name') {
+      field = 'name';
+      value = isCast || isSet ? rawValue.toUpperCase() : rawValue.replace(/\n/g, ' ');
+    } else if (isElementGlideCastDetailKey(colKey)) {
+      field = colKey;
+      value = rawValue.replace(/\n/g, ' ');
+    } else {
+      return false;
+    }
+    buf.updateRow(rowKey, field, value);
+    return true;
+  }, [locked, project, category, isCast, isSet, buf, flashReject]);
+
+  const commitGlideCell = useCallback((rowKey: string, colKey: string, value: string) => {
+    if (locked) return;
+    applyGlideCellEdit(rowKey, colKey, value);
+  }, [locked, applyGlideCellEdit]);
+
+  /** Paste / multi-cell edit plan → the same buffer (one commit / undo entry).
+   *  New pasted rows append locally and commit through the normal diff. */
+  const applyGlidePaste = useCallback((edits: { rowKey: string; colKey: string; value: string }[], newRows: Record<string, string>[]) => {
+    if (locked || pendingDiffRef.current) return;
+    for (const e of edits) applyGlideCellEdit(e.rowKey, e.colKey, e.value);
+    if (newRows.length > 0) {
+      const stamp = Date.now();
+      const added: LocalRow[] = [];
+      newRows.forEach((raw, idx) => {
+        const row: LocalRow = {
+          key: `__glide_paste_${stamp}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
+          id: '', name: '', boardId: '', occ: 0, ...castDetailsOf(null),
+        };
+        for (const [colKey, rawVal] of Object.entries(raw)) {
+          if (!isElementGlideEditableKey(colKey)) continue;
+          const str = String(rawVal ?? '');
+          if (colKey === 'boardId') {
+            const val = str.replace(/[^0-9]/g, '');
+            if (isCast) row.id = val; else row.boardId = val;
+          } else if (colKey === 'name') {
+            row.name = isCast || isSet ? str.toUpperCase() : str.replace(/\n/g, ' ');
+          } else {
+            (row as unknown as Record<string, string>)[colKey] = str.replace(/\n/g, ' ');
+          }
+        }
+        if (row.name.trim() || row.id.trim()) added.push(row);
+      });
+      if (added.length > 0) buf.applyRows(prev => [...prev, ...added]);
+      else if (edits.length > 0) buf.commitEdit();
+    } else if (edits.length > 0) {
+      buf.commitEdit();
+    }
+  }, [locked, applyGlideCellEdit, buf, isCast, isSet]);
+
+  const toggleLock = useCallback((key: string) => {
+    dispatch({ type: 'TOGGLE_ELEMENT_LOCK', payload: { category, id: key } });
+  }, [dispatch, category]);
+  const openView = useCallback((key: string) => setViewTarget({ key }), []);
+  const deleteRow = useCallback((key: string) => buf.deleteRow(key), [buf.deleteRow]);
+  const addRow = useCallback(() => buf.addNew(), [buf.addNew]);
+  const openLinks = useCallback(() => setShowLinks(true), []);
+  const handleSelectionRowKey = useCallback((key: string | null) => {
+    if (key) selectedKeyRef.current = key;
+  }, []);
 
   // Follow (roadmap 243): the selected category mirrors through the shared
   // registration — category keys are project data, so a key this client does
@@ -167,13 +270,15 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   categoryRef.current = category;
   const allCategoryKeysRef = useRef<{ key: string; isCustom: boolean; isHidden: boolean }[]>([]);
   const switchCategoryRaw = useCallback((newCat: string) => {
-    // A merge confirmation from a just-blurred field owns the commit — a
+    // A merge confirmation from just-blurred field owns the commit — a
     // switch that raced the blur would desync the sidebar from the buffer.
     if (pendingDiffRef.current) return;
     if (newCat !== categoryRef.current) {
       const mode = defaultElementSortMode(newCat);
       sortModeRef.current = { scope: newCat, mode };
       setSortMode(mode);
+      selectedKeyRef.current = null;
+      setSelectedKeyState(null);
     }
     buf.switchScope(newCat);
     setCategory(newCat);
@@ -182,8 +287,8 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   const follow = useFollowView({
     place: { tab: 'breakdown', sub: 'elements' },
     fields: [{ key: 'managerCategory', value: category }],
-    apply: (view) => {
-      const key = view.managerCategory;
+    apply: (nextView) => {
+      const key = nextView.managerCategory;
       if (!key || key === categoryRef.current) return;
       if (!allCategoryKeysRef.current.some(c => c.key === key)) return;
       switchCategoryRaw(key);
@@ -194,6 +299,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     follow.noteUserChange();
     switchCategoryRaw(newCat);
   }, [follow, switchCategoryRaw]);
+  const categoryDialogs = useElementCategoryDialogs({ switchCategory });
 
   // External category prop (e.g. a pop-out) switches through the same buffer path.
   useEffect(() => {
@@ -204,331 +310,29 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     const scope = categoryRef.current;
     sortModeRef.current = { scope, mode };
     setSortMode(mode);
-    setShowSortMenu(false);
     const boardIdOfRow = scope === 'cast' ? (r: LocalRow) => r.id : undefined;
     buf.sortRows((a, b) => compareElementRows(mode, a, b, boardIdOfRow));
   }, [buf.sortRows]);
 
-  function collectSceneNumbers(name: string, cat: string, out: Set<string>) {
-    const lower = name.trim().toLowerCase();
-    project.scenes.forEach((s, i) => {
-      const val = (s as any)[cat];
-      if (!val) return;
-      if (getFieldItems(cat, val, project.customCategories).some(x => x.toLowerCase() === lower)) {
-        out.add(s.sceneNumber || String(i + 1));
-      }
-    });
-  }
-
-  /**
-   * Diffs the edited rows against STORE TRUTH for one category and produces an
-   * atomic edit set. Merge semantics (non-cast, name-keyed):
-   * - rows that end up with the same name collapse into one element
-   * - renamed names are remapped in every scene at once (swaps stay correct)
-   * - removed rows whose name still exists elsewhere are absorbed (no trash)
-   * - truly removed rows are deleted and pushed to trash
-   */
-  function computeCategoryDiff(cat: string, snap: LocalRow[], current: LocalRow[]): CategoryDiff {
-    const snapByKey = new Map<string, LocalRow>(snap.map(r => [r.key, r]));
-    const snapByName = new Map<string, LocalRow>(snap.map(r => [r.name.trim().toLowerCase(), r]));
-
-    const renames: { oldName: string; newName: string }[] = [];
-    const removes: { id: string; name: string; toTrash: boolean }[] = [];
-    const adds: { key: string; id: string; name: string; boardId: string }[] = [];
-    const merges: MergeInfo[] = [];
-
-    const groups = new Map<string, LocalRow[]>();
-    for (const r of current) {
-      const name = (r.name || r.id).trim().toLowerCase();
-      if (!name) continue;
-      const g = groups.get(name);
-      if (g) g.push(r);
-      else groups.set(name, [r]);
-    }
-
-    const handled = new Set<string>();
-
-    for (const [name, group] of groups) {
-      if (group.length <= 1) continue;
-      // Only a collision THIS commit caused (or joined) asks to merge: a name
-      // must have changed, or a new row must have joined the name. A plain
-      // Board-ID edit or Auto-ID never hijacks a pre-existing case-variant
-      // pair (car / CAR) into a merge dialog (roadmap 250/257).
-      const nameChanged = group.some(r => {
-        const s = snapByKey.get(r.key);
-        if (!s) return true;
-        // Exact comparison: a case-only rename (FISHING BOAT → fishing boat)
-        // still needs the merge confirmation.
-        return s.name.trim() !== (r.name || r.id).trim();
-      });
-      if (!nameChanged) continue;
-      const target = group.find(r => snapByKey.get(r.key)?.name.trim().toLowerCase() === name)
-        || group.find(r => snapByKey.has(r.key))
-        || group[0];
-      const targetSnap = snapByKey.get(target.key);
-      const sourceNames: string[] = [];
-      const sceneNums = new Set<string>();
-      for (const r of group) {
-        if (r.key === target.key) continue;
-        const s = snapByKey.get(r.key);
-        if (s) {
-          removes.push({ id: s.id, name: s.name, toTrash: false });
-          if (s.name.trim().toLowerCase() !== name) {
-            renames.push({ oldName: s.name, newName: target.name.trim() });
-            collectSceneNumbers(s.name, cat, sceneNums);
-          }
-          sourceNames.push(s.name);
-        }
-        handled.add(r.key);
-      }
-      if (targetSnap && targetSnap.name.trim().toLowerCase() !== name) {
-        renames.push({ oldName: targetSnap.name, newName: target.name.trim() });
-        sourceNames.push(targetSnap.name);
-        collectSceneNumbers(targetSnap.name, cat, sceneNums);
-      }
-      handled.add(target.key);
-      if (sourceNames.length > 0) {
-        merges.push({ sourceNames, targetName: target.name.trim(), sceneNumbers: [...sceneNums] });
-      }
-    }
-
-    const claimed = new Set<string>();
-    const boardIds: { id: string; name: string; boardId: string }[] = [];
-    for (const r of current) {
-      if (handled.has(r.key)) continue;
-      const s = snapByKey.get(r.key);
-      const name = (r.name || r.id).trim().toLowerCase();
-      if (s) {
-        if (!name) {
-          removes.push({ id: s.id, name: s.name, toTrash: true });
-          continue;
-        }
-        // Board IDs are labels independent of the name merge below; keep the
-        // edit on the stable element id. `name` rides along so the update can
-        // materialize a scene-derived (never-stored) element.
-        if ((r.boardId || '') !== (s.boardId || '')) {
-          boardIds.push({ id: s.id, name: r.name || s.name, boardId: r.boardId });
-        }
-        if (s.name.trim().toLowerCase() !== name) {
-          renames.push({ oldName: s.name, newName: r.name.trim() });
-          if (snapByName.has(name)) {
-            const sceneNums = new Set<string>();
-            collectSceneNumbers(s.name, cat, sceneNums);
-            merges.push({ sourceNames: [s.name], targetName: r.name.trim(), sceneNumbers: [...sceneNums] });
-          }
-        }
-      } else {
-        const match = snapByName.get(name);
-        if (match) claimed.add(match.key);
-        else if (r.name.trim()) adds.push({ key: r.key, id: r.name.trim(), name: r.name.trim(), boardId: r.boardId });
-      }
-    }
-
-    const renameOld = new Set(renames.map(rn => rn.oldName.trim().toLowerCase()));
-    const renameNew = new Set(renames.map(rn => rn.newName.trim().toLowerCase()));
-    const curNames = new Set(current.map(r => (r.name || r.id).trim().toLowerCase()).filter(Boolean));
-    for (const s of snap) {
-      if (current.some(r => r.key === s.key)) continue;
-      const lower = s.name.trim().toLowerCase();
-      if (claimed.has(s.key)) continue;
-      if (renameOld.has(lower) || renameNew.has(lower)) continue;
-      if (curNames.has(lower)) {
-        removes.push({ id: s.id, name: s.name, toTrash: false });
-        continue;
-      }
-      removes.push({ id: s.id, name: s.name, toTrash: true });
-    }
-
-    return { renames, removes, adds, boardIds, merges };
-  }
-
-  /** Dispatch one finished edit set (renames/removes/adds + Board ID edits) as ONE batch. */
-  function applyDiff(cat: string, d: CategoryDiff): CommitResult {
-    const hasMerge = d.renames.length > 0 || d.removes.length > 0 || d.adds.length > 0;
-    if (!hasMerge && d.boardIds.length === 0) return { status: 'none' };
-    dispatch({ type: 'BATCH_START' });
-    // Board-ID edits go FIRST by stable element id: a merge below can remove a
-    // source row, and that row's number must die with it.
-    for (const u of d.boardIds) {
-      dispatch({ type: 'UPDATE_ELEMENT', payload: { category: cat, id: u.id, updates: { name: u.name, boardId: u.boardId } } });
-    }
-    if (hasMerge) {
-      dispatch({
-        type: 'MERGE_ELEMENTS',
-        payload: { category: cat, renames: d.renames, removes: d.removes, adds: d.adds.map(a => ({ id: a.id, name: a.name, boardId: a.boardId })) },
-      });
-    }
-    dispatch({ type: 'BATCH_COMMIT' });
-    return { status: 'committed' };
-  }
-
   /** One finished field edit: diff against store truth; a same-name collision
    *  hands over to the merge confirmation. */
-  const commitCategory = useCallback((cat: string, current: LocalRow[]): CommitResult => {
+  const commitCategory = useCallback((cat: string, current: LocalRow[]): { status: 'committed' | 'pending' | 'none' } => {
     const snap = loadRows(cat);
-    if (cat === 'cast') return commitCast(snap, current);
-    const d = computeCategoryDiff(cat, snap, current);
+    if (cat === 'cast') return commitCastRows(dispatch, snap, current);
+    const d = computeCategoryDiff(project, cat, snap, current);
     if (d.merges.length > 0) {
       pendingDiffRef.current = { cat, diff: d };
       setMergeDialog({ label: getLabel(cat, ELEMENT_CATEGORIES.find(c => c.key === cat)?.label || cat, project.categoryLabels), merges: d.merges });
       return { status: 'pending' };
     }
-    return applyDiff(cat, d);
+    return applyCategoryDiff(dispatch, cat, d);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, dispatch]);
   commitRef.current = commitCategory;
 
-  /**
-   * Cast members are ID-keyed (scenes store numeric ids) — committed with plain
-   * ADD/UPDATE/DELETE dispatches, no name-based merging. A new row left without
-   * a Board ID is assigned the next free one (the Auto-ID contract): cast
-   * members are keyed by id, so several blank-id members would collide and the
-   * second ADD would overwrite the first (roadmap 250). A new row whose name
-   * matches a stored member recovers that member's Board ID instead.
-   */
-  function commitCast(snap: LocalRow[], current: LocalRow[]): CommitResult {
-    const snapMap = new Map<string, LocalRow>(snap.map(r => [r.key, r]));
-    const rowMap = new Map<string, LocalRow>(current.map(r => [r.key, r]));
-    /** Cast details as a payload patch — all keys, blanks included, so clearing
-     *  a field persists (the reducer merges). */
-    const castPayload = (row: LocalRow) => ({ id: row.id, name: row.name, ...castDetailsOf(row) });
-    const detailPatch = (row: LocalRow) => {
-      const out: Record<string, string> = {};
-      for (const f of CAST_DETAIL_FIELDS) {
-        const v = (row[f.key] || '').trim();
-        if (v) out[f.key] = v;
-      }
-      return out;
-    };
-    const detailsChanged = (a: LocalRow, b: LocalRow) =>
-      CAST_DETAIL_FIELDS.some(f => (a[f.key] || '') !== (b[f.key] || ''));
-    const hasDetails = (row: LocalRow) => CAST_DETAIL_FIELDS.some(f => !!(row[f.key] || '').trim());
-    // Next free numeric Board ID across the store AND the rows being committed.
-    const usedIds = new Set<string>();
-    for (const s of snap) usedIds.add(String(s.id));
-    for (const r of current) if (r.id.trim()) usedIds.add(r.id.trim());
-    let maxNumeric = 0;
-    for (const id of usedIds) {
-      const n = parseInt(id, 10);
-      if (!isNaN(n)) maxNumeric = Math.max(maxNumeric, n);
-    }
-    let nextId = maxNumeric + 1;
-    const allocateId = () => {
-      while (usedIds.has(String(nextId))) nextId++;
-      const id = String(nextId);
-      usedIds.add(id);
-      return id;
-    };
-    let dispatched = false;
-    // One finished edit = one undo entry: every cast change lands in ONE batch.
-    const run = (fn: () => void) => {
-      if (!dispatched) { dispatched = true; dispatch({ type: 'BATCH_START' }); }
-      fn();
-    };
-    for (const row of current) {
-      const orig = snapMap.get(row.key);
-      if (!orig) {
-        const match = snap.find(s => s.name.toLowerCase() === row.name.toLowerCase());
-        if (match) {
-          run(() => dispatch({ type: 'UPDATE_ELEMENT', payload: { category: 'cast', id: match.id, updates: { id: row.id, name: row.name } } }));
-          if (hasDetails(row)) {
-            const resolvedId = row.id.trim() || match.id;
-            run(() => dispatch({ type: 'UPDATE_CAST_MEMBER', payload: castPayload({ ...row, id: resolvedId }) }));
-          }
-          snapMap.delete(match.key);
-        } else if (row.name.trim() || row.id.trim()) {
-          const id = row.id.trim() || allocateId();
-          run(() => dispatch({ type: 'ADD_ELEMENT', payload: { category: 'cast', element: { id, name: row.name, ...detailPatch(row) } } }));
-        }
-      } else {
-        if (orig.id !== row.id || orig.name !== row.name) {
-          run(() => dispatch({ type: 'UPDATE_ELEMENT', payload: { category: 'cast', id: orig.id, updates: { id: row.id, name: row.name } } }));
-        }
-        if (detailsChanged(orig, row)) {
-          run(() => dispatch({ type: 'UPDATE_CAST_MEMBER', payload: castPayload(row) }));
-        }
-      }
-    }
-    for (const orig of snap) {
-      if (!rowMap.has(orig.key)) {
-        run(() => dispatch({ type: 'DELETE_ELEMENT', payload: { category: 'cast', id: orig.id } }));
-      }
-    }
-    if (dispatched) {
-      dispatch({ type: 'BATCH_COMMIT' });
-      return { status: 'committed' };
-    }
-    return { status: 'none' };
-  }
-
-  interface RenderInputOpts {
-    numeric?: boolean;
-    upper?: boolean;
-    centered?: boolean;
-    wrap?: boolean;
-    /** Mark the input as the row's Board ID cell (stable e2e hook). */
-    boardId?: boolean;
-    /** Cast detail key (roadmap 157) — stable e2e hook. */
-    detail?: string;
-    /** Return false to reject the edit on blur (the caller has already reverted). */
-    guardBlur?: () => boolean;
-  }
-
-  const renderInput = (key: string, field: string, val: string, onChange: (v: string) => void, opts: RenderInputOpts = {}) => {
-    const { numeric, upper, centered, wrap } = opts;
-    const handleKey = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && !isImeConfirm(e)) { e.preventDefault(); (e.target as HTMLInputElement).blur(); }
-      // Tab moves to the next field/cell (committing this one on the blur);
-      // with nowhere to go it falls through to the browser's Tab — focus
-      // leaves the table and the field still commits.
-      if (e.key === 'Tab' && buf.focusNext(key, field)) e.preventDefault();
-    };
-    const commitBlur = () => {
-      if (opts.guardBlur && !opts.guardBlur()) return;
-      buf.commitEdit();
-    };
-    const transform = (v: string) => numeric ? v.replace(/[^0-9]/g, '') : upper ? v.toUpperCase() : v.replace(/\n/g, ' ');
-    // The name field wraps to a second line on long names (auto-sized textarea,
-    // same `field-sizing: content` pattern as the day-modal notes).
-    if (wrap) {
-      return (
-        <textarea
-          ref={el => buf.registerInput(key, field, el)}
-          rows={1}
-          data-manager-name=""
-          value={val}
-          readOnly={locked}
-          onChange={e => onChange(transform(e.target.value))}
-          onKeyDown={handleKey}
-          onFocus={() => buf.noteFocus(key, field)}
-          onBlur={commitBlur}
-          style={sizes.input}
-          className={`${MT_INPUT} [field-sizing:content] resize-none overflow-hidden leading-snug align-middle ${centered ? 'text-center' : ''}`}
-        />
-      );
-    }
-    return (
-      <input
-        ref={el => buf.registerInput(key, field, el)}
-        type="text"
-        data-manager-board-id={opts.boardId ? key : undefined}
-        data-manager-cast-detail={opts.detail}
-        value={val}
-        readOnly={locked}
-        onChange={e => onChange(transform(e.target.value))}
-        onKeyDown={handleKey}
-        onFocus={() => buf.noteFocus(key, field)}
-        onBlur={commitBlur}
-        style={sizes.input}
-        className={`${MT_INPUT} ${centered ? 'text-center' : ''}`}
-      />
-    );
-  };
-
   const hiddenSet = useMemo(() => new Set(project.hiddenCategories || []), [project.hiddenCategories]);
   const lockedIds = useMemo(() => new Set((project.lockedElementIds || {})[category] || []), [project.lockedElementIds, category]);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const tableScrolled = useScrolledLeft(scrollRef);
   const [pendingSearchJump, setPendingSearchJump] = useState<{ categoryKey: string; rowKeys: string[] } | null>(null);
   const [flashKeys, setFlashKeys] = useState<ReadonlySet<string>>(new Set());
 
@@ -537,28 +341,16 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
 
   // Whole-table copy (roadmap 403) — the classic Element Manager's current
   // visible columns (cast details are hidden unless expanded) and all data
-  // columns (cast details included) in the current sorted order. Board IDs are
-  // raw stored IDs; action columns (View/trash) are never data columns.
-  const elementCopyColumns = useMemo(() => {
-    const base: TableCopyColumn[] = [{ key: '__boardId', label: 'Board ID' }, { key: 'name', label: 'Name' }];
-    const detailCols: TableCopyColumn[] = isCast ? CAST_DETAIL_FIELDS.map(f => ({ key: f.key, label: f.label })) : [];
-    const visibleDetails = isCast && castDetailsOpen ? detailCols : [];
-    const stats: TableCopyColumn[] = [
-      { key: '__occ', label: 'Occ' },
-      { key: '__startDate', label: 'Start Date' },
-      { key: '__finishDate', label: 'Finish Date' },
-      { key: '__totalDays', label: 'Total Days' },
-      ...dayTypes.map(t => ({ key: `__day_${t.key}`, label: t.label })),
-    ];
-    return {
-      view: [...base, ...visibleDetails, ...stats],
-      all: [...base, ...detailCols, ...stats],
-    };
-  }, [isCast, castDetailsOpen, dayTypes]);
-  const elementCopyInput = useMemo<TableCopyInput<LocalRow>>(() => ({
+  // columns (cast details included) in the current sorted order. The Glide
+  // view's shell copy reads the same raw row values via its 402 layout.
+  const classicCopyColumns = useMemo(
+    () => buildElementClassicCopyColumns(isCast, castDetailsOpen, dayTypes),
+    [isCast, castDetailsOpen, dayTypes],
+  );
+  const classicCopyInput = useMemo<TableCopyInput<LocalRow>>(() => ({
     rows,
-    viewColumns: elementCopyColumns.view,
-    allColumns: elementCopyColumns.all,
+    viewColumns: classicCopyColumns.view,
+    allColumns: classicCopyColumns.all,
     getValue: (row, key) => {
       if (key === '__boardId') return boardIdValue(row);
       if (key === '__occ') return String(row.occ ?? '');
@@ -576,11 +368,11 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
       !String(row.name ?? '').trim()
       && !String(boardIdValue(row) ?? '').trim()
       && !CAST_DETAIL_FIELDS.some(f => String((row as unknown as Record<string, unknown>)[f.key] ?? '').trim()),
-  }), [rows, elementCopyColumns, dayStats, isCast, category]); // eslint-disable-line react-hooks/exhaustive-deps
-  const elementCopySummary = useMemo(() => summarizeTableCopy(elementCopyInput), [elementCopyInput]);
-  const handleCopyTable = useCallback((scope: TableCopyScope) => {
-    void copyTableToClipboard(elementCopyInput, scope);
-  }, [elementCopyInput]);
+  }), [rows, classicCopyColumns, dayStats, isCast, category]); // eslint-disable-line react-hooks/exhaustive-deps
+  const classicCopySummary = useMemo(() => summarizeTableCopy(classicCopyInput), [classicCopyInput]);
+  const handleClassicCopyTable = useCallback((scope: TableCopyScope) => {
+    void copyTableToClipboard(classicCopyInput, scope);
+  }, [classicCopyInput]);
 
   const allCategoryKeys = useMemo(() => {
     const keys: { key: string; isCustom: boolean; isHidden: boolean }[] = [];
@@ -611,6 +403,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
       ? project.customCategories.find(c => c.key === key)?.label || key
       : getLabel(key, ELEMENT_CATEGORIES.find(c => c.key === key)?.label || key, project.categoryLabels)
   ), [project.customCategories, project.categoryLabels]);
+  const currentCategoryLabel = categoryLabelOf(category, (project.customCategories || []).some(c => c.key === category));
 
   /** Roadmap 172 — every element in every category, searchable. Built from the
    *  elements directly (no occurrence counting) and keyed to the slices it reads. */
@@ -641,20 +434,30 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     switchCategory(hit.categoryKey);
   }, [searchItems, searchGroups, switchCategory]);
 
-  // Scroll only the first match into view; flash every matching row.
+  // Scroll only the first match into view; flash every matching row. Classic
+  // scrolls its DOM row; Glide scrolls/selects by stable row key and paints the
+  // flash through the cell theme override.
   useEffect(() => {
     if (!pendingSearchJump || category !== pendingSearchJump.categoryKey) return;
-    const container = scrollRef.current;
-    if (!container) return;
-    const trs = Array.from(container.querySelectorAll<HTMLElement>('[data-manager-row]'));
-    const els = pendingSearchJump.rowKeys
-      .map(key => trs.find(el => el.dataset.managerRow === key))
-      .filter((el): el is HTMLElement => !!el);
-    if (els.length === 0) return;
-    els[0].scrollIntoView({ block: 'center' });
-    setFlashKeys(new Set(pendingSearchJump.rowKeys));
+    const rowKeys = rows.map(r => r.key);
+    const flash = resolveSearchFlashKeys(rowKeys, pendingSearchJump.rowKeys);
+    if (flash.length === 0) return;
+    const firstKey = resolveSearchJumpKey(rowKeys, pendingSearchJump.rowKeys);
+    if (view === 'classic') {
+      const container = scrollRef.current;
+      if (!container) return;
+      const trs = Array.from(container.querySelectorAll<HTMLElement>('[data-manager-row]'));
+      const els = pendingSearchJump.rowKeys
+        .map(key => trs.find(el => el.dataset.managerRow === key))
+        .filter((el): el is HTMLElement => !!el);
+      if (els.length === 0) return;
+      els[0].scrollIntoView({ block: 'center' });
+    } else if (firstKey) {
+      glideApiRef.current?.scrollToRowKey(firstKey, { select: true, colKey: 'name' });
+    }
+    setFlashKeys(new Set(flash));
     setPendingSearchJump(null);
-  }, [pendingSearchJump, category, rows]);
+  }, [pendingSearchJump, category, rows, view]);
 
   useEffect(() => {
     if (flashKeys.size === 0) return;
@@ -662,294 +465,184 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     return () => clearTimeout(t);
   }, [flashKeys]);
 
-  // One Links button for both the portaled header and the inline fallback bar.
-  const linksButton = (
-    <Button onClick={() => setShowLinks(true)} disabled={locked} title="Link elements so adding the anchor adds its linked elements too" data-presence-anchor="toolbar:elements:links">
-      <Link2 className="w-3 h-3" />
-      Links
-    </Button>
-  );
+  // Restore the shared selected record by identity when entering the Glide view.
+  useEffect(() => {
+    if (view !== 'glide' || !selectedKeyRef.current) return;
+    const raf = requestAnimationFrame(() => {
+      if (selectedKeyRef.current) glideApiRef.current?.scrollToRowKey(selectedKeyRef.current, { select: true, colKey: 'name' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [view, category]);
 
-  const copyMenuButton = (
-    <TableCopyMenuButton summary={elementCopySummary} onCopy={handleCopyTable} />
+  /** Switch Classic ↔ Glide: finish pending edits first, keep a pending merge
+   *  confirmation intact (it owns the commit until resolved). */
+  const switchView = useCallback((next: ElementManagerView) => {
+    if (next === view) return;
+    if (pendingDiffRef.current) return;
+    const active = document.activeElement as HTMLElement | null;
+    if (active && typeof active.blur === 'function' && active.closest('#portal, table.manager-table')) {
+      active.blur();
+    }
+    buf.commitEdit();
+    if (pendingDiffRef.current) return;
+    if (next === 'classic') setSelectedKeyState(selectedKeyRef.current);
+    setView(next);
+  }, [view, buf, setView]);
+
+  const autoId = useCallback(async () => {
+    const ok = await dialog.confirm({
+      title: `Auto-ID ${getLabel(category, 'elements', project.categoryLabels)}?`,
+      message: 'Auto-ID assigns sequential Board IDs (continuing after the highest existing one) to elements with an empty Board ID. Locked Board IDs are never changed.',
+      suppressKey: 'lemon_schedule_dnwa_auto_id',
+    });
+    if (!ok) return;
+    buf.applyRows(prev => {
+      const used = prev.map(r => (isCast ? r.id : r.boardId)).filter(Boolean);
+      return prev.map(r => {
+        const value = isCast ? r.id : r.boardId;
+        if (value.trim() || lockedIds.has(r.key)) return r;
+        const id = nextBoardId(used);
+        used.push(id);
+        return { ...r, [isCast ? 'id' : 'boardId']: id };
+      });
+    });
+  }, [dialog, category, project.categoryLabels, isCast, lockedIds, buf.applyRows]);
+
+  const glideColumnDefs = useMemo(() => buildElementGlideColumnDefs(category, dayTypes), [category, dayTypes]);
+  // Flash/rejection/lock visuals are read through this live ref by the cell
+  // renderer and painted via `repaintToken` — never by rebuilding the grid
+  // config (which would churn DataEditor props while an editor is open).
+  const glideVisualRef = useRef({ flashKeys, rejectedKey, lockedIds });
+  glideVisualRef.current = { flashKeys, rejectedKey, lockedIds };
+  const glideVisualToken = `${rejectedKey ?? ''}|${[...flashKeys].join(',')}|${[...lockedIds].join(',')}`;
+  const glideConfig = useMemo(() => buildElementGlideConfig({
+    category,
+    categoryLabel: currentCategoryLabel,
+    dayTypes,
+    columnDefs: glideColumnDefs,
+    rows,
+    dayStats,
+    lockedIds,
+    flashKeys,
+    rejectedKey,
+    getVisualState: () => glideVisualRef.current,
+    locked,
+    onCellEdit: (rowKey, colKey, value) => commitGlideCell(rowKey, colKey, value),
+    onToggleLock: toggleLock,
+    onOpenView: openView,
+    onDeleteRow: deleteRow,
+    onAddRow: addRow,
+    onPaste: applyGlidePaste,
+    onSelectionRowKeyChange: handleSelectionRowKey,
+    renderToolbar: (ctx) => (
+      <ElementManagerHeader
+        view="glide"
+        onViewChange={switchView}
+        locked={locked}
+        linksDisabled={locked}
+        onOpenLinks={openLinks}
+        sortMode={sortMode}
+        onSort={applySort}
+        copySummary={ctx.copySummary}
+        onCopyTable={ctx.handleCopyTable}
+        isCast={isCast}
+        showDetailsButton={false}
+        castDetailsOpen={castDetailsOpen}
+        onToggleCastDetails={() => {}}
+        onAutoId={() => { void autoId(); }}
+        viewMenu={<ElementGlideViewMenu ctx={ctx} presenceScope={elementManagerPresenceScope(category)} />}
+      />
+    ),
+  }), [
+    category, currentCategoryLabel, dayTypes, glideColumnDefs, rows, dayStats,
+    locked, commitGlideCell, toggleLock, openView, deleteRow, addRow, applyGlidePaste,
+    handleSelectionRowKey, switchView, openLinks, sortMode, applySort, isCast, castDetailsOpen, autoId,
+  ]);
+
+  const classicHeader = (
+    <ElementManagerHeader
+      view="classic"
+      onViewChange={switchView}
+      locked={locked}
+      linksDisabled={locked}
+      onOpenLinks={openLinks}
+      sortMode={sortMode}
+      onSort={applySort}
+      copySummary={classicCopySummary}
+      onCopyTable={handleClassicCopyTable}
+      isCast={isCast}
+      showDetailsButton={isCast}
+      castDetailsOpen={castDetailsOpen}
+      onToggleCastDetails={() => setCastDetailsOpen(!castDetailsOpen)}
+      onAutoId={() => { void autoId(); }}
+    />
   );
 
   const actionBar = (
     <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] shadow-sm flex-wrap shrink-0">
-      {linksButton}
-      {copyMenuButton}
+      {classicHeader}
     </div>
   );
 
-  const headerContent = (
-    <>
-      {linksButton}
-      <DropdownMenu open={showSortMenu} onOpenChange={setShowSortMenu} width="w-40" theme="light"
-        trigger={
-          <Button data-presence-anchor="toolbar:elements:sort">
-            <ArrowUpDown className="w-3.5 h-3.5 shrink-0" /> Sort
-            <ChevronDown className="w-3 h-3 shrink-0 text-[color:var(--ui-text-faint)]" />
-          </Button>
-        }
-      >
-        <DropdownItem onClick={() => applySort('id')} icon={sortMode === 'id' ? <Check className="w-3.5 h-3.5" /> : undefined}>
-          By Board ID
-        </DropdownItem>
-        <DropdownItem onClick={() => applySort('name')} icon={sortMode === 'name' ? <Check className="w-3.5 h-3.5" /> : undefined}>
-          By Name
-        </DropdownItem>
-        <DropdownItem onClick={() => applySort('occurrences')} icon={sortMode === 'occurrences' ? <Check className="w-3.5 h-3.5" /> : undefined}>
-          By Occurrences
-        </DropdownItem>
-      </DropdownMenu>
-      {copyMenuButton}
-      {isCast && (
-        <Button
-          onClick={() => setCastDetailsOpen(!castDetailsOpen)}
-          title="Show performer and booking details for every cast member"
-          data-presence-anchor="toolbar:elements:cast-details"
-        >
-          {castDetailsOpen ? 'Hide details' : 'Details'}
-        </Button>
-      )}
-      <Button
-        onClick={async () => {
-          const ok = await dialog.confirm({
-            title: `Auto-ID ${getLabel(category, 'elements', project.categoryLabels)}?`,
-            message: 'Auto-ID assigns sequential Board IDs (continuing after the highest existing one) to elements with an empty Board ID. Locked Board IDs are never changed.',
-            suppressKey: 'lemon_schedule_dnwa_auto_id',
-          });
-          if (!ok) return;
-          buf.applyRows(prev => {
-            const used = prev.map(r => (isCast ? r.id : r.boardId)).filter(Boolean);
-            return prev.map(r => {
-              const value = isCast ? r.id : r.boardId;
-              if (value.trim() || lockedIds.has(r.key)) return r;
-              const id = nextBoardId(used);
-              used.push(id);
-              return { ...r, [isCast ? 'id' : 'boardId']: id };
-            });
-          });
-        }}
-        disabled={locked}
-      >
-        Auto-ID
-      </Button>
-    </>
-  );
-
-  const renderRowActions = (row: SidebarNavRow, active: boolean) => {
-    const key = row.key;
-    const isCustom = key.startsWith('_cat_');
-    const isHidden = !!row.dimmed;
-    const isProtected = PROTECTED_CATEGORIES.has(key);
-    const showHideToggle = !isCustom && !isProtected;
-    const showDelete = isCustom;
-    const hoverCls = active ? 'hover:bg-white/10' : 'hover:bg-black/10';
-    // Inner actions are spans (role=button), NOT <button>s — they live inside
-    // the row's own <button> and nested buttons are invalid HTML.
-    const actionCls = (extra: string) => `row-action-hit p-0.5 rounded transition-colors cursor-pointer select-none ${extra} ${locked ? 'opacity-30 cursor-not-allowed pointer-events-none' : ''}`;
-    return (
-      <>
-        <span
-          role="button"
-          tabIndex={-1}
-          aria-disabled={locked}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (locked) return;
-            if (isCustom) {
-              const cat = project.customCategories.find(c => c.key === key);
-              setEditCatKey(key); setNewCatName(cat?.label || row.label); setNewCatIcon(cat?.icon || 'Tag'); setNewCatMultiValue(cat?.multiValue ?? true); setShowEditCustom(true);
-            } else {
-              setEditCatKey(key); setNewCatName(row.label); setNewCatIcon('');
-              setShowEditBuiltin(true);
-            }
-          }}
-          className={actionCls(hoverCls)}
-        >
-          <Pencil style={{ width: sizes.iconSm, height: sizes.iconSm }} className="text-[color:var(--ui-text-faint)]" />
-        </span>
-        {showHideToggle && !isHidden && (
-          <span
-            role="button"
-            tabIndex={-1}
-            aria-disabled={locked}
-            onClick={async (e) => {
-              e.stopPropagation();
-              if (locked) return;
-              const ok = await dialog.confirm({ title: `Hide "${row.label}"?`, message: 'Category will be hidden from all views.', danger: true, suppressKey: 'lemon_schedule_dnwa_hide_category' });
-              if (ok) {
-                dispatch({ type: 'HIDE_CATEGORY', payload: key });
-                if (category === key) switchCategory('cast');
-              }
-            }}
-            className={actionCls(hoverCls)}
-          >
-            <EyeOff style={{ width: sizes.iconSm, height: sizes.iconSm }} className="text-[color:var(--ui-text-faint)]" />
-          </span>
-        )}
-        {showHideToggle && isHidden && (
-          <span
-            role="button"
-            tabIndex={-1}
-            aria-disabled={locked}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (locked) return;
-              dispatch({ type: 'SHOW_CATEGORY', payload: key });
-            }}
-            className={actionCls(hoverCls)}
-            title="Unhide category"
-          >
-            <Eye style={{ width: sizes.iconSm, height: sizes.iconSm }} className="text-[color:var(--ui-text-faint)]" />
-          </span>
-        )}
-        {showDelete && (
-          <span
-            role="button"
-            tabIndex={-1}
-            aria-disabled={locked}
-            onClick={async (e) => {
-              e.stopPropagation();
-              if (locked) return;
-              if (pendingDiffRef.current) return; // a merge confirmation owns the commit
-              const ok = await dialog.confirm({ title: `Delete "${row.label}"?`, message: 'Category and all its data will be permanently deleted.', danger: true, suppressKey: 'lemon_schedule_dnwa_delete_category' });
-              if (ok) {
-                dispatch({ type: 'DELETE_CUSTOM_CATEGORY', payload: key });
-                if (category === key) switchCategory('cast');
-              }
-            }}
-            className={actionCls(active ? 'hover:bg-red-900/50' : 'hover:bg-red-100')}
-          >
-            <Trash2 style={{ width: sizes.iconSm, height: sizes.iconSm }} className="text-red-400" />
-          </span>
-        )}
-      </>
-    );
-  };
-
   return (
     <ThemeScope mode="light" surface="neutral" className="flex-1 flex overflow-hidden">
-      {headerTarget ? createPortal(headerContent, headerTarget) : null}
-      <SidebarNav
-        title="Categories"
-        rows={allCategoryKeys.map(({ key, isCustom, isHidden }) => ({
-          key,
-          label: categoryLabelOf(key, isCustom),
-          icon: isCustom ? getCustomIcon(project.customCategories.find(c => c.key === key)?.icon || 'Tag') : CAT_ICONS[key],
-          dimmed: isHidden,
-          italic: !isCustom && !!project.categoryLabels?.[key],
-          count: countTotal(key),
-        }))}
-        activeKey={category}
-        onSelect={switchCategory}
-        onAdd={() => { setShowAddCustom(true); setNewCatName(''); setNewCatIcon('Tag'); }}
-        addLabel="Add Custom"
-        addDisabled={locked}
-        renderRowActions={renderRowActions}
+      {view === 'classic' && headerTarget ? createPortal(classicHeader, headerTarget) : null}
+      <ElementManagerSidebar
+        project={project}
+        category={category}
+        allCategoryKeys={allCategoryKeys}
+        categoryLabelOf={categoryLabelOf}
+        countTotal={countTotal}
         searchItems={searchItems}
         onSearchSelect={jumpToSearchHit}
+        onSelectCategory={switchCategory}
+        onAddCustom={categoryDialogs.openAdd}
+        onEditCategory={categoryDialogs.editCategory}
+        isMergePending={() => pendingDiffRef.current !== null}
       />
 
       <div className="flex-1 flex flex-col h-full bg-[var(--ui-card-band)] overflow-hidden">
-        {!headerTarget && actionBar}
+        {view === 'classic' && !headerTarget && actionBar}
         <div className="flex flex-col h-full px-4 py-4 gap-3">
-
-          {/* Table card */}
-          <div className="flex-1 overflow-hidden rounded-xl bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] shadow-sm min-h-0">
-            <div ref={scrollRef} className="h-full overflow-auto tab-scroll pb-10">
-              <table className="w-full manager-table">
-                <caption className="sr-only">{categoryLabelOf(category, (project.customCategories || []).some(c => c.key === category))} — names, board IDs and booking details</caption>
-                <thead>
-                  <tr className="bg-[var(--ui-card-bg)]">
-                    <th scope="col" style={sizes.header} className={`sticky top-0 left-0 z-30 bg-[var(--ui-card-bg)] border-r border-[color:var(--ui-border)] ${MT_HEADER} text-left w-24 min-w-24 ${tableScrolled ? 'shadow-[4px_0_6px_-2px_rgba(0,0,0,0.12)]' : ''}`}>Board ID</th>
-                    <th scope="col" style={sizes.header} className={`sticky top-0 left-24 z-30 bg-[var(--ui-card-bg)] border-r border-[color:var(--ui-border)] ${MT_HEADER} text-left min-w-[140px] max-w-52 ${tableScrolled ? 'shadow-[4px_0_6px_-2px_rgba(0,0,0,0.12)]' : ''}`}>Name</th>
-                    {isCast && castDetailsOpen && CAST_DETAIL_FIELDS.map(f => (
-                      <th scope="col" key={f.key} style={{ ...sizes.header, minWidth: f.width, width: f.width }} className={`sticky top-0 z-10 bg-[var(--ui-card-bg)] border-r border-[color:var(--ui-border)] ${MT_HEADER} text-left`}>{f.label}</th>
-                    ))}
-                    <th scope="col" style={sizes.header} className={`sticky top-0 z-10 bg-[var(--ui-card-bg)] border-r border-[color:var(--ui-border)] ${MT_HEADER} text-center min-w-14`}>Occ</th>
-                    <th scope="col" style={sizes.header} className={`sticky top-0 z-10 bg-[var(--ui-card-bg)] border-r border-[color:var(--ui-border)] ${MT_HEADER} text-left min-w-24`}>Start Date</th>
-                    <th scope="col" style={sizes.header} className={`sticky top-0 z-10 bg-[var(--ui-card-bg)] border-r border-[color:var(--ui-border)] ${MT_HEADER} text-left min-w-24`}>Finish Date</th>
-                    <th scope="col" style={sizes.header} className={`sticky top-0 z-10 bg-[var(--ui-card-bg)] border-r border-[color:var(--ui-border)] ${MT_HEADER} text-center min-w-14`}>Total Days</th>
-                    {dayTypes.map(t => (
-                      <th scope="col" key={t.key} title={t.label} style={sizes.header} className={`sticky top-0 z-10 bg-[var(--ui-card-bg)] border-r border-[color:var(--ui-border)] ${MT_HEADER} text-center min-w-14`}>{t.label}</th>
-                    ))}
-                    <th scope="col" style={sizes.header} className={`sticky top-0 z-10 bg-[var(--ui-card-bg)] border-r border-[color:var(--ui-border)] ${MT_HEADER} text-center w-12`} title="Element view — properties, crew links and events">View</th>
-                    <th scope="col" style={sizes.header} className={`sticky top-0 z-10 bg-[var(--ui-card-bg)] ${MT_HEADER} text-center w-12`} />
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r, ri) => {
-                      const stats = dayStats.get(r.key);
-                      return (
-                    <tr
-                      key={r.key}
-                      data-presence-anchor={`elements:${r.key}`}
-                      data-manager-row={r.key}
-                      style={flashKeys.has(r.key) ? { backgroundColor: '#fee2e2' } : undefined}
-                      className={`group transition-colors ${ri % 2 === 0 ? 'bg-[var(--ui-panel-bg)]' : 'bg-[var(--ui-card-bg)]'} hover:bg-[var(--ui-card-band)]`}
-                    >
-                      <td style={sizes.cellSmall} className={`sticky left-0 z-10 ${MT_CELL_SMALL} ${rejectedKey === r.key ? 'bg-red-100' : ri % 2 === 0 ? 'bg-[var(--ui-panel-bg)]' : 'bg-[var(--ui-card-bg)]'} group-hover:bg-[var(--ui-card-band)] ${tableScrolled ? 'shadow-[4px_0_6px_-2px_rgba(0,0,0,0.12)]' : ''}`}>
-                        <div className="flex items-center gap-1">
-                          <div className="flex-1 min-w-0">
-                            {renderInput(r.key, boardIdField(), boardIdValue(r), v => buf.updateRow(r.key, boardIdField(), v), {
-                              numeric: true,
-                              centered: true,
-                              boardId: true,
-                              guardBlur: () => guardBoardId(r),
-                            })}
-                          </div>
-                          <button
-                            onClick={() => dispatch({ type: 'TOGGLE_ELEMENT_LOCK', payload: { category, id: r.key } })}
-                            disabled={locked}
-                            title={lockedIds.has(r.key) ? 'Unlock Board ID — Auto-ID may renumber it' : 'Lock Board ID — Auto-ID never changes it'}
-                            className="p-1 rounded-md shrink-0 transition-colors disabled:opacity-20 disabled:cursor-not-allowed"
-                          >
-                            {lockedIds.has(r.key)
-                              ? <Lock style={{ width: sizes.icon, height: sizes.icon }} className="text-[color:var(--ui-text)] hover:text-red-500" />
-                              : <LockOpen style={{ width: sizes.icon, height: sizes.icon }} className="text-[color:var(--ui-text-faint)] hover:text-[color:var(--ui-text-strong)]" />}
-                          </button>
-                        </div>
-                      </td>
-                      <td style={sizes.cellSmall} className={`sticky left-24 z-10 ${MT_CELL_SMALL} ${ri % 2 === 0 ? 'bg-[var(--ui-panel-bg)]' : 'bg-[var(--ui-card-bg)]'} group-hover:bg-[var(--ui-card-band)] ${tableScrolled ? 'shadow-[4px_0_6px_-2px_rgba(0,0,0,0.12)]' : ''}`}>{renderInput(r.key, 'name', r.name, v => buf.updateRow(r.key, 'name', v), { upper: isCast || isSet, wrap: true })}</td>
-                      {isCast && castDetailsOpen && CAST_DETAIL_FIELDS.map(f => (
-                        <td key={f.key} style={{ ...sizes.cellSmall, minWidth: f.width }} className={`${MT_CELL_SMALL} ${ri % 2 === 0 ? 'bg-[var(--ui-panel-bg)]' : 'bg-[var(--ui-card-bg)]'} group-hover:bg-[var(--ui-card-band)]`}>
-                          {renderInput(r.key, f.key, r[f.key], v => buf.updateRow(r.key, f.key, v), { detail: f.key })}
-                        </td>
-                      ))}
-                      <td style={sizes.cellSmall} className={`${MT_CELL_SMALL} text-center text-[color:var(--ui-text-faint)] font-medium`}>{r.occ}</td>
-                      <td style={sizes.cellSmall} className={`${MT_CELL_SMALL} text-[color:var(--ui-text-faint)]`}>{stats?.startDate ? formatDateShort(stats.startDate) : ''}</td>
-                      <td style={sizes.cellSmall} className={`${MT_CELL_SMALL} text-[color:var(--ui-text-faint)]`}>{stats?.finishDate ? formatDateShort(stats.finishDate) : ''}</td>
-                      <td style={sizes.cellSmall} className={`${MT_CELL_SMALL} text-center text-[color:var(--ui-text-faint)] font-medium`}>{stats?.totalDays ?? 0}</td>
-                      {dayTypes.map(t => (
-                        <td key={t.key} title={t.label} style={sizes.cellSmall} className={`${MT_CELL_SMALL} text-center text-[color:var(--ui-text-faint)] font-medium`}>{t.key === 'work' ? (stats?.workDays ?? 0) : (stats?.statusCounts[t.key] ?? 0)}</td>
-                      ))}
-                      <td style={sizes.cellSmall} className={`${MT_CELL_SMALL} text-center whitespace-nowrap`}>
-                        <button
-                          onClick={() => setViewTarget({ key: r.key })}
-                          title={`Element view — properties, crew links and events for ${r.name || r.id}`}
-                          className="p-1.5 rounded-md hover:bg-[var(--ui-accent-soft-bg)] transition-colors opacity-40 hover:opacity-100 align-middle"
-                        >
-                          <PanelRight style={{ width: sizes.icon, height: sizes.icon }} className="text-[color:var(--ui-accent-soft-text)]" />
-                        </button>
-                      </td>
-                      <td style={sizes.cellSmall} className={`${MT_CELL_SMALL} text-center whitespace-nowrap`}>
-                        <button onClick={() => buf.deleteRow(r.key)} disabled={locked} className="p-1.5 rounded-md hover:bg-red-50 transition-colors opacity-40 hover:opacity-100 disabled:opacity-20 disabled:cursor-not-allowed align-middle">
-                          <Trash2 style={{ width: sizes.icon, height: sizes.icon }} className="text-red-400" />
-                        </button>
-                      </td>
-                    </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-
-              <button onClick={buf.addNew} disabled={locked} style={sizes.add} className={`${MT_ADD}`}>
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add {getLabel(category, 'element', project.categoryLabels)}</span>
-              </button>
-            </div>
+          <div className="flex-1 overflow-hidden rounded-xl bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] shadow-sm min-h-0 flex flex-col">
+            {view === 'classic' ? (
+              <ElementManagerClassicTable
+                category={category}
+                isCast={isCast}
+                isSet={isSet}
+                categoryLabel={currentCategoryLabel}
+                addLabel={`Add ${getLabel(category, 'element', project.categoryLabels)}`}
+                rows={rows}
+                dayStats={dayStats}
+                dayTypes={dayTypes}
+                castDetailsOpen={castDetailsOpen}
+                locked={locked}
+                lockedIds={lockedIds}
+                rejectedKey={rejectedKey}
+                flashKeys={flashKeys}
+                selectedKey={selectedKey}
+                onSelectRow={selectClassicRow}
+                scrollRef={scrollRef}
+                updateRow={buf.updateRow}
+                commitEdit={buf.commitEdit}
+                registerInput={buf.registerInput}
+                noteFocus={buf.noteFocus}
+                focusNext={buf.focusNext}
+                deleteRow={buf.deleteRow}
+                toggleLock={toggleLock}
+                openView={openView}
+                addNew={addRow}
+                guardBoardId={guardBoardId}
+              />
+            ) : (
+              <ElementManagerGlideView
+                key={category}
+                config={glideConfig}
+                headerTarget={headerTarget}
+                apiRef={glideApiRef}
+                repaintToken={glideVisualToken}
+              />
+            )}
           </div>
         </div>
 
@@ -980,42 +673,14 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
                 // The diff is resolved either way — a merge that dispatches
                 // nothing (a duplicate name carrying no new details) still
                 // absorbs its local-only row.
-                applyDiff(pending.cat, pending.diff);
+                applyCategoryDiff(dispatch, pending.cat, pending.diff);
                 buf.settleCommit();
               }
             }}
           />
         )}
 
-        <AddCustomCategoryModal
-          open={showAddCustom}
-          onClose={() => setShowAddCustom(false)}
-          name={newCatName}
-          onNameChange={setNewCatName}
-          catIcon={newCatIcon}
-          onIconChange={setNewCatIcon}
-          multiValue={newCatMultiValue}
-          onMultiValueChange={setNewCatMultiValue}
-          onSubmit={createCustomCategory}
-        />
-        <EditCustomCategoryModal
-          open={showEditCustom}
-          onClose={() => setShowEditCustom(false)}
-          name={newCatName}
-          onNameChange={setNewCatName}
-          catIcon={newCatIcon}
-          onIconChange={setNewCatIcon}
-          multiValue={newCatMultiValue}
-          onMultiValueChange={setNewCatMultiValue}
-          onSubmit={updateCustomCategory}
-        />
-        <EditBuiltinLabelModal
-          open={showEditBuiltin}
-          onClose={() => setShowEditBuiltin(false)}
-          name={newCatName}
-          onNameChange={setNewCatName}
-          onSubmit={updateBuiltinLabel}
-        />
+        {categoryDialogs.nodes}
 
         {showLinks && (
           <LinkManagerModal
@@ -1034,24 +699,4 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     </ThemeScope>
   );
 
-  function updateBuiltinLabel() {
-    if (!newCatName.trim()) return;
-    dispatch({ type: 'SET_CATEGORY_LABEL', payload: { key: editCatKey, label: newCatName.trim() } });
-    setShowEditBuiltin(false);
-  }
-
-  function createCustomCategory() {
-    if (!newCatName.trim()) return;
-    const slug = newCatName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-    const key = `_cat_${slug}`;
-    dispatch({ type: 'ADD_CUSTOM_CATEGORY', payload: { key, label: newCatName.trim(), icon: newCatIcon, multiValue: newCatMultiValue } });
-    setShowAddCustom(false);
-    switchCategory(key);
-  }
-
-  function updateCustomCategory() {
-    if (!newCatName.trim()) return;
-    dispatch({ type: 'UPDATE_CUSTOM_CATEGORY', payload: { key: editCatKey, label: newCatName.trim(), icon: newCatIcon, multiValue: newCatMultiValue } });
-    setShowEditCustom(false);
-  }
 }

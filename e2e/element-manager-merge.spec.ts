@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, nameCell, bridgeProject, seedLeadCast } from './helpers';
+import { openSeededProject, nameCell, bridgeProject, seedLeadCast, seedElement, seedTitle, seedProjectScript, loadSeedProject, openGlideCellEditor, glideCellId, waitForPersistedProject, APP_URL } from './helpers';
 
 type Project = any;
 
@@ -419,4 +419,505 @@ test('manager search: a performer hit jumps to Cast and flashes the row', async 
   const row = page.locator(`[data-manager-row="${lead.id}"]`);
   await expect(row).toBeVisible();
   await expect.poll(() => row.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(254, 226, 226)');
+});
+
+
+// ---------------------------------------------------------------------------
+// Roadmap 330 — Element Manager Glide view (classic table stays the peer)
+// ---------------------------------------------------------------------------
+
+const GLIDE_DEFAULT_WIDTHS = [66, 96, 240, 66, 104, 104, 80];
+
+async function glideGeo(
+  page: import('@playwright/test').Page,
+  category: string,
+  widths: number[] = GLIDE_DEFAULT_WIDTHS,
+) {
+  const grid = page.locator(`[data-presence-grid="element-manager:${category}"]`);
+  await expect(grid).toBeVisible({ timeout: 8000 });
+  const sr = await grid.locator('.dvn-scroller').boundingBox();
+  if (!sr) throw new Error('Glide grid has no bounds');
+  const fs = await page.evaluate(() => {
+    const v = parseFloat(localStorage.getItem('lemon_schedule_glide_font_size') || '');
+    return Number.isFinite(v) ? v : 11;
+  });
+  const headerH = Math.round((36 * fs) / 11);
+  const rowH = Math.round((34 * fs) / 11);
+  const markerW = 50;
+  const scaled = widths.map(w => Math.round((w * fs) / 11));
+  return {
+    grid,
+    sr,
+    headerH,
+    rowH,
+    markerW,
+    widths: scaled,
+    colX: (i: number) => sr.x + markerW + scaled.slice(0, i).reduce((a, b) => a + b, 0) + scaled[i] / 2,
+    rowY: (r: number) => sr.y + headerH + r * rowH + rowH / 2,
+  };
+}
+
+async function editGlideCell(
+  page: import('@playwright/test').Page,
+  category: string,
+  row: number,
+  colIndex: number,
+  text: string,
+  widths: number[] = GLIDE_DEFAULT_WIDTHS,
+) {
+  const g = await glideGeo(page, category, widths);
+  const x = g.colX(colIndex);
+  const y = g.rowY(row);
+  const editor = await openGlideCellEditor(page, { x, y }, glideCellId(colIndex + 1, row));
+  await editor.fill(text);
+  await editor.press('Enter');
+}
+
+async function openElementManagerForGlide(page: import('@playwright/test').Page, category: RegExp) {
+  await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
+  await page.getByRole('button', { name: 'Element Manager' }).click();
+  await page.locator('aside').getByRole('button', { name: category }).click();
+}
+
+async function switchToGlideView(page: import('@playwright/test').Page, category: string) {
+  await page.getByRole('button', { name: 'Glide', exact: true }).click();
+  await expect(page.locator(`[data-presence-grid="element-manager:${category}"]`)).toBeVisible({ timeout: 8000 });
+}
+
+async function seedGlideVehicles(page: import('@playwright/test').Page) {
+  await page.evaluate(() => {
+    const b = (window as any).__lemonSchedule;
+    const p = b.getProject();
+    const vehicles = [
+      { id: 'BOAT', name: 'BOAT', boardId: '3' },
+      { id: 'CAR', name: 'CAR', boardId: '2' },
+      { id: 'SHIP', name: 'SHIP', boardId: '1' },
+    ];
+    b.dispatch({
+      type: 'LOAD',
+      payload: {
+        ...p,
+        breakdownElements: { ...(p.breakdownElements || {}), vehicles },
+        lockedElementIds: {},
+        scenes: p.scenes.map((sc: any, i: number) => ({
+          ...sc,
+          vehicles: i < 2 ? 'BOAT' : i < 4 ? 'CAR' : i < 5 ? 'SHIP' : '',
+        })),
+      },
+    });
+  });
+}
+
+function parseTsv(text: string): string[][] {
+  return text.split(/\r?\n/).filter(Boolean).map(line => line.split('\t'));
+}
+
+async function readClipboard(page: import('@playwright/test').Page): Promise<string> {
+  return page.evaluate(async () => {
+    try { return await navigator.clipboard.readText(); } catch { return ''; }
+  });
+}
+
+async function copyTableScope(page: import('@playwright/test').Page, scope: 'view' | 'all'): Promise<string[][]> {
+  await page.locator('[data-copy-table-trigger]').click();
+  const item = page.getByRole('menuitem', {
+    name: scope === 'view' ? /Copy table \(current view\)/ : /Copy all data columns/,
+  });
+  await expect(item).toBeVisible();
+  await item.click();
+  await expect.poll(async () => (await readClipboard(page)).length, { timeout: 5000 }).toBeGreaterThan(0);
+  return parseTsv(await readClipboard(page));
+}
+
+async function canvasPixel(page: import('@playwright/test').Page, x: number, y: number): Promise<number[] | null> {
+  return page.evaluate(({ x, y }) => {
+    const c = Array.from(document.querySelectorAll('canvas')).find(cv => cv.width > 500 && cv.height > 100);
+    if (!c) return null;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    return Array.from(ctx.getImageData(x, y, 1, 1).data);
+  }, { x, y });
+}
+
+test.describe('Element Manager Glide view (roadmap 330)', () => {
+  test('switching views finishes pending edits, keeps the selected record and remembers the view', async ({ page }) => {
+    await openSeededProject(page);
+    const vehicle = await seedElement(page, 'vehicles');
+    await openElementManagerForGlide(page, /Vehicles/);
+    const newName = `${vehicle.name} GLIDE`;
+
+    // Type in the classic table without Enter, then click Glide: blur commits first.
+    const input = nameCell(page, vehicle.name);
+    await input.click();
+    await page.keyboard.press('Meta+A');
+    await page.keyboard.type(newName, { delay: 10 });
+    await switchToGlideView(page, 'vehicles');
+
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.breakdownElements?.vehicles || []).some((e: any) => e.name === newName);
+    }, { timeout: 5000 }).toBe(true);
+    await waitForPersistedProject(page, `(p.breakdownElements.vehicles || []).some(e => e.name === ${JSON.stringify(newName)})`);
+
+    // Selection travels by element identity (not row index): the renamed row is selected.
+    await expect.poll(async () =>
+      page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => (e.textContent || '').trim())),
+    { timeout: 5000 }).toContain(newName);
+
+    // The view choice is a local per-user/project pref and survives a reload.
+    const pref = await page.evaluate(() =>
+      Object.entries(localStorage).find(([k]) => k.startsWith('lemon_schedule_element_manager_view_v1:')) ?? null,
+    );
+    expect(pref?.[1]).toBe('glide');
+
+    await page.reload();
+    await page.getByText(seedTitle(), { exact: true }).first().click({ timeout: 8000 });
+    await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
+    await page.getByRole('button', { name: 'Element Manager' }).click();
+    await expect(page.locator('[data-presence-grid^="element-manager:"]')).toBeVisible({ timeout: 8000 });
+
+    // Back to the classic editable table.
+    await page.getByRole('button', { name: 'Classic', exact: true }).click();
+    await expect(page.locator('table.manager-table')).toBeVisible();
+    await expect(page.locator('[data-presence-grid^="element-manager:"]')).toHaveCount(0);
+  });
+
+  test('Glide edits feed the row buffer: merge confirmation, duplicate Board ID rejection, lock + Auto-ID + sort', async ({ page }) => {
+    await openSeededProject(page);
+    await seedGlideVehicles(page);
+    await openElementManagerForGlide(page, /Vehicles/);
+    await switchToGlideView(page, 'vehicles');
+
+    // Default non-cast sort is By Name: BOAT, CAR, SHIP.
+    const rowNames = () => page.locator('[id^="glide-cell-3-"]').evaluateAll(els =>
+      els.map(e => ({ id: e.id, text: (e.textContent || '').trim() })).filter(x => /^glide-cell-3-\d+$/.test(x.id))
+        .sort((a, b) => Number(a.id.split('-').pop()) - Number(b.id.split('-').pop())).map(x => x.text),
+    );
+    await expect.poll(rowNames).toEqual(['BOAT', 'CAR', 'SHIP']);
+
+    // Merge confirmation: BOAT -> car collides with CAR (case-insensitive).
+    await editGlideCell(page, 'vehicles', 0, 2, 'car');
+    const mergeDialog = page.getByRole('dialog').filter({ hasText: 'Merge Elements' });
+    await expect(mergeDialog).toBeVisible({ timeout: 5000 });
+    await mergeDialog.getByRole('button', { name: 'Merge', exact: true }).click();
+    await expect(mergeDialog).toBeHidden();
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.breakdownElements?.vehicles || []).map((e: any) => String(e.name).toLowerCase());
+    }).toEqual(['car', 'ship']);
+
+    // Duplicate Board ID: edit CAR (boardId 2) to 1 (SHIP owns 1) -> rejected, stays 2.
+    // Rows now: CAR (row0), SHIP (row1). Sort By Board ID first so CAR row0.
+    await page.getByRole('button', { name: 'Sort', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'By Board ID' }).click();
+    await expect.poll(rowNames).toEqual(['SHIP', 'CAR']);
+    // CAR is row1 with boardId 2; SHIP row0 boardId 1.
+    await editGlideCell(page, 'vehicles', 1, 1, '1');
+    await expect(page.locator('#portal textarea, #portal input')).toHaveCount(0);
+    // The edit never lands: the stored Board ID stays 2 (the cell repaints red
+    // via the config's rejected theme override — unit-tested in elementGlideConfig).
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.breakdownElements?.vehicles || []).find((e: any) => e.name === 'CAR')?.boardId;
+    }).toBe('2');
+
+    // Lock lane click on CAR's Board ID cell toggles lockedElementIds.
+    const gLock = await glideGeo(page, 'vehicles');
+    const xLane = gLock.sr.x + gLock.markerW + gLock.widths[0] + gLock.widths[1] - 10;
+    await page.mouse.click(xLane, gLock.rowY(1));
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.lockedElementIds?.vehicles || []).includes('CAR');
+    }).toBe(true);
+    await page.mouse.click(xLane, gLock.rowY(1));
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.lockedElementIds?.vehicles || []).includes('CAR');
+    }).toBe(false);
+
+    // Clear SHIP's Board ID (row0), lock SHIP, Auto-ID skips it; unlock + Auto-ID numbers it.
+    await editGlideCell(page, 'vehicles', 0, 1, '');
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.breakdownElements?.vehicles || []).find((e: any) => e.name === 'SHIP')?.boardId;
+    }).toBe('');
+    // By Board ID: a blank Board ID sorts last, so SHIP is now the last row.
+    await expect.poll(rowNames).toEqual(['CAR', 'SHIP']);
+    const rowOf = async (name: string) => (await rowNames()).indexOf(name);
+    const g2 = await glideGeo(page, 'vehicles');
+    const xLane2 = g2.sr.x + g2.markerW + g2.widths[0] + g2.widths[1] - 10;
+    const shipRow = await rowOf('SHIP');
+    expect(shipRow).toBeGreaterThanOrEqual(0);
+    await page.mouse.click(xLane2, g2.rowY(shipRow));
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.lockedElementIds?.vehicles || []).includes('SHIP');
+    }).toBe(true);
+    await page.getByRole('button', { name: 'Auto-ID', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.breakdownElements?.vehicles || []).find((e: any) => e.name === 'SHIP')?.boardId;
+    }).toBe('');
+    const g2b = await glideGeo(page, 'vehicles');
+    await page.mouse.click(xLane2, g2b.rowY(await rowOf('SHIP')));
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.lockedElementIds?.vehicles || []).includes('SHIP');
+    }).toBe(false);
+    await page.getByRole('button', { name: 'Auto-ID', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.breakdownElements?.vehicles || []).find((e: any) => e.name === 'SHIP')?.boardId;
+    }).toBe('3');
+
+    // Sort drives the row list and stays view-only (no undo entry).
+    const undoBtn = page.getByRole('button', { name: 'Undo (Cmd+Z)' });
+    const beforeUndo = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+    await page.getByRole('button', { name: 'Sort', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'By Name' }).click();
+    await expect.poll(rowNames).toEqual(['CAR', 'SHIP']);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(beforeUndo);
+    await expect(undoBtn).toBeVisible();
+  });
+
+  test('Glide actions: View opens Element View, Delete removes, and the trailing phantom row adds', async ({ page }) => {
+    await openSeededProject(page);
+    await seedGlideVehicles(page);
+    await openElementManagerForGlide(page, /Vehicles/);
+    await switchToGlideView(page, 'vehicles');
+
+    // View = left half of the fixed actions lane (info glyph); Delete = right half (trash glyph).
+    let g = await glideGeo(page, 'vehicles');
+    const actionsX = (fraction: number) => g.sr.x + g.markerW + g.widths[0] * fraction;
+    await page.mouse.click(actionsX(0.25), g.rowY(0));
+    const modal = page.getByRole('dialog');
+    await expect(modal).toBeVisible({ timeout: 5000 });
+    await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await expect(modal).toBeHidden();
+
+    // Delete BOAT? Row0 is BOAT (By Name). Delete row0 -> BOAT removed; undo restores it.
+    g = await glideGeo(page, 'vehicles');
+    await page.mouse.click(actionsX(0.75), g.rowY(0));
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.breakdownElements?.vehicles || []).map((e: any) => e.name);
+    }).toEqual(['CAR', 'SHIP']);
+    await page.getByRole('button', { name: 'Undo (Cmd+Z)' }).click();
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.breakdownElements?.vehicles || []).map((e: any) => e.name).length;
+    }).toBe(3);
+
+    // Trailing phantom row on Board ID appends a blank row and opens its editor.
+    g = await glideGeo(page, 'vehicles');
+    await expect(g.grid).toHaveAttribute('data-glide-visible-rows', '3');
+    const addX = g.sr.x + g.markerW + g.widths[0] + g.widths[1] / 2;
+    await page.mouse.click(addX, g.rowY(3));
+    await expect.poll(async () => g.grid.getAttribute('data-glide-visible-rows')).toBe('4');
+    const addEditor = page.locator('#portal textarea, #portal input').first();
+    await expect(addEditor).toBeAttached({ timeout: 5000 });
+    await addEditor.focus();
+    await addEditor.fill('9');
+    await addEditor.press('Enter');
+    await expect(page.locator('#portal textarea, #portal input')).toHaveCount(0);
+
+    // Name the new row: it commits through the buffer with the typed Board ID.
+    await editGlideCell(page, 'vehicles', 3, 2, 'TUG');
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      const tug = (p.breakdownElements?.vehicles || []).find((e: any) => e.name === 'TUG');
+      return tug ? { name: tug.name, boardId: tug.boardId } : null;
+    }).toEqual({ name: 'TUG', boardId: '9' });
+  });
+
+  test('search jump in Glide scrolls/selects by element key and flashes the row; performer hits switch category', async ({ page }) => {
+    await openSeededProject(page);
+    await seedGlideVehicles(page);
+    const late = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const member = p.castMembers[p.castMembers.length - 1];
+      b.dispatch({ type: 'UPDATE_CAST_MEMBER', payload: { id: member.id, name: member.name, performer: 'ZZZ AUDIT' } });
+      return { id: String(member.id), name: member.name };
+    });
+    await openElementManagerForGlide(page, /Vehicles/);
+    await switchToGlideView(page, 'vehicles');
+
+    // Vehicles hit: jump scrolls/selects SHIP (row2 By Name) and flashes its row red.
+    const search = page.locator('[data-search-input]');
+    await search.click();
+    await search.fill('SHIP');
+    await page.locator('[data-search-item="vehicles::SHIP"]').click();
+    await expect.poll(async () =>
+      page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => (e.textContent || '').trim())),
+    { timeout: 5000 }).toContain('SHIP');
+    await expect.poll(async () => {
+      // SHIP row is row2 (By Name BOAT, CAR, SHIP); sample an unselected cell of its row.
+      const px = await canvasPixel(page, 500, 36 + 2 * 34 + 17);
+      return px ? px.slice(0, 3).join(',') : '';
+    }, { timeout: 3000 }).toBe('254,226,226');
+    await expect.poll(async () => {
+      const px = await canvasPixel(page, 500, 36 + 2 * 34 + 17);
+      return px ? px.slice(0, 3).join(',') : '';
+    }, { timeout: 4000 }).toBe('255,255,255');
+
+    // Performer hit (computed/booking detail) jumps to Cast, scrolls to the late member, selects by key.
+    await search.click();
+    await search.fill('ZZZ AUDIT');
+    const castHit = page.locator(`[data-search-item="cast::${late.id}"]`);
+    await expect(castHit).toContainText('Artiste: ZZZ AUDIT');
+    await castHit.click();
+    const castGrid = page.locator('[data-presence-grid="element-manager:cast"]');
+    await expect(castGrid).toBeVisible({ timeout: 8000 });
+    await expect.poll(async () => castGrid.locator('.dvn-scroller').evaluate(el => el.scrollTop), { timeout: 5000 }).toBeGreaterThan(0);
+    await expect.poll(async () =>
+      page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => (e.textContent || '').trim())),
+    { timeout: 5000 }).toContain(late.name);
+  });
+
+  test('cast Details columns are hidden by default in Glide, editable, and presets restore them', async ({ page }) => {
+    await openSeededProject(page);
+    await seedLeadCast(page);
+    await openElementManagerForGlide(page, /Cast/);
+    await switchToGlideView(page, 'cast');
+
+    const openManageColumns = async () => {
+      await page.getByRole('button', { name: /^View columns/ }).click();
+      await page.getByRole('menuitem', { name: /Manage columns/ }).click();
+      const dlg = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+      await expect(dlg).toBeVisible();
+      await dlg.getByRole('tab', { name: 'Columns' }).click();
+      return dlg;
+    };
+
+    let dialog = await openManageColumns();
+    const performerRow = dialog.locator('[data-glide-column-row="performer"]');
+    await expect(performerRow).toHaveAttribute('data-column-visible', 'false');
+    await performerRow.locator('label').click();
+    await expect(performerRow).toHaveAttribute('data-column-visible', 'true');
+    await dialog.getByRole('tab', { name: 'Presets' }).click();
+    await dialog.getByLabel('Preset name').fill('Booking');
+    await dialog.getByRole('button', { name: 'Save preset' }).click();
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog).toBeHidden();
+
+    // Edit the revealed performer cell (layout now: actions, boardId, name, performer, occ, …).
+    await editGlideCell(page, 'cast', 0, 3, 'Jimmy Glide', [66, 96, 240, 150, 66, 104, 104, 80]);
+    await expect.poll(async () => {
+      const p: Project = await bridgeProject(page);
+      return (p.castMembers || []).some((m: any) => m.performer === 'Jimmy Glide');
+    }).toBe(true);
+
+    // Personal preset is local to user/project/category and re-applies the revealed column.
+    dialog = await openManageColumns();
+    await expect(dialog.locator('[data-glide-column-row="performer"]')).toHaveAttribute('data-column-visible', 'true');
+    await dialog.locator('[data-glide-column-row="performer"] label').click();
+    await expect(dialog.locator('[data-glide-column-row="performer"]')).toHaveAttribute('data-column-visible', 'false');
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog).toBeHidden();
+    const glideStore = await page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('glide-column-view:v1:')) ?? null);
+    expect(glideStore?.[0]).toMatch(/element-manager(%3A|:)cast/);
+    expect(glideStore?.[1]).toContain('Booking');
+
+    await page.getByRole('button', { name: /^View columns/ }).click();
+    await page.getByRole('menuitem', { name: 'Booking' }).click();
+    dialog = await openManageColumns();
+    await expect(dialog.locator('[data-glide-column-row="performer"]')).toHaveAttribute('data-column-visible', 'true');
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  test('whole-table copy parity: classic and Glide offer current-view + all-data columns over the same rows', async ({ page }) => {
+    await openSeededProject(page);
+    const lead = await seedLeadCast(page);
+    for (const p of ['clipboard-read', 'clipboard-write']) {
+      try { await page.context().grantPermissions([p], { origin: APP_URL }); } catch { /* unsupported */ }
+    }
+    await openElementManagerForGlide(page, /Cast/);
+    const project: Project = await bridgeProject(page);
+    const castCount = (project.castMembers || []).length;
+    expect(castCount).toBeGreaterThan(0);
+
+    const classicView = await copyTableScope(page, 'view');
+    expect(classicView[0].slice(0, 3)).toEqual(['Board ID', 'Name', 'Occ']);
+    expect(classicView[0]).not.toContain('Artiste');
+    expect(classicView.length).toBe(castCount + 1);
+    expect(classicView.some(r => r[0] === lead.id && r[1] === lead.name)).toBe(true);
+    const classicAll = await copyTableScope(page, 'all');
+    expect(classicAll[0]).toContain('Artiste');
+    expect(classicAll[0]).toContain('Phone');
+    expect(classicAll.length).toBe(castCount + 1);
+    expect(classicAll.find(r => r[0] === lead.id && r[1] === lead.name)).toBeTruthy();
+
+    await switchToGlideView(page, 'cast');
+    const workLabel = (project.dayTypes || []).find((t: any) => t.key === 'work')?.label || 'Work';
+    const glideView = await copyTableScope(page, 'view');
+    expect(glideView[0]).toEqual(['Board ID', 'Name', 'Occ', 'Start Date', 'Finish Date', workLabel]);
+    expect(glideView[0]).not.toContain('Artiste');
+    expect(glideView.length).toBe(castCount + 1);
+    expect(glideView.find(r => r[0] === lead.id && r[1] === lead.name)).toBeTruthy();
+    const glideAll = await copyTableScope(page, 'all');
+    expect(glideAll[0]).toContain('Artiste');
+    expect(glideAll[0]).toContain('Phone');
+    expect(glideAll[0]).toContain('Total Days');
+    expect(glideAll.length).toBe(castCount + 1);
+    // All-data copy carries the SAME columns and raw values as the classic table.
+    expect(glideAll[0]).toEqual(classicAll[0]);
+    expect(glideAll).toEqual(classicAll);
+  });
+
+  test('read-only locked project: both views disable edits/locks/trash/Add while View and search still work', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    });
+    await page.addInitScript(seedProjectScript(loadSeedProject()));
+    await page.goto(`${APP_URL}/lemon_schedule/`);
+    await page.getByText(seedTitle(), { exact: true }).first().click({ timeout: 8000 });
+    const offlineOk = page.getByRole('button', { name: 'OK', exact: true });
+    await expect(offlineOk).toBeVisible({ timeout: 5000 });
+    await offlineOk.click();
+    await expect(page.getByRole('button', { name: 'Breakdown', exact: true })).toBeVisible({ timeout: 8000 });
+    await openElementManagerForGlide(page, /Vehicles/);
+
+    // Classic read-only: inputs readOnly, lock/trash/Add/Auto-ID disabled, View still live.
+    await expect(page.getByRole('button', { name: 'Auto-ID', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Add Vehicles' })).toBeDisabled();
+    const firstRow = page.locator('tbody tr').first();
+    await expect(firstRow.locator('textarea[data-manager-name]')).toHaveJSProperty('readOnly', true);
+    await expect(firstRow.locator('input[data-manager-board-id]')).toHaveJSProperty('readOnly', true);
+    await expect(firstRow.locator('button[title*="Board ID"]')).toBeDisabled();
+    await expect(firstRow.locator('button').last()).toBeDisabled();
+    await firstRow.locator('button[title^="Element view"]').click();
+    const modal = page.getByRole('dialog');
+    await expect(modal).toBeVisible({ timeout: 5000 });
+    await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await expect(modal).toBeHidden();
+
+    // Glide read-only: no overlay editors, lock/delete inert, View live.
+    await switchToGlideView(page, 'vehicles');
+    await expect(page.getByRole('button', { name: 'Auto-ID', exact: true })).toBeDisabled();
+    const before: Project = await bridgeProject(page);
+    const vehiclesBefore = (before.breakdownElements?.vehicles || []).map((e: any) => e.name);
+    const g = await glideGeo(page, 'vehicles');
+    // Double-click the Name cell: no editor opens.
+    await page.mouse.click(g.colX(2), g.rowY(0));
+    await page.mouse.dblclick(g.colX(2), g.rowY(0));
+    await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    await expect(page.locator('#portal textarea, #portal input')).toHaveCount(0);
+    // Lock lane click is inert.
+    await page.mouse.click(g.sr.x + g.markerW + g.widths[0] + g.widths[1] - 10, g.rowY(0));
+    // Delete half click is inert.
+    await page.mouse.click(g.sr.x + g.markerW + g.widths[0] * 0.75, g.rowY(0));
+    // View half click still opens Element View.
+    await page.mouse.click(g.sr.x + g.markerW + g.widths[0] * 0.25, g.rowY(0));
+    const glideModal = page.getByRole('dialog');
+    await expect(glideModal).toBeVisible({ timeout: 5000 });
+    await glideModal.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await expect(glideModal).toBeHidden();
+    const after: Project = await bridgeProject(page);
+    expect((after.breakdownElements?.vehicles || []).map((e: any) => e.name)).toEqual(vehiclesBefore);
+    expect(after.lockedElementIds?.vehicles || []).toEqual([]);
+  });
 });
