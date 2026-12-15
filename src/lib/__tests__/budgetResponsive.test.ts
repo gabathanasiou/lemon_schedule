@@ -250,7 +250,7 @@ describe('rail auto-collapse (roadmap 407)', () => {
     expect(shouldAutoCollapseRail(1300, 380, BUDGET_SHEET_WIDTH)).toBe(true);
   });
 
-  it('persists the explicit Show-all override per mode/project without touching 402 or width keys', () => {
+  it('persists the explicit Show-all override per user/mode/project without touching 402 or width keys', () => {
     const data = new Map<string, string>();
     const storage: ResponsivePrefStorage = {
       getItem: key => (data.has(key) ? data.get(key)! : null),
@@ -258,19 +258,81 @@ describe('rail auto-collapse (roadmap 407)', () => {
     };
     const budgetKey = showAllColumnsStorageKey('budget', 'p1');
     const costKey = showAllColumnsStorageKey('cost', 'p1');
-    expect(budgetKey).not.toBe(costKey);
+    const otherUserKey = showAllColumnsStorageKey('budget', 'p1', 'user-b');
+    expect(budgetKey).toBe(showAllColumnsStorageKey('budget', 'p1', 'local'));
+    expect(new Set([budgetKey, costKey, otherUserKey]).size).toBe(3);
     expect(budgetKey).not.toContain('glide-column-view');
     expect(budgetKey).not.toContain('glide_cols');
     expect(readShowAllColumnsPreference(budgetKey, storage)).toBe(false);
     writeShowAllColumnsPreference(budgetKey, true, storage);
     expect(readShowAllColumnsPreference(budgetKey, storage)).toBe(true);
     expect(readShowAllColumnsPreference(costKey, storage)).toBe(false);
-    expect([...data.keys()]).toEqual([budgetKey]);
+    expect(readShowAllColumnsPreference(otherUserKey, storage)).toBe(false);
+    // Another signed-in user's Show-all pref never leaks through the local key.
+    writeShowAllColumnsPreference(otherUserKey, true, storage);
+    expect(readShowAllColumnsPreference(otherUserKey, storage)).toBe(true);
+    expect(readShowAllColumnsPreference(budgetKey, storage)).toBe(true);
+    expect(new Set(data.keys())).toEqual(new Set([budgetKey, otherUserKey]));
     writeShowAllColumnsPreference(budgetKey, false, storage);
     expect(readShowAllColumnsPreference(budgetKey, storage)).toBe(false);
     // Storage failures degrade to false, never throw.
     expect(readShowAllColumnsPreference('k', null)).toBe(false);
     expect(() => writeShowAllColumnsPreference('k', true, null)).not.toThrow();
     expect(readShowAllColumnsPreference('k', { getItem: () => { throw new Error('nope'); }, setItem: () => {} })).toBe(false);
+  });
+});
+
+describe('responsive fit math — font scale and relevant saved widths (R4 #15)', () => {
+  it('measures rendered widths with the spreadsheet font scale (zoomed fonts hide more options early)', () => {
+    const normal = resolveResponsiveColumns({ columns: BUDGET_COLUMN_LAYOUT, availableWidth: 984, fontScale: 1 });
+    expect(keys(normal.hidden)).toEqual([]);
+    const zoomed = resolveResponsiveColumns({ columns: BUDGET_COLUMN_LAYOUT, availableWidth: 984, fontScale: 1.25 });
+    // Core 794px + Currency 90 + Mult 53 = 937 <= 982; Fringes/Groups no longer fit.
+    expect(keys(zoomed.hidden)).toEqual(['fringes', 'groups']);
+    expect(keys(zoomed.visible.map(v => v.column))).toEqual([
+      'disclosure', 'item', 'qty', 'unit', 'rate', 'x', 'cur', 'total',
+    ]);
+    // Choice widths stay unscaled renderer inputs (InlineGlideTable applies the scale).
+    expect(zoomed.visible.find(v => v.column.key === 'cur')?.width).toBe(72);
+    // Wide enough still fits all columns at the same zoom.
+    expect(resolveResponsiveColumns({ columns: BUDGET_COLUMN_LAYOUT, availableWidth: 1440, fontScale: 1.25 }).hidden).toEqual([]);
+    // A huge font scale tightens core columns to compact widths even at 984.
+    const huge = resolveResponsiveColumns({ columns: BUDGET_COLUMN_LAYOUT, availableWidth: 984, fontScale: 1.6 });
+    expect(huge.compacted).toBe(true);
+    expect(huge.visible.find(v => v.column.key === 'item')?.width).toBe(180);
+  });
+
+  it('ignores foreign/hidden saved keys and saved optional widths when compacting core columns', () => {
+    // Legacy/foreign keys (info/actions/removed columns) no longer disable compacting.
+    const foreign = resolveResponsiveColumns({
+      columns: BUDGET_COLUMN_LAYOUT, availableWidth: 400,
+      savedWidths: { info: 80, actions: 120, removedColumn: 300 },
+    });
+    expect(foreign.compacted).toBe(true);
+    expect(foreign.visible.find(v => v.column.key === 'item')?.width).toBe(180);
+
+    // A saved width on an optional column (hidden when core overflows) does not
+    // block compacting the core either.
+    const optionalSaved = resolveResponsiveColumns({
+      columns: BUDGET_COLUMN_LAYOUT, availableWidth: 400,
+      savedWidths: { groups: 300, fringes: 220 },
+    });
+    expect(optionalSaved.compacted).toBe(true);
+    expect(optionalSaved.visible.find(v => v.column.key === 'item')?.width).toBe(180);
+
+    // A saved CORE width still wins over compacting (user's explicit choice).
+    const coreSaved = resolveResponsiveColumns({
+      columns: BUDGET_COLUMN_LAYOUT, availableWidth: 400, savedWidths: { item: 380, legacy: 200 },
+    });
+    expect(coreSaved.compacted).toBe(false);
+    expect(coreSaved.visible.find(v => v.column.key === 'item')?.width).toBe(380);
+
+    // Saved widths are measured scaled (renderer scales saved widths too).
+    const zoomSaved = resolveResponsiveColumns({
+      columns: BUDGET_COLUMN_LAYOUT, availableWidth: 984, savedWidths: { item: 500 }, fontScale: 1.2,
+    });
+    // Rendered core: 26+600+65+82+106+122 = 1001 > 982; saved core width blocks compacting.
+    expect(zoomSaved.compacted).toBe(false);
+    expect(keys(zoomSaved.hidden)).toEqual(expect.arrayContaining(['cur', 'x', 'fringes', 'groups']));
   });
 });
