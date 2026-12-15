@@ -228,6 +228,8 @@ export interface DataGridRef {
     /** fork: content-space bounds (canvas relative, no scroll offset). */
     getContentBounds: (col?: number, row?: number) => Rectangle | undefined;
     damage: (cells: DamageUpdateList) => void;
+    /** fork: clear stale hover state + repaint the previously hovered cell. */
+    clearHover: () => void;
     getMouseArgsForPosition: (posX: number, posY: number, ev?: MouseEvent | TouchEvent) => GridMouseEventArgs | undefined;
 }
 declare const _default: React.MemoExoticComponent<React.ForwardRefExoticComponent<DataGridProps & React.RefAttributes<DataGridRef>>>;

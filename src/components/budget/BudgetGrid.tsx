@@ -243,7 +243,7 @@ export function BudgetGrid({
     if (row.kind === 'line') {
       return [
         { label: 'Line details', run: () => {
-          const line = model.categories.flatMap(c => c.accounts).flatMap(a => a.lines).find(l => l.line.id === row.id)?.line;
+          const line = computedByLineId.get(row.id)?.line;
           if (line) onOpenLine(line);
         } },
         { label: 'Duplicate line', run: () => onDuplicateLine(row.id) },
@@ -254,7 +254,7 @@ export function BudgetGrid({
       { label: 'Edit markup', run: () => onOpenMarkup(row.id) },
       { label: 'Delete markup', run: () => onDeleteMarkup(row.id), danger: true },
     ];
-  }, [readOnly, model, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onOpenLine, onDuplicateLine, onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup, onBulkAddLines]);
+  }, [readOnly, computedByLineId, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onOpenLine, onDuplicateLine, onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup, onBulkAddLines]);
 
   /** The in-cell info lane is INSPECT/EDIT only (roadmap 335/416): its target
    *  is explicit per row kind, never the first context-menu action.
@@ -269,11 +269,11 @@ export function BudgetGrid({
     if (row.kind === 'account') return { title: 'Edit account', onClick: () => onOpenNode('account', row.id) };
     if (row.kind === 'markup') return { title: 'Edit markup', onClick: () => onOpenMarkup(row.id) };
     if (row.kind === 'line') {
-      const line = model.categories.flatMap(c => c.accounts).flatMap(a => a.lines).find(l => l.line.id === row.id)?.line;
+      const line = computedByLineId.get(row.id)?.line;
       return line ? { title: 'Line details', onClick: () => onOpenLine(line) } : null;
     }
     return null;
-  }, [rowMeta, model, onOpenNode, onOpenLine, onOpenMarkup]);
+  }, [rowMeta, computedByLineId, onOpenNode, onOpenLine, onOpenMarkup]);
 
   /** Shift+Enter (roadmap 337): add a line in the focused row's context (its
    *  account), or append to the sheet when nothing is focused. Returns the new
@@ -390,33 +390,36 @@ export function BudgetGrid({
           themeOverride: kind === 'markup' ? { textDark: '#71717a', textLight: '#71717a' } : undefined,
         });
       case 'qty':
-        return textCell(row.qty, { readonly: !editable || formulaQty, align: 'center' });
+        return textCell(row.qty, { readonly: !editable || formulaQty, allowOverlay: editable && !formulaQty, align: 'center' });
       case 'rate':
         return textCell(row.rate, {
           readonly: !editable || rateLocked,
+          allowOverlay: editable && !rateLocked,
           align: 'right',
           displayData: row.rate ? formatMoney(Math.round(Number(row.rate) * 100), { ...settings, decimals: 2, currencySymbol: row.curSymbol || settings.currencySymbol }) : '',
         });
       case 'x':
-        return textCell(row.x, { readonly: !editable || xLocked, align: 'center' });
+        return textCell(row.x, { readonly: !editable || xLocked, allowOverlay: editable && !xLocked, align: 'center' });
       case 'cur':
         return textCell(row.cur, {
           readonly: !editable,
+          allowOverlay: editable,
           align: 'center',
           displayData: row.cur ? [row.curSymbol, row.cur].filter(Boolean).join(' ') : '',
         });
       case 'unit':
-        return textCell(row.unit, { readonly: !editable, align: 'center' });
+        return textCell(row.unit, { readonly: !editable, allowOverlay: editable, align: 'center' });
       case 'fringes':
       case 'groups':
         return textCell(row[col.key], {
           readonly: !editable,
+          allowOverlay: editable,
           role: kind === 'category' || kind === 'account' ? 'calculated' : undefined,
         });
       case 'total':
-        return textCell(row.total, { readonly: true, align: 'right', role: 'calculated' });
+        return textCell(row.total, { readonly: true, allowOverlay: false, align: 'right', role: 'calculated' });
       default:
-        return textCell(row[col.key] ?? '', { readonly: true });
+        return textCell(row[col.key] ?? '', { readonly: true, allowOverlay: false });
     }
   }, [readOnly, settings, toggleCategory, toggleAccount, computedByLineId, infoForRow]);
 

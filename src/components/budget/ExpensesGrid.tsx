@@ -310,12 +310,14 @@ export function ExpensesGrid({
       case 'amount':
         return textCell(row.amount, {
           readonly: !editable,
+          allowOverlay: editable,
           align: 'right',
           displayData: row.amount ? formatMoney(Math.round(Number(row.amount) * 100), settings) : '',
         });
       case 'account':
         return textCell(row.account, {
           readonly: !editable,
+          allowOverlay: editable,
           align: 'left',
           displayData: row.accountDisplay,
         });
@@ -332,11 +334,12 @@ export function ExpensesGrid({
         });
       case 'date':
       case 'vendor':
-        return textCell(row[col.key], { readonly: !editable, align: 'left' });
+        return textCell(row[col.key], { readonly: !editable, allowOverlay: editable, align: 'left' });
       case 'method':
       case 'status':
         return textCell(row[col.key], {
           readonly: !editable,
+          allowOverlay: editable,
           align: 'center',
           // Status colour is the ONE shared tone map (roadmap 345); the label
           // always stays painted so colour is never the only signal.
@@ -345,12 +348,13 @@ export function ExpensesGrid({
       case 'po':
         return textCell(row.po, {
           readonly: !editable,
+          allowOverlay: editable,
           align: 'center',
           // "No PO" is the visible label, not just an empty cell.
           themeOverride: row.po === NO_PO ? { textDark: '#71717a', textMedium: '#71717a', textLight: '#71717a' } : undefined,
         });
       default:
-        return textCell(row[col.key] ?? '', { readonly: true });
+        return textCell(row[col.key] ?? '', { readonly: true, allowOverlay: false });
     }
   }, [readOnly, settings, rowMeta, onOpenExpense]);
 

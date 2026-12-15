@@ -23,6 +23,7 @@ import { useDialog } from '../components/Dialog';
 import { useSpreadsheetFontSize, SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll, useKeyboardMode } from './persist';import { IS_COARSE, useHardwareKeyboard, isTouchLike } from './device';
 import { applyGlideHoverMode, createGlideTheme, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from './glideTheme';
 import { normalizeGlideHoverMode, stampGlideCellRole } from './glideRoles';
+import { applyGlideHoverTint, GLIDE_HOVER_COLORS, useGlideHoverState } from './glideHover';
 import { usePortalTarget, useCurrentDocument } from './popoutTarget';
 import { textCell, buildCopyText, buildCutPlan } from './glideCells';
 import { createGlideCellEditor, type GlideColumnEditor, type GlideEditorOptions } from './glideEditor';
@@ -314,6 +315,17 @@ export const GlideGridShell: React.FC<{
   const [cellEditing, setCellEditing] = useState(false);
   const headerH = Math.round(36 * fontSize / SS_FONT_SIZE_DEFAULT);
   const gridRef = useRef<DataEditorRef>(null);
+  const hoverState = useGlideHoverState({
+    hoverMode: effectiveHoverMode,
+    gridRef,
+    rowCount: rows.length,
+    colCount: COLUMNS.length,
+  });
+  /** Clear the host hover wash AND Glide's own hover-info/cursor state. */
+  const clearHover = useCallback(() => {
+    hoverState.clearHover();
+    gridRef.current?.clearHover();
+  }, [hoverState.clearHover]);
   /** Roadmap 364 — changed-cell flash: local batch edits mark the cells they
    *  wrote; peer edits diff the visible rows. */
   const flashColKeys = useMemo(
@@ -557,24 +569,34 @@ export const GlideGridShell: React.FC<{
         label: `Delete ${label}`,
         tone: 'danger',
         lane: 'full',
-        onActivate: () => { if (r) config.deleteRow(dispatch, r); },
+        onActivate: () => {
+          clearHover();
+          if (r) config.deleteRow(dispatch, r);
+        },
       });
     }
     const r = rowsRef.current[row];
     if (!r) return stampGlideCellRole(textCell('', { readonly: true, allowOverlay: false }), { columnEditable: false, gridReadOnly: true });
     const raw = String(r[colDef.key] ?? '');
-    const cell = textCell(raw, {
-      displayData: colDef.kind === 'category' ? r.categoryLabel : raw,
-      readonly: kbLocked || locked,
-      align: colDef.align,
-    });
+    const readonlyCell = kbLocked || locked;
+    const hovered = hoverState.isHovered(col, row);
+    const cell = applyGlideHoverTint(
+      textCell(raw, {
+        displayData: colDef.kind === 'category' ? r.categoryLabel : raw,
+        readonly: readonlyCell,
+        allowOverlay: !readonlyCell,
+        align: colDef.align,
+      }),
+      hovered,
+      readonlyCell ? GLIDE_HOVER_COLORS.light.readonly : GLIDE_HOVER_COLORS.light.editable,
+    );
     const stamped = stampGlideCellRole(cell, {
       columnEditable: !locked,
       gridReadOnly: locked,
     });
     const stamp = flashStamp(r.key, colDef.key);
     return stamp === undefined ? stamped : { ...stamped, lastUpdated: stamp };
-  }, [kbLocked, locked, config, dispatch, flashStamp]);
+  }, [kbLocked, locked, config, dispatch, flashStamp, hoverState.isHovered, clearHover]);
 
   const commitEdit = useCallback((rowIdx: number, colKey: string, newVal: string) => {
     const r = rowsRef.current[rowIdx];
@@ -877,6 +899,10 @@ export const GlideGridShell: React.FC<{
 
   const [actionsOpen, setActionsOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  // Menus/dialogs over the grid clear any stale hover wash (roadmap 416 R2).
+  useEffect(() => {
+    clearHover();
+  }, [contextMenu, actionsOpen, infoOpen, pendingImport, clearHover]);
 
   const infoCounts = useMemo(() => config.labels.infoCounts(allRows, project), [config, allRows, project]);
   const headerActions = config.renderHeaderActions?.({ dispatch, readOnly: locked, project });
@@ -966,6 +992,7 @@ export const GlideGridShell: React.FC<{
         data-presence-grid={config.presenceScope}
         data-glide-visible-rows={rows.length}
         data-glide-total-rows={allRows.length}
+        onPointerLeave={clearHover}
         style={{ position: 'relative', flex: 1, minHeight: 0, touchAction: 'none' }}
       >
         <DataEditor
@@ -998,6 +1025,7 @@ export const GlideGridShell: React.FC<{
           onCellContextMenu={onCellContextMenu}
           onCellClicked={onCellClicked}
           onCellActivated={onCellActivated}
+          onItemHovered={hoverState.onItemHovered}
           onFinishedEditing={() => setCellEditing(false)}
           customRenderers={controlCellRenderers}
           onHeaderContextMenu={onHeaderContextMenu}

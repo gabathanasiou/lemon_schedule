@@ -136,7 +136,17 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     if (!Editor) {
       Editor = (p: any) => {
         const { value: cellValue, onChange, onFinishedEditing, isHighlighted, validatedSelection, initialValue } = p;
-        const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField } = box!.current as EditorBox;
+        const current = box!.current as EditorBox;
+        // Snapshot the activation's config ONCE per mounted editor session.
+        // `provideEditor` can be called again while this editor is still open
+        // (a parent/DataEditor re-render bumps box.current.activation); reading
+        // the mutable box would re-run the activation effect with the stale
+        // initialValue and reset the typed text to the first key (roadmap 416
+        // R2 HIGH). Closing unmounts the overlay, so a new session mounts a
+        // fresh snapshot.
+        const sessionRef = useRef<EditorBox | null>(null);
+        if (sessionRef.current === null) sessionRef.current = { ...current };
+        const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField } = sessionRef.current;
         const isTouch = useTouchMode();
         // Type-to-open on a painted picker: Glide leaves a CUSTOM cell's data
         // untouched (a TEXT cell's data is replaced by the typed key), so the
@@ -145,9 +155,22 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         const openedByKey = initialValue !== undefined;
         const selectOnOpen = selectAllOnOpen && !openedByKey;
         const skipLeadingComma = skipComma || openedByKey;
-        const currentVal = openedByKey && seed !== undefined
-          ? String(initialValue)
-          : seed ?? cellValue?.data ?? '';
+        const liveValRef = useRef<{ activation: number; value: string } | null>(null);
+        // Action-field overlays stay CUSTOM while typing (live temp value is
+        // `cellValue.data.value`). The activation seed only applies until the
+        // first onChange of this session — using the stale `seed` on every
+        // re-render reset the typed characters back to the original/first key
+        // (roadmap 416 R2 HIGH). Painted pickers keep their seed contract.
+        const liveFieldText = customField && cellValue?.kind === GridCellKind.Custom
+          ? String((cellValue.data as { value?: unknown } | undefined)?.value ?? '')
+          : undefined;
+        const currentVal = customField
+          ? (liveValRef.current?.activation === activation
+            ? liveValRef.current.value
+            : (openedByKey ? String(initialValue) : liveFieldText ?? seed ?? ''))
+          : openedByKey && seed !== undefined
+            ? String(initialValue)
+            : seed ?? cellValue?.data ?? '';
         // Glide seeds its overlay temp value with the typed key that OPENED
         // the editor (edit-on-type rewrites the TEXT cell's data). That seed
         // is a search query, not a value: an outside click would commit the
@@ -175,6 +198,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           // live temp value on the same kind while typing (customPicker /
           // customField) so it never remounts mid-edit.
           latestRef.current = { activation, cell: next };
+          liveValRef.current = { activation, value: newVal };
           if ((customPicker || customField) && cellValue?.kind === GridCellKind.Custom) {
             // Stay on the SAME custom cell kind while typing (see EditorBox).
             const data = (cellValue.data ?? {}) as Record<string, unknown>;

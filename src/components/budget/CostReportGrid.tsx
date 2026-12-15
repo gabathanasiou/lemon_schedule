@@ -206,16 +206,17 @@ export function CostReportGrid({
       case 'committed':
       case 'efc':
       case 'percent':
-        return textCell(row[col.key] || '', { readonly: true, align: 'right', role: 'calculated' });
+        return textCell(row[col.key] || '', { readonly: true, allowOverlay: false, align: 'right', role: 'calculated' });
       case 'etc':
-        if (!isLine) return textCell(row.etcDisplay, { readonly: true, align: 'right', role: 'calculated' });
+        if (!isLine) return textCell(row.etcDisplay, { readonly: true, allowOverlay: false, align: 'right', role: 'calculated' });
         return readOnly
-          ? textCell(row.etcDisplay, { readonly: true, align: 'right' })
-          : textCell(row.etc, { displayData: row.etcDisplay, align: 'right' });
+          ? textCell(row.etcDisplay, { readonly: true, allowOverlay: false, align: 'right' })
+          : textCell(row.etc, { allowOverlay: true, displayData: row.etcDisplay, align: 'right' });
       case 'variance': {
         const color = row.varianceTone === 'good' ? '#047857' : row.varianceTone === 'bad' ? '#b91c1c' : undefined;
         return textCell(row.variance, {
           readonly: true,
+          allowOverlay: false,
           align: 'right',
           role: 'calculated',
           themeOverride: color ? { textDark: color, textMedium: color, textLight: color } : undefined,
@@ -225,9 +226,9 @@ export function CostReportGrid({
         if (!isLine) return textCell('', { readonly: true, allowOverlay: false });
         return readOnly
           ? textCell(row.reason, { readonly: true, allowOverlay: false })
-          : textCell(row.reason, { align: 'left' });
+          : textCell(row.reason, { allowOverlay: true, align: 'left' });
       default:
-        return textCell(row[col.key] ?? '', { readonly: true, align: col.align });
+        return textCell(row[col.key] ?? '', { readonly: true, allowOverlay: false, align: col.align });
     }
   }, [readOnly, toggleAccount, toggleCategory]);
 

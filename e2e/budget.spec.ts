@@ -179,6 +179,109 @@ test.describe('Budget', () => {
       await expect.poll(async () => (await page.evaluate(() => (window as any).__lemonSchedule.budgetSummary())).lines).toBe(before + 1);
     });
 
+    await test.step('description editing — double-click, type-to-edit, Enter, Escape, outside click, undo, delete', async () => {
+      const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+      expect(box).toBeTruthy();
+      const widths = await renderedWidths(page, '[data-budget-grid]');
+      const rowY = (row: number) => box!.y + 30 + row * 26 + 13;
+      const linePoint = { x: box!.x + widths[0] + widths[1] / 2, y: rowY(2) };
+      const descOf = () => page.evaluate(() => {
+        const b = (window as any).__lemonSchedule;
+        const p = b.getProject();
+        const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+        return v.lines[0]?.description as string | undefined;
+      });
+      const before = await descOf();
+      const portalEditor = () => page.locator('#portal textarea, #portal input').first();
+
+      // Double-click opens the editor seeded with the current description;
+      // typing multiple characters must not snap back to the seed/first key.
+      await openGlideCellEditor(page, linePoint, glideCellId(1, 2));
+      await expect(portalEditor()).toHaveValue(before ?? '');
+      await portalEditor().fill('Edited description');
+      await expect(portalEditor()).toHaveValue('Edited description');
+      const t1 = await page.evaluate(() => Date.now());
+      await page.waitForFunction((t) => Date.now() - t >= 250, t1);
+      await page.keyboard.press('Enter');
+      await expect.poll(descOf).toBe('Edited description');
+
+      // Escape cancels the edit without committing.
+      await openGlideCellEditor(page, linePoint, glideCellId(1, 2));
+      await portalEditor().fill('Should cancel');
+      await expect(portalEditor()).toHaveValue('Should cancel');
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#portal textarea, #portal input')).toHaveCount(0);
+      await expect.poll(descOf).toBe('Edited description');
+
+      // Outside click commits the typed text.
+      await openGlideCellEditor(page, linePoint, glideCellId(1, 2));
+      await portalEditor().fill('Outside commit');
+      await expect(portalEditor()).toHaveValue('Outside commit');
+      await page.mouse.click(box!.x + widths[0] + 20, rowY(1));
+      await expect.poll(descOf).toBe('Outside commit');
+
+      // Undo restores the prior description.
+      await page.evaluate(() => (window as any).__lemonSchedule.undo());
+      await expect.poll(descOf).toBe('Edited description');
+
+      // Type-to-edit: the first key opens the overlay and further keys append
+      // (live custom-field value, not the original seed).
+      await page.mouse.click(linePoint.x, linePoint.y);
+      await waitForGlideCellSelected(page, glideCellId(1, 2));
+      await page.keyboard.press('f');
+      await expect(portalEditor()).toBeAttached({ timeout: 4000 });
+      await expect(portalEditor()).toBeFocused({ timeout: 4000 });
+      await page.keyboard.type('resh label', { delay: 20 });
+      await expect(portalEditor()).toHaveValue('fresh label');
+      const t2 = await page.evaluate(() => Date.now());
+      await page.waitForFunction((t) => Date.now() - t >= 250, t2);
+      await page.keyboard.press('Enter');
+      await expect.poll(descOf).toBe('fresh label');
+
+      // Delete/Backspace reaches the same empty-commit rule as plain text
+      // cells (BudgetView keeps the prior description when empty).
+      await page.mouse.click(linePoint.x, linePoint.y);
+      await waitForGlideCellSelected(page, glideCellId(1, 2));
+      await page.keyboard.press('Delete');
+      await expect.poll(descOf).toBe('fresh label');
+    });
+
+    await test.step('read-only formula cells never open a disabled overlay', async () => {
+      const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+      expect(box).toBeTruthy();
+      const widths = await renderedWidths(page, '[data-budget-grid]');
+      const rowY = (row: number) => box!.y + 30 + row * 26 + 13;
+      const formulaLineId = await page.evaluate(() => {
+        const b = (window as any).__lemonSchedule;
+        const account = b.getProject().budget.accounts[0];
+        const line = b.makeBudgetLine({ accountId: account.id, description: 'Formula read-only proof', qty: 1, rateCents: 100 });
+        line.qtyFormula = '1';
+        line.rateFormula = '100';
+        line.multiplierFormula = '2';
+        b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+        return line.id as string;
+      });
+      await expect(page.locator(`#${glideCellId(1, 3)}`)).toContainText('Formula read-only proof', { timeout: 5000 });
+      const colCenterX = (col: number) => box!.x + widths.slice(0, col).reduce((s, w) => s + w, 0) + widths[col] / 2;
+      const noOverlayDelay = async () => {
+        const t = await page.evaluate(() => Date.now());
+        await page.waitForFunction((now) => Date.now() - now >= 250, t);
+        await expect(page.locator('#portal textarea, #portal input')).toHaveCount(0);
+      };
+      for (const col of [2, 4, 5]) {
+        await page.mouse.dblclick(colCenterX(col), rowY(3));
+        await noOverlayDelay();
+      }
+      await page.mouse.click(colCenterX(4), rowY(3));
+      await waitForGlideCellSelected(page, glideCellId(4, 3));
+      await page.keyboard.press('Enter');
+      await noOverlayDelay();
+      await page.evaluate((id) => {
+        (window as any).__lemonSchedule.dispatch({ type: 'DELETE_BUDGET_LINE', payload: id });
+      }, formulaLineId);
+      await expect.poll(async () => (await page.evaluate(() => (window as any).__lemonSchedule.budgetSummary())).lines).toBe(1);
+    });
+
     await waitForPersistedProject(page, 'p.budget && p.budget.categories.length === 4 && p.budget.versions.length === 1 && p.budget.versions[0].lines.length === 1');
     await page.reload();
     await page.waitForFunction(() => !!(window as any).__lemonSchedule, undefined, { timeout: 10000 });
@@ -862,9 +965,10 @@ test.describe('Budget', () => {
     expect(state.qty).toBe(32);
     expect(state.baseCents).toBe(1600000);
 
-    // Locked grids hide the (i)/trash action lanes by design, so verify the
-    // locked sheet directly: the effective 32 is displayed, editing is
-    // refused, and a schedule change cannot drift the frozen quantity.
+    // Locked grids hide the destructive trash action, but the in-cell info
+    // lane stays available for read-only viewing (the modal opens read-only).
+    // Verify the locked sheet directly: the effective 32 is displayed, editing
+    // is refused, and a schedule change cannot drift the frozen quantity.
     await expect(page.locator('#glide-cell-2-2')).toContainText('32');
     const lockedGridBox = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
     expect(lockedGridBox).toBeTruthy();
@@ -875,6 +979,13 @@ test.describe('Budget', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.type('99');
     await page.keyboard.press('Enter');
+    // Read-only info lane still opens the line modal (read-only fields).
+    const lockedLineInfoX = lockedGridBox!.x + lockedWidths[0] + lockedWidths[1] - 12;
+    await page.mouse.click(lockedLineInfoX, lockedGridBox!.y + 30 + 2 * 26 + 13);
+    await expect(page.getByRole('heading', { name: 'Line — Set operations day rate' })).toBeVisible({ timeout: 5000 });
+    await expect.poll(() => page.getByRole('spinbutton', { name: 'Quantity' }).evaluate((el) => (el as HTMLInputElement).readOnly)).toBe(true);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     // A locked version does not drift when the schedule changes.
     const daybreaksBefore = await page.evaluate(() => {
       const b = (window as any).__lemonSchedule;

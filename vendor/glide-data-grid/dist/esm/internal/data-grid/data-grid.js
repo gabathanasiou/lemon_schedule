@@ -782,18 +782,70 @@ const DataGrid = (p, forwardedRef) => {
         am.setHovered(cellNeedsHover ? hoveredItem : undefined);
     }, [getCellContent, getCellRenderer, hoveredItem]);
     const hoveredRef = React.useRef();
+    /* fork: hover coordinates + bounds cover a merged span cell (roadmap 416
+       R2). Merged span cells are painted once at their FIRST column; normalize
+       the hovered column/localX/bounds to that span so renderer hover fills,
+       pointer cursors and hover damage hit the cell that is actually drawn. */
+    const expandSpanHoverArgs = React.useCallback((raw) => {
+        if (raw?.kind !== "cell" || raw.location === undefined || raw.bounds === undefined)
+            return raw;
+        const cell = getCellContent(raw.location);
+        const span = cell?.span;
+        if (span === undefined || span[1] <= span[0])
+            return raw;
+        const clickedCol = raw.location[0];
+        if (clickedCol < span[0] || clickedCol > span[1])
+            return raw;
+        const clickedWidth = mappedColumns[clickedCol]?.width ?? raw.bounds.width;
+        const scale = clickedWidth > 0 ? raw.bounds.width / clickedWidth : 1;
+        let before = 0;
+        for (let c = span[0]; c < clickedCol; c++)
+            before += mappedColumns[c]?.width ?? 0;
+        let total = 0;
+        for (let c = span[0]; c <= span[1]; c++)
+            total += mappedColumns[c]?.width ?? 0;
+        before *= scale;
+        total *= scale;
+        const localX = raw.localEventX ?? 0;
+        return {
+            ...raw,
+            location: [span[0], raw.location[1]],
+            bounds: { ...raw.bounds, x: raw.bounds.x - before, width: total },
+            localEventX: localX + before,
+        };
+    }, [getCellContent, mappedColumns]);
+    /* fork: imperative clearHover (roadmap 416 R2) — hosts clear the grid's
+       stale hover state when a dialog/menu opens or closes (and on pointer
+       leave) without waiting for the next pointer event. */
+    const clearHover = React.useCallback(() => {
+        const prevHover = hoveredRef.current;
+        if (prevHover === undefined)
+            return;
+        hoveredRef.current = undefined;
+        hoverInfoRef.current = undefined;
+        setHoveredItemInfo(undefined);
+        setDrawCursorOverride(undefined);
+        if (prevHover.location !== undefined)
+            damageInternal(new CellSet([prevHover.location]));
+        onItemHovered?.({ ...prevHover, kind: outOfBoundsKind });
+    }, [damageInternal, onItemHovered]);
     const onPointerMove = React.useCallback((ev) => {
         const canvas = ref.current;
         if (canvas === null)
             return;
         const eventTarget = eventTargetRef?.current;
         const isIndirect = ev.target !== canvas && ev.target !== eventTarget;
-        const args = getMouseArgsForPosition(canvas, ev.clientX, ev.clientY, ev);
-        if (args.kind !== "out-of-bounds" && isIndirect && !mouseDown.current && !args.isTouch) {
+        const rawArgs = getMouseArgsForPosition(canvas, ev.clientX, ev.clientY, ev);
+        if (rawArgs.kind !== "out-of-bounds" && isIndirect && !mouseDown.current && !rawArgs.isTouch) {
+            // fork: clear stale hover when the pointer is obscured by a modal /
+            // dialog (roadmap 416 R2 visual audit) so hover fills don't linger
+            // after the dialog closes until the pointer re-enters the grid.
+            clearHover();
             // we are obscured by something else, so we want to not register events if we are not doing anything
             // important already
             return;
         }
+        const args = expandSpanHoverArgs(rawArgs);
         // the point here is not to trigger re-renders every time the mouse moves over a cell
         // that doesn't care about the mouse positon.
         const maybeSetHoveredInfo = (newVal, needPosition) => {
@@ -851,6 +903,8 @@ const DataGrid = (p, forwardedRef) => {
         getCellContent,
         getCellRenderer,
         damageInternal,
+        expandSpanHoverArgs,
+        clearHover,
     ]);
     useEventListener("pointermove", onPointerMove, windowEventTarget, true);
     const onKeyDownImpl = React.useCallback((event) => {
@@ -1109,13 +1163,14 @@ const DataGrid = (p, forwardedRef) => {
             return getContentBoundsForItem(canvasRef.current, col ?? 0, row ?? -1);
         },
         damage,
+        clearHover,
         getMouseArgsForPosition: (posX, posY, ev) => {
             if (canvasRef === undefined || canvasRef.current === null) {
                 return undefined;
             }
             return getMouseArgsForPosition(canvasRef.current, posX, posY, ev);
         },
-    }), [canvasRef, damage, getBoundsForItem, getContentBoundsForItem, getMouseArgsForPosition]);
+    }), [canvasRef, damage, clearHover, getBoundsForItem, getContentBoundsForItem, getMouseArgsForPosition]);
     const lastFocusedSubdomNode = React.useRef();
     const accessibilityTree = useDebouncedMemo(() => {
         if (width < 50 || experimental?.disableAccessibilityTree === true)

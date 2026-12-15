@@ -51,7 +51,14 @@ import { useGlideFlash } from '../lib/useGlideFlash';
 import { usePresenceScrollSurface } from '../lib/supabase/usePresenceScrollSurface';
 import { registerPresenceGridScope, type PresenceGridScope } from '../lib/presenceResolvers';
 import { GlidePeerSelectionTags } from './GlidePeerSelectionTags';
-import { effectiveGridRange, reconcileGlideSelection, resolveGlideScopeSelection, resolveKeyIndex } from '../lib/glideSelection';
+import {
+  adoptGlideCachedSelection,
+  effectiveGridRange,
+  reconcileGlideSelection,
+  resolveGlideCachedScopeSelection,
+  resolveKeyIndex,
+  type GlideCachedSelection,
+} from '../lib/glideSelection';
 import { clipboardRead, clipboardWrite } from '../lib/utils';
 import { ContextMenu, ContextMenuItem, ContextMenuDivider } from './ContextMenu';
 import { FloatingTooltip } from './FloatingTooltip';
@@ -237,7 +244,7 @@ const DEFAULT_HEADER_HEIGHT = 30;
  *  would reset when you switch away and back. Key by the stable presence scope
  *  (or the data attr for grids without one); restore on remount. Ephemeral and
  *  per window — never project state, never published. */
-const SELECTION_CACHE = new Map<string, GridSelection>();
+const SELECTION_CACHE = new Map<string, GlideCachedSelection>();
 const EMPTY_SELECTION: GridSelection = {
   columns: CompactSelection.empty(),
   rows: CompactSelection.empty(),
@@ -558,29 +565,6 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     },
   });
   const selectionKey = presenceScope || dataAttr || '';
-  const [gridSelection, setGridSelection] = useState<GridSelection>(() =>
-    (selectionKey ? SELECTION_CACHE.get(selectionKey) : undefined) ?? EMPTY_SELECTION);
-  // A cell editor is a LOCAL overlay: peers draw a thicker selection border and
-  // hide this user's pointer while it is open.
-  const [cellEditing, setCellEditing] = useState(false);
-  // A different day/table is a different logical grid — adopt its cached
-  // selection instead of carrying the old one across. Render-phase sync so
-  // the peer-selection publisher never sees the old grid's cell under the new
-  // scope (e.g. a duplicate Budget version with the same line ids). The ref is
-  // updated synchronously with the cache adoption: the layout effect below
-  // runs against the NEW grid's selection, never the previous grid's, so the
-  // row-key remap can never pollute the new scope's cache (R1 #3).
-  const gridSelectionRef = useRef(gridSelection);
-  const [syncedSelectionKey, setSyncedSelectionKey] = useState(selectionKey);
-  const adopted = resolveGlideScopeSelection(syncedSelectionKey, selectionKey, gridSelection, SELECTION_CACHE, EMPTY_SELECTION);
-  if (adopted.changed) {
-    setSyncedSelectionKey(adopted.state.selectionKey);
-    gridSelectionRef.current = adopted.state.selection;
-    setGridSelection(adopted.state.selection);
-  } else {
-    gridSelectionRef.current = gridSelection;
-  }
-
   // Layout changes (roadmap 401, extending 400's row reconciliation):
   // collapse/expand/filter/delete/reorder rows AND hide/reorder/restore
   // columns follow the selected cell by STABLE KEY. A surviving key moves to
@@ -597,6 +581,51 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     () => COLUMNS.map(c => c.key),
     [COLUMNS],
   );
+  const selectionLayoutKeys = useMemo(
+    () => ({ rowKeys: rowKeysForSelection, colKeys: columnKeysForSelection }),
+    [rowKeysForSelection, columnKeysForSelection],
+  );
+  /** Cache the selection WITH the keys it was made under (roadmap 416 R2):
+   *  a remount/scope restore reconciles by key instead of trusting indices. */
+  const cacheSelection = useCallback((selection: GridSelection) => {
+    if (!selectionKey) return;
+    SELECTION_CACHE.set(selectionKey, { selection, ...selectionLayoutKeys });
+  }, [selectionKey, selectionLayoutKeys]);
+  const [gridSelection, setGridSelection] = useState<GridSelection>(() => (
+    selectionKey
+      ? adoptGlideCachedSelection(SELECTION_CACHE.get(selectionKey), selectionLayoutKeys, EMPTY_SELECTION, presenceCollapsedRowAnchor)
+      : EMPTY_SELECTION
+  ));
+  // A cell editor is a LOCAL overlay: peers draw a thicker selection border and
+  // hide this user's pointer while it is open.
+  const [cellEditing, setCellEditing] = useState(false);
+  // A different day/table is a different logical grid — adopt its cached
+  // selection instead of carrying the old one across. Render-phase sync so
+  // the peer-selection publisher never sees the old grid's cell under the new
+  // scope (e.g. a duplicate Budget version with the same line ids). The ref is
+  // updated synchronously with the cache adoption: the layout effect below
+  // runs against the NEW grid's selection, never the previous grid's, so the
+  // row-key remap can never pollute the new scope's cache (R1 #3). The cached
+  // selection is reconciled against the CURRENT keys (roadmap 416 R2) so a
+  // stale cache after delete/reorder can never retarget copy/fill/paste.
+  const gridSelectionRef = useRef(gridSelection);
+  const [syncedSelectionKey, setSyncedSelectionKey] = useState(selectionKey);
+  const adopted = resolveGlideCachedScopeSelection(
+    syncedSelectionKey,
+    selectionKey,
+    gridSelection,
+    SELECTION_CACHE,
+    EMPTY_SELECTION,
+    selectionLayoutKeys,
+    presenceCollapsedRowAnchor,
+  );
+  if (adopted.changed) {
+    setSyncedSelectionKey(adopted.state.selectionKey);
+    gridSelectionRef.current = adopted.state.selection;
+    setGridSelection(adopted.state.selection);
+  } else {
+    gridSelectionRef.current = gridSelection;
+  }
   const prevSelectionLayoutRef = useRef<{ rowKeys: string[]; colKeys: string[] } | null>(null);
   const prevSelectionKeyRef = useRef(selectionKey);
   /** Reconcile the local selection against the current visible row/column
@@ -625,18 +654,26 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     };
     gridSelectionRef.current = nextSel;
     setGridSelection(nextSel);
-    if (selectionKey) SELECTION_CACHE.set(selectionKey, nextSel);
-  }, [rowKeysForSelection, columnKeysForSelection, selectionKey, presenceCollapsedRowAnchor]);
+    cacheSelection(nextSel);
+  }, [rowKeysForSelection, columnKeysForSelection, cacheSelection, presenceCollapsedRowAnchor]);
   useLayoutEffect(() => {
     if (prevSelectionKeyRef.current !== selectionKey) {
       // A different logical table/dashboard: the scope effect adopts its own
-      // cached selection; never reconcile the old table's cell into it.
+      // cached selection; never reconcile the old table's cell into it. Cache
+      // the reconciled/adopted result under its keys for the next restore.
       prevSelectionKeyRef.current = selectionKey;
       prevSelectionLayoutRef.current = { rowKeys: rowKeysForSelection, colKeys: columnKeysForSelection };
+      cacheSelection(gridSelectionRef.current);
       return;
     }
     syncSelectionWithLayout();
-  }, [selectionKey, rowKeysForSelection, columnKeysForSelection, syncSelectionWithLayout]);
+  }, [selectionKey, rowKeysForSelection, columnKeysForSelection, syncSelectionWithLayout, cacheSelection]);
+  // Normalize the cache on mount too (a legacy/out-of-bounds cached entry is
+  // replaced by its validated/reconciled selection under the current keys).
+  useLayoutEffect(() => {
+    cacheSelection(gridSelectionRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Cross-view continuity (roadmap 349): report the top visible row + current
   // cell so the host can restore them in the other view of the same sheet.
@@ -778,7 +815,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     };
     gridSelectionRef.current = selection;
     setGridSelection(selection);
-    if (selectionKey) SELECTION_CACHE.set(selectionKey, selection);
+    cacheSelection(selection);
     scrollTopRef.current = target.scrollTop;
     requestAnimationFrame(() => requestAnimationFrame(() => {
       // Two frames: let Glide finish mounting its scroller and apply the
@@ -993,10 +1030,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     };
     gridSelectionRef.current = next;
     setGridSelection(next);
-    if (selectionKey) SELECTION_CACHE.set(selectionKey, next);
+    cacheSelection(next);
     gridRef.current?.focus();
     emitViewChange();
-  }, [COLUMNS.length, selectionKey, emitViewChange]);
+  }, [COLUMNS.length, cacheSelection, emitViewChange]);
 
   const getCell = useCallback(([col, row]: Item): GridCell => {
     const colDef = COLUMNS[col];
@@ -1090,7 +1127,13 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       }
     }
     const role = resolveGlideCellRole(surface as any, roleCtx);
-    const stamped: GridCell = withGlideCellRole(surface, role);
+    // Non-editable roles (read-only/calculated/structural/action) never open
+    // the overlay editor — a double-click must not show a disabled textarea
+    // with the raw stored value (roadmap 416 R2 visual audit).
+    const overlaySafe: GridCell = role !== 'editable' && (surface as { allowOverlay?: boolean }).allowOverlay !== false
+      ? ({ ...surface, allowOverlay: false } as GridCell)
+      : surface;
+    const stamped: GridCell = withGlideCellRole(overlaySafe, role);
     const own = (stamped as any).themeOverride?.bgCell as string | undefined;
     const hasOwnBg = !!own || !!band?.bgCell;
     const withBg = (bg: string): GridCell => flash({
@@ -1457,9 +1500,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const onGridSelectionChange = useCallback((sel: GridSelection) => {
     gridSelectionRef.current = sel;
     setGridSelection(sel);
-    if (selectionKey) SELECTION_CACHE.set(selectionKey, sel);
+    cacheSelection(sel);
     emitViewChange();
-  }, [selectionKey, emitViewChange]);
+  }, [cacheSelection, emitViewChange]);
 
   return (
     <div

@@ -49,6 +49,7 @@ import { useSpreadsheetFontSize, SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll, use
 import { IS_COARSE, useHardwareKeyboard, isTouchLike } from '../lib/device';
 import { applyGlideHoverMode, createGlideTheme, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from '../lib/glideTheme';
 import { normalizeGlideHoverMode, stampGlideCellRole } from '../lib/glideRoles';
+import { applyGlideHoverTint, GLIDE_HOVER_COLORS, useGlideHoverState } from '../lib/glideHover';
 import { EntityDropdown } from './EntityDropdown';
 import { usePortalTarget, useCurrentDocument } from '../lib/popoutTarget';
 
@@ -442,6 +443,23 @@ export function GlideBreakdownTab({
     editing: cellEditing,
   });
   const gridRef = useRef<DataEditorRef>(null);
+  const hoverState = useGlideHoverState({
+    hoverMode,
+    gridRef,
+    rowCount: scenes.length,
+    colCount: COLUMNS.length,
+  });
+  // A dialog over the grid must never leave a stale hover wash on the trash
+  // cell behind it (Delete Scene confirm/cancel — roadmap 416 R2 audit).
+  // Clear BOTH our host hover state and Glide's own hover-info/cursor state
+  // (the pointer never moves away when a dialog opens under it).
+  const clearHover = useCallback(() => {
+    hoverState.clearHover();
+    gridRef.current?.clearHover();
+  }, [hoverState.clearHover]);
+  useEffect(() => {
+    clearHover();
+  }, [deleteConfirm, clearHover]);
   const portalTarget = usePortalTarget();
   const currentDocument = useCurrentDocument();
   const portalRef = useRef<HTMLElement | null>(null);
@@ -691,7 +709,14 @@ export function GlideBreakdownTab({
      fires for every Glide path). */
   const ensureElements = useCallback((colKey: string, value: string) => {
     if (colKey === 'cast' || allBreakdownCategories.includes(colKey)) {
-      addNewElements(dispatch, queue, colKey, value, getCategoryElements(projectRef.current, colKey));
+      addNewElements(
+        dispatch,
+        queue,
+        colKey,
+        value,
+        getCategoryElements(projectRef.current, colKey),
+        projectRef.current.customCategories,
+      );
     }
   }, [allBreakdownCategories, dispatch, queue]);
 
@@ -746,10 +771,15 @@ export function GlideBreakdownTab({
         label: `Delete scene ${n}`,
         tone: 'danger',
         lane: 'full',
-        onActivate: () => controlActionsRef.current.remove(row),
+        onActivate: () => {
+          clearHover();
+          controlActionsRef.current.remove(row);
+        },
       });
     }
     const val = getSceneValue(scene, colKey);
+    const hovered = hoverState.isHovered(col, row);
+    const hoverPalette = GLIDE_HOVER_COLORS.light;
     // Roadmap 364: a freshly changed cell carries Glide's `lastUpdated` stamp
     // while the fade runs; the cell's own theme/flags stay untouched.
     const withFlash = (cell: GridCell): GridCell => {
@@ -766,19 +796,27 @@ export function GlideBreakdownTab({
             return member ? `${member.id}. ${member.name || trimmed}` : trimmed;
           }).filter(Boolean).join(', ')
         : '';
-      const castCell = textCell(val, selectLock || locked ? { displayData: displayValue, readonly: true, allowOverlay: false } : { displayData: displayValue });
+      const castCell = applyGlideHoverTint(
+        textCell(val, selectLock || locked ? { displayData: displayValue, readonly: true, allowOverlay: false } : { displayData: displayValue }),
+        hovered,
+        selectLock || locked ? hoverPalette.readonly : hoverPalette.editable,
+      );
       return withFlash(stampGlideCellRole(castCell, {
         columnEditable: !(selectLock || locked),
         gridReadOnly: selectLock || locked,
       }));
     }
     const lockedCell = selectLock || locked || (kbLocked && !isEntityCol(colKey));
-    const cell = textCell(val, lockedCell ? { readonly: true, allowOverlay: false } : undefined);
+    const cell = applyGlideHoverTint(
+      textCell(val, lockedCell ? { readonly: true, allowOverlay: false } : undefined),
+      hovered,
+      lockedCell ? hoverPalette.readonly : hoverPalette.editable,
+    );
     return withFlash(stampGlideCellRole(cell, {
       columnEditable: !(selectLock || locked),
       gridReadOnly: selectLock || locked,
     }));
-  }, [COLUMNS, getSceneValue, isEntityCol, kbLocked, marqueeMode, locked, flashStamp]);
+  }, [COLUMNS, getSceneValue, isEntityCol, kbLocked, marqueeMode, locked, flashStamp, hoverState.isHovered, clearHover]);
 
   const dedupeCellCommit = useDedupeCellCommit();
   const dialog = useDialog();
@@ -1415,6 +1453,7 @@ export function GlideBreakdownTab({
         data-presence-grid="breakdown-glide"
         data-glide-visible-rows={scenes.length}
         data-glide-total-rows={allScenes.length}
+        onPointerLeave={clearHover}
         style={{ position: 'relative', flex: 1, minHeight: 0, touchAction: 'none' }}
       >
         <DataEditor
@@ -1442,6 +1481,7 @@ export function GlideBreakdownTab({
           onCellContextMenu={onCellContextMenu}
           onCellClicked={onCellClicked}
           onCellActivated={onCellActivated}
+          onItemHovered={hoverState.onItemHovered}
           onFinishedEditing={() => setCellEditing(false)}
           customRenderers={controlCellRenderers}
           onHeaderContextMenu={onHeaderContextMenu}
