@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, nameCell, openLocationsGlide, openGlideCellEditor, glideCellId } from './helpers';
+import { openSeededProject, nameCell, openLocationsGlide, openGlideCellEditor, glideCellId, reloadProject, bridgeProject } from './helpers';
 
 type AnyPage = any;
 
@@ -56,8 +56,8 @@ test.describe('Locations', () => {
 
     // ---- Glide ----
     await openLocationsGlide(page);
-        await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Info' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Info', exact: true })).toBeVisible();
 
     const isCoarse = () => page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
     const gridGeo = async () => {
@@ -129,11 +129,14 @@ test.describe('Locations', () => {
       await item.click();
     }
     await expect(page.getByText('Types', { exact: true })).toBeVisible();
+    // The jump opened the record's type in the classic table with that row selected.
+    await expect(page.locator('table.manager-table tr[data-selected="true"]')).toHaveCount(1);
+    await expect(page.locator('table.manager-table tr[data-selected="true"]')).toBeVisible();
 
     // ---- CSV export from the glide ----
     await openLocationsGlide(page);
     const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Export Locations to CSV' }).click();
     const download = await downloadPromise;
     const csvText = (await import('node:fs')).readFileSync((await download.path())!, 'utf8');
@@ -292,5 +295,115 @@ test.describe('Locations', () => {
 
     await page.locator('tr', { has: nameCell(page, 'Mikras Asias 92, Xanthi') }).getByTitle('Set nearest police station').click();
     await expect(page.getByRole('menuitem', { name: 'Xanthi Precinct' })).toBeVisible();
+  });
+});
+
+
+test.describe('Locations unified workspace (roadmap 405)', () => {
+  function seedWorkspaceLocations(project: any) {
+    project.locationTypes = [...(project.locationTypes || []), { key: 'zzz405', label: 'ZZZ 405 Type' }, { key: 'zzz406', label: 'ZZZ 406 Type' }];
+    project.locations = [
+      ...(project.locations || []),
+      { id: 'loc-405-a', type: 'zzz405', name: 'ZZZ Alpha Lot', address: '1 Alpha St', phone: '555-0400', contactName: 'Alpha Contact' },
+      { id: 'loc-405-b', type: 'zzz405', name: 'ZZZ Beta Lot', address: '2 Beta St', phone: '555-0401', contactName: 'Beta Contact' },
+      { id: 'loc-406-a', type: 'zzz406', name: 'ZZZ Gamma Lot', address: '3 Gamma St', phone: '555-0402' },
+    ];
+  }
+
+  test('pending edit commits on view switch, selection/search/pref/history work across both views', async ({ page, context }) => {
+    await openSeededProject(page, seedWorkspaceLocations);
+    await page.getByRole('button', { name: 'Production', exact: true }).click();
+    await page.getByRole('button', { name: 'Locations', exact: true }).click();
+    await page.locator('[data-sidebar-row="zzz405"]').click();
+
+    const rowA = page.locator('[data-manager-row="loc-405-a"]');
+    await expect(rowA).toBeVisible();
+    const phone = rowA.getByPlaceholder('Phone');
+    await phone.click();
+    await phone.fill('555-4444');
+    await expect(rowA).toHaveAttribute('data-selected', 'true');
+
+    // Switch to Glide: the focused phone field commits via blur/flush.
+    await page.getByRole('button', { name: 'Glide view' }).click();
+    await expect(page).toHaveURL(/#\/production\/locations\/glide$/);
+    const grid = page.locator('[data-presence-grid="locations-glide"]');
+    await expect(grid).toBeVisible({ timeout: 8000 });
+    await expect.poll(async () => {
+      const p = await bridgeProject(page);
+      return (p.locations || []).find((l: any) => l.id === 'loc-405-a')?.phone;
+    }, { timeout: 5000 }).toBe('555-4444');
+
+    // Selection follows the record identity into the Glide grid.
+    await expect.poll(async () =>
+      page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => (e.textContent || '').trim())),
+    { timeout: 5000 }).toContain('ZZZ Alpha Lot');
+
+    // Shared sidebar search selects the matching location in Glide.
+    const search = page.locator('[data-search-input]');
+    await search.click();
+    await search.fill('ZZZ Beta');
+    await page.locator('[data-search-item="zzz405::loc-405-b"]').click();
+    await expect.poll(async () =>
+      page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => (e.textContent || '').trim())),
+    { timeout: 5000 }).toContain('ZZZ Beta Lot');
+
+    // Sidebar type jump in Glide lands on the type's first location.
+    await page.locator('[data-sidebar-row="zzz406"]').click();
+    await expect.poll(async () =>
+      page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => (e.textContent || '').trim())),
+    { timeout: 5000 }).toContain('ZZZ Gamma Lot');
+
+    // Local per-user × project × area view pref.
+    const pref = await page.evaluate(() =>
+      Object.entries(localStorage).find(([k]) => k.startsWith('lemon_schedule_manager_view_v1:locations:')) ?? null);
+    expect(pref?.[1]).toBe('glide');
+    // Locations pref is independent from Crew's pref.
+    const crewPref = await page.evaluate(() =>
+      Object.entries(localStorage).find(([k]) => k.startsWith('lemon_schedule_manager_view_v1:crew:')) ?? null);
+    expect(crewPref).toBeNull();
+
+    // Back/forward replay the view place; the selected location returns to classic.
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/production\/locations$/);
+    await expect(page.locator('table.manager-table')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('[data-manager-row="loc-406-a"]')).toHaveAttribute('data-selected', 'true');
+    await page.goForward();
+    await expect(page).toHaveURL(/#\/production\/locations\/glide$/);
+    await expect(grid).toBeVisible({ timeout: 5000 });
+
+    // Reload keeps the route; Classic switches back and updates the pref.
+    await reloadProject(page);
+    await expect(grid).toBeVisible({ timeout: 8000 });
+    await page.getByRole('button', { name: 'Classic view' }).click();
+    await expect(page.getByText('Types', { exact: true })).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('[data-presence-grid="locations-glide"]')).toHaveCount(0);
+    await page.locator('[data-sidebar-row="zzz405"]').click();
+    await expect(page.locator('table.manager-table')).toBeVisible({ timeout: 5000 });
+    await expect.poll(async () => (await page.evaluate(() =>
+      Object.entries(localStorage).find(([k]) => k.startsWith('lemon_schedule_manager_view_v1:locations:')) ?? null))?.[1]).toBe('classic');
+
+    // Switching to Glide again and leaving/returning via the top tab restores
+    // the remembered view for Locations.
+    await page.getByRole('button', { name: 'Glide view' }).click();
+    await expect(grid).toBeVisible({ timeout: 8000 });
+    await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
+    await page.getByRole('button', { name: 'Production', exact: true }).click();
+    await expect(page).toHaveURL(/#\/production\/locations\/glide$/);
+    await expect(grid).toBeVisible({ timeout: 8000 });
+    // The Glide header commands stay available beside the shared switcher.
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+
+    // Pop-out: shift-click the Locations sub-tab opens the same unified
+    // workspace; switching beside the main window keeps both views intact.
+    const [popup] = await Promise.all([
+      context.waitForEvent('page'),
+      page.locator('[data-presence-anchor="nav:subtab:locations"]').click({ modifiers: ['Shift'] }),
+    ]);
+    await expect(popup.locator('[data-presence-grid="locations-glide"]')).toBeVisible({ timeout: 8000 });
+    await popup.getByRole('button', { name: 'Classic view' }).click();
+    await expect(popup.getByText('Types', { exact: true })).toBeVisible({ timeout: 8000 });
+    await popup.locator('[data-sidebar-row="zzz405"]').click();
+    await expect(popup.locator('table.manager-table')).toBeVisible({ timeout: 8000 });
+    await popup.close();
   });
 });

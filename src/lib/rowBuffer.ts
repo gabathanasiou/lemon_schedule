@@ -61,6 +61,10 @@ export interface RowBufferResult<T extends BufferedRow> {
   settleCommit: () => void;
   /** A confirmation was cancelled: restore committed field values. */
   revertUncommitted: () => void;
+  /** Drop local-only rows by key (e.g. a merge confirmation cancelled: the
+   *  newly added duplicate that triggered it is discarded, never re-committed
+   *  on the next view/category switch). */
+  discardLocalRows: (keys: readonly string[]) => void;
   switchScope: (newScope: string) => void;
   registerInput: (key: string, field: string, el: HTMLInputElement | HTMLTextAreaElement | null) => void;
   focusNext: (key: string, field: string) => boolean;
@@ -250,6 +254,14 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
     }));
   }, [setRowsNow]);
 
+  const discardLocalRows = useCallback((keys: readonly string[]) => {
+    if (keys.length === 0) return;
+    const drop = new Set(keys);
+    for (const key of drop) newKeysRef.current.delete(key);
+    const next = rowsRef.current.filter(r => !drop.has(r.key));
+    if (next.length !== rowsRef.current.length) setRowsNow(next);
+  }, [setRowsNow]);
+
   const switchScope = useCallback((newScope: string) => {
     if (newScope === scopeRef.current || hasPending()) return;
     scopeRef.current = newScope;
@@ -384,6 +396,7 @@ export function useRowBuffer<T extends BufferedRow>(opts: RowBufferOptions<T>): 
     commitEdit,
     settleCommit,
     revertUncommitted,
+    discardLocalRows,
     switchScope,
     registerInput,
     focusNext,

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, nameCell, bridgeProject } from './helpers';
+import { openSeededProject, nameCell, bridgeProject, reloadProject, openGlideCellEditor, glideCellId } from './helpers';
 
 test.describe('Crew Manager', () => {
   test.describe.configure({ mode: 'serial' });
@@ -125,5 +125,187 @@ test.describe('Crew Manager', () => {
     await expect(nameCell(page, 'BLUR COMMITTED')).toBeVisible();
     const project = await bridgeProject(page);
     expect(JSON.stringify(project.crew)).toContain('BLUR COMMITTED');
+  });
+});
+
+
+test.describe('Crew unified workspace (roadmap 405)', () => {
+  function seedWorkspaceCrew(project: any) {
+    project.crewRoles = [...(project.crewRoles || []), { key: 'zzz405', label: 'ZZZ 405' }, { key: 'zzz406', label: 'ZZZ 406' }];
+    project.crew = {
+      ...(project.crew || {}),
+      zzz405: [
+        { id: 'zzz-405-a', name: 'ZZZ ALPHA', phone: '555-0100', email: 'alpha@test.com' },
+        { id: 'zzz-405-b', name: 'ZZZ BETA', phone: '555-0200', email: 'beta@test.com' },
+      ],
+      zzz406: [
+        { id: 'zzz-406-a', name: 'ZZZ GAMMA', phone: '555-0300', email: 'gamma@test.com' },
+      ],
+    };
+  }
+
+  test('pending edit commits on view switch, selection follows the record, search + remembered pref + history work', async ({ page, context }) => {
+    await openSeededProject(page, seedWorkspaceCrew);
+    await page.getByRole('button', { name: 'Production', exact: true }).click();
+    await page.getByRole('button', { name: 'Crew', exact: true }).click();
+    await page.locator('[data-sidebar-row="zzz405"]').click();
+
+    const rowA = page.locator('[data-manager-row="zzz-405-a"]');
+    await expect(rowA).toBeVisible();
+    // Leave a typed phone value pending (no Enter) and the row selected.
+    const phone = rowA.locator('input').first();
+    await phone.click();
+    await phone.fill('555-9999');
+    await expect(rowA).toHaveAttribute('data-selected', 'true');
+
+    // Switch to Glide: the focused field blur/commits; the shared row buffer
+    // flushes and the route/history place updates.
+    await page.getByRole('button', { name: 'Glide view' }).click();
+    await expect(page).toHaveURL(/#\/production\/crew\/glide$/);
+    const grid = page.locator('[data-presence-grid="crew-glide"]');
+    await expect(grid).toBeVisible({ timeout: 8000 });
+    await expect.poll(async () => {
+      const p = await bridgeProject(page);
+      return (p.crew?.zzz405 || []).find((person: any) => person.id === 'zzz-405-a')?.phone;
+    }, { timeout: 5000 }).toBe('555-9999');
+
+    // Selection travels by stable record key (row id), not row index.
+    await expect.poll(async () =>
+      page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => (e.textContent || '').trim())),
+    { timeout: 5000 }).toContain('ZZZ ALPHA');
+
+    // The sidebar stays available in Glide: shared deep search selects the record.
+    const search = page.locator('[data-search-input]');
+    await search.click();
+    await search.fill('ZZZ BETA');
+    await page.locator('[data-search-item="zzz405::zzz-405-b"]').click();
+    await expect.poll(async () =>
+      page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => (e.textContent || '').trim())),
+    { timeout: 5000 }).toContain('ZZZ BETA');
+
+    // Sidebar role jump in Glide lands on the role's first record (shared
+    // category navigation without leaving the fast grid).
+    await page.locator('[data-sidebar-row="zzz406"]').click();
+    await expect.poll(async () =>
+      page.locator('[id^="glide-cell-"][aria-selected="true"]').evaluateAll(els => els.map(e => (e.textContent || '').trim())),
+    { timeout: 5000 }).toContain('ZZZ GAMMA');
+
+    // The view choice is a local per-user/project/area preference.
+    const pref = await page.evaluate(() =>
+      Object.entries(localStorage).find(([k]) => k.startsWith('lemon_schedule_manager_view_v1:crew:')) ?? null);
+    expect(pref?.[1]).toBe('glide');
+
+    // Back/forward undo/replay the view place; the selected row returns to classic.
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/production\/crew$/);
+    await expect(page.locator('table.manager-table')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('[data-manager-row="zzz-406-a"]')).toHaveAttribute('data-selected', 'true');
+    await page.goForward();
+    await expect(page).toHaveURL(/#\/production\/crew\/glide$/);
+    await expect(grid).toBeVisible({ timeout: 5000 });
+
+    // Linking: the shared Links header action exists in both views.
+    await expect(page.getByRole('button', { name: 'Links', exact: true })).toBeVisible();
+
+    // Reload keeps the route (Glide), and Classic switches back + rewrites pref.
+    await reloadProject(page);
+    await expect(grid).toBeVisible({ timeout: 8000 });
+    await page.getByRole('button', { name: 'Classic view' }).click();
+    await expect(page.locator('table.manager-table')).toBeVisible({ timeout: 5000 });
+    await expect.poll(async () => (await page.evaluate(() =>
+      Object.entries(localStorage).find(([k]) => k.startsWith('lemon_schedule_manager_view_v1:crew:')) ?? null))?.[1]).toBe('classic');
+
+    // Leaving and returning via the top tab restores the remembered view
+    // (currently Classic; switch to Glide first and check the other direction).
+    await page.getByRole('button', { name: 'Glide view' }).click();
+    await expect(grid).toBeVisible({ timeout: 8000 });
+    await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
+    await page.getByRole('button', { name: 'Production', exact: true }).click();
+    await expect(page).toHaveURL(/#\/production\/crew\/glide$/);
+    await expect(grid).toBeVisible({ timeout: 8000 });
+
+    // Pop-out: shift-click the Crew sub-tab opens the same unified workspace
+    // with both views and its own switcher; switching there updates the project
+    // view state and closes cleanly.
+    const [popup] = await Promise.all([
+      context.waitForEvent('page'),
+      page.locator('[data-presence-anchor="nav:subtab:crew"]').click({ modifiers: ['Shift'] }),
+    ]);
+    await expect(popup.locator('[data-presence-grid="crew-glide"]')).toBeVisible({ timeout: 8000 });
+    await popup.getByRole('button', { name: 'Classic view' }).click();
+    await expect(popup.locator('table.manager-table')).toBeVisible({ timeout: 8000 });
+    await expect(popup.locator('[data-sidebar-row="zzz405"]')).toBeVisible();
+    await popup.close();
+  });
+
+  test('pending Glide cell edit commits before switching to Classic', async ({ page }) => {
+    await openSeededProject(page, seedWorkspaceCrew);
+    await page.getByRole('button', { name: 'Production', exact: true }).click();
+    await page.getByRole('button', { name: 'Crew', exact: true }).click();
+    await page.locator('[data-sidebar-row="zzz405"]').click();
+    await page.getByRole('button', { name: 'Glide view' }).click();
+    const grid = page.locator('[data-presence-grid="crew-glide"]');
+    await expect(grid).toBeVisible({ timeout: 8000 });
+
+    const rowIndex = await page.evaluate(() => {
+      const p = (window as any).__lemonSchedule.getProject();
+      const byId: string[] = [];
+      for (const r of p.crewRoles || []) for (const c of p.crew?.[r.key] || []) byId.push(c.id);
+      const order = p.crewOrder && p.crewOrder.length > 0 ? p.crewOrder : byId;
+      return order.indexOf('zzz-405-a');
+    });
+    expect(rowIndex).toBeGreaterThanOrEqual(0);
+    const box = (await page.locator('.dvn-scroller').boundingBox())!;
+    const size = await page.evaluate(() => {
+      const v = parseFloat(localStorage.getItem('lemon_schedule_glide_font_size') || '');
+      return Number.isFinite(v) ? v : 11;
+    });
+    const headerH = Math.round((36 * size) / 11);
+    const rowH = Math.round((34 * size) / 11);
+    const markerW = 50;
+    const actionsW = Math.round((36 * size) / 11);
+    const nameW = Math.round((200 * size) / 11);
+    const input = await openGlideCellEditor(
+      page,
+      { x: box.x + markerW + actionsW + nameW / 2, y: box.y + headerH + rowIndex * rowH + rowH / 2 },
+      glideCellId(2, rowIndex),
+    );
+    await input.fill('ZZZ ALPHA GLIDE EDIT');
+
+    // Click the Classic switcher while the Glide overlay editor is still open:
+    // the pending value commits before the table swaps.
+    await page.getByRole('button', { name: 'Classic view' }).click();
+    await expect(page.locator('table.manager-table')).toBeVisible({ timeout: 8000 });
+    await expect.poll(async () => {
+      const p = await bridgeProject(page);
+      return (p.crew?.zzz405 || []).find((person: any) => person.id === 'zzz-405-a')?.name;
+    }, { timeout: 5000 }).toBe('ZZZ ALPHA GLIDE EDIT');
+  });
+
+  test('pending merge confirmation keeps ownership in the unified workspace; cancel restores, switch resumes', async ({ page }) => {
+    await openSeededProject(page, seedWorkspaceCrew);
+    await page.getByRole('button', { name: 'Production', exact: true }).click();
+    await page.getByRole('button', { name: 'Crew', exact: true }).click();
+    await page.locator('[data-sidebar-row="zzz405"]').click();
+
+    // Add a duplicate-named member -> the merge confirmation owns the commit.
+    await page.getByRole('button', { name: 'Add Member' }).click();
+    const last = page.locator('textarea[data-manager-name]').last();
+    await last.fill('ZZZ ALPHA');
+    await last.press('Enter');
+    const merge = page.getByRole('dialog').filter({ hasText: 'Merge Members' });
+    await expect(merge).toBeVisible({ timeout: 5000 });
+    // The workspace stays on its classic view while the diff is pending.
+    await expect(page).not.toHaveURL(/#\/production\/crew\/glide$/);
+    await expect(page.locator('[data-presence-grid="crew-glide"]')).toHaveCount(0);
+
+    await merge.getByRole('button', { name: 'Cancel' }).click();
+    await expect(merge).toBeHidden();
+
+    // After cancelling, the switch works normally and the store is unchanged.
+    await page.getByRole('button', { name: 'Glide view' }).click();
+    await expect(page.locator('[data-presence-grid="crew-glide"]')).toBeVisible({ timeout: 8000 });
+    const p = await bridgeProject(page);
+    expect((p.crew?.zzz405 || []).filter((person: any) => person.name === 'ZZZ ALPHA')).toHaveLength(1);
   });
 });
