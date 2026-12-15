@@ -1,4 +1,5 @@
 import React from 'react';
+import { RelativeEquationGhost } from '../RelativeEquation';
 import { parseRelativeDraft } from '../../lib/relativeExpression';
 import { createPortal } from 'react-dom';
 import { BookOpen } from 'lucide-react';
@@ -1140,11 +1141,7 @@ export function FormulaField({
           =
         </span>
       )}
-      {relativeEquation && (
-        <span aria-hidden="true" className="shrink-0 select-none font-sans text-[12px] font-normal leading-[16px] text-[color:var(--gdg-text-medium,#71717a)]" data-formula-equation-left>
-          {relativeEquation.left}
-        </span>
-      )}
+      {relativeEquation && <RelativeEquationGhost kind="left">{relativeEquation.left}</RelativeEquationGhost>}
       <div className={inline
         ? relativeEquation ? 'relative shrink-0' : 'relative min-w-0 flex-1'
         : 'relative w-full min-w-0 group/formula'}>
@@ -1202,9 +1199,9 @@ export function FormulaField({
         )}
       </div>
       {inline && relativeOperator && (relativeEquation || previewData?.error) && (
-        <span aria-hidden="true" className={`shrink-0 select-none font-sans text-[12px] font-normal leading-[16px] ${previewData?.error ? 'text-red-600' : 'text-[color:var(--gdg-text-medium,#71717a)]'}`} data-formula-equation-result>
-          = {relativeEquation?.result ?? previewData?.error}
-        </span>
+        previewData?.error
+          ? <span aria-hidden="true" className="shrink-0 select-none font-sans text-[12px] font-normal leading-[16px] text-red-600" data-formula-equation-result>= {previewData.error}</span>
+          : <RelativeEquationGhost kind="result">= {relativeEquation?.result}</RelativeEquationGhost>
       )}
       {!relativeOperator && <button
         type="button"

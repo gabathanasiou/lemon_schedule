@@ -276,14 +276,22 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         const scheduleLinkMode = !!scheduleLinkConfig && initialValue === '@';
         const [scheduleLinkForced, setScheduleLinkForced] = React.useState(false);
         const scheduleLinkOpen = !!scheduleLinkConfig && (scheduleLinkMode || scheduleLinkForced);
-        const [relativeDraft, setRelativeDraft] = React.useState<string | undefined>(undefined);
+        const relativeTrigger = cfg?.kind === 'formula'
+          && cfg.relativeBase !== undefined
+          && cfg.formula === undefined
+          && initialValue !== undefined
+          && /^[+\-*/×÷]$/.test(String(initialValue));
+        const relativeSeed = relativeTrigger
+          ? (initialValue === '*' ? '×' : initialValue === '/' ? '÷' : String(initialValue))
+          : undefined;
+        const [relativeDraft, setRelativeDraft] = React.useState<string | undefined>(relativeSeed);
         const [formulaSeed, setFormulaSeed] = React.useState<string | undefined>(() => {
           if (cfg?.kind !== 'formula') return undefined;
-          // Edit-on-type: a typed `=` opens a fresh empty formula draft; `@`
-          // on a Qty cell is handled by the schedule-link overlay above;
-          // inside an already-open formula editor `@` still starts a line ref.
+          // Edit-on-type: `=` opens a fresh formula draft; on a plain numeric
+          // cell a leading operator (+ - * /) opens relative mode directly.
           if (initialValue !== undefined) {
             if (initialValue.startsWith('=')) return initialValue.slice(1);
+            if (relativeSeed !== undefined) return relativeSeed;
             return undefined;
           }
           return cfg.formula;
