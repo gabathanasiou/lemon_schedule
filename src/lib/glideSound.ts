@@ -39,7 +39,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', unlock, { passive: true });
 }
 
-function tone(freq: number, at: number, dur: number, type: OscillatorType, peak: number) {
+function tone(freq: number, at: number, dur: number, type: OscillatorType, peak: number, pan = 0) {
   const ac = ensureContext();
   if (!ac || !master) return;
   const start = ac.currentTime + at;
@@ -50,7 +50,13 @@ function tone(freq: number, at: number, dur: number, type: OscillatorType, peak:
   gain.gain.setValueAtTime(0.0001, start);
   gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), start + 0.014);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-  osc.connect(gain).connect(master);
+  if (typeof ac.createStereoPanner === 'function') {
+    const panner = ac.createStereoPanner();
+    panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), start);
+    osc.connect(gain).connect(panner).connect(master);
+  } else {
+    osc.connect(gain).connect(master);
+  }
   osc.start(start);
   osc.stop(start + dur + 0.05);
 }
@@ -65,7 +71,7 @@ export function toggleGlideSound(): boolean {
 }
 
 /** One soft warm note per flash wave, throttled so fast ripples form a gentle roll. */
-export function playFlashTick(): void {
+export function playFlashTick(pan = 0): void {
   if (!enabled) return;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
   if (now - lastAt < 38) return;
@@ -75,7 +81,11 @@ export function playFlashTick(): void {
   voicing = (voicing + 1) % 3;
   if (voicing === 0) step = (step + 1) % STEPS.length;
   const freq = ROOT * Math.pow(2, (chord.root + interval) / 12);
-  tone(freq, 0, 0.13, 'sine', 0.09);
+  // Position in the visible grid maps to stereo placement; edge cells sit
+  // softly left/right, centre stays centre, with slight edge attenuation.
+  const clampedPan = Math.max(-0.85, Math.min(0.85, pan));
+  const edgeGain = 1 - Math.abs(clampedPan) * 0.12;
+  tone(freq, 0, 0.13, 'sine', 0.09 * edgeGain, clampedPan);
   // Soft harmonic body makes the tick feel rounded ("thick") rather than clicky.
-  tone(freq * 0.5, 0, 0.11, 'triangle', 0.032);
+  tone(freq * 0.5, 0, 0.11, 'triangle', 0.032 * edgeGain, clampedPan);
 }

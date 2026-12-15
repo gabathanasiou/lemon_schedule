@@ -167,7 +167,21 @@ export function useGlideFlash({ version, snapshot, colKeys, repaint, toItem }: G
     if (cells.length === 0) return;
     const now = performance.now();
     markGlideFlash(mapRef.current, cells, now);
-    playFlashTick();
+    // Spatial flash tick: average horizontal position of this wave in the
+    // visible grid → gentle stereo pan (edges slightly quieter).
+    let panSum = 0;
+    let panCount = 0;
+    for (const cell of cells) {
+      const item = toItemRef.current(cell.rowKey, cell.colKey);
+      if (!item) continue;
+      panSum += item[0];
+      panCount += 1;
+    }
+    const visibleCols = Math.max(1, colKeysRef.current.length);
+    const pan = panCount > 0
+      ? ((panSum / panCount) / Math.max(1, visibleCols - 1)) * 2 - 1
+      : 0;
+    playFlashTick(pan);
     const duration = durationMs ?? flashDurationForCount(cells.length);
     for (const cell of cells) {
       const key = glideFlashKey(cell.rowKey, cell.colKey);
