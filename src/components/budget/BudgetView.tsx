@@ -33,6 +33,7 @@ import { CostReportGrid } from './CostReportGrid';
 import { CostReportToolbar, type CostPeriodState } from './CostReportToolbar';
 import { clearBudgetCollapse } from './sheetCollapse';
 import { BudgetLineModal } from './BudgetLineModal';
+import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { BudgetNodeModal } from './BudgetNodeModal';
 import { BudgetErrorBanner } from './fields';
@@ -61,6 +62,15 @@ export function BudgetView({
   const { ref: workspaceRef, width: workspaceWidth = 0 } = useGlideFill<HTMLDivElement>();
   const [focusCategoryId, setFocusCategoryId] = React.useState<string | null>(null);
   const [editingLineId, setEditingLineId] = React.useState<string | null>(null);
+  const [editingLineTab, setEditingLineTab] = React.useState<LineDialogTab>('general');
+  const closeLineModal = React.useCallback(() => {
+    setEditingLineId(null);
+    setEditingLineTab('general');
+  }, []);
+  const openLineModal = React.useCallback((line: BudgetLine, tab: LineDialogTab = 'general') => {
+    setEditingLineTab(tab);
+    setEditingLineId(line.id);
+  }, []);
   const [editingNode, setEditingNode] = React.useState<{ kind: 'category' | 'account'; id: string } | null>(null);
   const [editingMarkupId, setEditingMarkupId] = React.useState<string | null>(null);
   const [railMenu, setRailMenu] = React.useState<{ x: number; y: number; categoryId?: string } | null>(null);
@@ -250,6 +260,7 @@ export function BudgetView({
   const addLine = React.useCallback((accountId: string) => {
     const line = makeBudgetLine({ accountId, description: 'New Line', qty: 1, rateCents: 0, unit: 'unit-flat' });
     dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+    setEditingLineTab('general');
     setEditingLineId(line.id);
   }, [dispatch]);
 
@@ -860,7 +871,7 @@ export function BudgetView({
               viewEpoch={railEpoch}
               onFilterCounts={updateFilterCounts}
               onCommit={commitEdits}
-              onOpenLine={(line) => setEditingLineId(line.id)}
+              onOpenLine={openLineModal}
               onOpenNode={(kind, id) => setEditingNode({ kind, id })}
               onAddAccount={addAccount}
               onQuickAddLine={quickAddLine}
@@ -947,14 +958,15 @@ export function BudgetView({
       {editingLine && (
         <BudgetLineModal
           open
-          onClose={() => setEditingLineId(null)}
+          onClose={closeLineModal}
           line={editingLine}
           model={model}
           project={project}
           readOnly={readOnly}
+          initialTab={editingLineTab}
           onUpdate={(updates) => updateLine(editingLine.id, updates)}
-          onDelete={() => { void confirmDeleteLine(editingLine.id); setEditingLineId(null); }}
-          onDuplicate={() => { duplicateLine(editingLine.id); setEditingLineId(null); }}
+          onDelete={() => { void confirmDeleteLine(editingLine.id); closeLineModal(); }}
+          onDuplicate={() => { duplicateLine(editingLine.id); closeLineModal(); }}
           onLink={(source) => dispatch({ type: 'LINK_BUDGET_LINE', payload: { lineId: editingLine.id, source } })}
           onUnlink={() => dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: editingLine.id, keepQty: linesById.get(editingLine.id)?.qty } })}
           onPin={(qty) => dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: editingLine.id, qty } })}

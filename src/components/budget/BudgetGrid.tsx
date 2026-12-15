@@ -3,7 +3,7 @@ import type { GridCell } from '@glideapps/glide-data-grid';
 import { kitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import { glideColumnStoreKey } from '@gabriel/ui-kit';
 import { InlineGlideTable, type InlineGlideColumn, type InlineGlideEdit } from '../InlineGlideTable';
-import { textCell, disclosureGlyphCell } from '../../lib/glideCells';
+import { textCell, disclosureGlyphCell, multiActionFieldCell } from '../../lib/glideCells';
 import { useGlideColumnWidths } from '../../lib/glideColumns';
 import { ContextMenuItem } from '../ContextMenu';
 import { buildBudgetRows, budgetGridPresenceScope, collapseBudgetRows, collapsedRowAnchorLookup, filterBudgetRows, type BudgetGridRow } from '../../lib/budget/gridRows';
@@ -11,6 +11,8 @@ import { formatMoney } from '../../lib/budget/format';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetSettings } from '../../types';
+import type { LineDialogTab } from '../../lib/budget/lineDialog';
+import { budgetQtyState } from '../../lib/budget/lineQty';
 import { budgetBandTheme } from './budgetBandTheme';
 import { buildFormulaBook } from '../../lib/budget/formulaBook';
 import {
@@ -76,7 +78,7 @@ export function BudgetGrid({
    *  the focused category is unchanged). */
   viewEpoch?: number;
   onCommit: (commits: BudgetGridCommit[]) => void;
-  onOpenLine: (line: BudgetLine) => void;
+  onOpenLine: (line: BudgetLine, tab?: LineDialogTab) => void;
   onOpenNode: (kind: 'category' | 'account', id: string) => void;
   onAddAccount: (categoryId: string) => void;
   /** Category row "+": add a line directly (no modal). Returns the line id. */
@@ -482,21 +484,46 @@ export function BudgetGrid({
           action: infoAction,
           themeOverride: kind === 'markup' ? { textDark: '#71717a', textLight: '#71717a' } : undefined,
         });
-      case 'qty':
-        if (formulaQty) {
-          // Formula-owned: calculated for numeric/paste/fill, but the inline
-          // formula overlay inspects/edits its expression (roadmap 419).
-          const shown = qtyError || row.qty;
-          return textCell(shown, {
-            readonly: !editable,
-            allowOverlay: editable,
-            align: 'center',
-            displayData: shown,
-            role: 'calculated',
-            themeOverride: qtyError ? FORMULA_ERROR_THEME : undefined,
-          });
-        }
-        return textCell(row.qty, { readonly: !editable, allowOverlay: editable, align: 'center' });
+      case 'qty': {
+        const shown = formulaQty ? (qtyError || row.qty) : row.qty;
+        const qtyState = lineState && computedLine ? budgetQtyState(lineState, computedLine) : null;
+        const scheduleQty = computedLine?.scheduleQty;
+        const state = formulaQty
+          ? { icon: 'formula' as const, label: 'Qty formula', tone: qtyError ? 'danger' as const : 'neutral' as const }
+          : qtyState?.mode === 'pinned'
+            ? {
+                icon: 'pin' as const,
+                label: scheduleQty != null ? `Pinned at ${row.qty}, schedule ${scheduleQty}` : `Pinned at ${row.qty}`,
+                tone: 'neutral' as const,
+              }
+            : qtyState?.mode === 'linked'
+              ? { icon: 'link' as const, label: 'Following schedule', tone: 'neutral' as const }
+              : { label: 'Manual quantity', tone: 'neutral' as const };
+        const actions = lineState && onOpenLine
+          ? [{
+              icon: 'open' as const,
+              label: `Open schedule for ${lineState.description || 'line'}`,
+              tone: 'neutral' as const,
+              onActivate: () => onOpenLine(lineState, 'schedule'),
+            }]
+          : [];
+        // Multi-action editable field (roadmap 421): body edits normally (or
+        // opens the inline formula editor when `qtyFormula` owns the cell —
+        // roadmap 419), while the state mark + trailing open-schedule lane
+        // keep the link/pin/formula state visible in text and ARIA. Formula
+        // cells stay `calculated` for paste/fill/clear protection.
+        return multiActionFieldCell({
+          value: shown,
+          displayValue: shown,
+          align: 'center',
+          readonly: !editable,
+          allowOverlay: editable,
+          role: formulaQty ? 'calculated' : undefined,
+          themeOverride: qtyError ? FORMULA_ERROR_THEME : undefined,
+          state,
+          actions,
+        });
+      }
       case 'rate': {
         const rateDisplay = rateError || (row.rate
           ? formatMoney(Math.round(Number(row.rate) * 100), { ...settings, decimals: 2, currencySymbol: row.curSymbol || settings.currencySymbol })
@@ -554,7 +581,7 @@ export function BudgetGrid({
       default:
         return textCell(row[col.key] ?? '', { readonly: true, allowOverlay: false });
     }
-  }, [readOnly, settings, toggleCategory, toggleAccount, computedByLineId, infoForRow, responsiveKeys, responsive.specs, columnStorageKey]);
+  }, [readOnly, settings, toggleCategory, toggleAccount, computedByLineId, infoForRow, onOpenLine, responsiveKeys, responsive.specs, columnStorageKey]);
 
   if (model.categories.length === 0) {
     return (

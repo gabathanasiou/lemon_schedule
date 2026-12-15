@@ -21,7 +21,7 @@ export interface LineTabBadge {
 }
 
 export interface LineSummaryChip {
-  id: 'qty' | 'formulas' | 'rate-override' | 'adjustments';
+  id: 'qty' | 'formulas' | 'rate-override' | 'cap' | 'fx' | 'adjustments';
   tone: LineBadgeTone;
   label: string;
 }
@@ -201,6 +201,13 @@ export function deriveLineSummaryChips(input: LineDialogBadgeInput): LineSummary
 
   if (input.line.rateOverride != null && !input.line.rateFormula) {
     chips.push({ id: 'rate-override', tone: 'info', label: 'Rate override' });
+  }
+
+  if (input.line.capCents != null) {
+    chips.push({ id: 'cap', tone: 'info', label: 'Cap active' });
+  }
+  if (input.line.fxRate != null && input.line.fxRate > 0) {
+    chips.push({ id: 'fx', tone: 'info', label: 'FX override' });
   }
 
   const adjustments = adjustmentCount(input);

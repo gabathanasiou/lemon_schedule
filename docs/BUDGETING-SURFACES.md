@@ -131,7 +131,7 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 | Column | Editable | Notes |
 | --- | --- | --- |
 | Account / Description | line: description; category/account: number + name | Category/account commit parses `"1200  Producers"` → number + name; a bare name keeps the number; band headings are structural (span Qty→Currency when contiguous; `headerSpan.ts` fallback) |
-| Qty | line | Displays the effective qty from `computeBudget`; linked lines (following or pinned) always write `qtyOverride` on every edit (`commitBudgetLineQty`), unlinked write `qty`; formula qty is numeric-read-only (inline `=` opens its expression); locked shows the effective value non-editable. Strict plain-number parse (`parseBudgetQtyInputResult`); negative clamps 0 |
+| Qty | line | Displays the effective qty from `computeBudget` with a state mark (link following / pin pinned / ƒ formula / manual) and a trailing open-schedule glyph; the body edits normally (inline `=` opens a formula expression), while the glyph selects the row and opens the line dialog directly on **Schedule**. Linked lines (following or pinned) write `qtyOverride` on every edit (`commitBudgetLineQty`); formula qty is calculated for paste/fill/clear. Locked shows the effective value non-editable but the glyph still inspects Schedule. Strict plain-number parse (`parseBudgetQtyInputResult`); negative clamps 0 with an explicit notice in the modal. Copy/paste yields the raw value only. |
 | Unit | line | Painted enum picker over the library units; typed unknown values are ignored |
 | Rate | line | Strict `parseMoneyInput` money text (currency symbols/grouping conventions accepted); commits `rateCents` (2dp display); invalid/ambiguous rejects the whole operation. Read-only when `rateFormula` or `rateOverride != null` (effective value displayed; stored formulas open inline, override-only cells stay locked; paste/fill/clear skip via the shared `isGlideCellEditable` gate) |
 | Mult (was X) | line | Strict non-negative multiplier via `parseBudgetMultiplierInputResult` (accepts `0`, `1`, `1.5`, `.5`, surrounding whitespace; rejects blank, negatives, letters, commas, internal spaces, exponents, multiple dots, signs and trailing junk). Commits through `commitBudgetLineMultiplier` (refuses formula X, locked/read-only, unchanged); read-only when `multiplierFormula` (inline `=` opens its expression; effective value displayed; paste/fill/clear skip). Header/View label **Mult**; description "Multiplier applied to Qty × Rate" |
@@ -256,10 +256,16 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   Save button. General: description, effective qty/rate/multiplier (formula or
   override → read-only with explanatory note; multiplier is `MultiplierField`,
   label **Multiplier**, strict X parser + inline error), unit/currency pickers, notes,
-  source summary with Pin/Unpin + Jump to Schedule. Schedule: source picker
+  source summary with Pin/Unpin + Jump to Schedule, stored-vs-effective rate
+  with **Reset to stored rate**, active cap/FX override/library FX/missing FX
+  explanations and a pin-on-edit warning while following. Schedule: plain
+  source labels (missing/element targets called out), source picker
   (shoot days, role/person, cast, locations), Link/Unlink, live qty state
-  (following / pinned / formula-wins, effective + schedule count), impact
-  metrics (effective qty, schedule count, line/base total). Adjustments: fringe
+  (following / pinned / formula-wins, effective + schedule count), and a
+  follow/unpin preview priced by `computeBudget` (caps/FX/fringes included);
+  summary chips show Cap active / FX override. Modal `QtyField` shares the
+  sheet's strict parser and inline error; Escape cancels only the field.
+  Adjustments: fringe
   checklist showing canonical `computed.fringes[].cents` contribution +
   definition (`—` when not applied), groups multi-select with the group's
   library colour dot beside each label (name always present; purely visual),

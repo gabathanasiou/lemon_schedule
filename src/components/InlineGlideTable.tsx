@@ -48,7 +48,7 @@ import {
   wrapActionFieldActivation,
 } from '@gabriel/ui-kit/glide-controls';
 import { useGlideFill } from '../lib/glideFill';
-import { textCell, buildCopyText, buildCutPlan, infoGlyphCell, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer } from '../lib/glideCells';
+import { textCell, buildCopyText, buildCutPlan, infoGlyphCell, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer, multiActionFieldRenderer, isMultiActionFieldCell, multiActionFieldCellText, wrapMultiActionFieldActivation } from '../lib/glideCells';
 import { expandRangeFill, parseGlideClipboardTSV, planGridPaste, type PasteEdit } from '../lib/glidePaste';
 import { useGlidePasteInterception } from '../lib/glidePasteIntercept';
 import { createGlideCellEditor, formulaCommitValue, useGlideEscapeCancel, type GlideColumnEditor, type GlideEditorOptions } from '../lib/glideEditor';
@@ -1204,6 +1204,11 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       const selectCol = cell.span ? cell.span[0] : col;
       cell = wrapActionFieldActivation(cell, () => selectGridCell(row, selectCol)) as GridCell;
     }
+    if (isMultiActionFieldCell(cell) && cell.data.actions?.length) {
+      // Same select-then-act contract for the app multi-action field cell.
+      const selectCol = cell.span ? cell.span[0] : col;
+      cell = wrapMultiActionFieldActivation(cell, () => selectGridCell(row, selectCol)) as GridCell;
+    }
     const columnEditable = editableKeys.has(colDef.key);
     const roleCtx = { columnEditable, gridReadOnly };
     // Roadmap 364: a changed cell carries Glide's fade stamp; theme/bands and
@@ -1352,10 +1357,11 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
    *  the press flash runs. */
   const onCellClicked = useCallback((cell: Item) => {
     const content = getCell(cell);
-    if (!isControlCell(content) && !isKitActionFieldCell(content)) return;
+    if (!isControlCell(content) && !isKitActionFieldCell(content) && !isMultiActionFieldCell(content)) return;
     // A merged span is painted from its first column; damage that cell so a
     // lane press flash on a later span column actually repaints the glyph.
-    const target: Item = isKitActionFieldCell(content) && content.span
+    const isFieldCell = isKitActionFieldCell(content) || isMultiActionFieldCell(content);
+    const target: Item = isFieldCell && content.span
       ? [content.span[0], cell[1]]
       : cell;
     requestAnimationFrame(() => gridRef.current?.updateCells([{ cell: target }]));
@@ -1393,6 +1399,16 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     if (isKitActionFieldCell(content) && role !== 'editable' && content.data.action) {
       pressControlCell(cell, content.data.action.label);
       content.data.action.onActivate?.();
+      requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
+      return;
+    }
+    // App multi-action field: non-editable/locked cells and locked formula
+    // cells fire their primary action on Enter/Space/double-click. An editable
+    // formula cell keeps Enter for the inline formula editor (roadmap 419).
+    if (isMultiActionFieldCell(content) && role !== 'editable' && !formulaOverlay && content.data.actions?.length) {
+      const action = content.data.actions[0];
+      pressControlCell(cell, action.label);
+      action.onActivate?.();
       requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
       return;
     }
@@ -1481,6 +1497,8 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       if (value.kind === GridCellKind.Text) return value.data;
       const actionText = actionFieldCellText(value);
       if (actionText !== undefined) return actionText;
+      const multiText = multiActionFieldCellText(value);
+      if (multiText !== undefined) return multiText;
       return null;
     };
     // Range fill (roadmap 139): a single edit committed while a multi-cell
@@ -1678,6 +1696,14 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
               requestAnimationFrame(() => gridRef.current?.updateCells([{ cell: sel }]));
               return;
             }
+            if (isMultiActionFieldCell(content) && content.data.actions?.length) {
+              e.preventDefault();
+              e.stopPropagation();
+              pressControlCell(sel, content.data.actions[0].label);
+              content.data.actions[0].onActivate?.();
+              requestAnimationFrame(() => gridRef.current?.updateCells([{ cell: sel }]));
+              return;
+            }
           }
         }
         // Shift+Enter = quick-add (roadmap 337). Captured BEFORE Glide's
@@ -1763,7 +1789,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
             provideEditor={provideEditor}
             onFinishedEditing={onFinishedEditingTracked}
             onCellActivated={onCellActivated}
-            customRenderers={[...controlCellRenderers, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer]}
+            customRenderers={[...controlCellRenderers, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer, multiActionFieldRenderer]}
             getCellsForSelection={true}
             gridSelection={gridSelection}
             onGridSelectionChange={onGridSelectionChange}

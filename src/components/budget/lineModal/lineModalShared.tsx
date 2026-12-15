@@ -3,6 +3,7 @@ import { Link2, Pin } from 'lucide-react';
 import type { BudgetLine, BudgetLineSource, Project } from '../../../types';
 import type { ComputedBudgetLine, BudgetModel } from '../../../lib/budget/calc';
 import type { BudgetQtyState } from '../../../lib/budget/lineQty';
+import { scheduleSourceDescription } from '../../../lib/budget/scheduleSync';
 import Button from '../../Button';
 
 export interface LineLinkOption {
@@ -13,29 +14,35 @@ export interface LineLinkOption {
 }
 
 export function linkOptionsOf(project: Project): LineLinkOption[] {
-  const out: LineLinkOption[] = [
-    { id: 'shootDays', label: 'Shoot days', group: 'Schedule', source: { kind: 'shootDays' } },
-  ];
+  const out: LineLinkOption[] = [];
+  const add = (id: string, group: string, source: BudgetLineSource) => {
+    out.push({ id, label: scheduleSourceDescription(project, source), group, source });
+  };
+  add('shootDays', 'Schedule', { kind: 'shootDays' });
   for (const role of project.crewRoles || []) {
     const people = project.crew?.[role.key] || [];
     if (people.length === 0) continue;
-    out.push({ id: `role:${role.key}`, label: `${role.label} — any person`, group: 'Crew', source: { kind: 'crewRole', roleKey: role.key } });
+    add(`role:${role.key}`, 'Crew', { kind: 'crewRole', roleKey: role.key });
     for (const person of people) {
-      out.push({
-        id: `crew:${role.key}:${person.id}`,
-        label: `${person.name} — ${role.label}`,
-        group: 'Crew',
-        source: { kind: 'crewRole', roleKey: role.key, personId: person.id },
-      });
+      add(`crew:${role.key}:${person.id}`, 'Crew', { kind: 'crewRole', roleKey: role.key, personId: person.id });
     }
   }
   for (const member of project.castMembers || []) {
-    out.push({ id: `cast:${member.id}`, label: `${member.id}. ${member.name}`, group: 'Cast', source: { kind: 'cast', castId: member.id } });
+    add(`cast:${member.id}`, 'Cast', { kind: 'cast', castId: member.id });
   }
   for (const location of project.locations || []) {
-    out.push({ id: `loc:${location.id}`, label: location.name, group: 'Locations', source: { kind: 'location', locationId: location.id } });
+    add(`loc:${location.id}`, 'Locations', { kind: 'location', locationId: location.id });
   }
   return out;
+}
+
+/** Shared data hooks for the Qty state row (General + Schedule tabs). */
+export function qtyStateDataAttrs(qtyState: BudgetQtyState | null) {
+  return {
+    'data-budget-qty-state': qtyState?.mode ?? 'unknown',
+    'data-budget-effective-qty': qtyState ? String(qtyState.qty) : '',
+    'data-budget-schedule-qty': qtyState?.scheduleQty != null ? String(qtyState.scheduleQty) : '',
+  };
 }
 
 export function LineField({
@@ -57,7 +64,7 @@ export function LineField({
  *  count, and the Pin/Unpin control. Rendered in General (source summary) and
  *  Schedule (live quantity), never showing an inert editable snapshot. */
 export function QtyStateSummary({
-  line, computed, qtyState, currentLinkLabel, editable, onPin, onUnpin,
+  line, computed, qtyState, currentLinkLabel, editable, onPin, onUnpin, sourceIssue,
 }: {
   line: BudgetLine;
   computed?: ComputedBudgetLine;
@@ -66,21 +73,26 @@ export function QtyStateSummary({
   editable: boolean;
   onPin: (qty: number) => void;
   onUnpin: () => void;
+  sourceIssue?: string | null;
 }) {
+  const issue = sourceIssue ? (
+    <span data-budget-source-missing className="w-full text-[10px] leading-relaxed text-amber-700">
+      Missing schedule target — {sourceIssue}. Relink or unlink on Schedule; the charged Qty stays visible.
+    </span>
+  ) : null;
   if (!computed || !qtyState) {
     return (
-      <p className="text-[11px] text-[color:var(--ui-text-muted)]">
-        {line.source ? `Linked to ${currentLinkLabel || 'the schedule'}` : 'Not linked to the schedule — manual quantity'}
-      </p>
+      <div className="space-y-1 text-[11px] text-[color:var(--ui-text-muted)]">
+        <p>{line.source ? `Linked to ${currentLinkLabel || 'a missing schedule target'}` : 'Not linked to the schedule — manual quantity'}</p>
+        {issue}
+      </div>
     );
   }
   const qtyUnitLabel = qtyState.qty === 1 ? 'unit' : 'units';
   return (
     <div
       className="flex flex-wrap items-center gap-2 text-[11px] text-[color:var(--ui-text-muted)]"
-      data-budget-qty-state={qtyState.mode}
-      data-budget-effective-qty={qtyState.qty}
-      data-budget-schedule-qty={qtyState.scheduleQty ?? ''}
+      {...qtyStateDataAttrs(qtyState)}
     >
       {qtyState.mode === 'formula' ? (
         <>
@@ -94,8 +106,8 @@ export function QtyStateSummary({
         <>
           <Pin className="w-3 h-3 shrink-0" />
           <span>
-            Pinned manual override — Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong>
-            {' '}from {currentLinkLabel || 'the schedule'} (schedule now {qtyState.scheduleQty ?? 0})
+            Pinned at <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong>
+            {' '}from {currentLinkLabel || 'the schedule'} · schedule now {qtyState.scheduleQty ?? 0}
           </span>
           <Button variant="subtle" onClick={onUnpin} disabled={!editable} title="Follow the schedule again">
             <Pin className="w-3 h-3" /> Unpin
@@ -117,6 +129,7 @@ export function QtyStateSummary({
           Manual — Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong> {qtyUnitLabel} (not linked to the schedule)
         </span>
       )}
+      {issue}
     </div>
   );
 }

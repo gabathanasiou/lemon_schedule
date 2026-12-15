@@ -35,7 +35,7 @@ export function BudgetSheetSections() {
         <HelpRow keys={<><HelpKbd>⏎</HelpKbd> / <HelpKbd>⎋</HelpKbd></>} action="Commit / cancel an edit; type or double-click to edit" />
         <HelpRow keys={<>Fill handle</>} action="Drag to fill down or across" />
         <HelpRow keys={<>Fringes / Groups</>} action="Comma-separated; unknown names create library entries" />
-        <HelpRow keys={<>Linked Qty</>} action="Shows the live schedule count; editing Qty pins it and edits update the pin" />
+        <HelpRow keys={<>Linked Qty</>} action="State mark shows following / pinned / formula; click the Qty arrow (or Alt+Enter) to open Schedule. Editing a following Qty pins it" />
         <HelpRow keys={<>Money input</>} action="Accepts 1,250.00 or 1.250,00; malformed or ambiguous amounts are rejected" />
         <HelpRow keys={<>Calculated cells</>} action="Quiet blue-grey cells and the ƒ header are computed — read-only, no fill" />
         <HelpRow keys={<>Line dialog</>} action="General, Schedule, Adjustments and Formulas tabs; errors show on inactive tabs" />

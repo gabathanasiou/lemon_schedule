@@ -6,10 +6,10 @@ import { templateBudget } from '../budget/templates';
 import { activeBudgetVersion, makeBudgetLine, makeBudgetVersion } from '../budget/model';
 import { buildBudgetRows } from '../budget/gridRows';
 import { computeCostReport } from '../budget/costReport';
-import { computeScheduleQuantities, lockBudgetVersion } from '../budget/scheduleSync';
+import { computeScheduleQuantities, lockBudgetVersion, scheduleSourceDescription, scheduleSourceIssue } from '../budget/scheduleSync';
 import { normalizeBudgetSnapshotAction } from '../../store/actions/budget';
 import {
-  budgetQtyState, commitBudgetLineQty, isBudgetQtyParseError, parseBudgetQtyInput, parseBudgetQtyInputResult,
+  budgetQtyState, commitBudgetLineQty, isBudgetQtyParseError, parseBudgetQtyInput, parseBudgetQtyInputResult, previewBudgetLineQty,
 } from '../budget/lineQty';
 
 function makeProject(days: number): Project {
@@ -377,5 +377,46 @@ describe('budget quantity snapshots without optional payloads (roadmap 420)', ()
     })).toEqual({
       type: 'LOCK_BUDGET_VERSION', payload: { id: versionId, pinned: { [lineId]: 0, [second.id]: 30 } },
     });
+  });
+});
+
+
+describe('quantity link explanation helpers (roadmap 421)', () => {
+  it('previews follow/unpin through the one computeBudget engine (including cap)', () => {
+    const { p, lineId, state } = setup();
+    const pinnedState = updateLine(state, lineId, { qtyOverride: 12 });
+    const pinned = computedLine(pinnedState, lineId);
+    expect(pinned.qty).toBe(12);
+    expect(pinned.totalCents).toBe(600000);
+    const followed = previewBudgetLineQty(pinnedState.present, pinnedState.present.budget!.activeVersionId, lineId, { qtyOverride: undefined });
+    expect(followed?.qty).toBe(30);
+    expect(followed?.totalCents).toBe(1500000);
+    const zero = previewBudgetLineQty(pinnedState.present, pinnedState.present.budget!.activeVersionId, lineId, { qtyOverride: 0 });
+    expect(zero?.qty).toBe(0);
+    expect(zero?.totalCents).toBe(0);
+
+    // The preview uses the real line maths: a cap still bounds the followed total.
+    const cappedState = updateLine(pinnedState, lineId, { capCents: 100000 });
+    const cappedFollow = previewBudgetLineQty(cappedState.present, cappedState.present.budget!.activeVersionId, lineId, { qtyOverride: undefined });
+    expect(cappedFollow?.qty).toBe(30);
+    expect(cappedFollow?.localBaseCents).toBe(100000);
+    expect(cappedFollow?.totalCents).toBe(100000);
+  });
+
+  it('builds plain schedule source labels for missing and element targets', () => {
+    const p = makeProject(1);
+    p.crewRoles = [{ key: 'dop', label: 'DOP' }];
+    p.crew = {};
+    p.breakdownElements = { props: [{ id: 'prop-1', name: 'Lamp' }] };
+    expect(scheduleSourceDescription(p, { kind: 'shootDays' })).toBe('Production days — set operations');
+    expect(scheduleSourceDescription(p, { kind: 'crewRole', roleKey: 'dop' })).toBe('DOP — any person');
+    expect(scheduleSourceDescription(p, { kind: 'crewRole', roleKey: 'gone' })).toBe('Missing crew role');
+    expect(scheduleSourceIssue(p, { kind: 'crewRole', roleKey: 'gone' })).toBe('Linked crew role no longer exists');
+    expect(scheduleSourceDescription(p, { kind: 'cast', castId: 'missing' })).toBe('Missing cast member');
+    expect(scheduleSourceDescription(p, { kind: 'location', locationId: 'missing' })).toBe('Missing location');
+    expect(scheduleSourceDescription(p, { kind: 'element', category: 'props', key: 'prop-1' })).toBe('Props — Lamp');
+    expect(scheduleSourceDescription(p, { kind: 'element', category: 'props', key: 'missing' })).toBe('Props — missing element');
+    expect(scheduleSourceIssue(p, { kind: 'element', category: 'props', key: 'prop-1' })).toBeNull();
+    expect(scheduleSourceIssue(p, { kind: 'element', category: 'props', key: 'missing' })).toBe('Linked element no longer exists');
   });
 });

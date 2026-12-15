@@ -1,8 +1,13 @@
 import React from 'react';
 import type { CustomCell, CustomRenderer, GridCell } from '@glideapps/glide-data-grid';
-import { GridCellKind } from '@glideapps/glide-data-grid';
-import type { GlideCellRole } from '@gabriel/ui-kit/glide-controls';
+import { GridCellKind, drawTextCell } from '@glideapps/glide-data-grid';
+import {
+  ACTION_LANE, ACTION_LANE_GAP, PRESS_MS,
+  actionFieldLaneGeometry, isActionFieldLaneHit,
+  type ActionFieldPlacement, type GlideCellRole, type KitGlyphButton, type KitGlyphIcon, type KitGlyphTone,
+} from '@gabriel/ui-kit/glide-controls';
 import { escapeTableCopyField } from './tableCopy';
+import { multiGlyphPath, multiIsDark, multiToneColor, multiToneWash } from './glideCellGlyphs';
 
 /** Builds a plain text Glide grid cell. */
 export function textCell(data: string, opts?: Partial<{ readonly: boolean; displayData: string; allowOverlay: boolean; allowWrapping: boolean; align: 'left' | 'right' | 'center'; cursor?: React.CSSProperties['cursor']; themeOverride?: { bgCell?: string; textDark?: string; textMedium?: string; textLight?: string }; selectionRange?: number | readonly [number, number]; span: readonly [number, number]; role: GlideCellRole }>): GridCell {
@@ -387,4 +392,285 @@ export const colorSwatchRenderer: CustomRenderer<ColorSwatchCell> = {
     }
     return undefined;
   },
+};
+
+
+// ---- app glyph: multi-action editable field cell ---------------------------
+// A clean app-side companion to the kit's `kitActionFieldCell` (roadmap 421).
+// The kit's single-action field cannot express a state mark + an action lane
+// (or several action glyphs) while remaining an editable text value. This
+// cell keeps the same contracts — editable body, painted glyphs, copyData =
+// text value only, lane clicks act + select first, Delete clears text and
+// keeps the glyphs — and reuses the kit's glyph types + lane geometry helpers.
+
+/** Kit glyphs plus the app's schedule/quantity state marks. */
+export type MultiActionGlyphIcon = KitGlyphIcon | 'link' | 'pin' | 'formula' | 'open';
+
+export interface MultiActionGlyphButton extends Omit<KitGlyphButton, 'icon'> {
+  icon: MultiActionGlyphIcon;
+}
+
+/** Non-interactive leading status mark inside the editable body. The label is
+ *  folded into the cell's accessible text (`copyData`), never colour-only. */
+export interface MultiActionFieldState {
+  icon?: MultiActionGlyphIcon;
+  label: string;
+  tone?: KitGlyphTone;
+}
+
+export interface MultiActionFieldCellData {
+  kind: 'lemon-multi-action-field';
+  value: string;
+  displayValue?: string;
+  placeholder?: string;
+  state?: MultiActionFieldState;
+  actions: MultiActionGlyphButton[];
+  /** Width of ONE action lane (default `ACTION_LANE`). */
+  lane: number;
+  actionPlacement: ActionFieldPlacement;
+}
+
+export type MultiActionFieldCell = CustomCell<MultiActionFieldCellData>;
+
+export interface MultiActionFieldCellOptions {
+  value: string;
+  displayValue?: string;
+  placeholder?: string;
+  align?: 'left' | 'center' | 'right';
+  readonly?: boolean;
+  allowOverlay?: boolean;
+  role?: GlideCellRole;
+  span?: readonly [number, number];
+  cursor?: React.CSSProperties['cursor'];
+  themeOverride?: {
+    bgCell?: string;
+    bgCellMedium?: string;
+    textDark?: string;
+    textMedium?: string;
+    textLight?: string;
+  };
+  state?: MultiActionFieldState;
+  actions?: MultiActionGlyphButton[];
+  lane?: number;
+  actionPlacement?: ActionFieldPlacement;
+}
+
+export function multiActionFieldCell(opts: MultiActionFieldCellOptions): MultiActionFieldCell {
+  const { align, readonly = false, allowOverlay, role, span, cursor, themeOverride, state, actions = [], ...rest } = opts;
+  const shown = rest.displayValue ?? rest.value ?? rest.placeholder ?? '';
+  // Clipboard data is the edited value ONLY (never the state/action prose).
+  // Accessible descriptions carry the state + action labels through the
+  // grid's ARIA mirror instead.
+  const copyData = shown;
+  const actionLabel = [
+    ...(state?.label ? [state.label] : []),
+    ...actions.map(action => action.label),
+  ].join(' / ');
+  return {
+    kind: GridCellKind.Custom,
+    allowOverlay: allowOverlay ?? !readonly,
+    readonly,
+    copyData,
+    contentAlign: align,
+    cursor,
+    themeOverride,
+    ...(span ? { span } : {}),
+    ...(role ? { glideRole: role } : {}),
+    ...(actionLabel ? { glideActionLabel: actionLabel } : {}),
+    data: {
+      kind: 'lemon-multi-action-field',
+      value: rest.value,
+      ...(rest.displayValue !== undefined ? { displayValue: rest.displayValue } : {}),
+      ...(rest.placeholder !== undefined ? { placeholder: rest.placeholder } : {}),
+      ...(state ? { state } : {}),
+      actions,
+      lane: opts.lane ?? ACTION_LANE,
+      actionPlacement: opts.actionPlacement ?? (role === 'structural' ? 'after-text' : 'trailing'),
+    },
+  } as MultiActionFieldCell;
+}
+
+export function isMultiActionFieldCell(cell: unknown): cell is MultiActionFieldCell {
+  return (cell as { data?: { kind?: string } } | null | undefined)?.data?.kind === 'lemon-multi-action-field';
+}
+
+/** The edited text of a multi-action field cell (never the action lanes). */
+export function multiActionFieldCellText(cell: unknown): string | undefined {
+  return isMultiActionFieldCell(cell) ? cell.data.value : undefined;
+}
+
+/** Delete/Backspace clears the value and keeps state + actions intact. */
+export function clearMultiActionFieldCell<T extends MultiActionFieldCell>(cell: T): T {
+  return {
+    ...cell,
+    copyData: '',
+    data: { ...cell.data, value: '', displayValue: '' },
+  } as T;
+}
+
+/** Select the cell first, then run each action's callback (the shared
+ *  "select then act" contract used by the kit action field). */
+export function wrapMultiActionFieldActivation<T extends MultiActionFieldCell>(cell: T, beforeActivate: () => void): T {
+  if (!cell.data.actions?.length) return cell;
+  return {
+    ...cell,
+    data: {
+      ...cell.data,
+      actions: cell.data.actions.map(action => ({
+        ...action,
+        onActivate: () => { beforeActivate(); action.onActivate?.(); },
+      })),
+    },
+  } as T;
+}
+
+const MULTI_PRESS = new Map<string, number>();
+const multiPressKey = (row: number, label: string) => `${label}#${row}`;
+
+function multiPressAmount(row: number, label: string, frameTime: number, requestAnimationFrame: (cb: () => void) => void): number {
+  const key = multiPressKey(row, label);
+  const started = MULTI_PRESS.get(key);
+  if (started === undefined) return 0;
+  const elapsed = frameTime - started;
+  if (elapsed >= PRESS_MS || elapsed < -1000) {
+    MULTI_PRESS.delete(key);
+    return 0;
+  }
+  requestAnimationFrame(() => {});
+  return 1 - Math.max(0, elapsed) / PRESS_MS;
+}
+
+let multiMeasureCtx: CanvasRenderingContext2D | null | undefined;
+function multiMeasureText(theme: any, text: string): number {
+  if (!text) return 0;
+  if (typeof document === 'undefined') return 0;
+  if (multiMeasureCtx === undefined) multiMeasureCtx = document.createElement('canvas').getContext('2d');
+  if (!multiMeasureCtx) return 0;
+  multiMeasureCtx.font = theme.baseFontFull ?? `${theme.baseFontStyle} ${theme.fontFamily}`;
+  return multiMeasureCtx.measureText(text).width;
+}
+
+export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
+  kind: GridCellKind.Custom,
+  isMatch: (cell): cell is MultiActionFieldCell => isMultiActionFieldCell(cell),
+  needsHover: true,
+  needsHoverPosition: true,
+  draw: (args, cell) => {
+    const { ctx, rect, theme, hoverX } = args;
+    const data = cell.data;
+    const dark = multiIsDark(theme as any);
+    const actions = data.actions ?? [];
+    const laneWidth = data.lane ?? ACTION_LANE;
+    const totalLane = actions.length * laneWidth;
+    const placement = data.actionPlacement ?? 'trailing';
+    const shownValue = data.displayValue !== undefined ? data.displayValue : data.value;
+    const shown = shownValue || data.placeholder || '';
+    const textWidth = placement === 'after-text' ? multiMeasureText(theme, shown) : 0;
+    const pad = placement === 'after-text' ? ((theme as any).cellHorizontalPadding ?? 8) : 0;
+    const geom = totalLane > 0
+      ? actionFieldLaneGeometry(rect.width, totalLane, placement, textWidth, { padding: pad, gap: ACTION_LANE_GAP })
+      : { laneStart: rect.width, laneWidth: 0, bodyWidth: rect.width };
+    const bodyWidth = geom.bodyWidth;
+    const state = data.state;
+    const padLeft = Math.min(4, Math.max(2, rect.width * 0.05));
+    const padRight = 2;
+    const stateSize = state?.icon ? Math.max(8, Math.min(11, rect.height - 16)) : 0;
+    const stateGap = state?.icon ? 1 : 0;
+    const textLeft = padLeft + (state?.icon ? stateSize + stateGap : 0);
+    const textRect = {
+      x: rect.x + textLeft,
+      y: rect.y,
+      width: Math.max(0, bodyWidth - textLeft - padRight),
+      height: rect.height,
+    };
+
+    if (state?.icon) {
+      const color = multiToneColor(state.tone, theme, dark, !!args.highlighted);
+      multiGlyphPath(ctx, state.icon, rect.x + padLeft, rect.y + (rect.height - stateSize) / 2, stateSize, color);
+    }
+    if (textRect.width > 0 && (shownValue || data.placeholder)) {
+      const isPlaceholder = !shownValue;
+      const bodyTheme = {
+        ...theme,
+        cellHorizontalPadding: 0,
+        ...(isPlaceholder ? { textDark: theme.textLight } : {}),
+      } as any;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(textRect.x, textRect.y, textRect.width, textRect.height);
+      ctx.clip();
+      ctx.font = theme.baseFontFull ?? `${theme.baseFontStyle} ${theme.fontFamily}`;
+      drawTextCell({ ctx, rect: textRect, theme: bodyTheme } as any, shown, cell.contentAlign as any);
+      ctx.restore();
+    }
+
+    if (actions.length === 0) {
+      if (hoverX !== undefined) args.overrideCursor?.('default');
+      return;
+    }
+    const laneX = rect.x + geom.laneStart;
+    const laneHit = hoverX !== undefined && isActionFieldLaneHit(
+      hoverX, rect.width, totalLane, placement, textWidth,
+      { padding: pad, gap: ACTION_LANE_GAP },
+    );
+    const hoverIndex = laneHit
+      ? Math.min(actions.length - 1, Math.max(0, Math.floor((hoverX! - geom.laneStart) / laneWidth)))
+      : -1;
+    const hoverEnabled = (theme as any).glideHoverMode !== 'none';
+    actions.forEach((action, index) => {
+      const bx = laneX + index * laneWidth;
+      const buttonRect = { x: bx, y: rect.y, width: laneWidth, height: rect.height };
+      const hovered = hoverEnabled && hoverIndex === index;
+      const keyboardFocus = hoverEnabled && !!args.highlighted && hoverIndex < 0 && index === 0;
+      const emphasized = hovered || keyboardFocus;
+      const press = multiPressAmount(args.row, action.label, args.frameTime, args.requestAnimationFrame);
+      if (emphasized) {
+        ctx.save();
+        ctx.fillStyle = action.hoverBg ?? multiToneWash(action.tone, theme, dark);
+        ctx.fillRect(buttonRect.x + 1, buttonRect.y + 1, buttonRect.width - 2, buttonRect.height - 2);
+        ctx.restore();
+      }
+      if (press > 0) {
+        ctx.save();
+        ctx.globalAlpha = (dark ? 0.16 : 0.1) * press;
+        ctx.fillStyle = dark ? '#ffffff' : '#000000';
+        ctx.fillRect(buttonRect.x + 1, buttonRect.y + 1, buttonRect.width - 2, buttonRect.height - 2);
+        ctx.restore();
+      }
+      const size = Math.max(10, Math.min(14, rect.height - 14));
+      multiGlyphPath(
+        ctx, action.icon,
+        buttonRect.x + (buttonRect.width - size) / 2,
+        rect.y + (rect.height - size) / 2,
+        size,
+        multiToneColor(action.tone, theme, dark, emphasized),
+      );
+    });
+    if (hoverX !== undefined) args.overrideCursor?.(laneHit ? 'pointer' : 'default');
+  },
+  onClick: ({ cell, posX, bounds, preventDefault, location, theme }) => {
+    const data = cell.data;
+    const actions = data.actions ?? [];
+    if (actions.length === 0) return undefined;
+    const laneWidth = data.lane ?? ACTION_LANE;
+    const totalLane = actions.length * laneWidth;
+    const placement = data.actionPlacement ?? 'trailing';
+    const shownValue = data.displayValue !== undefined ? data.displayValue : data.value;
+    const shown = shownValue || data.placeholder || '';
+    const textWidth = placement === 'after-text' ? multiMeasureText(theme, shown) : 0;
+    const pad = placement === 'after-text' ? ((theme as any).cellHorizontalPadding ?? 8) : 0;
+    const hit = isActionFieldLaneHit(
+      posX, bounds.width, totalLane, placement, textWidth,
+      { padding: pad, gap: ACTION_LANE_GAP },
+    );
+    if (!hit) return undefined;
+    const geom = actionFieldLaneGeometry(bounds.width, totalLane, placement, textWidth, { padding: pad, gap: ACTION_LANE_GAP });
+    const index = Math.min(actions.length - 1, Math.max(0, Math.floor((posX - geom.laneStart) / laneWidth)));
+    const action = actions[index];
+    MULTI_PRESS.set(multiPressKey(location?.[1] ?? 0, action.label), performance.now());
+    action.onActivate?.();
+    preventDefault();
+    return undefined;
+  },
+  onDelete: cell => clearMultiActionFieldCell(cell),
 };

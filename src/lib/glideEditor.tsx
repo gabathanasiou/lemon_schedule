@@ -6,6 +6,7 @@ import { FormulaField } from '../components/budget/FormulaField';
 import type { FormulaBookEntry } from './budget/formulaBook';
 import type { FormulaPreview } from './budget/formulaEntry';
 import { isKitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
+import { isMultiActionFieldCell } from './glideCells';
 import TimeKeypad from '../components/TimeKeypad';
 import { useCurrentDocument } from './popoutTarget';
 import { useTouchMode } from './useMarquee';
@@ -251,6 +252,21 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         const committedCell = () =>
           latestRef.current?.activation === activation ? latestRef.current.cell : undefined;
 
+        /** Formula drafts keep a custom-cell overlay on the same cell kind
+         *  while typing (a Custom→Text flip would remount the overlay mid-key);
+         *  the top-level `formulaExpression` marker is what the host reads. */
+        const formulaOverlayCell = (draft: string) => {
+          if (customField && cellValue?.kind === GridCellKind.Custom) {
+            const data = (cellValue.data ?? {}) as Record<string, unknown>;
+            return {
+              ...cellValue,
+              copyData: draft,
+              formulaExpression: draft,
+              data: { ...data, value: draft, displayValue: draft, formulaExpression: draft },
+            };
+          }
+          return formulaCommitCell(draft);
+        };
         const handleChange = (newVal: string) => {
           const next = {
             kind: GridCellKind.Text,
@@ -279,7 +295,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           // A custom action-field cell is not rewritten by Glide on
           // edit-on-type: commit the typed first key as the editing seed so an
           // outside click / Enter keeps it.
-          if (customField && openedByKey) handleChange(String(initialValue));
+          if (customField && openedByKey && cfg?.kind !== 'formula') handleChange(String(initialValue));
           // eslint-disable-next-line react-hooks/exhaustive-deps
         }, [activation]);
         // A free-text SINGLE picker (Set, a new cast name) treats the key that
@@ -363,7 +379,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               onDraftChange={(draft) => {
                 // Keep Glide's overlay temp value in sync so a click-away
                 // commits once through onCellsEdited (unchanged -> cancel).
-                onChange(draft === seedFormula ? undefined as any : formulaCommitCell(draft));
+                onChange(draft === seedFormula ? undefined as any : formulaOverlayCell(draft));
               }}
             />
           );
@@ -482,7 +498,9 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     const isKitPicker = cellData.kind === GridCellKind.Custom
       && (cellData.data as { kind?: string } | undefined)?.kind === 'kit-picker';
     const isActionField = isKitActionFieldCell(cellData);
-    if (!loc || (cellData.kind !== GridCellKind.Text && !isKitPicker && !isActionField)) return undefined;
+    const isMultiActionField = isMultiActionFieldCell(cellData);
+    const isEditableField = isActionField || isMultiActionField;
+    if (!loc || (cellData.kind !== GridCellKind.Text && !isKitPicker && !isEditableField)) return undefined;
     const [col, row] = loc;
     const dataCol = col - columnOffset;
     const colDef = columns[dataCol];
@@ -499,7 +517,9 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     // the cell owns an existing expression. Otherwise the cell keeps its
     // normal aligned text editor for numeric input (418's numeric parsing).
     const formulaDraftCell = (cellData as { formulaExpression?: unknown }).formulaExpression !== undefined;
-    if (editorCfg?.kind === 'formula' && !formulaDraftCell && !editorCfg.formula && String(cellData.data ?? '') !== '=') {
+    const activationKey = (cellData as { activation?: { inputType?: string; key?: string } }).activation;
+    const typedFormulaEntry = activationKey?.inputType === 'keyboard' && activationKey?.key === '=';
+    if (editorCfg?.kind === 'formula' && !formulaDraftCell && !editorCfg.formula && String(cellData.data ?? '') !== '=' && !typedFormulaEntry) {
       editorCfg = undefined;
     }
     // Centered/right text columns with no configured editor get the stock
@@ -507,12 +527,12 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     // cell's `contentAlign`, so the overlay text would sit left while the
     // committed value renders aligned (item 223).
     const alignedStock = !editorCfg && (colDef.align === 'center' || colDef.align === 'right');
-    if (!editorCfg && !alignedStock && !isActionField) return undefined;
+    if (!editorCfg && !alignedStock && !isEditableField) return undefined;
 
     const seed = isKitPicker
       ? String((cellData.data as { seedValue?: string; value?: string }).seedValue
         ?? (cellData.data as { value?: string }).value ?? '')
-      : isActionField
+      : isEditableField
         ? String((cellData.data as { value?: string }).value ?? '')
         : undefined;
     const cellText = seed ?? String(cellData.data ?? '');
@@ -520,7 +540,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     const skipComma = storedVal !== cellText;
     const selectAllOnOpen = !skipComma;
     const { Editor, box } = editorFor(colKey);
-    box.current = { cfg: editorCfg ?? null, align: colDef.align, activation: ++activationCounter, skipComma, selectAllOnOpen, portal: portalRef.current, seed, customPicker: isKitPicker, customField: isActionField, storedValue: storedVal };
+    box.current = { cfg: editorCfg ?? null, align: colDef.align, activation: ++activationCounter, skipComma, selectAllOnOpen, portal: portalRef.current, seed, customPicker: isKitPicker, customField: isEditableField, storedValue: storedVal };
     // Plain text (and time, whose desktop arm IS the stock text entry) keeps
     // Glide's default overlay chrome (padding); entity/enum editors use the
     // SAME padded box (roadmap 347) so the popout text sits exactly where the

@@ -4,7 +4,7 @@ import type { BudgetModel, ComputedBudgetLine } from '../../../lib/budget/calc';
 import type { BudgetQtyState } from '../../../lib/budget/lineQty';
 import type { LineDialogTab, LineFieldError, LineFieldKey, LineTabBadge } from '../../../lib/budget/lineDialog';
 import { buildFormulaBook } from '../../../lib/budget/formulaBook';
-import { scheduleSourceKey } from '../../../lib/budget/scheduleSync';
+import { scheduleSourceDescription, scheduleSourceIssue, scheduleSourceKey } from '../../../lib/budget/scheduleSync';
 import { ModalTabPanel, ModalTabs, type ModalTabOption } from '../../ModalTabs';
 import { LineGeneralPanel } from './LineGeneralPanel';
 import { LineSchedulePanel } from './LineSchedulePanel';
@@ -23,7 +23,7 @@ export interface LineDialogCallbacks {
 /** The tabbed editor body. Keyed by line.id from the modal, so switching lines
  *  while the dialog is open remounts local tab/menu/draft state cleanly. */
 export function LineEditor({
-  line, computed, model, project, editable, qtyState, badges, fieldErrors = [], onFieldValidationChange,
+  line, computed, model, project, editable, qtyState, badges, initialTab = 'general', fieldErrors = [], onFieldValidationChange,
   onUpdate, onLink, onUnlink, onPin, onUnpin,
 }: {
   line: BudgetLine;
@@ -33,15 +33,20 @@ export function LineEditor({
   editable: boolean;
   qtyState: BudgetQtyState | null;
   badges: Record<LineDialogTab, LineTabBadge[]>;
+  /** Opening section (e.g. the Qty cell glyph opens Schedule directly;
+   *  info-lane/details opens default General). */
+  initialTab?: LineDialogTab;
   fieldErrors?: LineFieldError[];
   onFieldValidationChange?: (field: LineFieldKey, error: string | null) => void;
 } & LineDialogCallbacks) {
-  const [tab, setTab] = React.useState<LineDialogTab>('general');
+  const [tab, setTab] = React.useState<LineDialogTab>(initialTab);
   const idBase = React.useId();
   const linkOptions = React.useMemo(() => linkOptionsOf(project), [project]);
   const currentLinkId = scheduleSourceKey(line.source);
-  const currentLinkLabel = linkOptions.find(option => option.id === currentLinkId)?.label
-    || (line.source ? currentLinkId : '');
+  const currentLinkLabel = line.source
+    ? scheduleSourceDescription(project, line.source)
+    : '';
+  const sourceIssue = scheduleSourceIssue(project, line.source);
   const formulaEntries = React.useMemo(
     () => buildFormulaBook(model.globals, model.budget.globals),
     [model.globals, model.budget.globals],
@@ -93,8 +98,11 @@ export function LineEditor({
             onPin={onPin}
             onUnpin={onUnpin}
             onOpenSchedule={() => selectTab('schedule')}
+            sourceIssue={sourceIssue}
+            qtyError={fieldErrors.find(error => error.field === 'qty')?.message ?? null}
             rateError={fieldErrors.find(error => error.field === 'rate')?.message ?? null}
             multiplierError={fieldErrors.find(error => error.field === 'multiplier')?.message ?? null}
+            onQtyValidationChange={error => onFieldValidationChange?.('qty', error)}
             onRateValidationChange={error => onFieldValidationChange?.('rate', error)}
             onMultiplierValidationChange={error => onFieldValidationChange?.('multiplier', error)}
           />
@@ -104,11 +112,13 @@ export function LineEditor({
             line={line}
             computed={computed}
             model={model}
+            project={project}
             editable={editable}
             qtyState={qtyState}
             linkOptions={linkOptions}
             currentLinkId={currentLinkId}
             currentLinkLabel={currentLinkLabel}
+            sourceIssue={sourceIssue}
             onLink={onLink}
             onUnlink={onUnlink}
             onPin={onPin}

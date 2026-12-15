@@ -49,8 +49,8 @@ export const BUDGET_COLUMN_LAYOUT: readonly BudgetColumnLayout[] = [
     description: 'Account or line description — click the info lane for row details',
   },
   {
-    key: 'qty', label: 'Qty', width: 54, compactWidth: 44, priority: 1, align: 'center', group: 'Rate & quantity',
-    description: 'Effective quantity — linked lines follow the schedule unless pinned',
+    key: 'qty', label: 'Qty', width: 70, compactWidth: 58, priority: 1, align: 'center', group: 'Rate & quantity',
+    description: 'Effective quantity — state mark + schedule lane; linked lines follow the schedule unless pinned',
   },
   {
     key: 'unit', label: 'Unit', width: 68, compactWidth: 52, priority: 1, align: 'center', group: 'Rate & quantity',

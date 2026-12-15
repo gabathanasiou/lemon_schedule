@@ -1,5 +1,6 @@
 import type { BudgetLineSource, Project } from '../../types';
 import { buildNonShootSet, computeRowData } from '../daybreakUtils';
+import { getLabel } from '../categories';
 import { buildDayViews } from '../dayView';
 import { activeBudgetVersion } from './model';
 
@@ -144,7 +145,7 @@ export function scheduleSourceIssue(project: Project, source: BudgetLineSource |
       return null;
     case 'crewRole': {
       const role = project.crewRoles?.find(r => r.key === source.roleKey);
-      if (!role) return `Crew role "${source.roleKey}" no longer exists`;
+      if (!role) return 'Linked crew role no longer exists';
       if (source.personId) {
         const people = project.crew?.[source.roleKey] || [];
         if (!people.some(p => p.id === source.personId)) return 'Linked crew member no longer exists';
@@ -181,27 +182,42 @@ export const SCHEDULE_SOURCE_ACCOUNT: Record<BudgetLineSource['kind'], string> =
 /** Generated schedule lines are day quantities. */
 export const SCHEDULE_SOURCE_UNIT = 'unit-day';
 
+function sourceElementName(project: Project, category: string, key: string): string | null {
+  if (category === 'cast') {
+    return (project.castMembers || []).find(member => member.id === key || member.name === key)?.name || null;
+  }
+  return (project.breakdownElements?.[category] || [])
+    .find(element => element.id === key || element.name === key)?.name || null;
+}
+
 /** Human description for a generated line — one implementation for the
- *  From-schedule template and the review diff's `add` rows. */
+ *  From-schedule template, the review diff's `add` rows and the line modal.
+ *  Missing targets keep a plain label (no raw ids/keys) and element sources
+ *  resolve their category + element names. */
 export function scheduleSourceDescription(project: Project, source: BudgetLineSource): string {
   switch (source.kind) {
     case 'shootDays': return 'Production days — set operations';
     case 'perDay': return 'Production days';
     case 'crewRole': {
       const role = project.crewRoles?.find(r => r.key === source.roleKey);
-      if (!source.personId) return `${role?.label || source.roleKey} — any person`;
+      if (!role) return 'Missing crew role';
+      if (!source.personId) return `${role.label} — any person`;
       const person = (project.crew?.[source.roleKey] || []).find(p => p.id === source.personId);
-      return `${role?.label || source.roleKey} — ${person?.name || source.personId}`;
+      return person ? `${role.label} — ${person.name}` : `${role.label} — missing crew member`;
     }
     case 'cast': {
       const member = (project.castMembers || []).find(c => c.id === source.castId);
-      return member ? `${member.id}. ${member.name}` : `Cast ${source.castId}`;
+      return member ? `${member.id}. ${member.name}` : 'Missing cast member';
     }
     case 'location': {
       const location = (project.locations || []).find(l => l.id === source.locationId);
-      return location?.name || 'Location';
+      return location?.name || 'Missing location';
     }
-    case 'element': return `${source.category} — ${source.key}`;
+    case 'element': {
+      const label = getLabel(source.category, source.category, project.categoryLabels);
+      const name = sourceElementName(project, source.category, source.key);
+      return name ? `${label} — ${name}` : `${label} — missing element`;
+    }
     default: return 'Schedule line';
   }
 }

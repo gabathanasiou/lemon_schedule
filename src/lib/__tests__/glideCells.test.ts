@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell, planGlideClear, planGlideCut, buildCopyText, buildCutPlan } from '../glideCells';
+import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell, planGlideClear, planGlideCut, buildCopyText, buildCutPlan, multiActionFieldCell, isMultiActionFieldCell, multiActionFieldCellText, clearMultiActionFieldCell, wrapMultiActionFieldActivation } from '../glideCells';
 import { escapeTableCopyField } from '../tableCopy';
 import { resolveGlideCellRole, isGlideCellEditable, stampGlideCellRole, isGlideCellHovered, DEFAULT_GLIDE_HOVER_MODE } from '../glideRoles';
 import { applyGlideHoverMode, createGlideTheme, createDayTimesTheme } from '../glideTheme';
@@ -162,5 +162,65 @@ describe('glideRoles / theme — shared roles, hover policy and header contrast'
       expect(theme.bgHeaderHasFocus).not.toBe(theme.accentColor);
       expect(theme.textHeaderSelected).toBe('#ffffff');
     }
+  });
+});
+
+
+describe('multi-action editable field cell (roadmap 421)', () => {
+  it('keeps the value as clipboard/a11y text while exposing state and action labels', () => {
+    const opened: string[] = [];
+    const cell = multiActionFieldCell({
+      value: '30',
+      align: 'center',
+      state: { icon: 'link', label: 'Following schedule' },
+      actions: [{ icon: 'open', label: 'Open schedule for Shoot days', onActivate: () => opened.push('open') }],
+    });
+    expect(isMultiActionFieldCell(cell)).toBe(true);
+    expect(cell.data.kind).toBe('lemon-multi-action-field');
+    expect(cell.copyData).toBe('30');
+    expect((cell as any).glideActionLabel).toBe('Following schedule / Open schedule for Shoot days');
+    expect(cell.data.state).toEqual({ icon: 'link', label: 'Following schedule' });
+    expect(cell.allowOverlay).toBe(true);
+    expect(cell.readonly).toBe(false);
+    expect(multiActionFieldCellText(cell)).toBe('30');
+
+    // Lane activation selects the cell first (shared select-then-act contract)
+    // and leaves the original cell untouched.
+    const order: string[] = [];
+    const wrapped = wrapMultiActionFieldActivation(cell, () => order.push('select'));
+    wrapped.data.actions[0].onActivate?.();
+    expect(order).toEqual(['select']);
+    expect(opened).toEqual(['open']);
+    cell.data.actions[0].onActivate?.();
+    expect(opened).toEqual(['open', 'open']);
+    expect(wrapped.data.actions[0].onActivate).not.toBe(cell.data.actions[0].onActivate);
+  });
+
+  it('separates calculated formula cells, read-only cells and Delete clearing', () => {
+    const formula = multiActionFieldCell({
+      value: '#REF!', displayValue: '#REF!', readonly: false, allowOverlay: true, role: 'calculated',
+      state: { icon: 'formula', label: 'Qty formula', tone: 'danger' },
+      actions: [{ icon: 'open', label: 'Open schedule' }],
+    });
+    expect(formula.glideRole).toBe('calculated');
+    expect(formula.copyData).toBe('#REF!');
+    expect((formula as any).glideActionLabel).toBe('Qty formula / Open schedule');
+    expect(resolveGlideCellRole(formula, { columnEditable: true, gridReadOnly: false })).toBe('calculated');
+    expect(isGlideCellEditable(formula, { columnEditable: true, gridReadOnly: false })).toBe(false);
+
+    const locked = multiActionFieldCell({
+      value: '12', readonly: true, allowOverlay: false,
+      state: { icon: 'pin', label: 'Pinned at 12' },
+      actions: [{ icon: 'open', label: 'Open schedule' }],
+    });
+    expect(resolveGlideCellRole(locked, { columnEditable: true, gridReadOnly: true })).toBe('read-only');
+    expect(locked.allowOverlay).toBe(false);
+
+    const cleared = clearMultiActionFieldCell(formula);
+    expect(cleared.copyData).toBe('');
+    expect(cleared.data.value).toBe('');
+    expect(cleared.data.displayValue).toBe('');
+    expect(cleared.data.actions).toEqual(formula.data.actions);
+    expect(cleared.data.state).toEqual(formula.data.state);
   });
 });

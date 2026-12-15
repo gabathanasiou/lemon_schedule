@@ -1,5 +1,7 @@
-import type { BudgetLine } from '../../types';
+import type { BudgetLine, Project } from '../../types';
 import type { ComputedBudgetLine } from './calc';
+import { computeBudget, flatBudgetLines } from './calc';
+import type { ScheduleQuantities } from './scheduleSync';
 
 /**
  * The ONE quantity write/read seam for the sheet and the line modal
@@ -101,4 +103,33 @@ export function commitBudgetLineQty(
   }
   if (line.qty === next && line.qtyOverride == null) return null;
   return line.qtyOverride == null ? { qty: next } : { qty: next, qtyOverride: undefined };
+}
+
+
+/**
+ * Preview a line after a hypothetical edit through the ONE budget engine.
+ * Used by the Schedule tab's follow/unpin/relink comparison so caps, FX,
+ * fringes and adjustments are priced exactly like the saved result — never a
+ * second arithmetic path. Pure: works on a shallow copy of the budget.
+ */
+export function previewBudgetLineQty(
+  project: Project,
+  versionId: string,
+  lineId: string,
+  changes: Partial<BudgetLine>,
+  quantities?: ScheduleQuantities,
+): ComputedBudgetLine | null {
+  const budget = project.budget;
+  if (!budget) return null;
+  const versions = budget.versions.map(version =>
+    version.id === versionId
+      ? { ...version, lines: version.lines.map(line => (line.id === lineId ? { ...line, ...changes } : line)) }
+      : version,
+  );
+  const model = computeBudget(
+    { ...project, budget: { ...budget, versions } },
+    { versionId, ...(quantities ? { quantities } : {}) },
+  );
+  if (!model) return null;
+  return flatBudgetLines(model).find(item => item.line.id === lineId) ?? null;
 }

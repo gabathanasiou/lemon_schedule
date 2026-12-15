@@ -1768,3 +1768,130 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     expect(afterLock.pastCount).toBe(beforeLock.pastCount + 1); // only the lock action itself
   });
 });
+
+/**
+ * RM-421 — the Qty cell is a multi-action editable field: a state mark
+ * (link / pin / formula) + accessible state text, a body that still edits, and
+ * an action lane that selects the cell then opens the line modal on Schedule.
+ */
+test.describe('Budget quantity glyph cell (RM-421)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('Qty state marks open Schedule directly, preview follow, and keep zero/unlink/formula precedence', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+
+    const seeded = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const maxOrder = Math.max(0, ...v.rows.map((r: any) => Number(r.order) || 0));
+      const days = Array.from({ length: 5 }, (_, i) => ({
+        id: b.newId(), type: 'DAYBREAK', containerId: 1, order: maxOrder + i + 1, daybreakCallTime: '08:00',
+      }));
+      b.dispatch({ type: 'UPDATE_VERSION', payload: { id: v.id, rows: [...v.rows, ...days] } });
+      const account = p.budget.accounts[0];
+      const line = b.makeBudgetLine({
+        accountId: account.id,
+        description: 'Set operations day rate',
+        qty: 1,
+        rateCents: 50000,
+        unit: 'unit-day',
+        source: { kind: 'shootDays' },
+      });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return { lineId: line.id, symbol: p.budget.settings?.currencySymbol || '$' };
+    });
+    const symbol = seeded.symbol;
+
+    const readLine = () => page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const stored = p.budget.versions.find((v: any) => v.id === p.budget.activeVersionId).lines.find((l: any) => l.id === id);
+      const item = b.budgetSummary().lineItems.find((l: any) => l.id === id);
+      return { source: stored?.source ?? null, qtyOverride: stored?.qtyOverride ?? null, qty: item?.qty ?? null, qtyFormula: stored?.qtyFormula ?? null };
+    }, seeded.lineId);
+
+    const qtyCell = page.locator(`#${glideCellId(2, 2)}`);
+    const qtyLanePoint = async () => {
+      const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+      expect(box).toBeTruthy();
+      const widths = await renderedWidths(page, '[data-budget-grid]');
+      const right = box!.x + widths.slice(0, 3).reduce((sum, width) => sum + width, 0);
+      return { x: right - 12, y: box!.y + 30 + 2 * 26 + 13 };
+    };
+    const openScheduleFromQtyGlyph = async () => {
+      const point = await qtyLanePoint();
+      await page.mouse.click(point.x, point.y);
+      await waitForGlideCellSelected(page, glideCellId(2, 2));
+      await expect(page.getByRole('heading', { name: 'Line — Set operations day rate' })).toBeVisible({ timeout: 5000 });
+      const modal = page.getByRole('dialog').last();
+      await expect(modal.locator('[data-line-tab="schedule"]')).toHaveAttribute('aria-selected', 'true');
+      return modal;
+    };
+    const closeModal = async () => {
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    };
+
+    // Following state: icon + accessible copy, editable role, open-schedule lane.
+    await expect(qtyCell).toContainText('Following schedule');
+    await expect(qtyCell).toHaveAttribute('data-glide-role', 'editable');
+    await expect(qtyCell).toHaveAttribute('aria-description', /Action: Open schedule for Set operations day rate/);
+    let modal = await openScheduleFromQtyGlyph();
+    await expect(modal.locator('[data-budget-line-comparison]')).toHaveAttribute('data-budget-qty-state', 'linked');
+    await expect(modal.locator('[data-budget-line-qty]')).toContainText('Following the schedule live');
+    await expect(modal.locator('[data-budget-unlink-note]')).toContainText('5 days');
+    await closeModal();
+
+    // Pinned state: state text updates; Schedule tab previews following via computeBudget.
+    await page.evaluate((id) => {
+      (window as any).__lemonSchedule.dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: id, qty: 2 } });
+    }, seeded.lineId);
+    await expect(qtyCell).toContainText('Pinned at 2, schedule 5');
+    modal = await openScheduleFromQtyGlyph();
+    await expect(modal.locator('[data-budget-line-comparison]')).toHaveAttribute('data-budget-qty-state', 'pinned');
+    const followPreview = modal.locator('[data-budget-follow-preview]');
+    await expect(followPreview).toContainText(`${symbol}2,500`);
+    await expect(followPreview).toContainText(`${symbol}1,000`);
+    await expect(followPreview).toContainText(`${symbol}1,500`);
+    await modal.getByRole('button', { name: 'Unpin', exact: true }).click();
+    await expect.poll(async () => (await readLine()).qtyOverride).toBeNull();
+    await expect(modal.locator('[data-budget-line-comparison]')).toHaveAttribute('data-budget-qty-state', 'linked');
+    await expect(qtyCell).toContainText('Following schedule');
+    await closeModal();
+
+    // Zero pin → unlink keeps the charged zero and becomes manual.
+    await page.evaluate((id) => {
+      (window as any).__lemonSchedule.dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: id, qty: 0 } });
+    }, seeded.lineId);
+    await expect(qtyCell).toContainText('Pinned at 0, schedule 5');
+    modal = await openScheduleFromQtyGlyph();
+    await expect(modal.locator('[data-budget-follow-preview]')).toContainText(`${symbol}2,500`);
+    await modal.getByRole('button', { name: 'Unlink', exact: true }).click();
+    await expect.poll(async () => (await readLine()).source).toBeNull();
+    expect(await readLine()).toMatchObject({ qty: 0, qtyOverride: null });
+    await expect(modal.locator('[data-budget-line-comparison]')).toHaveAttribute('data-budget-qty-state', 'manual');
+    await expect(qtyCell).toContainText('Manual quantity');
+    await closeModal();
+
+    // Formula wins over a re-link: state mark is distinct and body keeps the
+    // inline formula editor (asserted in the RM-419 suite) while the lane
+    // still opens Schedule for inspection.
+    await page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates: { source: { kind: 'shootDays' }, qty: 1, qtyOverride: undefined, qtyFormula: 'SHOOT_DAYS * 2' } } });
+    }, seeded.lineId);
+    await expect(qtyCell).toContainText('Qty formula');
+    await expect(qtyCell).toContainText('10');
+    await expect(qtyCell).toHaveAttribute('data-glide-role', 'calculated');
+    modal = await openScheduleFromQtyGlyph();
+    await expect(modal.locator('[data-budget-line-qty]')).toContainText('Formula wins');
+    await expect(modal.locator('[data-budget-follow-preview]')).toHaveCount(0);
+    await closeModal();
+    expect(await readLine()).toMatchObject({ qty: 10, qtyFormula: 'SHOOT_DAYS * 2', qtyOverride: null });
+  });
+});

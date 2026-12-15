@@ -10,7 +10,7 @@ import { formatMoney } from '../../lib/budget/format';
 import { budgetQtyState } from '../../lib/budget/lineQty';
 import {
   deriveLineDialogBadges, deriveLineSummaryChips, deriveLineDialogErrors,
-  type LineFieldError, type LineFieldKey,
+  type LineDialogTab, type LineFieldError, type LineFieldKey,
 } from '../../lib/budget/lineDialog';
 import { LineContextHeader } from './lineModal/LineContextHeader';
 import { LineEditor } from './lineModal/LineEditor';
@@ -20,7 +20,7 @@ import { LineEditor } from './lineModal/LineEditor';
  *  persistence. The context header (account, active overrides, errors), total,
  *  secondary actions menu and Done stay persistent across tabs. */
 export function BudgetLineModal({
-  open, onClose, line, model, project, readOnly,
+  open, onClose, line, model, project, readOnly, initialTab = 'general',
   onUpdate, onDelete, onDuplicate, onLink, onUnlink, onPin, onUnpin,
 }: {
   open: boolean;
@@ -29,6 +29,8 @@ export function BudgetLineModal({
   model: BudgetModel;
   project: Project;
   readOnly: boolean;
+  /** Section to open on (Qty glyph → Schedule; info lane defaults General). */
+  initialTab?: LineDialogTab;
   onUpdate: (updates: Partial<BudgetLine>) => void;
   onDelete: () => void;
   onDuplicate: () => void;
@@ -125,6 +127,7 @@ export function BudgetLineModal({
           editable={editable}
           qtyState={qtyState}
           badges={badges}
+          initialTab={initialTab}
           fieldErrors={fieldErrors}
           onFieldValidationChange={setFieldValidation}
           onUpdate={onUpdate}

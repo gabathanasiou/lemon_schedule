@@ -3,7 +3,9 @@ import { NumberInput, inputCls } from '@gabriel/ui-kit';
 import { CommitInput } from '../CommitInput';
 import { isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
 import { isBudgetMultiplierParseError, parseBudgetMultiplierInputResult } from '../../lib/budget/budgetNumber';
+import { isBudgetQtyParseError, parseBudgetQtyInputResult } from '../../lib/budget/lineQty';
 import { isImeConfirm } from '../../lib/keys';
+import { useEscapeCapture } from '../../lib/dropdown';
 
 /** Shared modal field row: fixed label column + flexible control. */
 export function BudgetField({ label, children }: { label: string; children: React.ReactNode }) {
@@ -314,6 +316,162 @@ export function MultiplierField({
         }}
       />
       {error && <p role="alert" className="text-[10px] text-rose-600 mt-1">{error}</p>}
+    </div>
+  );
+}
+
+function qtyToInput(value: number): string {
+  return String(Number.isFinite(value) && value >= 0 ? value : 0);
+}
+
+/**
+ * Modal quantity field — the ONE validated Qty input (roadmap 421). Uses the
+ * same strict parser as the sheet (`parseBudgetQtyInputResult`): blank or
+ * malformed input keeps the prior effective quantity and shows an inline
+ * error; a typed negative is saved as 0 with an explicit notice (never a
+ * silent clamp). Escape cancels, Enter/blur commits. Read-only keeps the
+ * input focusable/inspectable (`readOnly`, never a disabled box).
+ */
+export function QtyField({
+  value, onCommit, readOnly, ariaLabel, placeholder, onValidationChange, validationError,
+}: {
+  value: number;
+  onCommit: (value: number) => void;
+  readOnly?: boolean;
+  ariaLabel?: string;
+  placeholder?: string;
+  /** Reports the inline validation error (or null) so the tabbed line dialog
+   *  can surface it while the General panel is inactive. */
+  onValidationChange?: (error: string | null) => void;
+  /** Parent-held error (controlled when defined) so a remounted tab still
+   *  shows the rejection after keeping the prior value. */
+  validationError?: string | null;
+}) {
+  const priorValue = Number.isFinite(value) && value >= 0 ? value : 0;
+  const feedbackId = React.useId();
+  const [draft, setDraft] = React.useState(() => qtyToInput(priorValue));
+  const [active, setActive] = React.useState(false);
+  const [localError, setLocalErrorState] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<string | null>(null);
+  const error = validationError !== undefined ? validationError : localError;
+  const errorRef = React.useRef<string | null>(error);
+  errorRef.current = error;
+  const cancelRef = React.useRef(false);
+  const validationRef = React.useRef(onValidationChange);
+  validationRef.current = onValidationChange;
+
+  const setError = React.useCallback((next: string | null) => {
+    if (errorRef.current === next) return;
+    errorRef.current = next;
+    setLocalErrorState(next);
+    validationRef.current?.(next);
+  }, []);
+
+  // Escape while the field is being edited cancels ONLY this edit: the window
+  // capture interceptor runs before Radix's document-capture dismiss handler,
+  // so the enclosing line dialog stays open (same contract as FormulaField).
+  useEscapeCapture(active && !readOnly, () => {
+    cancelRef.current = true;
+    setError(null);
+    setNotice(null);
+    setActive(false);
+    setDraft(qtyToInput(priorValue));
+    // The input ref is not needed: blurring the active element triggers onBlur,
+    // whose cancelRef branch re-sets the draft to the committed value.
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
+
+  const commit = () => {
+    setActive(false);
+    if (readOnly) return;
+    const parsed = parseBudgetQtyInputResult(draft);
+    if (isBudgetQtyParseError(parsed)) {
+      setError(parsed.error);
+      setNotice(null);
+      setDraft(qtyToInput(priorValue));
+      return;
+    }
+    setError(null);
+    setNotice(parsed.clampedNegative ? 'Quantity cannot be negative — saved as 0.' : null);
+    setDraft(qtyToInput(parsed.qty));
+    if (parsed.qty !== priorValue) onCommit(parsed.qty);
+  };
+
+  return (
+    <div className="min-w-0">
+      <input
+        type="text"
+        role="spinbutton"
+        inputMode="decimal"
+        autoComplete="off"
+        aria-label={ariaLabel}
+        aria-valuenow={priorValue}
+        aria-valuemin={0}
+        aria-invalid={error ? true : undefined}
+        aria-readonly={readOnly || undefined}
+        aria-describedby={error || notice ? feedbackId : undefined}
+        readOnly={readOnly}
+        placeholder={placeholder}
+        value={active ? draft : qtyToInput(priorValue)}
+        className={`${inputCls('md')} w-full min-w-0${readOnly ? ' opacity-60' : ''}`}
+        onFocus={e => {
+          if (readOnly) return;
+          setDraft(qtyToInput(priorValue));
+          setActive(true);
+          e.currentTarget.select();
+        }}
+        onChange={e => {
+          setDraft(e.target.value);
+          setActive(true);
+          if (error) setError(null);
+          if (notice) setNotice(null);
+        }}
+        onBlur={() => {
+          if (cancelRef.current) {
+            cancelRef.current = false;
+            setActive(false);
+            setDraft(qtyToInput(priorValue));
+            return;
+          }
+          commit();
+        }}
+        onKeyDown={e => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            cancelRef.current = true;
+            setError(null);
+            setNotice(null);
+            setDraft(qtyToInput(priorValue));
+            e.currentTarget.blur();
+            return;
+          }
+          if (e.key === 'Enter' && !isImeConfirm(e)) {
+            e.currentTarget.blur();
+            return;
+          }
+          if (readOnly) return;
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            const parsed = parseBudgetQtyInputResult(draft);
+            const base = parsed.ok ? parsed.qty : priorValue;
+            const next = Math.max(0, base + (e.key === 'ArrowUp' ? 1 : -1));
+            if (!Number.isFinite(next)) return;
+            setError(null);
+            setNotice(null);
+            setDraft(qtyToInput(next));
+            if (next !== priorValue) onCommit(next);
+          }
+        }}
+      />
+      {error && (
+        <p id={feedbackId} role="alert" className="text-[10px] text-rose-600 mt-1">{error}</p>
+      )}
+      {notice && !error && (
+        <p id={feedbackId} role="status" className="text-[10px] text-amber-700 mt-1">{notice}</p>
+      )}
     </div>
   );
 }

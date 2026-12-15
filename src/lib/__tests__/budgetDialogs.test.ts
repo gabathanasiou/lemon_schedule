@@ -152,6 +152,16 @@ describe('budget line dialog badge derivation (roadmap 408)', () => {
       qtyState: { mode: 'pinned', qty: 12, scheduleQty: 3 },
     }));
     expect(pinned.map(chip => chip.label)).toEqual(['Qty 12 · Pinned', 'Rate override']);
+
+    const capped = deriveLineSummaryChips(input({
+      line: baseLine({ capCents: 100000, fxRate: 1.2 }),
+      qtyState: { mode: 'manual', qty: 2 },
+    }));
+    expect(capped.map(chip => [chip.id, chip.label])).toEqual([
+      ['qty', 'Qty 2 · Manual'],
+      ['cap', 'Cap active'],
+      ['fx', 'FX override'],
+    ]);
   });
 
   it('surfaces field-local validation rejections on the General tab and persistent header errors', () => {
