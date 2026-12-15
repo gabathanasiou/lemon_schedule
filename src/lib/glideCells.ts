@@ -7,7 +7,9 @@ import {
   type ActionFieldPlacement, type GlideCellRole, type KitGlyphButton, type KitGlyphIcon, type KitGlyphTone,
 } from '@gabriel/ui-kit/glide-controls';
 import { escapeTableCopyField } from './tableCopy';
-import { multiGlyphPath, multiIsDark, multiToneColor, multiToneWash } from './glideCellGlyphs';
+import { isSourceStatusIcon, multiGlyphPath, multiIsDark, multiToneColor, multiToneWash } from './glideCellGlyphs';
+export { sourceStatusTheme } from './glideCellGlyphs';
+export type { SourceStatusTheme } from './glideCellGlyphs';
 
 /** Builds a plain text Glide grid cell. */
 export function textCell(data: string, opts?: Partial<{ readonly: boolean; displayData: string; allowOverlay: boolean; allowWrapping: boolean; align: 'left' | 'right' | 'center'; cursor?: React.CSSProperties['cursor']; themeOverride?: { bgCell?: string; textDark?: string; textMedium?: string; textLight?: string }; selectionRange?: number | readonly [number, number]; span: readonly [number, number]; role: GlideCellRole }>): GridCell {
@@ -403,19 +405,40 @@ export const colorSwatchRenderer: CustomRenderer<ColorSwatchCell> = {
 // text value only, lane clicks act + select first, Delete clears text and
 // keeps the glyphs — and reuses the kit's glyph types + lane geometry helpers.
 
+/** Shared source/status marks (plan/schedule, department, day, custom, calculated). */
+export type SourceStatusIcon = 'plan' | 'department' | 'day' | 'custom' | 'calculated';
+
 /** Kit glyphs plus the app's schedule/quantity state marks. */
-export type MultiActionGlyphIcon = KitGlyphIcon | 'link' | 'pin' | 'formula' | 'open';
+export type MultiActionGlyphIcon = KitGlyphIcon | 'link' | 'pin' | 'formula' | 'open' | SourceStatusIcon;
+
+/** Named tones for source/status marks. */
+export type SourceStatusTone = 'neutral' | 'blue' | 'amber' | 'violet';
+
+/** Tones for the app's state/status marks; kit tones stay compatible. */
+export type MultiActionFieldTone = KitGlyphTone | SourceStatusTone;
+
+/** Placement of the non-interactive state/status icon inside the cell. */
+export type MultiActionStatePlacement = 'leading' | 'trailing';
+
+/** Default tone per source/status icon when the caller omits one. */
+export const SOURCE_STATUS_TONES: Record<SourceStatusIcon, MultiActionFieldTone> = {
+  plan: 'neutral',
+  department: 'blue',
+  day: 'amber',
+  custom: 'violet',
+  calculated: 'neutral',
+};
 
 export interface MultiActionGlyphButton extends Omit<KitGlyphButton, 'icon'> {
   icon: MultiActionGlyphIcon;
 }
 
-/** Non-interactive leading status mark inside the editable body. The label is
- *  folded into the cell's accessible text (`copyData`), never colour-only. */
+/** Non-interactive status mark inside the editable body. The label is folded
+ *  into the cell's accessible name (`glideActionLabel`), never colour-only. */
 export interface MultiActionFieldState {
   icon?: MultiActionGlyphIcon;
   label: string;
-  tone?: KitGlyphTone;
+  tone?: MultiActionFieldTone;
 }
 
 export interface MultiActionFieldCellData {
@@ -424,6 +447,9 @@ export interface MultiActionFieldCellData {
   displayValue?: string;
   placeholder?: string;
   state?: MultiActionFieldState;
+  /** Default `'leading'` preserves existing callers; source cells pass
+   *  `'trailing'` to place the status mark on the right edge. */
+  statePlacement: MultiActionStatePlacement;
   actions: MultiActionGlyphButton[];
   /** Width of ONE action lane (default `ACTION_LANE`). */
   lane: number;
@@ -450,13 +476,15 @@ export interface MultiActionFieldCellOptions {
     textLight?: string;
   };
   state?: MultiActionFieldState;
+  /** Default `'leading'`; source cells pass `'trailing'` (right-edge icon). */
+  statePlacement?: MultiActionStatePlacement;
   actions?: MultiActionGlyphButton[];
   lane?: number;
   actionPlacement?: ActionFieldPlacement;
 }
 
 export function multiActionFieldCell(opts: MultiActionFieldCellOptions): MultiActionFieldCell {
-  const { align, readonly = false, allowOverlay, role, span, cursor, themeOverride, state, actions = [], ...rest } = opts;
+  const { align, readonly = false, allowOverlay, role, span, cursor, themeOverride, state, statePlacement, actions = [], ...rest } = opts;
   const shown = rest.displayValue ?? rest.value ?? rest.placeholder ?? '';
   // Clipboard data is the edited value ONLY (never the state/action prose).
   // Accessible descriptions carry the state + action labels through the
@@ -483,6 +511,7 @@ export function multiActionFieldCell(opts: MultiActionFieldCellOptions): MultiAc
       ...(rest.displayValue !== undefined ? { displayValue: rest.displayValue } : {}),
       ...(rest.placeholder !== undefined ? { placeholder: rest.placeholder } : {}),
       ...(state ? { state } : {}),
+      statePlacement: statePlacement ?? 'leading',
       actions,
       lane: opts.lane ?? ACTION_LANE,
       actionPlacement: opts.actionPlacement ?? (role === 'structural' ? 'after-text' : 'trailing'),
@@ -550,6 +579,92 @@ function multiMeasureText(theme: any, text: string): number {
   return multiMeasureCtx.measureText(text).width;
 }
 
+/** True when `localX` (cell-local px) is over one of a multi-action field
+ *  cell's action lanes — the same geometry `multiActionFieldRenderer` draws
+ *  and hit-tests. "Trailing" is the right-edge lane; "after-text" sits after
+ *  the measured label. Cells without actions have no action lane. */
+export function isMultiActionFieldLaneHit(
+  cell: MultiActionFieldCell,
+  localX: number,
+  width: number,
+  opts?: { theme?: any; textWidth?: number; padding?: number },
+): boolean {
+  const actions = cell.data.actions ?? [];
+  if (actions.length === 0) return false;
+  const laneWidth = cell.data.lane ?? ACTION_LANE;
+  const totalLane = actions.length * laneWidth;
+  if (!(totalLane > 0) || !(width > 0) || !Number.isFinite(localX)) return false;
+  const placement = cell.data.actionPlacement ?? 'trailing';
+  const afterText = placement === 'after-text';
+  const shownValue = cell.data.displayValue !== undefined ? cell.data.displayValue : cell.data.value;
+  const shown = shownValue || cell.data.placeholder || '';
+  const textWidth = afterText
+    ? Math.max(0, opts?.textWidth ?? multiMeasureText(opts?.theme, shown))
+    : 0;
+  const padding = afterText
+    ? (opts?.padding ?? (opts?.theme as any)?.cellHorizontalPadding ?? 8)
+    : 0;
+  return isActionFieldLaneHit(localX, width, totalLane, placement, textWidth, {
+    padding,
+    gap: ACTION_LANE_GAP,
+  });
+}
+
+/** Trailing state/status icon lane — same 24px lane sense as action lanes. */
+export const STATE_STATUS_LANE = ACTION_LANE;
+
+/** Effective state-icon placement. A trailing state icon reserves the right
+ *  lane only when no action lanes exist; with actions it keeps the legacy
+ *  leading placement so the two never overlap. */
+export function multiActionStatePlacement(cell: MultiActionFieldCell): MultiActionStatePlacement | null {
+  if (!cell.data.state?.icon) return null;
+  if (cell.data.statePlacement === 'trailing' && (cell.data.actions?.length ?? 0) === 0) return 'trailing';
+  return 'leading';
+}
+
+/** Tone for a state mark — explicit tone wins, otherwise the shared source
+ *  icon default (plan neutral, department blue, day amber, custom violet). */
+export function multiActionStateTone(state: MultiActionFieldState | undefined): MultiActionFieldTone | undefined {
+  if (!state) return undefined;
+  if (state.tone) return state.tone;
+  return state.icon && isSourceStatusIcon(state.icon) ? SOURCE_STATUS_TONES[state.icon] : undefined;
+}
+
+interface MultiActionStateIconBox {
+  x: number;
+  y: number;
+  size: number;
+  placement: MultiActionStatePlacement;
+}
+
+function multiActionStateIconBox(cell: MultiActionFieldCell, width: number, height: number): MultiActionStateIconBox | null {
+  const placement = multiActionStatePlacement(cell);
+  if (!placement || !(width > 0) || !(height > 0)) return null;
+  const size = Math.max(8, Math.min(11, height - 16));
+  const y = (height - size) / 2;
+  if (placement === 'trailing') {
+    const lane = actionFieldLaneGeometry(width, STATE_STATUS_LANE, 'trailing', 0);
+    return { x: lane.laneStart + (lane.laneWidth - size) / 2, y, size, placement };
+  }
+  const padLeft = Math.min(4, Math.max(2, width * 0.05));
+  return { x: padLeft, y, size, placement };
+}
+
+/** True when `localX` (cell-local px) is over the painted state/status icon
+ *  itself — not the surrounding cell text body. Matches the renderer's
+ *  leading/trailing icon geometry. */
+export function isMultiActionStateIconHit(
+  cell: MultiActionFieldCell,
+  width: number,
+  height: number,
+  localX: number,
+): boolean {
+  if (!(width > 0) || !(height > 0) || !Number.isFinite(localX)) return false;
+  const box = multiActionStateIconBox(cell, width, height);
+  if (!box) return false;
+  return localX >= box.x && localX <= box.x + box.size;
+}
+
 export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
   kind: GridCellKind.Custom,
   isMatch: (cell): cell is MultiActionFieldCell => isMultiActionFieldCell(cell),
@@ -570,13 +685,20 @@ export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
     const geom = totalLane > 0
       ? actionFieldLaneGeometry(rect.width, totalLane, placement, textWidth, { padding: pad, gap: ACTION_LANE_GAP })
       : { laneStart: rect.width, laneWidth: 0, bodyWidth: rect.width };
-    const bodyWidth = geom.bodyWidth;
     const state = data.state;
+    const stateBox = multiActionStateIconBox(cell, rect.width, rect.height);
+    const stateTrailing = stateBox?.placement === 'trailing';
+    const stateLane = stateTrailing
+      ? actionFieldLaneGeometry(rect.width, STATE_STATUS_LANE, 'trailing', 0)
+      : null;
+    const bodyWidth = stateLane
+      ? Math.min(geom.bodyWidth, stateLane.bodyWidth)
+      : geom.bodyWidth;
     const padLeft = Math.min(4, Math.max(2, rect.width * 0.05));
     const padRight = 2;
-    const stateSize = state?.icon ? Math.max(8, Math.min(11, rect.height - 16)) : 0;
-    const stateGap = state?.icon ? 1 : 0;
-    const textLeft = padLeft + (state?.icon ? stateSize + stateGap : 0);
+    const stateSize = stateBox?.size ?? 0;
+    const stateGap = stateBox && !stateTrailing ? 1 : 0;
+    const textLeft = padLeft + (stateBox && !stateTrailing ? stateSize + stateGap : 0);
     const textRect = {
       x: rect.x + textLeft,
       y: rect.y,
@@ -584,9 +706,9 @@ export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
       height: rect.height,
     };
 
-    if (state?.icon) {
-      const color = multiToneColor(state.tone, theme, dark, !!args.highlighted);
-      multiGlyphPath(ctx, state.icon, rect.x + padLeft, rect.y + (rect.height - stateSize) / 2, stateSize, color);
+    if (state?.icon && stateBox) {
+      const color = multiToneColor(multiActionStateTone(state), theme, dark, !!args.highlighted);
+      multiGlyphPath(ctx, state.icon, rect.x + stateBox.x, rect.y + stateBox.y, stateBox.size, color);
     }
     if (textRect.width > 0 && (shownValue || data.placeholder)) {
       const isPlaceholder = !shownValue;

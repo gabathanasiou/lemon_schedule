@@ -525,6 +525,54 @@ Follow never reveals hidden columns or mutates layouts: a hidden leader column s
 row and clamps to a visible column (402 grids: first visible data column skipping synthetic lanes;
 Breakdown: nearest visible in canonical order).
 
+**Timing-cell source/status language (shared, RM-361 Wave 2a).** One
+`multiActionFieldCell` state mark carries source across Daily Report times, Day Manager Call
+Times/Precalls and the Crew roster: a trailing **non-interactive** in-cell icon on the right edge
+(24px `STATE_STATUS_LANE`, the Budget `Qty` placement; `statePlacement: 'trailing'`, `actions: []`).
+Sources: planned/calendar `plan` (neutral, label `Planned`); calculated Call Times stage
+`calculated` (right arrow, neutral, label `Calculated`); department `department` (up arrow, blue,
+`Department`); day `day` (sun, amber, `Day`); override `custom` (pencil, violet, `Custom value`,
+plus the subtle `sourceStatusTheme` cell wash `#f5f3ff` light / `#231d33` dark, hover `#ede9fe`
+/ `#2a2340`); blank/unreported stays muted with **no icon** (`Not reported` in Daily Report). No
+pin/button or dead clickable affordance, no amber `Exception`/source suffix text; read-only shows
+the same non-interactive icon and the value text stays readable inside the reserved trailing lane.
+Tooltip text is a plain string from the shared `iconTooltip` prop, shown only while the pointer
+is over the icon/action lane (it wins over `rowTooltip` there, while plain-cell `rowTooltip` —
+e.g. Call Times' FirstSceneTooltip over the cell body — is unchanged); `InlineGlideTable` wraps it
+centrally in the Budget-style bubble (`rounded bg-[var(--ui-tooltip-bg)] px-2 py-1 text-xs
+text-[var(--ui-tooltip-text)] shadow`). The source label also rides the cell's ARIA
+(`glideActionLabel`) and clipboard stays value-only. Call Times explains its state in words:
+calculated stage `1h before Arrive` / `30m after On Set` / `First scene call`, override
+`2h before Costume` / `30m after first scene call`, absolute clock override `Custom value`.
+No ui-kit or vendor changes — app-side `glideCells`/`glideCellGlyphs`.
+
+**Call Times override input semantics.** `parseTimeExpression` (single parser for TimeField,
+Call Times, crew and Daily Report) resolves signed expressions (`+2h`, `-1h`) as relative,
+absolute clocks (`12.30`, `12:30`, `12:30pm`, `730`) as absolute, and bare h/m durations (`2h`,
+`2h30`, `30m`) as relative **before** the next stage (negative). Bare and signed negative =
+before the next stage, positive = after it; the final anchor stage measures relative to the
+first-scene call. A relative override is stored as an expression and described as `<duration>
+before|after <next stage>` (or `first scene call` for the anchor); an absolute clock override is
+`Custom value`; blank/zero falls back to the calculated relation. Editing seeds override/default
+lead/resolved time, display shows the resolved time, chain inheritance/reset/undo unchanged.
+
+**Grid change flash (roadmap 364, one shared `useGlideFlash` engine).** Single-cell marks are
+immediate; multi-cell direct commits wave every 60ms (delay capped at 360ms — steps 0–6 share
+the final wave). Peer changes and local derived cells wave too (origin grid ordered by distance from the
+edited cell, other grids row-major). A local commit broadcasts across mounted grids (`mark` /
+`notifyGlideLocalChange` / `notifyLocal`) so derived cells diff display-value snapshots
+(`flashValue` — resolved times, never raw expression churn); the origin grid excludes its
+directly edited cells from that derived diff, so single-cell typing stays unmarked while
+dependants still flash. Reduced-motion or no browser window marks everything immediately; peer
+signals are remote-only and undo/redo stays local. No ui-kit or fork changes.
+
+**Department band in timing grids.** Daily Report crew keeps ONE shared `InlineGlideTable` per
+department with fast inline entry; the department summary row is painted as a distinct tinted
+band (`#e8edf5`, stronger label `textDark`/`textMedium`) with a taller 34px row (default 28px)
+above the person rows. Never split into separate tables or insert non-data separator rows
+(row keys/copy/fill/undo stay exact). Department call is a read-only summary cell; department
+wrap/break remain editable.
+
 **Whole-table copy (roadmap 403)** uses ONE shared menu set — never a per-grid copy menu:
 `TableCopyMenu` (`src/components/TableCopyMenu.tsx`) renders `TableCopyDropdownItems` in every
 Glide View menu's **Copy** group (after the column/preset items), `TableCopyContextItems` in

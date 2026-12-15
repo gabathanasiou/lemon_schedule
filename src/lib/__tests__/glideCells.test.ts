@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell, planGlideClear, planGlideCut, buildCopyText, buildCutPlan, multiActionFieldCell, isMultiActionFieldCell, multiActionFieldCellText, clearMultiActionFieldCell, wrapMultiActionFieldActivation } from '../glideCells';
+import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell, planGlideClear, planGlideCut, buildCopyText, buildCutPlan, multiActionFieldCell, multiActionFieldRenderer, isMultiActionFieldCell, isMultiActionFieldLaneHit, isMultiActionStateIconHit, multiActionFieldCellText, multiActionStatePlacement, multiActionStateTone, SOURCE_STATUS_TONES, sourceStatusTheme, clearMultiActionFieldCell, wrapMultiActionFieldActivation } from '../glideCells';
+import { STATUS_PATHS, isSourceStatusIcon, multiToneColor, multiToneWash, sourceStatusTheme as sourceStatusThemeFromGlyphs } from '../glideCellGlyphs';
 import { escapeTableCopyField } from '../tableCopy';
 import { resolveGlideCellRole, isGlideCellEditable, stampGlideCellRole, isGlideCellHovered, DEFAULT_GLIDE_HOVER_MODE } from '../glideRoles';
 import { applyGlideHoverMode, createGlideTheme, createDayTimesTheme } from '../glideTheme';
@@ -222,5 +223,199 @@ describe('multi-action editable field cell (roadmap 421)', () => {
     expect(cleared.data.displayValue).toBe('');
     expect(cleared.data.actions).toEqual(formula.data.actions);
     expect(cleared.data.state).toEqual(formula.data.state);
+  });
+
+  it('hit-tests only the trailing action lane, never the cell text', () => {
+    const cell = multiActionFieldCell({
+      value: 'Custom 08:30',
+      actions: [{ icon: 'pin', label: 'Reset custom value' }],
+    });
+    // 80px cell, one 24px lane at the right edge: [56, 80].
+    expect(isMultiActionFieldLaneHit(cell, 20, 80)).toBe(false);
+    expect(isMultiActionFieldLaneHit(cell, 55, 80)).toBe(false);
+    expect(isMultiActionFieldLaneHit(cell, 56, 80)).toBe(true);
+    expect(isMultiActionFieldLaneHit(cell, 70, 80)).toBe(true);
+    expect(isMultiActionFieldLaneHit(cell, 80, 80)).toBe(true);
+    expect(isMultiActionFieldLaneHit(cell, 81, 80)).toBe(false);
+    expect(isMultiActionFieldLaneHit(cell, Number.NaN, 80)).toBe(false);
+
+    const twoActions = multiActionFieldCell({
+      value: '30',
+      actions: [{ icon: 'open', label: 'Open' }, { icon: 'link', label: 'Link' }],
+    });
+    // Two 24px lanes: [32, 80].
+    expect(isMultiActionFieldLaneHit(twoActions, 31, 80)).toBe(false);
+    expect(isMultiActionFieldLaneHit(twoActions, 32, 80)).toBe(true);
+  });
+
+  it('matches after-text lane placement and treats cells without actions as no lane', () => {
+    const cell = multiActionFieldCell({
+      value: 'Shoot days',
+      role: 'structural',
+      actions: [{ icon: 'info', label: 'Details' }],
+    });
+    expect(cell.data.actionPlacement).toBe('after-text');
+    // padding 8 + text 30 + gap 4 = laneStart 42, lane 24 → [42, 66].
+    expect(isMultiActionFieldLaneHit(cell, 41, 80, { textWidth: 30, padding: 8 })).toBe(false);
+    expect(isMultiActionFieldLaneHit(cell, 42, 80, { textWidth: 30, padding: 8 })).toBe(true);
+    expect(isMultiActionFieldLaneHit(cell, 66, 80, { textWidth: 30, padding: 8 })).toBe(true);
+    expect(isMultiActionFieldLaneHit(cell, 70, 80, { textWidth: 30, padding: 8 })).toBe(false);
+    // Long labels clamp the lane back to the right edge.
+    expect(isMultiActionFieldLaneHit(cell, 55, 80, { textWidth: 100, padding: 8 })).toBe(false);
+    expect(isMultiActionFieldLaneHit(cell, 56, 80, { textWidth: 100, padding: 8 })).toBe(true);
+
+    const noActions = multiActionFieldCell({ value: '30', state: { icon: 'pin', label: 'Pinned' } });
+    expect(isMultiActionFieldLaneHit(noActions, 70, 80)).toBe(false);
+  });
+
+  it('hit-tests the state/status icon itself for leading and trailing placement', () => {
+    const leading = multiActionFieldCell({
+      value: '30',
+      state: { icon: 'link', label: 'Following schedule' },
+    });
+    expect(leading.data.statePlacement).toBe('leading');
+    expect(multiActionStatePlacement(leading)).toBe('leading');
+    // 80×28, leading padLeft 4, icon size 11 → [4, 15].
+    expect(isMultiActionStateIconHit(leading, 80, 28, 3)).toBe(false);
+    expect(isMultiActionStateIconHit(leading, 80, 28, 4)).toBe(true);
+    expect(isMultiActionStateIconHit(leading, 80, 28, 15)).toBe(true);
+    expect(isMultiActionStateIconHit(leading, 80, 28, 16)).toBe(false);
+    expect(isMultiActionStateIconHit(leading, 80, 28, 70)).toBe(false);
+
+    const trailing = multiActionFieldCell({
+      value: 'Department',
+      state: { icon: 'department', label: 'Department default', tone: 'blue' },
+      statePlacement: 'trailing',
+    });
+    expect(trailing.data.statePlacement).toBe('trailing');
+    expect(multiActionStatePlacement(trailing)).toBe('trailing');
+    // 80×28: right 24px lane [56, 80], size 11 centered → [62.5, 73.5].
+    expect(isMultiActionStateIconHit(trailing, 80, 28, 50)).toBe(false);
+    expect(isMultiActionStateIconHit(trailing, 80, 28, 62)).toBe(false);
+    expect(isMultiActionStateIconHit(trailing, 80, 28, 63)).toBe(true);
+    expect(isMultiActionStateIconHit(trailing, 80, 28, 73)).toBe(true);
+    expect(isMultiActionStateIconHit(trailing, 80, 28, 74)).toBe(false);
+    // Height changes the clamped icon size: 24px height → size 8 at [64, 72].
+    expect(isMultiActionStateIconHit(trailing, 80, 24, 63)).toBe(false);
+    expect(isMultiActionStateIconHit(trailing, 80, 24, 64)).toBe(true);
+    expect(isMultiActionStateIconHit(trailing, 80, 24, 72)).toBe(true);
+    expect(isMultiActionStateIconHit(trailing, 80, 24, 73)).toBe(false);
+    expect(isMultiActionStateIconHit(trailing, 0, 28, 10)).toBe(false);
+    expect(isMultiActionStateIconHit(trailing, 80, 28, Number.NaN)).toBe(false);
+
+    // With actions present, trailing state falls back to leading so it never
+    // collides with the action lanes.
+    const mixed = multiActionFieldCell({
+      value: '30',
+      state: { icon: 'custom', label: 'Custom quantity' },
+      statePlacement: 'trailing',
+      actions: [{ icon: 'pin', label: 'Reset custom value' }],
+    });
+    expect(multiActionStatePlacement(mixed)).toBe('leading');
+    expect(isMultiActionStateIconHit(mixed, 80, 28, 10)).toBe(true);
+    expect(isMultiActionStateIconHit(mixed, 80, 28, 68)).toBe(false);
+    expect(isMultiActionFieldLaneHit(mixed, 70, 80)).toBe(true);
+
+    const noState = multiActionFieldCell({ value: '30' });
+    expect(isMultiActionStateIconHit(noState, 80, 28, 10)).toBe(false);
+  });
+
+  it('draws trailing state icons on the right, reserves their lane for text and keeps the pointer default', () => {
+    const cell = multiActionFieldCell({
+      value: '08:30',
+      align: 'left',
+      state: { icon: 'day', label: 'Day default', tone: 'amber' },
+      statePlacement: 'trailing',
+    });
+    expect((cell as any).glideActionLabel).toContain('Day default');
+    expect(cell.copyData).toBe('08:30');
+
+    const fills: { text: string; x: number; y: number }[] = [];
+    const cursors: string[] = [];
+    const ctx: any = {
+      save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {},
+      closePath() {}, stroke() {}, fillRect() {}, translate() {}, rotate() {},
+      clip() {}, rect() {}, fillText(text: string, x: number, y: number) {
+        fills.push({ text, x, y });
+      },
+      measureText() {
+        return { width: 20, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 };
+      },
+    };
+    const theme = createGlideTheme(12);
+    const rect = { x: 100, y: 20, width: 80, height: 28 };
+    multiActionFieldRenderer.draw({
+      ctx, rect, theme, row: 0, col: 0, hoverX: 50, hoverY: 10,
+      highlighted: false, frameTime: 0, requestAnimationFrame: () => {},
+      overrideCursor: (cursor: string) => cursors.push(cursor),
+      getCellRenderer: () => undefined,
+    } as any, cell);
+    // Text stays left of the reserved trailing lane (rect.x + 56 = 156).
+    expect(fills.some(f => f.text === '08:30' && f.x > 100 && f.x < 156)).toBe(true);
+    // Non-interactive: no pointer cursor and no click action.
+    expect(cursors).toEqual(['default']);
+    expect(multiActionFieldRenderer.onClick?.({
+      cell, posX: 70, bounds: { ...rect, x: 0, width: 80 }, preventDefault() {}, location: [0, 0], theme,
+    } as any)).toBeUndefined();
+  });
+});
+
+describe('source/status icon glyphs and tones', () => {
+  it('defines distinct Lucide-style paths and defaults for plan/department/day/custom/calculated', () => {
+    expect(SOURCE_STATUS_TONES).toEqual({
+      plan: 'neutral',
+      department: 'blue',
+      day: 'amber',
+      custom: 'violet',
+      calculated: 'neutral',
+    });
+    for (const icon of ['plan', 'department', 'day', 'custom', 'calculated'] as const) {
+      expect(isSourceStatusIcon(icon)).toBe(true);
+      expect(STATUS_PATHS[icon].length).toBeGreaterThan(0);
+    }
+    expect(isSourceStatusIcon('pin')).toBe(false);
+    expect(isSourceStatusIcon('link')).toBe(false);
+    expect(STATUS_PATHS.plan).not.toEqual(STATUS_PATHS.custom);
+    expect(STATUS_PATHS.calculated).not.toEqual(STATUS_PATHS.department);
+
+    expect(multiActionStateTone({ icon: 'plan', label: 'Plan' })).toBe('neutral');
+    expect(multiActionStateTone({ icon: 'department', label: 'Dept' })).toBe('blue');
+    expect(multiActionStateTone({ icon: 'day', label: 'Day' })).toBe('amber');
+    expect(multiActionStateTone({ icon: 'custom', label: 'Custom' })).toBe('violet');
+    expect(multiActionStateTone({ icon: 'calculated', label: 'Calculated' })).toBe('neutral');
+    expect(multiActionStateTone({ icon: 'day', label: 'Day', tone: 'accent' })).toBe('accent');
+    expect(multiActionStateTone({ icon: 'pin', label: 'Pinned' })).toBeUndefined();
+  });
+
+  it('tints only custom/override cells, with readable light/dark violet themes', () => {
+    expect(sourceStatusTheme).toBe(sourceStatusThemeFromGlyphs);
+    for (const kind of ['plan', 'department', 'day', 'calculated'] as const) {
+      expect(sourceStatusTheme(kind, false)).toBeUndefined();
+      expect(sourceStatusTheme(kind, true)).toBeUndefined();
+    }
+    const light = sourceStatusTheme('custom', false);
+    const dark = sourceStatusTheme('custom', true);
+    expect(light?.bgCell).toBe('#f5f3ff');
+    expect(light?.bgCellMedium).toBe('#ede9fe');
+    expect(light?.textDark).toBe('#18181b');
+    expect(dark?.bgCell).toBe('#231d33');
+    expect(dark?.bgCellMedium).toBe('#2a2340');
+    expect(dark?.textDark).toBe('#f5f3ff');
+    expect(light?.bgCell).not.toBe(dark?.bgCell);
+  });
+
+  it('color-codes blue/amber/violet with readable light/dark colors and subtle washes', () => {
+    const light = createGlideTheme(12);
+    const dark = createDayTimesTheme(12, 'dark');
+    expect(multiToneColor('blue', light, false, false)).toBe('#2563eb');
+    expect(multiToneColor('blue', dark, true, false)).toBe('#60a5fa');
+    expect(multiToneColor('amber', light, false, false)).toBe('#b45309');
+    expect(multiToneColor('amber', dark, true, false)).toBe('#fbbf24');
+    expect(multiToneColor('violet', light, false, false)).toBe('#7c3aed');
+    expect(multiToneColor('violet', dark, true, false)).toBe('#a78bfa');
+    expect(multiToneWash('blue', light, false)).toBe('rgba(37,99,235,0.12)');
+    expect(multiToneWash('amber', dark, true)).toBe('rgba(251,191,36,0.20)');
+    expect(multiToneWash('violet', light, false)).toBe('rgba(124,58,237,0.12)');
+    expect(multiToneWash('neutral', light, false)).toBe('rgba(0,0,0,0.055)');
   });
 });
