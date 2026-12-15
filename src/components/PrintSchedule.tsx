@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Project, ScheduleRow, Scene, RibbonRow, RibbonCell, SceneColorEntry, ColorRule, SceneColorPalette } from '../types';
+import { Project, ScheduleRow, Scene, RibbonRow, RibbonCell, SceneColorEntry, ColorRule, SceneColorPalette, CustomCategoryDef } from '../types';
 import { getFieldValue, getRibbonCellBaseStyle, ribCellTextSize, formatCellText, getNoteBreakPad, getCellBorderProps, getFallbackStripColors } from '../lib/ribbonUtils';
 import { RibbonCellText } from './RibbonCellText';
 import type { CellBorders, ViewMode } from '../lib/persist';
@@ -54,9 +54,10 @@ interface DaySectionProps {
   fallbackOverride?: { background: string; color: string };
   colorRules?: ColorRule[];
   colorPalette?: SceneColorPalette;
+  customCategories?: CustomCategoryDef[];
 }
 
-const DaySection: React.FC<DaySectionProps> = ({ dayInt, rows, callTime, dateStr, scenes, showTimes, showDurations, chronoDay, ribbon, colWidths, cellPaddingV, cellPaddingH, textSize, edgePadding, cellBorders, sceneColors, fallbackOverride, colorRules, colorPalette }) => {
+const DaySection: React.FC<DaySectionProps> = ({ dayInt, rows, callTime, dateStr, scenes, showTimes, showDurations, chronoDay, ribbon, colWidths, cellPaddingV, cellPaddingH, textSize, edgePadding, cellBorders, sceneColors, fallbackOverride, colorRules, colorPalette, customCategories }) => {
   const { computedRows, sectionSums } = computeRowData(
     rows,
     scenes,
@@ -135,7 +136,7 @@ const DaySection: React.FC<DaySectionProps> = ({ dayInt, rows, callTime, dateStr
     cells, filteredWidths, mainCellIdx, estColIdx, noteBreakPadPx, fmt,
     pageCountColIdx, pageCountCell, durationColIdx, durationCell, renderSceneCellFlex,
     showTimes, showDurations, cellPaddingV, cellPaddingH, textSize, edgePadding, cellBorders,
-    ribbon, filteredRibbon, scenes, sceneColors, fallbackOverride, colorRules, colorPalette,
+    ribbon, filteredRibbon, scenes, sceneColors, fallbackOverride, colorRules, colorPalette, customCategories,
     chronoDay, dateStr, callTime, runningElapsed, totalPages, totalBreakTime,
   };
 
@@ -228,6 +229,7 @@ const PrintSchedule: React.FC<PrintScheduleProps> = ({ project, showTimes, showD
                 fallbackOverride={getFallbackStripColors(project.colorPalette)}
                 colorRules={project.colorPalette?.colorRules}
                 colorPalette={project.colorPalette}
+                customCategories={project.customCategories}
               />
             ))}
           </div>

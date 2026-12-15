@@ -26,6 +26,15 @@ export interface LineSummaryChip {
   label: string;
 }
 
+export type LineFieldKey = 'qty' | 'rate' | 'multiplier';
+
+/** A field-local validation rejection (e.g. malformed X input that kept the
+ *  prior value). Held by the modal so it survives tab switches and remounts. */
+export interface LineFieldError {
+  field: LineFieldKey;
+  message: string;
+}
+
 export interface LineDialogBadgeInput {
   line: BudgetLine;
   /** Canonical `computed.errors` from `computeBudget`. */
@@ -33,6 +42,30 @@ export interface LineDialogBadgeInput {
   qtyState: BudgetQtyState | null;
   selectedFringeCount?: number;
   selectedGroupCount?: number;
+  /** Transient field validation errors (rejected input, prior value kept). */
+  fieldErrors?: LineFieldError[];
+}
+
+const LINE_FIELD_LABELS: Record<LineFieldKey, string> = {
+  qty: 'Qty',
+  rate: 'Rate',
+  multiplier: 'Multiplier',
+};
+
+/** Human message for a rejected field input, suitable for the persistent
+ *  line context header (visible on every tab). */
+export function formatLineFieldError(error: LineFieldError): string {
+  const message = error.message.trim().endsWith('.') ? error.message.trim() : `${error.message.trim()}.`;
+  return `${LINE_FIELD_LABELS[error.field]}: ${message} The previous value was kept.`;
+}
+
+/** Every error the line dialog must surface: computed errors plus field-level
+ *  validation rejections. */
+export function deriveLineDialogErrors(input: Pick<LineDialogBadgeInput, 'errors' | 'fieldErrors'>): string[] {
+  return [
+    ...input.errors,
+    ...(input.fieldErrors || []).map(formatLineFieldError),
+  ];
 }
 
 export const LINE_DIALOG_TAB_ORDER: readonly LineDialogTab[] = [
@@ -100,6 +133,8 @@ export function deriveLineDialogBadges(input: LineDialogBadgeInput): Record<Line
   for (const message of input.errors) {
     errorCounts[classifyLineErrorTab(message)] += 1;
   }
+  // Field-local rejections (invalid Rate/X input) live on the General tab.
+  errorCounts.general += input.fieldErrors?.length ?? 0;
   for (const tab of LINE_DIALOG_TAB_ORDER) {
     const count = errorCounts[tab];
     if (count > 0) {

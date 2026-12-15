@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Scene, ScheduleRow, CastMember, CustomCategoryDef } from '../../types';
 import { BASE_PRINT_RESET } from './shared/basePrintCss';
-import { boardIdMapFor } from '../../lib/elements';
+import { boardIdMapFor, formatBoardIdValues } from '../../lib/elements';
 import { naturalSortSceneStrings } from '../../lib/utils';
 
 const CSS = `
@@ -45,16 +45,6 @@ interface CategoryDef {
   key: string;
   label: string;
   getData: (scene: Scene, castMembers: CastMember[]) => string;
-}
-
-/** Prefix each comma-listed value with its category Board ID — "3. GUN"
- *  (roadmap 305). Values without a stored number stay plain. */
-function formatBoardValues(raw: string, boardIds?: Map<string, string>): string {
-  if (!raw || !boardIds || boardIds.size === 0) return raw;
-  return raw.split(',').map(v => v.trim()).filter(Boolean).map(v => {
-    const id = boardIds.get(v.toLowerCase());
-    return id ? `${id}. ${v}` : v;
-  }).join(', ');
 }
 
 const CATEGORIES: CategoryDef[] = [
@@ -144,7 +134,10 @@ const BreakdownSheet: React.FC<BreakdownSheetProps> = ({ title, scenes: rawScene
           <div className="bs-cat-grid">
             {allCategories.map(cat => {
               const raw = cat.getData(scene, castMembers);
-              const data = cat.key === 'cast' || cat.key === 'notes' ? raw : formatBoardValues(raw, boardMaps[cat.key]);
+              const categoryKey = cat.key === 'art' ? 'artDept' : cat.key;
+              const data = cat.key === 'cast' || cat.key === 'notes'
+                ? raw
+                : formatBoardIdValues(raw, categoryKey, boardMaps[cat.key], customCategories);
               return (
                 <div key={cat.key} className="bs-cat-box">
                   <div className="bs-cat-header">{cat.label}</div>

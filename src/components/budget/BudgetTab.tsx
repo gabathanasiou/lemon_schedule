@@ -12,7 +12,7 @@ import { templateBudget } from '../../lib/budget/templates';
 import { defaultBudgetSettingsForProject } from '../../lib/budget/currencyDefaults';
 import { generateUUID } from '../../lib/utils';
 import { lockBudgetVersion } from '../../lib/budget/scheduleSync';
-import { parseBudgetJson } from '../../lib/budget/export';
+import { isBudgetJsonParseError, parseBudgetJsonResult } from '../../lib/budget/export';
 import { useDialog } from '../Dialog';
 import PageToolbar from '../PageToolbar';
 import { BudgetVersionMenu } from './BudgetVersionMenu';
@@ -60,9 +60,9 @@ export default function BudgetTab({
 
   const importBudgetFile = async (file: File) => {
     const text = await file.text();
-    const parsed = parseBudgetJson(text);
-    if (!parsed) {
-      await dialog.alert({ title: 'Could not read this budget', message: 'The file is not a Lemon budget export (JSON).' });
+    const parsedResult = parseBudgetJsonResult(text);
+    if (isBudgetJsonParseError(parsedResult)) {
+      await dialog.alert({ title: 'Could not read this budget', message: parsedResult.error });
       return;
     }
     if (project.budget) {
@@ -73,7 +73,7 @@ export default function BudgetTab({
       });
       if (!ok) return;
     }
-    dispatch({ type: 'IMPORT_BUDGET', payload: { budget: parsed } });
+    dispatch({ type: 'IMPORT_BUDGET', payload: { budget: parsedResult.budget } });
     onSubTabChange('budget');
   };
 

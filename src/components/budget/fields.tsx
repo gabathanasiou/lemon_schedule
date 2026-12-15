@@ -87,7 +87,7 @@ function centsToInput(cents: number): string {
  * Commits integer cents on blur/Enter; Escape reverts.
  */
 export function MoneyField({
-  cents, onCommit, readOnly, symbol, ariaLabel, onValidationChange,
+  cents, onCommit, readOnly, symbol, ariaLabel, onValidationChange, validationError,
 }: {
   cents: number;
   onCommit: (cents: number) => void;
@@ -97,12 +97,17 @@ export function MoneyField({
   /** Reports the inline validation error (or null) so a host such as the
    *  tabbed ExpenseModal can surface it while the field's panel is inactive. */
   onValidationChange?: (error: string | null) => void;
+  /** Parent-held error (controlled when defined) so a remounted tab still
+   *  shows the rejection message after keeping the prior amount. */
+  validationError?: string | null;
 }) {
   const priorCents = Number.isFinite(cents) ? Math.round(cents) : 0;
   const [draft, setDraft] = React.useState(() => centsToInput(priorCents));
   const [active, setActive] = React.useState(false);
-  const [error, setErrorState] = React.useState<string | null>(null);
-  const errorRef = React.useRef<string | null>(null);
+  const [localError, setLocalErrorState] = React.useState<string | null>(null);
+  const error = validationError !== undefined ? validationError : localError;
+  const errorRef = React.useRef<string | null>(error);
+  errorRef.current = error;
   const cancelRef = React.useRef(false);
   const validationRef = React.useRef(onValidationChange);
   validationRef.current = onValidationChange;
@@ -110,7 +115,7 @@ export function MoneyField({
   const setError = React.useCallback((next: string | null) => {
     if (errorRef.current === next) return;
     errorRef.current = next;
-    setErrorState(next);
+    setLocalErrorState(next);
     validationRef.current?.(next);
   }, []);
 
@@ -207,24 +212,35 @@ function multiplierToInput(value: number): string {
  * prior multiplier and shows an inline error instead of falling back to 0.
  */
 export function MultiplierField({
-  value, onCommit, readOnly, ariaLabel,
+  value, onCommit, readOnly, ariaLabel, onValidationChange, validationError,
 }: {
   value: number;
   onCommit: (value: number) => void;
   readOnly?: boolean;
   ariaLabel?: string;
+  /** Reports the inline validation error (or null) so the tabbed line dialog
+   *  can surface it while the field's General panel is inactive. */
+  onValidationChange?: (error: string | null) => void;
+  /** Parent-held error (controlled when defined) so remounting the General
+   *  tab still shows the rejection message after keeping the prior value. */
+  validationError?: string | null;
 }) {
   const priorValue = Number.isFinite(value) ? value : 1;
   const [draft, setDraft] = React.useState(() => multiplierToInput(priorValue));
   const [active, setActive] = React.useState(false);
-  const [error, setErrorState] = React.useState<string | null>(null);
-  const errorRef = React.useRef<string | null>(null);
+  const [localError, setLocalErrorState] = React.useState<string | null>(null);
+  const error = validationError !== undefined ? validationError : localError;
+  const errorRef = React.useRef<string | null>(error);
+  errorRef.current = error;
   const cancelRef = React.useRef(false);
+  const validationRef = React.useRef(onValidationChange);
+  validationRef.current = onValidationChange;
 
   const setError = React.useCallback((next: string | null) => {
     if (errorRef.current === next) return;
     errorRef.current = next;
-    setErrorState(next);
+    setLocalErrorState(next);
+    validationRef.current?.(next);
   }, []);
 
   const commit = () => {

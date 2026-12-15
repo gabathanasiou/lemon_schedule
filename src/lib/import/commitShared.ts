@@ -1,4 +1,5 @@
-import { CastMember } from '../../types';
+import { CastMember, CustomCategoryDef } from '../../types';
+import { getFieldItems } from '../categories';
 import { FDX_CATEGORY_MAP, ImportResult, categoryNameToKey, type ParsedScene } from './shared';
 
 /** Scene-field keys carried on `taggedElements` that are NOT element
@@ -13,6 +14,9 @@ export interface ImportSetupParams {
   existingCastMembers: CastMember[];
   reEnableCategories?: string[];
   existingCustomCategoryKeys?: string[];
+  /** Existing project category defs so single-value custom categories keep
+   *  comma-containing values whole instead of creating partial elements. */
+  customCategories?: CustomCategoryDef[];
 }
 
 /** Shared import preamble: re-enable categories, create new custom categories,
@@ -27,6 +31,7 @@ export function emitImportSetup({
   existingCastMembers,
   reEnableCategories = [],
   existingCustomCategoryKeys = [],
+  customCategories = [],
 }: ImportSetupParams): void {
   for (const key of reEnableCategories) {
     dispatch({ type: 'SHOW_CATEGORY', payload: key });
@@ -61,7 +66,7 @@ export function emitImportSetup({
       if (!allCategoryKeys.has(cat)) continue;
       if (!allElements.has(cat)) allElements.set(cat, new Set());
       const set = allElements.get(cat)!;
-      for (const item of items) set.add(item);
+      for (const item of getFieldItems(cat, items.join(', '), customCategories)) set.add(item);
     }
   }
   for (const [cat, items] of allElements) {

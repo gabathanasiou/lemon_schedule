@@ -4,13 +4,16 @@ import { makeBlankProject, reducer } from '../../store/reducer';
 import { computeBudget, flatBudgetLines } from '../budget/calc';
 import { templateBudget } from '../budget/templates';
 import { activeBudgetVersion, makeBudgetLine } from '../budget/model';
+import { exportBudgetJson, isBudgetJsonParseError, parseBudgetJson, parseBudgetJsonResult } from '../budget/export';
 import {
+  MAX_SAFE_MULTIPLIER,
   commitBudgetLineMultiplier,
   isBudgetMultiplierBatchError,
   isBudgetMultiplierParseError,
   parseBudgetMultiplierInput,
   parseBudgetMultiplierInputResult,
   validateBudgetMultiplierEdits,
+  validateBudgetMultiplierValue,
 } from '../budget/budgetNumber';
 
 function line(over: Partial<BudgetLine> = {}): BudgetLine {
@@ -61,6 +64,24 @@ describe('parseBudgetMultiplierInputResult', () => {
     }
   });
 
+  it('caps finite multipliers at MAX_SAFE_MULTIPLIER and rejects huge/overflow values', () => {
+    expect(MAX_SAFE_MULTIPLIER).toBe(1_000_000);
+    expect(parseBudgetMultiplierInput(String(MAX_SAFE_MULTIPLIER))).toBe(MAX_SAFE_MULTIPLIER);
+    for (const huge of [String(MAX_SAFE_MULTIPLIER + 1), '1000000.01', '1'.repeat(308), '9'.repeat(400)]) {
+      const result = parseBudgetMultiplierInputResult(huge);
+      expect(result.ok, `expected ${huge.slice(0, 20)}… to be rejected`).toBe(false);
+      if (isBudgetMultiplierParseError(result)) expect(result.error).toContain('1,000,000 or less');
+    }
+    expect(validateBudgetMultiplierValue(MAX_SAFE_MULTIPLIER)).toEqual({ ok: true, multiplier: MAX_SAFE_MULTIPLIER });
+    expect(validateBudgetMultiplierValue(0)).toEqual({ ok: true, multiplier: 0 });
+    expect(validateBudgetMultiplierValue('.5')).toEqual({ ok: true, multiplier: 0.5 });
+    expect(validateBudgetMultiplierValue(1e308)).toMatchObject({ ok: false });
+    expect(validateBudgetMultiplierValue(-2)).toMatchObject({ ok: false, error: expect.stringContaining('non-negative') });
+    expect(validateBudgetMultiplierValue('1,5')).toMatchObject({ ok: false });
+    expect(validateBudgetMultiplierValue(null)).toMatchObject({ ok: false, error: expect.stringContaining('Enter a multiplier') });
+    expect(validateBudgetMultiplierValue('')).toMatchObject({ ok: false, error: expect.stringContaining('Enter a multiplier') });
+  });
+
   it('rejects malformed and negative input without transforming it', () => {
     for (const bad of [
       'abc', '1O', '1,5', '1,234', '2-3', '-3', '-0.5', '1e3', '1E3', '2 3',
@@ -94,6 +115,8 @@ describe('commitBudgetLineMultiplier', () => {
     expect(commitBudgetLineMultiplier(line(), -1)).toBeNull();
     expect(commitBudgetLineMultiplier(line(), Number.NaN)).toBeNull();
     expect(commitBudgetLineMultiplier(line(), Number.POSITIVE_INFINITY)).toBeNull();
+    expect(commitBudgetLineMultiplier(line(), MAX_SAFE_MULTIPLIER + 1)).toBeNull();
+    expect(commitBudgetLineMultiplier(line(), 1e308)).toBeNull();
     expect(commitBudgetLineMultiplier(line(), null)).toBeNull();
     expect(commitBudgetLineMultiplier(line({ multiplierFormula: '2' }), 3)).toBeNull();
     expect(commitBudgetLineMultiplier(line(), 3, { readOnly: true })).toBeNull();
@@ -207,5 +230,113 @@ describe('batch rejection/valid commit semantics', () => {
   it('ignores X edits on formula-driven lines (computed X is never overwritten)', () => {
     const l = line({ multiplier: 2, multiplierFormula: '1 + 1' });
     expect(commitBudgetLineMultiplier(l, 3)).toBeNull();
+  });
+});
+
+describe('computeBudget multiplier defense (R3 #9)', () => {
+  it('reports and zeroes a persisted multiplier beyond the safe bound instead of overflowing', () => {
+    const { state, line: l } = setup();
+    activeBudgetVersion(state.present.budget!)!.lines[0].multiplier = 1e308;
+    const model = computeBudget(state.present)!;
+    const computed = flatBudgetLines(model).find(item => item.line.id === l.id)!;
+    expect(computed.errors.some(error => error.includes('1,000,000 or less'))).toBe(true);
+    expect(computed.multiplier).toBe(0);
+    expect(computed.localBaseCents).toBe(0);
+    expect(computed.totalCents).toBe(0);
+    expect(Number.isFinite(model.totals.grandTotalCents)).toBe(true);
+    expect(Number.isNaN(model.totals.grandTotalCents)).toBe(false);
+  });
+
+  it('reports and zeroes a product that exceeds safe integer cents', () => {
+    const { state, line: l } = setup();
+    const stored = activeBudgetVersion(state.present.budget!)!.lines[0];
+    stored.qty = 1e9;
+    stored.rateCents = 9_000_000_000_000;
+    stored.multiplier = 1000;
+    const model = computeBudget(state.present)!;
+    const computed = flatBudgetLines(model).find(item => item.line.id === l.id)!;
+    expect(computed.errors).toContain('Line total is too large — check Qty, Rate and X.');
+    expect(computed.localBaseCents).toBe(0);
+    expect(computed.totalCents).toBe(0);
+    expect(Number.isFinite(model.totals.grandTotalCents)).toBe(true);
+  });
+
+  it('keeps normal decimals, zero and .5 multipliers valid in totals', () => {
+    for (const [multiplier, expected] of [[0, 0], [0.5, 10000], [1.5, 30000]] as const) {
+      const { state, line: l } = setup();
+      activeBudgetVersion(state.present.budget!)!.lines[0].multiplier = multiplier;
+      expect(lineTotal(state, l.id)).toBe(expected);
+    }
+  });
+});
+
+describe('budget JSON import multiplier validation (R3 #8)', () => {
+  function exportedProject(): Project {
+    const { state } = setup();
+    state.present.budget!.versions[0].lines[0].multiplier = 1.5;
+    return state.present;
+  }
+
+  it('round-trips a valid export and keeps computed totals', () => {
+    const p = exportedProject();
+    const json = exportBudgetJson(p);
+    const result = parseBudgetJsonResult(json);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.budget.versions[0].lines[0].multiplier).toBe(1.5);
+    const model = computeBudget({ ...p, budget: result.budget })!;
+    expect(flatBudgetLines(model)[0].totalCents).toBe(30000);
+    const legacy = parseBudgetJson(json);
+    expect(legacy?.versions[0].lines[0].multiplier).toBe(1.5);
+  });
+
+  it('accepts numeric zero, .5 and normal decimals and normalizes numeric strings', () => {
+    for (const multiplier of [0, 0.5, 1.5, '2']) {
+      const raw = JSON.parse(exportBudgetJson(exportedProject()));
+      raw.budget.versions[0].lines[0].multiplier = multiplier;
+      const result = parseBudgetJsonResult(JSON.stringify(raw));
+      expect(result.ok, `expected ${JSON.stringify(multiplier)} accepted`).toBe(true);
+      if (result.ok) {
+        expect(result.budget.versions[0].lines[0].multiplier).toBe(typeof multiplier === 'string' ? 2 : multiplier);
+      }
+    }
+  });
+
+  it('rejects invalid multipliers with a named error instead of silently corrupting totals', () => {
+    const base = JSON.parse(exportBudgetJson(exportedProject()));
+    const badValues: unknown[] = [-2, '1,5', null, '', 'abc', 1e308, MAX_SAFE_MULTIPLIER + 1, undefined];
+    for (const bad of badValues) {
+      const raw = JSON.parse(JSON.stringify(base));
+      if (bad === undefined) delete raw.budget.versions[0].lines[0].multiplier;
+      else raw.budget.versions[0].lines[0].multiplier = bad;
+      const result = parseBudgetJsonResult(JSON.stringify(raw));
+      expect(result.ok, `expected ${JSON.stringify(bad)} rejected`).toBe(false);
+      if (isBudgetJsonParseError(result)) {
+        expect(result.error).toContain('invalid multiplier');
+        expect(result.error).toContain('Camera package');
+        expect(result.error).toContain('v01');
+      }
+      expect(parseBudgetJson(JSON.stringify(raw))).toBeNull();
+    }
+    expect(parseBudgetJsonResult('{not json')).toMatchObject({ ok: false, error: expect.stringContaining('valid JSON') });
+    expect(parseBudgetJsonResult('{}')).toMatchObject({ ok: false, error: expect.stringContaining('Lemon budget export') });
+  });
+
+  it('validates original multipliers and FX rates, including trashed versions', () => {
+    const base = JSON.parse(exportBudgetJson(exportedProject()));
+    const badOriginal = JSON.parse(JSON.stringify(base));
+    badOriginal.budget.versions[0].lines[0].original = { qty: 2, rateCents: 10000, multiplier: -2, totalCents: 40000 };
+    expect(parseBudgetJsonResult(JSON.stringify(badOriginal))).toMatchObject({ ok: false, error: expect.stringContaining('original multiplier') });
+
+    const badFx = JSON.parse(JSON.stringify(base));
+    badFx.budget.versions[0].lines[0].fxRate = 1e308;
+    expect(parseBudgetJsonResult(JSON.stringify(badFx))).toMatchObject({ ok: false, error: expect.stringContaining('FX rate') });
+
+    const badTrash = JSON.parse(JSON.stringify(base));
+    badTrash.budget.versionTrash = [{
+      deletedAt: Date.now(),
+      version: { ...badTrash.budget.versions[0], id: 'trash-v', name: 'old', lines: [{ ...badTrash.budget.versions[0].lines[0], multiplier: -2 }] },
+    }];
+    expect(parseBudgetJsonResult(JSON.stringify(badTrash))).toMatchObject({ ok: false, error: expect.stringContaining('(trash)') });
   });
 });

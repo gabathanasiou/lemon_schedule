@@ -804,6 +804,7 @@ export default function RibbonTab({ headerTarget }: { headerTarget?: HTMLElement
               rows={rows}
               colWidths={colWidths}
               palette={project.colorPalette}
+              customCategories={project.customCategories}
               cellBorders={cellBorders}
               customFieldLabels={customFieldLabels}
               previewSectionRef={previewSectionRef}

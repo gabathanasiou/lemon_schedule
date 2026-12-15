@@ -38,6 +38,27 @@ export function getFieldItems(field: string, value: string, customCategories?: C
   return raw.split(',').map(x => x.trim()).filter(Boolean);
 }
 
+/** Distinct items across a set of scenes for one field — never splits a
+ *  single-value custom category value (which may contain commas). */
+export function collectDistinctFieldItems(
+  scenes: readonly Record<string, unknown>[],
+  field: string,
+  customCategories?: CustomCategoryDef[],
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const scene of scenes) {
+    const raw = typeof scene?.[field] === 'string' ? (scene[field] as string) : '';
+    for (const item of getFieldItems(field, raw, customCategories)) {
+      if (!seen.has(item)) {
+        seen.add(item);
+        out.push(item);
+      }
+    }
+  }
+  return out;
+}
+
 export const CAT_ICONS: Record<string, React.ElementType> = {
   cast: Users, set: Building2, props: Package, backgroundActors: UserPlus, stunts: Sparkles,
   vehicles: Car, wardrobe: Shirt, makeup: Scissors, sfx: Volume1, vfx: Video,

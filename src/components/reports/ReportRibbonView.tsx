@@ -88,7 +88,7 @@ const Strip: React.FC<{ it: ReportSceneInfo; ctx: ReportCtx; design: NonNullable
   const cph = design.cellPaddingH ?? 3;
   const edge = design.edgePadding ?? 3;
   const ts = design.textSize;
-  const style = sceneStyle(it.scene, ctx.project.colorPalette?.sceneColors, getFallbackStripColors(ctx.project.colorPalette), ctx.project.colorPalette?.colorRules);
+  const style = sceneStyle(it.scene, ctx.project.colorPalette?.sceneColors, getFallbackStripColors(ctx.project.colorPalette), ctx.project.colorPalette?.colorRules, ctx.project.customCategories);
   const highlighted = useHighlightedScene();
   const isHighlighted = !!it.scene && it.scene.id === highlighted;
   // Hovered grid row (item 115): ring the strip in the palette's SELECTED

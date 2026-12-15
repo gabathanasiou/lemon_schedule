@@ -14,6 +14,7 @@ import { LineField, QtyStateSummary } from './lineModalShared';
 export function LineGeneralPanel({
   line, computed, model, editable, onUpdate, qtyState, currentLinkLabel,
   onPin, onUnpin, onOpenSchedule,
+  rateError, multiplierError, onRateValidationChange, onMultiplierValidationChange,
 }: {
   line: BudgetLine;
   computed?: ComputedBudgetLine;
@@ -25,6 +26,10 @@ export function LineGeneralPanel({
   onPin: (qty: number) => void;
   onUnpin: () => void;
   onOpenSchedule: () => void;
+  rateError?: string | null;
+  multiplierError?: string | null;
+  onRateValidationChange?: (error: string | null) => void;
+  onMultiplierValidationChange?: (error: string | null) => void;
 }) {
   const units = model.budget.units || [];
   const currencies = model.budget.currencies || [];
@@ -73,6 +78,8 @@ export function LineGeneralPanel({
             readOnly={!editable || rateLocked}
             symbol={computed?.currencySymbol}
             ariaLabel="Rate"
+            validationError={rateError}
+            onValidationChange={onRateValidationChange}
           />
         </LineField>
         <LineField label="Multiplier" labelWidthClass="w-20">
@@ -84,6 +91,8 @@ export function LineGeneralPanel({
             }}
             readOnly={!editable || multiplierFormulaNote}
             ariaLabel="Multiplier"
+            validationError={multiplierError}
+            onValidationChange={onMultiplierValidationChange}
           />
         </LineField>
       </div>
