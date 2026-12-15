@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   BUDGET_COLUMN_LAYOUT, BUDGET_SHEET_WIDTH, COST_COLUMN_LAYOUT, COST_SHEET_WIDTH, CORE_PRIORITY_MAX,
-  glideColumnSpecsFromLayout,
+  budgetColumnDef, fullCopyColumnsFromLayout, glideColumnSpecsFromLayout,
 } from '../budget/columnLayout';
 import {
   readShowAllColumnsPreference, resolveResponsiveColumns, shouldAutoCollapseRail,
@@ -54,6 +54,62 @@ describe('column layout + priority model (roadmap 407)', () => {
     expect(specs.find(s => s.key === 'disclosure')).toMatchObject({ locked: true, priority: 0 });
     expect(specs.find(s => s.key === 'item')).toMatchObject({ identity: true, priority: 0 });
     expect(specs.every(s => s.defaultVisible)).toBe(true);
+  });
+
+  it('gives the blank locked disclosure lane a readable 402 manager/aria label', () => {
+    // Visible grid header stays blank (layout.label === ''), but the column
+    // manager checkbox/aria uses the friendly managerLabel, never the raw key.
+    for (const layout of [BUDGET_COLUMN_LAYOUT, COST_COLUMN_LAYOUT]) {
+      const disclosure = layout.find(c => c.key === 'disclosure')!;
+      expect(disclosure.label).toBe('');
+      expect(disclosure.locked).toBe(true);
+      expect(disclosure.managerLabel).toBe('Row disclosure');
+      const spec = glideColumnSpecsFromLayout(layout).find(s => s.key === 'disclosure')!;
+      expect(spec.label).toBe('Row disclosure');
+      expect(spec.label).not.toBe('disclosure');
+      // Renderer header label remains blank/unchanged.
+      expect(budgetColumnDef(disclosure).label).toBe('');
+      expect(glideColumnSpecsFromLayout(layout).find(s => s.key === 'item')?.label).toBe('Account / Description');
+    }
+  });
+
+  it('builds full canonical copy columns (including responsive-hidden optional columns, no synthetic lanes)', () => {
+    for (const [layout, hiddenAt728] of [
+      [BUDGET_COLUMN_LAYOUT, ['x', 'fringes', 'groups']],
+      [COST_COLUMN_LAYOUT, ['committed', 'etc', 'percent', 'reason']],
+    ] as const) {
+      const full = fullCopyColumnsFromLayout(layout);
+      expect(full.map(c => c.key)).toEqual(layout.map(c => c.key));
+      // Synthetic info/actions lanes are never in the layout or copy list.
+      expect(full.some(c => c.key === 'info' || c.key === 'actions')).toBe(false);
+      // Width-hidden optional columns are still in the full copy list.
+      const responsive = resolveResponsiveColumns({ columns: layout, availableWidth: 728 });
+      for (const hidden of responsive.hidden) {
+        const copyCol = full.find(c => c.key === hidden.key);
+        expect(copyCol).toBeTruthy();
+        expect(copyCol?.label).toBe(hidden.label);
+      }
+      expect(keys(responsive.hidden)).toEqual(expect.arrayContaining([...hiddenAt728]));
+      // Locked disclosure stays in the defs (tableCopy's synthetic guard drops
+      // it from copied data columns) with its blank header label preserved.
+      expect(full.find(c => c.key === 'disclosure')?.label).toBe('');
+      expect(full.find(c => c.key === 'item')?.label).toBe('Account / Description');
+    }
+    const budgetFull = fullCopyColumnsFromLayout(BUDGET_COLUMN_LAYOUT);
+    expect(budgetFull.find(c => c.key === 'x')?.label).toBe('Mult');
+    expect(budgetFull.find(c => c.key === 'cur')?.label).toBe('Currency');
+    expect(budgetFull.find(c => c.key === 'fringes')?.label).toBe('Fringes');
+    const costFull = fullCopyColumnsFromLayout(COST_COLUMN_LAYOUT);
+    expect(costFull.find(c => c.key === 'etc')?.label).toBe('ETC');
+    expect(costFull.find(c => c.key === 'reason')?.label).toBe('Reason');
+    expect(costFull.find(c => c.key === 'percent')?.label).toBe('% Used');
+    // Every hidden option's header label is non-empty and comes from the layout.
+    for (const layout of [BUDGET_COLUMN_LAYOUT, COST_COLUMN_LAYOUT]) {
+      for (const column of layout.filter(c => c.priority > CORE_PRIORITY_MAX)) {
+        expect(fullCopyColumnsFromLayout(layout).find(c => c.key === column.key)?.label).toBe(column.label);
+        expect(column.label.length).toBeGreaterThan(0);
+      }
+    }
   });
 });
 

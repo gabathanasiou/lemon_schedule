@@ -1,7 +1,9 @@
 import React from 'react';
 import type { InlineGlideColumn } from '../InlineGlideTable';
 import { useGlideFill } from '../../lib/glideFill';
-import { glideColumnSpecsFromLayout, type BudgetColumnLayout } from '../../lib/budget/columnLayout';
+import {
+  budgetColumnDef, fullCopyColumnsFromLayout, glideColumnSpecsFromLayout, type BudgetColumnDef, type BudgetColumnLayout,
+} from '../../lib/budget/columnLayout';
 import {
   readShowAllColumnsPreference, resolveResponsiveColumns, showAllColumnsStorageKey, writeShowAllColumnsPreference,
 } from '../../lib/budget/responsiveColumns';
@@ -16,6 +18,9 @@ import {
 export interface ResponsiveBudgetColumnsState {
   ref: React.RefObject<HTMLDivElement | null>;
   columns: InlineGlideColumn[];
+  /** Full canonical sheet columns before responsive hiding — for 403
+   *  `copyAllColumns` so Copy all data columns includes width-hidden options. */
+  allColumns: BudgetColumnDef[];
   specs: ReturnType<typeof glideColumnSpecsFromLayout>;
   knownKeys: string[];
   /** Columns the responsive priority hides at the current width. */
@@ -61,18 +66,12 @@ export function useResponsiveBudgetColumns({
     [forced, fit, layout, availableWidth, widths],
   );
   const columns = React.useMemo<InlineGlideColumn[]>(
-    () => applied.visible.map(({ column, width }) => ({
-      key: column.key,
-      label: column.label,
-      width,
-      align: column.align,
-      role: column.role,
-      group: column.group,
-      identity: column.identity,
-      locked: column.locked,
-      description: column.description,
-    })),
+    () => applied.visible.map(({ column, width }) => budgetColumnDef(column, width)),
     [applied],
+  );
+  const allColumns = React.useMemo<BudgetColumnDef[]>(
+    () => fullCopyColumnsFromLayout(layout),
+    [layout],
   );
   const overflowing = applied.measured && applied.visible.reduce((sum, choice) => sum + choice.width, 0)
     > Math.max(120, Math.floor(availableWidth) - 1);
@@ -82,6 +81,7 @@ export function useResponsiveBudgetColumns({
   return {
     ref,
     columns,
+    allColumns,
     specs,
     knownKeys,
     hiddenColumns: fit.hidden,

@@ -29,6 +29,10 @@ export interface BudgetColumnLayout {
   identity?: boolean;
   locked?: boolean;
   description?: string;
+  /** Friendly 402 View-menu/Manage Columns label when the visible header is
+   *  intentionally blank (e.g. the locked disclosure lane). Falls back to
+   *  `label` then `key` in `glideColumnSpecsFromLayout`. */
+  managerLabel?: string;
 }
 
 /** Columns with priority <= this are core and never hidden by responsive width. */
@@ -36,7 +40,7 @@ export const CORE_PRIORITY_MAX = 1;
 
 export const BUDGET_COLUMN_LAYOUT: readonly BudgetColumnLayout[] = [
   {
-    key: 'disclosure', label: '', width: 22, compactWidth: 22, priority: 0,
+    key: 'disclosure', label: '', managerLabel: 'Row disclosure', width: 22, compactWidth: 22, priority: 0,
     locked: true, group: 'Sheet', description: 'Expand or collapse a category or account band',
   },
   {
@@ -80,7 +84,7 @@ export const BUDGET_COLUMN_LAYOUT: readonly BudgetColumnLayout[] = [
 
 export const COST_COLUMN_LAYOUT: readonly BudgetColumnLayout[] = [
   {
-    key: 'disclosure', label: '', width: 22, compactWidth: 22, priority: 0,
+    key: 'disclosure', label: '', managerLabel: 'Row disclosure', width: 22, compactWidth: 22, priority: 0,
     locked: true, group: 'Sheet', description: 'Expand or collapse a category or account band',
   },
   {
@@ -132,7 +136,7 @@ export const COST_SHEET_WIDTH = sumWidths(COST_COLUMN_LAYOUT);
 export function glideColumnSpecsFromLayout(layout: readonly BudgetColumnLayout[]): GlideColumnSpec[] {
   return layout.map(column => ({
     key: column.key,
-    label: column.label || column.key,
+    label: column.managerLabel ?? (column.label || column.key),
     group: column.group,
     identity: column.identity,
     locked: column.locked,
@@ -141,4 +145,42 @@ export function glideColumnSpecsFromLayout(layout: readonly BudgetColumnLayout[]
     defaultVisible: true,
     description: column.description,
   }));
+}
+
+/** Renderer-shaped column definition (structurally compatible with
+ *  `InlineGlideColumn`) from the canonical layout. `width` overrides the
+ *  designed width after responsive selection; `label` stays the visible header
+ *  (blank for the disclosure lane) while 402 specs use `managerLabel`. */
+export interface BudgetColumnDef {
+  key: string;
+  label: string;
+  width: number;
+  align?: 'left' | 'center' | 'right';
+  role?: 'calculated';
+  group: string;
+  identity?: boolean;
+  locked?: boolean;
+  description?: string;
+}
+
+export function budgetColumnDef(column: BudgetColumnLayout, width = column.width): BudgetColumnDef {
+  return {
+    key: column.key,
+    label: column.label,
+    width,
+    align: column.align,
+    role: column.role,
+    group: column.group,
+    identity: column.identity,
+    locked: column.locked,
+    description: column.description,
+  };
+}
+
+/** ALL canonical columns for whole-table copy (403 `copyAllColumns`): before
+ *  responsive hiding, in canonical order, including optional width-hidden
+ *  columns. Synthetic lanes (info/actions) are never in a layout, and the
+ *  locked `disclosure` lane is filtered by tableCopy's synthetic-key guard. */
+export function fullCopyColumnsFromLayout(layout: readonly BudgetColumnLayout[]): BudgetColumnDef[] {
+  return layout.map(column => budgetColumnDef(column));
 }
