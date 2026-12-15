@@ -29,7 +29,7 @@ This records what to preserve and why. It does **not** claim the changes have sh
 | 402 | [Views](#views-and-copying): personal column manager and presets |
 | 403 | [Copying](#views-and-copying): fast editing and whole-table copy in both modes |
 | 404 | [Elements](#managers-and-breakdown): truthful sorting and efficient search |
-| 330 | [Element Manager](#managers-and-breakdown): add Glide alongside Classic |
+| 330 | [Element Manager](#managers-and-breakdown): add Glide alongside Classic — **superseded by 433: Element Manager is Glide-only; Crew/Locations keep Classic/Glide** |
 | 405 | [Crew and Locations](#managers-and-breakdown): shared workspace, both views |
 | 406 | [Budget navigation](#budget): four peer tabs and fewer competing actions |
 | 407 | [Budget and Cost Report](#budget): keep totals and variance in reach |
@@ -108,8 +108,11 @@ the user's layout on exit. Verify with two clients, not just the resolver.
   and grid/category; use field keys, never display positions.
 - One View menu and searchable, grouped Manage Columns dialog: visibility,
   ordering, frozen identity, reset widths/order, Show all and named presets.
-  Show hidden count. Include new available fields in All. Reveal hidden search
-  hits without losing the selected record. Keep zoom, row sizing and scrolling.
+  Show hidden count. Include new available fields in All. **Superseded by 433:**
+  the Manage Columns dialog is one merged Columns page + Presets list — hidden
+  rows stay listed in place muted and are re-checked via visibility checkboxes
+  (no Reveal buttons); drag reorder commits once via `reorderColumn`. Keep zoom,
+  row sizing and scrolling.
 - Copy selection stays conventional. **Copy table** includes headers and all
   matching rows, including offscreen rows, in view order. State filter scope.
   Offer all permitted data columns separately; never copy buttons, phantom
@@ -123,6 +126,9 @@ the user's layout on exit. Verify with two clients, not just the resolver.
   Share search, category, commands, details and validation. Switch by record
   identity, finish pending field edits, preserve pending merges and remember
   the view. Keep existing routes, pop-outs and whole-table copying.
+  **Superseded by 433 for Element Manager:** that manager is Glide-only (Classic
+  table removed); Crew/Locations keep both Classic and Glide views. The merged
+  Columns page covers all Glide managers.
 - **Elements:** fix the sort indicator before migration. By Name must not
   accompany ZIP, APPLE, BAG in that order (`src/components/ElementManager.tsx:69–101`).
   Preserve Board ID locks, Auto-ID, cast ID references, duplicate rejection,

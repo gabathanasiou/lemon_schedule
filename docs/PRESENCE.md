@@ -296,12 +296,12 @@ persisted, never in the project JSON, never a room action.
     mode (`reportViewMode`): per-user prefs (roadmap 233, `src/lib/persist.ts`
     `useActiveDesignId`) that DO mirror while following — the peer's pick wins
     until you unfollow, then yours sticks.
-  - the **Glide page row filter** (roadmap 172) — `glideFilter`; the follower's
-    matching grid (`breakdown/glide`, `production/crew/glide`,
-    `production/locations/glide`) applies the leader's query, so both see the
-    same rows. Typing your own filter is scroll-like (does NOT end follow); the
-    leader's next view sync re-applies. Rows your own override hides suppress
-    the peer's highlight/follow anchor — never clamped onto a different row.
+  - the **Breakdown Glide row filter** (roadmap 172) — `glideFilter`; the
+    follower's Breakdown grid (`breakdown/glide`) applies the leader's query,
+    so both see the same rows. Typing your own filter is scroll-like (does NOT
+    end follow); leader's next view sync re-applies. Rows your own override hides
+    suppress the peer's highlight/follow anchor — never clamped onto a different
+    row. Manager sidebar filters (search + All roles/types) are local, never followed.
   - **Glide personal columns & presets (402, decision):** a peer's hidden/
     reordered/frozen columns are their own local view — follow NEVER reveals a
     hidden column or target and never mutates the follower's layout. A peer on
@@ -312,8 +312,9 @@ persisted, never in the project JSON, never a room action.
     canonical order (first-visible fallback) without mutating the personal
     layout. Two-client physical presence verification remains outstanding.
   - the **manager pages' selected sidebar category** (Element Manager,
-    `breakdown/elements`; Crew/Locations classic only at `production/<sub>/manager` — shared
-    sidebar in Glide publishes `glideFilter`, not `managerCategory`) — category keys are
+    `breakdown/elements`; Crew/Locations **Classic only** at
+    `production/<sub>/manager` — the shared Glide sidebar publishes neither
+    `glideFilter` nor `managerCategory`, its search/All row are local) — category keys are
     project data (a key this client does not have is ignored) — plus the **Day Manager's
     selected day + category tab** and the **Call Sheet editor's day + Preview**
     (`daySection` / `dayTab` / `preview`; the day and tab resolve through the App place, so

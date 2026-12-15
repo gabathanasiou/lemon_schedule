@@ -117,10 +117,10 @@ Write for fast scanning: the user should understand a row in under two seconds.
 - Keep all terms in `help/dictionaryData.ts`; each modal asks for the groups it
   needs (`schedule` / `budget` / `reports`).
 - Keep glossary terms in step with the UI labels — e.g. `Classic / Glide view`,
-  `Manager sidebar` and `Remembered view` cover the unified Crew/Locations
-  workspaces as well as Element Manager; `Clean Empty`, `Quoted TSV`,
-  `Personal preset` and `Scope line` name the Breakdown/Cost behaviours added
-  in R4.
+  `Manager sidebar` and `Remembered view` cover the Crew/Locations workspaces
+  (Element Manager is Glide-only); `Remove empty scenes` (formerly `Clean
+  Empty`), `Quoted TSV`, `Personal preset` and `Scope line` name the
+  Breakdown/Cost behaviours added in R4.
 
 ## Verification checklist
 

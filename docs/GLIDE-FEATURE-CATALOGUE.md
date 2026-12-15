@@ -169,7 +169,9 @@ Caveats:
   payload. Drops are external drags only — internal row moves are `onRowMoved`.
 - **Built-in search is a cell finder, not a filter.** It highlights matches and
   drives `searchResults`; our `GlideFilter` is a filtered row list with its own
-  toolbar. Don't bolt the built-in search on top of the filter.
+  toolbar on Breakdown/Budget/Cost (managers use sidebar search + role/type/All
+  filters, no Filter/Info chrome). Don't bolt the built-in search on top of the
+  filter.
 
 ## 6. Cell kinds we don't use
 
@@ -240,14 +242,16 @@ Ranked by value ÷ effort. **Not scheduled** — this is input for the roadmap.
 | `hoverEffect` on editable Inline cells | Extra “this is editable” affordance on top of the blue tint | Low / low | 322 pickers |
 | `grow` in `GlideShell` | Fill leftover width instead of a blank right band; drop grow after a user resize | Low / low | — |
 | `hasMenu` + `onHeaderMenuClick` | Makes the existing column menus discoverable (today: right-click only) | Low / low | — |
-| `onColumnMoved` + `onColumnProposeMove` | Per-user column order in Breakdown/Budget; persist like widths | Med / med | 233, 349 |
+| `onColumnMoved` + `onColumnProposeMove` | Per-user column order; landed for Breakdown/managers (433), Budget direct drag not wired | Med / med | 233, 349 |
 | `allowWrapping` + variable rows | Long descriptions/notes instead of truncation | Med / med | — |
 | `rowGrouping` | Native collapsible sections for Budget or manager tables; replaces hand-built bands | High / high | 337/340/343 |
 | Drag in/out (`isDraggable`, `onDrop`) | Drag a cast member or location onto a scene cell | High / high | — |
 
 Landed elsewhere: **328** covers scene-colour row bands through
-`getRowThemeOverride`; **330** adds the Element Manager Glide view on the kit
-Glide runtime; **326/327** are the canvas-control / DOM-grid experiments.
+`getRowThemeOverride`; **330/433** make the Element Manager Glide-only on the
+kit Glide runtime (direct header drag in Breakdown/managers, merged Columns
+page + menu scroll cue in kit v0.2.26); **326/327** are the canvas-control /
+DOM-grid experiments.
 
 ## 8. Storybook index
 
