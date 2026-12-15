@@ -153,10 +153,16 @@ const DataGrid = (p, forwardedRef) => {
         const effectiveCols = getEffectiveColumns(mappedColumns, cellXOffset, width, undefined, translateX);
         let button = 0;
         let buttons = 0;
-        const isMouse = (typeof PointerEvent !== "undefined" && ev instanceof PointerEvent && ev.pointerType === "mouse") ||
-            (typeof MouseEvent !== "undefined" && ev instanceof MouseEvent);
-        const isTouch = (typeof PointerEvent !== "undefined" && ev instanceof PointerEvent && ev.pointerType === "touch") ||
-            (typeof TouchEvent !== "undefined" && ev instanceof TouchEvent);
+        /* fork: realm-safe pointer/mouse/touch detection — popout windows own
+           their PointerEvent/MouseEvent/TouchEvent constructors, so instanceof
+           against the opener realm fails for real events. */
+        const evPointerType = ev && typeof ev.pointerType === "string" ? ev.pointerType : null;
+        const evHasChangedTouches = !!ev && ev.changedTouches !== undefined && ev.changedTouches !== null;
+        const evIsTouchEvent = evHasChangedTouches || (!!ev && typeof ev.touches !== "undefined" && typeof ev.button !== "number");
+        const isMouse = evPointerType === "mouse" ||
+            (evPointerType === null && !evIsTouchEvent && !!ev && typeof ev.clientX === "number" && typeof ev.button === "number");
+        const isTouch = evPointerType === "touch" ||
+            (evPointerType === null && evIsTouchEvent);
         if (isMouse) {
             button = ev.button;
             buttons = ev.buttons;
@@ -712,17 +718,25 @@ const DataGrid = (p, forwardedRef) => {
             return;
         const eventTarget = eventTargetRef?.current;
         const isOutside = ev.target !== canvas && ev.target !== eventTarget;
+        /* fork: realm-safe click/tap coordinates — a popout window's
+           MouseEvent fails `instanceof MouseEvent` in the opener realm and fell
+           into the touch branch, reading changedTouches[0] on a mouse event. */
+        const changedTouches = ev && ev.changedTouches !== undefined && ev.changedTouches !== null
+            ? ev.changedTouches
+            : null;
+        const isTouchClick = !!changedTouches && typeof changedTouches.length === "number";
         let clientX;
         let clientY;
         let canCancel = true;
-        if (ev instanceof MouseEvent) {
-            clientX = ev.clientX;
-            clientY = ev.clientY;
-            canCancel = ev.button < 3;
+        if (isTouchClick) {
+            const touch = changedTouches[0] ?? changedTouches.item?.(0);
+            clientX = touch?.clientX ?? 0;
+            clientY = touch?.clientY ?? 0;
         }
         else {
-            clientX = ev.changedTouches[0].clientX;
-            clientY = ev.changedTouches[0].clientY;
+            clientX = ev && typeof ev.clientX === "number" ? ev.clientX : 0;
+            clientY = ev && typeof ev.clientY === "number" ? ev.clientY : 0;
+            canCancel = !ev || typeof ev.button !== "number" || ev.button < 3;
         }
         const args = getMouseArgsForPosition(canvas, clientX, clientY, ev);
         if (lastWasTouchRef.current !== args.isTouch) {

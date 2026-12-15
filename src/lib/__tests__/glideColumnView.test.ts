@@ -18,6 +18,7 @@ import {
   captureGlideViewLayout,
   glideColumnListSignature,
   nextGlideColumnWidths,
+  orderGlideCopyColumns,
   readGlideColumnViewStore,
   resolveGlideInlineViewKey,
   resolveGlideSelectionCacheKey,
@@ -240,6 +241,44 @@ describe('selection cache key + viewKey=false behavior (R3 #5)', () => {
     expect(resolveGlideSelectionCacheKey({ viewKey: false, selectionKey: 'crew-roster:Camera', dataAttr: 'data-x' }))
       .toBe('crew-roster:Camera');
     expect(resolveGlideSelectionCacheKey({ viewKey: false })).toBe('');
+  });
+});
+
+describe('copy-all column projection with responsive-hidden columns (R3 #3)', () => {
+  const full = [
+    { key: 'disclosure', label: '' },
+    { key: 'item', label: 'Account / Description' },
+    { key: 'qty', label: 'Qty' },
+    { key: 'rate', label: 'Rate' },
+    { key: 'fringes', label: 'Fringes' },
+    { key: 'total', label: 'Total' },
+  ];
+
+  it('keeps every available column (including responsive-hidden ones) in 402 layout order', () => {
+    // Personal layout order: item, total, qty, rate, fringes, disclosure; all hidden ones still copy.
+    const layoutOrder = [
+      { key: 'item', label: 'Account / Description' },
+      { key: 'total', label: 'Total' },
+      { key: 'qty', label: 'Qty' },
+      { key: 'rate', label: 'Rate' },
+      { key: 'fringes', label: 'Fringes' },
+      { key: 'disclosure', label: '' },
+    ];
+    expect(orderGlideCopyColumns(full, layoutOrder).map(c => c.key))
+      .toEqual(['item', 'total', 'qty', 'rate', 'fringes', 'disclosure']);
+    expect(orderGlideCopyColumns(full, layoutOrder).map(c => c.label))
+      .toEqual(['Account / Description', 'Total', 'Qty', 'Rate', 'Fringes', 'disclosure']);
+    // Layout specs that lack a newly added source key append it rather than dropping it.
+    const partialOrder = [{ key: 'total', label: 'Total' }, { key: 'item', label: 'Account / Description' }];
+    expect(orderGlideCopyColumns(full, partialOrder).map(c => c.key))
+      .toEqual(['total', 'item', 'disclosure', 'qty', 'rate', 'fringes']);
+  });
+
+  it('without a personal layout preserves source order and dedupes', () => {
+    expect(orderGlideCopyColumns(full, null).map(c => c.key))
+      .toEqual(['disclosure', 'item', 'qty', 'rate', 'fringes', 'total']);
+    expect(orderGlideCopyColumns([...full, { key: 'qty', label: 'Dup' }], null).map(c => c.key))
+      .toEqual(['disclosure', 'item', 'qty', 'rate', 'fringes', 'total']);
   });
 });
 

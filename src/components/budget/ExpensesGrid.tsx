@@ -67,7 +67,7 @@ const NO_PO = 'No PO';
 export function ExpensesGrid({
   project, expenses, readOnly, onOpenExpense, onDeleteExpense, onDuplicateExpense, onCommit,
   presenceScope = 'budget:expenses', emptyLabel = 'No expenses yet — add one or import a CSV.', fill = true,
-  hideDate = false, emptyContent,
+  hideDate = false, emptyContent, copyFilter,
 }: {
   project: Project;
   expenses: Expense[];
@@ -84,6 +84,9 @@ export function ExpensesGrid({
   emptyContent?: React.ReactNode;
   /** Item 359 — the Day Manager card already names the date; drop the column. */
   hideDate?: boolean;
+  /** Whole-table copy filter disclosure (403): rows are already filtered by
+   *  the host; pass filtered scope + total row count so the menu states it. */
+  copyFilter?: { filtered?: boolean; totalRowCount?: number };
   /** `true` (Budget ledger) fills its flex column; `false` (Day card) sits at
    *  content height inside the card. */
   fill?: boolean;
@@ -399,6 +402,7 @@ export function ExpensesGrid({
             presenceScope={presenceScope}
             presenceRowKey={row => row.key}
             knownColumnKeys={EXPENSE_KNOWN_COLUMN_KEYS}
+            copyFilter={copyFilter}
           />
         )}
       </div>

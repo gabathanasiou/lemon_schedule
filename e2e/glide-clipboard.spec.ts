@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import {
   openSeededProject, APP_URL, openCrewGlide, openCallTimesSection, day1CastIds,
-  seedLeadCast, bridgeProject,
+  seedLeadCast, bridgeProject, waitForGlideCellSelected, glideCellId,
 } from './helpers';
 
 /**
@@ -414,6 +414,49 @@ test.describe('Glide Breakdown clipboard', () => {
     expect(allRows.length).toBe(cast.length + 1);
     expect(allRows[0]).toEqual(rows[0]);
     expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(0);
+  });
+
+  test('hiding the cursor column clears selection after Manage Columns closes (no clipboard retarget)', async ({ page }) => {
+    // InlineGlideTable (Day Times cast grid): select Artiste, hide it, close modal.
+    await openCallTimesSection(page);
+    const grid = page.locator('[data-day-times-glide]').first();
+    await expect(grid).toBeVisible();
+    const widths: number[] = JSON.parse(await grid.getAttribute('data-column-widths') || '[]');
+    const box = (await grid.locator('.dvn-scroller').first().boundingBox())!;
+    const artisteX = box.x + widths.slice(0, 2).reduce((s, w) => s + w, 0) + widths[2] / 2;
+    await page.mouse.click(artisteX, box.y + 30 + 14);
+    await waitForGlideCellSelected(page, glideCellId(2, 0));
+
+    await openViewMenu(page, grid);
+    await clickMenuItem(page, /Manage columns/);
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await dialog.locator('[data-glide-column-row="artiste"] label').click();
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog).toBeHidden();
+
+    // The hidden cursor column leaves NO selection; Cmd+C must not copy cell (0,0).
+    await expect.poll(() => page.locator('[role="gridcell"][aria-selected="true"]').count()).toBe(0);
+    expect(await clipWrite(page, 'SENTINEL')).toBe('ok');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+c' : 'Control+c');
+    await expect.poll(() => clipRead(page), { timeout: 4000 }).toBe('SENTINEL');
+
+    // Full Glide shell (Crew): same behavior after hiding the selected Name column.
+    await openCrewGlide(page);
+    const shellBox = (await page.locator('.dvn-scroller').first().boundingBox())!;
+    await page.mouse.click(shellBox.x + 50 + 36 + 100, shellBox.y + 36 + 17);
+    await waitForGlideCellSelected(page, glideCellId(2, 0));
+    await page.getByRole('button', { name: /^View/ }).first().click();
+    await clickMenuItem(page, /Manage columns/);
+    const shellDialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+    await expect(shellDialog).toBeVisible();
+    await shellDialog.locator('[data-glide-column-row="name"] label').click();
+    await shellDialog.getByRole('button', { name: 'Done' }).click();
+    await expect(shellDialog).toBeHidden();
+    await expect.poll(() => page.locator('[role="gridcell"][aria-selected="true"]').count()).toBe(0);
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+c' : 'Control+c');
+    await expect.poll(() => clipRead(page), { timeout: 4000 }).toBe('SENTINEL');
   });
 
   test('Copy table on classic manager tables: Element Manager (hidden cast details in all data columns) and Crew Manager', async ({ page }) => {

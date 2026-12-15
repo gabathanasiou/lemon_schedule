@@ -181,6 +181,17 @@ manifest verifies those markers and every file hash. Patch numbers are stable
     `// fork: clear stale hover when the pointer is obscured`,
     `/** fork: clear stale hover state`, `/* fork: a fill handle is only valid`.
 
+11. **Realm-safe popout-window event detection** —
+    `dist/esm/internal/data-grid/data-grid.js`. Popout windows have their own
+    `PointerEvent`/`MouseEvent`/`TouchEvent` constructors, so stock
+    `instanceof MouseEvent` fails for events from a popout document; a click
+    fell into the touch branch and read `ev.changedTouches[0]` on a mouse event
+    (`TypeError: Cannot read properties of undefined (reading '0')`). Pointer
+    kind and touch detection now duck-type the event shape (`pointerType`,
+    `changedTouches`) instead of relying on realm-local constructors. Markers:
+    `/* fork: realm-safe pointer/mouse/touch detection`,
+    `/* fork: realm-safe click/tap coordinates`.
+
 ## Commands
 
 Run from the **ui-kit** root (dependencies: Node only; no sibling repos needed

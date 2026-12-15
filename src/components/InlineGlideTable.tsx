@@ -16,6 +16,7 @@ import { useSpreadsheetFontSize, SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll } fr
 import {
   glideColumnListSignature,
   nextGlideColumnWidths,
+  orderGlideCopyColumns,
   resolveGlideInlineViewKey,
   resolveGlideSelectionCacheKey,
   useGlideColumnView,
@@ -130,6 +131,11 @@ export interface InlineGlideRowAction {
 
 export interface InlineGlideTableProps {
   columns: InlineGlideColumn[];
+  /** Full available column list for "Copy all data columns" when `columns`
+   *  is a responsive/width-filtered subset (Budget / Cost Report, R3 #3).
+   *  Ordered by the 402 personal layout where known; view copy still uses
+   *  only the columns rendered in `columns`. */
+  copyAllColumns?: readonly InlineGlideColumn[];
   /** Flat row objects keyed by column key. */
   rows: Record<string, string>[];
   getCellContent: (col: InlineGlideColumn, row: Record<string, string>, rowIndex: number) => GridCell;
@@ -276,6 +282,7 @@ const NO_KEYS: string[] = [];
 
 export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   columns: columnsProp,
+  copyAllColumns: copyAllColumnsProp,
   rows,
   getCellContent,
   onCommit,
@@ -349,6 +356,12 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     stableColumnsRef.current = { signature: columnsSignature, columns: columnsProp };
   }
   const columns = stableColumnsRef.current.columns;
+  const copyAllSignature = copyAllColumnsProp ? glideColumnListSignature(copyAllColumnsProp) : '';
+  const stableCopyAllRef = useRef({ signature: copyAllSignature, columns: copyAllColumnsProp });
+  if (copyAllColumnsProp && stableCopyAllRef.current.signature !== copyAllSignature) {
+    stableCopyAllRef.current = { signature: copyAllSignature, columns: copyAllColumnsProp };
+  }
+  const copyAllSource = copyAllColumnsProp ? stableCopyAllRef.current.columns! : columns;
   const columnSpecsSignature = columnSpecsProp ? glideColumnListSignature(columnSpecsProp) : '';
   const stableSpecsRef = useRef({ signature: columnSpecsSignature, specs: columnSpecsProp });
   if (columnSpecsProp && stableSpecsRef.current.signature !== columnSpecsSignature) {
@@ -402,27 +415,14 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     [viewColumns],
   );
   const copyAllColumns = useMemo<TableCopyColumn[]>(() => {
-    const byKey = new Map(columns.map(c => [c.key, c]));
-    if (resolvedViewKey && derivedColumnSpecs.length > 0) {
-      const ordered: TableCopyColumn[] = [];
-      const seen = new Set<string>();
-      for (const resolved of columnView.resolved.ordered) {
-        const col = byKey.get(resolved.spec.key);
-        if (col && !seen.has(col.key)) {
-          seen.add(col.key);
-          ordered.push({ key: col.key, label: col.label || resolved.spec.label });
-        }
-      }
-      for (const col of columns) {
-        if (!seen.has(col.key)) {
-          seen.add(col.key);
-          ordered.push({ key: col.key, label: col.label });
-        }
-      }
-      return ordered;
-    }
-    return columns.map(c => ({ key: c.key, label: c.label }));
-  }, [columns, resolvedViewKey, derivedColumnSpecs.length, columnView.resolved.ordered]);
+    const layoutOrder = resolvedViewKey && derivedColumnSpecs.length > 0
+      ? columnView.resolved.ordered.map(resolved => ({
+          key: resolved.spec.key,
+          label: resolved.spec.label,
+        }))
+      : null;
+    return orderGlideCopyColumns(copyAllSource, layoutOrder);
+  }, [copyAllSource, resolvedViewKey, derivedColumnSpecs.length, columnView.resolved.ordered]);
   // The grid fills the card: measure the wrapper and distribute the columns so
   // the table never scrolls sideways. The second column absorbs the rounding
   // remainder, so the widths always sum to exactly the available width.
@@ -1084,9 +1084,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   getCellContentRef.current = getCellContent;
   const copyColumnByKey = useMemo(() => {
     const map = new Map(viewColumns.map(c => [c.key, c]));
+    for (const c of copyAllSource) if (!map.has(c.key)) map.set(c.key, c);
     for (const c of columns) if (!map.has(c.key)) map.set(c.key, c);
     return map;
-  }, [viewColumns, columns]);
+  }, [viewColumns, copyAllSource, columns]);
   const copyInput = useMemo<TableCopyInput<Record<string, string>>>(() => ({
     rows,
     viewColumns: copyViewColumns,
