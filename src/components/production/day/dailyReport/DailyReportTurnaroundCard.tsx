@@ -1,4 +1,5 @@
 import React, { useMemo, useCallback } from 'react';
+import { TriangleAlert } from 'lucide-react';
 import type { DailyReport } from '../../../../types';
 import {
   projectDailyReportTurnaround,
@@ -13,6 +14,7 @@ const columns: InlineGlideColumn[] = [
   { key: 'reportedWrap', label: 'Reported wrap', width: 150, align: 'center' },
   { key: 'nextCall', label: 'Next planned call', width: 230, align: 'center' },
   { key: 'rest', label: 'Rest', width: 110, align: 'center', role: 'calculated' },
+  { key: 'restCheck', label: 'Rest check', width: 230, align: 'center', role: 'calculated' },
 ];
 
 const readOnlyKeys = new Set<string>();
@@ -43,8 +45,10 @@ export interface DailyReportTurnaroundCardProps {
 /**
  * Read-only turnaround facts card. Shows the elapsed rest from each person's
  * reported wrap on the captured baseline to their earliest planned call on a
- * later live production day. No thresholds or warnings are calculated; unknown
- * states are shown as text.
+ * later live production day. A live shortfall warning appears only when the
+ * report's saved pay snapshot configures a minimum rest for that person; there
+ * is no statutory default, and unknown rest (including no later call) is never
+ * a warning. Nothing here writes to the report or its history.
  */
 export default function DailyReportTurnaroundCard({
   report,
@@ -62,6 +66,10 @@ export default function DailyReportTurnaroundCard({
       key: row.personId || row.name,
       ...row.cells,
     })),
+    [rows],
+  );
+  const shortWarnings = useMemo(
+    () => rows.filter(row => row.warning !== null),
     [rows],
   );
   const onCommit = useCallback(() => {}, []);
@@ -92,6 +100,28 @@ export default function DailyReportTurnaroundCard({
 
   return (
     <div className="space-y-2" data-daily-report-turnaround data-daily-report-turnaround-readonly={readOnly ? 'true' : undefined}>
+      {shortWarnings.length > 0 && (
+        <div
+          className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800"
+          data-daily-report-turnaround-warnings
+          role="status"
+        >
+          <p className="flex items-center gap-1.5 font-semibold" data-daily-report-turnaround-warnings-title>
+            <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Rest shortfall against the live next planned call
+          </p>
+          <ul className="mt-0.5 space-y-0.5">
+            {shortWarnings.map(row => (
+              <li
+                key={row.personId || row.name}
+                data-daily-report-turnaround-warning={row.personId || row.name}
+              >
+                {row.name}: {row.warning!.label} · next call {row.cells.nextCall}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <InlineGlideTable
         dataAttr="data-daily-report-turnaround-grid"
         presenceScope={scope ? `${scope}:turnaround` : undefined}
@@ -105,7 +135,8 @@ export default function DailyReportTurnaroundCard({
       />
       <p className="text-[11px] text-[color:var(--ui-text-faint)]">
         Rest runs from each person&rsquo;s reported wrap to their earliest planned call on a later live production day.
-        Unknown means no later call is planned or a time is unavailable; no minimum-rest threshold is applied.
+        Unknown means no later call is planned or a time is unavailable and is never a warning. A shortfall warning
+        appears only when the saved pay profile sets a minimum rest — no default statutory minimum is applied.
       </p>
     </div>
   );

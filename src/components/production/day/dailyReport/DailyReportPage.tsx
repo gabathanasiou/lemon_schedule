@@ -1,37 +1,38 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Dispatch } from 'react';
-import { ArrowLeft, ClipboardList, Clock, History as HistoryIcon, Package, TriangleAlert, Truck, Users } from 'lucide-react';
+import { ArrowLeft, ClipboardList, Clock, History as HistoryIcon, Package, Truck, Users, Wallet } from 'lucide-react';
 import type { DailyReport, Project, ReportDesign } from '../../../../types';
 import type { Action } from '../../../../store/reducer';
 import type { DayView } from '../../../../lib/dayView';
 import {
-  buildDailyReportBaseline, createDailyReport, dailyReportPlanSignature,
-  findDailyReportForDay, formatDailyReportCapturedAt,
+  buildDailyReportBaseline, createDailyReport, dailyReportPlanSignature, findDailyReportForDay,
 } from '../../../../lib/dailyReport';
-import { dailyReportDesigns } from '../../../../lib/dailyReportTemplate';
 import { productionDayId } from '../../../../lib/dailyReportIdentity';
+import { reportedPayRows } from '../../../../lib/dailyReportRevisions';
+import { starterPayProfiles } from '../../../../lib/payProfiles';
 import { formatDateShort, formatDuration, generateUUID } from '../../../../lib/utils';
 import { useSaveReportDesign } from '../../../reports/useSaveReportDesign';
 import DaySectionCard from '../DaySectionCard';
 import Button from '../../../Button';
-import { ReportsMenu } from '../../../ReportsMenu';
+import { DailyReportPrintMenu } from './DailyReportPrintMenu';
 import DailyReportStartModal from './DailyReportStartModal';
 import ReportHistoryModal from './ReportHistoryModal';
 import RegenerateReportModal from './RegenerateReportModal';
+import { ReportReviewModal } from './ReportReviewModal';
+import {
+  DailyReportPlanNotices, DailyReportStatusBanner, capturedClock, correctionReasonOf,
+  isReportConfirmed, reportStatusPresentation,
+} from './DailyReportLifecycle';
 import DailyReportSummaryCard from './DailyReportSummaryCard';
 import DailyReportCrewSection from './DailyReportCrewSection';
 import DailyReportResourcesSection from './DailyReportResourcesSection';
 import DailyReportCastResources from './DailyReportCastResources';
 import DailyReportTurnaroundCard from './DailyReportTurnaroundCard';
-
-const STATUS_PILL = 'inline-flex items-center rounded-full border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]';
-const DRAFT_PILL = 'inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-800';
-
-function capturedClock(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
+import { PayProfilesModal } from '../pay/PayProfilesModal';
+import { PayAgreementsModal } from '../pay/PayAgreementsModal';
+import ReportPaySection from '../pay/ReportPaySection';
+import { PayAssignmentModal } from '../pay/PayAssignmentModal';
 
 function sameReportSource(saved: DailyReport['source'], live: DailyReport['source']): boolean {
   return saved.scheduleVersionId === live.scheduleVersionId
@@ -70,7 +71,7 @@ export interface DailyReportPageProps {
  * and Regenerate compares the saved plan with the current day without writing.
  * No embedded designer, print-layout switch or new top-level tab.
  */
-const DailyReportPage: React.FC<DailyReportPageProps> = ({
+export const DailyReportPage: React.FC<DailyReportPageProps> = ({
   day, project, dispatch, locked, headerTarget, dayPickerTarget, dayPickerNode, onPrintDesign, onBackToManager,
   capturedReport, onBackFromCaptured, days,
 }) => {
@@ -91,11 +92,17 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
   const [viewedHistory, setViewedHistory] = useState<DailyReport | null>(null);
   const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [regenerateNotice, setRegenerateNotice] = useState<string | null>(null);
+  const [payProfilesOpen, setPayProfilesOpen] = useState(false);
+  const [payAgreementsOpen, setPayAgreementsOpen] = useState(false);
+  const [payAssignmentKey, setPayAssignmentKey] = useState<string | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   const externalCaptured = capturedReport ?? null;
   const captured = externalCaptured ?? viewedHistory;
   const isCaptured = !!captured;
   const report = captured ?? liveReport;
+  const { reportConfirmed, correctionReason, confirmation, stateLabel, statusPillClass, statusPillLabel } =
+    reportStatusPresentation(report, isCaptured);
   const baseline = useMemo(
     () => report?.baseline ?? (liveDay ? buildDailyReportBaseline(project, liveDay) : null),
     [report, project, liveDay],
@@ -108,9 +115,22 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
     setViewedHistory(null);
     setRegenerateOpen(false);
     setRegenerateNotice(null);
+    setPayProfilesOpen(false);
+    setPayAgreementsOpen(false);
+    setPayAssignmentKey(null);
+    setReviewOpen(false);
     regenerateGuardRef.current = null;
     scrollRef.current?.scrollTo({ top: 0 });
   }, [liveDay?.sectionIndex, liveDay?.date]);
+
+  // Switching reports (live day, draft revision, captured history or back)
+  // must never leave an assignment editor or review modal open against another report.
+  useEffect(() => {
+    setPayProfilesOpen(false);
+    setPayAgreementsOpen(false);
+    setPayAssignmentKey(null);
+    setReviewOpen(false);
+  }, [report?.id, report?.revision, report?.status, isCaptured]);
 
   // A Draft created in another window / undo can arrive while the modal is
   // open — close the now-meaningless confirmation.
@@ -118,14 +138,14 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
     if (liveReport && startOpen) setStartOpen(false);
   }, [liveReport?.id, startOpen]);
 
-  // If the live report disappears while the comparison is open (undo, delete,
-  // peer race), close the stale modal.
+  // If the live report disappears or becomes confirmed while the comparison is open
+  // (undo, delete, peer race), close the stale modal.
   useEffect(() => {
-    if (regenerateOpen && (!liveReport || isCaptured)) {
+    if (regenerateOpen && (!liveReport || isCaptured || isReportConfirmed(liveReport))) {
       setRegenerateOpen(false);
       regenerateGuardRef.current = null;
     }
-  }, [regenerateOpen, liveReport?.id, isCaptured]);
+  }, [regenerateOpen, liveReport?.id, liveReport?.status, isCaptured]);
 
   const planSignature = useMemo(
     () => (liveDay ? dailyReportPlanSignature(project, liveDay, activeVersion, activeCalendarVersion) : ''),
@@ -226,7 +246,7 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
   }, [locked, liveReport, isCaptured, project, liveDay, activeVersion, activeCalendarVersion, dispatch]);
 
   const openRegenerate = useCallback(() => {
-    if (!liveReport || !current || !liveDay || isCaptured) return;
+    if (!liveReport || !current || !liveDay || isCaptured || isReportConfirmed(liveReport) || correctionReasonOf(liveReport)) return;
     regenerateGuardRef.current = {
       reportId: liveReport.id,
       revision: liveReport.revision,
@@ -237,7 +257,7 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
   }, [liveReport, current, liveDay, isCaptured, livePlanSignature]);
 
   const applyRegenerate = useCallback((mode: 'keep' | 'fresh') => {
-    if (locked || !liveReport || !current || !liveDay || isCaptured) return;
+    if (locked || !liveReport || !current || !liveDay || isCaptured || isReportConfirmed(liveReport) || correctionReasonOf(liveReport)) return;
     const guard = regenerateGuardRef.current;
     const reportStale = !guard || guard.reportId !== liveReport.id || guard.revision !== liveReport.revision;
     const planStale = !guard || guard.planSignature !== livePlanSignature;
@@ -263,12 +283,63 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
     setRegenerateNotice(null);
   }, [locked, liveReport, current, liveDay, isCaptured, livePlanSignature, dispatch]);
 
+  const paySettings = useMemo(
+    () => project.productionInfo?.paySettings ?? { profiles: starterPayProfiles() },
+    [project.productionInfo?.paySettings],
+  );
+
+  const selectedPayRow = useMemo(() => {
+    if (!report || !payAssignmentKey) return undefined;
+    return reportedPayRows(report).find(row => row.key === payAssignmentKey);
+  }, [report, payAssignmentKey]);
+
+  const openPayAssignment = useCallback((key: string) => {
+    if (locked || isCaptured || reportConfirmed || !report) return;
+    setPayAssignmentKey(key);
+  }, [locked, isCaptured, reportConfirmed, report]);
+
+  const captureReportPay = useCallback(() => {
+    if (locked || isCaptured || reportConfirmed || !liveReport || liveReport.pay || planChanged || !liveDay) return;
+    dispatch({
+      type: 'CAPTURE_REPORT_PAY',
+      payload: { reportId: liveReport.id, expectedRevision: liveReport.revision },
+    });
+  }, [locked, isCaptured, reportConfirmed, liveReport, planChanged, liveDay, dispatch]);
+
+  const openReview = useCallback(() => {
+    if (!report || isCaptured) return;
+    setReviewOpen(true);
+  }, [report, isCaptured]);
+
+  const confirmReport = useCallback(() => {
+    if (locked || isCaptured || !report || isReportConfirmed(report)) return;
+    dispatch({
+      type: 'CONFIRM_DAILY_REPORT',
+      payload: {
+        expectedReport: report,
+        confirmedAt: new Date().toISOString(),
+        acknowledged: true,
+      },
+    });
+    setReviewOpen(false);
+  }, [locked, isCaptured, report, dispatch]);
+
+  const correctReport = useCallback((reason: string) => {
+    if (locked || isCaptured || !report || !isReportConfirmed(report)) return;
+    const trimmed = reason.trim();
+    if (!trimmed) return;
+    dispatch({
+      type: 'CORRECT_DAILY_REPORT',
+      payload: { expectedReport: report, reason: trimmed },
+    });
+    setReviewOpen(false);
+  }, [locked, isCaptured, report, dispatch]);
+
   const crewDepts = useMemo(() => new Set((baseline?.crew || []).map(c => c.dept)).size, [baseline]);
   const resourceCategories = useMemo(
     () => new Set((baseline?.resources || []).map(r => r.category)).size,
     [baseline],
   );
-  const designs = useMemo(() => dailyReportDesigns(project), [project]);
   const historyCount = (project.dailyReports || []).length;
 
   if (!baseline) return null;
@@ -276,10 +347,16 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
   const scope = isCaptured && report
     ? `history:${report.id}:rev:${report.revision}`
     : `day:${liveDay?.sectionIndex ?? 'none'}:report:${liveReport?.id ?? 'preview'}:rev:${liveReport?.revision ?? 0}`;
-  const gridProps = { baseline, scope, report, dispatch, readOnly: isCaptured || locked || !report };
+  const editsLocked = isCaptured || locked || reportConfirmed;
+  const gridProps = { baseline, scope, report, dispatch, readOnly: editsLocked || !report };
+  const payLocked = editsLocked || !report;
+  const payCaptureUnavailable = !!report && ((!report.pay && planChanged) || reportConfirmed);
+  const paySectionLocked = payLocked || payCaptureUnavailable;
+  const regenerationLocked = reportConfirmed || !!correctionReason;
+  const canCorrect = reportConfirmed && !isCaptured && !locked;
 
   const plannedLunch = baseline.plannedLunchMin != null ? formatDuration(baseline.plannedLunchMin) : 'No lunch';
-  const mode = isCaptured ? 'history' : report ? 'draft' : 'preview';
+  const mode = isCaptured ? 'history' : report ? (reportConfirmed ? 'confirmed' : 'draft') : 'preview';
   const resourceCount = (baseline.resources || []).length;
   const removedResourceCount = (report?.actuals?.removedResources || []).length;
   const hasResourceSection = resourceCount > 0 || removedResourceCount > 0;
@@ -302,23 +379,71 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
         </Button>
       )}
       {(isCaptured || report) && (
-        <span className={!isCaptured ? DRAFT_PILL : STATUS_PILL} data-daily-report-status>
-          {isCaptured ? 'History' : 'Draft'}
+        <span className={statusPillClass} data-daily-report-status data-daily-report-status-state={stateLabel}>
+          {statusPillLabel}
         </span>
+      )}
+      {!isCaptured && (
+        <>
+          <Button
+            variant="subtle"
+            theme="light"
+            onClick={() => setPayProfilesOpen(true)}
+            data-daily-report-pay-profiles
+            title={locked ? 'View overtime profiles (locked)' : 'Open overtime profiles'}
+          >
+            Overtime profiles
+          </Button>
+          <Button
+            variant="subtle"
+            theme="light"
+            onClick={() => setPayAgreementsOpen(true)}
+            data-daily-report-pay-agreements
+            title={locked ? 'View pay agreements (locked)' : 'Open pay agreements'}
+          >
+            Agreements
+          </Button>
+        </>
       )}
       {report && !isCaptured && (
         <>
           <span className="hidden lg:inline text-[11px] text-[color:var(--ui-text-faint)]" data-daily-report-plan>
-            Plan: {report.source.scheduleVersionName || report.source.scheduleVersionId} · Rev {report.revision} · captured {capturedClock(report.createdAt)}
+            Plan: {report.source.scheduleVersionName || report.source.scheduleVersionId} · Rev {report.revision} · {reportConfirmed
+              ? `confirmed ${capturedClock(confirmation.confirmedAt || '') || '—'}`
+              : `captured ${capturedClock(report.createdAt)}`}
           </span>
-          <ReportsMenu
-            designs={designs}
+          {reportConfirmed ? (
+            canCorrect && (
+              <Button
+                variant="subtle"
+                theme="light"
+                onClick={openReview}
+                data-daily-report-correct-open
+                title="Start a correction draft for this confirmed report"
+              >
+                Correct report
+              </Button>
+            )
+          ) : (
+            <Button
+              variant="subtle"
+              theme="light"
+              onClick={openReview}
+              data-daily-report-review-open
+              title={locked ? 'View review (locked)' : 'Review and confirm this report'}
+            >
+              Review &amp; confirm
+            </Button>
+          )}
+          <DailyReportPrintMenu
+            project={project}
+            report={report}
             onPrintDesign={onPrintDesign}
             onSaveDesign={design => { void saveReportDesign(design); }}
             readOnly={locked}
             onHistory={openHistory}
             historyCount={historyCount}
-            onRegenerate={openRegenerate}
+            onRegenerate={regenerationLocked ? undefined : openRegenerate}
           />
         </>
       )}
@@ -353,7 +478,16 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
       {dayPickerTarget && dayPickerNode ? createPortal(dayPickerNode, dayPickerTarget) : null}
 
       <div ref={scrollRef} className="flex-1 min-w-0 overflow-y-auto bg-[var(--ui-card-band)] p-4" data-daily-report-scroll>
-        <div key={scope} className={`mx-auto w-full max-w-6xl ${!report ? 'min-h-full flex flex-col' : 'space-y-3'}`} data-daily-report data-daily-report-mode={mode} data-daily-report-readonly={isCaptured ? 'true' : undefined}>
+        <div
+          key={scope}
+          className={`mx-auto w-full max-w-6xl ${!report ? 'min-h-full flex flex-col' : 'space-y-3'}`}
+          data-daily-report
+          data-daily-report-mode={mode}
+          data-daily-report-state={stateLabel}
+          data-daily-report-readonly={isCaptured || reportConfirmed ? 'true' : undefined}
+          data-daily-report-confirmed={reportConfirmed ? 'true' : undefined}
+          data-daily-report-correction-draft={correctionReason ? 'true' : undefined}
+        >
           {!report ? (
             liveDay && (
               <div className="flex-1 flex flex-col" data-daily-report-empty>
@@ -383,62 +517,24 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
                 </div>
               </div>
             )
-          ) : isCaptured ? (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-3 py-2 text-[11px] text-[color:var(--ui-text-muted)]" data-daily-report-banner data-daily-report-captured>
-              <span className={STATUS_PILL}>Read-only</span>
-              <span>
-                {report.baseline.dayLabel || report.source.dayLabel}
-                {report.baseline.date || report.source.date ? ` · ${formatDateShort(report.baseline.date || report.source.date)}` : ''}
-                {' '}· Rev {report.revision}
-                {report.createdAt ? ` · captured ${formatDailyReportCapturedAt(report.createdAt)}` : ''}
-              </span>
-              <span className="text-[color:var(--ui-text-faint)]">History snapshot — read-only. Captured plan and actuals are shown as saved.</span>
-            </div>
           ) : (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-3 py-2 text-[11px] text-[color:var(--ui-text-muted)]" data-daily-report-banner>
-              <span className={DRAFT_PILL}>Draft</span>
-              <span>
-                Plan: {report.source.scheduleVersionName || report.source.scheduleVersionId}
-                {report.source.calendarVersionName ? ` · ${report.source.calendarVersionName}` : ''}
-                {' '}· Rev {report.revision} · captured {formatDailyReportCapturedAt(report.createdAt)}
-              </span>
-              <span className="text-[color:var(--ui-text-faint)]">Baseline frozen — later schedule edits don&rsquo;t change it.</span>
-              {locked && <span className="text-[color:var(--ui-text-faint)]" data-daily-report-locked>View only — editing is locked.</span>}
-            </div>
-          )}
-
-          {!isCaptured && report && planChanged && (
-            <div
-              role="status"
-              className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
-              data-daily-report-plan-changed
-            >
-              <TriangleAlert className="w-3.5 h-3.5 shrink-0" />
-              <span className="font-semibold">Plan changed</span>
-              <span>The live day no longer matches this report&rsquo;s saved plan.</span>
-              <Button
-                variant="subtle"
-                theme="light"
-                onClick={openRegenerate}
-                data-daily-report-review-changes
-              >
-                Review changes
-              </Button>
-            </div>
-          )}
-
-          {!isCaptured && report && regenerateNotice && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
-              data-daily-report-regenerate-notice
-            >
-              <TriangleAlert className="w-3.5 h-3.5 shrink-0" />
-              <span>{regenerateNotice}</span>
-              <Button variant="subtle" theme="light" onClick={openRegenerate} data-daily-report-review-changes>
-                Review changes
-              </Button>
-            </div>
+            <>
+              <DailyReportStatusBanner
+                report={report}
+                isCaptured={isCaptured}
+                reportConfirmed={reportConfirmed}
+                correctionReason={correctionReason}
+                confirmation={confirmation}
+                locked={locked}
+              />
+              <DailyReportPlanNotices
+                planChanged={!isCaptured && planChanged}
+                regenerateNotice={!isCaptured ? regenerateNotice : null}
+                reportConfirmed={reportConfirmed}
+                regenerationLocked={regenerationLocked}
+                onOpenRegenerate={openRegenerate}
+              />
+            </>
           )}
 
           <DaySectionCard
@@ -460,6 +556,23 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
           >
             <DailyReportCrewSection {...gridProps} />
           </DaySectionCard>
+
+          {report && (
+            <DaySectionCard
+              {...fixedCard}
+              title="Pay"
+              icon={<Wallet className="w-3.5 h-3.5" />}
+              summary={reportConfirmed ? 'Frozen pay terms' : report.pay ? 'Captured pay terms' : 'No pay snapshot on this draft'}
+              data-section="daily-report-pay"
+            >
+              <ReportPaySection
+                report={report}
+                locked={paySectionLocked}
+                onEdit={openPayAssignment}
+                onCapture={captureReportPay}
+              />
+            </DaySectionCard>
+          )}
 
           {hasResourceSection && (
             <DaySectionCard
@@ -485,7 +598,7 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
                 report={report}
                 days={days}
                 timezone={project.productionInfo?.timezone}
-                readOnly={isCaptured || locked || !report}
+                readOnly={editsLocked || !report}
                 scope={`${scope}:turnaround`}
               />
             </DaySectionCard>
@@ -498,12 +611,12 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
             summary={`${baseline.cast.length} cast · ${baseline.elements.length} called elements · ${baseline.scenes.length} scenes`}
             data-section="daily-report-elements"
           >
-            <DailyReportCastResources baseline={baseline} project={project} scope={scope} />
+            <DailyReportCastResources {...gridProps} project={project} />
           </DaySectionCard>
 
           {report && (
             <p className="text-[11px] text-[color:var(--ui-text-faint)]" data-daily-report-prototype-note>
-              Wave 0 prototype: Draft actuals cover day times, lunch, crew inheritance and called-resource facts. Confirmation/corrections, cast actuals, pay/OT terms and cost visibility are intentionally not in this slice.
+              Draft actuals cover day times, lunch, crew inheritance, called-resource facts, cast actuals and pay terms. Confirmation, corrections and cost visibility are handled through the report review and pay sections.
             </p>
           )}
         </div>
@@ -526,7 +639,16 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
           onSelect={selectHistoryReport}
         />
       )}
-      {regenerateOpen && liveReport && current && !isCaptured && (
+      {reviewOpen && report && (
+        <ReportReviewModal
+          report={report}
+          locked={isCaptured || locked}
+          onClose={() => setReviewOpen(false)}
+          onConfirm={confirmReport}
+          onCorrect={correctReport}
+        />
+      )}
+      {regenerateOpen && liveReport && current && !isCaptured && !regenerationLocked && (
         <RegenerateReportModal
           report={liveReport}
           current={current}
@@ -535,10 +657,44 @@ const DailyReportPage: React.FC<DailyReportPageProps> = ({
           onApply={applyRegenerate}
         />
       )}
+      {payProfilesOpen && !isCaptured && (
+        <PayProfilesModal
+          settings={paySettings}
+          locked={locked}
+          onChange={settings => dispatch({ type: 'SET_PAY_SETTINGS', payload: settings })}
+          onClose={() => setPayProfilesOpen(false)}
+        />
+      )}
+      {payAgreementsOpen && !isCaptured && (
+        <PayAgreementsModal
+          project={project}
+          settings={paySettings}
+          locked={locked}
+          onChange={settings => dispatch({ type: 'SET_PAY_SETTINGS', payload: settings })}
+          onClose={() => setPayAgreementsOpen(false)}
+        />
+      )}
+      {payAssignmentKey && selectedPayRow && report && (
+        <PayAssignmentModal
+          key={selectedPayRow.key}
+          report={report}
+          row={selectedPayRow}
+          locked={payLocked}
+          onChange={assignment => dispatch({
+            type: 'SET_REPORT_PAY_OVERRIDE',
+            payload: {
+              reportId: report.id,
+              expectedRevision: report.revision,
+              key: selectedPayRow.key,
+              assignment,
+            },
+          })}
+          onClose={() => setPayAssignmentKey(null)}
+        />
+      )}
     </div>
   );
 };
 
 const fixedCard = { collapsible: false, collapsed: false, onToggle: () => {} };
-
 export default DailyReportPage;

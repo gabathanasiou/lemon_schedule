@@ -49,6 +49,13 @@ function perItemChildBlock(repeatBlock: ReportBlock | undefined, child: number):
   return all.filter(cb => !once.has(cb.id))[child];
 }
 
+/** A collection table's summary footer row (RM-361 Wave 6). It rides the last
+ *  data-row fragment (its height was measured as its own row unit); it is never
+ *  a data row of its own. */
+function isTableFooterUnit(unit: FlatUnit): boolean {
+  return unit.el?.getAttribute('data-rm-table-footer') === '1';
+}
+
 /** One child container's fragment: a whole child (`childIndex` only) when every
  *  unit is present, else a row/strip range, a measured flow slice (item 386),
  *  or — for a nested repeat — a nested `itemRange` + `itemParts`. */
@@ -81,7 +88,7 @@ function buildChildPart(
     const flow = buildFlowTextSlice(contentUnits);
     if (flow) return { childIndex: child, showTitle, flow };
   }
-  const dataRowUnits = contentUnits.filter(u => u.local >= 0);
+  const dataRowUnits = contentUnits.filter(u => u.local >= 0 && !isTableFooterUnit(u));
   if (dataRowUnits.some(u => u.flowAtom?.kind === 'row')) {
     const rowParts = buildFlowRowParts(dataRowUnits);
     const hasHeader = contentUnits.some(u => u.local === -1);
@@ -213,8 +220,9 @@ function assembleChunks(page: number[], flat: FlatUnit[], blockById: Map<string,
       // continuation chunks (rowStart > 0); the chunk holding the header unit
       // renders the real header (rowStart === 0).
       const pageUnits = page.map(k => flat[k]).filter(u => u.blockEl === blockEl && u.unitKind !== 'break');
-      const pageRows = pageUnits.filter(u => u.local >= 0);
-      const pageHasHeader = pageUnits.some(u => u.local === -1);
+      const pageDataUnits = pageUnits.filter(u => !isTableFooterUnit(u));
+      const pageRows = pageDataUnits.filter(u => u.local >= 0);
+      const pageHasHeader = pageDataUnits.some(u => u.local === -1);
       // Crew table (roadmap 298): the toggle-off policy forces `repeatHeader`
       // false at every depth (its head unit has no local -1).
       const gridRepeat = flat.find(u => u.blockEl === blockEl && u.gridHeaderRepeat !== undefined)?.gridHeaderRepeat;
@@ -237,7 +245,7 @@ function assembleChunks(page: number[], flat: FlatUnit[], blockById: Map<string,
       }
       const minRow = pageRows.length > 0 ? pageRows[0].local : -1;
       const maxRow = pageRows.length > 0 ? pageRows[pageRows.length - 1].local : -1;
-      const rowTotal = flat.filter(u => u.blockEl === blockEl && u.local >= 0).length;
+      const rowTotal = flat.filter(u => u.blockEl === blockEl && u.local >= 0 && !isTableFooterUnit(u)).length;
       if (pageHasHeader && minRow === 0 && maxRow === rowTotal - 1) {
         out.push({ kind: 'block', block });
       } else {
@@ -286,7 +294,21 @@ export function computeChunks(
       const id = wrapper.getAttribute('data-rm-block-id') || '';
       const block = id ? items.find(it => it.id === id) : undefined;
       if (block) blockById.set(id, block);
-      flat.push(...flattenBlock(wrapper, mh, block));
+      const blockUnits = flattenBlock(wrapper, mh, block);
+      // A table footer never strands on a page without the last data row:
+      // keep the preceding row with it (its own height is already budgeted as
+      // a row unit, so the pair carries together when the footer overflows).
+      for (let ui = 0; ui < blockUnits.length; ui++) {
+        const u = blockUnits[ui];
+        if (!isTableFooterUnit(u)) continue;
+        for (let p = ui - 1; p >= 0; p--) {
+          const prev = blockUnits[p];
+          if (prev.unitKind === 'break') continue;
+          if (prev.blockEl === u.blockEl) prev.keepWithNext = true;
+          break;
+        }
+      }
+      flat.push(...blockUnits);
     }
     // A structural page whose blocks rendered nothing (empty table/repeat at
     // top level, header/footer-only pages) is dropped — only pages from

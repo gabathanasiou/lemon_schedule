@@ -48,7 +48,8 @@ import { confirmBudgetLibraryDelete } from './libraryDeleteDialog';
 import { BudgetGroupModal } from './BudgetGroupModal';
 import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { FormulaBookModal } from './FormulaBookModal';
-import { OvertimePolicyModal } from './OvertimePolicyModal';
+import { starterPayProfiles } from '../../lib/payProfiles';
+import { PayProfilesModal } from '../production/day/pay/PayProfilesModal';
 
 const TABLE_SECTIONS: readonly BudgetLibrarySectionId[] = ['fringes', 'groups', 'globals', 'units', 'currencies', 'markups'];
 
@@ -819,19 +820,12 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
       )}
 
       {overtimeKind && (
-        <OvertimePolicyModal
-          open
-          kind={overtimeKind}
-          project={project}
-          readOnly={readOnly}
+        <PayProfilesModal
+          settings={project.productionInfo?.paySettings ?? { profiles: starterPayProfiles() }}
+          locked={readOnly}
+          initialProfileId={overtimeKind}
           onClose={() => setOvertimeKind(null)}
-          onSave={(policy) => {
-            dispatch({
-              type: 'SET_PRODUCTION_INFO',
-              payload: overtimeKind === 'crew' ? { overtime: policy } : { castOvertime: policy },
-            });
-            setOvertimeKind(null);
-          }}
+          onChange={(paySettings) => dispatch({ type: 'SET_PAY_SETTINGS', payload: paySettings })}
         />
       )}
 

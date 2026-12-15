@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Project, ScheduleVersion, CalendarVersion, ReportBlock, ReportDesign } from '../../types';
 import { buildReportCtx, costReportScopeFromDesign, ReportDaybreakData, ReportScopeFilter, ReportPrintOptions } from '../../lib/reportData';
+import { reportedDaysForScope, reportedScopeFromOutput, reportedScopeKeyOf } from '../../lib/reportReportedScope';
 import { getReportFieldMap } from '../../lib/reportFields';
 import { ReportChunkPage } from './ReportBlockView';
 import { paginateBlocks } from '../../lib/reportPagination';
@@ -24,9 +25,17 @@ interface ReportPrintProps {
 
 const ReportPrint: React.FC<ReportPrintProps> = ({ project, version, calendarVersion, design, daybreak, scopeFilter, printOptions, callSheetBlocks, onReady }) => {
   const costScope = useMemo(() => costReportScopeFromDesign(design), [design]);
+  const effectiveReportedScope = reportedScopeFromOutput(design, scopeFilter, printOptions);
+  const reportedScopeKey = reportedScopeKeyOf(effectiveReportedScope);
+  const reportedDays = useMemo(
+    () => reportedDaysForScope(project, effectiveReportedScope),
+    // `reportedScopeKey` captures every field of the scope.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [project, reportedScopeKey],
+  );
   const ctx = useMemo(
-    () => buildReportCtx(project, version, calendarVersion, daybreak, scopeFilter?.budget, costScope),
-    [project, version, calendarVersion, daybreak, scopeFilter?.budget, costScope],
+    () => buildReportCtx(project, version, calendarVersion, daybreak, scopeFilter?.budget, costScope, reportedDays),
+    [project, version, calendarVersion, daybreak, scopeFilter?.budget, costScope, reportedDays],
   );
   const fieldMap = useMemo(() => getReportFieldMap(project), [project]);
   // The dialog's page control overrides the ORIENTATION for this one run only;

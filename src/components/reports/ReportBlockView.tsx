@@ -21,6 +21,7 @@ import { CellRef } from '../../lib/reportTableMerges';
 import { PageChunk, FragmentPartUnit, FlowRowPart, FlowTextSlice, splittableKind } from '../../lib/reportPagination';
 import ReportFlowFragment from './ReportFlowFragment';
 import { imageAlignStyle } from '../../lib/reportImageLayout';
+import { hasTableFooter, resolveTableFooterCells } from './reportTableFooter';
 
 // Pure block renderer for reports (designer canvas + print). All data comes
 // from the canonical ReportCtx; items are resolved by the parent repeat.
@@ -849,10 +850,15 @@ const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Repo
   // repetitions — not the single row. Declared BEFORE renderTable: the empty
   // skeleton path calls renderTable early.
   const perItemIndex = isPerItem ? (aux?.index ?? 0) : undefined;
-  const renderTable = (items: ReportCollectionItem[], skeleton = false) =>
+  const renderTable = (items: ReportCollectionItem[], skeleton = false, footerCells?: string[]) =>
     (block.axis ?? 'columns') === 'rows'
       ? <TableRowsMatrix block={block} ctx={ctx} fieldMap={fieldMap} items={items} itemCollection={itemCollection} baseStyle={baseStyle} cellPad={cellPad} border={border} showKeys={showKeys} aux={aux} perItemIndex={perItemIndex} rowOffset={rowRange?.[0]} skeleton={skeleton} onColumnSelect={onColumnSelect} onColumnContextMenu={onColumnContextMenu} selectedColumn={selectedColumn} />
-      : <TableColumnsGrid block={block} ctx={ctx} fieldMap={fieldMap} items={items} attributes={attributes} baseStyle={baseStyle} cellPad={cellPad} border={border} showKeys={showKeys} aux={aux} perItemIndex={perItemIndex} skeleton={skeleton} onColumnSelect={onColumnSelect} onColumnContextMenu={onColumnContextMenu} onMoveColumn={onMoveColumn} selectedColumn={selectedColumn} rowRange={rowRange} repeatTableHeader={repeatTableHeader} rowParts={rowParts} showTableHeader={showTableHeader} />;
+      : <TableColumnsGrid block={block} ctx={ctx} fieldMap={fieldMap} items={items} attributes={attributes} baseStyle={baseStyle} cellPad={cellPad} border={border} showKeys={showKeys} aux={aux} perItemIndex={perItemIndex} skeleton={skeleton} footerCells={footerCells} onColumnSelect={onColumnSelect} onColumnContextMenu={onColumnContextMenu} onMoveColumn={onMoveColumn} selectedColumn={selectedColumn} rowRange={rowRange} repeatTableHeader={repeatTableHeader} rowParts={rowParts} showTableHeader={showTableHeader} />;
+
+  // Footer (RM-361 Wave 6): evaluated once on the final pagination fragment
+  // from the full filtered row set (never per-page subtotals).
+  const footerFor = (): string[] | undefined =>
+    hasTableFooter(block) ? resolveTableFooterCells(block, ctx, fieldMap, filtered, item) ?? undefined : undefined;
 
   // Designer canvas: an empty collection still shows the table skeleton
   // (header + field-key row) so the layout is visible without data.
@@ -890,7 +896,7 @@ const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Repo
     const more = shown.length - TABLE_PREVIEW_LIMIT;
     return withTitle(
       <>
-        {renderTable(shown.slice(0, TABLE_PREVIEW_LIMIT))}
+        {renderTable(shown.slice(0, TABLE_PREVIEW_LIMIT), false, footerFor())}
         <div className="report-table-cols" style={{ border: 'none', borderLeft: border, borderRight: border, borderBottom: border }}>
           <div style={{ padding: '4px 8px', textAlign: 'center', fontStyle: 'italic', color: '#8f8f8f', fontSize: 10, background: '#fafafa' }}>
             +{more} more
@@ -900,7 +906,11 @@ const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Repo
     );
   }
 
-  return withTitle(renderTable(rowParts ? shown : rowRange ? shown.slice(rowRange[0], rowRange[1]) : shown));
+  return withTitle(renderTable(
+    rowParts ? shown : rowRange ? shown.slice(rowRange[0], rowRange[1]) : shown,
+    false,
+    isLastFragment ? footerFor() : undefined,
+  ));
 };
 
 // ---- free table (item 10) ---------------------------------------------
@@ -920,6 +930,7 @@ const TableColumnsGrid: React.FC<{
   aux?: FieldAux;
   perItemIndex?: number;
   skeleton?: boolean;
+  footerCells?: string[];
   onColumnSelect?: (colIndex: number) => void;
   onColumnContextMenu?: (e: React.MouseEvent, colIndex: number) => void;
   onMoveColumn?: (from: number, to: number) => void;
@@ -928,7 +939,7 @@ const TableColumnsGrid: React.FC<{
   repeatTableHeader?: boolean;
   rowParts?: FlowRowPart[];
   showTableHeader?: boolean;
-}> = ({ block, ctx, fieldMap, items, attributes, baseStyle, cellPad, border, showKeys, aux, perItemIndex, skeleton, onColumnSelect, onColumnContextMenu, onMoveColumn, selectedColumn, rowRange, repeatTableHeader, rowParts, showTableHeader }) => {
+}> = ({ block, ctx, fieldMap, items, attributes, baseStyle, cellPad, border, showKeys, aux, perItemIndex, skeleton, footerCells, onColumnSelect, onColumnContextMenu, onMoveColumn, selectedColumn, rowRange, repeatTableHeader, rowParts, showTableHeader }) => {
   const headerStyle = { ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, fontWeight: 700, background: REPORT_TABLE_HEADER_BG } as React.CSSProperties;
   const keyCell = (field: string) => (
     <span style={{ color: '#8f8f8f', fontStyle: 'italic' }}>{`{{${field}}}`}</span>
@@ -985,6 +996,15 @@ const TableColumnsGrid: React.FC<{
           </div>
         );
       })}
+      {!skeleton && footerCells && footerCells.length > 0 && (
+        <div className="rm-row" data-rm-table-footer="1" style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+          {attributes.map((c, ci) => (
+            <div key={c.id} style={{ ...baseStyle, ...cellPad, ...TABLE_CELL_WRAP, fontWeight: 700, background: REPORT_TABLE_HEADER_BG, width: `${c.width}%`, textAlign: c.align || 'left', borderRight: border, borderBottom: border }}>
+              {footerCells[ci] || '\u00A0'}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

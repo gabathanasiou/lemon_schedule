@@ -105,11 +105,17 @@ export const meta = [
   },
   {
     id: 'overtime-policy',
-    title: 'Overtime policy',
+    title: 'Overtime profiles',
     group: 'Budget',
-    note: 'Per-day/per-department overtime tiers and rates.',
+    note: 'RM-361 Wave 3 — crew/cast defaults and custom overtime profiles (tiers, paid day, rounding, paid breaks, start stage, retire/restore).',
     kind: 'modal',
-    sources: ['src/components/budget/OvertimePolicyModal.tsx'],
+    sources: [
+      'src/components/production/day/pay/PayProfilesModal.tsx',
+      'src/components/production/day/pay/ProfileList.tsx',
+      'src/components/production/day/pay/ProfileEditor.tsx',
+      'src/components/production/day/pay/ProfileFields.tsx',
+      'src/components/production/day/pay/ProfilePreview.tsx',
+    ],
   },
   {
     id: 'schedule-review',

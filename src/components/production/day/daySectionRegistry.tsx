@@ -13,7 +13,6 @@ import ScenesSection, { ScenesIcon } from './sections/ScenesSection';
 import BreaksNotesSection, { BreaksNotesIcon } from './sections/BreaksNotesSection';
 import CallTimesSection, { CallTimesIcon } from './sections/CallTimesSection';
 import CrewSection, { CrewIcon } from './sections/CrewSection';
-import OvertimeSection, { OvertimeIcon } from './sections/OvertimeSection';
 import ExpensesSection from './sections/ExpensesSection';
 import EventsSection, { EventsIcon } from './sections/EventsSection';
 import ConflictsSection, { ConflictsIcon } from './sections/ConflictsSection';
@@ -180,22 +179,6 @@ export const DAY_SECTIONS: DaySectionDef[] = [
       };
       return Object.keys(patch).length ? patch : undefined;
     },
-  },
-  {
-    wide: true,
-    id: 'overtime',
-    title: 'Overtime',
-    icon: <OvertimeIcon className="w-3.5 h-3.5" />,
-    summary: day => {
-      const overtime = day.meta.overtime;
-      if (overtime?.postedAt) return 'Posted to expenses';
-      return overtime?.actualCall || overtime?.actualWrap ? 'Actual times set' : 'Scheduled times';
-    },
-    Component: OvertimeSection,
-    copyable: true,
-    copyMode: 'replace',
-    tabs: ['all', 'crew'],
-    extract: day => (day.meta.overtime ? { overtime: day.meta.overtime } : undefined),
   },
   {
     wide: true,

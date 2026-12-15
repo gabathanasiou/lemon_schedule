@@ -7,6 +7,9 @@ import { ContentRow, EditorSection } from './reportEditorLayout';
 import { InspectorSubGroup, InspectorToggle } from '../inspector';
 import { TextStyleMenu, TextStylesModal } from './TextStyleMenu';
 import RichTextFormatBar from './RichTextFormatBar';
+import ReportSummaryPicker from './ReportSummaryPicker';
+import { useReportCtx } from '../../lib/useReportCtx';
+import { composeSummaryToken } from '../../lib/reportSummary';
 
 // ONE shared rich-text control body for every report surface that edits rich
 // text in place (roadmap 191): the Format row (the shared `RichTextFormatBar`)
@@ -78,6 +81,7 @@ export const RichTextControls: React.FC<RichTextControlsProps> = ({
   onDefaults, onStyle, onPickStyle, onUpdateFromSelection, verticalAlign, onSaveTextStyles,
 }) => {
   const [stylesOpen, setStylesOpen] = useState(false);
+  const reportCtx = useReportCtx();
   const rt = active ?? RICH_TEXT_STATE_IDLE;
   const hasSelection = rt.hasSelection;
   const align = value?.align ?? 'left';
@@ -96,6 +100,21 @@ export const RichTextControls: React.FC<RichTextControlsProps> = ({
           onDefaults={onDefaults}
         />
       </EditorSection>
+      {reportCtx && editorRef && (
+        <EditorSection label="Summary">
+          <ReportSummaryPicker
+            ctx={reportCtx}
+            disabled={!!disabled}
+            onSelect={spec => {
+              try {
+                editorRef.current?.insertToken(composeSummaryToken(spec));
+              } catch {
+                // invalid descriptor never reaches the editor
+              }
+            }}
+          />
+        </EditorSection>
+      )}
       <EditorSection label="Paragraph">
           <ContentRow label="Style">
             <TextStyleMenu

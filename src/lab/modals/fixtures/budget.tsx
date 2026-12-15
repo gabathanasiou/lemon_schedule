@@ -10,7 +10,8 @@ import { BudgetTrashModal } from '../../../components/budget/BudgetTrashModal';
 import { ExpenseModal } from '../../../components/budget/ExpenseModal';
 import { FormulaBookModal } from '../../../components/budget/FormulaBookModal';
 import { BudgetHelpModal } from '../../../components/budget/BudgetHelpModal';
-import { OvertimePolicyModal } from '../../../components/budget/OvertimePolicyModal';
+import { PayProfilesModal } from '../../../components/production/day/pay/PayProfilesModal';
+import { starterPayProfiles } from '../../../lib/payProfiles';
 import { ScheduleReviewModal } from '../../../components/budget/ScheduleReviewModal';
 import { activeBudgetVersion, makeBlankBudget, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeBudgetMarkup, makeExpense } from '../../../lib/budget/model';
 import { computeBudget } from '../../../lib/budget/calc';
@@ -425,6 +426,22 @@ function FormulaBookFixture({ ctx }: { ctx: FixtureContext }) {
   );
 }
 
+function PayProfilesFixture({ ctx }: { ctx: FixtureContext }) {
+  const stored = ctx.project!.productionInfo?.paySettings;
+  const settings = useMemo(
+    () => stored ?? { profiles: starterPayProfiles() },
+    [stored],
+  );
+  return (
+    <PayProfilesModal
+      settings={settings}
+      locked={false}
+      onChange={next => ctx.dispatch({ type: 'SET_PAY_SETTINGS', payload: next })}
+      onClose={ctx.close}
+    />
+  );
+}
+
 export const render: Record<Id, SurfaceRender> = {
   'budget-line': ctx => <BudgetLineFixture ctx={ctx} />,
   'budget-line-unlinked': ctx => <BudgetLineUnlinkedFixture ctx={ctx} />,
@@ -438,16 +455,7 @@ export const render: Record<Id, SurfaceRender> = {
   'budget-global': ctx => <BudgetGlobalFixture ctx={ctx} />,
   'budget-markup': ctx => <BudgetMarkupFixture ctx={ctx} />,
   expense: ctx => <ExpenseFixture ctx={ctx} />,
-  'overtime-policy': ctx => (
-    <OvertimePolicyModal
-      open
-      kind="crew"
-      project={ctx.project!}
-      readOnly={false}
-      onClose={ctx.close}
-      onSave={() => ctx.close()}
-    />
-  ),
+  'overtime-policy': ctx => <PayProfilesFixture ctx={ctx} />,
   'schedule-review': ctx => <ScheduleReviewFixture ctx={ctx} />,
   'budget-trash': ctx => <BudgetTrashFixture ctx={ctx} />,
   'formula-book': ctx => <FormulaBookFixture ctx={ctx} />,

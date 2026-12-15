@@ -41,7 +41,7 @@ import { BudgetKpis } from './BudgetKpis';
 import { BudgetScopeFooter } from './BudgetScopeFooter';
 import { BudgetToolbar } from './BudgetToolbar';
 import { CategoryRail, type CategoryRailItem } from './CategoryRail';
-import { CostReportGrid } from './CostReportGrid';
+import { CostReportView } from './CostReportView';
 import { CostReportToolbar, type CostPeriodState } from './CostReportToolbar';
 import { clearBudgetCollapse, collapsedAccountIds, collapsedCategoryIds } from './sheetCollapse';
 import { BudgetLineModal } from './BudgetLineModal';
@@ -1190,9 +1190,9 @@ export function BudgetView({
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {mode === 'cost' ? (
             costReport ? (
-              <CostReportGrid
+              <CostReportView
+                project={project}
                 report={costReport}
-                projectId={project.id}
                 readOnly={readOnly}
                 focusCategoryId={focusCategoryId}
                 filter={rowFilter}

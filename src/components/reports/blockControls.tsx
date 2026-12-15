@@ -30,6 +30,7 @@ import type { ReportLocation } from '../../lib/reportWeather';
 import { BlockEditorPanelContext, ContentRow, EditorCheckbox, EditorGroup, EditorSection, editorFieldCls, useBlockEditorPanel } from './reportEditorLayout';
 import { INSPECTOR_BAR_BAND_CLS, InspectorAction, InspectorColor, InspectorGroup, InspectorGroupCard, InspectorMenu, InspectorNumber, InspectorPickerTooltip, InspectorRow, InspectorSeg, InspectorSubGroup, InspectorToggle, useInspectorSurface } from '../inspector';
 import BudgetBlockControls from './BudgetBlockControls';
+import TableSummaryFooterControls from './TableSummaryFooterControls';
 import { AnchorGrid } from '../AnchorGrid';
 import { IMAGE_ALIGNS, IMAGE_ANCHOR_ROWS } from '../../lib/reportImageLayout';
 import { useDialog } from '../Dialog';
@@ -1022,6 +1023,20 @@ export const ContentControls: React.FC<BlockCtx> = ({ block, project, parentColl
         scopeRow,
       );
     } else if (scopeRow || elementScopeMenu) push('Filters', elementScopeMenu ?? scopeRow);
+    // Collection-table summary footer (RM-361 Wave 6): columns-axis tables
+    // only — totals evaluate over the table's full filtered rows.
+    if (isTable && panel && columnsAxis) {
+      push('Footer',
+        <TableSummaryFooterControls
+          key="summaryFooter"
+          block={block}
+          project={project}
+          parentCollection={parentCollection}
+          readOnly={disabled}
+          onPatch={onPatch}
+        />,
+      );
+    }
     // Counter behavior is a dock setting: named, unnumbered and last.
     if (panel) {
       push(isTable ? 'Number rows from' : 'Number items from',

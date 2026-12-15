@@ -85,6 +85,7 @@ export function reportActualFieldsFor(
 ): DailyReportActualFields | undefined {
   if (scope === 'day') return report.actuals?.day;
   if (scope === 'department') return report.actuals?.departments?.[targetId || ''];
+  if (scope === 'cast') return report.actuals?.cast?.[targetId || ''];
   return report.actuals?.assignments?.[targetId || ''];
 }
 
@@ -150,7 +151,7 @@ function resolveInheritedMeal(
   targetId?: string,
 ): InheritedMeal | undefined {
   if (scope === 'day') return undefined;
-  if (scope === 'department') {
+  if (scope === 'department' || scope === 'cast') {
     const dayLunch = report.actuals?.day?.lunch;
     return dayLunch ? { meal: dayLunch, source: 'day' } : undefined;
   }
@@ -401,6 +402,11 @@ const BreakFactsModal: React.FC<BreakFactsModalProps> = ({
     if (scope === 'assignment') {
       const assignment = findReportAssignment(report, baseline, targetId || '');
       const planned = resolveAbsoluteClock(assignment?.plannedCall);
+      if (planned) return planned;
+    }
+    if (scope === 'cast') {
+      const cast = (baseline.cast || []).find(entry => entry.key === (targetId || ''));
+      const planned = resolveAbsoluteClock(cast?.plannedCall);
       if (planned) return planned;
     }
     return resolveAbsoluteClock(baseline.generalCall) || resolveAbsoluteClock(baseline.plannedWrap);

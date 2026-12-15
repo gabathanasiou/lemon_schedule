@@ -135,6 +135,10 @@ function timeCellSourceKind(
     return report.actuals?.day?.lunch ? 'day' : 'plan';
   }
   if (field === 'call') return 'plan';
+  if (target.scope === 'cast') {
+    if (field === 'wrap') return report.actuals?.day?.wrap ? 'day' : 'plan';
+    return report.actuals?.day?.lunch ? 'day' : 'plan';
+  }
   const dept = departmentForAssignment(report, baseline, target.targetId || '');
   if (field === 'wrap') {
     if (dept && report.actuals?.departments?.[dept]?.wrap) return 'department';
@@ -171,6 +175,12 @@ function timeAnchorFor(
   if (target.scope === 'department') {
     return resolveAbsoluteClock(report.actuals?.day?.wrap) || resolveAbsoluteClock(baseline.plannedWrap);
   }
+  if (target.scope === 'cast') {
+    // Cast start anchors to its displayed paid start (reported override or
+    // captured Arrival) — never the day call or first call.
+    if (field === 'call') return resolveAbsoluteClock(line.cells.call);
+    return resolveAbsoluteClock(report.actuals?.day?.wrap) || resolveAbsoluteClock(baseline.plannedWrap);
+  }
   const assignment = findReportAssignment(report, baseline, target.targetId || '');
   if (field === 'call') return resolveAbsoluteClock(assignment?.plannedCall);
   const dept = assignment?.dept || departmentForAssignment(report, baseline, target.targetId || '');
@@ -184,6 +194,7 @@ function factsSubject(line: TimeRow, baseline: DailyReportBaseline): string {
   if (!target) return '';
   if (target.scope === 'day') return `${baseline.dayLabel ? `${baseline.dayLabel} · ` : ''}Day summary`;
   if (target.scope === 'department') return `${target.targetId || 'Department'} · Department`;
+  if (target.scope === 'cast') return `${line.cells.name || 'Cast'} · Cast`;
   const name = line.cells.name || 'Crew';
   const role = line.cells.role ? ` · ${line.cells.role}` : '';
   return `${name}${role}`;

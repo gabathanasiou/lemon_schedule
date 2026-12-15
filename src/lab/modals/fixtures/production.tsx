@@ -12,7 +12,15 @@ import DailyReportStartModal from '../../../components/production/day/dailyRepor
 import RegenerateReportModal from '../../../components/production/day/dailyReport/RegenerateReportModal';
 import ReportHistoryModal from '../../../components/production/day/dailyReport/ReportHistoryModal';
 import BreakFactsModal from '../../../components/production/day/dailyReport/BreakFactsModal';
+import ReportReviewModal from '../../../components/production/day/dailyReport/ReportReviewModal';
+import { PayAgreementsModal } from '../../../components/production/day/pay/PayAgreementsModal';
+import PayAssignmentModal from '../../../components/production/day/pay/PayAssignmentModal';
 import { applyDailyReportActual, createDailyReport, findDailyReportForDay } from '../../../lib/dailyReport';
+import { captureReportPay } from '../../../lib/dailyReportCapturePay';
+import { resolveReportPay } from '../../../lib/dailyReportPay';
+import { reviewDailyReport } from '../../../lib/dailyReportReview';
+import { starterPayProfiles } from '../../../lib/payProfiles';
+import type { PayAssignment, PaySettings } from '../../../lib/payTypes';
 import { generateUUID } from '../../../lib/utils';
 
 /**
@@ -269,6 +277,142 @@ const DailyReportBreakFactsFixture: React.FC<{ ctx: FixtureContext }> = ({ ctx }
   );
 };
 
+/** A saved report for the picked day, or a deterministic live-plan draft
+ *  preview with the same pay snapshot Start writes (nothing touches the
+ *  project unless the fixture edits a real saved report). */
+function usePreviewReport(ctx: FixtureContext) {
+  const { days } = useDayViews();
+  const project = ctx.project!;
+  const target = days.find(d => d.date === ctx.picks.dayDate) ?? days[0];
+  const activeVersion = project.versions.find(v => v.id === project.activeVersionId);
+  const activeCalendarVersion = project.calendarVersions.find(v => v.id === project.activeCalendarVersionId);
+  const existing = target ? findDailyReportForDay(project, target) : undefined;
+
+  useEffect(() => {
+    if (!target) return;
+    ctx.select({ kind: 'day', id: target.date, label: `DAY ${target.chronoDay}` });
+    return () => ctx.select(undefined);
+  }, [ctx.select, target?.date, target?.chronoDay]);
+
+  const preview = useMemo<DailyReport | null>(() => {
+    if (!target) return null;
+    if (existing) return existing;
+    const base = createDailyReport(project, target, {
+      id: `lab-daily-report-${target.date}`,
+      createdAt: new Date().toISOString(),
+      activeVersion,
+      activeCalendarVersion,
+    });
+    return { ...base, pay: captureReportPay(project, base, target) };
+  }, [target, existing, project, activeVersion, activeCalendarVersion]);
+
+  return { target, existing, preview };
+}
+
+const PayAgreementsFixture: React.FC<{ ctx: FixtureContext }> = ({ ctx }) => {
+  const stored = ctx.project!.productionInfo?.paySettings;
+  const settings = useMemo<PaySettings>(
+    () => stored ?? { profiles: starterPayProfiles() },
+    [stored],
+  );
+  return (
+    <PayAgreementsModal
+      project={ctx.project!}
+      settings={settings}
+      locked={false}
+      onChange={next => ctx.dispatch({ type: 'SET_PAY_SETTINGS', payload: next })}
+      onClose={ctx.close}
+    />
+  );
+};
+
+const NoAssignments: React.FC = () => (
+  <div className="flex min-h-[260px] items-center justify-center p-6">
+    <div className="max-w-sm rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-4 py-4 text-center">
+      <p className="text-xs font-semibold text-[color:var(--ui-text-strong)]">No crew or cast on this day</p>
+      <p className="mt-1.5 text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
+        Pay assignment needs a person on the report’s captured baseline. Assign crew or cast to this day, then preview
+        this modal again.
+      </p>
+    </div>
+  </div>
+);
+
+const PayAssignmentFixture: React.FC<{ ctx: FixtureContext }> = ({ ctx }) => {
+  const { target, existing, preview } = usePreviewReport(ctx);
+  const [localReport, setLocalReport] = useState<DailyReport | null>(preview);
+  useEffect(() => { setLocalReport(preview); }, [preview]);
+
+  const report = existing ?? localReport;
+  const rows = useMemo(() => (report ? resolveReportPay(report) : []), [report]);
+  const pickedCrewId = ctx.picks.crew?.id;
+  const row = (pickedCrewId ? rows.find(r => r.personKey === `crew:${pickedCrewId}`) : undefined) ?? rows[0];
+
+  if (!target) return <NoProductionDays />;
+  if (!report || !row) return <NoAssignments />;
+
+  const onChange = (assignment: PayAssignment | null) => {
+    if (existing) {
+      ctx.dispatch({
+        type: 'SET_REPORT_PAY_OVERRIDE',
+        payload: {
+          reportId: report.id,
+          expectedRevision: report.revision,
+          key: row.key,
+          assignment,
+        },
+      });
+      return;
+    }
+    setLocalReport(prev => {
+      if (!prev) return prev;
+      const overrides = { ...(prev.payOverrides || {}) };
+      if (assignment === null) delete overrides[row.key];
+      else overrides[row.key] = assignment;
+      const next: DailyReport = { ...prev };
+      if (Object.keys(overrides).length > 0) next.payOverrides = overrides;
+      else delete next.payOverrides;
+      return next;
+    });
+  };
+
+  return (
+    <PayAssignmentModal
+      key={row.key}
+      report={report}
+      row={row}
+      locked={false}
+      onChange={onChange}
+      onClose={ctx.close}
+    />
+  );
+};
+
+const ReportReviewFixture: React.FC<{ ctx: FixtureContext; confirmed?: boolean }> = ({ ctx, confirmed = false }) => {
+  const { target, preview } = usePreviewReport(ctx);
+  const report = useMemo<DailyReport | null>(() => {
+    if (!preview) return null;
+    if (!confirmed) return preview;
+    // Preview the correction flow's copy: the real modal reads status/revision
+    // and the confirmed snapshot is built from the canonical review result.
+    const review = reviewDailyReport(preview);
+    const confirmation = { confirmedAt: '2026-12-15T18:00:00.000Z', review };
+    return { ...preview, status: 'confirmed', confirmation } as unknown as DailyReport;
+  }, [preview, confirmed]);
+
+  if (!target) return <NoProductionDays />;
+  if (!report) return <NoProductionDays />;
+  return (
+    <ReportReviewModal
+      report={report}
+      locked={false}
+      onClose={ctx.close}
+      onConfirm={ctx.close}
+      onCorrect={ctx.close}
+    />
+  );
+};
+
 export const render: Record<Id, SurfaceRender> = {
   'production-details': ctx => <ProductionDetailsModal onClose={ctx.close} />,
   'copy-day': ctx => <CopyDayFixture ctx={ctx} />,
@@ -278,4 +422,8 @@ export const render: Record<Id, SurfaceRender> = {
   'daily-report-regenerate': ctx => <DailyReportRegenerateFixture ctx={ctx} />,
   'daily-report-history': ctx => <DailyReportHistoryFixture ctx={ctx} />,
   'daily-report-break-facts': ctx => <DailyReportBreakFactsFixture ctx={ctx} />,
+  'daily-report-review': ctx => <ReportReviewFixture ctx={ctx} />,
+  'daily-report-review-confirmed': ctx => <ReportReviewFixture ctx={ctx} confirmed />,
+  'pay-agreements': ctx => <PayAgreementsFixture ctx={ctx} />,
+  'pay-assignment': ctx => <PayAssignmentFixture ctx={ctx} />,
 };

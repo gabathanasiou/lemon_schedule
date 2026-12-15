@@ -1,11 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Printer, Download, ChevronDown, Check, Loader2, Eye } from 'lucide-react';
 import { ReportBlock, ReportCollection, ReportDesign, RibbonDesign, BudgetGroupKind } from '../../types';
 import { ReportCtx, ReportScope, ReportScopeFilter, buildReportCtx, costReportScopeFromDesign, CostReportScope, reportItemKey, reportItemLabel, resolveCollectionItems, RibbonPrintOptions, ReportPrintOptions } from '../../lib/reportData';
+import type { ReportedScope } from '../../lib/reportedDays';
+import {
+  dateRangeReportedScope, designUsesReportedDays, reportedScopeHasDateRange, reportedScopeKeyOf,
+  reportedScopeLabel, withReportedScopeInPrintOptions, type ReportPrintOptionsWithReportedScope,
+} from '../../lib/reportReportedScope';
 import type { BudgetFilter } from '../../lib/budget/calc';
 import { DD_TOKEN_TRIGGER_CLASS } from '../../lib/dropdown';
 import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
+import Seg from '../Seg';
+import DateField from '../DateField';
 import { useReportCtx } from '../../lib/useReportCtx';
 import { useDaybreakSections } from '../../lib/useDaybreakSections';
 import { getReportFieldMap } from '../../lib/reportFields';
@@ -35,6 +42,9 @@ const TOP_LEVEL_COLLECTIONS: ReportCollection[] = [
   // Cost tracking repeats keep their item checklist; budget hierarchy repeats
   // are covered by the one Budget scope card below (roadmap 363).
   'costReport', 'expenses', 'purchaseOrders',
+  // Historical reported days (RM-361 Wave 5) are scoped by the design's
+  // reportedScope / the Reported days card, never by a live schedule scope.
+  'reportedDays',
 ];
 
 /** Top-level REPEAT blocks only — tables always print everything. Budget
@@ -61,6 +71,7 @@ export interface ReportPrintDraft {
   scopes: ReportScope[];
   printOptions: ReportPrintOptions;
   budget?: BudgetFilter;
+  reportedScope?: ReportedScope;
 }
 
 interface ReportPrintDialogProps {
@@ -104,7 +115,7 @@ function usePreviewReportCtx(
   return useMemo(() => {
     if (!baseCtx) return null;
     if (!narrowed) return baseCtx;
-    return buildReportCtx(baseCtx.project, baseCtx.version, baseCtx.calendarVersion, { sections, computedRows }, { categories, accounts, groups, ...(budgetFilter?.categoryGroups ? { categoryGroups: budgetFilter.categoryGroups } : {}) }, scope);
+    return buildReportCtx(baseCtx.project, baseCtx.version, baseCtx.calendarVersion, { sections, computedRows }, { categories, accounts, groups, ...(budgetFilter?.categoryGroups ? { categoryGroups: budgetFilter.categoryGroups } : {}) }, scope, baseCtx.reportedDays);
   }, [baseCtx, narrowed, categories, accounts, groups, budgetFilter?.categoryGroups, sections, computedRows, scope]);
 }
 
@@ -148,10 +159,27 @@ const ReportPrintPreviewOverlay: React.FC<{
 
 const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDaySectionIndex, initialDraft, initialNotice, onPrint, onExportPdf, pdfExportBusy = false, onClose }) => {
   const costScope = useMemo(() => costReportScopeFromDesign(design), [design]);
-  const ctx = useReportCtx(costScope);
+  const initialReportedScope = useMemo(() => {
+    const draftScope = initialDraft?.reportedScope
+      ?? (initialDraft?.printOptions as ReportPrintOptionsWithReportedScope | undefined)?.reportedScope;
+    return draftScope ?? design.reportedScope;
+  }, [design, initialDraft]);
+  const reportedScopeActive = useMemo(() => designUsesReportedDays(design), [design]);
+  const [reportedMode, setReportedMode] = useState<'selection' | 'range'>(() =>
+    reportedScopeHasDateRange(initialReportedScope) ? 'range' : 'selection');
+  const [rangeFrom, setRangeFrom] = useState(() => initialReportedScope?.from || '');
+  const [rangeTo, setRangeTo] = useState(() => initialReportedScope?.to || '');
+  const dialogReportedScope = useMemo<ReportedScope | undefined>(() => {
+    if (!reportedScopeActive) return undefined;
+    if (reportedMode === 'selection') return design.reportedScope ?? {};
+    return dateRangeReportedScope(rangeFrom, rangeTo);
+  }, [reportedScopeActive, reportedMode, design.reportedScope, rangeFrom, rangeTo]);
+  const reportedScopeKey = reportedScopeKeyOf(dialogReportedScope);
+  const ctx = useReportCtx(costScope, dialogReportedScope);
   const [currentCellBorders] = useCellBorders();
 
   const project = ctx?.project;
+  const reportedInitialView = rangeFrom || rangeTo || design.reportedScope?.from || ctx?.reportedDays?.[0]?.date || undefined;
   const setup = reportOutputSetup(design);
   const fieldMap = useMemo(() => (ctx ? getReportFieldMap(ctx.project) : {}), [ctx]);
   const { weatherTick } = useSunWeather(ctx, design);
@@ -305,6 +333,23 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
     });
   };
 
+  // A reported-scope change (Current selection ↔ Date range or new bounds)
+  // re-resolves the reported days: default the reportedDays checklist to the
+  // new population rather than keeping stale keys from the previous scope.
+  const lastReportedScopeKeyRef = useRef(reportedScopeKey);
+  useEffect(() => {
+    if (lastReportedScopeKeyRef.current === reportedScopeKey) return;
+    lastReportedScopeKeyRef.current = reportedScopeKey;
+    if (!reportedScopeActive) return;
+    setInclude(prev => {
+      const next = { ...prev };
+      for (const r of resolved) {
+        if (r.scope.collection === 'reportedDays') next[r.block.id] = [...r.keys];
+      }
+      return next;
+    });
+  }, [reportedScopeKey, reportedScopeActive, resolved]);
+
   // Guaranteed-empty output: every body block is a scoped repeat with nothing
   // selected, or a page break. Any independent body block (text, table,
   // ribbon, columns, spacer, budget…) keeps Print/Export enabled.
@@ -367,6 +412,9 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
       return next;
     });
     setPage('inherit');
+    setReportedMode(reportedScopeHasDateRange(design.reportedScope) ? 'range' : 'selection');
+    setRangeFrom(design.reportedScope?.from || '');
+    setRangeTo(design.reportedScope?.to || '');
     setBudgetSel(allBudgetSelection());
     setRibbonOverrides(prev => {
       const next = { ...prev };
@@ -386,12 +434,16 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
         groups: budgetGroups.length === 0 || budgetSel.groups.length === budgetGroups.length ? undefined : budgetSel.groups,
       }
       : undefined;
+    const basePrintOptions = {
+      ribbonOverrides,
+      page: page === 'inherit' ? undefined : page,
+    } as ReportPrintOptions;
+    const printOptions = reportedScopeActive
+      ? withReportedScopeInPrintOptions(basePrintOptions, dialogReportedScope)
+      : basePrintOptions;
     return {
       scopes: resolved.map(r => ({ blockId: r.block.id, collection: r.scope.collection, category: r.scope.category, include: include[r.block.id] ?? [] })),
-      printOptions: {
-        ribbonOverrides,
-        page: page === 'inherit' ? undefined : page,
-      } as ReportPrintOptions,
+      printOptions,
       budgetFilter,
     };
   };
@@ -549,6 +601,53 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
             {reportSetupSummary(effectiveSetup)}
           </span>
         </div>
+
+        {reportedScopeActive && (
+          <div className="space-y-3 border-t border-[color:var(--ui-border)] pt-3" data-report-print-reported-scope>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="text-[10px] font-semibold text-[color:var(--ui-text-faint)] uppercase tracking-wider">Reported days</span>
+              <span className="text-[10px] text-[color:var(--ui-text-muted)]" data-report-reported-summary>
+                {reportedMode === 'selection'
+                  ? reportedScopeLabel(project, design.reportedScope)
+                  : `${rangeFrom || '…'} → ${rangeTo || '…'}`}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Seg
+                variant="track"
+                value={reportedMode}
+                ariaLabel="Reported days scope"
+                onChange={v => { clearRestoredNotice(); setReportedMode(v === 'range' ? 'range' : 'selection'); }}
+                options={[
+                  { v: 'selection', l: 'Current selection', dataProps: { 'data-report-print-reported-mode': 'selection' } },
+                  { v: 'range', l: 'Date range', dataProps: { 'data-report-print-reported-mode': 'range' } },
+                ]}
+              />
+              {reportedMode === 'range' && (
+                <>
+                  <DateField
+                    value={rangeFrom ? [rangeFrom] : []}
+                    onChange={dates => { clearRestoredNotice(); setRangeFrom(dates[dates.length - 1] || ''); }}
+                    placeholder="From"
+                    initialView={reportedInitialView}
+                  />
+                  <span className="text-[10px] text-[color:var(--ui-text-faint)]">–</span>
+                  <DateField
+                    value={rangeTo ? [rangeTo] : []}
+                    onChange={dates => { clearRestoredNotice(); setRangeTo(dates[dates.length - 1] || ''); }}
+                    placeholder="To"
+                    initialView={reportedInitialView}
+                  />
+                </>
+              )}
+            </div>
+            <div className="text-[10px] text-[color:var(--ui-text-faint)]">
+              {reportedMode === 'selection'
+                ? 'Uses the saved selection — including drafts or earlier revisions, even if the live day moved or was removed.'
+                : 'Uses the latest confirmed revision of each reported day in this date range.'}
+            </div>
+          </div>
+        )}
 
         {hasBudgetContent && (
           <div className="space-y-3 border-t border-[color:var(--ui-border)] pt-3">

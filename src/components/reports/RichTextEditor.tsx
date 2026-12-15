@@ -8,6 +8,8 @@ import {
   parseCellRefKey, cellRefChipMeta, cellRefAttributeItems, type CellRefEditorInfo,
 } from '../../lib/reportFields';
 import type { ReportCtx } from '../../lib/reportData';
+import { parseSummaryToken } from '../../lib/reportSummary';
+import { summaryChipLabel } from './ReportSummaryPicker';
 
 // App adapter: wires the kit's generic rich-text editor to the report field
 // vocabulary — `{{field}}` tokens resolve to report attributes (label + group
@@ -26,6 +28,8 @@ const LOOKUP_COLOR = { text: '#7c3aed', bg: 'rgba(124, 58, 237, 0.12)' };
 /** Cellref chips (roadmap 190) — teal, distinct from item references. */
 const CELLREF_COLOR = { text: '#0f766e', bg: 'rgba(13, 148, 136, 0.12)' };
 const CELLREF_ERROR_COLOR = { text: '#b91c1c', bg: 'rgba(220, 38, 38, 0.12)' };
+/** Summary chips (RM-361 Wave 6) — amber, distinct from refs/cellrefs. */
+const SUMMARY_COLOR = { text: '#b45309', bg: 'rgba(217, 119, 6, 0.12)' };
 
 /** Reference caps for the `@` autocomplete: a bare `@` must never dump every
  *  scene/element of a large project into the popup. Each collection (elements
@@ -120,6 +124,10 @@ const RichTextEditor = React.forwardRef<RichTextEditorHandle, RichTextEditorProp
   };
 
   const resolveTokenMeta = (key: string) => {
+    const summary = parseSummaryToken(key);
+    if (summary) {
+      return { label: summaryChipLabel(summary, allFieldsRef.current || fieldsRef.current), color: SUMMARY_COLOR };
+    }
     const cref = parseCellRefKey(key);
     if (cref) {
       const info = cellRefRef.current;

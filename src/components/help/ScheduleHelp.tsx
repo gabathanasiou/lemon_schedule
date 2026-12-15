@@ -148,6 +148,10 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>C</HelpKbd></>} action="Duplicate the selected block" />
         <HelpRow keys={<>Named styles</>} action="Format the whole block; edit via Style → Edit styles…" />
         <HelpRow keys={<>Color “Default”</>} action="Clears the colour — prints black" />
+        <HelpRow keys={<>Reported days</>} action="Reported Days collection with crew, cast, resources, breaks, departments and exceptions" />
+        <HelpRow keys={<>Reported fields</>} action="Read captured or frozen report data only — never live schedule, crew, pay or private notes" />
+        <HelpRow keys={<>Reported scope</>} action="Print dialog: Current selection uses saved scope; Date range uses latest confirmed per day" />
+        <HelpRow keys={<>Summary (partial)</>} action="Sum / Count evaluator and summary tokens exist; picker and table-footer UI not built" />
       </HelpCard>
 
       <HelpCard title="Element Manager">
@@ -204,17 +208,36 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>Call field</>} action="Type 7:30, 730 or 7:30am — or -1h / +30m offsets" />
         <HelpRow keys={<>Copy from day</>} action="Copy ticked sections into this day (one undo step)" />
         <HelpRow keys={<>Pop out / Print</>} action="Open in a window or print the call sheet" />
-        <HelpRow keys={<>Embedded grids</>} action="Times, Precalls, Crew, Locations and Overtime grids are embedded without a View bar or personal column layout" />
+        <HelpRow keys={<>Embedded grids</>} action="Times, Precalls, Crew and Locations grids are embedded without a View bar or personal column layout" />
         <HelpRow keys={<>Expenses grid</>} action="Keeps personal columns and presets from its View bar" />
         <HelpRow keys={<>Copy table</>} action="Right-click Copy (or the View bar copy on Expenses): current view or all data columns with headers and scope" />
-        <HelpRow keys={<>Daily Report</>} action="Preview today's plan or open its Draft; Call Sheet stays separate" />
+        <HelpRow keys={<>Daily Report</>} action="Preview today's plan, open its Draft or view a confirmed report; Call Sheet stays separate" />
         <HelpRow keys={<>Start report</>} action="Freeze today's plan as the Draft baseline (one undo step)" />
-        <HelpRow keys={<>Actuals</>} action="Edit day and crew times; clear an exception to inherit again" />
+        <HelpRow keys={<>Actuals</>} action="Edit day, department, crew and cast times; clear an exception to inherit again" />
+        <HelpRow keys={<>Cast actuals</>} action="Cast start is reported or captured Arrival; finish and break inherit from the day" />
+        <HelpRow keys={<>Pay section</>} action="Time first: worked, deductions and OT; money stays hidden until Show costs" />
+        <HelpRow keys={<>Show costs</>} action="Adds rate, OT cost and total with sources; ordinary production prints omit money" />
+        <HelpRow keys={<>Pay profiles</>} action="Crew and Cast defaults plus custom profiles: tiers, rounding, paid start, breaks" />
+        <HelpRow keys={<>Agreements</>} action="Department and individual profiles plus optional personal hour / day / flat rate" />
+        <HelpRow keys={<>Pay row</>} action="Pencil edits the day exception; chevron shows breakdown, rate source and issues" />
+        <HelpRow keys={<>Day exception</>} action="Profile, rate or duplicate job for this report only; Clear returns to inherited" />
+        <HelpRow keys={<>Duplicate job</>} action="When one person holds two roles today, pick Separate pay or Covered" />
+        <HelpRow keys={<>Capture pay</>} action="Older draft without a snapshot: capture current profiles and rates onto it" />
+        <HelpRow keys={<>Paid start</>} action="Crew starts at slot call including precall; cast at Arrival unless reported" />
+        <HelpRow keys={<>Missing facts</>} action="Missing rate, start, wrap or meal is flagged — never treated as zero or unpaid" />
+        <HelpRow keys={<>Pay limits</>} action="Draft estimates only — confirm freezes a snapshot; never posts to Expenses; Budget untouched" />
+        <HelpRow keys={<>Review &amp; confirm</>} action="Checks blocking time contradictions and missing facts; warnings need acknowledgement" />
+        <HelpRow keys={<>Confirm report</>} action="Freeze actuals, terms and results as Confirmed; clears local undo history" />
+        <HelpRow keys={<>Correct report</>} action="Confirmed report: enter a reason to open a correction draft; old revision stays official" />
+        <HelpRow keys={<>Frozen revisions</>} action="Confirmed reports reprint frozen pay rows; later edits never recalculate them" />
+        <HelpRow keys={<>OT memo</>} action="Cost Report memo: confirmed and draft estimates separate, never in totals or prints" />
+        <HelpRow keys={<>Print menu</>} action="Daily Production Report (time only) or Payroll &amp; OT Review (money) prints one revision" />
+        <HelpRow keys={<>Saved designs</>} action="Listed under Reports only when bound to this exact report revision" />
         <HelpRow keys={<>History</>} action="Search saved reports and earlier revisions; opens read-only" />
-        <HelpRow keys={<>Plan changed</>} action="Review changes, then keep recorded values or start fresh" />
-        <HelpRow keys={<>Regenerate</>} action="Open the same comparison from the Reports menu at any time" />
+        <HelpRow keys={<>Plan changed</>} action="Review changes, then keep recorded values or start fresh; locked on confirmed reports" />
+        <HelpRow keys={<>Regenerate</>} action="Open the comparison from Reports menu; locked on confirmed or correction drafts" />
         <HelpRow keys={<>No longer scheduled</>} action="Removed crew with recorded work stay listed on the report" />
-        <HelpRow keys={<>Locked / Viewer</>} action="View only can inspect preview, history and comparisons; not edit" />      </HelpCard>
+        <HelpRow keys={<>Locked / Viewer</>} action="View only can inspect review, history and comparisons; not edit or confirm" />      </HelpCard>
     </>
   );
 }

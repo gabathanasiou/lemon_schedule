@@ -4,7 +4,7 @@ import { type PickerItem } from '@gabriel/ui-kit';
 import type { BudgetGlobal, BudgetSettings, Project } from '../../types';
 import type { BudgetModel } from '../../lib/budget/calc';
 import { formatMoney } from '../../lib/budget/format';
-import { resolveOvertimePolicy } from '../../lib/budget/overtime';
+import { starterPayProfiles } from '../../lib/payProfiles';
 import { FRINGE_POSTING_OPTIONS } from '../../lib/budget/libraryCatalog';
 import { systemGlobalInfo } from '../../lib/budget/formulaBook';
 import {
@@ -244,8 +244,9 @@ export function BudgetLibraryGeneralSection({
   );
 }
 
-/** Project overtime policy cards (roadmap 358/410) — the cards summarise the
- *  resolved policy and open the shared editor (read-only still opens to view). */
+/** Project overtime profile cards (roadmap 358/410/361) — the cards summarise
+ *  the crew/cast default profiles and open the shared overtime-profile manager
+ *  (read-only still opens to view). */
 export function BudgetLibraryOvertimeSection({
   project, readOnly, onEdit,
 }: {
@@ -253,30 +254,42 @@ export function BudgetLibraryOvertimeSection({
   readOnly: boolean;
   onEdit: (kind: 'crew' | 'cast') => void;
 }) {
+  const profiles = project.productionInfo?.paySettings?.profiles ?? starterPayProfiles();
+  const hours = (minutes: number) => String(Number((minutes / 60).toFixed(2)));
   return (
     <section aria-labelledby="budget-library-overtime-heading">
       <h2 id="budget-library-overtime-heading" className="sr-only">Overtime</h2>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {(['crew', 'cast'] as const).map(kind => {
-          const policy = resolveOvertimePolicy(project, undefined, undefined, undefined, kind);
+          const profile = profiles.find(p => p.id === kind);
           return (
             <button
               key={kind}
               type="button"
               onClick={() => onEdit(kind)}
-              title={readOnly ? `View ${kind} overtime policy` : `Edit ${kind} overtime policy`}
+              title={readOnly ? `View ${kind} overtime profiles` : `Edit ${kind} overtime profiles`}
               className="text-left rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-3 py-2.5 hover:bg-[var(--ui-card-hover)]"
               data-overtime-policy={kind}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[color:var(--ui-text-strong)]">{kind === 'crew' ? 'Crew' : 'Cast'}</span>
-                <span className="text-[10px] text-[color:var(--ui-text-faint)]">{policy.dailyHours}h day</span>
+                <span className="text-[10px] text-[color:var(--ui-text-faint)]">
+                  {profile ? `${hours(profile.dayMinutes)}h day` : 'No profile'}
+                </span>
               </div>
-              <div className="mt-0.5 text-[10px] text-[color:var(--ui-text-muted)]">
-                {policy.tiers.map(t => `${t.afterHours}h ×${t.multiplier}`).join(' → ')} · 6th ×{policy.sixthDayMultiplier} · 7th ×{policy.seventhDayMultiplier}
-              </div>
-              {policy.notes && (
-                <div className="mt-1 truncate text-[10px] text-[color:var(--ui-text-faint)]">{policy.notes}</div>
+              {profile ? (
+                <>
+                  <div className="mt-0.5 text-[10px] text-[color:var(--ui-text-muted)]">
+                    {profile.tiers.map(t => `${hours(t.afterMinutes)}h ×${t.multiplier}`).join(' → ')}
+                    {' '}· round {profile.roundMinutes}m · starts at {profile.startStage}
+                  </div>
+                  <div className="mt-1 text-[10px] text-[color:var(--ui-text-faint)]">
+                    {profile.retired ? 'Retired' : profile.paidBreaks ? 'Paid breaks' : 'Unpaid breaks'}
+                    {profile.guaranteeMinutes != null ? ` · guarantee ${hours(profile.guaranteeMinutes)}h` : ''}
+                  </div>
+                </>
+              ) : (
+                <div className="mt-0.5 text-[10px] text-[color:var(--ui-text-muted)]">Open Overtime profiles to configure.</div>
               )}
             </button>
           );

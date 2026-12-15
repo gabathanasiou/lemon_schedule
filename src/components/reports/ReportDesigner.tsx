@@ -114,7 +114,6 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
   const { state, dispatch, locked } = useProject();
   const dialog = useDialog();
   const project = state.present;
-  const ctx = useReportCtx();
   const fieldMap = useMemo(() => getReportFieldMap(project), [project]);
   const currentWin = useCurrentWindow();
   // Full Width is a per-user CANVAS view pref (item 160) — never document
@@ -133,6 +132,9 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
     REPORT_ACTIVE_DESIGN_KEY, project.reportDesigns || [], project.activeReportId,
   );
   const activeDesign: ReportDesign | undefined = project.reportDesigns?.find(d => d.id === (zone?.designId || editingDesignId)) || project.reportDesigns?.[0];
+  // Historical designs carry their own reportedScope (RM-361 Wave 5) — feed
+  // it through the same useReportCtx seam as print/preview.
+  const ctx = useReportCtx(undefined, activeDesign?.reportedScope);
   // ONE read path for page geometry in the render path (item 160) — the
   // designer never reads the raw `pageSetup` field or the legacy `page` mirror
   // to lay out the page.

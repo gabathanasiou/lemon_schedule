@@ -236,6 +236,12 @@ export function BudgetCostSections() {
         <HelpRow keys={<>% Used</>} action="Actual as of plus Committed, divided by Budget" />
         <HelpRow keys={<>Reason</>} action="Explains why a line’s ETC differs from the automatic figure" />
         <HelpRow keys={<>Summary bar</>} action="EFC, variance badge, Budget / Actual / % Used chips and Incomplete on errors" />
+        <HelpRow keys={<>OT memo</>} action="Opt-in memo below the sheet; informational only, closed by default" />
+        <HelpRow keys={<>Confirmed memo</>} action="Latest confirmed revision per report, frozen rows only — corrections never change it" />
+        <HelpRow keys={<>Draft estimates</>} action="Separate nested disclosure from saved drafts, including correction drafts" />
+        <HelpRow keys={<>Memo totals</>} action="Never added to Actual, Committed, ETC, EFC, variance, prints or Expenses" />
+        <HelpRow keys={<>Memo scope</>} action="Follows the Cost Report as-of date, period and base currency" />
+        <HelpRow keys={<>Memo incomplete</>} action="Unknown or unconverted amounts stay missing, never zero; partial totals are labelled" />
         <HelpRow keys={<>Show breakdown</>} action="Opens Budget, Actual, Committed, ETC, EFC, Variance, % Used and scope notes" />
         <HelpRow keys={<>Edit cells</>} action="ETC and Reason are the only editable line cells" />
         <HelpRow keys={<>Clear ETC</>} action="Clear ETC to return to the automatic estimate" />
@@ -262,7 +268,7 @@ export function BudgetCostSections() {
         <HelpRow keys={<>Receipt & Notes</>} action="A full http or https receipt link and notes; files are never uploaded" />
         <HelpRow keys={<>Bad values</>} action="Unknown accounts, POs or bad amounts are rejected; previous values stay" />
         <HelpRow keys={<>Ledger totals</>} action="Actual, Committed, Petty cash and This period; footer counts rows" />
-        <HelpRow keys={<>Shared ledger</>} action="Day Manager uses the same ledger; expenses posted from a day appear here" />
+        <HelpRow keys={<>Shared ledger</>} action="Day Manager shares this ledger; add day payroll or costs as ordinary expenses" />
         <HelpRow keys={<>Layout & copy</>} action="Same personal columns, presets, layout and table copy as the Budget sheet" />
         <HelpRow keys={<>Read-only</>} action="Add, edit and delete are hidden; every expense stays viewable" />
       </HelpCard>
@@ -282,7 +288,9 @@ export function BudgetLibrarySections() {
         <HelpRow keys={<>Rebase</>} action="Changing base rebases usable saved rates without changing line amounts" />
         <HelpRow keys={<>Negatives</>} action="Show negative amounts with a minus sign or in parentheses" />
         <HelpRow keys={<>Fringe posting</>} action="Top sheet shows one combined row per fringe; bands post inside categories" />
-        <HelpRow keys={<>Overtime</>} action="Crew and Cast policy cards open paid day, tiers, 6th/7th day and notes" />
+        <HelpRow keys={<>Overtime</>} action="Crew and Cast profile cards open the shared Overtime profiles manager" />
+        <HelpRow keys={<>Pay profiles</>} action="Defaults and custom profiles: paid day, guarantee, start stage, tiers, rounding, breaks" />
+        <HelpRow keys={<>Profile edits</>} action="Commit on blur for future calculations; retire keeps references and never rewrites snapshots" />
         <HelpRow keys={<>Switching sections</>} action="Saves typed values before showing the next section" />
       </HelpCard>
 
