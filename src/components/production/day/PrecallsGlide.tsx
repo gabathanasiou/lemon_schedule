@@ -65,10 +65,10 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
 
   const columns = useMemo<InlineGlideColumn[]>(() => vertical
     ? [
-        { key: 'dept', label: 'Department', width: 180 },
-        { key: 'precall', label: 'Precall', width: 90, align: 'center' },
+        { key: 'dept', label: 'Department', width: 180, group: 'Precalls', identity: true },
+        { key: 'precall', label: 'Precall', width: 90, align: 'center' as const, group: 'Precalls' },
       ]
-    : departments.map(d => ({ key: d.dept, label: d.dept, width: 100, align: 'center' as const })),
+    : departments.map(d => ({ key: d.dept, label: d.dept, width: 100, align: 'center' as const, group: 'Departments' })),
     [vertical, departments]);
 
   const editableKeys = useMemo(

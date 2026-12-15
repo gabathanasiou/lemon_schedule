@@ -29,14 +29,14 @@ function hoursLabel(hours: number): string {
 }
 
 const COLUMNS: InlineGlideColumn[] = [
-  { key: 'name', label: 'Name', width: 200 },
-  { key: 'role', label: 'Role', width: 150 },
-  { key: 'dept', label: 'Dept', width: 120 },
-  { key: 'call', label: 'Call', width: 78, align: 'center' },
-  { key: 'wrap', label: 'Wrap', width: 78, align: 'center' },
-  { key: 'hours', label: 'Hours', width: 68, align: 'right', role: 'calculated' },
-  { key: 'ot', label: 'OT h', width: 62, align: 'right', role: 'calculated' },
-  { key: 'cost', label: 'OT cost', width: 100, align: 'right', role: 'calculated' },
+  { key: 'name', label: 'Name', width: 200, group: 'Crew', identity: true },
+  { key: 'role', label: 'Role', width: 150, group: 'Crew' },
+  { key: 'dept', label: 'Dept', width: 120, group: 'Crew' },
+  { key: 'call', label: 'Call', width: 78, align: 'center', group: 'Time' },
+  { key: 'wrap', label: 'Wrap', width: 78, align: 'center', group: 'Time' },
+  { key: 'hours', label: 'Hours', width: 68, align: 'right', role: 'calculated', group: 'Overtime' },
+  { key: 'ot', label: 'OT h', width: 62, align: 'right', role: 'calculated', group: 'Overtime' },
+  { key: 'cost', label: 'OT cost', width: 100, align: 'right', role: 'calculated', group: 'Overtime' },
 ];
 
 const OvertimeGrid: React.FC<{

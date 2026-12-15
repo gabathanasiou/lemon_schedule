@@ -21,16 +21,16 @@ import {
 } from './sheetCollapse';
 
 const COLUMNS: InlineGlideColumn[] = [
-  { key: 'disclosure', label: '', width: 22 },
-  { key: 'item', label: 'Account / Description', width: 300 },
-  { key: 'budget', label: 'Budget', width: 92, align: 'right', role: 'calculated' },
-  { key: 'actual', label: 'Actual', width: 92, align: 'right', role: 'calculated' },
-  { key: 'committed', label: 'Committed', width: 92, align: 'right', role: 'calculated' },
-  { key: 'etc', label: 'ETC', width: 92, align: 'right' },
-  { key: 'efc', label: 'EFC', width: 92, align: 'right', role: 'calculated' },
-  { key: 'variance', label: 'Variance', width: 118, align: 'right', role: 'calculated' },
-  { key: 'percent', label: '% Used', width: 64, align: 'right', role: 'calculated' },
-  { key: 'reason', label: 'Reason', width: 180 },
+  { key: 'disclosure', label: '', width: 22, locked: true, group: 'Sheet' },
+  { key: 'item', label: 'Account / Description', width: 300, locked: false, identity: true, group: 'Sheet' },
+  { key: 'budget', label: 'Budget', width: 92, align: 'right', role: 'calculated', group: 'Cost' },
+  { key: 'actual', label: 'Actual', width: 92, align: 'right', role: 'calculated', group: 'Cost' },
+  { key: 'committed', label: 'Committed', width: 92, align: 'right', role: 'calculated', group: 'Cost' },
+  { key: 'etc', label: 'ETC', width: 92, align: 'right', group: 'Forecast' },
+  { key: 'efc', label: 'EFC', width: 92, align: 'right', role: 'calculated', group: 'Forecast' },
+  { key: 'variance', label: 'Variance', width: 118, align: 'right', role: 'calculated', group: 'Forecast' },
+  { key: 'percent', label: '% Used', width: 64, align: 'right', role: 'calculated', group: 'Forecast' },
+  { key: 'reason', label: 'Reason', width: 180, group: 'Forecast' },
 ];
 
 const COST_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
@@ -246,6 +246,7 @@ export function CostReportGrid({
         columnSizing="fill"
         columnWidths={columnWidths}
         onColumnWidthsChange={setAllColumnWidths}
+        onResetColumnWidths={resetColumnWidths}
         rowMenuItems={rowMenuItems}
         headerMenuItems={hasSavedWidths ? close => (
           <ContextMenuItem onClick={() => { close(); resetColumnWidths(); }}>Fit columns to width</ContextMenuItem>

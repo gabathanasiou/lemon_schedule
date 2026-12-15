@@ -29,16 +29,16 @@ export interface BudgetGridCommit {
 }
 
 const COLUMNS: InlineGlideColumn[] = [
-  { key: 'disclosure', label: '', width: 22 },
-  { key: 'item', label: 'Account / Description', width: 300 },
-  { key: 'qty', label: 'Qty', width: 54, align: 'center' },
-  { key: 'unit', label: 'Unit', width: 68, align: 'center' },
-  { key: 'rate', label: 'Rate', width: 88, align: 'right' },
-  { key: 'x', label: 'X', width: 42, align: 'center' },
-  { key: 'cur', label: 'Cur', width: 58, align: 'center' },
-  { key: 'fringes', label: 'Fringes', width: 118 },
-  { key: 'groups', label: 'Groups', width: 96 },
-  { key: 'total', label: 'Total', width: 102, align: 'right', role: 'calculated' },
+  { key: 'disclosure', label: '', width: 22, locked: true, group: 'Sheet' },
+  { key: 'item', label: 'Account / Description', width: 300, locked: false, identity: true, group: 'Sheet', description: 'Description' },
+  { key: 'qty', label: 'Qty', width: 54, align: 'center', group: 'Rate & quantity' },
+  { key: 'unit', label: 'Unit', width: 68, align: 'center', group: 'Rate & quantity' },
+  { key: 'rate', label: 'Rate', width: 88, align: 'right', group: 'Rate & quantity' },
+  { key: 'x', label: 'X', width: 42, align: 'center', group: 'Rate & quantity' },
+  { key: 'cur', label: 'Cur', width: 58, align: 'center', group: 'Rate & quantity' },
+  { key: 'fringes', label: 'Fringes', width: 118, group: 'Adjustments' },
+  { key: 'groups', label: 'Groups', width: 96, group: 'Adjustments' },
+  { key: 'total', label: 'Total', width: 102, align: 'right', role: 'calculated', group: 'Totals' },
 ];
 
 const BUDGET_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
@@ -446,6 +446,7 @@ export function BudgetGrid({
         columnSizing="fill"
         columnWidths={columnWidths}
         onColumnWidthsChange={setAllColumnWidths}
+        onResetColumnWidths={resetColumnWidths}
         rowMenuItems={rowMenuItems}
         headerMenuItems={hasSavedWidths ? close => (
           <ContextMenuItem onClick={() => { close(); resetColumnWidths(); }}>Fit columns to width</ContextMenuItem>

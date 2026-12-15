@@ -41,14 +41,14 @@ interface ExpenseRow extends Record<string, string> {
 }
 
 const COLUMNS: InlineGlideColumn[] = [
-  { key: 'date', label: 'Date', width: 82 },
-  { key: 'description', label: 'Description', width: 230 },
-  { key: 'account', label: 'Account / line', width: 190 },
-  { key: 'vendor', label: 'Vendor', width: 118 },
-  { key: 'method', label: 'Method', width: 82, align: 'center' },
-  { key: 'status', label: 'Status', width: 82, align: 'center' },
-  { key: 'amount', label: 'Amount', width: 96, align: 'right' },
-  { key: 'po', label: 'PO', width: 82, align: 'center' },
+  { key: 'date', label: 'Date', width: 82, group: 'Expense' },
+  { key: 'description', label: 'Description', width: 230, group: 'Expense', identity: true },
+  { key: 'account', label: 'Account / line', width: 190, group: 'Allocation' },
+  { key: 'vendor', label: 'Vendor', width: 118, group: 'Expense' },
+  { key: 'method', label: 'Method', width: 82, align: 'center', group: 'Expense' },
+  { key: 'status', label: 'Status', width: 82, align: 'center', group: 'Expense' },
+  { key: 'amount', label: 'Amount', width: 96, align: 'right', group: 'Amount' },
+  { key: 'po', label: 'PO', width: 82, align: 'center', group: 'Expense' },
 ];
 
 const EXPENSE_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
