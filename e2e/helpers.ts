@@ -1,4 +1,4 @@
-import { Page, expect } from '@playwright/test';
+import { Page, Locator, expect } from '@playwright/test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -128,6 +128,20 @@ export async function expectChromeAligned(page: Page) {
  *  (the row is often a non-button element the role locator can't reach). */
 export async function clickMenuText(page: Page, text: string) {
   await page.getByText(text, { exact: true }).evaluate((el) => (el as HTMLElement).click());
+}
+
+/** Click a row inside a Radix dropdown submenu/flyout. The flyout may open on
+ *  either side of its parent; a single mouse teleport leaves Radix's pointer-
+ *  direction grace state stale and closes the flyout, so hover the parent, wait
+ *  for the child, then walk the pointer across in steps like a real mouse. */
+export async function clickSubmenuItem(page: Page, parent: Locator, item: Locator) {
+  await parent.hover();
+  await expect(item).toBeVisible();
+  const parentBox = await parent.boundingBox();
+  if (parentBox) await page.mouse.move(parentBox.x + parentBox.width / 2, parentBox.y + parentBox.height / 2);
+  const itemBox = await item.boundingBox();
+  if (itemBox) await page.mouse.move(itemBox.x + itemBox.width / 2, itemBox.y + itemBox.height / 2, { steps: 12 });
+  await item.click();
 }
 
 /** A manager grid's NAME cell holding the given value. Manager name cells are

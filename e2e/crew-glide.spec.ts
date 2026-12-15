@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, nameCell, openCrewGlide, openGlideCellEditor, glideCellId, waitForGlideCellSelected } from './helpers';
+import { openSeededProject, nameCell, openCrewGlide, openGlideCellEditor, glideCellId, waitForGlideCellSelected, clickSubmenuItem } from './helpers';
 
 type AnyPage = any;
 
@@ -230,8 +230,11 @@ test.describe('Crew Glide', () => {
     await openCrewGlide(page);
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'More ▾' }).click();
-    await page.getByRole('menuitem', { name: 'Import / Export' }).click();
-    await page.getByRole('menuitem', { name: 'Export Crew to CSV' }).click();
+    await clickSubmenuItem(
+      page,
+      page.getByRole('menuitem', { name: 'Import / Export' }),
+      page.getByRole('menuitem', { name: 'Export Crew to CSV' }),
+    );
     const download = await downloadPromise;
     const csvPath = await download.path();
     const csvText = (await import('node:fs')).readFileSync(csvPath!, 'utf8');
@@ -249,8 +252,11 @@ test.describe('Crew Glide', () => {
       page.waitForEvent('filechooser'),
       (async () => {
         await page.getByRole('button', { name: 'More ▾' }).click();
-        await page.getByRole('menuitem', { name: 'Import / Export' }).click();
-        await page.getByRole('menuitem', { name: 'Import Crew CSV' }).click();
+        await clickSubmenuItem(
+          page,
+          page.getByRole('menuitem', { name: 'Import / Export' }),
+          page.getByRole('menuitem', { name: 'Import Crew CSV' }),
+        );
       })(),
     ]);
     await fileChooser.setFiles({

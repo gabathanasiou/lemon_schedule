@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, nameCell, openLocationsGlide, openGlideCellEditor, glideCellId, reloadProject, bridgeProject } from './helpers';
+import { openSeededProject, nameCell, openLocationsGlide, openGlideCellEditor, glideCellId, reloadProject, bridgeProject, clickSubmenuItem } from './helpers';
 
 type AnyPage = any;
 
@@ -183,8 +183,11 @@ test.describe('Locations', () => {
     await openLocationsGlide(page);
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'More ▾' }).click();
-    await page.getByRole('menuitem', { name: 'Import / Export' }).click();
-    await page.getByRole('menuitem', { name: 'Export Locations to CSV' }).click();
+    await clickSubmenuItem(
+      page,
+      page.getByRole('menuitem', { name: 'Import / Export' }),
+      page.getByRole('menuitem', { name: 'Export Locations to CSV' }),
+    );
     const download = await downloadPromise;
     const csvText = (await import('node:fs')).readFileSync((await download.path())!, 'utf8');
     expect(csvText.split('\n')[0]).toBe('Name,Type,Address,Contact,Phone,Email');
