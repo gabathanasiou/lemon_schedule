@@ -133,6 +133,8 @@ export interface InlineGlideEdit {
   /** Structured schedule-link choice from the Qty `@` overlay: a canonical
    *  BudgetLineSource to link/change source, or 'unlink'. Never text input. */
   scheduleLink?: BudgetLineSource | 'unlink';
+  /** Range clear: host applies its canonical single-cell reset defaults. */
+  reset?: boolean;
 }
 
 /** Viewport-coordinate rectangle of a grid cell / grid surface. */
@@ -1766,7 +1768,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
    *  undo entry for the caller. `flash` marks the exact cells the batch wrote
    *  (single-cell typing stays unmarked — your own keystroke needs no echo). */
   const applyEdits = useCallback((
-    edits: (PasteEdit & { formula?: string; scheduleLink?: BudgetLineSource | 'unlink' })[],
+    edits: (PasteEdit & { formula?: string; scheduleLink?: BudgetLineSource | 'unlink'; reset?: boolean })[],
     flash = false,
     allowFormulaNumericReplacement = false,
   ) => {
@@ -1818,7 +1820,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         && rawAny.allowOverlay === true
         && rawAny.readonly !== true;
       if (!isGlideCellEditable(raw as any, { columnEditable: true, gridReadOnly: false }) && !formulaNumericReplacement) continue;
-      out.push({ row: edit.row, colKey: edit.colKey, value: edit.val });
+      out.push({ row: edit.row, colKey: edit.colKey, value: edit.val, ...(edit.reset ? { reset: true } : {}) });
     }
     if (out.length > 0) {
       const items: { cell: Item }[] = [];
@@ -2033,16 +2035,19 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const range = getEffectiveRange();
     if (!range) return;
     if (resetSingleCell(range)) { setContextMenu(null); return; }
-    const edits: PasteEdit[] = [];
+    const edits: (PasteEdit & { formula?: string; reset?: boolean })[] = [];
     for (let r = range.y; r < range.y + range.height; r++) {
       for (let c = range.x; c < range.x + range.width; c++) {
         const key = COLUMNS[c]?.key;
-        if (key && editableKeys.has(key)) edits.push({ row: r, colKey: key, val: '' });
+        if (!key || !editableKeys.has(key)) continue;
+        const editor = getEditor?.(r, key);
+        if (editor?.kind === 'formula' && editor.formula) edits.push({ row: r, colKey: key, val: '', formula: '' });
+        else edits.push({ row: r, colKey: key, val: '', reset: true });
       }
     }
     applyEdits(edits, true);
     setContextMenu(null);
-  }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange, resetSingleCell]);
+  }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange, getEditor, resetSingleCell]);
 
   const getPasteTarget = useCallback((): Item | null => {
     syncSelectionWithLayout();
@@ -2246,10 +2251,21 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         }
 
         if ((e.key === 'Delete' || e.key === 'Backspace') &&
-            !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey &&
-            selection && !selection.rangeStack.length && (e.repeat || resetSingleCell(selection.range))) {
-          e.preventDefault();
-          e.stopPropagation();
+            !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && selection) {
+          const range = getEffectiveRange();
+          if (!range) return;
+          const multi = selection.rangeStack.length > 0 || range.width * range.height > 1;
+          if (multi) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.repeat || readOnlyRef.current) return;
+            handleClear();
+            return;
+          }
+          if (e.repeat || resetSingleCell(selection.range)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
           return;
         }
         // Alt+Enter (Option+Enter) on an action-field cell opens its in-cell

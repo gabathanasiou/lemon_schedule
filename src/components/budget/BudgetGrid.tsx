@@ -293,6 +293,7 @@ export function BudgetGrid({
       const commit: BudgetGridCommit = { kind: row.kind, id: row.id, rowKey: row.key, colKey: edit.colKey, value: edit.value };
       if (edit.formula !== undefined) commit.formula = edit.formula;
       if (edit.scheduleLink !== undefined) commit.scheduleLink = edit.scheduleLink;
+      if (edit.reset) commit.reset = true;
       commits.push(commit);
     }
     if (commits.length > 0) onCommit(commits);

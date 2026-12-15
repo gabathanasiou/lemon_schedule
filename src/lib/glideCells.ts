@@ -768,7 +768,7 @@ export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
       start = geom.start;
       reserved = geom.reserved;
       hoverIndex = geom.index;
-      if (stateLane) bodyRight = Math.min(bodyRight, rect.width - geom.reserved);
+      bodyRight = Math.min(bodyRight, rect.width - geom.reserved);
     }
     const actionLeft = !afterText && data.placement === 'leading' ? reserved : 0;
     const actionRight = !afterText && data.placement === 'trailing' ? reserved : 0;

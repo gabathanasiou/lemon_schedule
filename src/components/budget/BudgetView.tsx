@@ -791,6 +791,13 @@ export function BudgetView({
                 locked: readOnly || versionLocked,
               });
               if (resetPatch) Object.assign(patch, resetPatch);
+              if (c.colKey === 'qty') {
+                const qtyPatch = commitBudgetLineQty(current, 0, {
+                  readOnly,
+                  locked: versionLocked,
+                });
+                if (qtyPatch) Object.assign(patch, qtyPatch);
+              }
             }
           } else if (c.formula !== undefined) {
             if (isFormulaFieldKey(c.colKey)) {
