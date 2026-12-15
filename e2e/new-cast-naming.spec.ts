@@ -185,10 +185,14 @@ test.describe('new cast naming modal', () => {
       return (b.getProject().scenes || []).map((s: any) => String(s.cast || ''));
     });
 
+    // Instant horizontal scroll so the reset below lands before the paste click.
+    await page.evaluate(() => localStorage.setItem('lemon_schedule_glide_smooth_scroll', 'false'));
     await page.getByRole('button', { name: 'Glide Breakdown' }).click();
     await expect(page.locator('.dvn-scroller')).toBeAttached({ timeout: 5000 });
     const sr = (await page.locator('.dvn-scroller').boundingBox())!;
-    const castX = sr.x + 956 + 60; // Cast column centre (glide-breakdown.spec.ts math)
+    // Scene # 60 + Pages 80 + Script Day 80 + I/E 80 + Set 180 + Location 180 +
+    // D/N 90 + Description 300 → Cast left 1100 (marker 50 included), centre 1160.
+    const castX = sr.x + 1100 + 60;
     const addRowY = (row: number) => sr.y + 36 + 34 * row + 17;
 
     // Add row: type "id, NAME" → a scene is created AND the naming modal opens.
@@ -215,7 +219,11 @@ test.describe('new cast naming modal', () => {
     expect(afterAdd[2]).not.toContain('ZZZ ADDROW NAME');
 
     // Paste: a pasted NEW row takes the same path; Cancel removes the member
-    // and strips its id from the row.
+    // and strips its id from the row. Reset horizontal scroll first — committing
+    // Tab moved the selection to Notes and Glide scrolled it into view.
+    await page.mouse.move(sr.x + 400, sr.y + 200);
+    await page.mouse.wheel(-4000, 0);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await page.mouse.click(castX, addRowY(3));
     await page.evaluate(() => {
       const dt = new DataTransfer();

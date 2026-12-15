@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphCell, planGlideClear, planGlideCut } from '../glideCells';
 import { resolveGlideCellRole, isGlideCellEditable, stampGlideCellRole, isGlideCellHovered, DEFAULT_GLIDE_HOVER_MODE } from '../glideRoles';
 import { applyGlideHoverMode, createGlideTheme, createDayTimesTheme } from '../glideTheme';
-import { glideHoverDamageCells } from '../glideHover';
+import { glideHoverDamageCells, glideHoverResetCells } from '../glideHover';
 
 /**
  * Roadmap 141 — resolved-value cells seed the editor with the displayed value
@@ -113,6 +113,17 @@ describe('glideRoles / theme — shared roles, hover policy and header contrast'
       .toEqual(expect.arrayContaining([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]));
     expect(glideHoverDamageCells({ col: 1, row: 0 }, { col: 2, row: 1 }, 'none', 3)).toEqual([]);
     expect(glideHoverDamageCells({ col: 1, row: 0 }, null, 'cell', 3)).toEqual([[1, 0]]);
+    // Layout-change reset damages only the previously hovered cell/row, clipped
+    // to the new bounds — never a full rows × cols allocation.
+    expect(glideHoverResetCells({ col: 1, row: 2 }, 'cell', 4, 3)).toEqual([[1, 2]]);
+    expect(glideHoverResetCells({ col: 1, row: 2 }, 'cell', 2, 3)).toEqual([]);
+    expect(glideHoverResetCells({ col: 1, row: 1 }, 'row', 4, 2)).toEqual([[0, 1], [1, 1]]);
+    expect(glideHoverResetCells(null, 'cell', 10, 10)).toEqual([]);
+  });
+
+  it('supports wrapped description text cells only when requested', () => {
+    expect((textCell('line') as any).allowWrapping).toBeUndefined();
+    expect((textCell('line', { allowWrapping: true }) as any).allowWrapping).toBe(true);
   });
 
   it('keeps selected/range headers quiet and high contrast in light and dark', () => {

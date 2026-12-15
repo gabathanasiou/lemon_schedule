@@ -1,8 +1,8 @@
 import { test, expect, devices, type Page } from '@playwright/test';
 import { ensureProject } from './helpers';
 
-const COL_WIDTHS = [48, 60, 80, 80, 80, 180, 90, 300, 120, 200];
-const COL_KEYS = ['actions', 'sceneNumber', 'pageCount', 'scriptDay', 'intExt', 'set', 'dayNight', 'description', 'cast', 'notes'];
+const COL_WIDTHS = [60, 80, 80, 80, 180, 180, 90, 300, 120, 200];
+const COL_KEYS = ['sceneNumber', 'pageCount', 'scriptDay', 'intExt', 'set', 'location', 'dayNight', 'description', 'cast', 'notes'];
 
 // Coarse-pointer (mobile) media queries with a wide viewport so grid columns
 // are visible without scrolling. Keeps desktop mouse semantics for cell clicks.
@@ -125,6 +125,46 @@ test.describe('Keyboard Mode (coarse pointer)', () => {
     const state = await editorState(page);
     expect(state.hasEditor).toBe(true);
     expect(state.readOnly).toBe(false);
+  });
+
+  test('Select mode: activating a cell never arms an editor or writable state (416 R3)', async ({ page }) => {
+    await openGlideWithScene(page);
+    // Keyboard ON first so a text cell would normally open an editor.
+    await page.getByRole('button', { name: /Keyboard input/ }).click();
+    const descPos = await cellCenter(page, 'description');
+    await page.mouse.dblclick(descPos.x, descPos.y);
+    await expect.poll(() => editorState(page), { timeout: 5000 }).toMatchObject({ hasEditor: true });
+    await page.mouse.click(640, 700);
+
+    await page.getByRole('button', { name: 'Select mode' }).click();
+    await expect(page.getByRole('button', { name: 'Exit Select mode' })).toBeVisible();
+    await page.mouse.click(descPos.x, descPos.y);
+    await page.mouse.dblclick(descPos.x, descPos.y);
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(await editorState(page)).toMatchObject({ hasEditor: false });
+  });
+
+  test('coarse pointer: row-marker tap opens the contextual menu and Delete Scene works', async ({ page }) => {
+    await openGlideWithScene(page);
+    const scroller = page.locator('.dvn-scroller');
+    const sr = (await scroller.boundingBox())!;
+    const scale = 12.5 / 11;
+    // Row markers are a 72px gutter on coarse pointers (not font-scaled) whose
+    // cells scale with the font size.
+    const markerX = sr.x + 36;
+    const rowY = sr.y + Math.round(36 * scale) + Math.round(34 * scale) / 2;
+    const count = () => page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes.length);
+    const before = await count();
+    expect(before).toBeGreaterThan(0);
+    await page.touchscreen.tap(markerX, rowY);
+    const del = page.getByText('Delete Scene', { exact: true }).last();
+    await expect(del).toBeVisible({ timeout: 3000 });
+    await del.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Delete Scene');
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect.poll(count).toBe(before - 1);
   });
 
   test('hardware keyboard detected: toggle shows the amber state but stays tappable', async ({ page }) => {

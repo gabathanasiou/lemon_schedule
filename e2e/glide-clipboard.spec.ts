@@ -67,9 +67,8 @@ test.describe('Glide Breakdown clipboard', () => {
     const size = fs ?? (coarse ? 12.5 : 11);
     const headerH = Math.round((36 * size) / 11);
     const rowH = Math.round((34 * size) / 11);
-    // Column 0 is the actions (delete) column, then sceneNumber (60 wide)
-    const actionsW = Math.round(((coarse ? 48 : 36) * size) / 11);
-    return { x: sr!.x, y: sr!.y, headerH, rowH, markerW: coarse ? 72 : 50, actionsW, colW: Math.round((60 * size) / 11) };
+    // Column 0 is sceneNumber (60 wide); the old per-row actions column is gone.
+    return { x: sr!.x, y: sr!.y, headerH, rowH, markerW: coarse ? 72 : 50, colW: Math.round((60 * size) / 11) };
   };
 
   const tapAt = async (page: any, x: number, y: number, button: 'left' | 'right' = 'left') => {
@@ -89,7 +88,7 @@ test.describe('Glide Breakdown clipboard', () => {
 
   const tapCell = async (page: any, row: number, colIndex: number) => {
     const g = await gridGeo(page);
-    await tapAt(page, g.x + g.markerW + g.actionsW + colIndex * g.colW + g.colW / 2, g.y + g.headerH + row * g.rowH + g.rowH / 2);
+    await tapAt(page, g.x + g.markerW + colIndex * g.colW + g.colW / 2, g.y + g.headerH + row * g.rowH + g.rowH / 2);
     };
 
   const clipRead = (page: any) =>
@@ -130,8 +129,8 @@ test.describe('Glide Breakdown clipboard', () => {
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
   /** Builds the clipboard regex for the FIRST scene row from the live project
-   *  (seed-agnostic). Row layout: `num pages <present> intExt set dayNight …` —
-   *  the <present> column may be empty or "Present". */
+   *  (seed-agnostic). Row layout: `num pages <scriptDay> intExt set location
+   *  dayNight …` — scriptDay/location may be empty. */
   const firstRowClip = (page: any) => page.evaluate(() => {
     const p = (window as any).__lemonSchedule.getProject();
     const s = p.scenes[0];
@@ -145,7 +144,7 @@ test.describe('Glide Breakdown clipboard', () => {
   });
 
   const FIRST_ROW_RE = (c: { num: string; pages: string; intExt: string; set: string; dayNight: string }) =>
-    new RegExp(`^${esc(c.num)}\\t${esc(c.pages)}\\t[^\\t]*\\t${esc(c.intExt)}\\t${esc(c.set)}\\t${esc(c.dayNight)}\\t`);
+    new RegExp(`^${esc(c.num)}\\t${esc(c.pages)}\\t[^\\t]*\\t${esc(c.intExt)}\\t${esc(c.set)}\\t[^\\t]*\\t${esc(c.dayNight)}\\t`);
 
   test('CTX: Copy row', async ({ page }) => {
     await openGlide(page);

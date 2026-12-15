@@ -38,10 +38,9 @@ test.describe('Glide first-edit keystrokes (roadmap 63)', () => {
     expect(sr).not.toBeNull();
     const headerH = Math.round((36 * 11) / 11);
     const rowH = Math.round((34 * 11) / 11);
-    // Set column (single-mode entity dropdown): row marker 50 + actions 36 +
-    // sceneNumber 60 + pageCount 80 + scriptDay 80 + intExt 80 = left 386,
-    // width 180 → centre 476.
-    const setX = sr!.x + 386 + 90;
+    // Set column (single-mode entity dropdown): row marker 50 + sceneNumber 60
+    // + pageCount 80 + scriptDay 80 + intExt 80 = left 350, width 180 → centre 440.
+    const setX = sr!.x + 350 + 90;
     const firstRowY = sr!.y + headerH + rowH / 2;
 
     // Click the first row's set cell, then type with a realistic handoff and
@@ -51,9 +50,9 @@ test.describe('Glide first-edit keystrokes (roadmap 63)', () => {
     // §E select-first: `editOnType` reads the COMMITTED selection, so wait for
     // the click's selection to land before typing — otherwise the first 'M'
     // is dropped under load (docs/KNOWN-TEST-FAILURES.md §H). The set cell is
-    // a11y col 6 (marker + actions + sceneNumber + pageCount + scriptDay +
-    // intExt precede it), row 0.
-    await selectGlideCell(page, { x: setX, y: firstRowY }, glideCellId(6, 0));
+    // a11y col 5 (marker + sceneNumber + pageCount + scriptDay + intExt precede
+    // it — the old actions/trash column is gone), row 0.
+    await selectGlideCell(page, { x: setX, y: firstRowY }, glideCellId(5, 0));
     // The first key opens the overlay editor; wait for its focused input
     // before sending the remaining keys (the preloaded chunk still resolves
     // asynchronously, and typing into the grid meanwhile re-opens/replaces).

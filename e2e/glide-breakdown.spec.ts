@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import {
   ensureProject, openSeededProject, glideCellId, openGlideCellEditor, waitForGlideCellSelected,
+  APP_URL, APP_BOOT_ANCHOR, loadSeedProject, seedProjectScript,
 } from './helpers';
 
 test.describe('Glide Breakdown Tab', () => {
@@ -17,9 +18,13 @@ test.describe('Glide Breakdown Tab', () => {
     await glideBtn.click();
 
     await expect(page.getByRole('button', { name: /Add Scene/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'View' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Info' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^View/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'More actions' })).toBeVisible();
+    // 413: Edit/View/Info/CSV are consolidated — no scattered Edit/Info buttons.
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Info', exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-glide-status-bar]')).toContainText('Row # = sheet position');
+    await expect(page.locator('[data-glide-row-marker-legend]')).toContainText('Scene # = scene number');
 
     const scroller = page.locator('.dvn-scroller');
     await expect(scroller).toBeAttached();
@@ -36,12 +41,23 @@ test.describe('Glide Breakdown Tab', () => {
     await expect(glideBtn).toBeVisible({ timeout: 5000 });
     await glideBtn.click();
 
-    const viewBtn = page.getByRole('button', { name: 'View' });
+    const viewBtn = page.getByRole('button', { name: /^View/ }).first();
     await viewBtn.click();
 
     const biggerItem = page.getByRole('menuitem', { name: 'Bigger' });
     await expect(biggerItem).toBeVisible({ timeout: 3000 });
     await biggerItem.click();
+    await expect.poll(() => page.evaluate(() => Number(localStorage.getItem('lemon_schedule_ss_font_size')))).toBeGreaterThan(11);
+    // Zoom + smooth scroll + wrap descriptions live in the one View menu.
+    await page.getByRole('menuitem', { name: 'Reset zoom' }).click();
+    await expect.poll(() => page.evaluate(() => Number(localStorage.getItem('lemon_schedule_ss_font_size')))).toBe(11);
+    await page.getByRole('menuitem', { name: 'Smooth scroll' }).click();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('lemon_schedule_glide_smooth_scroll'))).toBe('false');
+    await page.getByRole('menuitem', { name: 'Smooth scroll' }).click();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('lemon_schedule_glide_smooth_scroll'))).toBe('true');
+    await page.getByRole('menuitem', { name: 'Wrap descriptions' }).click();
+    await expect(page.locator('[data-presence-grid="breakdown-glide"]')).toHaveAttribute('data-glide-wrap-descriptions', 'true');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('lemon_schedule_glide_breakdown_wrap_descriptions'))).toBe('true');
   });
 
   test('adds scene via button and verifies persistence between views', async ({ page }) => {
@@ -87,9 +103,9 @@ test.describe('Glide Breakdown Tab', () => {
     const sr = await scroller.boundingBox();
     expect(sr).not.toBeNull();
 
-    // Script Day column: row marker 50 + actions 36 + sceneNumber 60 +
-    // pageCount 80 = 226, width 80 → centre 266. Desktop font 11 → header 36, row 34.
-    const scriptDayX = sr!.x + 226 + 40;
+    // Script Day column: row marker 50 + sceneNumber 60 + pageCount 80 = 190,
+    // width 80 → centre 230. Desktop font 11 → header 36, row 34.
+    const scriptDayX = sr!.x + 190 + 40;
     const headerH = 36;
     const rowH = 34;
     const y0 = sr!.y + headerH + rowH / 2;
@@ -104,7 +120,7 @@ test.describe('Glide Breakdown Tab', () => {
     // Type over the anchored cell; committing fills the whole selection.
     // Wait for the drag's selection commit before typing — `editOnType` reads
     // the committed selection and would drop the keystroke otherwise (§E).
-    await waitForGlideCellSelected(page, glideCellId(4, 0)); // scriptDay = a11y col 4
+    await waitForGlideCellSelected(page, glideCellId(3, 0)); // scriptDay = app col 2 + row marker
     await page.keyboard.type('5');
     const input = page.locator('#portal textarea, #portal input').first();
     await expect(input).toBeAttached({ timeout: 4000 });
@@ -131,10 +147,10 @@ test.describe('Glide Breakdown Tab', () => {
     const sr = await scroller.boundingBox();
     expect(sr).not.toBeNull();
 
-    // Row marker 50 + actions 36 + sceneNumber 60 + pageCount 80 + scriptDay 80
-    // = I/E left 306 (width 80); Set 180; D/N 90.
-    const ieX = sr!.x + 306 + 40;
-    const dnX = sr!.x + 306 + 80 + 180 + 45;
+    // Row marker 50 + sceneNumber 60 + pageCount 80 + scriptDay 80 = I/E left
+    // 270 (width 80); Set 180; Location 180; D/N 90 → D/N left 710.
+    const ieX = sr!.x + 270 + 40;
+    const dnX = sr!.x + 710 + 45;
     const headerH = 36;
     const rowH = 34;
     const y0 = sr!.y + headerH + rowH / 2;
@@ -145,7 +161,7 @@ test.describe('Glide Breakdown Tab', () => {
     );
 
     await page.mouse.click(ieX, y0);
-    await waitForGlideCellSelected(page, glideCellId(5, 0));
+    await waitForGlideCellSelected(page, glideCellId(4, 0));
     await page.keyboard.type('e');
     await expect.poll(lit).toBe('EXT');
     await page.keyboard.press('Enter');
@@ -153,7 +169,7 @@ test.describe('Glide Breakdown Tab', () => {
 
     // A second row proves the letter COMMITS (row 1 is not already INT).
     await page.mouse.click(ieX, y0 + rowH);
-    await waitForGlideCellSelected(page, glideCellId(5, 1));
+    await waitForGlideCellSelected(page, glideCellId(4, 1));
     await page.keyboard.type('i');
     await expect.poll(lit).toBe('INT');
     await page.keyboard.press('Enter');
@@ -170,9 +186,9 @@ test.describe('Glide Breakdown Tab', () => {
     // search seed, not a value. Clicking away must drop text that names no
     // palette entry — before this, Glide's seeded temp value committed the
     // first typed key ("q" replaced EXT).
-    const setX = sr!.x + 306 + 80 + 90;
+    const setX = sr!.x + 350 + 90;
     await page.mouse.click(ieX, y0);
-    await waitForGlideCellSelected(page, glideCellId(5, 0));
+    await waitForGlideCellSelected(page, glideCellId(4, 0));
     await page.keyboard.type('q');
     await expect(page.locator('[data-search-panel]')).toContainText('No matches');
     await page.mouse.click(setX, y0);
@@ -199,9 +215,9 @@ test.describe('Glide Breakdown Tab', () => {
     const sr = await scroller.boundingBox();
     expect(sr).not.toBeNull();
 
-    // Set column: row marker 50 + actions 36 + sceneNumber 60 + pageCount 80 +
-    // scriptDay 80 + intExt 80 = left 386, width 180 → centre 476.
-    const setX = sr!.x + 386 + 90;
+    // Set column: row marker 50 + sceneNumber 60 + pageCount 80 + scriptDay 80
+    // + intExt 80 = left 350, width 180 → centre 440.
+    const setX = sr!.x + 350 + 90;
     const headerH = 36;
     const rowH = 34;
     const y0 = sr!.y + headerH + rowH / 2;
@@ -213,8 +229,8 @@ test.describe('Glide Breakdown Tab', () => {
     await page.mouse.up();
     // Double-click opens the Set entity dropdown directly (no typing needed).
     // select:false — the drag already made row 0 the current cell; wait for its
-    // commit, then activate (§E). Set = a11y col 6 (marker + 5 columns).
-    const input = await openGlideCellEditor(page, { x: setX, y: y0 }, glideCellId(6, 0), { select: false });
+    // commit, then activate (§E). Set = a11y col 5 (marker + 4 columns).
+    const input = await openGlideCellEditor(page, { x: setX, y: y0 }, glideCellId(5, 0), { select: false });
     await input.fill('MARS');
     await page.keyboard.press('Enter');
 
@@ -244,7 +260,7 @@ test.describe('Glide Breakdown Tab', () => {
     // Select 3 rows in the Cast column, double-click the first, type, commit.
     const selectAndEdit = async (value: string) => {
       const sr = (await page.locator('.dvn-scroller').boundingBox())!;
-      const castX = sr.x + 956 + 60; // Cast column: 956 → 1076, centre 1016
+      const castX = sr.x + 1100 + 60; // Cast column left 1100 (with location), centre 1160
       const y0 = sr.y + 36 + 17;
       const y2 = sr.y + 36 + 34 * 2 + 17;
       await page.mouse.move(castX, y0);
@@ -290,7 +306,7 @@ test.describe('Glide Breakdown Tab', () => {
     await expect(page.locator('.dvn-scroller')).toBeAttached({ timeout: 5000 });
 
     const sr = (await page.locator('.dvn-scroller').boundingBox())!;
-    const castX = sr.x + 956 + 60; // Cast column: 956 → 1076, centre 1016
+    const castX = sr.x + 1100 + 60; // Cast column left 1100 (with location), centre 1160
     const y0 = sr.y + 36 + 17;
 
     // §E select-first open — Cast = a11y col 9, row 0 (fresh grid: no drag).
@@ -475,3 +491,339 @@ test('row filter is display-only, survives collapsing, and restores every row (r
   expect(idsAfter).toEqual(idsBefore);
 });
 
+
+test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter actions', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  const openGlide = async (page: any) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Glide Breakdown' }).click();
+    const grid = page.locator('[data-presence-grid="breakdown-glide"]');
+    await expect(grid).toBeVisible({ timeout: 5000 });
+    return grid;
+  };
+  const visibleColumns = async (grid: any): Promise<string[]> =>
+    ((await grid.getAttribute('data-glide-visible-columns')) || '').split(',').filter(Boolean);
+  const openView = async (page: any) => {
+    await page.getByRole('button', { name: /^View/ }).first().click();
+    await expect(page.getByRole('menuitem', { name: /All columns/ })).toBeVisible();
+  };
+  const applyView = async (page: any, name: string) => {
+    await openView(page);
+    await page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).first().click();
+  };
+
+  test('defaults to All, switches built-in presets, saves a personal preset and never touches project state', async ({ page }) => {
+    const grid = await openGlide(page);
+    const all = await visibleColumns(grid);
+    expect(new Set(all).size).toBe(all.length);
+    for (const key of ['sceneNumber', 'pageCount', 'scriptDay', 'intExt', 'set', 'location', 'dayNight', 'description', 'cast', 'notes']) {
+      expect(all).toContain(key);
+    }
+    // All = fixed columns + every available (non-hidden) registry category + customs.
+    const expectedCount = await page.evaluate(() => {
+      const p = (window as any).__lemonSchedule.getProject();
+      const hidden = new Set(p.hiddenCategories || []);
+      const cats = ['props', 'backgroundActors', 'stunts', 'vehicles', 'wardrobe', 'makeup', 'sfx', 'vfx', 'sound', 'music', 'animalsAndWranglers', 'weapons', 'greenery', 'artDept'].filter(k => !hidden.has(k));
+      const customs = (p.customCategories || []).filter((c: any) => !hidden.has(c.key)).length;
+      return 10 + cats.length + customs;
+    });
+    expect(all.length).toBe(expectedCount);
+    const hidden = await page.evaluate(() => (window as any).__lemonSchedule.getProject().hiddenCategories || []);
+    const pastBefore = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+    const sceneCountBefore = await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes.length);
+
+    // View menu lists the built-in views in order.
+    await openView(page);
+    for (const name of ['All columns', 'Essential', 'Cast', 'Art Department', 'Wardrobe', 'Locations']) {
+      await expect(page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).first()).toBeVisible();
+    }
+    await page.keyboard.press('Escape');
+
+    // Essential = fixed scene columns only.
+    await applyView(page, 'Essential');
+    expect(await visibleColumns(grid)).toEqual([
+      'sceneNumber', 'pageCount', 'scriptDay', 'intExt', 'set', 'location', 'dayNight', 'description', 'cast', 'notes',
+    ]);
+
+    // Cast includes cast exactly once.
+    await applyView(page, 'Cast');
+    const castCols = await visibleColumns(grid);
+    expect(castCols).toEqual(['sceneNumber', 'intExt', 'set', 'dayNight', 'description', 'cast']);
+    expect(castCols.filter(k => k === 'cast')).toHaveLength(1);
+
+    // Art Department / Wardrobe / Locations are explicit registry groups.
+    await applyView(page, 'Art Department');
+    const artCols = await visibleColumns(grid);
+    for (const key of ['artDept', 'props', 'greenery']) {
+      if (!hidden.includes(key)) expect(artCols).toContain(key);
+    }
+    if (!hidden.includes('wardrobe')) expect(artCols).not.toContain('wardrobe');
+
+    await applyView(page, 'Wardrobe');
+    const wardrobeCols = await visibleColumns(grid);
+    for (const key of ['wardrobe', 'makeup']) {
+      if (!hidden.includes(key)) expect(wardrobeCols).toContain(key);
+    }
+    if (!hidden.includes('props')) expect(wardrobeCols).not.toContain('props');
+
+    await applyView(page, 'Locations');
+    const locationCols = await visibleColumns(grid);
+    expect(locationCols).toEqual(['sceneNumber', 'intExt', 'set', 'location', 'dayNight', 'description']);
+
+    // Hide a column via Manage columns, save a personal preset, apply a built-in,
+    // then apply the personal preset (personal presets stay local view state).
+    await applyView(page, 'All columns');
+    await openView(page);
+    await page.getByRole('menuitem', { name: /Manage columns/ }).click();
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+    await expect(dialog).toBeVisible();
+    await dialog.locator('[data-glide-column-row="notes"] label').click();
+    await dialog.getByRole('tab', { name: 'Presets' }).click();
+    await dialog.locator('[data-glide-preset-name]').fill('My departments');
+    await dialog.getByRole('button', { name: 'Save preset' }).click();
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog).toBeHidden();
+    const personal = await visibleColumns(grid);
+    expect(personal).not.toContain('notes');
+    expect(personal).toContain('sceneNumber');
+
+    await applyView(page, 'Essential');
+    expect(await visibleColumns(grid)).toContain('notes');
+    await applyView(page, 'My departments');
+    expect(await visibleColumns(grid)).toEqual(personal);
+
+    // Restore All (live view with every available field) and confirm no project mutations/undo.
+    await applyView(page, 'All columns');
+    expect(await visibleColumns(grid)).toEqual(all);
+    expect(await grid.getAttribute('data-glide-hidden-columns')).toBe('0');
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBefore);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes.length)).toBe(sceneCountBefore);
+  });
+
+  test('finds a value in a hidden column, reveals it and restores All', async ({ page }) => {
+    const grid = await openGlide(page);
+    const all = await visibleColumns(grid);
+    const propValue = await page.evaluate(() => {
+      const p = (window as any).__lemonSchedule.getProject();
+      for (const s of p.scenes || []) {
+        const raw = String(s.props || '').trim();
+        if (raw) return raw.split(',')[0].trim();
+      }
+      return '';
+    });
+    test.skip(!propValue, 'seed has no props values to search');
+
+    await applyView(page, 'Essential');
+    const essential = await visibleColumns(grid);
+    expect(essential).not.toContain('props');
+    expect(Number(await grid.getAttribute('data-glide-hidden-columns'))).toBeGreaterThan(0);
+
+    // The row filter still searches hidden data fields; the active-filter cue is
+    // unmistakable (banner + status bar + hidden column count).
+    const trigger = page.locator('[data-glide-filter-root] [data-morph-search-trigger]');
+    await trigger.click();
+    await page.locator('[data-glide-filter-root] [data-morph-search-input]').fill(propValue!);
+    const total = Number(await grid.getAttribute('data-glide-total-rows'));
+    await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows'))).toBeLessThan(total);
+    const shown = Number(await grid.getAttribute('data-glide-visible-rows'));
+    expect(shown).toBeGreaterThan(0);
+    await expect(grid).toHaveAttribute('data-glide-filtered', 'true');
+    const banner = page.locator('[data-glide-filter-banner]');
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText(propValue!);
+    await expect(banner).toContainText(`${shown} of ${total}`);
+    await expect(page.locator('[data-glide-filter-state]')).toContainText(`Filtered · ${shown} of ${total}`);
+
+    // Search the column manager for the hidden field and Reveal it — the filter
+    // and row selection survive the reveal.
+    await openView(page);
+    await page.getByRole('menuitem', { name: /Manage columns/ }).click();
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+    await expect(dialog).toBeVisible();
+    await dialog.locator('[data-glide-column-search]').fill('Props');
+    await expect(dialog.locator('[data-glide-column-row="props"]')).toHaveAttribute('data-column-visible', 'false');
+    await dialog.getByRole('button', { name: 'Reveal Props' }).click();
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog).toBeHidden();
+    expect(await visibleColumns(grid)).toContain('props');
+    expect(Number(await grid.getAttribute('data-glide-visible-rows'))).toBe(shown);
+
+    // Clear filter via the banner; rows return and the cue disappears.
+    await page.locator('[data-glide-filter-clear]').click();
+    await expect(banner).toHaveCount(0);
+    await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows'))).toBe(total);
+    await expect(grid).toHaveAttribute('data-glide-filtered', 'false');
+
+    // Restore All: every available field again, hidden count 0.
+    await applyView(page, 'All columns');
+    expect(await visibleColumns(grid)).toEqual(all);
+    expect(await grid.getAttribute('data-glide-hidden-columns')).toBe('0');
+  });
+
+  test('All includes new custom categories; project hidden categories never enter the grid or manager', async ({ page }) => {
+    await openSeededProject(page, p => {
+      p.customCategories = [...(p.customCategories || []), { key: 'smokeTest', label: 'Smoke Test', multiValue: true }];
+      if (p.scenes?.[0]) p.scenes[0].smokeTest = 'CUSTOM PROP';
+    });
+    await page.getByRole('button', { name: 'Glide Breakdown' }).click();
+    const grid = page.locator('[data-presence-grid="breakdown-glide"]');
+    await expect(grid).toBeVisible();
+    expect(await visibleColumns(grid)).toContain('smokeTest');
+    const labels = await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes[0].smokeTest);
+    expect(labels).toBe('CUSTOM PROP');
+
+    // Project-hidden category: never a column in All or a row in the manager.
+    await page.evaluate(() => (window as any).__lemonSchedule.dispatch({ type: 'HIDE_CATEGORY', payload: 'props' }));
+    await expect.poll(async () => (await visibleColumns(grid)).includes('props')).toBe(false);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.getProject().hiddenCategories)).toContain('props');
+    await openView(page);
+    await page.getByRole('menuitem', { name: /Manage columns/ }).click();
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
+    await dialog.locator('[data-glide-column-search]').fill('Props');
+    await expect(dialog.locator('[data-glide-column-search-empty]')).toContainText('No columns match');
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    // Restore All still never resurrects the hidden category.
+    await applyView(page, 'All columns');
+    expect(await visibleColumns(grid)).not.toContain('props');
+    expect(await visibleColumns(grid)).toContain('smokeTest');
+  });
+
+  test('contextual delete from toolbar/context menu is keyboard reachable and undo restores one step', async ({ page }) => {
+    const grid = await openGlide(page);
+    const scroller = page.locator('.dvn-scroller');
+    const sr = (await scroller.boundingBox())!;
+    const sceneCount = () => page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes.length);
+    const initial = await sceneCount();
+    const cell = (row: number) => ({ x: sr.x + 50 + 30, y: sr.y + 36 + 34 * row + 17 });
+
+    // Single scene via the contextual toolbar selection action.
+    const p0 = cell(0);
+    await page.mouse.click(p0.x, p0.y);
+    const delBtn = page.locator('[data-glide-delete-selection]');
+    await expect(delBtn).toBeVisible();
+    await delBtn.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Delete Scene');
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect.poll(sceneCount).toBe(initial - 1);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBeGreaterThan(0);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(sceneCount).toBe(initial);
+
+    // Keyboard contextual menu: Shift+F10 opens the row menu; Delete Scene works.
+    await page.mouse.click(p0.x, p0.y);
+    await page.keyboard.press('Shift+F10');
+    const deleteItem = page.getByText('Delete Scene', { exact: true }).last();
+    await expect(deleteItem).toBeVisible({ timeout: 3000 });
+    await deleteItem.click();
+    await expect(page.getByRole('dialog')).toContainText('Delete Scene');
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect.poll(sceneCount).toBe(initial - 1);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(sceneCount).toBe(initial);
+
+    // Range selection: one contextual delete + ONE undo entry for 2 scenes.
+    const pastBefore = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+    await page.mouse.move(p0.x, p0.y);
+    await page.mouse.down();
+    await page.mouse.move(p0.x, p0.y + 34, { steps: 6 });
+    await page.mouse.up();
+    await expect(page.getByRole('button', { name: 'Delete 2 selected scenes' })).toBeVisible();
+    await page.getByRole('button', { name: 'Delete 2 selected scenes' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Delete Scenes');
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect.poll(sceneCount).toBe(initial - 2);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBefore + 1);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(sceneCount).toBe(initial);
+    await expect(grid).toBeVisible();
+  });
+
+  test('locked project: Delete/Cut/Paste/Clear and contextual delete are no-ops', async ({ page }) => {
+    // navigator.onLine=false makes the connectivity lock active for the session.
+    await page.addInitScript(() => {
+      try { Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true }); } catch { /* ignore */ }
+    });
+    const seed = loadSeedProject();
+    await page.addInitScript(seedProjectScript(seed));
+    await page.goto(`${APP_URL}/lemon_schedule/`);
+    const offlineDialog = page.getByRole('dialog').filter({ hasText: "You're offline" });
+    const title = page.getByText(seed.data.title, { exact: true }).first();
+    await expect.poll(async () => (await offlineDialog.isVisible().catch(() => false)) || (await title.isVisible().catch(() => false)), { timeout: 10000 }).toBe(true);
+    if (await offlineDialog.isVisible().catch(() => false)) await offlineDialog.getByRole('button', { name: 'OK', exact: true }).click();
+    if (await title.isVisible().catch(() => false)) await title.click();
+    await expect.poll(async () => {
+      if (await offlineDialog.isVisible().catch(() => false)) await offlineDialog.getByRole('button', { name: 'OK', exact: true }).click().catch(() => {});
+      return page.getByRole('button', { name: 'Breakdown', exact: true }).isVisible().catch(() => false);
+    }, { timeout: 10000 }).toBe(true);
+    await expect(page.getByRole('button', { name: /Add Scene/ })).toBeDisabled();
+    await page.getByRole('button', { name: 'Glide Breakdown' }).click();
+    const grid = page.locator('[data-presence-grid="breakdown-glide"]');
+    await expect(grid).toBeVisible();
+    const before = await page.evaluate(() => JSON.stringify((window as any).__lemonSchedule.getProject().scenes.slice(0, 2)));
+    const pastBefore = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+    const sr = (await page.locator('.dvn-scroller').boundingBox())!;
+    const x = sr.x + 50 + 30;
+    const y = sr.y + 36 + 17;
+    await page.mouse.click(x, y);
+    await page.keyboard.press('Delete');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+x' : 'Control+x');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', 'HACKED\t99');
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await expect.poll(() => page.evaluate(() => JSON.stringify((window as any).__lemonSchedule.getProject().scenes.slice(0, 2)))).toBe(before);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBefore);
+    const delBtn = page.locator('[data-glide-delete-selection]');
+    if (await delBtn.count()) await expect(delBtn).toBeDisabled();
+    // Keyboard context menu still opens (view/read-only safe) but delete is disabled.
+    await page.keyboard.press('Shift+F10');
+    const deleteItem = page.getByRole('menuitem', { name: 'Delete Scene' }).last();
+    await expect(deleteItem).toBeVisible({ timeout: 3000 });
+    await expect(deleteItem).toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+test('Breakdown pop-out: grid and Manage Columns dialog stay light (V2)', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openSeededProject(page);
+  await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
+  const glideTab = page.getByRole('button', { name: 'Glide Breakdown' });
+  await expect(glideTab).toBeVisible({ timeout: 5000 });
+  const [popup] = await Promise.all([
+    context.waitForEvent('page'),
+    glideTab.click({ modifiers: ['Shift'] }),
+  ]);
+  await expect(popup.locator('[data-presence-grid="breakdown-glide"]')).toBeVisible({ timeout: 8000 });
+  const rootMode = await popup.locator('[data-glide-status-bar]').evaluate(
+    el => el.closest('[data-mode]')?.getAttribute('data-mode') ?? null,
+  );
+  expect(rootMode).toBe('light');
+  await popup.getByRole('button', { name: /^View/ }).first().click();
+  await popup.getByRole('menuitem', { name: /Manage columns/ }).click();
+  const dialog = popup.getByRole('dialog').filter({ hasText: 'Manage columns' });
+  await expect(dialog).toBeVisible();
+  const chain = await dialog.evaluate((el) => {
+    const out: { tag: string; mode: string | null; bg: string }[] = [];
+    let node: Element | null = el;
+    while (node && node !== document.body) {
+      const s = getComputedStyle(node);
+      out.push({ tag: node.tagName, mode: node.getAttribute('data-mode'), bg: s.backgroundColor });
+      node = node.parentElement;
+    }
+    return out;
+  });
+  expect(chain.some(entry => entry.mode === 'light')).toBe(true);
+  const dark = chain.find((entry) => {
+    const m = entry.bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    if (!m) return false;
+    return (Number(m[1]) + Number(m[2]) + Number(m[3])) / 3 < 100;
+  });
+  expect(dark).toBeUndefined();
+  await popup.close();
+});
