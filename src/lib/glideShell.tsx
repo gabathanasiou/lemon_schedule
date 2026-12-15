@@ -56,7 +56,7 @@ import {
   projectGlideCopyColumns,
   quietDestructiveGlyphs,
 } from './glideShellRows';
-import { useGlideColumnView } from './glideColumnView';
+import { resolveConfigurableGlideViewKey, useGlideColumnView } from './glideColumnView';
 import { TableCopyContextItems, TableCopyDropdownItems } from '../components/TableCopyMenu';
 import { copyTableToClipboard, summarizeTableCopy, type TableCopyColumn, type TableCopyInput, type TableCopyScope } from './tableCopy';
 import {
@@ -217,6 +217,11 @@ export interface GlideShellConfig {
    *  by every client (`crew-glide`, `locations-glide`) — peer selections
    *  publish/render per instance under it. */
   presenceScope: string;
+  /** Full-page host capability (roadmap 439): opt in to the personal column
+   *  view, Columns manager, header column actions and direct header drag.
+   *  Defaults false so embedded/nested shells never expose column management
+   *  or read stale personal layouts. */
+  configurableColumns?: boolean;
   /** Show the frozen row-number gutter (default true). False omits Glide's
    *  rowMarkers prop entirely (rowMarkerOffset 0) — e.g. Element Manager. */
   rowMarkers?: boolean;
@@ -294,6 +299,8 @@ export const GlideGridShell: React.FC<{
   const project = state.present;
   const effectiveHoverMode = normalizeGlideHoverMode(config.hoverMode ?? DEFAULT_GLIDE_HOVER_MODE);
   const showRowMarkers = config.rowMarkers !== false && !config.hideRowNumbers;
+  const configurableColumns = config.configurableColumns === true;
+  const configurableViewKey = resolveConfigurableGlideViewKey(configurableColumns, undefined, config.presenceScope);
 
   const categories = useMemo(() => config.categories(project), [config, project]);
   const allRows = useMemo(() => config.buildRows(project), [config, project, config.rowsVersion]);
@@ -382,7 +389,8 @@ export const GlideGridShell: React.FC<{
     }));
   }, [config.columnDefs]);
   const columnView = useGlideColumnView({
-    gridKey: config.presenceScope,
+    enabled: configurableColumns,
+    gridKey: configurableViewKey,
     projectId: project.id,
     specs: columnSpecs,
     widths: columnWidths,
@@ -477,12 +485,14 @@ export const GlideGridShell: React.FC<{
   // group guards via propose; columnView.reorderColumn commits the layout once
   // (hidden columns keep their relative order and widths).
   const columnDragStateRef = useRef({
+    enabled: configurableColumns,
     columns: COLUMNS,
     specs: columnView.resolved.specs,
     frozenKeys: columnView.resolved.frozenKeys,
     reorderColumn: columnView.reorderColumn,
   });
   columnDragStateRef.current = {
+    enabled: configurableColumns,
     columns: COLUMNS,
     specs: columnView.resolved.specs,
     frozenKeys: columnView.resolved.frozenKeys,
@@ -490,6 +500,7 @@ export const GlideGridShell: React.FC<{
   };
   const canMoveColumn = useCallback((fromIndex: number, toIndex: number): boolean => {
     const state = columnDragStateRef.current;
+    if (!state.enabled) return false;
     return canReorderGlideShellColumn(state.columns, state.specs, state.frozenKeys, fromIndex, toIndex);
   }, []);
   const onColumnProposeMove = useCallback((fromIndex: number, toIndex: number) => canMoveColumn(fromIndex, toIndex), [canMoveColumn]);
@@ -1219,13 +1230,14 @@ export const GlideGridShell: React.FC<{
   const [columnManagerOpen, setColumnManagerOpen] = useState(false);
 
   const onHeaderContextMenu = useCallback((colIndex: number, e: any) => {
+    if (!configurableColumns && config.disableHeaderSort) return;
     e.preventDefault();
     const colKey = COLUMNS[colIndex]?.key;
     if (!colKey || colKey === 'actions') return;
     const x = (e.bounds?.x ?? 0) + (e.localEventX ?? 0);
     const y = (e.bounds?.y ?? 0) + (e.localEventY ?? 0);
     setSortMenu({ x, y, colKey, label: COLUMNS[colIndex]?.label || colKey });
-  }, [COLUMNS]);
+  }, [COLUMNS, configurableColumns, config.disableHeaderSort]);
 
   const onCellContextMenu = useCallback((cell: Item, e: any) => {
     e.preventDefault();
@@ -1487,34 +1499,36 @@ export const GlideGridShell: React.FC<{
         </DropdownItem>
       </DropdownMenu>
 
-      <GlideViewMenu
-        model={columnView}
-        reveal
-        align="right"
-        theme="light"
-        presenceAnchor={`toolbar:${config.presenceScope}:view`}
-        extraItems={(
-          <>
-            <DropdownSubmenu id="glide-shell-display" label="Display" icon={<Monitor className="w-3.5 h-3.5 shrink-0" />} width="w-48">
-              <DropdownItem onClick={() => setFontSize(fontSize + 1.5)} keepOpen icon={<ZoomIn className="w-3.5 h-3.5" />}>
-                Bigger
-              </DropdownItem>
-              <DropdownItem onClick={() => setFontSize(fontSize - 1.5)} keepOpen icon={<ZoomOut className="w-3.5 h-3.5" />}>
-                Smaller
-              </DropdownItem>
-              <DropdownItem onClick={() => setFontSize(IS_COARSE ? 12.5 : SS_FONT_SIZE_DEFAULT)} keepOpen icon={<RotateCcw className="w-3.5 h-3.5" />}>
-                Reset
-              </DropdownItem>
+      {configurableColumns && (
+        <GlideViewMenu
+          model={columnView}
+          reveal
+          align="right"
+          theme="light"
+          presenceAnchor={`toolbar:${config.presenceScope}:view`}
+          extraItems={(
+            <>
+              <DropdownSubmenu id="glide-shell-display" label="Display" icon={<Monitor className="w-3.5 h-3.5 shrink-0" />} width="w-48">
+                <DropdownItem onClick={() => setFontSize(fontSize + 1.5)} keepOpen icon={<ZoomIn className="w-3.5 h-3.5" />}>
+                  Bigger
+                </DropdownItem>
+                <DropdownItem onClick={() => setFontSize(fontSize - 1.5)} keepOpen icon={<ZoomOut className="w-3.5 h-3.5" />}>
+                  Smaller
+                </DropdownItem>
+                <DropdownItem onClick={() => setFontSize(IS_COARSE ? 12.5 : SS_FONT_SIZE_DEFAULT)} keepOpen icon={<RotateCcw className="w-3.5 h-3.5" />}>
+                  Reset
+                </DropdownItem>
+                <DropdownDivider />
+                <DropdownItem onClick={() => setSmoothScroll(!smoothScroll)} keepOpen icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
+                  Smooth scroll
+                </DropdownItem>
+              </DropdownSubmenu>
               <DropdownDivider />
-              <DropdownItem onClick={() => setSmoothScroll(!smoothScroll)} keepOpen icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
-                Smooth scroll
-              </DropdownItem>
-            </DropdownSubmenu>
-            <DropdownDivider />
-            <TableCopyDropdownItems summary={copySummary} onCopy={handleCopyTable} group="Copy" />
-          </>
-        )}
-      />
+              <TableCopyDropdownItems summary={copySummary} onCopy={handleCopyTable} group="Copy" />
+            </>
+          )}
+        />
+      )}
 
       {config.extraHeader}
     </div>
@@ -1589,8 +1603,8 @@ export const GlideGridShell: React.FC<{
           onDelete={handleClear}
           onPaste={handlePaste}
           onColumnResize={onColumnResize}
-          onColumnProposeMove={onColumnProposeMove}
-          onColumnMoved={onColumnMoved}
+          onColumnProposeMove={configurableColumns ? onColumnProposeMove : undefined}
+          onColumnMoved={configurableColumns ? onColumnMoved : undefined}
           onCellContextMenu={onCellContextMenu}
           onCellClicked={onCellClicked}
           onCellActivated={onCellActivated}
@@ -1602,7 +1616,7 @@ export const GlideGridShell: React.FC<{
           {...(showRowMarkers ? {
             rowMarkers: { kind: 'clickable-number' as const, width: IS_COARSE ? 72 : 50, startIndex: 1, theme: { accentLight: '#e8e8ec' } },
           } : {})}
-          freezeColumns={1 + columnView.resolved.pinnedCount}
+          freezeColumns={1 + (configurableColumns ? columnView.resolved.pinnedCount : 0)}
           editOnType
           rangeSelect={IS_COARSE && !hwKeyboard ? "cell" : "rect"}
           cellActivationBehavior="double-click"
@@ -1657,15 +1671,15 @@ export const GlideGridShell: React.FC<{
       </ContextMenu>
 
       {/* Header Context Menu — sort (when the host allows it) + personal
-          column actions (hide / manage / show all via the column view store). */}
-      <ContextMenu open={!!sortMenu} x={sortMenu?.x ?? 0} y={sortMenu?.y ?? 0} onClose={() => setSortMenu(null)} label="Column options">
+          column actions on opted-in full-page grids only (roadmap 439). */}
+      <ContextMenu open={!!sortMenu} x={sortMenu?.x ?? 0} y={sortMenu?.y ?? 0} onClose={() => setSortMenu(null)} label={configurableColumns ? 'Column options' : undefined}>
         {sortMenu && (() => {
-          const spec = columnView.resolved.specs.find(s => s.key === sortMenu.colKey);
+          const spec = configurableColumns ? columnView.resolved.specs.find(s => s.key === sortMenu.colKey) : undefined;
           const canHide = !!spec
             && !spec.locked
             && columnView.resolved.visibleKeys.length > 1
             && columnView.resolved.visibleKeys.includes(sortMenu.colKey);
-          const hasHidden = columnView.resolved.hiddenCount > 0;
+          const hasHidden = configurableColumns && columnView.resolved.hiddenCount > 0;
           return (
             <>
               {!config.disableHeaderSort && (
@@ -1692,10 +1706,10 @@ export const GlideGridShell: React.FC<{
                   >
                     Sort Z to A
                   </ContextMenuItem>
-                  <ContextMenuDivider />
+                  {configurableColumns && <ContextMenuDivider />}
                 </>
               )}
-              {spec && (
+              {configurableColumns && spec && (
                 <ContextMenuItem
                   onClick={() => { if (canHide) columnView.toggleColumn(sortMenu.colKey, false); setSortMenu(null); }}
                   icon={<EyeOff className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
@@ -1704,31 +1718,37 @@ export const GlideGridShell: React.FC<{
                   Hide “{sortMenu.label}”
                 </ContextMenuItem>
               )}
-              <ContextMenuItem
-                onClick={() => { setSortMenu(null); setColumnManagerOpen(true); }}
-                icon={<Columns3 className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
-              >
-                Manage columns…
-              </ContextMenuItem>
-              {hasHidden && (
-                <ContextMenuItem
-                  onClick={() => { columnView.showAll(); setSortMenu(null); }}
-                  icon={<Eye className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
-                >
-                  Show all columns
-                </ContextMenuItem>
+              {configurableColumns && (
+                <>
+                  <ContextMenuItem
+                    onClick={() => { setSortMenu(null); setColumnManagerOpen(true); }}
+                    icon={<Columns3 className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
+                  >
+                    Manage columns…
+                  </ContextMenuItem>
+                  {hasHidden && (
+                    <ContextMenuItem
+                      onClick={() => { columnView.showAll(); setSortMenu(null); }}
+                      icon={<Eye className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
+                    >
+                      Show all columns
+                    </ContextMenuItem>
+                  )}
+                </>
               )}
             </>
           );
         })()}
       </ContextMenu>
 
-      <GlideColumnManagerDialog
-        open={columnManagerOpen}
-        onClose={() => setColumnManagerOpen(false)}
-        model={columnView}
-        theme="light"
-      />
+      {configurableColumns && (
+        <GlideColumnManagerDialog
+          open={columnManagerOpen}
+          onClose={() => setColumnManagerOpen(false)}
+          model={columnView}
+          theme="light"
+        />
+      )}
 
       {/* CSV import review */}
       <CsvImportConfirmModal

@@ -142,6 +142,23 @@ export function resolveGlideInlineViewKey(
 }
 
 /**
+ * Column-management capability gate (roadmap 439): the personal column
+ * layout, View menu, manager and direct header drag exist only on full-page
+ * grids whose host opts in with `configurableColumns`. Embedded/nested grids
+ * default to no view key, so no layout store is read/written and stale saved
+ * hidden/order preferences never shrink or reorder a mini grid.
+ */
+export function resolveConfigurableGlideViewKey(
+  configurableColumns: boolean | undefined,
+  viewKey: string | false | null | undefined,
+  presenceScope?: string | null,
+  dataAttr?: string | null,
+): string {
+  if (configurableColumns !== true) return '';
+  return resolveGlideInlineViewKey(viewKey, presenceScope, dataAttr);
+}
+
+/**
  * Local selection-cache key for an InlineGlideTable. Prefer the resolved view
  * key (which includes the per-dept crew-roster key), then presence scope, then
  * the data attribute; `viewKey={false}` grids fall back to presence/data attr

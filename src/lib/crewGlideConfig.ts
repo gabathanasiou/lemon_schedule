@@ -222,6 +222,7 @@ function deleteCrewRow(dispatch: (action: any) => void, row: GlideRow) {
 export const crewGlideConfig: GlideShellConfig = {
   widthStorageKey: 'crew',
   presenceScope: 'crew-glide',
+  configurableColumns: true,
   followPlace: { tab: 'production', sub: 'crew', mode: 'glide' },
   columnDefs: [
     { key: 'actions', label: '', width: 36 },

@@ -505,6 +505,7 @@ export function buildElementGlideConfig(opts: ElementGlideConfigOptions): GlideS
   return {
     widthStorageKey: elementManagerWidthStorageKey(category),
     presenceScope: elementManagerPresenceScope(category),
+    configurableColumns: true,
     followPlace: { tab: 'breakdown', sub: 'elements' },
     disableFollow: true,
     disableHeaderSort: true,

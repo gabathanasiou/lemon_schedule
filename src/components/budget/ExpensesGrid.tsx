@@ -67,7 +67,7 @@ const NO_PO = 'No PO';
 export function ExpensesGrid({
   project, expenses, readOnly, onOpenExpense, onDeleteExpense, onDuplicateExpense, onCommit,
   presenceScope = 'budget:expenses', emptyLabel = 'No expenses yet — add one or import a CSV.', fill = true,
-  hideDate = false, emptyContent, copyFilter,
+  hideDate = false, emptyContent, copyFilter, configurableColumns = false,
 }: {
   project: Project;
   expenses: Expense[];
@@ -90,6 +90,9 @@ export function ExpensesGrid({
   /** `true` (Budget ledger) fills its flex column; `false` (Day card) sits at
    *  content height inside the card. */
   fill?: boolean;
+  /** Full-page Budget ledger opt-in for column management (roadmap 439).
+   *  Defaults false so the nested Day Manager card keeps fixed columns. */
+  configurableColumns?: boolean;
 }) {
   const dialog = useDialog();
   const accounts = project.budget?.accounts || [];
@@ -441,6 +444,7 @@ export function ExpensesGrid({
             baseRowHeight={26}
             baseHeaderHeight={30}
             presenceScope={presenceScope}
+            configurableColumns={configurableColumns}
             presenceRowKey={row => row.key}
             knownColumnKeys={EXPENSE_KNOWN_COLUMN_KEYS}
             copyFilter={copyFilter}

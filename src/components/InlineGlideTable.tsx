@@ -304,6 +304,12 @@ export interface InlineGlideTableProps {
    *  402); defaults to `presenceScope || dataAttr`. Pass `false` to disable
    *  (modal-owned template grids). Category/day/version belong in the key. */
   viewKey?: string | false | null;
+  /** Full-page host capability (roadmap 439): opt in to the personal column
+   *  layout, View bar/manager and column hiding/reordering. Nested/mini grids
+   *  default false — no layout store is read or written (stale saved hides or
+   *  order never apply), no View bar/keyboard column controls appear, and cell
+   *  editing, widths/sizing, selection and copy/paste stay unchanged. */
+  configurableColumns?: boolean;
   /** Optional explicit local selection-cache key (defaults to the resolved
    *  view key, then presenceScope, then dataAttr). Lets a grid keep per-section
    *  selection memory when the View menu is disabled (viewKey={false}). */
@@ -410,6 +416,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   viewRestore,
   onViewChange,
   viewKey,
+  configurableColumns = false,
   selectionKey: explicitSelectionKey,
   columnSpecs: columnSpecsProp,
   onResetColumnWidths,
@@ -437,7 +444,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // scope (already includes day/category/version) or the data attribute.
   const { state: projectState } = useProject();
   const projectId = projectState.present.id;
-  const resolvedViewKey = resolveGlideInlineViewKey(viewKey, presenceScope, dataAttr);
+  const resolvedViewKey = configurableColumns === true
+    ? resolveGlideInlineViewKey(viewKey, presenceScope, dataAttr)
+    : '';
   // Callers often pass a literal columns array per render; keep the previous
   // array when its content is unchanged so the column view, rendered COLUMNS
   // and full-grid damage effect stay stable across unrelated parent renders

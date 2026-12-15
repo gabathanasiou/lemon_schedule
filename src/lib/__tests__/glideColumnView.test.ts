@@ -23,6 +23,7 @@ import {
   nextGlideColumnWidths,
   orderGlideCopyColumns,
   readGlideColumnViewStore,
+  resolveConfigurableGlideViewKey,
   resolveGlideInlineViewKey,
   resolveGlideSelectionCacheKey,
   resolveGlideActivePresetId,
@@ -246,6 +247,20 @@ describe('selection cache key + viewKey=false behavior (R3 #5)', () => {
     expect(resolveGlideSelectionCacheKey({ viewKey: false, selectionKey: 'crew-roster:Camera', dataAttr: 'data-x' }))
       .toBe('crew-roster:Camera');
     expect(resolveGlideSelectionCacheKey({ viewKey: false })).toBe('');
+  });
+});
+
+describe('column-management capability gate (roadmap 439)', () => {
+  it('gives nested/mini grids no view key unless the host explicitly opts in', () => {
+    // Undefined/false host capability: no store scope even when presence/data
+    // attributes or an old viewKey are present (stale saved hides never leak).
+    expect(resolveConfigurableGlideViewKey(undefined, undefined, 'day:1:times:cast', 'data-day-times')).toBe('');
+    expect(resolveConfigurableGlideViewKey(false, 'custom', 'presence', 'data-x')).toBe('');
+    // Opted-in full-page grid keeps the existing view-key resolution.
+    expect(resolveConfigurableGlideViewKey(true, undefined, 'budget:detail:v1', 'data-x')).toBe('budget:detail:v1');
+    expect(resolveConfigurableGlideViewKey(true, 'custom', 'presence', 'data-x')).toBe('custom');
+    // Explicit viewKey=false still disables even for an opted-in host.
+    expect(resolveConfigurableGlideViewKey(true, false, 'presence', 'data-x')).toBe('');
   });
 });
 

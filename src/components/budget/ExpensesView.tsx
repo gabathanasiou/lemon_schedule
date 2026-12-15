@@ -387,6 +387,7 @@ export function ExpensesView({
         onDeleteExpense={expense => { void deleteExpense(expense); }}
         onDuplicateExpense={duplicateExpense}
         onCommit={commit}
+        configurableColumns
         copyFilter={{ filtered: hasFilters, totalRowCount: totalExpenses }}
         emptyContent={(
           <div className="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center">

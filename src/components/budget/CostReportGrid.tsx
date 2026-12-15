@@ -281,6 +281,7 @@ export function CostReportGrid({
         {...copyProps}
         columns={responsive.columns}
         columnSpecs={responsive.specs}
+        configurableColumns
         rows={rows}
         getCellContent={getCellContent}
         onCommit={commit}
