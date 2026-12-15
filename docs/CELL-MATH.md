@@ -42,3 +42,10 @@ Reusable behaviour for numeric budget cells (Qty, Rate, Mult) and future numeric
 - Absolute Math: ghost `old value →` prefix, editable expression, no Book, suggestions only for `@` references, Backspace at position 0 returns to Formula mode, multi-cell replacement supported, Rate clamps at 0.
 - Inline arithmetic commits stay on the same cell after Enter and flash the edited cell; `==`/Math/range commits flash the edited cell too while consequential values ripple in an accelerating wave (first step ~60 ms, each next interval 22% shorter, finishing around ~265 ms; each flash fades with a smooth ease-in-out curve over ~640 ms; green reduction, red increase).
 - All numeric commits validate atomically; multi-cell selections batch into one undo entry; undo/redo ripples affected values; edited single cells stay calm except explicit math/inline-arithmetic commits.
+
+
+## Current-cell token (`CELL` / `ME`)
+
+- Inside Math adjustment (`+ − × ÷`) and Absolute Math (`==`) operands, `CELL` or its alias `ME` resolves to that target cell's current effective numeric value (Qty, Rate in major units, Mult, or future duration value). Each selected cell in a multi-selection evaluates with its own value, e.g. `== ROUND(CELL * 1.1)` raises every selected cell by 10%.
+- In Formula mode (`=`), `CELL` / `ME` are snapshot-substituted with the cell's current numeric literal at commit: `= ME - @Other.Rate` stores a normal formula using the captured number, so no self-reference cycle is stored. Preview/validation use the current value; standalone `CELL`/`ME` never appear in saved formulas.
+- Autocomplete: the suggestion menu in `==` mode opens when typing an identifier prefix or `@` (not on bare numbers/operators), and Formula/Math/Replace editors offer reserved entries `CELL` and `ME` ("This cell — snapshot of …") alongside functions, globals and line references. Pure numeric/operator entry stays calm without the full menu.

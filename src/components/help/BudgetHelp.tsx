@@ -48,6 +48,7 @@ export function BudgetShortcutsSections() {
         <HelpRow keys={<><HelpKbd>=</HelpKbd> then <HelpKbd>=</HelpKbd></>} action="Absolute math: old value → expression, Replace with result (green); Backspace at start returns to Formula" />
         <HelpRow keys={<>500/2+500</>} action="Inline arithmetic resolves to one value; ranges fill every cell; Enter stays on the cell" />
         <HelpRow keys={<>Mode badge</>} action="Click the = badge to toggle Formula ↔ Math adjustment" />
+        <HelpRow keys={<><HelpKbd>CELL</HelpKbd> / <HelpKbd>ME</HelpKbd></>} action="Current cell’s value in math/replace expressions; formulas snapshot it as a number on commit" />
       </HelpCard>
 
       <HelpGeneralCard />

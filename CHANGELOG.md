@@ -22,6 +22,7 @@ What's new in Lemon Schedule — one section per day, newest first: **Features**
 
 - **Budget** — cell math: use `=` for formulas, type `+ − × ÷` to adjust a cell’s current value (including references like `@line.Rate`), or `==` to replace the value with the calculated result.
 - **Budget** — literal-only formulas like `=23+32+3209` save as plain numbers, inline math like `500/2+500` resolves in place, and both work across selected cells with one-step undo.
+- **Budget** — use `CELL` or `ME` inside math/replace expressions to reference the cell’s own value (e.g. `== ROUND(CELL * 1.1)`), with expression autocomplete for functions, refs and `@` lines.
 
 **Bug fixes**
 - **Sharing** — accurate collaborator highlights and ordered, validated Daily Report edits.
