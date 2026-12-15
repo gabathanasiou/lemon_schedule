@@ -104,6 +104,8 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>C</HelpKbd> / <HelpKbd>X</HelpKbd> / <HelpKbd>V</HelpKbd></>} action="Copy, cut, paste cells" />
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>⏎</HelpKbd></>} action="Add a scene at the end" />
         <HelpRow keys={<>Right-click row number</>} action="Copy, Paste, Clear, Insert, Duplicate, Delete" />
+        <HelpRow keys={<>View menu</>} action="Manage columns… (show/hide, order, freeze, presets, Show all, hidden count); hidden columns stay searchable by the filter" />
+        <HelpRow keys={<>Hidden fields</>} action="Search hidden fields inside Manage columns… and Reveal; column layouts/presets are personal per grid on this device" />
       </HelpCard>
 
       <HelpCard title="Script — Cut Tool">
@@ -145,12 +147,15 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>Glide toggle</>} action="Switch Locations / Crew between manager and spreadsheet" />
         <HelpRow keys={<>Type cell</>} action="Autocomplete creates new types; manage them in the manager sidebar" />
         <HelpRow keys={<>CSV</>} action="Import / export from Edit (Name, Type, Address, Contact, Phone, Email)" />
+        <HelpRow keys={<>View menu</>} action="Manage columns…, Show all, personal presets and Reset order/widths; layout is personal per grid on this device" />
+        <HelpRow keys={<>Hidden columns</>} action="Hidden fields stay searchable by the filter; reveal from Manage columns… search (Reveal hidden matches)" />
       </HelpCard>
 
       <HelpCard title="Day Manager">
         <HelpRow keys={<>Call field</>} action="Type 7:30, 730 or 7:30am — or -1h / +30m offsets" />
         <HelpRow keys={<>Copy from day</>} action="Copy ticked sections into this day (one undo step)" />
         <HelpRow keys={<>Pop out / Print</>} action="Open in a window or print the call sheet" />
+        <HelpRow keys={<>Grid View bar</>} action="Times, Precalls, Crew, Locations, Overtime, Expenses and Call Sheet grids each keep personal columns/presets" />
       </HelpCard>
     </>
   );
