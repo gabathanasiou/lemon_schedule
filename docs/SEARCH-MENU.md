@@ -6,11 +6,21 @@ other picker primitives.** It is the design-decision reference for the kit's
 one catalogue picker; `src/components/location/LocationSearchMenu.tsx` is the
 app's location face.
 
-**Owner preference (2026-11-26):** when a picker opens from a button, use the
-**expandable** shape — the button morphs into a search text field and the panel
-is searchable inside the dropdown. Never ship a plain dropdown menu with a
-separate search box for record selection. This is the house default for every
-selection/search surface, including dev tooling (the Modals Studio picker).
+**Owner preference (2026-11-26; app-wide resting-state rule 2026-12-15 —
+canonical in `docs/DESIGN-LANGUAGE.md` §Picker/search resting state):** every
+picker rests as a compact trigger showing the **current selected value (or
+concise placeholder) + chevron/affordance** — NEVER a permanently visible search
+textbox at rest and never a duplicate "Current value: …" line. When activated
+(click/tap/Enter/Space) the trigger uses the **expandable** shape — it morphs in
+place into a focused search text field and the panel is searchable inside the
+dropdown. Selecting commits and collapses back to the trigger showing the new
+value; Esc/outside cancels and returns focus to the trigger. Never ship a plain
+dropdown menu with a separate search box for record selection, and never rest a
+form/modal/grid picker as an open search input. Search inputs at rest belong only
+to dedicated search interfaces (command palette/global search/filter search bar)
+or inline edit overlays (`@`/`=` formula input, tag tokens), not pickers. This is
+the house default for every selection/search surface, including dev tooling (the
+Modals Studio picker).
 
 `SearchMenu` is the kit's **record picker**: a search field with a panel of
 groups, records and actions. It is one component with two physical shapes

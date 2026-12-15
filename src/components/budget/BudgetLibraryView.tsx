@@ -2,22 +2,27 @@ import React from 'react';
 import { BookOpen, RefreshCw } from 'lucide-react';
 import { type PickerItem } from '@gabriel/ui-kit';
 import type {
-  BudgetCurrency, BudgetFringe, BudgetGlobal, BudgetGroup, BudgetMarkup,
-  BudgetUnit, Project,
+  Budget, BudgetCurrency, BudgetFringe, BudgetGlobal, BudgetGroup, BudgetMarkup,
+  BudgetUnit, BudgetVersion, Project,
 } from '../../types';
 import type { BudgetModel } from '../../lib/budget/calc';
 import {
+  activeBudgetVersion,
   makeBudgetFringe, makeBudgetGlobal, makeBudgetGroup,
   makeDefaultBudgetMarkup, makeBudgetUnit,
 } from '../../lib/budget/model';
 import { describeBaseCurrencySwitch, planBaseCurrencySwitch } from '../../lib/budget/currencySwitch';
 import {
   commitBudgetCurrencyEdits, commitBudgetFringeEdits, commitBudgetGlobalEdits,
-  commitBudgetGroupEdits, commitBudgetUnitEdits, isLibraryCommitError,
-  nextGeneratedIdentifier, uniqueGeneratedName, type LibraryCommitResult,
+  commitBudgetGroupEdits, commitBudgetUnitEdits, isLibraryCommitError, isSystemBudgetGlobal,
+  nextGeneratedIdentifier, uniqueGeneratedName, type LibraryCellEdit, type LibraryCommitResult,
 } from '../../lib/budget/libraryInputs';
-import { planBudgetLibraryDelete } from '../../lib/budget/libraryReferences';
+import {
+  analyzeBudgetGlobalUsage, analyzeBudgetLibraryDelete, planBudgetGlobalRename,
+  planBudgetLibraryDelete, type BudgetGlobalRenamePlan,
+} from '../../lib/budget/libraryReferences';
 import { applyRatesToCurrencies, fetchDailyRates, formatRatesSyncedAt } from '../../lib/budget/rates';
+import { computeSystemGlobalsDetailed } from '../../lib/budget/scheduleSync';
 import { useProject } from '../../store';
 import { useDialog } from '../Dialog';
 import Button from '../Button';
@@ -30,15 +35,16 @@ import {
   BUDGET_LIBRARY_SECTION_STORAGE_KEY, resolveBudgetLibrarySection,
   type BudgetLibrarySectionId,
 } from '../../lib/budget/librarySections';
-import { buildFormulaBook } from '../../lib/budget/formulaBook';
+import { buildFormulaBook, type FormulaBookEntry } from '../../lib/budget/formulaBook';
+import { formulaErrorMessage } from '../../lib/budget/formula';
 import { BudgetLibraryNav } from './BudgetLibraryNav';
 import { BudgetLibraryTable, type LibraryRow, type LibraryTableKey } from './BudgetLibraryTable';
 import {
   BudgetLibraryGeneralSection, BudgetLibraryOvertimeSection, BudgetLibrarySystemValues,
+  describeGlobalUsage, globalDisplayValue, previewGlobalFormulaDraft,
 } from './BudgetLibrarySections';
 import { confirmBudgetLibraryDelete } from './libraryDeleteDialog';
 import { BudgetGroupModal } from './BudgetGroupModal';
-import { BudgetGlobalModal } from './BudgetGlobalModal';
 import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { FormulaBookModal } from './FormulaBookModal';
 import { OvertimePolicyModal } from './OvertimePolicyModal';
@@ -64,10 +70,9 @@ const GROUPS_COLUMNS: LibraryColumn[] = [
   { key: 'inBudget', label: 'In budget', width: 80, align: 'center', editable: true },
 ];
 const GLOBALS_COLUMNS: LibraryColumn[] = [
-  { key: 'symbol', label: 'Symbol', width: 110, editable: true },
-  { key: 'description', label: 'Description', width: 220, editable: true },
-  { key: 'value', label: 'Value', width: 80, align: 'right', editable: true },
-  { key: 'formula', label: 'Formula', width: 160 },
+  { key: 'symbol', label: 'Symbol', width: 130, editable: true },
+  { key: 'description', label: 'Description', width: 260, editable: true },
+  { key: 'value', label: 'Value', width: 170, align: 'right', editable: true },
 ];
 const UNITS_COLUMNS: LibraryColumn[] = [
   { key: 'name', label: 'Name', width: 140, editable: true },
@@ -101,6 +106,35 @@ function readStoredSection(): BudgetLibrarySectionId {
   }
 }
 
+/** Apply a validated global-rename plan to a working budget (mirrors the
+ *  reducer's exact-token cascade) so the rest of a multi-cell batch validates
+ *  against the renamed globals before anything is dispatched. */
+function applyGlobalRenamePlan(budget: Budget, plan: BudgetGlobalRenamePlan): Budget {
+  if (!plan.ok) return budget;
+  const updatesById = new Map(plan.versionUpdates.map(update => [update.versionId, update]));
+  const applyVersion = (version: BudgetVersion): BudgetVersion => {
+    const update = updatesById.get(version.id);
+    if (!update || update.updates.length === 0) return version;
+    const byLine = new Map(update.updates.map(item => [item.id, item.updates]));
+    return {
+      ...version,
+      lines: (version.lines || []).map(line => (
+        byLine.has(line.id) ? { ...line, ...byLine.get(line.id)!, id: line.id } : line
+      )),
+    };
+  };
+  return {
+    ...budget,
+    globals: plan.globals,
+    versions: (budget.versions || []).map(applyVersion),
+    versionTrash: (budget.versionTrash || []).map(item => {
+      const update = updatesById.get(item.version.id);
+      if (!update || update.updates.length === 0) return item;
+      return { ...item, version: applyVersion(item.version) };
+    }),
+  };
+}
+
 /** Budget Library + settings (roadmap 410; `docs/BUDGETING-SURFACES.md` §4).
  *  One section at a time: General, Overtime, Fringes, Groups, Globals, Units,
  *  Currencies and Markups. The chart/library are SHARED across every version. */
@@ -111,7 +145,6 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   const settings = model.settings;
   const [section, setSection] = React.useState<BudgetLibrarySectionId>(readStoredSection);
   const [editingGroupId, setEditingGroupId] = React.useState<string | null>(null);
-  const [editingGlobalId, setEditingGlobalId] = React.useState<string | null>(null);
   const [editingMarkupId, setEditingMarkupId] = React.useState<string | null>(null);
   const [formulaBookOpen, setFormulaBookOpen] = React.useState(false);
   const [currencyMenuOpen, setCurrencyMenuOpen] = React.useState(false);
@@ -119,6 +152,8 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   const [rateError, setRateError] = React.useState<string | null>(null);
   const [overtimeKind, setOvertimeKind] = React.useState<'crew' | 'cast' | null>(null);
   const [libraryErrors, setLibraryErrors] = React.useState<Partial<Record<LibraryTableKey, string>>>({});
+  const [libraryErrorNonce, setLibraryErrorNonce] = React.useState(0);
+  const [gridFocusRequest, setGridFocusRequest] = React.useState<{ token: number; rowKey: string } | null>(null);
   const [viewRestore, setViewRestore] = React.useState<GlideViewRestore | null>(null);
   const savedViewsRef = React.useRef<Partial<Record<LibraryTableKey, GlideViewState>>>({});
   const restoreSeqRef = React.useRef(0);
@@ -126,6 +161,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
 
   const setLibraryError = React.useCallback((key: LibraryTableKey, message: string) => {
     setLibraryErrors(prev => ({ ...prev, [key]: message }));
+    setLibraryErrorNonce(nonce => nonce + 1);
   }, []);
   const clearLibraryError = React.useCallback((key: LibraryTableKey) => {
     setLibraryErrors(prev => {
@@ -137,8 +173,31 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   }, []);
 
   const editingGroup = editingGroupId ? (budget.groups || []).find(g => g.id === editingGroupId) : undefined;
-  const editingGlobal = editingGlobalId ? (budget.globals || []).find(g => g.id === editingGlobalId) : undefined;
   const editingMarkup = editingMarkupId ? (budget.markups || []).find(m => m.id === editingMarkupId) : undefined;
+
+  /** Measured schedule globals + missing-date metadata (never fake zeros). */
+  const systemGlobals = React.useMemo(
+    () => computeSystemGlobalsDetailed(project, model.quantities),
+    [project, model.quantities],
+  );
+  /** Project globals shown in the editable table (system rows live in the
+   *  read-only Schedule section, classified by the one system registry). */
+  const projectGlobals = React.useMemo(
+    () => (budget.globals || [])
+      .map((global, index) => ({ global, index }))
+      .filter(entry => !isSystemBudgetGlobal(entry.global)),
+    [budget.globals],
+  );
+  const formulaBookOptions = React.useMemo(() => ({
+    system: systemGlobals.values,
+    globals: budget.globals || [],
+    values: model.globals,
+    errors: model.globalErrors,
+    systemMissingDates: systemGlobals.missingDates,
+  }), [
+    systemGlobals.values, systemGlobals.missingDates,
+    budget.globals, model.globals, model.globalErrors,
+  ]);
 
   const setLibrary = React.useCallback((key: LibraryTableKey, value: BudgetFringe[] | BudgetGroup[] | BudgetGlobal[] | BudgetUnit[] | BudgetCurrency[] | BudgetMarkup[]) => {
     switch (key) {
@@ -187,9 +246,16 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   // ---- settings ------------------------------------------------------------
   const currencyItems: PickerItem[] = (budget.currencies || []).map(c => ({ id: c.code, label: c.symbol ? `${c.symbol} ${c.code}` : c.code }));
   const formulaBookEntries = React.useMemo(
-    () => buildFormulaBook(model.globals, budget.globals || []),
-    [model.globals, budget.globals],
+    () => buildFormulaBook(formulaBookOptions),
+    [formulaBookOptions],
   );
+  const globalEntriesById = React.useMemo(() => {
+    const map = new Map<string, FormulaBookEntry[]>();
+    for (const { global } of projectGlobals) {
+      map.set(global.id, buildFormulaBook({ ...formulaBookOptions, excludeSymbol: global.symbol }));
+    }
+    return map;
+  }, [formulaBookOptions, projectGlobals]);
   const sectionCounts: Partial<Record<BudgetLibrarySectionId, number>> = {
     fringes: (budget.fringes || []).length,
     groups: (budget.groups || []).length,
@@ -247,11 +313,156 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   };
 
   // ---- globals -------------------------------------------------------------
-  const globalRows: LibraryRow[] = (budget.globals || []).map(g => ({
-    key: `global:${g.id}`, id: g.id, symbol: g.symbol, description: g.description || '', value: String(g.value ?? 0), formula: g.formula || '',
-  }));
+  const globalRows: LibraryRow[] = projectGlobals.map(({ global }) => {
+    const display = globalDisplayValue(global, model.globals, model.globalErrors, systemGlobals.missingDates);
+    return {
+      key: `global:${global.id}`,
+      id: global.id,
+      symbol: global.symbol,
+      description: global.description || '',
+      value: display.text,
+      error: display.error ? '1' : '',
+    };
+  });
+
+  /** Validate + apply a global edit batch. Symbol changes take the safe
+   *  rename cascade (`planBudgetGlobalRename` → `RENAME_BUDGET_GLOBAL`);
+   *  description/value/formula edits go through `commitBudgetGlobalEdits`
+   *  on the renamed working set. Returns the rejection reason or null. */
+  const applyGlobalLibraryEdits = React.useCallback((edits: InlineGlideEdit[]): string | null => {
+    if (readOnly) return 'This budget is read-only.';
+    const active = activeBudgetVersion(budget);
+    if (active?.locked) return 'The active budget version is locked — unlock it before editing shared globals.';
+    const mapped: LibraryCellEdit[] = [];
+    for (const edit of edits) {
+      const entry = projectGlobals[edit.row];
+      if (!entry) continue;
+      if (edit.colKey === 'value' && edit.formula !== undefined) {
+        // Inline formula overlay commit: an empty expression is a deliberate
+        // clear of the stored formula (the backing number is restored).
+        if (!edit.formula.trim()) mapped.push({ row: entry.index, colKey: 'formula', value: '' });
+        else mapped.push({ row: entry.index, colKey: 'value', value: `=${edit.formula}` });
+      } else {
+        mapped.push({ row: entry.index, colKey: edit.colKey, value: edit.value });
+      }
+    }
+    if (mapped.length === 0) return null;
+    const symbolEdits = mapped.filter(edit => edit.colKey === 'symbol');
+    const otherEdits = mapped.filter(edit => edit.colKey !== 'symbol');
+
+    let workingBudget = budget;
+    const renameSteps: Array<{ id: string; symbol: string }> = [];
+    for (const edit of symbolEdits) {
+      const target = workingBudget.globals?.[edit.row];
+      if (!target) continue;
+      const plan = planBudgetGlobalRename(workingBudget, target.id, edit.value);
+      if (!plan.ok) return plan.reason || 'Rename blocked.';
+      if (plan.changedGlobalCount === 0 && plan.changedLineCount === 0) continue;
+      renameSteps.push({ id: plan.globalId, symbol: plan.to });
+      workingBudget = applyGlobalRenamePlan(workingBudget, plan);
+    }
+
+    let finalGlobals: BudgetGlobal[] | null = null;
+    if (otherEdits.length > 0) {
+      const result = commitBudgetGlobalEdits(workingBudget.globals || [], otherEdits);
+      if (isLibraryCommitError(result)) return result.error;
+      finalGlobals = result.value;
+    }
+    if (renameSteps.length === 0 && !finalGlobals) return null;
+    dispatch({ type: 'BATCH_START' });
+    try {
+      for (const step of renameSteps) {
+        dispatch({ type: 'RENAME_BUDGET_GLOBAL', payload: { id: step.id, symbol: step.symbol } });
+      }
+      if (finalGlobals) setLibrary('globals', finalGlobals);
+    } finally {
+      dispatch({ type: 'BATCH_COMMIT' });
+    }
+    return null;
+  }, [budget, dispatch, projectGlobals, readOnly, setLibrary]);
+
   const commitGlobals = (edits: InlineGlideEdit[]) => {
-    finishLibraryCommit('globals', commitBudgetGlobalEdits(budget.globals || [], edits));
+    const error = applyGlobalLibraryEdits(edits);
+    if (error) setLibraryError('globals', error);
+    else clearLibraryError('globals');
+  };
+
+  /** Where-used scope per project global (versions, counts, examples). */
+  const globalUsageText = React.useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const { global } of projectGlobals) {
+      map.set(global.id, describeGlobalUsage(analyzeBudgetGlobalUsage(budget, global.id)));
+    }
+    return map;
+  }, [budget, projectGlobals]);
+
+  /** Minimal hover info on the actual Symbol/Description cells — no extra
+   *  info column or per-row view button. */
+  const globalRowTooltip = React.useCallback((_row: Record<string, string>, rowIndex: number, colKey: string) => {
+    if (colKey !== 'symbol' && colKey !== 'description') return null;
+    const entry = projectGlobals[rowIndex];
+    if (!entry) return null;
+    const { global } = entry;
+    const display = globalDisplayValue(global, model.globals, model.globalErrors, systemGlobals.missingDates);
+    const formula = global.formula?.trim();
+    const usage = globalUsageText.get(global.id);
+    return (
+      <div data-global-hover-info className="max-w-xs space-y-0.5 text-[11px] leading-snug">
+        <p className="font-semibold">{global.symbol}</p>
+        {global.description ? <p>{global.description}</p> : null}
+        {display.error ? (
+          <p className="text-rose-600">Error {display.error}: {formulaErrorMessage(display.error)}</p>
+        ) : formula ? (
+          <p className="font-sans">={formula} → {display.text}</p>
+        ) : null}
+        {usage ? <p className="text-[color:var(--ui-text-faint)]">{usage}</p> : null}
+      </div>
+    );
+  }, [projectGlobals, model.globals, model.globalErrors, systemGlobals.missingDates, globalUsageText]);
+
+  const getGlobalEditor = React.useCallback((rowIndex: number, colKey: string) => {
+    if (readOnly) return null;
+    // Text editor wrapper keeps the edit-on-type seed in the editor (the
+    // Symbol cell of a freshly added global accepts naming immediately).
+    if (colKey === 'symbol' || colKey === 'description') return { kind: 'text' as const };
+    if (colKey !== 'value') return null;
+    const entry = projectGlobals[rowIndex];
+    if (!entry) return null;
+    const global = entry.global;
+    const entries = globalEntriesById.get(global.id) ?? formulaBookEntries;
+    return {
+      kind: 'formula' as const,
+      formula: global.formula?.trim() || undefined,
+      entries,
+      ariaLabel: `Value for ${global.symbol}`,
+      placeholder: 'SHOOT_DAYS + 2',
+      preview: (draft: string) => previewGlobalFormulaDraft(draft, {
+        global,
+        globals: budget.globals || [],
+        systemValues: systemGlobals.values,
+        systemMissingDates: systemGlobals.missingDates,
+      }),
+    };
+  }, [readOnly, projectGlobals, globalEntriesById, formulaBookEntries, budget.globals, systemGlobals]);
+
+  const addGlobal = () => {
+    if (readOnly) return;
+    const globals = budget.globals || [];
+    const created = makeBudgetGlobal({
+      symbol: nextGeneratedIdentifier('G', projectGlobals.map(entry => entry.global.symbol)),
+      value: 0,
+    });
+    setLibrary('globals', [...globals, created]);
+    const rowIndex = projectGlobals.length;
+    const rowKey = `global:${created.id}`;
+    const token = ++restoreSeqRef.current;
+    setViewRestore({
+      token,
+      scroll: { rowKey, rowIndex, offset: 0 },
+      selection: { rowKey, rowIndex, colKey: 'symbol' },
+    });
+    setGridFocusRequest({ token, rowKey });
+    clearLibraryError('globals');
   };
 
   // ---- units ---------------------------------------------------------------
@@ -299,9 +510,30 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   const noopCommit = React.useCallback((_edits: InlineGlideEdit[]) => {}, []);
 
   // ---- deletes -------------------------------------------------------------
-  const confirmDelete = React.useCallback(async (key: LibraryTableKey, id: string, name: string) => {
-    if (!(await confirmBudgetLibraryDelete(dialog, budget, key, id, name))) return;
+  const confirmDelete = React.useCallback(async (key: LibraryTableKey, id: string, name: string): Promise<boolean> => {
+    if (key === 'globals') {
+      const analysis = analyzeBudgetLibraryDelete(budget, 'globals', id);
+      const usage = analysis.globalUsage ?? analyzeBudgetGlobalUsage(budget, id);
+      const scope = describeGlobalUsage(usage);
+      if (analysis.blocked) {
+        await dialog.alert({
+          title: `Cannot delete ${name}`,
+          message: scope ? `${analysis.message} ${scope}.` : analysis.message,
+        });
+        return false;
+      }
+      const ok = await dialog.confirm({
+        title: `Delete ${name}?`,
+        message: scope ? `${analysis.message} ${scope}.` : analysis.message,
+        danger: true,
+        suppressKey: 'lemon_schedule_budget_delete_library',
+      });
+      if (!ok) return false;
+    } else if (!(await confirmBudgetLibraryDelete(dialog, budget, key, id, name))) {
+      return false;
+    }
     const plan = planBudgetLibraryDelete(budget, key, id);
+    if (plan.analysis.blocked) return false;
     dispatch({ type: 'BATCH_START' });
     try {
       // Clean active-version references first so the reducer's dangling guard
@@ -318,8 +550,8 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
       } else if (key === 'currencies') {
         setLibrary('currencies', (budget.currencies || []).filter(c => c.code !== id));
       } else if (key === 'globals') {
-        // Simple v1 rule: formulas that referenced it surface #REF! — the
-        // convert-to-last-value flow is a later phase (docs/BUDGETING.md §4).
+        // The analysis above blocks deletion while referenced in any version
+        // (including inactive/trashed) or by another project global formula.
         setLibrary('globals', (budget.globals || []).filter(g => g.id !== id));
       } else if (key === 'markups') {
         setLibrary('markups', (budget.markups || []).filter(m => m.id !== id));
@@ -327,6 +559,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     } finally {
       dispatch({ type: 'BATCH_COMMIT' });
     }
+    return true;
   }, [budget, dialog, dispatch, setLibrary]);
 
   const deleteItemFor = (key: LibraryTableKey) => (id: string) => {
@@ -385,6 +618,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             rows={fringeRows}
             readOnly={readOnly}
             error={libraryErrors.fringes}
+            errorNonce={libraryErrorNonce}
             onDismissError={() => clearLibraryError('fringes')}
             onCommit={commitFringes}
             onAdd={() => setLibrary('fringes', [...(budget.fringes || []), makeBudgetFringe({
@@ -412,6 +646,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             rows={groupRows}
             readOnly={readOnly}
             error={libraryErrors.groups}
+            errorNonce={libraryErrorNonce}
             onDismissError={() => clearLibraryError('groups')}
             onCommit={commitGroups}
             onAdd={() => setLibrary('groups', [...(budget.groups || []), makeBudgetGroup({
@@ -427,24 +662,30 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
         );
       case 'globals':
         return (
-          <>
-            <BudgetLibrarySystemValues values={model.globals} errors={model.globalErrors} />
+          <div className="space-y-3" data-budget-globals>
+            <p className="text-[11px] text-[color:var(--ui-text-muted)]" data-globals-scope>
+              Schedule values are calculated from the active schedule; project globals are shared by every budget version.
+            </p>
+            <BudgetLibrarySystemValues
+              values={systemGlobals.values}
+              errors={model.globalErrors}
+              missingDates={systemGlobals.missingDates}
+            />
             <BudgetLibraryTable
-              title="Globals"
+              title="Project globals"
               scopeKey="globals"
-              hint="Named numbers for formulas; open (i) to edit with autocomplete."
+              hint="Value accepts a number or =formula; broken formulas show their error in the cell."
               addLabel="Global"
               rows={globalRows}
               readOnly={readOnly}
               error={libraryErrors.globals}
+              errorNonce={libraryErrorNonce}
               onDismissError={() => clearLibraryError('globals')}
-              cellReadOnly={(row, colKey) => colKey === 'value' && !!row.formula?.trim()}
+              getEditor={getGlobalEditor}
+              cellError={(row, colKey) => colKey === 'value' && row.error === '1'}
+              rowTooltip={globalRowTooltip}
               onCommit={commitGlobals}
-              onEdit={(id) => setEditingGlobalId(id)}
-              onAdd={() => setLibrary('globals', [...(budget.globals || []), makeBudgetGlobal({
-                symbol: nextGeneratedIdentifier('G', (budget.globals || []).map(g => g.symbol)),
-                value: 0,
-              })])}
+              onAdd={addGlobal}
               onDelete={deleteItemFor('globals')}
               headerActions={(
                 <Button theme="light" variant="outline" onClick={() => setFormulaBookOpen(true)}>
@@ -454,8 +695,9 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
               columns={GLOBALS_COLUMNS}
               viewRestore={viewRestore}
               onViewChange={handleLibraryViewChange}
+              focusRequest={gridFocusRequest}
             />
-          </>
+          </div>
         );
       case 'units':
         return (
@@ -466,6 +708,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             rows={unitRows}
             readOnly={readOnly}
             error={libraryErrors.units}
+            errorNonce={libraryErrorNonce}
             onDismissError={() => clearLibraryError('units')}
             onCommit={commitUnits}
             onAdd={() => {
@@ -495,6 +738,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             rows={currencyRows}
             readOnly={readOnly}
             error={libraryErrors.currencies}
+            errorNonce={libraryErrorNonce}
             onDismissError={() => clearLibraryError('currencies')}
             cellReadOnly={(row, colKey) => colKey === 'rate' && row.code.toUpperCase() === settings.currency.toUpperCase() && row.rate === '1'}
             onCommit={commitCurrencies}
@@ -557,19 +801,6 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
           </div>
         </div>
       </div>
-
-      {editingGlobal && (
-        <BudgetGlobalModal
-          open
-          global={editingGlobal}
-          globals={budget.globals || []}
-          systemValues={model.globals}
-          readOnly={readOnly}
-          onClose={() => setEditingGlobalId(null)}
-          onUpdate={(updates) => setLibrary('globals', (budget.globals || []).map(g => g.id === editingGlobal.id ? { ...g, ...updates } : g))}
-          onDelete={() => { void confirmDelete('globals', editingGlobal.id, editingGlobal.symbol); setEditingGlobalId(null); }}
-        />
-      )}
 
       {editingMarkup && (
         <BudgetMarkupModal

@@ -7,7 +7,7 @@ import { formatMoney } from '../../../lib/budget/format';
 import Button from '../../Button';
 import DropdownMenu from '../../DropdownMenu';
 import DropdownItem from '../../DropdownItem';
-import { lineCurrencySettings } from './lineModalShared';
+import { LineInfoHint, lineCurrencySettings } from './lineModalShared';
 import { GroupColorDot } from '../GroupColorDot';
 
 export function LineAdjustmentsPanel({
@@ -58,18 +58,19 @@ export function LineAdjustmentsPanel({
       {computed && (
         <section className="space-y-1.5 rounded-md border border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] px-3 py-2" data-budget-fringe-effect>
           <div className="flex items-center justify-between gap-3 text-[11px]">
-            <span className="text-[color:var(--ui-text-muted)]">
+            <span className="inline-flex items-center gap-1 text-[color:var(--ui-text-muted)]">
               Fringes on this line ({appliedFringes.length} applied)
+              {hasGroupDerivedFringe && (
+                <LineInfoHint
+                  label="About group fringes"
+                  content="Includes fringes applied through this line’s groups."
+                />
+              )}
             </span>
             <strong className="text-[color:var(--ui-text-strong)]" data-budget-fringe-total>
               + {formatMoney(computed.localFringeCents, lineSettings)}
             </strong>
           </div>
-          {hasGroupDerivedFringe && (
-            <p className="text-[10px] text-[color:var(--ui-text-faint)]">
-              Includes fringes applied through this line&rsquo;s groups.
-            </p>
-          )}
         </section>
       )}
 

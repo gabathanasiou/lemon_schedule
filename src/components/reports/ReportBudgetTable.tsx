@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import type { ReportBlock } from '../../types';
 import type { ReportCtx } from '../../lib/reportData';
-import { budgetReportMode, buildBudgetReport, buildComparisonReport, buildCostReportReport, type BudgetReportColumn, type BudgetReportRow } from '../../lib/reportBudget';
+import { budgetReportIncomplete, budgetReportMode, buildBudgetReport, buildComparisonReport, buildCostReportReport, type BudgetReportColumn, type BudgetReportRow } from '../../lib/reportBudget';
 import { formatMoney, formatPercent } from '../../lib/budget/format';
 import { getReportBorder, REPORT_TABLE_HEADER_BG } from '../../lib/reportLook';
 import { getReportBlockBaseStyle, TABLE_CELL_WRAP } from './reportStyle';
@@ -139,51 +139,82 @@ const ReportBudgetTable: React.FC<ReportBudgetTableProps> = ({ block, ctx, hint,
     };
   };
 
-  return (
-    <>
-      {title}
-      <div className="report-table-cols" style={{ borderTop: border, borderLeft: border }}>
-        {rowsToRender.map((flatRow, i) => {
-          if (flatRow.kind === 'header') {
-            return (
-              <div key="header" className="rm-row" data-rm-header="1" data-rm-keep-with-next={flat.length > 1 ? '1' : undefined} style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-                {model.columns.map(c => (
-                  <div key={c.key} style={{ ...headerStyle, width: `${c.width}%`, textAlign: c.align, borderRight: border, borderBottom: border }}>
-                    {showKeys ? <span style={{ color: '#8f8f8f', fontStyle: 'italic' }}>{`{{${c.key}}}`}</span> : c.label}
-                  </div>
-                ))}
-              </div>
-            );
-          }
-          const row = flatRow.row;
+  const incomplete = budgetReportIncomplete(model);
+  const showIncomplete = !!incomplete && (!rowRange || rowRange[0] === 0);
+  const baseFontSize = typeof baseStyle.fontSize === 'number' ? baseStyle.fontSize : 10;
+  const table = (
+    <div className="report-table-cols" style={{ borderTop: border, borderLeft: border }}>
+      {rowsToRender.map((flatRow, i) => {
+        if (flatRow.kind === 'header') {
           return (
-            <div
-              key={`${row.key}-${i}`}
-              className="rm-row"
-              data-rm-keep-with-next={row.keepWithNext ? '1' : undefined}
-              style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}
-            >
+            <div key="header" className="rm-row" data-rm-header="1" data-rm-keep-with-next={flat.length > 1 ? '1' : undefined} style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
               {model.columns.map(c => (
-                <div
-                  key={c.key}
-                  style={{
-                    ...rowStyle(row),
-                    ...TABLE_CELL_WRAP,
-                    width: `${c.width}%`,
-                    textAlign: c.align,
-                    paddingLeft: c.align === 'center' ? undefined : (block.paddingH ?? 4) + depthPadding(row),
-                    borderRight: border,
-                    borderBottom: border,
-                    ...(c.money || c.percent || c.key === 'qty' || c.key === 'multiplier' ? { fontVariantNumeric: 'tabular-nums' } : {}),
-                  }}
-                >
-                  {showKeys ? <span style={{ color: '#8f8f8f', fontStyle: 'italic' }}>{`{{${c.key}}}`}</span> : cellText(row, c)}
+                <div key={c.key} style={{ ...headerStyle, width: `${c.width}%`, textAlign: c.align, borderRight: border, borderBottom: border }}>
+                  {showKeys ? <span style={{ color: '#8f8f8f', fontStyle: 'italic' }}>{`{{${c.key}}}`}</span> : c.label}
                 </div>
               ))}
             </div>
           );
-        })}
+        }
+        const row = flatRow.row;
+        return (
+          <div
+            key={`${row.key}-${i}`}
+            className="rm-row"
+            data-rm-keep-with-next={row.keepWithNext ? '1' : undefined}
+            style={{ display: 'flex', pageBreakInside: 'avoid', breakInside: 'avoid' }}
+          >
+            {model.columns.map(c => (
+              <div
+                key={c.key}
+                style={{
+                  ...rowStyle(row),
+                  ...TABLE_CELL_WRAP,
+                  width: `${c.width}%`,
+                  textAlign: c.align,
+                  paddingLeft: c.align === 'center' ? undefined : (block.paddingH ?? 4) + depthPadding(row),
+                  borderRight: border,
+                  borderBottom: border,
+                  ...(c.money || c.percent || c.key === 'qty' || c.key === 'multiplier' ? { fontVariantNumeric: 'tabular-nums' } : {}),
+                }}
+              >
+                {showKeys ? <span style={{ color: '#8f8f8f', fontStyle: 'italic' }}>{`{{${c.key}}}`}</span> : cellText(row, c)}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  if (!showIncomplete || !incomplete) return <>{title}{table}</>;
+
+  // Measured paginator: the note rides the title wrapper so its height folds
+  // into the table's first unit (never inside the `.rm-row` row range).
+  return (
+    <>
+      <div className="report-block-title">
+        {title}
+        <div
+          role="status"
+          data-report-budget-incomplete="true"
+          data-report-budget-incomplete-count={incomplete.count}
+          style={{
+            ...baseStyle,
+            ...cellPad,
+            boxSizing: 'border-box',
+            marginTop: title ? 2 : 0,
+            background: '#fffbeb',
+            color: '#92400e',
+            fontSize: Math.max(8, baseFontSize - 1),
+            fontWeight: 600,
+            textAlign: 'left',
+          }}
+        >
+          {incomplete.message}
+        </div>
       </div>
+      {table}
     </>
   );
 };

@@ -2,7 +2,7 @@ import React from 'react';
 import type { GridCell } from '@glideapps/glide-data-grid';
 import { kitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import { glideColumnStoreKey } from '@gabriel/ui-kit';
-import { InlineGlideTable, type InlineGlideColumn, type InlineGlideEdit } from '../InlineGlideTable';
+import { InlineGlideTable, type InlineGlideCellAnchor, type InlineGlideColumn, type InlineGlideEdit } from '../InlineGlideTable';
 import { textCell, disclosureGlyphCell, multiActionFieldCell } from '../../lib/glideCells';
 import { useGlideColumnWidths } from '../../lib/glideColumns';
 import { ContextMenuItem } from '../ContextMenu';
@@ -10,7 +10,10 @@ import { buildBudgetRows, budgetGridPresenceScope, collapseBudgetRows, collapsed
 import { formatMoney } from '../../lib/budget/format';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
-import type { BudgetLine, BudgetSettings } from '../../types';
+import type { BudgetLine, BudgetLineSource, BudgetSettings, Project } from '../../types';
+import { buildFormulaLineRefLabels } from '../../lib/budget/formula';
+import { buildFormulaLineRefTargets, type FormulaLineRefsContext } from '../../lib/budget/formulaLinePicker';
+import { lineLinkQtyContext, scheduleSourceKey } from '../../lib/budget/scheduleSync';
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { budgetQtyState } from '../../lib/budget/lineQty';
 import { budgetBandTheme } from './budgetBandTheme';
@@ -25,7 +28,10 @@ import {
   BUDGET_HEADER_MEMBER_SET, resolveCurrentBudgetHeaderLayout,
 } from '../../lib/budget/headerSpan';
 import { useSupabaseAuth } from '../../lib/supabase/auth';
-import { ResponsiveColumnsNotice } from './ResponsiveColumnsNotice';
+import {
+  buildScheduleLinkOptions, scheduleSourceDisplayLabel, scheduleSourcePhrase,
+  type ScheduleLinkEditorConfig,
+} from './ScheduleLinkField';
 import { useResponsiveBudgetColumns } from './useResponsiveBudgetColumns';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
 import {
@@ -38,11 +44,17 @@ import {
 export interface BudgetGridCommit {
   kind: 'line' | 'category' | 'account';
   id: string;
+  /** Stable grid row key (`line:<id>`, `acc:<id>`, `cat:<id>`) — lets the
+   *  view anchor validation feedback near the rejected cell. */
+  rowKey: string;
   colKey: string;
   value: string;
   /** Inline formula overlay commit (expression without the entry prefix);
    *  present even when clearing. Kept separate from numeric parsing. */
   formula?: string;
+  /** Structured schedule-link choice from the Qty `@` overlay (canonical
+   *  BudgetLineSource or 'unlink'), never numeric/formula text. */
+  scheduleLink?: BudgetLineSource | 'unlink';
 }
 
 const EDITABLE = new Set(['item', 'qty', 'unit', 'rate', 'x', 'cur', 'fringes', 'groups']);
@@ -56,13 +68,15 @@ const FORMULA_ERROR_THEME = { textDark: '#b91c1c', textMedium: '#b91c1c', textLi
  * fringes, groups); there is no second grid engine.
  */
 export function BudgetGrid({
-  model, readOnly, focusCategoryId, filter, reviewStatus, onFilterCounts, viewEpoch = 0, projectId,
-  onCommit, onUnpinLine, onOpenLine, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLastLine,
+  model, project, readOnly, focusCategoryId, filter, reviewStatus, onFilterCounts, viewEpoch = 0, projectId,
+  onCommit, onUnpinLine, onUnlinkLine, onOpenLine, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLastLine,
   onBulkAddLines, onDuplicateLine,
   onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup,
-  viewRestore, onViewChange,
+  viewRestore, onViewChange, onRegisterCellAnchor,
 }: {
   model: BudgetModel;
+  /** Project read for schedule source health (LINK_QTY) and line refs. */
+  project?: Project;
   /** Scope for the user's saved column widths (per project, per sheet). */
   projectId: string;
   readOnly: boolean;
@@ -79,6 +93,8 @@ export function BudgetGrid({
   viewEpoch?: number;
   onCommit: (commits: BudgetGridCommit[]) => void;
   onUnpinLine: (id: string) => void;
+  /** Layered Delete on a live linked Qty: unlink keeping the effective qty. */
+  onUnlinkLine?: (id: string, keepQty: number) => void;
   onOpenLine: (line: BudgetLine, tab?: LineDialogTab) => void;
   onOpenNode: (kind: 'category' | 'account', id: string) => void;
   onAddAccount: (categoryId: string) => void;
@@ -99,6 +115,9 @@ export function BudgetGrid({
   onOpenMarkup: (id: string) => void;
   viewRestore?: GlideViewRestore | null;
   onViewChange?: (state: GlideViewState) => void;
+  /** Registers the cell/grid rect resolver so BudgetView can anchor floating
+   *  validation feedback near a rejected cell. */
+  onRegisterCellAnchor?: (anchor: InlineGlideCellAnchor | null) => void;
 }) {
   const units = model.budget.units || [];
   const currencies = model.budget.currencies || [];
@@ -108,9 +127,7 @@ export function BudgetGrid({
   /** Item 362 — the user's column widths win over the fill sizing. */
   const [columnWidths, , resetColumnWidths, setAllColumnWidths] = useGlideColumnWidths(`lemon_schedule_glide_cols_budget_${projectId}`);
   const hasSavedWidths = Object.keys(columnWidths).length > 0;
-  const responsive = useResponsiveBudgetColumns({
-    layout: BUDGET_COLUMN_LAYOUT, mode: 'budget', projectId, widths: columnWidths,
-  });
+  const responsive = useResponsiveBudgetColumns({ layout: BUDGET_COLUMN_LAYOUT });
   const responsiveKeys = React.useMemo(() => responsive.columns.map(column => column.key), [responsive.columns]);
   const auth = useSupabaseAuth();
   const userId = auth.account?.id ?? 'local';
@@ -204,12 +221,30 @@ export function BudgetGrid({
       const row = rowMeta.get(edit.row);
       if (!row || row.kind === 'markup') continue;
       if (row.kind !== 'line' && edit.colKey !== 'item') continue;
-      const commit: BudgetGridCommit = { kind: row.kind, id: row.id, colKey: edit.colKey, value: edit.value };
+      const commit: BudgetGridCommit = { kind: row.kind, id: row.id, rowKey: row.key, colKey: edit.colKey, value: edit.value };
       if (edit.formula !== undefined) commit.formula = edit.formula;
+      if (edit.scheduleLink !== undefined) commit.scheduleLink = edit.scheduleLink;
       commits.push(commit);
     }
     if (commits.length > 0) onCommit(commits);
   }, [rowMeta, onCommit]);
+
+  /** Alt+Shift+Enter (duplicate) / Alt+Delete (delete) row chords: LINE rows
+   *  only; category/account/markup rows are never duplicated/deleted wholesale
+   *  here (their explicit context actions still exist). Delete goes through
+   *  BudgetView's existing confirmation flow. */
+  const duplicateRow = React.useCallback((rowIndex: number) => {
+    if (readOnly) return;
+    const row = rowMeta.get(rowIndex);
+    if (!row || row.kind !== 'line') return;
+    onDuplicateLine(row.id);
+  }, [readOnly, rowMeta, onDuplicateLine]);
+  const deleteRow = React.useCallback((rowIndex: number) => {
+    if (readOnly) return;
+    const row = rowMeta.get(rowIndex);
+    if (!row || row.kind !== 'line') return;
+    onDeleteLine(row.id);
+  }, [readOnly, rowMeta, onDeleteLine]);
 
   const editors = React.useMemo(() => ({
     unit: { kind: 'enum' as const, options: units.map(u => u.name), placeholder: 'Unit' },
@@ -242,8 +277,73 @@ export function BudgetGrid({
     return map;
   }, [model]);
   const formulaEntries = React.useMemo(
-    () => buildFormulaBook(model.globals, model.budget.globals),
-    [model.globals, model.budget.globals],
+    () => buildFormulaBook({
+      globals: model.budget.globals,
+      values: model.globals,
+      errors: model.globalErrors,
+    }),
+    [model.globals, model.globalErrors, model.budget.globals],
+  );
+  /** Per-linked-line formula book with the shared LINK_QTY context (live
+   *  count + source label). Valid in Qty/Rate/Mult; only offered when the
+   *  line's schedule source is healthy. */
+  const formulaEntriesByLinkedLine = React.useMemo(() => {
+    const map = new Map<string, ReturnType<typeof buildFormulaBook>>();
+    if (!project) return map;
+    for (const line of model.version.lines) {
+      const linkQty = lineLinkQtyContext(project, line, model.quantities);
+      if (!linkQty.offer) continue;
+      map.set(line.id, buildFormulaBook({
+        globals: model.budget.globals,
+        values: model.globals,
+        errors: model.globalErrors,
+        linkQty,
+      }));
+    }
+    return map;
+  }, [model.globals, model.globalErrors, model.budget.globals, model.version.lines, model.quantities, project]);
+  /** Line-reference picker targets (ALL version lines, including filtered /
+   *  hidden ones) with account context and current resolved property values
+   *  (Qty / Rate in major units / Mult / Total) and field errors. */
+  const lineRefTargets = React.useMemo(() => {
+    const accountInfo = new Map<string, { number: string; name: string }>();
+    for (const account of model.budget.accounts || []) {
+      accountInfo.set(account.id, { number: account.number, name: account.name });
+    }
+    const propsFor = (line: { id: string }) => {
+      const computed = computedByLineId.get(line.id);
+      if (!computed) return undefined;
+      const qtyError = formulaFieldErrorCode(computed.errors, 'qty');
+      const rateError = formulaFieldErrorCode(computed.errors, 'rate');
+      const multError = formulaFieldErrorCode(computed.errors, 'x');
+      const totalOverflow = computed.errors.find(error => error.startsWith('Line total'));
+      const totalError = qtyError || rateError || multError || totalOverflow || undefined;
+      const errors = {
+        ...(qtyError ? { qty: qtyError } : {}),
+        ...(rateError ? { rate: rateError } : {}),
+        ...(multError ? { mult: multError } : {}),
+        ...(totalError ? { total: totalError } : {}),
+      };
+      return {
+        ...(qtyError ? {} : { qty: computed.qty }),
+        ...(rateError ? {} : { rate: computed.rateCents / 100 }),
+        ...(multError ? {} : { mult: computed.multiplier }),
+        ...(totalError ? {} : { total: computed.localBaseCents / 100 }),
+        ...(Object.keys(errors).length > 0 ? { errors } : {}),
+      };
+    };
+    return buildFormulaLineRefTargets(
+      model.version.lines,
+      accountId => accountInfo.get(accountId),
+      propsFor,
+    );
+  }, [model.budget.accounts, model.version.lines, computedByLineId]);
+  const lineRefLabels = React.useMemo(() => buildFormulaLineRefLabels(lineRefTargets), [lineRefTargets]);
+  /** Canonical schedule-source catalog (Production days / Cast / Crew /
+   *  Locations / Elements) with live counts for the Qty `@` overlay. */
+  const scheduleLinkOptions = React.useMemo(
+    () => (project ? buildScheduleLinkOptions(project, model.quantities) : []),
+    [project, model.quantities],
   );
 
   const cellLabels = React.useCallback((rowIndex: number, key: string) => {
@@ -262,15 +362,19 @@ export function BudgetGrid({
     const computed = row?.kind === 'line' && computedByLineId.get(row.id);
     if (!computed) return false;
     if (key === 'qty') {
-      const { mode } = budgetQtyState(computed.line, computed);
-      if (mode === 'pinned') onUnpinLine(computed.line.id);
+      const { mode, qty } = budgetQtyState(computed.line, computed);
+      // Layered single-cell Delete: formula → pin/live (handled by the formula
+      // editor path) → pinned unpins → live linked unlinks keeping the current
+      // charged qty as manual → manual resets to 0.
+      if (mode === 'pinned') { onUnpinLine(computed.line.id); return true; }
+      if (mode === 'linked') { onUnlinkLine?.(computed.line.id, qty); return true; }
       if (mode !== 'manual') return true;
     }
     if (key === 'rate' && computed.line.rateOverride != null) return true;
     // Intentional clear has a numeric default. Blank edits/pastes remain invalid.
     commit([{ row: rowIndex, colKey: key, value: key === 'x' ? '1' : '0' }]);
     return true;
-  }, [readOnly, rowMeta, computedByLineId, onUnpinLine, commit]);
+  }, [readOnly, rowMeta, computedByLineId, onUnpinLine, onUnlinkLine, commit]);
 
   const getEditorCfg = React.useCallback((rowIndex: number, colKey: string) => {
     if (isFormulaFieldKey(colKey)) {
@@ -287,14 +391,39 @@ export function BudgetGrid({
       // A stored rateFormula stays inspectable/editable even with an override.
       if (field === 'rate' && line.rateOverride != null && !line.rateFormula) return undefined;
       const formula = line[FORMULA_FIELD_KEY[field]];
+      const linkQty = project ? lineLinkQtyContext(project, line, model.quantities) : undefined;
+      // Line references work in Qty, Rate and Mult formulas; globals UI never
+      // receives this picker context.
+      const lineRefs: FormulaLineRefsContext = { field, targets: lineRefTargets, labels: lineRefLabels };
+      const scheduleLink: ScheduleLinkEditorConfig | undefined = field === 'qty' && !formula && project
+        ? {
+            options: scheduleLinkOptions,
+            ...(line.source ? {
+              currentOptionId: scheduleSourceKey(line.source),
+              currentLabel: scheduleSourceDisplayLabel(project, line.source),
+              currentQty: computed?.qty ?? 0,
+            } : { currentQty: computed?.qty ?? 0 }),
+          }
+        : undefined;
       return {
         kind: 'formula' as const,
         formula: formula || undefined,
-        entries: formulaEntries,
+        entries: linkQty?.offer ? (formulaEntriesByLinkedLine.get(line.id) ?? formulaEntries) : formulaEntries,
         ariaLabel: `${FORMULA_FIELD_LABEL[field]} formula`,
         placeholder: FORMULA_FIELD_PLACEHOLDER[field],
+        lineRefs,
+        ...(scheduleLink ? { scheduleLink } : {}),
         preview: (draft: string) => previewFormulaDraft(field, draft, {
           globals: model.globals,
+          globalErrors: model.globalErrors,
+          lines: model.version.lines,
+          quantities: model.quantities,
+          units: model.budget.units,
+          project,
+          line,
+          lineId: line.id,
+          lineRefLabels,
+          linkQty,
           settings,
           currencySymbol: computed?.currencySymbol || row.curSymbol || settings.currencySymbol,
         }),
@@ -321,7 +450,7 @@ export function BudgetGrid({
         return { id: f.id, name: f.name, detail: `${cents != null ? `+ ${formatMoney(cents, settings)}` : '—'} · ${def}` };
       }),
     };
-  }, [rowMeta, computedByLineId, fringes, settings, editors, readOnly, formulaEntries, model.globals]);
+  }, [rowMeta, computedByLineId, fringes, settings, editors, readOnly, formulaEntries, formulaEntriesByLinkedLine, lineRefTargets, lineRefLabels, scheduleLinkOptions, model.globals, model.globalErrors, model.version.lines, model.quantities, project]);
 
   /** The (i) action + the same actions as right-click items. */
   const actionsFor = React.useCallback((row: BudgetGridRow): { label: string; run: () => void; danger?: boolean }[] => {
@@ -519,6 +648,23 @@ export function BudgetGrid({
         const qty = field === 'qty' && lineState && computedLine ? budgetQtyState(lineState, computedLine) : null;
         const icon = formula ? 'formula' : qty?.mode === 'pinned' ? 'pin' : qty?.mode === 'linked' ? 'link' : null;
         if (!lineState || !icon) {
+          if (lineState && field === 'rate' && lineState.rateOverride != null && !error) {
+            // Protected override without a formula: read-only Rate with a
+            // trailing lock cue; hover explains how to change it, click opens
+            // Line details → General. The numeric editor is never offered.
+            return kitActionFieldCell({
+              value,
+              displayValue,
+              readonly: true,
+              allowOverlay: false,
+              align: 'right',
+              action: {
+                icon: 'lock',
+                label: 'Rate override · Change or clear it in Line details → General',
+                onActivate: () => onOpenLine(lineState, 'general'),
+              },
+            });
+          }
           const writable = editable && !(field === 'rate' && lineState?.rateOverride != null);
           return textCell(value, { align, displayData: displayValue, readonly: !writable, allowOverlay: writable });
         }
@@ -529,7 +675,9 @@ export function BudgetGrid({
         const tab = formula ? 'formulas' : 'schedule';
         return multiActionFieldCell({
           value, displayValue, align,
-          placement: formula ? 'leading' : 'trailing',
+          // All Budget row action glyphs (Σ formula, link, pin) sit in the
+          // trailing/right lane; only the data value keeps its alignment.
+          placement: 'trailing',
           readonly: !editable,
           allowOverlay: editable,
           role: formula ? 'calculated' : undefined,
@@ -578,14 +726,7 @@ export function BudgetGrid({
   }
 
   return (
-    <div ref={responsive.ref} className="flex-1 min-h-0 flex flex-col" data-budget-grid data-columns-visible={responsive.columns.length}>
-      <ResponsiveColumnsNotice
-        hiddenLabels={responsive.hiddenColumns.map(column => column.label || column.key)}
-        forced={responsive.forced}
-        overflowing={responsive.overflowing}
-        onShowAll={() => responsive.setShowAll(true)}
-        onFitToWidth={() => responsive.setShowAll(false)}
-      />
+    <div className="flex-1 min-h-0 flex flex-col" data-budget-grid data-columns-visible={responsive.columns.length}>
       <InlineGlideTable
         {...copyProps}
         columns={responsive.columns}
@@ -595,17 +736,28 @@ export function BudgetGrid({
         cellLabels={cellLabels}
         onCommit={commit}
         onClearCell={clearCell}
+        onDuplicateRow={duplicateRow}
+        onDeleteRow={deleteRow}
+        tooltipActivation="glyph"
+        onRegisterCellAnchor={onRegisterCellAnchor}
         rowTooltip={(row, _index, key) => {
           if (row.kind !== 'line' || !isFormulaFieldKey(key)) return null;
           const computed = computedByLineId.get(row.id);
           if (!computed) return null;
           const formula = computed.line[FORMULA_FIELD_KEY[key]];
           const qty = key === 'qty' ? budgetQtyState(computed.line, computed) : null;
+          const sourcePhrase = computed.line.source
+            ? scheduleSourcePhrase(project, computed.line.source)
+            : '';
           const hint = formula
             ? `=${formula}`
-            : qty?.mode === 'pinned'
-              ? `Pinned at ${qty.qty} · Schedule: ${qty.scheduleQty}${readOnly ? '' : ' · Delete to unpin'}`
-              : qty?.mode === 'linked' ? 'Following the schedule' : null;
+            : key === 'rate' && computed.line.rateOverride != null
+              ? 'Rate override · Change or clear it in Line details → General'
+              : qty?.mode === 'pinned'
+                ? `Pinned ${sourcePhrase || 'schedule'}`
+                : qty?.mode === 'linked'
+                  ? `Following ${sourcePhrase || 'schedule'}`
+                  : null;
           return hint && <div className="max-w-xs break-words rounded bg-[var(--ui-tooltip-bg)] px-2 py-1 text-xs text-[var(--ui-tooltip-text)] shadow">{hint}</div>;
         }}
         editableKeys={EDITABLE}

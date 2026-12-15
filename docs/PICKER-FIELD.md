@@ -15,6 +15,23 @@ src/selection.ts           (ui-kit)   the selection model (useSelection)
 src/SelectionControls.tsx  (ui-kit)   SelectionCheck + SelectionFooter
 ```
 
+## Resting state — MANDATORY app-wide rule
+
+Canonical statement + examples: `docs/DESIGN-LANGUAGE.md` §Picker/search resting
+state (owner, 2026-12-15). Every picker — record/catalogue/source/entity/value,
+form, modal, grid/cell — rests as a **compact trigger showing the current
+selected value** (or a concise placeholder) with a chevron/picker affordance.
+Never a permanently visible search textbox at rest, and never a duplicate
+"Current value: …" line beside it. Activating the trigger (click/tap or
+Enter/Space) morphs it **in place** into the focused search field + panel;
+selecting commits and collapses back to the trigger with the new value;
+Esc/outside cancels and returns focus to the trigger. Use `MorphActionField`
+(button → field), `PickerField` (`morph`/`chip` trigger faces) or `SearchMenu`
+(`expandable` trigger — house default); never build a second trigger recipe.
+Search inputs are appropriate only inside an already-open edit/search overlay
+(`@`/`=` formula input, tag tokens) or a dedicated search interface (command
+palette/global search/filter search bar) — not as a picker's resting state.
+
 ## Two families — pick the right one
 
 | The surface… | Use | Contract |

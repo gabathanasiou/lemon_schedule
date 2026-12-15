@@ -466,6 +466,10 @@
       "payload": "BudgetLibraryPayload"
     },
     {
+      "type": "RENAME_BUDGET_GLOBAL",
+      "payload": "{ id: string; symbol: string }"
+    },
+    {
       "type": "UPDATE_BUDGET_SETTINGS",
       "payload": "Partial<BudgetSettings>"
     },
@@ -2227,8 +2231,8 @@
     }
   },
   "consistency": {
-    "unionCount": 133,
-    "mirrorCount": 133,
+    "unionCount": 134,
+    "mirrorCount": 134,
     "missingInMirror": [],
     "extraInMirror": []
   }

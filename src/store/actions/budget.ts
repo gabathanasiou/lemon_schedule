@@ -8,7 +8,9 @@ import { cloneBudgetVersion, nextBudgetNumber, pruneBudgetVersionTrash } from '.
 import { templateBudget } from '../../lib/budget/templates';
 import { defaultBudgetSettingsForProject } from '../../lib/budget/currencyDefaults';
 import { planBaseCurrencySwitch } from '../../lib/budget/currencySwitch';
-import { isBudgetLibraryRemovalSafe, removedBudgetLibraryIds } from '../../lib/budget/libraryReferences';
+import {
+  isBudgetLibraryRemovalSafe, planBudgetGlobalRename, removedBudgetLibraryIds,
+} from '../../lib/budget/libraryReferences';
 import { computeBudget, flatBudgetLines } from '../../lib/budget/calc';
 import { lockBudgetVersion } from '../../lib/budget/scheduleSync';
 
@@ -328,6 +330,45 @@ export function caseSetBudgetLibrary(state: State, action: Action, applyChange: 
       case 'fringeRanges': return { ...b, fringeRanges: payload.value };
       default: return b;
     }
+  });
+}
+
+/** Exact-token project-global rename cascade (project globals + referencing
+ *  line formulas in all versions) as ONE undo entry. Uses the pure rename
+ *  planner; blocked when locked/invalid/duplicate or touching a locked version. */
+export function caseRenameBudgetGlobal(state: State, action: Action, applyChange: ApplyChange): State {
+  if (action.type !== 'RENAME_BUDGET_GLOBAL') return state;
+  if (isActiveBudgetVersionLocked(state)) return state;
+  const budget = state.present.budget;
+  if (!budget) return state;
+  const { id, symbol } = action.payload;
+  const plan = planBudgetGlobalRename(budget, id, symbol);
+  if (!plan.ok) return state;
+  if (plan.changedGlobalCount === 0 && plan.changedLineCount === 0) return state;
+  return withBudget(state, applyChange, b => {
+    const updateById = new Map(plan.versionUpdates.map(update => [update.versionId, update]));
+    const applyVersion = (version: BudgetVersion): BudgetVersion => {
+      const update = updateById.get(version.id);
+      if (!update || update.updates.length === 0) return version;
+      const byLine = new Map(update.updates.map(item => [item.id, item.updates]));
+      return {
+        ...version,
+        updatedAt: Date.now(),
+        lines: version.lines.map(line => (
+          byLine.has(line.id) ? { ...line, ...byLine.get(line.id)!, id: line.id } : line
+        )),
+      };
+    };
+    return {
+      ...b,
+      globals: plan.globals,
+      versions: b.versions.map(applyVersion),
+      versionTrash: (b.versionTrash || []).map(item => {
+        const update = updateById.get(item.version.id);
+        if (!update || update.updates.length === 0) return item;
+        return { ...item, version: applyVersion(item.version) };
+      }),
+    };
   });
 }
 

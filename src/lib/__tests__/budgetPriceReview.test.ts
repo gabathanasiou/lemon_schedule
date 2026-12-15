@@ -224,7 +224,8 @@ describe('budget review status — pricing evidence', () => {
     p.budget.categories = [{ id: 'c1', number: '1000', name: 'ATL', group: 'atl', sort: 0 }];
     p.budget.accounts = [{ id: 'a1', categoryId: 'c1', number: '1100', name: 'Cast', sort: 0 }];
     const zero = addLine(p, { accountId: 'a1', description: 'Formula zero', qty: 1, rateCents: 0, rateFormula: '1 - 1' });
-    const computed = addLine(p, { accountId: 'a1', description: 'Formula rate', qty: 1, rateCents: 0, rateFormula: '2 * 5000' });
+    // Rate formulas are normal major currency units: 2 × 50 = 100 major = 10000 cents.
+    const computed = addLine(p, { accountId: 'a1', description: 'Formula rate', qty: 1, rateCents: 0, rateFormula: '2 * 50' });
     const error = addLine(p, { accountId: 'a1', description: 'Formula error', qty: 1, rateCents: 0, rateFormula: '1 / 0' });
 
     const status = statusOf(p);

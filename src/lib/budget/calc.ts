@@ -5,14 +5,16 @@ import type {
 import {
   activeBudgetVersion, budgetVersionSettings,
 } from './model';
-import { evaluateFormula, evaluateGlobals } from './formula';
+import {
+  evaluateGlobals, QTY_NEGATIVE_MESSAGE, resolveLinePropertyGraph,
+  type FormulaLinkQtyState,
+} from './formula';
 import { computeLineFringes, fringeRangeBases, roundHalfUp } from './fringes';
 import {
-  computeScheduleQuantities, computeSystemGlobals, scheduleQtyFor, scheduleSourceIssue,
-  ScheduleQuantities,
+  computeScheduleQuantities, computeSystemGlobals, lineBaseQtyState, lineLinkQtyContext,
+  scheduleQtyFor, scheduleSourceIssue, ScheduleQuantities,
 } from './scheduleSync';
 import { currencySymbolOf } from './format';
-import { budgetMultiplierValueError } from './budgetNumber';
 
 /**
  * `computeBudget(project)` — the ONE read model for budget totals
@@ -113,6 +115,13 @@ export interface BudgetModel {
   linkedLineCount: number;
   pinnedLineCount: number;
   lineCount: number;
+  /** True when a line formula error (including refs/LINK_QTY/domain errors)
+   *  means the model's totals exclude/zero an affected line — totals are incomplete. */
+  totalsIncomplete: boolean;
+  /** Number of computed lines carrying a formula error (Qty/Rate/X). */
+  formulaErrorCount: number;
+  /** Ids of the lines counted by `formulaErrorCount`. */
+  formulaErrorLineIds: string[];
 }
 
 function roundToCents(value: number): MoneyCents {
@@ -273,56 +282,78 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
     linesByAccount.get(line.accountId)!.push(line);
   }
 
+  // Resolve every line's Qty/Rate/Mult/Total properties BEFORE filtering or
+  // sorting so line references always resolve inside this version's full line
+  // list. The joint property graph is iterative/memoized; missing targets →
+  // #REF!, cycles across any properties → #CYCLE!, and dependency errors
+  // propagate instead of becoming a plausible 0. Rate property values are
+  // canonical major units (rateCents/100); Total is canonical local base
+  // cents / 100 (unit/percent, cap, half-up rounding, before FX).
+  const versionLines = version.lines || [];
+  const linkStateFor = (line: BudgetLine): FormulaLinkQtyState => lineLinkQtyContext(project, line, quantities);
+  const propertyResolutions = resolveLinePropertyGraph({
+    lines: versionLines,
+    globals,
+    globalErrors,
+    linkStateFor,
+    baseQtyFor: line => lineBaseQtyState(project, line, quantities),
+    units: budget.units || [],
+  });
+
   // First pass: effective qty/rate/X and the local base for every line. Fringe
   // range bases need every line before any line total can be finalised.
-  interface LineMath { qty: number; rateCents: number; multiplier: number; localBaseCents: number; errors: string[]; }
+  interface LineMath { qty: number; rateCents: number; multiplier: number; localBaseCents: number; errors: string[]; formulaError: boolean; }
   const mathById = new Map<string, LineMath>();
   for (const line of validLines) {
     const lineErrors: string[] = [];
-    const qtyFormula = evaluateFormula(line.qtyFormula, globals);
-    const rateFormula = evaluateFormula(line.rateFormula, globals);
-    const multFormula = evaluateFormula(line.multiplierFormula, globals);
-    if (qtyFormula.error) lineErrors.push(`Qty ${qtyFormula.error}`);
-    if (rateFormula.error) lineErrors.push(`Rate ${rateFormula.error}`);
-    if (multFormula.error) lineErrors.push(`X ${multFormula.error}`);
-    const qty = qtyFormula.error
-      ? 0
-      : line.qtyFormula
-        ? qtyFormula.value
-        : line.source
-          ? (line.qtyOverride ?? scheduleQtyFor(line.source, quantities))
-          : (line.qtyOverride ?? line.qty);
-    const rateCents = rateFormula.error
-      ? 0
-      : line.rateFormula
-        ? rateFormula.value
-        : (line.rateOverride ?? line.rateCents);
-    let multiplier = multFormula.error
-      ? 0
-      : line.multiplierFormula
-        ? multFormula.value
-        : line.multiplier;
-    if (!multFormula.error) {
-      const multiplierError = budgetMultiplierValueError(multiplier);
-      if (multiplierError) {
-        lineErrors.push(line.multiplierFormula ? `X ${multiplierError}` : `Multiplier: ${multiplierError}`);
-        multiplier = 0;
+    let formulaError = false;
+    const props = propertyResolutions.get(line.id);
+    if (!props) {
+      // Defensive fallback (graph always covers every version line).
+      mathById.set(line.id, {
+        qty: 0, rateCents: 0, multiplier: 0, localBaseCents: 0, errors: lineErrors, formulaError: false,
+      });
+      continue;
+    }
+    const { qty: qtyNode, rate: rateNode, mult: multNode, total: totalNode } = props;
+    if (qtyNode.error && qtyNode.fromFormula) {
+      formulaError = true;
+      lineErrors.push(qtyNode.negative ? `Qty ${QTY_NEGATIVE_MESSAGE}` : `Qty ${qtyNode.error}`);
+    }
+    const qty = qtyNode.error ? 0 : (qtyNode.value ?? 0);
+
+    if (rateNode.error) {
+      if (rateNode.fromFormula) {
+        formulaError = true;
+        lineErrors.push(`Rate ${rateNode.error}`);
+      } else {
+        lineErrors.push('Rate #VALUE!');
       }
     }
-    const unit = (budget.units || []).find(u => u.id === line.unit);
-    const rawProduct = unit?.type === 'percent'
-      ? (rateCents * qty * multiplier) / 100
-      : rateCents * qty * multiplier;
-    const roundedProduct = roundToCents(rawProduct);
-    const cappedBase = line.capCents != null ? Math.min(roundedProduct, line.capCents) : roundedProduct;
-    const overflowed = !Number.isFinite(rawProduct)
-      || !Number.isFinite(cappedBase)
-      || !Number.isSafeInteger(cappedBase);
-    if (overflowed) {
-      lineErrors.push('Line total is too large — check Qty, Rate and X.');
+    const rateCents = rateNode.error ? 0 : (rateNode.cents ?? 0);
+
+    if (multNode.error) {
+      const message = multNode.message ?? multNode.error;
+      if (multNode.fromFormula) {
+        formulaError = true;
+        lineErrors.push(`X ${message}`);
+      } else {
+        lineErrors.push(`Multiplier: ${message}`);
+      }
     }
-    const localBaseCents = overflowed ? 0 : cappedBase;
-    mathById.set(line.id, { qty, rateCents, multiplier, localBaseCents, errors: lineErrors });
+    const multiplier = multNode.error ? 0 : (multNode.value ?? 0);
+
+    const hasQtyFormula = typeof line.qtyFormula === 'string' && line.qtyFormula.trim().length > 0;
+    const hasRateFormula = typeof line.rateFormula === 'string' && line.rateFormula.trim().length > 0;
+    const hasMultFormula = typeof line.multiplierFormula === 'string' && line.multiplierFormula.trim().length > 0;
+    if (totalNode.overflow) {
+      lineErrors.push('Line total is too large — check Qty, Rate and X.');
+      // Overflow caused by any formula-derived field makes totals incomplete;
+      // manual (non-formula) overflow keeps the existing warning-only behavior.
+      if (hasQtyFormula || hasRateFormula || hasMultFormula) formulaError = true;
+    }
+    const localBaseCents = (totalNode.error || totalNode.overflow) ? 0 : (totalNode.cents ?? 0);
+    mathById.set(line.id, { qty, rateCents, multiplier, localBaseCents, errors: lineErrors, formulaError });
   }
 
   const rangeBases = fringeRangeBases(validLines.map(line => ({
@@ -332,6 +363,7 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
   const rangeSeen = new Set<string>();
 
   const categories: ComputedBudgetCategory[] = [];
+  const formulaErrorLineIds: string[] = [];
   const sortedCategories = [...budget.categories].sort((a, b) => a.sort - b.sort || a.number.localeCompare(b.number));
   for (const category of sortedCategories) {
     if (filter && !categoryMatches(category)) continue;
@@ -351,6 +383,7 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
         if (missing) lineErrors.push(missing);
         const scheduleQty = line.source ? scheduleQtyFor(line.source, quantities) : undefined;
         const { qty, rateCents, multiplier, localBaseCents } = math;
+        if (math.formulaError) formulaErrorLineIds.push(line.id);
 
         const isRangeAnchor = !line.fringeRangeId || !rangeSeen.has(line.fringeRangeId);
         if (line.fringeRangeId && isRangeAnchor) rangeSeen.add(line.fringeRangeId);
@@ -486,6 +519,9 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
     linkedLineCount,
     pinnedLineCount,
     lineCount,
+    totalsIncomplete: formulaErrorLineIds.length > 0,
+    formulaErrorCount: formulaErrorLineIds.length,
+    formulaErrorLineIds,
   };
 }
 

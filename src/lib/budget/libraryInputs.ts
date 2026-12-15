@@ -2,8 +2,11 @@ import type {
   BudgetCurrency, BudgetFringe, BudgetGlobal, BudgetGroup, BudgetUnit,
 } from '../../types';
 import { isMoneyParseError, parseMoneyInput } from './format';
-import { FORMULA_FUNCTIONS, isValidFormulaSymbol } from './formula';
-import { SYSTEM_GLOBAL_KEYS } from './scheduleSync';
+import {
+  ADVERTISED_SYSTEM_GLOBAL_KEYS, CONTEXT_FORMULA_SYMBOLS, evaluateGlobals,
+  FORMULA_FUNCTIONS, formulaErrorMessage, formulaSymbols, isValidFormulaSymbol,
+  LINK_QTY_SYMBOL, normalizeFormulaExpression, SYSTEM_GLOBAL_KEYS,
+} from './formula';
 import {
   FRINGE_CALC_OPTIONS, FRINGE_POSTING_OPTIONS, UNIT_TYPE_OPTIONS,
 } from './libraryCatalog';
@@ -154,18 +157,57 @@ function duplicateFailures<T>(
 }
 
 const RESERVED_GLOBAL_SYMBOLS = new Set(
-  [...SYSTEM_GLOBAL_KEYS, ...FORMULA_FUNCTIONS.map(fn => fn.key)].map(key => key.toUpperCase()),
+  [...SYSTEM_GLOBAL_KEYS, ...FORMULA_FUNCTIONS.map(fn => fn.key), ...CONTEXT_FORMULA_SYMBOLS].map(key => key.toUpperCase()),
 );
+const CONTEXT_SYMBOL_KEYS = new Set(CONTEXT_FORMULA_SYMBOLS.map(key => key.toUpperCase()));
 
-function globalSymbolFailure(symbol: string, prior: string): string | null {
-  if (!symbol) return `Symbol “” rejected for “${prior}”: Enter a symbol.`;
-  if (!isValidFormulaSymbol(symbol)) {
-    return `Symbol “${symbol}” rejected for “${prior}”: Use letters, numbers and underscores, starting with a letter or underscore.`;
+/** True when a symbol is reserved for system/function/line-context use. */
+export function isReservedGlobalSymbol(symbol: string): boolean {
+  return RESERVED_GLOBAL_SYMBOLS.has(String(symbol ?? '').trim().toUpperCase());
+}
+
+/** True when a Library global row is a read-only system definition. */
+export function isSystemBudgetGlobal(global: Pick<BudgetGlobal, 'symbol' | 'system'>): boolean {
+  if (global.system) return true;
+  const key = String(global.symbol ?? '').trim().toUpperCase();
+  return SYSTEM_GLOBAL_KEYS.some(systemKey => systemKey.toUpperCase() === key);
+}
+
+/** Shared project-global symbol validation (without the row-label prefix). */
+export function globalSymbolValidationError(symbol: string): string | null {
+  const trimmed = String(symbol ?? '').trim();
+  if (!trimmed) return 'Enter a symbol.';
+  if (!isValidFormulaSymbol(trimmed)) {
+    return 'Use letters, numbers and underscores, starting with a letter or underscore.';
   }
-  if (RESERVED_GLOBAL_SYMBOLS.has(symbol)) {
-    return `Symbol “${symbol}” rejected for “${prior}”: That name is reserved for a system value or formula function.`;
+  const key = trimmed.toUpperCase();
+  if (CONTEXT_SYMBOL_KEYS.has(key)) {
+    return `${key} is reserved for line formulas and cannot be defined as a project global.`;
+  }
+  if (RESERVED_GLOBAL_SYMBOLS.has(key)) {
+    return 'That name is reserved for a system value or formula function.';
   }
   return null;
+}
+
+function globalSymbolFailure(symbol: string, prior: string): string | null {
+  const reason = globalSymbolValidationError(symbol);
+  if (!reason) return null;
+  if (!String(symbol ?? '').trim()) return `Symbol “${symbol}” rejected for “${prior}”: Enter a symbol.`;
+  if (!isValidFormulaSymbol(symbol)) {
+    return `Symbol “${symbol}” rejected for “${prior}”: ${reason}`;
+  }
+  return `Symbol “${symbol}” rejected for “${prior}”: ${reason}`;
+}
+
+function systemValidationValues(): Record<string, number> {
+  const values: Record<string, number> = {};
+  for (const key of ADVERTISED_SYSTEM_GLOBAL_KEYS) values[key] = 0;
+  return values;
+}
+
+function stripFormulaPrefix(raw: string): string {
+  return String(raw ?? '').trim().replace(/^=/, '').trim();
 }
 
 /** First available `base`, then `base 2`, `base 3`, … (case-insensitive). */
@@ -309,52 +351,134 @@ export function commitBudgetGroupEdits(
 
 // ---- globals ---------------------------------------------------------------
 
+/** Shared project-global formula validation (normalizes, checks syntax/unknown
+ *  names/context symbols via a dry-run of the whole global set). Returns null
+ *  when valid. */
+export function validateBudgetGlobalFormula(
+  formula: string,
+  globals: readonly BudgetGlobal[],
+  options: { editedIndex?: number; systemValues?: Record<string, number> } = {},
+): string | null {
+  const normalized = normalizeFormulaExpression(stripFormulaPrefix(formula));
+  if (!normalized) return null;
+  if (formulaSymbols(normalized).some(symbol => symbol.toUpperCase() === LINK_QTY_SYMBOL)) {
+    return `${LINK_QTY_SYMBOL} is only available in line formulas, not project globals (#REF!).`;
+  }
+  const next = globals.map((global, index) => (index === options.editedIndex ? { ...global, formula: normalized } : global));
+  const evaluation = evaluateGlobals(
+    next.filter(global => !isSystemBudgetGlobal(global)),
+    options.systemValues ?? systemValidationValues(),
+  );
+  for (const [key, error] of Object.entries(evaluation.errors)) {
+    const index = next.findIndex(global => !isSystemBudgetGlobal(global) && global.symbol.trim().toUpperCase() === key);
+    if (options.editedIndex != null && index !== options.editedIndex) continue;
+    return formulaErrorMessage(error);
+  }
+  return null;
+}
+
 export function commitBudgetGlobalEdits(
   globals: readonly BudgetGlobal[],
   edits: readonly LibraryCellEdit[],
 ): LibraryCommitResult<BudgetGlobal[]> {
   const next = globals.map(g => ({ ...g }));
-  const priorSymbols = next.map(g => g.symbol);
-  const touchedSymbols = new Set<number>();
+  const touchedFormulaRows = new Set<number>();
   const failures: string[] = [];
+  const systemValues = systemValidationValues();
+  const initialEvaluation = evaluateGlobals(next.filter(global => !isSystemBudgetGlobal(global)), systemValues);
 
   for (const edit of edits) {
     const global = next[edit.row];
     if (!global) continue;
+    if (isSystemBudgetGlobal(global)) {
+      failures.push(`Edit rejected for “${global.symbol}”: system values are read-only and cannot be edited.`);
+      continue;
+    }
     switch (edit.colKey) {
-      case 'symbol':
-        global.symbol = edit.value.trim().toUpperCase();
-        touchedSymbols.add(edit.row);
+      case 'symbol': {
+        // Symbol renames go through the safe rename action so referencing line
+        // formulas and locked versions are rewritten/blocked atomically.
+        const requested = edit.value.trim().toUpperCase();
+        const reason = globalSymbolFailure(requested, global.symbol);
+        if (reason) {
+          failures.push(reason);
+          break;
+        }
+        const duplicate = next.some((other, index) =>
+          index !== edit.row && other.symbol.trim().toUpperCase() === requested);
+        if (duplicate) {
+          failures.push(`Symbol “${edit.value}” rejected for “${global.symbol}”: Another global already uses this symbol.`);
+          break;
+        }
+        failures.push(`Symbol “${edit.value}” rejected for “${global.symbol}”: Rename project globals with the safe rename action (RENAME_BUDGET_GLOBAL / planBudgetGlobalRename) so referencing formulas and locked versions stay in sync.`);
         break;
+      }
       case 'description':
         global.description = edit.value;
         break;
       case 'value': {
-        if (global.formula && global.formula.trim()) {
-          failures.push(`Value “${edit.value}” rejected for “${global.symbol}”: this global is formula-driven — edit its formula instead.`);
+        const raw = edit.value.trim();
+        if (raw.startsWith('=')) {
+          const expression = normalizeFormulaExpression(stripFormulaPrefix(raw));
+          if (!expression) {
+            failures.push(`Value “${edit.value}” rejected for “${global.symbol}”: Enter a formula after =, or a number.`);
+            break;
+          }
+          global.formula = expression;
+          touchedFormulaRows.add(edit.row);
           break;
         }
         const value = parseDecimalEdit(edit.value, 'Value', global.symbol, failures, { blank: 'zero' });
-        if (value !== undefined) global.value = value ?? 0;
+        if (value !== undefined) {
+          global.value = value ?? 0;
+          // Replacing a formula with a number clears the expression in the same edit.
+          global.formula = undefined;
+        }
         break;
       }
-      case 'formula':
-        global.formula = edit.value.trim() || undefined;
+      case 'formula': {
+        const raw = edit.value.trim();
+        if (!raw) {
+          global.formula = undefined;
+          break;
+        }
+        const expression = normalizeFormulaExpression(stripFormulaPrefix(raw));
+        if (!expression) {
+          global.formula = undefined;
+          break;
+        }
+        global.formula = expression;
+        touchedFormulaRows.add(edit.row);
         break;
+      }
       default:
         break;
     }
   }
 
-  for (const index of [...touchedSymbols].sort((a, b) => a - b)) {
+  // Atomic dry-run of the final global set: syntax, unknown names, cycles and
+  // dependency errors across all project globals (case-insensitive).
+  const finalEvaluation = evaluateGlobals(next.filter(global => !isSystemBudgetGlobal(global)), systemValues);
+  const dryRunFailures: Array<{ priority: number; message: string }> = [];
+  for (const [key, error] of Object.entries(finalEvaluation.errors)) {
+    const index = next.findIndex(global => !isSystemBudgetGlobal(global) && global.symbol.trim().toUpperCase() === key);
+    if (index < 0) continue;
+    const wasError = !!initialEvaluation.errors[key];
+    const touched = touchedFormulaRows.has(index);
+    if (wasError && !touched) continue;
     const global = next[index];
-    if (!global) continue;
-    const message = globalSymbolFailure(global.symbol, priorSymbols[index] ?? global.symbol);
-    if (message) failures.push(message);
+    if (touchedFormulaRows.has(index) && global.formula && formulaSymbols(global.formula).some(sym => sym.toUpperCase() === LINK_QTY_SYMBOL)) {
+      dryRunFailures.push({ priority: 0, message: `${LINK_QTY_SYMBOL} is only available in line formulas, not project globals (#REF!).` });
+      continue;
+    }
+    const expression = global.formula?.trim() || String(global.value ?? 0);
+    dryRunFailures.push({
+      priority: touched ? 0 : 1,
+      message: `Formula “${expression}” rejected for “${global.symbol}”: ${formulaErrorMessage(error)}`,
+    });
   }
-  failures.push(...duplicateFailures(
-    next, touchedSymbols, priorSymbols, global => global.symbol, 'Symbol', 'Another global already uses this symbol.',
-  ));
+  dryRunFailures.sort((a, b) => a.priority - b.priority);
+  failures.push(...dryRunFailures.map(item => item.message));
   return failures.length > 0 ? fail(failures) : ok(next);
 }
 

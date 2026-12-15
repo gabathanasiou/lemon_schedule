@@ -120,10 +120,11 @@ BUDGET_VERSION`; `LINK/UNLINK/PIN/UNPIN_BUDGET_LINE`.
   creation are one `BATCH_START`/`BATCH_COMMIT` undo entry.
 
 ### Engine (`src/lib/budget/`)
+> **Historical phase-1 snapshot (partly superseded 2026-12-15):** the formulas slice replaced cents-based rate formulas and zero-on-error notes below. Current exact maths, major-unit `rateMajorToCents`, error propagation (`totalsIncomplete` surfaces), `LINK_QTY`, line-property refs (`Qty/Rate/Mult/Total`) and lock/Pin semantics live in `BUDGETING.md` §4.
 `model.ts` (factories/defaults/version helpers/trash/migration), `formula.ts`
-(numbers, `+ - * /`, parentheses, unary minus, global symbols; no `eval`, no
-functions, no `{{line.*}}` cross-line refs; `#REF!`/`#DIV/0!`/`#VALUE!`/
-`#CYCLE!`), `calc.ts` (`computeBudget(project)` over the active version +
+(numbers, `+ - * /`, parentheses, unary minus, global symbols — later: safe
+functions, `LINK_QTY`, Qty line refs; `#REF!`/`#DIV/0!`/`#VALUE!`/`#CYCLE!`;
+no `eval`), `calc.ts` (`computeBudget(project)` over the active version +
 schedule quantities), `fringes.ts` (percent/fixed/flat, cutoff, ranges,
 rounding), `format.ts` (money/percent), `scheduleSync.ts`
 (`computeScheduleQuantities`, `scheduleQtyFor`, `computeSystemGlobals`,
@@ -133,20 +134,23 @@ rounding), `format.ts` (money/percent), `scheduleSync.ts`
 - `qty = eval(qtyFormula) else source ? (qtyOverride ?? scheduleQty) : (qtyOverride ?? qty)`;
   `rateCents = eval(rateFormula) else rateOverride ?? rateCents`;
   `multiplier = eval(multiplierFormula) else multiplier`. A formula wins over a
-  source/override; a formula error is 0 + a line warning.
-- Line base/fringe/total in cents, round half-up at the line only; `capCents`
-  caps the local base; fx converts base + fringe separately.
+  source/override; **historical:** a formula error was 0 + a line warning —
+  current code propagates errors and flags totals incomplete (`BUDGETING.md` §4).
+- **Historical cents note:** line base/fringe/total stay in cents and rates are
+  stored in cents, but **rate formulas now evaluate in normal major units**
+  (`=500` → £500) and convert once via `rateMajorToCents`; round half-up at the
+  line only; `capCents` caps the local base; fx converts base + fringe separately.
 - A fringe applies when the line names it OR shares one of its groups. A
   percent fringe over lines sharing a `fringeRangeId` applies ONCE over the
   range sum, attached to the first line; fixed/flat stay per line.
 - Linked lines never mutate stored `qty`; the computed model carries the
   derived value. A missing source target is a `BudgetError` (show 0 + warning,
-  never crash).
+  never crash) — current formulas raise `#REF!` instead of a plausible zero.
 - `computeScheduleQuantities` uses the same canonical day views as the
   Day Manager/DOOD (`computeRowData` + `buildDayViews`); memoize the model once
   per surface (`computeBudget(project, { quantities })` accepts a reuse).
-- `lockBudgetVersion` pins all live-linked quantities so an approved version
-  cannot drift when the schedule changes.
+- `lockBudgetVersion` pins all live-linked quantities; **not a frozen snapshot**
+  — formulas still recalculate live (see `BUDGETING.md` §4).
 
 ### UI (`src/components/budget/`)
 Shipped files: `BudgetTab.tsx` (root, one project read, sub-tabs, version menu,
@@ -191,11 +195,7 @@ modals), `BudgetGrid`, `BudgetVersionMenu`, `BudgetEmptyState`,
   Account Detail, Budget Health. Budget → Print opens `ReportPrintDialog`;
   "Save as design" uses `ADD_REPORT_DESIGN`.
 - `Budget → Export` CSV/JSON via `lib/budget/export.ts`; no XLSX dep.
-- Formula entry: plain expression inputs in `BudgetLineModal` ("Formula
-  overrides (advanced)") with a system-global hint. There is **no** in-grid
-  formula editor or autocomplete; the arithmetic evaluator stays in
-  `lib/budget/formula.ts` (the report free table is token/cell-ref resolution,
-  not arithmetic).
+- **Historical (phase 1; superseded 2026-12-15):** formula entry was plain expression inputs in `BudgetLineModal` with no in-grid editor or autocomplete. Current: inline `FormulaField` on Qty/Rate/X, autocomplete/book, `LINK_QTY`, line refs (`BUDGETING-SURFACES.md` §2). The arithmetic evaluator stays in `lib/budget/formula.ts` (the report free table is token/cell-ref resolution, not arithmetic).
 
 ### Acceptance (phase 1 — LANDED)
 1. New project → Budget tab shows the empty state; Blank/Feature/From schedule
@@ -250,7 +250,7 @@ spec.
 - Do not deep-clone lines on version create; COW only.
 - Do not compute schedule quantities inside the reducer; pass pinned values.
 - Do not use the rich-text token editor for the budget formula fields (plain
-  expression inputs; no cross-line refs in v1).
+  expression inputs; v1 had no cross-line refs — current `@Line.<Property>` refs and `LINK_QTY` are parser tokens, `BUDGETING.md` §4).
 - Do not print without `ReportPrintDialog`.
 
 ---
@@ -308,7 +308,7 @@ fields), `API.md`, roadmap.
 - **343** Budget Glide visuals: band colour every cell + sticky header.
 - **344** UI control-face/reuse audit: morph/transform search + action fields over always-inline search; category accordions; reuse `CardSection`, `SearchMenu` — no bespoke rewrites.
 - **345** Glide status cells: one shared status→tone map painting `bgCell` + text (expenses first), label always visible; editable tint is the explicit white-cell exception.
-- **346** Formula book/autocomplete: plain-text `FormulaField`, shared symbol/function registry, searchable book + caret insert; safe v1 functions, no cross-line refs.
+- **346** Formula book/autocomplete: plain-text `FormulaField`, shared symbol/function registry, searchable book + caret insert; safe v1 functions (historical: no cross-line refs — the formulas slice later added `@Line.<Property>` Qty/Rate/Mult/Total refs and `LINK_QTY`).
 - **347** Glide open-editor geometry: picker overlays use Glide's cell padding so every popout matches the cell's margins/size (shared `createGlideCellEditor`).
 - **348** Schedule review sync — SHIPPED: `lib/budget/diff.ts` (add/update/remove/
   keep/check, category → account → department) + `ScheduleReviewModal` (“X updates”,

@@ -1,7 +1,7 @@
 import React from 'react';
 import type { GridCell } from '@glideapps/glide-data-grid';
 import {
-  InlineGlideTable, type InlineGlideColumn, type InlineGlideEdit,
+  InlineGlideTable, type InlineGlideCellAnchor, type InlineGlideColumn, type InlineGlideEdit,
 } from '../InlineGlideTable';
 import { ContextMenuItem } from '../ContextMenu';
 import { textCell, disclosureGlyphCell } from '../../lib/glideCells';
@@ -14,9 +14,8 @@ import type { BudgetLine } from '../../types';
 import { isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
 import { budgetBandTheme } from './budgetBandTheme';
 import { COST_COLUMN_LAYOUT } from '../../lib/budget/columnLayout';
-import { ResponsiveColumnsNotice } from './ResponsiveColumnsNotice';
 import { useResponsiveBudgetColumns } from './useResponsiveBudgetColumns';
-import { BudgetErrorBanner } from './fields';
+import { budgetFeedbackCellAnchor, type BudgetFeedbackActions } from './BudgetFeedback';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
 import {
   collapsedAccountIds, collapsedCategoryIds, isAccountCollapsed, isCategoryCollapsed,
@@ -39,7 +38,7 @@ export interface CostGridUpdate {
  */
 export function CostReportGrid({
   report, readOnly, focusCategoryId, filter, onFilterCounts, viewEpoch = 0, onLineUpdates, projectId,
-  viewRestore, onViewChange,
+  feedback, viewRestore, onViewChange,
 }: {
   report: CostReportModel;
   /** Scope for the user's saved column widths (per project, per sheet). */
@@ -52,6 +51,8 @@ export function CostReportGrid({
   /** Bumped by the rail on every category pick (unfold-all re-render). */
   viewEpoch?: number;
   onLineUpdates: (updates: CostGridUpdate[]) => void;
+  /** Shared Budget/Cost feedback controller owned by BudgetView (ONE card). */
+  feedback: BudgetFeedbackActions;
   viewRestore?: GlideViewRestore | null;
   onViewChange?: (state: GlideViewState) => void;
 }) {
@@ -59,9 +60,7 @@ export function CostReportGrid({
   /** Item 362 — the user's column widths win over the fill sizing. */
   const [columnWidths, , resetColumnWidths, setAllColumnWidths] = useGlideColumnWidths(`lemon_schedule_glide_cols_cost_${projectId}`);
   const hasSavedWidths = Object.keys(columnWidths).length > 0;
-  const responsive = useResponsiveBudgetColumns({
-    layout: COST_COLUMN_LAYOUT, mode: 'cost', projectId, widths: columnWidths,
-  });
+  const responsive = useResponsiveBudgetColumns({ layout: COST_COLUMN_LAYOUT });
   const [viewRev, bumpView] = React.useReducer((x: number) => x + 1, 0);
   const toggleCategory = React.useCallback((id: string) => {
     toggleCategoryCollapse(id);
@@ -91,7 +90,11 @@ export function CostReportGrid({
     // viewRev/viewEpoch are the mutation signals for the module-level collapse sets.
     [filteredRows, viewRev, viewEpoch],
   );
-  const [moneyError, setMoneyError] = React.useState<string | null>(null);
+  const { show: showFeedback, clear: clearFeedback } = feedback;
+  const cellAnchorRef = React.useRef<InlineGlideCellAnchor | null>(null);
+  const registerCellAnchor = React.useCallback((anchor: InlineGlideCellAnchor | null) => {
+    cellAnchorRef.current = anchor;
+  }, []);
 
   /** Whole-table copy scope (403 + 407): the grid receives the current view
    *  rows (text row filter + collapsed bands + category focus applied).
@@ -132,7 +135,7 @@ export function CostReportGrid({
     // override; malformed/ambiguous input rejects the whole operation and the
     // cell reverts to the resolved value.
     const etcValues = new Map<number, number | null>(); // null = clear to automatic
-    const failures: string[] = [];
+    const failures: { message: string; rowKey: string; colKey: string }[] = [];
     edits.forEach((edit, index) => {
       if (edit.colKey !== 'etc') return;
       const row = rowMeta.get(edit.row);
@@ -144,19 +147,31 @@ export function CostReportGrid({
       }
       const parsed = parseMoneyInput(raw);
       if (isMoneyParseError(parsed)) {
-        failures.push(`ETC “${edit.value}” rejected for “${row.item}”: ${parsed.error}`);
+        failures.push({
+          message: `ETC “${edit.value}” rejected for “${row.item}”: ${parsed.error}`,
+          rowKey: row.key,
+          colKey: edit.colKey,
+        });
         return;
       }
       if (parsed.blank) return;
       etcValues.set(index, parsed.cents);
     });
     if (failures.length > 0) {
-      setMoneyError(failures.length === 1
-        ? `${failures[0]} Nothing was changed.`
-        : `${failures[0]} (${failures.length} cells rejected — nothing was changed.)`);
+      const first = failures[0];
+      const message = failures.length === 1
+        ? `${first.message} Nothing was changed.`
+        : `${first.message} (${failures.length} cells rejected — nothing was changed.)`;
+      showFeedback(message, {
+        anchor: budgetFeedbackCellAnchor(
+          () => cellAnchorRef.current,
+          failures.length === 1 ? first.rowKey : undefined,
+          failures.length === 1 ? first.colKey : undefined,
+        ),
+      });
       return;
     }
-    setMoneyError(null);
+    clearFeedback();
     const byId = new Map<string, Partial<BudgetLine>>();
     edits.forEach((edit, index) => {
       const row = rowMeta.get(edit.row);
@@ -175,7 +190,7 @@ export function CostReportGrid({
     if (byId.size > 0) {
       onLineUpdates([...byId.entries()].map(([id, updates]) => ({ id, updates })));
     }
-  }, [rowMeta, onLineUpdates]);
+  }, [rowMeta, onLineUpdates, showFeedback, clearFeedback]);
 
   const rowMenuItems = React.useCallback((rowIndex: number, close: () => void) => {
     const row = rowMeta.get(rowIndex);
@@ -261,15 +276,7 @@ export function CostReportGrid({
   }, [readOnly, toggleAccount, toggleCategory]);
 
   return (
-    <div ref={responsive.ref} className="flex-1 min-h-0 flex flex-col" data-cost-report data-columns-visible={responsive.columns.length}>
-      <BudgetErrorBanner message={moneyError} onDismiss={() => setMoneyError(null)} />
-      <ResponsiveColumnsNotice
-        hiddenLabels={responsive.hiddenColumns.map(column => column.label || column.key)}
-        forced={responsive.forced}
-        overflowing={responsive.overflowing}
-        onShowAll={() => responsive.setShowAll(true)}
-        onFitToWidth={() => responsive.setShowAll(false)}
-      />
+    <div className="flex-1 min-h-0 flex flex-col" data-cost-report data-columns-visible={responsive.columns.length}>
       <InlineGlideTable
         {...copyProps}
         columns={responsive.columns}
@@ -277,6 +284,7 @@ export function CostReportGrid({
         rows={rows}
         getCellContent={getCellContent}
         onCommit={commit}
+        onRegisterCellAnchor={registerCellAnchor}
         editableKeys={EDITABLE}
         readOnly={readOnly}
         rowThemeOverride={rowTheme}

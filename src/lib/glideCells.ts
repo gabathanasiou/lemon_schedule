@@ -2,7 +2,8 @@ import React from 'react';
 import type { CustomCell, CustomRenderer, GridCell } from '@glideapps/glide-data-grid';
 import { GridCellKind, drawTextCell } from '@glideapps/glide-data-grid';
 import {
-  ACTION_LANE, PRESS_MS, type GlideCellRole, type KitGlyphButton,
+  ACTION_LANE, ACTION_LANE_GAP, PRESS_MS, isActionFieldLaneHit, isKitActionFieldCell,
+  type GlideCellRole, type KitGlyphButton,
 } from '@gabriel/ui-kit/glide-controls';
 import { escapeTableCopyField } from './tableCopy';
 import { multiGlyphPath, multiIsDark, multiToneColor, multiToneWash } from './glideCellGlyphs';
@@ -514,13 +515,59 @@ function multiPressAmount(row: number, label: string, frameTime: number, request
   return 1 - Math.max(0, elapsed) / PRESS_MS;
 }
 
+/** Geometry of the action-glyph lane(s) inside a multi-action field cell.
+ *  Shared by the renderer's hover/click logic and host hover hit-testing
+ *  (e.g. icon-only tooltips) so both agree on the exact glyph rectangle. */
+export interface MultiActionFieldLaneGeometry {
+  lane: number;
+  start: number;
+  reserved: number;
+  end: number;
+  /** Action under `x` (cell-local), or -1 when outside every glyph lane. */
+  index: number;
+}
+
 // Even with a narrow saved width, a click in the middle edits the value.
-function actionLayout(data: MultiActionFieldCellData, width: number, x?: number) {
+export function multiActionFieldLaneGeometry(
+  data: MultiActionFieldCellData,
+  width: number,
+  x?: number,
+): MultiActionFieldLaneGeometry {
   const lane = Math.min(data.lane, Math.floor(width * 0.4 / Math.max(1, data.actions.length)));
   const reserved = lane * data.actions.length;
   const start = data.placement === 'trailing' ? width - reserved : 0;
-  const index = x !== undefined && x >= start && x < start + reserved ? Math.floor((x - start) / lane) : -1;
-  return { lane, start, index, reserved };
+  const end = start + reserved;
+  const index = data.actions.length > 0 && lane > 0 && x !== undefined && x >= start && x < end
+    ? Math.floor((x - start) / lane)
+    : -1;
+  return { lane, start, reserved, end, index };
+}
+
+/** True when cell-local `localX` lands on any painted glyph lane of a
+ *  multi-action field cell. */
+export function isMultiActionGlyphHit(cell: MultiActionFieldCell, cellWidth: number, localX: number): boolean {
+  return multiActionFieldLaneGeometry(cell.data, cellWidth, localX).index >= 0;
+}
+
+/** Generic glyph-lane hit-test for both app multi-action field cells and the
+ *  kit's action-field cells (info/disclosure lanes). `textWidth` is only
+ *  needed for kit `after-text` lanes, whose position follows the label. */
+export function isGlideCellGlyphHit(
+  cell: unknown,
+  cellWidth: number,
+  localX: number,
+  textWidth = 0,
+): boolean {
+  if (isMultiActionFieldCell(cell)) return isMultiActionGlyphHit(cell, cellWidth, localX);
+  if (isKitActionFieldCell(cell) && cell.data.action) {
+    const placement = cell.data.actionPlacement ?? 'trailing';
+    const lane = cell.data.lane ?? ACTION_LANE;
+    return isActionFieldLaneHit(localX, cellWidth, lane, placement, textWidth, {
+      padding: 8,
+      gap: ACTION_LANE_GAP,
+    });
+  }
+  return false;
 }
 
 export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
@@ -533,7 +580,7 @@ export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
     const data = cell.data;
     const dark = multiIsDark(theme as any);
     const { actions } = data;
-    const { lane: laneWidth, start, index: hoverIndex, reserved } = actionLayout(data, rect.width, hoverX);
+    const { lane: laneWidth, start, index: hoverIndex, reserved } = multiActionFieldLaneGeometry(data, rect.width, hoverX);
     const shownValue = data.displayValue ?? data.value;
     const shown = shownValue || data.placeholder || '';
     const textRect = {
@@ -595,7 +642,7 @@ export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
     if (hoverX !== undefined) args.overrideCursor?.(hoverIndex >= 0 ? 'pointer' : 'default');
   },
   onClick: ({ cell, posX, bounds, preventDefault, location }) => {
-    const action = cell.data.actions[actionLayout(cell.data, bounds.width, posX).index];
+    const action = cell.data.actions[multiActionFieldLaneGeometry(cell.data, bounds.width, posX).index];
     if (!action) return undefined;
     MULTI_PRESS.set(multiPressKey(location?.[1] ?? 0, action.label), performance.now());
     action.onActivate?.();

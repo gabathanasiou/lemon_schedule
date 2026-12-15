@@ -66,6 +66,28 @@ export interface BudgetReportModel {
   rows: BudgetReportRow[];
   totals: BudgetReportTotals;
   settings: BudgetSettings;
+  /** Canonical `computeBudget` completeness flags (comparison: both versions). */
+  totalsIncomplete: boolean;
+  formulaErrorCount: number;
+  formulaErrorLineIds: string[];
+}
+
+export interface BudgetReportIncompleteInfo {
+  count: number;
+  message: string;
+}
+
+/** Quiet warning copy for a report table whose source budget model has line
+ *  formula errors. `null` when totals are complete. */
+export function budgetReportIncomplete(
+  model: Pick<BudgetReportModel, 'totalsIncomplete' | 'formulaErrorCount'>,
+): BudgetReportIncompleteInfo | null {
+  if (!model.totalsIncomplete) return null;
+  const count = Math.max(1, Math.floor(model.formulaErrorCount || 0));
+  return {
+    count,
+    message: `Incomplete totals — ${count} line${count === 1 ? '' : 's'} with formula errors`,
+  };
 }
 
 export interface BudgetReportOptions {
@@ -366,6 +388,9 @@ export function buildBudgetReport(
       grandTotalCents: model.totals.grandTotalCents,
     },
     settings: model.settings,
+    totalsIncomplete: model.totalsIncomplete,
+    formulaErrorCount: model.formulaErrorCount,
+    formulaErrorLineIds: [...(model.formulaErrorLineIds || [])],
   };
 }
 
@@ -476,6 +501,10 @@ export function buildCostReportReport(
       grandTotalCents: cost.totals.efcCents,
     },
     settings: cost.settings,
+    // The cost report is built on this same canonical budget model.
+    totalsIncomplete: budget.totalsIncomplete,
+    formulaErrorCount: budget.formulaErrorCount,
+    formulaErrorLineIds: [...(budget.formulaErrorLineIds || [])],
   };
 }
 
@@ -627,5 +656,12 @@ export function buildComparisonReport(
       grandTotalCents: budget.totals.grandTotalCents,
     },
     settings: budget.settings,
+    // Either version can make a compared total incomplete.
+    totalsIncomplete: budget.totalsIncomplete || original.totalsIncomplete,
+    formulaErrorCount: (budget.formulaErrorCount || 0) + (original.formulaErrorCount || 0),
+    formulaErrorLineIds: Array.from(new Set([
+      ...(budget.formulaErrorLineIds || []),
+      ...(original.formulaErrorLineIds || []),
+    ])),
   };
 }

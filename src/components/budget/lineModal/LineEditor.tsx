@@ -1,16 +1,23 @@
 import React from 'react';
 import type { BudgetLine, BudgetLineSource, Project } from '../../../types';
-import type { BudgetModel, ComputedBudgetLine } from '../../../lib/budget/calc';
+import { flatBudgetLines, type BudgetModel, type ComputedBudgetLine } from '../../../lib/budget/calc';
 import type { BudgetQtyState } from '../../../lib/budget/lineQty';
 import type { LineDialogTab, LineFieldError, LineFieldKey, LineTabBadge } from '../../../lib/budget/lineDialog';
+import { buildFormulaLineRefLabels } from '../../../lib/budget/formula';
 import { buildFormulaBook } from '../../../lib/budget/formulaBook';
-import { scheduleSourceDescription, scheduleSourceIssue, scheduleSourceKey } from '../../../lib/budget/scheduleSync';
+import { formulaFieldErrorCode, type FormulaFieldKey } from '../../../lib/budget/formulaEntry';
+import {
+  buildFormulaLineRefTargets, type FormulaLineRefsContext,
+} from '../../../lib/budget/formulaLinePicker';
+import {
+  computeSystemGlobalsDetailed, lineLinkQtyContext,
+  scheduleSourceDescription, scheduleSourceIssue, scheduleSourceKey,
+} from '../../../lib/budget/scheduleSync';
 import { ModalTabPanel, ModalTabs, type ModalTabOption } from '../../ModalTabs';
 import { LineGeneralPanel } from './LineGeneralPanel';
 import { LineSchedulePanel } from './LineSchedulePanel';
 import { LineAdjustmentsPanel } from './LineAdjustmentsPanel';
 import { LineFormulasPanel } from './LineFormulasPanel';
-import { linkOptionsOf } from './lineModalShared';
 
 export interface LineDialogCallbacks {
   onUpdate: (updates: Partial<BudgetLine>) => void;
@@ -41,16 +48,71 @@ export function LineEditor({
 } & LineDialogCallbacks) {
   const [tab, setTab] = React.useState<LineDialogTab>(initialTab);
   const idBase = React.useId();
-  const linkOptions = React.useMemo(() => linkOptionsOf(project), [project]);
   const currentLinkId = scheduleSourceKey(line.source);
   const currentLinkLabel = line.source
     ? scheduleSourceDescription(project, line.source)
     : '';
   const sourceIssue = scheduleSourceIssue(project, line.source);
-  const formulaEntries = React.useMemo(
-    () => buildFormulaBook(model.globals, model.budget.globals),
-    [model.globals, model.budget.globals],
+  const systemGlobals = React.useMemo(
+    () => computeSystemGlobalsDetailed(project, model.quantities),
+    [project, model.quantities],
   );
+  const linkQty = React.useMemo(
+    () => lineLinkQtyContext(project, line, model.quantities),
+    [project, line, model.quantities],
+  );
+  const formulaEntries = React.useMemo(
+    () => buildFormulaBook({
+      system: systemGlobals.values,
+      globals: model.budget.globals,
+      values: model.globals,
+      errors: model.globalErrors,
+      linkQty,
+      systemMissingDates: systemGlobals.missingDates,
+    }),
+    [
+      systemGlobals.values, systemGlobals.missingDates,
+      model.budget.globals, model.globals, model.globalErrors, linkQty,
+    ],
+  );
+  /** `@` line-reference targets shared by Qty, Rate and Mult: every line in
+   *  the version (never filtered), with chart account context and the current
+   *  effective quantity/error from the one computation graph. */
+  const lineRefsByField = React.useMemo<Record<FormulaFieldKey, FormulaLineRefsContext>>(() => {
+    const accountFor = new Map((model.budget.accounts || []).map(account => [
+      account.id,
+      { number: account.number, name: account.name },
+    ]));
+    const computedByLine = new Map(flatBudgetLines(model).map(item => [item.line.id, item]));
+    const targets = buildFormulaLineRefTargets(model.version.lines || [], accountFor, target => {
+      const computedLine = computedByLine.get(target.id);
+      if (!computedLine) return undefined;
+      const qtyError = formulaFieldErrorCode(computedLine.errors, 'qty');
+      const rateError = formulaFieldErrorCode(computedLine.errors, 'rate');
+      const multError = formulaFieldErrorCode(computedLine.errors, 'x')
+        ?? (computedLine.errors.find(error => error.startsWith('X '))?.slice(2).trim() || undefined);
+      const totalOverflow = computedLine.errors.some(error => /Line total is too large/i.test(error));
+      const totalError = qtyError || rateError || multError || (totalOverflow ? '#VALUE!' : undefined);
+      return {
+        ...(qtyError ? {} : { qty: computedLine.qty }),
+        ...(rateError ? {} : { rate: computedLine.rateCents / 100 }),
+        ...(multError ? {} : { mult: computedLine.multiplier }),
+        ...(totalError ? {} : { total: computedLine.localBaseCents / 100 }),
+        errors: {
+          ...(qtyError ? { qty: qtyError } : {}),
+          ...(rateError ? { rate: rateError } : {}),
+          ...(multError ? { mult: multError } : {}),
+          ...(totalError ? { total: totalError } : {}),
+        },
+      };
+    });
+    const labels = buildFormulaLineRefLabels(targets);
+    return {
+      qty: { field: 'qty', targets, labels },
+      rate: { field: 'rate', targets, labels },
+      x: { field: 'x', targets, labels },
+    };
+  }, [model]);
 
   /** Commit-on-blur before a tab switch: a still-focused field is blurred
    *  first, so its onBlur commit lands before the panel unmounts. */
@@ -115,7 +177,6 @@ export function LineEditor({
             project={project}
             editable={editable}
             qtyState={qtyState}
-            linkOptions={linkOptions}
             currentLinkId={currentLinkId}
             currentLinkLabel={currentLinkLabel}
             sourceIssue={sourceIssue}
@@ -139,6 +200,9 @@ export function LineEditor({
             line={line}
             computed={computed}
             model={model}
+            project={project}
+            linkQty={linkQty}
+            lineRefsByField={lineRefsByField}
             editable={editable}
             onUpdate={onUpdate}
             formulaEntries={formulaEntries}

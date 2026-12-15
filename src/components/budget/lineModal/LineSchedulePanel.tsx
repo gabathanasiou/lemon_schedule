@@ -1,14 +1,19 @@
 import React from 'react';
-import { ChevronDown, Link2, Pin, Unlink } from 'lucide-react';
+import { ChevronDown, Link2, Pin, Sigma, Unlink } from 'lucide-react';
+import {
+  SearchMenu, type SearchMenuGroup, type SearchMenuItem, type SearchMenuHandle,
+} from '@gabriel/ui-kit';
 import type { BudgetLine, BudgetLineSource, Project } from '../../../types';
 import type { BudgetModel, ComputedBudgetLine } from '../../../lib/budget/calc';
 import type { BudgetQtyState } from '../../../lib/budget/lineQty';
 import { previewBudgetLineQty } from '../../../lib/budget/lineQty';
 import { formatMoney } from '../../../lib/budget/format';
 import Button from '../../Button';
-import DropdownMenu from '../../DropdownMenu';
-import DropdownItem from '../../DropdownItem';
-import { lineCurrencySettings, qtyStateDataAttrs, type LineLinkOption } from './lineModalShared';
+import {
+  buildScheduleLinkOptions, SCHEDULE_LINK_GROUP_LABELS,
+  type ScheduleLinkGroupKey, type ScheduleLinkOption,
+} from '../ScheduleLinkField';
+import { LineInfoHint, lineCurrencySettings, qtyStateDataAttrs } from './lineModalShared';
 
 function deltaText(next: number, current: number, settings: Parameters<typeof formatMoney>[1]): string {
   const diff = next - current;
@@ -16,8 +21,14 @@ function deltaText(next: number, current: number, settings: Parameters<typeof fo
   return `${diff > 0 ? '+' : ''}${formatMoney(diff, settings)}`;
 }
 
+const scheduleCountLabel = (count: number) => `${count} ${count === 1 ? 'day' : 'days'}`;
+
+interface ScheduleSourceMenuItem extends SearchMenuItem {
+  scheduleOption?: ScheduleLinkOption;
+}
+
 export function LineSchedulePanel({
-  line, computed, model, project, editable, qtyState, linkOptions, currentLinkId, currentLinkLabel, sourceIssue,
+  line, computed, model, project, editable, qtyState, currentLinkId, currentLinkLabel, sourceIssue,
   onLink, onUnlink, onPin, onUnpin,
 }: {
   line: BudgetLine;
@@ -26,7 +37,6 @@ export function LineSchedulePanel({
   project: Project;
   editable: boolean;
   qtyState: BudgetQtyState | null;
-  linkOptions: LineLinkOption[];
   currentLinkId: string;
   currentLinkLabel: string;
   sourceIssue?: string | null;
@@ -35,13 +45,86 @@ export function LineSchedulePanel({
   onPin: (qty: number) => void;
   onUnpin: () => void;
 }) {
-  const [linkOpen, setLinkOpen] = React.useState(false);
+  const [pickerOpen, setPickerOpen] = React.useState(false);
+  const [pickerWidth, setPickerWidth] = React.useState(0);
+  const pickerAnchorRef = React.useRef<HTMLDivElement>(null);
+  const pickerTriggerRef = React.useRef<HTMLButtonElement>(null);
+  const pickerMenu = React.useRef<SearchMenuHandle>(null);
   const lineSettings = lineCurrencySettings(model, computed);
   const hasSource = !!line.source;
-  const selectedOption = linkOptions.find(option => option.id === currentLinkId);
-  const triggerLabel = hasSource
-    ? (selectedOption?.label || currentLinkLabel || 'Linked source')
-    : 'Not linked — manual';
+  const options = React.useMemo(
+    () => buildScheduleLinkOptions(project, model.quantities),
+    [project, model.quantities],
+  );
+  const selectedOption = options.find(option => option.id === currentLinkId);
+  const currentSourceLabel = selectedOption?.label || currentLinkLabel || 'Linked source';
+  const triggerLabel = hasSource ? currentSourceLabel : 'Not linked — manual';
+
+  /* The expandable SearchMenu stretches to the modal column via CSS, while its
+     PANEL width follows the measured column so it matches the old inline picker. */
+  React.useLayoutEffect(() => {
+    const el = pickerAnchorRef.current;
+    if (!el) return;
+    const win = el.ownerDocument.defaultView;
+    const measure = () => {
+      const next = Math.round(el.getBoundingClientRect().width * 100) / 100;
+      setPickerWidth(prev => (prev === next ? prev : next));
+    };
+    measure();
+    if (!win?.ResizeObserver) return;
+    const ro = new win.ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  /* Esc/select restore focus through the kit; a pointer click-away blurs the
+     field without stealing focus from the clicked control — return focus to
+     the trigger whenever it did not land on another interactive control
+     (the modal dialog container / document body count as "return to trigger"). */
+  const handlePickerClose = React.useCallback(() => {
+    setPickerOpen(false);
+    const root = pickerAnchorRef.current;
+    const win = root?.ownerDocument.defaultView;
+    win?.requestAnimationFrame(() => {
+      const doc = root?.ownerDocument;
+      const active = doc?.activeElement as HTMLElement | null;
+      const outsideInteractive = !!active
+        && active !== doc?.body
+        && active !== doc?.documentElement
+        && !root?.contains(active)
+        && active.matches('a[href], button, input, select, textarea, [contenteditable="true"], [tabindex]:not([tabindex="-1"])');
+      if (!outsideInteractive) pickerTriggerRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+
+  const handlePickerKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Tab' || !pickerOpen) return;
+    const target = event.target as HTMLElement | null;
+    if (!target?.matches('[data-search-input]')) return;
+    /* Tab completes the highlighted row (accordion category or source) like
+       Enter, keeping the old picker's keyboard contract. */
+    event.preventDefault();
+    event.stopPropagation();
+    pickerMenu.current?.activateHighlighted();
+  };
+
+  const { pickerItems, pickerGroups } = React.useMemo(() => {
+    const items: ScheduleSourceMenuItem[] = options.map(option => ({
+      id: option.id,
+      label: option.label,
+      detail: `${scheduleCountLabel(option.count)}${option.detail ? ` · ${option.detail}` : ''}`,
+      group: option.group,
+      keywords: option.keywords,
+      scheduleOption: option,
+    }));
+    const groups: SearchMenuGroup[] = (Object.keys(SCHEDULE_LINK_GROUP_LABELS) as ScheduleLinkGroupKey[])
+      .map(key => ({
+        key,
+        label: SCHEDULE_LINK_GROUP_LABELS[key],
+        count: options.filter(option => option.group === key).length,
+      }));
+    return { pickerItems: items, pickerGroups: groups };
+  }, [options]);
   const baseCurrency = model.settings.currency || 'USD';
   const showBaseConversion = !!computed && computed.currency !== baseCurrency;
   const unit = (model.budget.units || []).find(item => item.id === line.unit);
@@ -65,38 +148,79 @@ export function LineSchedulePanel({
   }, [project, model.version.id, model.quantities, line.id, line.source, qtyState?.mode]);
 
   const currentTotal = computed ? formatMoney(computed.localTotalCents, lineSettings) : '—';
+  const sourceHint = hasSource
+    ? [
+      'Qty follows the schedule unless pinned or overridden by a formula.',
+      ...(qtyState?.mode === 'pinned' ? ['Choosing a source follows it live and clears the pin.'] : []),
+      ...(qtyState ? [`Unlink keeps the charged ${unitCountText(qtyState.qty)} (${currentTotal}).`] : []),
+    ].join('\n• ')
+    : 'Not linked — edit Qty manually on General.\n• Choose a source to follow the live schedule (a Qty formula still wins).';
 
   return (
     <div className="space-y-4" data-budget-line-schedule>
       <section className="space-y-2">
-        <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">Schedule source</h3>
+        <div className="flex items-center gap-1.5">
+          <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">Schedule source</h3>
+          <LineInfoHint label="About schedule sources" content={sourceHint} />
+        </div>
         <div className="flex items-center gap-2">
-          <div className="flex-1 min-w-0">
-            <DropdownMenu
-              open={linkOpen}
-              onOpenChange={setLinkOpen}
-              width="w-64"
+          <div
+            ref={pickerAnchorRef}
+            className="relative flex-1 min-w-0 w-full [&>[data-search-menu]]:w-full! [&>[data-search-menu]>div:first-child]:w-full!"
+            data-budget-source-picker
+            data-schedule-link-field
+            data-schedule-link-current={hasSource ? currentLinkId : ''}
+            onKeyDown={handlePickerKeyDown}
+          >
+            <SearchMenu
+              ref={pickerMenu}
+              mode="expandable"
               theme="light"
-              searchable
-              searchPlaceholder="Search the schedule…"
-              trigger={
-                <Button variant="outline" className="w-full justify-between" disabled={!editable}>
-                  <span className="truncate">{triggerLabel}</span>
-                  <ChevronDown className="w-3 h-3 shrink-0" />
-                </Button>
-              }
-            >
-              {linkOptions.map(option => (
-                <DropdownItem
-                  key={option.id}
-                  onClick={() => { setLinkOpen(false); onLink(option.source); }}
-                  icon={option.id === currentLinkId ? <span className="text-[10px]">✓</span> : undefined}
+              items={pickerItems}
+              groups={pickerGroups}
+              placeholder="Search schedule sources…"
+              expandableGroups
+              groupExpandMode="single"
+              selectedId={hasSource ? currentLinkId : undefined}
+              collapsedWidth="auto"
+              expandedWidth={Math.max(240, pickerWidth || 280)}
+              panelMinWidth={280}
+              maxMenuHeight={320}
+              onOpenChange={setPickerOpen}
+              onClose={handlePickerClose}
+              onSelect={item => {
+                const match = pickerItems.find(candidate => candidate.id === item.id);
+                if (match?.scheduleOption) onLink(match.scheduleOption.source);
+              }}
+              renderItem={item => (
+                <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  {item.detail && <span className="shrink-0 truncate text-[11px] opacity-70">{item.detail}</span>}
+                </span>
+              )}
+              renderTrigger={({ open, expanded, toggle }) => (
+                <Button
+                  ref={pickerTriggerRef}
+                  type="button"
+                  variant="outline"
+                  disabled={!editable}
+                  tabIndex={expanded ? -1 : 0}
+                  aria-label={`Link to schedule: ${triggerLabel}`}
+                  aria-haspopup="listbox"
+                  aria-expanded={open}
+                  data-search-trigger
+                  data-budget-source-trigger
+                  data-budget-source-current={hasSource ? currentLinkId : ''}
+                  className="w-full justify-between gap-2 font-normal!"
+                  onClick={toggle}
                 >
-                  <span className="truncate">{option.label}</span>
-                  <span className="ml-2 text-[10px] text-[color:var(--ui-text-faint)]">{option.group}</span>
-                </DropdownItem>
-              ))}
-            </DropdownMenu>
+                  <span className={`min-w-0 flex-1 truncate text-left ${hasSource ? '' : 'text-[color:var(--ui-text-muted)]'}`}>
+                    {triggerLabel}
+                  </span>
+                  <ChevronDown className="w-3 h-3 shrink-0 text-[color:var(--ui-text-faint)]" aria-hidden="true" />
+                </Button>
+              )}
+            />
           </div>
           {hasSource && (
             <Button variant="subtle" onClick={onUnlink} disabled={!editable} title="Unlink from the schedule">
@@ -104,94 +228,80 @@ export function LineSchedulePanel({
             </Button>
           )}
         </div>
-        <p className="text-[10px] leading-relaxed text-[color:var(--ui-text-faint)]">
-          {hasSource
-            ? `The source derives the quantity from the schedule unless pinned or overridden by a formula.${qtyState?.mode === 'pinned' ? ' Choosing a source follows it live and clears the pin.' : ''}`
-            : 'Not linked — quantity is edited manually on General. Choose a source to follow the live schedule (a Qty formula still wins).'}
-        </p>
         {sourceIssue && (
-          <p data-budget-source-missing className="text-[11px] leading-relaxed text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
-            Missing schedule target — {sourceIssue}. Relink or unlink; the charged Qty stays visible.
-          </p>
-        )}
-        {hasSource && qtyState && (
-          <p data-budget-unlink-note className="text-[10px] leading-relaxed text-[color:var(--ui-text-faint)]">
-            Unlink stops following and keeps the charged {unitCountText(qtyState.qty)} ({currentTotal}).
+          <p data-budget-source-missing className="text-[11px] leading-relaxed text-amber-700">
+            Missing schedule target — {sourceIssue}. Relink or unlink.
           </p>
         )}
       </section>
 
-      <section className="space-y-2 rounded-md border border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] px-3 py-2" data-budget-line-qty>
+      <section className="space-y-1.5" data-budget-line-qty>
         <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">Quantity</h3>
         {computed && qtyState ? (
-          <div className="space-y-2" {...qtyStateDataAttrs(qtyState)} data-budget-line-comparison>
+          <div className="space-y-1" {...qtyStateDataAttrs(qtyState)} data-budget-line-comparison>
             {qtyState.mode === 'formula' ? (
-              <>
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-[color:var(--ui-text-muted)]">
-                  <Link2 className="w-3 h-3 shrink-0" />
-                  <span>
-                    Formula wins — Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong> from the Qty formula
-                    {hasSource ? ` (schedule now ${qtyState.scheduleQty ?? 0})` : ''}.
-                  </span>
-                </div>
-                <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
-                  {hasSource
-                    ? `Clearing the Qty formula ${line.qtyOverride != null ? `restores the pin at ${line.qtyOverride}` : 'resumes following the schedule'}.`
-                    : `The Qty formula drives the charged total (${currentTotal}). Clear it on Formulas to edit Qty manually.`}
-                </p>
-              </>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[color:var(--ui-text-muted)]">
+                <Sigma className="w-3.5 h-3.5 shrink-0" />
+                <span>Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong> · Formula</span>
+                <LineInfoHint
+                  label="About formula quantity"
+                  content={hasSource
+                    ? `Formula wins over the schedule (now ${qtyState.scheduleQty ?? 0}).\n• Clearing Qty formula ${line.qtyOverride != null ? `restores the pin at ${line.qtyOverride}` : 'resumes following the schedule'}.`
+                    : `Qty formula drives the charged total (${currentTotal}).\n• Clear it on Formulas to edit Qty manually.`}
+                />
+              </div>
             ) : qtyState.mode === 'pinned' ? (
               <>
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-[color:var(--ui-text-muted)]">
-                  <Pin className="w-3 h-3 shrink-0" />
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[color:var(--ui-text-muted)]">
+                  <Pin className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     Pinned at <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong> · schedule now {qtyState.scheduleQty ?? 0}
                   </span>
                   <Button variant="subtle" onClick={onUnpin} disabled={!editable} title="Follow the schedule again">
                     <Pin className="w-3 h-3" /> Unpin
                   </Button>
+                  <LineInfoHint
+                    label="About pinned quantity"
+                    content="Schedule changes leave the pinned Qty and total unchanged.\n• Unpin follows live; editing Qty on General updates the pin."
+                  />
                 </div>
-                <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-strong)]" data-budget-follow-preview>
-                  Using {unitCountText(qtyState.qty)} · <strong>{currentTotal}</strong>.
+                <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]" data-budget-follow-preview>
+                  Using {unitCountText(qtyState.qty)} · <strong className="text-[color:var(--ui-text-strong)]">{currentTotal}</strong>
                   {followPreview ? (
                     <>
-                      {' '}Follow {unitCountText(qtyState.scheduleQty ?? 0)} → <strong>{formatMoney(followPreview.localTotalCents, lineSettings)}</strong>
-                      {' '}({deltaText(followPreview.localTotalCents, computed.localTotalCents, lineSettings)}).
+                      {' '}→ follow {unitCountText(qtyState.scheduleQty ?? 0)} · <strong className="text-[color:var(--ui-text-strong)]">{formatMoney(followPreview.localTotalCents, lineSettings)}</strong>
+                      {' '}({deltaText(followPreview.localTotalCents, computed.localTotalCents, lineSettings)})
                     </>
                   ) : (
-                    <> Unpin to follow {unitCountText(qtyState.scheduleQty ?? 0)} live.</>
+                    <> · unpin to follow {unitCountText(qtyState.scheduleQty ?? 0)} live</>
                   )}
                 </p>
                 {showBaseConversion && followPreview && (
                   <p className="text-[10px] leading-relaxed text-[color:var(--ui-text-muted)]" data-budget-follow-preview-base>
-                    Base total {formatMoney(computed.totalCents, model.settings)} → {formatMoney(followPreview.totalCents, model.settings)}
-                    {' '}({deltaText(followPreview.totalCents, computed.totalCents, model.settings)}).
+                    Base {formatMoney(computed.totalCents, model.settings)} → {formatMoney(followPreview.totalCents, model.settings)}
+                    {' '}({deltaText(followPreview.totalCents, computed.totalCents, model.settings)})
                   </p>
                 )}
-                <p className="text-[10px] leading-relaxed text-[color:var(--ui-text-faint)]">
-                  Pinned: schedule changes leave the charged Qty and total unchanged. Unpin follows the schedule live; editing Qty on General updates the pin.
-                </p>
               </>
             ) : qtyState.mode === 'linked' ? (
-              <>
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-[color:var(--ui-text-muted)]">
-                  <Link2 className="w-3 h-3 shrink-0" />
-                  <span>
-                    Following the schedule live — {currentLinkLabel || 'the schedule'} · charged Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong>
-                    {' '}· {currentTotal} (schedule now {qtyState.scheduleQty ?? 0}).
-                  </span>
-                  <Button variant="subtle" onClick={() => onPin(qtyState.scheduleQty ?? qtyState.qty)} disabled={!editable} title="Freeze the current quantity">
-                    <Pin className="w-3 h-3" /> Pin
-                  </Button>
-                </div>
-                <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
-                  Following live: schedule changes update Qty and the total. Pin freezes {unitCountText(qtyState.qty)}; editing Qty on General pins a new value.
-                </p>
-              </>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[color:var(--ui-text-muted)]">
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Following the schedule live · Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong>
+                </span>
+                <Button variant="subtle" onClick={() => onPin(qtyState.scheduleQty ?? qtyState.qty)} disabled={!editable} title="Freeze the current quantity">
+                  <Pin className="w-3 h-3" /> Pin
+                </Button>
+                <LineInfoHint
+                  label="About following the schedule"
+                  content={`Schedule changes update Qty and total live.\n• Pin freezes ${unitCountText(qtyState.qty)}; editing Qty pins a new value.`}
+                />
+              </div>
             ) : (
-              <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
-                Manual — Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong> · {currentTotal}. Not linked to the schedule; edit Qty on General.
-              </p>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[color:var(--ui-text-muted)]">
+                <span>Manual · Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong></span>
+                <LineInfoHint label="About manual quantity" content="Not linked to the schedule; edit Qty on General." />
+              </div>
             )}
           </div>
         ) : (

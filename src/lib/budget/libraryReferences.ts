@@ -1,6 +1,7 @@
 import type { Budget, BudgetGlobal, BudgetLine } from '../../types';
 import { activeBudgetVersion } from './model';
-import { formulaSymbols } from './formula';
+import { formulaSymbols, renameFormulaSymbol } from './formula';
+import { globalSymbolValidationError, isSystemBudgetGlobal } from './libraryInputs';
 
 /**
  * Budget Library deletion safety (roadmap 425) — ONE pure read model shared
@@ -22,6 +23,57 @@ export interface BudgetLibraryDeleteAnalysis {
   activeCount: number;
   /** Stored active references left (reducer dangling guard). */
   activeStoredCount: number;
+  /** Where-used summary for global deletions (versions/examples/dependents). */
+  globalUsage?: BudgetGlobalUsageSummary;
+}
+
+export interface BudgetGlobalUsageVersion {
+  versionId: string;
+  name: string;
+  active: boolean;
+  locked: boolean;
+  trashed: boolean;
+  /** Number of formula expressions referencing the global (directly or indirectly). */
+  formulaCount: number;
+  /** Number of distinct lines carrying those formulas. */
+  lineCount: number;
+  examples: string[];
+}
+
+export interface BudgetGlobalUsageSummary {
+  globalId: string;
+  symbol: string;
+  dependentGlobals: Array<{ id: string; symbol: string; formula: string }>;
+  versions: BudgetGlobalUsageVersion[];
+  totalFormulaRefs: number;
+  totalLineRefs: number;
+  examples: string[];
+}
+
+export interface BudgetGlobalRenameLineUpdate {
+  id: string;
+  updates: Partial<BudgetLine>;
+}
+
+export interface BudgetGlobalRenameVersionUpdate {
+  versionId: string;
+  name: string;
+  trashed: boolean;
+  locked: boolean;
+  updates: BudgetGlobalRenameLineUpdate[];
+}
+
+export interface BudgetGlobalRenamePlan {
+  ok: boolean;
+  reason?: string;
+  globalId: string;
+  from: string;
+  to: string;
+  globals: BudgetGlobal[];
+  versionUpdates: BudgetGlobalRenameVersionUpdate[];
+  changedGlobalCount: number;
+  changedLineCount: number;
+  usage: BudgetGlobalUsageSummary;
 }
 
 export interface BudgetLibraryDeletePlan {
@@ -75,12 +127,20 @@ function lineRef(key: UseKey, id: string, line: BudgetLine, fringeGroups?: strin
   }
 }
 
+function findGlobal(globals: BudgetGlobal[], idOrSymbol: string): BudgetGlobal | undefined {
+  const needle = String(idOrSymbol ?? '').trim();
+  if (!needle) return undefined;
+  return globals.find(global => global.id === needle)
+    || globals.find(global => upper(global.symbol) === upper(needle));
+}
+
 function globalSymbols(globals: BudgetGlobal[], id: string): Set<string> {
-  const symbol = upper(globals.find(global => global.id === id)?.symbol);
+  const target = globals.find(global => global.id === id);
+  const symbol = upper(target?.symbol);
   const affected = new Set<string>(symbol ? [symbol] : []);
-  if (!symbol) return affected;
+  if (!symbol || !target) return affected;
   const definitions = globals.filter(global =>
-    global.id !== id && !global.system && !!global.symbol && !!global.formula?.trim());
+    global.id !== target.id && !global.system && !!global.symbol && !!global.formula?.trim());
   for (let changed = true; changed;) {
     changed = false;
     for (const global of definitions) {
@@ -94,15 +154,210 @@ function globalSymbols(globals: BudgetGlobal[], id: string): Set<string> {
   return affected;
 }
 
-function countFormulaRefs(lines: BudgetLine[], symbols: Set<string>): number {
-  let count = 0;
-  if (symbols.size === 0) return count;
-  for (const line of lines) {
-    for (const expr of [line.qtyFormula, line.rateFormula, line.multiplierFormula]) {
-      if (expr?.trim() && formulaSymbols(expr).some(symbol => symbols.has(upper(symbol)))) count++;
+function emptyGlobalUsage(globalId = '', symbol = ''): BudgetGlobalUsageSummary {
+  return {
+    globalId,
+    symbol,
+    dependentGlobals: [],
+    versions: [],
+    totalFormulaRefs: 0,
+    totalLineRefs: 0,
+    examples: [],
+  };
+}
+
+function usageVersionLabel(version: BudgetGlobalUsageVersion): string {
+  if (version.trashed) return `${version.name} (in trash${version.locked ? ', locked' : ''})`;
+  if (version.active) return `${version.name} (active${version.locked ? ', locked' : ''})`;
+  if (version.locked) return `${version.name} (locked)`;
+  return `${version.name} (inactive)`;
+}
+
+/** Where-used read model for one project global: every version (active,
+ *  inactive and trashed) plus indirect global-formula dependents and examples.
+ *  Line-reference tokens (`@id.Qty`) are ignored by `formulaSymbols`. */
+export function analyzeBudgetGlobalUsage(budget: Budget, idOrSymbol: string): BudgetGlobalUsageSummary {
+  const globals = budget.globals || [];
+  const target = findGlobal(globals, idOrSymbol);
+  if (!target) return emptyGlobalUsage();
+  const affected = globalSymbols(globals, target.id);
+  const dependentGlobals = globals
+    .filter(global => global.id !== target.id && !isSystemBudgetGlobal(global) && !!global.formula?.trim() && affected.has(upper(global.symbol)))
+    .map(global => ({ id: global.id, symbol: upper(global.symbol), formula: global.formula || '' }));
+  const versions: BudgetGlobalUsageVersion[] = [];
+  const seen = new Set<string>();
+  const collect = (
+    version: { id: string; name?: string; locked?: boolean; lines?: BudgetLine[] },
+    meta: { active: boolean; trashed: boolean },
+  ) => {
+    if (!version || seen.has(version.id)) return;
+    seen.add(version.id);
+    let formulaCount = 0;
+    const lineIds = new Set<string>();
+    const examples: string[] = [];
+    for (const line of version.lines || []) {
+      const fields: Array<[keyof BudgetLine, string]> = [
+        ['qtyFormula', 'Qty'], ['rateFormula', 'Rate'], ['multiplierFormula', 'X'],
+      ];
+      for (const [field, label] of fields) {
+        const expr = line[field];
+        if (typeof expr !== 'string' || !expr.trim()) continue;
+        if (!formulaSymbols(expr).some(symbol => affected.has(upper(symbol)))) continue;
+        formulaCount++;
+        lineIds.add(line.id);
+        if (examples.length < 3) examples.push(`${line.description || 'Untitled line'} (${label} formula)`);
+      }
+    }
+    if (formulaCount === 0) return;
+    versions.push({
+      versionId: version.id,
+      name: version.name || 'Budget',
+      active: meta.active,
+      locked: !!version.locked,
+      trashed: meta.trashed,
+      formulaCount,
+      lineCount: lineIds.size,
+      examples,
+    });
+  };
+  for (const version of budget.versions || []) {
+    collect(version, { active: version.id === budget.activeVersionId, trashed: false });
+  }
+  for (const item of budget.versionTrash || []) {
+    collect(item.version, { active: false, trashed: true });
+  }
+  const examples: string[] = [];
+  for (const version of versions) {
+    for (const example of version.examples) {
+      if (examples.length >= 5) break;
+      if (!examples.includes(example)) examples.push(example);
     }
   }
-  return count;
+  return {
+    globalId: target.id,
+    symbol: upper(target.symbol),
+    dependentGlobals,
+    versions,
+    totalFormulaRefs: versions.reduce((sum, version) => sum + version.formulaCount, 0),
+    totalLineRefs: versions.reduce((sum, version) => sum + version.lineCount, 0),
+    examples,
+  };
+}
+
+/**
+ * Plan an exact-token rename of one project global: renames its symbol and
+ * rewrites the old symbol token in every project global's formula and every
+ * referencing line formula across all versions (active/inactive/trashed).
+ * Blocked with a reason when it would touch a locked version, the active
+ * version is locked, the symbol is invalid/reserved/duplicate, or the target
+ * is a system row. Pure — never mutates `budget`.
+ */
+export function planBudgetGlobalRename(
+  budget: Budget,
+  globalIdOrSymbol: string,
+  nextSymbol: string,
+): BudgetGlobalRenamePlan {
+  const globals = budget.globals || [];
+  const target = findGlobal(globals, globalIdOrSymbol);
+  const to = upper(nextSymbol);
+  const from = upper(target?.symbol);
+  const usage = target ? analyzeBudgetGlobalUsage(budget, target.id) : emptyGlobalUsage();
+  const base = {
+    globalId: target?.id || '',
+    from,
+    to,
+    globals: globals.map(global => ({ ...global })),
+    versionUpdates: [] as BudgetGlobalRenameVersionUpdate[],
+    changedGlobalCount: 0,
+    changedLineCount: 0,
+    usage,
+  };
+  const blocked = (reason: string): BudgetGlobalRenamePlan => ({ ...base, ok: false, reason });
+  if (!target) return blocked('Global not found.');
+  if (isSystemBudgetGlobal(target)) return blocked('System values are read-only and cannot be renamed.');
+  if (!to) return blocked('Enter a symbol.');
+  if (target.symbol === to) return { ...base, ok: true };
+  const symbolError = globalSymbolValidationError(to);
+  if (symbolError) return blocked(symbolError);
+  const duplicate = globals.find(global => global.id !== target.id && upper(global.symbol) === to);
+  if (duplicate) return blocked(`Symbol “${to}” is already used by another global.`);
+  const active = activeBudgetVersion(budget);
+  if (active?.locked) {
+    return blocked('The active budget version is locked — unlock it before renaming a shared global.');
+  }
+
+  let changedGlobalCount = 0;
+  const nextGlobals = globals.map(global => {
+    if (isSystemBudgetGlobal(global)) return global;
+    let changed = false;
+    const next: BudgetGlobal = { ...global };
+    if (global.id === target.id) {
+      next.symbol = to;
+      if (global.symbol !== to) changed = true;
+    }
+    if (global.formula) {
+      const renamed = renameFormulaSymbol(global.formula, from, to);
+      if (renamed !== global.formula) {
+        next.formula = renamed;
+        changed = true;
+      }
+    }
+    if (!changed) return global;
+    changedGlobalCount++;
+    return next;
+  });
+
+  const versionUpdates: BudgetGlobalRenameVersionUpdate[] = [];
+  const lockBlocks: string[] = [];
+  let changedLineCount = 0;
+  const planVersion = (
+    version: { id: string; name?: string; locked?: boolean; lines?: BudgetLine[] },
+    meta: { active: boolean; trashed: boolean },
+  ) => {
+    const updates: BudgetGlobalRenameLineUpdate[] = [];
+    for (const line of version.lines || []) {
+      const patch: Partial<BudgetLine> = {};
+      for (const field of ['qtyFormula', 'rateFormula', 'multiplierFormula'] as const) {
+        const expr = line[field];
+        if (typeof expr !== 'string' || !expr.trim()) continue;
+        const renamed = renameFormulaSymbol(expr, from, to);
+        if (renamed !== expr) patch[field] = renamed;
+      }
+      if (Object.keys(patch).length > 0) updates.push({ id: line.id, updates: patch });
+    }
+    if (updates.length === 0) return;
+    if (version.locked) {
+      const where = meta.trashed ? ' (in trash)' : meta.active ? '' : '';
+      lockBlocks.push(`${version.name || 'Budget'}${where}`);
+      return;
+    }
+    changedLineCount += updates.length;
+    versionUpdates.push({
+      versionId: version.id,
+      name: version.name || 'Budget',
+      trashed: meta.trashed,
+      locked: false,
+      updates,
+    });
+  };
+  for (const version of budget.versions || []) {
+    planVersion(version, { active: version.id === budget.activeVersionId, trashed: false });
+  }
+  for (const item of budget.versionTrash || []) {
+    planVersion(item.version, { active: false, trashed: true });
+  }
+  if (lockBlocks.length > 0) {
+    return blocked(`Cannot rename “${from}”: referenced in locked ${lockBlocks.length === 1 ? 'version' : 'versions'} ${lockBlocks.map(name => `“${name}”`).join(', ')}. Unlock or duplicate it first.`);
+  }
+
+  return {
+    ...base,
+    ok: true,
+    globals: nextGlobals,
+    versionUpdates,
+    changedGlobalCount,
+    changedLineCount,
+  };
 }
 
 function unitFallbackTarget(budget: Budget, removingId: string): string | undefined {
@@ -113,8 +368,14 @@ function unitFallbackTarget(budget: Budget, removingId: string): string | undefi
     || units.find(unit => unit.id !== removingId))?.id;
 }
 
-function result(blocked: boolean, message: string, activeCount: number, activeStoredCount = 0): BudgetLibraryDeleteAnalysis {
-  return { blocked, message, activeCount, activeStoredCount };
+function result(
+  blocked: boolean,
+  message: string,
+  activeCount: number,
+  activeStoredCount = 0,
+  globalUsage?: BudgetGlobalUsageSummary,
+): BudgetLibraryDeleteAnalysis {
+  return { blocked, message, activeCount, activeStoredCount, ...(globalUsage ? { globalUsage } : {}) };
 }
 
 export function analyzeBudgetLibraryDelete(
@@ -128,15 +389,23 @@ export function analyzeBudgetLibraryDelete(
   const active = activeBudgetVersion(budget);
   const activeLines = active?.lines || [];
   if (key === 'globals') {
-    const affected = globalSymbols(budget.globals || [], id);
-    const activeCount = countFormulaRefs(activeLines, affected);
-    const other = versionUses(budget, active?.id, lines => countFormulaRefs(lines, affected));
-    if (other.length > 0) {
-      return result(true, `Referenced by ${versionSummary(other, 'formula', 'formulas')}. Deleting it would change those versions' calculations, so it was not deleted.`, activeCount);
+    const usage = analyzeBudgetGlobalUsage(budget, id);
+    const activeCount = usage.versions.find(version => version.active)?.formulaCount ?? 0;
+    const parts = usage.versions.map(version =>
+      `${plural(version.formulaCount, 'formula', 'formulas')} in ${usageVersionLabel(version)}`);
+    if (usage.dependentGlobals.length > 0) {
+      parts.push(`${plural(usage.dependentGlobals.length, 'global formula', 'global formulas')} (${usage.dependentGlobals.map(global => global.symbol || global.id).join(', ')})`);
     }
-    return result(false, activeCount > 0
-      ? `Used by ${plural(activeCount, 'formula', 'formulas')} in the active version — ${activeCount === 1 ? 'that formula will' : 'those formulas will'} show #REF!. Undo is available.`
-      : 'Undo is available.', activeCount);
+    if (parts.length > 0) {
+      return result(
+        true,
+        `Referenced by ${joinAnd(parts)}. Deleting it would break those formulas, so it was not deleted.`,
+        activeCount,
+        0,
+        usage,
+      );
+    }
+    return result(false, 'Undo is available.', 0, 0, usage);
   }
 
   const typedKey = key as UseKey;
@@ -251,5 +520,5 @@ export function removedBudgetLibraryIds(
 export function isBudgetLibraryRemovalSafe(budget: Budget, key: BudgetLibraryDeleteKey, id: string): boolean {
   const analysis = analyzeBudgetLibraryDelete(budget, key, id);
   if (analysis.blocked) return false;
-  return key === 'globals' || key === 'markups' || analysis.activeStoredCount === 0;
+  return key === 'markups' || analysis.activeStoredCount === 0;
 }

@@ -50,7 +50,7 @@ import {
   caseAddBudgetAccount, caseUpdateBudgetAccount, caseDeleteBudgetAccount,
   caseAddBudgetLine, caseUpdateBudgetLine, caseDeleteBudgetLine, caseBulkUpdateBudgetLines,
   caseLinkBudgetLine, caseUnlinkBudgetLine, casePinBudgetLine, caseUnpinBudgetLine,
-  caseSetBudgetLibrary, caseUpdateBudgetSettings, caseApplyBudgetTemplate, caseImportBudget,
+  caseSetBudgetLibrary, caseRenameBudgetGlobal, caseUpdateBudgetSettings, caseApplyBudgetTemplate, caseImportBudget,
   caseNewBudgetVersion, caseRenameBudgetVersion, caseDeleteBudgetVersion,
   caseRestoreBudgetVersionFromTrash, caseSetActiveBudgetVersion,
   caseLockBudgetVersion, caseUnlockBudgetVersion,
@@ -286,6 +286,7 @@ export type Action =
   | { type: 'PIN_BUDGET_LINE'; payload: { lineId: string; qty?: number } }
   | { type: 'UNPIN_BUDGET_LINE'; payload: string }
   | { type: 'SET_BUDGET_LIBRARY'; payload: BudgetLibraryPayload }
+  | { type: 'RENAME_BUDGET_GLOBAL'; payload: { id: string; symbol: string } }
   | { type: 'UPDATE_BUDGET_SETTINGS'; payload: Partial<BudgetSettings> }
   | { type: 'APPLY_BUDGET_TEMPLATE'; payload: { key: 'blank' | 'feature'; budget?: Budget } }
   | { type: 'IMPORT_BUDGET'; payload: { budget: Budget } }
@@ -350,7 +351,7 @@ export const ACTION_TYPES = new Set<string>([
   'ADD_BUDGET_ACCOUNT', 'UPDATE_BUDGET_ACCOUNT', 'DELETE_BUDGET_ACCOUNT',
   'ADD_BUDGET_LINE', 'UPDATE_BUDGET_LINE', 'DELETE_BUDGET_LINE', 'BULK_UPDATE_BUDGET_LINES',
   'LINK_BUDGET_LINE', 'UNLINK_BUDGET_LINE', 'PIN_BUDGET_LINE', 'UNPIN_BUDGET_LINE',
-  'SET_BUDGET_LIBRARY', 'UPDATE_BUDGET_SETTINGS', 'APPLY_BUDGET_TEMPLATE', 'IMPORT_BUDGET',
+  'SET_BUDGET_LIBRARY', 'RENAME_BUDGET_GLOBAL', 'UPDATE_BUDGET_SETTINGS', 'APPLY_BUDGET_TEMPLATE', 'IMPORT_BUDGET',
   'NEW_BUDGET_VERSION', 'RENAME_BUDGET_VERSION', 'DELETE_BUDGET_VERSION',
   'RESTORE_BUDGET_VERSION_FROM_TRASH', 'SET_ACTIVE_BUDGET_VERSION',
   'LOCK_BUDGET_VERSION', 'UNLOCK_BUDGET_VERSION',
@@ -682,6 +683,7 @@ export function reducer(state: State, action: Action): State {
     case 'PIN_BUDGET_LINE': return casePinBudgetLine(state, action, applyChange);
     case 'UNPIN_BUDGET_LINE': return caseUnpinBudgetLine(state, action, applyChange);
     case 'SET_BUDGET_LIBRARY': return caseSetBudgetLibrary(state, action, applyChange);
+    case 'RENAME_BUDGET_GLOBAL': return caseRenameBudgetGlobal(state, action, applyChange);
     case 'UPDATE_BUDGET_SETTINGS': return caseUpdateBudgetSettings(state, action, applyChange);
     case 'APPLY_BUDGET_TEMPLATE': return caseApplyBudgetTemplate(state, action, applyChange);
     case 'IMPORT_BUDGET': return caseImportBudget(state, action, applyChange);

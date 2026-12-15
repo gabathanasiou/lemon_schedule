@@ -476,29 +476,6 @@ export function QtyField({
   );
 }
 
-/** Shared inline error strip for rejected grid money edits (never silent). */
-export function BudgetErrorBanner({ message, onDismiss }: {
-  message: string | null | undefined;
-  onDismiss?: () => void;
-}) {
-  if (!message) return null;
-  return (
-    <div role="alert" className="flex items-start gap-2 border-b border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] text-rose-700 shrink-0">
-      <span className="min-w-0 flex-1">{message}</span>
-      {onDismiss && (
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label="Dismiss error"
-          className="shrink-0 rounded px-1 text-rose-500 hover:bg-rose-100 hover:text-rose-700"
-        >
-          ✕
-        </button>
-      )}
-    </div>
-  );
-}
-
 export function PercentField({
   value, onCommit, readOnly, ariaLabel,
 }: {

@@ -1357,6 +1357,16 @@ handle multiple memberships before changing financial totals.
 
 **Relations:** follows 408/410; coordinate with 407/416.
 
+## 433. Budget — formula line-reference chips (future) (`[ ]`, P2)
+
+**Owner request:** inline formula line references should render as chips instead of plain `@Director of Photography.Qty` text. One reference is one token (line/account label + property suffix Qty/Rate/Mult/Total); Backspace deletes the whole chip.
+
+**Approach (future, after the plain-text editor wave):** choose a contenteditable/tokenized formula editor or a companion chip strip over the existing `FormulaField`, preserving canonical `@<lineId>.<Property>` storage, display-label bindings and the two-stage line/property picker. Reuse UI-kit token/chip primitives where suitable (`Token`, `TokenChipView`, `TokenExtension`, PickerField chip appearance). Keep copy/paste, keyboard, touch and accessibility parity, error/preview honesty and no silent rebinding.
+
+**Verify:** DP → Camera Hire chip editing; property suffix change; Backspace deletes one chip; copy/paste round-trip; keyboard-only, screen reader and touch; preview/sheet/dialog/export match.
+
+**Relations:** extends 432 / RM-430 formula editor; not blocking.
+
 ## 361. Daily Production Report, Day Manager and computed overtime (`[ ]`, NEEDS CONVERSATION FIRST)
 
 **Master plan (2026-12-15):** `plans/daily-production-report.md` supersedes

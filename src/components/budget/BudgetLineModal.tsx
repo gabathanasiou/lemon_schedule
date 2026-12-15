@@ -9,7 +9,7 @@ import DropdownItem from '../DropdownItem';
 import { formatMoney } from '../../lib/budget/format';
 import { budgetQtyState } from '../../lib/budget/lineQty';
 import {
-  deriveLineDialogBadges, deriveLineSummaryChips, deriveLineDialogErrors,
+  deriveLineDialogBadges, deriveLineDialogErrors,
   type LineDialogTab, type LineFieldError, type LineFieldKey,
 } from '../../lib/budget/lineDialog';
 import { LineContextHeader } from './lineModal/LineContextHeader';
@@ -67,8 +67,17 @@ export function BudgetLineModal({
   }, []);
 
   const badgeInput = { line, errors, qtyState, fieldErrors };
-  const badges = deriveLineDialogBadges(badgeInput);
-  const chips = deriveLineSummaryChips(badgeInput);
+  // Keep only error badges and subtle counts (e.g. Formulas 1); informational
+  // status pills (Rate override, Linked/Pinned, Formula wins) duplicate values
+  // already shown in the fields/tabs.
+  const derivedBadges = deriveLineDialogBadges(badgeInput);
+  const keepBadge = (badge: { tone: string; count?: number }) => badge.tone === 'error' || badge.count != null;
+  const badges: Record<LineDialogTab, typeof derivedBadges.general> = {
+    general: derivedBadges.general.filter(keepBadge),
+    schedule: derivedBadges.schedule.filter(keepBadge),
+    adjustments: derivedBadges.adjustments.filter(keepBadge),
+    formulas: derivedBadges.formulas.filter(keepBadge),
+  };
   const displayErrors = deriveLineDialogErrors(badgeInput);
 
   return (
@@ -117,7 +126,7 @@ export function BudgetLineModal({
       }
     >
       <div className="flex min-h-0 flex-col">
-        <LineContextHeader category={category} account={account} chips={chips} errors={displayErrors} />
+        <LineContextHeader category={category} account={account} errors={displayErrors} />
         <LineEditor
           key={line.id}
           line={line}

@@ -3,7 +3,7 @@ import type { GridCell } from '@glideapps/glide-data-grid';
 import { kitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import type { Expense, ExpenseMethod, ExpenseStatus, Project } from '../../types';
 import {
-  InlineGlideTable, type InlineGlideColumn, type InlineGlideEdit, type InlineGlideRowAction,
+  InlineGlideTable, type InlineGlideCellAnchor, type InlineGlideColumn, type InlineGlideEdit, type InlineGlideRowAction,
 } from '../InlineGlideTable';
 import { textCell } from '../../lib/glideCells';
 import { EXPENSE_METHOD_LABELS, EXPENSE_METHODS, EXPENSE_STATUS_LABELS, EXPENSE_STATUSES } from '../../lib/budget/model';
@@ -15,7 +15,7 @@ import {
   type ExpenseAccountBatchSuccess,
 } from '../../lib/budget/expenseAllocation';
 import { useDialog } from '../Dialog';
-import { BudgetErrorBanner } from './fields';
+import { budgetFeedbackCellAnchor, useBudgetFeedback } from './BudgetFeedback';
 
 /** One semantic commit from the expense grid (the view maps it to UPDATE_EXPENSE). */
 export interface ExpenseGridCommit {
@@ -128,26 +128,38 @@ export function ExpensesGrid({
   }), [expenses, purchaseOrders, project, settings]);
 
   const rowMeta = React.useMemo(() => new Map(rows.map((row, i) => [i, expenses[i]])), [rows, expenses]);
-  const [commitError, setCommitError] = React.useState<string | null>(null);
+  const { show: showFeedback, clear: clearFeedback, region: feedbackRegion } = useBudgetFeedback();
+  const cellAnchorRef = React.useRef<InlineGlideCellAnchor | null>(null);
+  const registerCellAnchor = React.useCallback((anchor: InlineGlideCellAnchor | null) => {
+    cellAnchorRef.current = anchor;
+  }, []);
 
   const commit = React.useCallback(async (edits: InlineGlideEdit[]) => {
     // Roadmaps 396 + 398 + 422: validate ALL amount, account and PO cells
     // before dispatching anything. One invalid cell rejects the whole
-    // paste/edit; every row keeps its prior value and the error banner names
-    // the bad rows.
+    // paste/edit; every row keeps its prior value and the floating feedback
+    // names the bad rows near the failing cell (or the grid for a batch).
     const amountByEdit = new Map<number, number>();
-    const failures: string[] = [];
+    const failures: { message: string; rowKey: string; colKey: string }[] = [];
     edits.forEach((edit, index) => {
       if (edit.colKey !== 'amount') return;
       const expense = rowMeta.get(edit.row);
       if (!expense) return;
       const parsed = parseMoneyInput(edit.value);
       if (isMoneyParseError(parsed)) {
-        failures.push(`Amount “${edit.value}” rejected for “${expense.description || 'expense'}”: ${parsed.error}`);
+        failures.push({
+          message: `Amount “${edit.value}” rejected for “${expense.description || 'expense'}”: ${parsed.error}`,
+          rowKey: expense.id,
+          colKey: edit.colKey,
+        });
         return;
       }
       if (parsed.blank) {
-        failures.push(`Amount “${edit.value}” rejected for “${expense.description || 'expense'}”: Enter an amount — use 0 for zero.`);
+        failures.push({
+          message: `Amount “${edit.value}” rejected for “${expense.description || 'expense'}”: Enter an amount — use 0 for zero.`,
+          rowKey: expense.id,
+          colKey: edit.colKey,
+        });
         return;
       }
       amountByEdit.set(index, parsed.cents);
@@ -164,7 +176,9 @@ export function ExpensesGrid({
     if (accountEdits.length > 0) {
       const batch = planExpenseAccountBatch(project, expenses, accountEdits);
       if (isExpenseAccountBatchFailure(batch)) {
-        for (const failure of batch.failures) failures.push(failure.error);
+        for (const failure of batch.failures) {
+          failures.push({ message: failure.error, rowKey: failure.expenseId, colKey: 'account' });
+        }
       } else {
         accountBatch = batch;
       }
@@ -177,22 +191,37 @@ export function ExpensesGrid({
       if (!expense) return;
       const resolution = resolveExpensePoInput(project, edit.value);
       if (resolution.kind === 'unknown') {
-        failures.push(`PO “${resolution.input.trim()}” not found for “${expense.description || 'expense'}” — use an existing PO number or “No PO”.`);
+        failures.push({
+          message: `PO “${resolution.input.trim()}” not found for “${expense.description || 'expense'}” — use an existing PO number or “No PO”.`,
+          rowKey: expense.id,
+          colKey: edit.colKey,
+        });
         return;
       }
       poByEdit.set(index, resolution.kind === 'none' ? undefined : resolution.poId);
     });
 
     if (failures.length > 0) {
-      const detail = failures.length <= 3
-        ? failures.join(' ')
-        : `${failures.slice(0, 3).join(' ')} …and ${failures.length - 3} more`;
-      setCommitError(failures.length === 1
-        ? `${failures[0]} Nothing was changed.`
-        : `${detail} (${failures.length} cells rejected — nothing was changed.)`);
+      const messages = failures.map(failure => failure.message);
+      const detail = messages.length <= 3
+        ? messages.join(' ')
+        : `${messages.slice(0, 3).join(' ')} …and ${messages.length - 3} more`;
+      const first = failures[0];
+      showFeedback(
+        failures.length === 1
+          ? `${messages[0]} Nothing was changed.`
+          : `${detail} (${failures.length} cells rejected — nothing was changed.)`,
+        {
+          anchor: budgetFeedbackCellAnchor(
+            () => cellAnchorRef.current,
+            failures.length === 1 ? first.rowKey : undefined,
+            failures.length === 1 ? first.colKey : undefined,
+          ),
+        },
+      );
       return;
     }
-    setCommitError(null);
+    clearFeedback();
 
     const byId = new Map<string, Partial<Expense>>();
     edits.forEach((edit, index) => {
@@ -257,7 +286,7 @@ export function ExpensesGrid({
       .filter(([, updates]) => Object.keys(updates).length > 0)
       .map(([id, updates]) => ({ id, updates }));
     if (commits.length > 0) onCommit(commits);
-  }, [rowMeta, expenses, project, purchaseOrders, dialog, onCommit]);
+  }, [rowMeta, expenses, project, purchaseOrders, dialog, onCommit, showFeedback, clearFeedback]);
 
   const editors = React.useMemo(() => ({
     account: {
@@ -375,7 +404,7 @@ export function ExpensesGrid({
 
   return (
     <>
-      <BudgetErrorBanner message={commitError} onDismiss={() => setCommitError(null)} />
+      {feedbackRegion}
       <div className={fill ? 'flex-1 min-h-0 overflow-hidden' : ''} data-expenses-grid>
         {expenses.length === 0 && emptyContent ? (
           emptyContent
@@ -385,6 +414,7 @@ export function ExpensesGrid({
             rows={rows}
             getCellContent={getCellContent}
             onCommit={commit}
+            onRegisterCellAnchor={registerCellAnchor}
             editableKeys={EDITABLE}
             readOnly={readOnly}
             rowActions={rowActions}

@@ -22,8 +22,15 @@ import {
   addFilterTag, computeBudgetReviewStatus, hasFilterTag, RATE_REVIEW_FILTER_TAG, toggleFilterTag,
 } from '../../lib/budget/priceReview';
 import { commitBudgetLineQty, isBudgetQtyParseError, parseBudgetQtyInputResult } from '../../lib/budget/lineQty';
-import { commitBudgetLineMultiplier, isBudgetMultiplierBatchError, validateBudgetMultiplierEdits } from '../../lib/budget/budgetNumber';
-import { commitFormulaToLine, isFormulaFieldKey } from '../../lib/budget/formulaEntry';
+import {
+  commitBudgetLineMultiplier, isBudgetMultiplierBatchError, isBudgetMultiplierParseError,
+  parseBudgetMultiplierInputResult, validateBudgetMultiplierEdits,
+} from '../../lib/budget/budgetNumber';
+import {
+  commitFormulaToLine, FORMULA_FIELD_KEY, FORMULA_FIELD_LABEL, isFormulaFieldKey,
+  replaceFormulaWithNumber, validateFormulaDraft, type FormulaValidationContext,
+  type FormulaValidationResult,
+} from '../../lib/budget/formulaEntry';
 import { BudgetGrid, type BudgetGridCommit } from './BudgetGrid';
 import { BudgetKpis } from './BudgetKpis';
 import { BudgetScopeFooter } from './BudgetScopeFooter';
@@ -36,7 +43,8 @@ import { BudgetLineModal } from './BudgetLineModal';
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { BudgetNodeModal } from './BudgetNodeModal';
-import { BudgetErrorBanner } from './fields';
+import { budgetFeedbackCellAnchor, useBudgetFeedback } from './BudgetFeedback';
+import type { InlineGlideCellAnchor } from '../InlineGlideTable';
 import { ScheduleReviewModal } from './ScheduleReviewModal';
 import { ContextMenu, ContextMenuItem, ContextMenuDivider } from '../ContextMenu';
 
@@ -76,7 +84,15 @@ export function BudgetView({
   const [railMenu, setRailMenu] = React.useState<{ x: number; y: number; categoryId?: string } | null>(null);
   const [rowFilter, setRowFilter] = React.useState('');
   const [filterCounts, setFilterCounts] = React.useState({ shown: 0, total: 0 });
-  const [gridError, setGridError] = React.useState<string | null>(null);
+  const { show: showFeedback, clear: clearFeedback, region: feedbackRegion } = useBudgetFeedback();
+  const feedbackActions = React.useMemo(
+    () => ({ show: showFeedback, clear: clearFeedback }),
+    [showFeedback, clearFeedback],
+  );
+  const budgetCellAnchorRef = React.useRef<InlineGlideCellAnchor | null>(null);
+  const registerBudgetCellAnchor = React.useCallback((anchor: InlineGlideCellAnchor | null) => {
+    budgetCellAnchorRef.current = anchor;
+  }, []);
   // Rail picks unfold every band; the epoch forces a grid re-render even when
   // the focused category id does not change (e.g. "All categories" again).
   const [railEpoch, setRailEpoch] = React.useState(0);
@@ -180,12 +196,16 @@ export function BudgetView({
     if (prevModeRef.current === mode) return;
     prevModeRef.current = mode;
     setRailMenu(null);
+    // Budget ↔ Cost share ONE feedback card: drop any stale message (including
+    // a modal formula rejection) before the outgoing grid unmounts so it can
+    // never float anchored to a gone cell or coexist with a Cost message.
+    clearFeedback();
     if (mode === 'budget' && focusCategoryId && !model.categories.some(c => c.category.id === focusCategoryId)) {
       setFocusCategoryId(null);
     }
     const source = sheetViewRef.current;
     if (source) setSheetRestore({ ...source, token: ++restoreSeqRef.current });
-  }, [mode, focusCategoryId, model.categories]);
+  }, [mode, focusCategoryId, model.categories, clearFeedback]);
 
   /** Roadmap 348 — apply the reviewed selection as ONE undo entry. Only the
    *  linked quantity snapshots, requested adds and explicitly chosen removals
@@ -480,9 +500,16 @@ export function BudgetView({
   }, [dispatch, budget.markups]);
 
   const unpinLine = React.useCallback((id: string) => {
-    setGridError(null);
+    clearFeedback();
     dispatch({ type: 'UNPIN_BUDGET_LINE', payload: id });
-  }, [dispatch]);
+  }, [dispatch, clearFeedback]);
+
+  /** Layered Delete on a live schedule-linked Qty: canonical unlink keeping
+   *  the currently charged quantity as a manual value (one undo). */
+  const unlinkLineKeepQty = React.useCallback((id: string, keepQty: number) => {
+    clearFeedback();
+    dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: id, keepQty } });
+  }, [dispatch, clearFeedback]);
 
   const commitEdits = React.useCallback((commits: BudgetGridCommit[]) => {
     // Roadmap 396/397: validate every money and quantity cell in the operation
@@ -493,8 +520,10 @@ export function BudgetView({
       .filter(({ commit }) => commit.kind === 'line');
     // Inline formula commits are separate from numeric text/paste/fill
     // validation: they only write the formula field and never overwrite the
-    // backing number/override/source (roadmap 419).
-    const numericCommits = lineCommits.filter(({ commit }) => commit.formula === undefined);
+    // backing number/override/source (roadmap 419). Structured schedule-link
+    // commits from the Qty `@` overlay are also never parsed as numbers.
+    const numericCommits = lineCommits.filter(({ commit }) =>
+      commit.formula === undefined && commit.scheduleLink === undefined);
     const rateCommits = numericCommits.filter(({ commit }) => commit.colKey === 'rate');
     const rateResult = parseMoneyInputs(rateCommits.map(({ commit }) => commit.value), 'error');
     if (isMoneyInputBatchError(rateResult)) {
@@ -502,10 +531,17 @@ export function BudgetView({
       const failed = rateCommits[first.index].commit;
       const line = linesById.get(failed.id)?.line;
       const where = line?.description ? ` for “${line.description}”` : '';
-      const more = rateResult.failures.length > 1
+      const single = rateResult.failures.length === 1;
+      const more = !single
         ? ` (${rateResult.failures.length} rate cells rejected — nothing was changed)`
         : ' The previous rate was kept.';
-      setGridError(`Rate “${first.input}” rejected${where}: ${first.error}${more}`);
+      showFeedback(`Rate “${first.input}” rejected${where}: ${first.error}${more}`, {
+        anchor: budgetFeedbackCellAnchor(
+          () => budgetCellAnchorRef.current,
+          single ? failed.rowKey : undefined,
+          single ? failed.colKey : undefined,
+        ),
+      });
       return;
     }
     const qtyCommits = numericCommits.filter(({ commit }) => commit.colKey === 'qty');
@@ -520,10 +556,17 @@ export function BudgetView({
       const first = qtyFailures[0];
       const line = linesById.get(first.commit.id)?.line;
       const where = line?.description ? ` for “${line.description}”` : '';
-      const more = qtyFailures.length > 1
+      const single = qtyFailures.length === 1;
+      const more = !single
         ? ` (${qtyFailures.length} quantity cells rejected — nothing was changed)`
         : ' The previous quantity was kept.';
-      setGridError(`Qty “${first.input}” rejected${where}: ${first.error}${more}`);
+      showFeedback(`Qty “${first.input}” rejected${where}: ${first.error}${more}`, {
+        anchor: budgetFeedbackCellAnchor(
+          () => budgetCellAnchorRef.current,
+          single ? first.commit.rowKey : undefined,
+          single ? first.commit.colKey : undefined,
+        ),
+      });
       return;
     }
     const xCommits = numericCommits.filter(({ commit }) => commit.colKey === 'x');
@@ -533,7 +576,16 @@ export function BudgetView({
       description: linesById.get(commit.id)?.line?.description,
     })));
     if (isBudgetMultiplierBatchError(xValidation)) {
-      setGridError(xValidation.error);
+      const xFailures = xCommits.filter(({ commit }) =>
+        isBudgetMultiplierParseError(parseBudgetMultiplierInputResult(commit.value)));
+      const single = xFailures.length === 1;
+      showFeedback(xValidation.error, {
+        anchor: budgetFeedbackCellAnchor(
+          () => budgetCellAnchorRef.current,
+          single ? xFailures[0]?.commit.rowKey : undefined,
+          single ? xFailures[0]?.commit.colKey : undefined,
+        ),
+      });
       return;
     }
     const rateCentsByCommit = new Map<number, MoneyCents>();
@@ -551,7 +603,36 @@ export function BudgetView({
       const result = xValidation.results[i];
       if (result.ok) xByCommit.set(index, result.multiplier);
     });
-    setGridError(null);
+    // Formula drafts validate against the line, version lines, globals,
+    // schedule quantities and project source health BEFORE any dispatch; an
+    // invalid draft rejects the operation and keeps the previous expression.
+    const formulaContext = (line: BudgetLine): FormulaValidationContext => ({
+      globals: model.globals,
+      globalErrors: model.globalErrors,
+      lines: model.version.lines,
+      quantities: model.quantities,
+      units: budget.units,
+      project,
+      line,
+      lineId: line.id,
+    });
+    for (const { commit } of lineCommits) {
+      if (commit.formula === undefined || !isFormulaFieldKey(commit.colKey)) continue;
+      const current = linesById.get(commit.id)?.line;
+      if (!current) continue;
+      const validation = validateFormulaDraft(commit.colKey, commit.formula, formulaContext(current));
+      if (isFormulaValidationFailure(validation)) {
+        showFeedback(`${FORMULA_FIELD_LABEL[commit.colKey]} formula: ${validation.error}`, {
+          anchor: budgetFeedbackCellAnchor(
+            () => budgetCellAnchorRef.current,
+            commit.rowKey,
+            commit.colKey,
+          ),
+        });
+        return;
+      }
+    }
+    clearFeedback();
 
     const lineUpdates = new Map<string, Partial<BudgetLine>>();
     const newFringes: BudgetFringe[] = [];
@@ -580,14 +661,48 @@ export function BudgetView({
         if (c.kind === 'line') {
           const current = linesById.get(c.id)?.line;
           if (!current) continue;
+          if (c.scheduleLink !== undefined) {
+            // Structured Qty `@` overlay commit: canonical LINK/UNLINK actions
+            // inside this BATCH (one undo). Linking clears a pin (existing
+            // LINK semantics); unlink keeps the currently charged effective
+            // quantity as manual and clears source + pin.
+            if (readOnly || versionLocked) continue;
+            if (c.scheduleLink === 'unlink') {
+              const keepQty = linesById.get(c.id)?.qty ?? current.qtyOverride ?? current.qty;
+              dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: c.id, keepQty } });
+            } else {
+              dispatch({ type: 'LINK_BUDGET_LINE', payload: { lineId: c.id, source: c.scheduleLink } });
+            }
+            continue;
+          }
           const patch = lineUpdates.get(c.id) || {};
           if (c.formula !== undefined) {
             if (isFormulaFieldKey(c.colKey)) {
               const formulaPatch = commitFormulaToLine(current, c.colKey, c.formula, {
+                ...formulaContext(current),
                 readOnly,
                 locked: versionLocked,
               });
               if (formulaPatch) Object.assign(patch, formulaPatch);
+            }
+          } else if (isFormulaFieldKey(c.colKey) && current[FORMULA_FIELD_KEY[c.colKey]]) {
+            // Typing a number over a formula replaces it atomically: clear the
+            // formula and apply the field's normal numeric/pin semantics.
+            const value = c.colKey === 'qty'
+              ? qtyByCommit.get(index)
+              : c.colKey === 'rate'
+                ? rateCentsByCommit.get(index)
+                : xByCommit.get(index);
+            const replacement = replaceFormulaWithNumber(current, c.colKey, value ?? null, {
+              ...formulaContext(current),
+              readOnly,
+              locked: versionLocked,
+            });
+            if (replacement) Object.assign(patch, replacement);
+            else if (c.colKey === 'rate' && current.rateOverride != null) {
+              showFeedback('Rate override is set in Line details → General. Clear it there to edit Rate here.', {
+                anchor: budgetFeedbackCellAnchor(() => budgetCellAnchorRef.current, c.rowKey, c.colKey),
+              });
             }
           } else if (c.colKey === 'item') patch.description = c.value.trim() || current.description;
           else if (c.colKey === 'qty') {
@@ -648,11 +763,38 @@ export function BudgetView({
     } finally {
       dispatch({ type: 'BATCH_COMMIT' });
     }
-  }, [dispatch, linesById, budget.fringes, budget.groups, budget.units, budget.currencies, readOnly, versionLocked]);
+  }, [dispatch, linesById, budget.fringes, budget.groups, budget.units, budget.currencies, readOnly, versionLocked, showFeedback, clearFeedback, model.globals, model.globalErrors, model.version.lines, model.quantities, project]);
 
   const updateLine = React.useCallback((id: string, updates: Partial<BudgetLine>) => {
-    dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates } });
-  }, [dispatch]);
+    const current = linesById.get(id)?.line;
+    if (!current) return;
+    const next: Partial<BudgetLine> = { ...updates };
+    let invalid = false;
+    for (const field of ['qty', 'rate', 'x'] as const) {
+      const key = FORMULA_FIELD_KEY[field];
+      if (!(key in updates)) continue;
+      const raw = updates[key];
+      const validation = validateFormulaDraft(field, raw ?? '', {
+        globals: model.globals,
+        globalErrors: model.globalErrors,
+        lines: model.version.lines,
+        quantities: model.quantities,
+        units: budget.units,
+        project,
+        line: current,
+        lineId: current.id,
+      });
+      if (isFormulaValidationFailure(validation)) {
+        delete next[key];
+        invalid = true;
+        showFeedback(`${FORMULA_FIELD_LABEL[field]} formula: ${validation.error}`);
+      } else {
+        (next as Record<string, unknown>)[key] = validation.normalized || undefined;
+      }
+    }
+    if (!invalid) clearFeedback();
+    if (Object.keys(next).length > 0) dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id, updates: next } });
+  }, [dispatch, linesById, budget.units, model.globals, model.globalErrors, model.version.lines, model.quantities, project, showFeedback, clearFeedback]);
 
   /** Cost Report inline edits: one bulk action, one undo entry. */
   const updateCostLines = React.useCallback((updates: { id: string; updates: Partial<BudgetLine> }[]) => {
@@ -766,6 +908,7 @@ export function BudgetView({
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--ui-modal-header-base)]">
+      {feedbackRegion}
       <div className="flex items-center gap-2 px-3 py-2 border-b border-[color:var(--ui-border)] shrink-0 flex-wrap">
         {mode === 'budget' ? (
           <BudgetToolbar
@@ -843,9 +986,6 @@ export function BudgetView({
         />
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          {mode === 'budget' && (
-            <BudgetErrorBanner message={gridError} onDismiss={() => setGridError(null)} />
-          )}
           {mode === 'cost' ? (
             costReport ? (
               <CostReportGrid
@@ -857,6 +997,7 @@ export function BudgetView({
                 viewEpoch={railEpoch}
                 onFilterCounts={updateFilterCounts}
                 onLineUpdates={updateCostLines}
+                feedback={feedbackActions}
                 viewRestore={sheetRestore}
                 onViewChange={handleViewChange}
               />
@@ -868,6 +1009,7 @@ export function BudgetView({
           ) : (
             <BudgetGrid
               model={model}
+              project={project}
               projectId={project.id}
               readOnly={readOnly}
               focusCategoryId={focusCategoryId}
@@ -878,6 +1020,7 @@ export function BudgetView({
               onCommit={commitEdits}
               onOpenLine={openLineModal}
               onUnpinLine={unpinLine}
+              onUnlinkLine={unlinkLineKeepQty}
               onOpenNode={(kind, id) => setEditingNode({ kind, id })}
               onAddAccount={addAccount}
               onQuickAddLine={quickAddLine}
@@ -892,6 +1035,7 @@ export function BudgetView({
               onOpenMarkup={(id) => setEditingMarkupId(id)}
               viewRestore={sheetRestore}
               onViewChange={handleViewChange}
+              onRegisterCellAnchor={registerBudgetCellAnchor}
             />
           )}
           <BudgetScopeFooter
@@ -995,6 +1139,14 @@ export function BudgetView({
       )}
     </div>
   );
+}
+
+/** Type guard (the repo compiles without strictNullChecks, where truthiness
+ *  on a boolean discriminant does not narrow the union). */
+function isFormulaValidationFailure(
+  result: FormulaValidationResult,
+): result is Extract<FormulaValidationResult, { ok: false }> {
+  return result.ok === false;
 }
 
 /** "1200  Producers" → { number, name }; a bare name keeps the number. */

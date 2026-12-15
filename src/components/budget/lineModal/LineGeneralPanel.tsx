@@ -10,7 +10,7 @@ import Button from '../../Button';
 import DropdownMenu from '../../DropdownMenu';
 import DropdownItem from '../../DropdownItem';
 import { BudgetInput, MoneyField, MultiplierField, QtyField } from '../fields';
-import { LineField, QtyStateSummary, lineCurrencySettings } from './lineModalShared';
+import { LineField, LineInfoHint, QtyStateSummary, lineCurrencySettings } from './lineModalShared';
 
 export function LineGeneralPanel({
   line, computed, model, editable, onUpdate, qtyState, currentLinkLabel,
@@ -64,6 +64,35 @@ export function LineGeneralPanel({
   const fxLibraryRate = currencyInfo?.rateToBase && currencyInfo.rateToBase > 0 ? currencyInfo.rateToBase : null;
   const needsFx = lineCurrency !== baseCurrency;
   const capActive = line.capCents != null;
+  const missingFx = needsFx && !fxOverrideActive && fxLibraryRate == null;
+  const qtyHint = qtyFormulaNote
+    ? 'Qty comes from the Qty formula.\n• Clear it on Formulas to edit manually.'
+    : qtyState?.mode === 'linked'
+      ? `Following the schedule.\n• Editing Qty pins it and stops following ${currentLinkLabel || 'the schedule'}.`
+      : undefined;
+  const rateHint = rateOverrideActive
+    ? [
+      `Override effective ${formatMoney(effectiveRateCents, rateMoney)} · stored ${formatMoney(line.rateCents, rateMoney)}`,
+      ...(rateFormulaNote ? [`Rate formula wins over the stored override (${formatMoney(line.rateOverride!, rateMoney)})`] : []),
+      'Reset returns to the stored rate.',
+    ].join('\n• ')
+    : rateFormulaNote
+      ? 'Rate comes from the Rate formula.\n• Clear it on Formulas to edit manually.'
+      : undefined;
+  const multHint = multiplierFormulaNote
+    ? 'Multiplier comes from the X formula.\n• Clear it on Formulas to edit manually.'
+    : undefined;
+  const currencyHint = [
+    capActive ? `Cap active at ${formatMoney(line.capCents!, lineSettings)} — line base is capped before fringes and FX.` : '',
+    fxOverrideActive
+      ? `FX override: 1 ${lineCurrency} = ${line.fxRate} ${baseCurrency}`
+      : needsFx && fxLibraryRate != null
+        ? `Library rate: 1 ${lineCurrency} = ${fxLibraryRate} ${baseCurrency}`
+        : '',
+    fxOverrideActive || (needsFx && fxLibraryRate != null)
+      ? `Base total ${formatMoney(computed?.totalCents ?? 0, model.settings)}`
+      : '',
+  ].filter(Boolean).join('\n• ');
 
   return (
     <div className="space-y-4">
@@ -72,7 +101,10 @@ export function LineGeneralPanel({
       </LineField>
 
       <div className="grid grid-cols-3 gap-3">
-        <LineField label="Qty" labelWidthClass="w-20">
+        <LineField
+          label={qtyHint ? <span className="inline-flex items-center gap-1">Qty <LineInfoHint label="About Qty" content={qtyHint} /></span> : 'Qty'}
+          labelWidthClass="w-20"
+        >
           <QtyField
             value={effectiveQty}
             onCommit={v => {
@@ -85,18 +117,39 @@ export function LineGeneralPanel({
             onValidationChange={onQtyValidationChange}
           />
         </LineField>
-        <LineField label="Rate" labelWidthClass="w-20">
-          <MoneyField
-            cents={effectiveRateCents}
-            onCommit={v => onUpdate({ rateCents: v })}
-            readOnly={!editable || rateLocked}
-            symbol={computed?.currencySymbol}
-            ariaLabel="Rate"
-            validationError={rateError}
-            onValidationChange={onRateValidationChange}
-          />
+        <LineField
+          label={rateHint ? <span className="inline-flex items-center gap-1">Rate <LineInfoHint label="About Rate" content={rateHint} /></span> : 'Rate'}
+          labelWidthClass="w-20"
+        >
+          <div className="flex items-center gap-1 min-w-0">
+            <MoneyField
+              cents={effectiveRateCents}
+              onCommit={v => onUpdate({ rateCents: v })}
+              readOnly={!editable || rateLocked}
+              symbol={computed?.currencySymbol}
+              ariaLabel="Rate"
+              validationError={rateError}
+              onValidationChange={onRateValidationChange}
+            />
+            {rateOverrideActive && (
+              <button
+                type="button"
+                data-budget-rate-override
+                onClick={() => onUpdate({ rateOverride: undefined })}
+                disabled={!editable}
+                title="Reset to stored rate"
+                aria-label="Reset rate to stored rate"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] transition-colors hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-accent-focus)]"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </LineField>
-        <LineField label="Multiplier" labelWidthClass="w-20">
+        <LineField
+          label={multHint ? <span className="inline-flex items-center gap-1">Multiplier <LineInfoHint label="About Multiplier" content={multHint} /></span> : 'Multiplier'}
+          labelWidthClass="w-20"
+        >
           <MultiplierField
             value={effectiveMultiplier}
             onCommit={v => {
@@ -111,60 +164,10 @@ export function LineGeneralPanel({
         </LineField>
       </div>
 
-      {qtyState?.mode === 'linked' && !qtyFormulaNote && (
-        <p className="text-[10px] leading-relaxed text-amber-700" data-budget-qty-pin-warning>
-          Following the schedule. Editing Qty will pin it at your value, so it stops following {currentLinkLabel || 'the schedule'}.
+      {missingFx && (
+        <p className="text-[10px] leading-relaxed text-amber-700" data-budget-line-fx>
+          No FX rate for {lineCurrency} — base value is 0. Add a library rate or line override.
         </p>
-      )}
-
-      {rateOverrideActive && (
-        <div
-          className="flex flex-wrap items-center gap-2 rounded-md border border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] px-3 py-2 text-[11px] text-[color:var(--ui-text-muted)]"
-          data-budget-rate-override
-        >
-          <span className="min-w-0 flex-1 leading-relaxed">
-            {rateFormulaNote
-              ? <>Rate formula wins over the stored override ({formatMoney(line.rateOverride!, rateMoney)}). Stored rate {formatMoney(line.rateCents, rateMoney)}.</>
-              : <>Rate override active — effective <strong className="text-[color:var(--ui-text-strong)]">{formatMoney(effectiveRateCents, rateMoney)}</strong>; stored rate {formatMoney(line.rateCents, rateMoney)}.</>}
-          </span>
-          <Button
-            variant="subtle"
-            onClick={() => onUpdate({ rateOverride: undefined })}
-            disabled={!editable}
-            title="Clear the rate override and use the stored rate"
-          >
-            <RotateCcw className="w-3 h-3" /> Reset to stored rate
-          </Button>
-        </div>
-      )}
-
-      {(capActive || fxOverrideActive || needsFx) && (
-        <div
-          className="space-y-1 rounded-md border border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] px-3 py-2 text-[10px] leading-relaxed text-[color:var(--ui-text-muted)]"
-          data-budget-line-effective-notes
-        >
-          <span className="block text-[10px] font-semibold uppercase tracking-wide text-[color:var(--ui-text-faint)]">Effective adjustments</span>
-          {capActive && (
-            <p data-budget-line-cap>
-              Cap active at <strong className="text-[color:var(--ui-text-strong)]">{formatMoney(line.capCents!, lineSettings)}</strong> — the line base is capped there before fringes and FX.
-            </p>
-          )}
-          {fxOverrideActive ? (
-            <p data-budget-line-fx>
-              FX override active: 1 {lineCurrency} = {line.fxRate} {baseCurrency}. Converted base total {formatMoney(computed?.totalCents ?? 0, model.settings)}.
-            </p>
-          ) : needsFx ? (
-            fxLibraryRate != null ? (
-              <p data-budget-line-fx>
-                Converted using the library rate: 1 {lineCurrency} = {fxLibraryRate} {baseCurrency}.
-              </p>
-            ) : (
-              <p data-budget-line-fx className="text-amber-700">
-                No FX rate for {lineCurrency} — add a library rate or line override; the base value is 0.
-              </p>
-            )
-          ) : null}
-        </div>
       )}
 
       <div className="grid grid-cols-2 gap-3">
@@ -195,7 +198,9 @@ export function LineGeneralPanel({
             })}
           </DropdownMenu>
         </LineField>
-        <LineField label="Currency">
+        <LineField
+          label={currencyHint ? <span className="inline-flex items-center gap-1">Currency <LineInfoHint label="About currency and adjustments" content={currencyHint} /></span> : 'Currency'}
+        >
           <DropdownMenu
             open={currencyOpen}
             onOpenChange={setCurrencyOpen}
@@ -223,14 +228,6 @@ export function LineGeneralPanel({
           </DropdownMenu>
         </LineField>
       </div>
-
-      {(qtyFormulaNote || rateFormulaNote || multiplierFormulaNote) && (
-        <div className="space-y-1 text-[10px] leading-relaxed text-[color:var(--ui-text-faint)]">
-          {qtyFormulaNote && <p>Qty is computed by the Qty formula — clear it on Formulas to edit it manually.</p>}
-          {rateFormulaNote && <p>Rate is computed by the Rate formula — clear it on Formulas to edit it manually.</p>}
-          {multiplierFormulaNote && <p>Multiplier is computed by the X formula — clear it on Formulas to edit it manually.</p>}
-        </div>
-      )}
 
       <LineField label="Notes">
         <BudgetInput value={line.notes || ''} onCommit={v => onUpdate({ notes: v })} readOnly={!editable} placeholder="Notes" />

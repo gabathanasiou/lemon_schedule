@@ -42,7 +42,7 @@ export function FormulaBookModal({
           aria-label="Search the formula book"
           autoFocus
         />
-        {(['system', 'project', 'function'] as const).map(kind => {
+        {(['system', 'project', 'context', 'function'] as const).map(kind => {
           const rows = bookEntries.filter(entry => entry.kind === kind);
           if (rows.length === 0) return null;
           return (
@@ -54,6 +54,8 @@ export function FormulaBookModal({
                     <p className="text-xs font-sans font-semibold text-[color:var(--ui-text-strong)]">
                       {entry.key}{entry.kind === 'function' ? '(…)' : ''}
                       {entry.value !== undefined && <span className="ml-2 font-sans text-[10px] font-normal text-[color:var(--ui-text-faint)]">= {entry.value}</span>}
+                      {entry.error && <span className="ml-2 font-sans text-[10px] font-normal text-rose-600">error {entry.error}</span>}
+                      {entry.missing && !entry.error && <span className="ml-2 font-sans text-[10px] font-normal text-amber-700">dates not set</span>}
                     </p>
                     <p className="text-[10px] text-[color:var(--ui-text-muted)]">{entry.detail}</p>
                     {entry.example && <p className="text-[10px] font-sans text-[color:var(--ui-text-faint)] mt-0.5">{entry.example}</p>}

@@ -50,11 +50,12 @@ import {
 } from '@gabriel/ui-kit/glide-controls';
 import { GLIDE_SCROLL_GUTTER, useGlideFill } from '../lib/glideFill';
 import { drawLabelDots, type CellLabels } from '../lib/glideLabelDots';
-import { textCell, buildCopyText, buildCutPlan, infoGlyphCell, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer, multiActionFieldRenderer, isMultiActionFieldCell, multiActionFieldCellText, wrapMultiActionFieldActivation } from '../lib/glideCells';
+import { textCell, buildCopyText, buildCutPlan, infoGlyphCell, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer, multiActionFieldRenderer, isMultiActionFieldCell, multiActionFieldCellText, wrapMultiActionFieldActivation, isGlideCellGlyphHit, type MultiActionGlyphButton } from '../lib/glideCells';
 import { expandRangeFill, parseGlideClipboardTSV, planGridPaste, type PasteEdit } from '../lib/glidePaste';
 import { useGlidePasteInterception } from '../lib/glidePasteIntercept';
-import { createGlideCellEditor, formulaCommitValue, useGlideEscapeCancel, type GlideColumnEditor, type GlideEditorOptions } from '../lib/glideEditor';
-import { usePortalTarget, useCurrentDocument } from '../lib/popoutTarget';
+import { createGlideCellEditor, formulaCommitValue, scheduleLinkCommitValue, useGlideEscapeCancel, type GlideColumnEditor, type GlideEditorOptions } from '../lib/glideEditor';
+import type { BudgetLineSource } from '../types';
+import { usePortalTarget, useCurrentDocument, useCurrentWindow } from '../lib/popoutTarget';
 import { useGlidePeerSelection } from '../lib/useGlidePeerSelection';
 import { useGlideFlash } from '../lib/useGlideFlash';
 import { usePresenceScrollSurface } from '../lib/supabase/usePresenceScrollSurface';
@@ -71,6 +72,7 @@ import {
 } from '../lib/glideSelection';
 import { clipboardRead, clipboardWrite } from '../lib/utils';
 import { ContextMenu, ContextMenuItem, ContextMenuDivider } from './ContextMenu';
+import { CellActionChooser } from './CellActionChooser';
 import { FloatingTooltip } from './FloatingTooltip';
 import DropdownDivider from './DropdownDivider';
 import { TableCopyContextItems, TableCopyDropdownItems } from './TableCopyMenu';
@@ -125,6 +127,27 @@ export interface InlineGlideEdit {
    *  entry prefix). Formula commits skip numeric text parsing; paste/fill/clear
    *  never set it and keep their shared role + validation gates. */
   formula?: string;
+  /** Structured schedule-link choice from the Qty `@` overlay: a canonical
+   *  BudgetLineSource to link/change source, or 'unlink'. Never text input. */
+  scheduleLink?: BudgetLineSource | 'unlink';
+}
+
+/** Viewport-coordinate rectangle of a grid cell / grid surface. */
+export interface InlineGlideCellRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Host anchor resolver: finds a logical cell's current viewport rect (or the
+ *  whole grid surface as a fallback). Row keys follow `presenceRowKey` /
+ *  `row.key`; column keys are the logical column keys (hidden columns resolve
+ *  to null). Re-evaluated on demand so floating feedback follows scroll and
+ *  resize. */
+export interface InlineGlideCellAnchor {
+  cell: (rowKey: string, colKey: string) => InlineGlideCellRect | null;
+  grid: () => InlineGlideCellRect | null;
 }
 
 /** One trailing per-row action (drawn as a glyph in the actions column). */
@@ -178,6 +201,14 @@ export interface InlineGlideTableProps {
   /** Optional per-row hover tooltip (item 115). Content is host-supplied; the
    *  shared grid owns the hover/positioning. Return `null` to skip a row. */
   rowTooltip?: (row: Record<string, string>, rowIndex: number, colKey: string) => React.ReactNode;
+  /** When the hover tooltip appears: `cell` (default — anywhere over the
+   *  cell) or `glyph` (only while the pointer is over the cell's painted
+   *  action glyph lane, e.g. Budget's formula Σ / link / pin icons). */
+  tooltipActivation?: 'cell' | 'glyph';
+  /** Registers a resolver for cell/grid viewport rects (used by hosts to
+   *  anchor floating feedback near a rejected cell). Called with the resolver
+   *  on mount and `null` on unmount — pass a stable callback. */
+  onRegisterCellAnchor?: (anchor: InlineGlideCellAnchor | null) => void;
   /** Fires with the hovered row index (null when leaving the rows) — lets the
    *  host drive a cross-surface highlight (Call Sheet scene strips). */
   onRowHover?: (rowIndex: number | null) => void;
@@ -206,6 +237,13 @@ export interface InlineGlideTableProps {
   onCellKeyDown?: (rowIndex: number, colKey: string, key: string) => boolean;
   /** Host-specific reset for a single non-formula cell, never cut or paste. */
   onClearCell?: (rowIndex: number, colKey: string) => boolean;
+  /** Alt/Option+Shift+Enter: duplicate the focused row. Host decides whether
+   *  the row kind is duplicable; called only outside inputs/menus, not
+   *  read-only, and never on key repeat. */
+  onDuplicateRow?: (rowIndex: number) => void;
+  /** Alt/Option+Delete (or Backspace on Mac keyboards): delete the focused
+   *  row through the host's normal confirmation flow. Same guards as duplicate. */
+  onDeleteRow?: (rowIndex: number) => void;
   /** Optional per-row band theme (budget category/account rows, roadmap 343):
    *  paints EVERY cell — data + the trailing info/actions lanes — and wins over
    *  the read-only disabled tint. Hover keeps the band (no punched holes). */
@@ -296,6 +334,17 @@ const INFO_COLUMN: InlineGlideColumn = { key: 'info', label: '', width: 30 };
 /** Stable identity for the "no presence scope" key lists (memo deps). */
 const NO_KEYS: string[] = [];
 
+/** Cell-label width for kit `after-text` action-lane hit-testing (matches the
+ *  grid theme's base font). Lazy single canvas; never called without a label. */
+let cellTextMeasureCtx: CanvasRenderingContext2D | null | undefined;
+function measureGlideTextWidth(text: string, fontSize: number): number {
+  if (!text || typeof document === 'undefined') return 0;
+  if (cellTextMeasureCtx === undefined) cellTextMeasureCtx = document.createElement('canvas').getContext('2d');
+  if (!cellTextMeasureCtx) return 0;
+  cellTextMeasureCtx.font = `${fontSize}px Inter, Roboto, -apple-system, BlinkMacSystemFont, avenir next, avenir, segoe ui, helvetica neue, helvetica, Ubuntu, noto, arial, sans-serif`;
+  return cellTextMeasureCtx.measureText(text).width;
+}
+
 export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   columns: columnsProp,
   copyAllColumns: copyAllColumnsProp,
@@ -318,7 +367,11 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   onAddRow,
   onCellKeyDown,
   onClearCell,
+  onDuplicateRow,
+  onDeleteRow,
   rowTooltip,
+  tooltipActivation = 'cell',
+  onRegisterCellAnchor,
   onRowHover,
   editors,
   getEditor,
@@ -559,6 +612,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
 
   const portalTarget = usePortalTarget();
   const currentDocument = useCurrentDocument();
+  const currentWindow = useCurrentWindow();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const gridPortalRef = useRef<HTMLElement | null>(null);
   // Glide portals cell editors (and their dropdown panels) into
@@ -627,6 +681,31 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const escapeCancel = useGlideEscapeCancel();
 
   const gridRef = useRef<DataEditorRef>(null);
+  // Cell/grid viewport-rect resolver for host feedback anchoring. Refs keep it
+  // stable across data churn; Glide's getBounds already returns viewport coords.
+  const anchorColumnsRef = useRef(COLUMNS);
+  anchorColumnsRef.current = COLUMNS;
+  const anchorRowKeyForRef = useRef(rowKeyFor);
+  anchorRowKeyForRef.current = rowKeyFor;
+  const cellAnchorResolver = useMemo<InlineGlideCellAnchor>(() => ({
+    cell: (rowKey, colKey) => {
+      const ci = anchorColumnsRef.current.findIndex(column => column.key === colKey);
+      const ri = rowsRef.current.findIndex((row, index) => anchorRowKeyForRef.current(row, index) === rowKey);
+      if (ci < 0 || ri < 0) return null;
+      const bounds = gridRef.current?.getBounds(ci, ri);
+      if (!bounds) return null;
+      return { left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height };
+    },
+    grid: () => {
+      const rect = gridSizeRef.current?.getBoundingClientRect();
+      return rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null;
+    },
+  }), []);
+  useEffect(() => {
+    if (!onRegisterCellAnchor) return;
+    onRegisterCellAnchor(cellAnchorResolver);
+    return () => onRegisterCellAnchor(null);
+  }, [onRegisterCellAnchor, cellAnchorResolver]);
   const drawCell = useMemo(() => cellLabels && drawLabelDots(COLUMNS, cellLabels), [COLUMNS, cellLabels]);
   /** Roadmap 364 — changed-cell flash: local batch edits mark the cells they
    *  wrote; peer edits diff the visible rows. */
@@ -1007,10 +1086,31 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     return registerPresenceGridScope(presenceScope, scope);
   }, [presenceScope]);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; row: number; col: number; header?: boolean } | null>(null);
+  const [actionChooser, setActionChooser] = useState<{
+    cell: Item;
+    actions: MultiActionGlyphButton[];
+    anchor: { left: number; top: number; width: number; height: number };
+  } | null>(null);
   const [tooltip, setTooltip] = useState<{ row: number; col: number } | null>(null);
   const [tooltipAnchor, setTooltipAnchor] = useState<{ x: number; y: number } | null>(null);
   const rowTooltipRef = useRef(rowTooltip);
   rowTooltipRef.current = rowTooltip;
+  const tooltipActivationRef = useRef(tooltipActivation);
+  tooltipActivationRef.current = tooltipActivation;
+  const glyphTooltipRef = useRef<{ row: number; col: number } | null>(null);
+  const showGlyphTooltip = useCallback((row: number, col: number, x: number, y: number) => {
+    const current = glyphTooltipRef.current;
+    if (current && current.row === row && current.col === col) return;
+    glyphTooltipRef.current = { row, col };
+    setTooltip({ row, col });
+    setTooltipAnchor({ x, y });
+  }, []);
+  const clearGlyphTooltip = useCallback(() => {
+    if (!glyphTooltipRef.current) return;
+    glyphTooltipRef.current = null;
+    setTooltip(null);
+    setTooltipAnchor(null);
+  }, []);
   const onRowHoverRef = useRef(onRowHover);
   onRowHoverRef.current = onRowHover;
 
@@ -1058,9 +1158,16 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     // Row-hover tooltip (item 115) + host row-hover mirror: these are NOT
     // decorative hover paint, so they keep working when hoverMode is 'none'.
     if (rowTooltipRef.current) {
-      const b = args?.bounds;
-      setTooltip(nextCell);
-      setTooltipAnchor(nextCell ? pointerRef.current ?? anchorFor({ bx: b?.x ?? 0, by: b?.y ?? 0, bw: b?.width ?? 0 }) : null);
+      if (tooltipActivationRef.current === 'glyph') {
+        // Glyph-only hints are driven by the pointermove hit-test below, which
+        // knows whether the pointer is on the action lane; leaving the rows
+        // dismisses any active hint immediately.
+        if (nextCell == null) clearGlyphTooltip();
+      } else {
+        const b = args?.bounds;
+        setTooltip(nextCell);
+        setTooltipAnchor(nextCell ? pointerRef.current ?? anchorFor({ bx: b?.x ?? 0, by: b?.y ?? 0, bw: b?.width ?? 0 }) : null);
+      }
     }
     if (rowChanged) onRowHoverRef.current?.(row);
     // Even without hover tint, entering/leaving a cell reveals/hides its ⓘ.
@@ -1080,7 +1187,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       for (const rowIndex of rowsToRepaint) for (let c = 0; c < COLUMNS.length; c++) addCell(c, rowIndex);
     }
     if (damage.size) gridRef.current?.updateCells([...damage.values()]);
-  }, [COLUMNS.length, anchorFor, effectiveHoverMode]);
+  }, [COLUMNS.length, anchorFor, effectiveHoverMode, clearGlyphTooltip]);
 
   /** Repaint the whole grid when the hover policy changes (stale washes). */
   useEffect(() => {
@@ -1261,6 +1368,15 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const formulaOverlay = !gridReadOnly
       && overlayEditorCfg?.kind === 'formula'
       && (surface as { allowOverlay?: boolean }).allowOverlay === true;
+    // The fill handle copies raw grid cells from getCellContent: tag formula
+    // cells with their stored expression so dragging a formula copies the
+    // formula (not its painted number) to eligible formula targets.
+    const formulaFillMarker = editableKeys.has(colDef.key) && overlayEditorCfg?.kind === 'formula'
+      ? overlayEditorCfg.formula
+      : undefined;
+    const withFormulaFillMarker = (out: GridCell): GridCell => formulaFillMarker
+      ? ({ ...out, formulaExpression: formulaFillMarker } as unknown as GridCell)
+      : out;
     // Non-editable roles (read-only/calculated/structural/action) never open
     // the overlay editor — a double-click must not show a disabled textarea
     // with the raw stored value (roadmap 416 R2 visual audit).
@@ -1279,23 +1395,81 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       // surface); a near-white hover repaint keeps the row responsive. A
       // caller-tinted editable cell (the status cells, roadmap 345) keeps its
       // tint at rest AND on hover.
-      if (hasOwnBg) return flash(stamped);
-      return hovered ? withBg(EDITABLE_HOVER_BG) : flash(stamped);
+      if (hasOwnBg) return withFormulaFillMarker(flash(stamped));
+      return withFormulaFillMarker(hovered ? withBg(EDITABLE_HOVER_BG) : flash(stamped));
     }
     if (role === 'calculated') {
       // Quiet persistent surface even idle/unfocused; a band/own tint wins.
-      if (hasOwnBg) return flash(stamped);
-      return withBg(hovered ? CALCULATED_HOVER_BG : CALCULATED_BG);
+      if (hasOwnBg) return withFormulaFillMarker(flash(stamped));
+      return withFormulaFillMarker(withBg(hovered ? CALCULATED_HOVER_BG : CALCULATED_BG));
     }
     if (role === 'read-only') {
       // Read-only = disabled: neutral grey at rest, a touch deeper on hover,
       // unless the caller supplied its own band colour.
-      if (hasOwnBg) return flash(stamped);
-      return withBg(hovered ? READONLY_HOVER_BG : READONLY_BG);
+      if (hasOwnBg) return withFormulaFillMarker(flash(stamped));
+      return withFormulaFillMarker(withBg(hovered ? READONLY_HOVER_BG : READONLY_BG));
     }
     // Structural / action: preserve bands, no disabled tint, no data wash.
-    return flash(stamped);
-  }, [COLUMNS, originalColumnKeys, visibleColumnKeys, getCellContent, getEditor, editors, rowActions, rowInfo, selectGridCell, EDITABLE_HOVER_BG, READONLY_BG, READONLY_HOVER_BG, CALCULATED_BG, CALCULATED_HOVER_BG, flashStamp, rowKeyFor, effectiveHoverMode]);
+    return withFormulaFillMarker(flash(stamped));
+  }, [COLUMNS, originalColumnKeys, visibleColumnKeys, getCellContent, getEditor, editors, rowActions, rowInfo, selectGridCell, EDITABLE_HOVER_BG, READONLY_BG, READONLY_HOVER_BG, CALCULATED_BG, CALCULATED_HOVER_BG, flashStamp, rowKeyFor, effectiveHoverMode, editableKeys]);
+
+  // Glyph-only hover explanations (Budget formulas / pins / links): the hint
+  // follows the pointer only while it sits on a painted action-glyph lane;
+  // moving into the cell body hides it until the glyph is re-entered. Other
+  // grids keep the default full-cell `rowTooltip` activation untouched.
+  useEffect(() => {
+    if (tooltipActivation !== 'glyph') return;
+    const el = wrapperRef.current;
+    if (!el) return;
+    const handler = (e: PointerEvent) => {
+      const grid = gridRef.current;
+      if (!grid) { clearGlyphTooltip(); return; }
+      const args = grid.getMouseArgsForPosition(e.clientX, e.clientY);
+      if (!args || args.kind !== 'cell') { clearGlyphTooltip(); return; }
+      const [col, row] = args.location;
+      const colDef = COLUMNS[col];
+      const rowData = rowsRef.current[row];
+      if (!colDef || !rowData || !rowTooltipRef.current) { clearGlyphTooltip(); return; }
+      const content = getCell([col, row]);
+      let textWidth = 0;
+      if (isKitActionFieldCell(content) && content.data.action && (content.data.actionPlacement ?? 'trailing') === 'after-text') {
+        const label = content.data.displayValue ?? content.data.value ?? content.data.placeholder ?? '';
+        textWidth = measureGlideTextWidth(label, fontSize);
+      }
+      if (!isGlideCellGlyphHit(content, args.bounds.width, args.localEventX, textWidth)) {
+        clearGlyphTooltip();
+        return;
+      }
+      if (!rowTooltipRef.current(rowData, row, colDef.key)) {
+        clearGlyphTooltip();
+        return;
+      }
+      showGlyphTooltip(row, col, e.clientX, e.clientY);
+    };
+    el.addEventListener('pointermove', handler, true);
+    return () => el.removeEventListener('pointermove', handler, true);
+  }, [tooltipActivation, getCell, fontSize, clearGlyphTooltip, showGlyphTooltip]);
+
+  // Editing, context menus and grid scrolling/resizing move the cell away
+  // from the pointer — dismiss the glyph hint until an icon is re-entered.
+  useEffect(() => {
+    if (tooltipActivation !== 'glyph') return;
+    if (cellEditing || contextMenu) clearGlyphTooltip();
+  }, [tooltipActivation, cellEditing, contextMenu, clearGlyphTooltip]);
+  useEffect(() => {
+    if (tooltipActivation !== 'glyph') return;
+    clearGlyphTooltip();
+  }, [tooltipActivation, gridSelection, clearGlyphTooltip]);
+  useEffect(() => {
+    if (tooltipActivation !== 'glyph' || !currentWindow) return;
+    const hide = () => clearGlyphTooltip();
+    currentWindow.addEventListener('scroll', hide, true);
+    currentWindow.addEventListener('resize', hide);
+    return () => {
+      currentWindow.removeEventListener('scroll', hide, true);
+      currentWindow.removeEventListener('resize', hide);
+    };
+  }, [tooltipActivation, currentWindow, clearGlyphTooltip]);
 
   /** Glide draws header text left-aligned only; repaint centered columns so
    *  each title lines up with its (centered) cells. `wrapHeaders` wraps the
@@ -1452,7 +1626,11 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   /** Applies a set of edits as ONE commit — a whole paste/fill/clear is one
    *  undo entry for the caller. `flash` marks the exact cells the batch wrote
    *  (single-cell typing stays unmarked — your own keystroke needs no echo). */
-  const applyEdits = useCallback((edits: (PasteEdit & { formula?: string })[], flash = false) => {
+  const applyEdits = useCallback((
+    edits: (PasteEdit & { formula?: string; scheduleLink?: BudgetLineSource | 'unlink' })[],
+    flash = false,
+    allowFormulaNumericReplacement = false,
+  ) => {
     if (readOnlyRef.current) return;
     const out: InlineGlideEdit[] = [];
     for (const edit of edits) {
@@ -1464,11 +1642,25 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       // Shared role gate: paste/fill/cut/clear never write through structural,
       // action, calculated or read-only cells (e.g. budget band rows).
       const raw = getCellContentRef.current(colDef, rowObj, edit.row);
+      const rawAny = raw as { allowOverlay?: boolean; readonly?: boolean };
+      if (edit.scheduleLink !== undefined) {
+        // Only a cell configured with the schedule-link overlay may receive a
+        // structured link choice; same writable/overlay role gate as formulas.
+        const editorCfg = getEditor?.(edit.row, edit.colKey) ?? editors?.[edit.colKey];
+        if (editorCfg?.kind !== 'formula' || !editorCfg.scheduleLink) continue;
+        const role = resolveGlideCellRole(raw as any, { columnEditable: true, gridReadOnly: false });
+        const allowed = role === 'editable'
+          || ((role === 'calculated' || role === 'read-only') && rawAny.allowOverlay === true && rawAny.readonly !== true);
+        if (!allowed) continue;
+        out.push({ row: edit.row, colKey: edit.colKey, value: '', scheduleLink: edit.scheduleLink });
+        continue;
+      }
       if (edit.formula !== undefined) {
-        // Formula overlay commits are explicit opt-in (the host configured a
-        // formula editor for this column): allow editable cells and calculated
+        // Formula commits are explicit opt-in: only a cell configured with a
+        // formula editor can receive one. Allow editable cells and calculated
         // formula cells that opted into the overlay, never locked/read-only ones.
-        const rawAny = raw as { allowOverlay?: boolean; readonly?: boolean };
+        const editorCfg = getEditor?.(edit.row, edit.colKey) ?? editors?.[edit.colKey];
+        if (editorCfg?.kind !== 'formula') continue;
         const role = resolveGlideCellRole(raw as any, { columnEditable: true, gridReadOnly: false });
         const allowed = role === 'editable'
           || ((role === 'calculated' || role === 'read-only') && rawAny.allowOverlay === true && rawAny.readonly !== true);
@@ -1476,7 +1668,17 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         out.push({ row: edit.row, colKey: edit.colKey, value: '', formula: edit.formula });
         continue;
       }
-      if (!isGlideCellEditable(raw as any, { columnEditable: true, gridReadOnly: false })) continue;
+      // Narrow numeric-replacement allowance: typing a number over an existing
+      // formula cell emits a plain Text edit (no formulaExpression marker). It
+      // is only accepted for a SINGLE-cell edit on a configured formula-editor
+      // cell that is still writable (never locked/read-only, never paste/fill).
+      const formulaNumericReplacement = allowFormulaNumericReplacement
+        && edits.length === 1
+        && edit.val.trim() !== ''
+        && getEditor?.(edit.row, edit.colKey)?.kind === 'formula'
+        && rawAny.allowOverlay === true
+        && rawAny.readonly !== true;
+      if (!isGlideCellEditable(raw as any, { columnEditable: true, gridReadOnly: false }) && !formulaNumericReplacement) continue;
       out.push({ row: edit.row, colKey: edit.colKey, value: edit.val });
     }
     if (out.length > 0) onCommit(out);
@@ -1491,7 +1693,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       }
       markFlash(cells, items);
     }
-  }, [COLUMNS, editableKeys, onCommit, markFlash, rowKeyFor, getCellContent]);
+  }, [COLUMNS, editableKeys, onCommit, markFlash, rowKeyFor, getCellContent, getEditor, editors]);
 
   const getEffectiveRange = useCallback((): { x: number; y: number; width: number; height: number } | null => {
     // A hidden cursor column is cleared BEFORE any copy/cut/clear/fill runs —
@@ -1512,36 +1714,114 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       if (multiText !== undefined) return multiText;
       return null;
     };
-    // Range fill (roadmap 139): a single edit committed while a multi-cell
-    // selection is active writes that value to every writable cell in the
-    // selection — ONE commit / undo entry. Paste arrives as many edits, so it
-    // is never expanded here (fill-handle copies the same value anyway).
-    // Inline formula edits (roadmap 419) are never range-filled.
-    const singleFormula = edits.length === 1 ? formulaCommitValue(edits[0].value) : undefined;
-    const firstText = singleFormula === undefined && edits.length === 1 ? editText(edits[0].value) : null;
-    if (firstText !== null) {
-      const range = getEffectiveRange();
+    const range = getEffectiveRange();
+    /** A writable formula-capable cell: configured formula editor, editable
+     *  column, opt-in overlay on the raw cell, not structural/read-only. */
+    const formulaTargetAt = (rowIndex: number, colIndex: number): string | null => {
+      const colKey = COLUMNS[colIndex]?.key;
+      if (!colKey || !editableKeys.has(colKey)) return null;
+      const rowObj = rowsRef.current[rowIndex];
+      if (!rowObj) return null;
+      const cfg = getEditor?.(rowIndex, colKey) ?? editors?.[colKey];
+      if (!cfg || cfg.kind !== 'formula') return null;
+      const raw = getCellContentRef.current(COLUMNS[colIndex], rowObj, rowIndex) as { allowOverlay?: boolean; readonly?: boolean } | null;
+      if (!raw || raw.allowOverlay !== true || raw.readonly === true) return null;
+      const role = resolveGlideCellRole(raw as any, { columnEditable: true, gridReadOnly: false });
+      return role === 'editable' || role === 'calculated' || role === 'read-only' ? colKey : null;
+    };
+
+    const singleEdit = edits.length === 1 ? edits[0] : null;
+    const singleLink = singleEdit ? scheduleLinkCommitValue(singleEdit.value) : undefined;
+    if (singleEdit && singleLink !== undefined) {
+      // Structured schedule-link choice from the Qty `@` overlay: never a text
+      // value, never range-filled; host applies LINK/UNLINK in one batch.
+      const colKey = COLUMNS[singleEdit.location[0]]?.key || '';
+      applyEdits([{ row: singleEdit.location[1], colKey, val: '', scheduleLink: singleLink }], false);
+      return true;
+    }
+    const singleFormula = singleEdit ? formulaCommitValue(singleEdit.value) : undefined;
+    const firstText = singleFormula === undefined && singleEdit ? editText(singleEdit.value) : null;
+
+    // Multi-cell formula input: a committed formula (or `=` entry) with a
+    // multi-cell selection is applied to EVERY eligible formula-capable cell
+    // in the effective selection, including the anchor. The same absolute
+    // expression is sent to each target (no relative row shifting); the host
+    // pre-validates every target before writing (atomic batch, one undo).
+    if (singleEdit && singleFormula !== undefined) {
       if (range && range.width * range.height > 1) {
-        const spread = expandRangeFill(range, COLUMNS, firstText);
-        if (spread.length > 1) {
-          applyEdits(spread, true);
+        const expanded: (PasteEdit & { formula?: string })[] = [];
+        for (let r = range.y; r < range.y + range.height; r++) {
+          for (let c = range.x; c < range.x + range.width; c++) {
+            const colKey = formulaTargetAt(r, c);
+            if (colKey) expanded.push({ row: r, colKey, val: '', formula: singleFormula });
+          }
+        }
+        if (expanded.length > 0) {
+          applyEdits(expanded, true);
           return true;
         }
       }
+      const row = singleEdit.location[1];
+      const colIndex = singleEdit.location[0];
+      const colKey = COLUMNS[colIndex]?.key || '';
+      if (formulaTargetAt(row, colIndex)) {
+        applyEdits([{ row, colKey, val: '', formula: singleFormula }], false);
+      }
+      return true;
     }
-    applyEdits(edits.map(e => {
+
+    const mappedEdits: (PasteEdit & { formula?: string; scheduleLink?: BudgetLineSource | 'unlink' })[] = [];
+    for (const e of edits) {
+      const row = e.location[1];
+      const colIndex = e.location[0];
+      const colKey = COLUMNS[colIndex]?.key || '';
+      const scheduleLink = scheduleLinkCommitValue(e.value);
+      if (scheduleLink !== undefined) {
+        mappedEdits.push({ row, colKey, val: '', scheduleLink });
+        continue;
+      }
       const formula = formulaCommitValue(e.value);
       if (formula !== undefined) {
-        return { row: e.location[1], colKey: COLUMNS[e.location[0]]?.key || '', val: '', formula };
+        // Fill-handle formula copies / multi-cell formula edits: only actual
+        // formula-capable targets receive the expression; non-formula columns
+        // and protected override cells are skipped.
+        if (!formulaTargetAt(row, colIndex)) continue;
+        mappedEdits.push({ row, colKey, val: '', formula });
+        continue;
       }
-      return {
-        row: e.location[1],
-        colKey: COLUMNS[e.location[0]]?.key || '',
+      mappedEdits.push({
+        row,
+        colKey,
         val: editText(e.value) ?? (e.value.kind === GridCellKind.Boolean ? String(e.value.data) : ''),
-      };
-    }), edits.length > 1);
+      });
+    }
+    if (mappedEdits.length === 0) return true;
+
+    // Numeric replacement is SINGLE-CELL ONLY. For a multi-cell selection keep
+    // range-fill semantics: spread the value across writable cells and let the
+    // role gate skip formula/calculated cells (never overwrite them).
+    const singleCellSelection = !range || (range.width === 1 && range.height === 1);
+    const singleColKey = singleEdit ? COLUMNS[singleEdit.location[0]]?.key : undefined;
+    const singleEditorCfg = singleEdit && singleColKey
+      ? (getEditor?.(singleEdit.location[1], singleColKey) ?? editors?.[singleColKey])
+      : undefined;
+    const singleFormulaNumericReplacement = singleEdit !== null
+      && singleFormula === undefined
+      && singleCellSelection
+      && firstText !== null
+      && firstText.trim() !== ''
+      && singleEditorCfg?.kind === 'formula'
+      && !!singleEditorCfg.formula;
+    if (firstText !== null && range && range.width * range.height > 1) {
+      const spread = expandRangeFill(range, COLUMNS, firstText);
+      if (spread.length > 1) {
+        applyEdits(spread, true);
+        return true;
+      }
+    }
+    applyEdits(mappedEdits, edits.length > 1, singleFormulaNumericReplacement);
     return true;
-  }, [COLUMNS, applyEdits, getEffectiveRange]);
+  }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange, getEditor, editors]);
 
   const handlePaste = useCallback((target: Item, values: readonly (readonly string[])[]) => {
     if (readOnlyRef.current) return false;
@@ -1698,6 +1978,43 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     emitViewChange();
   }, [cacheSelection, emitViewChange]);
 
+  /** Keyboard context-menu anchor: viewport coords from Glide's cell bounds. */
+  const openCellContextMenuAt = useCallback((cell: Item) => {
+    const [col, row] = cell;
+    const bounds = gridRef.current?.getBounds(col, row);
+    const fallback = gridSizeRef.current?.getBoundingClientRect();
+    const x = bounds ? bounds.x + Math.min(18, bounds.width / 2) : (fallback?.left ?? 0) + 12;
+    const y = bounds ? bounds.y + Math.min(Math.max(2, bounds.height - 2), 18) : (fallback?.top ?? 0) + 12;
+    setContextMenu({ x, y, row, col });
+  }, [gridSizeRef]);
+
+  const openHeaderContextMenuAt = useCallback((col: number): boolean => {
+    if (!headerMenuItems) return false;
+    const bounds = gridRef.current?.getBounds(col, -1);
+    const fallback = gridSizeRef.current?.getBoundingClientRect();
+    const x = bounds ? bounds.x + Math.min(24, bounds.width / 2) : (fallback?.left ?? 0) + 12;
+    const y = bounds ? bounds.y + bounds.height - 2 : (fallback?.top ?? 0) + headerH - 2;
+    setContextMenu({ x, y, row: -1, col, header: true });
+    return true;
+  }, [headerMenuItems, headerH, gridSizeRef]);
+
+  const selectionRowIndex = useCallback((): number | null => {
+    const sel = gridSelectionRef.current;
+    const cell = sel.current?.cell;
+    if (cell) return cell[1];
+    if (sel.rows.length > 0) {
+      for (let i = 0; i < rowsRef.current.length; i++) {
+        if (sel.rows.hasIndex(i)) return i;
+      }
+    }
+    return null;
+  }, []);
+
+  const closeActionChooser = useCallback((restoreFocus: boolean) => {
+    setActionChooser(null);
+    if (restoreFocus) gridRef.current?.focus();
+  }, []);
+
   const tooltipContent = tooltip && !cellEditing && !contextMenu && rows[tooltip.row] && COLUMNS[tooltip.col]
     ? rowTooltip?.(rows[tooltip.row], tooltip.row, COLUMNS[tooltip.col].key)
     : null;
@@ -1710,10 +2027,60 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       data-column-widths={JSON.stringify(COLUMNS.map(c => c.width))}
       data-presence-grid={presenceScope}
       onKeyDownCapture={(e) => {
+        // Never hijack typing / picker menus / contenteditable surfaces.
+        const eventTarget = e.target as Element | null;
+        if (eventTarget?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="menu"], [role="listbox"]')) return;
         const selection = gridSelectionRef.current.current;
+
+        // Keyboard context menu: Shift+F10 / ContextMenu key opens the SAME
+        // row/header menu as right-click, anchored to the selected cell.
+        if (((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu' || e.key === 'Apps') &&
+            !e.metaKey && !e.ctrlKey && !e.altKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          const sel = gridSelectionRef.current;
+          if (sel.columns.length > 0 && headerMenuItems) {
+            openHeaderContextMenuAt(sel.columns.first() ?? 0);
+            return;
+          }
+          const cell = sel.current?.cell;
+          if (cell) {
+            openCellContextMenuAt(cell);
+            return;
+          }
+          if (sel.rows.length > 0) {
+            const row = selectionRowIndex();
+            if (row != null) openCellContextMenuAt([0, row]);
+            return;
+          }
+          if (sel.columns.length > 0) openHeaderContextMenuAt(sel.columns.first() ?? 0);
+          return;
+        }
+
+        // Alt/Option+Shift+Enter = duplicate the focused row (never on repeat /
+        // read-only; host decides whether the row kind is duplicable).
+        if (e.key === 'Enter' && !isImeConfirm(e) && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.repeat || readOnlyRef.current) return;
+          const row = selectionRowIndex();
+          if (row != null) onDuplicateRow?.(row);
+          return;
+        }
+
+        // Alt/Option+Delete (Backspace on Mac "Delete" keys) = delete the
+        // focused row through the host's confirmation flow; never on repeat.
+        if ((e.key === 'Delete' || e.key === 'Backspace') && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.repeat || readOnlyRef.current) return;
+          const row = selectionRowIndex();
+          if (row != null) onDeleteRow?.(row);
+          return;
+        }
+
         if ((e.key === 'Delete' || e.key === 'Backspace') &&
             !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey &&
-            !(e.target as HTMLElement).closest('input, textarea, [contenteditable]') &&
             selection && !selection.rangeStack.length && (e.repeat || resetSingleCell(selection.range))) {
           e.preventDefault();
           e.stopPropagation();
@@ -1721,8 +2088,8 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         }
         // Alt+Enter (Option+Enter) on an action-field cell opens its in-cell
         // action (details) without stealing plain Enter/double-click/type-to-
-        // edit from the text editor. Non-editable action-field cells also open
-        // on plain Enter/Space via onCellActivated.
+        // edit from the text editor. A cell with MULTIPLE painted actions opens
+        // a small keyboard chooser instead of silently firing the first.
         if (e.key === 'Enter' && !isImeConfirm(e) && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
           const sel = gridSelectionRef.current?.current?.cell;
           if (sel) {
@@ -1737,9 +2104,20 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
             if (isMultiActionFieldCell(content) && content.data.actions?.length) {
               e.preventDefault();
               e.stopPropagation();
-              pressControlCell(sel, content.data.actions[0].label);
-              content.data.actions[0].onActivate?.();
-              requestAnimationFrame(() => gridRef.current?.updateCells([{ cell: sel }]));
+              const actions = content.data.actions;
+              if (actions.length === 1) {
+                pressControlCell(sel, actions[0].label);
+                actions[0].onActivate?.();
+                requestAnimationFrame(() => gridRef.current?.updateCells([{ cell: sel }]));
+              } else {
+                const bounds = gridRef.current?.getBounds(sel[0], sel[1]);
+                const fallback = gridSizeRef.current?.getBoundingClientRect();
+                const anchor = bounds
+                  ? { left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height }
+                  : { left: fallback?.left ?? 0, top: fallback?.top ?? 0, width: 1, height: 1 };
+                setContextMenu(null);
+                setActionChooser({ cell: sel, actions, anchor });
+              }
               return;
             }
           }
@@ -1772,6 +2150,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         // the grid must dismiss the tooltip — Glide's canvas never sees that
         // pointerleave, so clear here.
         if (tooltip) { setTooltip(null); setTooltipAnchor(null); }
+        clearGlyphTooltip();
         const prev = hoveredCellRef.current;
         if (prev != null) {
           hoveredCellRef.current = null;
@@ -1896,6 +2275,24 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
           </>
         ) : null}
       </ContextMenu>
+
+      {actionChooser && (
+        <CellActionChooser
+          anchor={actionChooser.anchor}
+          actions={actionChooser.actions.map((action, index) => ({
+            id: `${index}:${action.label}`,
+            label: action.label,
+            onSelect: () => {
+              const cell = actionChooser.cell;
+              setActionChooser(null);
+              pressControlCell(cell, action.label);
+              action.onActivate?.();
+              requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
+            },
+          }))}
+          onClose={closeActionChooser}
+        />
+      )}
 
       {tooltipContent && tooltipAnchor && (
         <FloatingTooltip open anchor={tooltipAnchor}>

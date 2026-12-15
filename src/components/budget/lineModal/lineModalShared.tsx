@@ -1,10 +1,32 @@
 import React from 'react';
-import { Link2, Pin } from 'lucide-react';
+import { CircleHelp, Link2, Pin, Sigma } from 'lucide-react';
 import type { BudgetLine, BudgetLineSource, Project } from '../../../types';
 import type { ComputedBudgetLine, BudgetModel } from '../../../lib/budget/calc';
 import type { BudgetQtyState } from '../../../lib/budget/lineQty';
 import { scheduleSourceDescription } from '../../../lib/budget/scheduleSync';
+import { Tooltip } from '../../Tooltip';
 import Button from '../../Button';
+
+/** Compact info icon: secondary explanations live here, never as prose walls.
+ *  Uses the shared kit Tooltip (hover + keyboard focus, Escape dismisses). */
+export function LineInfoHint({ label, content, className = '' }: {
+  label: string;
+  content: string;
+  className?: string;
+}) {
+  return (
+    <Tooltip content={content}>
+      <button
+        type="button"
+        aria-label={label}
+        className={`inline-flex shrink-0 cursor-help items-center justify-center rounded text-[color:var(--ui-text-faint)] transition-colors hover:text-[color:var(--ui-text-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-accent-focus)] ${className}`}
+        onClick={e => e.preventDefault()}
+      >
+        <CircleHelp className="w-3.5 h-3.5" aria-hidden="true" />
+      </button>
+    </Tooltip>
+  );
+}
 
 export interface LineLinkOption {
   id: string;
@@ -48,7 +70,7 @@ export function qtyStateDataAttrs(qtyState: BudgetQtyState | null) {
 export function LineField({
   label, children, labelWidthClass = 'w-24',
 }: {
-  label: string;
+  label: React.ReactNode;
   children: React.ReactNode;
   labelWidthClass?: string;
 }) {
@@ -77,58 +99,58 @@ export function QtyStateSummary({
 }) {
   const issue = sourceIssue ? (
     <span data-budget-source-missing className="w-full text-[10px] leading-relaxed text-amber-700">
-      Missing schedule target — {sourceIssue}. Relink or unlink on Schedule; the charged Qty stays visible.
+      Missing schedule target — {sourceIssue}. Relink or unlink on Schedule.
     </span>
   ) : null;
   if (!computed || !qtyState) {
     return (
       <div className="space-y-1 text-[11px] text-[color:var(--ui-text-muted)]">
-        <p>{line.source ? `Linked to ${currentLinkLabel || 'a missing schedule target'}` : 'Not linked to the schedule — manual quantity'}</p>
+        <p>{line.source ? `Linked to ${currentLinkLabel || 'a missing schedule target'}` : 'Manual quantity'}</p>
         {issue}
       </div>
     );
   }
   const qtyUnitLabel = qtyState.qty === 1 ? 'unit' : 'units';
+  const hint = qtyState.mode === 'formula'
+    ? `Qty from the Qty formula${line.source ? ` (schedule now ${qtyState.scheduleQty ?? 0}; formula wins)` : ''}.\n• Clear it on Formulas to edit manually.`
+    : qtyState.mode === 'pinned'
+      ? 'Schedule changes leave the pinned Qty and total unchanged.\n• Unpin follows live; editing Qty updates the pin.'
+      : qtyState.mode === 'linked'
+        ? `Schedule changes update Qty and total live.\n• Pin freezes ${qtyUnitLabel}; editing Qty pins a new value.`
+        : 'Not linked to the schedule; edit Qty above.';
   return (
-    <div
-      className="flex flex-wrap items-center gap-2 text-[11px] text-[color:var(--ui-text-muted)]"
-      {...qtyStateDataAttrs(qtyState)}
-    >
-      {qtyState.mode === 'formula' ? (
-        <>
-          <Link2 className="w-3 h-3 shrink-0" />
-          <span>
-            Formula — Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong> from the Qty formula
-            {line.source ? ` (schedule now ${qtyState.scheduleQty ?? 0}; the formula wins)` : ''}
-          </span>
-        </>
-      ) : qtyState.mode === 'pinned' ? (
-        <>
-          <Pin className="w-3 h-3 shrink-0" />
-          <span>
-            Pinned at <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong>
-            {' '}from {currentLinkLabel || 'the schedule'} · schedule now {qtyState.scheduleQty ?? 0}
-          </span>
-          <Button variant="subtle" onClick={onUnpin} disabled={!editable} title="Follow the schedule again">
-            <Pin className="w-3 h-3" /> Unpin
-          </Button>
-        </>
-      ) : qtyState.mode === 'linked' ? (
-        <>
-          <Link2 className="w-3 h-3 shrink-0" />
-          <span>
-            Following the schedule — Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong>
-            {' '}{qtyUnitLabel} from {currentLinkLabel || 'the schedule'} (schedule now {qtyState.scheduleQty ?? 0})
-          </span>
-          <Button variant="subtle" onClick={() => onPin(qtyState.scheduleQty ?? qtyState.qty)} disabled={!editable} title="Freeze the current quantity">
-            <Pin className="w-3 h-3" /> Pin
-          </Button>
-        </>
-      ) : (
-        <span>
-          Manual — Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong> {qtyUnitLabel} (not linked to the schedule)
-        </span>
-      )}
+    <div className="space-y-1" {...qtyStateDataAttrs(qtyState)}>
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[color:var(--ui-text-muted)]">
+        {qtyState.mode === 'formula' ? (
+          <>
+            <Sigma className="w-3 h-3 shrink-0" />
+            <span>Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong> · Formula</span>
+          </>
+        ) : qtyState.mode === 'pinned' ? (
+          <>
+            <Pin className="w-3 h-3 shrink-0" />
+            <span>
+              Pinned at <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong> · schedule now {qtyState.scheduleQty ?? 0}
+            </span>
+            <Button variant="subtle" onClick={onUnpin} disabled={!editable} title="Follow the schedule again">
+              <Pin className="w-3 h-3" /> Unpin
+            </Button>
+          </>
+        ) : qtyState.mode === 'linked' ? (
+          <>
+            <Link2 className="w-3 h-3 shrink-0" />
+            <span>
+              Following the schedule live — {currentLinkLabel || 'the schedule'} · Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong>
+            </span>
+            <Button variant="subtle" onClick={() => onPin(qtyState.scheduleQty ?? qtyState.qty)} disabled={!editable} title="Freeze the current quantity">
+              <Pin className="w-3 h-3" /> Pin
+            </Button>
+          </>
+        ) : (
+          <span>Manual · Qty <strong className="text-[color:var(--ui-text-strong)]">{qtyState.qty}</strong></span>
+        )}
+        <LineInfoHint label="About quantity source" content={hint} />
+      </div>
       {issue}
     </div>
   );

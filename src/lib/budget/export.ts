@@ -50,6 +50,11 @@ export function exportBudgetCsv(project: Project): string {
     for (const cat of model.categories) {
       rows.push([csvCell(cat.category.number), csvCell(cat.category.name), csvCell(cat.fringeCents / 100), csvCell(cat.totalCents / 100)].join(','));
     }
+    if (model.totalsIncomplete) {
+      const count = Math.max(1, Math.floor(model.formulaErrorCount || 0));
+      rows.push('');
+      rows.push(csvCell(`Notice: Incomplete totals - ${count} line${count === 1 ? '' : 's'} with formula errors; fix flagged formulas`));
+    }
   }
   return rows.join('\n');
 }

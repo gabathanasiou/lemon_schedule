@@ -1,8 +1,18 @@
-import type { BudgetLineSource, Project } from '../../types';
+import type { BudgetLine, BudgetLineSource, Project } from '../../types';
 import { buildNonShootSet, computeRowData } from '../daybreakUtils';
 import { getLabel } from '../categories';
 import { buildDayViews } from '../dayView';
 import { activeBudgetVersion } from './model';
+import {
+  ADVERTISED_SYSTEM_GLOBAL_KEYS, PLACEHOLDER_SYSTEM_GLOBAL_KEYS,
+  SYSTEM_GLOBAL_DEFS, SYSTEM_GLOBAL_KEYS, systemGlobalDefinition,
+  type FormulaLinkQtyState, type SystemGlobalDef,
+} from './formula';
+export {
+  ADVERTISED_SYSTEM_GLOBAL_KEYS, PLACEHOLDER_SYSTEM_GLOBAL_KEYS,
+  SYSTEM_GLOBAL_DEFS, SYSTEM_GLOBAL_KEYS, systemGlobalDefinition,
+  type SystemGlobalDef,
+};
 
 /**
  * Schedule → budget quantities (`docs/BUDGETING.md` §4, `BUDGETING-SURFACES.md`
@@ -15,6 +25,10 @@ export interface ScheduleQuantities {
   shootDays: number;
   prepDays: number;
   postDays: number;
+  /** Dates of the first/last production day from the canonical day view
+   *  (undefined when no production days exist). */
+  firstShootDate?: string;
+  lastShootDate?: string;
   /** `${roleKey}\u0000${personId}` → production days that person works. */
   crewPersonDays: Record<string, number>;
   /** roleKey → production days the role is filled (by anyone). */
@@ -78,6 +92,7 @@ export function computeScheduleQuantities(project: Project): ScheduleQuantities 
     shootDays: days.length,
     prepDays: daysBetween(calendar?.prepStart, calendar?.productionStart),
     postDays: daysBetween(days[days.length - 1]?.date || calendar?.productionStart, calendar?.postEnd),
+    ...(days.length > 0 ? { firstShootDate: days[0].date, lastShootDate: days[days.length - 1].date } : {}),
   };
   for (const day of days) {
     for (const entry of day.crew) {
@@ -222,23 +237,151 @@ export function scheduleSourceDescription(project: Project, source: BudgetLineSo
   }
 }
 
-/** Read-only system globals (recomputed at read time, never stored stale). */
-export function computeSystemGlobals(project: Project, q: ScheduleQuantities): Record<string, number> {
+export interface SystemGlobalsResult {
+  /** Every advertised system global as a finite number; missing calendar dates
+   *  default to 0 (WRAP placeholders remain absent). */
+  values: Record<string, number>;
+  /** Informational UI hints: true when a required calendar date/boundary is
+   *  not set (the formula value is still 0, never #REF!). */
+  missingDates: Record<string, boolean>;
+  /** Hidden placeholder keys (never measured). */
+  unavailable: string[];
+}
+
+function validIsoDate(date: string | undefined): string | undefined {
+  return parseIso(date) ? date : undefined;
+}
+
+/**
+ * Detailed schedule-global read (owner definitions):
+ *  - SHOOT_DAYS  production-day count in the active schedule.
+ *  - PREP_DAYS   days between prepStart and productionStart when both are set, else 0.
+ *  - PREP_WEEKS  round(prepDays / 5, 1).
+ *  - POST_WEEKS  days between (last production day, else productionStart) and
+ *                postEnd when set, divided by 5 rounded to 1 decimal, else 0.
+ *  - TOTAL_WEEKS full active-calendar span from the earliest set boundary
+ *                (prepStart, else productionStart, else first scheduled day) to
+ *                the latest set boundary (postEnd, else last production day,
+ *                else productionStart), divided by 7 rounded to 1 decimal —
+ *                prep + production + post; 0 when no span is set.
+ *  Advertised globals are always finite numbers; missingDates is hint metadata
+ *  only. WRAP_DAYS/WRAP_WEEKS stay hidden/unavailable.
+ */
+export function computeSystemGlobalsDetailed(project: Project, q: ScheduleQuantities): SystemGlobalsResult {
   const calendar = project.calendarVersions.find(c => c.id === project.activeCalendarVersionId)
     || project.calendarVersions[0];
-  const totalDays = daysBetween(calendar?.productionStart, calendar?.postEnd);
-  return {
+  const productionStart = validIsoDate(calendar?.productionStart);
+  const prepStart = validIsoDate(calendar?.prepStart);
+  const postEnd = validIsoDate(calendar?.postEnd);
+  const firstShootDate = validIsoDate(q.firstShootDate);
+  const lastShootDate = validIsoDate(q.lastShootDate);
+
+  const prepDays = prepStart && productionStart ? daysBetween(prepStart, productionStart) : 0;
+  const prepWeeks = Math.round((prepDays / 5) * 10) / 10;
+
+  const postAnchor = lastShootDate || productionStart;
+  const postDays = postEnd && postAnchor ? daysBetween(postAnchor, postEnd) : 0;
+  const postWeeks = Math.round((postDays / 5) * 10) / 10;
+
+  const spanStart = prepStart || productionStart || firstShootDate;
+  const spanEnd = postEnd || lastShootDate || productionStart;
+  const totalDays = spanStart && spanEnd ? daysBetween(spanStart, spanEnd) : 0;
+  const totalWeeks = Math.round((totalDays / 7) * 10) / 10;
+
+  const values: Record<string, number> = {
     SHOOT_DAYS: q.shootDays,
-    PREP_DAYS: q.prepDays,
-    PREP_WEEKS: Math.round((q.prepDays / 5) * 10) / 10,
-    WRAP_DAYS: 0,
-    WRAP_WEEKS: 0,
-    POST_WEEKS: Math.round((q.postDays / 5) * 10) / 10,
-    TOTAL_WEEKS: Math.round((totalDays / 7) * 10) / 10,
+    PREP_DAYS: prepDays,
+    PREP_WEEKS: prepWeeks,
+    POST_WEEKS: postWeeks,
+    TOTAL_WEEKS: totalWeeks,
+  };
+  const missingDates: Record<string, boolean> = {};
+  if (!(prepStart && productionStart)) {
+    missingDates.PREP_DAYS = true;
+    missingDates.PREP_WEEKS = true;
+  }
+  if (!(postEnd && postAnchor)) missingDates.POST_WEEKS = true;
+  if (!(spanStart && spanEnd)) missingDates.TOTAL_WEEKS = true;
+  return {
+    values,
+    missingDates,
+    unavailable: [...PLACEHOLDER_SYSTEM_GLOBAL_KEYS],
   };
 }
 
-export const SYSTEM_GLOBAL_KEYS = ['SHOOT_DAYS', 'PREP_DAYS', 'PREP_WEEKS', 'WRAP_DAYS', 'WRAP_WEEKS', 'POST_WEEKS', 'TOTAL_WEEKS'] as const;
+/** Read-only system globals (recomputed at read time, never stored stale).
+ *  Every advertised global is always a finite number (0 when its calendar
+ *  dates are not set); WRAP placeholders remain hidden/absent. */
+export function computeSystemGlobals(project: Project, q: ScheduleQuantities): Record<string, number> {
+  return computeSystemGlobalsDetailed(project, q).values;
+}
+
+/**
+ * The ONE line-context helper for LINK_QTY (calc, preview, formula book):
+ * the current line's live schedule source quantity before pin or formula.
+ * Absent or broken source → `#REF!`; a healthy source's valid zero stays 0.
+ */
+export function lineLinkQtyContext(
+  project: Project,
+  line: Pick<BudgetLine, 'source'>,
+  quantities: ScheduleQuantities,
+): FormulaLinkQtyState {
+  if (!line.source) return { offer: false, error: '#REF!' };
+  const issue = scheduleSourceIssue(project, line.source);
+  if (issue) return { offer: false, error: '#REF!' };
+  return {
+    offer: true,
+    qty: scheduleQtyFor(line.source, quantities),
+    sourceDescription: scheduleSourceDescription(project, line.source),
+  };
+}
+
+/** Whether LINK_QTY is offerable for this line (valid schedule source only). */
+export function canOfferLinkQty(
+  project: Project,
+  line: Pick<BudgetLine, 'source'>,
+  quantities: ScheduleQuantities,
+): boolean {
+  return lineLinkQtyContext(project, line, quantities).offer;
+}
+
+export interface LineBaseQtyState {
+  qty: number;
+  /** `#REF!` when a linked line has no pin and its schedule source is broken. */
+  error?: string;
+}
+
+/**
+ * Base charged quantity/error for a line without a qty formula: a pin always
+ * wins (including a pinned line whose source later broke); an unpinned linked
+ * line reads the live schedule only when its source target still exists —
+ * broken/missing sources are `#REF!`, never a plausible zero. Manual lines
+ * use override/stored qty. Shared by calc, preview and validation.
+ */
+export function lineBaseQtyState(
+  project: Project | undefined,
+  line: Pick<BudgetLine, 'source' | 'qtyOverride' | 'qty'>,
+  quantities?: ScheduleQuantities,
+): LineBaseQtyState {
+  if (line.source) {
+    if (line.qtyOverride != null) return { qty: line.qtyOverride };
+    if (!quantities) return { qty: 0 };
+    if (project && scheduleSourceIssue(project, line.source)) {
+      return { qty: 0, error: '#REF!' };
+    }
+    return { qty: scheduleQtyFor(line.source, quantities) };
+  }
+  return { qty: line.qtyOverride ?? line.qty };
+}
+
+/** Base charged quantity number (kept for existing callers). */
+export function lineBaseQty(
+  line: Pick<BudgetLine, 'source' | 'qtyOverride' | 'qty'>,
+  quantities?: ScheduleQuantities,
+  project?: Project,
+): number {
+  return lineBaseQtyState(project, line, quantities).qty;
+}
 
 /**
  * Approved scenario: compute the pinned quantity for every live-linked line so

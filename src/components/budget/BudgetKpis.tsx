@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowDownRight, ArrowUpRight, ChevronDown, ChevronUp, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, ChevronDown, ChevronUp, Minus, TriangleAlert } from 'lucide-react';
 import type { BudgetModel, ComputedBudgetCategory } from '../../lib/budget/calc';
 import type { CostCategoryNode, CostReportModel } from '../../lib/budget/costReport';
 import { isoToday } from '../../lib/budget/model';
@@ -69,6 +69,8 @@ export function BudgetKpis({
         versionName: versionName ?? model.version.name,
         focusCategory: focusCostCategory ?? null,
         filter,
+        totalsIncomplete: model.totalsIncomplete,
+        formulaErrorCount: model.formulaErrorCount,
       });
     }
     return buildBudgetSummaryModel({
@@ -117,6 +119,19 @@ export function BudgetKpis({
             {summary.headline.scopeLabel}
           </span>
         </div>
+        {summary.incomplete && (
+          <span
+            className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-[color:var(--ui-border)] px-1.5 py-0.5 text-[10px] font-semibold text-amber-700"
+            data-budget-summary-incomplete="true"
+            data-budget-summary-incomplete-count={summary.incomplete.count}
+            role="img"
+            aria-label={summary.incomplete.title}
+            title={summary.incomplete.title}
+          >
+            <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
+            {summary.incomplete.label}
+          </span>
+        )}
         {variance && (
           <span
             className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded border border-[color:var(--ui-border)] px-1.5 py-0.5 text-[10px] font-semibold ${varianceClass}`}
@@ -159,6 +174,15 @@ export function BudgetKpis({
               </div>
             ))}
           </dl>
+          {summary.incomplete && (
+            <p
+              className="flex items-center gap-1 text-[10px] text-amber-700"
+              data-budget-summary-incomplete-note
+            >
+              <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
+              {summary.incomplete.title}
+            </p>
+          )}
           <div className="space-y-0.5 text-[10px] text-[color:var(--ui-text-muted)]" data-budget-summary-scope>
             {summary.scopeNotes.map(note => <p key={note}>{note}</p>)}
           </div>

@@ -178,53 +178,119 @@ describe('group commits (roadmap 424)', () => {
 });
 
 describe('global commits (roadmap 424)', () => {
-  it('applies symbol/description/value edits on one row and preserves decimals/zero/negatives', () => {
+  it('applies description/value edits on one row and preserves decimals/zero/negatives', () => {
     const globals = [baseGlobal()];
     const next = expectOk(commitBudgetGlobalEdits(globals, [
-      { row: 0, colKey: 'symbol', value: ' shoot_days_override ' },
       { row: 0, colKey: 'description', value: 'Shoot days override' },
       { row: 0, colKey: 'value', value: '2.5' },
     ]));
-    expect(next[0]).toMatchObject({ symbol: 'SHOOT_DAYS_OVERRIDE', description: 'Shoot days override', value: 2.5 });
+    expect(next[0]).toMatchObject({ symbol: 'G1', description: 'Shoot days override', value: 2.5 });
     expect(expectOk(commitBudgetGlobalEdits(globals, [{ row: 0, colKey: 'value', value: '-0.25' }]))[0].value).toBe(-0.25);
     expect(expectOk(commitBudgetGlobalEdits(globals, [{ row: 0, colKey: 'value', value: '0' }]))[0].value).toBe(0);
   });
 
-  it('rejects malformed values and formula-owned value edits without dispatch; blank resets to 0', () => {
+  it('rejects raw symbol edits and points to the safe rename action (never silently breaks refs)', () => {
+    const globals = [baseGlobal({ id: 'a', symbol: 'DAYS', value: 2 }), baseGlobal({ id: 'b', symbol: 'RENTAL', formula: 'DAYS * 2' })];
+    const result = commitBudgetGlobalEdits(globals, [
+      { row: 0, colKey: 'symbol', value: 'cal_days' },
+      { row: 0, colKey: 'description', value: 'Would change' },
+    ]);
+    expect(result.ok).toBe(false);
+    if (isLibraryCommitError(result)) {
+      expect(result.error).toMatch(/RENAME_BUDGET_GLOBAL/);
+      expect(result.error).toMatch(/planBudgetGlobalRename/);
+      expect(result.error).toContain('Nothing was changed');
+    }
+    expect(globals[0].symbol).toBe('DAYS');
+    expect(globals[1].formula).toBe('DAYS * 2');
+  });
+
+  it('rejects malformed values; blank resets to 0 and a number clears the formula in the same edit', () => {
     const globals = [baseGlobal()];
     for (const bad of ['12abc', 'NaN', '1e3']) {
       expect(commitBudgetGlobalEdits(globals, [{ row: 0, colKey: 'value', value: bad }]).ok).toBe(false);
     }
     expect(expectOk(commitBudgetGlobalEdits(globals, [{ row: 0, colKey: 'value', value: '' }]))[0].value).toBe(0);
     const formulaGlobal = baseGlobal({ formula: 'SHOOT_DAYS * 2' });
-    const result = commitBudgetGlobalEdits([formulaGlobal], [
+    const replaced = expectOk(commitBudgetGlobalEdits([formulaGlobal], [
       { row: 0, colKey: 'description', value: 'Changed' },
       { row: 0, colKey: 'value', value: '99' },
-    ]);
-    expect(result.ok).toBe(false);
-    if (isLibraryCommitError(result)) expect(result.error).toContain('formula-driven');
+    ]));
+    expect(replaced[0]).toMatchObject({ description: 'Changed', value: 99, formula: undefined });
+    expect(formulaGlobal.formula).toBe('SHOOT_DAYS * 2'); // input untouched
     const desc = expectOk(commitBudgetGlobalEdits([formulaGlobal], [
       { row: 0, colKey: 'description', value: 'Changed' },
     ]));
     expect(desc[0]).toMatchObject({ description: 'Changed', value: 12, formula: 'SHOOT_DAYS * 2' });
   });
 
+  it('accepts number or leading = formula in the value cell and normalizes formula tokens', () => {
+    const globals = [baseGlobal({ id: 'a', symbol: 'G1' }), baseGlobal({ id: 'b', symbol: 'RENTAL', value: 0 })];
+    const asFormula = expectOk(commitBudgetGlobalEdits(globals, [
+      { row: 0, colKey: 'value', value: '=max(shoot_days, 5) + rental' },
+    ]));
+    expect(asFormula[0]).toMatchObject({ value: 12, formula: 'MAX(SHOOT_DAYS, 5) + RENTAL' });
+    const cell = expectOk(commitBudgetGlobalEdits(globals, [
+      { row: 1, colKey: 'formula', value: '=shoot_days * 2' },
+    ]));
+    expect(cell[1].formula).toBe('SHOOT_DAYS * 2');
+    expect(expectOk(commitBudgetGlobalEdits(globals, [{ row: 0, colKey: 'value', value: '=7' }]))[0].formula).toBe('7');
+    expect(commitBudgetGlobalEdits(globals, [{ row: 0, colKey: 'value', value: '=' }]).ok).toBe(false);
+  });
+
+  it('rejects formula syntax errors, unknown symbols, cycles and LINK_QTY atomically', () => {
+    const globals = [baseGlobal({ id: 'a', symbol: 'A', formula: 'B + 1' }), baseGlobal({ id: 'b', symbol: 'B', formula: '1' })];
+    for (const bad of ['NOPE + 1', '2 +', '1 / 0']) {
+      const result = commitBudgetGlobalEdits(globals, [
+        { row: 0, colKey: 'description', value: 'Would change' },
+        { row: 0, colKey: 'formula', value: bad },
+      ]);
+      expect(result.ok, bad).toBe(false);
+      if (isLibraryCommitError(result)) expect(result.error).toContain('Nothing was changed');
+    }
+    const cycle = commitBudgetGlobalEdits(globals, [{ row: 1, colKey: 'formula', value: 'A + 1' }]);
+    expect(cycle.ok).toBe(false);
+    if (isLibraryCommitError(cycle)) expect(cycle.error).toMatch(/Circular reference/i);
+    const linkQty = commitBudgetGlobalEdits(globals, [{ row: 1, colKey: 'formula', value: 'LINK_QTY + 1' }]);
+    expect(linkQty.ok).toBe(false);
+    if (isLibraryCommitError(linkQty)) expect(linkQty.error).toContain('LINK_QTY');
+    // A symbol rename is never applied through the grid-edit path.
+    const renameBreak = commitBudgetGlobalEdits(globals, [{ row: 1, colKey: 'symbol', value: 'C' }]);
+    expect(renameBreak.ok).toBe(false);
+    if (isLibraryCommitError(renameBreak)) expect(renameBreak.error).toMatch(/RENAME_BUDGET_GLOBAL/);
+    expect(globals[0].formula).toBe('B + 1');
+    expect(globals[1].symbol).toBe('B');
+  });
+
+  it('rejects every edit to system rows (read-only)', () => {
+    const globals = [baseGlobal({ id: 'sys', symbol: 'SHOOT_DAYS', value: 0, system: true }), baseGlobal({ id: 'g', symbol: 'G1' })];
+    for (const colKey of ['symbol', 'description', 'value', 'formula']) {
+      const result = commitBudgetGlobalEdits(globals, [{ row: 0, colKey, value: '1' }]);
+      expect(result.ok, colKey).toBe(false);
+      if (isLibraryCommitError(result)) expect(result.error).toMatch(/system values are read-only/i);
+    }
+    // Symbol collision with a system key on a project row is still reserved.
+    expect(commitBudgetGlobalEdits(globals, [{ row: 1, colKey: 'symbol', value: 'shoot_days' }]).ok).toBe(false);
+  });
+
   it('rejects duplicate symbols (case-insensitive) in a rename or multi-row batch', () => {
     const globals = [baseGlobal({ id: 'a', symbol: 'G1' }), baseGlobal({ id: 'b', symbol: 'G2' })];
-    expect(commitBudgetGlobalEdits(globals, [{ row: 0, colKey: 'symbol', value: 'g2' }]).ok).toBe(false);
+    const dup = commitBudgetGlobalEdits(globals, [{ row: 0, colKey: 'symbol', value: 'g2' }]);
+    expect(dup.ok).toBe(false);
+    if (isLibraryCommitError(dup)) expect(dup.error).toMatch(/already uses this symbol/i);
     expect(commitBudgetGlobalEdits(globals, [
       { row: 0, colKey: 'symbol', value: 'SAME' },
       { row: 1, colKey: 'symbol', value: 'same' },
     ]).ok).toBe(false);
   });
 
-  it('validates global symbols against the formula registry (blank, malformed, reserved)', () => {
+  it('validates global symbols against the formula registry (blank, malformed, reserved, LINK_QTY)', () => {
     const globals = [baseGlobal()];
     for (const bad of ['', '   ', '1ABC', 'G-1', 'A B', 'G.1', 'GHOST!']) {
       const result = commitBudgetGlobalEdits(globals, [{ row: 0, colKey: 'symbol', value: bad }]);
       expect(result.ok, JSON.stringify(bad)).toBe(false);
     }
-    const reservedNames = [...SYSTEM_GLOBAL_KEYS, ...FORMULA_FUNCTIONS.map(fn => fn.key)];
+    const reservedNames = [...SYSTEM_GLOBAL_KEYS, ...FORMULA_FUNCTIONS.map(fn => fn.key), 'LINK_QTY'];
     for (const name of reservedNames) {
       for (const reserved of [name, name.toLowerCase()]) {
         const result = commitBudgetGlobalEdits(globals, [{ row: 0, colKey: 'symbol', value: reserved }]);
@@ -232,9 +298,10 @@ describe('global commits (roadmap 424)', () => {
         if (isLibraryCommitError(result)) expect(result.error).toMatch(/reserved/i);
       }
     }
-    // Valid names with underscores/digits still work.
-    const renamed = expectOk(commitBudgetGlobalEdits(globals, [{ row: 0, colKey: 'symbol', value: '_custom_2' }]));
-    expect(renamed[0].symbol).toBe('_CUSTOM_2');
+    // Well-formed names still go through the safe rename action, not this path.
+    const renamed = commitBudgetGlobalEdits(globals, [{ row: 0, colKey: 'symbol', value: '_custom_2' }]);
+    expect(renamed.ok).toBe(false);
+    if (isLibraryCommitError(renamed)) expect(renamed.error).toMatch(/RENAME_BUDGET_GLOBAL/);
     expect(globals[0].symbol).toBe('G1');
   });
 });

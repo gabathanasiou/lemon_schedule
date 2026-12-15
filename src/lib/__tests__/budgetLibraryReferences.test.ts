@@ -5,13 +5,16 @@ import { templateBudget } from '../budget/templates';
 import { cloneBudgetVersion, makeBudgetLine } from '../budget/model';
 import { computeBudget } from '../budget/calc';
 import {
+  analyzeBudgetGlobalUsage,
   analyzeBudgetLibraryDelete,
   BUDGET_FALLBACK_UNIT_ID,
   isBudgetLibraryRemovalSafe,
+  planBudgetGlobalRename,
   planBudgetLibraryDelete,
   type BudgetLibraryDeleteKey,
 } from '../budget/libraryReferences';
 import { confirmBudgetLibraryDelete, type LibraryDeleteDialogApi } from '../../components/budget/libraryDeleteDialog';
+import { commitBudgetGlobalEdits, isLibraryCommitError } from '../budget/libraryInputs';
 
 function makeProject(): Project {
   const project = makeBlankProject('Library delete safety');
@@ -252,24 +255,31 @@ describe('Budget Library deletion — fallback and custom units (RM-425)', () =>
   });
 });
 
-describe('Budget Library deletion — globals keep #REF semantics (RM-425)', () => {
-  it('allows active-formula deletion with a #REF warning and blocks locked dependencies', () => {
+describe('Budget Library deletion — globals block while referenced in any version (RM-425 + globals audit)', () => {
+  it('blocks deleting a global referenced by active formulas and reports where-used examples', () => {
     const project = makeProject();
     const budget = project.budget!;
     budget.globals = [{ id: 'g1', symbol: 'UNIT_RATE', value: 100 }];
-    addLine(project, budget.activeVersionId, { qtyFormula: 'UNIT_RATE * 2' });
+    addLine(project, budget.activeVersionId, { description: 'Camera days', qtyFormula: 'UNIT_RATE * 2' });
     const state = stateOf(project);
     const analysis = analyzeBudgetLibraryDelete(budget, 'globals', 'g1');
-    expect(analysis).toMatchObject({ blocked: false, activeCount: 1 });
-    expect(analysis.message).toContain('1 formula in the active version');
-    expect(analysis.message).toContain('#REF!');
+    expect(analysis).toMatchObject({ blocked: true, activeCount: 1 });
+    expect(analysis.message).toContain('1 formula in v01 (active)');
+    expect(analysis.message).toMatch(/not deleted/i);
+    expect(analysis.globalUsage).toMatchObject({
+      globalId: 'g1',
+      symbol: 'UNIT_RATE',
+      totalFormulaRefs: 1,
+      totalLineRefs: 1,
+    });
+    expect(analysis.globalUsage?.examples).toContain('Camera days (Qty formula)');
     expect(planBudgetLibraryDelete(budget, 'globals', 'g1').lineUpdates).toEqual([]);
-    const after = applyAllowedDelete(state, 'globals', 'g1');
-    const line = computeBudget(after.present)!.categories[0].accounts[0].lines[0];
-    expect(after.present.budget!.globals).toEqual([]);
-    expect(line.line.qtyFormula).toBe('UNIT_RATE * 2');
-    expect(line.errors).toContain('Qty #REF!');
+    const refused = reducer(state, removalAction(budget, 'globals', 'g1'));
+    expect(refused).toBe(state);
+    expect(refused.present.budget!.globals).toHaveLength(1);
+  });
 
+  it('blocks indirect dependencies, inactive/trashed/locked versions, and ignores line-ref tokens', () => {
     const locked = makeProject();
     locked.budget!.globals = [
       { id: 'g1', symbol: 'UNIT_RATE', value: 100 },
@@ -280,8 +290,167 @@ describe('Budget Library deletion — globals keep #REF semantics (RM-425)', () 
     const blocked = analyzeBudgetLibraryDelete(locked.budget!, 'globals', 'g1');
     expect(blocked.blocked).toBe(true);
     expect(blocked.message).toContain('1 formula in v01 (locked)');
+    expect(blocked.globalUsage?.dependentGlobals.map(g => g.symbol)).toEqual(['TOTAL_RATE']);
     const lockedState = stateOf(locked);
     expect(reducer(lockedState, removalAction(locked.budget!, 'globals', 'g1'))).toBe(lockedState);
+
+    // Indirect global definition dependency blocks even without a line using it.
+    const indirect = makeProject();
+    indirect.budget!.globals = [
+      { id: 'g1', symbol: 'BASE', value: 2 },
+      { id: 'g2', symbol: 'DOUBLE', formula: 'BASE * 2' },
+    ];
+    const indirectAnalysis = analyzeBudgetLibraryDelete(indirect.budget!, 'globals', 'g1');
+    expect(indirectAnalysis.blocked).toBe(true);
+    expect(indirectAnalysis.message).toContain('global formula (DOUBLE)');
+
+    // Unreferenced globals are deletable.
+    const unused = makeProject();
+    unused.budget!.globals = [{ id: 'g1', symbol: 'UNUSED', value: 1 }];
+    expect(analyzeBudgetLibraryDelete(unused.budget!, 'globals', 'g1')).toMatchObject({ blocked: false });
+    expect(isBudgetLibraryRemovalSafe(unused.budget!, 'globals', 'g1')).toBe(true);
+
+    // A line reference token `@id.Qty` is not a global symbol reference.
+    const lineRef = makeProject();
+    lineRef.budget!.globals = [{ id: 'g1', symbol: 'UNIT_RATE', value: 1 }];
+    const target = addLine(lineRef, lineRef.budget!.activeVersionId, { qty: 4, description: 'Target' });
+    addLine(lineRef, lineRef.budget!.activeVersionId, { qtyFormula: `@${target.id}.Qty + 1` });
+    const usage = analyzeBudgetGlobalUsage(lineRef.budget!, 'g1');
+    expect(usage.totalFormulaRefs).toBe(0);
+    expect(analyzeBudgetLibraryDelete(lineRef.budget!, 'globals', 'g1').blocked).toBe(false);
+  });
+
+  it('rejects raw symbol edits in commitBudgetGlobalEdits with referencing formulas + a locked version', () => {
+    const project = makeProject();
+    addVersion(project, 'locked', 'Approved', true);
+    const budget = project.budget!;
+    budget.globals = [{ id: 'g1', symbol: 'DAYS', value: 2 }];
+    const activeLine = addLine(project, budget.activeVersionId, { qtyFormula: 'DAYS * 2' });
+    const lockedLine = addLine(project, 'locked', { qtyFormula: 'DAYS + 1' });
+    const result = commitBudgetGlobalEdits(budget.globals, [{ row: 0, colKey: 'symbol', value: 'CAL_DAYS' }]);
+    expect(result.ok).toBe(false);
+    if (isLibraryCommitError(result)) {
+      expect(result.error).toMatch(/RENAME_BUDGET_GLOBAL/);
+      expect(result.error).toMatch(/planBudgetGlobalRename/);
+    }
+    expect(budget.globals[0].symbol).toBe('DAYS');
+    expect(project.budget!.versions.find(v => v.id === budget.activeVersionId)!.lines.find(l => l.id === activeLine.id)!.qtyFormula).toBe('DAYS * 2');
+    expect(project.budget!.versions.find(v => v.id === 'locked')!.lines.find(l => l.id === lockedLine.id)!.qtyFormula).toBe('DAYS + 1');
+    const plan = planBudgetGlobalRename(budget, 'g1', 'CAL_DAYS');
+    expect(plan.ok).toBe(false);
+    expect(plan.reason).toMatch(/locked/i);
+  });
+
+  it('plans an exact-token global rename across project globals and all version line formulas', () => {
+    const project = makeProject();
+    addVersion(project, 'draft', 'Draft');
+    const budget = project.budget!;
+    const activeId = budget.activeVersionId;
+    budget.globals = [
+      { id: 'g1', symbol: 'DAYS', value: 2, description: 'Exact days' },
+      { id: 'g2', symbol: 'PREP_DAYS', value: 5, description: 'Must stay' },
+      { id: 'g3', symbol: 'RENTAL', formula: 'days + PREP_DAYS', description: 'Dependent' },
+    ];
+    const lineActive = addLine(project, activeId, { description: 'Active line', qtyFormula: 'RENTAL + DAYS', rateFormula: '100 * days' });
+    const lineDraft = addLine(project, 'draft', { description: 'Draft line', qtyFormula: 'PREP_DAYS + days' });
+    const trashedVersion = {
+      ...budget.versions.find(v => v.id === 'draft')!,
+      id: 'trash-1', name: 'Old', locked: false,
+      lines: [makeBudgetLine({ accountId: 'a1', description: 'Trashed line', qtyFormula: 'days * 2' })],
+    };
+    budget.versionTrash = [{ version: trashedVersion, deletedAt: Date.now() }];
+
+    const plan = planBudgetGlobalRename(budget, 'g1', ' cal_days ');
+    expect(plan.ok).toBe(true);
+    expect(plan.from).toBe('DAYS');
+    expect(plan.to).toBe('CAL_DAYS');
+    expect(plan.globals.find(g => g.id === 'g1')?.symbol).toBe('CAL_DAYS');
+    expect(plan.globals.find(g => g.id === 'g2')?.symbol).toBe('PREP_DAYS'); // no substring replace
+    expect(plan.globals.find(g => g.id === 'g3')?.formula).toBe('CAL_DAYS + PREP_DAYS');
+    expect(plan.changedGlobalCount).toBe(2);
+    const activeUpdate = plan.versionUpdates.find(u => u.versionId === activeId)!;
+    const activeLineUpdate = activeUpdate.updates.find(u => u.id === lineActive.id)!;
+    expect(activeLineUpdate.updates.qtyFormula).toBe('RENTAL + CAL_DAYS');
+    expect(activeLineUpdate.updates.rateFormula).toBe('100 * CAL_DAYS');
+    const draftUpdate = plan.versionUpdates.find(u => u.versionId === 'draft')!;
+    expect(draftUpdate.updates.find(u => u.id === lineDraft.id)?.updates.qtyFormula).toBe('PREP_DAYS + CAL_DAYS');
+    const trashUpdate = plan.versionUpdates.find(u => u.versionId === 'trash-1')!;
+    expect(trashUpdate.trashed).toBe(true);
+    expect(trashUpdate.updates[0].updates.qtyFormula).toBe('CAL_DAYS * 2');
+    // Inputs are never mutated.
+    expect(budget.globals[0].symbol).toBe('DAYS');
+    expect(lineActive.qtyFormula).toBe('RENTAL + DAYS');
+  });
+
+  it('blocks a rename touching a locked version, active-locked library edits, invalid/duplicate/reserved symbols', () => {
+    const project = makeProject();
+    addVersion(project, 'locked', 'Approved', true);
+    const budget = project.budget!;
+    budget.globals = [
+      { id: 'g1', symbol: 'DAYS', value: 2 },
+      { id: 'g2', symbol: 'OTHER', value: 3 },
+      { id: 'g3', symbol: 'RENTAL', formula: 'DAYS * 2' },
+    ];
+    addLine(project, 'locked', { qtyFormula: 'DAYS + RENTAL + 1' });
+    const lockedPlan = planBudgetGlobalRename(budget, 'g1', 'CAL_DAYS');
+    expect(lockedPlan.ok).toBe(false);
+    expect(lockedPlan.reason).toContain('Approved');
+    expect(lockedPlan.reason).toMatch(/locked/i);
+    expect(lockedPlan.versionUpdates).toEqual([]);
+
+    // Duplicate / reserved / invalid symbols are blocked.
+    expect(planBudgetGlobalRename(budget, 'g1', 'other').ok).toBe(false);
+    expect(planBudgetGlobalRename(budget, 'g1', 'SHOOT_DAYS').reason).toMatch(/reserved/i);
+    expect(planBudgetGlobalRename(budget, 'g1', 'LINK_QTY').reason).toMatch(/LINK_QTY/);
+    expect(planBudgetGlobalRename(budget, 'g1', '1BAD').ok).toBe(false);
+    expect(planBudgetGlobalRename(budget, 'missing', 'X').ok).toBe(false);
+
+    // Locked active version blocks shared library edits even without references.
+    const activeLocked = makeProject();
+    activeLocked.budget!.globals = [{ id: 'g1', symbol: 'DAYS', value: 2 }];
+    activeLocked.budget!.versions[0].locked = true;
+    const blocked = planBudgetGlobalRename(activeLocked.budget!, 'g1', 'CAL_DAYS');
+    expect(blocked.ok).toBe(false);
+    expect(blocked.reason).toMatch(/active budget version is locked/i);
+  });
+
+  it('applies the rename cascade atomically as one undo entry (and refuses when locked)', () => {
+    const project = makeProject();
+    addVersion(project, 'draft', 'Draft');
+    const budget = project.budget!;
+    const activeId = budget.activeVersionId;
+    budget.globals = [
+      { id: 'g1', symbol: 'DAYS', value: 2 },
+      { id: 'g2', symbol: 'RENTAL', formula: 'DAYS * 3' },
+    ];
+    const lineA = addLine(project, activeId, { description: 'A', qtyFormula: 'RENTAL + DAYS' });
+    const lineD = addLine(project, 'draft', { description: 'D', qtyFormula: 'days * 2' });
+    const state = stateOf(project);
+    const next = reducer(state, { type: 'RENAME_BUDGET_GLOBAL', payload: { id: 'g1', symbol: 'cal_days' } });
+    expect(next).not.toBe(state);
+    expect(next.past).toHaveLength(1);
+    expect(next.present.budget!.globals[0].symbol).toBe('CAL_DAYS');
+    expect(next.present.budget!.globals[1].formula).toBe('CAL_DAYS * 3');
+    expect(next.present.budget!.versions.find(v => v.id === activeId)!.lines.find(l => l.id === lineA.id)!.qtyFormula)
+      .toBe('RENTAL + CAL_DAYS');
+    expect(next.present.budget!.versions.find(v => v.id === 'draft')!.lines.find(l => l.id === lineD.id)!.qtyFormula)
+      .toBe('CAL_DAYS * 2');
+    // Computed value follows the renamed global.
+    expect(computeBudget(next.present, { versionId: activeId })!.globalErrors).toEqual({});
+    expect(computeBudget(next.present, { versionId: activeId })!.globals.RENTAL).toBe(6);
+    // One undo restores everything.
+    const undone = reducer(next, { type: 'UNDO' });
+    expect(undone.present).toBe(state.present);
+    // Blocked rename is a no-op with no history entry.
+    const lockedState = {
+      ...state,
+      present: {
+        ...state.present,
+        budget: { ...state.present.budget!, versions: state.present.budget!.versions.map(v => ({ ...v, locked: true })) },
+      },
+    };
+    const refused = reducer(lockedState, { type: 'RENAME_BUDGET_GLOBAL', payload: { id: 'g1', symbol: 'CAL_DAYS' } });
+    expect(refused).toBe(lockedState);
   });
 });
 

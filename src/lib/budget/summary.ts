@@ -42,10 +42,18 @@ export interface SummaryHeadline {
   scopeLabel: string;
 }
 
+/** Quiet warning that totals exclude lines with formula errors. */
+export interface SummaryIncomplete {
+  label: string;
+  title: string;
+  count: number;
+}
+
 export interface BudgetSummaryModel {
   mode: 'budget';
   ariaLabel: string;
   headline: SummaryHeadline;
+  incomplete: SummaryIncomplete | null;
   metrics: SummaryMetric[];
   breakdown: SummaryLine[];
   scopeNotes: string[];
@@ -58,6 +66,7 @@ export interface CostSummaryModel {
   ariaLabel: string;
   headline: SummaryHeadline;
   variance: SummaryVariance;
+  incomplete: SummaryIncomplete | null;
   metrics: SummaryMetric[];
   breakdown: SummaryLine[];
   scopeNotes: string[];
@@ -86,6 +95,19 @@ export interface CostSummaryInput {
   filter?: SummaryFilterScope;
   /** Retained for callers; export notes now use the report's as-of scope. */
   today?: string;
+  /** Canonical BudgetModel flags (the Cost Report is built from the same budget model). */
+  totalsIncomplete?: boolean;
+  formulaErrorCount?: number;
+}
+
+function incompleteSummary(totalsIncomplete: boolean | undefined, count: number | undefined): SummaryIncomplete | null {
+  if (!totalsIncomplete) return null;
+  const n = Math.max(1, Math.floor(count || 0));
+  return {
+    label: 'Incomplete',
+    count: n,
+    title: `Totals exclude ${n} line${n === 1 ? '' : 's'} with formula errors — fix the flagged cells`,
+  };
 }
 
 function varianceParts(cents: number): { tone: SummaryVarianceTone; direction: 'under' | 'over' | 'on' } {
@@ -196,6 +218,7 @@ export function buildBudgetSummaryModel({
       value: money(totals.grandTotalCents),
       scopeLabel: 'Whole budget',
     },
+    incomplete: incompleteSummary(model.totalsIncomplete, model.formulaErrorCount),
     metrics,
     breakdown,
     scopeNotes,
@@ -205,7 +228,7 @@ export function buildBudgetSummaryModel({
 }
 
 export function buildCostSummaryModel({
-  report, period, versionName, focusCategory = null, filter,
+  report, period, versionName, focusCategory = null, filter, totalsIncomplete, formulaErrorCount,
 }: CostSummaryInput): CostSummaryModel {
   const settings = report.settings;
   const totals = report.totals;
@@ -319,6 +342,7 @@ export function buildCostSummaryModel({
       scopeLabel: 'Whole cost report',
     },
     variance,
+    incomplete: incompleteSummary(totalsIncomplete, formulaErrorCount),
     metrics,
     breakdown,
     scopeNotes,

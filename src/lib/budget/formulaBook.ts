@@ -1,14 +1,20 @@
 import type { BudgetGlobal } from '../../types';
-import { FORMULA_FUNCTIONS } from './formula';
+import {
+  CONTEXT_FORMULA_SYMBOLS, evaluateGlobals, formulaErrorMessage, FORMULA_FUNCTIONS,
+  LINK_QTY_SYMBOL, SYSTEM_GLOBAL_DEFS, SYSTEM_GLOBAL_KEYS, systemGlobalDefinition,
+  type FormulaLinkQtyState,
+} from './formula';
 import { parseSearchTags } from '@gabriel/ui-kit';
 
 /**
  * The ONE formula registry (roadmap 346): the autocomplete panel and the
  * searchable formula book read the same entries — never a second list.
- * System globals come from the schedule (`SYSTEM_GLOBAL_KEYS`), project globals
- * from the budget library, functions from the safe evaluator.
+ * System globals come from the schedule registry (`SYSTEM_GLOBAL_DEFS`),
+ * project globals from the budget library (evaluated values/errors), line
+ * context (`LINK_QTY`, only when the line has a valid source) and functions
+ * from the safe evaluator. Each normalized symbol appears at most once.
  */
-export type FormulaBookKind = 'system' | 'project' | 'function';
+export type FormulaBookKind = 'system' | 'project' | 'function' | 'context' | 'line';
 
 export interface FormulaBookEntry {
   /** The identifier (global symbol or function name). */
@@ -19,36 +25,34 @@ export interface FormulaBookEntry {
   example?: string;
   /** Text inserted into the field (functions include the opening paren). */
   insert: string;
-  /** Current value for system/project globals (display only). */
+  /** Current evaluated value for system/project/context globals (display only). */
   value?: number;
+  /** Evaluation error code when the symbol exists but cannot resolve. */
+  error?: string;
+  /** True when a system global is absent because calendar dates are missing. */
+  missing?: boolean;
+  /** Line reference entry (`kind: 'line'`): the permanent target line id. */
+  lineId?: string;
+  /** Line reference entry: human account context (e.g. `2101 · Camera`). */
+  account?: string;
+  /** Line reference entry: current effective (charged) quantity, when known. */
+  qty?: number;
 }
 
-const SYSTEM_LABELS: Record<string, string> = {
-  SHOOT_DAYS: 'Shoot days',
-  PREP_DAYS: 'Prep days',
-  PREP_WEEKS: 'Prep weeks',
-  WRAP_DAYS: 'Wrap days',
-  WRAP_WEEKS: 'Wrap weeks',
-  POST_WEEKS: 'Post weeks',
-  TOTAL_WEEKS: 'Total weeks',
-};
-
-const SYSTEM_DETAILS: Record<string, string> = {
-  SHOOT_DAYS: 'Production days in the active schedule.',
-  PREP_DAYS: 'Prep days before the production window.',
-  PREP_WEEKS: 'Prep days ÷ 5.',
-  WRAP_DAYS: 'Wrap days after the production window (currently 0).',
-  WRAP_WEEKS: 'Wrap days ÷ 5 (currently 0).',
-  POST_WEEKS: 'Post-production days ÷ 5.',
-  TOTAL_WEEKS: 'The whole calendar span in weeks.',
-};
+export interface SystemGlobalInfo {
+  key: string;
+  label: string;
+  detail: string;
+  advertised?: boolean;
+}
 
 const SYSTEM_FALLBACK_DETAIL = 'System global computed from the schedule.';
 
 /** Readable display name for a system global identifier (roadmap 410). The
  *  identifier itself stays available for formulas and copy. */
 export function systemGlobalLabel(key: string): string {
-  if (SYSTEM_LABELS[key]) return SYSTEM_LABELS[key];
+  const def = systemGlobalDefinition(key);
+  if (def) return def.label;
   return key
     .replace(/_/g, ' ')
     .toLowerCase()
@@ -56,24 +60,26 @@ export function systemGlobalLabel(key: string): string {
 }
 
 export function systemGlobalDetail(key: string): string {
-  return SYSTEM_DETAILS[key] || SYSTEM_FALLBACK_DETAIL;
-}
-
-export interface SystemGlobalInfo {
-  key: string;
-  label: string;
-  detail: string;
+  return systemGlobalDefinition(key)?.detail || SYSTEM_FALLBACK_DETAIL;
 }
 
 /** One row of the Library's system-values reference; the formula book reads
  *  the same labels/details. */
 export function systemGlobalInfo(key: string): SystemGlobalInfo {
-  return { key, label: systemGlobalLabel(key), detail: systemGlobalDetail(key) };
+  const def = systemGlobalDefinition(key);
+  return {
+    key,
+    label: systemGlobalLabel(key),
+    detail: systemGlobalDetail(key),
+    ...(def ? { advertised: def.advertised } : {}),
+  };
 }
 
 const KIND_LABEL: Record<FormulaBookKind, string> = {
   system: 'System globals',
   project: 'Project globals',
+  context: 'This line',
+  line: 'Lines',
   function: 'Functions',
 };
 
@@ -81,36 +87,131 @@ export function formulaBookKindLabel(kind: FormulaBookKind): string {
   return KIND_LABEL[kind];
 }
 
+export interface FormulaBookOptions {
+  /** System global values (measured only; missing-date keys are absent). */
+  system?: Record<string, number>;
+  /** Project global definitions (system rows in the array are skipped). */
+  globals?: BudgetGlobal[];
+  /** Evaluated values (system + successful project globals). */
+  values?: Record<string, number>;
+  /** Evaluated error codes keyed by normalized symbol. */
+  errors?: Record<string, string>;
+  /** Hide this normalized symbol (the global currently being edited). */
+  excludeSymbol?: string;
+  /** Shared line-context state: LINK_QTY is offered only when offer is true. */
+  linkQty?: FormulaLinkQtyState;
+  /** Explicit missing-date metadata keyed by system symbol. */
+  systemMissingDates?: Record<string, boolean>;
+}
+
+function isOptionsArg(arg: unknown): arg is FormulaBookOptions {
+  if (!arg || typeof arg !== 'object') return false;
+  return ['system', 'globals', 'values', 'errors', 'excludeSymbol', 'linkQty', 'systemMissingDates']
+    .some(key => Object.prototype.hasOwnProperty.call(arg, key));
+}
+
+export function buildFormulaBook(options: FormulaBookOptions): FormulaBookEntry[];
+export function buildFormulaBook(systemValues: Record<string, number>, globals?: BudgetGlobal[]): FormulaBookEntry[];
 export function buildFormulaBook(
-  systemValues: Record<string, number>,
-  globals: BudgetGlobal[] | undefined,
+  arg: FormulaBookOptions | Record<string, number>,
+  legacyGlobals?: BudgetGlobal[],
 ): FormulaBookEntry[] {
+  const options: FormulaBookOptions = (legacyGlobals === undefined && isOptionsArg(arg))
+    ? arg
+    : { system: arg as Record<string, number>, globals: legacyGlobals ?? [] };
+  const system = options.system ?? {};
+  const globals = options.globals ?? [];
+  const evaluated = (options.values || options.errors)
+    ? { values: options.values ?? {}, errors: options.errors ?? {} }
+    : evaluateGlobals(globals, system);
+  const values = evaluated.values;
+  const errors = evaluated.errors;
+  const exclude = options.excludeSymbol?.trim().toUpperCase() || undefined;
+  const seen = new Set<string>();
   const out: FormulaBookEntry[] = [];
-  for (const key of Object.keys(systemValues)) {
+
+  for (const def of SYSTEM_GLOBAL_DEFS) {
+    if (!def.advertised) continue; // WRAP_DAYS/WRAP_WEEKS placeholders stay hidden
+    const key = def.key.toUpperCase();
+    if (seen.has(key) || key === exclude) continue;
+    seen.add(key);
+    const err = errors[key];
+    const raw = values[key];
+    // Advertised system globals always carry a numeric value (0 when dates unset).
+    const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+    const missing = options.systemMissingDates?.[key] === true;
+    const detail = err
+      ? `${def.detail} Error ${err}.`
+      : missing
+        ? `${def.detail} Calendar dates are not set; value is 0.`
+        : def.detail;
     out.push({
       key,
       kind: 'system',
-      label: systemGlobalLabel(key),
-      detail: systemGlobalDetail(key),
+      label: def.label,
+      detail,
       insert: key,
-      value: systemValues[key],
+      value,
+      ...(err ? { error: err } : {}),
+      ...(missing ? { missing: true } : {}),
     });
   }
-  for (const g of globals || []) {
-    if (!g.symbol) continue;
-    const key = g.symbol.toUpperCase();
+
+  const reservedSystem = new Set(SYSTEM_GLOBAL_KEYS.map(key => key.toUpperCase()));
+  const reservedContext = new Set(CONTEXT_FORMULA_SYMBOLS.map(key => key.toUpperCase()));
+  const projectSeen = new Set<string>();
+  for (const g of globals) {
+    if (!g || g.system || !g.symbol) continue;
+    const key = g.symbol.trim().toUpperCase();
+    if (!key || key === exclude) continue;
+    // Classified by the system/context registries: system symbols and LINK_QTY
+    // never duplicate as project globals (even in legacy/imported data).
+    if (reservedSystem.has(key) || reservedContext.has(key)) continue;
+    if (projectSeen.has(key) || seen.has(key)) continue;
+    projectSeen.add(key);
+    seen.add(key);
+    const err = errors[key];
+    const raw = values[key];
+    const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
+    const baseDetail = g.description || (g.formula ? `Formula: ${g.formula}` : 'Project global');
+    const detail = err ? `${baseDetail} — Error ${err}: ${formulaErrorMessage(err)}` : baseDetail;
     out.push({
       key,
       kind: 'project',
       label: key,
-      detail: g.system ? 'System global (read-only).' : (g.description || (g.formula ? `Formula: ${g.formula}` : 'Project global')),
+      detail,
       insert: key,
-      value: typeof g.value === 'number' ? g.value : undefined,
+      ...(value !== undefined ? { value } : {}),
+      ...(err ? { error: err } : {}),
     });
   }
+
+  if (options.linkQty?.offer) {
+    const key = LINK_QTY_SYMBOL;
+    if (!seen.has(key) && key !== exclude) {
+      seen.add(key);
+      const qty = options.linkQty.qty;
+      const value = typeof qty === 'number' && Number.isFinite(qty) ? qty : undefined;
+      const source = options.linkQty.sourceDescription;
+      out.push({
+        key,
+        kind: 'context',
+        label: key,
+        detail: source
+          ? `This line's live schedule quantity (${source}), before pin or formula.`
+          : "This line's live schedule quantity, before pin or formula.",
+        insert: key,
+        ...(value !== undefined ? { value } : {}),
+      });
+    }
+  }
+
   for (const fn of FORMULA_FUNCTIONS) {
+    const key = fn.key.toUpperCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
     out.push({
-      key: fn.key,
+      key,
       kind: 'function',
       label: fn.key,
       detail: fn.detail,
@@ -121,12 +222,22 @@ export function buildFormulaBook(
   return out;
 }
 
-/** Typeahead / book search: comma tags AND-match key, detail and example. */
+/** Typeahead / book search: comma tags AND-match key, description/account and
+ *  example (line entries also match their line id, account and quantity). */
 export function searchFormulaBook(entries: FormulaBookEntry[], query: string): FormulaBookEntry[] {
   const tags = parseSearchTags(query).map(t => t.toLowerCase());
   if (tags.length === 0) return entries;
   return entries.filter(entry => {
-    const haystack = `${entry.key} ${entry.label} ${entry.detail} ${entry.example || ''}`.toLowerCase();
+    const haystack = [
+      entry.key,
+      entry.label,
+      entry.detail,
+      entry.example || '',
+      entry.lineId || '',
+      entry.account || '',
+      typeof entry.qty === 'number' ? String(entry.qty) : '',
+      entry.kind === 'line' ? 'line qty' : '',
+    ].join(' ').toLowerCase();
     return tags.every(tag => haystack.includes(tag));
   });
 }

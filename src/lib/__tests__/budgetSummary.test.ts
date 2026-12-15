@@ -57,6 +57,44 @@ describe('budget summary model (roadmap 407)', () => {
     expect(summary.legend.join(' ')).toMatch(/Currency: line Rate and Total are in the line currency/);
   });
 
+  it('flags incomplete totals from canonical model fields and stays quiet when complete', () => {
+    const { project, budget, model } = budgetProject();
+    expect(model.totalsIncomplete).toBe(false);
+    const complete = buildBudgetSummaryModel({ model });
+    expect(complete.incomplete).toBeNull();
+
+    project.budget = budget;
+    const account = budget.accounts[0];
+    const broken = makeBudgetLine({
+      accountId: account.id, description: 'Broken link', qty: 1, rateCents: 1000, unit: 'unit-day',
+      qtyFormula: 'LINK_QTY',
+    });
+    budget.versions[0].lines = [...budget.versions[0].lines, broken];
+    const brokenModel = computeBudget(project)!;
+    expect(brokenModel.totalsIncomplete).toBe(true);
+    expect(brokenModel.formulaErrorCount).toBe(1);
+    const summary = buildBudgetSummaryModel({ model: brokenModel });
+    expect(summary.incomplete).toEqual({
+      label: 'Incomplete',
+      count: 1,
+      title: 'Totals exclude 1 line with formula errors — fix the flagged cells',
+    });
+
+    const report = computeCostReport(project, { asOf: '2026-12-31', budget: brokenModel })!;
+    const costComplete = buildCostSummaryModel({
+      report,
+      period: { asOf: '2026-12-31', period: 'all', customFrom: '', customTo: '' },
+    });
+    expect(costComplete.incomplete).toBeNull();
+    const costSummary = buildCostSummaryModel({
+      report,
+      period: { asOf: '2026-12-31', period: 'all', customFrom: '', customTo: '' },
+      totalsIncomplete: brokenModel.totalsIncomplete,
+      formulaErrorCount: brokenModel.formulaErrorCount,
+    });
+    expect(costSummary.incomplete).toEqual(summary.incomplete);
+  });
+
   it('keeps distinct scoped totals and export scope notes', () => {
     const { model } = budgetProject();
     const category = model.categories[0];

@@ -3,8 +3,11 @@ import { GridCellKind, TextCellEntry, type Item } from '@glideapps/glide-data-gr
 import { AutocompleteDropdown } from '../components/AutocompleteDropdown';
 import { EntityDropdown, type EntityItem } from '../components/EntityDropdown';
 import { FormulaField } from '../components/budget/FormulaField';
+import { ScheduleLinkField, type ScheduleLinkEditorConfig } from '../components/budget/ScheduleLinkField';
+import type { BudgetLineSource } from '../types';
 import type { FormulaBookEntry } from './budget/formulaBook';
 import type { FormulaPreview } from './budget/formulaEntry';
+import type { FormulaLineRefsContext } from './budget/formulaLinePicker';
 import { isKitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import { isMultiActionFieldCell } from './glideCells';
 import TimeKeypad from '../components/TimeKeypad';
@@ -30,6 +33,27 @@ export function formulaCommitCell(expression: string): any {
 export function formulaCommitValue(cell: { kind?: GridCellKind; data?: unknown } | undefined | null): string | undefined {
   const marker = (cell as { formulaExpression?: unknown } | undefined | null)?.formulaExpression;
   return marker === undefined ? undefined : String(marker);
+}
+
+/** Marker payload for the Qty `@` schedule-link overlay: a structured
+ *  BudgetLineSource (link/change) or 'unlink', never numeric/formula text. */
+export function scheduleLinkCommitCell(choice: BudgetLineSource | 'unlink'): any {
+  return {
+    kind: GridCellKind.Text,
+    data: '',
+    displayData: '',
+    allowOverlay: true,
+    scheduleLink: choice,
+  };
+}
+
+/** Read a schedule-link edit's structured choice; undefined otherwise. */
+export function scheduleLinkCommitValue(
+  cell: { kind?: GridCellKind; data?: unknown; scheduleLink?: unknown } | undefined | null,
+): BudgetLineSource | 'unlink' | undefined {
+  const marker = (cell as { scheduleLink?: unknown } | undefined | null)?.scheduleLink;
+  if (marker === 'unlink') return 'unlink';
+  return marker && typeof marker === 'object' ? marker as BudgetLineSource : undefined;
 }
 
 export type GlideColumnEditor =
@@ -88,8 +112,11 @@ export type GlideColumnEditor =
       /** Inline formula cell (roadmap 419): a typed leading `=` opens the
        *  shared FormulaField in the cell overlay (the prefix is consumed, never
        *  stored); opening a cell with an existing expression (Enter/double-
-       *  click) edits that expression. Any other activation of a cell with no
-       *  formula stays the normal aligned text editor for numeric input. */
+       *  click) edits that expression with the whole expression selected.
+       *  Typing a non-`=` key on a formula cell opens the normal numeric
+       *  TextCellEntry seeded with that key (a replacement draft, committed as
+       *  a plain numeric edit without a formula marker); any other activation
+       *  of a cell with no formula stays the aligned numeric text editor. */
       kind: 'formula';
       /** Existing stored expression (no leading `=`), if any. */
       formula?: string;
@@ -97,6 +124,14 @@ export type GlideColumnEditor =
       preview?: (draft: string) => FormulaPreview | null;
       placeholder?: string;
       ariaLabel?: string;
+      /** Optional line-reference picker context (`@<line>.<Property>`
+       *  suggestions); Qty, Rate and Mult formula fields receive it in
+       *  BudgetGrid; globals UI never does. */
+      lineRefs?: FormulaLineRefsContext;
+      /** Optional Qty `@` schedule-link overlay config. Only triggers on a
+       *  direct edit-on-type `@` when this cell has NO stored formula (formula
+       *  cells reserve `@` for budget-line refs in the formula editor). */
+      scheduleLink?: ScheduleLinkEditorConfig;
     };
 
 export interface GlideEditorOptions {
@@ -218,10 +253,29 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         // first character seeds the editor itself. The typed key must not be
         // SELECTED on open, or the next keystroke replaces it ("MARY" → "ARY").
         const openedByKey = initialValue !== undefined;
-        const [formulaSeed, setFormulaSeed] = React.useState<string | undefined>(() =>
-          cfg?.kind === 'formula'
-            ? (initialValue?.startsWith('=') ? initialValue.slice(1) : cfg.formula)
-            : undefined);
+        // Direct `@` on a non-formula Qty cell opens the dedicated schedule-link
+        // overlay instead of the stock numeric editor — both edit-on-type and
+        // when `@` is typed into an already-open normal cell editor. A formula
+        // Qty cell keeps `@` for budget-line references in the formula editor.
+        const scheduleLinkConfig = cfg?.kind === 'formula' && !cfg.formula && cfg.scheduleLink
+          ? cfg.scheduleLink
+          : undefined;
+        const scheduleLinkMode = !!scheduleLinkConfig && initialValue === '@';
+        const [scheduleLinkForced, setScheduleLinkForced] = React.useState(false);
+        const scheduleLinkOpen = !!scheduleLinkConfig && (scheduleLinkMode || scheduleLinkForced);
+        const [formulaSeed, setFormulaSeed] = React.useState<string | undefined>(() => {
+          if (cfg?.kind !== 'formula') return undefined;
+          // Edit-on-type: a typed `=` opens a fresh empty formula draft; a
+          // typed `@` on a formula Qty cell opens the formula editor seeded to
+          // the line-ref picker; any other typed key starts a numeric
+          // replacement draft in the normal TextCellEntry.
+          if (initialValue !== undefined) {
+            if (initialValue.startsWith('=')) return initialValue.slice(1);
+            if (initialValue === '@' && cfg.formula && (cfg.lineRefs || cfg.scheduleLink)) return '@';
+            return undefined;
+          }
+          return cfg.formula;
+        });
         const selectOnOpen = selectAllOnOpen && !openedByKey;
         const skipLeadingComma = skipComma || openedByKey;
         const liveValRef = useRef<{ activation: number; value: string } | null>(null);
@@ -283,18 +337,61 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           // customField) so it never remounts mid-edit.
           latestRef.current = { activation, cell: next };
           liveValRef.current = { activation, value: newVal };
-          if ((customPicker || customField) && cellValue?.kind === GridCellKind.Custom) {
+          // A formula cell copied by the fill handle / read back from the grid
+          // carries a `formulaExpression` marker for formula fills. A plain
+          // text/numeric edit in this editor must NOT inherit that marker, or
+          // numeric replacement would be interpreted as re-committing the old
+          // formula.
+          const baseCell = cellValue && typeof cellValue === 'object'
+            ? (() => {
+                const { formulaExpression: _drop, ...rest } = cellValue as Record<string, unknown>;
+                const data = (rest.data ?? {}) as Record<string, unknown>;
+                const { formulaExpression: _dropData, ...cleanData } = data;
+                return { ...rest, data: cleanData } as typeof cellValue;
+              })()
+            : cellValue;
+          if ((customPicker || customField) && baseCell?.kind === GridCellKind.Custom) {
             // Stay on the SAME custom cell kind while typing (see EditorBox).
-            const data = (cellValue.data ?? {}) as Record<string, unknown>;
+            const data = (baseCell.data ?? {}) as Record<string, unknown>;
             onChange(customField
-              ? { ...cellValue, copyData: newVal, data: { ...data, value: newVal, displayValue: newVal } }
-              : { ...cellValue, copyData: newVal, data: { ...data, value: newVal } });
+              ? { ...baseCell, copyData: newVal, data: { ...data, value: newVal, displayValue: newVal } }
+              : { ...baseCell, copyData: newVal, data: { ...data, value: newVal } });
           } else {
             onChange(next);
           }
         };
+        // Direct `@` on a formula cell seeds the formula editor with `@`: the
+        // FormulaField selects the whole seed on open, which would park the
+        // caret at 0 and hide the line-ref picker. Move the caret past the `@`
+        // once the inline field takes focus so the picker opens immediately.
+        useEffect(() => {
+          if (cfg?.kind !== 'formula' || !cfg.formula || !cfg.lineRefs) return;
+          if (!openedByKey || formulaSeed !== '@') return;
+          let cancelled = false;
+          let tries = 0;
+          const placeCaret = () => {
+            if (cancelled) return;
+            const active = document.activeElement as (HTMLInputElement | HTMLTextAreaElement) | null;
+            const isFormulaInput = !!active && active.hasAttribute('data-formula-inline');
+            if (!isFormulaInput) {
+              if (tries++ < 30) requestAnimationFrame(placeCaret);
+              return;
+            }
+            const end = active.value.length;
+            active.setSelectionRange(end, end);
+            document.dispatchEvent(new Event('selectionchange', { bubbles: true }));
+          };
+          placeCaret();
+          return () => { cancelled = true; };
+        }, [activation, cfg, formulaSeed, openedByKey]);
         useLayoutEffect(() => {
           if (isPicker) onChange(undefined as any);
+          // The schedule-link overlay never commits its `@` trigger as text:
+          // clear Glide's overlay temp value so click-away cancels silently.
+          if (scheduleLinkOpen) {
+            onChange(undefined as any);
+            return;
+          }
           // A custom action-field cell is not rewritten by Glide on
           // edit-on-type: commit the typed first key as the editing seed so an
           // outside click / Enter keeps it.
@@ -315,6 +412,18 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         // no commit), so the cell editor box goes away with the panel.
         const handleEscape = () => onFinishedEditing(undefined, [0, 0] as any);
 
+        if (cfg?.kind === 'formula' && scheduleLinkOpen && scheduleLinkConfig) {
+          return (
+            <ScheduleLinkField
+              options={scheduleLinkConfig.options}
+              currentOptionId={scheduleLinkConfig.currentOptionId}
+              currentLabel={scheduleLinkConfig.currentLabel}
+              currentQty={scheduleLinkConfig.currentQty}
+              onSelect={choice => onFinishedEditing(scheduleLinkCommitCell(choice), [0, 0] as any)}
+              onCancel={() => onFinishedEditing(undefined, [0, 0] as any)}
+            />
+          );
+        }
         if (cfg === null || (cfg.kind === 'time' && !isTouch) || (cfg.kind === 'formula' && formulaSeed === undefined)) {
           // Glide's OWN TextCell editor, re-wrapped with the column's
           // alignment (item 223): the cell's `contentAlign` is canvas-draw-only
@@ -339,6 +448,11 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                   const expression = text.slice(1);
                   setFormulaSeed(expression);
                   onChange(expression ? formulaOverlayCell(expression) : undefined);
+                } else if (scheduleLinkConfig && text.includes('@')) {
+                  // Typing/pasting `@` in the normal Qty editor switches to the
+                  // schedule-link overlay instead of committing invalid text.
+                  onChange(undefined as any);
+                  setScheduleLinkForced(true);
                 } else handleChange(text);
               }}
               // Commit from the editor's own latest value instead of letting
@@ -370,6 +484,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               entries={cfg.entries}
               ariaLabel={cfg.ariaLabel}
               placeholder={cfg.placeholder}
+              lineRefs={cfg.lineRefs}
               inline={{
                 onCommit: (next, { changed, movement }) => {
                   if (!changed && (!next || next === cfg.formula)) {
@@ -379,12 +494,14 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                   onFinishedEditing(formulaCommitCell(next), movement as any);
                 },
                 onCancel: () => onFinishedEditing(undefined, [0, 0] as any),
+                onEntryTrigger: () => setFormulaSeed(''),
               }}
               preview={cfg.preview}
               onDraftChange={(draft) => {
                 // Keep Glide's overlay temp value in sync so a click-away
                 // commits once through onCellsEdited (unchanged -> cancel).
-                onChange(draft === (cfg.formula ?? '') ? undefined as any : formulaOverlayCell(draft));
+                const baseline = formulaSeed ?? '';
+                onChange(draft === baseline ? undefined as any : formulaOverlayCell(draft));
               }}
             />
           );
