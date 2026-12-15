@@ -1,6 +1,6 @@
 import type {
   Budget, BudgetAccount, BudgetCategory, BudgetCurrency, BudgetFringe, BudgetGlobal,
-  BudgetGroup, BudgetLine, BudgetMarkup, BudgetSettings, BudgetUnit,
+  BudgetGroup, BudgetGroupKind, BudgetLine, BudgetMarkup, BudgetSettings, BudgetUnit,
   BudgetVersion, BudgetVersionTrashItem, Expense, ExpenseMethod, ExpenseStatus,
   Project, PurchaseOrder, PurchaseOrderStatus,
 } from '../../types';
@@ -122,6 +122,15 @@ export const DEFAULT_BUDGET_GROUPS: BudgetGroup[] = [
   { id: 'grp-post', name: 'Post Production', color: '#7c3aed', inBudget: true },
   { id: 'grp-other', name: 'Other', color: '#71717a', inBudget: true },
 ];
+
+const ROLLUP_GROUP_IDS: Record<string, BudgetGroupKind> = {
+  'grp-atl': 'atl', 'grp-btl': 'btl', 'grp-post': 'post', 'grp-other': 'other',
+};
+
+/** The category rollup a built-in group governs; custom tag-only groups return null. */
+export function budgetGroupRollup(groupId: string): BudgetGroupKind | null {
+  return ROLLUP_GROUP_IDS[groupId] ?? null;
+}
 
 /** Numeral label after the highest existing one, preserving gaps. */
 export function nextBudgetNumber(existing: string[], width = 4): string {

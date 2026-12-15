@@ -3,7 +3,7 @@ import type {
   BudgetSettings, BudgetVersion, MoneyCents, Project,
 } from '../../types';
 import {
-  activeBudgetVersion, budgetVersionSettings,
+  activeBudgetVersion, budgetGroupRollup, budgetVersionSettings,
 } from './model';
 import {
   evaluateGlobals, QTY_NEGATIVE_MESSAGE, resolveLinePropertyGraph,
@@ -257,7 +257,13 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
   const { values: globals, errors: globalErrors } = evaluateGlobals(budget.globals || [], systemGlobals);
 
   const errors: BudgetError[] = [];
-  const groupInBudget = new Map((budget.groups || []).map(g => [g.id, g.inBudget !== false]));
+  // The built-in group's In budget flag excludes its whole category rollup
+  // (ATL/BTL/Post/Other); custom tag-only groups never exclude rollups.
+  const groupInBudget = new Map<string, boolean>();
+  for (const g of budget.groups || []) {
+    const rollup = budgetGroupRollup(g.id);
+    if (rollup) groupInBudget.set(rollup, g.inBudget !== false);
+  }
   const accountById = new Map(budget.accounts.map(a => [a.id, a]));
   const categoryById = new Map(budget.categories.map(c => [c.id, c]));
   const filter = options.filter;

@@ -210,8 +210,8 @@ totalCents = baseCents + fringeCents
   (phase-1 UI exposes name/kind/calc/percent/amount/compound only, so markups
   apply to all in-budget categories, base + fringes, non-compound default);
   `grandTotal = in-budget categories + signed markups`.
-- Groups with `inBudget: false` are excluded from grand totals and the KPI
-  strip, but their computed rows stay visible.
+- Built-in group `inBudget: false` excludes its category rollup from grand
+  totals/KPIs (rows visible); custom groups: no toggle.
 - Every computed line carries `fringes` (id/name/cents/percent), `errors`,
   `linked`, `pinned` and `scheduleQty` so the UI/report can explain a number.
 - The sheet and line dialog render `computed.qty` (effective) — never the

@@ -1351,9 +1351,11 @@ header chrome from 258.
 ## 426. Budget — show group colors and clarify exclusion semantics (`[~]`, P1)
 
 Adjustments and sheet Groups show library color dots beside names (427).
-Remaining decision: should Excluded remove the category rollup or lines tagged
-with the group? `grp-atl` and category `atl` are different keys. Confirm how to
-handle multiple memberships before changing financial totals.
+Built-in group `inBudget: false` now excludes its category rollup
+(ATL/BTL/Post/Other) from grand totals; custom tag-only groups show `—` and
+have no In budget toggle. Remaining decision: should Excluded on a custom tag
+group also remove lines tagged with that group (and how multiple memberships
+behave) before changing financial totals?
 
 **Relations:** follows 408/410; coordinate with 407/416.
 

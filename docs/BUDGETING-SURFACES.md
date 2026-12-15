@@ -150,7 +150,8 @@ Companions: `BUDGETING.md`, `BUDGETING-RESEARCH.md`; this file owns the screens 
   notes, category group + colour (`ColorField`), footer Delete separated on the
   left plus Add account/line + Done. Number is a label; ids stay stable.
 - **`BudgetGroupModal`** — group name, colour (`ColorField`), In budget
-  (Yes/No), notes, Delete. Opened by the Library's colour swatch cell.
+  (Yes/No, built-in groups only), notes, Delete. Opened by the Library's
+  colour swatch cell.
 - **`BudgetMarkupModal`** — the ONE markup editor shared by the sheet (New
   markup / item-cell info lane) and Library → Markups: name, kind, calc, percent or amount
   (validated `MoneyField`), compound, Delete; commits on blur/pick, read-only

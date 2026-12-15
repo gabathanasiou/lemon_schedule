@@ -2,6 +2,7 @@ import React from 'react';
 import { Palette, Trash2 } from 'lucide-react';
 import Seg from '../Seg';
 import type { BudgetGroup } from '../../types';
+import { budgetGroupRollup } from '../../lib/budget/model';
 import Modal, { ModalFooter } from '../Modal';
 import ModalFooterButton from '../ModalFooterButton';
 import Button from '../Button';
@@ -54,15 +55,17 @@ export function BudgetGroupModal({
             <ColorField value={group.color || ''} onChange={(v) => onUpdate({ color: v || undefined })} />
           </fieldset>
         </Field>
-        <Field label="In budget">
-          <Seg
-            variant="track"
-            value={group.inBudget === false ? 'no' : 'yes'}
-            options={[{ v: 'yes', l: 'In budget' }, { v: 'no', l: 'Excluded' }]}
-            onChange={v => onUpdate({ inBudget: v === 'yes' })}
-            disabled={readOnly}
-          />
-        </Field>
+        {budgetGroupRollup(group.id) && (
+          <Field label="In budget">
+            <Seg
+              variant="track"
+              value={group.inBudget === false ? 'no' : 'yes'}
+              options={[{ v: 'yes', l: 'In budget' }, { v: 'no', l: 'Excluded' }]}
+              onChange={v => onUpdate({ inBudget: v === 'yes' })}
+              disabled={readOnly}
+            />
+          </Field>
+        )}
         <Field label="Notes">
           <BudgetInput value={group.notes || ''} onCommit={v => onUpdate({ notes: v })} readOnly={readOnly} />
         </Field>

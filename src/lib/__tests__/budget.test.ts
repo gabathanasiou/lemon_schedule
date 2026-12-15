@@ -6,7 +6,7 @@ import { formatMoney, parseMoney } from '../budget/format';
 import { computeBudget, flatBudgetLines } from '../budget/calc';
 import { featureBudget, templateBudget } from '../budget/templates';
 import { buildBudgetFromSchedule, previewBudgetFromSchedule } from '../budget/templates/fromSchedule';
-import { activeBudgetVersion, cloneBudgetVersion, makeBudgetLine, pruneBudgetVersionTrash } from '../budget/model';
+import { activeBudgetVersion, cloneBudgetVersion, DEFAULT_BUDGET_GROUPS, makeBudgetLine, pruneBudgetVersionTrash } from '../budget/model';
 import { computeScheduleQuantities, lockBudgetVersion } from '../budget/scheduleSync';
 
 function scene(partial: Partial<Scene> & { id: string }): Scene {
@@ -135,6 +135,31 @@ describe('budget calculation', () => {
     // Feature template ships a 10% contingency markup on the whole budget.
     expect(model.totals.markupCents).toBe(60000);
     expect(model.totals.grandTotalCents).toBe(660000);
+  });
+
+  it('excludes a built-in group rollup from grand totals, not custom tag-only groups', () => {
+    const p = makeTestProject();
+    p.budget = templateBudget('blank');
+    const b = p.budget;
+    b.categories = [
+      { id: 'c-atl', number: '1000', name: 'ATL', group: 'atl', sort: 0 },
+      { id: 'c-btl', number: '2000', name: 'BTL', group: 'btl', sort: 1 },
+    ];
+    b.accounts = [
+      { id: 'a-atl', categoryId: 'c-atl', number: '1100', name: 'Cast', sort: 0 },
+      { id: 'a-btl', categoryId: 'c-btl', number: '2100', name: 'Crew', sort: 0 },
+    ];
+    addLine(p, { accountId: 'a-atl', qty: 1, rateCents: 100000, sort: 0 });
+    addLine(p, { accountId: 'a-btl', qty: 1, rateCents: 200000, sort: 0 });
+    b.groups = [
+      ...DEFAULT_BUDGET_GROUPS.map(g => (g.id === 'grp-atl' ? { ...g, inBudget: false } : g)),
+      { id: 'tag-cam', name: 'Camera', inBudget: false },
+    ];
+    const model = computeBudget(p)!;
+    expect(model.totals.grandTotalCents).toBe(200000);
+    expect(model.categories.find(c => c.category.id === 'c-atl')?.totalCents).toBe(100000);
+    expect(model.categories.find(c => c.category.id === 'c-atl')?.inBudget).toBe(false);
+    expect(model.categories.find(c => c.category.id === 'c-btl')?.inBudget).toBe(true);
   });
 
   it('applies percent, cutoff, fixed and flat fringes', () => {

@@ -7,7 +7,7 @@ import type {
 } from '../../types';
 import type { BudgetModel } from '../../lib/budget/calc';
 import {
-  activeBudgetVersion,
+  activeBudgetVersion, budgetGroupRollup,
   makeBudgetFringe, makeBudgetGlobal, makeBudgetGroup,
   makeDefaultBudgetMarkup, makeBudgetUnit,
 } from '../../lib/budget/model';
@@ -306,7 +306,8 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
 
   // ---- groups --------------------------------------------------------------
   const groupRows: LibraryRow[] = (budget.groups || []).map(g => ({
-    key: `group:${g.id}`, id: g.id, name: g.name, color: g.color || '', inBudget: g.inBudget === false ? 'No' : 'Yes',
+    key: `group:${g.id}`, id: g.id, name: g.name, color: g.color || '',
+    inBudget: budgetGroupRollup(g.id) ? (g.inBudget === false ? 'No' : 'Yes') : '—',
   }));
   const commitGroups = (edits: InlineGlideEdit[]) => {
     finishLibraryCommit('groups', commitBudgetGroupEdits(budget.groups || [], edits));
@@ -654,6 +655,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             })])}
             onDelete={deleteItemFor('groups')}
             onEdit={(id) => setEditingGroupId(id)}
+            cellReadOnly={(row, colKey) => colKey === 'inBudget' && !budgetGroupRollup(String(row.id))}
             editors={{ inBudget: { kind: 'enum', options: ['Yes', 'No'] } }}
             columns={GROUPS_COLUMNS}
             viewRestore={viewRestore}
