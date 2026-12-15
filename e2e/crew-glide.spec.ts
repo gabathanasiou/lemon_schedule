@@ -99,8 +99,8 @@ test.describe('Crew Glide', () => {
 
     await openCrewGlide(page);
     
-    await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Info' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Info', exact: true })).toBeVisible();
 
     const isCoarse = () => page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
     const gridGeo = async () => {
@@ -215,7 +215,7 @@ test.describe('Crew Glide', () => {
     // --- Back to the glide: CSV export ---
     await openCrewGlide(page);
     const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Export Crew to CSV' }).click();
     const download = await downloadPromise;
     const csvPath = await download.path();
