@@ -263,11 +263,11 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         // first character seeds the editor itself. The typed key must not be
         // SELECTED on open, or the next keystroke replaces it ("MARY" → "ARY").
         const openedByKey = initialValue !== undefined;
-        // Direct `@` on a non-formula Qty cell opens the dedicated schedule-link
-        // overlay instead of the stock numeric editor — both edit-on-type and
-        // when `@` is typed into an already-open normal cell editor. A formula
-        // Qty cell keeps `@` for budget-line references in the formula editor.
-        const scheduleLinkConfig = cfg?.kind === 'formula' && !cfg.formula && cfg.scheduleLink
+        // Direct `@` on any Qty cell (including one with a stored formula)
+        // opens the dedicated schedule-link overlay to replace the formula
+        // with a live link. Formula line references still work with `@` once
+        // the formula editor is open via Enter/F2/=.
+        const scheduleLinkConfig = cfg?.kind === 'formula' && cfg.scheduleLink
           ? cfg.scheduleLink
           : undefined;
         const scheduleLinkMode = !!scheduleLinkConfig && initialValue === '@';
@@ -275,13 +275,11 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         const scheduleLinkOpen = !!scheduleLinkConfig && (scheduleLinkMode || scheduleLinkForced);
         const [formulaSeed, setFormulaSeed] = React.useState<string | undefined>(() => {
           if (cfg?.kind !== 'formula') return undefined;
-          // Edit-on-type: a typed `=` opens a fresh empty formula draft; a
-          // typed `@` on a formula Qty cell opens the formula editor seeded to
-          // the line-ref picker; any other typed key starts a numeric
-          // replacement draft in the normal TextCellEntry.
+          // Edit-on-type: a typed `=` opens a fresh empty formula draft; `@`
+          // on a Qty cell is handled by the schedule-link overlay above;
+          // inside an already-open formula editor `@` still starts a line ref.
           if (initialValue !== undefined) {
             if (initialValue.startsWith('=')) return initialValue.slice(1);
-            if (initialValue === '@' && cfg.formula && (cfg.lineRefs || cfg.scheduleLink)) return '@';
             return undefined;
           }
           return cfg.formula;

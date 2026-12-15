@@ -29,16 +29,10 @@ export function buildScheduleLinkGroups(options: ScheduleLinkOption[]): SearchMe
   const groups: SearchMenuGroup[] = GROUP_ORDER.map(key => ({
     key,
     label: SCHEDULE_LINK_GROUP_LABELS[key],
-    count: options.filter(option => option.group === key).length,
   }));
   for (const option of options) {
-    if (GROUP_ORDER.includes(option.group)) continue;
-    let group = groups.find(candidate => candidate.key === option.group);
-    if (!group) {
-      group = { key: option.group, label: option.groupLabel, count: 0 };
-      groups.push(group);
-    }
-    group.count += 1;
+    if (groups.some(group => group.key === option.group)) continue;
+    groups.push({ key: option.group, label: option.groupLabel });
   }
   return groups;
 }
@@ -272,7 +266,7 @@ interface ScheduleLinkMenuItem extends SearchMenuItem {
  * In-place Qty `@` schedule-link overlay (shared Glide cell editor surface).
  * Leading `@` + one searchable accordion panel over the kit `SearchMenu`:
  * Production days / Cast / Crew / Locations plus one group per element type start as compact,
- * collapsed category rows with counts; clicking/Enter expands one category
+ * collapsed category rows; clicking/Enter expands one category
  * (single-open accordion, chevron) to its options with live schedule counts.
  * Typing filters across all categories and shows matching rows. Linked lines
  * show a pinned **Unlink from schedule** row first and the current source

@@ -760,6 +760,11 @@ export function BudgetView({
               const keepQty = linesById.get(c.id)?.qty ?? current.qtyOverride ?? current.qty;
               dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: c.id, keepQty } });
             } else {
+              // Direct @ on a formula Qty cell replaces that formula with the
+              // chosen live schedule link (same undo entry).
+              if (current.qtyFormula) {
+                dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id: c.id, updates: { qtyFormula: undefined } } });
+              }
               dispatch({ type: 'LINK_BUDGET_LINE', payload: { lineId: c.id, source: c.scheduleLink } });
             }
             continue;

@@ -2632,22 +2632,22 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
 
     // Escape cancels without changing the manual line or opening a formula.
     await openOverlay();
-    const groupExpectations: [string, string, string][] = [
-      ['production-days', 'Production days', '1'],
-      ['cast', 'Cast', '1'],
-      ['crew', 'Crew', '0'],
-      ['locations', 'Locations', '0'],
-      ['element:props', 'Props', '1'],
-      ['element:wardrobe', 'Wardrobe', '1'],
-      ['element:rigging', 'Rigging', '1'],
+    const groupExpectations: [string, string][] = [
+      ['production-days', 'Production days'],
+      ['cast', 'Cast'],
+      ['crew', 'Crew'],
+      ['locations', 'Locations'],
+      ['element:props', 'Props'],
+      ['element:wardrobe', 'Wardrobe'],
+      ['element:rigging', 'Rigging'],
     ];
     await expect(panel.locator('[data-search-group="elements"]')).toHaveCount(0);
-    for (const [key, label, count] of groupExpectations) {
+    for (const [key, label] of groupExpectations) {
       const row = panel.locator(`[data-search-group="${key}"]`);
       await expect(row).toBeVisible();
       await expect(row).toHaveAttribute('aria-expanded', 'false');
       await expect(row).toContainText(label);
-      await expect(row).toContainText(count);
+      await expect(row).not.toContainText(/\d/);
     }
     await expect(inlineInput(page)).toHaveCount(0);
     // Keyboard ArrowDown + Enter expands the highlighted category too.
@@ -2722,30 +2722,27 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect.poll(async () => (await readLine(page, lineId)).source).toEqual({ kind: 'shootDays' });
     expect(await readLine(page, lineId)).toMatchObject({ qty: 1, qtyOverride: null });
 
-    // Direct @ / =@ on a formula Qty cell route to the formula line picker
-    // (Lines only) and never open the Schedule Source categories.
+    // Direct @ on a formula Qty cell opens the schedule-link picker and
+    // replaces the stored formula with the chosen live link (one undo).
     const formulaInput = inlineInput(page);
     const formulaPanel = suggestions(page);
     await paceClick(page);
     await selectCell(page, 2, 3);
     await page.keyboard.press('@');
-    await expect(formulaInput).toBeFocused();
-    await expect(formulaInput).toHaveValue('@');
-    await expect(formulaPanel).toBeVisible();
-    await expect(page.locator('[data-schedule-link-field]')).toHaveCount(0);
-    const formulaAccountGroup = formulaPanel.getByRole('option', { name: /1100 · Story & Rights/ });
-    await expect(formulaAccountGroup).toBeVisible();
-    await formulaPanel.getByRole('button', { name: /Expand 1100 · Story & Rights/ }).click();
-    await expect(formulaPanel.getByRole('option').filter({ hasText: 'Camera package' }).first()).toBeVisible();
-    for (const group of groupExpectations.map(([key]) => key)) {
-      await expect(formulaPanel.locator(`[data-search-group="${group}"]`)).toHaveCount(0);
-    }
-    await formulaInput.press('Escape');
-    await expect(formulaPanel).toHaveCount(0);
-    await expect(formulaInput).toBeFocused();
-    await formulaInput.press('Escape');
+    await expect(linkInput).toBeFocused();
+    await expect(page.locator('[data-schedule-link-field]')).toBeVisible();
     await expect(formulaInput).toHaveCount(0);
-    expect(await readLine(page, formulaId)).toMatchObject({ qtyFormula: 'SHOOT_DAYS * 2', qty: 2 });
+    await linkInput.fill('GEORGE');
+    await expect(panel.getByRole('option', { name: /GEORGE/ })).toBeVisible();
+    await panel.getByRole('option', { name: /GEORGE/ }).click();
+    await expect(linkInput).toHaveCount(0);
+    await expect.poll(async () => (await readLine(page, formulaId)).source).toEqual({ kind: 'cast', castId: '1' });
+    expect(await readLine(page, formulaId)).toMatchObject({ qtyFormula: null });
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => (await readLine(page, formulaId)).qtyFormula).toBe('SHOOT_DAYS * 2');
+    await expect.poll(async () => (await readLine(page, formulaId)).source).toBeNull();
+
+    // Once the formula editor is open with `=`, @ still inserts a line ref.
 
     await paceClick(page);
     await selectCell(page, 2, 3);

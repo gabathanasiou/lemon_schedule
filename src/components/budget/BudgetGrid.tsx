@@ -582,7 +582,7 @@ export function BudgetGrid({
       // Line references work in Qty, Rate and Mult formulas; globals UI never
       // receives this picker context.
       const lineRefs: FormulaLineRefsContext = { field, targets: lineRefTargets, labels: lineRefLabels };
-      const scheduleLink: ScheduleLinkEditorConfig | undefined = field === 'qty' && !formula && project
+      const scheduleLink: ScheduleLinkEditorConfig | undefined = field === 'qty' && project
         ? {
             options: scheduleLinkOptions,
             ...(line.source ? {
