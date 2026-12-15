@@ -355,8 +355,50 @@ export function formatDayList(
  */
 let internalClipboard = '';
 
-export async function clipboardWrite(text: string): Promise<void> {
+export interface ClipboardWriteOptions {
+  /** Optional `text/html` flavor written alongside the plain text (whole-table
+   *  copy: spreadsheet interoperability). Text-only callers are unchanged. */
+  html?: string;
+}
+
+export async function clipboardWrite(text: string, options?: ClipboardWriteOptions): Promise<void> {
   internalClipboard = text;
+  const html = options?.html;
+  if (html) {
+    // Prefer the multi-flavor async API so spreadsheet apps receive the HTML
+    // table; fall back to a copy-event override (both flavors) before plain text.
+    try {
+      if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/plain': new Blob([text], { type: 'text/plain' }),
+            'text/html': new Blob([html], { type: 'text/html' }),
+          }),
+        ]);
+        return;
+      }
+    } catch {
+      /* fall through to execCommand / text fallback */
+    }
+    try {
+      const onCopy = (e: ClipboardEvent) => {
+        if (!e.clipboardData) return;
+        e.clipboardData.setData('text/plain', text);
+        e.clipboardData.setData('text/html', html);
+        e.preventDefault();
+      };
+      document.addEventListener('copy', onCopy);
+      let ok = false;
+      try {
+        ok = document.execCommand('copy');
+      } finally {
+        document.removeEventListener('copy', onCopy);
+      }
+      if (ok) return;
+    } catch {
+      /* fall through to the plain-text path */
+    }
+  }
   try {
     await navigator.clipboard.writeText(text);
   } catch {

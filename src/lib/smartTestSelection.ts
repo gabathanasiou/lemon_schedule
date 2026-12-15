@@ -260,6 +260,10 @@ const RULES: Rule[] = [
   { g: 'src/lib/glideFilter.ts', s: [...GLIDE, ...CREW, 'locations'] },
   { g: 'src/components/GlideFilter.tsx', s: [...GLIDE, ...CREW, 'locations'] },
   { g: 'src/lib/glide*', s: GLIDE },
+  // shared whole-table copy projection + menu (roadmap 403) — every Glide and
+  // classic manager surface copies through it.
+  { g: 'src/lib/tableCopy.ts', s: [...GLIDE, ...MANAGERS, ...BUDGET] },
+  { g: 'src/components/TableCopyMenu.tsx', s: [...GLIDE, ...MANAGERS, ...BUDGET] },
   { g: 'src/lib/useGlidePeerSelection.ts', s: GLIDE },
   { g: 'src/components/SceneSheet*.tsx', s: [...CAST, ...ELEM, ...LINKED, ...SHEET, ...ENTITY_CTX] },
   // pop-out windows: the portaled UI lives in a second document (the entity

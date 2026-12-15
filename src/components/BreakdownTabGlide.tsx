@@ -86,6 +86,8 @@ import { filterGlideRows, sceneFilterValues } from '../lib/glideFilter';
 import { sceneFilterVocabulary } from '../lib/glideFilterVocabulary';
 import { useFollowView } from '../lib/supabase/useFollowView';
 import { GlideFilter } from './GlideFilter';
+import { TableCopyContextItems, TableCopyDropdownItems } from './TableCopyMenu';
+import { copyTableToClipboard, summarizeTableCopy, type TableCopyColumn, type TableCopyInput, type TableCopyScope } from '../lib/tableCopy';
 
 const BREAKDOWN_CATEGORIES = [
   'set', 'backgroundActors', 'stunts', 'vehicles', 'props', 'wardrobe', 'makeup',
@@ -267,6 +269,43 @@ export function GlideBreakdownTab({
     { wholeWordTags: filterVocabulary },
   ), [allScenes, filterQuery, castNameById, filterVocabulary]);
 
+  /** Whole-table copy (roadmap 403): current-view columns in view order, and
+   *  every permitted data column (including personally hidden categories) in
+   *  effective order, for the filtered/sorted scene list — never the canvas. */
+  const copyViewColumns = useMemo<TableCopyColumn[]>(
+    () => COLUMNS.filter(c => c.key !== 'actions').map(c => ({ key: c.key, label: c.label })),
+    [COLUMNS],
+  );
+  const copyAllColumns = useMemo<TableCopyColumn[]>(() => {
+    const byKey = new Map(allManagedColumns.map(c => [c.key, c]));
+    const ordered: TableCopyColumn[] = [];
+    const seen = new Set<string>();
+    for (const resolved of columnView.resolved.ordered) {
+      const col = byKey.get(resolved.spec.key);
+      if (col && !seen.has(col.key)) {
+        seen.add(col.key);
+        ordered.push({ key: col.key, label: col.label || resolved.spec.label });
+      }
+    }
+    for (const col of allManagedColumns) {
+      if (!seen.has(col.key)) {
+        seen.add(col.key);
+        ordered.push({ key: col.key, label: col.label });
+      }
+    }
+    return ordered;
+  }, [allManagedColumns, columnView.resolved.ordered]);
+  const copyFiltered = filterQuery.trim().length > 0;
+  const copyInput = useMemo<TableCopyInput<Scene>>(() => ({
+    rows: scenes,
+    viewColumns: copyViewColumns,
+    allColumns: copyAllColumns,
+    getValue: (scene, key) => String((scene as unknown as Record<string, unknown>)[key] ?? ''),
+    filtered: copyFiltered,
+    totalRowCount: allScenes.length,
+  }), [scenes, copyViewColumns, copyAllColumns, copyFiltered, allScenes.length]);
+  const copySummary = useMemo(() => summarizeTableCopy(copyInput), [copyInput]);
+
   useEffect(() => {
     localStorage.setItem(`lemon_schedule_glide_cols_${project.id}`, JSON.stringify(columnWidths));
   }, [project.id, columnWidths]);
@@ -302,6 +341,10 @@ export function GlideBreakdownTab({
      on the Scene # column. No DOM controls, no image preloads. */
 
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; row: number; col?: number } | null>(null);
+  const handleCopyTable = useCallback((scope: TableCopyScope) => {
+    setContextMenu(null);
+    void copyTableToClipboard(copyInput, scope);
+  }, [copyInput]);
   /** Last row-marker click, to disambiguate Glide's time-based isDoubleClick (it
    *  flags two taps anywhere in the grid within ~1s as a double-click even on
    *  different cells, which would wrongly open the scene sheet). */
@@ -1410,6 +1453,8 @@ export function GlideBreakdownTab({
             <DropdownItem onClick={() => { setSmoothScroll(!smoothScroll); }} keepOpen icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
               Smooth scroll
             </DropdownItem>
+            <DropdownDivider />
+            <TableCopyDropdownItems summary={copySummary} onCopy={handleCopyTable} group="Copy" />
           </>
         )}
       />
@@ -1524,6 +1569,8 @@ export function GlideBreakdownTab({
                 <ContextMenuDivider />
               </>
             )}
+            <TableCopyContextItems summary={copySummary} onCopy={handleCopyTable} />
+            <ContextMenuDivider />
             <ContextMenuItem onClick={() => { insertSceneAt(contextMenu.row); setContextMenu(null); }} icon={<Plus className="w-3 h-3 text-[color:var(--ui-text-faint)]" />} disabled={locked || marqueeMode === 'tool'}>Insert Above</ContextMenuItem>
             <ContextMenuItem onClick={() => { insertSceneAt(contextMenu.row + 1); setContextMenu(null); }} icon={<ArrowDown className="w-3 h-3 text-[color:var(--ui-text-faint)]" />} disabled={locked || marqueeMode === 'tool'}>Insert Below</ContextMenuItem>
             <ContextMenuItem onClick={() => { duplicateSceneAt(contextMenu.row); setContextMenu(null); }} icon={<CopyPlus className="w-3 h-3 text-[color:var(--ui-text-faint)]" />} disabled={locked || marqueeMode === 'tool'}>Duplicate</ContextMenuItem>

@@ -62,6 +62,9 @@ import {
 import { clipboardRead, clipboardWrite } from '../lib/utils';
 import { ContextMenu, ContextMenuItem, ContextMenuDivider } from './ContextMenu';
 import { FloatingTooltip } from './FloatingTooltip';
+import DropdownDivider from './DropdownDivider';
+import { TableCopyContextItems, TableCopyDropdownItems } from './TableCopyMenu';
+import { copyTableToClipboard, summarizeTableCopy, type TableCopyColumn, type TableCopyInput, type TableCopyScope } from '../lib/tableCopy';
 import {
   parentKeyForRow, resolveGlideViewRestore,
   type GlideViewRestore, type GlideViewState,
@@ -234,6 +237,10 @@ export interface InlineGlideTableProps {
   /** Clears saved column widths (`useGlideColumnWidths.resetColumnWidths`);
    *  enables Reset widths + preset width snapshots. */
   onResetColumnWidths?: () => void;
+  /** Filter disclosure for whole-table copy labels (group 403). The grid
+   *  receives rows the host already filtered; pass `filtered` + the unfiltered
+   *  total so the Copy table menu states the filter scope honestly. */
+  copyFilter?: { filtered?: boolean; totalRowCount?: number };
 }
 
 const DEFAULT_ROW_HEIGHT = 28;
@@ -295,6 +302,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   viewKey,
   columnSpecs,
   onResetColumnWidths,
+  copyFilter,
 }) => {
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -360,7 +368,35 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   }, [columns, resolvedViewKey, columnView.resolved.visibleKeys]);
   const originalColumnKeys = useMemo(() => columns.map(c => c.key), [columns]);
   const visibleColumnKeys = useMemo(() => viewColumns.map(c => c.key), [viewColumns]);
-
+  /** Whole-table copy (roadmap 403): current-view columns in view order and
+   *  every permitted data column (including personally hidden ones) in
+   *  effective order. Rows are the host's current filtered/sorted list. */
+  const copyViewColumns = useMemo<TableCopyColumn[]>(
+    () => viewColumns.map(c => ({ key: c.key, label: c.label })),
+    [viewColumns],
+  );
+  const copyAllColumns = useMemo<TableCopyColumn[]>(() => {
+    const byKey = new Map(columns.map(c => [c.key, c]));
+    if (resolvedViewKey && derivedColumnSpecs.length > 0) {
+      const ordered: TableCopyColumn[] = [];
+      const seen = new Set<string>();
+      for (const resolved of columnView.resolved.ordered) {
+        const col = byKey.get(resolved.spec.key);
+        if (col && !seen.has(col.key)) {
+          seen.add(col.key);
+          ordered.push({ key: col.key, label: col.label || resolved.spec.label });
+        }
+      }
+      for (const col of columns) {
+        if (!seen.has(col.key)) {
+          seen.add(col.key);
+          ordered.push({ key: col.key, label: col.label });
+        }
+      }
+      return ordered;
+    }
+    return columns.map(c => ({ key: c.key, label: c.label }));
+  }, [columns, resolvedViewKey, derivedColumnSpecs.length, columnView.resolved.ordered]);
   // The grid fills the card: measure the wrapper and distribute the columns so
   // the table never scrolls sideways. The second column absorbs the rounding
   // remainder, so the widths always sum to exactly the available width.
@@ -1013,6 +1049,32 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
 
   const getCellContentRef = useRef(getCellContent);
   getCellContentRef.current = getCellContent;
+  const copyColumnByKey = useMemo(() => {
+    const map = new Map(viewColumns.map(c => [c.key, c]));
+    for (const c of columns) if (!map.has(c.key)) map.set(c.key, c);
+    return map;
+  }, [viewColumns, columns]);
+  const copyInput = useMemo<TableCopyInput<Record<string, string>>>(() => ({
+    rows,
+    viewColumns: copyViewColumns,
+    allColumns: copyAllColumns,
+    // Stored raw value first (IDs, numeric amounts, multiline text); when the
+    // stored cell is empty, fall back to the cell's display/computed text so
+    // calculated columns (e.g. resolved call times) are not blank.
+    getValue: (row, key, rowIndex) => {
+      const raw = row?.[key] ?? '';
+      if (raw !== '') return raw;
+      const col = copyColumnByKey.get(key);
+      if (!col) return '';
+      const cell = getCellContentRef.current(col, row, rowIndex) as any;
+      if (!cell) return '';
+      if (cell.kind === GridCellKind.Text) return String(cell.displayData ?? cell.data ?? '');
+      return cell.copyData != null ? String(cell.copyData) : '';
+    },
+    filtered: copyFilter?.filtered,
+    totalRowCount: copyFilter?.totalRowCount,
+  }), [rows, copyViewColumns, copyAllColumns, copyColumnByKey, copyFilter?.filtered, copyFilter?.totalRowCount]);
+  const copySummary = useMemo(() => summarizeTableCopy(copyInput), [copyInput]);
 
   /** Select one cell (used by in-cell action lanes + keyboard activation):
    *  updates the controlled selection + ref + cache before the host action
@@ -1395,6 +1457,13 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     setContextMenu(null);
   }, [rows, COLUMNS, getEffectiveRange]);
 
+  /** Whole-table copy (roadmap 403): reads the host's rows directly (never the
+   *  canvas/DOM), writes TSV + HTML, and performs no store edits/undo entry. */
+  const handleCopyTable = useCallback((scope: TableCopyScope) => {
+    setContextMenu(null);
+    void copyTableToClipboard(copyInput, scope);
+  }, [copyInput]);
+
   const handleCut = useCallback(async () => {
     if (readOnlyRef.current) { setContextMenu(null); return; }
     const range = getEffectiveRange();
@@ -1573,7 +1642,17 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     >
       {resolvedViewKey && derivedColumnSpecs.length > 0 && (
         <div className="flex shrink-0 items-center justify-end px-2 pt-1" data-glide-view-bar>
-          <GlideViewMenu model={columnView} compact align="right" />
+          <GlideViewMenu
+            model={columnView}
+            compact
+            align="right"
+            extraItems={(
+              <>
+                <DropdownDivider />
+                <TableCopyDropdownItems summary={copySummary} onCopy={handleCopyTable} group="Copy" />
+              </>
+            )}
+          />
         </div>
       )}
       <div ref={gridSizeRef} className={`relative ${heightMode === 'fill' ? 'flex-1 min-h-0' : ''}`} style={{ touchAction: 'none' }}>
@@ -1642,7 +1721,11 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
 
       <ContextMenu open={!!contextMenu} x={contextMenu?.x ?? 0} y={contextMenu?.y ?? 0} onClose={() => setContextMenu(null)}>
         {contextMenu && contextMenu.header && headerMenuItems ? (
-          <>{headerMenuItems(() => setContextMenu(null))}</>
+          <>
+            {headerMenuItems(() => setContextMenu(null))}
+            <ContextMenuDivider />
+            <TableCopyContextItems summary={copySummary} onCopy={handleCopyTable} />
+          </>
         ) : contextMenu ? (
           <>
             {rowMenuItems && contextMenu.row >= 0 && (
@@ -1664,6 +1747,8 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
             <ContextMenuItem onClick={handleCut} icon={<Scissors className="w-3.5 h-3.5 text-[color:var(--ui-text-faint)]" />} disabled={!hasSelection || readOnly}>
               Cut
             </ContextMenuItem>
+            <ContextMenuDivider />
+            <TableCopyContextItems summary={copySummary} onCopy={handleCopyTable} />
           </>
         ) : null}
       </ContextMenu>
