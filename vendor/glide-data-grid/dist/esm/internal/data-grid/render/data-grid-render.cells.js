@@ -4,9 +4,17 @@ import { CompactSelection, GridColumnIcon, GridCellKind, isInnerOnlyCell, } from
 import { CellSet } from "../cell-set.js";
 import { cellIsSelected, cellIsInRange, getFreezeTrailingHeight, drawLastUpdateUnderlay, } from "./data-grid-lib.js";
 import { mergeAndRealizeTheme } from "../../../common/styles.js";
-import { blend } from "../color-parser.js";
+import { blend, parseToRgba, withAlpha } from "../color-parser.js";
 import { intersectRect } from "../../../common/math.js";
 import { getSkipPoint, getSpanBounds, walkColumns, walkRowsInCol } from "./data-grid-render.walk.js";
+/* fork: tinted-cell selection wash — must match the kit's
+   GLIDE_SELECTION_WASH_ALPHA constant (guarded by glideCellTint.test.ts). */
+const GLIDE_SELECTION_WASH_ALPHA = 0.18;
+/* Shapes the fork can safely hand to parseToRgba/withAlpha. Anything else
+   (e.g. `var(--x)` — parseToRgba falls back to black) keeps the opaque
+   accentLight instead of turning into a black wash. Matches the kit's
+   glideSelectionWash forms: hex, rgb(a), hsl(a). */
+const GLIDE_WASH_COLOR_SHAPE = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|rgba?\(\s*[-+]?[\d.]+%?(?:[\s,/]+[-+]?[\d.]+%?){2,3}\s*\)|hsla?\(\s*[-+]?[\d.]+(?:deg)?(?:[\s,/]+[-+]?[\d.]+%?){2,3}\s*\))$/i;
 const loadingCell = {
     kind: GridCellKind.Loading,
     allowOverlay: false,
@@ -189,6 +197,22 @@ export function drawCells(ctx, effectiveColumns, allColumns, height, totalHeader
                 }
             }
             const bgCell = cell.kind === GridCellKind.Protected ? theme.bgCellMedium : theme.bgCell;
+            /* fork: tinted-cell selection wash — ONLY deliberate tints (a cell
+               with its own background not marked as an automatic role/hover
+               surface: cell/row/column/trailing themeOverride.bgCell) keep
+               their hue under selection: blend the accent as a LOW-ALPHA wash
+               (withAlpha(accentLight, GLIDE_SELECTION_WASH_ALPHA) per layer)
+               over the cell fill instead of the opaque accentLight slab.
+               `cell.glideRoleBg === true` marks role/hover surfaces painted by
+               kit GlideSheet (withGlideRoleSurface) or hosts such as Lemon's
+               InlineGlideTable.withBg/applyGlideHoverTint: those keep the exact
+               opaque accentLight selection tint. Default-bg cells keep it too.
+               A host-supplied translucent accentLight is already a wash — use
+               it as-is (never double-wash); stacked accents deepen the wash.
+               Unparseable accent colours keep theme.accentLight (never a black
+               wash); parseable opaque colours go through withAlpha. */
+            const hasOwnBg = theme.bgCell !== outerTheme.bgCell;
+            const hasTintBg = hasOwnBg && cell.glideRoleBg !== true;
             let fill;
             if (isSticky || bgCell !== outerTheme.bgCell) {
                 fill = blend(bgCell, fill);
@@ -197,8 +221,17 @@ export function drawCells(ctx, effectiveColumns, allColumns, height, totalHeader
                 if (rowDisabled) {
                     fill = blend(theme.bgHeader, fill);
                 }
+                let accentFill = theme.accentLight;
+                if (hasTintBg &&
+                    typeof accentFill === "string" &&
+                    GLIDE_WASH_COLOR_SHAPE.test(accentFill.trim())) {
+                    const accentRgba = parseToRgba(accentFill);
+                    if (accentRgba[3] === 1) {
+                        accentFill = withAlpha(accentFill, GLIDE_SELECTION_WASH_ALPHA);
+                    }
+                }
                 for (let i = 0; i < accentCount; i++) {
-                    fill = blend(theme.accentLight, fill);
+                    fill = blend(accentFill, fill);
                 }
             }
             else if (prelightCells !== undefined) {
