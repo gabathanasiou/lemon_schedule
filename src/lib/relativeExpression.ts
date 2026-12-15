@@ -28,3 +28,10 @@ export function applyRelativeOperator(base: number, operator: RelativeOperator, 
   const next = operator === '+' ? base + rhs : operator === '-' ? base - rhs : operator === '*' ? base * rhs : base / rhs;
   return Number.isFinite(next) ? next : null;
 }
+
+const ABS_MARK = '\u0002';
+export function markAbsoluteDraft(draft: string): string { return ABS_MARK + draft; }
+export function parseAbsoluteDraft(draft: string | undefined): { rhs: string } | null {
+  if (!draft || !draft.startsWith(ABS_MARK)) return null;
+  return { rhs: draft.slice(1).trim() };
+}

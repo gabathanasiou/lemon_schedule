@@ -43,6 +43,11 @@ export function BudgetShortcutsSections() {
         <HelpRow keys={<><HelpKbd>⇧</HelpKbd> + <HelpKbd>Enter</HelpKbd> (editor)</>} action="Keep typing a long formula without saving" />
         <HelpRow keys={<><HelpKbd>/2</HelpKbd> in Mult</>} action="Use 1 ÷ n as the multiplier — /2 gives 0.5×" />
         <HelpRow keys={<><HelpKbd>*2</HelpKbd> in Mult</>} action="Use n as the multiplier — *2 gives 2×" />
+        <HelpRow keys={<>+ − × ÷</>} action="Start a math adjustment: +10 adds to the cell’s current value" />
+        <HelpRow keys={<><HelpKbd>Enter</HelpKbd> / <HelpKbd>F2</HelpKbd></>} action="Edit a cell; with a value typed, + − × ÷ opens Math adjustment too" />
+        <HelpRow keys={<><HelpKbd>=</HelpKbd> then <HelpKbd>=</HelpKbd></>} action="Absolute math: evaluate with references and replace the value (green)" />
+        <HelpRow keys={<>500/2+500</>} action="Inline arithmetic in a numeric cell resolves to one value; ranges fill every cell" />
+        <HelpRow keys={<>Mode badge</>} action="Click the = badge to toggle Formula ↔ Math adjustment" />
       </HelpCard>
 
       <HelpGeneralCard />

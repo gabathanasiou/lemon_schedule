@@ -1,0 +1,29 @@
+Status: canonical behaviour guide for inline cell math (formula, Math adjustment, absolute `==`, inline arithmetic).
+# Cell math — inline formulas, adjustments and arithmetic
+
+Reusable behaviour for numeric budget cells (Qty, Rate, Mult) and future numeric/duration grids.
+
+## Entry modes
+
+- **Formula mode (`=` or existing formula Enter/F2):** the whole draft is a formula; `-@line.Rate` stays a negation formula. Stored as a formula field; normal preview and Formula Book.
+- **Math adjustment (typing `+ - * /` directly, or an operator inside the normal cell editor):** relative to each target cell’s current value. Draft is `operator + operand`; operand is any valid formula expression including `@line.Property`, globals, functions and parentheses, e.g. `+@line1.Rate`, `/@line2.Qty + 10 - @line33.Rate`. Stays Math mode regardless of `@`/symbols. Amber border; black preview shows result only. Deleting the leading operator falls back to Formula mode; typing an operator in empty Formula draft re-enters Math. The clickable badge toggles Math/Formula. Mult column only enters Math via `=` (not direct operator keys).
+- **Absolute math (`==`):** opens from `=` on an empty formula draft and pressing `=` again (or typing `==`); evaluates expression with references and **replaces** the value with the result, storing a number (no formula). Green border; result-only preview.
+- **Inline arithmetic in the normal cell editor:** typing a plain numeric expression such as `500.00/2+500` in Qty/Rate/Mult resolves to one value on commit. Applied to every target cell in a multi-cell range selection.
+
+## Semantics
+
+- Math operand and `==` expressions use the budget formula evaluator with live line references (`@line.Qty/.Rate/.Mult/.Total`) and globals.
+- Each selected cell evaluates Math relative to its own effective value; `==` evaluates per cell context and replaces.
+- Validation before commit: results finite; Rate clamps at £0 (no negative rate); Qty/Mult reject negatives; divide by zero and invalid expressions keep the editor open with the error in the preview box; locked/read-only cells skip.
+- Formula cells: numeric replacement (`=number`, inline arithmetic, `==`, Math) clears the stored formula field and stores the numeric result.
+- Multi-cell operations commit atomically in one batch/undo entry; Math/numeric replacement flows through the same range-fill path.
+- Preview: Formula mode shows formula result/detail; Math and `==` show only the numeric result in the black box. The input shows original-value ghost prefix (Math) + editable operator/expression; non-editable ghosts use the same faded typography.
+- Undo/redo broadcasts a local change so affected values ripple; changed numbers flash green when reduced, red when increased; edited direct cells stay calm for single edits, selected range cells flash for range operations.
+
+## Reuse
+
+- `src/lib/relativeExpression.ts` — draft markers (`markRelativeDraft`, `markAbsoluteDraft`), operator parsing, relative operator application.
+- `src/components/budget/FormulaField.tsx` — inline editor, mode badge, ghost prefix, preview rendering.
+- `src/lib/glideEditor.tsx` — trigger keys, edit-on-type, mode state machine, commit markers.
+- `src/components/budget/BudgetGrid.tsx` / `BudgetView.tsx` — budget adapters: reference evaluation, validation/formatting, commits.
+- Future duration/time cells: supply matching value reader, formatter, validator and reuse the same mode contract.

@@ -2,7 +2,7 @@ import React from 'react';
 import { Plus } from 'lucide-react';
 import type { BudgetFringe, BudgetGroup, BudgetLine, MoneyCents, Project, ReportDesign } from '../../types';
 import { notifyGlideLocalChange } from '../../lib/glideFlash';
-import { applyRelativeOperator, parseRelativeDraft } from '../../lib/relativeExpression';
+import { applyRelativeOperator, parseAbsoluteDraft, parseRelativeDraft } from '../../lib/relativeExpression';
 import { evaluateFormula } from '../../lib/budget/formula';
 import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
@@ -623,6 +623,21 @@ export function BudgetView({
     const lineCommits = commits
       .map((commit, index) => ({ commit, index }))
       .filter(({ commit }) => commit.kind === 'line');
+    // Inline arithmetic typed directly into numeric cells (e.g. 500/2+500)
+    // resolves to one numeric result; range fill/paste applies this per cell.
+    for (const { commit } of lineCommits) {
+      if (commit.reset || commit.formula !== undefined || commit.scheduleLink !== undefined) continue;
+      if (!['qty', 'rate', 'x'].includes(commit.colKey)) continue;
+      const raw = commit.value.trim();
+      const body = raw.replace(/^[+-]/, '').trim();
+      if (!/^[0-9\s.()+\-*/]+$/.test(raw) || !/[+\-*/]/.test(body)) continue;
+      const evalResult = evaluateFormula(raw, {}, {});
+      if (evalResult.error || !Number.isFinite(evalResult.value)) continue;
+      const v = evalResult.value;
+      commit.value = commit.colKey === 'rate' ? String(Math.max(0, v))
+        : commit.colKey === 'qty' ? String(Math.max(0, Math.round(v)))
+          : String(v);
+    }
     // Inline formula commits are separate from numeric text/paste/fill
     // validation: they only write the formula field and never overwrite the
     // backing number/override/source (roadmap 419). Structured schedule-link
@@ -723,7 +738,7 @@ export function BudgetView({
     });
     for (const { commit } of lineCommits) {
       if (commit.formula === undefined || !isFormulaFieldKey(commit.colKey)) continue;
-      if (parseRelativeDraft(commit.formula) || /^\d+(\.\d+)?$/.test(commit.formula.trim())) continue;
+      if (parseRelativeDraft(commit.formula) || parseAbsoluteDraft(commit.formula) || /^\d+(\.\d+)?$/.test(commit.formula.trim())) continue;
       const current = linesById.get(commit.id)?.line;
       if (!current) continue;
       const validation = validateFormulaDraft(commit.colKey, commit.formula, formulaContext(current));
@@ -800,6 +815,29 @@ export function BudgetView({
                   locked: versionLocked,
                 });
                 if (qtyPatch) Object.assign(patch, qtyPatch);
+              }
+            }
+          } else if (c.formula !== undefined && parseAbsoluteDraft(c.formula)) {
+            const absolute = parseAbsoluteDraft(c.formula)!;
+            if (!readOnly && !versionLocked && isFormulaFieldKey(c.colKey)) {
+              const result = evaluateFormula(absolute.rhs, model.globals, {
+                globalErrors: model.globalErrors,
+                resolveLineRef: (id, prop) => {
+                  const dep = linesById.get(id);
+                  if (!dep) return { error: '#REF!' };
+                  const p = String(prop).toLowerCase();
+                  const value = p === 'qty' ? dep.qty : p === 'rate' ? dep.rateCents / 100 : p === 'mult' ? dep.multiplier : dep.localBaseCents / 100;
+                  return Number.isFinite(value) ? { value } : { error: '#REF!' };
+                },
+              });
+              if (!result.error) {
+                const raw = result.value;
+                const next = c.colKey === 'rate' ? Math.max(0, raw) : raw;
+                if (Number.isFinite(next) && next >= 0) {
+                  const stored = c.colKey === 'rate' ? Math.round(next * 100) : c.colKey === 'qty' ? Math.round(next) : next;
+                  const numberPatch = replaceFormulaWithNumber(current, c.colKey, stored, { readOnly, locked: versionLocked });
+                  if (numberPatch) Object.assign(patch, numberPatch);
+                }
               }
             }
           } else if (c.formula !== undefined && /^\d+(\.\d+)?$/.test(c.formula.trim())) {

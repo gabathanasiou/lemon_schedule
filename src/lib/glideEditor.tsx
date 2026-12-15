@@ -3,7 +3,7 @@ import { GridCellKind, TextCellEntry, type Item } from '@glideapps/glide-data-gr
 import { AutocompleteDropdown } from '../components/AutocompleteDropdown';
 import { EntityDropdown, type EntityItem } from '../components/EntityDropdown';
 import { FormulaField } from '../components/budget/FormulaField';
-import { markRelativeDraft, relativeOperatorAt } from './relativeExpression';
+import { markAbsoluteDraft, markRelativeDraft, relativeOperatorAt } from './relativeExpression';
 import { ScheduleLinkField, type ScheduleLinkEditorConfig } from '../components/budget/ScheduleLinkField';
 import type { BudgetLineSource } from '../types';
 import type { FormulaBookEntry } from './budget/formulaBook';
@@ -136,6 +136,7 @@ export type GlideColumnEditor =
     /** Base value for relative-operator edits (+10, /2) in this numeric cell. */
     relativeBase?: number;
     relativeBaseLabel?: string;
+    absoluteMathBase?: number;
     /** Multi-cell selections only activate relative mode via the = key. */
     relativeDirectTrigger?: boolean;
       /** RM437: live canonical preview while the inline editor is open (null
@@ -290,6 +291,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           : undefined;
         const [relativeDraft, setRelativeDraft] = React.useState<string | undefined>(relativeSeed);
         const [relativeMode, setRelativeMode] = React.useState(relativeSeed !== undefined);
+        const [absoluteMode, setAbsoluteMode] = React.useState(false);
         const [formulaSeed, setFormulaSeed] = React.useState<string | undefined>(() => {
           if (cfg?.kind !== 'formula') return undefined;
           // Edit-on-type: `=` opens a fresh formula draft; on a plain numeric
@@ -471,7 +473,12 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               validatedSelection={validatedSelection}
               onChange={e => {
                 const text = e.target.value;
-                if (cfg?.kind === 'formula' && text.startsWith('=')) {
+                if (cfg?.kind === 'formula' && text.startsWith('==')) {
+                  const expression = text.slice(2);
+                  setAbsoluteMode(true);
+                  setFormulaSeed(expression);
+                  onChange(expression ? formulaOverlayCell(markAbsoluteDraft(expression)) : undefined);
+                } else if (cfg?.kind === 'formula' && text.startsWith('=')) {
                   const expression = text.slice(1);
                   setFormulaSeed(expression);
                   onChange(expression ? formulaOverlayCell(expression) : undefined);
@@ -533,14 +540,16 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                     onFinishedEditing(undefined, movement as any);
                     return;
                   }
-                  onFinishedEditing(formulaCommitCell(relativeMode ? markRelativeDraft(next) : next), movement as any);
+                  onFinishedEditing(formulaCommitCell(absoluteMode ? markAbsoluteDraft(next) : relativeMode ? markRelativeDraft(next) : next), movement as any);
                 },
                 onCancel: () => onFinishedEditing(undefined, [0, 0] as any),
                 onEntryTrigger: () => setFormulaSeed(''),
               }}
-              preview={cfg.preview ? (relativeMode ? (draft: string) => cfg.preview!(markRelativeDraft(draft)) : cfg.preview) : undefined}
-              relativeOperator={relativeOperator}
-              canToggleRelativeMode={cfg.relativeBase !== undefined}
+              preview={cfg.preview ? (absoluteMode ? (draft: string) => cfg.preview!(markAbsoluteDraft(draft)) : relativeMode ? (draft: string) => cfg.preview!(markRelativeDraft(draft)) : cfg.preview) : undefined}
+              relativeOperator={absoluteMode ? null : relativeOperator}
+              absoluteMathMode={absoluteMode}
+              canToggleRelativeMode={cfg.relativeBase !== undefined && !absoluteMode}
+              onAbsoluteModeShortcut={cfg.absoluteMathBase !== undefined ? () => setAbsoluteMode(true) : undefined}
               relativeBaseLabel={cfg.relativeBaseLabel}
               onFormulaPreviewChange={cfg.onFormulaPreviewChange}
               onDraftChange={(draft) => {

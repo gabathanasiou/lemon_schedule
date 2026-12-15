@@ -14,7 +14,7 @@ import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetLineSource, BudgetSettings, Project } from '../../types';
 import { buildFormulaLineRefLabels, evaluateFormula, type LineRefProperty } from '../../lib/budget/formula';
-import { applyRelativeOperator, parseRelativeDraft } from '../../lib/relativeExpression';
+import { applyRelativeOperator, parseAbsoluteDraft, parseRelativeDraft } from '../../lib/relativeExpression';
 import { formulaHighlights } from '../../lib/budget/formulaHighlights';
 import { buildFormulaLineRefTargets, type FormulaLineRefsContext } from '../../lib/budget/formulaLinePicker';
 import { lineLinkQtyContext, scheduleSourceDescription, scheduleSourceKey } from '../../lib/budget/scheduleSync';
@@ -623,6 +623,7 @@ export function BudgetGrid({
           });
         },
         relativeDirectTrigger: field !== 'x',
+        absoluteMathBase: 0,
         relativeBase: !formula
           ? (field === 'qty' ? (computed?.qty ?? line.qty)
             : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
@@ -634,6 +635,27 @@ export function BudgetGrid({
             : String(field === 'qty' ? (computed?.qty ?? line.qty) : (computed?.multiplier ?? line.multiplier)))
           : undefined,
         preview: (draft: string) => {
+          const absolute = parseAbsoluteDraft(draft);
+          if (absolute) {
+            if (!absolute.rhs) return { result: '0', detail: '' };
+            const result = evaluateFormula(absolute.rhs, model.globals, {
+              globalErrors: model.globalErrors,
+              resolveLineRef: (id, prop) => {
+                const dep = computedByLineId.get(id);
+                if (!dep) return { error: '#REF!' };
+                const p = String(prop).toLowerCase();
+                const value = p === 'qty' ? dep.qty : p === 'rate' ? dep.rateCents / 100 : p === 'mult' ? dep.multiplier : dep.localBaseCents / 100;
+                return Number.isFinite(value) ? { value } : { error: '#REF!' };
+              },
+            });
+            if (result.error) return { result: result.error, detail: '', error: result.error };
+            const next = field === 'rate' ? Math.max(0, result.value) : result.value;
+            const moneySettings = { ...settings, currencySymbol: computed?.currencySymbol || row.curSymbol || settings.currencySymbol };
+            if (!Number.isFinite(next) || next < 0) return { result: 'Invalid result', detail: '', error: 'Invalid result' };
+            const shown = field === 'rate' ? formatMoney(Math.round(next * 100), { ...moneySettings, decimals: 2 })
+              : String(field === 'qty' ? Math.round(next) : next);
+            return { result: shown, detail: '' };
+          }
           const relative = parseRelativeDraft(draft);
           if (relative) {
             const base = field === 'qty' ? (computed?.qty ?? line.qty)

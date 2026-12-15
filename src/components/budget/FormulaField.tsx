@@ -155,6 +155,8 @@ export function FormulaField({
   relativeOperator,
   canToggleRelativeMode,
   relativeBaseLabel,
+  absoluteMathMode,
+  onAbsoluteModeShortcut,
 }: {
   value: string;
   onCommit: (value: string) => void;
@@ -172,6 +174,8 @@ export function FormulaField({
   /** Show a clickable mode badge that toggles Math ↔ Formula draft shape. */
   canToggleRelativeMode?: boolean;
   relativeBaseLabel?: string;
+  absoluteMathMode?: boolean;
+  onAbsoluteModeShortcut?: () => void;
 }) {
   const doc = useCurrentDocument();
   const inputRef = React.useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -896,6 +900,11 @@ export function FormulaField({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (!readOnly && e.key === '=' && draft === '' && onAbsoluteModeShortcut && !menuOpen) {
+      e.preventDefault(); e.stopPropagation();
+      onAbsoluteModeShortcut();
+      return;
+    }
     if (readOnly) {
       // No draft to protect; let Escape reach the parent modal unhindered.
       if (e.key === 'Escape') inputRef.current?.blur();
@@ -1126,9 +1135,11 @@ export function FormulaField({
       transition: 'box-shadow 180ms ease-out, background-color 180ms ease-out',
       background: 'var(--gdg-bg-cell, #fff)',
       borderRadius: 3,
-      boxShadow: relativeOperator
-        ? '0 0 0 1px #d97706, 0 6px 16px rgba(0, 0, 0, 0.18)'
-        : '0 0 0 1px var(--gdg-accent-color, #2563eb), 0 6px 16px rgba(0, 0, 0, 0.18)',
+      boxShadow: absoluteMathMode
+        ? '0 0 0 1px #059669, 0 6px 16px rgba(0, 0, 0, 0.18)'
+        : relativeOperator
+          ? '0 0 0 1px #d97706, 0 6px 16px rgba(0, 0, 0, 0.18)'
+          : '0 0 0 1px var(--gdg-accent-color, #2563eb), 0 6px 16px rgba(0, 0, 0, 0.18)',
     }
     : {};
 
@@ -1139,6 +1150,7 @@ export function FormulaField({
       style={inlineRootStyle}
       data-formula-field
       data-formula-relative={relativeOperator ?? undefined}
+      data-formula-absolute-math={absoluteMathMode ? '' : undefined}
     >
       {inline && canToggleRelativeMode && !relativeOperator && (
         <button
