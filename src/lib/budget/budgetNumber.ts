@@ -8,7 +8,9 @@ import type { BudgetLine } from '../../types';
  * ("1,5" → 15) or zeroing the line total (blank → 0). Blank is deliberately
  * rejected: a multiplier is 1 (even) or 0 (zeroed) — the user must say which.
  * Leading `/n` is reciprocal shorthand for `1/n` (`/2` → 0.5), rejecting a
- * zero or non-finite divisor and values over the safe bound.
+ * zero or non-finite divisor and values over the safe bound. Leading `*n`
+ * is the matching multiplication shorthand (`*2` → 2, `*1.5` → 1.5) with the
+ * same plain-number validation as an unwrapped multiplier.
  */
 
 export type BudgetMultiplierParseResult =
@@ -40,11 +42,19 @@ export function budgetMultiplierValueError(value: number): string | null {
   return null;
 }
 
+function parsePlainMultiplierNumber(text: string): BudgetMultiplierParseResult {
+  if (!MULTIPLIER_INPUT_PATTERN.test(text)) return { ok: false, error: MULTIPLIER_ERROR_MALFORMED };
+  const n = Number(text);
+  if (!Number.isFinite(n) || n > MAX_SAFE_MULTIPLIER) return { ok: false, error: MULTIPLIER_ERROR_TOO_LARGE };
+  return { ok: true, multiplier: n === 0 ? 0 : n };
+}
+
 /** Strict non-negative multiplier parser. Accepts plain integers/decimals
- *  (optional single decimal point, surrounding whitespace trimmed) and the
- *  `/n` reciprocal shorthand for `1/n` (e.g. `/2` → `0.5`). Rejects blanks,
- *  negatives, letters, commas, internal spaces, exponents, multiple dots,
- *  signs, trailing junk, a zero/non-finite divisor and values above
+ *  (optional single decimal point, surrounding whitespace trimmed), the `/n`
+ *  reciprocal shorthand for `1/n` (e.g. `/2` → `0.5`) and the `*n`
+ *  multiplication shorthand (e.g. `*2` → `2`). Rejects blanks, negatives,
+ *  letters, commas, internal spaces, exponents, multiple dots, signs,
+ *  trailing junk, a zero/non-finite divisor and values above
  *  MAX_SAFE_MULTIPLIER. Never silently transforms the input. */
 export function parseBudgetMultiplierInputResult(raw: string): BudgetMultiplierParseResult {
   const text = String(raw ?? '').trim();
@@ -62,10 +72,8 @@ export function parseBudgetMultiplierInputResult(raw: string): BudgetMultiplierP
     }
     return { ok: true, multiplier: reciprocal };
   }
-  if (!MULTIPLIER_INPUT_PATTERN.test(text)) return { ok: false, error: MULTIPLIER_ERROR_MALFORMED };
-  const n = Number(text);
-  if (!Number.isFinite(n) || n > MAX_SAFE_MULTIPLIER) return { ok: false, error: MULTIPLIER_ERROR_TOO_LARGE };
-  return { ok: true, multiplier: n === 0 ? 0 : n };
+  if (text.startsWith('*')) return parsePlainMultiplierNumber(text.slice(1));
+  return parsePlainMultiplierNumber(text);
 }
 
 /** Validate a raw imported/JSON multiplier value (number or string) using the

@@ -64,6 +64,41 @@ describe('parseBudgetMultiplierInputResult', () => {
     expect(validateBudgetMultiplierValue('/2')).toEqual({ ok: true, multiplier: 0.5 });
   });
 
+  it('accepts *n multiplication shorthand with the plain-number rules', () => {
+    expect(parseBudgetMultiplierInput('*2')).toBe(2);
+    expect(parseBudgetMultiplierInputResult('*1.5')).toEqual({ ok: true, multiplier: 1.5 });
+    expect(parseBudgetMultiplierInput(' *4 ')).toBe(4);
+    expect(parseBudgetMultiplierInput('*.5')).toBe(0.5);
+    expect(parseBudgetMultiplierInput('*0.5')).toBe(0.5);
+    expect(parseBudgetMultiplierInput('*1')).toBe(1);
+    expect(parseBudgetMultiplierInput('*0')).toBe(0);
+    expect(parseBudgetMultiplierInput('*0.0')).toBe(0);
+    expect(parseBudgetMultiplierInput('*1000000')).toBe(MAX_SAFE_MULTIPLIER);
+    expect(validateBudgetMultiplierValue('*2')).toEqual({ ok: true, multiplier: 2 });
+    expect(validateBudgetMultiplierValue('*1.5')).toEqual({ ok: true, multiplier: 1.5 });
+  });
+
+  it('rejects malformed, negative and oversized *n input without transforming it', () => {
+    for (const bad of [
+      '*', '* 2', '*-2', '*+2', '**2', '*/2', '*2/3', '*2.', '*.', '*abc', '*NaN',
+      '*Infinity', '*1e3', '*1,5', '*2 3', '*2%', '*2abc',
+      '*1000001', '*1000000.01', `*${'9'.repeat(400)}`, `*${'9'.repeat(308)}`,
+    ]) {
+      expect(parseBudgetMultiplierInput(bad), `expected ${JSON.stringify(bad)} to be rejected`).toBeNull();
+      const result = parseBudgetMultiplierInputResult(bad);
+      expect(isBudgetMultiplierParseError(result), `expected ${JSON.stringify(bad)} to be rejected`).toBe(true);
+      if (isBudgetMultiplierParseError(result)) expect(result.error.length).toBeGreaterThan(0);
+    }
+    expect(parseBudgetMultiplierInputResult('*1000001')).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('1,000,000 or less'),
+    });
+    expect(parseBudgetMultiplierInputResult('*-2')).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('plain multiplier'),
+    });
+  });
+
   it('rejects blank input with an explicit message (never silently 0)', () => {
     for (const blank of ['', '   ', '\t']) {
       expect(parseBudgetMultiplierInput(blank)).toBeNull();
