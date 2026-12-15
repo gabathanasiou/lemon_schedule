@@ -1,10 +1,39 @@
 # Daily Production Report — Day Manager, actuals, overtime and reporting
 
-**15 December 2026 · RM-361 master plan · planning only.** Read this first when
-resuming. It supersedes the earlier options in `plans/astra-budget-ux-audit.md`
-and the original implementation sketch for 361. Keep 142 parked. No production
-reporting implementation, migration, payroll change or deployment has been approved.
-Review a working UI prototype and the financial examples with the owner first.
+**15 December 2026 · RM-361.** Waves 0 to 2 shipped locally. Wave 3 approved for
+an isolated branch only; no merge or deployment. This supersedes the earlier
+audit sketch and roadmap options. Keep 142 parked.
+
+### Wave 3 owner decisions (take precedence over earlier proposals below)
+
+- Crew starts at the slot call including precalls. Cast starts at Arrival.
+  A profile can select another stage. Individual reported start wins. Deduct
+  verified unpaid break time only. Flag unknowns and missed meals, no penalty.
+- Guarantee the negotiated day. Crew starts at 10h with 1.5× after 10h and
+  2× after 12h; cast 8h with 1.5× after 8h and 2× after 10h. Hourly pays
+  worked time unless guaranteed. Flat pays once per assignment without OT.
+  Exact minutes by default, configurable rounding, one money rounding per
+  assignment, independent divisor and thresholds, no automatic 6th/7th premium.
+- £500/10h pays £500 at 8h and £650 at 12h. Seven extra minutes at
+  £50/h × 1.5 cost £8.75. Resolve duplicate assignments explicitly.
+- Day exception > individual > department > project. Use one clear linked
+  person-specific hourly/day Budget rate or explicit agreement. Capture the
+  source and terms for history. Never write back to Budget.
+- Show time first, opt in to costs. Ordinary production prints omit money.
+  Shared project readers can still access project data.
+- Retire the old editor and Post to Expenses. Preserve historical data and
+  existing payments. No replacement legacy editor or retroactive pricing.
+  Draft estimates stay separate from confirmed OT and every ledger total.
+  Confirmation and printing follow the engine checkpoint.
+
+### Waves 4 to 6 owner decision
+
+Editors can confirm after explicitly reviewing missing facts, including missing
+rates. Block contradictory times. Disclose unpriced work separately from known
+subtotals. Freeze the report, terms and calculations on confirmation. Require a
+reason to start a correction, retain each revision and count only the latest
+confirmed version in totals, including while a correction is open. Use these
+records for historical and weekly printing. Scene progress stays parked.
 
 ## 1. Product decisions
 
@@ -31,9 +60,8 @@ break exceptions and turnaround; prefer a Budget rate with an individual option;
 make terms configurable. Preserve historical comparisons. Discuss detailed scene
 progress before building it.
 
-**Proposed defaults awaiting sign-off:** finalization/correction rules, pay and
-meal treatment, profile precedence, historical rate snapshots, financial visibility
-and the scope of progress tracking. Do not treat worked examples as contracts.
+Apply the owner decisions above. Treat worked examples as tests of the
+configurable starter terms, not universal employment rules.
 
 ## 2. Navigation and first-use flow
 
@@ -458,9 +486,5 @@ time and history; browser tests for silent writes, undo, persistence, print and
 permissions; manual visual review for spacing and touch; full lint, suite and
 room checks before release. Include real legacy and high-volume projects.
 
-**Resume here:** the next task is a design walkthrough, not a database migration.
-Ask only for unresolved decisions: (1) confirm/correct and who can see money,
-(2) approve worked pay and meal examples including multiple roles, (3) settle
-progress separately. The start gate, entry-only report, separate Call Sheet,
-template-based printing, historical baseline and both regeneration options
-are already decided.
+**Resume here:** follow the wave gates and decisions at the top. Progress
+tracking and payroll reconciliation need separate owner decisions.

@@ -1331,7 +1331,14 @@ wave-paint planning; manual visual check on long cascades.
 
 **Relations:** extends 364; relates to flash duration/easing work and `docs/CELL-MATH.md`.
 
-## 361. Daily Production Report, Day Manager and computed overtime (`[ ]`, NEEDS CONVERSATION FIRST)
+## 361. Daily Production Report, Day Manager and computed overtime (`[~]`)
+
+**15 December, isolated worktree:** [owner decisions](../plans/daily-production-report.md)
+cover Waves 3 to 6. [Pay contract](DAILY-REPORT-PAY.md): retire legacy posting,
+preserve existing expenses, show time first. Confirm after reviewing missing
+facts; block contradictory times. Keep old revisions, print from snapshots,
+and count one confirmed revision per day. Scene progress remains parked.
+No merge or deployment authorized.
 
 **Master plan (2026-12-15):** `plans/daily-production-report.md` supersedes
 the original sketch below. Confirm Start to capture the plan. Keep Daily Report
