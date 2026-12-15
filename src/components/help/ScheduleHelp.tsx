@@ -103,12 +103,15 @@ export function ScheduleToolsSections() {
       <HelpCard title="Breakdown Grid">
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>C</HelpKbd> / <HelpKbd>X</HelpKbd> / <HelpKbd>V</HelpKbd></>} action="Copy, cut, paste cells; quoted TSV keeps multiline cells and quotes" />
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>⏎</HelpKbd></>} action="Add a scene at the end (blocked when locked or in Select mode)" />
+        <HelpRow keys={<><HelpKbd>⇧</HelpKbd> + <HelpKbd>⏎</HelpKbd></>} action="Add a scene below the selected scene (blocked when locked or in Select mode)" />
+        <HelpRow keys={<><HelpKbd>⌥</HelpKbd> + <HelpKbd>Delete</HelpKbd></>} action="Delete the focused scene after the same confirmation as the row menu" />
         <HelpRow keys={<>Right-click row / <HelpKbd>⇧</HelpKbd>+F10</>} action="Menu naming the scene: Open Scene Sheet, Insert › (above/below), duplicate, delete, copy/paste/clear, Copy table" />
         <HelpRow keys={<>Right-click column header</>} action="Sort, Hide “Column”, Manage columns…, and Show all columns when columns are hidden (personal, works for viewers)" />
         <HelpRow keys={<>Drag column header</>} action="Move a column onto another to reorder it; pinned/frozen columns stay in their group, hidden columns keep their slots and widths" />
-        <HelpRow keys={<>Contextual delete</>} action="Select rows, then toolbar Delete or the scene/row menu; touch: tap row marker" />
+        <HelpRow keys={<>Toolbar</>} action="Filter, View, More and Script pane; no Add Scene or Delete button" />
+        <HelpRow keys={<>Contextual delete</>} action="Select rows, then the scene/row menu; touch: tap row marker" />
         <HelpRow keys={<>Column selection</>} action="Selecting whole columns never deletes or clears rows" />
-        <HelpRow keys={<>Locked / Select</>} action="Add, insert, duplicate and Cmd+Enter are blocked; trailing add row hides" />
+        <HelpRow keys={<>Locked / Select</>} action="Add, insert, duplicate, Shift+Enter, Alt+Delete and Cmd+Enter are blocked; trailing add row hides" />
         <HelpRow keys={<>View menu</>} action="Manage columns…, Column views, Wrap descriptions, Display (Bigger/Smaller/Reset zoom, Smooth scroll)" />
         <HelpRow keys={<>All columns</>} action="Live built-in view: every scene and category field, new customs included" />
         <HelpRow keys={<>Presets</>} action="Essential, Cast, Art Department, Wardrobe, Locations; personal presets stay on this device" />
@@ -116,7 +119,7 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>Hidden fields</>} action="Hide from a column header or Manage columns…; restore with Show all columns. Hidden columns stay searchable by filter" />
         <HelpRow keys={<>Wrap descriptions</>} action="Wraps long Description cells and grows row heights (saved on this device)" />
         <HelpRow keys={<>Row # vs Scene #</>} action="Row # is sheet position; Scene # is the scene number — titles and copy use Scene #" />
-        <HelpRow keys={<>Open Scene Sheet</>} action="Double-click Scene # (or Shift+double-click to pop out), press Alt+Enter on the selection, or use the row menu; other editable cells keep double-click to edit" />
+        <HelpRow keys={<>Open Scene Sheet</>} action="Alt+Enter on the selection or the row menu; double-click Scene # edits the scene number" />
         <HelpRow keys={<>More menu</>} action="Copy table, Import / Export, Sort by scene number, Remove empty scenes…" />
         <HelpRow keys={<>Remove empty scenes…</>} action="Confirms first, then deletes scenes with no data across every field and custom category" />
         <HelpRow keys={<>Status bar</>} action="Filter state, hidden columns; legend: Row # = sheet position · Scene # = scene number" />

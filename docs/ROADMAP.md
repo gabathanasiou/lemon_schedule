@@ -1399,6 +1399,20 @@ Group help by task and explain references and functions in the Formula Book.
 
 **Relations:** `refines` 429 (single-cell Delete/Backspace/Clear), `relates to` 436 (new-line defaults/insertion), 408/410 (line fields and library units); not blocking.
 
+## 443. Glide Breakdown — keyboard shortcuts, quieter toolbar and Help card (`[ ]`, P2)
+
+**Request (owner):** align the Breakdown grid with the shared Glide tables and drop toolbar buttons that duplicate row actions:
+- **Scene #:** double-click edits the scene number like any other editable text cell; the Scene Sheet stays explicit — Alt/Option+Enter on the selection or the row menu **Open Scene Sheet** — never a Scene # double-click.
+- **Toolbar:** remove the top **Add Scene** and contextual **Delete** buttons. Adding stays on the trailing add row, **Shift+Enter** adds a scene directly below the focused/selected scene with selection landing there, and **Cmd/Ctrl+Enter** still appends at the end.
+- **Delete:** **Alt/Option+Delete** deletes the focused scene through the same confirmation and undo path as the row menu. Keep the row menu, touch row-marker tap and lock/Select/keyboard-off guards.
+- **Help access:** there is no separate Breakdown help modal; the card lives in Schedule's `?` → Tools → **Breakdown Grid**. Update that card in place.
+
+**Approach:** in `BreakdownTabGlide.tsx`, route Shift+Enter through the quick-add path anchored below the focused row (guarded by `canAppendRows`), route Alt/Option+Delete (`Delete`/`Backspace` on Mac) to `requestDeleteRows` for the focused/selected row, and drop the `sceneNumber` double-click `openRowSheet` branch so the plain text cell edits; keep Alt+Enter, row-menu and row-marker sheet actions. Remove `onAddScene`/`onDeleteSelection` from `breakdownGlide/BreakdownGlideToolbar.tsx`. Update the Breakdown Grid card in `help/ScheduleHelp.tsx` and `docs/GLIDE-BREAKDOWN.md`.
+
+**Verify:** e2e double-click Scene # edits/commits without opening the Scene Sheet; Alt+Enter and row menu still open it; toolbar has no Add Scene/Delete buttons; Shift+Enter inserts below the selected scene and moves selection there, Cmd+Enter appends; Alt/Option+Delete prompts (cancel keeps the scene), respects locked/Select; manual check the Help card.
+
+**Relations:** `refines` 413/434 (toolbar, Scene # double-click), `relates to` 436 (same Shift+Enter/Alt+Delete contract), 394/395/415 (Help cards/search), 337/352 (quick-add foundation); not blocking.
+
 ## 361. Daily Production Report, Day Manager and computed overtime (`[ ]`, NEEDS CONVERSATION FIRST)
 
 **Master plan (2026-12-15):** `plans/daily-production-report.md` supersedes

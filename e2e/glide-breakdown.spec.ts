@@ -18,7 +18,6 @@ test.describe('Glide Breakdown Tab', () => {
     await expect(glideBtn).toBeVisible({ timeout: 5000 });
     await glideBtn.click();
 
-    await expect(page.getByRole('button', { name: /Add Scene/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^View/ })).toBeVisible();
     await expect(page.getByRole('button', { name: 'More actions' })).toBeVisible();
     // 413: Edit/View/Info/CSV are consolidated — no scattered Edit/Info buttons.
@@ -93,23 +92,28 @@ test.describe('Glide Breakdown Tab', () => {
     expect(sceneCount).toBeGreaterThanOrEqual(1);
   });
 
-  test('can add scene directly from Glide Breakdown toolbar', async ({ page }) => {
-    await page.goto('/lemon_schedule/');
-    await ensureProject(page);
-
-    const glideBtn = page.getByRole('button', { name: 'Glide Breakdown' });
-    await expect(glideBtn).toBeVisible({ timeout: 5000 });
-    await glideBtn.click();
-
-    const sceneCount = () => (window as any).__lemonSchedule?.getState()?.present?.scenes?.length ?? -1;
-    const initialState = { sceneCount: await page.evaluate(sceneCount) };
-
-    await page.getByRole('button', { name: /Add Scene/ }).click();
-
-    await expect.poll(() => page.evaluate(sceneCount), { timeout: 5000 }).toBe(initialState.sceneCount + 1);
+  test('Shift+Enter adds a scene directly below the selected scene', async ({ page }) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Glide Breakdown' }).click();
+    const scroller = page.locator('.dvn-scroller');
+    await expect(scroller).toBeAttached({ timeout: 5000 });
+    const sceneIds = () => page.evaluate(() =>
+      (window as any).__lemonSchedule.getProject().scenes.map((s: any) => s.id));
+    const before = await sceneIds();
+    expect(before.length).toBeGreaterThan(1);
+    const selectedRow = 1;
+    const sr = (await scroller.boundingBox())!;
+    await page.mouse.click(sr.x + 50 + 30, sr.y + 36 + 34 * selectedRow + 17);
+    await waitForGlideCellSelected(page, glideCellId(1, selectedRow));
+    await page.keyboard.press('Shift+Enter');
+    await expect.poll(async () => (await sceneIds()).length).toBe(before.length + 1);
+    const after = await sceneIds();
+    expect(after.slice(0, selectedRow + 1)).toEqual(before.slice(0, selectedRow + 1));
+    expect(after.slice(selectedRow + 2)).toEqual(before.slice(selectedRow + 1));
+    expect(after[selectedRow + 1]).not.toBe(before[selectedRow]);
   });
 
-  test('Scene # is plain editable text and double-click opens its Scene Sheet', async ({ page }) => {
+  test('Scene # is plain editable text and double-click edits it in place', async ({ page }) => {
     await openSeededProject(page);
     await page.getByRole('button', { name: 'Glide Breakdown' }).click();
     const scroller = page.locator('.dvn-scroller');
@@ -139,14 +143,23 @@ test.describe('Glide Breakdown Tab', () => {
     await expect.poll(() => page.evaluate(() =>
       String((window as any).__lemonSchedule.getProject().scenes[0]?.sceneNumber ?? ''))).toBe(newSceneNumber);
 
-    // Double-clicking Scene # opens that scene's Scene Sheet. Move to a
-    // neighbouring cell first so the same-cell double-click guard is fresh.
-    await waitForGlideCellSelected(page, glideCellId(1, 0));
-    await page.mouse.click(sr.x + 150, y0);
-    await waitForGlideCellSelected(page, glideCellId(2, 0));
-    await page.mouse.dblclick(sceneNumberX, y0);
-    await expect(page.locator('[data-sheet-sticky]')).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('[data-presence-anchor$=":header"] input').first()).toHaveValue(newSceneNumber);
+    // Double-clicking Scene # edits it in place (no Scene Sheet).
+    const editedByDoubleClick = await page.evaluate(() => {
+      const used = new Set(((window as any).__lemonSchedule.getProject().scenes || [])
+        .map((s: any) => String(s.sceneNumber ?? '').trim()));
+      let n = 9002;
+      while (used.has(String(n))) n += 1;
+      return String(n);
+    });
+    const t0 = await page.evaluate(() => Date.now());
+    await page.waitForFunction((t) => Date.now() - t >= 650, t0, { polling: 50 });
+    const input2 = await openGlideCellEditor(page, { x: sceneNumberX, y: y0 }, glideCellId(1, 0));
+    await expect(page.locator('[data-sheet-sticky]')).toHaveCount(0);
+    await input2.fill(editedByDoubleClick);
+    await input2.press('Enter');
+    await expect.poll(() => page.evaluate(() =>
+      String((window as any).__lemonSchedule.getProject().scenes[0]?.sceneNumber ?? ''))).toBe(editedByDoubleClick);
+    await expect(page.locator('[data-sheet-sticky]')).toHaveCount(0);
   });
 
   test('range fill: editing one cell writes the value down the selected column (roadmap 139)', async ({ page }) => {
@@ -922,30 +935,45 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
     expect(await visibleColumns(grid)).toContain('smokeTest');
   });
 
-  test('contextual delete from toolbar/context menu is keyboard reachable and undo restores one step', async ({ page }) => {
+  test('Alt+Delete and contextual delete ask for confirmation, and undo restores one step', async ({ page }) => {
     const grid = await openGlide(page);
     const scroller = page.locator('.dvn-scroller');
     const sr = (await scroller.boundingBox())!;
     const sceneCount = () => page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes.length);
     const initial = await sceneCount();
+    const pastBefore = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
     const cell = (row: number) => ({ x: sr.x + 50 + 30, y: sr.y + 36 + 34 * row + 17 });
+    const clickCell = async (row: number) => {
+      const t0 = await page.evaluate(() => Date.now());
+      await page.waitForFunction((t) => Date.now() - t >= 650, t0, { polling: 50 });
+      const p = cell(row);
+      await page.mouse.click(p.x, p.y);
+      await waitForGlideCellSelected(page, glideCellId(1, row));
+    };
 
-    // Single scene via the contextual toolbar selection action.
+    // Alt+Delete asks first; Cancel keeps the scene and adds no undo entry.
     const p0 = cell(0);
-    await page.mouse.click(p0.x, p0.y);
-    const delBtn = page.locator('[data-glide-delete-selection]');
-    await expect(delBtn).toBeVisible();
-    await delBtn.click();
+    await clickCell(0);
+    await page.keyboard.press('Alt+Delete');
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Delete Scene');
-    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(sceneCount).toBe(initial);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBefore);
+
+    // Confirmed Alt+Delete deletes the scene; undo restores it.
+    await clickCell(0);
+    await page.keyboard.press('Alt+Delete');
+    await expect(page.getByRole('dialog')).toContainText('Delete Scene');
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
     await expect.poll(sceneCount).toBe(initial - 1);
-    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBeGreaterThan(0);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBeGreaterThan(pastBefore);
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     await expect.poll(sceneCount).toBe(initial);
 
     // Keyboard contextual menu: Shift+F10 opens the row menu; Delete Scene works.
-    await page.mouse.click(p0.x, p0.y);
+    await clickCell(0);
     await page.keyboard.press('Shift+F10');
     const deleteItem = page.getByText('Delete Scene', { exact: true }).last();
     await expect(deleteItem).toBeVisible({ timeout: 3000 });
@@ -957,23 +985,28 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
     await expect.poll(sceneCount).toBe(initial);
 
     // Range selection: one contextual delete + ONE undo entry for 2 scenes.
-    const pastBefore = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+    const pastBeforeRange = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+    const dragT0 = await page.evaluate(() => Date.now());
+    await page.waitForFunction((t) => Date.now() - t >= 650, dragT0, { polling: 50 });
     await page.mouse.move(p0.x, p0.y);
     await page.mouse.down();
     await page.mouse.move(p0.x, p0.y + 34, { steps: 6 });
     await page.mouse.up();
-    await expect(page.getByRole('button', { name: 'Delete 2 selected scenes' })).toBeVisible();
-    await page.getByRole('button', { name: 'Delete 2 selected scenes' }).click();
+    await expect(page.locator(`#${glideCellId(1, 1)}[aria-selected="true"]`)).toBeAttached({ timeout: 5000 });
+    await page.keyboard.press('Shift+F10');
+    const deleteRangeItem = page.getByText('Delete Scenes', { exact: true }).last();
+    await expect(deleteRangeItem).toBeVisible({ timeout: 3000 });
+    await deleteRangeItem.click();
     await expect(page.getByRole('dialog')).toContainText('Delete Scenes');
     await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
     await expect.poll(sceneCount).toBe(initial - 2);
-    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBefore + 1);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBeforeRange + 1);
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     await expect.poll(sceneCount).toBe(initial);
     await expect(grid).toBeVisible();
   });
 
-  test('locked project: Delete/Cut/Paste/Clear and contextual delete are no-ops', async ({ page }) => {
+  test('locked project: Delete/Cut/Paste/Clear, Shift+Enter/Alt+Delete and contextual delete are no-ops', async ({ page }) => {
     // navigator.onLine=false makes the connectivity lock active for the session.
     await page.addInitScript(() => {
       try { Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true }); } catch { /* ignore */ }
@@ -990,7 +1023,6 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
       if (await offlineDialog.isVisible().catch(() => false)) await offlineDialog.getByRole('button', { name: 'OK', exact: true }).click().catch(() => {});
       return page.getByRole('button', { name: 'Breakdown', exact: true }).isVisible().catch(() => false);
     }, { timeout: 10000 }).toBe(true);
-    await expect(page.getByRole('button', { name: /Add Scene/ })).toBeDisabled();
     await page.getByRole('button', { name: 'Glide Breakdown' }).click();
     const grid = page.locator('[data-presence-grid="breakdown-glide"]');
     await expect(grid).toBeVisible();
@@ -1015,6 +1047,7 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
     const x = sr.x + 50 + 30;
     const y = sr.y + 36 + 17;
     await page.mouse.click(x, y);
+    await waitForGlideCellSelected(page, glideCellId(1, 0));
     await page.keyboard.press('Delete');
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+x' : 'Control+x');
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
@@ -1023,13 +1056,15 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
       dt.setData('text/plain', 'HACKED\t99');
       document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     });
-    // Cmd/Ctrl+Enter must not add a scene while locked.
+    // Cmd/Ctrl+Enter and Shift+Enter must not add a scene while locked.
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
+    await page.keyboard.press('Shift+Enter');
+    // Alt+Delete must neither ask for nor perform a scene deletion while locked.
+    await page.keyboard.press('Alt+Delete');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect.poll(sceneCount).toBe(totalBefore);
     await expect.poll(() => page.evaluate(() => JSON.stringify((window as any).__lemonSchedule.getProject().scenes.slice(0, 2)))).toBe(before);
     expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBefore);
-    const delBtn = page.locator('[data-glide-delete-selection]');
-    if (await delBtn.count()) await expect(delBtn).toBeDisabled();
     // Keyboard context menu still opens (view/read-only safe) but delete is disabled.
     await page.keyboard.press('Shift+F10');
     const deleteItem = page.getByRole('menuitem', { name: 'Delete Scene' }).last();
@@ -1165,9 +1200,11 @@ test.describe('Glide Breakdown R4 guards', () => {
 
     // Click the Scene # column header: Glide selects the whole column, not rows.
     await page.mouse.click(sr.x + 50 + 30, sr.y + 18);
-    await expect(page.locator('[data-glide-delete-selection]')).toHaveCount(0);
-    // Keyboard Delete on a column selection must not delete/clear scenes.
+    // Keyboard Delete and Alt+Delete on a column selection must not clear or
+    // delete scenes (and Alt+Delete must not open a confirmation).
     await page.keyboard.press('Delete');
+    await page.keyboard.press('Alt+Delete');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect.poll(sceneCount).toBe(totalBefore);
     expect(await page.evaluate(() => JSON.stringify((window as any).__lemonSchedule.getProject().scenes))).toBe(before);
 

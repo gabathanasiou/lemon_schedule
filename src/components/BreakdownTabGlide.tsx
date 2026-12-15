@@ -11,9 +11,8 @@ import DataEditor, {
   CompactSelection,
 } from '@glideapps/glide-data-grid';
 import '@glideapps/glide-data-grid/dist/index.css';
-import { useProject, useProjectTheme } from '../store';
+import { useProject } from '../store';
 import { GlideColumnManagerDialog, ThemeScope } from '@gabriel/ui-kit';
-import { projectAccentOf } from '../lib/projectTheme';
 import { useGlideColumnView } from '../lib/glideColumnView';
 import { Scene } from '../types';
 import { formatPageCount, parsePageCount, clipboardWrite, clipboardRead } from '../lib/utils';
@@ -46,6 +45,7 @@ import {
 } from '../lib/breakdownGlideView';
 import { BreakdownGlideToolbar, BreakdownGlideFilterBanner, BreakdownGlideStatusBar } from './breakdownGlide/BreakdownGlideToolbar';
 import { BreakdownGlideContextMenus, type BreakdownHeaderMenuState } from './breakdownGlide/BreakdownGlideContextMenus';
+import Button from './Button';
 import { sceneLabel } from '../lib/a11yLabels';
 
 /* Preload Glide's lazy overlay-editor chunk at app boot (this module is
@@ -117,7 +117,6 @@ export function GlideBreakdownTab({
   const { state, dispatch, locked } = useProject();
   const effectiveHoverMode = normalizeGlideHoverMode(hoverMode);
   const { request: requestSceneDuplicate } = useSceneDuplicate();
-  const accent = projectAccentOf(useProjectTheme());
   const project = state.present;
   const allScenes = project.scenes;
   const [filterQuery, setFilterQuery] = useState('');
@@ -338,10 +337,6 @@ export function GlideBreakdownTab({
    *  flags two taps anywhere in the grid within ~1s as a double-click even on
    *  different cells, which would wrongly open the scene sheet). */
   const lastMarkerClickRef = useRef<{ col: number; row: number } | null>(null);
-  /** Same-cell guard for data-cell double-clicks (Glide's isDoubleClick is
-   *  time-based across the whole canvas, so a fast click after another cell
-   *  or toolbar button must not count as a double-click). */
-  const lastDataClickRef = useRef<{ col: number; row: number; at: number } | null>(null);
   /** Glide computes isTouch from pointerType === 'touch' only, so Apple Pencil
    *  (pointerType 'pen') arrives as a "mouse" click. Track the real pointer so
    *  pencil taps behave like finger taps. */
@@ -369,7 +364,6 @@ export function GlideBreakdownTab({
     const isOnGrid = (t: EventTarget | null) => !!gridContainerRef.current?.contains(t as Node);
     const onDown = (e: PointerEvent) => {
       lastPointerRef.current = e.pointerType;
-      if (!isOnGrid(e.target)) lastDataClickRef.current = null;
       if (!isTouchLike(e.pointerType) || !isOnGrid(e.target)) return;
       const loc = gridRef.current?.getMouseArgsForPosition(e.clientX, e.clientY, e)?.location;
       const col = loc?.[0] ?? -2;
@@ -483,6 +477,10 @@ export function GlideBreakdownTab({
     editing: cellEditing,
   });
   const gridRef = useRef<DataEditorRef>(null);
+  /** Shift+Enter quick-insert: move the selection onto the freshly inserted
+   *  scene once its dispatch lands in the visible rows (same contract as
+   *  InlineGlideTable's pending quick-add key). */
+  const pendingAddedSceneRef = useRef<{ sceneId: string; col: number } | null>(null);
   const menusStateRef = useRef({ contextMenu, headerMenu, moreOpen });
   menusStateRef.current = { contextMenu, headerMenu, moreOpen };
   const escapeReturnRef = useRef(false);
@@ -606,6 +604,28 @@ export function GlideBreakdownTab({
         all.push({ cell: [c, r] });
     setTimeout(() => gridRef.current?.updateCells(all), 0);
   }, [scenes, COLUMNS, kbLocked]);
+
+  // Shift+Enter quick-insert: land the selection on the new scene after the
+  // dispatch updates visible rows. A filtered-out new scene clears the pending
+  // target instead of jumping later when the filter changes.
+  useEffect(() => {
+    const pending = pendingAddedSceneRef.current;
+    if (!pending) return;
+    const row = scenes.findIndex(s => s.id === pending.sceneId);
+    if (row < 0) {
+      if (allScenes.some(s => s.id === pending.sceneId)) pendingAddedSceneRef.current = null;
+      return;
+    }
+    pendingAddedSceneRef.current = null;
+    const col = Math.max(0, Math.min(pending.col, COLUMNS.length - 1));
+    const cell: Item = [col, row];
+    setGridSelection({
+      columns: CompactSelection.empty(),
+      rows: CompactSelection.empty(),
+      current: { cell, range: { x: col, y: row, width: 1, height: 1 }, rangeStack: [] },
+    });
+    gridRef.current?.scrollTo?.(col, row);
+  }, [scenes, allScenes, COLUMNS]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -1361,8 +1381,8 @@ export function GlideBreakdownTab({
     notifyLocalFlash();
     dispatch({ type: 'ADD_SCENE', payload: createBlankScene({ sceneNumber: nextNum, containerId: null } as any) });
   }, [dispatch, notifyLocalFlash]);
-  const insertSceneAt = useCallback((gridIndex: number) => {
-    if (readOnlyRef.current || selectModeRef.current) return;
+  const insertSceneAt = useCallback((gridIndex: number): string | null => {
+    if (readOnlyRef.current || selectModeRef.current) return null;
     // Insert BEFORE the visible row at `gridIndex` (Below passes +1). Map the
     // anchor back to the project list so a filtered view inserts in the right
     // place; past the last visible row appends.
@@ -1376,6 +1396,7 @@ export function GlideBreakdownTab({
     const newScene: Scene = createBlankScene({ sceneNumber: nextNum } as any);
     notifyLocalFlash();
     dispatch({ type: 'INSERT_SCENE_AT', payload: { index: at, scene: newScene } });
+    return newScene.id;
   }, [dispatch, notifyLocalFlash]);
 
   const duplicateSceneAt = useCallback((gridIndex: number) => {
@@ -1597,7 +1618,6 @@ export function GlideBreakdownTab({
       gridRef.current?.focus();
     }
     if (row === scenes.length) {
-      lastDataClickRef.current = null;
       if (col < 0 && (penTouch || e.button === 2)) {
         const x = (e.bounds?.x ?? 0) + (e.localEventX ?? 0);
         const y = (e.bounds?.y ?? 0) + (e.localEventY ?? 0);
@@ -1611,23 +1631,10 @@ export function GlideBreakdownTab({
       return;
     }
     if (col >= 0) {
-      const colDef = COLUMNS[col];
-      if (!colDef) return;
-      const prev = lastDataClickRef.current;
-      const now = Date.now();
-      const sameCell = prev !== null && prev.col === col && prev.row === row && now - prev.at < 500;
-      lastDataClickRef.current = { col, row, at: now };
-      // Scene # is plain editable text (no info lane): a mouse double-click
-      // opens the Scene Sheet. Other cells keep double-click for their overlay
-      // editor and edit-on-type (or do nothing when the grid is locked, so
-      // keyboard-off/Select mode never opens an editor-bearing surface).
-      if (e.isDoubleClick && sameCell && !penTouch && colDef.key === 'sceneNumber') {
-        e.preventDefault?.();
-        openRowSheet(row);
-      }
+      // Data cells keep Glide's normal double-click activation: editable cells
+      // (including Scene #) open their overlay editor, read-only cells stay inert.
       return;
     }
-    lastDataClickRef.current = null;
     if (e.isDoubleClick) {
       const prev = lastMarkerClickRef.current;
       const sameCell = prev !== null && prev.col === col && prev.row === row;
@@ -1738,9 +1745,6 @@ export function GlideBreakdownTab({
   const hasSelection = gridSelection.current?.range !== undefined || gridSelection.rows.length > 0 || gridSelection.columns.length > 0;
   const hasActiveCell = gridSelection.current?.cell !== undefined || gridSelection.rows.length > 0;
   const selectedRows = useMemo(() => selectedBreakdownRows(gridSelection, scenes.length), [gridSelection, scenes.length]);
-  const requestDeleteSelection = useCallback(() => {
-    requestDeleteRows(selectedRows);
-  }, [requestDeleteRows, selectedRows]);
   const handleDeleteFromContext = useCallback((row: number) => {
     // Only an explicit current range or the clicked row supplies rows — never
     // effectiveGridRange, whose column fallback expands to every scene.
@@ -1793,16 +1797,43 @@ export function GlideBreakdownTab({
     setContextMenu({ x: rect.x + Math.min(24, rect.width / 2), y: rect.y + rect.height, row, col: colIndex });
   }, []);
 
-  /** Keyboard access to the contextual row menu and the selected scene:
-   *  Shift+F10 / ContextMenu opens the row menu; Alt+Enter opens the Scene
-   *  Sheet for the current selection. */
+  /** Quick-work keyboard contract (aligned with InlineGlideTable/Budget):
+   *  Shift+Enter inserts a scene below the selected row (appends when nothing
+   *  is selected); Option/Alt+Delete enters the existing confirmed delete flow
+   *  for the selected scene(s); Alt+Enter opens the Scene Sheet; Shift+F10 /
+   *  ContextMenu opens the row menu. Typing in editors/pickers never triggers
+   *  these, repeats are ignored, and lock/Select guards stay in the existing
+   *  actions. Ordinary Delete/Backspace still falls through to Glide's cell
+   *  clear (`onDelete`). */
   const onGridKeyDownCapture = useCallback((e: React.KeyboardEvent) => {
-    const target = e.target as HTMLElement | null;
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+    const target = e.target as Element | null;
+    if (target?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="menu"], [role="listbox"], [role="combobox"]')) return;
     if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
       e.preventDefault();
       e.stopPropagation();
       openContextMenuAtSelection();
+      return;
+    }
+    if (e.key === 'Enter' && !isImeConfirm(e) && e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat || readOnlyRef.current || selectModeRef.current) return;
+      const sel = gridSelectionRef.current;
+      const rows = selectedBreakdownRows(sel, scenesRef.current.length);
+      const row = rows.length > 0 ? rows[rows.length - 1] : null;
+      if (row != null) {
+        const col = sel?.current?.cell?.[0] ?? 0;
+        const id = insertSceneAt(row + 1);
+        if (id) pendingAddedSceneRef.current = { sceneId: id, col };
+      } else addScene();
+      return;
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat || readOnlyRef.current || selectModeRef.current) return;
+      const rows = selectedBreakdownRows(gridSelectionRef.current, scenesRef.current.length);
+      if (rows.length > 0) requestDeleteRows(rows);
       return;
     }
     if (e.key === 'Enter' && e.altKey && !e.metaKey && !e.ctrlKey && !isImeConfirm(e)) {
@@ -1817,7 +1848,7 @@ export function GlideBreakdownTab({
       e.stopPropagation();
       openRowSheet(row);
     }
-  }, [openContextMenuAtSelection, openRowSheet]);
+  }, [openContextMenuAtSelection, openRowSheet, insertSceneAt, addScene, requestDeleteRows]);
 
   const handleCSVFile = useCallback(async (file: File) => {
     try {
@@ -1843,10 +1874,6 @@ export function GlideBreakdownTab({
         totalScenes={allScenes.length}
         shownScenes={scenes.length}
         locked={locked}
-        accent={accent}
-        onAddScene={addScene}
-        selectedRowCount={selectedRows.length}
-        onDeleteSelection={requestDeleteSelection}
         columnView={columnView}
         fontSize={fontSize}
         fontDefault={IS_COARSE ? 12.5 : SS_FONT_SIZE_DEFAULT}
@@ -1938,6 +1965,24 @@ export function GlideBreakdownTab({
           readonly={locked}
           {...({ experimental: { eventTarget: currentDocument } } as any)}
         />
+        {allScenes.length === 0 && (
+          <div
+            data-glide-empty-state
+            className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 px-4 text-center"
+          >
+            <div className="text-xs text-[color:var(--ui-text-faint)]">No scenes yet</div>
+            <div className="pointer-events-auto">
+              <Button
+                variant="primary"
+                onClick={addScene}
+                disabled={!canAppendRows || locked}
+                data-glide-empty-add
+              >
+                Add Scene
+              </Button>
+            </div>
+          </div>
+        )}
         <GlidePeerSelectionTags gridRef={gridRef} selections={peerSelectionRanges} activities={peerSelectionActivities} headerHeight={headerH} />
       </div>
 
@@ -1960,6 +2005,7 @@ export function GlideBreakdownTab({
         onPasteAtRow={handlePasteAtRow}
         onPasteToAddRow={handlePasteToAddRow}
         onCopyTable={handleCopyTable}
+        onAddScene={addScene}
         onInsertAbove={insertSceneAt}
         onInsertBelow={(row) => insertSceneAt(row + 1)}
         onDuplicate={duplicateSceneAt}

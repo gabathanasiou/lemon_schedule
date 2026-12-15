@@ -48,6 +48,7 @@ export function BreakdownGlideContextMenus(props: {
   onPasteAtRow: (row: number) => void;
   onPasteToAddRow: () => void;
   onCopyTable: (scope: TableCopyScope) => void;
+  onAddScene: () => void;
   onInsertAbove: (row: number) => void;
   onInsertBelow: (row: number) => void;
   onDuplicate: (row: number) => void;
@@ -71,7 +72,7 @@ export function BreakdownGlideContextMenus(props: {
   const {
     contextMenu, onCloseContextMenu, sceneCount, sceneTitle, locked, selectMode, hasSelection,
     hasActiveCell, copySummary, onCopy, onCut, onClear, onPasteFromMenu, onPasteAtRow, onPasteToAddRow,
-    onCopyTable, onInsertAbove, onInsertBelow, onDuplicate, onOpenSheet, onOpenSheetInPopout, showPopout,
+    onCopyTable, onAddScene, onInsertAbove, onInsertBelow, onDuplicate, onOpenSheet, onOpenSheetInPopout, showPopout,
     deleteLabel, onDeleteFromContext,
     headerMenu, onCloseHeaderMenu, onSort, canHideColumn, onHideColumn, onManageColumns,
     showAllColumns, onShowAllColumns,
@@ -139,7 +140,16 @@ export function BreakdownGlideContextMenus(props: {
           </>
         )}
         {contextMenu && contextMenu.row === sceneCount && (
-          <ContextMenuItem onClick={onPasteToAddRow} icon={<ClipboardPaste className={iconCls} />} disabled={locked}>Paste</ContextMenuItem>
+          <>
+            <ContextMenuItem
+              onClick={() => { onAddScene(); onCloseContextMenu(); }}
+              icon={<Plus className={iconCls} />}
+              disabled={locked || selectMode}
+            >
+              Add Scene
+            </ContextMenuItem>
+            <ContextMenuItem onClick={onPasteToAddRow} icon={<ClipboardPaste className={iconCls} />} disabled={locked}>Paste</ContextMenuItem>
+          </>
         )}
       </ContextMenu>
 

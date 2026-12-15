@@ -2,7 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowUpDown, CheckSquare, ChevronDown, Copy, Download, FileUp, Monitor, MoreHorizontal,
-  Plus, RotateCcw, Square, Trash2, ZoomIn, ZoomOut,
+  RotateCcw, Square, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import type { GlideColumnViewModel } from '@gabriel/ui-kit';
 import { GlideViewMenu } from '@gabriel/ui-kit';
@@ -16,9 +16,7 @@ import { GlideFilter } from '../GlideFilter';
 import { TableCopyDropdownItems } from '../TableCopyMenu';
 import { ScriptPaneToggle } from '../script/SceneScriptPane';
 import type { TableCopyScope, TableCopySummary } from '../../lib/tableCopy';
-import type { ProjectAccent } from '../../lib/projectTheme';
 import {
-  deleteScenesActionLabel,
   describeBreakdownFilter,
   BREAKDOWN_ROW_MARKER_LEGEND,
   type BreakdownFilterCue,
@@ -31,10 +29,6 @@ export interface BreakdownGlideToolbarProps {
   totalScenes: number;
   shownScenes: number;
   locked: boolean;
-  accent: ProjectAccent;
-  onAddScene: () => void;
-  selectedRowCount: number;
-  onDeleteSelection: () => void;
   columnView: GlideColumnViewModel;
   fontSize: number;
   fontDefault: number;
@@ -56,17 +50,17 @@ export interface BreakdownGlideToolbarProps {
 }
 
 /**
- * Glide Breakdown toolbar (roadmap 413): one fast Add Scene primary action,
- * one View menu (columns/presets, wrap descriptions, display zoom/smooth
- * scroll) and one More menu (Copy table, Import / Export, sort by scene
- * number and Remove empty scenes). The per-row red trash column is gone;
- * deletion lives contextually in the toolbar selection action and the row
- * context menu.
+ * Glide Breakdown toolbar (roadmap 413/443): no Add Scene button and no
+ * contextual Delete button — adding stays on the grid trailing row, the
+ * empty-state button, the row context menu and Shift+Enter; deletion stays in
+ * the row context menu and Option/Alt+Delete. View (columns/presets, wrap
+ * descriptions, display zoom/smooth scroll) and More (Copy table, Import /
+ * Export, sort by scene number, Remove empty scenes) remain.
  */
 export function BreakdownGlideToolbar(props: BreakdownGlideToolbarProps) {
   const {
     headerTarget, filterQuery, onFilterChange, totalScenes, shownScenes,
-    locked, accent, onAddScene, selectedRowCount, onDeleteSelection, columnView,
+    locked, columnView,
     fontSize, fontDefault, onFontSize, smoothScroll, onToggleSmoothScroll,
     wrapDescriptions, onToggleWrapDescriptions, copySummary, onCopyTable,
     moreOpen, onMoreOpenChange, onSortByNumber, onCleanEmpty,
@@ -77,8 +71,6 @@ export function BreakdownGlideToolbar(props: BreakdownGlideToolbarProps) {
     onMoreOpenChange(false);
     fn();
   };
-  const deleteLabel = deleteScenesActionLabel(selectedRowCount);
-
   const headerContent = (
     <div className="flex items-center justify-end gap-1">
       <GlideFilter
@@ -88,23 +80,6 @@ export function BreakdownGlideToolbar(props: BreakdownGlideToolbarProps) {
         shown={shownScenes}
         placeholder="Filter scenes…"
       />
-      {selectedRowCount > 0 && (
-        <Button
-          variant="danger-ghost"
-          onClick={onDeleteSelection}
-          disabled={locked}
-          title={deleteLabel}
-          aria-label={deleteLabel}
-          data-glide-delete-selection
-          data-presence-anchor="toolbar:glide:delete-selection"
-        >
-          <Trash2 className="w-3.5 h-3.5 shrink-0" /> Delete
-        </Button>
-      )}
-      <Button variant="primary" cloud={accent} onClick={onAddScene} disabled={locked} data-presence-anchor="toolbar:glide:add-scene">
-        <Plus className="w-3.5 h-3.5 shrink-0" /> Add Scene
-      </Button>
-
       <GlideViewMenu
         model={columnView}
         align="right"
