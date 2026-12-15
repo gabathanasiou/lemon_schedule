@@ -1,9 +1,8 @@
 import React from 'react';
 import type { GridCell } from '@glideapps/glide-data-grid';
 import { kitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
-import {
-  InlineGlideTable, type InlineGlideColumn, type InlineGlideEdit, type InlineGlideRowAction,
-} from '../InlineGlideTable';
+import { glideColumnStoreKey } from '@gabriel/ui-kit';
+import { InlineGlideTable, type InlineGlideColumn, type InlineGlideEdit } from '../InlineGlideTable';
 import { textCell, disclosureGlyphCell } from '../../lib/glideCells';
 import { useGlideColumnWidths } from '../../lib/glideColumns';
 import { ContextMenuItem } from '../ContextMenu';
@@ -13,6 +12,13 @@ import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetSettings } from '../../types';
 import { budgetBandTheme } from './budgetBandTheme';
+import { BUDGET_COLUMN_LAYOUT } from '../../lib/budget/columnLayout';
+import {
+  BUDGET_HEADER_MEMBER_SET, resolveCurrentBudgetHeaderLayout,
+} from '../../lib/budget/headerSpan';
+import { useSupabaseAuth } from '../../lib/supabase/auth';
+import { ResponsiveColumnsNotice } from './ResponsiveColumnsNotice';
+import { useResponsiveBudgetColumns } from './useResponsiveBudgetColumns';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
 import {
   collapsedAccountIds, collapsedCategoryIds, isAccountCollapsed, isCategoryCollapsed,
@@ -27,27 +33,6 @@ export interface BudgetGridCommit {
   colKey: string;
   value: string;
 }
-
-const COLUMNS: InlineGlideColumn[] = [
-  { key: 'disclosure', label: '', width: 22, locked: true, group: 'Sheet' },
-  { key: 'item', label: 'Account / Description', width: 300, locked: false, identity: true, group: 'Sheet', description: 'Description' },
-  { key: 'qty', label: 'Qty', width: 54, align: 'center', group: 'Rate & quantity' },
-  { key: 'unit', label: 'Unit', width: 68, align: 'center', group: 'Rate & quantity' },
-  { key: 'rate', label: 'Rate', width: 88, align: 'right', group: 'Rate & quantity' },
-  { key: 'x', label: 'X', width: 42, align: 'center', group: 'Rate & quantity' },
-  { key: 'cur', label: 'Cur', width: 58, align: 'center', group: 'Rate & quantity' },
-  { key: 'fringes', label: 'Fringes', width: 118, group: 'Adjustments' },
-  { key: 'groups', label: 'Groups', width: 96, group: 'Adjustments' },
-  { key: 'total', label: 'Total', width: 102, align: 'right', role: 'calculated', group: 'Totals' },
-];
-
-const BUDGET_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
-
-/** Item 355 — category/account labels run across the empty middle columns
- *  (Qty → Cur) instead of clipping at the Account column. Every cell in a
- *  Glide span must report the same range. */
-const HEADER_SPAN: readonly [number, number] = [1, 6];
-const HEADER_SPAN_KEYS = new Set(['item', 'qty', 'unit', 'rate', 'x', 'cur']);
 
 const EDITABLE = new Set(['item', 'qty', 'unit', 'rate', 'x', 'cur', 'fringes', 'groups']);
 
@@ -109,6 +94,20 @@ export function BudgetGrid({
   /** Item 362 — the user's column widths win over the fill sizing. */
   const [columnWidths, , resetColumnWidths, setAllColumnWidths] = useGlideColumnWidths(`lemon_schedule_glide_cols_budget_${projectId}`);
   const hasSavedWidths = Object.keys(columnWidths).length > 0;
+  const responsive = useResponsiveBudgetColumns({
+    layout: BUDGET_COLUMN_LAYOUT, mode: 'budget', projectId, widths: columnWidths,
+  });
+  const responsiveKeys = React.useMemo(() => responsive.columns.map(column => column.key), [responsive.columns]);
+  const auth = useSupabaseAuth();
+  const userId = auth.account?.id ?? 'local';
+  const gridPresenceScope = budgetGridPresenceScope('detail', model.version.id);
+  /** Same 402 store key InlineGlideTable's column view reads — used on demand
+   *  in getCellContent so a reorder/hide made inside the child grid is seen
+   *  immediately by the heading span fallback (R3 review). */
+  const columnStorageKey = React.useMemo(
+    () => glideColumnStoreKey({ userId, projectId, gridKey: gridPresenceScope }),
+    [userId, projectId, gridPresenceScope],
+  );
 
   /** View-only disclosure state lives in the module sets; this revision bump
    *  re-renders the flattened rows (never a project/undo write). */
@@ -134,6 +133,16 @@ export function BudgetGrid({
     // sets (local toggle vs rail-driven unfold-all).
     [filteredRows, viewRev, viewEpoch],
   );
+  /** Whole-table copy scope (403): the grid receives the current view rows
+   *  (text row filter + collapsed bands applied). `filtered`/`totalRowCount`
+   *  disclose the text filter scope against the unfiltered row list; collapsed
+   *  bands are part of the current view, so Copy table copies what is shown.
+   *  Spread as a plain object so this branch type-checks before the 403
+   *  InlineGlideTable prop lands; the prop reaches the component at runtime. */
+  const copyFilterProps = {
+    copyFilter: { filtered: Boolean(filter.trim()), totalRowCount: allRows.length },
+  };
+
   const onFilterCountsRef = React.useRef(onFilterCounts);
   onFilterCountsRef.current = onFilterCounts;
   React.useEffect(() => {
@@ -302,16 +311,6 @@ export function BudgetGrid({
     return row ? budgetBandTheme(row.kind) : undefined;
   }, [rowMeta]);
 
-  /** Persistent trash column — every deletable row gets its own glyph. */
-  const rowActions = React.useCallback((rowIndex: number): InlineGlideRowAction[] => {
-    const row = rowMeta.get(rowIndex);
-    if (!row || readOnly) return [];
-    if (row.kind === 'category') return [{ key: 'delete', title: 'Delete category', icon: 'trash', onClick: () => onDeleteCategory(row.id) }];
-    if (row.kind === 'account') return [{ key: 'delete', title: 'Delete account', icon: 'trash', onClick: () => onDeleteAccount(row.id) }];
-    if (row.kind === 'line') return [{ key: 'delete', title: 'Delete line', icon: 'trash', onClick: () => onDeleteLine(row.id) }];
-    return [{ key: 'delete', title: 'Delete markup', icon: 'trash', onClick: () => onDeleteMarkup(row.id) }];
-  }, [rowMeta, readOnly, onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup]);
-
   const rowMenuItems = React.useCallback((rowIndex: number, close: () => void) => {
     const row = rowMeta.get(rowIndex);
     if (!row) return null;
@@ -350,16 +349,39 @@ export function BudgetGrid({
     // cell in the merged span reports the SAME action-field cell/range, so a
     // click anywhere on the heading (including the info lane at the span's
     // right edge) resolves the action and selects the span's first column.
-    if (isHeader && HEADER_SPAN_KEYS.has(col.key)) {
-      return kitActionFieldCell({
-        value: row.item,
-        readonly: true,
-        allowOverlay: false,
-        align: 'left',
-        span: HEADER_SPAN,
-        role: 'structural',
-        action: infoAction,
+    if (isHeader && BUDGET_HEADER_MEMBER_SET.has(col.key)) {
+      // 402 personal layouts can reorder or hide columns. Paint the merged
+      // heading only while the member columns still form a contiguous run in
+      // the resolved visible order; otherwise paint the heading + info lane in
+      // the FIRST visible member cell and blank structural cells in the rest
+      // (never duplicate headings/actions — R3 review).
+      const heading = resolveCurrentBudgetHeaderLayout({
+        gridKeys: responsiveKeys,
+        specs: responsive.specs,
+        storageKey: columnStorageKey,
       });
+      if (heading.mode === 'merged' && heading.span) {
+        return kitActionFieldCell({
+          value: row.item,
+          readonly: true,
+          allowOverlay: false,
+          align: 'left',
+          span: heading.span,
+          role: 'structural',
+          action: infoAction,
+        });
+      }
+      if (heading.mode === 'single' && heading.headingKey === col.key) {
+        return kitActionFieldCell({
+          value: row.item,
+          readonly: true,
+          allowOverlay: false,
+          align: 'left',
+          role: 'structural',
+          action: infoAction,
+        });
+      }
+      return textCell('', { readonly: true, allowOverlay: false, role: 'structural' });
     }
     switch (col.key) {
       case 'disclosure':
@@ -421,7 +443,7 @@ export function BudgetGrid({
       default:
         return textCell(row[col.key] ?? '', { readonly: true, allowOverlay: false });
     }
-  }, [readOnly, settings, toggleCategory, toggleAccount, computedByLineId, infoForRow]);
+  }, [readOnly, settings, toggleCategory, toggleAccount, computedByLineId, infoForRow, responsiveKeys, responsive.specs, columnStorageKey]);
 
   if (model.categories.length === 0) {
     return (
@@ -435,15 +457,23 @@ export function BudgetGrid({
   }
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col" data-budget-grid>
+    <div ref={responsive.ref} className="flex-1 min-h-0 flex flex-col" data-budget-grid data-columns-visible={responsive.columns.length}>
+      <ResponsiveColumnsNotice
+        hiddenLabels={responsive.hiddenColumns.map(column => column.label || column.key)}
+        forced={responsive.forced}
+        overflowing={responsive.overflowing}
+        onShowAll={() => responsive.setShowAll(true)}
+        onFitToWidth={() => responsive.setShowAll(false)}
+      />
       <InlineGlideTable
-        columns={COLUMNS}
+        {...copyFilterProps}
+        columns={responsive.columns}
+        columnSpecs={responsive.specs}
         rows={rows}
         getCellContent={getCellContent}
         onCommit={commit}
         editableKeys={EDITABLE}
         readOnly={readOnly}
-        rowActions={rowActions}
         rowThemeOverride={rowTheme}
         heightMode="fill"
         columnSizing="fill"
@@ -459,9 +489,9 @@ export function BudgetGrid({
         getEditor={getEditorCfg}
         baseRowHeight={26}
         baseHeaderHeight={30}
-        presenceScope={budgetGridPresenceScope('detail', model.version.id)}
+        presenceScope={gridPresenceScope}
         presenceRowKey={(row) => row.key}
-        knownColumnKeys={BUDGET_KNOWN_COLUMN_KEYS}
+        knownColumnKeys={responsive.knownKeys}
         presenceCollapsedRowAnchor={collapsedRowAnchor}
         viewRestore={viewRestore}
         onViewChange={onViewChange}

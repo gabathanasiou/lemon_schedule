@@ -31,7 +31,7 @@ async function canvasTextWidth(page: Page, text: string): Promise<number> {
 
 test.describe('Budget', () => {
   // The fill-width sheet (item 362) grows to the page; a wide viewport keeps
-  // the trailing (i)/trash lanes visible for geometry clicks.
+  // every designed column visible for geometry clicks.
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test.describe.configure({ mode: 'serial' });
@@ -100,10 +100,11 @@ test.describe('Budget', () => {
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
       // Item 416: the dedicated info column is gone; the info action is the
-      // trailing lane INSIDE the Account / Description cell (col 1). The
-      // trailing actions lane (56px) is the only synthetic column.
+      // trailing lane INSIDE the Account / Description cell (col 1). Roadmap
+      // 407 retires the repeated trailing trash column too (Delete stays in
+      // the row modal and right-click menu), so no synthetic column remains.
       const widths = await renderedWidths(page, '[data-budget-grid]');
-      expect(widths.length).toBe(11);
+      expect(widths.length).toBe(10);
       // Item 362: fill — the rendered columns consume the measured width.
       expect(widths.reduce((s, w) => s + w, 0)).toBeGreaterThanOrEqual(Math.floor(box!.width) - 2);
       // Band headings (category/account) span cols 1..6 and anchor their info
@@ -965,8 +966,9 @@ test.describe('Budget', () => {
     expect(state.qty).toBe(32);
     expect(state.baseCents).toBe(1600000);
 
-    // Locked grids hide the destructive trash action, but the in-cell info
-    // lane stays available for read-only viewing (the modal opens read-only).
+    // Locked grids keep the in-cell info lane available for read-only viewing
+    // (the modal opens read-only); destructive actions are in the modal and
+    // row context menu, never a repeated trash column (roadmap 407).
     // Verify the locked sheet directly: the effective 32 is displayed, editing
     // is refused, and a schedule change cannot drift the frozen quantity.
     await expect(page.locator('#glide-cell-2-2')).toContainText('32');

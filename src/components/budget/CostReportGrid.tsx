@@ -13,27 +13,15 @@ import type { CostReportModel } from '../../lib/budget/costReport';
 import type { BudgetLine } from '../../types';
 import { isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
 import { budgetBandTheme } from './budgetBandTheme';
+import { COST_COLUMN_LAYOUT } from '../../lib/budget/columnLayout';
+import { ResponsiveColumnsNotice } from './ResponsiveColumnsNotice';
+import { useResponsiveBudgetColumns } from './useResponsiveBudgetColumns';
 import { BudgetErrorBanner } from './fields';
 import type { GlideViewRestore, GlideViewState } from '../../lib/glideViewState';
 import {
   collapsedAccountIds, collapsedCategoryIds, isAccountCollapsed, isCategoryCollapsed,
   toggleAccountCollapse, toggleCategoryCollapse,
 } from './sheetCollapse';
-
-const COLUMNS: InlineGlideColumn[] = [
-  { key: 'disclosure', label: '', width: 22, locked: true, group: 'Sheet' },
-  { key: 'item', label: 'Account / Description', width: 300, locked: false, identity: true, group: 'Sheet' },
-  { key: 'budget', label: 'Budget', width: 92, align: 'right', role: 'calculated', group: 'Cost' },
-  { key: 'actual', label: 'Actual', width: 92, align: 'right', role: 'calculated', group: 'Cost' },
-  { key: 'committed', label: 'Committed', width: 92, align: 'right', role: 'calculated', group: 'Cost' },
-  { key: 'etc', label: 'ETC', width: 92, align: 'right', group: 'Forecast' },
-  { key: 'efc', label: 'EFC', width: 92, align: 'right', role: 'calculated', group: 'Forecast' },
-  { key: 'variance', label: 'Variance', width: 118, align: 'right', role: 'calculated', group: 'Forecast' },
-  { key: 'percent', label: '% Used', width: 64, align: 'right', role: 'calculated', group: 'Forecast' },
-  { key: 'reason', label: 'Reason', width: 180, group: 'Forecast' },
-];
-
-const COST_KNOWN_COLUMN_KEYS = COLUMNS.map(c => c.key);
 
 /** Only the two judgment fields are writable; every money cell is computed. */
 const EDITABLE = new Set(['etc', 'reason']);
@@ -71,6 +59,9 @@ export function CostReportGrid({
   /** Item 362 — the user's column widths win over the fill sizing. */
   const [columnWidths, , resetColumnWidths, setAllColumnWidths] = useGlideColumnWidths(`lemon_schedule_glide_cols_cost_${projectId}`);
   const hasSavedWidths = Object.keys(columnWidths).length > 0;
+  const responsive = useResponsiveBudgetColumns({
+    layout: COST_COLUMN_LAYOUT, mode: 'cost', projectId, widths: columnWidths,
+  });
   const [viewRev, bumpView] = React.useReducer((x: number) => x + 1, 0);
   const toggleCategory = React.useCallback((id: string) => {
     toggleCategoryCollapse(id);
@@ -101,6 +92,16 @@ export function CostReportGrid({
     [filteredRows, viewRev, viewEpoch],
   );
   const [moneyError, setMoneyError] = React.useState<string | null>(null);
+
+  /** Whole-table copy scope (403): the grid receives the current view rows
+   *  (text row filter + collapsed bands applied). `filtered`/`totalRowCount`
+   *  disclose the text filter scope against the unfiltered row list; collapsed
+   *  bands are part of the current view, so Copy table copies what is shown.
+   *  Spread as a plain object so this branch type-checks before the 403
+   *  InlineGlideTable prop lands; the prop reaches the component at runtime. */
+  const copyFilterProps = {
+    copyFilter: { filtered: Boolean(filter.trim()), totalRowCount: allRows.length },
+  };
 
   const onFilterCountsRef = React.useRef(onFilterCounts);
   onFilterCountsRef.current = onFilterCounts;
@@ -233,10 +234,19 @@ export function CostReportGrid({
   }, [readOnly, toggleAccount, toggleCategory]);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col" data-cost-report>
+    <div ref={responsive.ref} className="flex-1 min-h-0 flex flex-col" data-cost-report data-columns-visible={responsive.columns.length}>
       <BudgetErrorBanner message={moneyError} onDismiss={() => setMoneyError(null)} />
+      <ResponsiveColumnsNotice
+        hiddenLabels={responsive.hiddenColumns.map(column => column.label || column.key)}
+        forced={responsive.forced}
+        overflowing={responsive.overflowing}
+        onShowAll={() => responsive.setShowAll(true)}
+        onFitToWidth={() => responsive.setShowAll(false)}
+      />
       <InlineGlideTable
-        columns={COLUMNS}
+        {...copyFilterProps}
+        columns={responsive.columns}
+        columnSpecs={responsive.specs}
         rows={rows}
         getCellContent={getCellContent}
         onCommit={commit}
@@ -256,7 +266,7 @@ export function CostReportGrid({
         baseHeaderHeight={30}
         presenceScope={budgetGridPresenceScope('cost', report.versionId)}
         presenceRowKey={row => row.key}
-        knownColumnKeys={COST_KNOWN_COLUMN_KEYS}
+        knownColumnKeys={responsive.knownKeys}
         presenceCollapsedRowAnchor={collapsedRowAnchor}
         viewRestore={viewRestore}
         onViewChange={onViewChange}
