@@ -16,6 +16,8 @@ import { MergeRowsModal } from '../components/elements/MergeRowsModal';
 import DropdownMenu from '../components/DropdownMenu';
 import DropdownItem from '../components/DropdownItem';
 import Button from '../components/Button';
+import { TableCopyMenuButton } from '../components/TableCopyMenu';
+import { copyTableToClipboard, summarizeTableCopy, type TableCopyInput, type TableCopyScope } from './tableCopy';
 import { MT_INPUT, MT_HEADER, MT_CELL, MT_ADD, useManagerTableSizes } from './managerTable';
 import type { CrewRole, Project } from '../types';
 import type { SearchMenuItem } from '@gabriel/ui-kit';
@@ -280,6 +282,25 @@ export const DatabaseManagerView: React.FC<{
   });
   const { rows } = buf;
 
+  /** Whole-table copy (roadmap 403): the classic manager's current sorted rows
+   *  (buffered, including pending edits in the visible order) and all data
+   *  columns in table order; blank add rows are skipped, action lanes excluded. */
+  const copyColumns = useMemo(
+    () => config.fields.map(f => ({ key: f.key, label: f.label })),
+    [config.fields],
+  );
+  const copyInput = useMemo<TableCopyInput<ManagerRow>>(() => ({
+    rows,
+    viewColumns: copyColumns,
+    allColumns: copyColumns,
+    getValue: (row, key) => row?.[key] ?? '',
+    isPhantomRow: row => config.fields.every(f => !String(row[f.key] ?? '').trim()),
+  }), [rows, copyColumns, config.fields]);
+  const copySummary = useMemo(() => summarizeTableCopy(copyInput), [copyInput]);
+  const handleCopyTable = useCallback((scope: TableCopyScope) => {
+    void copyTableToClipboard(copyInput, scope);
+  }, [copyInput]);
+
   useEffect(() => {
     if (!categories.some(c => c.key === categoryKey)) {
       const next = categories[0]?.key || '';
@@ -537,6 +558,7 @@ export const DatabaseManagerView: React.FC<{
           </DropdownItem>
         ))}
       </DropdownMenu>
+      <TableCopyMenuButton summary={copySummary} onCopy={handleCopyTable} />
       {addButton}
     </>
   );
@@ -545,6 +567,7 @@ export const DatabaseManagerView: React.FC<{
     <div className="flex items-center justify-end px-4 py-2.5 rounded-xl bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] shadow-sm shrink-0">
       <div className="flex items-center gap-1.5">
         {headerActions}
+        <TableCopyMenuButton summary={copySummary} onCopy={handleCopyTable} />
         {addButton}
       </div>
     </div>

@@ -26,6 +26,8 @@ import { ElementViewModal } from './elements/ElementViewModal';
 import { MT_INPUT, MT_HEADER, MT_CELL_SMALL, MT_ADD, useManagerTableSizes } from '../lib/managerTable';
 import Button from './Button';
 import SidebarNav, { SidebarNavRow } from './SidebarNav';
+import { TableCopyMenuButton } from './TableCopyMenu';
+import { copyTableToClipboard, summarizeTableCopy, type TableCopyColumn, type TableCopyInput, type TableCopyScope } from '../lib/tableCopy';
 
 type LocalRow = ElementManagerRow;
 
@@ -533,6 +535,53 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
   const dayTypes = useMemo(() => getDayTypes(project), [project.dayTypes]);
   const dayStats = useMemo(() => computeElementDayStats(project, category), [project.versions, project.activeVersionId, project.calendarVersions, project.activeCalendarVersionId, project.scenes, project.castMembers, project.breakdownElements, project.customCategories, project.dayTypes, category]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Whole-table copy (roadmap 403) — the classic Element Manager's current
+  // visible columns (cast details are hidden unless expanded) and all data
+  // columns (cast details included) in the current sorted order. Board IDs are
+  // raw stored IDs; action columns (View/trash) are never data columns.
+  const elementCopyColumns = useMemo(() => {
+    const base: TableCopyColumn[] = [{ key: '__boardId', label: 'Board ID' }, { key: 'name', label: 'Name' }];
+    const detailCols: TableCopyColumn[] = isCast ? CAST_DETAIL_FIELDS.map(f => ({ key: f.key, label: f.label })) : [];
+    const visibleDetails = isCast && castDetailsOpen ? detailCols : [];
+    const stats: TableCopyColumn[] = [
+      { key: '__occ', label: 'Occ' },
+      { key: '__startDate', label: 'Start Date' },
+      { key: '__finishDate', label: 'Finish Date' },
+      { key: '__totalDays', label: 'Total Days' },
+      ...dayTypes.map(t => ({ key: `__day_${t.key}`, label: t.label })),
+    ];
+    return {
+      view: [...base, ...visibleDetails, ...stats],
+      all: [...base, ...detailCols, ...stats],
+    };
+  }, [isCast, castDetailsOpen, dayTypes]);
+  const elementCopyInput = useMemo<TableCopyInput<LocalRow>>(() => ({
+    rows,
+    viewColumns: elementCopyColumns.view,
+    allColumns: elementCopyColumns.all,
+    getValue: (row, key) => {
+      if (key === '__boardId') return boardIdValue(row);
+      if (key === '__occ') return String(row.occ ?? '');
+      if (key === '__startDate') return dayStats.get(row.key)?.startDate ?? '';
+      if (key === '__finishDate') return dayStats.get(row.key)?.finishDate ?? '';
+      if (key === '__totalDays') return String(dayStats.get(row.key)?.totalDays ?? 0);
+      if (key.startsWith('__day_')) {
+        const typeKey = key.slice('__day_'.length);
+        const st = dayStats.get(row.key);
+        return String(typeKey === 'work' ? (st?.workDays ?? 0) : (st?.statusCounts[typeKey] ?? 0));
+      }
+      return String((row as unknown as Record<string, unknown>)[key] ?? '');
+    },
+    isPhantomRow: row =>
+      !String(row.name ?? '').trim()
+      && !String(boardIdValue(row) ?? '').trim()
+      && !CAST_DETAIL_FIELDS.some(f => String((row as unknown as Record<string, unknown>)[f.key] ?? '').trim()),
+  }), [rows, elementCopyColumns, dayStats, isCast, category]); // eslint-disable-line react-hooks/exhaustive-deps
+  const elementCopySummary = useMemo(() => summarizeTableCopy(elementCopyInput), [elementCopyInput]);
+  const handleCopyTable = useCallback((scope: TableCopyScope) => {
+    void copyTableToClipboard(elementCopyInput, scope);
+  }, [elementCopyInput]);
+
   const allCategoryKeys = useMemo(() => {
     const keys: { key: string; isCustom: boolean; isHidden: boolean }[] = [];
     for (const c of ELEMENT_CATEGORIES) {
@@ -621,9 +670,14 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
     </Button>
   );
 
+  const copyMenuButton = (
+    <TableCopyMenuButton summary={elementCopySummary} onCopy={handleCopyTable} />
+  );
+
   const actionBar = (
     <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] shadow-sm flex-wrap shrink-0">
       {linksButton}
+      {copyMenuButton}
     </div>
   );
 
@@ -648,6 +702,7 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
           By Occurrences
         </DropdownItem>
       </DropdownMenu>
+      {copyMenuButton}
       {isCast && (
         <Button
           onClick={() => setCastDetailsOpen(!castDetailsOpen)}

@@ -45,6 +45,8 @@ import { GlideViewMenu, type GlideColumnSpec } from '@gabriel/ui-kit';
 import { useGlideColumnView } from './glideColumnView';
 import { revealMenuTrigger } from '../components/revealMenuTrigger';
 import { GlideFilter } from '../components/GlideFilter';
+import { TableCopyContextItems, TableCopyDropdownItems } from '../components/TableCopyMenu';
+import { copyTableToClipboard, summarizeTableCopy, type TableCopyColumn, type TableCopyInput, type TableCopyScope } from './tableCopy';
 import {
   kitGlyphCell,
   controlCellRenderers,
@@ -284,6 +286,47 @@ export const GlideGridShell: React.FC<{
   }, [actionsColumn, allManagedColumns, columnView.resolved.visibleKeys]);
   const COLUMNSRef = useRef(COLUMNS);
   COLUMNSRef.current = COLUMNS;
+
+  /** Whole-table copy (roadmap 403): current-view columns in view order, and
+   *  every permitted data column (including hidden ones) in effective order —
+   *  the filtered row list above, never DOM/DOM-rendered rows. */
+  const copyViewColumns = useMemo<TableCopyColumn[]>(
+    () => COLUMNS.filter(c => c.key !== 'actions').map(c => ({ key: c.key, label: c.label })),
+    [COLUMNS],
+  );
+  const copyAllColumns = useMemo<TableCopyColumn[]>(() => {
+    const byKey = new Map(allManagedColumns.map(c => [c.key, c]));
+    const ordered: TableCopyColumn[] = [];
+    const seen = new Set<string>();
+    for (const resolved of columnView.resolved.ordered) {
+      const col = byKey.get(resolved.spec.key);
+      if (col && !seen.has(col.key)) {
+        seen.add(col.key);
+        ordered.push({ key: col.key, label: col.label || resolved.spec.label });
+      }
+    }
+    for (const col of allManagedColumns) {
+      if (!seen.has(col.key)) {
+        seen.add(col.key);
+        ordered.push({ key: col.key, label: col.label });
+      }
+    }
+    return ordered;
+  }, [allManagedColumns, columnView.resolved.ordered]);
+  const copyFiltered = filterQuery.trim().length > 0;
+  const copyInput = useMemo<TableCopyInput<GlideRow>>(() => ({
+    rows,
+    viewColumns: copyViewColumns,
+    allColumns: copyAllColumns,
+    getValue: (row, key) => row?.[key] ?? '',
+    filtered: copyFiltered,
+    totalRowCount: allRows.length,
+  }), [rows, copyViewColumns, copyAllColumns, copyFiltered, allRows.length]);
+  const copySummary = useMemo(() => summarizeTableCopy(copyInput), [copyInput]);
+  const handleCopyTable = useCallback((scope: TableCopyScope) => {
+    setContextMenu(null);
+    void copyTableToClipboard(copyInput, scope);
+  }, [copyInput]);
 
   const glideColumns: GridColumn[] = useMemo(() => {
     const scale = fontSize / SS_FONT_SIZE_DEFAULT;
@@ -954,6 +997,8 @@ export const GlideGridShell: React.FC<{
             <DropdownItem onClick={() => { setSmoothScroll(!smoothScroll); }} keepOpen icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
               Smooth scroll
             </DropdownItem>
+            <DropdownDivider />
+            <TableCopyDropdownItems summary={copySummary} onCopy={handleCopyTable} group="Copy" />
           </>
         )}
       />
@@ -1061,6 +1106,8 @@ export const GlideGridShell: React.FC<{
             <ContextMenuItem onClick={handleClear} icon={<Trash2 className="w-3.5 h-3.5 text-[color:var(--ui-text-faint)]" />} disabled={!hasSelection || locked}>
               Clear
             </ContextMenuItem>
+            <ContextMenuDivider />
+            <TableCopyContextItems summary={copySummary} onCopy={handleCopyTable} />
             <ContextMenuDivider />
             {(() => {
               const row = rowsRef.current[contextMenu.row];
