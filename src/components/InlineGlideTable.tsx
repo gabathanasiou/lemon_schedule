@@ -9,6 +9,7 @@ import DataEditor, {
   type Rectangle,
   type EditableGridCell,
   type DataEditorRef,
+  type DataEditorProps,
   CompactSelection,
 } from '@glideapps/glide-data-grid';
 import '@glideapps/glide-data-grid/dist/index.css';
@@ -216,6 +217,11 @@ export interface InlineGlideTableProps {
    *  anchor floating feedback near a rejected cell). Called with the resolver
    *  on mount and `null` on unmount — pass a stable callback. */
   onRegisterCellAnchor?: (anchor: InlineGlideCellAnchor | null) => void;
+  /** Optional Glide highlight regions passed straight to the grid. */
+  highlightRegions?: DataEditorProps['highlightRegions'];
+  /** Fires when the glyph-only hover target changes (visible row/col indexes),
+   *  and with `null` when it clears, including on pointer leave. */
+  onGlyphHover?: (cell: { row: number; col: number } | null) => void;
   /** Fires with the hovered row index (null when leaving the rows) — lets the
    *  host drive a cross-surface highlight (Call Sheet scene strips). */
   onRowHover?: (rowIndex: number | null) => void;
@@ -385,6 +391,8 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   flashValue,
   tooltipActivation = 'cell',
   onRegisterCellAnchor,
+  highlightRegions,
+  onGlyphHover,
   onRowHover,
   editors,
   getEditor,
@@ -1124,14 +1132,26 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   tooltipActivationRef.current = tooltipActivation;
   const iconTooltipRef = useRef(iconTooltip);
   iconTooltipRef.current = iconTooltip;
+  const onGlyphHoverRef = useRef(onGlyphHover);
+  onGlyphHoverRef.current = onGlyphHover;
+  const glyphHoverRef = useRef<{ row: number; col: number } | null>(null);
+  const emitGlyphHover = useCallback((cell: { row: number; col: number } | null) => {
+    const prev = glyphHoverRef.current;
+    if (prev?.row === cell?.row && prev?.col === cell?.col) return;
+    glyphHoverRef.current = cell;
+    onGlyphHoverRef.current?.(cell);
+  }, []);
   const showGlyphTooltip = useCallback((row: number, col: number, x: number, y: number) => {
     const current = tooltipStateRef.current;
-    if (current && current.row === row && current.col === col && current.source === 'row') return;
-    showTooltip({ row, col }, { x, y }, 'row');
-  }, [showTooltip]);
+    if (!(current && current.row === row && current.col === col && current.source === 'row')) {
+      showTooltip({ row, col }, { x, y }, 'row');
+    }
+    emitGlyphHover({ row, col });
+  }, [emitGlyphHover, showTooltip]);
   const clearGlyphTooltip = useCallback(() => {
+    emitGlyphHover(null);
     hideTooltip();
-  }, [hideTooltip]);
+  }, [emitGlyphHover, hideTooltip]);
   const onRowHoverRef = useRef(onRowHover);
   onRowHoverRef.current = onRowHover;
   const overlayOpenRef = useRef(false);
@@ -2365,6 +2385,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
             minColumnWidth={1}
             maxColumnWidth={10000}
             freezeColumns={resolvedViewKey ? columnView.resolved.pinnedCount : 0}
+            highlightRegions={highlightRegions}
             {...({ experimental: { eventTarget: currentDocument, paddingRight: rightGutter } } as any)}
           />
         ) : (

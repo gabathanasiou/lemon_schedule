@@ -132,6 +132,10 @@ export type GlideColumnEditor =
        *  direct edit-on-type `@` when this cell has NO stored formula (formula
        *  cells reserve `@` for budget-line refs in the formula editor). */
       scheduleLink?: ScheduleLinkEditorConfig;
+      /** RM437: live canonical preview while the inline editor is open (null
+       *  when empty/invalid or closed) — hosts paint referenced cells in the
+       *  same per-reference colours as the formula tokens. */
+      onFormulaPreviewChange?: (canonicalExpression: string | null) => void;
     };
 
 export interface GlideEditorOptions {
@@ -248,6 +252,12 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         if (sessionRef.current === null) sessionRef.current = { ...current };
         const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField, storedValue } = sessionRef.current;
         const isTouch = useTouchMode();
+        // RM437: forward the live formula preview only while this editor
+        // session is mounted, and guarantee a null clear when it closes even
+        // if the formula field's own cleanup timing differs.
+        const formulaPreviewRef = useRef<((canonicalExpression: string | null) => void) | undefined>(undefined);
+        formulaPreviewRef.current = cfg?.kind === 'formula' ? cfg.onFormulaPreviewChange : undefined;
+        useEffect(() => () => { formulaPreviewRef.current?.(null); }, []);
         // Type-to-open on a painted picker: Glide leaves a CUSTOM cell's data
         // untouched (a TEXT cell's data is replaced by the typed key), so the
         // first character seeds the editor itself. The typed key must not be
@@ -497,6 +507,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                 onEntryTrigger: () => setFormulaSeed(''),
               }}
               preview={cfg.preview}
+              onFormulaPreviewChange={cfg.onFormulaPreviewChange}
               onDraftChange={(draft) => {
                 // Keep Glide's overlay temp value in sync so a click-away
                 // commits once through onCellsEdited (unchanged -> cancel).

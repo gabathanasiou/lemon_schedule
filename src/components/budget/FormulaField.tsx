@@ -17,6 +17,10 @@ import { formatFormulaNumber, type FormulaPreview } from '../../lib/budget/formu
 import {
   formulaDisplayExpression, type FormulaSerializeResult, type LineRefProperty,
 } from '../../lib/budget/formula';
+import { formulaHighlights } from '../../lib/budget/formulaHighlights';
+import {
+  columnDefaultProperty, formulaDisplayHighlightSegments, formulaHighlightRuns,
+} from './formulaFieldEditor';
 import {
   formulaLinePropertyQueryAt, formulaLinePropertySuggestions, formulaLineQueryAt,
   formulaLineRefAccountGroups, formulaLineRefBaseBindings, formulaLineRefBaseToken,
@@ -141,6 +145,11 @@ export function FormulaField({
   /** Line-reference context (Qty only): targets + unique labels. Passing a
    *  context with a non-qty field (or omitting it) disables line refs. */
   lineRefs,
+  /** Live canonical preview while this field is being edited (focused and
+   *  serializable), or null when the draft is invalid/editing ends; cleared on
+   *  unmount. The host can feed it to `formulaHighlights` for matching cell
+   *  colours without waiting for a commit. */
+  onFormulaPreviewChange,
 }: {
   value: string;
   onCommit: (value: string) => void;
@@ -152,6 +161,7 @@ export function FormulaField({
   preview?: (draft: string) => FormulaPreview | null;
   onDraftChange?: (draft: string) => void;
   lineRefs?: FormulaLineRefsContext;
+  onFormulaPreviewChange?: (canonicalExpression: string | null) => void;
 }) {
   const doc = useCurrentDocument();
   const inputRef = React.useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -167,6 +177,23 @@ export function FormulaField({
   const inlineSwappingRef = React.useRef(false);
   const assignInputRef = React.useCallback((el: HTMLInputElement | HTMLTextAreaElement | null) => {
     inputRef.current = el;
+  }, []);
+  /** Keep the coloured mirror layer aligned with the textarea/input viewport
+   *  (wrapping width minus a classic scrollbar, and native scroll offsets). */
+  const syncHighlightScroll = React.useCallback(() => {
+    const el = inputRef.current;
+    const layer = highlightScrollRef.current;
+    if (!el || !layer) return;
+    const scrollLeft = el.scrollLeft || 0;
+    const scrollTop = el.scrollTop || 0;
+    layer.style.transform = `translate(${-scrollLeft}px, ${-scrollTop}px)`;
+    if (el instanceof HTMLTextAreaElement) {
+      const overlay = layer.parentElement;
+      const style = overlay ? getComputedStyle(overlay) : null;
+      const padX = style ? (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) : 0;
+      const width = Math.max(0, el.clientWidth - padX);
+      if (width > 0) layer.style.width = `${width}px`;
+    }
   }, []);
   const lineRefsActive = lineRefs != null;
   const lineRefLabels = lineRefsActive ? lineRefs?.labels : undefined;
@@ -198,6 +225,10 @@ export function FormulaField({
   const inlineDoneRef = React.useRef(false);
   const onDraftChangeRef = React.useRef(onDraftChange);
   onDraftChangeRef.current = onDraftChange;
+  const onFormulaPreviewChangeRef = React.useRef(onFormulaPreviewChange);
+  onFormulaPreviewChangeRef.current = onFormulaPreviewChange;
+  const lastFormulaPreviewRef = React.useRef<string | null>(null);
+  const highlightScrollRef = React.useRef<HTMLDivElement | null>(null);
 
   const knownLineIds = React.useMemo(() => {
     const ids = new Set<string>();
@@ -230,6 +261,44 @@ export function FormulaField({
   const canonicalDraftRef = React.useRef(canonicalDraft);
   canonicalDraftRef.current = canonicalDraft;
   const prevCanonicalRef = React.useRef(canonicalDraft);
+
+  /** Per-reference colours from the canonical expression (shared with the
+   *  grid's Σ hover). Only a valid, serializable draft is coloured so an
+   *  invalid/partial token can never paint a wrong range. */
+  const referenceHighlights = React.useMemo(
+    () => (lineRefsActive && serializedExpression !== null
+      ? formulaHighlights(serializedExpression, lineRefLabels)
+      : []),
+    [lineRefsActive, serializedExpression, lineRefLabels],
+  );
+  const highlightSegments = React.useMemo(
+    () => (referenceHighlights.length > 0
+      ? formulaDisplayHighlightSegments(draft, baseOwners, referenceHighlights)
+      : []),
+    [draft, baseOwners, referenceHighlights],
+  );
+  const highlightRuns = React.useMemo(
+    () => formulaHighlightRuns(draft, highlightSegments),
+    [draft, highlightSegments],
+  );
+  const hasHighlightLayer = highlightSegments.length > 0;
+  const columnProperty = lineRefsActive && lineRefs ? columnDefaultProperty(lineRefs.field) : null;
+
+  // Live canonical preview for the host while editing (invalid drafts clear
+  // it), and always clear on unmount so no host highlight outlives the field.
+  const previewCanonical = !readOnly && focused && serializedExpression !== null && serializedExpression.trim() !== ''
+    ? serializedExpression.trim()
+    : null;
+  React.useEffect(() => {
+    if (lastFormulaPreviewRef.current === previewCanonical) return;
+    lastFormulaPreviewRef.current = previewCanonical;
+    onFormulaPreviewChangeRef.current?.(previewCanonical);
+  }, [previewCanonical]);
+  React.useEffect(() => () => {
+    if (lastFormulaPreviewRef.current === null) return;
+    lastFormulaPreviewRef.current = null;
+    onFormulaPreviewChangeRef.current?.(null);
+  }, []);
 
   function focusInputAt(position: number) {
     requestAnimationFrame(() => {
@@ -636,6 +705,16 @@ export function FormulaField({
     inlineSwappingRef.current = false;
   }, [inline, inlineWrap, inlineWidth, draft]);
 
+  // Mirror layer follows the controlled draft, textarea growth/wrap changes,
+  // focus and caret-driven scrolling. Synced after layout (and once more on
+  // the next frame, after the browser has scrolled the caret into view).
+  React.useLayoutEffect(() => {
+    if (!hasHighlightLayer) return;
+    syncHighlightScroll();
+    const frame = requestAnimationFrame(syncHighlightScroll);
+    return () => cancelAnimationFrame(frame);
+  }, [hasHighlightLayer, draft, inlineWrap, inlineWidth, focused, syncHighlightScroll]);
+
   // Inline book modal portals to <body>, outside the Glide overlay wrapper. Mark
   // the modal portal click-outside-ignore while this inline book is open so
   // Glide's ClickOutsideContainer does not treat modal clicks as cell
@@ -950,6 +1029,13 @@ export function FormulaField({
     overflowWrap: 'anywhere',
     wordBreak: 'break-word',
   };
+  const highlightTextStyle: React.CSSProperties = hasHighlightLayer
+    ? {
+      color: 'transparent',
+      caretColor: inline ? 'var(--gdg-text-dark,#18181b)' : 'var(--ui-input-text)',
+      ...(inline ? {} : { background: 'transparent' }),
+    }
+    : {};
   const sharedFieldProps = {
     value: draft,
     readOnly,
@@ -958,10 +1044,48 @@ export function FormulaField({
     spellCheck: false,
     onChange: handleChange,
     onSelect: handleSelect,
+    onScroll: syncHighlightScroll,
     onFocus: handleFocus,
     onBlur: handleBlur,
     onKeyDown,
   };
+  const highlightMirrorClass = inline
+    ? `${inlineFieldClass} pointer-events-none select-none`
+    : `${inputCls('md')} w-full pr-8 font-sans pointer-events-none select-none group-hover/formula:bg-[var(--ui-input-hover-bg)] group-focus-within/formula:bg-[var(--ui-input-focus-bg)]`;
+  const highlightMirrorStyle: React.CSSProperties = inline
+    ? {
+      ...inlineFieldStyle,
+      position: 'absolute',
+      inset: 0,
+      zIndex: 0,
+      height: '100%',
+      background: 'transparent',
+      border: 'none',
+      outline: 'none',
+      boxShadow: 'none',
+      overflow: 'hidden',
+      pointerEvents: 'none',
+      userSelect: 'none',
+      whiteSpace: inlineWrap ? 'pre-wrap' : 'pre',
+      overflowWrap: inlineWrap ? 'anywhere' : 'normal',
+      wordBreak: inlineWrap ? 'break-word' : 'normal',
+      color: 'var(--gdg-text-dark,#18181b)',
+    }
+    : {
+      position: 'absolute',
+      inset: 0,
+      zIndex: 0,
+      boxSizing: 'border-box',
+      pointerEvents: 'none',
+      userSelect: 'none',
+      overflow: 'hidden',
+      borderColor: 'transparent',
+      boxShadow: 'none',
+      outline: 'none',
+    };
+  const highlightMirrorInnerStyle: React.CSSProperties = inlineWrap
+    ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' }
+    : { whiteSpace: 'pre', width: 'max-content' };
   const inlineRootStyle: React.CSSProperties = inline
     ? {
       position: 'fixed',
@@ -997,26 +1121,60 @@ export function FormulaField({
           =
         </span>
       )}
-      {inline && inlineWrap ? (
-        <textarea
-          {...sharedFieldProps}
-          ref={assignInputRef}
-          rows={1}
-          wrap="soft"
-          className={`${inlineFieldClass} block resize-none overflow-hidden`}
-          style={inlineFieldStyle}
-          data-formula-inline=""
-        />
-      ) : (
-        <input
-          {...sharedFieldProps}
-          ref={assignInputRef}
-          type="text"
-          className={inline ? inlineFieldClass : `${inputCls('md')} w-full pr-8 font-sans`}
-          style={inline ? inlineFieldStyle : { textAlign: 'left' }}
-          data-formula-inline={inline ? '' : undefined}
-        />
-      )}
+      <div className={inline ? 'relative min-w-0 flex-1' : 'relative w-full min-w-0 group/formula'}>
+        {hasHighlightLayer && (
+          <div
+            aria-hidden="true"
+            className={highlightMirrorClass}
+            style={highlightMirrorStyle}
+            data-formula-highlights
+          >
+            <div ref={highlightScrollRef} style={highlightMirrorInnerStyle}>
+              {highlightRuns.map((run, index) => run.kind === 'highlight' ? (
+                <span
+                  key={`${run.segment.lineId}:${run.segment.property}:${index}`}
+                  data-formula-reference=""
+                  data-formula-line-id={run.segment.lineId}
+                  data-formula-property={run.segment.property}
+                  style={{
+                    color: run.segment.color,
+                    backgroundColor: run.segment.backgroundColor,
+                    borderRadius: 2,
+                    boxDecorationBreak: 'clone',
+                    WebkitBoxDecorationBreak: 'clone',
+                  }}
+                >
+                  {run.text}
+                </span>
+              ) : run.text)}
+            </div>
+          </div>
+        )}
+        {inline && inlineWrap ? (
+          <textarea
+            {...sharedFieldProps}
+            ref={assignInputRef}
+            rows={1}
+            wrap="soft"
+            className={`${inlineFieldClass} relative block resize-none overflow-hidden${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`}
+            style={{ ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1 }}
+            data-formula-inline=""
+          />
+        ) : (
+          <input
+            {...sharedFieldProps}
+            ref={assignInputRef}
+            type="text"
+            className={inline
+              ? `${inlineFieldClass} relative${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`
+              : `${inputCls('md')} w-full pr-8 font-sans relative${hasHighlightLayer ? ' selection:bg-[rgba(59,130,246,0.35)]' : ''}`}
+            style={inline
+              ? { ...inlineFieldStyle, ...highlightTextStyle, zIndex: 1 }
+              : { textAlign: 'left', ...highlightTextStyle, zIndex: 1 }}
+            data-formula-inline={inline ? '' : undefined}
+          />
+        )}
+      </div>
       <button
         type="button"
         disabled={readOnly}
@@ -1064,6 +1222,7 @@ export function FormulaField({
           expandableGroups={lineMode && !menuModel.propertyMenu}
           groupExpandMode="single"
           highlightOnOpen={menuModel.propertyMenu}
+          selectedId={menuModel.propertyMenu && columnProperty ? `property:${columnProperty}` : undefined}
           query={menuModel.query}
           panelWidth={menuPanelWidth} maxMenuHeight={280}
           onSelect={item => {

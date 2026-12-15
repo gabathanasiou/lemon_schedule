@@ -1,5 +1,5 @@
 import React from 'react';
-import type { GridCell } from '@glideapps/glide-data-grid';
+import type { DataEditorProps, GridCell } from '@glideapps/glide-data-grid';
 import { kitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import { glideColumnStoreKey } from '@gabriel/ui-kit';
 import { InlineGlideTable, type InlineGlideCellAnchor, type InlineGlideColumn, type InlineGlideEdit } from '../InlineGlideTable';
@@ -12,7 +12,8 @@ import { pickBudgetRowAfterDelete } from '../../lib/budget/lineSelection';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetLineSource, BudgetSettings, Project } from '../../types';
-import { buildFormulaLineRefLabels, formulaTooltipExpression } from '../../lib/budget/formula';
+import { buildFormulaLineRefLabels, formulaTooltipExpression, type LineRefProperty } from '../../lib/budget/formula';
+import { formulaHighlights } from '../../lib/budget/formulaHighlights';
 import { buildFormulaLineRefTargets, type FormulaLineRefsContext } from '../../lib/budget/formulaLinePicker';
 import { lineLinkQtyContext, scheduleSourceKey } from '../../lib/budget/scheduleSync';
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
@@ -26,7 +27,7 @@ import {
 } from '../../lib/budget/formulaEntry';
 import { BUDGET_COLUMN_LAYOUT } from '../../lib/budget/columnLayout';
 import {
-  BUDGET_HEADER_MEMBER_SET, resolveCurrentBudgetHeaderLayout,
+  BUDGET_HEADER_MEMBER_SET, resolveCurrentBudgetHeaderLayout, resolveCurrentGlideVisibleKeys,
 } from '../../lib/budget/headerSpan';
 import { useSupabaseAuth } from '../../lib/supabase/auth';
 import {
@@ -61,6 +62,39 @@ export interface BudgetGridCommit {
 const EDITABLE = new Set(['item', 'qty', 'unit', 'rate', 'x', 'cur', 'fringes', 'groups']);
 /** Formula error cells show the canonical error code instead of a plausible 0. */
 const FORMULA_ERROR_THEME = { textDark: '#b91c1c', textMedium: '#b91c1c', textLight: '#b91c1c' };
+/** Roadmap 437 — referenced property → the sheet column that shows it. */
+const FORMULA_HIGHLIGHT_COLUMN: Record<LineRefProperty, string> = {
+  Qty: 'qty', Rate: 'rate', Mult: 'x', Total: 'total',
+};
+/** Glide blends a highlight-region colour into the cell fill and strokes the
+ *  ring at full opacity — turn the opaque palette background into a tint so
+ *  cell text stays readable while the hue still matches the formula token. */
+function formulaHighlightTint(color: string, alpha = 0.2): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(color.trim());
+  if (!match) return color;
+  const hex = Number.parseInt(match[1], 16);
+  return `rgba(${(hex >> 16) & 255}, ${(hex >> 8) & 255}, ${hex & 255}, ${alpha})`;
+}
+
+/** Roadmap 437 — a referenced target is only painted while its cell honestly
+ *  shows the referenced value: Total is the pre-fringe base (skip cells with
+ *  fringes, whose painted total includes them), and unresolved `#REF!`/
+ *  `#CYCLE!` targets (or an errored Total) stay unhighlighted. */
+function formulaHighlightTargetVisible(computed: ComputedBudgetLine, property: LineRefProperty): boolean {
+  if (property === 'Total') {
+    if (computed.localTotalCents !== computed.localBaseCents) return false;
+    if (computed.errors.some(error => error.startsWith('Line total'))) return false;
+    const codes = [
+      formulaFieldErrorCode(computed.errors, 'qty'),
+      formulaFieldErrorCode(computed.errors, 'rate'),
+      formulaFieldErrorCode(computed.errors, 'x'),
+    ];
+    return !codes.some(code => code === '#REF!' || code === '#CYCLE!');
+  }
+  const field = property === 'Qty' ? 'qty' : property === 'Rate' ? 'rate' : 'x';
+  const code = formulaFieldErrorCode(computed.errors, field);
+  return code !== '#REF!' && code !== '#CYCLE!';
+}
 
 /**
  * The editable budget detail sheet — the shared `InlineGlideTable` recipe with
@@ -377,6 +411,86 @@ export function BudgetGrid({
     );
   }, [model.budget.accounts, model.version.lines, computedByLineId]);
   const lineRefLabels = React.useMemo(() => buildFormulaLineRefLabels(lineRefTargets), [lineRefTargets]);
+
+  /** RM437: the currently visible sheet columns in the grid's own order
+   *  (personal 402 layout included) — read from the same store key the grid
+   *  writes so hover/glyph indexes and highlight ranges line up immediately. */
+  const currentVisibleColumnKeys = React.useCallback((): string[] => {
+    const gridKeys = new Set(responsive.columns.map(column => column.key));
+    return resolveCurrentGlideVisibleKeys({ specs: responsive.specs, storageKey: columnStorageKey })
+      .filter(key => gridKeys.has(key));
+  }, [responsive.columns, responsive.specs, columnStorageKey]);
+
+  /** RM437: the Σ cell under the pointer (row key + column key) and the live
+   *  inline formula draft. Both are ephemeral view state — selection is never
+   *  touched and nothing is written to the project. */
+  const [hoveredFormulaCell, setHoveredFormulaCell] = React.useState<{ rowKey: string; colKey: string } | null>(null);
+  const [editingFormula, setEditingFormula] = React.useState<{ lineId: string; colKey: string; expression: string } | null>(null);
+
+  /** The stored formula for a cell — the same derivation as `rowTooltip`. */
+  const formulaForCell = React.useCallback((row: { kind?: string; id?: string }, key: string): string | null => {
+    if (row.kind !== 'line' || !row.id || !isFormulaFieldKey(key)) return null;
+    const computed = computedByLineId.get(row.id);
+    return computed?.line[FORMULA_FIELD_KEY[key]] || null;
+  }, [computedByLineId]);
+
+  const handleGlyphHover = React.useCallback((cell: { row: number; col: number } | null) => {
+    const clear = () => setHoveredFormulaCell(prev => (prev === null ? prev : null));
+    if (!cell) { clear(); return; }
+    const row = rows[cell.row];
+    const colKey = currentVisibleColumnKeys()[cell.col];
+    // Only a formula cell shows a Σ; pin/link/lock glyph hovers highlight
+    // nothing. Unresolved/stale row or column indexes clear the highlight.
+    if (!row || !colKey || !formulaForCell(row, colKey)) { clear(); return; }
+    setHoveredFormulaCell(prev => (
+      prev && prev.rowKey === row.key && prev.colKey === colKey ? prev : { rowKey: row.key, colKey }
+    ));
+  }, [rows, currentVisibleColumnKeys, formulaForCell]);
+
+  const hoveredFormula = React.useMemo(() => {
+    if (!hoveredFormulaCell) return null;
+    const row = rows.find(candidate => candidate.key === hoveredFormulaCell.rowKey);
+    return row ? formulaForCell(row, hoveredFormulaCell.colKey) : null;
+  }, [hoveredFormulaCell, rows, formulaForCell]);
+
+  React.useEffect(() => {
+    if (!readOnly) return;
+    setEditingFormula(prev => (prev === null ? prev : null));
+  }, [readOnly]);
+
+  /** RM437: referenced target cells in matching per-reference colours. Live
+   *  inline editing wins over Σ hover; every target is mapped against the
+   *  visible rows/columns and skipped when hidden or not honestly shown. */
+  const highlightRegions = React.useMemo<NonNullable<DataEditorProps['highlightRegions']>>(() => {
+    const expression = editingFormula?.expression || hoveredFormula;
+    if (!expression) return [];
+    const highlights = formulaHighlights(expression, lineRefLabels);
+    if (highlights.length === 0) return [];
+    const colIndexByKey = new Map(currentVisibleColumnKeys().map((key, index) => [key, index]));
+    const rowIndexByLineId = new Map<string, number>();
+    rows.forEach((row, index) => { if (row.kind === 'line') rowIndexByLineId.set(row.id, index); });
+    const out: NonNullable<DataEditorProps['highlightRegions']>[number][] = [];
+    const seen = new Set<string>();
+    for (const item of highlights) {
+      const pairKey = `${item.lineId}\u0000${item.property}`;
+      if (seen.has(pairKey)) continue;
+      const colKey = FORMULA_HIGHLIGHT_COLUMN[item.property];
+      if (!colKey) continue;
+      const x = colIndexByKey.get(colKey);
+      const y = rowIndexByLineId.get(item.lineId);
+      if (x == null || y == null) continue;
+      const computed = computedByLineId.get(item.lineId);
+      if (!computed || !formulaHighlightTargetVisible(computed, item.property)) continue;
+      seen.add(pairKey);
+      out.push({
+        color: formulaHighlightTint(item.backgroundColor || item.color),
+        range: { x, y, width: 1, height: 1 },
+        style: 'solid',
+      });
+    }
+    return out;
+  }, [editingFormula, hoveredFormula, lineRefLabels, currentVisibleColumnKeys, rows, computedByLineId]);
+
   /** Canonical schedule-source catalog (Production days / Cast / Crew /
    *  Locations / Elements) with live counts for the Qty `@` overlay. */
   const scheduleLinkOptions = React.useMemo(
@@ -451,6 +565,17 @@ export function BudgetGrid({
         placeholder: FORMULA_FIELD_PLACEHOLDER[field],
         lineRefs,
         ...(scheduleLink ? { scheduleLink } : {}),
+        // RM437: live formula references paint matching target cells while
+        // the inline editor is open; null (invalid draft / closed) clears them.
+        onFormulaPreviewChange: (expression: string | null) => {
+          setEditingFormula(prev => {
+            if (!expression || !expression.trim()) {
+              return prev && prev.lineId === line.id && prev.colKey === field ? null : prev;
+            }
+            if (prev && prev.lineId === line.id && prev.colKey === field && prev.expression === expression) return prev;
+            return { lineId: line.id, colKey: field, expression };
+          });
+        },
         preview: (draft: string) => previewFormulaDraft(field, draft, {
           globals: model.globals,
           globalErrors: model.globalErrors,
@@ -775,6 +900,7 @@ export function BudgetGrid({
         {...copyProps}
         columns={responsive.columns}
         columnSpecs={responsive.specs}
+        configurableColumns
         rows={rows}
         getCellContent={getCellContent}
         cellLabels={cellLabels}
@@ -783,12 +909,14 @@ export function BudgetGrid({
         onDuplicateRow={duplicateRow}
         onDeleteRow={deleteRow}
         tooltipActivation="glyph"
+        highlightRegions={highlightRegions}
+        onGlyphHover={handleGlyphHover}
         onRegisterCellAnchor={onRegisterCellAnchor}
         rowTooltip={(row, _index, key) => {
           if (row.kind !== 'line' || !isFormulaFieldKey(key)) return null;
           const computed = computedByLineId.get(row.id);
           if (!computed) return null;
-          const formula = computed.line[FORMULA_FIELD_KEY[key]];
+          const formula = formulaForCell(row, key);
           const qty = key === 'qty' ? budgetQtyState(computed.line, computed) : null;
           const sourcePhrase = computed.line.source
             ? scheduleSourcePhrase(project, computed.line.source)
