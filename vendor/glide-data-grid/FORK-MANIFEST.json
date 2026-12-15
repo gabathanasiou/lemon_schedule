@@ -301,12 +301,28 @@
           ]
         }
       ]
+    },
+    {
+      "id": 11,
+      "title": "Realm-safe pointer/mouse/touch detection for popout-window events",
+      "files": [
+        "dist/esm/internal/data-grid/data-grid.js"
+      ],
+      "markers": [
+        {
+          "file": "dist/esm/internal/data-grid/data-grid.js",
+          "contains": [
+            "/* fork: realm-safe pointer/mouse/touch detection",
+            "/* fork: realm-safe click/tap coordinates"
+          ]
+        }
+      ]
     }
   ],
   "fileCount": 194,
   "files": {
     "LICENSE": "2b170413ac49c921a3aa773706367d11d149ddd6b9d536ce460f2860da0d7636",
-    "README.md": "9726f089a57c153e22cd2ac2c8d55948ca03e289b463eb6b7738581baf4401a1",
+    "README.md": "f01f0ef92db57a8c8101d3ad430c01961a21fffe9ecb1d29702440f870c73253",
     "UPSTREAM-README.md": "9c63cf5ae2242ddb8c3e91d982db0335dcbe46a3f827a08cfe8702273f65befb",
     "dist/dts/cells/boolean-cell.d.ts": "458fa164dfbe0df4709718e10d784e1a6a9f7472a64902f8c92ea34aba46738e",
     "dist/dts/cells/bubble-cell.d.ts": "e49b8fe26eb88fb5973f886ca78733aabae6571e4561e790d38f716db907751b",
@@ -470,7 +486,7 @@
     "dist/esm/internal/data-grid/color-parser.js": "17de3af724fd54fe95a11b2b20ce0487e85ec4d91e9866ca86854df9badd0c1e",
     "dist/esm/internal/data-grid/data-grid-sprites.js": "3694fe2124572f50849e1b1fbf77c5a8cc9796936a2c01280352ece3f006d815",
     "dist/esm/internal/data-grid/data-grid-types.js": "fa8eeebac5571116960a5a9d805ae01b0652f046f7283820e881826d2085f2e2",
-    "dist/esm/internal/data-grid/data-grid.js": "81dda9b21f211f8fb36623f13c2a72cd2d79a73f438a4a1c50e850cdcf04a453",
+    "dist/esm/internal/data-grid/data-grid.js": "422e222df135382e5a266bdf457b5b0a46bbcc67c226e2b779fc197f32ea73a8",
     "dist/esm/internal/data-grid/event-args.js": "95f30c89bc7dc7d6758014af8d6769d6e2db5b868b82f1ee27cd7a130aa22a1e",
     "dist/esm/internal/data-grid/image-window-loader-interface.js": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
     "dist/esm/internal/data-grid/render/data-grid-lib.js": "a320bd940ec5d163387271c799a408720cecb03c588226c069e47b0c93fdb130",

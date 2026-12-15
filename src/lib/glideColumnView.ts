@@ -158,6 +158,36 @@ export function resolveGlideSelectionCacheKey(opts: {
   );
 }
 
+/**
+ * Order the source list for whole-table "Copy all data columns": apply the
+ * resolved 402 personal layout order to every available column (including
+ * responsive-width-hidden columns supplied by the host), then append any
+ * source column the layout didn't know. Dedupes by key; keeps source labels
+ * (falling back to the layout spec label). Pure — R3 #3.
+ */
+export function orderGlideCopyColumns(
+  source: readonly { key: string; label?: string }[],
+  orderedLayoutKeys?: readonly { key: string; label?: string }[] | null,
+): { key: string; label: string }[] {
+  const byKey = new Map(source.map(c => [c.key, c]));
+  const out: { key: string; label: string }[] = [];
+  const seen = new Set<string>();
+  if (orderedLayoutKeys) {
+    for (const entry of orderedLayoutKeys) {
+      const col = byKey.get(entry.key);
+      if (!col || seen.has(col.key)) continue;
+      seen.add(col.key);
+      out.push({ key: col.key, label: col.label || entry.label || col.key });
+    }
+  }
+  for (const col of source) {
+    if (seen.has(col.key)) continue;
+    seen.add(col.key);
+    out.push({ key: col.key, label: col.label || col.key });
+  }
+  return out;
+}
+
 export interface UseGlideColumnViewOptions {
   /** False disables the View menu/store for this grid (modal template grids). */
   enabled?: boolean;
