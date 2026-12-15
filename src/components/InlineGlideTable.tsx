@@ -56,6 +56,7 @@ import { textCell, buildCopyText, buildCutPlan, infoGlyphCell, infoGlyphRenderer
 import { expandRangeFill, parseGlideClipboardTSV, planGridPaste, type PasteEdit } from '../lib/glidePaste';
 import { useGlidePasteInterception } from '../lib/glidePasteIntercept';
 import { createGlideCellEditor, formulaCommitValue, scheduleLinkCommitValue, useGlideEscapeCancel, type GlideColumnEditor, type GlideEditorOptions } from '../lib/glideEditor';
+import { isInlineArithmeticText } from '../lib/relativeExpression';
 import type { BudgetLineSource } from '../types';
 import { usePortalTarget, useCurrentDocument, useCurrentWindow } from '../lib/popoutTarget';
 import { useGlidePeerSelection } from '../lib/useGlidePeerSelection';
@@ -1924,7 +1925,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       const colIndex = singleEdit.location[0];
       const colKey = COLUMNS[colIndex]?.key || '';
       if (formulaTargetAt(row, colIndex)) {
-        applyEdits([{ row, colKey, val: '', formula: singleFormula }], false);
+        // Math adjustment / absolute math (marked drafts) flash the edited cell too.
+        const mathCommit = singleFormula.startsWith('\u0001') || singleFormula.startsWith('\u0002');
+        applyEdits([{ row, colKey, val: '', formula: singleFormula }], mathCommit);
       }
       return true;
     }
@@ -1981,7 +1984,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         return true;
       }
     }
-    applyEdits(mappedEdits, edits.length > 1, singleFormulaNumericReplacement);
+    const inlineMathCommit = singleEditorCfg?.kind === 'formula'
+      && firstText !== null
+      && isInlineArithmeticText(firstText);
+    applyEdits(mappedEdits, edits.length > 1 || inlineMathCommit, singleFormulaNumericReplacement);
     return true;
   }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange, getEditor, editors]);
 

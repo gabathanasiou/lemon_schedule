@@ -35,3 +35,10 @@ export function parseAbsoluteDraft(draft: string | undefined): { rhs: string } |
   if (!draft || !draft.startsWith(ABS_MARK)) return null;
   return { rhs: draft.slice(1).trim() };
 }
+
+/** Plain numeric arithmetic typed directly in a cell (e.g. `500/2+500`). */
+export function isInlineArithmeticText(raw: string): boolean {
+  const t = raw.trim();
+  const body = t.replace(/^[+-]/, '').trim();
+  return /^[0-9\s.()+\-*/]+$/.test(t) && /[+\-*/]/.test(body);
+}
