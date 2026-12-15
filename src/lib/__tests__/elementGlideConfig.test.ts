@@ -183,7 +183,14 @@ describe('Element Manager Glide config cells + read-only', () => {
     });
     return { config, r, rows: config.buildRows({} as any), calls };
   }
-  const ctx = (row: any, colKey: string, colDef: any, readOnly = false) => ({ row, rowIndex: 0, colDef, colKey, colIndex: 0, project: {} as any, readOnly, kbLocked: false, hovered: false });
+  const ctx = (row: any, colKey: string, colDef: any, readOnly = false, extra: { locked?: boolean; kbLocked?: boolean } = {}) => {
+    const locked = extra.locked ?? readOnly;
+    const kbLocked = extra.kbLocked ?? false;
+    return {
+      row, rowIndex: 0, colDef, colKey, colIndex: 0, project: {} as any,
+      readOnly: locked || kbLocked, locked, kbLocked, hovered: false,
+    };
+  };
 
   it('renders computed day stats as calculated read-only cells and Board ID as editable action-field with lock lane', () => {
     const { config, rows } = makeConfig();
@@ -249,6 +256,42 @@ describe('Element Manager Glide config cells + read-only', () => {
     config.deleteRow(() => {}, g);
     config.createFromAddRow(() => {}, 'boardId', '', {} as any);
     config.commitEdit(() => {}, g, 'name', 'NEW', {} as any);
+  });
+
+  it('kbLocked (iPad keyboard off) disables text overlays but keeps lock lane and Delete live (R4 #8)', () => {
+    const { config, rows, calls } = makeConfig({ readOnly: false });
+    const g = rows[0];
+    const defs = config.columnDefs;
+    const boardCell: any = config.renderCell?.(ctx(g, 'boardId', defs.find(d => d.key === 'boardId')!, false, { kbLocked: true }));
+    expect(boardCell.readonly).toBe(true);
+    expect(boardCell.allowOverlay).toBe(false);
+    expect(typeof boardCell.data.action.onActivate).toBe('function');
+    boardCell.data.action.onActivate();
+    expect(calls.lock).toEqual(['GEORGE']);
+    const nameCell: any = config.renderCell?.(ctx(g, 'name', defs.find(d => d.key === 'name')!, false, { kbLocked: true }));
+    expect(nameCell.readonly).toBe(true);
+    expect(nameCell.allowOverlay).toBe(false);
+    const actions: any = config.renderCell?.(ctx(g, 'actions', defs.find(d => d.key === 'actions')!, false, { kbLocked: true }));
+    expect(actions.data.kind).toBe('kit-glyph-group');
+    expect(actions.data.buttons.map((b: any) => b.icon)).toEqual(['info', 'trash']);
+    actions.data.buttons[1].onActivate();
+    expect(calls.del).toEqual(['GEORGE']);
+  });
+
+  it('multi-row delete uses onDeleteRows once with every row key (R4 #9)', () => {
+    const r2 = row({ key: 'MARY', id: '2', name: 'MARY' });
+    const dayTypes = DAY_TYPES as any;
+    const batches: string[][] = [];
+    const config = buildElementGlideConfig({
+      category: 'cast', categoryLabel: 'Cast', dayTypes,
+      columnDefs: buildElementGlideColumnDefs('cast', dayTypes),
+      rows: [row(), r2], dayStats: new Map(), lockedIds: new Set(), flashKeys: new Set(), rejectedKey: null, locked: false,
+      onCellEdit: () => {}, onToggleLock: () => {}, onOpenView: () => {}, onDeleteRow: () => {},
+      onDeleteRows: keys => batches.push([...keys]), onAddRow: () => {}, onPaste: () => {}, renderToolbar: () => null,
+    });
+    const built = config.buildRows({} as any);
+    config.deleteRows?.((() => {}) as any, built);
+    expect(batches).toEqual([['GEORGE', 'MARY']]);
   });
 
   it('editable actions cell exposes View + Delete glyph buttons and fires the shared manager callbacks', () => {

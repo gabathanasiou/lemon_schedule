@@ -49,7 +49,7 @@ import {
 } from '@gabriel/ui-kit/glide-controls';
 import { useGlideFill } from '../lib/glideFill';
 import { textCell, buildCopyText, buildCutPlan, infoGlyphCell, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer } from '../lib/glideCells';
-import { expandRangeFill, planGridPaste, type PasteEdit } from '../lib/glidePaste';
+import { expandRangeFill, parseGlideClipboardTSV, planGridPaste, type PasteEdit } from '../lib/glidePaste';
 import { useGlidePasteInterception } from '../lib/glidePasteIntercept';
 import { createGlideCellEditor, useGlideEscapeCancel, type GlideColumnEditor, type GlideEditorOptions } from '../lib/glideEditor';
 import { usePortalTarget, useCurrentDocument } from '../lib/popoutTarget';
@@ -1541,7 +1541,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     if (readOnlyRef.current) return;
     const cell = getPasteTarget();
     if (!cell) return;
-    handlePaste(cell, text.split(/\r\n|\n|\r/).map(r => r.split('\t')));
+    handlePaste(cell, parseGlideClipboardTSV(text));
   }, [getPasteTarget, handlePaste]);
 
   const handlePasteFromMenu = useCallback(async () => {

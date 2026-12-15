@@ -192,6 +192,28 @@ test.describe('Day Times Glide (roadmap 101)', () => {
     expect(await callsFor(page, cast[1])).toBeNull();
   });
 
+  test('single-key type-to-open + Enter commits the stock text editor value (R4 #2)', async ({ page }) => {
+    await openCallTimes(page);
+    const cast = await day1Cast(page);
+    expect(cast.length).toBeGreaterThan(0);
+
+    const cell = await stageCellPoint(page, 0, 0);
+    await page.mouse.click(cell.x, cell.y);
+    await waitForGlideCellSelected(page, glideCellId(4, 0));
+
+    // One keystroke opens the stock TextCellEntry (editOnType seeds the temp
+    // cell WITHOUT firing onChange); pressing Enter immediately must commit
+    // that seeded value instead of closing with undefined and losing it.
+    await page.keyboard.type('7');
+    const ta = page.locator('#portal textarea').first();
+    await expect(ta).toBeAttached({ timeout: 4000 });
+    await expect(ta).toHaveValue('7');
+    await page.keyboard.press('Enter');
+
+    await expect.poll(() => callsFor(page, cast[0]), { timeout: 5000 }).toEqual({ pickup: '7' });
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(1);
+  });
+
   test('adds an element with no scene to the day (item 164)', async ({ page }) => {
     await openCallTimes(page);
     const cast = await day1Cast(page);
