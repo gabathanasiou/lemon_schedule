@@ -230,18 +230,12 @@ export function buildScheduleLinkOptions(
       if (!key) continue;
       const name = safeText(element.name);
       const label = name || `Unnamed ${categoryLabel}`;
-      const lowerName = label.toLowerCase();
-      const lowerCategory = categoryLabel.toLowerCase();
-      const detail = !name || lowerName === lowerCategory || lowerName.startsWith(`${lowerCategory} `)
-        ? undefined
-        : categoryLabel;
       const source: BudgetLineSource = { kind: 'element', category, key };
       out.push({
         id: scheduleSourceKey(source),
         group: `element:${category}`,
         groupLabel: categoryLabel,
         label,
-        detail,
         keywords: [
           label, element.boardId, key, categoryLabel, 'element',
         ].filter(Boolean).join(' '),
