@@ -246,8 +246,10 @@ const RULES: Rule[] = [
   { g: 'src/components/RibbonPreview.tsx', s: RIBBON },
   // shared numeric box (kit NumberInput shim) — every number surface consumes it
   { g: 'src/components/LiveNumberInput.tsx', s: RIBBON },
-  // glide breakdown
+  // glide breakdown (413 config/view helpers + extracted toolbar/context menus)
   { g: 'src/components/BreakdownTabGlide.tsx', s: [...GLIDE, ...LINKED, ...ENTITY_CTX] },
+  { g: 'src/components/breakdownGlide/**', s: [...GLIDE, ...LINKED, ...ENTITY_CTX] },
+  { g: 'src/lib/breakdownGlide*.ts', s: [...GLIDE, ...LINKED, ...ENTITY_CTX] },
   { g: 'src/components/InlineGlideTable.tsx', s: [...GLIDE, ...BUDGET] },
   // budgeting (roadmap 334) — own spec; store/** already escalates to ALL
   { g: 'src/components/budget/**', s: BUDGET },

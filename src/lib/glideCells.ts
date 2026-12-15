@@ -4,13 +4,14 @@ import { GridCellKind } from '@glideapps/glide-data-grid';
 import type { GlideCellRole } from '@gabriel/ui-kit/glide-controls';
 
 /** Builds a plain text Glide grid cell. */
-export function textCell(data: string, opts?: Partial<{ readonly: boolean; displayData: string; allowOverlay: boolean; align: 'left' | 'right' | 'center'; cursor?: React.CSSProperties['cursor']; themeOverride?: { bgCell?: string; textDark?: string; textMedium?: string; textLight?: string }; selectionRange?: number | readonly [number, number]; span: readonly [number, number]; role: GlideCellRole }>): GridCell {
+export function textCell(data: string, opts?: Partial<{ readonly: boolean; displayData: string; allowOverlay: boolean; allowWrapping: boolean; align: 'left' | 'right' | 'center'; cursor?: React.CSSProperties['cursor']; themeOverride?: { bgCell?: string; textDark?: string; textMedium?: string; textLight?: string }; selectionRange?: number | readonly [number, number]; span: readonly [number, number]; role: GlideCellRole }>): GridCell {
   return {
     kind: GridCellKind.Text,
     data,
     displayData: opts?.displayData ?? data,
     allowOverlay: opts?.allowOverlay ?? true,
     readonly: opts?.readonly ?? false,
+    ...(opts?.allowWrapping ? { allowWrapping: true } : {}),
     contentAlign: opts?.align,
     cursor: opts?.cursor,
     themeOverride: opts?.themeOverride,

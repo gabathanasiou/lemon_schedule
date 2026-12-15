@@ -107,6 +107,7 @@ function buildSceneFromRaw(raw: Record<string, string>): Scene {
     scriptDay: raw.scriptDay || '',
     intExt: raw.intExt || '',
     set: (raw.set || '').toUpperCase(),
+    location: raw.location || '',
     dayNight: raw.dayNight || '',
     description: raw.description || '',
     cast: raw.cast || '',

@@ -75,13 +75,30 @@ export interface GlideHoverState {
   clearHover: () => void;
 }
 
+/** Cells that need repainting to strip a stale hover wash after a layout
+ *  change: only the previously hovered cell/row, clipped to the new bounds.
+ *  Never allocates a full rows × cols grid. */
+export function glideHoverResetCells(
+  prev: GlideHoveredCell | null,
+  mode: GlideHoverMode | undefined | null,
+  rowCount: number,
+  colCount: number,
+): Item[] {
+  if (!prev || rowCount <= 0 || colCount <= 0) return [];
+  return glideHoverDamageCells(prev, null, mode, colCount)
+    .filter(([c, r]) => c >= 0 && c < colCount && r >= 0 && r < rowCount);
+}
+
 export function useGlideHoverState(opts: {
   hoverMode?: GlideHoverMode | null;
   gridRef: React.RefObject<DataEditorRef | null>;
   rowCount: number;
   colCount: number;
+  /** Optional identity of the row order/keys — when it changes (filter,
+   *  delete, reorder) a stationary pointer must not tint a different record. */
+  rowSignature?: string;
 }): GlideHoverState {
-  const { hoverMode, gridRef, rowCount, colCount } = opts;
+  const { hoverMode, gridRef, rowCount, colCount, rowSignature = '' } = opts;
   const effectiveHoverMode = normalizeGlideHoverMode(hoverMode);
   const hoveredCellRef = useRef<GlideHoveredCell | null>(null);
   const rowCountRef = useRef(rowCount);
@@ -110,16 +127,40 @@ export function useGlideHoverState(opts: {
 
   const clearHover = useCallback(() => setHovered(null), [setHovered]);
 
-  // Hover policy change / row-count change: clear the hovered target and
-  // repaint the grid so stale washes never survive a policy switch.
+  // Hover policy change / row-count / column-count / row-order change: clear
+  // the hovered target and repaint ONLY the cells that could still carry its
+  // wash (the old hovered cell under `cell`, or that row under `row`). The
+  // first render (mount) only initializes — no full-grid damage allocation.
+  const layoutKeyRef = useRef({
+    mode: effectiveHoverMode,
+    rows: rowCount,
+    cols: colCount,
+    signature: rowSignature,
+    mounted: false,
+  });
   useEffect(() => {
-    hoveredCellRef.current = null;
-    const cells: Item[] = [];
-    for (let r = 0; r < rowCountRef.current; r++) {
-      for (let c = 0; c < colCountRef.current; c++) cells.push([c, r]);
+    const prevLayout = layoutKeyRef.current;
+    layoutKeyRef.current = {
+      mode: effectiveHoverMode,
+      rows: rowCount,
+      cols: colCount,
+      signature: rowSignature,
+      mounted: true,
+    };
+    if (!prevLayout.mounted) {
+      hoveredCellRef.current = null;
+      return;
     }
-    damage(cells);
-  }, [effectiveHoverMode, damage]);
+    const prevHover = hoveredCellRef.current;
+    hoveredCellRef.current = null;
+    if (!prevHover) return;
+    const changed = prevLayout.mode !== effectiveHoverMode
+      || prevLayout.rows !== rowCount
+      || prevLayout.cols !== colCount
+      || prevLayout.signature !== rowSignature;
+    if (!changed) return;
+    damage(glideHoverResetCells(prevHover, prevLayout.mode, rowCount, colCount));
+  }, [effectiveHoverMode, rowCount, colCount, rowSignature, damage]);
 
   const isHovered = useCallback((col: number, row: number) => isGlideCellHovered(
     effectiveHoverMode,
