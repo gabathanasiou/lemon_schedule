@@ -126,8 +126,12 @@ export function planGlideCut(
 ): { text: string; committers: CutCommit[] } {
   if (readOnly) return { text: '', committers: [] };
   const plan = buildCutPlan(rows, columns, range);
-  const kindByKey = new Map(columns.map(col => [col.key, col.kind]));
-  return { text: plan.text, committers: plan.committers.filter(c => kindByKey.get(c.colKey) !== 'category') };
+  const clearable = new Set(
+    columns
+      .filter(col => col.key !== 'actions' && col.kind !== 'category' && col.kind !== 'computed' && col.clearable !== false)
+      .map(col => col.key),
+  );
+  return { text: plan.text, committers: plan.committers.filter(c => clearable.has(c.colKey)) };
 }
 
 /**
@@ -149,7 +153,7 @@ export function planGlideClear(
     if (!row) continue;
     for (let c = range.x; c < range.x + range.width; c++) {
       const col = columns[c];
-      if (!col || col.key === 'actions' || col.kind === 'category' || col.clearable === false) continue;
+      if (!col || col.key === 'actions' || col.kind === 'category' || col.kind === 'computed' || col.clearable === false) continue;
       out.push({ row: r, colKey: col.key, colIndex: c, rowKey: String(row.key ?? r) });
     }
   }

@@ -250,6 +250,17 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               value={currentVal}
               validatedSelection={validatedSelection}
               onChange={e => handleChange(e.target.value)}
+              // Commit from the editor's own latest value instead of letting
+              // the overlay wrapper read its async tempValue state: a fast
+              // Fill→Enter (or typing + Enter right after a repaint) could
+              // otherwise close with the stale `undefined` and drop the edit.
+              onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+                if (e.key !== 'Enter' || e.shiftKey) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const committed = committedCell();
+                window.setTimeout(() => onFinishedEditing(committed), 0);
+              }}
             />
           );
         }
