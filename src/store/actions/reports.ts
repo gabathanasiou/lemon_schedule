@@ -4,6 +4,13 @@ import { getDefaultReportDesign } from '../../lib/reportTemplates';
 import { designPageSetup, normalizeReportPageSetup } from '../../lib/reportPage';
 import { sanitizeReportBlocks } from '../../lib/reportSanitize';
 import type { Action, State } from '../reducer';
+import { applyLocationUpdates } from './locationUpdates';
+import { applyCrewPersonUpdates, type CrewPersonUpdatesPatch } from './crewUpdates';
+
+export { normalizeLocationUpdateAction } from './locationUpdates';
+export type { LocationNearbyPatch, LocationUpdatesPatch } from './locationUpdates';
+export { applyCrewPersonUpdates } from './crewUpdates';
+export type { CrewOvertimePatch, CrewPersonUpdatesPatch } from './crewUpdates';
 
 export type ApplyChange = (p: Project) => State;
 
@@ -258,10 +265,14 @@ export function caseAddCrewPerson(state: State, action: Action, applyChange: App
 export function caseUpdateCrewPerson(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'UPDATE_CREW_PERSON') return state;
   const rawUpdates = action.payload.updates;
-  const updates = rawUpdates.name !== undefined ? { ...rawUpdates, name: (rawUpdates.name || '').toUpperCase() } : rawUpdates;
+  const updates: CrewPersonUpdatesPatch = rawUpdates.name !== undefined
+    ? { ...rawUpdates, name: (rawUpdates.name || '').toUpperCase() }
+    : rawUpdates;
   const crew = { ...(state.present.crew || {}) };
   const list = crew[action.payload.role] || [];
-  crew[action.payload.role] = list.map(p => (p.id === action.payload.id ? { ...p, ...updates } : p));
+  crew[action.payload.role] = list.map(p =>
+    p.id === action.payload.id ? applyCrewPersonUpdates(p, updates) : p
+  );
   if (action.payload.toRole && action.payload.toRole !== action.payload.role) {
     const person = (crew[action.payload.role] || []).find(p => p.id === action.payload.id);
     crew[action.payload.role] = (crew[action.payload.role] || []).filter(p => p.id !== action.payload.id);
@@ -418,7 +429,7 @@ export function caseUpdateLocation(state: State, action: Action, applyChange: Ap
   return applyChange({
     ...state.present,
     locations: (state.present.locations || []).map(l =>
-      l.id === action.payload.id ? { ...l, ...action.payload.updates } : l
+      l.id === action.payload.id ? applyLocationUpdates(l, action.payload.updates) : l
     ),
   });
 }

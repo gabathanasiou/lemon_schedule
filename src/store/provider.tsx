@@ -39,6 +39,7 @@ import {
 } from './storage';
 import { Action, State, reducer, makeBlankProject } from './reducer';
 import { normalizeBudgetSnapshotAction } from './actions/budget';
+import { normalizeLocationUpdateAction } from './actions/locationUpdates';
 import { installAgentBridge, notifyAgentBridge } from '../lib/debugBridge';
 import { notifyGlidePeerChange } from '../lib/glideFlash';
 import {
@@ -1061,8 +1062,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     // send: a stale room worker still runs the old fallbacks, so it, the
     // broadcast and this client all apply the same explicit values. Unsupported
     // omitted no-ops are skipped at both boundaries.
-    const action = normalizeBudgetSnapshotAction(presentRef.current, rawAction);
-    if (!action) return;
+    const budgetSafeAction = normalizeBudgetSnapshotAction(presentRef.current, rawAction);
+    if (!budgetSafeAction) return;
+    // UPDATE_LOCATION clears arrive as `undefined` keys; JSON (room send /
+    // worker log) drops them, so turn them into explicit null sentinels before
+    // the local apply and sendAction so peers and replay clear the same fields.
+    const action = normalizeLocationUpdateAction(budgetSafeAction);
     if (action.type !== 'LOAD') {
       if (!realOnline && isCurrentCloudProject()) return;
       if (isCurrentOnlineProject() && !canEditRef.current) return;

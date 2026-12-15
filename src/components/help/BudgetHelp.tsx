@@ -52,6 +52,7 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Column edges</>} action="Drag to resize; saved widths win; right-click header → Fit columns to width" />
         <HelpRow keys={<>View bar / View menu</>} action="Manage columns… show, hide, reorder, freeze; presets; Show all restores personal hides; hidden fields stay searchable" />
         <HelpRow keys={<>Preset names</>} action="Built-in names are reserved; a clashing personal preset becomes “Name (personal)”" />
+        <HelpRow keys={<>Hidden columns</>} action="Hidden columns keep their data and stay searchable by the filter; in Manage columns… they stay listed muted with visibility checkboxes to bring them back" />
         <HelpRow keys={<>Layout scope</>} action="Column views, order, freeze and presets are personal per grid, saved on this device only — never written to the project or shared" />
         <HelpRow keys={<>Mult (X)</>} action="Plain non-negative (0, 1, 1.5, .5); blank, negative, comma or malformed rejects edit" />
         <HelpRow keys={<>Column labels</>} action="Mult = multiplier of Qty × Rate; Currency = line Rate/Total; totals convert to base" />

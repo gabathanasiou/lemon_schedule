@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, loadSeedProject, waitForPersistedProject, nameCell, importScenesViaMenu, bridgeProject } from './helpers';
+import { openSeededProject, loadSeedProject, waitForPersistedProject, importScenesViaMenu, bridgeProject, openGlideCellEditor, glideCellId } from './helpers';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,6 +59,74 @@ async function openElementManagerCast(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
   await page.getByRole('button', { name: 'Element Manager' }).click();
   await page.locator('aside').getByRole('button', { name: /Cast/ }).click();
+  await expect(page.locator('[data-presence-grid="element-manager:cast"]')).toBeVisible({ timeout: 8000 });
+}
+
+/** Glide grid geometry for the Element Manager cast grid (no row markers;
+ *  fixed actions lane 48 · Board ID 68 · Lock 44 · Name 190). */
+async function castGridGeo(page: import('@playwright/test').Page) {
+  const grid = page.locator('[data-presence-grid="element-manager:cast"]');
+  const sr = (await grid.locator('.dvn-scroller').boundingBox())!;
+  const fs = await page.evaluate(() => {
+    const v = parseFloat(localStorage.getItem('lemon_schedule_glide_font_size') || '');
+    return Number.isFinite(v) ? v : 11;
+  });
+  const scale = fs / 11;
+  const headerH = Math.round(36 * scale);
+  const rowH = Math.round(34 * scale);
+  const widths = [48, 68, 44, 190].map(w => Math.round(w * scale));
+  const namesStart = widths[0] + widths[1] + widths[2];
+  return {
+    grid,
+    sr,
+    headerH,
+    rowH,
+    nameX: sr.x + namesStart + widths[3] / 2,
+    rowY: (r: number) => sr.y + headerH + r * rowH + rowH / 2,
+  };
+}
+
+async function findCastRowByName(page: import('@playwright/test').Page, name: string): Promise<number> {
+  let found = -1;
+  await expect.poll(async () => {
+    const cells = await page.locator('[id^="glide-cell-3-"]').evaluateAll(els =>
+      els.map(e => ({ id: e.id, text: (e.textContent || '').trim() }))
+        .filter(x => /^glide-cell-3-\d+$/.test(x.id)),
+    );
+    const hit = cells.find(c => c.text === name);
+    found = hit ? Number(hit.id.split('-').pop()) : -1;
+    return found;
+  }, { timeout: 8000 }).toBeGreaterThanOrEqual(0);
+  return found;
+}
+
+/** Adds a cast row through Glide's trailing add row (no top Add button), then
+ *  commits its Name cell. */
+async function addCastRow(page: import('@playwright/test').Page, name: string) {
+  const g = await castGridGeo(page);
+  const scroller = g.grid.locator('.dvn-scroller');
+  const rowsBefore = Number(await g.grid.getAttribute('data-glide-visible-rows'));
+  await page.mouse.move(g.sr.x + 300, g.sr.y + Math.min(200, g.sr.height / 2));
+  await page.mouse.wheel(0, 100000);
+  await expect.poll(async () => {
+    const s = await scroller.evaluate(el => ({ st: el.scrollTop, sh: el.scrollHeight, ch: el.clientHeight }));
+    return s.st >= s.sh - s.ch - 2;
+  }, { timeout: 5000 }).toBe(true);
+  const scrollTop = await scroller.evaluate(el => el.scrollTop);
+  const trailingY = g.sr.y + g.headerH + rowsBefore * g.rowH - scrollTop + g.rowH / 2;
+  await page.mouse.click(g.nameX, trailingY);
+  const editor = page.locator('#portal textarea, #portal input').first();
+  await expect(editor).toBeAttached({ timeout: 5000 });
+  await expect.poll(
+    async () => editor.evaluate(el => { el.focus(); return document.activeElement === el; }).catch(() => false),
+    { timeout: 5000 },
+  ).toBe(true);
+  await editor.fill(name);
+  await editor.press('Enter');
+  await expect.poll(async () => {
+    const p = await bridgeProject(page);
+    return (p.castMembers || []).some((m: any) => m.name === name);
+  }, { timeout: 8000 }).toBe(true);
 }
 
 test.describe('cast single source of truth (castMembers)', () => {
@@ -84,13 +152,12 @@ test.describe('cast single source of truth (castMembers)', () => {
   test('element manager cast edits land in castMembers and never re-create the mirror', async ({ page }) => {
     await openElementManagerCast(page);
 
-    // rename the lead cast member via the ID+Name row
-    const row = page.locator('tr', { has: nameCell(page, m1().name) });
-    const nameInput = row.locator('textarea[data-manager-name]');
-    await nameInput.click();
-    await page.keyboard.press('Meta+A');
-    await page.keyboard.type(`${m1().name} II`, { delay: 15 });
-    await page.keyboard.press('Enter');
+    // rename the lead cast member via the Glide Name cell editor
+    const rowIndex = await findCastRowByName(page, m1().name);
+    const g = await castGridGeo(page);
+    const editor = await openGlideCellEditor(page, { x: g.nameX, y: g.rowY(rowIndex) }, glideCellId(3, rowIndex));
+    await editor.fill(`${m1().name} II`);
+    await editor.press('Enter');
 
     await waitForPersistedProject(page, `(p.castMembers.find(m => String(m.id) === '${m1().id}') || {}).name === '${m1().name} II'`);
 
@@ -109,11 +176,13 @@ test.describe('cast single source of truth (castMembers)', () => {
 
     const before = ((await bridgeProject(page)).castMembers || []).length;
     for (const name of ['FIRST NEW', 'SECOND NEW']) {
-      await page.getByRole('button', { name: 'Add Cast' }).click();
-      const blank = page.locator('tbody textarea[data-manager-name]').last();
-      await blank.fill(name);
-      await blank.press('Enter');
-      await expect(nameCell(page, name)).toBeVisible({ timeout: 5000 });
+      await addCastRow(page, name);
+      await expect.poll(async () => {
+        const texts = await page.locator('[id^="glide-cell-3-"]').evaluateAll(els =>
+          els.map(e => (e.textContent || '').trim()),
+        );
+        return texts.includes(name);
+      }, { timeout: 5000 }).toBe(true);
     }
 
     const project = await bridgeProject(page);

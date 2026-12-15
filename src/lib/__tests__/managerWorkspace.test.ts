@@ -1,20 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_WORKSPACE_VIEW,
+  MANAGER_ALL_CATEGORY_KEY,
   MANAGER_WORKSPACE_VIEW_PREF_PREFIX,
   canSwitchWorkspaceView,
+  filterManagerGlideRows,
+  findManagerGlideFocusTarget,
+  managerGlideGridSelector,
   indexWorkspaceRowsByKey,
+  isManagerAllCategory,
   isWorkspaceView,
+  managerAllCategoryLabel,
   managerViewFromRouteMode,
   managerWorkspaceViewPrefKey,
+  nextManagerSortState,
   normalizeWorkspaceCategory,
   readManagerWorkspaceViewPref,
   readWorkspaceViewPref,
+  resolveExactSearchTargetKey,
   resolveSearchFlashKeys,
   resolveSearchJumpIndex,
   resolveSearchJumpKey,
   resolveWorkspaceSelection,
   routeModeFromManagerView,
+  sortManagerGlideRows,
   workspaceViewPrefKey,
   writeManagerWorkspaceViewPref,
   writeWorkspaceViewPref,
@@ -120,5 +129,71 @@ describe('workspace search jump helpers', () => {
     expect(resolveSearchJumpKey(rowKeys, ['MISSING'])).toBeNull();
     expect(resolveSearchJumpIndex(rowKeys, [])).toBe(-1);
     expect(resolveSearchFlashKeys(rowKeys, ['BAG', 'GONE', 'ZIP'])).toEqual(['BAG', 'ZIP']);
+  });
+
+  it('focuses the exact clicked record even when another hit appears earlier', () => {
+    expect(resolveExactSearchTargetKey(rowKeys, 'CAR', ['APPLE', 'CAR'])).toBe('CAR');
+    // A stale/missing clicked row falls back to the first present match.
+    expect(resolveExactSearchTargetKey(rowKeys, 'GONE', ['APPLE', 'CAR'])).toBe('APPLE');
+    expect(resolveExactSearchTargetKey(rowKeys, null, ['MISSING'])).toBeNull();
+  });
+});
+
+describe('manager All category + local Glide filter/sort', () => {
+  const rows = [
+    { key: 'a', categoryKey: 'producer', name: 'b', phone: '2' },
+    { key: 'b', categoryKey: 'director', name: 'A', phone: '' },
+    { key: 'c', categoryKey: 'producer', name: 'C', phone: '1' },
+  ];
+
+  it('labels and detects the All pseudo-category', () => {
+    expect(MANAGER_ALL_CATEGORY_KEY).toBe('__all__');
+    expect(isManagerAllCategory(MANAGER_ALL_CATEGORY_KEY)).toBe(true);
+    expect(isManagerAllCategory('producer')).toBe(false);
+    expect(isManagerAllCategory(null)).toBe(false);
+    expect(managerAllCategoryLabel('roles')).toBe('All roles');
+    expect(managerAllCategoryLabel('types')).toBe('All types');
+  });
+
+  it('filters Glide rows to the selected category and restores everyone for All', () => {
+    expect(filterManagerGlideRows(rows, 'producer').map(r => r.key)).toEqual(['a', 'c']);
+    expect(filterManagerGlideRows(rows, MANAGER_ALL_CATEGORY_KEY).map(r => r.key)).toEqual(['a', 'b', 'c']);
+    expect(filterManagerGlideRows(rows, null).map(r => r.key)).toEqual(['a', 'b', 'c']);
+    expect(filterManagerGlideRows(rows, 'missing')).toEqual([]);
+  });
+
+  it('sorts locally with direction, empty values last and stable ties', () => {
+    expect(sortManagerGlideRows(rows, null).map(r => r.key)).toEqual(['a', 'b', 'c']);
+    expect(sortManagerGlideRows(rows, { key: 'name', direction: 'asc' }).map(r => r.key)).toEqual(['b', 'a', 'c']);
+    expect(sortManagerGlideRows(rows, { key: 'name', direction: 'desc' }).map(r => r.key)).toEqual(['c', 'a', 'b']);
+    // Phone: '1' < '2', empty last in both directions.
+    expect(sortManagerGlideRows(rows, { key: 'phone', direction: 'asc' }).map(r => r.key)).toEqual(['c', 'a', 'b']);
+    expect(sortManagerGlideRows(rows, { key: 'phone', direction: 'desc' }).map(r => r.key)).toEqual(['a', 'c', 'b']);
+    // Input order is never mutated.
+    expect(rows.map(r => r.key)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('toggles direction for the active column and starts new columns ascending', () => {
+    expect(nextManagerSortState(null, 'name')).toEqual({ key: 'name', direction: 'asc' });
+    expect(nextManagerSortState({ key: 'name', direction: 'asc' }, 'name')).toEqual({ key: 'name', direction: 'desc' });
+    expect(nextManagerSortState({ key: 'name', direction: 'desc' }, 'name')).toEqual({ key: 'name', direction: 'asc' });
+    expect(nextManagerSortState({ key: 'name', direction: 'desc' }, 'phone')).toEqual({ key: 'phone', direction: 'asc' });
+    expect(nextManagerSortState(null, 'name', 'desc')).toEqual({ key: 'name', direction: 'desc' });
+  });
+
+  it('resolves the Glide focus target from the supplied owner document (pop-outs)', () => {
+    const target = { focus() {} } as unknown as HTMLElement;
+    const grid = { querySelector: (sel: string) => (sel === '[tabindex="0"]' ? target : null) };
+    const calls: string[] = [];
+    const ownerDoc = {
+      querySelector: (sel: string) => {
+        calls.push(sel);
+        return grid;
+      },
+    } as unknown as Document;
+    expect(managerGlideGridSelector('crew-glide')).toBe('[data-presence-grid="crew-glide"]');
+    expect(findManagerGlideFocusTarget(ownerDoc, 'crew-glide')).toBe(target);
+    expect(calls).toEqual(['[data-presence-grid="crew-glide"]']);
+    expect(findManagerGlideFocusTarget(null, 'crew-glide')).toBeNull();
   });
 });

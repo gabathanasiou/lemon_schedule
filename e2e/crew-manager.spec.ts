@@ -20,7 +20,7 @@ test.describe('Crew Manager', () => {
     // Select a role -> sidebar shows its member count
     await directorRow.click();
     await expect(page.getByRole('button', { name: 'Add Member' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Director 0', exact: true })).toBeVisible();
+    await expect(page.locator('button[data-sidebar-row="director"] span.tabular-nums')).toHaveText('0');
 
     // Add a member: a blank local row; naming it commits on Enter
     await page.getByRole('button', { name: 'Add Member' }).click();
@@ -37,7 +37,7 @@ test.describe('Crew Manager', () => {
     await page.locator('button', { hasText: 'Producer' }).first().click();
     await page.locator('button', { hasText: 'Director' }).first().click();
         await expect(nameCell(page, 'JANE DOE')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Director 1', exact: true })).toBeVisible();
+    await expect(page.locator('button[data-sidebar-row="director"] span.tabular-nums')).toHaveText('1');
     await expect(page.locator('input[value="555-0123"]')).toBeVisible();
 
     // Another phone edit, committed on Enter — Cmd+Z undoes the COMMITTED edit
@@ -57,7 +57,7 @@ test.describe('Crew Manager', () => {
     await page.getByRole('button', { name: 'Merge', exact: true }).click();
         await expect(nameCell(page, 'JANE DOE')).toBeVisible();
         await expect(nameCell(page, 'jane doe')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Director 1', exact: true })).toBeVisible();
+    await expect(page.locator('button[data-sidebar-row="director"] span.tabular-nums')).toHaveText('1');
 
     // Sort menu works
     await page.getByRole('button', { name: 'Sort ▾' }).click();
@@ -65,7 +65,7 @@ test.describe('Crew Manager', () => {
 
     // Delete member -> the removal commits at once; crew trash has it
     await page.locator('button[title="Delete member"]').click();
-        await expect(page.getByRole('button', { name: 'Director 0', exact: true })).toBeVisible();
+        await expect(page.locator('button[data-sidebar-row="director"] span.tabular-nums')).toHaveText('0');
 
     await page.getByRole('button', { name: 'File' }).click();
     await page.getByRole('menuitem', { name: 'Trash...' }).click();
@@ -86,10 +86,10 @@ test.describe('Crew Manager', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
     await expect(page.locator('button[aria-current="true"]', { hasText: 'Sound Designer' })).toBeVisible();
 
-    // Rename the custom role via the modal
-    const sdRow = page.locator('button', { hasText: 'Sound Designer' }).first();
+    // Rename the custom role via the modal (row actions are sibling buttons)
+    const sdRow = page.locator('button[data-sidebar-row="sounddesigner"]');
     await sdRow.hover();
-    await sdRow.locator('button[title="Rename role"]').click();
+    await page.locator('[data-sidebar-row-actions="sounddesigner"] button[title="Rename role"]').click();
     const renameInput = page.getByRole('dialog').getByRole('textbox');
     await expect(renameInput).toHaveValue('Sound Designer');
     await renameInput.fill('Sound Design');
@@ -97,9 +97,9 @@ test.describe('Crew Manager', () => {
     await expect(page.locator('button[aria-current="true"]', { hasText: 'Sound Design' })).toBeVisible();
 
     // Delete the custom role -> confirm dialog, role disappears from sidebar
-    const sdRow2 = page.locator('button', { hasText: 'Sound Design' }).first();
+    const sdRow2 = page.locator('button[data-sidebar-row="sounddesigner"]');
     await sdRow2.hover();
-    await sdRow2.locator('button[title="Delete role"]').click();
+    await page.locator('[data-sidebar-row-actions="sounddesigner"] button[title="Delete role"]').click();
     await expect(page.getByRole('dialog')).toContainText('Delete "Sound Design"?');
     await page.getByRole('button', { name: 'Confirm' }).click();
     await expect(page.locator('button', { hasText: 'Sound Design' })).toHaveCount(0);
@@ -204,14 +204,19 @@ test.describe('Crew unified workspace (roadmap 405)', () => {
     await expect(page).toHaveURL(/#\/production\/crew\/glide$/);
     await expect(grid).toBeVisible({ timeout: 5000 });
 
-    // Linking: the shared Links header action exists in both views.
-    await expect(page.getByRole('button', { name: 'Links', exact: true })).toBeVisible();
+    // Linking: the shared Links action lives under More in both views (roadmap 434).
+    await page.getByRole('button', { name: 'More ▾' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Links', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
 
     // Reload keeps the route (Glide), and Classic switches back + rewrites pref.
     await reloadProject(page);
     await expect(grid).toBeVisible({ timeout: 8000 });
     await page.getByRole('button', { name: 'Classic view' }).click();
     await expect(page.locator('table.manager-table')).toBeVisible({ timeout: 5000 });
+    await page.getByRole('button', { name: 'More ▾' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Links', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect.poll(async () => (await page.evaluate(() =>
       Object.entries(localStorage).find(([k]) => k.startsWith('lemon_schedule_manager_view_v1:crew:')) ?? null))?.[1]).toBe('classic');
 
@@ -249,10 +254,12 @@ test.describe('Crew unified workspace (roadmap 405)', () => {
 
     const rowIndex = await page.evaluate(() => {
       const p = (window as any).__lemonSchedule.getProject();
-      const byId: string[] = [];
-      for (const r of p.crewRoles || []) for (const c of p.crew?.[r.key] || []) byId.push(c.id);
-      const order = p.crewOrder && p.crewOrder.length > 0 ? p.crewOrder : byId;
-      return order.indexOf('zzz-405-a');
+      const byId = new Map<string, string>();
+      for (const r of p.crewRoles || []) for (const c of p.crew?.[r.key] || []) byId.set(c.id, r.key);
+      const order = p.crewOrder && p.crewOrder.length > 0 ? p.crewOrder : [...byId.keys()];
+      // Glide keeps the sidebar's chosen zzz405 filter when switching from Classic.
+      const scoped = order.filter((id: string) => byId.get(id) === 'zzz405');
+      return scoped.indexOf('zzz-405-a');
     });
     expect(rowIndex).toBeGreaterThanOrEqual(0);
     const box = (await page.locator('.dvn-scroller').boundingBox())!;

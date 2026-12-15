@@ -46,6 +46,14 @@ interface SidebarNavProps {
   /** Open the search panel on focus (the default) or only once a query is
    *  typed. Record-only lists use `false` (an empty browse panel is noise). */
   searchOpenOnFocus?: boolean;
+  /** Fill the parent container (e.g. the narrow manager drawer) instead of
+   *  using the default sidebar width / 70% max-width clamp. */
+  fluid?: boolean;
+  /** Optional close handler for a hosted drawer (replaces collapse-to-rail). */
+  onClose?: () => void;
+  /** Render row actions as sibling buttons positioned beside the main row
+   *  button (avoids nested interactive elements / polluted accessible names). */
+  rowActionsAsSiblings?: boolean;
 }
 
 const SIDEBAR_MIN_W = 200;
@@ -59,11 +67,14 @@ const SIDEBAR_MAX_W = 560;
  *
  *  With `searchItems` the box is the kit `SearchMenu` (inline mode): type to
  *  search records, or browse categories with expandable tree rows. */
-export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, addLabel, addDisabled, renderRowActions, resizable = true, width, defaultWidth, onWidthChange, wrapRows = false, searchItems, onSearchSelect, searchGroups: searchGroupsProp, searchOpenOnFocus }: SidebarNavProps) {
+export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, addLabel, addDisabled, renderRowActions, resizable = true, width, defaultWidth, onWidthChange, wrapRows = false, searchItems, onSearchSelect, searchGroups: searchGroupsProp, searchOpenOnFocus, fluid = false, onClose, rowActionsAsSiblings = false }: SidebarNavProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const sizes = useManagerTableSizes();
+  const rowPadX = Number(String(sizes.row.padding).split(/\s+/)[1]?.replace('px', '')) || 8;
+  // Two p-0.5 icon action buttons + their 2px gap.
+  const actionLaneW = sizes.iconSm * 2 + 10;
   const [innerWidth, setInnerWidth] = useState(defaultWidth ?? sizes.sidebarW);
   const w = width ?? innerWidth;
 
@@ -124,15 +135,21 @@ export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, ad
   }
 
   return (
-    <ThemeScope mode="light" surface="neutral" className="relative flex shrink-0" style={{ width: resizable ? w : sizes.sidebarW, maxWidth: '70%' }}>
+    <ThemeScope
+      mode="light"
+      surface="neutral"
+      className={`relative flex min-w-0 ${fluid ? 'flex-1' : 'shrink-0'}`}
+      style={{ width: fluid ? '100%' : (resizable ? w : sizes.sidebarW), maxWidth: fluid ? 'none' : '70%' }}
+    >
       <aside className="min-w-0 flex-1 bg-[var(--ui-card-bg)] border-r border-[color:var(--ui-border)] overflow-y-auto island-inset-l">
       <div className="sticky top-0 z-10 bg-[var(--ui-card-bg)] px-3 pt-3 pb-1.5">
         <div className="flex items-center justify-between gap-2">
           <span style={{ fontSize: sizes.title.fontSize }} className={MT_TITLE}>{title}</span>
           <button
-            onClick={() => setCollapsed(true)}
+            onClick={() => { if (onClose) onClose(); else setCollapsed(true); }}
             className="text-[color:var(--ui-text-faint)] hover:text-[color:var(--ui-text)] transition-colors"
-            title="Collapse sidebar"
+            title={onClose ? 'Close sidebar' : 'Collapse sidebar'}
+            aria-label={onClose ? 'Close sidebar' : 'Collapse sidebar'}
           >
             <PanelLeftClose className="w-3.5 h-3.5" />
           </button>
@@ -153,7 +170,7 @@ export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, ad
               groupExpandMode="single"
               openOnFocus={searchOpenOnFocus}
               placeholder={`Search ${title.toLowerCase()} and records…`}
-              panelWidth={Math.min(380, Math.max(288, w - 24))}
+              panelWidth={Math.min(380, Math.max(288, (fluid ? 320 : w) - 24))}
             />
           ) : (
             <div className="relative">
@@ -185,6 +202,38 @@ export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, ad
             const Icon = row.icon;
             const actions = renderRowActions?.(row, isActive);
             const showHeader = row.group && (!searching || !!searchItems) && row.group !== (i > 0 ? filtered[i - 1].group : undefined);
+            const actionsAsSiblings = rowActionsAsSiblings && !!actions;
+            const rowButton = (
+              <button
+                data-sidebar-row={row.key}
+                aria-current={isActive ? 'true' : undefined}
+                onClick={() => onSelect(row.key)}
+                style={actionsAsSiblings ? { ...sizes.row, paddingRight: `${actionLaneW + rowPadX + 4}px` } : sizes.row}
+                className={`${MT_ROW} ${
+                  row.dimmed
+                    ? 'text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] font-medium opacity-60'
+                    : isActive
+                    ? 'bg-[var(--ui-text-strong)] text-[var(--ui-panel-bg)] font-semibold'
+                    : 'text-[color:var(--ui-text)] hover:bg-[var(--ui-row-hover-bg)] hover:text-[color:var(--ui-text-strong)] font-medium'
+                }`}
+              >
+                {Icon && <Icon style={{ width: sizes.iconSm, height: sizes.iconSm }} className={`shrink-0 ${isActive ? 'text-[var(--ui-panel-bg)]' : row.dimmed ? 'text-[var(--ui-text-disabled)]' : 'text-[var(--ui-text-faint)]'}`} />}
+                <span className={`${wrapRows ? 'whitespace-normal break-words' : 'truncate'} flex-1 ${row.italic ? 'italic' : ''}`}>{row.label}</span>
+                {actions && !actionsAsSiblings && (
+                  <span
+                    className={`flex items-center gap-0.5 shrink-0 ${row.dimmed ? '' : 'hover-reveal'}`}
+                    onClick={e => e.stopPropagation()}
+                  >
+                    {actions}
+                  </span>
+                )}
+                {row.count !== undefined && (
+                  <span style={{ fontSize: sizes.title.fontSize }} className={`tabular-nums shrink-0 ${isActive ? 'text-[var(--ui-text-faint)]' : row.dimmed ? 'text-[var(--ui-text-disabled)]' : 'text-[var(--ui-text-faint)]'}`}>
+                    {row.count}
+                  </span>
+                )}
+              </button>
+            );
             return (
               <div key={row.key} className="group">
                 {showHeader && (
@@ -192,32 +241,19 @@ export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, ad
                     {row.group}
                   </div>
                 )}
-                <button
-                  data-sidebar-row={row.key}
-                  aria-current={isActive ? 'true' : undefined}
-                  onClick={() => onSelect(row.key)}
-                  style={sizes.row}
-                  className={`${MT_ROW} ${
-                    row.dimmed
-                      ? 'text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] font-medium opacity-60'
-                      : isActive
-                      ? 'bg-[var(--ui-text-strong)] text-[var(--ui-panel-bg)] font-semibold'
-                      : 'text-[color:var(--ui-text)] hover:bg-[var(--ui-row-hover-bg)] hover:text-[color:var(--ui-text-strong)] font-medium'
-                  }`}
-                >
-                  {Icon && <Icon style={{ width: sizes.iconSm, height: sizes.iconSm }} className={`shrink-0 ${isActive ? 'text-[var(--ui-panel-bg)]' : row.dimmed ? 'text-[color:var(--ui-text-disabled)]' : 'text-[color:var(--ui-text-faint)]'}`} />}
-                  <span className={`${wrapRows ? 'whitespace-normal break-words' : 'truncate'} flex-1 ${row.italic ? 'italic' : ''}`}>{row.label}</span>
-                  {actions && (
-                    <span className={`flex items-center gap-0.5 shrink-0 ${row.dimmed ? '' : 'hover-reveal'}`} onClick={e => e.stopPropagation()}>
+                {actionsAsSiblings ? (
+                  <div className="relative">
+                    {rowButton}
+                    <span
+                      data-sidebar-row-actions={row.key}
+                      className={`absolute top-1/2 -translate-y-1/2 flex items-center gap-0.5 shrink-0 ${row.dimmed ? '' : 'hover-reveal'}`}
+                      style={{ right: rowPadX }}
+                      onClick={e => e.stopPropagation()}
+                    >
                       {actions}
                     </span>
-                  )}
-                  {row.count !== undefined && (
-                    <span style={{ fontSize: sizes.title.fontSize }} className={`tabular-nums shrink-0 ${isActive ? 'text-[color:var(--ui-text-faint)]' : row.dimmed ? 'text-[color:var(--ui-text-disabled)]' : 'text-[color:var(--ui-text-faint)]'}`}>
-                      {row.count}
-                    </span>
-                  )}
-                </button>
+                  </div>
+                ) : rowButton}
               </div>
             );
           })}

@@ -279,7 +279,7 @@ const DayDetailsSection: React.FC<DaySectionProps> = ({
             collapsedWidth={220}
             expandedWidth={280}
             panelWidth={320}
-            variant="primary"
+            variant="outline"
           />
         </div>
 

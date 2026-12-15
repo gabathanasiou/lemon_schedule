@@ -5,7 +5,7 @@ import { GlideGridShell, type GlideShellApi, type GlideShellConfig } from '../..
  * Element Manager Glide view (roadmap 330) — the shared full-height
  * `GlideGridShell` (NOT the content-height `InlineGlideTable`) driven by
  * `buildElementGlideConfig`. The composition root supplies the config built
- * over the same `useRowBuffer` write engine as the classic table.
+ * over the shared `useRowBuffer` write engine.
  */
 export default function ElementManagerGlideView({
   config,

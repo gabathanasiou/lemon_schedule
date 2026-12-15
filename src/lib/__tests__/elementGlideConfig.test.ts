@@ -1,19 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ELEMENT_COLUMN_LABELS,
+  ELEMENT_GLIDE_ACTIONS_KEY,
   ELEMENT_GLIDE_BOARD_ID_KEY,
   ELEMENT_GLIDE_FINISH_KEY,
+  ELEMENT_GLIDE_FLASH_BG,
+  ELEMENT_GLIDE_LOCK_KEY,
   ELEMENT_GLIDE_NAME_KEY,
   ELEMENT_GLIDE_OCC_KEY,
+  ELEMENT_GLIDE_SELECTED_BG,
   ELEMENT_GLIDE_START_KEY,
   ELEMENT_GLIDE_TOTAL_DAYS_KEY,
-  buildElementClassicCopyColumns,
+  ELEMENT_GLIDE_WIDTHS,
+  activeElementGlideNamedView,
   buildElementGlideColumnDefs,
   buildElementGlideConfig,
+  buildElementGlideCopyColumns,
+  buildElementGlideNamedViews,
   buildElementGlideRows,
+  elementDayTypeColumnLabel,
   elementGlideDayKey,
+  elementGlideDefaultColumnKeys,
   elementGlideDisplayValue,
+  elementGlideNamedPresetId,
   isElementGlideComputedKey,
   isElementGlideEditableKey,
+  isElementGlideSyntheticKey,
 } from '../elementGlideConfig';
 import type { ElementManagerRow } from '../elementManagerData';
 import type { ElementDayStats } from '../elementDayStats';
@@ -33,27 +45,56 @@ function row(partial: Partial<ElementManagerRow> = {}): ElementManagerRow {
   };
 }
 
-describe('Element Manager Glide columns (roadmap 330)', () => {
-  it('defaults to Board ID, Name, Occ, Start/Finish and Work; hides cast Details + remaining day stats', () => {
+describe('Element Manager Glide columns (roadmap 434)', () => {
+  it('defaults to Board ID, Lock, Name, Scenes, Work Days, Total Days, Start, Finish; hides cast Details + other day stats', () => {
     const defs = buildElementGlideColumnDefs('cast', DAY_TYPES);
     const byKey = new Map(defs.map(d => [d.key, d]));
-    expect(defs[0].key).toBe('actions');
-    expect(byKey.get(ELEMENT_GLIDE_BOARD_ID_KEY)).toMatchObject({ label: 'Board ID', identity: true, priority: 1 });
-    expect(byKey.get(ELEMENT_GLIDE_NAME_KEY)).toMatchObject({ label: 'Name', priority: 1 });
-    expect(byKey.get(ELEMENT_GLIDE_OCC_KEY)?.defaultVisible).not.toBe(false);
-    expect(byKey.get(ELEMENT_GLIDE_START_KEY)?.defaultVisible).not.toBe(false);
-    expect(byKey.get(ELEMENT_GLIDE_FINISH_KEY)?.defaultVisible).not.toBe(false);
-    expect(byKey.get(elementGlideDayKey('work'))?.defaultVisible).toBe(true);
+    expect(defs[0].key).toBe(ELEMENT_GLIDE_ACTIONS_KEY);
+    expect(byKey.get(ELEMENT_GLIDE_BOARD_ID_KEY)).toMatchObject({ label: 'Board ID', identity: true, priority: 1, width: ELEMENT_GLIDE_WIDTHS.boardId });
+    expect(byKey.get(ELEMENT_GLIDE_LOCK_KEY)).toMatchObject({
+      label: 'Lock',
+      locked: true,
+      kind: 'computed',
+      width: ELEMENT_GLIDE_WIDTHS.lock,
+    });
+    expect(byKey.get(ELEMENT_GLIDE_LOCK_KEY)?.description).toContain('Auto-ID');
+    expect(byKey.get(ELEMENT_GLIDE_NAME_KEY)).toMatchObject({ label: 'Name', priority: 1, width: ELEMENT_GLIDE_WIDTHS.name });
+    expect(ELEMENT_GLIDE_WIDTHS.boardId).toBeLessThan(90);
+    expect(ELEMENT_GLIDE_WIDTHS.name).toBeLessThan(220);
+    expect(byKey.get(ELEMENT_GLIDE_OCC_KEY)).toMatchObject({ label: 'Scenes' });
+    expect(byKey.get(ELEMENT_GLIDE_START_KEY)).toMatchObject({ label: 'Start' });
+    expect(byKey.get(ELEMENT_GLIDE_FINISH_KEY)).toMatchObject({ label: 'Finish' });
+    expect(byKey.get(elementGlideDayKey('work'))).toMatchObject({ label: 'Work Days', defaultVisible: true });
     expect(byKey.get(elementGlideDayKey('hold'))?.defaultVisible).toBe(false);
-    expect(byKey.get(ELEMENT_GLIDE_TOTAL_DAYS_KEY)?.defaultVisible).toBe(false);
+    expect(byKey.get(ELEMENT_GLIDE_TOTAL_DAYS_KEY)?.defaultVisible).not.toBe(false);
     expect(byKey.get('performer')?.defaultVisible).toBe(false);
     expect(byKey.get('performer')?.label).toBe('Artiste');
     expect(byKey.get('performer')?.group).toBe('Booking details');
-    // Every day statistic stays available (View → All / Manage columns).
-    expect(defs.map(d => d.key)).toEqual(expect.arrayContaining([
-      ELEMENT_GLIDE_OCC_KEY, ELEMENT_GLIDE_START_KEY, ELEMENT_GLIDE_FINISH_KEY, ELEMENT_GLIDE_TOTAL_DAYS_KEY,
-      elementGlideDayKey('work'), elementGlideDayKey('hold'), elementGlideDayKey('travel'),
-    ]));
+    // Default visible order (locked Board ID + Lock are always shown leading).
+    const visible = defs.filter(d => d.key !== ELEMENT_GLIDE_ACTIONS_KEY && (d.locked || d.defaultVisible !== false));
+    expect(visible.map(d => d.key)).toEqual([
+      ELEMENT_GLIDE_BOARD_ID_KEY, ELEMENT_GLIDE_LOCK_KEY, ELEMENT_GLIDE_NAME_KEY, ELEMENT_GLIDE_OCC_KEY,
+      elementGlideDayKey('work'), ELEMENT_GLIDE_TOTAL_DAYS_KEY, ELEMENT_GLIDE_START_KEY, ELEMENT_GLIDE_FINISH_KEY,
+    ]);
+    expect(elementGlideDefaultColumnKeys(DAY_TYPES)).toEqual(visible.map(d => d.key));
+    expect(elementDayTypeColumnLabel({ key: 'hold', label: 'Hold' })).toBe('Hold');
+    expect(ELEMENT_COLUMN_LABELS.workDays).toBe('Work Days');
+    expect(isElementGlideSyntheticKey(ELEMENT_GLIDE_LOCK_KEY)).toBe(true);
+    expect(isElementGlideSyntheticKey(ELEMENT_GLIDE_BOARD_ID_KEY)).toBe(false);
+  });
+
+  it('offers Summary, Booking details (cast only) and Day counts named views with locked leading keys', () => {
+    const castViews = buildElementGlideNamedViews('cast', DAY_TYPES);
+    expect(castViews.map(v => v.name)).toEqual(['Summary', 'Booking details', 'Day counts']);
+    expect(castViews[0].keys).toEqual(elementGlideDefaultColumnKeys(DAY_TYPES));
+    expect(castViews[1].keys).toEqual([
+      'boardId', 'idLock', 'name', 'performer', 'phone', 'email', 'agent', 'agentPhone', 'agentEmail', 'address', 'rate', 'per', 'notes',
+    ]);
+    expect(castViews[2].keys).toEqual(['boardId', 'idLock', 'name', 'totalDays', 'day_work', 'day_hold', 'day_travel']);
+    expect(activeElementGlideNamedView(castViews[0].keys, castViews)?.id).toBe('summary');
+    expect(activeElementGlideNamedView(['name', 'boardId'], castViews)).toBeNull();
+    expect(buildElementGlideNamedViews('props', DAY_TYPES).map(v => v.name)).toEqual(['Summary', 'Day counts']);
+    expect(elementGlideNamedPresetId('booking-details')).toBe('element-named-booking-details');
   });
 
   it('keeps cast Details category-specific and marks computed columns', () => {
@@ -67,19 +108,21 @@ describe('Element Manager Glide columns (roadmap 330)', () => {
     }
     expect(isElementGlideEditableKey(ELEMENT_GLIDE_BOARD_ID_KEY)).toBe(true);
     expect(isElementGlideEditableKey(ELEMENT_GLIDE_NAME_KEY)).toBe(true);
+    expect(isElementGlideEditableKey(ELEMENT_GLIDE_LOCK_KEY)).toBe(false);
     expect(isElementGlideEditableKey('performer')).toBe(true);
   });
 
-  it('orders priorities by essentiality (ID/Name → Occ/work → dates → remaining stats/details)', () => {
+  it('orders priorities by essentiality (ID/Lock/Name → Scenes/work → dates → remaining stats/details)', () => {
     const castDefs = buildElementGlideColumnDefs('cast', DAY_TYPES);
     const priority = (key: string) => castDefs.find(d => d.key === key)?.priority;
     expect(priority(ELEMENT_GLIDE_BOARD_ID_KEY)).toBe(1);
+    expect(priority(ELEMENT_GLIDE_LOCK_KEY)).toBe(1);
     expect(priority(ELEMENT_GLIDE_NAME_KEY)).toBe(1);
     expect(priority(ELEMENT_GLIDE_OCC_KEY)).toBe(2);
     expect(priority(elementGlideDayKey('work'))).toBe(2);
     expect(priority(ELEMENT_GLIDE_START_KEY)).toBe(3);
     expect(priority(ELEMENT_GLIDE_FINISH_KEY)).toBe(3);
-    expect(priority(ELEMENT_GLIDE_TOTAL_DAYS_KEY)).toBe(4);
+    expect(priority(ELEMENT_GLIDE_TOTAL_DAYS_KEY)).toBe(3);
     expect(priority(elementGlideDayKey('hold'))).toBe(4);
     expect(priority('performer')).toBe(5);
   });
@@ -95,7 +138,7 @@ describe('Element Manager Glide row building', () => {
     const dayTypes = [...DAY_TYPES, { key: 'rehearsal', label: 'Rehearsal' }];
     const [built] = buildElementGlideRows([r], stats, dayTypes, 'cast', 'Cast');
     expect(built.key).toBe('GEORGE');
-    expect(built[ELEMENT_GLIDE_BOARD_ID_KEY]).toBe('1'); // cast's live id (not stale snapshot boardId 7)
+    expect(built[ELEMENT_GLIDE_BOARD_ID_KEY]).toBe('1');
     expect(built[ELEMENT_GLIDE_NAME_KEY]).toBe('GEORGE');
     expect(built.performer).toBe('James Stewart');
     expect(built[ELEMENT_GLIDE_OCC_KEY]).toBe('4');
@@ -131,37 +174,33 @@ describe('Element Manager Glide row building', () => {
     expect(elementGlideDisplayValue(ELEMENT_GLIDE_FINISH_KEY, '')).toBe('');
     expect(elementGlideDisplayValue(ELEMENT_GLIDE_NAME_KEY, 'FISHING\nBOAT')).toBe('FISHING BOAT');
     expect(elementGlideDisplayValue(ELEMENT_GLIDE_NAME_KEY, 'FISHING BOAT')).toBe('FISHING BOAT');
-    // Numeric/text values are untouched.
     expect(elementGlideDisplayValue(ELEMENT_GLIDE_TOTAL_DAYS_KEY, '7')).toBe('7');
   });
 
-  it('keeps the classic copy columns vocabulary in sync with the Glide columns', () => {
-    const copy = buildElementClassicCopyColumns(true, false, DAY_TYPES);
-    expect(copy.view.slice(0, 3)).toEqual([
-      { key: '__boardId', label: 'Board ID' },
-      { key: 'name', label: 'Name' },
-      { key: '__occ', label: 'Occ' },
-    ]);
-    expect(copy.view.some(c => c.label === 'Artiste')).toBe(false);
+  it('projects whole-table copy over data columns only (Lock and Delete lanes skipped)', () => {
+    const defs = buildElementGlideColumnDefs('cast', DAY_TYPES);
+    const visible = ['boardId', 'idLock', 'name', 'occ', 'day_work', 'totalDays', 'startDate', 'finishDate'];
+    const ordered = defs.filter(d => d.key !== 'actions').map(d => d.key);
+    const copy = buildElementGlideCopyColumns(defs, visible, ordered);
+    expect(copy.view.map(c => c.key)).toEqual(['boardId', 'name', 'occ', 'day_work', 'totalDays', 'startDate', 'finishDate']);
+    expect(copy.view.map(c => c.label)).toEqual(['Board ID', 'Name', 'Scenes', 'Work Days', 'Total Days', 'Start', 'Finish']);
+    expect(copy.view.some(c => c.label === 'Artiste' || c.label === 'Lock')).toBe(false);
     expect(copy.all.some(c => c.label === 'Artiste')).toBe(true);
-    withdrawsCopy(copy.view, copy.all, DAY_TYPES);
+    expect(copy.all.some(c => c.key === ELEMENT_GLIDE_LOCK_KEY || c.key === ELEMENT_GLIDE_ACTIONS_KEY)).toBe(false);
+    expect(copy.all.map(c => c.key)).toEqual([
+      'boardId', 'name', 'performer', 'phone', 'email', 'agent', 'agentPhone', 'agentEmail', 'address', 'rate', 'per', 'notes',
+      'occ', 'day_work', 'day_hold', 'day_travel', 'totalDays', 'startDate', 'finishDate',
+    ]);
   });
 });
 
-function withdrawsCopy(view: { label: string }[], all: { label: string }[], dayTypes: readonly { label: string }[]) {
-  const labels = all.map(c => c.label);
-  for (const t of dayTypes) expect(labels).toContain(t.label);
-  expect(labels).toEqual(expect.arrayContaining(['Total Days', 'Start Date', 'Finish Date']));
-  expect(view.length).toBeLessThan(all.length);
-}
-
 describe('Element Manager Glide config cells + read-only', () => {
-  function makeConfig(opts: { readOnly?: boolean; lockedIds?: Set<string>; rejectedKey?: string | null } = {}) {
+  function makeConfig(opts: { readOnly?: boolean; lockedIds?: Set<string>; rejectedKey?: string | null; selectedRowKey?: string | null } = {}) {
     const r = row();
     const dayTypes = DAY_TYPES as any;
     const rows = [r];
     const stats = new Map<string, ElementDayStats>([['GEORGE', { startDate: '2026-08-03', finishDate: '2026-08-09', workDays: 5, totalDays: 6, statusCounts: {} }]]);
-    const calls = { edit: [] as any[], lock: [] as string[], view: [] as string[], del: [] as string[], add: 0, select: [] as (string | null)[] };
+    const calls = { edit: [] as any[], lock: [] as string[], view: [] as string[], del: [] as string[], add: 0 };
     const config = buildElementGlideConfig({
       category: 'cast',
       categoryLabel: 'Cast',
@@ -172,6 +211,7 @@ describe('Element Manager Glide config cells + read-only', () => {
       lockedIds: opts.lockedIds ?? new Set(['GEORGE']),
       flashKeys: new Set(),
       rejectedKey: opts.rejectedKey ?? null,
+      selectedRowKey: opts.selectedRowKey ?? null,
       locked: !!opts.readOnly,
       onCellEdit: (rowKey, colKey, value) => calls.edit.push([rowKey, colKey, value]),
       onToggleLock: key => calls.lock.push(key),
@@ -183,129 +223,192 @@ describe('Element Manager Glide config cells + read-only', () => {
     });
     return { config, r, rows: config.buildRows({} as any), calls };
   }
-  const ctx = (row: any, colKey: string, colDef: any, readOnly = false, extra: { locked?: boolean; kbLocked?: boolean } = {}) => {
+  const ctx = (
+    rowData: any,
+    colKey: string,
+    colDef: any,
+    readOnly = false,
+    extra: { locked?: boolean; kbLocked?: boolean; rowHovered?: boolean; rowSelected?: boolean; rowActive?: boolean; hovered?: boolean } = {},
+  ) => {
     const locked = extra.locked ?? readOnly;
     const kbLocked = extra.kbLocked ?? false;
+    const rowHovered = extra.rowHovered ?? false;
+    const rowSelected = extra.rowSelected ?? false;
     return {
-      row, rowIndex: 0, colDef, colKey, colIndex: 0, project: {} as any,
-      readOnly: locked || kbLocked, locked, kbLocked, hovered: false,
+      row: rowData, rowIndex: 0, colDef, colKey, colIndex: 0, project: {} as any,
+      readOnly: locked || kbLocked, locked, kbLocked,
+      hovered: extra.hovered ?? false,
+      rowHovered, rowSelected, rowActive: extra.rowActive ?? (rowHovered || rowSelected),
     };
   };
 
-  it('renders computed day stats as calculated read-only cells and Board ID as editable action-field with lock lane', () => {
-    const { config, rows } = makeConfig();
+  it('renders computed day stats as calculated, Board ID as plain editable text and Lock as its own glyph column', () => {
+    const { config, rows, calls } = makeConfig();
     const defs = config.columnDefs;
     const g = rows[0];
+    expect(config.rowMarkers).toBe(false);
     const occCell: any = config.renderCell?.(ctx(g, 'occ', defs.find(d => d.key === 'occ')!));
     expect(occCell.readonly).toBe(true);
     expect(occCell.allowOverlay).toBe(false);
     expect(occCell.glideRole).toBe('calculated');
     expect(occCell.displayData).toBe('4');
-    const startCell: any = config.renderCell?.(ctx(g, 'startDate', defs.find(d => d.key === 'startDate')!));
-    expect(startCell.readonly).toBe(true);
-    expect(startCell.glideRole).toBe('calculated');
 
     const boardCell: any = config.renderCell?.(ctx(g, 'boardId', defs.find(d => d.key === 'boardId')!));
-    expect(boardCell.data.kind).toBe('kit-action-field');
-    expect(boardCell.data.value).toBe('1');
-    expect(boardCell.data.action.icon).toBe('lock');
-    expect(boardCell.data.action.label).toContain('Unlock Board ID');
+    expect(boardCell.data).toBe('1');
     expect(boardCell.readonly).toBe(false);
     expect(boardCell.allowOverlay).toBe(true);
-    boardCell.data.action.onActivate();
-    expect(makeConfig().calls.lock).toEqual([]); // separate config instance
+    expect(boardCell.copyData).toBeUndefined();
+
+    const lockCell: any = config.renderCell?.(ctx(g, 'idLock', defs.find(d => d.key === 'idLock')!));
+    expect(lockCell.data.kind).toBe('kit-glyph');
+    expect(lockCell.data.icon).toBe('lock');
+    expect(lockCell.data.tone).toBe('accent');
+    expect(lockCell.data.label).toContain('Unlock Board ID GEORGE');
+    expect(lockCell.data.label).toContain('Auto-ID skips this ID');
+    lockCell.data.onActivate();
+    expect(calls.lock).toEqual(['GEORGE']);
+    // Lock column is not copied as data.
+    expect(buildElementGlideCopyColumns(defs, ['boardId', 'idLock', 'name'], ['boardId', 'idLock', 'name']).all.map(c => c.key)).toEqual(['boardId', 'name']);
   });
 
-  it('lock lane click toggles the lock; unlocked glyph is unlock; rejected cell paints red', () => {
+  it('renders the Name info lane only when the row is hovered, selected or active; read-only activation stays live', () => {
+    const { config, rows, calls } = makeConfig();
+    const defs = config.columnDefs;
+    const g = rows[0];
+    const nameDef = defs.find(d => d.key === 'name')!;
+    const resting: any = config.renderCell?.(ctx(g, 'name', nameDef));
+    expect(resting.data.kind).toBe('kit-action-field');
+    expect(resting.data.action).toBeUndefined();
+    expect(resting.copyData).toBe('GEORGE');
+    expect(resting.data.value).toBe('GEORGE');
+
+    const hovered: any = config.renderCell?.(ctx(g, 'name', nameDef, false, { rowHovered: true }));
+    expect(hovered.data.action.icon).toBe('info');
+    expect(hovered.data.action.label).toBe('View GEORGE');
+    hovered.data.action.onActivate();
+    expect(calls.view).toEqual(['GEORGE']);
+
+    const selected: any = config.renderCell?.(ctx(g, 'name', nameDef, false, { rowSelected: true }));
+    expect(selected.data.action.label).toBe('View GEORGE');
+    const active: any = config.renderCell?.(ctx(g, 'name', nameDef, false, { rowActive: true }));
+    expect(active.data.action.label).toBe('View GEORGE');
+
+    // Read-only: glyph reveals on the selected row and View still activates.
+    const readOnlySelected: any = config.renderCell?.(ctx(g, 'name', nameDef, true, { rowSelected: true }));
+    expect(readOnlySelected.readonly).toBe(true);
+    expect(typeof readOnlySelected.data.action.onActivate).toBe('function');
+    readOnlySelected.data.action.onActivate();
+    expect(calls.view).toEqual(['GEORGE', 'GEORGE']);
+    const readOnlyRest: any = config.renderCell?.(ctx(g, 'name', nameDef, true));
+    expect(readOnlyRest.data.action).toBeUndefined();
+  });
+
+  it('lock glyph toggles, unlocked is neutral, rejected Board ID cell paints red and selected rows keep a persistent tint', () => {
     const r = row();
     const dayTypes = DAY_TYPES as any;
     const locked: string[] = [];
     const config = buildElementGlideConfig({
       category: 'cast', categoryLabel: 'Cast', dayTypes,
       columnDefs: buildElementGlideColumnDefs('cast', dayTypes),
-      rows: [r], dayStats: new Map(), lockedIds: new Set(), flashKeys: new Set(), rejectedKey: r.key, locked: false,
+      rows: [r], dayStats: new Map(), lockedIds: new Set(), flashKeys: new Set(), rejectedKey: r.key, selectedRowKey: r.key, locked: false,
       onCellEdit: () => {}, onToggleLock: key => locked.push(key), onOpenView: () => {}, onDeleteRow: () => {},
       onAddRow: () => {}, onPaste: () => {}, renderToolbar: () => null,
     });
     const g = config.buildRows({} as any)[0];
-    const boardCell: any = config.renderCell?.(ctx(g, 'boardId', config.columnDefs.find(d => d.key === 'boardId')!));
-    expect(boardCell.data.action.icon).toBe('unlock');
-    boardCell.data.action.onActivate();
+    const lockCell: any = config.renderCell?.(ctx(g, 'idLock', config.columnDefs.find(d => d.key === 'idLock')!));
+    expect(lockCell.data.icon).toBe('unlock');
+    expect(lockCell.data.tone).toBe('neutral');
+    expect(lockCell.data.label).toContain('skip this ID during Auto-ID');
+    lockCell.data.onActivate();
     expect(locked).toEqual(['GEORGE']);
-    expect(boardCell.themeOverride?.bgCell).toBe('#fee2e2');
+    // Rejected Board ID cell is red; other cells on the selected row keep the persistent tint.
+    const boardCell: any = config.renderCell?.(ctx(g, 'boardId', config.columnDefs.find(d => d.key === 'boardId')!));
+    expect(boardCell.themeOverride?.bgCell).toBe(ELEMENT_GLIDE_FLASH_BG);
+    const nameCell: any = config.renderCell?.(ctx(g, 'name', config.columnDefs.find(d => d.key === 'name')!));
+    expect(nameCell.themeOverride?.bgCell).toBe(ELEMENT_GLIDE_SELECTED_BG);
+    const occCell: any = config.renderCell?.(ctx(g, 'occ', config.columnDefs.find(d => d.key === 'occ')!));
+    expect(occCell.themeOverride?.bgCell).toBe(ELEMENT_GLIDE_SELECTED_BG);
   });
 
-  it('read-only locks all edits, keeps View live, hides Delete and disables lock toggles', () => {
+  it('search flash overrides the selected tint while live, then the selected row tint remains', () => {
+    const r = row();
+    const dayTypes = DAY_TYPES as any;
+    const visual = { flashKeys: new Set([r.key]), rejectedKey: null, lockedIds: new Set<string>(), selectedRowKey: r.key };
+    const config = buildElementGlideConfig({
+      category: 'cast', categoryLabel: 'Cast', dayTypes,
+      columnDefs: buildElementGlideColumnDefs('cast', dayTypes),
+      rows: [r], dayStats: new Map(), lockedIds: new Set(), flashKeys: new Set(), rejectedKey: null,
+      getVisualState: () => visual, locked: false,
+      onCellEdit: () => {}, onToggleLock: () => {}, onOpenView: () => {}, onDeleteRow: () => {},
+      onAddRow: () => {}, onPaste: () => {}, renderToolbar: () => null,
+    });
+    const g = config.buildRows({} as any)[0];
+    const nameDef = config.columnDefs.find(d => d.key === 'name')!;
+    expect((config.renderCell?.(ctx(g, 'name', nameDef)) as any).themeOverride?.bgCell).toBe(ELEMENT_GLIDE_FLASH_BG);
+    visual.flashKeys = new Set();
+    expect((config.renderCell?.(ctx(g, 'name', nameDef)) as any).themeOverride?.bgCell).toBe(ELEMENT_GLIDE_SELECTED_BG);
+  });
+
+  it('read-only locks edits, keeps lock state inert, hides Delete and keeps the selected-row View action live', () => {
     const { config, rows } = makeConfig({ readOnly: true });
     const g = rows[0];
     const defs = config.columnDefs;
     const boardCell: any = config.renderCell?.(ctx(g, 'boardId', defs.find(d => d.key === 'boardId')!, true));
     expect(boardCell.readonly).toBe(true);
     expect(boardCell.allowOverlay).toBe(false);
-    expect(boardCell.data.action.onActivate).toBeUndefined();
-    const nameCell: any = config.renderCell?.(ctx(g, 'name', defs.find(d => d.key === 'name')!, true));
+    const lockCell: any = config.renderCell?.(ctx(g, 'idLock', defs.find(d => d.key === 'idLock')!, true));
+    expect(lockCell.readonly).toBe(true);
+    expect(lockCell.allowOverlay).toBe(false);
+    expect(lockCell.data.onActivate).toBeUndefined();
+    const actions: any = config.renderCell?.(ctx(g, 'actions', defs.find(d => d.key === 'actions')!, true));
+    expect(actions.readonly).toBe(true);
+    expect(actions.allowOverlay).toBe(false);
+    expect(actions.data?.kind).toBeUndefined();
+    const nameCell: any = config.renderCell?.(ctx(g, 'name', defs.find(d => d.key === 'name')!, true, { rowSelected: true }));
     expect(nameCell.readonly).toBe(true);
     expect(nameCell.allowOverlay).toBe(false);
-    const actions: any = config.renderCell?.(ctx(g, 'actions', defs.find(d => d.key === 'actions')!, true));
-    expect(actions.data.kind).toBe('kit-glyph');
-    expect(actions.data.icon).toBe('info');
-    expect(typeof actions.data.onActivate).toBe('function');
-    expect(actions.data.buttons).toBeUndefined();
+    expect(typeof nameCell.data.action.onActivate).toBe('function');
     // Config write entry points are inert while locked.
     config.commitEdit(() => {}, g, 'name', 'NEW', {} as any);
     config.deleteRow(() => {}, g);
     config.createFromAddRow(() => {}, 'boardId', '', {} as any);
-    config.commitEdit(() => {}, g, 'name', 'NEW', {} as any);
   });
 
-  it('kbLocked (iPad keyboard off) disables text overlays but keeps lock lane and Delete live (R4 #8)', () => {
+  it('kbLocked (iPad keyboard off) disables text overlays but keeps lock, Delete and revealed View live', () => {
     const { config, rows, calls } = makeConfig({ readOnly: false });
     const g = rows[0];
     const defs = config.columnDefs;
     const boardCell: any = config.renderCell?.(ctx(g, 'boardId', defs.find(d => d.key === 'boardId')!, false, { kbLocked: true }));
     expect(boardCell.readonly).toBe(true);
     expect(boardCell.allowOverlay).toBe(false);
-    expect(typeof boardCell.data.action.onActivate).toBe('function');
-    boardCell.data.action.onActivate();
+    const lockCell: any = config.renderCell?.(ctx(g, 'idLock', defs.find(d => d.key === 'idLock')!, false, { kbLocked: true }));
+    expect(typeof lockCell.data.onActivate).toBe('function');
+    lockCell.data.onActivate();
     expect(calls.lock).toEqual(['GEORGE']);
-    const nameCell: any = config.renderCell?.(ctx(g, 'name', defs.find(d => d.key === 'name')!, false, { kbLocked: true }));
+    const nameCell: any = config.renderCell?.(ctx(g, 'name', defs.find(d => d.key === 'name')!, false, { kbLocked: true, rowSelected: true }));
     expect(nameCell.readonly).toBe(true);
     expect(nameCell.allowOverlay).toBe(false);
+    nameCell.data.action.onActivate();
+    expect(calls.view).toEqual(['GEORGE']);
     const actions: any = config.renderCell?.(ctx(g, 'actions', defs.find(d => d.key === 'actions')!, false, { kbLocked: true }));
-    expect(actions.data.kind).toBe('kit-glyph-group');
-    expect(actions.data.buttons.map((b: any) => b.icon)).toEqual(['info', 'trash']);
-    actions.data.buttons[1].onActivate();
+    expect(actions.data.kind).toBe('kit-glyph');
+    expect(actions.data.icon).toBe('trash');
+    actions.data.onActivate();
     expect(calls.del).toEqual(['GEORGE']);
   });
 
-  it('multi-row delete uses onDeleteRows once with every row key (R4 #9)', () => {
-    const r2 = row({ key: 'MARY', id: '2', name: 'MARY' });
-    const dayTypes = DAY_TYPES as any;
-    const batches: string[][] = [];
-    const config = buildElementGlideConfig({
-      category: 'cast', categoryLabel: 'Cast', dayTypes,
-      columnDefs: buildElementGlideColumnDefs('cast', dayTypes),
-      rows: [row(), r2], dayStats: new Map(), lockedIds: new Set(), flashKeys: new Set(), rejectedKey: null, locked: false,
-      onCellEdit: () => {}, onToggleLock: () => {}, onOpenView: () => {}, onDeleteRow: () => {},
-      onDeleteRows: keys => batches.push([...keys]), onAddRow: () => {}, onPaste: () => {}, renderToolbar: () => null,
-    });
-    const built = config.buildRows({} as any);
-    config.deleteRows?.((() => {}) as any, built);
-    expect(batches).toEqual([['GEORGE', 'MARY']]);
-  });
-
-  it('editable actions cell exposes View + Delete glyph buttons and fires the shared manager callbacks', () => {
-    const { config, rows, calls } = makeConfig({ readOnly: false });
+  it('delete action is quiet at rest, danger on hover, and Copy skips synthetic columns', () => {
+    const { config, rows } = makeConfig({ readOnly: false });
     const g = rows[0];
-    const actions: any = config.renderCell?.(ctx(g, 'actions', config.columnDefs.find(d => d.key === 'actions')!));
-    expect(actions.data.kind).toBe('kit-glyph-group');
-    expect(actions.data.buttons.map((b: any) => b.icon)).toEqual(['info', 'trash']);
-    actions.data.buttons[0].onActivate();
-    actions.data.buttons[1].onActivate();
-    expect(calls.view).toEqual(['GEORGE']);
-    expect(config.labels.goToManager(g)).toContain('GEORGE');
-    // Closed editable cell can be copied as raw board ID without the lane.
-    const boardCell: any = config.renderCell?.(ctx(g, 'boardId', config.columnDefs.find(d => d.key === 'boardId')!));
-    expect(boardCell.copyData).toBe('1');
+    const actionsDef = config.columnDefs.find(d => d.key === 'actions')!;
+    const actions: any = config.renderCell?.(ctx(g, 'actions', actionsDef));
+    expect(actions.data.kind).toBe('kit-glyph');
+    expect(actions.data.label).toBe('Delete GEORGE');
+    expect(actions.data.tone).toBe('neutral');
+    const hoverActions: any = config.renderCell?.(ctx(g, 'actions', actionsDef, false, { hovered: true }));
+    expect(hoverActions.data.tone).toBe('danger');
+    expect(config.canRangeFill?.('boardId')).toBe(false);
+    expect(config.canRangeFill?.('idLock')).toBe(false);
+    expect(config.canRangeFill?.('performer')).toBe(true);
   });
 });

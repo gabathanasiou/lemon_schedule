@@ -145,7 +145,8 @@ test('link manager: anchor card links multiple elements and applies retroactivel
 
   await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
   await page.getByRole('button', { name: 'Element Manager' }).click();
-  await page.getByRole('button', { name: 'Links', exact: true }).click();
+  await page.getByRole('button', { name: /^More/ }).click();
+  await page.getByRole('menuitem', { name: 'Links', exact: true }).click();
 
   const modal = page.getByRole('dialog');
   await expect(modal).toBeVisible();
@@ -213,7 +214,8 @@ test('link manager: anchor card links multiple elements and applies retroactivel
   // per-value rows bug — four links must not reopen as four rows).
   await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(modal).toBeHidden();
-  await page.getByRole('button', { name: 'Links', exact: true }).click();
+  await page.getByRole('button', { name: /^More/ }).click();
+  await page.getByRole('menuitem', { name: 'Links', exact: true }).click();
   await expect(modal).toBeVisible();
   await expect(elementInput).toHaveCount(2);
   await expect(elementInput.nth(0)).toHaveValue('1');
@@ -241,7 +243,8 @@ test('link manager: typing a brand-new element in a linked row creates it', asyn
 
   await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
   await page.getByRole('button', { name: 'Element Manager' }).click();
-  await page.getByRole('button', { name: 'Links', exact: true }).click();
+  await page.getByRole('button', { name: /^More/ }).click();
+  await page.getByRole('menuitem', { name: 'Links', exact: true }).click();
   const modal = page.getByRole('dialog');
   await expect(modal).toBeVisible();
   await expect(modal).toContainText('Element Links');
@@ -300,7 +303,8 @@ test('anchored elements show an anchor icon in pickers (link manager + scene she
   // Link Manager: the anchor picker shows the icon next to the anchor member…
   await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
   await page.getByRole('button', { name: 'Element Manager' }).click();
-  await page.getByRole('button', { name: 'Links', exact: true }).click();
+  await page.getByRole('button', { name: /^More/ }).click();
+  await page.getByRole('menuitem', { name: 'Links', exact: true }).click();
   const modal = page.getByRole('dialog');
   await expect(modal).toBeVisible();
   const elementInput = modal.locator('[data-el-dropdown] :is(input, textarea)');

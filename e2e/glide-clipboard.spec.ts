@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
-  openSeededProject, APP_URL, openCrewGlide, openCallTimesSection, day1CastIds,
+  openSeededProject, APP_URL, openCrewGlide, openCallTimesSection,
   seedLeadCast, bridgeProject, waitForGlideCellSelected, glideCellId,
 } from './helpers';
 
@@ -271,7 +271,22 @@ test.describe('Glide Breakdown clipboard', () => {
   const openViewMenu = async (page: any, scope?: any) => {
     const root = scope ?? page;
     await root.getByRole('button', { name: /^View/ }).first().click();
+    await expect(page.getByRole('menuitem', { name: /Manage columns/ })).toBeVisible();
+  };
+  const openCopyMenu = async (page: any) => {
+    await page.locator('[data-copy-table-trigger]').click();
     await expect(page.getByRole('menuitem', { name: /Copy table \(current view\)/ })).toBeVisible();
+  };
+  const openBreakdownCopyMenu = async (page: any) => {
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Copy table' }).click();
+    await expect(page.getByRole('menuitem', { name: /Copy table \(current view\)/ })).toBeVisible();
+  };
+  const openElementManagerGlideCast = async (page: any) => {
+    await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
+    await page.getByRole('button', { name: 'Element Manager' }).click();
+    await page.locator('aside').getByRole('button', { name: /Cast/ }).click();
+    await expect(page.locator('[data-presence-grid="element-manager:cast"]')).toBeVisible({ timeout: 8000 });
   };
   const rowWord = (n: number) => `${n} ${n === 1 ? 'row' : 'rows'}`;
 
@@ -279,85 +294,92 @@ test.describe('Glide Breakdown clipboard', () => {
     await page.getByRole('menuitem', { name }).click();
   };
 
-  test('Copy table on a full-height Glide shell: current view, filter scope, hidden/reordered columns, all data columns + HTML', async ({ page }) => {
+  test('Copy table on a full-height Glide shell: current view, category scope, hidden/reordered columns, all data columns + HTML', async ({ page }) => {
     await openSeededProject(page);
     await openCrewGlide(page);
     const grid = page.locator('[data-presence-grid="crew-glide"]');
     await expect(grid).toBeVisible();
+    // Unified Crew Glide filters by the sidebar role; All roles shows everyone.
+    await page.locator('[data-sidebar-row="__all__"]').click();
+    await expect.poll(async () => Number(await grid.getAttribute('data-glide-total-rows'))).toBeGreaterThan(0);
     const total = Number(await grid.getAttribute('data-glide-total-rows'));
     expect(total).toBeGreaterThan(0);
     expect(Number(await grid.getAttribute('data-glide-visible-rows'))).toBe(total);
 
-    const firstName = await page.evaluate(() => {
-      const p = (window as any).__lemonSchedule.getProject();
-      for (const role of p.crewRoles || []) {
-        for (const person of p.crew?.[role.key] || []) {
-          if (person?.name) return person.name;
-        }
-      }
-      return '';
-    });
-    expect(firstName).toBeTruthy();
-
     // Current view: headers + all rows, in view order, no action columns.
-    await openViewMenu(page);
+    await openCopyMenu(page);
     const viewItem = page.getByRole('menuitem', { name: /Copy table \(current view\)/ });
     await expect(viewItem).toContainText(rowWord(total));
     await viewItem.click();
-    await expect.poll(() => clipRead(page)).toContain('Name\tRole\tElement Categories\tPhone\tEmail');
+    await expect.poll(() => clipRead(page)).toContain('Name\tRole\tPhone\tEmail\tRole Categories');
     const fullTsv = await clipRead(page);
     const fullRows = parseTsv(fullTsv);
-    expect(fullRows[0]).toEqual(['Name', 'Role', 'Element Categories', 'Phone', 'Email']);
+    expect(fullRows[0]).toEqual(['Name', 'Role', 'Phone', 'Email', 'Role Categories']);
     expect(fullRows.length).toBe(total + 1);
     expect(fullRows.every(r => r.length === 5)).toBe(true);
 
-    // Filter scope: only matching rows are copied, label discloses counts.
-    await page.getByRole('button', { name: 'Filter', exact: true }).click();
-    await page.getByPlaceholder('Filter rows…').fill(firstName);
-    await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows'))).toBeLessThan(total);
-    const shown = Number(await grid.getAttribute('data-glide-visible-rows'));
-    expect(shown).toBeGreaterThan(0);
-    await openViewMenu(page);
-    const filteredItem = page.getByRole('menuitem', { name: /Copy table \(current view\)/ });
-    await expect(filteredItem).toContainText(`${shown} of ${total} filtered`);
-    await filteredItem.click();
-    await expect.poll(async () => parseTsv(await clipRead(page)).length).toBe(shown + 1);
-    const filteredText = await clipRead(page);
-    const filteredRows = parseTsv(filteredText);
-    expect(filteredRows[0]).toEqual(['Name', 'Role', 'Element Categories', 'Phone', 'Email']);
-    for (const row of filteredRows.slice(1)) {
-      expect(row.join('\t').toLowerCase()).toContain(firstName.toLowerCase());
+    // Category scope: choosing a sidebar role narrows the copied rows to that role.
+    const probe = await page.evaluate(() => {
+      const p = (window as any).__lemonSchedule.getProject();
+      const counts: Record<string, number> = {};
+      for (const r of p.crewRoles || []) counts[r.key] = ((p.crew || {})[r.key] || []).length;
+      const totalCrew = Object.values(counts).reduce((a, n) => a + n, 0);
+      const role = (p.crewRoles || []).find((r: any) => counts[r.key] > 0 && counts[r.key] < totalCrew);
+      return role ? { key: role.key as string, label: role.label as string, count: counts[role.key] } : null;
+    });
+    test.skip(!probe, 'seed needs a role with a partial crew count');
+    await page.locator(`[data-sidebar-row="${probe!.key}"]`).click();
+    await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows'))).toBe(probe!.count);
+    await openCopyMenu(page);
+    const scopedItem = page.getByRole('menuitem', { name: /Copy table \(current view\)/ });
+    await expect(scopedItem).toContainText(rowWord(probe!.count));
+    await scopedItem.click();
+    await expect.poll(async () => parseTsv(await clipRead(page)).length).toBe(probe!.count + 1);
+    const scopedRows = parseTsv(await clipRead(page));
+    expect(scopedRows[0]).toEqual(['Name', 'Role', 'Phone', 'Email', 'Role Categories']);
+    for (const row of scopedRows.slice(1)) {
+      expect(row[1]).toBe(probe!.label);
     }
+    await page.locator('[data-sidebar-row="__all__"]').click();
+    await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows'))).toBe(total);
 
-    // Hide Role + reorder via Manage Columns: current view excludes Role and
-    // reflects the new order; all data columns restores Role + same row set.
+    // Reorder Phone via the drag grip and hide Role on the Columns page:
+    // current view reflects the new order/visibility; all data columns restores Role.
     await openViewMenu(page);
     await clickMenuItem(page, /Manage columns/);
     const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
     await expect(dialog).toBeVisible();
+    expect(await dialog.getByRole('tab').allTextContents()).toEqual(['Columns', 'Presets']);
+    await expect(dialog.getByRole('tab', { name: 'Order' })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Move Phone up' })).toHaveCount(0);
+    const phoneGrip = dialog.getByRole('button', { name: 'Drag Phone to reorder' });
+    await expect(phoneGrip).toBeVisible();
+    await phoneGrip.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(async () => dialog.locator('[data-glide-order-row]').evaluateAll(els => els.map(e => e.getAttribute('data-glide-order-row'))))
+      .toEqual(['name', 'phone', 'role', 'email', 'categories', 'rate', 'rateUnit', 'guarantee']);
     await dialog.locator('[data-glide-column-row="role"] label').click();
-    await dialog.getByRole('tab', { name: 'Order' }).click();
-    await dialog.getByRole('button', { name: 'Move Phone up' }).click();
+    await expect(dialog.locator('[data-glide-column-row="role"]')).toHaveAttribute('data-column-visible', 'false');
     await dialog.getByRole('button', { name: 'Done' }).click();
     await expect(dialog).toBeHidden();
 
-    await openViewMenu(page);
+    await openCopyMenu(page);
     const viewAfter = page.getByRole('menuitem', { name: /Copy table \(current view\)/ });
     const allAfter = page.getByRole('menuitem', { name: /Copy all data columns/ });
-    await expect(allAfter).toContainText('1 hidden');
-    await expect(allAfter).toContainText(`${shown} of ${total} filtered`);
+    await expect(allAfter).toContainText('4 hidden');
+    await expect(viewAfter).toContainText(rowWord(total));
     await viewAfter.click();
-    await expect.poll(async () => parseTsv(await clipRead(page))[0]).toEqual(['Name', 'Phone', 'Element Categories', 'Email']);
+    await expect.poll(async () => parseTsv(await clipRead(page))[0]).toEqual(['Name', 'Phone', 'Email', 'Role Categories']);
     const reordered = parseTsv(await clipRead(page));
-    expect(reordered.length).toBe(shown + 1);
+    expect(reordered.length).toBe(total + 1);
     expect(reordered.every(r => r.length === 4)).toBe(true);
 
-    await openViewMenu(page);
+    await openCopyMenu(page);
     await clickMenuItem(page, /Copy all data columns/);
     await expect.poll(async () => parseTsv(await clipRead(page))[0].includes('Role')).toBe(true);
     const allRows = parseTsv(await clipRead(page));
-    expect(allRows.length).toBe(shown + 1);
-    expect(allRows[0]).toHaveLength(5);
+    expect(allRows.length).toBe(total + 1);
+    expect(allRows[0]).toHaveLength(8);
     const roleIdx = allRows[0].indexOf('Role');
     expect(roleIdx).toBeGreaterThanOrEqual(0);
     expect(allRows.slice(1).every(r => r[roleIdx].length > 0)).toBe(true);
@@ -369,79 +391,106 @@ test.describe('Glide Breakdown clipboard', () => {
     expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(0);
   });
 
-  test('Copy table on an embedded InlineGlideTable: view + all data columns include virtualised rows and calculated cells', async ({ page }) => {
-    await openCallTimesSection(page);
-    const grid = page.locator('[data-day-times-glide]').first();
+  test('Copy table on a full Glide grid with View controls: hidden columns, calculated cells and virtualised rows', async ({ page }) => {
+    await openSeededProject(page);
+    const lead = await seedLeadCast(page);
+    await openElementManagerGlideCast(page);
+    const grid = page.locator('[data-presence-grid="element-manager:cast"]');
     await expect(grid).toBeVisible();
-    const cast = await day1CastIds(page);
-    expect(cast.length).toBeGreaterThan(0);
+    const project = await bridgeProject(page);
+    const castCount = (project.castMembers || []).length;
+    expect(castCount).toBeGreaterThan(0);
+    const expectedLeadOcc = project.scenes.filter((scene: any) =>
+      String(scene.cast || '').split(',').map((id: string) => id.trim()).includes(lead.id),
+    ).length;
+    expect(expectedLeadOcc).toBeGreaterThan(0);
 
-    await openViewMenu(page, grid);
+    // Whole-table Copy lives once in the Element Manager toolbar (not repeated
+    // in the View menu); the View menu still owns Manage columns.
+    const openElementCopyMenu = async () => {
+      await page.locator('[data-copy-table-trigger]').click();
+      await expect(page.getByRole('menuitem', { name: /Copy table \(current view\)/ })).toBeVisible();
+    };
+    await page.getByRole('button', { name: /^View columns/ }).click();
+    await expect(page.getByRole('menuitem', { name: /Copy table \(current view\)/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // Current view: virtualised rows are all copied; default order/labels are
+    // Board ID · Name · Scenes · Work Days · Total Days · Start · Finish.
+    await openElementCopyMenu();
     const viewItem = page.getByRole('menuitem', { name: /Copy table \(current view\)/ });
-    await expect(viewItem).toContainText(rowWord(cast.length));
+    await expect(viewItem).toContainText(rowWord(castCount));
     await viewItem.click();
-    await expect.poll(async () => parseTsv(await clipRead(page)).length).toBe(cast.length + 1);
+    await expect.poll(async () => parseTsv(await clipRead(page)).length).toBe(castCount + 1);
     const rows = parseTsv(await clipRead(page));
-    expect(rows[0].slice(0, 4)).toEqual(['ID', 'Character', 'Artiste', 'SWF']);
-    const stageIdx = rows[0].indexOf('Pickup') >= 0 ? rows[0].indexOf('Pickup') : 4;
-    expect(rows[0].length).toBeGreaterThan(4);
-    // Calculated stage times are copied (not empty) for unstored/default cells.
-    expect(String(rows[1][stageIdx] ?? '')).toMatch(/\d{1,2}:\d{2}/);
+    expect(rows[0]).toEqual(['Board ID', 'Name', 'Scenes', 'Work Days', 'Total Days', 'Start', 'Finish']);
+    expect(rows[0]).not.toContain('Artiste');
+    const leadRow = rows.find(r => r[0] === lead.id && r[1] === lead.name);
+    expect(leadRow).toBeTruthy();
+    expect(leadRow![rows[0].indexOf('Scenes')]).toBe(String(expectedLeadOcc));
 
-    // Hide Artiste in the personal layout: view copy omits it, all data
-    // columns includes it for the same rows.
-    await openViewMenu(page, grid);
-    await clickMenuItem(page, /Manage columns/);
-    const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
-    await dialog.locator('[data-glide-column-row="artiste"] label').click();
-    await dialog.getByRole('button', { name: 'Done' }).click();
-    await expect(dialog).toBeHidden();
-
-    await openViewMenu(page, grid);
-    const allItem = page.getByRole('menuitem', { name: /Copy all data columns/ });
-    await expect(allItem).toContainText('1 hidden');
-    await page.getByRole('menuitem', { name: /Copy table \(current view\)/ }).click();
-    await expect.poll(async () => parseTsv(await clipRead(page))[0]).not.toContain('Artiste');
-    const viewRows = parseTsv(await clipRead(page));
-    expect(viewRows.length).toBe(cast.length + 1);
-    expect(viewRows.every(r => r.length === rows[0].length - 1)).toBe(true);
-
-    await openViewMenu(page, grid);
+    // All data columns include the default-hidden cast details for the same rows.
+    await openElementCopyMenu();
     await clickMenuItem(page, /Copy all data columns/);
-    await expect.poll(async () => parseTsv(await clipRead(page))[0]).toContain('Artiste');
-    const allRows = parseTsv(await clipRead(page));
-    expect(allRows.length).toBe(cast.length + 1);
-    expect(allRows[0]).toEqual(rows[0]);
-    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(0);
-  });
+    await expect.poll(async () => parseTsv(await clipRead(page))[0].includes('Artiste')).toBe(true);
+    const allBefore = parseTsv(await clipRead(page));
+    expect(allBefore.length).toBe(castCount + 1);
+    expect(allBefore[0]).toContain('Phone');
+    expect(allBefore[0]).toContain('Total Days');
+    expect(allBefore.find(r => r[0] === lead.id && r[1] === lead.name)).toBeTruthy();
 
-  test('hiding the cursor column clears selection after Manage Columns closes (no clipboard retarget)', async ({ page }) => {
-    // InlineGlideTable (Day Times cast grid): select Artiste, hide it, close modal.
-    await openCallTimesSection(page);
-    const grid = page.locator('[data-day-times-glide]').first();
-    await expect(grid).toBeVisible();
-    const widths: number[] = JSON.parse(await grid.getAttribute('data-column-widths') || '[]');
-    const box = (await grid.locator('.dvn-scroller').first().boundingBox())!;
-    const artisteX = box.x + widths.slice(0, 2).reduce((s, w) => s + w, 0) + widths[2] / 2;
-    await page.mouse.click(artisteX, box.y + 30 + 14);
-    await waitForGlideCellSelected(page, glideCellId(2, 0));
-
-    await openViewMenu(page, grid);
+    // Hide Finish in the personal layout: view copy omits it, all data
+    // columns still restores it (and the default-hidden details) for the same rows.
+    await page.getByRole('button', { name: /^View columns/ }).click();
     await clickMenuItem(page, /Manage columns/);
     const dialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toHaveAttribute('aria-modal', 'true');
-    await dialog.locator('[data-glide-column-row="artiste"] label').click();
+    await dialog.getByRole('tab', { name: 'Columns' }).click();
+    await dialog.locator('[data-glide-column-row="finishDate"] label').click();
     await dialog.getByRole('button', { name: 'Done' }).click();
     await expect(dialog).toBeHidden();
 
-    // The hidden cursor column leaves NO selection; Cmd+C must not copy cell (0,0).
-    await expect.poll(() => page.locator('[role="gridcell"][aria-selected="true"]').count()).toBe(0);
+    await openElementCopyMenu();
+    const allItem = page.getByRole('menuitem', { name: /Copy all data columns/ });
+    await expect(allItem).toContainText('hidden');
+    await page.getByRole('menuitem', { name: /Copy table \(current view\)/ }).click();
+    await expect.poll(async () => parseTsv(await clipRead(page))[0]).not.toContain('Finish');
+    const viewRows = parseTsv(await clipRead(page));
+    expect(viewRows.length).toBe(castCount + 1);
+    expect(viewRows[0]).toEqual(['Board ID', 'Name', 'Scenes', 'Work Days', 'Total Days', 'Start']);
+    expect(viewRows.every(r => r.length === rows[0].length - 1)).toBe(true);
+
+    await openElementCopyMenu();
+    await clickMenuItem(page, /Copy all data columns/);
+    await expect.poll(async () => parseTsv(await clipRead(page))[0]).toContain('Finish');
+    const allRows = parseTsv(await clipRead(page));
+    expect(allRows.length).toBe(castCount + 1);
+    expect(allRows[0]).toEqual(allBefore[0]);
+    expect(allRows).toEqual(allBefore);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(0);
+  });
+
+  test('embedded grids keep selection + cell copy without View controls; hiding the cursor column clears selection (no clipboard retarget)', async ({ page }) => {
+    // InlineGlideTable (Day Times cast grid): no View bar/menu, but normal
+    // selection and Cmd+C copy of that cell stay live.
+    await openCallTimesSection(page);
+    const grid = page.locator('[data-day-times-glide]').first();
+    await expect(grid).toBeVisible();
+    await expect(grid.locator('[data-glide-view-bar]')).toHaveCount(0);
+    await expect(grid.getByRole('button', { name: /^View/ })).toHaveCount(0);
+    const widths: number[] = JSON.parse(await grid.getAttribute('data-column-widths') || '[]');
+    const box = (await grid.locator('.dvn-scroller').first().boundingBox())!;
+    const characterX = box.x + widths[0] + widths[1] / 2;
+    await page.mouse.click(characterX, box.y + 30 + 14);
+    await waitForGlideCellSelected(page, glideCellId(1, 0));
+    const selectedText = ((await grid.locator('#glide-cell-1-0[aria-selected="true"]').first().textContent()) || '').trim();
+    expect(selectedText).toBeTruthy();
     expect(await clipWrite(page, 'SENTINEL')).toBe('ok');
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+c' : 'Control+c');
-    await expect.poll(() => clipRead(page), { timeout: 4000 }).toBe('SENTINEL');
+    await expect.poll(() => clipRead(page), { timeout: 4000 }).toBe(selectedText);
 
-    // Full Glide shell (Crew): same behavior after hiding the selected Name column.
+    // Full Glide shell (Crew): hiding the selected Name column leaves NO
+    // selection; Cmd+C must not retarget cell (0,0).
     await openCrewGlide(page);
     const shellBox = (await page.locator('.dvn-scroller').first().boundingBox())!;
     await page.mouse.click(shellBox.x + 50 + 36 + 100, shellBox.y + 36 + 17);
@@ -450,10 +499,12 @@ test.describe('Glide Breakdown clipboard', () => {
     await clickMenuItem(page, /Manage columns/);
     const shellDialog = page.getByRole('dialog').filter({ hasText: 'Manage columns' });
     await expect(shellDialog).toBeVisible();
+    await expect(shellDialog).toHaveAttribute('aria-modal', 'true');
     await shellDialog.locator('[data-glide-column-row="name"] label').click();
     await shellDialog.getByRole('button', { name: 'Done' }).click();
     await expect(shellDialog).toBeHidden();
     await expect.poll(() => page.locator('[role="gridcell"][aria-selected="true"]').count()).toBe(0);
+    expect(await clipWrite(page, 'SENTINEL')).toBe('ok');
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+c' : 'Control+c');
     await expect.poll(() => clipRead(page), { timeout: 4000 }).toBe('SENTINEL');
   });
@@ -464,6 +515,7 @@ test.describe('Glide Breakdown clipboard', () => {
     await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
     await page.getByRole('button', { name: 'Element Manager' }).click();
     await page.locator('aside').getByRole('button', { name: /Cast/ }).click();
+    await expect(page.locator('[data-presence-grid="element-manager:cast"]')).toBeVisible({ timeout: 8000 });
     const project = await bridgeProject(page);
     const castCount = (project.castMembers || []).length;
     expect(castCount).toBeGreaterThan(0);
@@ -474,7 +526,7 @@ test.describe('Glide Breakdown clipboard', () => {
     await clickMenuItem(page, /Copy table \(current view\)/);
     await expect.poll(async () => parseTsv(await clipRead(page)).length).toBe(castCount + 1);
     const viewRows = parseTsv(await clipRead(page));
-    expect(viewRows[0].slice(0, 3)).toEqual(['Board ID', 'Name', 'Occ']);
+    expect(viewRows[0].slice(0, 3)).toEqual(['Board ID', 'Name', 'Scenes']);
     expect(viewRows[0]).not.toContain('Artiste');
     const leadRow = viewRows.find(r => r[0] === lead.id && r[1] === lead.name);
     expect(leadRow).toBeTruthy();
@@ -514,8 +566,10 @@ test.describe('Glide Breakdown clipboard', () => {
       b.dispatch({ type: 'UPDATE_SCENE', payload: { id: first.id, sceneNumber: '007', description: 'Line one\nLine two' } });
     });
     await page.getByRole('button', { name: 'Glide Breakdown' }).click();
+    const grid = page.locator('[data-presence-grid="breakdown-glide"]');
+    await expect(grid).toBeVisible({ timeout: 8000 });
     const sceneCount = await page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes.length);
-    await openViewMenu(page);
+    await openBreakdownCopyMenu(page);
     const viewItem = page.getByRole('menuitem', { name: /Copy table \(current view\)/ });
     await expect(viewItem).toContainText(rowWord(sceneCount));
     await viewItem.click();
@@ -526,6 +580,22 @@ test.describe('Glide Breakdown clipboard', () => {
     expect(rows[0]).toContain('Description');
     expect(rows[1][0]).toBe('007');
     expect(rows[1][rows[0].indexOf('Description')]).toBe('Line one\nLine two');
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(1);
+
+    // Filter scope: only matching rows are copied, and the menu label discloses
+    // the filtered row count.
+    const filter = page.locator('[data-glide-filter-root]');
+    await filter.locator('[data-morph-search-trigger]').click();
+    await filter.locator('[data-morph-search-input]').fill('007');
+    await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows'))).toBeGreaterThan(0);
+    await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows'))).toBeLessThan(sceneCount);
+    const shown = Number(await grid.getAttribute('data-glide-visible-rows'));
+    await openBreakdownCopyMenu(page);
+    const filteredItem = page.getByRole('menuitem', { name: /Copy table \(current view\)/ });
+    await expect(filteredItem).toContainText(`${shown} of ${sceneCount} filtered`);
+    await filteredItem.click();
+    await expect.poll(async () => parseTsv(await clipRead(page)).length).toBe(shown + 1);
+    expect(parseTsv(await clipRead(page))[0][0]).toBe('Scene #');
     expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(1);
   });
 });

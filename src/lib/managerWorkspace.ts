@@ -208,3 +208,93 @@ export function resolveSearchFlashKeys(rowKeys: readonly string[], wantedKeys: r
   const present = new Set(rowKeys);
   return wantedKeys.filter(key => present.has(key));
 }
+
+/** The exact row a search hit must focus: the clicked record when it is on the
+ *  current rows, falling back to the first matching hit in display order. Other
+ *  hits stay secondary (flash only) so two similar matches never steal focus. */
+export function resolveExactSearchTargetKey(
+  rowKeys: readonly string[],
+  clickedKey: string | null | undefined,
+  matchKeys: readonly string[],
+): string | null {
+  if (clickedKey && rowKeys.includes(clickedKey)) return clickedKey;
+  return resolveSearchJumpKey(rowKeys, matchKeys);
+}
+
+// ---- Manager category scope (All roles / All types + Glide filter/sort) -----
+
+/** Pseudo-category key for the sidebar's "All roles" / "All types" row. It is
+ *  view state only — never passed to a row-buffer scope or project action. */
+export const MANAGER_ALL_CATEGORY_KEY = '__all__';
+
+export function isManagerAllCategory(key: string | null | undefined): boolean {
+  return key === MANAGER_ALL_CATEGORY_KEY;
+}
+
+export function managerAllCategoryLabel(categoryPlural: string): string {
+  return `All ${categoryPlural}`;
+}
+
+/** Glide rows for the active sidebar filter: All (or no filter) shows every
+ *  category; a category key shows only that role/type. Display-only. */
+export function filterManagerGlideRows<T extends { categoryKey: string }>(
+  rows: readonly T[],
+  filterKey: string | null | undefined,
+): T[] {
+  if (!filterKey || isManagerAllCategory(filterKey)) return [...rows];
+  return rows.filter(row => row.categoryKey === filterKey);
+}
+
+export interface ManagerGlideSort {
+  key: string;
+  direction: 'asc' | 'desc';
+}
+
+/** Local table sort (never writes project order). Empty values sort last in
+ *  both directions; ties keep their existing stable order. */
+export function sortManagerGlideRows<T extends Record<string, string>>(
+  rows: readonly T[],
+  sort: ManagerGlideSort | null | undefined,
+): T[] {
+  if (!sort?.key) return [...rows];
+  const sign = sort.direction === 'desc' ? -1 : 1;
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => {
+      const av = String(a.row[sort.key] ?? '').trim();
+      const bv = String(b.row[sort.key] ?? '').trim();
+      if (!av && !bv) return a.index - b.index;
+      if (!av) return 1;
+      if (!bv) return -1;
+      const cmp = av.localeCompare(bv, undefined, { numeric: true, sensitivity: 'base' });
+      return cmp !== 0 ? cmp * sign : a.index - b.index;
+    })
+    .map(entry => entry.row);
+}
+
+/** Persisted-free local sort next state: choosing the active column toggles
+ *  the direction; choosing a new column starts ascending. */
+export function nextManagerSortState(
+  current: ManagerGlideSort | null | undefined,
+  key: string,
+  direction?: 'asc' | 'desc',
+): ManagerGlideSort {
+  if (direction) return { key, direction };
+  if (current?.key === key) return { key, direction: current.direction === 'asc' ? 'desc' : 'asc' };
+  return { key, direction: 'asc' };
+}
+
+/** The grid root selector for one manager Glide surface. */
+export function managerGlideGridSelector(presenceScope: string): string {
+  return `[data-presence-grid="${presenceScope.replace(/"/g, '\\"')}"]`;
+}
+
+/** Focusable grid element inside the OWNER document (pop-outs render into
+ *  their own document, never the opener's `document`). */
+export function findManagerGlideFocusTarget(
+  doc: Document | null | undefined,
+  presenceScope: string,
+): HTMLElement | null {
+  const grid = doc?.querySelector<HTMLElement>(managerGlideGridSelector(presenceScope));
+  return grid?.querySelector<HTMLElement>('[tabindex="0"]') ?? null;
+}

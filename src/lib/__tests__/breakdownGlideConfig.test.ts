@@ -20,7 +20,6 @@ import {
   describeBreakdownFilter,
   estimateWrappedLineCount,
   isBreakdownSceneEmpty,
-  openSceneDetailsActionLabel,
   resolveFollowColumnIndex,
   sceneReferenceLabel,
   selectedBreakdownRows,
@@ -126,9 +125,13 @@ describe('Glide Breakdown catalog (roadmap 413)', () => {
     expect(resolved.visibleKeys).toContain('location');
     expect(resolved.visibleKeys).toContain('sceneNumber');
     expect(resolved.hiddenCount).toBe(0);
-    // Scene # is the short frozen identity prefix by default.
-    expect(resolved.frozenKeys).toEqual(['sceneNumber']);
+    // Scene # stays a pinnable identity field but is not frozen by default.
+    expect(resolved.frozenKeys).toEqual([]);
     expect(resolved.visibleKeys[0]).toBe('sceneNumber');
+    // Only an explicit saved pin freezes it — saved layouts are not mutated.
+    const saved = { ...BREAKDOWN_DEFAULT_LAYOUT, frozen: ['sceneNumber'] };
+    expect(resolveGlideColumns(catalog.specs, saved).frozenKeys).toEqual(['sceneNumber']);
+    expect(saved.frozen).toEqual(['sceneNumber']);
   });
 });
 
@@ -150,12 +153,16 @@ describe('Glide Breakdown built-in presets (roadmap 413)', () => {
       { id: 'locations', name: 'Locations' },
     ]);
     expect(BREAKDOWN_BUILTIN_PRESETS.some(p => p.id === ALL_COLUMNS_PRESET_ID)).toBe(false);
+    // Built-in views never pin Scene # for the user.
+    for (const def of BREAKDOWN_BUILTIN_PRESETS) {
+      expect(resolve(def.id).frozenKeys).toEqual([]);
+    }
   });
 
-  it('Essential = fixed scene columns only, with Scene # frozen', () => {
+  it('Essential = fixed scene columns only, without freezing Scene #', () => {
     const r = resolve('essential');
     expect(r.visibleKeys).toEqual(catalog.fixedKeys);
-    expect(r.frozenKeys).toEqual(['sceneNumber']);
+    expect(r.frozenKeys).toEqual([]);
     expect(r.hiddenKeys).toContain('props');
     expect(r.hiddenKeys).toContain('smokeTest');
   });
@@ -221,8 +228,6 @@ describe('row-marker vs scene-number wording', () => {
     expect(BREAKDOWN_ROW_MARKER_LEGEND).toContain('Scene #');
     expect(sceneReferenceLabel({ sceneNumber: '12A' }, 0)).toBe('scene 12A');
     expect(sceneReferenceLabel({ sceneNumber: '' }, 2)).toBe('row 3');
-    expect(openSceneDetailsActionLabel({ sceneNumber: '007' }, 0)).toBe('Open details for scene 007');
-    expect(openSceneDetailsActionLabel({ sceneNumber: '' }, 2)).toBe('Open details for row 3');
   });
 });
 

@@ -12,13 +12,14 @@ import {
   type GlideShellConfig,
 } from './glideShell';
 import { resolveRoleKey, parseCrewCSV, commitCrewImport, exportCrewCSV, type CrewCsvImportResult } from './crewGlide';
+import { PAY_RATE_UNIT_OPTIONS, crewPayPatch, crewPayRow, isCrewPayField } from './crewPay';
 import { resolveRoleCategories, crewRoleGroup } from './crewCatalog';
 import { departmentOrder } from './dayCrew';
 import { ELEMENT_CATEGORIES, getLabel } from './categories';
 import { CrewLinksButton } from '../components/crew/CrewLinksButton';
 
 /** Item 147 — every attachable element category (built-ins + customs) as the
- *  `Element Categories` column's multi-select options. Attach-only. */
+ *  `Role Categories` column's multi-select options. Attach-only. */
 function elementCategoryItems(project: Project): { id: string; name: string }[] {
   return [
     ...ELEMENT_CATEGORIES.map(c => {
@@ -59,6 +60,7 @@ function buildCrewRows(project: Project): GlideRow[] {
       name: e.person.name,
       phone: e.person.phone || '',
       email: e.person.email || '',
+      ...crewPayRow(e.person, { unitLabel: true }),
     });
   }
   return rows;
@@ -100,11 +102,28 @@ function commitCrewEdit(dispatch: (action: any) => void, row: GlideRow, colKey: 
     dispatch({ type: 'SET_CREW_ROLE_CATEGORIES', payload: { key: row.categoryKey, categories: keys } });
     return;
   }
+  if (isCrewPayField(colKey)) {
+    const updates = crewPayPatch({ [colKey]: newVal });
+    // Invalid pay text preserves the stored value (no dispatch at all).
+    if (Object.keys(updates).length === 0) return;
+    dispatch({
+      type: 'UPDATE_CREW_PERSON',
+      payload: { role: row.categoryKey, id: row.key, updates: updates as unknown as Partial<CrewPerson> },
+    });
+    return;
+  }
   dispatch({ type: 'UPDATE_CREW_PERSON', payload: { role: row.categoryKey, id: row.key, updates: { [colKey]: newVal } } });
 }
 
-/** Creates a new crew person from the add-row cell; role falls back to the first role. */
-function createCrewFromAddRow(dispatch: (action: any) => void, colKey: string, val: string, project: Project) {
+/** Creates a new crew person from the add-row cell; the active sidebar scope
+ *  (fifth arg `categoryKey`) is the default role, falling back to the first role. */
+export function createCrewFromAddRow(
+  dispatch: (action: any) => void,
+  colKey: string,
+  val: string,
+  project: Project,
+  categoryKey?: string,
+) {
   if (colKey === 'categories') return;
   const categories = crewCategories(project);
   let roleKey: string | null = null;
@@ -113,13 +132,17 @@ function createCrewFromAddRow(dispatch: (action: any) => void, colKey: string, v
     roleKey = resolveRoleKey(val, categories);
     newRoleLabel = val.trim();
   } else {
-    roleKey = categories[0]?.key || null;
+    const scoped = categoryKey ? categories.find(c => c.key === categoryKey) : undefined;
+    roleKey = scoped?.key || categories[0]?.key || null;
   }
   if (!roleKey) return;
   dispatch({ type: 'BATCH_START' });
   if (!categories.some(c => c.key === roleKey)) {
     dispatch({ type: 'ADD_CREW_ROLE', payload: { role: { key: roleKey, label: newRoleLabel || roleKey } } });
   }
+  const pay = isCrewPayField(colKey)
+    ? crewPayPatch({ [colKey]: val }, { clears: false })
+    : {};
   dispatch({
     type: 'ADD_CREW_PERSON',
     payload: {
@@ -129,6 +152,7 @@ function createCrewFromAddRow(dispatch: (action: any) => void, colKey: string, v
         name: colKey === 'name' ? val : '',
         phone: colKey === 'phone' ? val : '',
         email: colKey === 'email' ? val : '',
+        ...pay,
       },
     },
   });
@@ -147,7 +171,14 @@ function planCrewPaste(
   return buildCategoryPastePlan(target, values, rows, columns, selection, raw => ({
     categoryKey: resolveRoleKey(raw.role || '', categories),
     categoryLabel: (raw.role || '').trim(),
-    values: { name: (raw.name || '').trim(), phone: raw.phone || '', email: raw.email || '' },
+    values: {
+      name: (raw.name || '').trim(),
+      phone: raw.phone || '',
+      email: raw.email || '',
+      rate: raw.rate || '',
+      rateUnit: raw.rateUnit || '',
+      guarantee: raw.guarantee || '',
+    },
   }));
 }
 
@@ -165,9 +196,16 @@ function commitCrewPaste(dispatch: (action: any) => void, plan: GlidePastePlan, 
   }
   for (const nr of plan.newRows) {
     if (!nr.categoryKey) continue;
+    const pay = crewPayPatch(
+      { rate: nr.values.rate, rateUnit: nr.values.rateUnit, guarantee: nr.values.guarantee },
+      { clears: false },
+    );
     dispatch({
       type: 'ADD_CREW_PERSON',
-      payload: { role: nr.categoryKey, person: { id: generateUUID(), name: nr.values.name, phone: nr.values.phone, email: nr.values.email } },
+      payload: {
+        role: nr.categoryKey,
+        person: { id: generateUUID(), name: nr.values.name, phone: nr.values.phone, email: nr.values.email, ...pay },
+      },
     });
   }
   for (const e of plan.editRows) {
@@ -187,11 +225,40 @@ export const crewGlideConfig: GlideShellConfig = {
   followPlace: { tab: 'production', sub: 'crew', mode: 'glide' },
   columnDefs: [
     { key: 'actions', label: '', width: 36 },
-    { key: 'name', label: 'Name', width: 200, kind: 'text', uppercase: true, placeholder: 'Full name', group: 'Person', identity: true },
-    { key: 'role', label: 'Role', width: 160, kind: 'category', clearable: false, placeholder: 'Role', allowFreeText: false, group: 'Role' },
-    { key: 'categories', label: 'Element Categories', width: 220, placeholder: 'Category, Category', multiValue: true, entityItems: elementCategoryItems, group: 'Elements' },
-    { key: 'phone', label: 'Phone', width: 130, align: 'right', group: 'Contact' },
-    { key: 'email', label: 'Email', width: 220, group: 'Contact' },
+    // Contact-first order: Name · Role · Phone · Email, then role-level
+    // settings, then the optional pay basis (hidden by default).
+    { key: 'name', label: 'Name', width: 200, kind: 'text', uppercase: true, placeholder: 'Full name', group: 'Person', identity: true, priority: 1 },
+    { key: 'role', label: 'Role', width: 160, kind: 'category', clearable: false, placeholder: 'Role', allowFreeText: false, group: 'Role', priority: 2 },
+    { key: 'phone', label: 'Phone', width: 130, align: 'right', group: 'Contact', priority: 3 },
+    { key: 'email', label: 'Email', width: 220, group: 'Contact', priority: 4 },
+    {
+      key: 'categories',
+      label: 'Role Categories',
+      width: 220,
+      placeholder: 'Category, Category',
+      multiValue: true,
+      entityItems: elementCategoryItems,
+      group: 'Role',
+      defaultVisible: true,
+      priority: 50,
+      description: 'Element categories for this whole role — applies to everyone in this role.',
+    },
+    { key: 'rate', label: 'Rate', width: 110, align: 'right', placeholder: '0.00', group: 'Pay', defaultVisible: false, priority: 60, description: 'Pay rate in dollars (stored as integer cents).' },
+    {
+      key: 'rateUnit',
+      label: 'Per',
+      width: 90,
+      placeholder: 'Hour, Day or Flat',
+      // Single-select fixed picker (no comma list): Hour / Day / Flat replace
+      // the value; clearable to blank via the picker's Clear.
+      multiValue: false,
+      entityItems: () => PAY_RATE_UNIT_OPTIONS.map(o => ({ id: o.label, name: o.label })),
+      group: 'Pay',
+      defaultVisible: false,
+      priority: 61,
+      description: 'Rate period: choose Hour, Day or Flat.',
+    },
+    { key: 'guarantee', label: 'Guarantee', width: 100, align: 'right', placeholder: 'Hours', group: 'Pay', defaultVisible: false, priority: 62, description: 'Guaranteed minimum paid hours.' },
   ],
   buildRows: buildCrewRows,
   categories: crewCategories,

@@ -104,32 +104,40 @@ const LocationsSection: React.FC<DaySectionProps> = ({ day, project, patchMeta, 
   // ONE shared picker mount for the add-new paths.
   const { open: openPicker, node: pickerNode } = useLocationPicker<PickTarget>(project, (target, picked, type) => {
     const created = locationFromPick(picked, type);
+    // Creating the DB record and attaching it to the day is ONE undo entry.
+    dispatch({ type: 'BATCH_START' });
     dispatch({ type: 'ADD_LOCATION', payload: { location: created } });
     patchMeta(target.kind === 'swap' ? replaceDayLocation(day.meta, target.locationId, created.id) : addDayLocation(day.meta, created.id));
+    dispatch({ type: 'BATCH_COMMIT' });
   });
 
-  const openFor = useCallback((row: LocationRow, address?: string) => {
-    openPicker({ kind: 'swap', locationId: row.locationId }, { initial: address ? { address } : null });
+  const openFor = useCallback((row: LocationRow, name?: string) => {
+    openPicker({ kind: 'swap', locationId: row.locationId }, { locationName: name || '' });
   }, [openPicker]);
 
   /** A scene quick pick: attach the existing DB row or create it as a Set. */
-  const sceneLocationId = useCallback((name: string): string => {
-    const existing = (project.locations || []).find(l => l.name.trim().toLowerCase() === name.trim().toLowerCase());
-    if (existing) return existing.id;
-    const location = locationFromPick({ address: name }, 'set');
-    dispatch({ type: 'ADD_LOCATION', payload: { location } });
-    return location.id;
-  }, [dispatch, project.locations]);
-
   const attach = useCallback((id: string) => {
     if (!id || attached.has(id)) return;
-    const realId = id.startsWith('scene:') ? sceneLocationId(id.slice(6)) : id;
-    if (attached.has(realId)) return;
-    patchMeta(addDayLocation(day.meta, realId));
-  }, [attached, patchMeta, day.meta, sceneLocationId]);
+    if (!id.startsWith('scene:')) {
+      patchMeta(addDayLocation(day.meta, id));
+      return;
+    }
+    const name = id.slice(6).trim();
+    const key = name.toLowerCase();
+    const existing = (project.locations || []).find(l => l.name.trim().toLowerCase() === key);
+    if (existing) {
+      if (!attached.has(existing.id)) patchMeta(addDayLocation(day.meta, existing.id));
+      return;
+    }
+    const location = locationFromPick({ address: name }, 'set');
+    dispatch({ type: 'BATCH_START' });
+    dispatch({ type: 'ADD_LOCATION', payload: { location } });
+    patchMeta(addDayLocation(day.meta, location.id));
+    dispatch({ type: 'BATCH_COMMIT' });
+  }, [attached, patchMeta, day.meta, dispatch, project.locations]);
 
-  const addNew = useCallback((address?: string) => {
-    openPicker({ kind: 'add' }, { initial: address ? { address } : null });
+  const addNew = useCallback((name?: string) => {
+    openPicker({ kind: 'add' }, { locationName: name || '' });
   }, [openPicker]);
 
   const getEditor = useCallback((rowIndex: number, colKey: string): GlideColumnEditor | undefined | null => {
@@ -185,6 +193,20 @@ const LocationsSection: React.FC<DaySectionProps> = ({ day, project, patchMeta, 
   const onCommit = useCallback((edits: InlineGlideEdit[]) => {
     let meta = day.meta;
     let changed = false;
+    // Scene quick-pick creations made in this commit are dispatched together
+    // with the day's row change (one undo entry).
+    const createdScenes = new Map<string, ProjectLocation>();
+    const sceneLocationId = (name: string): string => {
+      const key = name.trim().toLowerCase();
+      if (!key) return '';
+      const existing = (project.locations || []).find(l => l.name.trim().toLowerCase() === key);
+      if (existing) return existing.id;
+      const queued = createdScenes.get(key);
+      if (queued) return queued.id;
+      const location = locationFromPick({ address: name.trim() }, 'set');
+      createdScenes.set(key, location);
+      return location.id;
+    };
     for (const edit of edits) {
       const row = rows[edit.row];
       if (!row) continue;
@@ -214,8 +236,15 @@ const LocationsSection: React.FC<DaySectionProps> = ({ day, project, patchMeta, 
         changed = true;
       }
     }
-    if (changed) patchMeta({ locationId: meta.locationId, locationIds: meta.locationIds });
-  }, [day.meta, rows, patchMeta, openFor, sceneLocationId, project.locations]);
+    if (changed || createdScenes.size > 0) {
+      dispatch({ type: 'BATCH_START' });
+      for (const location of createdScenes.values()) {
+        dispatch({ type: 'ADD_LOCATION', payload: { location } });
+      }
+      if (changed) patchMeta({ locationId: meta.locationId, locationIds: meta.locationIds });
+      dispatch({ type: 'BATCH_COMMIT' });
+    }
+  }, [day.meta, rows, patchMeta, openFor, dispatch, project.locations]);
 
   const rowActions = useCallback((rowIndex: number): InlineGlideRowAction[] => {
     const row = rows[rowIndex];
@@ -259,6 +288,8 @@ const LocationsSection: React.FC<DaySectionProps> = ({ day, project, patchMeta, 
         <InlineGlideTable
           dataAttr="data-day-locations-glide"
           presenceScope={`day:${day.sectionIndex}:locations`}
+          viewKey={false}
+          selectionKey={`day:${day.sectionIndex}:locations`}
           columns={COLUMNS}
           rows={rows}
           getCellContent={getCellContent}

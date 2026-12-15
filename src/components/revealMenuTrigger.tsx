@@ -7,7 +7,7 @@ import Button from './Button';
  * at rest, its box and label revealed on hover / keyboard focus / while the
  * menu is open. Returns a Button ELEMENT, not a wrapper component — Radix
  * clones the trigger (`asChild`), so a wrapper that swallowed its props would
- * never receive the click. Shared by the View and Info menus across toolbars.
+ * never receive the click. Shared by the View and Filter menus across toolbars.
  */
 export function revealMenuTrigger({
   icon,

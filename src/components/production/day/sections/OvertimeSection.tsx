@@ -79,6 +79,8 @@ const OvertimeGrid: React.FC<{
         readOnly
         createTheme={createDayTimesTheme}
         presenceScope={presenceScope}
+        viewKey={false}
+        selectionKey={presenceScope}
         emptyLabel={emptyLabel}
       />
     </div>

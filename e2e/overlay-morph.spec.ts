@@ -155,7 +155,11 @@ test.describe('overlay morph — dropdowns, submenus, context menus', () => {
     await openSeededProject(page);
     await page.getByRole('button', { name: 'Breakdown', exact: true }).click();
     await page.getByRole('button', { name: 'Element Manager' }).click();
-    await page.getByRole('button', { name: 'Links', exact: true }).click();
+    // Links lives under More in the Glide-only Element Manager toolbar.
+    await page.getByRole('button', { name: /^More/ }).click();
+    const linksItem = page.getByRole('menuitem', { name: 'Links', exact: true });
+    await expect(linksItem).toBeVisible();
+    await linksItem.click();
     const modal = page.getByRole('dialog');
     await expect(modal).toBeVisible();
 

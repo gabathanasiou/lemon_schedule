@@ -12,8 +12,8 @@ import DataEditor, {
 } from '@glideapps/glide-data-grid';
 import '@glideapps/glide-data-grid/dist/index.css';
 import { useProject } from '../store';
-import { generateUUID, clipboardWrite, clipboardRead } from './utils';
-import { ChevronDown, FileUp, Download, ZoomIn, ZoomOut, RotateCcw, CheckSquare, Square, Copy, Scissors, ClipboardPaste, Trash2, ArrowUp, ArrowDown, Eye, Info } from 'lucide-react';
+import { clipboardWrite, clipboardRead } from './utils';
+import { ChevronDown, FileUp, Download, ZoomIn, ZoomOut, RotateCcw, CheckSquare, Square, Copy, Scissors, ClipboardPaste, Trash2, ArrowUp, ArrowDown, Eye, EyeOff, Columns3, Monitor } from 'lucide-react';
 import { ContextMenu, ContextMenuItem, ContextMenuDivider } from '../components/ContextMenu';
 import DropdownMenu from '../components/DropdownMenu';
 import DropdownItem from '../components/DropdownItem';
@@ -23,7 +23,7 @@ import { useDialog } from '../components/Dialog';
 import { useSpreadsheetFontSize, SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll, useKeyboardMode } from './persist';import { IS_COARSE, useHardwareKeyboard, isTouchLike } from './device';
 import { applyGlideHoverMode, createGlideTheme, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from './glideTheme';
 import { normalizeGlideHoverMode, stampGlideCellRole } from './glideRoles';
-import { applyGlideHoverTint, GLIDE_HOVER_COLORS, useGlideHoverState } from './glideHover';
+import { applyGlideHoverTint, useGlideHoverState } from './glideHover';
 import { usePortalTarget, useCurrentDocument } from './popoutTarget';
 import { textCell, buildCopyText, planGlideCut, planGlideClear } from './glideCells';
 import { createGlideCellEditor, type GlideColumnEditor, type GlideEditorOptions } from './glideEditor';
@@ -42,20 +42,35 @@ import { useFollowView } from './supabase/useFollowView';
 import type { AppPlace } from './appNav';
 import { effectiveGridRange, reconcileGlideSelection, resolveFollowScrollTarget, resolveKeyIndex } from './glideSelection';
 import Button from '../components/Button';
-import { GlideViewMenu, type GlideColumnSpec } from '@gabriel/ui-kit';
+import { GlideColumnManagerDialog, GlideViewMenu, type GlideColumnSpec } from '@gabriel/ui-kit';
+import DropdownSubmenu from '../components/DropdownSubmenu';
+import {
+  canReorderGlideShellColumn,
+  deferGlidePickerOpen,
+  glideManagerHoverColor,
+  glideManagerRowTheme,
+  glideRowSelected,
+  glideScopedCategoryKey,
+  glideSelectedRowIndices,
+  isGlideCopySyntheticKey,
+  projectGlideCopyColumns,
+  quietDestructiveGlyphs,
+} from './glideShellRows';
 import { useGlideColumnView } from './glideColumnView';
-import { revealMenuTrigger } from '../components/revealMenuTrigger';
-import { GlideFilter } from '../components/GlideFilter';
 import { TableCopyContextItems, TableCopyDropdownItems } from '../components/TableCopyMenu';
 import { copyTableToClipboard, summarizeTableCopy, type TableCopyColumn, type TableCopyInput, type TableCopyScope } from './tableCopy';
 import {
   kitGlyphCell,
+  kitPickerCell,
   controlCellRenderers,
   actionFieldCellText,
+  CONTROL_LANE,
   isControlCell,
+  isControlHit,
   isKitActionFieldCell,
   isKitGlyphCell,
   isKitGlyphGroupCell,
+  isKitPickerCell,
   pressControlCell,
   wrapActionFieldActivation,
 } from '@gabriel/ui-kit/glide-controls';
@@ -126,6 +141,13 @@ export interface GlideShellCellContext {
   /** Coarse/keyboard-locked grids refuse text/overlay edits only. */
   kbLocked: boolean;
   hovered: boolean;
+  /** True when the pointer is anywhere on this cell's row (always supplied by
+   *  the shell; optional so lightweight host/test fixtures stay compatible). */
+  rowHovered?: boolean;
+  /** True when this row is selected, in the active/stacked range, or focused. */
+  rowSelected?: boolean;
+  /** Convenience = rowHovered || rowSelected (reveal per-row contextual actions). */
+  rowActive?: boolean;
 }
 
 /** Toolbar context for hosts that render their own header controls inside the
@@ -195,6 +217,11 @@ export interface GlideShellConfig {
    *  by every client (`crew-glide`, `locations-glide`) — peer selections
    *  publish/render per instance under it. */
   presenceScope: string;
+  /** Show the frozen row-number gutter (default true). False omits Glide's
+   *  rowMarkers prop entirely (rowMarkerOffset 0) — e.g. Element Manager. */
+  rowMarkers?: boolean;
+  /** Alias for `rowMarkers: false` (explicit hide form). */
+  hideRowNumbers?: boolean;
   /** Follow place (roadmap 229/172): the App place this grid is the view of,
    *  so the row filter mirrors while following. */
   followPlace: Pick<AppPlace, 'tab' | 'sub' | 'mode'>;
@@ -203,7 +230,10 @@ export interface GlideShellConfig {
   categories(project: Project): GlideCategory[];
   resolveCategoryKey(text: string, categories: GlideCategory[]): string | null;
   commitEdit(dispatch: (action: any) => void, row: GlideRow, colKey: string, newVal: string, project: Project): void;
-  createFromAddRow(dispatch: (action: any) => void, colKey: string, val: string, project: Project): void;
+  /** Trailing-add-row creation. The optional fifth `categoryKey` is the
+   *  workspace's active role/type when the grid is scoped to one sidebar
+   *  category (undefined in the mixed All view / empty grid). */
+  createFromAddRow(dispatch: (action: any) => void, colKey: string, val: string, project: Project, categoryKey?: string): void;
   planPaste(target: Item, values: readonly (readonly string[])[], rows: GlideRow[], columns: PasteColumn[], selection: PasteRange | null | undefined, project: Project): GlidePastePlan;
   commitPaste(dispatch: (action: any) => void, plan: GlidePastePlan, rows: GlideRow[], project: Project): void;
   deleteRow(dispatch: (action: any) => void, row: GlideRow): void;
@@ -231,14 +261,16 @@ export interface GlideShellConfig {
    *  computed day stats, View/Delete glyphs, read-only states). */
   renderCell?: (ctx: GlideShellCellContext) => GridCell | null | undefined;
   /** Host-owned toolbar (rendered in the same header portal as the default
-   *  Filter/Edit/View/Info chrome). */
+   *  Edit/View chrome). */
   renderToolbar?: (ctx: GlideShellToolbarContext) => React.ReactNode;
   /** Extra controls appended inside the default header chrome (e.g. the
    *  manager workspace Classic/Glide switcher). Ignored with renderToolbar. */
   extraHeader?: React.ReactNode;
   /** Disable the shell's own GlideFilter follow publisher (host owns follow). */
   disableFollow?: boolean;
-  /** Disable the header right-click sort menu (host has its own Sort menu). */
+  /** Disable the header right-click sort actions (host has its own Sort menu).
+   *  Personal column actions (Hide column / Manage columns / Show all) stay
+   *  available. */
   disableHeaderSort?: boolean;
   /** Restrict vertical range fill to safe columns (e.g. never spread Board IDs). */
   canRangeFill?: (colKey: string) => boolean;
@@ -261,13 +293,13 @@ export const GlideGridShell: React.FC<{
   const currentDocument = useCurrentDocument();
   const project = state.present;
   const effectiveHoverMode = normalizeGlideHoverMode(config.hoverMode ?? DEFAULT_GLIDE_HOVER_MODE);
-  const hasCustomCell = !!config.renderCell;
+  const showRowMarkers = config.rowMarkers !== false && !config.hideRowNumbers;
 
   const categories = useMemo(() => config.categories(project), [config, project]);
   const allRows = useMemo(() => config.buildRows(project), [config, project, config.rowsVersion]);
   /** Roadmap 172 — the grid indexes THIS list everywhere; filtering is
-   *  display-only, so `allRows` still feeds the Info counts and the project
-   *  itself is never rewritten. */
+   *  display-only, so `allRows` stays the full dataset (e.g. search jump and
+   *  selection) and the project itself is never rewritten. */
   const [filterQuery, setFilterQuery] = useState('');
   const rows = useMemo(
     () => filterGlideRows(allRows, filterQuery, row =>
@@ -373,7 +405,7 @@ export const GlideGridShell: React.FC<{
    *  every permitted data column (including hidden ones) in effective order —
    *  the filtered row list above, never DOM/DOM-rendered rows. */
   const copyViewColumns = useMemo<TableCopyColumn[]>(
-    () => COLUMNS.filter(c => c.key !== 'actions').map(c => ({ key: c.key, label: c.label })),
+    () => projectGlideCopyColumns(COLUMNS),
     [COLUMNS],
   );
   const copyAllColumns = useMemo<TableCopyColumn[]>(() => {
@@ -384,13 +416,17 @@ export const GlideGridShell: React.FC<{
       const col = byKey.get(resolved.spec.key);
       if (col && !seen.has(col.key)) {
         seen.add(col.key);
-        ordered.push({ key: col.key, label: col.label || resolved.spec.label });
+        if (!isGlideCopySyntheticKey(col.key)) {
+          ordered.push({ key: col.key, label: col.label || resolved.spec.label });
+        }
       }
     }
     for (const col of allManagedColumns) {
       if (!seen.has(col.key)) {
         seen.add(col.key);
-        ordered.push({ key: col.key, label: col.label });
+        if (!isGlideCopySyntheticKey(col.key)) {
+          ordered.push({ key: col.key, label: col.label });
+        }
       }
     }
     return ordered;
@@ -420,7 +456,6 @@ export const GlideGridShell: React.FC<{
         return {
           ...base,
           title: '',
-          ...(hasCustomCell ? {} : { themeOverride: { textDark: '#ef4444' } }),
           trailingRowOptions: { disabled: true },
         } as GridColumn;
       }
@@ -429,7 +464,7 @@ export const GlideGridShell: React.FC<{
       }
       return base as GridColumn;
     });
-  }, [COLUMNS, fontSize, hasCustomCell]);
+  }, [COLUMNS, fontSize]);
 
   const onColumnResize = useCallback((_col: any, w: number, ci: number) => {
     const key = COLUMNSRef.current[ci]?.key;
@@ -438,6 +473,35 @@ export const GlideGridShell: React.FC<{
     setColumnWidth(key, Math.round(w / scale));
   }, [fontSize, setColumnWidth]);
 
+  // Direct header drag: stable visible column keys; same-zone/pinned/locked/
+  // group guards via propose; columnView.reorderColumn commits the layout once
+  // (hidden columns keep their relative order and widths).
+  const columnDragStateRef = useRef({
+    columns: COLUMNS,
+    specs: columnView.resolved.specs,
+    frozenKeys: columnView.resolved.frozenKeys,
+    reorderColumn: columnView.reorderColumn,
+  });
+  columnDragStateRef.current = {
+    columns: COLUMNS,
+    specs: columnView.resolved.specs,
+    frozenKeys: columnView.resolved.frozenKeys,
+    reorderColumn: columnView.reorderColumn,
+  };
+  const canMoveColumn = useCallback((fromIndex: number, toIndex: number): boolean => {
+    const state = columnDragStateRef.current;
+    return canReorderGlideShellColumn(state.columns, state.specs, state.frozenKeys, fromIndex, toIndex);
+  }, []);
+  const onColumnProposeMove = useCallback((fromIndex: number, toIndex: number) => canMoveColumn(fromIndex, toIndex), [canMoveColumn]);
+  const onColumnMoved = useCallback((fromIndex: number, toIndex: number) => {
+    if (!canMoveColumn(fromIndex, toIndex)) return;
+    const state = columnDragStateRef.current;
+    const from = state.columns[fromIndex];
+    const to = state.columns[toIndex];
+    if (!from || !to) return;
+    state.reorderColumn?.(from.key, to.key);
+  }, [canMoveColumn]);
+
   const [gridSelection, setGridSelection] = useState<GridSelection>({
     columns: CompactSelection.empty(),
     rows: CompactSelection.empty(),
@@ -445,6 +509,11 @@ export const GlideGridShell: React.FC<{
   const [cellEditing, setCellEditing] = useState(false);
   const headerH = Math.round(36 * fontSize / SS_FONT_SIZE_DEFAULT);
   const gridRef = useRef<DataEditorRef>(null);
+  /** Timestamp of the last overlay editor close. Glide's grid marks ANY
+   *  pointerup followed by another within 500ms as a double-click — including
+   *  the panel-option pointerup that closed a picker — so a quick body click
+   *  after choosing an option must not re-open the picker. */
+  const lastEditorCloseAtRef = useRef(0);
   const rowKeySignature = useMemo(() => rows.map(r => r.key).join('\u0001'), [rows]);
   const hoverState = useGlideHoverState({
     hoverMode: effectiveHoverMode,
@@ -453,11 +522,35 @@ export const GlideGridShell: React.FC<{
     colCount: COLUMNS.length,
     rowSignature: rowKeySignature,
   });
+  /** Repaint every cell of one row (row-contextual glyphs / hover mirror). */
+  const damageRowCells = useCallback((row: number | null) => {
+    if (row == null || row < 0 || row >= rowsRef.current.length) return;
+    const colCount = COLUMNSRef.current.length;
+    if (colCount <= 0) return;
+    const damage: { cell: Item }[] = [];
+    for (let c = 0; c < colCount; c++) damage.push({ cell: [c, row] as Item });
+    gridRef.current?.updateCells(damage);
+  }, []);
+  const hoveredRowRef = useRef<number | null>(null);
   /** Clear the host hover wash AND Glide's own hover-info/cursor state. */
   const clearHover = useCallback(() => {
+    const prevRow = hoveredRowRef.current;
+    hoveredRowRef.current = null;
     hoverState.clearHover();
     gridRef.current?.clearHover();
-  }, [hoverState.clearHover]);
+    if (prevRow != null) damageRowCells(prevRow);
+  }, [hoverState.clearHover, damageRowCells]);
+  /** Hover policy paint + whole-row hover mirror for row-contextual cells. */
+  const onItemHovered = useCallback((args: any) => {
+    hoverState.onItemHovered(args);
+    const loc = args?.location;
+    const row = args?.kind === 'cell' && loc && loc[1] >= 0 && loc[1] < rowsRef.current.length ? loc[1] : null;
+    const prev = hoveredRowRef.current;
+    if (prev === row) return;
+    hoveredRowRef.current = row;
+    if (prev != null) damageRowCells(prev);
+    if (row != null) damageRowCells(row);
+  }, [hoverState.onItemHovered, damageRowCells]);
   /** Roadmap 364 — changed-cell flash: local batch edits mark the cells they
    *  wrote; peer edits diff the visible rows. */
   const flashColKeys = useMemo(
@@ -652,10 +745,11 @@ export const GlideGridShell: React.FC<{
           allowFreeText: c.allowFreeText ?? true,
         };
       } else if (c.entityItems) {
-        // Item 147 — multi-select autocomplete (e.g. a crew role's element
-        // categories). Committed value = the comma-joined label list. The
-        // catalogue is fixed: no "Add …" create row.
-        editors[c.key] = { kind: 'entity', mode: 'multi', displayMode: 'name', items: c.entityItems(project), placeholder: c.placeholder || c.label, allowFreeText: false };
+        // Item 147 — entity autocomplete. `multiValue` columns (e.g. a crew
+        // role's element categories) commit a comma-joined label list; single-
+        // value columns (e.g. Per: Hour/Day/Flat) open a single-choice picker.
+        // The catalogue is fixed: no "Add …" create row.
+        editors[c.key] = { kind: 'entity', mode: c.multiValue ? 'multi' : 'single', displayMode: 'name', items: c.entityItems(project), placeholder: c.placeholder || c.label, allowFreeText: false };
       } else if (c.uppercase) {
         editors[c.key] = { kind: 'text', uppercase: true, placeholder: c.placeholder || c.label };
       }
@@ -673,39 +767,15 @@ export const GlideGridShell: React.FC<{
     getValue: (row: number, colKey: string) => String(rowsRef.current[row]?.[colKey] ?? ''),
     editors: glideEditors,
     portalRef: gridPortalRef,
+    columnOffset: showRowMarkers ? 1 : 0,
   };
   const provideEditor = useMemo(() => createGlideCellEditor(() => editorOptsRef.current), []);
 
-  const trashImg = useRef<HTMLImageElement | null>(null);
-  const plusImg = useRef<HTMLImageElement | null>(null);
-  useEffect(() => {
-    const trashSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
-    const plusSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>';
-    const tImg = new Image();
-    tImg.src = 'data:image/svg+xml;base64,' + btoa(trashSvg);
-    trashImg.current = tImg;
-    const pImg = new Image();
-    pImg.src = 'data:image/svg+xml;base64,' + btoa(plusSvg);
-    plusImg.current = pImg;
-  }, []);
-
-  const drawCell = useCallback((args: any, draw: (a: any) => boolean) => {
-    if (args.col === 0 && !hasCustomCell) {
-      draw(args);
-      if (args.row > rowsRef.current.length) return true;
-      const isAddRow = args.row === rowsRef.current.length;
-      const img = isAddRow ? plusImg.current : trashImg.current;
-      if (img && img.complete) {
-        const { ctx, rect } = args;
-        const size = Math.min(14, rect.width - 4, rect.height - 4);
-        const x = rect.x + (rect.width - size) / 2;
-        const y = rect.y + (rect.height - size) / 2;
-        ctx.drawImage(img, x, y, size, size);
-      }
-      return true;
-    }
-    return draw(args);
-  }, [hasCustomCell]);
+  /** Classic-matched alternating rows, shared across frozen + scrolling cells. */
+  const getRowThemeOverride = useCallback(
+    (row: number) => glideManagerRowTheme(row, rowsRef.current.length),
+    [],
+  );
 
   const getCellContent = useCallback(([col, row]: Item): GridCell => {
     const colDef = COLUMNSRef.current[col];
@@ -718,17 +788,62 @@ export const GlideGridShell: React.FC<{
     if (!r) return stampGlideCellRole(textCell('', { readonly: true, allowOverlay: false }), { columnEditable: false, gridReadOnly: true });
     const readonlyCell = kbLocked || locked;
     const hovered = hoverState.isHovered(col, row);
+    const rowHovered = hoveredRowRef.current === row;
+    const rowSelected = glideRowSelected(gridSelectionRef.current, row);
+    const rowActive = rowHovered || rowSelected;
     const finish = (cell: GridCell, columnEditable: boolean): GridCell => {
       const stamped = stampGlideCellRole(cell, { columnEditable, gridReadOnly: readonlyCell });
       const stamp = flashStamp(r.key, colDef.key);
       return stamp === undefined ? stamped : { ...stamped, lastUpdated: stamp };
     };
+    const columnEditable = colDef.key !== 'actions' && colDef.kind !== 'computed' && !readonlyCell;
+    const columnEditor = glideEditors[colDef.key];
+    const canPick = columnEditable && (columnEditor?.kind === 'entity' || columnEditor?.kind === 'enum');
+    /** Entity/enum text cells carry the kit picker chevron lane; single click
+     *  on the lane opens the same overlay editor as double-click/Enter. */
+    const pickerFromText = (source: GridCell): GridCell => {
+      if (!canPick || source.kind !== GridCellKind.Text) return source;
+      const src = source as any;
+      if (src.readonly === true) return source;
+      const value = String(src.displayData ?? src.data ?? '');
+      const editorSeed = columnEditor && 'seedValue' in (columnEditor as any)
+        ? (columnEditor as any).seedValue
+        : undefined;
+      const seed = editorSeed ?? r[colDef.key] ?? '';
+      const actionLabel = `${colDef.label} for ${r.name || row + 1}`;
+      const picker = kitPickerCell({
+        value,
+        seedValue: String(seed),
+        label: actionLabel,
+        placeholder: '—',
+        align: colDef.align,
+        onOpen: () => {
+          if (readOnlyRef.current) return;
+          // Select the cell first, then open the overlay after that selection
+          // render settles: calling selectGridCell + openCellEditor in the
+          // same native click handler can race when another cell/row was
+          // already selected, leaving the overlay unopened.
+          selectGridCell(row, col);
+          deferGlidePickerOpen(() => {
+            if (readOnlyRef.current) return;
+            gridRef.current?.openCellEditor(col, row);
+          });
+        },
+      }) as any;
+      // The a11y grid mirror reads copyData as the cell's text — keep the
+      // displayed value there, and announce the picker label as its action.
+      const normalized = { ...picker, copyData: value, glideActionLabel: actionLabel };
+      return (src.themeOverride ? { ...normalized, themeOverride: src.themeOverride } : normalized) as GridCell;
+    };
     if (config.renderCell) {
       let custom = config.renderCell({
         row: r, rowIndex: row, colDef, colKey: colDef.key, colIndex: col, project,
         readOnly: readonlyCell, locked, kbLocked, hovered,
+        rowHovered, rowSelected, rowActive,
       });
       if (custom) {
+        // Repeated destructive glyphs sit neutral at rest; labels/lanes stay.
+        custom = quietDestructiveGlyphs(custom, { hovered });
         // Action-field lanes select their cell FIRST, then run the action.
         if (isKitActionFieldCell(custom) && custom.data.action) {
           custom = wrapActionFieldActivation(custom, () => selectGridCell(row, col)) as GridCell;
@@ -749,8 +864,52 @@ export const GlideGridShell: React.FC<{
                 : b)),
             },
           } as GridCell;
+        } else if (isKitPickerCell(custom)) {
+          const picker = custom as any;
+          if (readonlyCell || !columnEditable) {
+            // Locked/read-only grids degrade a host picker cell to plain text:
+            // no chevron, no overlay, no hidden edit affordance.
+            const data = picker.data ?? {};
+            custom = textCell(String(data.value ?? ''), {
+              readonly: true,
+              allowOverlay: false,
+              align: picker.contentAlign,
+              themeOverride: picker.themeOverride,
+            });
+          } else {
+            const originalOpen = picker.data?.onOpen;
+            const shown = String(picker.data?.value ?? '');
+            const actionLabel = picker.data?.label ? String(picker.data.label) : '';
+            custom = {
+              ...picker,
+              copyData: shown,
+              ...(actionLabel ? { glideActionLabel: picker.glideActionLabel ?? actionLabel } : {}),
+              data: {
+                ...picker.data,
+                onOpen: () => {
+                  if (readOnlyRef.current) return;
+                  selectGridCell(row, col);
+                  if (originalOpen) {
+                    originalOpen();
+                    return;
+                  }
+                  deferGlidePickerOpen(() => {
+                    if (readOnlyRef.current) return;
+                    gridRef.current?.openCellEditor(col, row);
+                  });
+                },
+              },
+            } as GridCell;
+          }
+        } else {
+          // Host Text cells over an entity/enum column get the same picker
+          // affordance; existing kitPicker/action-field cells are untouched.
+          custom = pickerFromText(custom);
         }
-        return finish(custom, colDef.key !== 'actions' && colDef.kind !== 'computed' && !readonlyCell);
+        // Hover stays visible over the row stripe; a host's own cell band
+        // (flash / rejected row) wins because applyGlideHoverTint skips it.
+        custom = applyGlideHoverTint(custom, hovered, glideManagerHoverColor(readonlyCell));
+        return finish(custom, columnEditable);
       }
     }
     if (colDef.key === 'actions') {
@@ -759,7 +918,7 @@ export const GlideGridShell: React.FC<{
       return kitGlyphCell({
         icon: 'trash',
         label: `Delete ${label}`,
-        tone: 'danger',
+        tone: hovered ? 'danger' : 'neutral',
         lane: 'full',
         onActivate: () => {
           selectGridCell(row, col);
@@ -769,19 +928,44 @@ export const GlideGridShell: React.FC<{
       });
     }
     const raw = String(r[colDef.key] ?? '');
+    const textSurface = pickerFromText(textCell(raw, {
+      displayData: colDef.kind === 'category' ? r.categoryLabel : raw,
+      readonly: readonlyCell,
+      allowOverlay: !readonlyCell,
+      align: colDef.align,
+    }));
     const cell = applyGlideHoverTint(
-      textCell(raw, {
-        displayData: colDef.kind === 'category' ? r.categoryLabel : raw,
-        readonly: readonlyCell,
-        allowOverlay: !readonlyCell,
-        align: colDef.align,
-      }),
+      textSurface,
       hovered,
-      readonlyCell ? GLIDE_HOVER_COLORS.light.readonly : GLIDE_HOVER_COLORS.light.editable,
+      glideManagerHoverColor(readonlyCell),
     );
     const stamped = finish(cell, !readonlyCell && colDef.kind !== 'computed');
     return stamped;
-  }, [kbLocked, locked, config, dispatch, flashStamp, hoverState.isHovered, clearHover, project, selectGridCell]);
+  }, [kbLocked, locked, config, dispatch, flashStamp, glideEditors, hoverState.isHovered, clearHover, project, selectGridCell]);
+
+  // Selection repaint: row-contextual custom cells reveal/hide on the active
+  // row/range; damage only rows whose selected state changed.
+  const prevSelectedRowsRef = useRef<number[]>([]);
+  useEffect(() => {
+    const next = glideSelectedRowIndices(gridSelection, rowsRef.current.length);
+    const prev = prevSelectedRowsRef.current;
+    prevSelectedRowsRef.current = next;
+    if (prev.length === 0 && next.length === 0) return;
+    const prevSet = new Set(prev);
+    const nextSet = new Set(next);
+    const changed: number[] = [];
+    for (const r of next) if (!prevSet.has(r)) changed.push(r);
+    for (const r of prev) if (!nextSet.has(r)) changed.push(r);
+    if (changed.length === 0) return;
+    const colCount = COLUMNSRef.current.length;
+    const rowCount = rowsRef.current.length;
+    const damage: { cell: Item }[] = [];
+    for (const r of changed) {
+      if (r < 0 || r >= rowCount) continue;
+      for (let c = 0; c < colCount; c++) damage.push({ cell: [c, r] as Item });
+    }
+    if (damage.length) gridRef.current?.updateCells(damage);
+  }, [gridSelection, rows.length]);
 
   const commitEdit = useCallback((rowIdx: number, colKey: string, newVal: string) => {
     if (readOnlyRef.current) return;
@@ -795,7 +979,10 @@ export const GlideGridShell: React.FC<{
   const addRow = useCallback(() => {
     if (readOnlyRef.current) return;
     const firstKey = config.columnDefs.find(c => c.key !== 'actions')?.key;
-    if (firstKey) config.createFromAddRow(dispatch, firstKey, '', projectRef.current);
+    if (firstKey) {
+      const categoryKey = glideScopedCategoryKey(rowsRef.current);
+      config.createFromAddRow(dispatch, firstKey, '', projectRef.current, categoryKey);
+    }
   }, [config, dispatch]);
 
   const dedupeCellCommit = useDedupeCellCommit();
@@ -1015,16 +1202,16 @@ export const GlideGridShell: React.FC<{
 
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; row: number; col?: number } | null>(null);
   const [sortMenu, setSortMenu] = useState<{ x: number; y: number; colKey: string; label: string } | null>(null);
+  const [columnManagerOpen, setColumnManagerOpen] = useState(false);
 
   const onHeaderContextMenu = useCallback((colIndex: number, e: any) => {
     e.preventDefault();
-    if (config.disableHeaderSort) return;
     const colKey = COLUMNS[colIndex]?.key;
     if (!colKey || colKey === 'actions') return;
     const x = (e.bounds?.x ?? 0) + (e.localEventX ?? 0);
     const y = (e.bounds?.y ?? 0) + (e.localEventY ?? 0);
     setSortMenu({ x, y, colKey, label: COLUMNS[colIndex]?.label || colKey });
-  }, [COLUMNS, config.disableHeaderSort]);
+  }, [COLUMNS]);
 
   const onCellContextMenu = useCallback((cell: Item, e: any) => {
     e.preventDefault();
@@ -1046,8 +1233,26 @@ export const GlideGridShell: React.FC<{
     const [col, row] = cell;
     if (row < 0 || row > rows.length) return;
     if (col >= 0 && row < rows.length) {
-      // Painted control cells own their clicks; repaint for the press flash.
       const content = getCellContent(cell);
+      // A picker overlay closes on the option's pointerup; Glide's 500ms
+      // pointerup double-click heuristic would otherwise treat the next body
+      // click as a double-click and immediately re-open the overlay. Suppress
+      // that activation (the click still selects the cell on pointerdown);
+      // a real lane click still opens the picker via the control renderer.
+      if (
+        e?.isDoubleClick === true
+        && performance.now() - lastEditorCloseAtRef.current < 500
+        && isKitPickerCell(content)
+      ) {
+        const laneHit = typeof e.localEventX === 'number'
+          && typeof e.bounds?.width === 'number'
+          && isControlHit(e.localEventX, e.bounds.width, CONTROL_LANE);
+        if (!laneHit) {
+          e.preventDefault?.();
+          return;
+        }
+      }
+      // Painted control cells own their clicks; repaint for the press flash.
       if (isControlCell(content)) requestAnimationFrame(() => gridRef.current?.updateCells([{ cell }]));
       return;
     }
@@ -1207,13 +1412,42 @@ export const GlideGridShell: React.FC<{
   }, [config]);
 
   const [actionsOpen, setActionsOpen] = useState(false);
-  const [infoOpen, setInfoOpen] = useState(false);
   // Menus/dialogs over the grid clear any stale hover wash (roadmap 416 R2).
   useEffect(() => {
     clearHover();
-  }, [contextMenu, actionsOpen, infoOpen, pendingImport, clearHover]);
+  }, [contextMenu, sortMenu, columnManagerOpen, actionsOpen, pendingImport, clearHover]);
+  // Escape closes a header/toolbar menu and returns keyboard focus to the
+  // grid (a submenu consumes Escape first while its root stays open; the
+  // polling check waits for the whole menu tree to finish closing).
+  const menusStateRef = useRef({ contextMenu, sortMenu, columnManagerOpen, actionsOpen });
+  menusStateRef.current = { contextMenu, sortMenu, columnManagerOpen, actionsOpen };
+  useEffect(() => {
+    const doc = currentDocument;
+    const viewAnchor = `toolbar:${config.presenceScope}:view`;
+    const menusOpen = () => {
+      const m = menusStateRef.current;
+      if (m.contextMenu || m.sortMenu || m.columnManagerOpen || m.actionsOpen) return true;
+      return !!doc.querySelector(
+        `[data-presence-anchor="${viewAnchor}"][data-state="open"], [data-presence-anchor="${viewAnchor}"] [data-state="open"], [data-presence-anchor="${viewAnchor}"][aria-expanded="true"]`,
+      );
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !menusOpen()) return;
+      let tries = 0;
+      const check = () => {
+        if (menusOpen()) {
+          tries += 1;
+          if (tries <= 20) window.setTimeout(check, 16);
+          return;
+        }
+        gridRef.current?.focus();
+      };
+      window.setTimeout(check, 0);
+    };
+    doc.addEventListener('keydown', onKeyDown, true);
+    return () => doc.removeEventListener('keydown', onKeyDown, true);
+  }, [currentDocument, config.presenceScope]);
 
-  const infoCounts = useMemo(() => config.labels.infoCounts(allRows, project), [config, allRows, project]);
   const headerActions = config.renderHeaderActions?.({ dispatch, readOnly: locked, project });
 
   const toolbarCtx: GlideShellToolbarContext = {
@@ -1221,12 +1455,6 @@ export const GlideGridShell: React.FC<{
   };
   const defaultHeaderContent = (
     <div className="flex items-center justify-end gap-1">
-      <GlideFilter
-        value={filterQuery}
-        onChange={setFilterQuery}
-        total={allRows.length}
-        shown={rows.length}
-      />
       {headerActions}
       <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen} width="w-52" theme="light"
         trigger={
@@ -1253,41 +1481,27 @@ export const GlideGridShell: React.FC<{
         presenceAnchor={`toolbar:${config.presenceScope}:view`}
         extraItems={(
           <>
-            <DropdownItem onClick={() => { setFontSize(fontSize + 1.5); }} keepOpen icon={<ZoomIn className="w-3.5 h-3.5" />}>
-              Bigger
-            </DropdownItem>
-            <DropdownItem onClick={() => { setFontSize(fontSize - 1.5); }} keepOpen icon={<ZoomOut className="w-3.5 h-3.5" />}>
-              Smaller
-            </DropdownItem>
-            <DropdownItem onClick={() => { setFontSize(IS_COARSE ? 12.5 : SS_FONT_SIZE_DEFAULT); }} keepOpen icon={<RotateCcw className="w-3.5 h-3.5" />}>
-              Reset
-            </DropdownItem>
-            <DropdownDivider />
-            <DropdownItem onClick={() => { setSmoothScroll(!smoothScroll); }} keepOpen icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
-              Smooth scroll
-            </DropdownItem>
+            <DropdownSubmenu id="glide-shell-display" label="Display" icon={<Monitor className="w-3.5 h-3.5 shrink-0" />} width="w-48">
+              <DropdownItem onClick={() => setFontSize(fontSize + 1.5)} keepOpen icon={<ZoomIn className="w-3.5 h-3.5" />}>
+                Bigger
+              </DropdownItem>
+              <DropdownItem onClick={() => setFontSize(fontSize - 1.5)} keepOpen icon={<ZoomOut className="w-3.5 h-3.5" />}>
+                Smaller
+              </DropdownItem>
+              <DropdownItem onClick={() => setFontSize(IS_COARSE ? 12.5 : SS_FONT_SIZE_DEFAULT)} keepOpen icon={<RotateCcw className="w-3.5 h-3.5" />}>
+                Reset
+              </DropdownItem>
+              <DropdownDivider />
+              <DropdownItem onClick={() => setSmoothScroll(!smoothScroll)} keepOpen icon={smoothScroll ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}>
+                Smooth scroll
+              </DropdownItem>
+            </DropdownSubmenu>
             <DropdownDivider />
             <TableCopyDropdownItems summary={copySummary} onCopy={handleCopyTable} group="Copy" />
           </>
         )}
       />
 
-      <DropdownMenu open={infoOpen} onOpenChange={setInfoOpen} width="w-48" theme="light"
-        trigger={revealMenuTrigger({
-          icon: <Info className="w-3.5 h-3.5 shrink-0" />,
-          label: 'Info',
-          presenceAnchor: `toolbar:${config.presenceScope}:info`,
-        })}
-      >
-        <div className="px-4 py-2.5 text-xs text-[color:var(--ui-text-muted)] space-y-1.5">
-          {infoCounts.map(ic => (
-            <div key={ic.label} className="flex items-center justify-between gap-6">
-              <span className="font-medium text-[color:var(--ui-text-faint)] uppercase tracking-wider text-[10px]">{ic.label}</span>
-              <span className="font-semibold text-[color:var(--ui-text-strong)]">{ic.count}</span>
-            </div>
-          ))}
-        </div>
-      </DropdownMenu>
       {config.extraHeader}
     </div>
   );
@@ -1349,26 +1563,31 @@ export const GlideGridShell: React.FC<{
           gridSelection={gridSelection}
           onGridSelectionChange={setGridSelection}
           onCellEditingStarted={() => setCellEditing(true)}
-          onCellEditingStopped={() => setCellEditing(false)}
+          onCellEditingStopped={() => { lastEditorCloseAtRef.current = performance.now(); setCellEditing(false); }}
           onVisibleRegionChanged={(range) => {
             visibleRegionRef.current = { x: range.x, y: range.y };
             presenceScroll.notify();
           }}
           theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode)}
+          getRowThemeOverride={getRowThemeOverride}
           rowHeight={Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT)}
           headerHeight={headerH}
           onDelete={handleClear}
           onPaste={handlePaste}
           onColumnResize={onColumnResize}
+          onColumnProposeMove={onColumnProposeMove}
+          onColumnMoved={onColumnMoved}
           onCellContextMenu={onCellContextMenu}
           onCellClicked={onCellClicked}
           onCellActivated={onCellActivated}
-          onItemHovered={hoverState.onItemHovered}
-          onFinishedEditing={() => setCellEditing(false)}
+          onItemHovered={onItemHovered}
+          onFinishedEditing={() => { lastEditorCloseAtRef.current = performance.now(); setCellEditing(false); }}
           customRenderers={controlCellRenderers}
           onHeaderContextMenu={onHeaderContextMenu}
           provideEditor={provideEditor}
-          rowMarkers={{ kind: 'clickable-number', width: IS_COARSE ? 72 : 50, startIndex: 1, theme: { bgCell: '#fafafa', accentLight: '#e8e8ec' } }}
+          {...(showRowMarkers ? {
+            rowMarkers: { kind: 'clickable-number' as const, width: IS_COARSE ? 72 : 50, startIndex: 1, theme: { accentLight: '#e8e8ec' } },
+          } : {})}
           freezeColumns={1 + columnView.resolved.pinnedCount}
           editOnType
           rangeSelect={IS_COARSE && !hwKeyboard ? "cell" : "rect"}
@@ -1423,27 +1642,71 @@ export const GlideGridShell: React.FC<{
         )}
       </ContextMenu>
 
-      {/* Sort Context Menu */}
-      <ContextMenu open={!!sortMenu} x={sortMenu?.x ?? 0} y={sortMenu?.y ?? 0} onClose={() => setSortMenu(null)}>
-        {sortMenu && (
-          <>
-            <ContextMenuItem
-              onClick={() => { config.sortAction(dispatch, sortMenu.colKey, 'asc'); setSortMenu(null); }}
-              icon={<ArrowUp className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
-              disabled={locked}
-            >
-              Sort A to Z
-            </ContextMenuItem>
-            <ContextMenuItem
-              onClick={() => { config.sortAction(dispatch, sortMenu.colKey, 'desc'); setSortMenu(null); }}
-              icon={<ArrowDown className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
-              disabled={locked}
-            >
-              Sort Z to A
-            </ContextMenuItem>
-          </>
-        )}
+      {/* Header Context Menu — sort (when the host allows it) + personal
+          column actions (hide / manage / show all via the column view store). */}
+      <ContextMenu open={!!sortMenu} x={sortMenu?.x ?? 0} y={sortMenu?.y ?? 0} onClose={() => setSortMenu(null)} label="Column options">
+        {sortMenu && (() => {
+          const spec = columnView.resolved.specs.find(s => s.key === sortMenu.colKey);
+          const canHide = !!spec
+            && !spec.locked
+            && columnView.resolved.visibleKeys.length > 1
+            && columnView.resolved.visibleKeys.includes(sortMenu.colKey);
+          const hasHidden = columnView.resolved.hiddenCount > 0;
+          return (
+            <>
+              {!config.disableHeaderSort && (
+                <>
+                  <ContextMenuItem
+                    onClick={() => { config.sortAction(dispatch, sortMenu.colKey, 'asc'); setSortMenu(null); }}
+                    icon={<ArrowUp className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
+                    disabled={locked}
+                  >
+                    Sort A to Z
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onClick={() => { config.sortAction(dispatch, sortMenu.colKey, 'desc'); setSortMenu(null); }}
+                    icon={<ArrowDown className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
+                    disabled={locked}
+                  >
+                    Sort Z to A
+                  </ContextMenuItem>
+                  <ContextMenuDivider />
+                </>
+              )}
+              {spec && (
+                <ContextMenuItem
+                  onClick={() => { if (canHide) columnView.toggleColumn(sortMenu.colKey, false); setSortMenu(null); }}
+                  icon={<EyeOff className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
+                  disabled={!canHide}
+                >
+                  Hide “{sortMenu.label}”
+                </ContextMenuItem>
+              )}
+              <ContextMenuItem
+                onClick={() => { setSortMenu(null); setColumnManagerOpen(true); }}
+                icon={<Columns3 className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
+              >
+                Manage columns…
+              </ContextMenuItem>
+              {hasHidden && (
+                <ContextMenuItem
+                  onClick={() => { columnView.showAll(); setSortMenu(null); }}
+                  icon={<Eye className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
+                >
+                  Show all columns
+                </ContextMenuItem>
+              )}
+            </>
+          );
+        })()}
       </ContextMenu>
+
+      <GlideColumnManagerDialog
+        open={columnManagerOpen}
+        onClose={() => setColumnManagerOpen(false)}
+        model={columnView}
+        theme="light"
+      />
 
       {/* CSV import review */}
       <CsvImportConfirmModal

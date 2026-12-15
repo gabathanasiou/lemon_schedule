@@ -21,14 +21,18 @@ Glide canvas internals, reports-designer canvas (`docs/REPORTS-DESIGNER.md`).
   action lane (`kitActionFieldCell`, `after-text` for structural headings, `Action: <label>` ARIA,
   Alt+Enter/Enter activation) and explicit role precedence in `resolveGlideCellRole`; action cells
   paint a muted keyboard focus outline (no data fill/fill handle) and merged-span renderer clicks
-  expand to the full span. **v0.2.24 column manager (402):** shared kit `GlideViewMenu` (compact
-  embedded bar or toolbar trigger) + `GlideColumnManagerDialog` (Columns/Order/Presets tabs, searchable
-  grouped checklist with hidden-field Reveal, frozen/always-shown zones, hidden count, presets) drive
-  a personal per-user/project/grid layout stored locally only — never project state, undo or sync;
-  hidden columns stay in row data, a hidden cursor clears selection, row filters still search hidden
-  fields. R2 Glide fixes: action-field Delete/Backspace clears value keeping the lane, long labels
+  expand to the full span. **v0.2.24/26 column manager (402/434):** shared kit `GlideViewMenu` (compact
+  embedded bar or toolbar trigger) + `GlideColumnManagerDialog` (two tabs: ONE merged **Columns**
+  page — drag grips + visibility checkboxes on non-locked rows, hidden rows stay in place muted,
+  `Save current layout as…` on this page, no Order tab/up-down arrows, drag commits once via
+  `reorderColumn`; **Presets** list-only apply/rename/delete) drive a personal per-user/project/grid
+  layout stored locally only — never project state, undo or sync; hiding a column adds NO undo
+  entry; hidden columns stay in row data, a hidden cursor clears selection, row filters still search
+  hidden fields. **Direct grid-header drag** (`onColumnProposeMove`/`onColumnMoved` → `reorderColumn`)
+  works in Breakdown and the manager shells, guarded to one zone/group and never locked/actions
+  columns; hidden columns keep their slots and widths. R2 Glide fixes: action-field Delete/Backspace clears value keeping the lane, long labels
   ellipsize with `…`, non-editable roles never open an overlay, disclosure ARIA names its action,
-  Breakdown/Crew/Locations honour `cell`/`row`/`none` hover and clear stale hover under menus/dialogs. **v0.2.25 (published):** `activeGlideColumnPresetId` / `glidePresetNameError` preset helpers, `Modal aria-modal="true"`, ViewMenu trigger-focus restore (hiding the cursor column never retargets selection to cell 0,0), ColumnManager dialog following the View-menu light/dark theme (light in light pop-outs), `KIT_GLYPH_ICONS` + lock/unlock painted glyphs, and vendor fork patch 11 realm-safe popout pointer/mouse/touch detection (fixes cross-realm `MouseEvent` `instanceof` `TypeError` on popout grid clicks). **v0.2.27 (published):** sticky category/group headers with an active-only soft shadow in `SearchMenu` + grouped `DropdownMenu`/`DropdownSubmenu` menus, and colour-aware Glide selection — deliberate `withGlideCellTint`/`themeOverride.bgCell` tints keep their hue under a low-alpha `glideSelectionWash` while automatic role/hover surfaces (`withGlideRoleSurface` → `glideRoleBg`) and default cells keep the opaque `accentLight` tint (vendor fork patch 12).
+  Breakdown/Crew/Locations honour `cell`/`row`/`none` hover and clear stale hover under menus/dialogs. **v0.2.25 (published):** `activeGlideColumnPresetId` / `glidePresetNameError` preset helpers, `Modal aria-modal="true"`, ViewMenu trigger-focus restore (hiding the cursor column never retargets selection to cell 0,0), ColumnManager dialog following the View-menu light/dark theme (light in light pop-outs), `KIT_GLYPH_ICONS` + lock/unlock painted glyphs, and vendor fork patch 11 realm-safe popout pointer/mouse/touch detection (fixes cross-realm `MouseEvent` `instanceof` `TypeError` on popout grid clicks). **v0.2.26:** the merged Columns-page/Presets dialog described above and the `onColumnProposeMove`/`onColumnMoved` direct-header-drag callbacks. **v0.2.27 (published):** sticky category/group headers with an active-only soft shadow in `SearchMenu` + grouped `DropdownMenu`/`DropdownSubmenu` menus, and colour-aware Glide selection — deliberate `withGlideCellTint`/`themeOverride.bgCell` tints keep their hue under a low-alpha `glideSelectionWash` while automatic role/hover surfaces (`withGlideRoleSurface` → `glideRoleBg`) and default cells keep the opaque `accentLight` tint (vendor fork patch 12).
 - **New primitive / feedback pattern**: register it in the primitive matrix or feedback taxonomy in
   the same change that adds it.
 - **Single source of truth**: edit this booklet when shared patterns change — never fork the strings
@@ -143,8 +147,9 @@ view, and the field filters by day number, ISO/short/long date, weekday or week;
 flattens the matching weeks (headers stay visible). Each row shows the date and a red
 conflict count. The Reports Designer's View → Report day submenu reuses
 the same `DayPickerList` body **flat** (a submenu has no search field). The Day Details
-card carries the day's main **Report to** field (primary face + location pin), writing the
-same `daybreakMeta.reportToId` the Crew section's "all crew" control owns. The **view
+card carries the day's main **Report to** field (the same calm `outline` face as the
+per-department pickers — no decorative pin or primary emphasis), writing the same
+`daybreakMeta.reportToId` the Crew section's "all crew" control owns. The **view
 switcher** is the toolbar's
 rightmost element (see the merged-view switcher recipe below). At the top of the page
 content sits a **centered mini-tab strip** (it scrolls with the cards — not sticky) — the
@@ -239,7 +244,7 @@ Sheet/Days buttons.
 | Icon-only | `p-1.5 rounded-md transition-colors shrink-0 text-zinc-600 hover:text-red-400 hover:bg-zinc-800` (`LinkManagerModal.tsx:29-30`) |
 | Toolbar micro (dark) | desktop `h-7 px-2.5 text-[10px] font-medium rounded bg-zinc-800 border border-zinc-700 text-zinc-300 hover:bg-zinc-700`; touch `h-10 px-3.5 text-sm` (kit `TB_BTN`) |
 | **Merged-view switcher** (roadmap 177; Days only since 405) | kit `Seg variant="track"` (roadmap 216) — `theme` follows the toolbar (`dark` while the Call Sheet editor is open), **icon-swap** segments (`iconCollapse` + `iconWithLabel={false}`: icon at rest, text-only on hover/selected, roadmap 323) with short labels (`Manager` / `Call Sheet`) and explicit `ariaLabel` = "Manager view"/"Call Sheet view"), group/`aria-label="Day Manager view"`. Semantic pairing: segment 1 = manager (`List`), segment 2 = alternate view (`Sheet` Call Sheet). Rendered by `ProductionTab.tsx` as the RIGHTMOST toolbar element so it never moves when the view's own portaled controls change. Crew/Locations no longer use it — their toolbar toggle is the shared workspace switcher row below | `ProductionTab.tsx` |
-| **Workspace view switcher** (roadmaps 330/405) | kit `Seg variant="track" dense` (`WorkspaceViewSwitcher.tsx`) — labels `Classic`/`Glide`, `ariaLabel` "Classic view"/"Glide view", presence anchors `toolbar:crew:view-classic|view-glide` / `toolbar:locations:view-classic|view-glide` (Element Manager keeps its own `toolbar:elements:view-*` header Seg). Lives in each unified workspace's own header: classic header portal (inline topBar fallback on pop-outs) and Glide header via `GlideShellConfig.extraHeader`; purely presentational (the composition root flushes pending edits, guards pending merges, preserves selection and writes the local view pref) | `components/managers/WorkspaceViewSwitcher.tsx`, `DatabaseManagerWorkspace.tsx` |
+| **Workspace view switcher** (roadmaps 330/405/434) | kit `Seg variant="track" dense` (`WorkspaceViewSwitcher.tsx`) — labels `Classic`/`Glide`, `ariaLabel` "Classic view"/"Glide view", presence anchors `toolbar:crew:view-classic|view-glide` / `toolbar:locations:view-classic|view-glide`. Crew/Locations use ONE unified toolbar identical in Classic and Glide: `Sort ▾ · Copy ▾ · View ▾ · More ▾ · Add Member/Location · Classic\|Glide` (Links on Crew; Import/Export in More; no top Filter/Info/Edit — sidebar search + All roles/All types are the filters). Element Manager is **Glide-only** (no view switch, no top Add/Details; toolbar `Sort ▾ · Copy ▾ · View ▾ · More ▾`). Narrow managers keep the sidebar toggle + Add + switch visible and fold Sort/Copy/View + the rest under More | `components/managers/WorkspaceViewSwitcher.tsx`, `ManagerToolbarControls.tsx`, `DatabaseManagerWorkspace.tsx` |
 | Danger ghost | `text-red-400 hover:bg-rose-950/40` (dark) / `text-rose-600 hover:bg-rose-50` (light) |
 
 ### Toolbar composition (EVERY page that shares controls)
@@ -304,10 +309,10 @@ Every chrome control DECIDES what it really is, then uses the shared face — ne
 | a **search / filter** | morph field | kit `MorphSearchField` + `triggerCollapse` + `triggerReveal` + `collapsedWidth="auto"`; the applied term keeps the label. Script search (`ScriptView`) and Glide filter (`GlideFilter.tsx`) are the references |
 | already **icon-only** | keep icon-only | `title` + `aria-label`; no hover label (Print, Help, sheet nav, undo/redo) |
 
-- **Both directions** are allowed: a labelled control may collapse to its icon and reveal the label on hover/open (View/Info/Filter/Print/Boneyard), and a value may morph into its field instead of swapping DOM (project name).
+- **Both directions** are allowed: a labelled control may collapse to its icon and reveal the label on hover/open (View/Filter/Print/Boneyard), and a value may morph into its field instead of swapping DOM (project name).
 - **Navigation stays `go()`-driven**: tabs are `variant="tab|tab-header"` — never move routing into a Seg or a toggle.
 - **`keepLabelOnActive` is opt-in** (kit 0.1.166): toggles collapse back to the icon by default; tabs always keep the selected label. Use it only for a mode whose ON label must stay readable.
-- One shared face per pattern: every View menu, both Glide Info menus and the Calendar Filter use `revealMenuTrigger`; both Boneyard entry points use `BoneyardToggle`; the Script search and Glide filter share `MorphSearchField`. Never a per-call-site copy.
+- One shared face per pattern: every View menu and the Calendar Filter use `revealMenuTrigger`; both Boneyard entry points use `BoneyardToggle`; the Script search and Glide filter share `MorphSearchField`. Never a per-call-site copy.
 
 ### Inspector & control rows (roadmap 373)
 
@@ -471,7 +476,7 @@ Add to the rail; keep `npm run icons:audit` open when swapping any of these. NEV
 ### Tables (light managers)
 | Element | Classes | Source |
 |---|---|---|
-| Manager table rows | grid `border-b` / `border-r border-zinc-200` (lines must stay readable under the hover tint), zebra `bg-white` / `bg-zinc-50/30`, **row hover `hover:bg-zinc-100`** (gray — no blue), `transition-colors` | `ClassicManagerTable.tsx`, `ElementManager.tsx:602` |
+| Manager table rows | grid `border-b` / `border-r border-zinc-200` (lines must stay readable under the hover tint), zebra `bg-white` / `bg-zinc-50/30`, **row hover `hover:bg-zinc-100`** (gray — no blue), `transition-colors`; GlideShell grids mirror the stripes/hover (`glideShellRows.ts`) | `ClassicManagerTable.tsx`, `lib/glideShellRows.ts` |
 
 **Grid cell colour = semantic role (shared `InlineGlideTable` rule, roadmap 400).** Roles come
 from `resolveGlideCellRole` (`lib/glideRoles.ts` / kit): **editable** = white input surface at rest
@@ -509,34 +514,44 @@ draw on the canvas, never as DOM cells. **Personal column views** use the shared
 column manager (`GlideViewMenu`, `GlideColumnManagerDialog`): a small personal View trigger or the
 embedded compact `data-glide-view-bar`; hidden columns stay in the data model, a hidden cursor
 column clears selection, merged spans remap, and locked/frozen columns keep the leading edge.
-Hidden fields are revealable from the manager's search with a match count; presets (built-in
-**All columns** + host 413 views + named personal presets with width snapshots) are local per
-user/project/grid on this device — never project data, undo or sync. The active personal preset derives from
-the live normalized layout + current widths (resize/divergence clears it; host built-in views match
-their layout); `All columns` is a
-reserved name; duplicate/reserved rename shows an inline alert and keeps the editor open (helpers
-shipped in kit v0.2.25). Legacy personal preset names colliding with host built-ins or each
-other migrate on load to a visible ` (personal)` / ` (personal N)` suffix (id/layout kept,
-written back once); saving with a built-in name disambiguates instead of silently doing nothing.
-`selectionKey` keeps selection memory for `viewKey={false}` template
-grids (no View bar). **Breakdown Glide (413):** one View menu (columns/presets/zoom/wrap/Copy), one
-More menu (row actions, Info summary, sort/clean, CSV), primary Add Scene, no per-row trash
-(contextual Delete in toolbar/More/row context menu/Shift+F10/touch marker tap); row markers stay
-distinct from Scene # (status-bar legend `Row # = sheet position · Scene # = scene number`);
-role=status filter banner + always-on status bar; Wrap descriptions variable row heights; fixed
-catalog (Scene #, Pages, Script Day, I/E, Set, Location, D/N, Description, Cast, Notes + registry
-categories, cast/set excluded, hidden excluded, customs live in All) with built-in Essential /
-Cast / Art Department / Wardrobe / Locations views (Scene # frozen; synthesized, not renameable/
-deletable). Breakdown pop-out wraps itself in a light `ThemeScope` so dialogs/menus stay light.
-Follow never reveals hidden columns or mutates layouts: a hidden leader column still scrolls the
-row and clamps to a visible column (402 grids: first visible data column skipping synthetic lanes;
-Breakdown: nearest visible in canonical order).
+The shared kit **Manage Columns dialog** has ONE merged **Columns** page (search, `Save current
+layout as…` preset saving, Show all/Reset order/Reset widths, every non-locked row with a drag grip
++ visibility checkbox, hidden rows kept in place muted, locked rows label-only `Pinned`, focused grip
+↑/↓) and a list-only **Presets** tab; there is no Order tab or up/down arrow pair. Hiding/reordering
+columns is a personal local pref outside project undo — **never adds an undo entry**. Presets
+(built-in **All columns** + host views + named personal presets with width snapshots) are local per
+user/project/grid on this device; the active preset derives from the live normalized layout +
+widths (resize/divergence clears it; an explicit choice wins ties — `resolveGlideActivePresetId`);
+`All columns` is reserved; duplicate/reserved rename shows an inline alert; legacy personal names
+colliding with built-ins/each other migrate on load to ` (personal)` / ` (personal N)`
+(`migratePresetNameConflicts`); saving a built-in name disambiguates
+(`resolvePersonalPresetName`). The View menu groups views under a **Column views** submenu and
+host zoom/smooth-scroll under **Display**. `selectionKey` keeps selection memory for
+`viewKey={false}` grids (no View bar). **Direct grid-header drag** reorders locally in Breakdown and
+the manager shells (guards: same zone/frozen, same group, never locked/actions; hidden columns keep
+their slots/widths; one `reorderColumn` commit). **Breakdown Glide (413/434):** one View menu
+(Manage columns…/Show all/Reset order & widths, Column views ›, Wrap descriptions, Display › — no
+Copy inside View), one More menu (Copy table ›, Import/Export ›, Sort by scene number, Remove empty
+scenes…), primary Add Scene, no per-row trash (contextual Delete in toolbar/row menu/Shift+F10/touch
+marker tap); row markers stay distinct from Scene # (status-bar legend `Row # = sheet position ·
+Scene # = scene number`); role=status filter banner + always-on status bar; Wrap descriptions
+variable row heights; fixed catalog (Scene #, Pages, Script Day, I/E, Set, Location, D/N,
+Description, Cast, Notes + registry categories, cast/set excluded, hidden excluded, customs live in
+All) with built-in Essential / Cast / Art Department / Wardrobe / Locations views; **no default
+freeze** — Scene # is plain editable text with **no info lane**, unpinned by default and draggable,
+explicitly pinnable (saved pins kept; Reset order & widths returns the unpinned default),
+double-click Scene # / row marker opens the Scene Sheet (Shift+double-click pops out), Alt+Enter on
+the selection opens it, and the row menu carries Open Scene Sheet/Insert ›/Duplicate/Delete + cell
+copy/paste/clear/Copy table ›. Breakdown pop-out wraps itself in a light `ThemeScope`; follow never
+reveals hidden columns or mutates layouts (hidden leader clamps to a visible column: shells skip
+synthetic lanes; Breakdown uses nearest visible canonical).
 
 **Whole-table copy (roadmap 403)** uses ONE shared menu set — never a per-grid copy menu:
-`TableCopyMenu` (`src/components/TableCopyMenu.tsx`) renders `TableCopyDropdownItems` in every
-Glide View menu's **Copy** group (after the column/preset items), `TableCopyContextItems` in
-cell/row/header context menus, and `TableCopyMenuButton` (classic `Copy ▾` toolbar dropdown) in
-the classic managers (Element Manager, Crew/Locations Managers). Labels are fixed:
+`TableCopyMenu` (`src/components/TableCopyMenu.tsx`) renders `TableCopyDropdownItems` in Copy menus
+(Crew/Locations unified toolbar, Element Manager toolbar, embedded View bars, GlideShell default
+header), `TableCopyContextItems` in cell/row/header context menus, and `Copy table ›` inside
+Breakdown's More menu / cell context submenu (Breakdown's View no longer carries Copy). Element
+Manager's copy skips the synthetic **Lock + Delete** lanes. Labels are fixed:
 `Copy table (current view)` (`Copy` icon — visible columns in current view order) and
 `Copy all data columns` (`Table2` icon — every permitted data column incl. personally hidden ones;
 Budget/Cost no longer hide columns by width, all columns always visible with horizontal scroll); each row shows a quiet trailing scope disclosure (`12 rows · 5 cols`,
@@ -545,32 +560,53 @@ Copy is copy only — no store
 edit, no undo entry — and stays distinct from range Cmd/Ctrl+C (quoted TSV with multiline/quoted fields, no headers). Both
 flavors are written (TSV + HTML table) so Excel/Numbers/Sheets keep multiline cells, leading-zero
 IDs and numeric amounts; `copyFilter` lets a host disclose an external row filter, collapsed bands
-and category focus (wired on Budget, Cost Report and Expenses). **Element Manager Classic/Glide (330):** one workspace, two peer
-views over the same `useRowBuffer` — Classic default DOM table + full-height `GlideGridShell` Glide
-view (not `InlineGlideTable`); toolbar `Seg` switches views (local per-user×project pref, never
-project/undo/sync); shared selection by stable element key. Glide has the fixed painted `actions`
-lane (`kitGlyphGroupCell` View info + Delete trash; read-only View only, multi-row delete one
-buffer update/undo), computed day-stat cells (`role: 'calculated'`), cast booking details hidden
-by default via 402, `element-manager:<category>` grid/presence scope, and the Board ID
-`kitActionFieldCell` lane using kit `lock`/`unlock` glyphs (click/Alt+Enter selects the cell then
-toggles `TOGGLE_ELEMENT_LOCK`; inert locked/read-only; `kbLocked` keyboard-off gates text edits
-only, keeping lock/View/Delete live). Paste validates Board IDs atomically (live + in-batch, swaps
-allowed; duplicate rejects whole paste + flashes; Board-ID-only new rows kept); single-key
-edit-on-type Enter commits the typed value and moves down; selection copy/paste uses quoted TSV;
-search jump clears a stale pending and selects the target in Classic and Glide (Glide reveals a
-filtered-out row).
+and category focus (wired on Budget, Cost Report and Expenses).
 
-**Crew & Locations unified workspaces (405):** the same workspace pattern now backs Crew and
-Locations — one `DatabaseManagerWorkspace` per sub-tab configured by `crewWorkspaceConfig` /
-`locationWorkspaceConfig`, with the classic `ClassicManagerTable` and the full-height Glide
-`GlideGridShell` as peer renderers over the same records. The shared `ManagerWorkspaceSidebar`
-(Roles/Types, counts, add/rename/delete and deep record search) is visible in BOTH views, and the
-shared `WorkspaceViewSwitcher` sits in the classic header and Glide header (`extraHeader`); the
-view choice is a local per-user × project × area pref (`lemon_schedule_manager_view_v1:<area>:<user|local>:<project>`),
-never project state/undo/sync. Selection crosses views by stable row key; pending edits commit
-before switching and a pending merge blocks switching; the sidebar search jump selects/scrolls in
-Glide but does not paint the classic red row flash. Routes stay `#/production/crew|locations[/glide]`
-with back/forward, direct hashes and sub-tab pop-outs; details: `docs/GLIDE-BREAKDOWN.md` §Crew & Locations unified workspaces.
+**Element Manager — Glide-only (roadmaps 330/404/434):** the Classic DOM table and Classic|Glide
+view switch are removed; one full-height `GlideGridShell` (not `InlineGlideTable`) renders the
+shared `useRowBuffer` rows, with **no left row-number gutter** (`rowMarkers: false`) and the
+right-aligned toolbar `Sort ▾ · Copy ▾ · View ▾ · More ▾` (Links + Auto-ID inside More; **no top Add,
+no Details button**; the trailing add row + quick-entry follow stays and focuses the committed
+Name). Fixed synthetic leading lanes: `actions` Delete-only (48px, quiet at rest / danger on hover,
+hid read-only) and **Lock** (`idLock`, 44px) immediately before Board ID (68px) / Name (190px) —
+Board ID is plain editable text; Lock is the kit `lock`/`unlock` glyph cell (accent when locked,
+neutral unlocked; click or Enter/Space on the selected cell toggles `TOGGLE_ELEMENT_LOCK`; inert
+locked/read-only; `kbLocked` gates text overlays only). Default order **Board ID, Lock, Name,
+Scenes, Work Days, Total Days, Start, Finish**; cast Booking details + non-work day counts are
+hidden by default; built-in named views **Summary / Booking details (cast) / Day counts** live in
+View → Column views and the Presets tab as synthesized built-ins, applied through 402 layout
+actions without touching personal presets. **Manager hover-only info-glyph rule:** the Name cell's
+View info lane appears ONLY while its row is hovered, selected, active or keyboard-focused (hidden
+at rest; read-only live on active rows) — row-contextual controls must never repaint the whole grid
+at rest; the shell mirrors whole-row hover to custom cells and repaints only rows whose
+selection changed. Search focuses the exact clicked record, flashes every matching row red (~1.4 s),
+then keeps the selected row's persistent tint; paste validates Board IDs atomically (live +
+in-batch, swaps allowed; duplicate rejects whole paste + flashes; Board-ID-only new rows kept);
+single-key edit-on-type Enter commits the typed value and moves down; selection copy/paste uses
+quoted TSV; copy skips the Lock and Delete lanes. `element-manager:<category>` grid/presence scope.
+
+**Crew & Locations unified workspaces (405/434):** one `DatabaseManagerWorkspace` per sub-tab
+configured by `crewWorkspaceConfig` / `locationWorkspaceConfig`, with `ClassicManagerTable` and the
+full-height `GlideGridShell` as peer renderers over the same records. Both views share ONE unified
+toolbar: `Sort ▾ · Copy ▾ · View ▾ · More ▾ · Add Member/Location · Classic|Glide` (`View` is the
+kit View menu over the same personal column store/widths; `More` holds Crew Links + Import/Export
+CSV; no top Filter/Info/Edit — **sidebar search + All roles/All types (all locations/types) are the
+filters**; `Add` opens the shared Location Picker for Locations and adds into the active role for
+Crew Glide, with a role picker in All roles). Narrow (`≤640px`) keeps the labelled sidebar toggle +
+Add + view switch visible, folds Sort/Copy/View submenus and the rest under More, and turns the
+sidebar into a drawer (`clamp(280px,82vw,320px)` with backdrop); sidebar row actions are hover /
+focus / active only and pointer-inert while hidden. Route/view pref stays
+`lemon_schedule_manager_view_v1:<area>:<user|local>:<project>` (never project/undo/sync); selection
+crosses views by stable key; pending edits commit before switching and a pending merge blocks it.
+Every dropdown-capable Glide column (Role, single-select Per Hour/Day/Flat, Location Type, …) uses
+the ONE shared inline picker pattern above — a chevron lane on the cell; clicking the cell or lane
+opens the single normal anchored EntityDropdown/PickerField list, and typing/Enter/Escape work (no
+custom fixed popovers, duplicate panels or wrapper PickerField). **Location Type** picks an existing
+type or creates a new one in that same single-select dropdown — no custom type popover. The
+**Location Address** cell is inline-editable text plus ONE map-pin action opening the shared
+Location Picker modal (address search/place/map/pin/name all happen there) — no address-suggestions
+popover or chevron in the grid. Details: `docs/GLIDE-BREAKDOWN.md` §Crew & Locations unified
+workspaces.
 
 ### Item cards & rows (dark modals)
 
@@ -625,6 +661,10 @@ Touch (`IS_COARSE`) bumps modal icons to `w-4 h-4` (`Modal.tsx:13`).
   - Press-to-reveal: `.hover-reveal`, kit `.ui-reveal` and `TabFace` labels reveal on `:active` as
     well as `:hover`/`:focus-within`, so resting a finger shows the affordance and the release still
     fires the click.
+  - **Keep the first menu short.** Leave frequent actions directly accessible. Before adding
+    another toolbar button or making a menu scroll, group related secondary choices in a
+    kit `DropdownSubmenu` (e.g. View → Column views, More → Import / Export). Prefer one
+    level; a single action needs no submenu. Apply this across the app, including Glide.
   - Coarse-pointer submenus are **ONE in-place card on every touch device** (335): the parent keeps
     layout but turns invisible, the child FLIPs out of its box (`playRectMorph`, the modal stack
     language), and Back morphs the parent back. Back is a normal menu item naming the card, with the
@@ -663,7 +703,7 @@ Touch (`IS_COARSE`) bumps modal icons to `w-4 h-4` (`Modal.tsx:13`).
 | Version picker (schedule/calendar/ribbon-design dropdown) | `ItemManagerDropdown` | Per-tab placement (item 66: Schedule tab toolbar right edge + Calendar tab outer PageToolbar — **no header pickers**); trigger = kit `Button` with a muted label span + `text-zinc-900`/`text-zinc-200` value span + muted chevron (ribbon-designer recipe); rename inline uses the kit's theme-aware input (light theme = light input) — the create flow must dispatch with the SAME id the menu handed to its inline rename (`makeBlankCalendarVersion(name, id)`) or the rename input never appears |
 | Click-to-toggle anchored menu | `DropdownMenu`/`DropdownItem`/`DropdownSubmenu` | Radix; **one `.ui-item-highlighted` row** (pointer hover + arrows, latest wins; the CSS `:hover` fill feeds iOS tap-to-hover but is suppressed while a row is highlighted — kit `tokens.css`, keyed on the kit class not Radix's attr), arrows/typeahead/Esc + the document-level menu key-lock (mini-modal: menu keys stay captured even when focus sits on a canvas); `modal:false`; root content = the one positioning engine (`useDropdownPosition`: fixed below the trigger, width-matched, visual-viewport flip/clamp, `maxMenuHeight` ceiling); submenus keep the Radix popper side-placement; portals at `z-[200]` (bumped to 10001 inside modals, `index.css:29-31`). **Trigger-anchored open/close morph** (grow out of the trigger corner, shrink back on close — kit `overlayMorph.ts`, the modal FLIP language; §Modal anatomy). **`searchable`** adds the kit search box that filters the registered rows (the long category list in Script tagging, roadmap 136: `ScriptTagMenu` anchors a zero-size fixed trigger at the text selection, so the highlighted text stays selected while the menu is open). **Coarse:** nested subs are ONE replace card (modal `playRectMorph`), rows act on pointerup (`coarseItemTap`), Back is a normal item; phone-wide pickers fill the safe-area box |
 | Right-click / long-press menu | `ContextMenu` + `data-context-menu` targets | Fixed at (x,y), clamped to viewport, **light theme by default** (`theme` prop; the ribbon designer passes `"dark"`); press-point-anchored morph, closes on Esc. Shares the kit menu machinery (highlight/keys/lock) — `ContextMenuSub` = `DropdownSubmenu` |
-| Entity/cast picker in a cell or form | `EntityDropdown` (a thin `PickerField` adapter) | Modes: `multi` (comma list, click toggles), `single` (search-then-select), `select` (legacy). `items` prop REQUIRED — no context fallback. **Inside modals use `variant="chip"`** (the shared chip trigger + panel; §EntityDropdown chip version below) — cells/forms keep the light default. Panel/keyboard/commit behaviour comes from `PickerField` — manual: `docs/PICKER-FIELD.md` |
+| Entity/cast picker in a cell or form | `EntityDropdown` (a thin `PickerField` adapter) | Modes: `multi` (comma list, click toggles), `single` (search-then-select), `select` (legacy). `items` prop REQUIRED — no context fallback. **Inside modals use `variant="chip"`** (the shared chip trigger + panel; §EntityDropdown chip version below) — cells/forms keep the light default. Panel/keyboard/commit behaviour comes from `PickerField` — manual: `docs/PICKER-FIELD.md`. **Cell dropdown canonical rule:** manager/Glide dropdown cells use this ONE shared inline overlay (cell or chevron click opens the single anchored list; typing/Enter/Escape work) — never wrap another panel/popover, custom fixed card or duplicate heading around it (§Value pickers) |
 | Catalogue search picker (record list) | kit `SearchMenu` + `LocationSearchMenu` adapter | **House picker (owner preference, 2026-11-26; app-wide resting-state rule 2026-12-15 below): ALWAYS the expandable button → search field** — the trigger shows the current value/placeholder and morphs into a focused search text field when activated, and the panel is searchable inside the dropdown. Never a plain dropdown menu with a separate search box. **Single-select standalone, or `multiple` for a bulk ACTION** (draft + footer hero — `docs/PICKER-FIELD.md`; the Day Crew "Add roles…" proof). `inline` (manager sidebar) or `expandable` (button → textbox morph: `triggerLabel` primary button cross-fades into the field, collapses on select/Esc/outside; the panel opens immediately and tracks the width morph). Categories = `groups` (icon + count); **`browseExpanded`** = plain, non-interactive headers with every record open (short catalogues), `expandableGroups` + `groupExpandMode="single"` = accordion (long catalogues), and both flags together = chevrons with every group open on each open (the day picker: a long catalogue that still scans flat). **Category rows only expand/jump — never perform the action** in single mode (in `multiple` they are per-group select-all); a non-pressable category must look like a header (no hover/pointer/keyboard stop). Comma tags AND-match label/detail/category/`fields`; `emptyActions` only in the no-match state; `leadingActions`/`footerActions` are always-visible pinned create/manage rows (`hideLeadingOnEmpty` drops the leading row when the empty action already covers the same create; default Plus icon); `triggerIcon` = domain icon (MapPin for field pickers, **Plus for adders**); the field's `leadingIcon` defaults to it (magnifier) and can be `null` (plain box) or a custom glyph (`DropdownMenu searchable` mirrors this with `searchIcon`). Items under any section header (accordion, plain `browseExpanded` headers, query sections) are indented one small step right of the header; a picker holding a value opens on it — its section expands before first paint and the list is pre-scrolled to the selected row (single + multi). **Never a cell editor, async source or toolbar filter** (async lives on `PickerField.loadItems`). Full manual: `docs/SEARCH-MENU.md`. `LocationSearchMenu` is the location face: grouped by type, searches address/contact/phone, add-the-typed-name + clear **Used by**: Day Manager location/crew pickers, Key Positions → Assign, Element View header + Production Details timezone (flat `browseAll` list, current value anchored via `selectedId`), Script scene sidebar, Trash (`clipTriggerLabel` fits long names — `src/lib/searchMenuTrigger.ts`) |
 | Location picker | `locationOptions(project)` + `EntityDropdown` / `LocationSearchMenu` | **ALWAYS the category version** — the emerald add-new row first, then the Locations DB grouped by **location type** (`searchFields: ['name','group']`, `sortItems: list => list` so headers never split). Standalone catalogue fields use `LocationSearchMenu` (SearchMenu expandable; committed value stays the location **id**); grid/cell editors pass the same options to `EntityDropdown` | `src/lib/locationOptions.ts`, `src/components/location/LocationSearchMenu.tsx` |
 | Crew picker | `crewRoleGroup` / `departmentOrder` | **ALWAYS grouped by crew position/department** (catalog order, then custom departments) — never a flat role list; sort within a department only. The **"Add roles…"** bulk menu is a `SearchMenu multiple` (tick several, footer hero, one undo entry); the Day Manager crew grids use the shared grouped `PickerField` | `src/lib/crewCatalog.ts`, `src/lib/dayCrew.ts`, `src/components/production/day/CrewRosterEditor.tsx` |
@@ -679,8 +719,7 @@ Touch (`IS_COARSE`) bumps modal icons to `w-4 h-4` (`Modal.tsx:13`).
 | Call-time / duration input | `TimeField` / `DurationField` | Shared expression parsing + touch keypad; never a raw time input |
 | Grouped single/multi-select dropdown (locations/crew/categories) | `GroupedSelect` (`production/day/`) | Kit `DropdownMenu` + `DropdownItem group` — category headers, searchable by row/category, single/multi, light/dark. Never fork a second grouped panel |
 | Grouped item list (dark modals) | `ItemCard` + `ItemRow` (`src/components/cards/`) | Collapsible group card + interactive row — the element events manager's day-type sections and its Rules section (first migrations). §Item cards below |
-| Inline spreadsheet on a page card | `InlineGlideTable` (`src/components/InlineGlideTable.tsx`) | Compact Glide grid: auto-fit columns (Budget/Cost render all columns with a horizontal scrollbar when narrow), content height + `overflow: hidden` (no vertical scroll), **editable cells = white input surface / read-only = neutral grey disabled** (caller band `bgCell` wins; §Tables), centered headers, one commit per edit/paste/fill/clear. Header right-click exposes `headerMenuItems(close)` (e.g. Day Manager Call Times → "Edit Call Time Stages…"); cell right-click keeps Copy/Paste/Clear/Cut and adds `rowMenuItems`. A compact personal **View bar** (`data-glide-view-bar`, kit `GlideViewMenu` + `GlideColumnManagerDialog`) sits above embedded grids when a logical `viewKey` exists (defaults to presence scope/data attr; `false` disables): show/hide/reorder/freeze columns, Reset widths where the host passes `resetColumnWidths`, built-in All columns + host views + personal presets (active preset derived from layout + widths; reserved/duplicate rename shows inline alert; template modal grids disable the View bar via `viewKey={false}` and keep `selectionKey` memory). Layouts are local per user/project/grid (`glide-column-view:v1:<user>:<project>:<grid>`; Budget/Cost keys include version id), Reset widths only where the host passes `resetColumnWidths` (Budget/Cost/Crew/Locations/Breakdown/Element Manager Glide); hidden fields keep data, row filters search them, reveal via manager search; `copyAllColumns` feeds Copy all (incl. personally hidden; Budget/Cost show all columns with horizontal scroll — no responsive hiding/notice); `tooltipActivation="glyph"` limits Budget formula/link/pin hints to the icon (trailing right) and `FormulaField` adds a trailing Book button/F1; `copyFilter` discloses filter/collapse/category-focus scope and Budget/Cost copy raw spreadsheet numbers (`*Display` keeps formatted paint); selection copy/paste uses quoted TSV (`parseGlideClipboardTSV`); Delete/Backspace on Budget/Expenses descriptions keeps prior text via the host empty-commit guard. Known V2 limitation: Call Sheet editor @768px palette/700px page horizontal overflow is pre-existing. In-cell action lane: `kitActionFieldCell` paints the info glyph in the item/description cell (Budget sheet merged headings `after-text` beside the label, line rows trailing; Expenses Description trailing): clicking it selects that cell/row first, then opens the row modal; Alt+Enter on editable cells, Enter/Space/double-click on non-editable headings/locked cells; Delete/Backspace clears the value keeping the lane; long labels ellipsize with `…`; never copied as data. A trailing `rowInfo` (i) column is still supported for tables that want one (Library tables except Globals) just left of a persistent trailing `rowActions` glyph column (trash/plus/chevron) — both canvas-painted, never DOM cells. Hover defaults to `cell`; `row`/`none` are explicit opt-ins (Breakdown/Crew/Locations shells share the same policy via `lib/glideHover.ts` and clear stale hover under dialogs/menus). Non-editable/calculated/locked roles never open an overlay on double-click. The local cell/range selection is cached WITH its row/column keys under its presence scope (or data attr), reconciled by key on remount/scope adoption, adopted synchronously on scope change (no stale row-key remap), and restored so a Day Manager tab switch doesn't drop it. Day Manager Call Times + Crew, budget sheet/Expenses + Library; full-page managers use `GlideShell` (Element Manager Glide, Crew/Locations) |
-
+| Inline spreadsheet on a page card | `InlineGlideTable` (`src/components/InlineGlideTable.tsx`) | Compact Glide grid: auto-fit columns (Budget/Cost render all columns with a horizontal scrollbar when narrow), content height + `overflow: hidden` (no vertical scroll), **editable cells = white input surface / read-only = neutral grey disabled** (caller band `bgCell` wins; §Tables), centered headers, one commit per edit/paste/fill/clear. Header right-click exposes `headerMenuItems(close)` (e.g. Day Manager Call Times → "Edit Call Time Stages…"); cell right-click keeps Copy/Paste/Clear/Cut and adds `rowMenuItems`. A compact personal **View bar** (`data-glide-view-bar`, kit `GlideViewMenu` + `GlideColumnManagerDialog`) sits above embedded grids when a logical `viewKey` exists (defaults to presence scope/data attr; `false` disables): show/hide/reorder/freeze columns, Reset widths where the host passes `resetColumnWidths`, built-in All columns + host views + personal presets (active preset derived from layout + widths; reserved/duplicate rename shows inline alert; template modal and Day Manager grids disable the View bar via `viewKey={false}` and keep `selectionKey` memory). Layouts are local per user/project/grid (`glide-column-view:v1:<user>:<project>:<grid>`; Budget/Cost keys include version id), Reset widths only where the host passes `resetColumnWidths` (Budget/Cost/Crew/Locations/Breakdown/Element Manager Glide); hidden fields keep data, row filters search them; in the merged Columns page hidden rows stay listed muted and are re-checked via the visibility checkbox (no Reveal); `copyAllColumns` feeds Copy all (incl. personally hidden; Budget/Cost show all columns with horizontal scroll — no responsive hiding/notice); `tooltipActivation="glyph"` limits Budget formula/link/pin hints to the icon (trailing right) and `FormulaField` adds a trailing Book button/F1; `copyFilter` discloses filter/collapse/category-focus scope and Budget/Cost copy raw spreadsheet numbers (`*Display` keeps formatted paint); selection copy/paste uses quoted TSV (`parseGlideClipboardTSV`); Delete/Backspace on Budget/Expenses descriptions keeps prior text via the host empty-commit guard. Known V2 limitation: Call Sheet editor @768px palette/700px page horizontal overflow is pre-existing. In-cell action lane: `kitActionFieldCell` paints the info glyph in the item/description cell (Budget sheet merged headings `after-text` beside the label, line rows trailing; Expenses Description trailing): clicking it selects that cell/row first, then opens the row modal; Alt+Enter on editable cells, Enter/Space/double-click on non-editable headings/locked cells; Delete/Backspace clears the value keeping the lane; long labels ellipsize with `…`; never copied as data. A trailing `rowInfo` (i) column is still supported for tables that want one (Library tables except Globals) just left of a persistent trailing `rowActions` glyph column (trash/plus/chevron) — both canvas-painted, never DOM cells. Hover defaults to `cell`; `row`/`none` are explicit opt-ins (Breakdown/Crew/Locations shells share the same policy via `lib/glideHover.ts` and clear stale hover under dialogs/menus). Non-editable/calculated/locked roles never open an overlay on double-click. The local cell/range selection is cached WITH its row/column keys under its presence scope (or data attr), reconciled by key on remount/scope adoption, adopted synchronously on scope change (no stale row-key remap), and restored so a Day Manager tab switch doesn't drop it. Day Manager Call Times + Crew, budget sheet/Expenses + Library; full-page managers use `GlideShell` (Element Manager, Crew/Locations) |
 Dropdown **light picker** classes live in `src/lib/dropdown.ts` (panel `bg-white border-zinc-200
 rounded-lg shadow-lg`, `DD_PANEL_CLASS_LIB` `:21-24`; items `DD_ITEM_CLASS_LIB` `:16-17`; selected
 `bg-blue-50 text-blue-700`, hover `bg-zinc-100 text-zinc-900`, active `bg-zinc-200`). Synthetic
@@ -742,6 +781,20 @@ contract:
 - **Strict option lists** (INT/EXT, Day/Night) keep their full catalogue visible
   while typing and only move the highlight; Enter/Tab complete to the lit
   option.
+
+**Cell dropdowns — ONE inline picker pattern (canonical).** Manager and Glide
+dropdown-capable cells reuse the ONE existing inline picker: the shared
+`EntityDropdown`/`PickerField` overlay, with the same behavior as Day Manager → Crew
+→ Report to and Crew Role. Clicking the cell or its visible chevron lane opens the
+single normal anchored dropdown/list; direct typing, Enter and Escape keep working.
+**Never** wrap a `PickerField` in another panel/popover, and never build bespoke
+dark cards, duplicate heading/panel chrome, an extra wrapper `PickerField`, or
+custom fixed popovers around a cell dropdown. **Location Type** uses this same
+shared single-select dropdown (pick an existing type or create a new one) — no
+custom type popover. The **Location Address** cell is inline-editable text plus ONE
+map-pin action that opens the shared Location Picker modal (address search, place,
+map, pin and production name all happen in that modal); there is no
+address-suggestions popover or chevron in the grid.
 
 **EntityDropdown chip version** (`variant="chip"` — modal rows: Link Manager, Color Rules rows,
 `days-status` pattern, DayEventsModal attachment rows + inline rule editor cast pickers,
