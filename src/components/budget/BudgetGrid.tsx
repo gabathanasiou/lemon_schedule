@@ -629,11 +629,9 @@ export function BudgetGrid({
             : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
               : (computed?.multiplier ?? line.multiplier))
           : undefined,
-        relativeBaseLabel: !formula
-          ? (field === 'rate'
-            ? formatMoney(computed?.rateCents ?? line.rateCents, { ...settings, decimals: 2, currencySymbol: computed?.currencySymbol || row.curSymbol || settings.currencySymbol })
-            : String(field === 'qty' ? (computed?.qty ?? line.qty) : (computed?.multiplier ?? line.multiplier)))
-          : undefined,
+        relativeBaseLabel: field === 'rate'
+          ? formatMoney(computed?.rateCents ?? line.rateCents, { ...settings, decimals: 2, currencySymbol: computed?.currencySymbol || row.curSymbol || settings.currencySymbol })
+          : String(field === 'qty' ? (computed?.qty ?? line.qty) : (computed?.multiplier ?? line.multiplier)),
         preview: (draft: string) => {
           const absolute = parseAbsoluteDraft(draft);
           if (absolute) {

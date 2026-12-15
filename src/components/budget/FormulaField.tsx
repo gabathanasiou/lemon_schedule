@@ -615,11 +615,14 @@ export function FormulaField({
   const inlineCellW = inlineCell?.width ?? INLINE_MIN_WIDTH;
   const inlineCellH = inlineCell?.height ?? 24;
   const inlineMinW = Math.min(inlineMaxW, Math.max(INLINE_MIN_WIDTH, inlineCellW));
-  const equationMeasureText = relativeEquation
-    ? `${relativeEquation.left} ${draft}`
-    : draft;
+  const equationMeasureText = absoluteMathMode && relativeBaseLabel
+    ? `${relativeBaseLabel} → ${draft}`
+    : relativeEquation
+      ? `${relativeEquation.left} ${draft}`
+      : draft;
   const inlineTextPx = inline ? measureInlineTextWidth(equationMeasureText) : 0;
-  const inlineContentW = inlineTextPx + (relativeOperator ? 24 : INLINE_RESERVED) + 2;
+  const compactMath = Boolean(relativeOperator || absoluteMathMode);
+  const inlineContentW = inlineTextPx + (compactMath ? 24 : INLINE_RESERVED) + 2;
   const inlineWrap = Boolean(inline) && inlineContentW > inlineMaxW;
   const inlineWidth = inline
     ? (inlineWrap ? inlineMaxW : relativeOperator
@@ -1121,9 +1124,9 @@ export function FormulaField({
       position: 'fixed',
       left: inlineLeft,
       top: inlineTop,
-      width: relativeOperator ? 'max-content' : (inlineWidth ?? INLINE_MIN_WIDTH),
-      minWidth: relativeOperator ? Math.min(inlineMaxW, Math.max(inlineCellW, 72)) : undefined,
-      maxWidth: relativeOperator ? inlineMaxW : undefined,
+      width: compactMath ? 'max-content' : (inlineWidth ?? INLINE_MIN_WIDTH),
+      minWidth: compactMath ? Math.min(inlineMaxW, Math.max(inlineCellW, 72)) : undefined,
+      maxWidth: compactMath ? inlineMaxW : undefined,
       height: inlineHeight,
       visibility: inlineCell ? 'visible' : 'hidden',
       zIndex: 20,
@@ -1177,12 +1180,16 @@ export function FormulaField({
           =
         </button>
       )}
-      {inline && !canToggleRelativeMode && !relativeOperator && (
-        <span aria-hidden="true" className={`shrink-0 select-none text-[12px] leading-[16px] ${absoluteMathMode ? 'font-semibold text-emerald-600' : 'text-[color:var(--gdg-text-medium)]'}`}>
-          {absoluteMathMode ? '==' : '='}
-        </span>
+      {inline && !canToggleRelativeMode && !relativeOperator && !absoluteMathMode && (
+        <span aria-hidden="true" className="shrink-0 select-none text-[12px] leading-[16px] text-[color:var(--gdg-text-medium)]">=</span>
       )}
       {relativeEquation && <RelativeEquationGhost kind="left">{relativeEquation.left}</RelativeEquationGhost>}
+      {inline && absoluteMathMode && relativeBaseLabel && (
+        <>
+          <RelativeEquationGhost kind="left">{relativeBaseLabel}</RelativeEquationGhost>
+          <span aria-hidden="true" className="shrink-0 select-none font-sans text-[12px] leading-[16px] text-[color:var(--gdg-text-medium,#71717a)]" data-formula-equation-arrow>→</span>
+        </>
+      )}
       <div className={inline
         ? relativeEquation ? 'relative shrink-0' : 'relative min-w-0 flex-1'
         : 'relative w-full min-w-0 group/formula'}>
