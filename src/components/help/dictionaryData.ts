@@ -82,6 +82,8 @@ export const GLOSSARY: Record<GlossaryGroupKey, GlossaryGroup> = {
       { term: 'Edit mode', def: 'The Schedule toolbar toggle that makes ribbon fields editable' },
       { term: 'Presence', def: 'Live cursors, outlines and rings from collaborators; held items can\u2019t be grabbed' },
       { term: 'Column view', def: 'Personal per-grid columns, order, freeze and presets saved on this device only — never project data' },
+      { term: 'Copy table', def: 'Copies the current view (visible columns in view order) with headers; menu states row and filter scope' },
+      { term: 'Copy all data columns', def: 'Copies every permitted data column, including personally hidden ones, for the same rows' },
       { term: 'Undo step', def: 'Bulk actions (paste, fill, schedule review, copy-from-day) apply as one undo' },
     ],
   },

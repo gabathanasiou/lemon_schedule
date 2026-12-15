@@ -24,6 +24,9 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Alt+Enter / Enter</>} action="Open the selected cell’s details: Alt+Enter on an editable line (Option+Enter), Enter or Space on a heading" />
         <HelpRow keys={<>Chevron</>} action="Fold / unfold a band (Enter / Space on the chevron too)" />
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>C</HelpKbd> / <HelpKbd>X</HelpKbd> / <HelpKbd>V</HelpKbd></>} action="Copy, cut, paste cells; paste fills the selection" />
+        <HelpRow keys={<>Copy table</>} action="View or right-click Copy: current view columns with headers; menu states row and filter scope" />
+        <HelpRow keys={<>Copy all data</>} action="Same rows with every data column, including personally hidden ones" />
+        <HelpRow keys={<>Spreadsheets</>} action="Pastes into Excel, Numbers or text; keeps multiline cells, leading-zero IDs and amounts" />
         <HelpRow keys={<><HelpKbd>⏎</HelpKbd> / <HelpKbd>⎋</HelpKbd></>} action="Commit / cancel an edit; type or double-click to edit" />
         <HelpRow keys={<>Fill handle</>} action="Drag to fill down or across" />
         <HelpRow keys={<>Fringes / Groups</>} action="Comma-separated; unknown names create library entries" />
@@ -67,6 +70,7 @@ export function BudgetCostSections() {
         <HelpRow keys={<>Right-click line</>} action="Use automatic ETC clears an override" />
         <HelpRow keys={<>Grid keys</>} action="Same keys, filter and collapse as the Budget sheet" />
         <HelpRow keys={<>View bar</>} action="Personal columns/order/freeze and presets (Manage columns…, Show all, hidden count); saved locally per grid" />
+        <HelpRow keys={<>Copy table</>} action="View menu or right-click Copy: current view or all data columns with headers and scope" />
       </HelpCard>
 
       <HelpCard title="Expenses">
@@ -78,6 +82,7 @@ export function BudgetCostSections() {
         <HelpRow keys={<>Expense dialog</>} action="Spend, Allocation and Receipt & Notes tabs; amount and allocation stay in the header" />
         <HelpRow keys={<>Allocation</>} action="Changing account confirms before clearing a line; unknown accounts are rejected" />
         <HelpRow keys={<>View bar</>} action="Personal columns/order/freeze and presets (Manage columns…, Show all, hidden count); saved locally per grid" />
+        <HelpRow keys={<>Copy table</>} action="View menu or right-click Copy: current view or all data columns with headers and scope" />
       </HelpCard>
     </>
   );
@@ -98,6 +103,7 @@ export function BudgetLibrarySections() {
       <HelpRow keys={<>Groups</>} action="Click a colour swatch to edit the group" />
       <HelpRow keys={<>Switching</>} action="Commit-on-blur: leaving a field or section saves typed values" />
       <HelpRow keys={<>View bar</>} action="Each Library table keeps its own personal columns/order/freeze and presets; hidden fields stay searchable" />
+      <HelpRow keys={<>Copy table</>} action="View menu or right-click Copy: current view or all data columns with headers and scope" />
     </HelpCard>
   );
 }

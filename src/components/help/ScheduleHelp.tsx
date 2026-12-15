@@ -106,6 +106,8 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>Right-click row number</>} action="Copy, Paste, Clear, Insert, Duplicate, Delete" />
         <HelpRow keys={<>View menu</>} action="Manage columns… (show/hide, order, freeze, presets, Show all, hidden count); hidden columns stay searchable by the filter" />
         <HelpRow keys={<>Hidden fields</>} action="Search hidden fields inside Manage columns… and Reveal; column layouts/presets are personal per grid on this device" />
+        <HelpRow keys={<>Copy table</>} action="View or right-click Copy: current view columns with headers; menu states row and filter scope" />
+        <HelpRow keys={<>Copy all data</>} action="Same rows with every data column, including personally hidden ones; pastes into spreadsheets" />
       </HelpCard>
 
       <HelpCard title="Script — Cut Tool">
@@ -135,12 +137,14 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>⇧</HelpKbd> + <HelpKbd>N</HelpKbd></>} action="Add a row" />
         <HelpRow keys={<>Merging duplicates</>} action="Renaming onto an existing name asks first and lists affected scenes" />
         <HelpRow keys={<>Day columns</>} action="Dates, total days and one column per day type" />
+        <HelpRow keys={<>Copy table</>} action="Toolbar Copy ▾: current view or all data columns (cast Details included) with headers" />
       </HelpCard>
 
       <HelpCard title="Crew Manager">
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>⇧</HelpKbd> + <HelpKbd>N</HelpKbd></>} action="Add a member" />
         <HelpRow keys={<>Merging people</>} action="Same name in a role asks before merging contacts" />
         <HelpRow keys={<>Trash</>} action="Restore deleted members from File → Trash" />
+        <HelpRow keys={<>Copy table</>} action="Toolbar Copy ▾: current view or all data columns with headers, ready for spreadsheets" />
       </HelpCard>
 
       <HelpCard title="Locations & Glide">
@@ -149,6 +153,7 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>CSV</>} action="Import / export from Edit (Name, Type, Address, Contact, Phone, Email)" />
         <HelpRow keys={<>View menu</>} action="Manage columns…, Show all, personal presets and Reset order/widths; layout is personal per grid on this device" />
         <HelpRow keys={<>Hidden columns</>} action="Hidden fields stay searchable by the filter; reveal from Manage columns… search (Reveal hidden matches)" />
+        <HelpRow keys={<>Copy table</>} action="View menu or Copy ▾: current view or all data columns with headers and scope" />
       </HelpCard>
 
       <HelpCard title="Day Manager">
@@ -156,6 +161,7 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>Copy from day</>} action="Copy ticked sections into this day (one undo step)" />
         <HelpRow keys={<>Pop out / Print</>} action="Open in a window or print the call sheet" />
         <HelpRow keys={<>Grid View bar</>} action="Times, Precalls, Crew, Locations, Overtime, Expenses and Call Sheet grids each keep personal columns/presets" />
+        <HelpRow keys={<>Copy table</>} action="Grid View bar or right-click Copy: current view or all data columns with headers and scope" />
       </HelpCard>
     </>
   );

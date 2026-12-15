@@ -77,49 +77,25 @@ ONE model drives paint, keyboard, writes and fill across every wrapper:
 
 ## Glide breakdown grid (`src/components/BreakdownTabGlide.tsx`)
 
-- **No grid-level `readonly`.** `<DataEditor readonly={locked}>` is not a Glide
-  prop and is ignored; each cell carries the real `readonly` / `allowOverlay`
-  flags. Never rely on the grid prop to lock a surface.
+- **No grid-level `readonly`.** `<DataEditor readonly={locked}>` is not a Glide prop and is ignored; each cell carries the real `readonly` / `allowOverlay` flags. Never rely on the grid prop to lock a surface.
 - **`provideEditor` gets RAW indices (+1 row marker offset)** — `dataCol = col - 1`; every other
   callback gets adjusted 0-based indices. Always use `COLUMNS[col].key`, never hardcoded indices.
-- **`onFinishedEditing` MUST receive the latest value the EDITOR committed** (the `latestRef`
-  wrapper set by `onChange`) — calling it empty = cancel/discard. The typed key that OPENED a cell
-  (Glide's edit-on-type seed) is a search query, NOT a value: strict pickers reject it, and a text
-  cell's seed is committed only for the text editor itself (range fill relies on it).
-- **Element pickers list in Board-ID order** (`sortByBoardId`): Set, Cast and every category column
-  sort by the per-category number (unnumbered last, then name). Cast uses its id as the number.
-  `intExt`/`dayNight` stay alphabetical (palette values, not elements).
-- **Uppercase text editors keep the caret in place**: the controlled input is re-rendered with the
-  uppercased value, which would park the caret at the end — `glideEditor.tsx` remembers the
-  selection and restores it, and the type-to-open seed renders/commits in the column's case.
+- **`onFinishedEditing` MUST receive the latest value the EDITOR committed** (the `latestRef` wrapper set by `onChange`) — calling it empty = cancel/discard. The typed key that OPENED a cell (Glide's edit-on-type seed) is a search query, NOT a value: strict pickers reject it, and a text cell's seed is committed only for the text editor itself (range fill relies on it).
+- **Element pickers list in Board-ID order** (`sortByBoardId`): Set, Cast and every category column sort by the per-category number (unnumbered last, then name). Cast uses its id as the number. `intExt`/`dayNight` stay alphabetical (palette values, not elements).
+- **Uppercase text editors keep the caret in place**: the controlled input is re-rendered with the uppercased value, which would park the caret at the end — `glideEditor.tsx` remembers the selection and restores it, and the type-to-open seed renders/commits in the column's case.
 - Canvas doesn't auto-repaint: bulk ops → `gridRef.current?.updateCells(damageList)` in
   `setTimeout(0)`; undo/redo → full-grid `updateCells` effect on `scenes`.
 - All bulk ops wrap dispatches in `BATCH_START`/`BATCH_COMMIT`.
 - Glide `Rectangle` bounds are exclusive — iterate with `<`, never `<=`.
-- Row markers: `clickable-number`, `startIndex: 1`. Row-click selection doesn't set `current.range` —
-  synthesize from `gridSelection.rows`.
+- Row markers: `clickable-number`, `startIndex: 1`. Row-click selection doesn't set `current.range` — synthesize from `gridSelection.rows`.
 - Context menu position = `bounds.x + localEventX`, `bounds.y + localEventY`; always
   `preventDefault()`.
 - `drawCell` for the actions column (red trash icon, preloaded via `new Image()` data URL).
-- **The overlay editor is `React.lazy()`-loaded (a separate PROD chunk) — `void
-  import('@glide-overlay-editor')` at the top of this file preloads it at boot** (roadmap 63):
-  without it the FIRST edit after a fresh page load suspends while the chunk fetches and swallows
-  every keystroke ("MARY" → "Y"; dev can't reproduce). The alias lives in `vite.config.ts` + a
-  tsconfig path. Do NOT remove the preload as "unused" — it's the fix, and Rollup dedupes it onto
-  Glide's own chunk.
+- **The overlay editor is `React.lazy()`-loaded (a separate PROD chunk) — `void import('@glide-overlay-editor')` at the top of this file preloads it at boot** (roadmap 63): without it the FIRST edit after a fresh page load suspends while the chunk fetches and swallows every keystroke ("MARY" → "Y"; dev can't reproduce). The alias lives in `vite.config.ts` + a tsconfig path. Do NOT remove the preload as "unused" — it's the fix, and Rollup dedupes it onto Glide's own chunk.
 
 ## `InlineGlideTable` (`src/components/InlineGlideTable.tsx`)
 
-- The shared compact grid for page cards (Day Manager Call Times + Crew): `columnSizing` is `fit`
-  (default — scale the caller's widths to the card), `natural` (designed widths + horizontal scroll)
-  or `fill` (Budget/Cost — use the page width when the designed columns fit; a narrow window falls
-  back to natural + scroll). Pass `columnWidths` + `onColumnWidthsChange` to persist user-dragged
-  boundaries (`useGlideColumnWidths`); the first drag freezes the WHOLE rendered map so the other
-  columns never snap back. The grid is content-height with no scrollbars; cells paint by semantic
-  role (editable white input / calculated quiet surface / read-only neutral grey, caller bands win)
-  and hover defaults to `cell` (row/none opt-in), and each edit/paste/fill/clear
-  commits ONCE via `onCommit`. The wrapper exposes `data-column-widths` (rendered px) for geometry
-  tests.
+- The shared compact grid for page cards (Day Manager Call Times + Crew): `columnSizing` is `fit` (default — scale the caller's widths to the card), `natural` (designed widths + horizontal scroll) or `fill` (Budget/Cost — use the page width when the designed columns fit; a narrow window falls back to natural + scroll). Pass `columnWidths` + `onColumnWidthsChange` to persist user-dragged boundaries (`useGlideColumnWidths`); the first drag freezes the WHOLE rendered map so the other columns never snap back. The grid is content-height with no scrollbars; cells paint by semantic role (editable white input / calculated quiet surface / read-only neutral grey, caller bands win) and hover defaults to `cell` (row/none opt-in), and each edit/paste/fill/clear commits ONCE via `onCommit`. The wrapper exposes `data-column-widths` (rendered px) for geometry tests.
 - Same repaint gotcha — a full-grid `updateCells` effect on `rows`/`COLUMNS` (without it the canvas
   looks stale until an interaction). Reuse it for manager pages instead of forking a grid.
 - Optional `rowTooltip`/`onRowHover` drive the Call Sheet editor's first-scene hover tooltip +
@@ -360,6 +336,40 @@ copies:
 - **Wired surfaces:** Breakdown (`gridKey: 'breakdown-glide'`, default **All**, synthetic `actions` lane, fixed + available project categories incl. customs, hidden categories never enter specs, `freezeColumns = 1 + pinnedCount`); Crew/Locations shells (`crew-glide` / `locations-glide`, identity `name`, synthetic actions lane); embedded `InlineGlideTable` grids with a compact View bar (`data-glide-view-bar`): Budget (`item` identity + locked `disclosure`), Cost Report (same), Expenses (`description` identity), Library tables (per section key), Day Manager Times/Precalls/Crew/Locations/Overtime/Expenses (`viewKey` defaults to `presenceScope || dataAttr`; pass `false` to disable). Visible columns drive render/edit/copy/paste/fill/cut/clear; hidden columns stay in row data; hiding the cursor column clears that selection (never retargets a neighbour); peer selection gets visible keys + all logical `knownColKeys`; row filters still search hidden data fields; host spans remap via `remapGlideSpan`.
 - **Follow & hidden columns (decision):** follow NEVER temporarily reveals a hidden column/target and never mutates the user's personal layout; a peer on a known hidden column shows quiet header activity (never a ring on a neighbour); follow scroll skips a hidden target via strict key lookup (never scrolls a neighbouring column).
 - **Scope note:** roadmap 413 (Breakdown Essential/Cast/Art/Wardrobe/Locations presets) is NOT built — 402 ships built-in All + personal presets only.
+
+## Whole-table copy (roadmap 403)
+
+- **ONE pure projection** `src/lib/tableCopy.ts`: `buildTableCopyModel(input, 'view' | 'all')` /
+  `resolveTableCopyColumns` / `summarizeTableCopy` / `formatCopyTableLabel` / `copyTableTrailing`,
+  and `copyTableToClipboard` (writes both flavors). Linear, no DOM/canvas reads — hosts pass the
+  current rows (including virtualised offscreen ones) and raw `getValue` accessors; unit-tested in
+  `src/lib/__tests__/tableCopy.test.ts`.
+- **Scopes:** `view` = visible columns in current view order (personal layout order included);
+  `all` = every permitted data column in effective order INCLUDING personally hidden columns.
+  Both share the same row scope. Synthetic/action lanes (`actions`, `info`, `disclosure`, row
+  markers/select, host `syntheticKeys`), restricted columns (`isRestrictedColumn`) and phantom/add
+  rows (`isPhantomRow`) are never copied; duplicate column keys dedupe. Collapsed/hidden rows are
+  never silently added — copy only ever sees the rows the host supplies. Values are raw stored
+  first (IDs, numeric strings, multiline text); only an empty raw cell falls back to the
+  computed/display text (e.g. resolved call times).
+- **Disclosure + labels:** menu rows state scope — row count, filter scope (`N of M filtered`),
+  column count and `N hidden`; the full sentence lives in the row `title`. `InlineGlideTable`
+  accepts optional `copyFilter?: { filtered?, totalRowCount? }` so hosts whose filter lives outside
+  the grid disclose scope honestly (Budget/Cost/Expenses wiring is a follow-up); Breakdown and
+  Crew/Locations shells pass filter state directly.
+- **Clipboard:** TSV (header row always, even for an empty table; RFC-4180 quoting for
+  tabs/CR/LF/quotes) + HTML `<table>` (escaped, `white-space:pre-wrap` for multiline cells,
+  `mso-number-format:'\@'` for leading-zero codes). `clipboardWrite(text, { html? })`
+  (`src/lib/utils.ts`) tries ClipboardItem (both flavors) → copy-event override → plain text;
+  text-only callers are unchanged. Excel/Numbers/Sheets keep leading zeros, amounts and multiline
+  cells; plain-text editors get clean TSV.
+- **ONE shared UI** `src/components/TableCopyMenu.tsx`: `TableCopyDropdownItems` (Glide View menu
+  `Copy` group), `TableCopyContextItems` (cell/row/header context menus), `TableCopyMenuButton`
+  (classic manager toolbar `Copy ▾`). Wired in `InlineGlideTable` (Budget, Cost, Expenses, Library,
+  Day Manager grids), `GlideShell` (Crew/Locations), `BreakdownTabGlide`, classic `ElementManager`
+  (cast Details are in `all`, hidden in `view` unless expanded) and `managerShell` Crew/Locations
+  managers. Whole-table copy never dispatches and never adds an undo entry; ordinary selection
+  Cmd/Ctrl+C/X/V, cut, paste, fill, clear, undo and linked/role guards are unchanged.
 
 ## Change flash — what just changed (roadmap 364)
 

@@ -493,6 +493,19 @@ Hidden fields are revealable from the manager's search with a match count; prese
 plus named personal presets with width snapshots) are local per user/project/grid on this device
 — never project data, undo or sync.
 
+**Whole-table copy (roadmap 403)** uses ONE shared menu set — never a per-grid copy menu:
+`TableCopyMenu` (`src/components/TableCopyMenu.tsx`) renders `TableCopyDropdownItems` in every
+Glide View menu's **Copy** group (after the column/preset items), `TableCopyContextItems` in
+cell/row/header context menus, and `TableCopyMenuButton` (classic `Copy ▾` toolbar dropdown) in
+the classic managers (Element Manager, Crew/Locations Managers). Labels are fixed:
+`Copy table (current view)` (`Copy` icon — visible columns in current view order) and
+`Copy all data columns` (`Table2` icon — every permitted data column incl. personally hidden
+columns); each row shows a quiet trailing scope disclosure (`12 rows · 5 cols`,
+`3 of 12 filtered`, `1 hidden`) with the full sentence in `title`. Copy is copy only — no store
+edit, no undo entry — and stays distinct from range Cmd/Ctrl+C (plain TSV, no headers). Both
+flavors are written (TSV + HTML table) so Excel/Numbers/Sheets keep multiline cells, leading-zero
+IDs and numeric amounts; `copyFilter` lets a host disclose an external row filter.
+
 ### Item cards & rows (dark modals)
 
 The grouped-list surface of the element events manager, extracted as the shared `ItemCard` +
