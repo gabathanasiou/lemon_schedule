@@ -1178,7 +1178,10 @@ export function FormulaField({
       <button
         type="button"
         disabled={readOnly}
-        style={inline ? (inlineWrap ? { top: INLINE_PAD_TOP } : { top: '50%', transform: 'translateY(-50%)' }) : undefined}
+        style={{
+          ...(inline ? (inlineWrap ? { top: INLINE_PAD_TOP } : { top: '50%', transform: 'translateY(-50%)' }) : {}),
+          zIndex: 2,
+        }}
         className={inline
           ? 'absolute right-1 flex items-center justify-center rounded p-1 min-w-[20px] min-h-[20px] text-[color:var(--gdg-text-medium,#71717a)] hover:text-[color:var(--gdg-text-dark,#18181b)] disabled:opacity-40 disabled:pointer-events-none'
           : 'absolute right-1.5 p-1 rounded text-[color:var(--ui-text-faint)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-item-hover-bg)] disabled:opacity-40 disabled:pointer-events-none'}
@@ -1306,6 +1309,7 @@ export function FormulaField({
           entries={entries}
           readOnly={readOnly}
           onInsert={applySuggestion}
+          onReferenceLine={lineRefsActive ? applyLineAction : undefined}
         />
       </div>
     </div>
