@@ -14,7 +14,7 @@ import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetLineSource, BudgetSettings, Project } from '../../types';
 import { buildFormulaLineRefLabels, evaluateFormula, type LineRefProperty } from '../../lib/budget/formula';
-import { applyRelativeOperator, parseAbsoluteDraft, parseRelativeDraft } from '../../lib/relativeExpression';
+import { applyRelativeOperator, parseAbsoluteDraft, parseRelativeDraft, replaceCellToken } from '../../lib/relativeExpression';
 import { formulaHighlights } from '../../lib/budget/formulaHighlights';
 import { buildFormulaLineRefTargets, type FormulaLineRefsContext } from '../../lib/budget/formulaLinePicker';
 import { lineLinkQtyContext, scheduleSourceDescription, scheduleSourceKey } from '../../lib/budget/scheduleSync';
@@ -603,10 +603,23 @@ export function BudgetGrid({
             } : { currentQty: computed?.qty ?? 0 }),
           }
         : undefined;
+      const cellBaseValue = field === 'qty' ? (computed?.qty ?? line.qty)
+        : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
+          : (computed?.multiplier ?? line.multiplier);
+      const cellBaseText = field === 'rate'
+        ? formatMoney(Math.round(cellBaseValue * 100), { ...settings, decimals: 2, currencySymbol: computed?.currencySymbol || row.curSymbol || settings.currencySymbol })
+        : String(field === 'qty' ? Math.round(cellBaseValue) : cellBaseValue);
+      const baseEntries = (linkQty?.offer ? (formulaEntriesByLinkedLine.get(line.id) ?? formulaEntries) : formulaEntries)
+        .filter(entry => entry.key.toUpperCase() !== 'CELL' && entry.key.toUpperCase() !== 'ME');
+      const entriesWithCell = [
+        { key: 'CELL', kind: 'context' as const, label: 'CELL', detail: `This cell — snapshot of ${cellBaseText}`, insert: 'CELL', value: cellBaseValue },
+        { key: 'ME', kind: 'context' as const, label: 'ME', detail: `This cell — alias of CELL (${cellBaseText})`, insert: 'ME', value: cellBaseValue },
+        ...baseEntries,
+      ];
       return {
         kind: 'formula' as const,
         formula: formula || undefined,
-        entries: linkQty?.offer ? (formulaEntriesByLinkedLine.get(line.id) ?? formulaEntries) : formulaEntries,
+        entries: entriesWithCell,
         ariaLabel: `${FORMULA_FIELD_LABEL[field]} formula`,
         placeholder: FORMULA_FIELD_PLACEHOLDER[field],
         lineRefs,
@@ -624,19 +637,16 @@ export function BudgetGrid({
         },
         relativeDirectTrigger: field !== 'x',
         absoluteMathBase: 0,
-        relativeBase: !formula
-          ? (field === 'qty' ? (computed?.qty ?? line.qty)
-            : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
-              : (computed?.multiplier ?? line.multiplier))
-          : undefined,
-        relativeBaseLabel: field === 'rate'
-          ? formatMoney(computed?.rateCents ?? line.rateCents, { ...settings, decimals: 2, currencySymbol: computed?.currencySymbol || row.curSymbol || settings.currencySymbol })
-          : String(field === 'qty' ? (computed?.qty ?? line.qty) : (computed?.multiplier ?? line.multiplier)),
+        relativeBase: !formula ? cellBaseValue : undefined,
+        relativeBaseLabel: cellBaseText,
         preview: (draft: string) => {
           const absolute = parseAbsoluteDraft(draft);
           if (absolute) {
             if (!absolute.rhs) return null;
-            const result = evaluateFormula(absolute.rhs, model.globals, {
+            const base = field === 'qty' ? (computed?.qty ?? line.qty)
+              : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
+                : (computed?.multiplier ?? line.multiplier);
+            const result = evaluateFormula(replaceCellToken(absolute.rhs, base), model.globals, {
               globalErrors: model.globalErrors,
               resolveLineRef: (id, prop) => {
                 const dep = computedByLineId.get(id);
@@ -667,7 +677,7 @@ export function BudgetGrid({
             if (!relative.rhs) {
               return { result: baseShown, detail: '', equation: { left: baseShown, right: '', result: baseShown } };
             }
-            const rhs = evaluateFormula(relative.rhs, model.globals, {
+            const rhs = evaluateFormula(replaceCellToken(relative.rhs, base), model.globals, {
               globalErrors: model.globalErrors,
               resolveLineRef: (id, prop) => {
                 const dep = computedByLineId.get(id);
@@ -690,7 +700,7 @@ export function BudgetGrid({
               equation: { left: baseShown, right: '', result: shownValue },
             };
           }
-          return previewFormulaDraft(field, draft, {
+          return previewFormulaDraft(field, replaceCellToken(draft, cellBaseValue), {
           globals: model.globals,
           globalErrors: model.globalErrors,
           lines: model.version.lines,

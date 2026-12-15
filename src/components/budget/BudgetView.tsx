@@ -2,7 +2,7 @@ import React from 'react';
 import { Plus } from 'lucide-react';
 import type { BudgetFringe, BudgetGroup, BudgetLine, MoneyCents, Project, ReportDesign } from '../../types';
 import { notifyGlideLocalChange } from '../../lib/glideFlash';
-import { applyRelativeOperator, parseAbsoluteDraft, parseRelativeDraft } from '../../lib/relativeExpression';
+import { applyRelativeOperator, parseAbsoluteDraft, parseRelativeDraft, replaceCellToken } from '../../lib/relativeExpression';
 import { evaluateFormula } from '../../lib/budget/formula';
 import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
@@ -746,9 +746,13 @@ export function BudgetView({
     for (const { commit } of lineCommits) {
       if (commit.formula === undefined || !isFormulaFieldKey(commit.colKey)) continue;
       if (parseRelativeDraft(commit.formula) || parseAbsoluteDraft(commit.formula) || /^\d+(\.\d+)?$/.test(commit.formula.trim()) || pureNumericFormulaValue(commit.formula) !== null) continue;
-      const current = linesById.get(commit.id)?.line;
+      const currentComputed = linesById.get(commit.id);
+      const current = currentComputed?.line;
       if (!current) continue;
-      const validation = validateFormulaDraft(commit.colKey, commit.formula, formulaContext(current));
+      const baseForCell = commit.colKey === 'qty' ? currentComputed.qty
+        : commit.colKey === 'rate' ? currentComputed.rateCents / 100
+          : currentComputed.multiplier;
+      const validation = validateFormulaDraft(commit.colKey, replaceCellToken(commit.formula, baseForCell), formulaContext(current));
       if (isFormulaValidationFailure(validation)) {
         showFeedback(`${FORMULA_FIELD_LABEL[commit.colKey]} formula: ${validation.error}`, {
           anchor: budgetFeedbackCellAnchor(
@@ -827,7 +831,11 @@ export function BudgetView({
           } else if (c.formula !== undefined && parseAbsoluteDraft(c.formula)) {
             const absolute = parseAbsoluteDraft(c.formula)!;
             if (!readOnly && !versionLocked && isFormulaFieldKey(c.colKey)) {
-              const result = evaluateFormula(absolute.rhs, model.globals, {
+              const currentCell = linesById.get(c.id);
+              const cellBase = c.colKey === 'qty' ? (currentCell?.qty ?? current.qty)
+                : c.colKey === 'rate' ? (currentCell?.rateCents ?? current.rateCents) / 100
+                  : (currentCell?.multiplier ?? current.multiplier);
+              const result = evaluateFormula(replaceCellToken(absolute.rhs, cellBase), model.globals, {
                 globalErrors: model.globalErrors,
                 resolveLineRef: (id, prop) => {
                   const dep = linesById.get(id);
@@ -864,7 +872,11 @@ export function BudgetView({
             const relative = parseRelativeDraft(c.formula)!;
             if (!readOnly && !versionLocked && isFormulaFieldKey(c.colKey)) {
               const computed = linesById.get(c.id);
-              const rhs = evaluateFormula(relative.rhs, model.globals, {
+              const relCell = linesById.get(c.id);
+              const relBase = c.colKey === 'qty' ? (relCell?.qty ?? current.qty)
+                : c.colKey === 'rate' ? (relCell?.rateCents ?? current.rateCents) / 100
+                  : (relCell?.multiplier ?? current.multiplier);
+              const rhs = evaluateFormula(replaceCellToken(relative.rhs, relBase), model.globals, {
                 globalErrors: model.globalErrors,
                 resolveLineRef: (id, prop) => {
                   const dep = linesById.get(id);
@@ -902,7 +914,11 @@ export function BudgetView({
             }
           } else if (c.formula !== undefined) {
             if (isFormulaFieldKey(c.colKey)) {
-              const formulaPatch = commitFormulaToLine(current, c.colKey, c.formula, {
+              const currentComputed = linesById.get(c.id);
+              const formulaBase = c.colKey === 'qty' ? (currentComputed?.qty ?? current.qty)
+                : c.colKey === 'rate' ? (currentComputed?.rateCents ?? current.rateCents) / 100
+                  : (currentComputed?.multiplier ?? current.multiplier);
+              const formulaPatch = commitFormulaToLine(current, c.colKey, replaceCellToken(c.formula, formulaBase), {
                 ...formulaContext(current),
                 readOnly,
                 locked: versionLocked,
