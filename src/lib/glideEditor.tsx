@@ -514,7 +514,10 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                 const committed = resolveTextEnterCommit(committedCell(), { openedByKey, currentVal, storedValue });
                 // Inline math resolves in place; stay on the cell. Other commits
                 // keep Glide's stock Enter movement (one row down).
-                const stay = cfg?.kind === 'formula' && isInlineArithmeticText(String(committed ?? ''));
+                const committedText = typeof committed === 'string'
+                  ? committed
+                  : String((committed as { data?: unknown } | undefined)?.data ?? currentVal ?? '');
+                const stay = cfg?.kind === 'formula' && isInlineArithmeticText(committedText);
                 window.setTimeout(() => onFinishedEditing(committed, [stay ? 0 : 0, stay ? 0 : 1] as any), 0);
               }}
             />
