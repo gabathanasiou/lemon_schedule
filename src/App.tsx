@@ -83,10 +83,8 @@ import OnlineConflictGuardDialog from './components/OnlineConflictGuardDialog';
 import { SharingModal } from './components/sharing/SharingModal';
 import { PasswordRecoveryModal } from './components/PasswordRecoveryModal';
 import ProductionTab, { ProductionSubTab, ProdViews } from './components/ProductionTab';
-import { CrewManager } from './components/CrewManager';
-import { CrewGlideTab } from './components/CrewGlideTab';
-import { LocationsManager } from './components/LocationsManager';
-import { LocationsGlideTab } from './components/LocationsGlideTab';
+import { CrewWorkspace } from './components/crew/CrewWorkspace';
+import { LocationsWorkspace } from './components/location/LocationsWorkspace';
 import ReportDesigner from './components/reports/ReportDesigner';
 import { useDaybreakSections } from './lib/useDaybreakSections';
 import { useKeyboardDismissOnScroll } from './lib/useKeyboardDismissOnScroll';
@@ -107,6 +105,7 @@ import { PopoutFrame, SubTabPopoutFrame } from './components/popout/PopoutFrames
 import { ReportCategorySidebar } from './components/reports/ReportCategorySidebar';
 import { DayTypesTab } from './components/calendar/DayTypesTab';
 import { AppPlace, NavStack, initStack, pushPlace, currentPlace, previousPlace, isNavStack, parsePlaceHash, placeToHash, placeLabel, samePlace, TAB_ORDER, isPhoneSupportedPlace } from './lib/appNav';
+import { managerViewFromRouteMode, readManagerWorkspaceViewPref, routeModeFromManagerView, writeManagerWorkspaceViewPref } from './lib/managerWorkspace';
 import { isDayManagerTab, type DayManagerTab } from './lib/dayTabs';
 import { PresenceProvider, usePresenceActions } from './lib/supabase/presenceContext';
 import { placeToPresenceView, presenceViewToPlace } from './lib/supabase/presence';
@@ -142,6 +141,7 @@ function reportPrintDraftFromOutput(scopeFilter?: ReportScopeFilter, printOption
 
 function AppContent() {
   const { state, dispatch, currentProjectId, createProject, readOnly, projectList, renameProject, registerPostSaveHandler, closeProject, consumeLegacyMigrationNotice, retryConnectivity, activeCalendarVersion } = useProject();
+  const sbAuth = useSupabaseAuth();
   const dialog = useDialog();
   const agentBridge = useAgentBridge();
   const presenceActions = usePresenceActions();
@@ -236,6 +236,13 @@ function AppContent() {
   // (#/production/days/callsheet) with memory.
   const navRef = useRef<NavStack>(initStack({ tab: 'breakdown', sub: 'glide' }));
 
+  // Per-user/project workspace view memory (roadmap 405): route application
+  // records the last viewed Crew/Locations view; navigation reads it back.
+  const currentProjectIdRef = useRef(currentProjectId);
+  currentProjectIdRef.current = currentProjectId;
+  const authUserIdRef = useRef<string | null>(sbAuth.account?.id ?? null);
+  authUserIdRef.current = sbAuth.account?.id ?? null;
+
   const applyPlace = useCallback((place: AppPlace) => {
     // Portrait memory (roadmap 267): the place to come back to when a rotation
     // lands on a landscape-only page.
@@ -258,8 +265,16 @@ function AppContent() {
           setDayManagerTab(isDayManagerTab(place.dayTab) ? place.dayTab : 'overview');
         }
       }
-      else if (place.sub === 'crew') setProdViews(p => ({ ...p, crew: place.mode === 'glide' ? 'glide' : 'manager' }));
-      else if (place.sub === 'locations') setProdViews(p => ({ ...p, locations: place.mode === 'glide' ? 'glide' : 'manager' }));
+      else if (place.sub === 'crew') {
+        const mode = place.mode === 'glide' ? 'glide' : 'manager';
+        setProdViews(p => ({ ...p, crew: mode }));
+        writeManagerWorkspaceViewPref('crew', authUserIdRef.current, currentProjectIdRef.current || '', mode === 'glide' ? 'glide' : 'classic');
+      }
+      else if (place.sub === 'locations') {
+        const mode = place.mode === 'glide' ? 'glide' : 'manager';
+        setProdViews(p => ({ ...p, locations: mode }));
+        writeManagerWorkspaceViewPref('locations', authUserIdRef.current, currentProjectIdRef.current || '', mode === 'glide' ? 'glide' : 'classic');
+      }
     }
     if (place.tab === 'schedule' && place.sceneId !== undefined) setScheduleTargetScene(place.sceneId);
     if (place.tab === 'breakdown') {
@@ -377,7 +392,14 @@ function AppContent() {
   const goDesignSubTab = useCallback((sub: string) => go({ tab: 'design', sub }), [go]);
   const goReportsSubTab = useCallback((sub: string) => go({ tab: 'reports', sub }), [go]);
   const goBudgetSubTab = useCallback((sub: string) => go({ tab: 'budget', sub }), [go]);
-  const goProdSubTab = useCallback((sub: string) => go({ tab: 'production', sub }), [go]);
+  const goProdSubTab = useCallback((sub: string) => {
+    if ((sub === 'crew' || sub === 'locations') && currentProjectId) {
+      const view = readManagerWorkspaceViewPref(sub, sbAuth.account?.id ?? null, currentProjectId);
+      go({ tab: 'production', sub, mode: routeModeFromManagerView(view) });
+      return;
+    }
+    go({ tab: 'production', sub });
+  }, [go, currentProjectId, sbAuth.account?.id]);
 
   // Native .onDrag-style keyboard dismissal on touch (see the hook).
   useKeyboardDismissOnScroll();
@@ -387,6 +409,17 @@ function AppContent() {
   // The document never pans: drags on surfaces without their own scroller
   // (the sticky header included) are blocked (see the hook).
   useBlockPagePan();
+
+  // Remembered Crew/Locations views are per user × project (local only):
+  // adopting a project restores that scope's view preference before route
+  // adoption applies any explicit hash mode.
+  useEffect(() => {
+    if (!currentProjectId) return;
+    const uid = sbAuth.account?.id ?? null;
+    const crew = routeModeFromManagerView(readManagerWorkspaceViewPref('crew', uid, currentProjectId));
+    const locations = routeModeFromManagerView(readManagerWorkspaceViewPref('locations', uid, currentProjectId));
+    setProdViews(p => (p.crew === crew && p.locations === locations ? p : { ...p, crew, locations }));
+  }, [currentProjectId, sbAuth.account?.id]);
 
   // Browser back/forward: apply the incoming entry. Route through the
   // history stack without re-pushing.
@@ -482,9 +515,16 @@ function AppContent() {
   const requestTabSwitch = useCallback((tab: AppTabId) => {
     const sub = currentSubOf(tab);
     const place: AppPlace = { tab, sub };
-    if (tab === 'production' && (sub === 'days' || sub === 'crew' || sub === 'locations')) place.mode = prodViews[sub];
+    if (tab === 'production' && (sub === 'days' || sub === 'crew' || sub === 'locations')) {
+      if (sub === 'crew' || sub === 'locations') {
+        const view = readManagerWorkspaceViewPref(sub, sbAuth.account?.id ?? null, currentProjectId || '');
+        place.mode = routeModeFromManagerView(view);
+      } else {
+        place.mode = prodViews[sub];
+      }
+    }
     go(place);
-  }, [go, currentSubOf, prodViews]);
+  }, [go, currentSubOf, prodViews, sbAuth.account?.id, currentProjectId]);
 
   // ⌘/Ctrl + 1..8 jump straight to a header tab (roadmap 258) — the muscle
   // memory for the icon-first nav. Same seam as a tab click (requestTabSwitch
@@ -930,7 +970,6 @@ function AppContent() {
   // must say "sign in", never "No Internet Connection" (the 229 live-pass
   // report: a revoked session looked like an outage).
   const isOnlineProject = !!currentProjectMeta?.onlineId;
-  const sbAuth = useSupabaseAuth();
 
   // Surface agent-bridge failures as a dialog (once per failure episode) — the
   // File menu only shows the status dot. Skipped on the project-manager boot
@@ -1572,34 +1611,24 @@ function AppContent() {
       )}
       {poppedOutSubTabs.production?.has('crew') && popoutSubWindowsRef.current.get('sub_production_crew') && (
         <SubTabPopoutFrame title={`${project.title || 'Untitled'} - Crew`} win={popoutSubWindowsRef.current.get('sub_production_crew')!} onClose={() => closeSubPopout('production', 'crew')} tabName="Production" subTabId="crew" tabLabel="Crew" projectTitle={project.title} onProjectTitleChange={v => renameProject(currentProjectId!, v, projectList.find(p => p.id === currentProjectId)?.driveFileId)} headerTarget={subHeaderTargets['sub_production_crew']} setHeaderTarget={el => setSubHeaderTargets(prev => ({ ...prev, sub_production_crew: el }))}>
-          {prodViews.crew === 'glide' ? (
-            <CrewGlideTab
-              headerTarget={subHeaderTargets['sub_production_crew']}
-              onGoToManager={(roleKey) => { setProdCrewRole(roleKey); setProdViews(p => ({ ...p, crew: 'manager' })); }}
-            />
-          ) : (
-            <CrewManager
-              headerTarget={subHeaderTargets['sub_production_crew']}
-              initialRole={prodCrewRole}
-              onRoleChange={setProdCrewRole}
-            />
-          )}
+          <CrewWorkspace
+            view={managerViewFromRouteMode(prodViews.crew)}
+            onViewChange={(view) => setProdViews(p => ({ ...p, crew: view === 'glide' ? 'glide' : 'manager' }))}
+            headerTarget={subHeaderTargets['sub_production_crew']}
+            initialRole={prodCrewRole}
+            onRoleChange={setProdCrewRole}
+          />
         </SubTabPopoutFrame>
       )}
       {poppedOutSubTabs.production?.has('locations') && popoutSubWindowsRef.current.get('sub_production_locations') && (
         <SubTabPopoutFrame title={`${project.title || 'Untitled'} - Locations`} win={popoutSubWindowsRef.current.get('sub_production_locations')!} onClose={() => closeSubPopout('production', 'locations')} tabName="Production" subTabId="locations" tabLabel="Locations" projectTitle={project.title} onProjectTitleChange={v => renameProject(currentProjectId!, v, projectList.find(p => p.id === currentProjectId)?.driveFileId)} headerTarget={subHeaderTargets['sub_production_locations']} setHeaderTarget={el => setSubHeaderTargets(prev => ({ ...prev, sub_production_locations: el }))}>
-          {prodViews.locations === 'glide' ? (
-            <LocationsGlideTab
-              headerTarget={subHeaderTargets['sub_production_locations']}
-              onGoToManager={(typeKey) => { setProdLocationType(typeKey); setProdViews(p => ({ ...p, locations: 'manager' })); }}
-            />
-          ) : (
-            <LocationsManager
-              headerTarget={subHeaderTargets['sub_production_locations']}
-              initialType={prodLocationType}
-              onTypeChange={setProdLocationType}
-            />
-          )}
+          <LocationsWorkspace
+            view={managerViewFromRouteMode(prodViews.locations)}
+            onViewChange={(view) => setProdViews(p => ({ ...p, locations: view === 'glide' ? 'glide' : 'manager' }))}
+            headerTarget={subHeaderTargets['sub_production_locations']}
+            initialType={prodLocationType}
+            onTypeChange={setProdLocationType}
+          />
         </SubTabPopoutFrame>
       )}
       {Array.from(poppedOutDays).map(idx => {

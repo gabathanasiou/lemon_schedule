@@ -1,7 +1,7 @@
 import React from 'react';
-import { GlideGridShell } from '../lib/glideShell';
-import { locationGlideConfig } from '../lib/locationGlideConfig';
+import { LocationsWorkspace, type LocationsWorkspaceProps } from './location/LocationsWorkspace';
 
-export function LocationsGlideTab({ headerTarget, onGoToManager }: { headerTarget?: HTMLElement | null; onGoToManager?: (typeKey: string) => void }) {
-  return <GlideGridShell config={locationGlideConfig} headerTarget={headerTarget} onGoToManager={onGoToManager} />;
+/** Legacy Glide entry point — now the same unified Locations workspace. */
+export function LocationsGlideTab(props: LocationsWorkspaceProps) {
+  return <LocationsWorkspace {...props} />;
 }

@@ -225,21 +225,25 @@ export interface GlideShellConfig {
   /** Host-owned toolbar (rendered in the same header portal as the default
    *  Filter/Edit/View/Info chrome). */
   renderToolbar?: (ctx: GlideShellToolbarContext) => React.ReactNode;
+  /** Extra controls appended inside the default header chrome (e.g. the
+   *  manager workspace Classic/Glide switcher). Ignored with renderToolbar. */
+  extraHeader?: React.ReactNode;
   /** Disable the shell's own GlideFilter follow publisher (host owns follow). */
   disableFollow?: boolean;
   /** Disable the header right-click sort menu (host has its own Sort menu). */
   disableHeaderSort?: boolean;
   /** Restrict vertical range fill to safe columns (e.g. never spread Board IDs). */
   canRangeFill?: (colKey: string) => boolean;
-  /** Called when the grid's selected row changes (shared record selection). */
-  onSelectionRowKeyChange?: (rowKey: string | null) => void;
+  /** Called when the grid's selected row changes (shared record selection).
+   *  The row is supplied so workspaces can sync the active category. */
+  onSelectionRowKeyChange?: (rowKey: string | null, row?: GlideRow | null) => void;
 }
 
 
 export const GlideGridShell: React.FC<{
   config: GlideShellConfig;
   headerTarget?: HTMLElement | null;
-  onGoToManager?: (categoryKey: string) => void;
+  onGoToManager?: (categoryKey: string, rowKey?: string) => void;
   apiRef?: React.MutableRefObject<GlideShellApi | null>;
   /** Pure repaint trigger (flash/rejection/lock visuals painted from live
    *  refs without rebuilding the grid config). */
@@ -1112,14 +1116,17 @@ export const GlideGridShell: React.FC<{
   useEffect(() => {
     if (!onSelectionRowKeyChange) return;
     let rowKey: string | null = null;
+    let row: GlideRow | null = null;
     const cell = gridSelection.current?.cell;
-    if (cell && cell[1] >= 0 && cell[1] < rows.length) rowKey = rows[cell[1]]?.key ?? null;
-    else if (gridSelection.rows.length > 0) {
+    if (cell && cell[1] >= 0 && cell[1] < rows.length) {
+      row = rows[cell[1]] ?? null;
+      rowKey = row?.key ?? null;
+    } else if (gridSelection.rows.length > 0) {
       for (let i = 0; i < rows.length; i++) {
-        if (gridSelection.rows.hasIndex(i)) { rowKey = rows[i]?.key ?? null; break; }
+        if (gridSelection.rows.hasIndex(i)) { row = rows[i] ?? null; rowKey = row?.key ?? null; break; }
       }
     }
-    onSelectionRowKeyChange(rowKey);
+    onSelectionRowKeyChange(rowKey, row);
   }, [gridSelection, rows, onSelectionRowKeyChange]);
 
   const hasSelection = gridSelection.current?.range !== undefined || gridSelection.rows.length > 0 || gridSelection.columns.length > 0;
@@ -1222,6 +1229,7 @@ export const GlideGridShell: React.FC<{
           ))}
         </div>
       </DropdownMenu>
+      {config.extraHeader}
     </div>
   );
   const headerContent = config.renderToolbar ? <>{config.renderToolbar(toolbarCtx)}</> : defaultHeaderContent;
@@ -1338,7 +1346,7 @@ export const GlideGridShell: React.FC<{
               if (!onGoToManager) return null;
               return (
                 <ContextMenuItem
-                  onClick={() => { onGoToManager(row.categoryKey); setContextMenu(null); }}
+                  onClick={() => { onGoToManager(row.categoryKey, row.key); setContextMenu(null); }}
                   icon={<Eye className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
                 >
                   {config.labels.goToManager(row)}
