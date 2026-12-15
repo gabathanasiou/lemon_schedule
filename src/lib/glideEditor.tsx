@@ -695,7 +695,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     const colDef = columns[dataCol];
     if (!colDef) return undefined;
     const colKey = colDef.key;
-    let editorCfg = getEditor ? getEditor(row, colKey) : editors?.[colKey];
+    let editorCfg = getEditor?.(row, colKey) ?? editors?.[colKey];
     // A configured text editor inherits its column's alignment unless it
     // overrides it.
     if (editorCfg?.kind === 'text' && editorCfg.align === undefined && colDef.align) {
