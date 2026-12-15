@@ -1,13 +1,14 @@
 import React, { useCallback, useMemo } from 'react';
 import { Clock, X } from 'lucide-react';
+import { useKitTheme } from '@gabriel/ui-kit';
 import type { GridCell } from '@glideapps/glide-data-grid';
 import type { DayElementEntry, DayView } from '../../../lib/dayView';
 import type { DayMeta, Project } from '../../../types';
-import { computeElementCallChain, getCallTimeSettings, setElementCall } from '../../../lib/callTimes';
+import { computeElementCallChain, describeCalculatedCallStage, describeCallStageOverride, getCallTimeSettings, setElementCall } from '../../../lib/callTimes';
 import { createDayTimesTheme } from '../../../lib/glideTheme';
 import { doodCellStyle, doodCellText } from '../../../lib/doodCells';
 import { getLabel } from '../../../lib/categories';
-import { isSeededNoop, seededTextCell, textCell } from '../../../lib/glideCells';
+import { isSeededNoop, multiActionFieldCell, sourceStatusTheme, textCell } from '../../../lib/glideCells';
 import type { GlideColumnEditor } from '../../../lib/glideEditor';
 import InlineGlideTable, { type InlineGlideColumn, type InlineGlideEdit } from '../../InlineGlideTable';
 import { ContextMenuItem } from '../../ContextMenu';
@@ -21,7 +22,8 @@ import FirstSceneTooltip from './FirstSceneTooltip';
  * write goes through the SAME `daybreakMeta.elementCalls` path as the rest of
  * the app (`setElementCall` + `patchMeta`), so the grid and Copy-from-day can
  * never drift. Cells hold the raw expression; the resolved time shows when not
- * editing (amber when overridden). Grid mechanics live in `InlineGlideTable`.
+ * editing, with a trailing source/status icon (custom override vs calculated
+ * from the next stage in the chain). Grid mechanics live in `InlineGlideTable`.
  */
 export interface DayTimesGlideProps {
   day: DayView;
@@ -54,7 +56,14 @@ const NAME_COL = 'name';
 const ARTISTE_COL = 'artiste';
 const SWF_COL = 'swf';
 
+/** Simple informative label for a timing cell's source state. */
+function sourceStatusLabel(overridden: boolean): 'Custom value' | 'Calculated' {
+  return overridden ? 'Custom value' : 'Calculated';
+}
+
 const DayTimesGlide: React.FC<DayTimesGlideProps> = ({ day, category, patchMeta, project, readOnly, onEditCallTimesSettings, onHighlightScene, showTimes = true, presenceScope, onRemoveExtra }) => {
+  const gridMode = useKitTheme()?.mode ?? 'light';
+  const dark = gridMode === 'dark';
   const settings = useMemo(() => getCallTimeSettings(project), [project]);
   const stageKeys = useMemo(() => settings.categoryStages[category] || [], [settings, category]);
   const stageDefs = useMemo(
@@ -127,13 +136,26 @@ const DayTimesGlide: React.FC<DayTimesGlideProps> = ({ day, category, patchMeta,
     // selected (roadmap 141) — so editing a computed cell shows what produced
     // the time, and typing replaces it instead of starting blank.
     const lead = resolved && col.key !== anchorKey ? (stageDefByKey.get(col.key)?.lead || '') : '';
-    return seededTextCell(raw || lead || resolved, {
-      displayData: resolved,
-      readonly: !!readOnly,
+    const overridden = !!raw;
+    const seed = raw || lead || resolved;
+    const cell = multiActionFieldCell({
+      value: seed,
+      displayValue: resolved,
       align: 'center',
-      themeOverride: raw ? { textDark: '#b45309' } : undefined,
+      readonly: !!readOnly,
+      allowOverlay: !readOnly,
+      themeOverride: overridden ? sourceStatusTheme('custom', dark) : undefined,
+      state: overridden
+        ? { icon: 'custom', label: sourceStatusLabel(true), tone: 'violet' }
+        : { icon: 'calculated', label: sourceStatusLabel(false), tone: 'neutral' },
+      statePlacement: 'trailing',
+      actions: [],
     });
-  }, [resolvedByKey, readOnly, anchorKey, stageDefByKey]);
+    return {
+      ...cell,
+      selectionRange: seed.length > 0 ? ([0, seed.length] as const) : undefined,
+    } as GridCell;
+  }, [resolvedByKey, readOnly, anchorKey, stageDefByKey, dark]);
 
   /** Touch cells open the shared time keypad; desktop keeps the stock text
    *  editor (roadmap 301 sweep). Only the stage columns are time cells. */
@@ -170,6 +192,10 @@ const DayTimesGlide: React.FC<DayTimesGlideProps> = ({ day, category, patchMeta,
       rows={rows}
       getCellContent={getCellContent}
       onCommit={onCommit}
+      flashValue={(row, _rowIndex, colKey) => {
+        if (!stageKeySet.has(colKey)) return row[colKey] ?? '';
+        return resolvedByKey.get(row.key)?.[colKey]?.time || '';
+      }}
       getEditor={getEditor}
       editableKeys={stageKeySet}
       readOnly={readOnly}
@@ -195,6 +221,11 @@ const DayTimesGlide: React.FC<DayTimesGlideProps> = ({ day, category, patchMeta,
           />
         );
       } : undefined}
+      iconTooltip={(row, rowIndex, colKey) => {
+        if (!colKey || !stageKeySet.has(colKey) || !entries[rowIndex]) return null;
+        if (row[colKey]) return describeCallStageOverride(settings.stages, stageKeys, colKey, row[colKey]);
+        return describeCalculatedCallStage(settings.stages, stageKeys, colKey);
+      }}
       rowMenuItems={onRemoveExtra ? (rowIndex, close) => {
         const e = entries[rowIndex];
         if (!e?.added) return null;

@@ -3,6 +3,7 @@ import { CellInput } from './CellInput';
 import DurationKeypad from './DurationKeypad';
 import { formatDuration, parseDuration } from '../lib/utils';
 import { useTouchMode } from '../lib/useMarquee';
+import { useCommittedGlideNotify } from '../lib/useGlideFlash';
 
 /**
  * Shared duration input (D19): inline `CellInput` on desktop, portal
@@ -23,6 +24,10 @@ export interface DurationFieldProps {
   autoFocus?: boolean;
   'data-row-id'?: string;
   'data-col'?: string;
+  /** Broadcast a Glide local change after a committed `value` prop change
+   *  (default true). Pass false for draft-only forms so draft edits never arm
+   *  the derived diff. */
+  notifyGlide?: boolean;
 }
 
 export const DurationField: React.FC<DurationFieldProps> = ({
@@ -34,10 +39,19 @@ export const DurationField: React.FC<DurationFieldProps> = ({
   display,
   onExit,
   autoFocus,
+  notifyGlide = true,
   ...rest
 }) => {
   const isTouch = useTouchMode();
   const text = display ?? formatDuration(value || 0);
+  const armGlideNotify = useCommittedGlideNotify(String(value), notifyGlide);
+  /** Commit a duration. The committed `value` prop change (observed by
+   *  useCommittedGlideNotify) broadcasts the local change only if the parent
+   *  actually accepted it — rejected/no-op/draft edits stay silent. */
+  const commitChange = (minutes: number) => {
+    armGlideNotify();
+    onChange(minutes);
+  };
 
   if (readOnly) {
     return <span className={className}>{text || '\u00A0'}</span>;
@@ -47,7 +61,7 @@ export const DurationField: React.FC<DurationFieldProps> = ({
     return (
       <DurationKeypad
         value={value}
-        onChange={onChange}
+        onChange={commitChange}
         display={display}
         onExit={onExit}
         className={className}
@@ -60,7 +74,7 @@ export const DurationField: React.FC<DurationFieldProps> = ({
   return (
     <CellInput
       value={text}
-      onChange={v => onChange(parseDuration(v))}
+      onChange={v => commitChange(parseDuration(v))}
       className={className}
       placeholder={placeholder}
       autoFocus={autoFocus}

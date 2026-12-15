@@ -30,6 +30,8 @@ export interface DaySectionActions {
   openExpense?: (expenseId?: string) => void;
   /** Jump to the Budget tab (Day Manager "Create a budget" CTA). */
   openBudget?: () => void;
+  /** Open the same day's Daily Report surface (Crew Calls / Report lens). */
+  openDailyReport?: () => void;
   /** Call-sheet design selection is owned by the composition root so the live
    *  preview pane and the section's picker stay in sync. */
   callSheetDesignId?: string;

@@ -557,7 +557,7 @@ export const GlideGridShell: React.FC<{
     () => COLUMNS.filter(c => c.key !== 'actions').map(c => c.key),
     [COLUMNS],
   );
-  const { mark: markFlash, stamp: flashStamp } = useGlideFlash({
+  const { mark: markFlash, stamp: flashStamp, notifyLocal: notifyLocalFlash } = useGlideFlash({
     version: rows,
     snapshot: () => rowsRef.current.map(row => ({
       key: row.key,
@@ -923,6 +923,7 @@ export const GlideGridShell: React.FC<{
         onActivate: () => {
           selectGridCell(row, col);
           clearHover();
+          notifyLocalFlash();
           config.deleteRow(dispatch, r);
         },
       });
@@ -941,7 +942,7 @@ export const GlideGridShell: React.FC<{
     );
     const stamped = finish(cell, !readonlyCell && colDef.kind !== 'computed');
     return stamped;
-  }, [kbLocked, locked, config, dispatch, flashStamp, glideEditors, hoverState.isHovered, clearHover, project, selectGridCell]);
+  }, [kbLocked, locked, config, dispatch, flashStamp, glideEditors, hoverState.isHovered, clearHover, project, selectGridCell, notifyLocalFlash]);
 
   // Selection repaint: row-contextual custom cells reveal/hide on the active
   // row/range; damage only rows whose selected state changed.
@@ -980,10 +981,20 @@ export const GlideGridShell: React.FC<{
     if (readOnlyRef.current) return;
     const firstKey = config.columnDefs.find(c => c.key !== 'actions')?.key;
     if (firstKey) {
+      notifyLocalFlash();
       const categoryKey = glideScopedCategoryKey(rowsRef.current);
       config.createFromAddRow(dispatch, firstKey, '', projectRef.current, categoryKey);
     }
-  }, [config, dispatch]);
+  }, [config, dispatch, notifyLocalFlash]);
+
+  /** Single-cell edit: no direct flash (typing needs no echo), but arm the
+   *  local derived diff on every grid with this cell excluded here. */
+  const commitSingleEdit = useCallback((rowIdx: number, colKey: string, value: string) => {
+    const r = rowsRef.current[rowIdx];
+    if (!r) return;
+    notifyLocalFlash([{ rowKey: r.key, colKey }]);
+    commitEdit(rowIdx, colKey, value);
+  }, [commitEdit, notifyLocalFlash]);
 
   const dedupeCellCommit = useDedupeCellCommit();
   const dialog = useDialog();
@@ -1012,13 +1023,14 @@ export const GlideGridShell: React.FC<{
       }
       if (fillRows.length > 1) {
         const run = () => {
-          dispatch({ type: 'BATCH_START' });
-          for (const r of fillRows) commitEdit(r, colDef.key, text);
-          dispatch({ type: 'BATCH_COMMIT' });
+          // Arm derived diff + direct flash BEFORE the commit renders.
           markFlash(
             fillRows.map(r => ({ rowKey: rowsRef.current[r].key, colKey: colDef.key })),
             fillRows.map(r => ({ cell: [COLUMNS.findIndex(c => c.key === colDef.key), r] as Item })),
           );
+          dispatch({ type: 'BATCH_START' });
+          for (const r of fillRows) commitEdit(r, colDef.key, text);
+          dispatch({ type: 'BATCH_COMMIT' });
         };
         // A comma-list column replaces every selected row's list — confirm
         // before nuking them. Cancel keeps the edit on just the edited row.
@@ -1027,15 +1039,15 @@ export const GlideGridShell: React.FC<{
             title: `Replace ${colDef.label} in ${fillRows.length} rows?`,
             message: `This replaces the existing ${colDef.label} in ${fillRows.length} rows with “${text}”.`,
             danger: true,
-          }).then(ok => { if (ok) run(); else commitEdit(row, colDef.key, text); });
+          }).then(ok => { if (ok) run(); else commitSingleEdit(row, colDef.key, text); });
         } else {
           run();
         }
         return;
       }
     }
-    commitEdit(row, colDef.key, text);
-  }, [COLUMNS, commitEdit, dedupeCellCommit, dispatch, dialog, markFlash, config]);
+    commitSingleEdit(row, colDef.key, text);
+  }, [COLUMNS, commitEdit, commitSingleEdit, dedupeCellCommit, dispatch, dialog, markFlash, config]);
 
   const handlePaste = useCallback((target: Item, values: readonly (readonly string[])[]) => {
     if (readOnlyRef.current) return;
@@ -1048,7 +1060,7 @@ export const GlideGridShell: React.FC<{
       editRows: rawPlan.editRows.filter(e => editableColKeys.has(e.colKey)),
     };
     if (plan.editRows.length === 0 && plan.newRows.length === 0) return;
-    config.commitPaste(dispatch, plan, rowsRef.current, projectRef.current);
+    // Mark BEFORE the paste dispatches so every grid arms the derived diff.
     markFlash(
       plan.editRows.map(e => ({ rowKey: rowsRef.current[e.row].key, colKey: e.colKey })),
       plan.editRows.map(e => {
@@ -1056,6 +1068,7 @@ export const GlideGridShell: React.FC<{
         return { cell: [Math.max(0, colIndex), e.row] as Item };
       }),
     );
+    config.commitPaste(dispatch, plan, rowsRef.current, projectRef.current);
   }, [COLUMNS, config, dispatch, markFlash, syncSelectionLayout]);
 
   const getEffectiveRange = useCallback((): { x: number; y: number; width: number; height: number } | null => {
@@ -1082,9 +1095,6 @@ export const GlideGridShell: React.FC<{
       // the clipboard write.
       if (readOnlyRef.current) { setContextMenu(null); return; }
       if (committers.length > 0) {
-        dispatch({ type: 'BATCH_START' });
-        for (const c of committers) commitEdit(c.row, c.colKey, '');
-        dispatch({ type: 'BATCH_COMMIT' });
         markFlash(
           committers.map(c => ({ rowKey: rows[c.row].key, colKey: c.colKey })),
           committers.map(c => {
@@ -1092,6 +1102,9 @@ export const GlideGridShell: React.FC<{
             return { cell: [Math.max(0, colIndex), c.row] as Item };
           }),
         );
+        dispatch({ type: 'BATCH_START' });
+        for (const c of committers) commitEdit(c.row, c.colKey, '');
+        dispatch({ type: 'BATCH_COMMIT' });
       }
     }
     setContextMenu(null);
@@ -1139,13 +1152,13 @@ export const GlideGridShell: React.FC<{
     if (!range) { setContextMenu(null); return false; }
     const cells = planGlideClear(rows, COLUMNS, range, readOnlyRef.current);
     if (cells.length === 0) { setContextMenu(null); return false; }
+    markFlash(
+      cells.map(c => ({ rowKey: c.rowKey, colKey: c.colKey })),
+      cells.map(c => ({ cell: [c.colIndex, c.row] as Item })),
+    );
     dispatch({ type: 'BATCH_START' });
     for (const c of cells) commitEdit(c.row, c.colKey, '');
     dispatch({ type: 'BATCH_COMMIT' });
-    setTimeout(() => markFlash(
-      cells.map(c => ({ rowKey: c.rowKey, colKey: c.colKey })),
-      cells.map(c => ({ cell: [c.colIndex, c.row] as Item })),
-    ), 0);
     setContextMenu(null);
     return false;
   }, [rows, COLUMNS, commitEdit, dispatch, getEffectiveRange, markFlash]);
@@ -1164,6 +1177,7 @@ export const GlideGridShell: React.FC<{
     const valid = rowsToDelete.filter(i => i < rowsRef.current.length);
     if (valid.length === 0) return;
     const targets = valid.map(i => rowsRef.current[i]).filter((r): r is GlideRow => !!r);
+    notifyLocalFlash();
     dispatch({ type: 'BATCH_START' });
     if (config.deleteRows) {
       config.deleteRows(dispatch, targets);
@@ -1172,7 +1186,7 @@ export const GlideGridShell: React.FC<{
     }
     dispatch({ type: 'BATCH_COMMIT' });
     setContextMenu(null);
-  }, [config, dispatch]);
+  }, [config, dispatch, notifyLocalFlash]);
 
   // Physical keyboard (Cmd/Ctrl+C/X/V) — same rationale as the scenes glide.
   const clipboardShortcutsRef = useRef<{ copy: () => void; cut: () => void; paste: () => void }>({ copy: () => {}, cut: () => {}, paste: () => {} });
@@ -1657,14 +1671,22 @@ export const GlideGridShell: React.FC<{
               {!config.disableHeaderSort && (
                 <>
                   <ContextMenuItem
-                    onClick={() => { config.sortAction(dispatch, sortMenu.colKey, 'asc'); setSortMenu(null); }}
+                    onClick={() => {
+                      config.sortAction(dispatch, sortMenu.colKey, 'asc');
+                      notifyLocalFlash();
+                      setSortMenu(null);
+                    }}
                     icon={<ArrowUp className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
                     disabled={locked}
                   >
                     Sort A to Z
                   </ContextMenuItem>
                   <ContextMenuItem
-                    onClick={() => { config.sortAction(dispatch, sortMenu.colKey, 'desc'); setSortMenu(null); }}
+                    onClick={() => {
+                      config.sortAction(dispatch, sortMenu.colKey, 'desc');
+                      notifyLocalFlash();
+                      setSortMenu(null);
+                    }}
                     icon={<ArrowDown className="w-3 h-3 text-[color:var(--ui-text-faint)]" />}
                     disabled={locked}
                   >
@@ -1720,6 +1742,7 @@ export const GlideGridShell: React.FC<{
         onImport={() => {
           if (!pendingImport) return;
           config.commitImport(dispatch, pendingImport.result, project);
+          notifyLocalFlash();
           setPendingImport(null);
         }}
       />

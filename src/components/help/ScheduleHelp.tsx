@@ -204,7 +204,14 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>Embedded grids</>} action="Times, Precalls, Crew, Locations and Overtime grids are embedded without a View bar or personal column layout" />
         <HelpRow keys={<>Expenses grid</>} action="Keeps personal columns and presets from its View bar" />
         <HelpRow keys={<>Copy table</>} action="Right-click Copy (or the View bar copy on Expenses): current view or all data columns with headers and scope" />
-      </HelpCard>
+        <HelpRow keys={<>Daily Report</>} action="Preview today's plan or open its Draft; Call Sheet stays separate" />
+        <HelpRow keys={<>Start report</>} action="Freeze today's plan as the Draft baseline (one undo step)" />
+        <HelpRow keys={<>Actuals</>} action="Edit day and crew times; clear an exception to inherit again" />
+        <HelpRow keys={<>History</>} action="Search saved reports and earlier revisions; opens read-only" />
+        <HelpRow keys={<>Plan changed</>} action="Review changes, then keep recorded values or start fresh" />
+        <HelpRow keys={<>Regenerate</>} action="Open the same comparison from the Reports menu at any time" />
+        <HelpRow keys={<>No longer scheduled</>} action="Removed crew with recorded work stay listed on the report" />
+        <HelpRow keys={<>Locked / Viewer</>} action="View only can inspect preview, history and comparisons; not edit" />      </HelpCard>
     </>
   );
 }

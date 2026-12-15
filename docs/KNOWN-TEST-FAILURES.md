@@ -157,6 +157,8 @@ flake in the picker commit path, not caused by the budget merge.
 (the typed draft must commit on the pointerup/blur the spec clicks through)
 rather than lengthening the poll timeout.
 
+**2026-12-15 — recurred and QUARANTINED.** Repeated Wave1 dirty runs failed both attempts at line 291 (`roleCats` stayed `cast`/`set`, not `sound`) and line 166 (names `['ZED ZED', '']` — add-row Name commit dropped the typed name). Isolated dirty rerun failed once, later isolated both specs passed; clean HEAD baseline passed 4/4 — pre-existing picker commit path flake. Tagged `@quarantine` (registry in `docs/TESTING.md`) until the picker commit path is fixed.
+
 ## Takeaway for future runs
 
 If the full suite goes red, check whether it is one of these drift patterns

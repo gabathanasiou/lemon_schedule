@@ -10,7 +10,9 @@ import { assignSlotPerson, buildDefaultSlots, templateSlots } from '../../../lib
 import { locationFromPick } from '../../../lib/locations';
 import type { PickedLocation } from '../../../lib/places';
 import { ELEMENT_CATEGORIES, CAT_ICONS, getCustomIcon, getLabel } from '../../../lib/categories';
+import { isResourceTracked } from '../../../lib/dailyReportResources';
 import type { CallStageDef, CallTimeSettings, CrewTemplate } from '../../../types';
+import Checkbox from '../../Checkbox';
 import TimeField from '../../TimeField';
 import GroupedSelect, { GroupedSelectItem } from './GroupedSelect';
 import CrewRosterEditor, { CrewAddRoleMenu } from './CrewRosterEditor';
@@ -175,6 +177,21 @@ export const CallTimesSettingsModal: React.FC<{ onClose: () => void }> = ({ onCl
   const setCategoryStages = (category: string, keys: string[]) =>
     setCallTimes({ categoryStages: { ...settings.categoryStages, [category]: keys } });
 
+  // Resource tracking (RM-361): effective view includes the persisted overrides
+  // even if a read path hasn't merged them yet.
+  const storedResourceTracking = project.productionInfo?.callTimes?.resourceTracking;
+  const trackingSettings = useMemo<CallTimeSettings>(
+    () => storedResourceTracking ? { ...settings, resourceTracking: storedResourceTracking } : settings,
+    [settings, storedResourceTracking],
+  );
+  const isTrackable = (category: string) => category !== 'cast' && category !== 'backgroundActors';
+  const setCategoryTracking = (category: string, checked: boolean) => {
+    const next = { ...(project.productionInfo?.callTimes?.resourceTracking || {}) };
+    if (checked === isResourceTracked(category, undefined)) delete next[category];
+    else next[category] = checked;
+    setCallTimes({ resourceTracking: Object.keys(next).length ? next : undefined });
+  };
+
   // Configured = has at least one stage. An empty array is an explicit removal:
   // it overrides the built-in default on the settings merge, so the category
   // falls back to the Day Manager's stage-less DOOD grid (roadmap 107) and
@@ -202,6 +219,15 @@ export const CallTimesSettingsModal: React.FC<{ onClose: () => void }> = ({ onCl
   const configuredKeySet = useMemo(
     () => new Set(configuredCategories.map(([key]) => key)),
     [configuredCategories],
+  );
+
+  // Trackable categories that don't list stages yet — still togglable without
+  // being forced to configure stages first.
+  const otherCategories = useMemo(
+    () => addCategoryKeys
+      .map(c => c.key)
+      .filter(key => isTrackable(key) && !configuredKeySet.has(key)),
+    [addCategoryKeys, configuredKeySet],
   );
 
   const catIcon = (category: string, className: string) => {
@@ -289,44 +315,89 @@ export const CallTimesSettingsModal: React.FC<{ onClose: () => void }> = ({ onCl
 
         {tab === 'categories' && (
           <div className="space-y-3">
-            <Hint>Which stages apply to each element category. Cast always carries every stage; other categories can be removed and fall back to the DOOD + first-scene view.</Hint>
+            <Hint>Which stages apply to each element category. Cast always carries every stage; other categories can be removed and fall back to the DOOD + first-scene view. Track on Daily Report defaults on for called categories.</Hint>
             <div className={CONTAINER}>
-              {configuredCategories.map(([category, keys], i) => (
-                <div
-                  key={category}
-                  data-call-category={category}
-                  className={`flex items-center gap-2 px-3 py-2 border-b border-[color:var(--ui-border)] last:border-b-0 ${i % 2 === 0 ? 'bg-[var(--ui-card-band)]' : 'bg-[var(--ui-card-bg)]'}`}
-                >
-                  <span className="flex items-center gap-1.5 w-44 shrink-0 min-w-0">
-                    {catIcon(category, 'w-3.5 h-3.5 shrink-0 text-[color:var(--ui-text-muted)]')}
-                    <span className={`${CREM_TEXT} text-[color:var(--ui-text)] truncate`}>{getLabel(category, category, project.categoryLabels)}</span>
-                  </span>
-                  <GroupedSelect
-                    className="flex-1 min-w-0"
-                    items={stageItems}
-                    mode="multi"
-                    selectedIds={keys}
-                    disabled={locked}
-                    placeholder="No stages"
-                    onChange={ids => setCategoryStages(category, ids)}
-                  />
-                  {category === 'cast' ? (
-                    <span className="w-7 shrink-0" />
-                  ) : (
-                    <button
-                      type="button"
+              {configuredCategories.map(([category, keys], i) => {
+                const trackable = isTrackable(category);
+                return (
+                  <div
+                    key={category}
+                    data-call-category={category}
+                    className={`flex items-center gap-2 px-3 py-2 border-b border-[color:var(--ui-border)] last:border-b-0 ${i % 2 === 0 ? 'bg-[var(--ui-card-band)]' : 'bg-[var(--ui-card-bg)]'}`}
+                  >
+                    <span className="flex items-center gap-1.5 w-44 shrink-0 min-w-0">
+                      {catIcon(category, 'w-3.5 h-3.5 shrink-0 text-[color:var(--ui-text-muted)]')}
+                      <span className={`${CREM_TEXT} text-[color:var(--ui-text)] truncate`}>{getLabel(category, category, project.categoryLabels)}</span>
+                    </span>
+                    <GroupedSelect
+                      className="flex-1 min-w-0"
+                      items={stageItems}
+                      mode="multi"
+                      selectedIds={keys}
                       disabled={locked}
-                      onClick={() => setCategoryStages(category, [])}
-                      className="p-1 rounded text-[color:var(--ui-text-faint)] hover:text-[color:var(--ui-danger-text)] hover:bg-[var(--ui-card-hover)] disabled:opacity-30 transition-colors shrink-0"
-                      aria-label={`Remove ${getLabel(category, category, project.categoryLabels)} default`}
-                      title="Remove category default"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))}
+                      placeholder="No stages"
+                      onChange={ids => setCategoryStages(category, ids)}
+                    />
+                    <Checkbox
+                      variant="plain"
+                      checked={trackable && isResourceTracked(category, trackingSettings)}
+                      onChange={checked => setCategoryTracking(category, checked)}
+                      disabled={locked || !trackable}
+                      label={trackable ? 'Track on Daily Report' : 'Not tracked'}
+                      labelClassName="whitespace-nowrap"
+                      className="shrink-0"
+                    />
+                    {category === 'cast' ? (
+                      <span className="w-7 shrink-0" />
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => setCategoryStages(category, [])}
+                        className="p-1 rounded text-[color:var(--ui-text-faint)] hover:text-[color:var(--ui-danger-text)] hover:bg-[var(--ui-card-hover)] disabled:opacity-30 transition-colors shrink-0"
+                        aria-label={`Remove ${getLabel(category, category, project.categoryLabels)} default`}
+                        title="Remove category default"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
+            {otherCategories.length > 0 && (
+              <div className={CONTAINER}>
+                <div className="px-3 py-1.5 bg-[var(--ui-card-band)] border-b border-[color:var(--ui-border)] text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]">
+                  Track on Daily Report · other categories
+                </div>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1 px-3 py-2">
+                  {otherCategories.map(category => {
+                    const label = getLabel(category, category, project.categoryLabels);
+                    return (
+                      <span
+                        key={category}
+                        data-call-track-category={category}
+                        className="flex items-center justify-between gap-2 min-w-0"
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          {catIcon(category, 'w-3.5 h-3.5 shrink-0 text-[color:var(--ui-text-muted)]')}
+                          <span className={`${CREM_TEXT} text-[color:var(--ui-text)] truncate`}>{label}</span>
+                        </span>
+                        <Checkbox
+                          variant="plain"
+                          checked={isResourceTracked(category, trackingSettings)}
+                          onChange={checked => setCategoryTracking(category, checked)}
+                          disabled={locked}
+                          label={<span className="sr-only">Track {label} on Daily Report</span>}
+                          labelClassName="sr-only"
+                          className="shrink-0"
+                        />
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {!locked && (
               <CategoryDropdown
                 value=""

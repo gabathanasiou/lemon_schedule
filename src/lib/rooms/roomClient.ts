@@ -42,10 +42,10 @@ export interface RoomQueueInfo {
   dropped: number;
 }
 
-interface QueuedAction {
-  actionId: string;
-  action: Action;
-}
+type QueuedCommand =
+  | { kind: 'act'; actionId: string; action: Action }
+  | { kind: 'undo' }
+  | { kind: 'redo' };
 
 export interface RoomWelcome {
   userId: string;
@@ -113,8 +113,9 @@ export class RoomClient {
   private stopped = false;
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  /** Action ids we applied optimistically and are still awaiting on the wire. */
-  private pendingOwn = new Set<string>();
+  /** Actions we applied optimistically and are still awaiting on the wire,
+   *  keyed by actionId in send order (used to reapply after an undo LOAD). */
+  private pendingOwn = new Map<string, Action>();
   /**
    * Highest room rev we have applied. The room stamps every `remote` with a
    * contiguous rev, so a jump means we MISSED a message — including the
@@ -124,8 +125,8 @@ export class RoomClient {
   private lastRev: number | null = null;
   /** A re-sync is in flight — its `welcome` will carry everything we missed. */
   private syncPending = false;
-  /** Offline buffer (roadmap 239 stage 2) — see the module header. */
-  private queue: QueuedAction[] = [];
+  /** Offline/sync-window buffer (roadmap 239 stage 2) — see the module header. */
+  private queue: QueuedCommand[] = [];
   private queueDropped = 0;
   /**
    * We seeded an EMPTY room with our current project (`needInit` → `init`) —
@@ -166,6 +167,9 @@ export class RoomClient {
     this.queue = [];
     this.queueDropped = 0;
     this.initSeeded = false;
+    // The old socket's echoes can never arrive; the next welcome snapshot is
+    // authoritative (accepted actions are already in it, lost ones are gone).
+    this.pendingOwn.clear();
     this.setStatus('closed');
     if (hadQueue) this.notifyQueue();
   }
@@ -186,7 +190,12 @@ export class RoomClient {
    */
   sendAction(actionId: string, action: Action): boolean {
     if (this.stopped) return false;
-    if (this.status !== 'open') {
+    // While a forced re-sync is in flight, the room has already ordered our
+    // `sync` ahead of anything sent now: the returning welcome snapshot will
+    // NOT include this edit, and its baseline reload would discard the local
+    // optimistic apply. Queue it like an offline edit so the welcome re-applies
+    // it locally and sends it ONCE after the snapshot (echo still deduped).
+    if (this.status !== 'open' || this.syncPending) {
       this.enqueue(actionId, action);
       return true;
     }
@@ -196,7 +205,7 @@ export class RoomClient {
       this.enqueue(actionId, action);
       return true;
     }
-    this.pendingOwn.add(actionId);
+    this.pendingOwn.set(actionId, action);
     return true;
   }
 
@@ -209,20 +218,33 @@ export class RoomClient {
   }
 
   /**
-   * Per-user undo: the room removes the caller's latest unit and re-syncs every
-   * client through a fresh `welcome` (this client is rebaselined by `onWelcome`).
-   * False = not connected right now — the caller must NOT fall back to a local
-   * transcript undo while a room owns the project.
+   * Per-user undo: the room removes the caller's latest unit and rebases every
+   * client through a fresh `LOAD` remote (or a sync `welcome` while one is in
+   * flight). False = not connected right now — the caller must NOT fall back to
+   * a local transcript undo while a room owns the project.
+   *
+   * During a forced sync window, queue the command in invocation order with any
+   * queued edits: sending it ahead of them would make the server undo/redo a
+   * different unit than the client's action order, and its remote LOAD could
+   * overwrite an optimistic edit whose echo is still deduped.
    */
   sendUndo(): boolean {
-    if (this.status !== 'open') return false;
-    return this.rawSend({ t: 'undo' });
+    return this.sendQueuedCommand('undo');
   }
 
   /** Re-apply the caller's most recently undone unit (also a no-op unless open). */
   sendRedo(): boolean {
+    return this.sendQueuedCommand('redo');
+  }
+
+  private sendQueuedCommand(kind: 'undo' | 'redo'): boolean {
     if (this.status !== 'open') return false;
-    return this.rawSend({ t: 'redo' });
+    if (this.syncPending) {
+      this.queue.push({ kind });
+      this.notifyQueue();
+      return true;
+    }
+    return this.rawSend({ t: kind });
   }
 
   // ---- internals -----------------------------------------------------------
@@ -256,10 +278,12 @@ export class RoomClient {
     this.socket = socket;
     socket.onopen = () => {
       this.attempt = 0;
-      // A new socket re-anchors on its welcome — drop any rev / pending sync
-      // from the previous connection.
+      // A new socket re-anchors on its welcome — drop any rev / pending sync /
+      // own-action echoes from the previous connection. The welcome snapshot
+      // carries accepted actions; never reapply stale ones from an old socket.
       this.lastRev = null;
       this.syncPending = false;
+      this.pendingOwn.clear();
       this.setStatus('syncing');
       this.rawSend({ t: 'hello', token, projectId: this.opts.projectId });
     };
@@ -267,7 +291,10 @@ export class RoomClient {
       if (typeof ev.data === 'string') this.handleMessage(ev.data);
     };
     socket.onclose = () => {
-      if (this.socket === socket) this.socket = null;
+      if (this.socket === socket) {
+        this.socket = null;
+        this.pendingOwn.clear();
+      }
       if (!this.stopped) this.scheduleReconnect();
     };
     socket.onerror = () => {
@@ -302,10 +329,13 @@ export class RoomClient {
           this.opts.onError?.('unreadable room snapshot');
           return;
         }
-        // A welcome is a full snapshot: it re-anchors the rev and settles any
-        // re-sync we asked for.
+        // A welcome is a full snapshot: it re-anchors the rev, settles any
+        // re-sync we asked for, and supersedes every pending own action from
+        // before the snapshot (accepted ones are included; lost ones must not
+        // be replayed). Queued edits are re-added by flushQueue below.
         this.lastRev = msg.rev;
         this.syncPending = false;
+        this.pendingOwn.clear();
         this.setStatus('open');
         this.opts.onWelcome({
           userId: msg.userId,
@@ -348,6 +378,12 @@ export class RoomClient {
         // Our own echo: already applied optimistically, so just settle it.
         if (this.pendingOwn.delete(msg.actionId)) return;
         this.opts.onRemote({ rev: msg.rev, userId: msg.userId, actionId: msg.actionId, action: msg.action });
+        // An undo LOAD rebaselines to a point before any still-pending own
+        // edits (they were sent after the undo on the wire), so reapply them in
+        // send order locally; their accepted echoes stay deduped by pendingOwn.
+        if (msg.action.type === 'LOAD' && this.pendingOwn.size > 0) {
+          for (const action of this.pendingOwn.values()) this.opts.onReplayQueued?.(action);
+        }
         return;
       }
       case 'rejected': {
@@ -387,7 +423,7 @@ export class RoomClient {
   // ---- offline buffer (roadmap 239 stage 2) --------------------------------
 
   private enqueue(actionId: string, action: Action): void {
-    this.queue.push({ actionId, action });
+    this.queue.push({ kind: 'act', actionId, action });
     if (this.queue.length > MAX_QUEUED_ACTIONS) {
       this.queue.shift();
       this.queueDropped += 1;
@@ -396,11 +432,12 @@ export class RoomClient {
   }
 
   /**
-   * Replay the offline buffer after a welcome: re-apply each action locally
-   * (the welcome reset the state to the room's snapshot), then send it in
-   * ORDER. A write that fails keeps that entry and every later one buffered
-   * for the next welcome — an entry leaves the buffer only after its write
-   * was handed to the socket (the same delivery guarantee as an online edit).
+   * Replay the offline/sync-window buffer after a welcome: re-apply each action
+   * locally (the welcome reset the state to the room's snapshot), then send
+   * every queued command in ORDER. A write that fails keeps that entry and
+   * every later one buffered for the next welcome — an entry leaves the buffer
+   * only after its write was handed to the socket (the same delivery guarantee
+   * as an online edit).
    */
   private flushQueue(): void {
     if (this.queue.length === 0) return;
@@ -408,12 +445,20 @@ export class RoomClient {
     this.queue = [];
     for (let i = 0; i < queued.length; i++) {
       const entry = queued[i];
-      this.opts.onReplayQueued?.(entry.action);
-      if (!this.rawSend({ t: 'act', actionId: entry.actionId, action: entry.action })) {
-        this.queue = queued.slice(i);
-        break;
+      if (entry.kind === 'act') {
+        this.opts.onReplayQueued?.(entry.action);
+        if (!this.rawSend({ t: 'act', actionId: entry.actionId, action: entry.action })) {
+          this.queue = queued.slice(i);
+          break;
+        }
+        this.pendingOwn.set(entry.actionId, entry.action);
+      } else {
+        const sent = entry.kind === 'undo' ? this.rawSend({ t: 'undo' }) : this.rawSend({ t: 'redo' });
+        if (!sent) {
+          this.queue = queued.slice(i);
+          break;
+        }
       }
-      this.pendingOwn.add(entry.actionId);
     }
     if (this.queue.length === 0) this.queueDropped = 0;
     this.notifyQueue();

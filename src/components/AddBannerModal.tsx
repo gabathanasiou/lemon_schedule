@@ -10,20 +10,8 @@ import { getNoteBannerColors } from '../lib/ribbonUtils';
 import { useProject } from '../store';
 import { useTouchMode } from '../lib/useMarquee';
 
-export type BannerType = 'NOTE' | 'BREAK';
-export type BannerPosition = 'top' | 'middle' | 'bottom';
-export type BannerSplitMethod = 'ribbons' | 'duration' | 'pages';
-
-export interface AddBannerConfig {
-  type: BannerType;
-  label?: string;
-  minutes: number;
-  position: BannerPosition;
-  splitMethod: BannerSplitMethod;
-  splitTarget?: number;
-  noteColor?: string;
-  noteTextColor?: string;
-}
+import type { AddBannerConfig, BannerType, BannerPosition, BannerSplitMethod } from '../lib/bannerTypes';
+export type { AddBannerConfig, BannerType, BannerPosition, BannerSplitMethod } from '../lib/bannerTypes';
 
 interface AddBannerModalProps {
   open: boolean;

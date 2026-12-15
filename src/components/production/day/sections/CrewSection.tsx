@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo } from 'react';
+import { Seg } from '@gabriel/ui-kit';
 import { TriangleAlert, Users } from 'lucide-react';
 import type { DaySectionProps } from '../daySectionTypes';
 import CrewRosterEditor, { CrewAddRoleMenu } from '../CrewRosterEditor';
@@ -67,7 +68,19 @@ const CrewSection: React.FC<DaySectionProps> = ({ day, project, patchMeta, readO
 
   return (
     <div className="space-y-3" data-crew-section data-crew-calls>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Seg
+          variant="track"
+          dense
+          theme="light"
+          value="calls"
+          options={[
+            { v: 'calls', l: 'Calls', ariaLabel: 'Crew Calls lens' },
+            { v: 'report', l: 'Report', ariaLabel: 'Crew Report lens', dataProps: { 'data-crew-lens': 'report' } },
+          ]}
+          onChange={m => { if (m === 'report') actions.openDailyReport?.(); }}
+          ariaLabel="Crew lens"
+        />
         <span className="text-xs text-[color:var(--ui-text-muted)] flex-1">
           {day.crew.length > 0 ? `${day.crew.length} crew across ${day.crewGroups.filter(g => !g.excluded).length} departments` : 'No crew assigned'}
         </span>

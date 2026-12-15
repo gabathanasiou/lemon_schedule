@@ -1,4 +1,4 @@
-import { CrewRole } from '../types';
+import type { CrewRole } from '../types';
 
 // ---- official crew catalog ---------------------------------------------------
 //

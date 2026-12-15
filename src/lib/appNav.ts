@@ -63,7 +63,7 @@ export const SUB_TAB_LABELS: Partial<Record<AppTabId, Record<string, string>>> =
 
 /** Sub-sub modes per `tab/sub` — the first entry is the default. */
 export const SUB_MODES: Record<string, readonly string[]> = {
-  'production/days': ['manager', 'callsheet'],
+  'production/days': ['manager', 'callsheet', 'report'],
   'production/crew': ['manager', 'glide'],
   'production/locations': ['manager', 'glide'],
 };
@@ -72,6 +72,7 @@ export const SUB_MODES: Record<string, readonly string[]> = {
 const MODE_LABELS: Record<string, string> = {
   'production/days/manager': 'Day Manager',
   'production/days/callsheet': 'Call Sheet',
+  'production/days/report': 'Daily Report',
   'production/crew/manager': 'Crew',
   'production/crew/glide': 'Crew Glide',
   'production/locations/manager': 'Locations',

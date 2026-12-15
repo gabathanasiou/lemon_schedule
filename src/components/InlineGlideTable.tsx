@@ -51,13 +51,14 @@ import {
 } from '@gabriel/ui-kit/glide-controls';
 import { GLIDE_SCROLL_GUTTER, useGlideFill } from '../lib/glideFill';
 import { drawLabelDots, type CellLabels } from '../lib/glideLabelDots';
-import { textCell, buildCopyText, buildCutPlan, infoGlyphCell, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer, multiActionFieldRenderer, isMultiActionFieldCell, multiActionFieldCellText, wrapMultiActionFieldActivation, isGlideCellGlyphHit, type MultiActionGlyphButton } from '../lib/glideCells';
+import { textCell, buildCopyText, buildCutPlan, infoGlyphCell, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer, multiActionFieldRenderer, isMultiActionFieldCell, isMultiActionFieldLaneHit, isMultiActionStateIconHit, multiActionFieldCellText, wrapMultiActionFieldActivation, isGlideCellGlyphHit, type MultiActionGlyphButton } from '../lib/glideCells';
 import { expandRangeFill, parseGlideClipboardTSV, planGridPaste, type PasteEdit } from '../lib/glidePaste';
 import { useGlidePasteInterception } from '../lib/glidePasteIntercept';
 import { createGlideCellEditor, formulaCommitValue, scheduleLinkCommitValue, useGlideEscapeCancel, type GlideColumnEditor, type GlideEditorOptions } from '../lib/glideEditor';
 import type { BudgetLineSource } from '../types';
 import { usePortalTarget, useCurrentDocument, useCurrentWindow } from '../lib/popoutTarget';
 import { useGlidePeerSelection } from '../lib/useGlidePeerSelection';
+import { snapshotGlideRows } from '../lib/glideFlash';
 import { useGlideFlash } from '../lib/useGlideFlash';
 import { usePresenceScrollSurface } from '../lib/supabase/usePresenceScrollSurface';
 import { registerPresenceGridScope, type PresenceGridScope } from '../lib/presenceResolvers';
@@ -199,9 +200,14 @@ export interface InlineGlideTableProps {
    *  `ContextMenuItem`s; call `close()` to dismiss the menu. Omit for the
    *  default (cell-only) context menu. */
   headerMenuItems?: (close: () => void) => React.ReactNode;
-  /** Optional per-row hover tooltip (item 115). Content is host-supplied; the
-   *  shared grid owns the hover/positioning. Return `null` to skip a row. */
+  /** Optional per-cell hover tooltip (item 115). Content is host-supplied; the
+   *  shared grid owns the hover/positioning. The hovered column key is passed
+   *  as the third argument. Return `null` to skip a cell. */
   rowTooltip?: (row: Record<string, string>, rowIndex: number, colKey: string) => React.ReactNode;
+  /** Optional icon-only tooltip for multi-action cells. Shows only while the
+   *  pointer is over the cell's state/status icon or action lane; wins over
+   *  `rowTooltip` over those icons. Return `null` to skip a cell. */
+  iconTooltip?: (row: Record<string, string>, rowIndex: number, colKey: string) => React.ReactNode;
   /** When the hover tooltip appears: `cell` (default — anywhere over the
    *  cell) or `glyph` (only while the pointer is over the cell's painted
    *  action glyph lane, e.g. Budget's formula Σ / link / pin icons). */
@@ -313,6 +319,10 @@ export interface InlineGlideTableProps {
     focusLabel?: string;
     focusTotalRowCount?: number;
   };
+  /** Displayed value for flash-diff snapshots (defaults to the raw `row[colKey]`).
+   *  Pass this when cells display computed/resolved text so only visible value
+   *  changes flash, not raw expression churn. */
+  flashValue?: (row: Record<string, string>, rowIndex: number, colKey: string) => string;
 }
 
 const DEFAULT_ROW_HEIGHT = 28;
@@ -371,6 +381,8 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   onDuplicateRow,
   onDeleteRow,
   rowTooltip,
+  iconTooltip,
+  flashValue,
   tooltipActivation = 'cell',
   onRegisterCellAnchor,
   onRowHover,
@@ -714,12 +726,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     () => COLUMNS.filter(c => c.key !== 'info' && c.key !== 'actions').map(c => c.key),
     [COLUMNS],
   );
-  const { mark: markFlash, stamp: flashStamp } = useGlideFlash({
+  const { mark: markFlash, stamp: flashStamp, notifyLocal: notifyLocalFlash } = useGlideFlash({
     version: rows,
-    snapshot: () => rowsRef.current.map((row, index) => ({
-      key: rowKeyFor(row, index),
-      values: Object.fromEntries(flashColKeys.map(key => [key, String(row[key] ?? '')])),
-    })),
+    snapshot: () => snapshotGlideRows(rowsRef.current, rowKeyFor, flashColKeys, flashValue),
     colKeys: flashColKeys,
     repaint: cells => gridRef.current?.updateCells(cells),
     toItem: (rowKey, colKey) => {
@@ -1092,40 +1101,55 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     actions: MultiActionGlyphButton[];
     anchor: { left: number; top: number; width: number; height: number };
   } | null>(null);
-  const [tooltip, setTooltip] = useState<{ row: number; col: number } | null>(null);
+  const [tooltip, setTooltip] = useState<{ row: number; col: number; source: 'row' | 'icon' } | null>(null);
   const [tooltipAnchor, setTooltipAnchor] = useState<{ x: number; y: number } | null>(null);
+  const tooltipStateRef = useRef<{ row: number; col: number; source: 'row' | 'icon' } | null>(null);
+  const showTooltip = useCallback((cell: { row: number; col: number }, anchor: { x: number; y: number }, source: 'row' | 'icon') => {
+    const prev = tooltipStateRef.current;
+    if (prev?.row === cell.row && prev?.col === cell.col && prev?.source === source) return;
+    const next = { row: cell.row, col: cell.col, source };
+    tooltipStateRef.current = next;
+    setTooltip(next);
+    setTooltipAnchor(anchor);
+  }, []);
+  const hideTooltip = useCallback(() => {
+    if (tooltipStateRef.current === null) return;
+    tooltipStateRef.current = null;
+    setTooltip(null);
+    setTooltipAnchor(null);
+  }, []);
   const rowTooltipRef = useRef(rowTooltip);
   rowTooltipRef.current = rowTooltip;
   const tooltipActivationRef = useRef(tooltipActivation);
   tooltipActivationRef.current = tooltipActivation;
-  const glyphTooltipRef = useRef<{ row: number; col: number } | null>(null);
+  const iconTooltipRef = useRef(iconTooltip);
+  iconTooltipRef.current = iconTooltip;
   const showGlyphTooltip = useCallback((row: number, col: number, x: number, y: number) => {
-    const current = glyphTooltipRef.current;
-    if (current && current.row === row && current.col === col) return;
-    glyphTooltipRef.current = { row, col };
-    setTooltip({ row, col });
-    setTooltipAnchor({ x, y });
-  }, []);
+    const current = tooltipStateRef.current;
+    if (current && current.row === row && current.col === col && current.source === 'row') return;
+    showTooltip({ row, col }, { x, y }, 'row');
+  }, [showTooltip]);
   const clearGlyphTooltip = useCallback(() => {
-    if (!glyphTooltipRef.current) return;
-    glyphTooltipRef.current = null;
-    setTooltip(null);
-    setTooltipAnchor(null);
-  }, []);
+    hideTooltip();
+  }, [hideTooltip]);
   const onRowHoverRef = useRef(onRowHover);
   onRowHoverRef.current = onRowHover;
+  const overlayOpenRef = useRef(false);
+  overlayOpenRef.current = cellEditing || !!contextMenu;
+
+  // Editing or opening a context menu dismisses any hover tooltip; the pointer
+  // may never leave the grid in those flows.
+  useEffect(() => {
+    if (!cellEditing && !contextMenu) return;
+    hideTooltip();
+  }, [cellEditing, contextMenu, hideTooltip]);
 
   // Track the cursor (capture phase, so it beats Glide's canvas handler) and
   // seed the tooltip there — it then follows the pointer smoothly with no
   // first-frame jump from the cell anchor.
   const pointerRef = useRef<{ x: number; y: number } | null>(null);
-  useEffect(() => {
-    const el = wrapperRef.current;
-    if (!el) return;
-    const handler = (e: PointerEvent) => { pointerRef.current = { x: e.clientX, y: e.clientY }; };
-    el.addEventListener('pointermove', handler, true);
-    return () => el.removeEventListener('pointermove', handler, true);
-  }, []);
+  const getCellRef = useRef<((cell: Item) => GridCell) | null>(null);
+  const gridThemeRef = useRef<ReturnType<typeof applyGlideHoverMode> | null>(null);
 
   /** Viewport position of a grid-relative cell rect (fallback for touch taps). */
   const anchorFor = useCallback((t: { bx: number; by: number; bw: number }) => {
@@ -1141,33 +1165,107 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // rows on hover change.
   const gridMode = useKitTheme()?.mode ?? 'light';
   const effectiveHoverMode = normalizeGlideHoverMode(hoverMode);
+  const gridTheme = applyGlideHoverMode(createTheme(fontSize), effectiveHoverMode);
+  gridThemeRef.current = gridTheme;
   const EDITABLE_HOVER_BG = gridMode === 'dark' ? '#1f1f22' : '#fbfbfc';
   const READONLY_BG = gridMode === 'dark' ? '#1c1c1f' : '#f4f4f5';
   const READONLY_HOVER_BG = gridMode === 'dark' ? '#27272a' : '#e4e4e7';
   const CALCULATED_BG = gridMode === 'dark' ? '#1f2a36' : '#eef3f8';
   const CALCULATED_HOVER_BG = gridMode === 'dark' ? '#283646' : '#e3ebf3';
   const hoveredCellRef = useRef<{ col: number; row: number } | null>(null);
+
+  /** Multi-action field cells only show a tooltip while the pointer is over
+   *  their actual state/status icon or action lane; Glide calls onItemHovered
+   *  only when the cell changes, so pointer moves within the cell are
+   *  evaluated here. State updates happen only when the tooltip target flips. */
+  const syncMultiActionTooltipAtPointer = useCallback((clientX: number, clientY: number) => {
+    if (overlayOpenRef.current) return;
+    if (tooltipActivationRef.current === 'glyph' && !iconTooltipRef.current) return;
+    if (!rowTooltipRef.current && !iconTooltipRef.current) return;
+    const hovered = hoveredCellRef.current;
+    if (!hovered) return;
+    const cell = getCellRef.current?.([hovered.col, hovered.row]);
+    if (!cell || !isMultiActionFieldCell(cell)) return;
+    const bounds = gridRef.current?.getBounds(hovered.col, hovered.row);
+    if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
+      hideTooltip();
+      return;
+    }
+    const localX = clientX - bounds.x;
+    const localY = clientY - bounds.y;
+    if (localX < 0 || localX > bounds.width || localY < 0 || localY > bounds.height) {
+      hideTooltip();
+      return;
+    }
+    const actions = cell.data.actions?.length ?? 0;
+    const stateOnly = actions === 0;
+    const onStateIcon = isMultiActionStateIconHit(cell, bounds.width, bounds.height, localX);
+    const onActionLane = isMultiActionFieldLaneHit(cell, localX, bounds.width, { theme: gridThemeRef.current ?? undefined });
+    // Over an icon, iconTooltip wins when supplied. State-only cells (no
+    // action lanes) keep whole-cell rowTooltip behavior for existing callers;
+    // cells with action lanes keep their stricter lane-gated behavior.
+    let source: 'row' | 'icon' | null = null;
+    if (iconTooltipRef.current && (onStateIcon || onActionLane)) source = 'icon';
+    else if (onActionLane && rowTooltipRef.current) source = 'row';
+    else if (stateOnly && rowTooltipRef.current) source = 'row';
+    if (!source) {
+      hideTooltip();
+      return;
+    }
+    const visible = tooltipStateRef.current;
+    if (visible?.row === hovered.row && visible?.col === hovered.col && visible?.source === source) return;
+    showTooltip(hovered, { x: clientX, y: clientY }, source);
+  }, [hideTooltip, showTooltip]);
+
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!el) return;
+    const handler = (e: PointerEvent) => {
+      pointerRef.current = { x: e.clientX, y: e.clientY };
+      syncMultiActionTooltipAtPointer(e.clientX, e.clientY);
+    };
+    el.addEventListener('pointermove', handler, true);
+    return () => el.removeEventListener('pointermove', handler, true);
+  }, [syncMultiActionTooltipAtPointer]);
+
   const onItemHovered = useCallback((args: any) => {
-    const loc = args?.location;
-    const row = args?.kind === 'cell' && loc && loc[1] >= 0 && loc[1] < rowsRef.current.length ? loc[1] : null;
-    const nextCell = row == null ? null : { col: loc[0], row };
+    const loc = args?.kind === 'cell' && Array.isArray(args.location) ? args.location : null;
+    const rawRow = loc && Number.isInteger(loc[1]) && loc[1] >= 0 && loc[1] < rowsRef.current.length ? loc[1] : null;
+    const rawCol = loc && Number.isInteger(loc[0]) ? loc[0] : null;
+    const nextCell = rawRow != null && rawCol != null && rawCol >= 0 && rawCol < COLUMNS.length
+      ? { col: rawCol, row: rawRow }
+      : null;
+    const row = nextCell?.row ?? null;
     const prevCell = hoveredCellRef.current;
     if (prevCell?.col === nextCell?.col && prevCell?.row === nextCell?.row) return;
     const rowChanged = (prevCell?.row ?? null) !== row;
     hoveredCellRef.current = nextCell;
 
-    // Row-hover tooltip (item 115) + host row-hover mirror: these are NOT
+    // Cell/row-hover tooltip (item 115) + host row-hover mirror: these are NOT
     // decorative hover paint, so they keep working when hoverMode is 'none'.
-    if (rowTooltipRef.current) {
-      if (tooltipActivationRef.current === 'glyph') {
-        // Glyph-only hints are driven by the pointermove hit-test below, which
-        // knows whether the pointer is on the action lane; leaving the rows
-        // dismisses any active hint immediately.
-        if (nextCell == null) clearGlyphTooltip();
+    if (tooltipActivationRef.current === 'glyph') {
+      // Glyph-only row hints are driven by the pointermove hit-test below,
+      // which knows whether the pointer is on the action lane; leaving the
+      // rows dismisses any active hint immediately.
+      if (nextCell == null) clearGlyphTooltip();
+    } else if ((rowTooltipRef.current || iconTooltipRef.current) && !overlayOpenRef.current) {
+      if (nextCell == null) {
+        hideTooltip();
       } else {
-        const b = args?.bounds;
-        setTooltip(nextCell);
-        setTooltipAnchor(nextCell ? pointerRef.current ?? anchorFor({ bx: b?.x ?? 0, by: b?.y ?? 0, bw: b?.width ?? 0 }) : null);
+        const cell = getCellRef.current?.([nextCell.col, nextCell.row]);
+        const multiAction = !!cell && isMultiActionFieldCell(cell);
+        const actions = multiAction ? cell!.data.actions?.length ?? 0 : 0;
+        // Cells with action lanes are lane-gated and decided on pointermove.
+        // State-only cells (no actions) retain whole-cell rowTooltip behavior
+        // when a rowTooltip is supplied; iconTooltip overrides it on the icon.
+        if (multiAction && !(actions === 0 && rowTooltipRef.current)) {
+          hideTooltip();
+        } else if (rowTooltipRef.current) {
+          const b = args?.bounds;
+          showTooltip(nextCell, pointerRef.current ?? anchorFor({ bx: b?.x ?? 0, by: b?.y ?? 0, bw: b?.width ?? 0 }), 'row');
+        } else {
+          hideTooltip();
+        }
       }
     }
     if (rowChanged) onRowHoverRef.current?.(row);
@@ -1188,7 +1286,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       for (const rowIndex of rowsToRepaint) for (let c = 0; c < COLUMNS.length; c++) addCell(c, rowIndex);
     }
     if (damage.size) gridRef.current?.updateCells([...damage.values()]);
-  }, [COLUMNS.length, anchorFor, effectiveHoverMode, clearGlyphTooltip]);
+  }, [COLUMNS.length, anchorFor, effectiveHoverMode, clearGlyphTooltip, hideTooltip, showTooltip]);
 
   /** Repaint the whole grid when the hover policy changes (stale washes). */
   useEffect(() => {
@@ -1413,6 +1511,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     // Structural / action: preserve bands, no disabled tint, no data wash.
     return withFormulaFillMarker(flash(stamped));
   }, [COLUMNS, originalColumnKeys, visibleColumnKeys, getCellContent, getEditor, editors, rowActions, rowInfo, selectGridCell, EDITABLE_HOVER_BG, READONLY_BG, READONLY_HOVER_BG, CALCULATED_BG, CALCULATED_HOVER_BG, flashStamp, rowKeyFor, effectiveHoverMode, editableKeys]);
+  getCellRef.current = getCell;
 
   // Glyph-only hover explanations (Budget formulas / pins / links): the hint
   // follows the pointer only while it sits on a painted action-glyph lane;
@@ -1471,6 +1570,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       currentWindow.removeEventListener('resize', hide);
     };
   }, [tooltipActivation, currentWindow, clearGlyphTooltip]);
+
 
   /** Glide draws header text left-aligned only; repaint centered columns so
    *  each title lines up with its (centered) cells. `wrapHeaders` wraps the
@@ -1682,19 +1782,31 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       if (!isGlideCellEditable(raw as any, { columnEditable: true, gridReadOnly: false }) && !formulaNumericReplacement) continue;
       out.push({ row: edit.row, colKey: edit.colKey, value: edit.val });
     }
-    if (out.length > 0) onCommit(out);
-    if (flash && out.length > 0) {
+    if (out.length > 0) {
       const items: { cell: Item }[] = [];
       const cells: { rowKey: string; colKey: string }[] = [];
       for (const edit of out) {
         const col = COLUMNS.findIndex(c => c.key === edit.colKey);
-        if (col < 0) continue;
+        const rowObj = rowsRef.current[edit.row];
+        if (col < 0 || !rowObj) continue;
         items.push({ cell: [col, edit.row] });
-        cells.push({ rowKey: rowKeyFor(rowsRef.current[edit.row], edit.row), colKey: edit.colKey });
+        cells.push({ rowKey: rowKeyFor(rowObj, edit.row), colKey: edit.colKey });
       }
-      markFlash(cells, items);
+      // Arm the consequential-change diff on every mounted grid BEFORE the
+      // commit renders; this grid excludes its directly edited cells so
+      // single-cell typing stays unmarked and dependent cells still flash.
+      // `markFlash` broadcasts that signal itself (with these cells excluded);
+      // unmarked commits (typing) use notifyLocalFlash directly. Exactly one
+      // local-change signal per commit.
+      if (flash && cells.length > 0) {
+        markFlash(cells, items);
+        onCommit(out);
+      } else {
+        notifyLocalFlash(cells);
+        onCommit(out);
+      }
     }
-  }, [COLUMNS, editableKeys, onCommit, markFlash, rowKeyFor, getCellContent, getEditor, editors]);
+  }, [COLUMNS, editableKeys, onCommit, markFlash, rowKeyFor, getCellContent, getEditor, editors, notifyLocalFlash]);
 
   const getEffectiveRange = useCallback((): { x: number; y: number; width: number; height: number } | null => {
     // A hidden cursor column is cleared BEFORE any copy/cut/clear/fill runs —
@@ -1922,7 +2034,14 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     setContextMenu(null);
   }, [pasteTextAtSelection]);
 
-  useGlidePasteInterception(pasteTextAtSelection);
+  // Several inline grids can retain selections on one page. Only the last
+  // grid interacted with owns clipboard shortcuts, including on touch where
+  // the canvas may not retain DOM focus.
+  const ownsClipboard = useRef(false);
+  const pasteInActiveGrid = useCallback((text: string) => {
+    if (ownsClipboard.current && currentDocument === document) pasteTextAtSelection(text);
+  }, [currentDocument, pasteTextAtSelection]);
+  useGlidePasteInterception(pasteInActiveGrid);
 
   // Physical keyboard (Cmd/Ctrl+C/X/V) — the grid canvas doesn't always hold
   // real focus (iPad), so drive the same handlers the context menu uses.
@@ -1933,15 +2052,17 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
 
   useEffect(() => {
     const doc = currentDocument;
-    const isEditableTarget = (t: EventTarget | null) => {
-      if (!(t instanceof HTMLElement)) return false;
-      return t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable;
+    const trackOwner = (e: Event) => {
+      if (e.target === doc.body && e.type === 'focusin') return;
+      ownsClipboard.current = !!wrapperRef.current?.contains(e.target as Node);
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!ownsClipboard.current) return;
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key !== 'c' && key !== 'x' && key !== 'v') return;
-      if (isEditableTarget(e.target)) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable) return;
       e.preventDefault();
       e.stopPropagation();
       const h = clipboardShortcutsRef.current;
@@ -1949,8 +2070,14 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       else if (key === 'x') h.cut();
       else void h.paste();
     };
+    doc.addEventListener('pointerdown', trackOwner, true);
+    doc.addEventListener('focusin', trackOwner, true);
     doc.addEventListener('keydown', onKeyDown, true);
-    return () => doc.removeEventListener('keydown', onKeyDown, true);
+    return () => {
+      doc.removeEventListener('pointerdown', trackOwner, true);
+      doc.removeEventListener('focusin', trackOwner, true);
+      doc.removeEventListener('keydown', onKeyDown, true);
+    };
   }, [currentDocument]);
 
   const onCellContextMenu = useCallback((cell: Item, e: any) => {
@@ -2017,8 +2144,11 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   }, []);
 
   const tooltipContent = tooltip && !cellEditing && !contextMenu && rows[tooltip.row] && COLUMNS[tooltip.col]
-    ? rowTooltip?.(rows[tooltip.row], tooltip.row, COLUMNS[tooltip.col].key)
+    ? tooltip.source === 'icon'
+      ? iconTooltip?.(rows[tooltip.row], tooltip.row, COLUMNS[tooltip.col].key)
+      : rowTooltip?.(rows[tooltip.row], tooltip.row, COLUMNS[tooltip.col].key)
     : null;
+
   return (
     <div
       ref={wrapperRef}
@@ -2150,7 +2280,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         // Moving onto a floating chrome (block editor / palette) that sits over
         // the grid must dismiss the tooltip — Glide's canvas never sees that
         // pointerleave, so clear here.
-        if (tooltip) { setTooltip(null); setTooltipAnchor(null); }
+        hideTooltip();
         clearGlyphTooltip();
         const prev = hoveredCellRef.current;
         if (prev != null) {
@@ -2210,7 +2340,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
             getCellsForSelection={true}
             gridSelection={gridSelection}
             onGridSelectionChange={onGridSelectionChange}
-            theme={applyGlideHoverMode(createTheme(fontSize), effectiveHoverMode)}
+            theme={gridTheme}
             rowHeight={rowH}
             headerHeight={headerH}
             drawHeader={drawHeader}
@@ -2297,7 +2427,11 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
 
       {tooltipContent && tooltipAnchor && (
         <FloatingTooltip open anchor={tooltipAnchor}>
-          {tooltipContent}
+          {tooltip && tooltip.source === 'icon' ? (
+            <div className="max-w-xs break-words rounded bg-[var(--ui-tooltip-bg)] px-2 py-1 text-xs text-[var(--ui-tooltip-text)] shadow">
+              {tooltipContent}
+            </div>
+          ) : tooltipContent}
         </FloatingTooltip>
       )}
     </div>
