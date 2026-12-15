@@ -52,8 +52,8 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 | Account / Description | line: description; category/account: number + name | Category/account commit parses `"1200  Producers"` → number + name; a bare name keeps the number; band headings are structural (span Qty→Cur) |
 | Qty | line | Displays the effective qty from `computeBudget`; linked lines (following or pinned) always write `qtyOverride` on every edit (`commitBudgetLineQty`), unlinked write `qty`; formula qty is read-only; locked shows the effective value non-editable. Strict plain-number parse (`parseBudgetQtyInputResult`); negative clamps 0 |
 | Unit | line | Painted enum picker over the library units; typed unknown values are ignored |
-| Rate | line | Strict `parseMoneyInput` money text (currency symbols/grouping conventions accepted); commits `rateCents` (2dp display); invalid/ambiguous rejects the whole operation |
-| X | line | Numeric multiplier |
+| Rate | line | Strict `parseMoneyInput` money text (currency symbols/grouping conventions accepted); commits `rateCents` (2dp display); invalid/ambiguous rejects the whole operation. Read-only when `rateFormula` or `rateOverride != null` (effective value still displayed; paste/fill/clear skip via the shared `isGlideCellEditable` gate) |
+| X | line | Numeric multiplier; read-only when `multiplierFormula` (effective value displayed; paste/fill/clear skip) |
 | Cur | line | Painted enum picker over the currency codes; displays the symbol + code (`€ EUR`) when not editing |
 | Fringes | line | Painted entity multi-picker; typed unknown names create library fringes in the SAME batch |
 | Groups | line | Painted entity multi-picker; typed unknown names create library groups in the same batch |
@@ -78,10 +78,13 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   headings preserve the band and never take range tint; **action** glyphs
   (disclosure/info/trash) get press feedback only (no data rectangle/fill).
   A row's own `themeOverride.bgCell` (category/account bands) wins over role
-  tints. Selection/header uses the quiet `bgHeaderHasFocus` + `textDark`
-  contrast rule (no blue slab) and non-editable cells get muted focus/no fill
-  handle. Hover policy `none|cell|row` — `InlineGlideTable` defaults to `row`
-  in this base (roadmap 416 changes the default to `cell`). Full rules:
+  tints. Action glyphs (disclosure/info/trash) stay painted through
+  selection/collapse/keyboard navigation; a keyboard-focused action cell gets
+  a muted visible outline (no data fill/fill handle). Selection/header uses the
+  quiet `bgHeaderHasFocus` + `textDark` contrast rule (no blue slab) and
+  non-editable cells get muted focus/no fill handle. Hover policy
+  `none|cell|row` — **default `cell`** across all Glide grids (`row`/`none`
+  opt-in per grid; `none` keeps focus, clicks, tooltips and touch). Full rules:
   `docs/UI-PRIMITIVES.md` §Glide grids, `docs/DESIGN-LANGUAGE.md`.
 - **Peer selection (401):** exact key resolution only (no neighbour fallback);
   collapsed-row descendants show quiet activity on the collapsed heading,
@@ -99,30 +102,40 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   Library, Expenses, Day Times, Crew, Breakdown) uses Glide's cell padding —
   no `disablePadding` picker overlay — so the popout text sits at the cell's
   own margins/size/alignment.
-- **Actions:** an (i) glyph (`infoGlyphCell`) sits in a trailing info column
-  just left of the persistent trash column and opens that row's **inspect/edit**
-  target — category/account → the node modal, line → the line modal
+- **Actions (416):** no dedicated info column — the info action is an in-cell
+  lane (`kitActionFieldCell`) inside the Account / Description item cell.
+  Category/account merged headings place the lane immediately beside the label
+  (`after-text`, `ACTION_LANE_GAP = 4`, clamped near the trailing edge for long
+  labels); line rows use the trailing lane in the editable Description cell.
+  Clicking the lane selects that row/cell first (span headings select the span's
+  first column) then opens the row's **inspect/edit** target — category/account
+  → `BudgetNodeModal`, line → `BudgetLineModal`, markup → `BudgetMarkupModal`
   (roadmap 335: the target is explicit per row kind, NEVER "the first
-  context-menu action"; markup rows have no editor). Category rows carry
-  **trash only** (item 355); adding a line is the context menu / Shift+Enter.
-  **Shift+Enter**
-  quick-adds in the focused row's context (`InlineGlideTable.onAddRow`), or
-  appends when nothing is focused; the selection lands on the new row.
-  Right-click **Add line…** asks a count (1–100) and creates N lines in ONE
-  batch (`BATCH_START`/`BATCH_COMMIT`) in the row's account. Both are
-  disabled by `readOnly || version.locked`. The trash column (`rowActions`)
-  deletes category/account/line/markup after a confirm. Right-click
-  (`rowMenuItems`) lists the same actions above the generic copy/paste items.
-  Markup rows have trash only.
+  context-menu action"). Keyboard: **Alt+Enter** (Option+Enter) opens details
+  on editable action-field cells; non-editable structural/locked cells open on
+  Enter/Space/double-click. The lane is always painted (quiet at rest,
+  emphasized on hover/selection), announced as `Action: <label>` in the ARIA
+  mirror, and never copied as data (text editing, type-to-edit, double-click,
+  paste/fill/copy/cut/undo unchanged). Right-click (`rowMenuItems`) still lists
+  the row actions above the generic copy/paste items. Adding a line is the
+  context menu / **Shift+Enter** (quick-adds in the focused row's context via
+  `InlineGlideTable.onAddRow`, or appends when nothing is focused; selection
+  lands on the new row). Right-click **Add line…** asks a count (1–100) and
+  creates N lines in ONE batch (`BATCH_START`/`BATCH_COMMIT`) in the row's
+  account. Both are disabled by `readOnly || version.locked`. The trash column
+  (`rowActions`) deletes category/account/line/markup after a confirm.
+  Markup rows have the info lane + trash only.
 - **Collapse/expand (roadmap 340):** a leading canvas disclosure glyph
   (`disclosureGlyphCell`) folds a category's accounts+lines or an account's
-  lines; totals stay. It is drawn ONLY when the band has child rows. Click the
-  glyph or press Enter on it to toggle — view-only, survives tab switches, works
-  read-only; arrow keys keep navigating normally. **Picking a category in the
-  rail (or All / adding one) unfolds every band.** Copy/cut skip it.
+  lines; totals stay. It is drawn ONLY when the band has child rows and stays
+  visible through selection/collapse/keyboard navigation (muted focus outline
+  when focused). Click the glyph or press Enter on it to toggle — view-only,
+  survives tab switches, works read-only; arrow keys keep navigating normally.
+  **Picking a category in the rail (or All / adding one) unfolds every band.**
+  Copy/cut skip it.
 - **Bands & header (roadmap 343):** `rowThemeOverride` paints EVERY cell of a
-  category/account band — data and the trailing info/actions lanes — with the
-  band colour; hover never punches a grey hole. The sheet runs
+  category/account band — data and the trailing actions lane — with the band
+  colour; hover (default cell) never punches a grey hole. The sheet runs
   `heightMode="fill"` so Glide scrolls its rows under a pinned column header.
 - **Row filter (roadmap 342):** the toolbar's shared `GlideFilter`
   (`MorphSearchField`) filters the sheet display-only; comma tags AND over
@@ -132,8 +145,9 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   whole-budget and the footer shows a **Filtered** cue. Per-user view state;
   works read-only.
 - **Locked/read-only:** `readOnly = !canWrite || version.locked` hides the add
-  buttons, (i), trash and context actions; cells render on the grey disabled
-  surface; print/export remain.
+  buttons, trash and context write actions; cells render on the grey disabled
+  surface; the in-cell info lane stays and opens the row modal read-only. The
+  disclosure stays usable; print/export remain.
 
 ### Modals (408 — `docs/MODALS-STUDIO.md` scenarios)
 
@@ -172,7 +186,7 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 - **`BudgetGroupModal`** — group name, colour (`ColorField`), In budget
   (Yes/No), notes, Delete. Opened by the Library's colour swatch cell.
 - **`BudgetMarkupModal`** — the ONE markup editor shared by the sheet (New
-  markup / row (i)) and Library → Markups: name, kind, calc, percent or amount
+  markup / item-cell info lane) and Library → Markups: name, kind, calc, percent or amount
   (validated `MoneyField`), compound, Delete; commits on blur/pick, read-only
   disables writes. Scope/cap fields stay model-only.
 
@@ -198,7 +212,7 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 - **Section navigation (410):** `BudgetLibraryNav` lists General, Overtime, Fringes, Groups, Globals, Units, Currencies, Markups as a real tablist (counts; roving arrow/Home/End). ONE section is mounted at a time; the choice persists per user/device in `lemon_schedule_budget_library_section` (default `general`; stale/invalid falls back). Vertical rail from `lg` (≥1024), contained horizontal strip below `lg` (e.g. 768). Switching blurs the focused field first (commit-on-blur), saves each table's `GlideViewState` and restores the incoming table's scroll/selection. Tables carry presence scopes `budget:library:<key>`.
 - **General:** budget settings — base currency (new budgets default from project timezone, 354), decimals, negatives and fringe posting as kit dropdowns with one-line explanations (356), plus a read-only cost-context line. Symbol derives from Currencies (341).
 - **Overtime (358):** Crew/Cast policy cards (paid day, tiers, 6th/7th day, notes) open `OvertimePolicyModal` → one `SET_PRODUCTION_INFO` write; read-only still opens to inspect. Day Manager records actuals; Cost Report shows the outcome.
-- **Fringes / Groups / Units / Currencies / Markups:** one `InlineGlideTable` per section with add button, row (i) edit, delete confirm (in-use fringe/group/unit/currency clears its reference from active-version lines in the same confirm/batch). Fringes: name, calc (Percent/Fixed per unit/Flat), percent, amount, cutoff, posting, groups picker (range-id stays model-only). Groups: name, colour swatch cell (canvas `colorSwatchCell`, no DOM cell; click opens `BudgetGroupModal` where `ColorField` picks), in-budget Yes/No. Units: name, plural, type (Time/Quantity/Flat/Percent), hours. Currencies: code, symbol, rate to base (blank = missing; capped `h-80` scroller within section); **Sync rates** fetches keyless ECB Frankfurter `.dev/v1` (base = 1, reciprocal `rateToBase`), writes rates + `ratesSyncedAt` in ONE batch (failure leaves rates untouched; hand editing wins; per-line `fxRate` untouched). Markups rows open shared **`BudgetMarkupModal`** (shared with the sheet); table is read-only except Add/Delete/(i). Deleting an in-use definition states "Used by N lines — those references will be cleared" (no where-used jump); deletes undoable.
+- **Fringes / Groups / Units / Currencies / Markups:** one `InlineGlideTable` per section with add button and the dedicated `rowInfo` (i) column (Budget Library tables intentionally keep it), delete confirm (in-use fringe/group/unit/currency clears its reference from active-version lines in the same confirm/batch). Fringes: name, calc (Percent/Fixed per unit/Flat), percent, amount, cutoff, posting, groups picker (range-id stays model-only). Groups: name, colour swatch cell (canvas `colorSwatchCell`, no DOM cell; click opens `BudgetGroupModal` where `ColorField` picks), in-budget Yes/No. Units: name, plural, type (Time/Quantity/Flat/Percent), hours. Currencies: code, symbol, rate to base (blank = missing; capped `h-80` scroller within section); **Sync rates** fetches keyless ECB Frankfurter `.dev/v1` (base = 1, reciprocal `rateToBase`), writes rates + `ratesSyncedAt` in ONE batch (failure leaves rates untouched; hand editing wins; per-line `fxRate` untouched). Markups rows open shared **`BudgetMarkupModal`** (shared with the sheet); table is read-only except Add/Delete/(i). Deleting an in-use definition states "Used by N lines — those references will be cleared" (no where-used jump); deletes undoable.
 - **Globals:** System values card above the table — readable labels, subdued calculated values, a text `Calculated · read-only` badge, amber error line, selectable/copyable formula identifiers; **Formula book** opens `FormulaBookModal` in reference mode (`showInsert=false`). Globals table: symbol, description, value, formula (read-only); row (i) opens `BudgetGlobalModal` with shared `FormulaField` (346).
 
 ## 4b. Cost Report & Expenses views
@@ -210,13 +224,13 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 
 ### Expenses (`ExpensesView.tsx`, `ExpensesGrid.tsx`, `ExpenseModal.tsx`) — 409
 - **Toolbar:** primary **Add expense**; **Filters** toggle (badge count) opens a collapsed panel with From/To, Status, Method, Account (`SearchMenu` with All/Unallocated leading actions; matches the **effective line-first account** via `resolveExpenseAccount`, same as the Cost Report), Day (`DayPickerList`) and Reset; active filters render as removable **chips** + Reset. **CSV** menu groups Import CSV…, Export CSV (all) and (when filtered) Export filtered CSV (N). CSV import parses into `BULK_ADD_EXPENSES`; any `errors` row (bad/ambiguous money) rejects the WHOLE import with row/column details; unmatched accounts/POs stay Unallocated/blank.
-- **Ledger:** shared `InlineGlideTable` — Date, Description, Account / line, Vendor, Method, Status, Amount, PO. Account cell distinguishes line allocation (`account › line`), account-only (`account (account only)`) and `Unallocated`; PO shows `No PO`; stale refs surface a warning. Status cells tinted by `statusTones.ts` with label always painted. (i) opens the modal, trash deletes, right-click mirrors; copy/paste/fill share plumbing. **One totals strip** (Actual · Committed · Petty cash · This period with row hint) + **footer row count** ("N of M expenses") and Filtered cue. Empty states are actionable: no expenses → Add first / Import CSV; no filter match → hidden count + Clear filters.
+- **Ledger:** shared `InlineGlideTable` — Date, Description, Account / line, Vendor, Method, Status, Amount, PO. Account cell distinguishes line allocation (`account › line`), account-only (`account (account only)`) and `Unallocated`; PO shows `No PO`; stale refs surface a warning. Status cells tinted by `statusTones.ts` with label always painted. The Description cell carries the in-cell action lane (`Edit expense`, or `View expense` when read-only) and opens the modal; trash deletes, right-click mirrors; copy/paste/fill share plumbing. **One totals strip** (Actual · Committed · Petty cash · This period with row hint) + **footer row count** ("N of M expenses") and Filtered cue. Empty states are actionable: no expenses → Add first / Import CSV; no filter match → hidden count + Clear filters.
 - **Grid validation (396/398):** amount edits use `parseMoneyInput`; account edits resolve label/number/id/Unallocated via `expenseAllocation.ts`. One invalid amount/unknown pasted account rejects the whole batch (`BudgetErrorBanner` names rows; prior values kept). Same-account edits keep the existing line; a different account/clearing confirms first when it would clear a real line allocation (account-level/Unallocated). Only `accountId`/`lineId` patches are sent; other fields stay intact.
 - **`ExpenseModal`** — ONE editor (Budget + Day Manager): **Spend / Allocation / Receipt & Notes** tabs (`Seg` tablist) + **persistent header** (amount, allocation shortcut chip with badge + account/line summary jumping to Allocation, PO label, stale-allocation warning, inactive-tab validation alerts `Fix on Spend` / `Open Receipt & Notes`). Panels stay mounted (`hidden`) so drafts survive switches; switching blurs the focused field (commit-on-blur). Spend: date, amount (`MoneyField` validated), description, vendor, method, status, currency, PO (incl. No purchase order). Allocation: status card + account picker (Unallocated / accounts grouped by category) + line picker (Account only (no line) / lines; picking a line pins its account) with consequence preview/confirm before clearing a line. Receipt & Notes: http(s)-only link (`Open receipt`) + notes. Every write is one `UPDATE_EXPENSE` on blur/pick; delete confirms with persistent suppress key; one Done hero; read-only disables every write.
 
 ### Day Manager → Expenses
 - `dayTabs`/`DAY_TAB_OPTIONS` include `expenses`; registry section `wide: true`, `copyable: false`, `tabs: ['all','overview','expenses']`. Filters `project.expenses` by `dayDate === day.date || dayNumber === day.chronoDay`; **never stores a ledger in `daybreakMeta`**. Summary is count + Actual.
-- Card is the SAME `ExpensesGrid` with `hideDate` (day known), `presenceScope="day:<chronoDay>:expenses"`, `fill={false}`, compact `emptyLabel`; **Add expense** quick-adds an editable row attributed to this day without opening the modal; (i) → shared `ExpenseModal` (full tabs; day context from the row). Actual/Committed totals + **Create a budget** CTA remain; read-only hides every write. `DayManagerPage` root-owns `ExpenseModal` (`actions.openExpense`). Copy-from-day never copies expenses; call sheets never print costs by default.
+- Card is the SAME `ExpensesGrid` with `hideDate` (day known), `presenceScope="day:<chronoDay>:expenses"`, `fill={false}`, compact `emptyLabel`; **Add expense** quick-adds an editable row attributed to this day without opening the modal; the Description cell's info lane → shared `ExpenseModal` (full tabs; day context from the row). Actual/Committed totals + **Create a budget** CTA remain; read-only hides every write. `DayManagerPage` root-owns `ExpenseModal` (`actions.openExpense`). Copy-from-day never copies expenses; call sheets never print costs by default.
 
 ## 5. Reports — `budgetTable` block
 

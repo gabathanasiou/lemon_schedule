@@ -73,7 +73,7 @@ Use the same capability rules for paint, keyboard, paste and fill. Start at
 | Linked with override | Identify the source but retain the editable cue where an override is allowed. |
 | Hover | Consistent and optional per grid. Support off, cell and row; **default to cell** across all Glide grids, with row hover opt-in per surface. Off must preserve focus, clicks, tooltips and touch. |
 | Column or range | Readable header, quiet tint and clear perimeter. Keep Shift selection, resize, fit and context actions. |
-| Structural or action | Preserve category bands. One outline for a directly focused merged heading. Disclosure, info and trash get press feedback, not a persistent data rectangle; keyboard selection/navigation must keep these glyphs visible. Action affordances belong inside the cell where practical (e.g. hover-revealed info lane in the name/description cell, like the picker chevron; click selects the cell/row and opens details), so no dedicated (i) column in the Budget sheet. |
+| Structural or action | Preserve category bands. One outline for a directly focused merged heading. Disclosure, info and trash get press feedback, not a persistent data rectangle; keyboard selection/navigation must keep these glyphs visible. Action affordances belong inside the cell where practical (e.g. the always-painted, quiet-at-rest in-cell info lane in the name/description cell; click selects the cell/row and opens details), so no dedicated (i) column in the Budget sheet. |
 
 **Regression case:** select Rate with Story & Rights expanded, then collapsed.
 The merged heading spans Description through Currency. It must not turn into

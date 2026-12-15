@@ -113,7 +113,7 @@ Exactly three containers via `row.containerId`: `null` = Boneyard, `1` = Stripbo
 - **Editing focus is per-user, display is shared** (roadmap 233): the stripboard shows the shared `activeRibbonId`; the Ribbon Designer edits the per-user pref (`useActiveDesignId`) and never dispatches `SET_ACTIVE_RIBBON`.
 
 ## Glide Breakdown
-- Before Glide: `docs/GLIDE-BREAKDOWN.md` + `docs/GLIDE-DATA-GRID-API.md` (raw editor indices, repaint, preload). **330, 334, 396–414:** read `docs/BUDGET-GLIDE-DECISIONS.md` first. Vendor fork = `vendor/glide-data-grid/FORK-MANIFEST.json` (never edit node_modules); roles/hover = `lib/glideRoles.ts` (`hoverMode` default `row` until 416).
+- Before Glide: `docs/GLIDE-BREAKDOWN.md` + `docs/GLIDE-DATA-GRID-API.md` (raw editor indices, repaint, preload). **330, 334, 396–414:** read `docs/BUDGET-GLIDE-DECISIONS.md` first. Vendor fork = `vendor/glide-data-grid/FORK-MANIFEST.json` (never edit node_modules); roles/hover = `lib/glideRoles.ts` (hover default `cell`).
 
 ## Budget & Cost Tracking
 **Read `docs/BUDGETING.md` + `docs/BUDGETING-SURFACES.md`.** The **Budget tab** = four peer tabs via PageToolbar; money is integer cents; ONE read model per concern (`computeBudget`/`computeCostReport`/`computeDayOvertime`) — never component arithmetic or a second grid; money/qty/allocation/review helpers in `lib/budget/` — never re-derive; live schedule links + reviewed sync; OT policy is project → day → dept → person; `locked = readOnly || !canEdit` + version lock (locked active version refuses content writes in the reducer). Reports use `budgetTable`, never a second engine.

@@ -18,10 +18,7 @@ Upstream API: `docs/GLIDE-DATA-GRID-API.md`. Feature catalogue + storybook tour:
   Patches 1–8 are DOM cells/scroll paint/content bounds/editor chrome/header range/source maps/
   zero-height header/openCellEditor offset; **patch 9** re-arms `mountedRef` in `useDebouncedMemo`
   so React StrictMode dev double-mount keeps the hidden a11y `#glide-cell-*` table alive; **patch 10**
-  (roadmap 400) paints semantic roles/calculated cues/muted focus/no fill handle outside editable
-  cells/quiet headers/hover policy (see below). Never maintain independent fixes in the two vendor
-  copies, edit `node_modules`, or overwrite the vendored build from a stock upstream checkout
-  (`vendor/glide-data-grid/README.md` explains why a clean rebuild is not parity-proven).
+  (roadmaps 400/416) paints semantic roles/calculated cues/muted focus/no fill handle outside editable cells/quiet headers/hover policy, keeps a muted keyboard focus outline on action cells (no data fill/fill handle), expands custom-renderer click/select bounds + local X to a merged span so an action lane at the label/span edge hit-tests where painted, and announces `Action: <label>` from `glideActionLabel` in the hidden ARIA mirror (see below). Never maintain independent fixes in the two vendor copies, edit `node_modules`, or overwrite the vendored build from a stock upstream checkout (`vendor/glide-data-grid/README.md` explains why a clean rebuild is not parity-proven).
 - **Drift tooling (kit-side):** `scripts/glide-fork-drift.mjs` lives in the **ui-kit** repo
   (`--check` = ui-kit `npm run lint:glide`; `--verify <lemon-checkout>` checks Lemon's copy;
   `--sync <lemon-checkout>` copies the verified manifest/fork into Lemon; `--update-hashes` is for
@@ -55,12 +52,7 @@ Upstream API: `docs/GLIDE-DATA-GRID-API.md`. Feature catalogue + storybook tour:
   matches nothing, so a stray key can't clear Element Categories. A lowercased stored value
   ("night") highlights its catalogue row (NIGHT) on open and Enter commits/normalises it, never the
   first row (DAY).
-- **Kit dependency:** `@gabriel/ui-kit` is the released **v0.2.22** GitHub tag (`./glide-controls`
-  built with Glide external; its published dist lags repo exports — when running lint locally from a
-  worktree, use the kit's built dist). The kit `glide-controls` entry publishes the semantic
-  role/hover helpers (`resolveGlideCellRole`, `withGlideCellRole`, `glideRoleAllowsFill`,
-  `glideRoleDescription`, `withGlideHoverMode`, `GLIDE_HOVER_MODES`, `DEFAULT_GLIDE_HOVER_MODE`)
-  and the kit playground demonstrates roles/hover modes on its own `GlideSheet`.
+- **Kit dependency:** `@gabriel/ui-kit` is the released **v0.2.23** GitHub tag (`./glide-controls` built with Glide external; `package.json` pins `github:gabathanasiou/ui-kit#v0.2.23`). The kit `glide-controls` entry publishes the semantic role/hover helpers (`GLIDE_CELL_ROLES`, `GLIDE_HOVER_MODES`, `DEFAULT_GLIDE_HOVER_MODE = 'cell'`, `normalizeGlideHoverMode`, `glideHoverIsActive`, `isGlideCellHovered`, `resolveGlideCellRole`, `isGlideCellEditable`, `glideRoleAcceptsWrites`, `glideRoleShowsDataFocus`, `glideRoleAllowsFill`, `glideRoleDescription`, `withGlideCellRole`, `glideCellRoleOf`, `withGlideHoverMode`, `remapGlideSelectionAfterRows`) and the in-cell action lane (`kitActionFieldCell`, `isKitActionFieldCell`, `wrapActionFieldActivation`, `actionFieldCellText`, `ACTION_LANE`, `ACTION_LANE_GAP`, `actionFieldLaneGeometry`, `isActionFieldLaneHit`). The kit playground (`#glide`) demonstrates cell hover default and the in-cell info lane on its own `GlideSheet`. Kit manuals live in the ui-kit repo (`docs/GLIDE.md`, `docs/GLIDE-API.md`) — read only, never edit from this repo.
 - **Verify:** `e2e/glide-breakdown`, `crew-glide`, `day-times-glide`, `locations`,
   `glide-clipboard`, `glide-first-edit` (the last one catches the type-to-open first-key swallow);
   budget/expense dialog/role work runs through `e2e/budget.spec.ts`.
@@ -69,36 +61,18 @@ Upstream API: `docs/GLIDE-DATA-GRID-API.md`. Feature catalogue + storybook tour:
 
 ONE model drives paint, keyboard, writes and fill across every wrapper:
 
-- **Kit role helpers → Lemon adapter** `src/lib/glideRoles.ts` (thin re-export of
-  `@gabriel/ui-kit/glide-controls`; `stampGlideCellRole`, `isWritableGlideCell`). Roles:
-  `editable | calculated | read-only | structural | action`, derived by `resolveGlideCellRole(cell,
-  { columnEditable, gridReadOnly })` from the SAME editability rules as writes, plus explicit cell roles
-  (`textCell({ role })`, `kitGlyphCell`, app glyphs). `InlineGlideTable`, `GlideShell` and
-  `BreakdownTabGlide` stamp every cell; `applyEdits`/paste/fill/cut/clear gate on
-  `isGlideCellEditable`, so structural headings/calculated/read-only/action cells never accept writes.
-  App glyphs (`infoGlyphCell`, `disclosureGlyphCell` in `lib/glideCells.ts`) carry `action`; a
-  disclosure/info/trash cell gets press feedback only (no persistent selection rectangle), while
-  keyboard navigation can still reach it.
-- **Paint** (fork patch 10 reads `cell.glideRole` / column `glideRole`): editable white input (hover
-  near-white); calculated quiet persistent surface (`#eef3f8`/`#1f2a36`, hover `#e3ebf3`/`#283646`) +
-  header `ƒ` cue on a `calculated` column + ARIA description (`Calculated value`); read-only neutral grey
-  with muted focus (`textMedium`) and no fill handle; structural bands preserved with ONE outline around a
-  directly focused merged heading and no range tint; action press-only. `InlineGlideTable` keeps the role
-  palette per `gridMode` (`dark`/`light`) and still lets caller bands win.
-- **Header contrast**: selected/covered column headers paint quiet `bgHeaderHasFocus` + `textDark`
-  (no bright accent slab or same-colour title); a range's header tint matches the range.
-- **Hover policy**: `hoverMode?: 'none' | 'cell' | 'row'` on `InlineGlideTable`, `GlideShellConfig` and
-  `BreakdownTabGlide`; `normalizeGlideHoverMode` guards unknown values and `applyGlideHoverMode`
-  (`lib/glideTheme.ts`) writes `theme.glideHoverMode` from kit `withGlideHoverMode`. `none` suppresses
-  only decorative hover paint (focus, clicks/activation, tooltips, host `onRowHover`, touch keep
-  working); the current default is **`row`** (`DEFAULT_GLIDE_HOVER_MODE`), roadmap 416 will switch the
-  default to `cell` and adds in-cell info actions.
-- **Lemon adapters/surfaces**: `lib/glideCells.ts` `textCell` accepts `role`; `BudgetGrid` marks band
-  headings `structural`, band fringes/groups `calculated` and the Total column `calculated`; `CostReportGrid`
-  marks all money columns `calculated`; `InlineGlideTable` resolves every cell/action lane; `glideShell`
-  and `BreakdownTabGlide` stamp cells and forward hover mode; the Day Manager Overtime grids use
-  `createDayTimesTheme` (via `InlineGlideTable.createTheme`) so their palette matches Day Times.
-  Changing a cell's role still goes through the shared resolver — never paint editability locally.
+- **Kit role helpers → Lemon adapter** `src/lib/glideRoles.ts` (thin re-export of `@gabriel/ui-kit/glide-controls`; `stampGlideCellRole`, `isWritableGlideCell`). Roles: `editable | calculated | read-only | structural | action`, derived by `resolveGlideCellRole(cell, { columnEditable, gridReadOnly })` from the SAME editability rules as writes, plus explicit cell roles (`textCell({ role })`, `kitGlyphCell`, app glyphs). **Explicit non-editable roles win BEFORE any writable check**: `structural`/`action`/`calculated`/`read-only` are returned as-is even in a writable column or locked view; only explicit `editable` or an unstamped cell defers to column + grid-readonly + cell-readonly rules. `InlineGlideTable`, `GlideShell` and `BreakdownTabGlide` stamp every cell; `applyEdits`/paste/fill/cut/clear gate on `isGlideCellEditable`, so structural headings/calculated/read-only/action cells never accept writes. App glyphs (`infoGlyphCell`, `disclosureGlyphCell` in `lib/glideCells.ts`) carry `action`; a disclosure/info/trash cell gets press feedback only (no persistent selection rectangle), while keyboard navigation can still reach it. Action glyphs stay painted through selection/collapse/keyboard navigation; a keyboard-focused action cell keeps ONE muted visible focus outline.
+- **Paint** (fork patch 10 reads `cell.glideRole` / column `glideRole`): editable white input (hover near-white); calculated quiet persistent surface (`#eef3f8`/`#1f2a36`, hover `#e3ebf3`/`#283646`) + header `ƒ` cue on a `calculated` column + ARIA description (`Calculated value`); read-only neutral grey with muted focus (`textMedium`) and no fill handle; structural bands preserved with ONE outline around a directly focused merged heading and no range tint; action press-only + muted keyboard focus outline (no data fill/fill handle). `InlineGlideTable` keeps the role palette per `gridMode` (`dark`/`light`) and still lets caller bands win.
+- **Header contrast**: selected/covered column headers paint quiet `bgHeaderHasFocus` + `textDark` (no bright accent slab or same-colour title); a range's header tint matches the range.
+- **Hover policy**: `hoverMode?: 'none' | 'cell' | 'row'` on `GlideSheet`, `InlineGlideTable`, `GlideShellConfig` and `BreakdownTabGlide`; `normalizeGlideHoverMode` guards unknown values and `applyGlideHoverMode` (`lib/glideTheme.ts`) writes `theme.glideHoverMode` from kit `withGlideHoverMode`. **Default is `cell`** (`DEFAULT_GLIDE_HOVER_MODE`); `row` and `none` remain explicit per-grid opt-ins. `none` suppresses only decorative hover paint (focus, clicks/activation, tooltips, host `onRowHover`, touch keep working).
+- **Lemon adapters/surfaces**: `lib/glideCells.ts` `textCell` accepts `role`; `BudgetGrid` marks band headings `structural`, band fringes/groups `calculated` and the Total column `calculated`, and puts the row info action in the Account/Description item cell's in-cell lane (`kitActionFieldCell`; header spans `structural` with `after-text` placement, line rows trailing); `ExpensesGrid` puts the same lane in the Description cell (`Edit expense` / read-only `View expense`); `BudgetLibraryTable` keeps its dedicated `rowInfo` (i) column; `CostReportGrid` marks all money columns `calculated`; `InlineGlideTable` resolves every cell/action lane; `glideShell` and `BreakdownTabGlide` stamp cells and forward hover mode; the Day Manager Overtime grids use `createDayTimesTheme` (via `InlineGlideTable.createTheme`) so their palette matches Day Times. Changing a cell's role still goes through the shared resolver — never paint editability locally.
+
+### In-cell action lane (roadmap 416)
+
+- **Kit cell:** `kitActionFieldCell({ value, displayValue?, placeholder?, align?, readonly?, allowOverlay?, role?, span?, cursor?, themeOverride?, action?, lane?, actionPlacement? })` returns a `CustomCell` (`data.kind = 'kit-action-field'`) whose body paints exactly like the plain text cell (clipped before the lane) plus ONE painted action glyph. `ACTION_LANE = 24`; `actionPlacement: 'trailing' | 'after-text'` defaults to `after-text` when `role: 'structural'`, else `trailing`. After-text places the lane `ACTION_LANE_GAP = 4` px after the measured (truncated) label, clamped to the trailing edge for long labels; draw and click share `actionFieldLaneGeometry(width, lane, placement, textWidth, opts)` / `isActionFieldLaneHit(...)`. The glyph is always painted (quiet at rest, emphasized on hover/selection). `copyData`/value are text only — the lane is never clipboard data. `readonly` defaults `allowOverlay` to `!readonly`; an explicit `role` stamps `glideRole`.
+- **Activation contract:** a body click selects/edits; only a lane hit calls `action.onActivate` (press flash + `preventDefault`). Hosts wrap the cell with `wrapActionFieldActivation(cell, selectCell)` so the lane selects that row/cell FIRST (a merged span selects `span[0]`), then opens details (focus returns to the grid). On a merged span, return the SAME action-field cell for every column in the span — fork `rendererSpanArgs` expands renderer click/select bounds and local X to the full span so the lane hit-tests where it is painted. Keyboard: **Alt+Enter** (Option+Enter) on an editable action-field cell runs the action (plain Enter/double-click/type-to-edit stay text editing); Enter/Space/double-click on a non-editable structural/locked action-field cell runs it (details viewing is read-only-safe). The hidden ARIA mirror announces `Action: <label>` from `glideActionLabel`.
+- **Editing a painted cell (Lemon `glideEditor.tsx` gotcha):** `provideEditor` treats a kit action-field cell as an editable text cell seeded with `data.value`; while the overlay is open it keeps the temp cell on the SAME custom kind (`customField`/`customPicker`) so it never remounts mid-keystroke, but the COMMITTED value is always a plain `GridCellKind.Text` cell; the host then reads the committed text via `actionFieldCellText(cell)` (`InlineGlideTable` unwraps it before routing `onCommit`). Painted picker cells follow the same plain-Text commit rule; this is the fix for the painted-picker/day-call-times regression where switching Custom→Text on the first key remounted the overlay.
+- **Lemon hosts:** `BudgetGrid` puts the row info action in the `item` cell (category/account merged heading spans with `role: 'structural'`, line rows editable Description with trailing lane, markup rows trailing lane) — `infoForRow` targets `BudgetNodeModal` / `BudgetLineModal` / `BudgetMarkupModal` explicitly by row kind and stays available read-only (modals open read-only); `ExpensesGrid` uses the Description cell lane (label `Edit expense` / read-only `View expense`) → `ExpenseModal`. There is NO dedicated info column on the Budget sheet or Expenses ledger; `InlineGlideTable` still supports `rowInfo` (dedicated trailing (i) column via `infoGlyphCell`) and `BudgetLibraryTable` intentionally uses it. `BudgetGrid` rate/x cells are read-only when their formula/override makes the stored value inert (`rateFormula`/`rateOverride != null`, `multiplierFormula`) — effective values still display, and paste/fill/clear skip them through the shared `isGlideCellEditable` gate. `BudgetGrid` read-only keeps the info lane and disclosure live.
 
 ## Glide breakdown grid (`src/components/BreakdownTabGlide.tsx`)
 
@@ -140,9 +114,9 @@ ONE model drives paint, keyboard, writes and fill across every wrapper:
   or `fill` (Budget/Cost — use the page width when the designed columns fit; a narrow window falls
   back to natural + scroll). Pass `columnWidths` + `onColumnWidthsChange` to persist user-dragged
   boundaries (`useGlideColumnWidths`); the first drag freezes the WHOLE rendered map so the other
-  columns never snap back. The grid is content-height with no scrollbars, EDITABLE cells carry a
-  light-blue fill that deepens on the hovered row while read-only cells stay plain with faint text +
-  a neutral hover (never a gray box; fully read-only grids don't tint), and each edit/paste/fill/clear
+  columns never snap back. The grid is content-height with no scrollbars; cells paint by semantic
+  role (editable white input / calculated quiet surface / read-only neutral grey, caller bands win)
+  and hover defaults to `cell` (row/none opt-in), and each edit/paste/fill/clear
   commits ONCE via `onCommit`. The wrapper exposes `data-column-widths` (rendered px) for geometry
   tests.
 - Same repaint gotcha — a full-grid `updateCells` effect on `rows`/`COLUMNS` (without it the canvas
@@ -251,12 +225,16 @@ ONE model drives paint, keyboard, writes and fill across every wrapper:
 - **Sheet layout props (roadmaps 337/340/343).** `heightMode="fill"` measures its container and lets
   Glide scroll rows INSIDE the grid, keeping the column header pinned (the Budget sheet); the default
   `content` keeps the old content-height card. `rowThemeOverride(row)` paints a band across every
-  cell including the trailing info/actions lanes. `onAddRow(rowIndex)` backs Shift+Enter quick-add
+  cell including the trailing actions lane. `onAddRow(rowIndex)` backs Shift+Enter quick-add
   (shift+enter is captured before Glide's activate-cell handler; the host returns the new row's key
   and the grid moves the selection there). `onCellKeyDown(row, colKey, key)` lets a host consume a key
   on the current cell (Left/Right toggles a band disclosure). Canvas app glyphs:
-  `infoGlyphCell` (inspect/edit), `disclosureGlyphCell` (expanded/collapsed chevron), both registered
-  by `InlineGlideTable` — no DOM inside cells.
+  `infoGlyphCell` (inspect/edit, dedicated info columns), `disclosureGlyphCell` (expanded/collapsed
+  chevron), registered by `InlineGlideTable`; in-cell action lanes use the kit `kitActionFieldCell`
+  (`controlCellRenderers`) — no DOM inside cells. `InlineGlideTable` wraps every host action-field
+  cell with select-before-act (`wrapActionFieldActivation`; span headings select the first column)
+  and handles Alt+Enter in its keydown capture, while non-editable action-field cells activate
+  through `onCellActivated` (Enter/Space/double-click).
 
 ## Row filter (roadmap 172)
 
@@ -339,7 +317,12 @@ copies:
   hide column) BEFORE clipboard actions and rebroadcast — surviving keys move, a hidden/filtered/deleted
   target clears, a collapsed descendant focuses the collapsed heading (single cell, never a sibling),
   and a reorder that would expand the rectangle clears. The hook also skips publishing on the frame the
-  layout keys changed, so peers never see a transient wrong cell.
+  layout keys changed, so peers never see a transient wrong cell. **Scope identity change (416 / R1
+  #3):** when `selectionKey` changes (another day/table), `InlineGlideTable` adopts the incoming
+  grid's own cached selection (or empty) synchronously in render via `resolveGlideScopeSelection`
+  (`src/lib/glideSelection.ts`), updates the selection ref in the same tick and skips the row-key
+  remap effect for that change — the old grid's cell never remaps into or pollutes the new scope's
+  cache (Day Manager day switch).
 - **Overlapping peers** keep every colour visible: identical rectangles nest their rings by 2px and
   stack name tags above one another; hidden-column activities render as per-peer dots in the header.
 - **`scope` names the LOGICAL grid, never the instance** — `breakdown-glide`, `crew-glide`,
