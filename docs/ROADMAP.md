@@ -1260,6 +1260,17 @@ only the delivered item; move enduring contracts into manuals before retiring 33
 
 ## 415. Global Help search — macOS-style help search in the header (`[ ]`, P2)
 
+**In-modal search (owner 2026-12-15):** start with one search field at the top
+of Schedule, Calendar and Budget Help. Search across each modal's sections,
+shortcuts and Dictionary. Clearing the query returns to the selected tab.
+
+**MCP access (owner 2026-12-15):** expose the same index to connected agents via
+read-only `search_help` (query, optional tab, bounded results). Return the section,
+action or term, shortcut and explanation exactly as shown in Help and Dictionary.
+Include the Formula Book reference guide. No second copy, DOM scraping or opening
+modals. Use the existing bridge consent gate (97). Verify “add line below”,
+“LINK_QTY” and “pin” match the UI, including in viewer mode, with no project writes.
+
 **Request (user 2026-12-14):** a macOS Help-style field in the top header — a button
 that morphs into a text box; typing (e.g. "schedule" while in Schedule) finds every
 matching help and dictionary entry for that context. When the header is too narrow,
@@ -1286,7 +1297,7 @@ weighting); e2e header search opens the right help tab/card and the File → Hel
 fallback; manual desktop morph + narrow-viewport fallback + iPad keyboard; docs
 `docs/HELP-MODALS.md` search-index section; `npm run lint`; version bump on ship.
 
-**Relations:** builds on 394/395 (per-tab Help & Shortcuts modals + Dictionary);
+**Relations:** extends 97 (MCP); builds on 394/395 (per-tab Help & Shortcuts modals + Dictionary);
 extends 260/262 (File → Help); reuses 172/319 (`SearchMenu` / `MorphActionField`) and
 header chrome from 258.
 
@@ -1377,6 +1388,16 @@ Group help by task and explain references and functions in the Formula Book.
 **Verify:** unit for single-list preset CRUD/order/active derivation and protected built-in guards; e2e open the Columns editor on full-page Breakdown/Budget/Cost/managers, manage a personal preset via ItemManagerDropdown, confirm named presets + All columns match in the View menu, and built-ins cannot be renamed/deleted/overwritten; manual check dark/pop-out and nested grids still expose no columns UI.
 
 **Relations:** `refines` 402 (personal presets), 413 (built-in views), 434 (Columns page); `relates to` 439 (full-page-only scope); not blocking.
+
+## 442. Budget — single-cell Clear defaults for Groups, Fringes, Description, Unit, Rate and X (`[ ]`, P2)
+
+**Request (owner):** Delete/Backspace on an editable single cell and the context-menu **Clear** use consistent defaults: Groups and Fringes assignments clear empty; line Description clears empty; Unit resets to Day or the first library unit; Rate clears to `0`; X/Mult clears to `1`. Preserve Qty's layered reset (formula → pin/link → manual `0`, 429) and keep structural category/account names, locked cells and read-only versions untouched.
+
+**Approach:** centralize single-cell clear defaults in `BudgetGrid.clearCell` + `InlineGlideTable.resetSingleCell` (Delete/Backspace/context Clear share one default map): empty for description/groups/fringes, Day or first library unit for Unit (new-line defaults unchanged), rate `0`, x `1`; formula fields keep their existing layers, Qty keeps its pin/link/formula layering, rate override stays protected; one undo per clear and no invalid blank values.
+
+**Verify:** unit for the default map, default-unit helper and protected cells; e2e clear each field via Delete, Backspace and context Clear — Groups/Fringes/Description empty, Unit back to Day or first unit, Rate `0`, X `1`, Qty layering unchanged, structural names intact, undo restores; manual check collapsed/filtered rows and a locked version.
+
+**Relations:** `refines` 429 (single-cell Delete/Backspace/Clear), `relates to` 436 (new-line defaults/insertion), 408/410 (line fields and library units); not blocking.
 
 ## 361. Daily Production Report, Day Manager and computed overtime (`[ ]`, NEEDS CONVERSATION FIRST)
 
