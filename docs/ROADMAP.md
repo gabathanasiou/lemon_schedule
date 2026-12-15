@@ -1825,7 +1825,19 @@ inspection, contrast and keyboard navigation. No color-only information.
 
 **Relations:** follows 408/410; coordinate with 407/416.
 
-## 361. Overtime — the Crew card's second lens, computed not posted (`[ ]`)
+## 361. Daily Production Report, Day Manager and computed overtime (`[ ]`, NEEDS CONVERSATION FIRST)
+
+**Master plan (2026-12-15):** `plans/daily-production-report.md` supersedes
+the original sketch below. Confirm Start to capture the plan. Keep Daily Report
+entry-only, print through project templates, and allow explicit regeneration
+from the current day with recorded values retained or a fresh start. Preserve
+prior revisions and count each report once. See §2 for reconciliation and §10
+for verification. Design walkthrough and owner approval before implementation.
+
+**Relations:** supersedes the merged-workspace direction of parked 142;
+coordinate with 300 (history protection) and 334 (Budget).
+
+**Historical sketch only — superseded:**
 
 **Asked 2026-11-05 (user):** the 358 standalone Day Manager **Overtime** card is wrong. OT must integrate into the existing **Crew** card as a **toggle between Timings and OT** — for crew **and** cast — with **no new card, section, modal or tab**. The department/crew organisation per day is already right and stays the one grouping. **Simplicity wins over accounting ceremony:** OT is computed, never posted as expenses.
 
