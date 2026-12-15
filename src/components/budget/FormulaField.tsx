@@ -1135,7 +1135,7 @@ export function FormulaField({
         </span>
       )}
       {relativeEquation && (
-        <span aria-hidden="true" className="shrink-0 select-none font-sans text-xs text-[color:var(--ui-text-strong)]" data-formula-equation-left>
+        <span aria-hidden="true" className="shrink-0 select-none font-sans text-xs text-[color:var(--gdg-text-dark,#18181b)]" data-formula-equation-left>
           {relativeEquation.left}
         </span>
       )}
@@ -1196,7 +1196,7 @@ export function FormulaField({
         )}
       </div>
       {inline && relativeOperator && (relativeEquation || previewData?.error) && (
-        <span aria-hidden="true" className={`shrink-0 select-none font-sans text-xs font-semibold ${previewData?.error ? 'text-red-600' : 'text-[color:var(--ui-text-strong)]'}`} data-formula-equation-result>
+        <span aria-hidden="true" className={`shrink-0 select-none font-sans text-xs font-semibold ${previewData?.error ? 'text-red-600' : 'text-[color:var(--gdg-text-dark,#18181b)]'}`} data-formula-equation-result>
           = {relativeEquation?.result ?? previewData?.error}
         </span>
       )}
