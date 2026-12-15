@@ -46,6 +46,7 @@ import {
   isKitGlyphCell,
   isKitGlyphGroupCell,
   pressControlCell,
+  withGlideRoleSurface,
   wrapActionFieldActivation,
 } from '@gabriel/ui-kit/glide-controls';
 import { GLIDE_SCROLL_GUTTER, useGlideFill } from '../lib/glideFill';
@@ -1270,10 +1271,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const stamped: GridCell = withGlideCellRole(overlaySafe, role);
     const own = (stamped as any).themeOverride?.bgCell as string | undefined;
     const hasOwnBg = !!own || !!band?.bgCell;
-    const withBg = (bg: string): GridCell => flash({
-      ...stamped,
-      themeOverride: { ...((stamped as any).themeOverride || {}), bgCell: bg, bgCellMedium: bg },
-    } as GridCell);
+    /* Automatic role/hover surfaces carry the kit marker (`glideRoleBg`):
+       selection keeps the opaque accentLight tint. Deliberate caller tints
+       (hasOwnBg) bypass this and wash under selection instead. */
+    const withBg = (bg: string): GridCell => flash(withGlideRoleSurface(stamped, bg) as GridCell);
     if (role === 'editable') {
       // Editable inputs stay white at rest (the grid's own bg — the "field"
       // surface); a near-white hover repaint keeps the row responsive. A
