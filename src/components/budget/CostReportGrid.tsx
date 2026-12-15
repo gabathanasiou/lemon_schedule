@@ -93,14 +93,17 @@ export function CostReportGrid({
   );
   const [moneyError, setMoneyError] = React.useState<string | null>(null);
 
-  /** Whole-table copy scope (403): the grid receives the current view rows
-   *  (text row filter + collapsed bands applied). `filtered`/`totalRowCount`
+  /** Whole-table copy scope (403 + 407): the grid receives the current view
+   *  rows (text row filter + collapsed bands applied). `filtered`/`totalRowCount`
    *  disclose the text filter scope against the unfiltered row list; collapsed
    *  bands are part of the current view, so Copy table copies what is shown.
-   *  Spread as a plain object so this branch type-checks before the 403
-   *  InlineGlideTable prop lands; the prop reaches the component at runtime. */
-  const copyFilterProps = {
+   *  `copyAllColumns` carries the FULL canonical layout (before responsive
+   *  hiding) so Copy all data columns includes width-hidden optional columns.
+   *  Spread as a plain object so this branch type-checks before the 403/
+   *  FIX-A InlineGlideTable props land; the props reach the component at runtime. */
+  const copyProps = {
     copyFilter: { filtered: Boolean(filter.trim()), totalRowCount: allRows.length },
+    copyAllColumns: responsive.allColumns,
   };
 
   const onFilterCountsRef = React.useRef(onFilterCounts);
@@ -244,7 +247,7 @@ export function CostReportGrid({
         onFitToWidth={() => responsive.setShowAll(false)}
       />
       <InlineGlideTable
-        {...copyFilterProps}
+        {...copyProps}
         columns={responsive.columns}
         columnSpecs={responsive.specs}
         rows={rows}
