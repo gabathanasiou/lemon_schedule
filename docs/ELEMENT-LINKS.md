@@ -83,6 +83,16 @@ next load. Runs on local load (`store/storage.ts`), the provider's load +
 - **Sets are anchor-only** — a set can own links, never be an element target
   (adding a set replaces the field, so a set-target link would silently never
   apply; the category is not offered in linked rows). `notes` is not linkable.
+- **Single-value custom categories never comma-split (404/412):** a custom
+  category with `multiValue === false` stores ONE element whose name may contain
+  a comma. Always pass `project.customCategories` to `isMultiValue` /
+  `getFieldItems` — and through the helpers that wrap them (`fieldContains`,
+  `addValueToField`, `computePropagation`, `computeRemovedLinks`,
+  `cascadeRemoval`, `applyLinkToScenes`, `draftRowsFromLinks`, `flattenLinkRows`,
+  `getSceneElements`, `deriveDood`, day/report views, script tagging/diff,
+  `addNewElements`, store element rename/delete/merge). Multi-value categories
+  still split on commas; cast stays ID-keyed. Never raw `split(',')` a category
+  field.
 - Scene wiring: `SceneSheet.commitField`, Glide `commitEdit` (erase/paste route
   through the guard), stripboard/boneyard `updateScene` (`SortableRibbon` takes
   the `elementLinks` prop — `project.links`; memo-compared; per-row components
@@ -93,8 +103,9 @@ next load. Runs on local load (`store/storage.ts`), the provider's load +
 `elements/LinkRow.tsx` is the ONE linked row. Element categories reuse
 `rules/ElementPicker.tsx` `ElementPickerRow` (shared with Color Rules):
 `CategoryDropdown` + `EntityDropdown variant="chip"` — dark chip trigger + dark
-`DropdownPanel`, type-to-filter, multi-mode per category (one link per comma
-value via `getFieldItems`). **Crew and Locations use the Day Manager's
+`DropdownPanel`, type-to-filter, multi-mode per category (one link per value via
+`getFieldItems(cat, raw, project.customCategories)` — single-value custom categories
+keep a comma-containing value whole). **Crew and Locations use the Day Manager's
 `GroupedSelect`** (`production/day/GroupedSelect.tsx`): a real multi-select whose
 trigger shows names; people are grouped by department with the ROLE as the
 right-aligned hint, locations by location type. Never show raw ids in a link

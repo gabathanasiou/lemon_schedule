@@ -147,7 +147,8 @@ ONE model drives paint, keyboard, writes and fill across every wrapper:
   the ADD ROW and a PASTE create — a cast NAME typed into the add row used to land raw in
   `scene.cast` with no member and no naming modal. Never dispatch `ADD_SCENE` with entity values
   without it; the stripboard and Scene Sheet commit paths call the same helper, so cast rules live
-  in exactly one place.
+  in exactly one place. `addNewElements` takes `project.customCategories` so a single-value custom
+  category value containing a comma stays one element (F3; never split it).
 - **Multi-value confirm** (roadmap 144): a comma-list column (`isMultiValue(...)` in the scenes grid;
   a `multiValue` flag on the shell column — crew *Element Categories*) REPLACES every selected row's
   whole list, so a >1-row spread opens `useDialog().confirm` first (`danger`, no suppress): Confirm
@@ -347,6 +348,14 @@ copies:
   cells — stage 2) ride the SAME `selection` frame with item ids and `PeerItemOutlines` — see
   docs/PRESENCE.md §Peer selection highlights (DOM surfaces).
 
+## Column manager, View menu & personal presets (roadmap 402)
+
+- **Kit model + UI (next kit release; not yet pinned):** pure `src/glide/columns.ts` / `columnStore.ts` + root exports `GlideViewMenu` / `GlideColumnManagerDialog`. `GlideColumnSpec { key, label, group?, identity?, locked?, defaultWidth?, priority?, defaultVisible?, description? }` uses stable field keys, never display positions. Layout `{ mode: 'all' | 'custom', order, visible, frozen, widths? }`: **All** is live (newly added available fields appear automatically); **custom** snapshots keys and lists fields added later as hidden until revealed. Unknown/removed saved keys are ignored; hidden project categories never enter `specs`; `locked` structural fields stay visible/leading, `frozen` identity fields form the leading visible prefix, and the last visible field cannot be hidden. Actions: toggle/reveal/showAll/move/freeze/reset + preset save/rename/delete/apply (duplicate name updates in place; presets snapshot widths).
+- **Local scope:** `glideColumnStoreKey` → `glide-column-view:v1:<user>:<project>:<grid>` (signed-in account id else `local`; category/day/version folded into `gridKey`) — localStorage ONLY, never project state, undo or sync. The dialog's Columns / Order / Presets tabs have a searchable grouped checklist (hidden fields included, Reveal / Reveal N hidden matches, keyboard Arrow/Home/End), frozen/always-shown zones, hidden count, Show all / Reset order / Reset widths, and preset apply/inline rename/delete. `remapGlideSpan(span, originalKeys, visibleKeys)` remaps merged spans into visible order and drops the merge when a non-member moved between members.
+- **Lemon adapter:** `src/lib/glideColumnView.ts` `useGlideColumnView` (user × project × grid). Existing width prefs stay in `useGlideColumnWidths` / `lemon_schedule_glide_cols_*` (untouched); hidden widths survive another column's drag; presets capture/restore widths through the host's width callback; Reset widths appears where the host passes a reset callback (Breakdown, Crew, Locations, Budget, Cost Report) — other embedded grids keep existing width behavior.
+- **Wired surfaces:** Breakdown (`gridKey: 'breakdown-glide'`, default **All**, synthetic `actions` lane, fixed + available project categories, hidden categories never enter specs, `freezeColumns = 1 + pinnedCount`); Crew/Locations shells (`crew-glide` / `locations-glide`, identity `name`, synthetic actions lane); embedded `InlineGlideTable` grids (Budget: `item` identity + locked `disclosure`; Cost Report same; Expenses: `description` identity; Library; Day Manager Times/Precalls/Crew/Locations/Overtime/Expenses/Call Sheet; compact View bar `data-glide-view-bar`). `viewKey` defaults to `presenceScope || dataAttr` (pass `false` to disable). Visible columns drive render/edit/copy/paste/fill/cut/clear; hidden columns stay in row data; hiding the cursor column clears that selection (never retargets a neighbour); peer selection gets visible keys + all logical `knownColKeys`; row filters still search hidden data fields.
+- **Follow & hidden columns (decision):** follow never temporarily reveals a hidden column/target and never mutates the user's personal layout; a peer on a known hidden column shows quiet header activity; follow scroll skips a hidden target (strict key lookup, never scrolls a neighbour).
+- **Scope note:** roadmap 413 (Breakdown Essential/Cast/Art/Wardrobe/Locations presets) is NOT built — 402 ships built-in All + personal presets only.
 
 ## Change flash — what just changed (roadmap 364)
 

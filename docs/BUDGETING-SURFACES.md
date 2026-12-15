@@ -1,6 +1,6 @@
 # Budgeting — surfaces manual (Budget tab, reports, later phases)
 
-Status: **phase 2 LANDED (2026-10-30, roadmap 334); safety/UX batch 396–398 + 406–411 (2026-12-14)**
+Status: **phase 2 LANDED (2026-10-30, roadmap 334); safety/UX batch 396–398 + 406–411 (2026-12-14); personal Glide column views (402) + strict X multiplier (396/416)**
 — Budget / Cost Report / Expenses / Library are peers, plus the Day Manager
 card. Companions: `BUDGETING.md`, `BUDGETING-RESEARCH.md`; this file owns the
 screens + `budgetTable` — read it before changing `src/components/budget/`.
@@ -31,8 +31,9 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   submenu per built-in template → Print / Save as design…) and **More** (Import
   JSON…, Export CSV, Export JSON) as icon-first reveal buttons. Linked summary,
   separate Print/Save/Export/Import buttons and header/toolbar Category/Add
-  Markup are gone. No automatic sync, no View/columns menu, no Templates menu
-  after creation (templates live in the empty state).
+  Markup are gone. No automatic sync, no Templates menu after creation
+  (templates live in the empty state). Personal columns/order/freeze/presets live
+  in the shared compact Glide View bar (`data-glide-view-bar`), not the toolbar.
 - **KPI strip:** Grand total, ATL, BTL, Post, Fringes, Contingency via
   `formatMoney(model.settings)`; `SectionTile` stays view-local.
 - **Left rail:** "All categories" + one button per category (number, name, % of
@@ -53,7 +54,7 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
 | Qty | line | Displays the effective qty from `computeBudget`; linked lines (following or pinned) always write `qtyOverride` on every edit (`commitBudgetLineQty`), unlinked write `qty`; formula qty is read-only; locked shows the effective value non-editable. Strict plain-number parse (`parseBudgetQtyInputResult`); negative clamps 0 |
 | Unit | line | Painted enum picker over the library units; typed unknown values are ignored |
 | Rate | line | Strict `parseMoneyInput` money text (currency symbols/grouping conventions accepted); commits `rateCents` (2dp display); invalid/ambiguous rejects the whole operation. Read-only when `rateFormula` or `rateOverride != null` (effective value still displayed; paste/fill/clear skip via the shared `isGlideCellEditable` gate) |
-| X | line | Numeric multiplier; read-only when `multiplierFormula` (effective value displayed; paste/fill/clear skip) |
+| X | line | Strict non-negative multiplier via `parseBudgetMultiplierInputResult` (accepts `0`, `1`, `1.5`, `.5`, surrounding whitespace; rejects blank, negatives, letters, commas, internal spaces, exponents, multiple dots, signs and trailing junk). Commits through `commitBudgetLineMultiplier` (refuses formula X, locked/read-only, unchanged); read-only when `multiplierFormula` (effective value displayed; paste/fill/clear skip) |
 | Cur | line | Painted enum picker over the currency codes; displays the symbol + code (`€ EUR`) when not editing |
 | Fringes | line | Painted entity multi-picker; typed unknown names create library fringes in the SAME batch |
 | Groups | line | Painted entity multi-picker; typed unknown names create library groups in the same batch |
@@ -63,13 +64,18 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   fill-width columns with a natural narrow fallback + user resize (item 362),
   fill height, one commit per edit, presence scope `budget:detail:<versionId>`
   keyed by row key (Cost Report `budget:cost:<versionId>` — versions share line
-  ids, so the version is part of the scope).
-- **Validation (396):** every rate/qty cell in a paste/fill/clear batch is
-  validated BEFORE any dispatch; one invalid/ambiguous/blank value rejects the
-  whole operation, leaves the previous cells intact, and `BudgetErrorBanner`
-  names the first bad cell + how many were rejected. The modal `MoneyField` is
-  the same validated input with inline error; CSV/expense imports reject whole
-  rows with `errors`.
+  ids, so the version is part of the scope). **Personal column views (402):**
+  the compact View bar opens `GlideViewMenu`/`GlideColumnManagerDialog` (see
+  `docs/GLIDE-BREAKDOWN.md` §Column manager) with `item` identity + locked
+  `disclosure`; Cost Report has the same, Expenses uses `description` identity,
+  and each Library table keeps its own key. Layouts are personal per user/project/grid in localStorage
+  `glide-column-view:v1:<user>:<project>:<grid>` (never project state/undo/sync); Reset widths is wired on Budget/Cost.
+- **Validation (396/416):** every rate/qty/X cell in a paste/fill/clear batch
+  is validated BEFORE any dispatch; one invalid/ambiguous/blank value rejects
+  the whole operation, leaves the previous cells intact, and `BudgetErrorBanner`
+  names the first bad cell + how many were rejected. `validateBudgetMultiplierEdits` rejects a bad X batch
+  naming the input/line; no dispatch occurs. The modal `MoneyField` and `MultiplierField` use the same validated
+  parsers with inline error (Escape reverts, prior value kept); CSV/expense imports reject whole rows with `errors`.
 - **Roles & colour (400):** editable cells are the white input surface at rest
   (near-white hover); **calculated** cells (totals, band fringes/groups, Cost
   Report money columns) use the quiet persistent calculated surface (`#eef3f8`
@@ -160,7 +166,8 @@ screens + `budgetTable` — read it before changing `src/components/budget/`.
   line total, Done hero). Tab switches blur the focused field first so its
   commit lands before the panel unmounts; every write commits on blur/pick, no
   Save button. General: description, effective qty/rate/multiplier (formula or
-  override → read-only with explanatory note), unit/currency pickers, notes,
+  override → read-only with explanatory note; multiplier is `MultiplierField`,
+  label **Multiplier**, strict X parser + inline error), unit/currency pickers, notes,
   source summary with Pin/Unpin + Jump to Schedule. Schedule: source picker
   (shoot days, role/person, cast, locations), Link/Unlink, live qty state
   (following / pinned / formula-wins, effective + schedule count), impact
@@ -374,7 +381,8 @@ silently duplicates or overwrites.
 - Already sufficient: `Button`, `Seg`, `DropdownMenu`/`ItemManagerDropdown`,
   `Checklist`, `Modal`/`ModalFooter`, `PageToolbar`, `ThemeScope`,
   `InlineGlideTable` + kit control cells, app glyphs, `SearchMenu`,
-  `DayPickerList`, `GlideFilter`, `FormulaField`.
+  `DayPickerList`, `GlideFilter`, `FormulaField`; Glide column views/manager =
+  kit `GlideViewMenu` / `GlideColumnManagerDialog` (next kit release).
 
 ## 9. Prefs & state
 
@@ -383,7 +391,8 @@ silently duplicates or overwrites.
   collapse, cost as-of/period (kept in `BudgetView` across Budget↔Cost), ledger
   filters/chips, library section. Persisted per-user prefs: library section
   `lemon_schedule_budget_library_section`, per-project column widths
-  (`lemon_schedule_glide_cols_budget_<projectId>` / `_cost_`), and dialog
+  (`lemon_schedule_glide_cols_budget_<projectId>` / `_cost_`), personal column
+  layouts (`glide-column-view:v1:<user>:<project>:<grid>`, local only) and dialog
   `suppressKey`s.
 - The budget is never in a second context/store; `BudgetTab` reads the project
   once and passes the model/readOnly down. Children take the store only for
