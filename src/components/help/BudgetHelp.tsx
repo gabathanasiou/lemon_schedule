@@ -20,7 +20,8 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Reports / More</>} action="Pick a report template to Print or Save as design (unique name or explicit replace); More groups Import JSON and CSV/JSON exports" />
         <HelpRow keys={<><HelpKbd>⇧</HelpKbd> + <HelpKbd>⏎</HelpKbd></>} action="Add a line in the focused row’s account (or append to the sheet)" />
         <HelpRow keys={<>Right-click row</>} action="Add line…, Edit, Duplicate or Delete" />
-        <HelpRow keys={<><HelpKbd>(i)</HelpKbd> lane</>} action="The info glyph in the Account / Description cell opens Line details, Edit category or Edit account (click it, Alt+Enter on an editable line, or Enter on a heading; available read-only)" />
+        <HelpRow keys={<>Info lane</>} action="Info glyph in the Account / Description cell opens Line details, Edit category, Edit account or Edit markup; works read-only" />
+        <HelpRow keys={<>Alt+Enter / Enter</>} action="Open the selected cell’s details: Alt+Enter on an editable line (Option+Enter), Enter or Space on a heading" />
         <HelpRow keys={<>Chevron</>} action="Fold / unfold a band (Enter / Space on the chevron too)" />
         <HelpRow keys={<><HelpKbd>⌘</HelpKbd> + <HelpKbd>C</HelpKbd> / <HelpKbd>X</HelpKbd> / <HelpKbd>V</HelpKbd></>} action="Copy, cut, paste cells; paste fills the selection" />
         <HelpRow keys={<><HelpKbd>⏎</HelpKbd> / <HelpKbd>⎋</HelpKbd></>} action="Commit / cancel an edit; type or double-click to edit" />
@@ -68,7 +69,7 @@ export function BudgetCostSections() {
         <HelpRow keys={<>Filter chips</>} action="Remove one active filter from its chip or reset all" />
         <HelpRow keys={<>CSV menu</>} action="Import CSV, export all, or export filtered when filters are active" />
         <HelpRow keys={<>Import CSV</>} action="Invalid amounts reject the import; unmatched accounts stay Unallocated" />
-        <HelpRow keys={<>Ledger row</>} action="Edit inline; the Description cell's (i) lane (or Alt+Enter) opens the expense editor; right-click duplicates" />
+        <HelpRow keys={<>Ledger row</>} action="Edit inline; the Description cell’s info lane (or Alt+Enter) opens the expense dialog; right-click duplicates" />
         <HelpRow keys={<>Expense dialog</>} action="Spend, Allocation and Receipt & Notes tabs; amount and allocation stay in the header" />
         <HelpRow keys={<>Allocation</>} action="Changing account confirms before clearing a line; unknown accounts are rejected" />
       </HelpCard>
@@ -83,7 +84,7 @@ export function BudgetLibrarySections() {
       <HelpRow keys={<>Settings</>} action="Base currency, decimals, negatives, fringe posting — saves instantly" />
       <HelpRow keys={<>Overtime</>} action="Crew and Cast policy cards open paid day, tiers, 6th/7th day and notes" />
       <HelpRow keys={<>Tables</>} action="Fringes, Groups, Globals, Units and Currencies use the same grid keys" />
-      <HelpRow keys={<>Markups</>} action="Add markup or row (i) opens the shared editor from the sheet and Library" />
+      <HelpRow keys={<>Markups</>} action="Add markup, the sheet info lane or Library row (i) opens the shared editor" />
       <HelpRow keys={<>Delete</>} action="Warns and clears references from lines (one undo step)" />
       <HelpRow keys={<>Sync rates</>} action="Fetches ECB rates; hand-edited rates win" />
       <HelpRow keys={<>Globals</>} action="(i) opens formulas; System values are read-only and identifiers select to copy" />
