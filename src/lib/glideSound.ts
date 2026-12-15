@@ -1,18 +1,10 @@
-/** Tiny warm scale ticks for Glide cell change flashes. Synthesized locally
+/** Simple soft ticks for Glide cell change flashes (stereo-panned by cell position). Synthesized locally
  *  (no assets/network), unlocked on the first user gesture, persistent mute. */
 const STORAGE_KEY = 'lemon-glide-sound';
 let ctx: AudioContext | undefined;
 let master: GainNode | undefined;
 let enabled = true;
 try { enabled = localStorage.getItem(STORAGE_KEY) !== '0'; } catch { /* ignore */ }
-const ROOT = 261.63;
-// Gentle I–IV–V walking tones, an octave rise then gentle return — warm, never shrill.
-const STEPS: Array<{ root: number; tones: number[] }> = [
-  { root: 0, tones: [0, 4, 7] }, { root: 5, tones: [0, 4, 7] }, { root: 7, tones: [0, 4, 7] },
-  { root: 12, tones: [0, 4, 7] }, { root: 17, tones: [0, 4, 7] }, { root: 12, tones: [7, 4, 0] },
-];
-let step = 0;
-let voicing = 0;
 let lastAt = 0;
 
 function ensureContext(): AudioContext | null {
@@ -74,18 +66,11 @@ export function toggleGlideSound(): boolean {
 export function playFlashTick(pan = 0): void {
   if (!enabled) return;
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  if (now - lastAt < 38) return;
+  if (now - lastAt < 32) return;
   lastAt = now;
-  const chord = STEPS[step % STEPS.length];
-  const interval = chord.tones[voicing % chord.tones.length];
-  voicing = (voicing + 1) % 3;
-  if (voicing === 0) step = (step + 1) % STEPS.length;
-  const freq = ROOT * Math.pow(2, (chord.root + interval) / 12);
-  // Position in the visible grid maps to stereo placement; edge cells sit
-  // softly left/right, centre stays centre, with slight edge attenuation.
+  // Simple soft tick: no melody — a short rounded tap with a subtle body.
   const clampedPan = Math.max(-0.85, Math.min(0.85, pan));
   const edgeGain = 1 - Math.abs(clampedPan) * 0.12;
-  tone(freq, 0, 0.13, 'sine', 0.09 * edgeGain, clampedPan);
-  // Soft harmonic body makes the tick feel rounded ("thick") rather than clicky.
-  tone(freq * 0.5, 0, 0.11, 'triangle', 0.032 * edgeGain, clampedPan);
+  tone(760, 0, 0.045, 'sine', 0.08 * edgeGain, clampedPan);
+  tone(190, 0, 0.05, 'triangle', 0.022 * edgeGain, clampedPan);
 }
