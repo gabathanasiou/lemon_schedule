@@ -16,6 +16,12 @@ Status: **phases 1-3 LANDED (2026-10-30, roadmap 334)** — budget authoring, ve
   A missing rate is a warning and contributes 0 — never a silent 1:1.
   **A NEW budget's base currency follows the project timezone** (item 354:
   `currencyForTimeZone`; existing budgets are never migrated — Library overrides).
+  **Base identity (RM-423):** only the chosen base defaults to 1; switching base requires
+  confirmation, rebases usable saved FX without rounding (old base implied 1) or clears rates when
+  no cross exists, and never converts line amounts or guesses legacy saved `USD=1` rows. Base/last
+  currency deletion and non-1 base rates are refused at the reducer. Settings/library are shared
+  across versions: an active locked version refuses these writes, but changing them from another
+  unlocked version still affects locked versions.
 - **Templates:** Blank, Feature and From schedule. Commercial/AICP stay later.
   **Generated lines are live-linked**; pin per line; lock freezes quantities.
 - **Budget versions are a third independent axis** (schedule / calendar /
@@ -114,6 +120,7 @@ settings USD / symbol `$` / whole units / minus negatives / topsheet posting.
 - `makeBlankProject` never creates a budget; `migrateBudget` normalizes arrays
   and defaults on every LOAD but never auto-creates one.
 - **A locked active version is frozen at the reducer too** (`isActiveBudgetVersionLocked`, `store/actions/budget.ts`): budget content mutations (chart, lines/links/pin, library, settings, template/import) are refused as defense-in-depth; version management (lock/unlock, select, create/rename/duplicate/delete/restore) stays allowed.
+- **Library deletion is guarded across versions** (`lib/budget/libraryReferences.ts`, 425): active-only line references confirm and clear in the same batch/undo, while removal is blocked (with accurate where-used counts) when it would leave dangling references in inactive/locked/trashed versions, shared `fringe.groups`, or an in-use fallback unit (`unit-flat`); the Library UI also blocks deleting the active base currency or last currency (RM-423 owns the reducer guard). Markups keep their normal all-version delete warning; inactive versions are never rewritten. Deleting a global keeps documented `#REF!` semantics for active formulas but blocks when another version depends on it (including through another global formula).
 - **Expense allocation is line-first** (`lib/budget/expenseAllocation.ts`, 398): valid active-version line under an existing account wins, else valid `expense.accountId`, else project Unallocated. Same-account recommit keeps the line (no `lineId` key sent); a different account or explicit Unallocated clears an incompatible line only after confirmation (account-level allocation); unknown pasted/typed account text rejects the whole batch. `resolveExpenseAccount` is shared with the Cost Report and ledger filters (`expenseLedger.ts`).
 
 ### Overtime (phase 3, split in item 358)
@@ -132,6 +139,7 @@ each other directly.
 | `src/types.ts` | Canonical budget shapes (§3) |
 | `model.ts` | Factories, defaults, `nextBudgetNumber`, version clone/active/settings, `pruneBudgetVersionTrash`, `migrateBudget` |
 | `formula.ts` | Safe tokenizer/parser/evaluator; `#REF!`/`#DIV/0!`/`#VALUE!`/`#CYCLE!`; `formulaSymbols` |
+| `libraryReferences.ts` | **ONE Library deletion-safety read model (425)**: cross-version/fringe/fallback/global-dependency/markup reference analysis, active-only cleanup plan, reducer remove guard; never rewrites inactive versions |
 | `calc.ts` | **`computeBudget(project)`** — the ONE read model: line maths, fringe/markup application, category/account/grand totals, errors, link counts |
 | `fringes.ts` | `roundHalfUp`, fringe applicability/amounts, range bases |
 | `scheduleSync.ts` | `computeScheduleQuantities`, `scheduleQtyFor`, `computeSystemGlobals`, `lockBudgetVersion`, the canonical source key/description/account map |
@@ -232,8 +240,9 @@ totalCents = baseCents + fringeCents
 - `scheduleQtyFor(source, quantities)` resolves a line's live quantity. A
   missing target resolves 0 and `calc.ts` adds a warning — never a crash.
 - `lockBudgetVersion(project, id)` is PURE and UI-side: it computes the pinned
-  map; the reducer applies `LOCK_BUDGET_VERSION` and never derives schedule
-  data. `UNLOCK_BUDGET_VERSION` does not unpin.
+  map; the reducer applies `LOCK_BUDGET_VERSION`, filling only omitted entries
+  from the same canonical resolver (explicit entries, `0` included, win).
+  `UNLOCK_BUDGET_VERSION` does not unpin.
 
 ### Freshness vs pricing (`priceReview.ts`, roadmap 411)
 `computeBudgetReviewStatus(project, versionId?, { model?, diff?, quantities? })` returns `{ schedule, pricing, reviews }` (pure, read-only — viewing/counting never dispatches). **Schedule freshness** (`schedule`): linked snapshots vs the schedule; hidden when irrelevant (manual/blank budget with no links and nothing to add); label `Quantities up to date` or `N schedule changes` (plus `· N to check`; check-only label otherwise). **Pricing review** (`pricing`): stored zero rates count as `N zero rates to review` (ambiguous — may be intentional free, never "missing"); `explicit-zero` (`rateOverride: 0`) is exempt; `formula-zero` and `invalid` (formula error or missing FX) count as needs-review with their own labels/breakdown. `needsReviewLineIds` drives the `#rate-review` row-filter tag; sheet/toolbar/modal all read this one model. No new persisted flags.
@@ -309,7 +318,13 @@ ADD/UPDATE/DELETE_PURCHASE_ORDER    // UPDATE { id, updates }
 - `NEW_BUDGET_VERSION` copies `cloneFromId`'s line array by reference
   (copy-on-write); an omitted/null id creates a BLANK version. The chart/library
   is never cloned. `LOCK_BUDGET_VERSION` pins only live-linked lines using the
-  UI-computed map; `locked` freezes editing.
+  UI-computed map, falling back to the same pure resolver when the map or an
+  entry is omitted; `locked` freezes editing. Omitted `qty`/`keepQty` on
+  `PIN_BUDGET_LINE`/`UNLINK_BUDGET_LINE` derive the canonical effective quantity
+  (never the stale stored `qty`), preserving explicit zero, existing pins and
+  formula precedence; `guardedDispatch` completes those payloads before room
+  transport so stale workers receive the same explicit snapshots
+  (STORE-AND-SYNC §Realtime rooms).
 - `migrateBudget` + `migrateCostTracking` run in `LOAD` (local/Drive/online/
   room): fill arrays/defaults, repair activeVersion, prune `versionTrash`
   (30-day TTL + newest 10). Never auto-creates a budget or expense.

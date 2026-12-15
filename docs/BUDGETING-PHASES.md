@@ -111,8 +111,8 @@ BUDGET_VERSION`; `LINK/UNLINK/PIN/UNPIN_BUDGET_LINE`.
   load and delete. Never delete the last version.
 - `lockBudgetVersion(project, versionId)` lives in `scheduleSync.ts` and is
   pure: it computes `pinned` quantities from the schedule; the **UI** calls it
-  and dispatches `LOCK_BUDGET_VERSION`. The reducer only applies the map and
-  never computes schedule data. `UNLOCK_BUDGET_VERSION` does not unpin.
+  and dispatches `LOCK_BUDGET_VERSION`. The reducer applies explicit entries
+  (including `0`) and fills missing ones from the same resolver; `UNLOCK_BUDGET_VERSION` does not unpin.
 - Version picker reuses kit `ItemManagerDropdown` (create/rename/duplicate/
   select/delete/trash) with `theme="light"`, label "Budget"; Create and
   Duplicate both clone the active version (COW); lock is a separate button.

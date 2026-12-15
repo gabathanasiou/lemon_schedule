@@ -37,8 +37,8 @@ export function BudgetSheetSections() {
       </HelpCard>
 
       <HelpCard title="Formulas">
-        <HelpRow keys={<>Formula field</>} action="Type to filter; ↑/↓ choose, Enter or Tab inserts, Esc dismisses" />
-        <HelpRow keys={<>Commit / revert</>} action="Enter or leaving the field commits; Esc reverts" />
+        <HelpRow keys={<>Formula field</>} action="Suggestions appear while typing an identifier (e.g. SH) — ↑/↓ choose, Enter or Tab inserts the match" />
+        <HelpRow keys={<>Commit / revert</>} action="Enter or leaving the field commits a number or complete expression as typed; Esc closes the suggestions first, then reverts the draft" />
         <HelpRow keys={<>Formula book</>} action="Book icon lists globals and functions with live values" />
       </HelpCard>
 
@@ -70,7 +70,7 @@ export function BudgetCostSections() {
         <HelpRow keys={<>Import CSV</>} action="Invalid amounts reject the import; unmatched accounts stay Unallocated" />
         <HelpRow keys={<>Ledger row</>} action="Edit inline; the Description cell's (i) lane (or Alt+Enter) opens the expense editor; right-click duplicates" />
         <HelpRow keys={<>Expense dialog</>} action="Spend, Allocation and Receipt & Notes tabs; amount and allocation stay in the header" />
-        <HelpRow keys={<>Allocation</>} action="Changing account confirms before clearing a line; unknown accounts are rejected" />
+        <HelpRow keys={<>Allocation</>} action="Pickers follow the effective line-first account; changing account confirms before clearing a line; unknown accounts/POs are rejected" />
       </HelpCard>
     </>
   );

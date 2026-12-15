@@ -8,6 +8,7 @@ import Button from '../../Button';
 import DropdownMenu from '../../DropdownMenu';
 import DropdownItem from '../../DropdownItem';
 import { lineCurrencySettings } from './lineModalShared';
+import { GroupColorDot } from '../GroupColorDot';
 
 export function LineAdjustmentsPanel({
   line, computed, model, editable, onUpdate,
@@ -39,8 +40,8 @@ export function LineAdjustmentsPanel({
         : `${definition} · —`,
     };
   });
-  const groupItems = groups.map(group => ({ id: group.id, label: group.name }));
-  const selectedGroupLabels = groupItems.filter(group => selectedGroups.includes(group.id)).map(group => group.label);
+  const groupItems = groups.map(group => ({ id: group.id, label: group.name, color: group.color }));
+  const selectedGroupItems = groupItems.filter(group => selectedGroups.includes(group.id));
   const appliedFringes = computed?.fringes ?? [];
   const hasGroupDerivedFringe = appliedFringes.some(item => !selectedFringes.includes(item.id));
 
@@ -96,7 +97,6 @@ export function LineAdjustmentsPanel({
           <DropdownMenu
             open={groupsOpen}
             onOpenChange={setGroupsOpen}
-            width="w-56"
             theme="light"
             multiple={{
               selectedIds: selectedGroups,
@@ -111,14 +111,25 @@ export function LineAdjustmentsPanel({
             }
           >
             {groupItems.map(group => (
-              <DropdownItem key={group.id} itemId={group.id} onClick={() => {}}>
+              <DropdownItem
+                key={group.id}
+                itemId={group.id}
+                icon={<GroupColorDot color={group.color} reserveSpace />}
+                onClick={() => {}}
+              >
                 {group.label}
               </DropdownItem>
             ))}
           </DropdownMenu>
-          {selectedGroupLabels.length > 0 && (
-            <p className="text-[10px] text-[color:var(--ui-text-faint)]">
-              Selected: {selectedGroupLabels.join(', ')}
+          {selectedGroupItems.length > 0 && (
+            <p className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[10px] leading-relaxed text-[color:var(--ui-text-faint)]">
+              <span className="shrink-0">Selected:</span>
+              {selectedGroupItems.map((group, index) => (
+                <span key={group.id} className="inline-flex min-w-0 max-w-full items-center gap-1">
+                  <GroupColorDot color={group.color} />
+                  <span className="break-words">{group.label}{index < selectedGroupItems.length - 1 ? ',' : ''}</span>
+                </span>
+              ))}
             </p>
           )}
         </section>

@@ -7,10 +7,16 @@ import type {
 } from '../../types';
 import type { BudgetModel } from '../../lib/budget/calc';
 import {
-  activeBudgetVersion, currencySymbolFor, makeBudgetFringe, makeBudgetGlobal, makeBudgetGroup,
+  makeBudgetFringe, makeBudgetGlobal, makeBudgetGroup,
   makeDefaultBudgetMarkup, makeBudgetUnit,
 } from '../../lib/budget/model';
-import { isMoneyParseError, parseMoneyInput } from '../../lib/budget/format';
+import { describeBaseCurrencySwitch, planBaseCurrencySwitch } from '../../lib/budget/currencySwitch';
+import {
+  commitBudgetCurrencyEdits, commitBudgetFringeEdits, commitBudgetGlobalEdits,
+  commitBudgetGroupEdits, commitBudgetUnitEdits, isLibraryCommitError,
+  nextGeneratedIdentifier, uniqueGeneratedName, type LibraryCommitResult,
+} from '../../lib/budget/libraryInputs';
+import { planBudgetLibraryDelete } from '../../lib/budget/libraryReferences';
 import { applyRatesToCurrencies, fetchDailyRates, formatRatesSyncedAt } from '../../lib/budget/rates';
 import { useProject } from '../../store';
 import { useDialog } from '../Dialog';
@@ -30,6 +36,7 @@ import { BudgetLibraryTable, type LibraryRow, type LibraryTableKey } from './Bud
 import {
   BudgetLibraryGeneralSection, BudgetLibraryOvertimeSection, BudgetLibrarySystemValues,
 } from './BudgetLibrarySections';
+import { confirmBudgetLibraryDelete } from './libraryDeleteDialog';
 import { BudgetGroupModal } from './BudgetGroupModal';
 import { BudgetGlobalModal } from './BudgetGlobalModal';
 import { BudgetMarkupModal } from './BudgetMarkupModal';
@@ -58,8 +65,6 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   const dialog = useDialog();
   const budget = model.budget;
   const settings = model.settings;
-  const version = activeBudgetVersion(budget);
-  const lines = version?.lines || [];
   const [section, setSection] = React.useState<BudgetLibrarySectionId>(readStoredSection);
   const [editingGroupId, setEditingGroupId] = React.useState<string | null>(null);
   const [editingGlobalId, setEditingGlobalId] = React.useState<string | null>(null);
@@ -101,6 +106,18 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
       case 'markups': return dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key, value: value as BudgetMarkup[] } });
     }
   }, [dispatch]);
+
+  const finishLibraryCommit = React.useCallback((
+    key: LibraryTableKey,
+    result: LibraryCommitResult<BudgetFringe[] | BudgetGroup[] | BudgetGlobal[] | BudgetUnit[] | BudgetCurrency[] | BudgetMarkup[]>,
+  ) => {
+    if (isLibraryCommitError(result)) {
+      setLibraryError(key, result.error);
+      return;
+    }
+    clearLibraryError(key);
+    setLibrary(key, result.value);
+  }, [clearLibraryError, setLibrary, setLibraryError]);
 
   const handleLibraryViewChange = React.useCallback((state: GlideViewState) => {
     const key = activeSectionRef.current;
@@ -174,46 +191,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   }));
   const groupIdByName = new Map((budget.groups || []).map(g => [g.name.trim().toLowerCase(), g.id]));
   const commitFringes = (edits: InlineGlideEdit[]) => {
-    const next = (budget.fringes || []).map(f => ({ ...f }));
-    const byId = new Map(next.map(f => [f.id, f]));
-    const failures: string[] = [];
-    for (const e of edits) {
-      const row = fringeRows[e.row];
-      const f = row ? byId.get(row.id) : undefined;
-      if (!f) continue;
-      switch (e.colKey) {
-        case 'name': f.name = e.value; break;
-        case 'calc': f.calc = (FRINGE_CALC_OPTIONS.find(o => o.l === e.value)?.v || f.calc) as BudgetFringe['calc']; break;
-        case 'percent': f.percent = Number(e.value.replace(/[^0-9.\-]/g, '')) || 0; break;
-        case 'amount': {
-          const parsed = parseMoneyInput(e.value);
-          if (isMoneyParseError(parsed)) failures.push(`Amount “${e.value}” rejected for “${f.name}”: ${parsed.error}`);
-          else if (parsed.blank) failures.push(`Amount “${e.value}” rejected for “${f.name}”: Enter an amount — use 0 for zero.`);
-          else f.amountCents = parsed.cents;
-          break;
-        }
-        case 'cutoff': {
-          if (e.value.trim() === '') { f.cutoffCents = undefined; break; }
-          const parsed = parseMoneyInput(e.value);
-          if (isMoneyParseError(parsed)) failures.push(`Cutoff “${e.value}” rejected for “${f.name}”: ${parsed.error}`);
-          else if (parsed.blank) f.cutoffCents = undefined;
-          else f.cutoffCents = parsed.cents;
-          break;
-        }
-        case 'posting': f.posting = (FRINGE_POSTING_OPTIONS.find(o => o.l === e.value)?.v || f.posting) as BudgetFringe['posting']; break;
-        case 'groups': f.groups = e.value.split(',').map(x => x.trim()).filter(Boolean)
-          .map(name => groupIdByName.get(name.toLowerCase())).filter(Boolean) as string[]; break;
-        default: break;
-      }
-    }
-    if (failures.length > 0) {
-      setLibraryError('fringes', failures.length === 1
-        ? `${failures[0]} Nothing was changed.`
-        : `${failures[0]} (${failures.length} cells rejected — nothing was changed.)`);
-      return;
-    }
-    clearLibraryError('fringes');
-    setLibrary('fringes', next);
+    finishLibraryCommit('fringes', commitBudgetFringeEdits(budget.fringes || [], edits, groupIdByName));
   };
 
   // ---- groups --------------------------------------------------------------
@@ -221,16 +199,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     key: `group:${g.id}`, id: g.id, name: g.name, color: g.color || '', inBudget: g.inBudget === false ? 'No' : 'Yes',
   }));
   const commitGroups = (edits: InlineGlideEdit[]) => {
-    const next = (budget.groups || []).map(g => {
-      const idx = groupRows.findIndex(r => r.id === g.id);
-      const e = edits.find(x => x.row === idx);
-      if (!e) return g;
-      if (e.colKey === 'name') return { ...g, name: e.value };
-      if (e.colKey === 'color') return { ...g, color: e.value.trim() || undefined };
-      if (e.colKey === 'inBudget') return { ...g, inBudget: e.value.trim().toLowerCase() !== 'no' };
-      return g;
-    });
-    setLibrary('groups', next);
+    finishLibraryCommit('groups', commitBudgetGroupEdits(budget.groups || [], edits));
   };
 
   // ---- globals -------------------------------------------------------------
@@ -238,17 +207,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     key: `global:${g.id}`, id: g.id, symbol: g.symbol, description: g.description || '', value: String(g.value ?? 0), formula: g.formula || '',
   }));
   const commitGlobals = (edits: InlineGlideEdit[]) => {
-    const next = (budget.globals || []).map(g => {
-      const idx = globalRows.findIndex(r => r.id === g.id);
-      const e = edits.find(x => x.row === idx);
-      if (!e) return g;
-      if (e.colKey === 'symbol') return { ...g, symbol: e.value.trim().toUpperCase() };
-      if (e.colKey === 'description') return { ...g, description: e.value };
-      if (e.colKey === 'value') return { ...g, value: Number(e.value.replace(/[^0-9.\-]/g, '')) || 0 };
-      if (e.colKey === 'formula') return { ...g, formula: e.value.trim() || undefined };
-      return g;
-    });
-    setLibrary('globals', next);
+    finishLibraryCommit('globals', commitBudgetGlobalEdits(budget.globals || [], edits));
   };
 
   // ---- units ---------------------------------------------------------------
@@ -256,17 +215,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     key: `unit:${u.id}`, id: u.id, name: u.name, plural: u.plural, type: UNIT_TYPE_OPTIONS.find(t => t.v === u.type)?.l || 'Quantity', hours: u.hours != null ? String(u.hours) : '',
   }));
   const commitUnits = (edits: InlineGlideEdit[]) => {
-    const next = (budget.units || []).map(u => {
-      const idx = unitRows.findIndex(r => r.id === u.id);
-      const e = edits.find(x => x.row === idx);
-      if (!e) return u;
-      if (e.colKey === 'name') return { ...u, name: e.value };
-      if (e.colKey === 'plural') return { ...u, plural: e.value };
-      if (e.colKey === 'type') return { ...u, type: (UNIT_TYPE_OPTIONS.find(t => t.l === e.value)?.v || u.type) as BudgetUnit['type'] };
-      if (e.colKey === 'hours') return { ...u, hours: e.value.trim() ? Number(e.value) : undefined };
-      return u;
-    });
-    setLibrary('units', next);
+    finishLibraryCommit('units', commitBudgetUnitEdits(budget.units || [], edits));
   };
 
   // ---- currencies ----------------------------------------------------------
@@ -291,15 +240,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   }, [budget.currencies, settings.currency]);
 
   const commitCurrencies = (edits: InlineGlideEdit[]) => {
-    const next = (budget.currencies || []).map(c => {
-      const idx = currencyRows.findIndex(r => r.id === c.code);
-      const e = edits.find(x => x.row === idx);
-      if (!e) return c;
-      if (e.colKey === 'symbol') return { ...c, symbol: e.value.trim() || undefined };
-      if (e.colKey === 'rate') return { ...c, rateToBase: e.value.trim() ? Number(e.value) : undefined };
-      return c;
-    });
-    setLibrary('currencies', next);
+    finishLibraryCommit('currencies', commitBudgetCurrencyEdits(budget.currencies || [], edits));
   };
 
   // ---- markups -------------------------------------------------------------
@@ -315,36 +256,23 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
 
   // ---- deletes -------------------------------------------------------------
   const confirmDelete = React.useCallback(async (key: LibraryTableKey, id: string, name: string) => {
-    const uses = key === 'fringes' ? lines.filter(l => (l.fringes || []).includes(id)).length
-      : key === 'groups' ? lines.filter(l => (l.groups || []).includes(id)).length
-        : key === 'units' ? lines.filter(l => l.unit === id).length
-          : key === 'currencies' ? lines.filter(l => l.currency === id).length
-            : 0;
-    const ok = await dialog.confirm({
-      title: `Delete ${name}?`,
-      message: key === 'markups'
-        ? 'The markup will be removed from the budget totals in every version. Undo is available.'
-        : uses > 0
-          ? `Used by ${uses} line${uses === 1 ? '' : 's'} — those references will be cleared. Undo is available.`
-          : 'Undo is available.',
-      danger: true,
-      suppressKey: 'lemon_schedule_budget_delete_library',
-    });
-    if (!ok) return;
+    if (!(await confirmBudgetLibraryDelete(dialog, budget, key, id, name))) return;
+    const plan = planBudgetLibraryDelete(budget, key, id);
     dispatch({ type: 'BATCH_START' });
     try {
+      // Clean active-version references first so the reducer's dangling guard
+      // accepts the library removal in this same undo entry (roadmap 425).
+      if (plan.lineUpdates.length > 0) {
+        dispatch({ type: 'BULK_UPDATE_BUDGET_LINES', payload: { updates: plan.lineUpdates } });
+      }
       if (key === 'fringes') {
         setLibrary('fringes', (budget.fringes || []).filter(f => f.id !== id));
-        dispatch({ type: 'BULK_UPDATE_BUDGET_LINES', payload: { updates: lines.filter(l => (l.fringes || []).includes(id)).map(l => ({ id: l.id, updates: { fringes: (l.fringes || []).filter(x => x !== id) } })) } });
       } else if (key === 'groups') {
         setLibrary('groups', (budget.groups || []).filter(g => g.id !== id));
-        dispatch({ type: 'BULK_UPDATE_BUDGET_LINES', payload: { updates: lines.filter(l => (l.groups || []).includes(id)).map(l => ({ id: l.id, updates: { groups: (l.groups || []).filter(x => x !== id) } })) } });
       } else if (key === 'units') {
         setLibrary('units', (budget.units || []).filter(u => u.id !== id));
-        dispatch({ type: 'BULK_UPDATE_BUDGET_LINES', payload: { updates: lines.filter(l => l.unit === id).map(l => ({ id: l.id, updates: { unit: 'unit-flat' } })) } });
       } else if (key === 'currencies') {
         setLibrary('currencies', (budget.currencies || []).filter(c => c.code !== id));
-        dispatch({ type: 'BULK_UPDATE_BUDGET_LINES', payload: { updates: lines.filter(l => l.currency === id).map(l => ({ id: l.id, updates: { currency: undefined } })) } });
       } else if (key === 'globals') {
         // Simple v1 rule: formulas that referenced it surface #REF! — the
         // convert-to-last-value flow is a later phase (docs/BUDGETING.md §4).
@@ -355,7 +283,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     } finally {
       dispatch({ type: 'BATCH_COMMIT' });
     }
-  }, [lines, budget, dialog, dispatch, setLibrary]);
+  }, [budget, dialog, dispatch, setLibrary]);
 
   const deleteItemFor = (key: LibraryTableKey) => (id: string) => {
     const name = key === 'fringes' ? (budget.fringes || []).find(f => f.id === id)?.name
@@ -382,11 +310,19 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             currencyItems={currencyItems}
             currencyMenuOpen={currencyMenuOpen}
             onCurrencyMenuOpenChange={setCurrencyMenuOpen}
-            onPickCurrency={(code) => {
-              // Base currency + derived symbol in ONE write (roadmap 341).
+            onPickCurrency={async (code) => {
+              if (readOnly || code.toUpperCase() === (settings.currency || 'USD').toUpperCase()) return;
+              const allLines = (budget.versions || []).flatMap(v => v.lines || []);
+              const plan = planBaseCurrencySwitch(budget.currencies, allLines, settings.currency, code);
+              const ok = await dialog.confirm({
+                title: `Change base currency to ${plan.to}?`,
+                message: describeBaseCurrencySwitch(plan),
+              });
+              if (!ok) return;
+              // The reducer rebases (or clears) FX with the base change in ONE write/undo entry.
               dispatch({
                 type: 'UPDATE_BUDGET_SETTINGS',
-                payload: { currency: code, currencySymbol: currencySymbolFor(code, budget.currencies) },
+                payload: { currency: plan.to, currencySymbol: plan.toSymbol },
               });
             }}
             onUpdateSettings={(updates) => dispatch({ type: 'UPDATE_BUDGET_SETTINGS', payload: updates })}
@@ -407,7 +343,11 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             error={libraryErrors.fringes}
             onDismissError={() => clearLibraryError('fringes')}
             onCommit={commitFringes}
-            onAdd={() => setLibrary('fringes', [...(budget.fringes || []), makeBudgetFringe({ name: 'New Fringe', calc: 'percent', percent: 10 })])}
+            onAdd={() => setLibrary('fringes', [...(budget.fringes || []), makeBudgetFringe({
+              name: uniqueGeneratedName('New Fringe', (budget.fringes || []).map(f => f.name)),
+              calc: 'percent',
+              percent: 10,
+            })])}
             onDelete={deleteItemFor('fringes')}
             editors={{
               calc: { kind: 'enum', options: FRINGE_CALC_OPTIONS.map(o => o.l) },
@@ -435,8 +375,12 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             addLabel="Group"
             rows={groupRows}
             readOnly={readOnly}
+            error={libraryErrors.groups}
+            onDismissError={() => clearLibraryError('groups')}
             onCommit={commitGroups}
-            onAdd={() => setLibrary('groups', [...(budget.groups || []), makeBudgetGroup({ name: 'New Group' })])}
+            onAdd={() => setLibrary('groups', [...(budget.groups || []), makeBudgetGroup({
+              name: uniqueGeneratedName('New Group', (budget.groups || []).map(g => g.name)),
+            })])}
             onDelete={deleteItemFor('groups')}
             onEdit={(id) => setEditingGroupId(id)}
             editors={{ inBudget: { kind: 'enum', options: ['Yes', 'No'] } }}
@@ -460,9 +404,15 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
               addLabel="Global"
               rows={globalRows}
               readOnly={readOnly}
+              error={libraryErrors.globals}
+              onDismissError={() => clearLibraryError('globals')}
+              cellReadOnly={(row, colKey) => colKey === 'value' && !!row.formula?.trim()}
               onCommit={commitGlobals}
               onEdit={(id) => setEditingGlobalId(id)}
-              onAdd={() => setLibrary('globals', [...(budget.globals || []), makeBudgetGlobal({ symbol: `G${(budget.globals || []).length + 1}`, value: 0 })])}
+              onAdd={() => setLibrary('globals', [...(budget.globals || []), makeBudgetGlobal({
+                symbol: nextGeneratedIdentifier('G', (budget.globals || []).map(g => g.symbol)),
+                value: 0,
+              })])}
               onDelete={deleteItemFor('globals')}
               headerActions={(
                 <Button theme="light" variant="outline" onClick={() => setFormulaBookOpen(true)}>
@@ -488,8 +438,17 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             addLabel="Unit"
             rows={unitRows}
             readOnly={readOnly}
+            error={libraryErrors.units}
+            onDismissError={() => clearLibraryError('units')}
             onCommit={commitUnits}
-            onAdd={() => setLibrary('units', [...(budget.units || []), makeBudgetUnit({ name: 'New Unit', plural: 'New Units', type: 'quantity' })])}
+            onAdd={() => {
+              const units = budget.units || [];
+              setLibrary('units', [...units, makeBudgetUnit({
+                name: uniqueGeneratedName('New Unit', units.map(u => u.name)),
+                plural: uniqueGeneratedName('New Units', units.map(u => u.plural)),
+                type: 'quantity',
+              })]);
+            }}
             onDelete={deleteItemFor('units')}
             editors={{ type: { kind: 'enum', options: UNIT_TYPE_OPTIONS.map(o => o.l) } }}
             columns={[
@@ -513,8 +472,15 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             gridHeightClass="h-80"
             rows={currencyRows}
             readOnly={readOnly}
+            error={libraryErrors.currencies}
+            onDismissError={() => clearLibraryError('currencies')}
+            cellReadOnly={(row, colKey) => colKey === 'rate' && row.code.toUpperCase() === settings.currency.toUpperCase() && row.rate === '1'}
             onCommit={commitCurrencies}
-            onAdd={() => setLibrary('currencies', [...(budget.currencies || []), { code: `CUR${(budget.currencies || []).length + 1}`, symbol: '', rateToBase: undefined }])}
+            onAdd={() => setLibrary('currencies', [...(budget.currencies || []), {
+              code: nextGeneratedIdentifier('CUR', (budget.currencies || []).map(c => c.code)),
+              symbol: '',
+              rateToBase: undefined,
+            }])}
             onDelete={deleteItemFor('currencies')}
             headerActions={(
               <Button theme="light" variant="outline" onClick={() => void syncRates()} disabled={readOnly || rateSyncing}>

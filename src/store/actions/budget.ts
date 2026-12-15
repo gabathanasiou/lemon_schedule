@@ -7,6 +7,10 @@ import type { Action, State } from '../reducer';
 import { cloneBudgetVersion, nextBudgetNumber, pruneBudgetVersionTrash } from '../../lib/budget/model';
 import { templateBudget } from '../../lib/budget/templates';
 import { defaultBudgetSettingsForProject } from '../../lib/budget/currencyDefaults';
+import { planBaseCurrencySwitch } from '../../lib/budget/currencySwitch';
+import { isBudgetLibraryRemovalSafe, removedBudgetLibraryIds } from '../../lib/budget/libraryReferences';
+import { computeBudget, flatBudgetLines } from '../../lib/budget/calc';
+import { lockBudgetVersion } from '../../lib/budget/scheduleSync';
 
 export type ApplyChange = (p: Project) => State;
 
@@ -58,6 +62,76 @@ function withActiveVersion(state: State, applyChange: ApplyChange, fn: (v: Budge
 
 function updateActiveLines(state: State, applyChange: ApplyChange, fn: (lines: BudgetLine[]) => BudgetLine[]): State {
   return withActiveVersion(state, applyChange, v => ({ ...v, lines: fn(v.lines || []) }));
+}
+
+/** Canonical effective quantity for one line (roadmap 420). The single lookup
+ *  used when an action omits its optional snapshot payload, so reducer replay,
+ *  bridge and outgoing room actions agree with `computeBudget`. */
+function canonicalLineQty(project: Project, versionId: string, lineId: string): number | undefined {
+  const model = computeBudget(project, { versionId });
+  if (!model) return undefined;
+  return flatBudgetLines(model).find(item => item.line.id === lineId)?.qty;
+}
+
+/**
+ * Resolve a budget snapshot action's optional payload ONCE for both the reducer
+ * and outbound room transport (roadmap 420). Returns the action with explicit
+ * canonical values, or null for unsupported no-ops (omitted PIN on manual /
+ * formula / already-pinned / missing lines, or omitted UNLINK on a missing
+ * line). Explicit entries (including `0`) and complete lock maps are untouched.
+ * A stale room worker still runs the old reducer fallbacks, so new clients send
+ * completed payloads instead.
+ */
+export function normalizeBudgetSnapshotAction(project: Project, action: Action): Action | null {
+  switch (action.type) {
+    case 'UNLINK_BUDGET_LINE': {
+      const { lineId, keepQty } = action.payload;
+      if (keepQty != null) return action;
+      const version = project.budget ? activeVersion(project.budget) : undefined;
+      const line = version?.lines?.find(l => l.id === lineId);
+      if (!version || !line) return null;
+      const qty = canonicalLineQty(project, version.id, lineId) ?? line.qtyOverride ?? line.qty;
+      return { ...action, payload: { ...action.payload, keepQty: qty } };
+    }
+    case 'PIN_BUDGET_LINE': {
+      const { lineId, qty } = action.payload;
+      if (qty != null) return action;
+      const version = project.budget ? activeVersion(project.budget) : undefined;
+      const line = version?.lines?.find(l => l.id === lineId);
+      if (!version || !line) return null;
+      // The UI only offers Pin on linked non-formula lines; existing pins and
+      // formula/manual lines are unsupported no-ops for an omitted snapshot.
+      if (line.qtyOverride != null || !line.source || line.qtyFormula) return null;
+      const nextQty = canonicalLineQty(project, version.id, lineId);
+      if (nextQty == null) return null;
+      return { ...action, payload: { ...action.payload, qty: nextQty } };
+    }
+    case 'LOCK_BUDGET_VERSION': {
+      const { id, pinned } = action.payload;
+      const version = project.budget?.versions.find(v => v.id === id);
+      if (!version) return action;
+      const explicit = pinned ?? {};
+      let canonical: Record<string, number> | undefined;
+      let next: Record<string, number> | null = null;
+      for (const line of version.lines || []) {
+        if (!line.source || line.qtyOverride != null) continue;
+        const own = Object.prototype.hasOwnProperty.call(explicit, line.id) ? explicit[line.id] : undefined;
+        if (own != null) {
+          if (next) next[line.id] = own;
+          continue;
+        }
+        if (!canonical) canonical = lockBudgetVersion(project, id).pinned;
+        const fallback = canonical[line.id];
+        if (fallback != null) {
+          if (!next) next = { ...explicit };
+          next[line.id] = fallback;
+        }
+      }
+      return next ? { ...action, payload: { ...action.payload, pinned: next } } : action;
+    }
+    default:
+      return action;
+  }
 }
 
 // ---- chart of accounts -------------------------------------------------------
@@ -193,7 +267,9 @@ export function caseLinkBudgetLine(state: State, action: Action, applyChange: Ap
 
 export function caseUnlinkBudgetLine(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'UNLINK_BUDGET_LINE') return state;
-  const { lineId, keepQty } = action.payload;
+  const normalized = normalizeBudgetSnapshotAction(state.present, action);
+  if (!normalized || normalized.type !== 'UNLINK_BUDGET_LINE') return state;
+  const { lineId, keepQty } = normalized.payload;
   return updateActiveLines(state, applyChange, lines => lines.map(l => {
     if (l.id !== lineId) return l;
     const qty = keepQty ?? l.qtyOverride ?? l.qty;
@@ -203,7 +279,9 @@ export function caseUnlinkBudgetLine(state: State, action: Action, applyChange: 
 
 export function casePinBudgetLine(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'PIN_BUDGET_LINE') return state;
-  const { lineId, qty } = action.payload;
+  const normalized = normalizeBudgetSnapshotAction(state.present, action);
+  if (!normalized || normalized.type !== 'PIN_BUDGET_LINE') return state;
+  const { lineId, qty } = normalized.payload;
   return updateActiveLines(state, applyChange, lines => lines.map(l =>
     l.id === lineId ? { ...l, qtyOverride: qty ?? l.qtyOverride ?? l.qty } : l));
 }
@@ -221,6 +299,24 @@ export function caseSetBudgetLibrary(state: State, action: Action, applyChange: 
   if (action.type !== 'SET_BUDGET_LIBRARY') return state;
   if (isActiveBudgetVersionLocked(state)) return state;
   const payload = action.payload;
+  // Roadmap 425 — defense-in-depth: a library removal that would leave any
+  // reference dangling (inactive/locked version, shared fringe, fallback unit,
+  // or a definition dependency) is refused. The UI cleans active references in
+  // the same batch first; globals keep their documented #REF! semantics.
+  if (payload.key !== 'fringeRanges') {
+    const budget = state.present.budget;
+    if (!budget) return state;
+    const key = payload.key;
+    const removed = removedBudgetLibraryIds(budget, key, payload.value);
+    if (removed.some(id => !isBudgetLibraryRemovalSafe(budget, key, id))) return state;
+  }
+  if (payload.key === 'currencies') {
+    const baseKey = (state.present.budget?.settings.currency || 'USD').toUpperCase();
+    if (payload.value.length === 0) return state;
+    const baseRow = payload.value.find(c => c.code.toUpperCase() === baseKey);
+    // Base identity is always 1; deleting it or changing its rate is refused.
+    if (!baseRow || baseRow.rateToBase !== 1) return state;
+  }
   return withBudget(state, applyChange, b => {
     switch (payload.key) {
       case 'fringes': return { ...b, fringes: payload.value };
@@ -239,7 +335,30 @@ export function caseUpdateBudgetSettings(state: State, action: Action, applyChan
   if (action.type !== 'UPDATE_BUDGET_SETTINGS') return state;
   if (isActiveBudgetVersionLocked(state)) return state;
   const updates: Partial<BudgetSettings> = action.payload;
-  return withBudget(state, applyChange, b => ({ ...b, settings: { ...b.settings, ...updates } }));
+  return withBudget(state, applyChange, b => {
+    const current = b.settings.currency || 'USD';
+    const nextCurrency = updates.currency ?? current;
+    if (nextCurrency.toUpperCase() === current.toUpperCase()) {
+      return { ...b, settings: { ...b.settings, ...updates } };
+    }
+    // Never relabel old-base rates under a new base: rebase known FX or clear
+    // them when no reliable cross exists. Line amounts are untouched (RM-423).
+    // Reducer behavior change on an EXISTING action: app + room worker must
+    // release together (a stale worker won't rebase; docs/STORE-AND-SYNC.md).
+    const lines = (b.versions || []).flatMap(v => v.lines || []);
+    const plan = planBaseCurrencySwitch(b.currencies || [], lines, current, nextCurrency);
+    return {
+      ...b,
+      currencies: plan.currencies,
+      settings: {
+        ...b.settings,
+        ...updates,
+        currency: plan.to,
+        currencySymbol: plan.toSymbol,
+        ratesSyncedAt: undefined,
+      },
+    };
+  });
 }
 
 export function caseApplyBudgetTemplate(state: State, action: Action, applyChange: ApplyChange): State {
@@ -325,11 +444,14 @@ export function caseSetActiveBudgetVersion(state: State, action: Action, applyCh
   ));
 }
 
-/** Lock pins every live-linked quantity the UI computed from the schedule; the
- *  reducer never derives schedule data itself. */
+/** Lock pins every live-linked quantity the UI computed from the schedule.
+ *  Missing entries (and an omitted `pinned` map) fall back to the same pure
+ *  canonical resolver the UI uses, so bridge/replay locks freeze the total too. */
 export function caseLockBudgetVersion(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'LOCK_BUDGET_VERSION') return state;
-  const { id, pinned } = action.payload;
+  const normalized = normalizeBudgetSnapshotAction(state.present, action);
+  if (!normalized || normalized.type !== 'LOCK_BUDGET_VERSION') return state;
+  const { id, pinned } = normalized.payload;
   return withBudget(state, applyChange, b => ({
     ...b,
     versions: b.versions.map(v => {

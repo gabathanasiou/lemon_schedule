@@ -5,8 +5,8 @@ import type { Action } from '../../store/reducer';
 import { activeBudgetVersion, EXPENSE_METHODS, EXPENSE_METHOD_LABELS, EXPENSE_STATUSES, EXPENSE_STATUS_LABELS } from '../../lib/budget/model';
 import { formatMoney } from '../../lib/budget/format';
 import {
-  isExpenseAllocationFailure, planExpenseAccountChange, planExpenseLineChange,
-  type ExpenseAccountIntent,
+  budgetAccountLabel, isExpenseAllocationFailure, planExpenseAccountChange, planExpenseLineChange,
+  resolveExpenseAccount, type ExpenseAccountIntent,
 } from '../../lib/budget/expenseAllocation';
 import { expenseAllocationSummary } from '../../lib/budget/expenseLedger';
 import Modal, { ModalFooter } from '../Modal';
@@ -133,17 +133,21 @@ export function ExpenseModal({ expenseId, project, dispatch, readOnly, onClose }
   const settings = { currency: budget?.settings.currency || 'USD', currencySymbol: budget?.settings.currencySymbol || '$', decimals: budget?.settings.decimals ?? 0, negativeStyle: budget?.settings.negativeStyle };
 
   const patch = (updates: Partial<Expense>) => dispatch({ type: 'UPDATE_EXPENSE', payload: { id: expense.id, updates } });
-  const account = accounts.find(a => a.id === expense.accountId);
-  const line = lines.find(l => l.id === expense.lineId);
-  const category = account ? categories.find(c => c.id === account.categoryId) : undefined;
+  // ONE effective line-first resolution shared with the Cost Report, ledger
+  // filters and filters/planners: a valid line wins over stale accountId; a
+  // line-only record still resolves to its line's account. Reads only — never
+  // normalises on open.
+  const resolved = resolveExpenseAccount(project, expense);
+  const account = resolved.account;
+  const line = resolved.kind === 'line' ? resolved.line : undefined;
   const po = expense.poId ? purchaseOrders.find(p => p.id === expense.poId) : undefined;
   const accountLines = account ? lines.filter(l => l.accountId === account.id) : [];
   const allocation = expenseAllocationSummary(project, expense);
 
-  const accountLabel = account
-    ? `${account.number} ${account.name}`.trim()
-    : (line ? `Line — ${line.description}` : 'Unallocated');
-  const lineLabel = line ? line.description : account ? 'Account only (no line)' : 'Unallocated — pick an account first';
+  const accountLabel = account ? budgetAccountLabel(account) : 'Unallocated';
+  const lineLabel = line
+    ? line.description || 'Untitled line'
+    : account ? 'Account only (no line)' : 'Unallocated — pick an account first';
   const currencyLabel = expense.currency
     ? `${expense.currency}${currencies.find(c => c.code === expense.currency)?.symbol ? ` (${currencies.find(c => c.code === expense.currency)!.symbol})` : ''}`
     : `Base (${settings.currency})`;
@@ -454,7 +458,7 @@ export function ExpenseModal({ expenseId, project, dispatch, readOnly, onClose }
                   >
                     <DropdownItem
                       onClick={() => { setAccountOpen(false); void chooseAccount({ kind: 'unallocated' }); }}
-                      icon={!expense.accountId ? <span className="text-[10px]">✓</span> : undefined}
+                      icon={!account ? <span className="text-[10px]">✓</span> : undefined}
                       group="Unallocated"
                     >
                       Unallocated (no account)
@@ -466,7 +470,7 @@ export function ExpenseModal({ expenseId, project, dispatch, readOnly, onClose }
                           key={item.id}
                           group={cat ? `${cat.number} ${cat.name}`.trim() : 'Accounts'}
                           onClick={() => { setAccountOpen(false); void chooseAccount({ kind: 'account', accountId: item.id }); }}
-                          icon={item.id === expense.accountId ? <span className="text-[10px]">✓</span> : undefined}
+                          icon={item.id === account?.id ? <span className="text-[10px]">✓</span> : undefined}
                         >
                           {item.number} {item.name}
                         </DropdownItem>
@@ -485,7 +489,7 @@ export function ExpenseModal({ expenseId, project, dispatch, readOnly, onClose }
                   >
                     <DropdownItem
                       onClick={() => { setLineOpen(false); chooseLine(undefined); }}
-                      icon={!expense.lineId ? <span className="text-[10px]">✓</span> : undefined}
+                      icon={!line ? <span className="text-[10px]">✓</span> : undefined}
                     >
                       Account only (no line)
                     </DropdownItem>
@@ -493,7 +497,7 @@ export function ExpenseModal({ expenseId, project, dispatch, readOnly, onClose }
                       <DropdownItem
                         key={item.id}
                         onClick={() => { setLineOpen(false); chooseLine(item.id); }}
-                        icon={item.id === expense.lineId ? <span className="text-[10px]">✓</span> : undefined}
+                        icon={item.id === line?.id ? <span className="text-[10px]">✓</span> : undefined}
                       >
                         {item.description}
                       </DropdownItem>

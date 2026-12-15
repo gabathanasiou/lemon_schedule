@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { ensureProject, waitForPersistedProject, glideCellId, waitForGlideCellSelected, openGlideCellEditor } from './helpers';
+import { APP_URL, ensureProject, waitForPersistedProject, glideCellId, waitForGlideCellSelected, openGlideCellEditor } from './helpers';
 
 /**
  * Budgeting phase 1 (roadmap 334) — the authoring loop end to end: the empty
@@ -527,6 +527,162 @@ test.describe('Budget', () => {
     });
   });
 
+  test('expense references reject unknown PO paste atomically and the modal shows effective allocation', async ({ page }) => {
+    for (const permission of ['clipboard-read', 'clipboard-write']) {
+      await page.context().grantPermissions([permission], { origin: APP_URL });
+    }
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+
+    const ids = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const a1 = p.budget.accounts.find((a: any) => a.number === '1100') || p.budget.accounts[0];
+      const a2 = p.budget.accounts.find((a: any) => a.number === '1200') || p.budget.accounts[1];
+      const l1 = b.makeBudgetLine({ accountId: a1.id, description: 'Camera rental', qty: 1, rateCents: 100000 });
+      const l2 = b.makeBudgetLine({ accountId: a2.id, description: 'Producer fee', qty: 1, rateCents: 50000 });
+      for (const line of [l1, l2]) b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      const po = b.makePurchaseOrder({ number: 'PO-1001', vendor: 'Acme Camera', amountCents: 500000, accountId: a1.id, status: 'open' });
+      b.dispatch({ type: 'ADD_PURCHASE_ORDER', payload: po });
+      const rows = [
+        b.makeExpense({ description: 'PO paste target', accountId: a1.id, lineId: l1.id, poId: po.id, amountCents: 100000, date: '2026-08-01', status: 'actual', method: 'card', createdAt: 1 }),
+        b.makeExpense({ description: 'Mismatch expense', accountId: a2.id, lineId: l1.id, amountCents: 700, date: '2026-08-03', status: 'actual', method: 'card', createdAt: 2 }),
+        b.makeExpense({ description: 'Line-only expense', lineId: l2.id, amountCents: 3000, date: '2026-08-02', status: 'actual', method: 'card', createdAt: 3 }),
+      ];
+      for (const expense of rows) b.dispatch({ type: 'ADD_EXPENSE', payload: expense });
+      return {
+        a1: { id: a1.id, label: `${a1.number} ${a1.name}`.trim() },
+        a2: { id: a2.id, label: `${a2.number} ${a2.name}`.trim() },
+        l1: l1.id, l2: l2.id, poId: po.id,
+        e1: rows[0].id, e2: rows[1].id, e3: rows[2].id,
+      };
+    });
+
+    await page.locator('[data-presence-anchor="nav:subtab:expenses"]').click();
+    await expect(page.locator('[data-expenses-view]')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('#glide-cell-7-0')).toBeAttached({ timeout: 5000 });
+
+    const cellPoint = async (row: number, col: number) => {
+      const box = await page.locator('[data-expenses-grid] .dvn-scroller').first().boundingBox();
+      expect(box).toBeTruthy();
+      const widths = await renderedWidths(page, '[data-expenses-grid]');
+      return {
+        x: box!.x + widths.slice(0, col).reduce((sum, width) => sum + width, 0) + widths[col] / 2,
+        y: box!.y + 30 + row * 26 + 13,
+      };
+    };
+    const clickLedgerCell = async (row: number, col: number) => {
+      const point = await cellPoint(row, col);
+      await page.mouse.click(point.x, point.y);
+      await waitForGlideCellSelected(page, glideCellId(col, row));
+    };
+    const pasteKey = process.platform === 'darwin' ? 'Meta+v' : 'Control+v';
+    const readExpense = (id: string) => page.evaluate((expenseId) => {
+      const p = (window as any).__lemonSchedule.getProject();
+      const expense = (p.expenses || []).find((e: any) => e.id === expenseId);
+      return expense ? { expense, past: (window as any).__lemonSchedule.pastCount() } : null;
+    }, id);
+    const openLedgerModal = async (row: number) => {
+      const box = await page.locator('[data-expenses-grid] .dvn-scroller').first().boundingBox();
+      expect(box).toBeTruthy();
+      const widths = await renderedWidths(page, '[data-expenses-grid]');
+      await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + row * 26 + 13);
+      await expect(page.getByRole('heading', { name: /^Expense —/ })).toBeVisible({ timeout: 5000 });
+      return page.getByRole('dialog').last();
+    };
+
+    // Genuine clipboard mixed paste: valid PO-1001 + unknown BOGUS PO rejects
+    // the WHOLE batch; neither row changes and no undo entry lands.
+    const pastBefore = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+    await clickLedgerCell(1, 7);
+    await page.evaluate(async () => { await navigator.clipboard.writeText('PO-1001\nBOGUS PO'); });
+    await page.keyboard.press(pasteKey);
+    const badAlert = page.getByRole('alert').filter({ hasText: 'BOGUS PO' });
+    await expect(badAlert).toBeVisible({ timeout: 5000 });
+    await expect(badAlert).toContainText('Nothing was changed.');
+    await expect.poll(async () => (await readExpense(ids.e1))?.expense.poId).toBe(ids.poId);
+    expect((await readExpense(ids.e3))?.expense.poId).toBeUndefined();
+    expect((await readExpense(ids.e1))?.past).toBe(pastBefore);
+
+    // Picker regression: selecting a valid PO writes it; selecting No PO clears.
+    const poPicker = await openGlideCellEditor(page, await cellPoint(1, 7), glideCellId(7, 1));
+    await poPicker.fill('PO-1001');
+    await expect(page.locator('[data-search-panel] .ui-item-highlighted')).toHaveText('PO-1001');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await readExpense(ids.e3))?.expense.poId).toBe(ids.poId);
+    const clearPicker = await openGlideCellEditor(page, await cellPoint(2, 7), glideCellId(7, 2));
+    await clearPicker.fill('No PO');
+    await expect(page.locator('[data-search-panel] .ui-item-highlighted')).toHaveText('No PO');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await readExpense(ids.e1))?.expense.poId).toBeUndefined();
+    const undo = page.getByRole('button', { name: /Undo/i }).first();
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    await expect.poll(async () => (await readExpense(ids.e1))?.expense.poId).toBe(ids.poId);
+
+    // Mismatch modal (accountId 1200, line under 1100): opening writes nothing;
+    // pickers/checks follow the effective line-first account and Account only
+    // keeps 1100 at account level, undoable.
+    const beforeMismatch = await readExpense(ids.e2);
+    let dialog = await openLedgerModal(0);
+    await dialog.getByRole('tab', { name: 'Allocation' }).click();
+    expect((await readExpense(ids.e2))?.expense).toEqual(beforeMismatch?.expense);
+    expect((await readExpense(ids.e2))?.past).toBe(beforeMismatch?.past);
+    await expect(dialog.locator('[data-expense-allocation-status]')).toContainText('1100 Story & Rights › Camera rental');
+    const accountTrigger = dialog.getByRole('button', { name: ids.a1.label, exact: true });
+    await expect(accountTrigger).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Camera rental', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: ids.a2.label, exact: true })).toHaveCount(0);
+    await accountTrigger.click();
+    await expect(page.getByRole('menuitem').filter({ hasText: ids.a1.label }).first()).toContainText('✓');
+    await expect(page.getByRole('menuitem').filter({ hasText: ids.a2.label }).first()).not.toContainText('✓');
+    await page.keyboard.press('Escape');
+    await dialog.getByRole('button', { name: 'Camera rental', exact: true }).click();
+    await expect(page.getByRole('menuitem').filter({ hasText: 'Camera rental' }).first()).toContainText('✓');
+    const accountOnly = page.getByRole('menuitem').filter({ hasText: 'Account only (no line)' }).first();
+    await expect(accountOnly).not.toContainText('✓');
+    await accountOnly.click();
+    await expect.poll(async () => {
+      const e = (await readExpense(ids.e2))?.expense;
+      return e ? { accountId: e.accountId, lineId: e.lineId ?? null } : null;
+    }).toEqual({ accountId: ids.a1.id, lineId: null });
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    const cost = await page.evaluate(() => (window as any).__lemonSchedule.costReportSummary());
+    expect(cost.rows.find((r: any) => r.kind === 'unallocated' && r.number === '1100').actualCents).toBe(700);
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    await expect.poll(async () => {
+      const e = (await readExpense(ids.e2))?.expense;
+      return e ? { accountId: e.accountId, lineId: e.lineId ?? null } : null;
+    }).toEqual({ accountId: ids.a2.id, lineId: ids.l1 });
+
+    // Line-only modal (no stored accountId): no write on open, effective
+    // account/line shown and the line picker is enabled.
+    const beforeLineOnly = await readExpense(ids.e3);
+    dialog = await openLedgerModal(1);
+    await dialog.getByRole('tab', { name: 'Allocation' }).click();
+    expect((await readExpense(ids.e3))?.expense).toEqual(beforeLineOnly?.expense);
+    await expect(dialog.getByRole('button', { name: ids.a2.label, exact: true })).toBeVisible();
+    const lineTrigger = dialog.getByRole('button', { name: 'Producer fee', exact: true });
+    await expect(lineTrigger).toBeEnabled();
+    await lineTrigger.click();
+    await expect(page.getByRole('menuitem').filter({ hasText: 'Producer fee' }).first()).toContainText('✓');
+    await page.keyboard.press('Escape');
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+
+    // Valid picker PO persists across reload.
+    await waitForPersistedProject(page, `p.expenses && p.expenses.some(e => e.id === ${JSON.stringify(ids.e3)} && e.poId === ${JSON.stringify(ids.poId)})`);
+    await page.reload();
+    await ensureProject(page);
+    await expect.poll(async () => {
+      const p = await page.evaluate(() => (window as any).__lemonSchedule.getProject());
+      return p.expenses?.find((e: any) => e.id === ids.e3)?.poId;
+    }).toBe(ids.poId);
+  });
+
   test('toolbar separates quantity freshness from zero-rate review and filters the sheet without writing', async ({ page }) => {
     await page.goto('/lemon_schedule/');
     await ensureProject(page);
@@ -892,5 +1048,248 @@ test.describe('Budget', () => {
     expect(state.qty).toBe(32);
     expect(state.baseCents).toBe(1600000);
     await expect(page.locator('#glide-cell-2-2')).toContainText('32');
+  });
+
+  test('multiplier X rejects an invalid mixed paste atomically and accepts a valid paste in one undo (roadmap 418)', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    const lineId = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const line = b.makeBudgetLine({ accountId: b.getProject().budget.accounts[0].id, description: 'Strict multiplier line', qty: 2, rateCents: 10000 });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return line.id;
+    });
+    const readLine = () => page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const line = p.budget.versions.find((v: any) => v.id === p.budget.activeVersionId).lines.find((l: any) => l.id === id);
+      const item = b.budgetSummary().lineItems.find((l: any) => l.id === id);
+      return { qty: item.qty, rateCents: line.rateCents, storedMultiplier: line.multiplier, multiplier: item.multiplier, totalCents: item.totalCents, pastCount: b.pastCount() };
+    }, lineId);
+    const qtyPoint = async () => {
+      const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+      expect(box).toBeTruthy();
+      const widths = await renderedWidths(page, '[data-budget-grid]');
+      const x = box!.x + widths.slice(0, 2).reduce((s, w) => s + w, 0) + widths[2] / 2;
+      return { x, y: box!.y + 30 + 2 * 26 + 13 };
+    };
+    const pasteQtyRow = async (text: string) => {
+      const point = await qtyPoint();
+      await page.mouse.click(point.x, point.y);
+      await waitForGlideCellSelected(page, glideCellId(2, 2));
+      await page.evaluate(async (value) => { await navigator.clipboard.writeText(value); }, text);
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
+    };
+    const initial = await readLine();
+    expect(initial).toMatchObject({ qty: 2, rateCents: 10000, storedMultiplier: 1, multiplier: 1, totalCents: 20000 });
+    // Mixed clipboard paste: valid Qty/Rate + malformed X must reject the whole operation.
+    await pasteQtyRow('10\t\t200\t=1+0.1');
+    await expect(page.getByRole('alert')).toBeVisible();
+    expect(await readLine()).toEqual(initial);
+    // Valid mixed paste applies Qty/Rate/X in one undo entry.
+    await pasteQtyRow('12\t\t500\t2');
+    await expect.poll(async () => (await readLine()).multiplier).toBe(2);
+    expect(await readLine()).toMatchObject({ qty: 12, rateCents: 50000, storedMultiplier: 2, multiplier: 2, totalCents: 1200000, pastCount: initial.pastCount + 1 });
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => (await readLine()).multiplier).toBe(1);
+    expect(await readLine()).toEqual(initial);
+  });
+});
+
+/**
+ * Formula autocomplete (RM-417, P0): the suggestions panel mounts for
+ * measurement, only offers/accepts matches on a real identifier, and never
+ * silently appends SHOOT_DAYS to a number. Both hosts — the line dialog's
+ * Formulas tab and the Library → Globals editor — use the shared `FormulaField`.
+ */
+test.describe('Budget formula suggestions', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  /** Create a Feature budget, add one line under the first account, and open
+   *  its modal on the Formulas tab. Returns the line id. */
+  async function openLineFormulas(page: Page): Promise<{ lineId: string; modal: ReturnType<Page['getByRole']> }> {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+
+    // One production day so SHOOT_DAYS resolves to 1 (the blank project has 0).
+    const lineId = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      b.dispatch({ type: 'UPDATE_VERSION', payload: { id: v.id, rows: [...v.rows, { id: b.newId(), type: 'DAYBREAK', containerId: 1, order: 99999, daybreakCallTime: '08:00' }] } });
+      const account = p.budget.accounts[0];
+      const line = b.makeBudgetLine({ accountId: account.id, description: 'Formula proof', qty: 1, rateCents: 100, unit: 'unit-flat' });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return line.id;
+    });
+    await expect.poll(async () => (await page.evaluate(() => (window as any).__lemonSchedule.budgetSummary())).lines).toBe(1);
+
+    // The line is row 2 (category 0, account 1, first line 2); its info lane
+    // sits inside the Account/Description column (item 416).
+    const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(box).toBeTruthy();
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    const lineInfoX = box!.x + widths[0] + widths[1] - 12;
+    await page.mouse.click(lineInfoX, box!.y + 30 + 2 * 26 + 13);
+    await expect(page.getByRole('heading', { name: 'Line — Formula proof' })).toBeVisible({ timeout: 5000 });
+    await page.locator('[data-line-tab="formulas"]').click();
+    return { lineId, modal: page.getByRole('dialog').last() };
+  }
+
+  async function readLineFormula(page: Page, lineId: string) {
+    return page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      const item = b.budgetSummary().lineItems.find((l: any) => l.id === id);
+      return {
+        qtyFormula: v.lines.find((l: any) => l.id === id)?.qtyFormula ?? null,
+        qty: item?.qty ?? null,
+      };
+    }, lineId);
+  }
+
+  test('line formulas commit numbers and complete expressions unchanged', async ({ page }) => {
+    const { lineId } = await openLineFormulas(page);
+    const read = () => readLineFormula(page, lineId);
+    const qtyInput = page.getByRole('textbox', { name: 'Qty formula' });
+
+    // The P0 regression: typing a bare number must NOT consume Enter into an
+    // invisible suggestion append ("2 SHOOT_DAYS") — it commits "2" as written.
+    await qtyInput.fill('2');
+    await qtyInput.press('Enter');
+    await expect.poll(async () => (await read()).qtyFormula).toBe('2');
+    expect((await read()).qty).toBe(2);
+
+    // A complete expression commits unchanged too (no trailing-fragment match).
+    await qtyInput.fill('SHOOT_DAYS * 100');
+    await qtyInput.press('Enter');
+    await expect.poll(async () => (await read()).qtyFormula).toBe('SHOOT_DAYS * 100');
+    // SHOOT_DAYS resolves to the one production day added above.
+    expect((await read()).qty).toBe(100);
+
+    // The searchable book still opens from the field.
+    await page.getByRole('button', { name: /Formula book for Qty formula/ }).click();
+    await expect(page.getByRole('heading', { name: 'Formula book' })).toBeVisible();
+    await page.getByRole('button', { name: 'Done', exact: true }).last().click();
+
+    // Undo/redo step one commit at a time; the value survives a reload.
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => (await read()).qtyFormula).toBe('2');
+    await page.evaluate(() => (window as any).__lemonSchedule.redo());
+    await expect.poll(async () => (await read()).qtyFormula).toBe('SHOOT_DAYS * 100');
+
+    await waitForPersistedProject(page, 'p.budget && p.budget.versions.some(v => v.lines.some(l => l.qtyFormula === "SHOOT_DAYS * 100"))');
+    await page.reload();
+    await page.waitForFunction(() => !!(window as any).__lemonSchedule, undefined, { timeout: 10000 });
+    await expect.poll(async () => (await read()).qtyFormula).toBe('SHOOT_DAYS * 100');
+  });
+
+  test('suggestions are visible and selectable; Escape preserves the committed value', async ({ page }) => {
+    const { lineId } = await openLineFormulas(page);
+    const read = () => readLineFormula(page, lineId);
+    const qtyInput = page.getByRole('textbox', { name: 'Qty formula' });
+    const panel = page.locator('[data-formula-suggestions]');
+
+    // Keyboard: "SH" → SHOOT_DAYS is the prefix suggestion, chosen by arrow + Enter.
+    await qtyInput.fill('SH');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByText('SHOOT_DAYS', { exact: true })).toBeVisible();
+    await qtyInput.press('ArrowDown');
+    await qtyInput.press('Enter');
+    await expect(qtyInput).toHaveValue('SHOOT_DAYS');
+
+    // Pointer: a real mouse hit selects SHOOT_DAYS WITHOUT closing the modal
+    // (the panel is portaled outside the dialog — its presses must not leak).
+    await qtyInput.fill('SH');
+    await expect(panel.getByText('SHOOT_DAYS', { exact: true })).toBeVisible();
+    await panel.getByText('SHOOT_DAYS', { exact: true }).click();
+    await expect(qtyInput).toHaveValue('SHOOT_DAYS');
+    await expect(page.getByRole('heading', { name: 'Line — Formula proof' })).toBeVisible();
+    await qtyInput.press('Enter');
+    await expect.poll(async () => (await read()).qtyFormula).toBe('SHOOT_DAYS');
+
+    // Escape while the panel is open dismisses ONLY the panel — the draft and
+    // the modal both survive; the committed value is untouched.
+    await qtyInput.fill('SHOOT');
+    await expect(panel).toBeVisible();
+    await qtyInput.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Line — Formula proof' })).toBeVisible();
+    await expect(qtyInput).toHaveValue('SHOOT');
+    expect((await read()).qtyFormula).toBe('SHOOT_DAYS');
+
+    // A second Escape cancels the draft and closes the modal — but never writes
+    // the reverted text (no stale blur commit).
+    await qtyInput.press('Escape');
+    await expect(page.getByRole('heading', { name: 'Line — Formula proof' })).toHaveCount(0);
+    expect((await read()).qtyFormula).toBe('SHOOT_DAYS');
+  });
+
+  test('global formula suggestions are visible and selectable in the library editor', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+
+    // One project global so its row is the first globals row.
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'globals', value: [{ id: 'g-formula', symbol: 'MYRATE', description: 'My rate', value: 100 }] } });
+    });
+
+    await page.locator(librarySubTab).click();
+    await expect(page.getByText('Budget settings')).toBeVisible({ timeout: 5000 });
+    await page.locator('[data-library-section="globals"]').click();
+
+    // The globals table publishes its rendered column widths; the (i) glyph is
+    // the trailing info column (just before the actions/trash lane).
+    const root = page.locator('[data-presence-grid="budget:library:globals"]');
+    await expect(root).toBeVisible();
+    const gWidths: number[] = JSON.parse(await root.getAttribute('data-column-widths') ?? '[]');
+    expect(gWidths.length).toBeGreaterThan(3);
+    const infoIndex = gWidths.length - 2;
+    const scroller = root.locator('.dvn-scroller').first();
+    const box = await scroller.boundingBox();
+    expect(box).toBeTruthy();
+    const infoX = box!.x + gWidths.slice(0, infoIndex).reduce((s, w) => s + w, 0) + gWidths[infoIndex] / 2;
+    const row0Y = box!.y + 28 + 13;
+    await page.mouse.click(infoX, row0Y);
+    await expect(page.getByRole('heading', { name: 'Global — MYRATE' })).toBeVisible({ timeout: 5000 });
+
+    const formulaInput = page.getByRole('textbox', { name: 'Formula for MYRATE' });
+    const panel = page.locator('[data-formula-suggestions]');
+    await formulaInput.fill('SH');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByText('SHOOT_DAYS', { exact: true })).toBeVisible();
+    await panel.getByText('SHOOT_DAYS', { exact: true }).click();
+    await expect(formulaInput).toHaveValue('SHOOT_DAYS');
+    await formulaInput.press('Enter');
+    await expect.poll(async () => page.evaluate(() => {
+      const p = (window as any).__lemonSchedule.getProject();
+      return p.budget.globals.find((g: any) => g.id === 'g-formula')?.formula ?? null;
+    })).toBe('SHOOT_DAYS');
+  });
+
+  test('a complete symbol commits with one Enter — no suggestion panel', async ({ page }) => {
+    const { lineId } = await openLineFormulas(page);
+    const read = () => readLineFormula(page, lineId);
+    const qtyInput = page.getByRole('textbox', { name: 'Qty formula' });
+
+    // The full identifier is already present, so no panel should intercept the
+    // first Enter; it commits the complete symbol.
+    await qtyInput.fill('SHOOT_DAYS');
+    await expect(page.locator('[data-formula-suggestions]')).toHaveCount(0);
+    await qtyInput.press('Enter');
+    await expect.poll(async () => (await read()).qtyFormula).toBe('SHOOT_DAYS');
+    expect((await read()).qty).toBe(1);
   });
 });

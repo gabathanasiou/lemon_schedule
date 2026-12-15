@@ -78,12 +78,27 @@ export const DEFAULT_BUDGET_CURRENCIES: BudgetCurrency[] = [
   { code: 'PEN', symbol: 'S/', rateToBase: undefined },
 ];
 
-/** Currency rows a budget should have: the defaults, keeping any existing row
- *  (and its hand-edited symbol/rate) by code (roadmap 341 — additive only). */
-export function mergeDefaultCurrencies(existing: BudgetCurrency[] | undefined): BudgetCurrency[] {
+/** Default rows for a budget whose base currency is `base`: ONLY the chosen
+ *  base defaults to parity (1). Foreign currencies never inherit USD's old
+ *  default 1 when the base is not USD (RM-423). */
+export function defaultCurrenciesForBase(base: string | undefined): BudgetCurrency[] {
+  const code = (base || DEFAULT_BUDGET_SETTINGS.currency).trim().toUpperCase() || DEFAULT_BUDGET_SETTINGS.currency;
+  let found = false;
+  const rows = DEFAULT_BUDGET_CURRENCIES.map(row => {
+    const isBase = row.code.toUpperCase() === code;
+    if (isBase) found = true;
+    return { ...row, rateToBase: isBase ? 1 : undefined };
+  });
+  if (!found) rows.push({ code, symbol: '', rateToBase: 1 });
+  return rows;
+}
+
+/** Currency rows a budget should have: the defaults for its base, keeping any
+ *  existing row (and its hand-edited symbol/rate) by code (roadmap 341). */
+export function mergeDefaultCurrencies(existing: BudgetCurrency[] | undefined, base?: string): BudgetCurrency[] {
   const byCode = new Map((existing || []).map(c => [c.code.toUpperCase(), c]));
-  for (const def of DEFAULT_BUDGET_CURRENCIES) {
-    if (!byCode.has(def.code)) byCode.set(def.code, { ...def });
+  for (const def of defaultCurrenciesForBase(base)) {
+    if (!byCode.has(def.code.toUpperCase())) byCode.set(def.code.toUpperCase(), def);
   }
   return [...byCode.values()];
 }
@@ -286,7 +301,7 @@ export function makeBlankBudget(name = 'v01', partial: Partial<Budget> = {}): Bu
     groups: partial.groups ?? DEFAULT_BUDGET_GROUPS.map(g => ({ ...g })),
     globals: partial.globals ?? [],
     units: partial.units ?? DEFAULT_BUDGET_UNITS.map(u => ({ ...u })),
-    currencies: partial.currencies ?? DEFAULT_BUDGET_CURRENCIES.map(c => ({ ...c })),
+    currencies: partial.currencies ?? defaultCurrenciesForBase(partial.settings?.currency),
     markups: partial.markups ?? [],
     settings: { ...DEFAULT_BUDGET_SETTINGS, ...(partial.settings || {}) },
     versions: partial.versions ?? [version],
@@ -368,11 +383,6 @@ export function migrateBudget(project: { budget?: Budget }): boolean {
   ensure('groups', DEFAULT_BUDGET_GROUPS.map(g => ({ ...g })));
   ensure('globals', []);
   ensure('units', DEFAULT_BUDGET_UNITS.map(u => ({ ...u })));
-  ensure('currencies', DEFAULT_BUDGET_CURRENCIES.map(c => ({ ...c })));
-  // Additive currency seed (roadmap 341): keep hand-edited rows/rates and add
-  // any default code the saved budget predates.
-  const mergedCurrencies = mergeDefaultCurrencies(b.currencies);
-  if (mergedCurrencies.length !== (b.currencies || []).length) { b.currencies = mergedCurrencies; changed = true; }
   ensure('markups', []);
   ensure('versionTrash', []);
   if (!b.settings) { b.settings = { ...DEFAULT_BUDGET_SETTINGS }; changed = true; }
@@ -380,6 +390,22 @@ export function migrateBudget(project: { budget?: Budget }): boolean {
     for (const [k, v] of Object.entries(DEFAULT_BUDGET_SETTINGS)) {
       if ((b.settings as any)[k] === undefined) { (b.settings as any)[k] = v; changed = true; }
     }
+  }
+  // Additive currency seed (roadmap 341): keep hand-edited rows/rates and add
+  // any default code the saved budget predates. New default rows follow the
+  // saved base — never seed foreign USD at 1. Existing saved rates are never
+  // guessed or stripped (RM-423). The active base itself is always identity 1.
+  const baseCode = (b.settings.currency || DEFAULT_BUDGET_SETTINGS.currency).toUpperCase();
+  if (!Array.isArray(b.currencies)) {
+    b.currencies = defaultCurrenciesForBase(baseCode);
+    changed = true;
+  } else {
+    const mergedCurrencies = mergeDefaultCurrencies(b.currencies, baseCode).map(c => (
+      c.code.toUpperCase() === baseCode && c.rateToBase !== 1 ? { ...c, rateToBase: 1 } : c
+    ));
+    const currencyChanged = mergedCurrencies.length !== b.currencies.length
+      || mergedCurrencies.some((c, i) => c !== b.currencies[i]);
+    if (currencyChanged) { b.currencies = mergedCurrencies; changed = true; }
   }
   if (!Array.isArray(b.versions) || b.versions.length === 0) {
     b.versions = [makeBudgetVersion({ name: 'v01' })];
