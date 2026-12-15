@@ -1332,7 +1332,7 @@ test.describe('Budget formula suggestions', () => {
     const { lineId } = await openLineFormulas(page);
     const read = () => readLineFormula(page, lineId);
     const qtyInput = page.getByRole('textbox', { name: 'Qty formula' });
-    const panel = page.locator('[data-formula-suggestions]');
+    const panel = page.getByRole('listbox', { name: 'Formula suggestions' });
 
     // Keyboard: "SH" → SHOOT_DAYS is the prefix suggestion, chosen by arrow + Enter.
     await qtyInput.fill('SH');
@@ -1402,7 +1402,7 @@ test.describe('Budget formula suggestions', () => {
     await expect(page.getByRole('heading', { name: 'Global — MYRATE' })).toBeVisible({ timeout: 5000 });
 
     const formulaInput = page.getByRole('textbox', { name: 'Formula for MYRATE' });
-    const panel = page.locator('[data-formula-suggestions]');
+    const panel = page.getByRole('listbox', { name: 'Formula suggestions' });
     await formulaInput.fill('SH');
     await expect(panel).toBeVisible();
     await expect(panel.getByText('SHOOT_DAYS', { exact: true })).toBeVisible();
@@ -1423,7 +1423,7 @@ test.describe('Budget formula suggestions', () => {
     // The full identifier is already present, so no panel should intercept the
     // first Enter; it commits the complete symbol.
     await qtyInput.fill('SHOOT_DAYS');
-    await expect(page.locator('[data-formula-suggestions]')).toHaveCount(0);
+    await expect(page.getByRole('listbox', { name: 'Formula suggestions' })).toHaveCount(0);
     await qtyInput.press('Enter');
     await expect.poll(async () => (await read()).qtyFormula).toBe('SHOOT_DAYS');
     expect((await read()).qty).toBe(1);
@@ -1501,7 +1501,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
   const inlineInput = (page: Page) => page.locator('#portal [data-formula-field] input[data-formula-inline]');
   // The field's popover portals to <body> (same shared panel as the modal hosts).
   const preview = (page: Page) => page.locator('[data-formula-popover] [data-budget-formula-preview]');
-  const suggestions = (page: Page) => page.locator('[data-formula-suggestions]');
+  const suggestions = (page: Page) => page.getByRole('listbox', { name: 'Formula suggestions' });
 
   async function selectCell(page: Page, col: number, row = 2) {
     const point = await cellPoint(page, col, row);
@@ -1531,8 +1531,13 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const lineId = await seedLine(page);
     const initial = await readLine(page, lineId);
 
-    // `=` opens the shared FormulaField in the cell overlay — no bar, no modal.
-    const input = await startFormula(page, 2);
+    // A leading = also works after opening the numeric editor first.
+    await selectCell(page, 2);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#portal textarea:visible')).toBeFocused();
+    await page.keyboard.press('=');
+    const input = inlineInput(page);
+    await expect(input).toBeFocused();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.locator('[data-budget-formula-bar]')).toHaveCount(0);
 
@@ -1540,7 +1545,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await input.pressSequentially('SH');
     await expect(suggestions(page)).toBeVisible();
     await expect(suggestions(page).getByText('SHOOT_DAYS', { exact: true })).toBeVisible();
-    await input.press('Enter');
+    await suggestions(page).getByText('SHOOT_DAYS', { exact: true }).click();
+    await expect(input).toBeFocused();
     await expect(input).toHaveValue('SHOOT_DAYS');
     expect((await readLine(page, lineId)).qtyFormula).toBeNull();
     await input.pressSequentially(' * 2');
@@ -1729,9 +1735,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     expect(await readLine(page, lineId)).toMatchObject({ qtyFormula: 'SHOOT_DAYS + 1', qty: 2, qtyOverride: 5, storedQty: 1 });
     await paceClick(page);
     await selectCell(page, 2);
-    await page.keyboard.press('Enter');
-    await inlineInput(page).fill('');
-    await inlineInput(page).press('Enter');
+    await page.keyboard.press('Delete');
     await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBeNull();
     await expect(inlineInput(page)).toHaveCount(0);
     expect(await readLine(page, lineId)).toMatchObject({ qty: 5, qtyOverride: 5, storedQty: 1, source: { kind: 'shootDays' } });

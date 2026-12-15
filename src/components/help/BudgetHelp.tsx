@@ -35,7 +35,7 @@ export function BudgetSheetSections() {
         <HelpRow keys={<><HelpKbd>⏎</HelpKbd> / <HelpKbd>⎋</HelpKbd></>} action="Commit / cancel an edit; type or double-click to edit" />
         <HelpRow keys={<>Fill handle</>} action="Drag to fill down or across" />
         <HelpRow keys={<>Fringes / Groups</>} action="Comma-separated; unknown names create library entries" />
-        <HelpRow keys={<>Linked Qty</>} action="State mark shows following / pinned / formula; click the Qty arrow (or Alt+Enter) to open Schedule. Editing a following Qty pins it" />
+        <HelpRow keys={<>Linked Qty</>} action="Click the link or pin for General, Σ for Formulas (Alt+Shift+Enter), or the arrow for Schedule (Alt+Enter). Editing a following Qty pins it" />
         <HelpRow keys={<>Money input</>} action="Accepts 1,250.00 or 1.250,00; malformed or ambiguous amounts are rejected" />
         <HelpRow keys={<>Calculated cells</>} action="Quiet blue-grey cells and the ƒ header are computed — read-only, no fill" />
         <HelpRow keys={<>Line dialog</>} action="General, Schedule, Adjustments and Formulas tabs; errors show on inactive tabs" />
@@ -59,7 +59,7 @@ export function BudgetSheetSections() {
       <HelpCard title="Formulas">
         <HelpRow keys={<>Formula field</>} action="Type to filter; ↑/↓ choose, Enter or Tab inserts, Esc dismisses" />
         <HelpRow keys={<>Commit / revert</>} action="Enter or leaving the field commits; Esc reverts" />
-        <HelpRow keys={<>Sheet formulas</>} action="Type = on a line Qty, Rate or Mult cell to edit inline; Enter/Tab/click-away commits, Esc cancels; existing formulas open on Enter/double-click; errors show their code at the cell" />
+        <HelpRow keys={<>Sheet formulas</>} action="Type = on Qty, Rate or Mult, including after Enter. Enter/Tab/click-away commits; Esc cancels. Delete or Backspace on a selected formula restores the underlying value" />
         <HelpRow keys={<>Formula book</>} action="Book icon lists globals and functions with live values; insertion follows the caret" />
       </HelpCard>
 

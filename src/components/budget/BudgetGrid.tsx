@@ -15,6 +15,7 @@ import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { budgetQtyState } from '../../lib/budget/lineQty';
 import { budgetBandTheme } from './budgetBandTheme';
 import { buildFormulaBook } from '../../lib/budget/formulaBook';
+import { groupDotColor } from './GroupColorDot';
 import {
   FORMULA_FIELD_LABEL, FORMULA_FIELD_PLACEHOLDER, formulaFieldErrorCode, previewFormulaDraft,
   type FormulaFieldKey,
@@ -244,6 +245,16 @@ export function BudgetGrid({
     () => buildFormulaBook(model.globals, model.budget.globals),
     [model.globals, model.budget.globals],
   );
+
+  const cellLabels = React.useCallback((rowIndex: number, key: string) => {
+    if (key !== 'groups') return;
+    const row = rowMeta.get(rowIndex);
+    if (row?.kind !== 'line') return;
+    return computedByLineId.get(row.id)?.line.groups?.flatMap(id => {
+      const group = groups.find(g => g.id === id);
+      return group?.name ? [{ name: group.name, color: groupDotColor(group.color) }] : [];
+    });
+  }, [rowMeta, computedByLineId, groups]);
 
   const getEditorCfg = React.useCallback((rowIndex: number, colKey: string) => {
     if (FORMULA_COLS.has(colKey)) {
@@ -520,7 +531,13 @@ export function BudgetGrid({
           allowOverlay: editable,
           role: formulaQty ? 'calculated' : undefined,
           themeOverride: qtyError ? FORMULA_ERROR_THEME : undefined,
-          state,
+          state: lineState && state.icon ? {
+            ...state,
+            inspect: {
+              label: `Open ${formulaQty ? 'Formulas' : 'General'} (Alt+Shift+Enter)`,
+              run: () => onOpenLine(lineState, formulaQty ? 'formulas' : 'general'),
+            },
+          } : state,
           actions,
         });
       }
@@ -609,6 +626,7 @@ export function BudgetGrid({
         columnSpecs={responsive.specs}
         rows={rows}
         getCellContent={getCellContent}
+        cellLabels={cellLabels}
         onCommit={commit}
         editableKeys={EDITABLE}
         readOnly={readOnly}

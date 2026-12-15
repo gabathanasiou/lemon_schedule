@@ -416,7 +416,7 @@ Modal property panels: `docs/MODAL-PROPERTY-PANELS.md` (pilot: Element View → 
 | Budget category rail | **Keep** bespoke navigator + kit `ContextMenu` | It is a category navigator, not a record picker (same call as the Reports sidebar); right-click menu + trailing New category. |
 | ExpenseModal account/line/PO + method/status | **Keep** the shared `DropdownMenu` faces (entity pickers via `EntityDropdown`) | Short in-modal value fields; `SearchMenu` is a catalogue picker, not a modal field. |
 | ExpenseModal sections | **Keep** labelled field groups inside the Spend / Allocation / Receipt & Notes tabs (409) | Groups are not collapsible; adopting `CardSection` would add chrome with nothing to fold. New collapsible sections MUST use `CardSection`/`DaySectionCard`. |
-| Formula inputs | **New shared** `FormulaField` (app) | A caret editor with autocomplete cannot be a morph action field; the book is a kit `Modal`; ONE registry (`lib/budget/formulaBook.ts`) feeds both. |
+| Formula inputs | **New shared** `FormulaField` (app) | Normal UI font, caret-aware kit `SearchMenu` (`hideTrigger`, input owns focus); the book is a kit `Modal`; ONE registry (`lib/budget/formulaBook.ts`) feeds both. |
 | Library “Sync rates” | **Keep** a kit `Button` | An action, not a control face. |
 
 No new primitive is duplicated: the two new app-level pieces are the canvas

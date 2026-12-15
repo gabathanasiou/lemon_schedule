@@ -51,12 +51,12 @@ export function FormulaBookModal({
               {rows.map(entry => (
                 <div key={`${entry.kind}:${entry.key}`} className="flex items-start gap-2 rounded-md border border-[color:var(--ui-border)] px-2 py-1.5">
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-mono font-semibold text-[color:var(--ui-text-strong)]">
+                    <p className="text-xs font-sans font-semibold text-[color:var(--ui-text-strong)]">
                       {entry.key}{entry.kind === 'function' ? '(…)' : ''}
                       {entry.value !== undefined && <span className="ml-2 font-sans text-[10px] font-normal text-[color:var(--ui-text-faint)]">= {entry.value}</span>}
                     </p>
                     <p className="text-[10px] text-[color:var(--ui-text-muted)]">{entry.detail}</p>
-                    {entry.example && <p className="text-[10px] font-mono text-[color:var(--ui-text-faint)] mt-0.5">{entry.example}</p>}
+                    {entry.example && <p className="text-[10px] font-sans text-[color:var(--ui-text-faint)] mt-0.5">{entry.example}</p>}
                   </div>
                   {showInsert && (
                     <Button variant="subtle" onClick={() => { onInsert(entry); onClose(); }} disabled={readOnly} title={`Insert ${entry.key}`}>

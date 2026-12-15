@@ -6,6 +6,7 @@ import DataEditor, {
   type GridColumn,
   type Item,
   type GridSelection,
+  type Rectangle,
   type EditableGridCell,
   type DataEditorRef,
   CompactSelection,
@@ -48,6 +49,7 @@ import {
   wrapActionFieldActivation,
 } from '@gabriel/ui-kit/glide-controls';
 import { useGlideFill } from '../lib/glideFill';
+import { drawLabelDots, type CellLabels } from '../lib/glideLabelDots';
 import { textCell, buildCopyText, buildCutPlan, infoGlyphCell, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer, multiActionFieldRenderer, isMultiActionFieldCell, multiActionFieldCellText, wrapMultiActionFieldActivation } from '../lib/glideCells';
 import { expandRangeFill, parseGlideClipboardTSV, planGridPaste, type PasteEdit } from '../lib/glidePaste';
 import { useGlidePasteInterception } from '../lib/glidePasteIntercept';
@@ -134,6 +136,7 @@ export interface InlineGlideRowAction {
 }
 
 export interface InlineGlideTableProps {
+  cellLabels?: CellLabels;
   columns: InlineGlideColumn[];
   /** Full available column list for "Copy all data columns" when `columns`
    *  is a responsive/width-filtered subset (Budget / Cost Report, R3 #3).
@@ -296,6 +299,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   copyAllColumns: copyAllColumnsProp,
   rows,
   getCellContent,
+  cellLabels,
   onCommit,
   editableKeys,
   readOnly,
@@ -619,6 +623,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const escapeCancel = useGlideEscapeCancel();
 
   const gridRef = useRef<DataEditorRef>(null);
+  const drawCell = useMemo(() => cellLabels && drawLabelDots(COLUMNS, cellLabels), [COLUMNS, cellLabels]);
   /** Roadmap 364 — changed-cell flash: local batch edits mark the cells they
    *  wrote; peer edits diff the visible rows. */
   const flashColKeys = useMemo(
@@ -1575,10 +1580,23 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     setContextMenu(null);
   }, [rows, COLUMNS, applyEdits, getEffectiveRange]);
 
+  // Only a deliberate single-cell clear removes an expression. Cut, paste
+  // and range edits still skip calculated cells.
+  const clearFormula = useCallback((range: Rectangle) => {
+    if (readOnlyRef.current || range.width !== 1 || range.height !== 1) return false;
+    const colKey = COLUMNS[range.x]?.key;
+    if (!colKey) return false;
+    const editor = getEditor?.(range.y, colKey);
+    if (editor?.kind !== 'formula' || !editor.formula) return false;
+    applyEdits([{ row: range.y, colKey, val: '', formula: '' }], true);
+    return true;
+  }, [COLUMNS, getEditor, applyEdits]);
+
   const handleClear = useCallback(() => {
     if (readOnlyRef.current) { setContextMenu(null); return; }
     const range = getEffectiveRange();
     if (!range) return;
+    if (clearFormula(range)) { setContextMenu(null); return; }
     const edits: PasteEdit[] = [];
     for (let r = range.y; r < range.y + range.height; r++) {
       for (let c = range.x; c < range.x + range.width; c++) {
@@ -1588,7 +1606,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     }
     applyEdits(edits, true);
     setContextMenu(null);
-  }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange]);
+  }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange, clearFormula]);
 
   const getPasteTarget = useCallback((): Item | null => {
     syncSelectionWithLayout();
@@ -1681,14 +1699,31 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       data-column-widths={JSON.stringify(COLUMNS.map(c => c.width))}
       data-presence-grid={presenceScope}
       onKeyDownCapture={(e) => {
+        const selection = gridSelectionRef.current.current;
+        if ((e.key === 'Delete' || e.key === 'Backspace') && !e.repeat &&
+            !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey &&
+            !(e.target as HTMLElement).closest('input, textarea, [contenteditable]') &&
+            selection && !selection.rangeStack.length && clearFormula(selection.range)) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         // Alt+Enter (Option+Enter) on an action-field cell opens its in-cell
         // action (details) without stealing plain Enter/double-click/type-to-
         // edit from the text editor. Non-editable action-field cells also open
         // on plain Enter/Space via onCellActivated.
-        if (e.key === 'Enter' && !isImeConfirm(e) && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+        if (e.key === 'Enter' && !isImeConfirm(e) && e.altKey && !e.metaKey && !e.ctrlKey) {
           const sel = gridSelectionRef.current?.current?.cell;
           if (sel) {
             const content = getCell(sel);
+            if (e.shiftKey) {
+              if (isMultiActionFieldCell(content) && content.data.state?.inspect) {
+                e.preventDefault();
+                e.stopPropagation();
+                content.data.state.inspect.run();
+              }
+              return;
+            }
             if (isKitActionFieldCell(content) && content.data.action) {
               e.preventDefault();
               e.stopPropagation();
@@ -1784,6 +1819,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
             columns={glideColumns}
             rows={rows.length}
             getCellContent={getCell}
+            drawCell={drawCell}
             onCellsEdited={onCellsEdited}
             onPaste={handlePaste}
             provideEditor={provideEditor}

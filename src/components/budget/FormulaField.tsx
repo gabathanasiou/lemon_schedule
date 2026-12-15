@@ -1,7 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen } from 'lucide-react';
-import { inputCls, useOverlayMorph } from '@gabriel/ui-kit';
+import { inputCls, SearchMenu, type SearchMenuHandle, useOverlayMorph } from '@gabriel/ui-kit';
 import { useDropdownPosition, type DropdownPanelPos } from '../../lib/useDropdownPosition';
 import { overlayMorphOptIn } from '../../lib/overlayMotion';
 import { useCurrentDocument } from '../../lib/popoutTarget';
@@ -29,9 +29,7 @@ export interface FormulaFieldInline {
  * a searchable book. Never the kit `RichTextEditor` — formulas are plain
  * expressions the evaluator parses. Commits on blur/Enter, never per keystroke.
  *
- * Suggestions (roadmap 417): the panel is MOUNTED whenever suggestions are
- * open so `useDropdownPosition` has a node to measure, and is hidden
- * (`visibility: hidden`) until the engine reports a position. Suggestions only
+ * Kit SearchMenu owns the suggestion rows and highlight. Suggestions only
  * open on a non-empty identifier fragment, so a bare number or a completed
  * expression never eats Enter/Tab into an invisible `SHOOT_DAYS` append;
  * Enter/Tab then commit the expression instead. Escape while the panel is open
@@ -75,7 +73,7 @@ export function FormulaField({
   const [draft, setDraft] = React.useState(value);
   const [focused, setFocused] = React.useState(false);
   const [caret, setCaret] = React.useState(value.length);
-  const [highlight, setHighlight] = React.useState(0);
+  const menu = React.useRef<SearchMenuHandle>(null);
   const [dismissedAt, setDismissedAt] = React.useState<number | null>(null);
   const [bookOpen, setBookOpen] = React.useState(false);
   const [pos, setPos] = React.useState<DropdownPanelPos | null>(null);
@@ -138,9 +136,15 @@ export function FormulaField({
   }, [entries, focused, fragment, dismissedAt, caret, readOnly, hasIdentifier]);
   const suggestionsOpen = !readOnly && suggestions.length > 0;
   const previewData = !readOnly && focused && preview ? preview(draft) : null;
-  const popoverOpen = suggestionsOpen || previewData !== null;
+  const popoverOpen = !suggestionsOpen && previewData !== null;
+  const items = React.useMemo(() => suggestions.map(entry => ({
+    id: `${entry.kind}:${entry.key}`,
+    label: entry.key + (entry.kind === 'function' ? '(' : ''),
+    detail: entry.value === undefined ? formulaBookKindLabel(entry.kind) : `= ${formatFormulaNumber(entry.value)}`,
+    entry,
+  })), [suggestions]);
 
-  React.useEffect(() => { setHighlight(0); }, [fragment]);
+
   // Drop the measured position when the panel closes so a reopen never treats a
   // stale rect as already ready.
   React.useEffect(() => { if (!popoverOpen) setPos(null); }, [popoverOpen]);
@@ -211,18 +215,18 @@ export function FormulaField({
       if (e.key === 'Escape') inputRef.current?.blur();
       return;
     }
-    if (suggestionsOpen && panelReady) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); setHighlight(h => (h + 1) % suggestions.length); return; }
-      if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); setHighlight(h => (h - 1 + suggestions.length) % suggestions.length); return; }
-      if ((e.key === 'Enter' && !isImeConfirm(e) && !e.shiftKey) || e.key === 'Tab') {
+    if (suggestionsOpen) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         e.stopPropagation();
-        const entry = suggestions[highlight] ?? suggestions[0];
-        if (entry) applySuggestion(entry);
+        menu.current?.moveHighlight(e.key === 'ArrowDown' ? 1 : -1);
         return;
       }
-      // Escape never reaches here — `useEscapeCapture` swallowed it to dismiss
-      // the panel only (the draft and the modal both survive).
+      if (((e.key === 'Enter' && !isImeConfirm(e)) || e.key === 'Tab') && !e.shiftKey && menu.current?.activateHighlighted()) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
     }
     if (inline && (e.key === 'Tab' || (e.key === 'Enter' && !isImeConfirm(e) && !e.shiftKey))) {
       e.preventDefault();
@@ -250,32 +254,16 @@ export function FormulaField({
     }
   };
 
-  // The book inserts at the caret (or end when no caret is known); the field
-  // keeps focus.
-  const insertFromBook = (entry: FormulaBookEntry) => {
-    if (readOnly) return;
-    const at = Math.max(0, Math.min(caret, draft.length));
-    const { next, caret: after } = insertFormulaText(draft, at, entry.insert);
-    setDraft(next);
-    setCaret(after);
-    setDismissedAt(after);
-    requestAnimationFrame(() => {
-      const el = inputRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(after, after);
-    });
-  };
-
   const panelWidth = Math.max(240, anchorRef.current?.getBoundingClientRect().width ?? 240);
 
   return (
     <div ref={anchorRef} className="relative flex items-center min-w-0 w-full" data-formula-field>
+      {inline && <span aria-hidden="true" className="mr-1 text-[color:var(--gdg-text-medium)]">=</span>}
       <input
         ref={inputRef}
         className={inline
-          ? 'w-full min-w-0 bg-transparent border-0 outline-none p-0 font-mono text-[12px] leading-[16px] text-[color:var(--gdg-text-dark,#18181b)] placeholder:text-[color:var(--gdg-text-light,#a1a1aa)]'
-          : `${inputCls('md')} w-full pr-8 font-mono`}
+          ? 'w-full min-w-0 bg-transparent border-0 outline-none p-0 font-sans text-[12px] leading-[16px] text-[color:var(--gdg-text-dark,#18181b)] placeholder:text-[color:var(--gdg-text-light,#a1a1aa)]'
+          : `${inputCls('md')} w-full pr-8 font-sans`}
         style={align && align !== 'left' ? { textAlign: align } : undefined}
         value={draft}
         readOnly={readOnly}
@@ -316,6 +304,22 @@ export function FormulaField({
         </button>
       )}
 
+      {suggestionsOpen && (
+        <SearchMenu
+          ref={menu} mode="inline" hideTrigger open browseAll anchorRef={anchorRef}
+          placeholder="Formula suggestions" items={items} panelMinWidth={280} maxMenuHeight={260}
+          onSelect={item => {
+            const match = items.find(candidate => candidate.id === item.id);
+            if (match) applySuggestion(match.entry);
+          }}
+          renderItem={item => (
+            <>
+              <span className="flex-1 truncate" title={items.find(candidate => candidate.id === item.id)?.entry.detail}>{item.label}</span>
+              <span className="truncate text-xs opacity-70">{item.detail}</span>
+            </>
+          )}
+        />
+      )}
       {popoverOpen && createPortal(
         <div
           ref={morphRef}
@@ -340,7 +344,7 @@ export function FormulaField({
               <div className="flex items-baseline gap-1.5 min-w-0">
                 <span className="shrink-0 text-[9px] uppercase tracking-wide text-[color:var(--ui-text-faint)]">=</span>
                 <span
-                  className={`font-mono text-xs font-semibold truncate ${previewData.error ? 'text-red-600' : 'text-[color:var(--ui-text-strong)]'}`}
+                  className={`font-sans text-xs font-semibold truncate ${previewData.error ? 'text-red-600' : 'text-[color:var(--ui-text-strong)]'}`}
                   data-budget-formula-result
                   data-budget-formula-error={previewData.error ?? ''}
                 >
@@ -354,31 +358,6 @@ export function FormulaField({
               )}
             </div>
           )}
-          {suggestionsOpen && (
-            <div data-formula-suggestions className="py-1">
-              {suggestions.map((entry, index) => (
-                <button
-                  key={`${entry.kind}:${entry.key}`}
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => applySuggestion(entry)}
-                  onMouseEnter={() => setHighlight(index)}
-                  className={`w-full flex items-start gap-2 px-2.5 py-1.5 text-left ${index === highlight ? 'bg-[var(--ui-item-hover-bg)]' : ''}`}
-                >
-                  <span className="shrink-0 mt-0.5 text-[9px] uppercase tracking-wide text-[color:var(--ui-text-faint)] w-12 truncate">{formulaBookKindLabel(entry.kind).split(' ')[0]}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-mono font-semibold text-[color:var(--ui-text-strong)]">
-                      <span>{entry.key}{entry.kind === 'function' ? '(' : ''}</span>
-                      {entry.value !== undefined && (
-                        <span className="ml-1.5 font-sans text-[10px] font-normal text-[color:var(--ui-text-faint)]">= {formatFormulaNumber(entry.value)}</span>
-                      )}
-                    </span>
-                    <span className="block text-[10px] text-[color:var(--ui-text-muted)] truncate">{entry.detail}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
         </div>,
         doc?.body ?? document.body,
       )}
@@ -389,7 +368,7 @@ export function FormulaField({
           onClose={() => setBookOpen(false)}
           entries={entries}
           readOnly={readOnly}
-          onInsert={insertFromBook}
+          onInsert={applySuggestion}
         />
       )}
     </div>

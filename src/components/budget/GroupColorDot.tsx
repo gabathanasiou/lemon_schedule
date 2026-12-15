@@ -7,14 +7,19 @@ import React from 'react';
  *  `reserveSpace` keeps menu rows aligned when some groups have no colour. */
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
+export function groupDotColor(color?: string) {
+  const hex = color?.trim();
+  return hex && HEX_COLOR.test(hex) ? hex : undefined;
+}
+
 export function GroupColorDot({
   color, reserveSpace = false,
 }: {
   color?: string;
   reserveSpace?: boolean;
 }) {
-  const hex = color?.trim();
-  const valid = !!hex && HEX_COLOR.test(hex);
+  const hex = groupDotColor(color);
+  const valid = !!hex;
   if (!valid && !reserveSpace) return null;
   return (
     <span

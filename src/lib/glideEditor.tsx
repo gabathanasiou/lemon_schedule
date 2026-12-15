@@ -219,6 +219,10 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         // first character seeds the editor itself. The typed key must not be
         // SELECTED on open, or the next keystroke replaces it ("MARY" → "ARY").
         const openedByKey = initialValue !== undefined;
+        const [formulaSeed, setFormulaSeed] = React.useState<string | undefined>(() =>
+          cfg?.kind === 'formula'
+            ? (initialValue?.startsWith('=') ? initialValue.slice(1) : cfg.formula)
+            : undefined);
         const selectOnOpen = selectAllOnOpen && !openedByKey;
         const skipLeadingComma = skipComma || openedByKey;
         const liveValRef = useRef<{ activation: number; value: string } | null>(null);
@@ -295,7 +299,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           // A custom action-field cell is not rewritten by Glide on
           // edit-on-type: commit the typed first key as the editing seed so an
           // outside click / Enter keeps it.
-          if (customField && openedByKey && cfg?.kind !== 'formula') handleChange(String(initialValue));
+          if (customField && openedByKey && formulaSeed === undefined) handleChange(String(initialValue));
           // eslint-disable-next-line react-hooks/exhaustive-deps
         }, [activation]);
         // A free-text SINGLE picker (Set, a new cast name) treats the key that
@@ -312,7 +316,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         // no commit), so the cell editor box goes away with the panel.
         const handleEscape = () => onFinishedEditing(undefined, [0, 0] as any);
 
-        if (cfg === null || (cfg.kind === 'time' && !isTouch)) {
+        if (cfg === null || (cfg.kind === 'time' && !isTouch) || (cfg.kind === 'formula' && formulaSeed === undefined)) {
           // Glide's OWN TextCell editor, re-wrapped with the column's
           // alignment (item 223): the cell's `contentAlign` is canvas-draw-only
           // and the stock editor ignores it, so centered/right columns would
@@ -330,7 +334,14 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               altNewline
               value={currentVal}
               validatedSelection={validatedSelection}
-              onChange={e => handleChange(e.target.value)}
+              onChange={e => {
+                const text = e.target.value;
+                if (cfg?.kind === 'formula' && text.startsWith('=')) {
+                  const expression = text.slice(1);
+                  setFormulaSeed(expression);
+                  onChange(expression ? formulaOverlayCell(expression) : undefined);
+                } else handleChange(text);
+              }}
               // Commit from the editor's own latest value instead of letting
               // the overlay wrapper read its async tempValue state: a fast
               // Fill→Enter (or typing + Enter right after a repaint) could
@@ -352,10 +363,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           // The `=` trigger is consumed: a bare typed `=` seeds an empty
           // expression (not "="). Opening an existing formula cell (Enter /
           // double-click) seeds the stored expression for inspection/editing.
-          const typed = initialValue !== undefined ? String(initialValue) : undefined;
-          const seedFormula = typed !== undefined
-            ? (typed.startsWith('=') ? typed.slice(1) : (cfg.formula ?? ''))
-            : (cfg.formula ?? '');
+          const seedFormula = formulaSeed ?? '';
           const textAlign = cfg.align ?? align;
           return (
             <FormulaField
@@ -366,7 +374,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               placeholder={cfg.placeholder}
               inline={{
                 onCommit: (next, { changed, movement }) => {
-                  if (!changed) {
+                  if (!changed && (!next || next === cfg.formula)) {
                     onFinishedEditing(undefined, movement as any);
                     return;
                   }
@@ -379,7 +387,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               onDraftChange={(draft) => {
                 // Keep Glide's overlay temp value in sync so a click-away
                 // commits once through onCellsEdited (unchanged -> cancel).
-                onChange(draft === seedFormula ? undefined as any : formulaOverlayCell(draft));
+                onChange(draft === (cfg.formula ?? '') ? undefined as any : formulaOverlayCell(draft));
               }}
             />
           );
@@ -511,16 +519,6 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     // overrides it.
     if (editorCfg?.kind === 'text' && editorCfg.align === undefined && colDef.align) {
       editorCfg = { ...editorCfg, align: colDef.align };
-    }
-    // A formula editor only takes over when this activation is formula entry
-    // (`=` typed as the opening key rewrote the Text cell's data to "=") or
-    // the cell owns an existing expression. Otherwise the cell keeps its
-    // normal aligned text editor for numeric input (418's numeric parsing).
-    const formulaDraftCell = (cellData as { formulaExpression?: unknown }).formulaExpression !== undefined;
-    const activationKey = (cellData as { activation?: { inputType?: string; key?: string } }).activation;
-    const typedFormulaEntry = activationKey?.inputType === 'keyboard' && activationKey?.key === '=';
-    if (editorCfg?.kind === 'formula' && !formulaDraftCell && !editorCfg.formula && String(cellData.data ?? '') !== '=' && !typedFormulaEntry) {
-      editorCfg = undefined;
     }
     // Centered/right text columns with no configured editor get the stock
     // Glide entry re-styled (`cfg: null`): its default editor ignores the

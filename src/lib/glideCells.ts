@@ -410,12 +410,12 @@ export interface MultiActionGlyphButton extends Omit<KitGlyphButton, 'icon'> {
   icon: MultiActionGlyphIcon;
 }
 
-/** Non-interactive leading status mark inside the editable body. The label is
- *  folded into the cell's accessible text (`copyData`), never colour-only. */
+/** The leading mark can inspect the state without entering the text editor. */
 export interface MultiActionFieldState {
   icon?: MultiActionGlyphIcon;
   label: string;
   tone?: KitGlyphTone;
+  inspect?: { label: string; run: () => void };
 }
 
 export interface MultiActionFieldCellData {
@@ -465,6 +465,7 @@ export function multiActionFieldCell(opts: MultiActionFieldCellOptions): MultiAc
   const actionLabel = [
     ...(state?.label ? [state.label] : []),
     ...actions.map(action => action.label),
+    ...(state?.inspect ? [state.inspect.label] : []),
   ].join(' / ');
   return {
     kind: GridCellKind.Custom,
@@ -511,11 +512,16 @@ export function clearMultiActionFieldCell<T extends MultiActionFieldCell>(cell: 
 /** Select the cell first, then run each action's callback (the shared
  *  "select then act" contract used by the kit action field). */
 export function wrapMultiActionFieldActivation<T extends MultiActionFieldCell>(cell: T, beforeActivate: () => void): T {
-  if (!cell.data.actions?.length) return cell;
+  const state = cell.data.state;
+  const inspect = state?.inspect;
+  if (!cell.data.actions?.length && !inspect) return cell;
   return {
     ...cell,
     data: {
       ...cell.data,
+      state: inspect && state ? {
+        ...state, inspect: { ...inspect, run: () => { beforeActivate(); inspect.run(); } },
+      } : state,
       actions: cell.data.actions.map(action => ({
         ...action,
         onActivate: () => { beforeActivate(); action.onActivate?.(); },
@@ -572,21 +578,19 @@ export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
       : { laneStart: rect.width, laneWidth: 0, bodyWidth: rect.width };
     const bodyWidth = geom.bodyWidth;
     const state = data.state;
-    const padLeft = Math.min(4, Math.max(2, rect.width * 0.05));
-    const padRight = 2;
-    const stateSize = state?.icon ? Math.max(8, Math.min(11, rect.height - 16)) : 0;
-    const stateGap = state?.icon ? 1 : 0;
-    const textLeft = padLeft + (state?.icon ? stateSize + stateGap : 0);
+    const stateSize = Math.min(15, rect.height - 4);
+    const textLeft = state?.icon ? ACTION_LANE : 2;
+    const stateHit = !!state?.inspect && hoverX !== undefined && hoverX < Math.min(textLeft, bodyWidth);
     const textRect = {
       x: rect.x + textLeft,
       y: rect.y,
-      width: Math.max(0, bodyWidth - textLeft - padRight),
+      width: Math.max(0, bodyWidth - textLeft - 2),
       height: rect.height,
     };
 
     if (state?.icon) {
-      const color = multiToneColor(state.tone, theme, dark, !!args.highlighted);
-      multiGlyphPath(ctx, state.icon, rect.x + padLeft, rect.y + (rect.height - stateSize) / 2, stateSize, color);
+      const color = multiToneColor(state.tone, theme, dark, stateHit || !!args.highlighted);
+      multiGlyphPath(ctx, state.icon, rect.x + (textLeft - stateSize) / 2, rect.y + (rect.height - stateSize) / 2, stateSize, color);
     }
     if (textRect.width > 0 && (shownValue || data.placeholder)) {
       const isPlaceholder = !shownValue;
@@ -646,7 +650,7 @@ export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
         multiToneColor(action.tone, theme, dark, emphasized),
       );
     });
-    if (hoverX !== undefined) args.overrideCursor?.(laneHit ? 'pointer' : 'default');
+    if (hoverX !== undefined) args.overrideCursor?.(laneHit || stateHit ? 'pointer' : 'default');
   },
   onClick: ({ cell, posX, bounds, preventDefault, location, theme }) => {
     const data = cell.data;
@@ -663,7 +667,13 @@ export const multiActionFieldRenderer: CustomRenderer<MultiActionFieldCell> = {
       posX, bounds.width, totalLane, placement, textWidth,
       { padding: pad, gap: ACTION_LANE_GAP },
     );
-    if (!hit) return undefined;
+    if (!hit) {
+      if (posX < ACTION_LANE && data.state?.inspect) {
+        data.state.inspect.run();
+        preventDefault();
+      }
+      return undefined;
+    }
     const geom = actionFieldLaneGeometry(bounds.width, totalLane, placement, textWidth, { padding: pad, gap: ACTION_LANE_GAP });
     const index = Math.min(actions.length - 1, Math.max(0, Math.floor((posX - geom.laneStart) / laneWidth)));
     const action = actions[index];

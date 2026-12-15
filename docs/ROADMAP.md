@@ -1350,15 +1350,10 @@ header chrome from 258.
 
 ## 426. Budget — show group colors and clarify exclusion semantics (`[~]`, P1)
 
-Line edit → Adjustments now shows compact library color dots beside each group
-choice and selected label (`GroupColorDot`; name always present, decorative and
-`aria-hidden`, no color-only information). Remaining: show the same marks in the
-sheet Groups values (needs a shared color-mark picker cell seam) and confirm
-whether Excluded means category rollup or line membership before changing totals:
-`grp-atl` and category `atl` are different keys.
-
-**Verify remaining:** sheet group values, no color, custom colors, multiple
-groups, narrow widths, locked inspection, contrast and keyboard navigation.
+Adjustments and sheet Groups show library color dots beside names (427).
+Remaining decision: should Excluded remove the category rollup or lines tagged
+with the group? `grp-atl` and category `atl` are different keys. Confirm how to
+handle multiple memberships before changing financial totals.
 
 **Relations:** follows 408/410; coordinate with 407/416.
 

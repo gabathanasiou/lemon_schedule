@@ -32,6 +32,13 @@ export function multiToneColor(tone: KitGlyphTone | undefined, theme: any, dark:
   return theme.textMedium;
 }
 
+// Lucide Link, Pin and Sigma paths (lucide-react, ISC), in their native 24px viewBox.
+const STATUS_PATHS = {
+  link: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
+  pin: 'M12 17v5 M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z',
+  formula: 'M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2',
+};
+
 export function multiGlyphPath(ctx: CanvasRenderingContext2D, icon: MultiActionGlyphIcon, x: number, y: number, size: number, color: string) {
   const c = size / 2;
   const cx = x + c;
@@ -44,60 +51,11 @@ export function multiGlyphPath(ctx: CanvasRenderingContext2D, icon: MultiActionG
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
-  if (icon === 'formula') {
-    ctx.restore();
-    ctx.save();
-    ctx.fillStyle = color;
-    ctx.font = `italic 600 ${Math.round(size * 1.2)}px Georgia, "Times New Roman", serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('ƒ', cx, cy + 0.5);
-    ctx.restore();
-    return;
-  }
-  if (icon === 'link') {
-    // Two interlocking chain links (rotated capsules) — distinct from the pin.
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(-Math.PI / 4);
-    const capsule = (ox: number) => {
-      const rx = Math.max(1, size * 0.12);
-      const w = size * 0.42;
-      const h = size * 0.46;
-      ctx.beginPath();
-      ctx.moveTo(ox - w / 2 + rx, -h / 2);
-      ctx.lineTo(ox + w / 2 - rx, -h / 2);
-      ctx.quadraticCurveTo(ox + w / 2, -h / 2, ox + w / 2, -h / 2 + rx);
-      ctx.lineTo(ox + w / 2, h / 2 - rx);
-      ctx.quadraticCurveTo(ox + w / 2, h / 2, ox + w / 2 - rx, h / 2);
-      ctx.lineTo(ox - w / 2 + rx, h / 2);
-      ctx.quadraticCurveTo(ox - w / 2, h / 2, ox - w / 2, h / 2 - rx);
-      ctx.lineTo(ox - w / 2, -h / 2 + rx);
-      ctx.quadraticCurveTo(ox - w / 2, -h / 2, ox - w / 2 + rx, -h / 2);
-      ctx.stroke();
-    };
-    capsule(-size * 0.16);
-    capsule(size * 0.16);
-    ctx.beginPath();
-    ctx.moveTo(-size * 0.05, 0);
-    ctx.lineTo(size * 0.05, 0);
-    ctx.stroke();
-    ctx.restore();
-    ctx.restore();
-    return;
-  }
-  if (icon === 'pin') {
-    // Pushpin: top bar, body, needle — reads as "pinned" at 10px.
-    ctx.moveTo(cx - size * 0.32, cy - size * 0.22);
-    ctx.lineTo(cx + size * 0.32, cy - size * 0.22);
-    ctx.lineTo(cx + size * 0.18, cy + size * 0.02);
-    ctx.lineTo(cx + size * 0.18, cy + size * 0.18);
-    ctx.lineTo(cx - size * 0.18, cy + size * 0.18);
-    ctx.lineTo(cx - size * 0.18, cy + size * 0.02);
-    ctx.closePath();
-    ctx.moveTo(cx, cy + size * 0.18);
-    ctx.lineTo(cx, cy + size * 0.42);
-    ctx.stroke();
+  if (icon === 'formula' || icon === 'link' || icon === 'pin') {
+    ctx.translate(x, y);
+    ctx.scale(size / 24, size / 24);
+    ctx.lineWidth = 2.3;
+    ctx.stroke(new Path2D(STATUS_PATHS[icon]));
     ctx.restore();
     return;
   }

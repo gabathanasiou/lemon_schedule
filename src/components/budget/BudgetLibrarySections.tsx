@@ -173,7 +173,7 @@ export function BudgetLibrarySystemValues({
                 <span className="shrink-0 text-xs font-semibold tabular-nums text-[color:var(--ui-text-muted)]">{values[key] ?? 0}</span>
               </div>
               <code
-                className="mt-0.5 block select-all cursor-text truncate font-mono text-[10px] text-[color:var(--ui-text-faint)]"
+                className="mt-0.5 block select-all cursor-text truncate font-sans text-[10px] text-[color:var(--ui-text-faint)]"
                 title="Select to copy the formula identifier"
               >
                 {key}

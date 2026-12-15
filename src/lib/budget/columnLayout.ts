@@ -44,12 +44,12 @@ export const BUDGET_COLUMN_LAYOUT: readonly BudgetColumnLayout[] = [
     locked: true, group: 'Sheet', description: 'Expand or collapse a category or account band',
   },
   {
-    key: 'item', label: 'Account / Description', width: 300, compactWidth: 180, priority: 0,
+    key: 'item', label: 'Account / Description', width: 274, compactWidth: 180, priority: 0,
     identity: true, group: 'Sheet',
     description: 'Account or line description — click the info lane for row details',
   },
   {
-    key: 'qty', label: 'Qty', width: 70, compactWidth: 58, priority: 1, align: 'center', group: 'Rate & quantity',
+    key: 'qty', label: 'Qty', width: 96, compactWidth: 82, priority: 1, align: 'center', group: 'Rate & quantity',
     description: 'Effective quantity — state mark + schedule lane; linked lines follow the schedule unless pinned',
   },
   {
