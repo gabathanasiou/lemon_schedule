@@ -6,11 +6,12 @@ export interface RelativeDraft { operator: RelativeOperator; rhs: string; }
 export function parseRelativeDraft(draft: string | undefined): RelativeDraft | null {
   const text = String(draft ?? '').trimStart();
   if (!text) return null;
-  const op = text[0];
-  if (op !== '+' && op !== '-' && op !== '*' && op !== '/') return null;
-  const rhs = text.slice(1).trim();
-  if ((op === '+' || op === '-') && /[@A-Za-z_]/.test(rhs)) return null;
-  return { operator: op, rhs };
+  const lead = text[0];
+  const operator = lead === '×' ? '*' : lead === '÷' ? '/' : lead;
+  if (operator !== '+' && operator !== '-' && operator !== '*' && operator !== '/') return null;
+  const rhs = text.slice(1).replace(/×/g, '*').replace(/÷/g, '/').trim();
+  if ((operator === '+' || operator === '-') && /[@A-Za-z_]/.test(rhs)) return null;
+  return { operator, rhs };
 }
 export function applyRelativeOperator(base: number, operator: RelativeOperator, rhs: number): number | null {
   if (!Number.isFinite(base) || !Number.isFinite(rhs)) return null;

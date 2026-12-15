@@ -1,4 +1,5 @@
 import React from 'react';
+import { parseRelativeDraft } from '../../lib/relativeExpression';
 import { createPortal } from 'react-dom';
 import { BookOpen } from 'lucide-react';
 import {
@@ -982,8 +983,11 @@ export function FormulaField({
       return;
     }
     if (pendingBase && !raw.includes(`${pendingBase.base}.`)) setPendingBase(null);
-    setDraft(raw);
-    const nextCaret = Math.min(e.target.selectionStart ?? raw.length, raw.length);
+    // Relative edits show proper math glyphs in the input while normal
+    // formulas keep `/` and `*`.
+    const shownRaw = parseRelativeDraft(raw) ? raw.replace(/\*/g, '×').replace(/\//g, '÷') : raw;
+    setDraft(shownRaw);
+    const nextCaret = Math.min(e.target.selectionStart ?? raw.length, shownRaw.length);
     const nextEnd = Math.min(e.target.selectionEnd ?? nextCaret, raw.length);
     lastSelectionRef.current = { start: nextCaret, end: Math.max(nextCaret, nextEnd) };
     setCaret(nextCaret);
