@@ -41,7 +41,7 @@ import { Action, State, reducer, makeBlankProject } from './reducer';
 import { normalizeBudgetSnapshotAction } from './actions/budget';
 import { normalizeLocationUpdateAction } from './actions/locationUpdates';
 import { installAgentBridge, notifyAgentBridge } from '../lib/debugBridge';
-import { notifyGlidePeerChange } from '../lib/glideFlash';
+import { notifyGlideLocalChange, notifyGlidePeerChange } from '../lib/glideFlash';
 import {
   classifyLocalSaveFailure,
   createLocalRevisionTracker,
@@ -1133,6 +1133,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       }
       return true;
     }
+    notifyGlideLocalChange();
     guardedDispatch({ type: 'UNDO' });
     return true;
   }, [guardedDispatch, isCurrentOnlineProject]);
@@ -1144,6 +1145,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       }
       return true;
     }
+    notifyGlideLocalChange();
     guardedDispatch({ type: 'REDO' });
     return true;
   }, [guardedDispatch, isCurrentOnlineProject]);

@@ -333,6 +333,9 @@ export interface InlineGlideTableProps {
     focusLabel?: string;
     focusTotalRowCount?: number;
   };
+  /** Optional undo-batch wrapper for host-dispatched range cell resets. */
+  onBeginRangeBatch?: () => void;
+  onEndRangeBatch?: () => void;
   /** Displayed value for flash-diff snapshots (defaults to the raw `row[colKey]`).
    *  Pass this when cells display computed/resolved text so only visible value
    *  changes flash, not raw expression churn. */
@@ -402,6 +405,8 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   highlightRegions,
   onGlyphHover,
   onRowHover,
+  onBeginRangeBatch,
+  onEndRangeBatch,
   editors,
   getEditor,
   rowActions,
@@ -2037,12 +2042,31 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     if (resetSingleCell(range)) { setContextMenu(null); return; }
     if (onClearCell) {
       // Per-cell criteria for range Clear/Delete (Qty peels formula → pin/link
-      // → manual 0 on repeated presses), never one generic blank for all cells.
+      // → manual 0 on repeated presses), grouped in ONE undo batch. The
+      // selected reset cells themselves flash too.
+      const flashCells: { rowKey: string; colKey: string }[] = [];
+      const flashItems: { cell: Item }[] = [];
       for (let r = range.y; r < range.y + range.height; r++) {
+        const rowObj = rowsRef.current[r];
+        if (!rowObj) continue;
         for (let c = range.x; c < range.x + range.width; c++) {
-          resetSingleCell({ x: c, y: r, width: 1, height: 1 });
+          const key = COLUMNS[c]?.key;
+          if (!key || !editableKeys.has(key)) continue;
+          flashCells.push({ rowKey: rowKeyFor(rowObj, r), colKey: key });
+          flashItems.push({ cell: [c, r] as Item });
         }
       }
+      onBeginRangeBatch?.();
+      try {
+        for (let r = range.y; r < range.y + range.height; r++) {
+          for (let c = range.x; c < range.x + range.width; c++) {
+            resetSingleCell({ x: c, y: r, width: 1, height: 1 });
+          }
+        }
+      } finally {
+        onEndRangeBatch?.();
+      }
+      if (flashCells.length > 0) markFlash(flashCells, flashItems);
       setContextMenu(null);
       return;
     }
@@ -2058,7 +2082,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     }
     applyEdits(edits, true);
     setContextMenu(null);
-  }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange, getEditor, onClearCell, resetSingleCell]);
+  }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange, getEditor, markFlash, onBeginRangeBatch, onClearCell, onEndRangeBatch, resetSingleCell]);
 
   const getPasteTarget = useCallback((): Item | null => {
     syncSelectionWithLayout();

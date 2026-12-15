@@ -3,6 +3,7 @@ import { GridCellKind, TextCellEntry, type Item } from '@glideapps/glide-data-gr
 import { AutocompleteDropdown } from '../components/AutocompleteDropdown';
 import { EntityDropdown, type EntityItem } from '../components/EntityDropdown';
 import { FormulaField } from '../components/budget/FormulaField';
+import { parseRelativeDraft } from './relativeExpression';
 import { ScheduleLinkField, type ScheduleLinkEditorConfig } from '../components/budget/ScheduleLinkField';
 import type { BudgetLineSource } from '../types';
 import type { FormulaBookEntry } from './budget/formulaBook';
@@ -132,6 +133,8 @@ export type GlideColumnEditor =
        *  direct edit-on-type `@` when this cell has NO stored formula (formula
        *  cells reserve `@` for budget-line refs in the formula editor). */
       scheduleLink?: ScheduleLinkEditorConfig;
+    /** Base value for relative-operator edits (+10, /2) in this numeric cell. */
+    relativeBase?: number;
       /** RM437: live canonical preview while the inline editor is open (null
        *  when empty/invalid or closed) — hosts paint referenced cells in the
        *  same per-reference colours as the formula tokens. */
@@ -273,6 +276,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         const scheduleLinkMode = !!scheduleLinkConfig && initialValue === '@';
         const [scheduleLinkForced, setScheduleLinkForced] = React.useState(false);
         const scheduleLinkOpen = !!scheduleLinkConfig && (scheduleLinkMode || scheduleLinkForced);
+        const [relativeDraft, setRelativeDraft] = React.useState<string | undefined>(undefined);
         const [formulaSeed, setFormulaSeed] = React.useState<string | undefined>(() => {
           if (cfg?.kind !== 'formula') return undefined;
           // Edit-on-type: a typed `=` opens a fresh empty formula draft; `@`
@@ -485,6 +489,9 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           // expression (not "="). Opening an existing formula cell (Enter /
           // double-click) seeds the stored expression for inspection/editing.
           const seedFormula = formulaSeed ?? '';
+          const relative = cfg.relativeBase !== undefined && relativeDraft !== undefined
+            ? parseRelativeDraft(relativeDraft)
+            : null;
           return (
             <FormulaField
               value={seedFormula}
@@ -504,9 +511,11 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
                 onCancel: () => onFinishedEditing(undefined, [0, 0] as any),
                 onEntryTrigger: () => setFormulaSeed(''),
               }}
-              preview={cfg.preview}
+              preview={relative ? () => ({ result: 'Relative', detail: 'Changes this cell from its current value' }) : cfg.preview}
+              relativeOperator={relative?.operator ?? null}
               onFormulaPreviewChange={cfg.onFormulaPreviewChange}
               onDraftChange={(draft) => {
+                setRelativeDraft(draft);
                 // Keep Glide's overlay temp value in sync so a click-away
                 // commits once through onCellsEdited (unchanged -> cancel).
                 const baseline = formulaSeed ?? '';

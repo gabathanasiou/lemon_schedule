@@ -150,6 +150,7 @@ export function FormulaField({
    *  unmount. The host can feed it to `formulaHighlights` for matching cell
    *  colours without waiting for a commit. */
   onFormulaPreviewChange,
+  relativeOperator,
 }: {
   value: string;
   onCommit: (value: string) => void;
@@ -162,6 +163,8 @@ export function FormulaField({
   onDraftChange?: (draft: string) => void;
   lineRefs?: FormulaLineRefsContext;
   onFormulaPreviewChange?: (canonicalExpression: string | null) => void;
+  /** Leading operator switches the inline editor from formula to relative edit. */
+  relativeOperator?: '+' | '-' | '*' | '/' | null;
 }) {
   const doc = useCurrentDocument();
   const inputRef = React.useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -1112,13 +1115,14 @@ export function FormulaField({
       className={inline ? 'click-outside-ignore min-w-0' : 'relative flex items-center min-w-0 w-full'}
       style={inlineRootStyle}
       data-formula-field
+      data-formula-relative={relativeOperator ?? undefined}
     >
       {inline && (
         <span
           aria-hidden="true"
           className="shrink-0 select-none text-[12px] leading-[16px] text-[color:var(--gdg-text-medium)]"
         >
-          =
+          {relativeOperator === '+' ? '+' : relativeOperator === '-' ? '−' : relativeOperator === '*' ? '×' : relativeOperator === '/' ? '÷' : '='}
         </span>
       )}
       <div className={inline ? 'relative min-w-0 flex-1' : 'relative w-full min-w-0 group/formula'}>
@@ -1175,7 +1179,7 @@ export function FormulaField({
           />
         )}
       </div>
-      <button
+      {!relativeOperator && <button
         type="button"
         disabled={readOnly}
         style={{
@@ -1209,7 +1213,7 @@ export function FormulaField({
           }}
         >
           <BookOpen className="w-3.5 h-3.5" />
-        </button>
+        </button>}
 
       {menuOpen && menuModel && (
         <SearchMenu

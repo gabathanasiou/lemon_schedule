@@ -14,6 +14,7 @@ import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import type { BudgetLine, BudgetLineSource, BudgetSettings, Project } from '../../types';
 import { buildFormulaLineRefLabels, type LineRefProperty } from '../../lib/budget/formula';
+import { parseRelativeDraft } from '../../lib/relativeExpression';
 import { formulaHighlights } from '../../lib/budget/formulaHighlights';
 import { buildFormulaLineRefTargets, type FormulaLineRefsContext } from '../../lib/budget/formulaLinePicker';
 import { lineLinkQtyContext, scheduleSourceDescription, scheduleSourceKey } from '../../lib/budget/scheduleSync';
@@ -125,7 +126,7 @@ export function BudgetGrid({
   onCommit, onUnpinLine, onUnlinkLine, onOpenLine, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLineBelow, onQuickAddLastLine,
   onBulkAddLines, onDuplicateLine,
   onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup,
-  viewRestore, onViewChange, onRestoreCell, onRegisterCellAnchor,
+  viewRestore, onViewChange, onRestoreCell, onRegisterCellAnchor, onBeginRangeBatch, onEndRangeBatch,
 }: {
   model: BudgetModel;
   /** Project read for schedule source health (LINK_QTY) and line refs. */
@@ -133,6 +134,8 @@ export function BudgetGrid({
   /** Scope for the user's saved column widths (per project, per sheet). */
   projectId: string;
   readOnly: boolean;
+  onBeginRangeBatch?: () => void;
+  onEndRangeBatch?: () => void;
   focusCategoryId: string | null;
   /** Display-only row filter (roadmap 342) — comma tags AND-match. */
   filter: string;
@@ -619,7 +622,14 @@ export function BudgetGrid({
             return { lineId: line.id, colKey: field, expression };
           });
         },
-        preview: (draft: string) => previewFormulaDraft(field, draft, {
+        relativeBase: !formula
+          ? (field === 'qty' ? (computed?.qty ?? line.qty)
+            : field === 'rate' ? (computed?.rateCents ?? line.rateCents) / 100
+              : (computed?.multiplier ?? line.multiplier))
+          : undefined,
+        preview: (draft: string) => parseRelativeDraft(draft)
+          ? { result: 'Relative', detail: 'Changes this cell from its current value' }
+          : previewFormulaDraft(field, draft, {
           globals: model.globals,
           globalErrors: model.globalErrors,
           lines: model.version.lines,
@@ -951,6 +961,8 @@ export function BudgetGrid({
         onClearCell={clearCell}
         onDuplicateRow={duplicateRow}
         onDeleteRow={deleteRow}
+        onBeginRangeBatch={onBeginRangeBatch}
+        onEndRangeBatch={onEndRangeBatch}
         tooltipActivation="glyph"
         highlightRegions={highlightRegions}
         onGlyphHover={handleGlyphHover}

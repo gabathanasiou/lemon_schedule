@@ -2,6 +2,8 @@ import React from 'react';
 import { Plus } from 'lucide-react';
 import type { BudgetFringe, BudgetGroup, BudgetLine, MoneyCents, Project, ReportDesign } from '../../types';
 import { notifyGlideLocalChange } from '../../lib/glideFlash';
+import { applyRelativeOperator, parseRelativeDraft } from '../../lib/relativeExpression';
+import { evaluateFormula } from '../../lib/budget/formula';
 import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
 import { isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
@@ -721,6 +723,7 @@ export function BudgetView({
     });
     for (const { commit } of lineCommits) {
       if (commit.formula === undefined || !isFormulaFieldKey(commit.colKey)) continue;
+      if (parseRelativeDraft(commit.formula)) continue;
       const current = linesById.get(commit.id)?.line;
       if (!current) continue;
       const validation = validateFormulaDraft(commit.colKey, commit.formula, formulaContext(current));
@@ -797,6 +800,32 @@ export function BudgetView({
                   locked: versionLocked,
                 });
                 if (qtyPatch) Object.assign(patch, qtyPatch);
+              }
+            }
+          } else if (c.formula !== undefined && parseRelativeDraft(c.formula)) {
+            const relative = parseRelativeDraft(c.formula)!;
+            if (!readOnly && !versionLocked && isFormulaFieldKey(c.colKey)) {
+              const computed = linesById.get(c.id);
+              const rhs = evaluateFormula(relative.rhs, model.globals, formulaContext(current) as any);
+              if (!rhs.error) {
+                const formulaOwned = c.colKey === 'qty' ? current.qtyFormula : c.colKey === 'rate' ? current.rateFormula : current.multiplierFormula;
+                if (!formulaOwned && computed) {
+                  const base = c.colKey === 'qty' ? computed.qty
+                    : c.colKey === 'rate' ? computed.rateCents / 100
+                      : computed.multiplier;
+                  const next = applyRelativeOperator(base, relative.operator, rhs.value);
+                  if (next !== null && next >= 0) {
+                    if (c.colKey === 'qty') {
+                      const qtyPatch = commitBudgetLineQty(current, Math.round(next), { readOnly, locked: versionLocked });
+                      if (qtyPatch) Object.assign(patch, qtyPatch);
+                    } else if (c.colKey === 'rate') {
+                      if (current.rateOverride == null) patch.rateCents = Math.round(next * 100);
+                    } else {
+                      const multPatch = commitBudgetLineMultiplier(current, next, { readOnly, locked: versionLocked });
+                      if (multPatch) Object.assign(patch, multPatch);
+                    }
+                  }
+                }
               }
             }
           } else if (c.formula !== undefined) {
@@ -1106,6 +1135,8 @@ export function BudgetView({
               onViewChange={handleViewChange}
               onRestoreCell={restoreGridCell}
               onRegisterCellAnchor={registerBudgetCellAnchor}
+              onBeginRangeBatch={() => dispatch({ type: 'BATCH_START' })}
+              onEndRangeBatch={() => dispatch({ type: 'BATCH_COMMIT' })}
             />
           )}
           <BudgetScopeFooter
