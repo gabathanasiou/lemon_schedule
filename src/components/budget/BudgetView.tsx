@@ -3,7 +3,7 @@ import { PanelRight, Plus } from 'lucide-react';
 import type { BudgetFringe, BudgetGroup, BudgetLine, MoneyCents, Project, ReportDesign } from '../../types';
 import { notifyGlideLocalChange } from '../../lib/glideFlash';
 import { applyRelativeOperator, parseAbsoluteDraft, parseRelativeDraft, replaceCellToken } from '../../lib/relativeExpression';
-import { evaluateFormula } from '../../lib/budget/formula';
+import { evaluateFormula, normalizeFormulaExpression } from '../../lib/budget/formula';
 import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
 import { duplicateBudgetLine, isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
@@ -34,7 +34,7 @@ import {
 } from '../../lib/budget/budgetNumber';
 import {
   commitFormulaToLine, FORMULA_FIELD_KEY, FORMULA_FIELD_LABEL, isFormulaFieldKey,
-  replaceFormulaWithNumber, validateFormulaDraft, type FormulaValidationContext,
+  replaceFormulaWithNumber, stripFormulaEntryPrefix, validateFormulaDraft, type FormulaValidationContext,
   type FormulaValidationResult,
 } from '../../lib/budget/formulaEntry';
 import { BudgetGrid, type BudgetGridCommit } from './BudgetGrid';
@@ -644,7 +644,14 @@ export function BudgetView({
     dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: id, keepQty } });
   }, [dispatch, clearFeedback]);
 
-  const commitEdits = React.useCallback((commits: BudgetGridCommit[], createdLibrary?: { groups?: BudgetGroup[]; fringes?: BudgetFringe[] }) => {
+  const commitEdits = React.useCallback((commits: BudgetGridCommit[], createdLibrary?: {
+    groups?: BudgetGroup[];
+    fringes?: BudgetFringe[];
+    /** Original pasted names → created ids (a creation modal rename must not
+     *  break the replayed paste attachment). */
+    groupAliases?: Record<string, string>;
+    fringeAliases?: Record<string, string>;
+  }) => {
     // Roadmap 396/397: validate every money and quantity cell in the operation
     // before starting the batch. One bad cell rejects the whole commit (no
     // partial paste) and leaves the grid showing its prior model values.
@@ -764,13 +771,62 @@ export function BudgetView({
       line,
       lineId: line.id,
     });
-    for (const { commit } of lineCommits) {
+    const numericDraftFormula = (formula: string): boolean => {
+      const draft = stripFormulaEntryPrefix(formula);
+      return !!parseRelativeDraft(draft)
+        || !!parseAbsoluteDraft(draft)
+        || /^\d+(\.\d+)?$/.test(draft)
+        || pureNumericFormulaValue(draft) !== null;
+    };
+    const canEditFormulaCell = (line: BudgetLine, colKey: string): boolean => (
+      isFormulaFieldKey(colKey) && !(line.fixedFee === true && (colKey === 'qty' || colKey === 'x'))
+    );
+    // Simulate the WHOLE batch's formula effects first, then validate every
+    // formula commit against that post-batch line graph. This catches same-
+    // batch reference cycles (two cells promising formulas that point at each
+    // other) and avoids false cycles when another pasted cell breaks one by
+    // replacing a formula with a number — both fail atomically with the
+    // floating warning instead of storing a #CYCLE! cell.
+    const virtualLinesById = new Map(model.version.lines.map(line => [line.id, { ...line } as BudgetLine]));
+    for (const { commit, index } of lineCommits) {
+      if (commit.scheduleLink !== undefined) continue;
+      const target = virtualLinesById.get(commit.id);
+      if (!target) continue;
+      if (commit.reset) continue;
+      if (commit.formula !== undefined && isFormulaFieldKey(commit.colKey)) {
+        if (!canEditFormulaCell(target, commit.colKey)) continue;
+        const key = FORMULA_FIELD_KEY[commit.colKey];
+        const draft = stripFormulaEntryPrefix(commit.formula);
+        if (numericDraftFormula(commit.formula)) {
+          (target as unknown as Record<string, unknown>)[key] = undefined;
+        } else {
+          const currentComputed = linesById.get(commit.id);
+          const baseForCell = commit.colKey === 'qty' ? (currentComputed?.qty ?? target.qty)
+            : commit.colKey === 'rate' ? (currentComputed?.rateCents ?? target.rateCents) / 100
+              : (currentComputed?.multiplier ?? target.multiplier);
+          (target as unknown as Record<string, unknown>)[key] = normalizeFormulaExpression(replaceCellToken(draft, baseForCell));
+        }
+        continue;
+      }
+      if (commit.formula === undefined && ['qty', 'rate', 'x'].includes(commit.colKey)) {
+        const value = commit.colKey === 'qty' ? qtyByCommit.get(index)
+          : commit.colKey === 'rate' ? rateCentsByCommit.get(index)
+            : xByCommit.get(index);
+        if (value != null && isFormulaFieldKey(commit.colKey)) {
+          const patch = replaceFormulaWithNumber(target as BudgetLine, commit.colKey, value, { readOnly: false, locked: false });
+          if (patch) Object.assign(target, patch);
+        }
+      }
+    }
+    const normalizedFormulaByIndex = new Map<number, string>();
+    const virtualLines = [...virtualLinesById.values()];
+    for (const { commit, index } of lineCommits) {
       if (commit.formula === undefined || !isFormulaFieldKey(commit.colKey)) continue;
-      if (parseRelativeDraft(commit.formula) || parseAbsoluteDraft(commit.formula) || /^\d+(\.\d+)?$/.test(commit.formula.trim()) || pureNumericFormulaValue(commit.formula) !== null) continue;
+      if (numericDraftFormula(commit.formula)) continue;
       const currentComputed = linesById.get(commit.id);
       const current = currentComputed?.line;
       if (!current) continue;
-      if (current.fixedFee === true && (commit.colKey === 'qty' || commit.colKey === 'x')) {
+      if (!canEditFormulaCell(current, commit.colKey)) {
         showFeedback('Fixed fee: Qty and Multiplier stay 1. Change the Rate instead.', {
           anchor: budgetFeedbackCellAnchor(() => budgetCellAnchorRef.current, commit.rowKey, commit.colKey),
         });
@@ -779,12 +835,17 @@ export function BudgetView({
       const baseForCell = commit.colKey === 'qty' ? currentComputed.qty
         : commit.colKey === 'rate' ? currentComputed.rateCents / 100
           : currentComputed.multiplier;
-      const validation = validateFormulaDraft(commit.colKey, commit.formula, {
-        ...formulaContext(current),
-        globals: { ...model.globals, CELL: baseForCell, ME: baseForCell },
+      const resolvedFormula = replaceCellToken(stripFormulaEntryPrefix(commit.formula), baseForCell);
+      const virtual = virtualLinesById.get(commit.id) ?? current;
+      const validation = validateFormulaDraft(commit.colKey, resolvedFormula, {
+        ...formulaContext(virtual),
+        line: virtual,
+        lines: virtualLines,
       });
       if (isFormulaValidationFailure(validation)) {
-        showFeedback(`${FORMULA_FIELD_LABEL[commit.colKey]} formula: ${validation.error}`, {
+        const where = current.description ? ` for “${current.description}”` : '';
+        const single = commits.length === 1;
+        showFeedback(`${FORMULA_FIELD_LABEL[commit.colKey]} formula rejected${where}: ${validation.error} ${single ? 'The previous value was kept.' : 'No cells were changed.'}`, {
           anchor: budgetFeedbackCellAnchor(
             () => budgetCellAnchorRef.current,
             commit.rowKey,
@@ -793,7 +854,56 @@ export function BudgetView({
         });
         return;
       }
+      normalizedFormulaByIndex.set(index, validation.normalized);
     }
+    // Enum cells are validated for the WHOLE paste before any dispatch: an
+    // unknown unit/currency rejects the batch atomically instead of silently
+    // applying neighbouring rates under the misspelled label.
+    for (const { commit } of lineCommits) {
+      if (commit.reset || commit.formula !== undefined || commit.scheduleLink !== undefined) continue;
+      if (!linesById.has(commit.id)) continue;
+      if (commit.colKey === 'unit') {
+        const value = commit.value.trim();
+        if (!value) continue;
+        const unit = (budget.units || []).find(u => u.name.trim().toLowerCase() === value.toLowerCase());
+        if (!unit) {
+          const line = linesById.get(commit.id)?.line;
+          showFeedback(`Unit “${value}” rejected${line?.description ? ` for “${line.description}”` : ''}: choose a unit from Library → Units. Nothing was changed.`, {
+            anchor: budgetFeedbackCellAnchor(() => budgetCellAnchorRef.current, commit.rowKey, commit.colKey),
+          });
+          return;
+        }
+      } else if (commit.colKey === 'cur') {
+        const value = commit.value.trim();
+        if (!value) continue;
+        const code = (budget.currencies || []).find(x => x.code.toUpperCase() === value.toUpperCase())?.code;
+        if (!code) {
+          const line = linesById.get(commit.id)?.line;
+          showFeedback(`Currency “${value}” rejected${line?.description ? ` for “${line.description}”` : ''}: use a code from Library → Currencies. Nothing was changed.`, {
+            anchor: budgetFeedbackCellAnchor(() => budgetCellAnchorRef.current, commit.rowKey, commit.colKey),
+          });
+          return;
+        }
+      }
+    }
+    // Switching a line to a fixed fee needs its own before/after confirmation.
+    // A paste that includes such a conversion (plus any other cell) is refused
+    // atomically rather than applying the other cells before the modal.
+    const flatTargets = lineCommits.filter(({ commit }) => {
+      if (commit.reset || commit.colKey !== 'unit') return false;
+      const current = linesById.get(commit.id)?.line;
+      if (!current || current.fixedFee === true) return false;
+      const unit = (budget.units || []).find(u => u.name.trim().toLowerCase() === commit.value.trim().toLowerCase());
+      return !!unit && unit.type === 'flat' && unit.id !== current.unit;
+    });
+    if (flatTargets.length > 1 || (flatTargets.length === 1 && commits.length > 1)) {
+      const first = flatTargets[0].commit;
+      showFeedback('Switching lines to a fixed fee needs its own confirmation — paste or change that unit one line at a time. Nothing was changed.', {
+        anchor: budgetFeedbackCellAnchor(() => budgetCellAnchorRef.current, first.rowKey, first.colKey),
+      });
+      return;
+    }
+
     // RM-446: unknown group/fringe names typed or pasted into pickers never
     // auto-create a silent 0% fringe. Collect every unknown in this batch,
     // review them together, and create + attach in ONE batch/undo only after
@@ -803,6 +913,12 @@ export function BudgetView({
     const createdGroups = createdLibrary?.groups || [];
     const existingFringeNames = new Map([...(budget.fringes || []), ...createdFringes].map(f => [f.name.trim().toLowerCase(), f.id]));
     const existingGroupNames = new Map([...(budget.groups || []), ...createdGroups].map(g => [g.name.trim().toLowerCase(), g.id]));
+    for (const [original, id] of Object.entries(createdLibrary?.fringeAliases || {})) {
+      if (original.trim() && id) existingFringeNames.set(original.trim().toLowerCase(), id);
+    }
+    for (const [original, id] of Object.entries(createdLibrary?.groupAliases || {})) {
+      if (original.trim() && id) existingGroupNames.set(original.trim().toLowerCase(), id);
+    }
     const unknownFringeNames: string[] = [];
     const unknownGroupNames: string[] = [];
     for (const c of commits) {
@@ -827,22 +943,6 @@ export function BudgetView({
       return;
     }
 
-    // Switching lines to a fixed fee needs a per-line before/after decision.
-    // Refuse a multi-line paste to Flat/Allow instead of silently converting
-    // only the last line.
-    const flatTargets = commits.filter(c => {
-      if (c.kind !== 'line' || c.reset || c.colKey !== 'unit') return false;
-      const current = linesById.get(c.id)?.line;
-      if (!current || current.fixedFee === true) return false;
-      const unit = (budget.units || []).find(u => u.name.trim().toLowerCase() === c.value.trim().toLowerCase());
-      return !!unit && unit.type === 'flat' && unit.id !== current.unit;
-    });
-    if (flatTargets.length > 1) {
-      showFeedback('Switching lines to a fixed fee needs per-line confirmation — change one line at a time.', {
-        anchor: budgetFeedbackCellAnchor(() => budgetCellAnchorRef.current, flatTargets[0].rowKey, flatTargets[0].colKey),
-      });
-      return;
-    }
     clearFeedback();
 
     const lineUpdates = new Map<string, Partial<BudgetLine>>();
@@ -850,14 +950,14 @@ export function BudgetView({
     const newGroups: BudgetGroup[] = [...createdGroups];
     const fringeIdByName = existingFringeNames;
     const groupIdByName = existingGroupNames;
-    const resolveNamed = (raw: string, existing: Map<string, string>): string[] => raw
+    const resolveNamed = (raw: string, existing: Map<string, string>): string[] => [...new Set(raw
       .split(',')
       .map(x => x.trim())
       .filter(Boolean)
       .flatMap(name => {
         const hit = existing.get(name.toLowerCase());
         return hit ? [hit] : [];
-      });
+      }))];
 
     dispatch({ type: 'BATCH_START' });
     try {
@@ -1003,13 +1103,28 @@ export function BudgetView({
                   locked: versionLocked,
                 });
                 if (numberPatch) Object.assign(patch, numberPatch);
-              } else {
-                const formulaPatch = commitFormulaToLine(current, c.colKey, resolvedFormula, {
-                  ...formulaContext(current),
-                  readOnly,
-                  locked: versionLocked,
-                });
-                if (formulaPatch) Object.assign(patch, formulaPatch);
+              } else if (!(current.fixedFee === true && (c.colKey === 'qty' || c.colKey === 'x'))) {
+                const normalized = normalizedFormulaByIndex.get(index);
+                const key = FORMULA_FIELD_KEY[c.colKey];
+                if (normalized !== undefined) {
+                  // Already validated against the whole post-batch graph; applying
+                  // the precomputed normalized store avoids stale single-cell
+                  // validation rejecting a valid multi-cell formula rewrite.
+                  if (readOnly || versionLocked) {
+                    // locked/read-only: no write
+                  } else if (normalized) {
+                    patch[key] = normalized;
+                  } else if (current[key]) {
+                    patch[key] = undefined;
+                  }
+                } else {
+                  const formulaPatch = commitFormulaToLine(current, c.colKey, resolvedFormula, {
+                    ...formulaContext(current),
+                    readOnly,
+                    locked: versionLocked,
+                  });
+                  if (formulaPatch) Object.assign(patch, formulaPatch);
+                }
               }
             }
           } else if (isFormulaFieldKey(c.colKey) && current[FORMULA_FIELD_KEY[c.colKey]]) {
@@ -1477,7 +1592,24 @@ export function BudgetView({
           const pending = pendingCreate;
           setPendingCreate(null);
           if (!pending) return;
-          commitEdits(pending.commits, { groups: createdGroups, fringes: createdFringes });
+          // Drafts keep request order; map the original pasted spelling to the
+          // created id so a rename inside the modal still resolves on replay.
+          const groupAliases: Record<string, string> = {};
+          (pending.request.groupNames || []).forEach((name, index) => {
+            const created = createdGroups[index];
+            if (name.trim() && created) groupAliases[name.trim().toLowerCase()] = created.id;
+          });
+          const fringeAliases: Record<string, string> = {};
+          (pending.request.fringeNames || []).forEach((name, index) => {
+            const created = createdFringes[index];
+            if (name.trim() && created) fringeAliases[name.trim().toLowerCase()] = created.id;
+          });
+          commitEdits(pending.commits, {
+            groups: createdGroups,
+            fringes: createdFringes,
+            groupAliases,
+            fringeAliases,
+          });
           const first = pending.commits[0];
           if (first) focusGridCell(first.rowKey, first.colKey, { preserveScroll: true });
         }}

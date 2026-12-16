@@ -1279,7 +1279,7 @@ test.describe('Budget', () => {
     const initial = await readLine();
     expect(initial).toMatchObject({ qty: 2, rateCents: 10000, storedMultiplier: 1, multiplier: 1, totalCents: 20000 });
     // Mixed clipboard paste: valid Qty/Rate + malformed X must reject the whole operation.
-    await pasteQtyRow('10\t\t200\t=1+0.1');
+    await pasteQtyRow('10\t\t200\t1.2.3');
     await expect(page.getByRole('alert')).toBeVisible();
     expect(await readLine()).toEqual(initial);
     // Valid mixed paste applies Qty/Rate/X in one undo entry and clears the
@@ -4460,5 +4460,234 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     // One undo removes both the assignment and the library item.
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     expect(await readState()).toEqual(before);
+  });
+});
+
+/**
+ * Budget multi-cell paste safety: a paste is one atomic operation — invalid
+ * enum values and mixed fixed-fee conversions reject everything, clipboard
+ * formulas commit like typed formulas, renamed creations resolve on replay and
+ * repeated memberships dedupe.
+ */
+test.describe('Budget multi-cell paste safety', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  async function openFeatureWithLines(page: Page, descriptions: string[]): Promise<string[]> {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    const ids = await page.evaluate((names) => {
+      const b = (window as any).__lemonSchedule;
+      const account = b.getProject().budget.accounts[0];
+      const out: string[] = [];
+      for (const description of names) {
+        const line = b.makeBudgetLine({ accountId: account.id, description, unit: 'unit-each', qty: 1, rateCents: 1000000 });
+        b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+        out.push(line.id as string);
+      }
+      return out;
+    }, descriptions);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    return ids;
+  }
+
+  async function gridPoint(page: Page, col: number, row: number) {
+    const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(box).toBeTruthy();
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    const left = box!.x + widths.slice(0, col).reduce((sum, width) => sum + width, 0);
+    return { x: left + widths[col] / 2, y: box!.y + 30 + row * 26 + 13 };
+  }
+
+  async function pasteAt(page: Page, col: number, row: number, text: string) {
+    // Avoid accidental double-click on a repeated same-cell paste (650ms
+    // threshold shared with the other grid pacing helpers).
+    const t0 = await page.evaluate(() => Date.now());
+    await page.waitForFunction((t) => Date.now() - t >= 650, t0, { polling: 50 });
+    const point = await gridPoint(page, col, row);
+    await page.mouse.click(point.x, point.y);
+    await waitForGlideCellSelected(page, glideCellId(col, row));
+    await page.evaluate(async (value) => { await navigator.clipboard.writeText(value); }, text);
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
+  }
+
+  function readLines(page: Page, ids: string[]) {
+    return page.evaluate((lineIds) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const version = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      const summary = b.budgetSummary();
+      return {
+        lines: lineIds.map(id => {
+          const line = version.lines.find((l: any) => l.id === id);
+          const item = summary.lineItems.find((l: any) => l.id === id);
+          return {
+            id,
+            unit: line.unit,
+            qty: item?.qty ?? line.qty,
+            storedQty: line.qty,
+            qtyFormula: line.qtyFormula ?? null,
+            rateCents: item?.rateCents ?? line.rateCents,
+            storedRateCents: line.rateCents,
+            rateFormula: line.rateFormula ?? null,
+            multiplier: item?.multiplier ?? line.multiplier,
+            multiplierFormula: line.multiplierFormula ?? null,
+            groups: line.groups ?? [],
+            fringes: line.fringes ?? [],
+          };
+        }),
+        groups: (p.budget.groups || []).map((g: any) => ({ id: g.id as string, name: g.name as string })),
+        pastCount: b.pastCount() as number,
+      };
+    }, ids);
+  }
+
+  test('rejects mixed fixed-fee batches and unknown units/currencies atomically; pastes formulas', async ({ page }) => {
+    const ids = await openFeatureWithLines(page, ['Paste alpha', 'Paste beta']);
+    const before = await readLines(page, ids);
+
+    // Flat + rate pasted across two rows would convert one line and rewrite
+    // rates; the mixed confirmation batch is refused before anything writes.
+    await pasteAt(page, 3, 2, 'Flat\t500\nHour\t200');
+    await expect(page.getByRole('alert')).toContainText(/own confirmation/i);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await readLines(page, ids)).toEqual(before);
+
+    // A misspelled unit rejects its row's rate too (no partial write).
+    await pasteAt(page, 3, 2, 'Horu\t500\nDay\t200');
+    await expect(page.getByRole('alert')).toContainText(/Unit “Horu” rejected/);
+    expect(await readLines(page, ids)).toEqual(before);
+
+    // Unknown currency codes reject the cell instead of being ignored.
+    await pasteAt(page, 6, 2, 'ZZZ');
+    await expect(page.getByRole('alert')).toContainText(/Currency “ZZZ” rejected/);
+    expect(await readLines(page, ids)).toEqual(before);
+
+    // Clipboard formulas on formula-capable cells become formula commits:
+    // =100+25 resolves to 125.00 and 200 to 200.00 in one undo entry.
+    await pasteAt(page, 4, 2, '=100+25\n200');
+    await expect.poll(async () => {
+      const state = await readLines(page, ids);
+      return state.lines.map(line => ({ rateCents: line.rateCents, rateFormula: line.rateFormula }));
+    }).toEqual([
+      { rateCents: 12500, rateFormula: null },
+      { rateCents: 20000, rateFormula: null },
+    ]);
+    expect((await readLines(page, ids)).pastCount).toBe(before.pastCount + 1);
+  });
+
+  test('resolves renamed creations on replay and dedupes repeated memberships', async ({ page }) => {
+    const ids = await openFeatureWithLines(page, ['Group alpha', 'Group beta']);
+    const before = await readLines(page, ids);
+
+    // Paste two new groups into two rows, rename Travel → Transport in the modal.
+    await pasteAt(page, 8, 2, 'Travel\nMeals');
+    let modal = page.getByRole('dialog').last();
+    await expect(modal.getByRole('heading', { name: 'Create 2 new library items' })).toBeVisible();
+    await modal.getByLabel('Group 1 group name').fill('Transport');
+    await modal.getByRole('button', { name: 'Create 2 items' }).click();
+    await expect(modal).toHaveCount(0);
+    await expect.poll(async () => {
+      const state = await readLines(page, ids);
+      const transport = state.groups.find(g => g.name === 'Transport');
+      const meals = state.groups.find(g => g.name === 'Meals');
+      return {
+        groups: state.groups.filter(g => g.name === 'Transport' || g.name === 'Meals').map(g => g.name).sort(),
+        attached: [
+          !!transport && state.lines[0].groups.includes(transport.id),
+          !!meals && state.lines[1].groups.includes(meals.id),
+        ],
+        pastCount: state.pastCount,
+      };
+    }).toEqual({ groups: ['Meals', 'Transport'], attached: [true, true], pastCount: before.pastCount + 1 });
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => readLines(page, ids)).toEqual(before);
+
+    // Repeated spellings across rows resolve to ONE membership per line.
+    await pasteAt(page, 8, 2, 'Travel, travel\nTRAVEL');
+    modal = page.getByRole('dialog').last();
+    await expect(modal.getByRole('heading', { name: 'New group' })).toBeVisible();
+    await modal.getByRole('button', { name: 'Create group' }).click();
+    await expect(modal).toHaveCount(0);
+    await expect.poll(async () => {
+      const state = await readLines(page, ids);
+      const travel = state.groups.find(g => g.name === 'Travel');
+      return {
+        created: state.groups.filter(g => g.name === 'Travel').length,
+        memberships: [
+          !!travel && state.lines[0].groups.length === 1 && state.lines[0].groups[0] === travel.id,
+          !!travel && state.lines[1].groups.length === 1 && state.lines[1].groups[0] === travel.id,
+        ],
+        pastCount: state.pastCount,
+      };
+    }).toEqual({ created: 1, memberships: [true, true], pastCount: before.pastCount + 1 });
+  });
+
+  test('rejects same-batch reference cycles, allows paired formula+number edits, and replaces formula cells atomically', async ({ page }) => {
+    const ids = await openFeatureWithLines(page, ['Cycle alpha', 'Cycle beta']);
+    const [alphaId, betaId] = ids;
+    await page.evaluate(({ alpha, beta }) => {
+      const b = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'BULK_UPDATE_BUDGET_LINES', payload: { updates: [
+        { id: alpha, updates: { qty: 2, rateCents: 10000 } },
+        { id: beta, updates: { qty: 3, rateCents: 5000, qtyFormula: `@${alpha}.Qty * 2` } },
+      ] } });
+    }, { alpha: alphaId, beta: betaId });
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const seeded = await readLines(page, ids);
+    expect(seeded.lines[1].qtyFormula).toBe(`@${alphaId}.Qty * 2`);
+
+    // Both pasted formulas point at each other: the batch is rejected with the
+    // fading warning instead of storing #CYCLE! cells.
+    await pasteAt(page, 2, 2, `=@${betaId}.Qty + 1\n=@${alphaId}.Qty + 1`);
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText(/Circular reference/i);
+    await expect(alert).toContainText(/No cells were changed/i);
+    expect(await alert.evaluate(el => getComputedStyle(el).animationName)).toBe('budget-feedback-in');
+    expect(await readLines(page, ids)).toEqual(seeded);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-budget-feedback]')).toHaveCount(0);
+
+    // Paired multi-edit: alpha references beta while beta's same paste replaces
+    // its old formula with a new non-cyclic formula — both apply together.
+    const pairBefore = await readLines(page, ids);
+    await pasteAt(page, 2, 2, `=@${betaId}.Qty + 1\n=SHOOT_DAYS + 5`);
+    await expect.poll(async () => (await readLines(page, ids)).lines.map(line => ({ qty: line.qty, qtyFormula: line.qtyFormula }))).toEqual([
+      { qty: 6, qtyFormula: `@${betaId}.Qty + 1` },
+      { qty: 5, qtyFormula: 'SHOOT_DAYS + 5' },
+    ]);
+    expect((await readLines(page, ids)).pastCount).toBe(pairBefore.pastCount + 1);
+    // Replacing existing formula cells with new formulas works in one batch too.
+    await pasteAt(page, 2, 2, '=SHOOT_DAYS + 10\n=SHOOT_DAYS + 20');
+    await expect.poll(async () => (await readLines(page, ids)).lines.map(line => ({ qty: line.qty, qtyFormula: line.qtyFormula }))).toEqual([
+      { qty: 10, qtyFormula: 'SHOOT_DAYS + 10' },
+      { qty: 20, qtyFormula: 'SHOOT_DAYS + 20' },
+    ]);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => readLines(page, ids)).toEqual(seeded);
+
+    // Multi-paste over non-blank manual cells overwrites them in one undo.
+    const plainBefore = await readLines(page, ids);
+    await pasteAt(page, 4, 2, '200\n300');
+    await expect.poll(async () => (await readLines(page, ids)).lines.map(line => line.rateCents)).toEqual([20000, 30000]);
+    expect((await readLines(page, ids)).pastCount).toBe(plainBefore.pastCount + 1);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => readLines(page, ids)).toEqual(seeded);
+
+    // One invalid formula in a multi-cell paste rejects every cell; the warning
+    // then fades out on its own (data-leaving → removed).
+    const beforeInvalid = await readLines(page, ids);
+    await pasteAt(page, 4, 2, '=NOPE + 1\n999');
+    const invalidAlert = page.getByRole('alert');
+    await expect(invalidAlert).toContainText(/Rate formula rejected/i);
+    await expect(invalidAlert).toContainText(/No cells were changed/i);
+    expect(await readLines(page, ids)).toEqual(beforeInvalid);
+    const fading = page.locator('[data-budget-feedback]');
+    await expect(fading).toHaveAttribute('data-leaving', '1', { timeout: 4500 });
+    await expect(page.locator('[data-budget-feedback]')).toHaveCount(0);
   });
 });

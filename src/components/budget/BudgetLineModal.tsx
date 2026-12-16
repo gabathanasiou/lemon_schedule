@@ -1,7 +1,7 @@
 import React from 'react';
 import { Copy, MoreHorizontal, Trash2 } from 'lucide-react';
 import type { BudgetLine, BudgetLineSource, Project } from '../../types';
-import { flatBudgetLines, type BudgetModel, type ComputedBudgetLine } from '../../lib/budget/calc';
+import { excludedDependencyLineNames, flatBudgetLines, type BudgetModel, type ComputedBudgetLine } from '../../lib/budget/calc';
 import Modal, { ModalFooter } from '../Modal';
 import ModalFooterButton from '../ModalFooterButton';
 import DropdownMenu from '../DropdownMenu';
@@ -87,6 +87,7 @@ export function BudgetLineModal({
     formulas: [],
   };
   const displayErrors = deriveLineDialogErrors(badgeInput);
+  const dependencyNames = computed ? excludedDependencyLineNames(model, computed) : [];
 
   return (
     <Modal
@@ -135,6 +136,11 @@ export function BudgetLineModal({
     >
       <div className="flex min-h-0 flex-col">
         <LineContextHeader category={category} account={account} errors={displayErrors} />
+        {dependencyNames.length > 0 && (
+          <div className="mx-5 mt-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-snug text-amber-800" data-budget-line-dependency>
+            Uses excluded totals from {dependencyNames.join(', ')}. Those values stay effective while the referenced line is excluded.
+          </div>
+        )}
         <LineEditor
           key={line.id}
           line={line}

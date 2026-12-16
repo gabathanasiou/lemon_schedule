@@ -5,7 +5,7 @@ import { templateBudget } from '../budget/templates';
 import {
   activeBudgetVersion, cloneBudgetVersion, makeBudgetLine, makeExpense, makePurchaseOrder, migrateBudget,
 } from '../budget/model';
-import { computeBudget, flatBudgetLines } from '../budget/calc';
+import { computeBudget, excludedDependencyLineNames, flatBudgetLines } from '../budget/calc';
 import { computeCostReport } from '../budget/costReport';
 import { buildBudgetRows, filterBudgetRows } from '../budget/gridRows';
 import { combinedGroupSubtotalCents, planBudgetGroupToggle } from '../budget/groups';
@@ -230,6 +230,28 @@ describe('Budget D / RM-426 — version-specific group scenarios', () => {
     expect(dependent.excludedDependencyLineIds).toEqual(['source']);
     expect(model.excludedReferenceDependencies).toEqual([{ excludedLineId: 'source', dependentLineId: 'dependent' }]);
     expect(model.totals.grandTotalCents).toBe(5000);
+    // The dependency is disclosed with the source's name on the row model + inspector helper.
+    expect(excludedDependencyLineNames(model, dependent)).toEqual(['Source']);
+    const depRow = buildBudgetRows(model, null, model.settings).find(row => row.kind === 'line' && row.id === 'dependent')!;
+    expect(depRow.dependencyDisplay).toBe('Uses excluded: Source');
+    expect(depRow.searchText).toContain('uses excluded: source');
+  });
+
+  it('ignores dormant fixed-fee Qty/Mult formulas when disclosing excluded references', () => {
+    const p = makeProject();
+    p.budget!.versions[0].lines = [
+      makeBudgetLine({ id: 'source', accountId: 'a1', description: 'Source', unit: 'unit-each', qty: 1, rateCents: 5000, groups: ['g-opt'], sort: 0 }),
+      makeBudgetLine({
+        id: 'fixed', accountId: 'a1', description: 'Fixed', unit: 'unit-flat', fixedFee: true,
+        qty: 3, multiplier: 2, rateCents: 100000, qtyFormula: '@source.Total', multiplierFormula: '@source.Total', sort: 1,
+      }),
+    ];
+    const state = toggle(stateOf(p), 'g-opt', true);
+    const model = computeBudget(state.present)!;
+    const fixed = flatBudgetLines(model).find(l => l.line.id === 'fixed')!;
+    expect(fixed.localBaseCents).toBe(100000);
+    expect(fixed.excludedDependencyLineIds).toEqual([]);
+    expect(model.excludedReferenceDependencies).toEqual([]);
   });
 
   it('flags recorded spend on excluded lines and never removes it from Cost Report actuals', () => {
@@ -307,6 +329,38 @@ describe('Budget D / RM-426 — version-specific group scenarios', () => {
     expect(csv).not.toContain('Pickup day');
     const accountRow = report.rows.find(row => row.kind === 'account')!;
     expect(accountRow.cells.total).toBe(10000000);
+  });
+
+  it('records signed excluded spend and still flags fully refunded lines', () => {
+    const p = makeProject();
+    p.expenses = [
+      makeExpense({ id: 'e1', date: '2026-08-10', lineId: 'drone', accountId: 'a1', amountCents: 10000, status: 'actual' }),
+      makeExpense({ id: 'e2', date: '2026-08-11', lineId: 'drone', accountId: 'a1', amountCents: -3000, status: 'actual' }),
+    ];
+    const state = toggle(stateOf(p), 'g-opt', true);
+    let model = computeBudget(state.present)!;
+    let drone = flatBudgetLines(model).find(l => l.line.id === 'drone')!;
+    expect(drone.recordedSpendCents).toBe(7000);
+    expect(model.excludedSpendCents).toBe(7000);
+    let cost = computeCostReport(state.present, { asOf: '2026-08-31' })!;
+    expect(cost.totals.actualAsOfCents).toBe(7000);
+    expect(cost.excludedSpendCents).toBe(7000);
+    // Fully refunded: net 0, yet the activity still flags the excluded line.
+    p.expenses = [
+      makeExpense({ id: 'e1', date: '2026-08-10', lineId: 'drone', accountId: 'a1', amountCents: 10000, status: 'actual' }),
+      makeExpense({ id: 'e2', date: '2026-08-11', lineId: 'drone', accountId: 'a1', amountCents: -10000, status: 'actual' }),
+    ];
+    const refunded = toggle(stateOf(p), 'g-opt', true);
+    model = computeBudget(refunded.present)!;
+    drone = flatBudgetLines(model).find(l => l.line.id === 'drone')!;
+    expect(drone.recordedSpendCents).toBe(0);
+    expect(drone.excludedWithSpend).toBe(true);
+    expect(model.excludedSpendCents).toBe(0);
+    expect(model.excludedSpendLineIds).toEqual(['drone']);
+    cost = computeCostReport(refunded.present, { asOf: '2026-08-31' })!;
+    expect(cost.excludedSpendLineIds).toEqual(['drone']);
+    const costDrone = cost.categories[0].accounts[0].lines.find(row => row.lineId === 'drone')!;
+    expect(costDrone.excludedWithSpend).toBe(true);
   });
 
   it('guards group deletion while excluded in a version and respects locks', () => {

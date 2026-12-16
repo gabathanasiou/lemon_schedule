@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Info, TriangleAlert } from 'lucide-react';
 import { useCurrentDocument, useCurrentWindow, usePortalTarget } from '../../lib/popoutTarget';
 
 /**
@@ -82,6 +83,7 @@ interface BudgetFeedbackEntry {
 }
 
 const AUTO_DISMISS_MS = 4000;
+const FADE_OUT_MS = 180;
 
 export interface BudgetFeedbackController {
   show: (text: string, options?: BudgetFeedbackShowOptions) => void;
@@ -102,36 +104,44 @@ export interface BudgetFeedbackActions {
  *  Destructure `{ show, clear, region }`; `show`/`clear` are stable. */
 export function useBudgetFeedback(): BudgetFeedbackController {
   const [message, setMessage] = useState<BudgetFeedbackEntry | null>(null);
+  const [leaving, setLeaving] = useState(false);
   const messageRef = useRef<BudgetFeedbackEntry | null>(null);
   messageRef.current = message;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unmountNotifyRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seqRef = useRef(0);
   const currentDocument = useCurrentDocument();
 
-  const clearTimer = useCallback(() => {
+  const clearTimers = useCallback(() => {
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
+    }
+    if (fadeTimerRef.current !== null) {
+      clearTimeout(fadeTimerRef.current);
+      fadeTimerRef.current = null;
     }
   }, []);
 
   /** Consume the active entry once and notify its owner (if any). Subsequent
    *  clears/dismisses see no entry, so onDismiss never double-fires. */
   const finish = useCallback((notify: boolean) => {
-    clearTimer();
+    clearTimers();
     const current = messageRef.current;
     messageRef.current = null;
+    setLeaving(false);
     setMessage(null);
     if (notify && current) current.onDismiss?.();
-  }, [clearTimer]);
+  }, [clearTimers]);
 
   const clear = useCallback(() => finish(true), [finish]);
 
   const show = useCallback((text: string, options?: BudgetFeedbackShowOptions) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    clearTimer();
+    clearTimers();
+    setLeaving(false);
     const id = ++seqRef.current;
     const entry: BudgetFeedbackEntry = {
       id,
@@ -142,12 +152,18 @@ export function useBudgetFeedback(): BudgetFeedbackController {
     };
     messageRef.current = entry;
     setMessage(entry);
+    // Start the exit animation shortly before the 4s budget so the card fades
+    // out smoothly instead of vanishing mid-read.
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
       if (messageRef.current?.id !== id) return;
-      finish(true);
-    }, AUTO_DISMISS_MS);
-  }, [clearTimer, finish]);
+      setLeaving(true);
+      fadeTimerRef.current = setTimeout(() => {
+        fadeTimerRef.current = null;
+        if (messageRef.current?.id === id) finish(true);
+      }, FADE_OUT_MS);
+    }, Math.max(0, AUTO_DISMISS_MS - FADE_OUT_MS));
+  }, [clearTimers, finish]);
 
   const dismiss = useCallback(() => finish(true), [finish]);
 
@@ -175,7 +191,7 @@ export function useBudgetFeedback(): BudgetFeedbackController {
       unmountNotifyRef.current = null;
     }
     return () => {
-      clearTimer();
+      clearTimers();
       const current = messageRef.current;
       messageRef.current = null;
       if (!current?.onDismiss) return;
@@ -184,16 +200,16 @@ export function useBudgetFeedback(): BudgetFeedbackController {
         current.onDismiss?.();
       }, 0);
     };
-  }, [clearTimer]);
+  }, [clearTimers]);
 
   return {
     show,
     clear,
-    region: <BudgetFeedbackRegion message={message} />,
+    region: <BudgetFeedbackRegion message={message} leaving={leaving} />,
   };
 }
 
-function BudgetFeedbackRegion({ message }: { message: BudgetFeedbackEntry | null }) {
+function BudgetFeedbackRegion({ message, leaving }: { message: BudgetFeedbackEntry | null; leaving: boolean }) {
   const portalTarget = usePortalTarget();
   const currentDocument = useCurrentDocument();
   const currentWindow = useCurrentWindow();
@@ -202,6 +218,7 @@ function BudgetFeedbackRegion({ message }: { message: BudgetFeedbackEntry | null
     <BudgetFeedbackCard
       key={message.id}
       message={message}
+      leaving={leaving}
       currentDocument={currentDocument}
       currentWindow={currentWindow}
     />,
@@ -213,9 +230,10 @@ const MARGIN = 8;
 const GAP = 6;
 
 function BudgetFeedbackCard({
-  message, currentDocument, currentWindow,
+  message, leaving, currentDocument, currentWindow,
 }: {
   message: BudgetFeedbackEntry;
+  leaving: boolean;
   currentDocument: Document | null;
   currentWindow: Window | null;
 }) {
@@ -278,25 +296,33 @@ function BudgetFeedbackCard({
     };
   }, [compute, message.id, currentDocument, currentWindow]);
 
-  const toneClass = message.tone === 'status'
-    ? 'border-[color:var(--ui-border-strong)] text-[color:var(--ui-text-strong)]'
-    : 'border-rose-300/80 text-[color:var(--ui-text-strong)]';
-  const dotClass = message.tone === 'status' ? 'bg-[var(--ui-text-muted)]' : 'bg-rose-500';
+  const isStatus = message.tone === 'status';
+  const toneClass = isStatus
+    ? 'border-[color:var(--ui-border-strong)]'
+    : 'border-rose-300/80';
+  const iconWrapClass = isStatus
+    ? 'bg-[var(--ui-chip-bg,var(--ui-panel-bg))] text-[color:var(--ui-text-muted)]'
+    : 'bg-rose-500/15 text-rose-500';
+  const timerClass = isStatus ? 'bg-[var(--ui-text-muted)]/40' : 'bg-rose-500/70';
 
   return (
     <div
       ref={cardRef}
       role="alert"
       data-budget-feedback={message.tone}
+      data-leaving={leaving ? '1' : undefined}
       style={{
         position: 'fixed',
         left: pos?.left ?? -9999,
         top: pos?.top ?? -9999,
       }}
-      className={`pointer-events-none z-[99990] max-w-xs rounded-md border bg-[var(--ui-panel-bg)] px-2.5 py-1.5 text-[11px] leading-snug shadow-lg ${toneClass}`}
+      className={`budget-feedback-card pointer-events-none z-[99990] flex max-w-[min(22rem,calc(100vw-16px))] items-start gap-2 overflow-hidden rounded-lg border bg-[var(--ui-panel-bg)] py-2 pl-2 pr-3 text-[11px] leading-[1.45] shadow-lg ${toneClass}`}
     >
-      <span className={`mr-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle ${dotClass}`} aria-hidden="true" />
-      {message.text}
+      <span className={`mt-[1px] inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${iconWrapClass}`} aria-hidden="true">
+        {isStatus ? <Info className="h-2.5 w-2.5" /> : <TriangleAlert className="h-2.5 w-2.5" />}
+      </span>
+      <span className="min-w-0 break-words text-[color:var(--ui-text-strong)]">{message.text}</span>
+      <span aria-hidden="true" className={`budget-feedback-timer absolute inset-x-0 bottom-0 h-[2px] origin-left ${timerClass}`} />
     </div>
   );
 }

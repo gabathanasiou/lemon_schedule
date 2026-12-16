@@ -18,9 +18,12 @@ export {
  *  Flat/Allow lines have no `fixedFee` flag and keep multiplying. */
 export function isFixedFeeLine(
   line: Pick<BudgetLine, 'unit' | 'fixedFee'>,
-  units: readonly Pick<BudgetUnit, 'id' | 'type'>[] | undefined,
+  _units?: readonly Pick<BudgetUnit, 'id' | 'type'>[],
 ): boolean {
-  return line.fixedFee === true && isFixedFeeUnit(line.unit, units);
+  // The stored flag — not the shared unit's current type — defines a fixed
+  // deal. Library type edits are guarded separately; bypassing that guard can
+  // never silently reactivate Qty × Mult or flip a fixed deal back to multiplying.
+  return line.fixedFee === true;
 }
 
 /** The line's conversion when it still targets the line's current unit. */

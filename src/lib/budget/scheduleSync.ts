@@ -3,7 +3,7 @@ import { buildNonShootSet, computeRowData } from '../daybreakUtils';
 import { getLabel } from '../categories';
 import { buildDayViews } from '../dayViewModel';
 import { activeBudgetVersion } from './model';
-import { activeLineConversion, convertScheduleQuantity } from './units';
+import { activeLineConversion, convertScheduleQuantity, isFixedFeeLine } from './units';
 import {
   ADVERTISED_SYSTEM_GLOBAL_KEYS, PLACEHOLDER_SYSTEM_GLOBAL_KEYS,
   SYSTEM_GLOBAL_DEFS, SYSTEM_GLOBAL_KEYS, systemGlobalDefinition,
@@ -405,24 +405,56 @@ export function lineBaseQty(
  * the version cannot drift after locking. Pure — the reducer receives the map
  * and never computes schedule quantities itself.
  */
-export function lockBudgetVersion(project: Project, versionId: string): { id: string; pinned: Record<string, number> } {
+export interface LockUnresolvedLine {
+  lineId: string;
+  description: string;
+  message: string;
+}
+
+export interface BudgetLockPlan {
+  id: string;
+  pinned: Record<string, number>;
+  /** Live-linked lines whose conversion/source cannot resolve yet. Locking is
+   *  refused rather than freezing a fabricated 0 into a permanent pin. */
+  unresolved: LockUnresolvedLine[];
+}
+
+export function lockBudgetVersion(project: Project, versionId: string): BudgetLockPlan {
   const version = project.budget?.versions.find(v => v.id === versionId);
   const pinned: Record<string, number> = {};
+  const unresolved: LockUnresolvedLine[] = [];
   if (version) {
     const quantities = computeScheduleQuantities(project);
+    const units = project.budget?.units;
     for (const line of version.lines) {
-      if (line.source && line.qtyOverride == null) {
+      if (!line.source || line.qtyOverride != null) continue;
+      // Fixed deals and qty-formula lines charge a formula/1, not the base
+      // schedule quantity: their dormant base conversion never blocks a lock.
+      const dormantBase = isFixedFeeLine(line, units) || !!line.qtyFormula?.trim();
+      if (dormantBase) {
         const raw = scheduleQtyFor(line.source, quantities);
         if (activeLineConversion(line)) {
-          const converted = convertScheduleQuantity(raw, line, project.budget?.units);
-          pinned[line.id] = converted.ok && converted.value != null ? converted.value : 0;
+          const converted = convertScheduleQuantity(raw, line, units);
+          pinned[line.id] = converted.ok && converted.value != null ? converted.value : raw;
         } else {
           pinned[line.id] = raw;
         }
+        continue;
       }
+      const base = lineBaseQtyState(project, line, quantities, units);
+      if (base.error) {
+        unresolved.push({
+          lineId: line.id,
+          description: line.description || 'Untitled line',
+          message: base.message
+            || (base.error === '#REF!' ? 'The linked schedule source is missing.' : 'The linked unit conversion is unavailable.'),
+        });
+        continue;
+      }
+      pinned[line.id] = base.qty;
     }
   }
-  return { id: versionId, pinned };
+  return { id: versionId, pinned, unresolved };
 }
 
 export function budgetLineCount(project: Project): number {

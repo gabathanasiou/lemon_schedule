@@ -946,3 +946,40 @@ html [data-mode="light"].ui-modal .text-zinc-400 { color: #52525b !important; }
     color: #ffffff !important;
   }
 }
+
+
+/* Budget floating validation feedback: gentle enter, timed fade-out and a
+   thin remaining-time bar (auto-dismisses at 4s; explicit clears are instant). */
+@keyframes budget-feedback-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes budget-feedback-out {
+  to { opacity: 0; transform: translateY(-3px) scale(0.985); }
+}
+@keyframes budget-feedback-timer {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.budget-feedback-card {
+  animation: budget-feedback-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.budget-feedback-card[data-leaving="1"] {
+  animation: budget-feedback-out 180ms ease-in both;
+}
+.budget-feedback-timer {
+  animation: budget-feedback-timer 4000ms linear forwards;
+}
+.budget-feedback-card[data-leaving="1"] .budget-feedback-timer {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .budget-feedback-card,
+  .budget-feedback-card[data-leaving="1"] {
+    animation-duration: 1ms;
+  }
+  .budget-feedback-timer {
+    animation: none;
+    transform: scaleX(0);
+  }
+}

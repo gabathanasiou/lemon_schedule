@@ -420,18 +420,21 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
   };
 
   // Recorded spend (never hidden or removed to balance a scenario). Mirrors
-  // the Cost Report basis: actual/paid expenses + committed expenses without
-  // a PO + open/partial PO remaining (PO-charged expenses are not double-counted).
+  // the Cost Report basis exactly: signed actual/paid expenses + committed
+  // expenses without a PO + open/partial PO remaining (PO-charged expenses are
+  // not double-counted). Presence is tracked separately so a fully refunded
+  // line still surfaces the "recorded spend" warning even at net zero.
   const lineIdsForSpend = new Set((version.lines || []).map(line => line.id));
   const accountIdSet = new Set(budget.accounts.map(account => account.id));
   const lineAccountForSpend = new Map((version.lines || []).map(line => [line.id, line.accountId]));
   const recordedSpendByLine = new Map<string, number>();
   const recordedSpendByAccount = new Map<string, number>();
-  const addSpend = (map: Map<string, number>, id: string | undefined, cents: number) => {
-    if (!id || !Number.isFinite(cents)) return;
-    const amount = Math.abs(cents);
-    if (amount === 0) return;
-    map.set(id, (map.get(id) || 0) + amount);
+  const spendActivityLines = new Set<string>();
+  const spendActivityAccounts = new Set<string>();
+  const addSpend = (map: Map<string, number>, activity: Set<string>, id: string | undefined, cents: number) => {
+    if (!id || !Number.isFinite(cents) || cents === 0) return;
+    map.set(id, (map.get(id) || 0) + cents);
+    activity.add(id);
   };
   const expenseLine = (expense: { lineId?: string; accountId?: string }): string | undefined => {
     if (expense.lineId && lineIdsForSpend.has(expense.lineId) && accountIdSet.has(lineAccountForSpend.get(expense.lineId) || '')) return expense.lineId;
@@ -440,22 +443,22 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
   const expenseAccount = (expense: { lineId?: string; accountId?: string }): string | undefined => (
     expense.accountId && accountIdSet.has(expense.accountId) ? expense.accountId : undefined
   );
-  const isActualLike = (status: string | undefined) => status === 'actual' || status === 'paid';
-  const isCommittedLike = (status: string | undefined) => status === 'committed';
+  const expenseStatus = (status: string | undefined) => status || 'actual';
+  const isActualLike = (status: string | undefined) => {
+    const value = expenseStatus(status);
+    return value === 'actual' || value === 'paid';
+  };
+  const isCommittedLike = (status: string | undefined) => expenseStatus(status) === 'committed';
   const expenses = project.expenses || [];
   for (const expense of expenses) {
-    const status = expense.status || 'actual';
+    const status = expenseStatus(expense.status);
     if (status === 'void' || status === 'planned') continue;
     const lineId = expenseLine(expense);
     const accountId = expenseAccount(expense);
     const amount = expense.amountCents || 0;
-    const add = (cents: number) => {
-      if (isActualLike(status) || (isCommittedLike(status) && !expense.poId)) {
-        if (lineId) addSpend(recordedSpendByLine, lineId, cents);
-        else if (accountId) addSpend(recordedSpendByAccount, accountId, cents);
-      }
-    };
-    add(amount);
+    if (!(isActualLike(status) || (isCommittedLike(status) && !expense.poId))) continue;
+    if (lineId) addSpend(recordedSpendByLine, spendActivityLines, lineId, amount);
+    else if (accountId) addSpend(recordedSpendByAccount, spendActivityAccounts, accountId, amount);
   }
   for (const po of project.purchaseOrders || []) {
     if (po.status !== 'open' && po.status !== 'partial') continue;
@@ -465,9 +468,9 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
     const remaining = Math.max(0, (po.amountCents || 0) - charged);
     if (remaining === 0) continue;
     if (po.lineId && lineIdsForSpend.has(po.lineId) && accountIdSet.has(lineAccountForSpend.get(po.lineId) || '')) {
-      addSpend(recordedSpendByLine, po.lineId, remaining);
+      addSpend(recordedSpendByLine, spendActivityLines, po.lineId, remaining);
     } else if (po.accountId && accountIdSet.has(po.accountId)) {
-      addSpend(recordedSpendByAccount, po.accountId, remaining);
+      addSpend(recordedSpendByAccount, spendActivityAccounts, po.accountId, remaining);
     }
   }
 
@@ -606,7 +609,12 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
   for (const line of validLines) {
     if (lineIncluded.get(line.id) === false) continue;
     const refIds = new Set<string>();
-    for (const expr of [line.qtyFormula, line.rateFormula, line.multiplierFormula]) {
+    // Fixed deals charge Rate once: dormant Qty/Mult formulas are not charged
+    // and must not create phantom dependencies.
+    const exprs = isFixedFeeLine(line, budget.units || [])
+      ? [line.rateFormula]
+      : [line.qtyFormula, line.rateFormula, line.multiplierFormula];
+    for (const expr of exprs) {
       for (const ref of formulaLineRefDetails(expr)) refIds.add(ref.lineId);
     }
     for (const refId of refIds) {
@@ -711,7 +719,7 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
           included,
           exclusionReasons,
           recordedSpendCents: recordedSpendByLine.get(line.id) || 0,
-          excludedWithSpend: !included && (recordedSpendByLine.get(line.id) || 0) > 0,
+          excludedWithSpend: !included && spendActivityLines.has(line.id),
           excludedDependencyLineIds: excludedDependenciesByLine.get(line.id) || [],
         });
         for (const e of lineErrors) accErrors.push({ message: e, lineId: line.id, accountId: account.id });
@@ -785,7 +793,7 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
         allComputed.push({ line, category: cat });
         if (!line.included) {
           excludedLineCount++;
-          if (line.recordedSpendCents > 0) {
+          if (line.excludedWithSpend) {
             excludedSpendCents += line.recordedSpendCents;
             excludedSpendLineIds.push(line.line.id);
           }
@@ -799,11 +807,9 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
   for (const cat of categories) {
     if (!excludedSections.has(cat.category.group)) continue;
     for (const acc of cat.accounts) {
-      const spend = recordedSpendByAccount.get(acc.account.id) || 0;
-      if (spend > 0) {
-        excludedSpendCents += spend;
-        excludedSpendAccountIds.push(acc.account.id);
-      }
+      if (!spendActivityAccounts.has(acc.account.id)) continue;
+      excludedSpendCents += recordedSpendByAccount.get(acc.account.id) || 0;
+      excludedSpendAccountIds.push(acc.account.id);
     }
   }
 
@@ -894,6 +900,17 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
 /** Flat computed lines in stripboard order — reports and CSV use this. */
 export function flatBudgetLines(model: BudgetModel): ComputedBudgetLine[] {
   return model.categories.flatMap(c => c.accounts.flatMap(a => a.lines));
+}
+
+/** Human names for the excluded lines a dependent line still reads totals from. */
+export function excludedDependencyLineNames(
+  model: BudgetModel,
+  line: Pick<ComputedBudgetLine, 'excludedDependencyLineIds'>,
+): string[] {
+  return (line.excludedDependencyLineIds || []).map(id => {
+    const target = (model.version.lines || []).find(item => item.id === id);
+    return target?.description?.trim() || 'Untitled line';
+  });
 }
 
 /** Find one computed account/category for a line's context. */

@@ -1822,6 +1822,20 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         out.push({ row: edit.row, colKey: edit.colKey, value: '', formula: edit.formula });
         continue;
       }
+      // Clipboard/fill text starting with `=` on a formula-capable cell is a
+      // structured formula draft (the same shape the inline overlay commits),
+      // not numeric text. Non-formula columns keep the literal text.
+      if (!edit.reset && edit.val.trim().startsWith('=')) {
+        const editorCfg = getEditor?.(edit.row, edit.colKey) ?? editors?.[edit.colKey];
+        if (editorCfg?.kind === 'formula') {
+          const role = resolveGlideCellRole(raw as any, { columnEditable: true, gridReadOnly: false });
+          const allowed = role === 'editable'
+            || ((role === 'calculated' || role === 'read-only') && rawAny.allowOverlay === true && rawAny.readonly !== true);
+          if (!allowed) continue;
+          out.push({ row: edit.row, colKey: edit.colKey, value: '', formula: edit.val.trim().replace(/^=/, '').trim() });
+          continue;
+        }
+      }
       // Narrow numeric-replacement allowance: typing a number over an existing
       // formula cell emits a plain Text edit (no formulaExpression marker). It
       // is only accepted for a SINGLE-cell edit on a configured formula-editor

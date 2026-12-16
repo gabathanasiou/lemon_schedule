@@ -296,6 +296,25 @@ describe('reviewDailyReport', () => {
     expect(review.warnings.join(' ')).toContain(COVERED_WITHOUT_PAYER_ISSUE);
   });
 
+  it('retains distinct pay issues on the same row in one display group', () => {
+    const report = makeReport({
+      crew: [CREW],
+      actuals: completeCrewActuals(),
+      pay: capturedPay({ 'crew:s1': { rate: GB_DAY_RATE } }, { departments: { Camera: 'dept-missing' } }),
+      payOverrides: { 'crew:s1': { profileId: 'day-missing' } },
+    });
+    const review = reviewDailyReport(report);
+    const payWarnings = review.warnings.filter(warning => warning.startsWith('Anna: pay incomplete'));
+    expect(payWarnings).toEqual(expect.arrayContaining([
+      'Anna: pay incomplete — Unknown pay profile: dept-missing',
+      'Anna: pay incomplete — Unknown pay profile: day-missing',
+    ]));
+    expect(payWarnings).toHaveLength(2);
+    const group = review.issueGroups.find(item => item.key === 'pay-incomplete')!;
+    expect(group.count).toBe(2);
+    expect(group.issues).toHaveLength(2);
+  });
+
   it('keeps same-named people as separate issues and counts them', () => {
     const second: DailyReportBaselineCrew = { ...CREW, slotId: 's2', personId: 'p2', name: 'Anna' };
     const report = makeReport({

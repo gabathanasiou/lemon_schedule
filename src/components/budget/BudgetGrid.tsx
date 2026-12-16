@@ -1082,6 +1082,14 @@ export function BudgetGrid({
               </div>
             );
           }
+          if (row.excluded !== '1' && key === 'total' && row.dependencyDisplay) {
+            return (
+              <div className="max-w-xs break-words rounded bg-[var(--ui-tooltip-bg)] px-2 py-1.5 text-xs text-[var(--ui-tooltip-text)] shadow" data-budget-dependency-tooltip>
+                <div className="font-medium">{row.dependencyDisplay}</div>
+                <div className="mt-0.5 text-[11px] leading-4 opacity-90">These values stay effective while the line is excluded.</div>
+              </div>
+            );
+          }
           if (row.kind !== 'line' || !isFormulaFieldKey(key)) return null;
           const computed = computedByLineId.get(row.id);
           if (!computed) return null;

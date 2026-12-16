@@ -41,10 +41,16 @@ Status: **RM-334, phases 1 to 3 and version comparison shipped.** This manual de
   `exclusionReasons`); included-only account/category/grand totals, fringe
   ranges, cutoffs, markup bases and markups recompute through `computeBudget`.
   Line refs stay bound to excluded source lines' effective values and are
-  disclosed (`excludedDependencyLineIds` / `excludedReferenceDependencies`).
-  Recorded spend on excluded lines is flagged (`recordedSpendCents`,
-  `excludedWithSpend`, `excludedSpendCents`/`excludedSpendLineIds`); Cost Report
-  keeps actuals/commitments/EFC visible with budget 0 on excluded lines (variance
+  disclosed (`excludedDependencyLineIds` / `excludedReferenceDependencies`,
+  named via `excludedDependencyLineNames` in the sheet total tooltip, inspector
+  selected-line card and line dialog). Recorded spend on excluded lines is
+  flagged (`recordedSpendCents`, `excludedWithSpend`,
+  `excludedSpendCents`/`excludedSpendLineIds`/`excludedSpendAccountIds`) using
+  the signed Cost Report basis (actual/paid + non-PO committed + open/partial
+  PO remaining; refunds reduce; activity tracked separately so fully refunded
+  lines still flag); line-detail prints and Budget CSV omit excluded lines so
+  rows reconcile with included totals. Cost Report keeps
+  actuals/commitments/EFC visible with budget 0 on excluded lines (variance
   flags overspend), never hiding invoices. Scenario read models live in
   `groups.ts` (`groupSummaries`, `planBudgetGroupToggle`,
   `combinedGroupSubtotalCents` — overlapping lines count once).
@@ -226,7 +232,7 @@ fringeCents= roundHalfUp(localFringeCents * fx)
 totalCents = baseCents + fringeCents
 ```
 
-- **Package A pricing:** `fixedFee` marks new Flat/Allow deals (Rate charged once; Qty/Mult inactive and read 1 in formulas/refs/export; edits refused). Legacy lines without the flag keep multiplying exactly as saved. `planFixedFeeConversion` previews switching an existing line: Rate becomes today's line subtotal before fringes, rate formula/override replaced, dormant Qty/Mult inputs kept but inactive. Linked lines convert schedule days to a time unit only through `conversion` after a before/after confirmation (`quantity × source hours ÷ target hours`, full precision; `planScheduleUnitConversion`); missing/zero/incompatible units explain and never fall back to 1:1. `unitChangePatch` clears conversion on label change and resets dormant inputs when leaving a fixed fee. Hours edits in Library confirm affected conversions, fringe bases and formulas (`unitHoursDependencies`).
+- **Package A pricing:** `fixedFee` alone marks new Flat/Allow deals (Rate charged once; Qty/Mult inactive and read 1 in formulas/refs/export; edits refused; dormant Qty/Mult formulas ignored for charging and dependency disclosure). Legacy lines without the flag keep multiplying exactly as saved, including duplicates/import/restore. `planFixedFeeConversion` previews switching an existing line: Rate becomes today's line subtotal before fringes, rate formula/override replaced, dormant Qty/Mult inputs kept but inactive. Linked lines convert schedule days to a time unit only through `conversion` after a before/after confirmation (`quantity × source hours ÷ target hours`, full precision; `planScheduleUnitConversion`); missing/zero/incompatible units explain and never fall back to 1:1. `unitChangePatch` clears conversion on label change and resets dormant inputs when leaving a fixed fee. Hours edits in Library confirm affected conversions, fringe bases and formulas (`unitHoursDependencies`); changing a unit's Flat-vs-other type is refused while fixed-fee deals reference it across any version/trash (`commitBudgetUnitEdits` guard). Locking (`lockBudgetVersion`/`LOCK_BUDGET_VERSION`) refuses while any charged linked conversion/source cannot resolve (real zero still pins 0) instead of freezing a fabricated 0 pin. Hours/zero/incompatible failures on fixed-per-unit fringe conversion mark totals incomplete.
 
 - **Rate formulas use normal major currency units** (`=500` → £500, `=250.25 * 2` → £500.50); `rateMajorToCents` converts once at the shared money boundary (same conversion for preview, line dialog, sheet, totals, Cost Report, reports and exports). The old cents-based rate formulas are superseded — no compatibility mode/migration; old expressions now mean major units.
 - **Line properties:** `resolveLinePropertyGraph` resolves each line's four effective properties in the requested version BEFORE filtering/sorting, iterative/memoized over `(lineId, property)` nodes: **Qty** = formula else pin/live/manual; **Rate** = `rateFormula` in normal major units via `rateMajorToCents` else override/stored; **Mult** = `multiplierFormula` else stored; **Total** = the line's local base total in normal major units of the line (unit/percent × Qty × Rate × Mult, cap and half-up rounding included; before FX, fringes and markups). `@<lineId>.<Property>` is legal in Qty/Rate/Mult formulas and follows the target's effective property; dependencies are line+property nodes, so cycles across any properties are `#CYCLE!`, missing lines/properties `#REF!`, and dependency errors propagate. Project globals never accept line refs or `LINK_QTY`.
@@ -253,9 +259,10 @@ totalCents = baseCents + fringeCents
   commitment is created). Gross, estimated incentives and net are reconciled in
   summary/KPIs, print report rows, comparison, report fields
   (`budgetGrossTotal`, `budgetEstimatedIncentives`, `budgetNet`,
-  `budgetGrandTotal` = net), Budget CSV (summary lines only when an incentive
-  exists; otherwise byte-identical) and JSON round-trip; Cost Report summary/CSV
-  label the gross spend basis.
+  `budgetGrandTotal` = net), Budget CSV (signed ordinary adjustment rows and a
+  resulting Grand total whenever nonzero ordinary adjustments exist; gross /
+  estimated incentives / net rows for incentive budgets; otherwise unchanged)
+  and JSON round-trip; Cost Report summary/CSV label the gross spend basis.
 - Package D: excluded categories/lines contribute 0 to account/category/grand
   totals/KPIs; excluded rows remain visible and muted with a reason. Group
   `inBudget` on the shared group is legacy-migration input only.

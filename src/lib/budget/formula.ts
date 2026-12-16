@@ -1,7 +1,7 @@
 import type { BudgetGlobal, BudgetLine, BudgetUnit } from '../../types';
 import { roundHalfUp } from './fringes';
 import { budgetMultiplierValueError } from './budgetNumber';
-import { findBudgetUnit, isFixedFeeUnit, unitHoursError } from './unitConversion';
+import { findBudgetUnit, unitHoursError } from './unitConversion';
 
 /**
  * Safe arithmetic evaluator for budget formulas (`docs/BUDGETING.md` §4).
@@ -1080,7 +1080,9 @@ export function resolveLinePropertyGraph(input: LinePropertyGraphInput): Map<str
 
   const evaluatePropertyFrame = (frame: Frame): LinePropertyResolution => {
     const { line, property } = frame;
-    const fixedFee = line.fixedFee === true && isFixedFeeUnit(line.unit, units);
+    // The explicit stored flag defines a fixed deal (Library type edits are
+    // guarded separately); a unit type change can never reactivate Qty/Mult.
+    const fixedFee = line.fixedFee === true;
     // New fixed deals charge Rate once: Qty and Mult are inactive and read as
     // 1 everywhere (formula refs, totals, export), while legacy Flat/Allow
     // lines without `fixedFee` keep multiplying exactly as before.

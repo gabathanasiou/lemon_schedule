@@ -520,7 +520,11 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   }));
   const commitUnits = async (edits: InlineGlideEdit[]) => {
     const priorUnits = budget.units || [];
-    const result = commitBudgetUnitEdits(priorUnits, edits, { globals: budget.globals || [] });
+    const versions = [
+      ...(budget.versions || []),
+      ...((budget.versionTrash || []).map(item => item.version)),
+    ];
+    const result = commitBudgetUnitEdits(priorUnits, edits, { globals: budget.globals || [], versions });
     if (isLibraryCommitError(result)) {
       setLibraryError('units', result.error);
       return;

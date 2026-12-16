@@ -507,6 +507,9 @@ export function caseLockBudgetVersion(state: State, action: Action, applyChange:
   const normalized = normalizeBudgetSnapshotAction(state.present, action);
   if (!normalized || normalized.type !== 'LOCK_BUDGET_VERSION') return state;
   const { id, pinned } = normalized.payload;
+  // Never freeze a fabricated 0 from a broken conversion/source: the version
+  // can only lock once every live-linked quantity resolves (a real 0 still pins 0).
+  if (lockBudgetVersion(state.present, id).unresolved.length > 0) return state;
   return withBudget(state, applyChange, b => ({
     ...b,
     versions: b.versions.map(v => {

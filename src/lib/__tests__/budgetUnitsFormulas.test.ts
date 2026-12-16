@@ -6,7 +6,8 @@ import {
   activeBudgetVersion, BUDGET_UNITS_VERSION, DEFAULT_BUDGET_UNITS, duplicateBudgetLine, makeBudgetLine, makeBudgetUnit,
   migrateBudget,
 } from '../budget/model';
-import { computeBudget, flatBudgetLines } from '../budget/calc';
+import { computeBudget, excludedDependencyLineNames, flatBudgetLines } from '../budget/calc';
+import { lockBudgetVersion } from '../budget/scheduleSync';
 import {
   evaluateFormula, formulaDisplayExpression, formulaLineRefDetails, formulaSerializeExpression,
   formulaUnitRefIds, normalizeFormulaExpression, resolveLinePropertyGraph,
@@ -446,6 +447,67 @@ describe('Budget A legacy money invariants', () => {
     expect(formulaSerializeExpression('CONVERT(MAX(1, 2), Day, Hour)', bindings)).toEqual({
       ok: true, expression: 'CONVERT(MAX(1, 2), @unit-day.Unit, @unit-hour.Unit)',
     });
+  });
+
+  it('refuses to lock while a linked conversion cannot resolve, then pins the real quantity; valid zero still locks', () => {
+    const p = makeProject(5);
+    const line = addLine(p, {
+      accountId: 'a1', description: 'Hourly', unit: 'unit-hour', qty: 1, rateCents: 4000,
+      source: { kind: 'shootDays' }, conversion: { fromUnit: 'unit-day', toUnit: 'unit-hour' },
+    });
+    p.budget!.units = p.budget!.units!.map(u => (u.id === 'unit-day' ? { ...u, hours: undefined } : u));
+    expect(computeBudget(p)!.totalsIncomplete).toBe(true);
+    const plan = lockBudgetVersion(p, p.budget!.activeVersionId);
+    expect(plan.unresolved).toHaveLength(1);
+    expect(plan.unresolved[0]).toMatchObject({ lineId: line.id, description: 'Hourly' });
+    expect(plan.unresolved[0].message).toMatch(/no hours per unit/);
+    expect(plan.pinned[line.id]).toBeUndefined();
+    // Reducer refuses even with a caller-supplied 0 pin; no permanent zero pin is written.
+    const state: any = { past: [], present: p, future: [], _batchDepth: 0 };
+    let next = reducer(state, { type: 'LOCK_BUDGET_VERSION', payload: { id: p.budget!.activeVersionId, pinned: { [line.id]: 0 } } });
+    expect(next.present.budget!.versions[0].locked).not.toBe(true);
+    expect(next.present.budget!.versions[0].lines.find(l => l.id === line.id)!.qtyOverride).toBeUndefined();
+    // Repairing Day hours lets the lock pin the converted value (5 days × 10h).
+    p.budget!.units = p.budget!.units!.map(u => (u.id === 'unit-day' ? { ...u, hours: 10 } : u));
+    const okPlan = lockBudgetVersion(p, p.budget!.activeVersionId);
+    expect(okPlan.unresolved).toEqual([]);
+    expect(okPlan.pinned[line.id]).toBe(50);
+    next = reducer(state, { type: 'LOCK_BUDGET_VERSION', payload: { id: p.budget!.activeVersionId, pinned: okPlan.pinned } });
+    expect(next.present.budget!.versions[0].locked).toBe(true);
+    expect(next.present.budget!.versions[0].lines.find(l => l.id === line.id)!.qtyOverride).toBe(50);
+    // A real zero (empty schedule) is not a conversion failure and still locks.
+    const empty = makeProject(0);
+    const zeroLine = addLine(empty, {
+      accountId: 'a1', description: 'Zero linked', unit: 'unit-hour', qty: 1, rateCents: 4000,
+      source: { kind: 'shootDays' }, conversion: { fromUnit: 'unit-day', toUnit: 'unit-hour' },
+    });
+    const zeroPlan = lockBudgetVersion(empty, empty.budget!.activeVersionId);
+    expect(zeroPlan.unresolved).toEqual([]);
+    expect(zeroPlan.pinned[zeroLine.id]).toBe(0);
+  });
+
+  it('blocks changing Flat to Quantity while fixed-fee deals reference it, and keeps fixed deals fixed', () => {
+    const p = makeProject();
+    const line = addLine(p, {
+      accountId: 'a1', description: 'Director', unit: 'unit-flat', qty: 3, multiplier: 2, rateCents: 300000,
+    });
+    const versions = p.budget!.versions;
+    const flatRow = p.budget!.units!.findIndex(u => u.id === 'unit-flat');
+    const blocked = commitBudgetUnitEdits(p.budget!.units!, [{ row: flatRow, colKey: 'type', value: 'Quantity' }], { versions });
+    expect(blocked.ok).toBe(false);
+    expect('error' in blocked ? blocked.error : '').toMatch(/1 fixed-fee deal line/);
+    // An unreferenced flat unit can still change type.
+    const unitsWithCustom = [...p.budget!.units!, { id: 'u-bundle', name: 'Bundle', plural: 'Bundles', type: 'flat' as const }];
+    const ok = commitBudgetUnitEdits(unitsWithCustom, [{ row: unitsWithCustom.length - 1, colKey: 'type', value: 'Quantity' }], { versions });
+    expect(ok.ok).toBe(true);
+    // Defense in depth: even a stored mismatch keeps the explicit fixed deal at Rate-once.
+    p.budget!.units = p.budget!.units!.map(u => (u.id === 'unit-flat' ? { ...u, type: 'quantity' } : u));
+    const model = computeBudget(p)!;
+    const director = flatBudgetLines(model).find(l => l.line.id === line.id)!;
+    expect(director.fixedFee).toBe(true);
+    expect(director.qty).toBe(1);
+    expect(director.multiplier).toBe(1);
+    expect(director.localBaseCents).toBe(300000);
   });
 
   it('keeps update-budget-line actions undoable through the reducer', () => {

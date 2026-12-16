@@ -80,12 +80,20 @@ export default function BudgetTab({
 
   const lockVersion = async () => {
     if (!project.budget || !version) return;
+    const plan = lockBudgetVersion(project, version.id);
+    if (plan.unresolved.length > 0) {
+      await dialog.alert({
+        title: `Cannot lock ${version.name} yet`,
+        message: `Fix these linked quantities first so locking cannot freeze a wrong amount: ${plan.unresolved.map(item => `${item.description}: ${item.message}`).join(' ')}`,
+      });
+      return;
+    }
     const ok = await dialog.confirm({
       title: `Lock ${version.name}?`,
       message: 'Locking freezes editing and pins every line that follows the schedule, so an approved budget cannot drift. Unlocking will not remove those pins.',
     });
     if (!ok) return;
-    dispatch({ type: 'LOCK_BUDGET_VERSION', payload: lockBudgetVersion(project, version.id) });
+    dispatch({ type: 'LOCK_BUDGET_VERSION', payload: { id: plan.id, pinned: plan.pinned } });
   };
 
   const unlockVersion = async () => {

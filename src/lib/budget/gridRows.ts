@@ -1,5 +1,5 @@
 import { parseSearchTags } from '@gabriel/ui-kit';
-import type { BudgetModel, ComputedBudgetLine } from './calc';
+import { excludedDependencyLineNames, type BudgetModel, type ComputedBudgetLine } from './calc';
 import type { CostReportModel, CostRow } from './costReport';
 import type { BudgetSettings } from '../../types';
 import { formatMoney, formatPercent } from './format';
@@ -60,6 +60,8 @@ export interface BudgetGridRow extends SheetRowBase {
   excluded: string;
   /** Short reason + recorded-spend flag for excluded rows (display only). */
   exclusionDisplay: string;
+  /** Included line referencing an excluded line's effective total (disclosure). */
+  dependencyDisplay: string;
 }
 
 export interface CostGridRow extends SheetRowBase {
@@ -162,6 +164,7 @@ export function buildBudgetRows(
       totalDisplay: formatMoney(cat.totalCents, settings),
       excluded: sectionExcluded ? '1' : '',
       exclusionDisplay: sectionExcluded ? `Excluded · ${sectionReason}` : '',
+      dependencyDisplay: '',
     });
     for (const acc of cat.accounts) {
       const accText = norm([cat.category.number, cat.category.name, acc.account.number, acc.account.name]);
@@ -179,19 +182,24 @@ export function buildBudgetRows(
         totalDisplay: formatMoney(acc.totalCents, settings),
         excluded: sectionExcluded ? '1' : '',
         exclusionDisplay: sectionExcluded ? `Excluded · ${sectionReason}` : '',
+        dependencyDisplay: '',
       });
       for (const line of acc.lines) {
         const unit = unitName(line.line.unit);
         const fringeNames = namesById(line.line.fringes, fringes);
         const groupNames = namesById(line.line.groups, groups);
         const exclusionDisplay = lineExclusion(line);
+        const dependencyNames = excludedDependencyLineNames(model, line);
+        const dependencyDisplay = dependencyNames.length > 0
+          ? `Uses excluded: ${dependencyNames.join(', ')}`
+          : '';
         out.push({
           key: `line:${line.line.id}`, kind: 'line', id: line.line.id,
           catId: cat.category.id, accId: acc.account.id,
           hasChildren: '',
           searchText: norm([
             catText, accText, line.line.description, line.line.notes, unit,
-            line.currency, fringeNames, groupNames, exclusionDisplay,
+            line.currency, fringeNames, groupNames, exclusionDisplay, dependencyDisplay,
             rateReviewIds.has(line.line.id) ? RATE_REVIEW_FILTER_TAG : '',
           ]),
           item: line.line.description,
@@ -208,6 +216,7 @@ export function buildBudgetRows(
           totalDisplay: lineTotalLabel(line, settings),
           excluded: line.included ? '' : '1',
           exclusionDisplay: exclusionDisplay ? `Excluded · ${exclusionDisplay}` : '',
+          dependencyDisplay,
         });
       }
     }
@@ -226,6 +235,7 @@ export function buildBudgetRows(
       total: rawMoney(signed),
       totalDisplay: formatMoney(signed, settings),
       excluded: '', exclusionDisplay: '',
+      dependencyDisplay: '',
     });
   }
   return out;

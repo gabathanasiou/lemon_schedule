@@ -295,7 +295,7 @@ export function reviewDailyReport(report: DailyReport): {
           groupKey: 'pay-missing-stage',
           groupLabel: 'Missing paid stages',
           subject: label,
-          dedupeKey: row.key,
+          dedupeKey: `${row.key}:${issue}`,
         });
         continue;
       }
@@ -322,7 +322,8 @@ export function reviewDailyReport(report: DailyReport): {
           groupKey: 'pay-incomplete',
           groupLabel: 'Other pay warnings',
           subject: label,
-          dedupeKey: row.key,
+          // Several distinct pay issues can share this display group; keep each.
+          dedupeKey: `${row.key}:${issue}`,
         });
       }
     }

@@ -53,10 +53,26 @@ export function exportBudgetCsv(project: Project): string {
     for (const cat of model.categories) {
       rows.push([csvCell(cat.category.number), csvCell(cat.category.name), csvCell(cat.fringeCents / 100), csvCell(cat.totalCents / 100)].join(','));
     }
-    // Package E: when estimated incentives exist, show gross, estimated
-    // credits and net below the table; budgets without them stay byte-identical.
-    if (model.markups.some(row => row.incentive)) {
+    // Signed ordinary adjustments (markups, charges, discounts/credits) and
+    // the resulting total always appear when they change money, so category
+    // rows reconcile with the exported total. Estimated incentive budgets
+    // retain the gross / estimated incentives / net block.
+    const hasIncentives = model.markups.some(row => row.incentive);
+    const ordinaryRows = model.markups.filter(row => !row.incentive && row.cents !== 0);
+    if (ordinaryRows.length > 0) {
       rows.push('');
+      for (const row of ordinaryRows) {
+        rows.push([
+          csvCell(row.markup.name),
+          csvCell(((row.sign * row.cents) / 100).toFixed(2)),
+        ].join(','));
+      }
+      if (!hasIncentives) {
+        rows.push([csvCell('Grand total'), csvCell((model.totals.grandTotalCents / 100).toFixed(2))].join(','));
+      }
+    }
+    if (hasIncentives) {
+      if (ordinaryRows.length === 0) rows.push('');
       rows.push([csvCell('Gross after ordinary adjustments'), csvCell((model.totals.grossTotalCents / 100).toFixed(2))].join(','));
       rows.push([csvCell('Estimated incentives'), csvCell((model.totals.estimatedIncentiveCents / 100).toFixed(2))].join(','));
       rows.push([csvCell('Net estimate'), csvCell((model.totals.netTotalCents / 100).toFixed(2))].join(','));

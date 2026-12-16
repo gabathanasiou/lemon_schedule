@@ -1,7 +1,7 @@
 import React from 'react';
 import { ExternalLink, Pencil, Plus, X } from 'lucide-react';
 import type { BudgetFringe, BudgetGroup, BudgetUnit, Project } from '../../types';
-import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
+import { excludedDependencyLineNames, type BudgetModel, type ComputedBudgetLine } from '../../lib/budget/calc';
 import { combinedGroupSubtotalCents, planBudgetGroupToggle } from '../../lib/budget/groups';
 import { formatMoney } from '../../lib/budget/format';
 import { uniqueGeneratedName } from '../../lib/budget/libraryInputs';
@@ -56,6 +56,7 @@ function InspectorContent({
   const groups = model.budget.groups || [];
   const fringes = model.budget.fringes || [];
   const units = model.budget.units || [];
+  const selectedDependencyNames = selectedLine ? excludedDependencyLineNames(model, selectedLine) : [];
   const [pendingCreate, setPendingCreate] = React.useState<BudgetCreateRequest | null>(null);
   const [editingGroupId, setEditingGroupId] = React.useState<string | null>(null);
   const [editingFringeId, setEditingFringeId] = React.useState<string | null>(null);
@@ -134,9 +135,9 @@ function InspectorContent({
         Names, colours and fringe rates are <span className="font-medium text-[color:var(--ui-text-strong)]">shared Library</span> settings.
       </p>
 
-      {tab === 'groups' && model.excludedSpendCents > 0 && (
+      {tab === 'groups' && (model.excludedSpendCents !== 0 || model.excludedSpendLineIds.length > 0 || model.excludedSpendAccountIds.length > 0) && (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] leading-snug text-amber-800" data-budget-inspector-spend-warning>
-          Excluded lines or accounts still carry {formatMoney(model.excludedSpendCents, settings)} recorded spend — kept visible in Cost Report actuals.
+          Excluded lines or accounts still have recorded spending ({formatMoney(model.excludedSpendCents, settings)} net) — kept visible in Cost Report actuals.
         </div>
       )}
 
@@ -153,6 +154,11 @@ function InspectorContent({
                   {!selectedLine.included ? ' · excluded in this version' : ' · included'}
                   {selectedLineGroups.length > 0 ? ` · groups subtotal ${formatMoney(selectedCombinedSubtotal, settings)}` : ''}
                 </div>
+                {selectedDependencyNames.length > 0 && (
+                  <div className="mt-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] leading-snug text-amber-800" data-budget-inspector-dependency>
+                    Uses excluded totals from {selectedDependencyNames.join(', ')}. Those values stay effective while excluded.
+                  </div>
+                )}
                 {!readOnly && (
                   <p className="mt-1 text-[10px] text-[color:var(--ui-text-muted)]">
                     “On selected line” toggles only this line’s membership; “In this version” changes every line.

@@ -1,5 +1,5 @@
 import type {
-  BudgetCurrency, BudgetFringe, BudgetGlobal, BudgetGroup, BudgetUnit,
+  BudgetCurrency, BudgetFringe, BudgetGlobal, BudgetGroup, BudgetLine, BudgetUnit,
 } from '../../types';
 import { isMoneyParseError, parseMoneyInput } from './format';
 import {
@@ -513,7 +513,12 @@ export function commitBudgetGlobalEdits(
 export function commitBudgetUnitEdits(
   units: readonly BudgetUnit[],
   edits: readonly LibraryCellEdit[],
-  options: { globals?: readonly BudgetGlobal[] } = {},
+  options: {
+    globals?: readonly BudgetGlobal[];
+    /** All versions (including trash) so shared unit type edits cannot
+     *  silently reactivate dormant Qty/Mult on fixed-fee deal lines. */
+    versions?: readonly { lines: readonly Pick<BudgetLine, 'unit' | 'fixedFee' | 'description'>[] }[];
+  } = {},
 ): LibraryCommitResult<BudgetUnit[]> {
   const next = units.map(u => ({ ...u }));
   const priorNames = next.map(u => u.name);
@@ -546,6 +551,27 @@ export function commitBudgetUnitEdits(
     }
   }
 
+  for (let index = 0; index < units.length; index++) {
+    const prior = units[index];
+    const unit = next[index];
+    if (!prior || !unit || prior.type === unit.type) continue;
+    const wasFlat = prior.type === 'flat';
+    const isFlat = unit.type === 'flat';
+    if (wasFlat === isFlat) continue;
+    let fixedDealLines = 0;
+    for (const version of options.versions || []) {
+      for (const line of version.lines || []) {
+        if (line.fixedFee === true && line.unit === unit.id) fixedDealLines += 1;
+      }
+    }
+    if (fixedDealLines > 0) {
+      const fromLabel = UNIT_TYPE_OPTIONS.find(o => o.v === prior.type)?.l || prior.type;
+      const toLabel = UNIT_TYPE_OPTIONS.find(o => o.v === unit.type)?.l || unit.type;
+      failures.push(
+        `Cannot change “${prior.name}” from ${fromLabel} to ${toLabel}: ${fixedDealLines} fixed-fee deal line${fixedDealLines === 1 ? '' : 's'} use it across versions. Move those lines to another fixed unit first.`,
+      );
+    }
+  }
   failures.push(...duplicateFailures(
     next, touchedNames, priorNames, unit => unit.name, 'Name', 'Another unit already uses this name.',
   ));
