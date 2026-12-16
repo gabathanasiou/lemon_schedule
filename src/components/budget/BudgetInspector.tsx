@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, ChevronDown, Pencil, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, Info, Plus, X } from 'lucide-react';
 import { inputCls, useKitTheme } from '@gabriel/ui-kit';
 import type { BudgetFringe, BudgetGlobal, BudgetGroup, BudgetUnit, Project } from '../../types';
 import { excludedDependencyLineNames, type BudgetModel, type ComputedBudgetLine } from '../../lib/budget/calc';
@@ -76,6 +76,29 @@ function resolveInitialTab(): InspectorTab {
     if (stored === 'fringes') return 'line';
   } catch { /* ignore */ }
   return 'line';
+}
+
+function InspectorInfoButton({
+  label, title, disabled, onClick,
+}: {
+  label: string;
+  title: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-haspopup="dialog"
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      className="inspector-edit-lane inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)]"
+    >
+      <Info className="w-3.5 h-3.5" aria-hidden="true" />
+    </button>
+  );
 }
 
 function InlineGlobalRow({
@@ -479,7 +502,7 @@ function InspectorContent({
                       <div
                         key={summary.id}
                         role="listitem"
-                        className="flex items-center gap-2 py-1 first:pt-0 last:pb-0"
+                        className="group flex items-center gap-2 py-1 first:pt-0 last:pb-0"
                         data-budget-inspector-line-group={summary.id}
                       >
                         <Checkbox
@@ -491,6 +514,12 @@ function InspectorContent({
                         />
                         <GroupColorDot color={group.color} />
                         <span className="min-w-0 flex-1 truncate text-[11px] text-[color:var(--ui-text-strong)]" title={summary.name}>{summary.name}</span>
+                        <InspectorInfoButton
+                          label={`Edit shared group ${summary.name}`}
+                          title="Edit shared group (changes affect every version)"
+                          disabled={readOnly}
+                          onClick={() => setEditingGroupId(summary.id)}
+                        />
                         {summary.excluded && (
                           <span className="shrink-0 text-[10px] text-[color:var(--ui-text-muted)]" title="This group is excluded in the current version">Excluded</span>
                         )}
@@ -537,7 +566,7 @@ function InspectorContent({
                       <div
                         key={fringe.id}
                         role="listitem"
-                        className="flex flex-col gap-0.5 py-1 first:pt-0 last:pb-0"
+                        className="group flex flex-col gap-0.5 py-1 first:pt-0 last:pb-0"
                         data-budget-inspector-fringe={fringe.id}
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -550,19 +579,15 @@ function InspectorContent({
                           />
                           <GroupColorDot color={fringe.color} />
                           <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[color:var(--ui-text-strong)]" title={fringe.name}>{fringe.name}</span>
-                          <span className="shrink-0 text-[10px] tabular-nums text-[color:var(--ui-text-muted)]" title={fringeRateLabel(fringe, units, settings)}>
-                            {fringeRateLabel(fringe, units, settings)}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Edit shared fringe ${fringe.name}`}
+                          <InspectorInfoButton
+                            label={`Edit shared fringe ${fringe.name}`}
                             title="Edit shared fringe rate and cap"
                             disabled={readOnly}
                             onClick={() => setEditingFringeId(fringe.id)}
-                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)]"
-                          >
-                            <Pencil className="w-3 h-3" aria-hidden="true" />
-                          </button>
+                          />
+                          <span className="shrink-0 text-[10px] tabular-nums text-[color:var(--ui-text-muted)]" title={fringeRateLabel(fringe, units, settings)}>
+                            {fringeRateLabel(fringe, units, settings)}
+                          </span>
                         </div>
                         {contribution && (
                           <div className="flex items-center justify-end gap-2 pl-6">
@@ -625,7 +650,7 @@ function InspectorContent({
                         <div
                           key={summary.id}
                           role="listitem"
-                          className={`flex items-center gap-1.5 py-1.5 first:pt-0 last:pb-0 ${summary.excluded ? 'opacity-80' : ''}`}
+                          className={`group flex items-center gap-1.5 py-1.5 first:pt-0 last:pb-0 ${summary.excluded ? 'opacity-80' : ''}`}
                           data-budget-inspector-group={summary.id}
                           data-excluded={summary.excluded ? '1' : ''}
                         >
@@ -640,6 +665,12 @@ function InspectorContent({
                           <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-[color:var(--ui-text-strong)]" title={summary.name}>
                             {summary.name}
                           </span>
+                          <InspectorInfoButton
+                            label={`Edit shared group ${summary.name}`}
+                            title="Edit shared group (changes affect every version)"
+                            disabled={readOnly}
+                            onClick={() => setEditingGroupId(summary.id)}
+                          />
                           <span className="max-w-[48%] shrink-0 truncate text-[10px] tabular-nums text-[color:var(--ui-text-muted)]" data-budget-inspector-impact title={amountTitle}>
                             {summary.excluded ? (
                               summary.toggleLineCount > 0 && plan
@@ -649,16 +680,6 @@ function InspectorContent({
                               formatMoney(summary.subtotalCents, settings)
                             )}
                           </span>
-                          <button
-                            type="button"
-                            aria-label={`Edit shared group ${summary.name}`}
-                            title="Edit shared group details"
-                            disabled={readOnly}
-                            onClick={() => setEditingGroupId(summary.id)}
-                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)]"
-                          >
-                            <Pencil className="w-3 h-3" aria-hidden="true" />
-                          </button>
                         </div>
                       );
                     })}

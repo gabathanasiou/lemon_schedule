@@ -1011,3 +1011,15 @@ html [data-mode="light"].ui-modal .text-zinc-400 { color: #52525b !important; }
     animation-duration: 1ms;
   }
 }
+/* Inspector row edit affordance (RM-449 P0): always visible on coarse/touch
+   pointers; on fine pointers it reveals on row hover or focus-within without
+   changing geometry. The checkbox/name remain the primary controls. */
+.inspector-edit-lane { opacity: 1; transition: opacity 120ms ease; }
+@media (pointer: fine) {
+  .group > .inspector-edit-lane { opacity: 0; }
+  .group:hover > .inspector-edit-lane,
+  .group:focus-within > .inspector-edit-lane { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inspector-edit-lane { transition: none; }
+}

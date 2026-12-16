@@ -313,7 +313,7 @@ export function BudgetLibrarySections() {
         <HelpRow keys={<>Markups</>} action="Adjustment ledger: treatment, rate, scope, basis and signed Effect. Estimated incentives appear below gross; open a row to edit details." />
         <HelpRow keys={<>Add a row</>} action="+ Fringe, + Group, + Unit and + Currency add a draft row in the table. Fill required cells, then Add — Escape discards without saving." />
         <HelpRow keys={<>Delete</>} action="Trailing trash (or right-click) confirms first and clears active-version references in one undo" />
-        <HelpRow keys={<>Edit details (i)</>} action="Hover or select the Name cell on a Fringe, Group or Markup to reveal the (i) button and open its editor (works read-only too)" />
+        <HelpRow keys={<>Edit details (i)</>} action="Hover or select the Name cell in Library, or hover/focus a Groups/Fringes or Included row in the Inspector, to reveal (i) and open its shared editor (always visible on touch; works read-only)" />
         <HelpRow keys={<>Protected delete</>} action="Blocked if another version, locked version, shared group or fallback unit needs it" />
         <HelpRow keys={<>Validation</>} action="Bad numbers, symbols or cutoffs are rejected; prior values stay" />
         <HelpRow keys={<>View bar</>} action="Each table keeps its own personal columns, order, freeze and presets" />

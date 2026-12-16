@@ -1597,6 +1597,8 @@ a three-digit scene with suffix, larger text and access to the last note.
 
 ## 449. UI kit — hover actions in dropdowns, item selects and multi-selects (`[ ]`)
 
+**Progress (2026-12-16):** Astra architecting report saved at [plans/ui-kit-dropdown-hover-actions-449.md](../plans/ui-kit-dropdown-hover-actions-449.md) (decision matrix, 3 wireframes, interaction contract, app-vs-kit boundaries, verification plan). **P0 app-only shipped:** Inspector Groups/Fringes (Line) and Sections/Groups (Version) now use a hover/focus-revealed neutral (i) lane beside the name (always visible on coarse pointers) opening the existing shared editors — replaces the old trailing pencil; quick-create/exclusion/contribution behavior unchanged. **Next (RM-449 open):** extract `BudgetDefinitionEditor`, add line-panel sibling edit command, then kit P1 `RecordEdit<T>` on SearchMenu/PickerField in a **new ui-kit worktree/branch** (owner approved kit edits only in a new worktree) with suspension/focus/touch/rename-by-ID tests, publish tag + bump app pin, wire sheet Fringes then Groups; expand on evidence only. No universal dropdown action; never trash in a picker.
+
 **Owner request (2026-12-16):** Assess the UI kit's dropdowns, item selects,
 multi-selects and entity dropdowns for inline row action buttons. Example: in a
 multi-select (e.g. the Budget Fringes picker), hovering a row reveals a button
