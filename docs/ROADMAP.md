@@ -1316,6 +1316,24 @@ duplicate, expense visibility and undo against that example.
 
 **Relations:** extends 432 / RM-430 formula editor; not blocking.
 
+## 445. MCP — review schema and agent skills for practical authoring (`[ ]`)
+
+Have Astra or an equivalent high-reasoning model review `tools/mcp/tools.mjs`,
+`actionSchema.mjs`, derived schema, `docs/API.md` and MCP-facing skills (including
+`create-cast-members`). Can a fresh agent discover the right operations cheaply,
+without reading source or guessing references? Identify missing examples, ambiguous
+errors, redundant payloads and opportunities for scoped reads and batched writes.
+Keep the generated contract authoritative.
+
+**Verify:** On a disposable project, give a fresh agent just the tools and skills.
+Create and tag cast by Board ID (contrast name-keyed elements); build a Reports
+Designer free table with nested repeaters, scoped references and formulas; verify
+the rendered output over multiple days, undo and reload. Record unsupported
+operations honestly. Compare calls, response size, retries and correctness before
+and after proposed improvements. Deliver ranked findings and reusable recipes.
+
+**Relations:** extends 97; coordinate with 215 and 415.
+
 ## 444. Glide — reveal updated cell values in sync with their flash wave (`[ ]`, P2)
 
 **Request (owner 2026-12-15):** on staggered cascades, later waves currently show
