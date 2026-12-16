@@ -226,7 +226,9 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>Paid start</>} action="Crew starts at slot call including precall; cast at Arrival unless reported" />
         <HelpRow keys={<>Missing facts</>} action="Missing rate, start, wrap or meal is flagged — never treated as zero or unpaid" />
         <HelpRow keys={<>Pay limits</>} action="Draft estimates only — confirm freezes a snapshot; never posts to Expenses; Budget untouched" />
-        <HelpRow keys={<>Review &amp; confirm</>} action="Checks blocking time contradictions and missing facts; warnings need acknowledgement" />
+        <HelpRow keys={<>Review &amp; confirm</>} action="Shows day/date and contradictions first; missing facts are grouped by cause with counts and expandable names; warnings need explicit acknowledgement" />
+        <HelpRow keys={<>Missing facts in Pay</>} action="Each person’s issue is written beside the row without hovering; Show costs stays opt-in; Missing is unresolved, never zero" />
+        <HelpRow keys={<>Pay agreements</>} action="Empty state starts with Choose department or person; department profiles and personal rates remain future-capture defaults" />
         <HelpRow keys={<>Confirm report</>} action="Freeze actuals, terms and results as Confirmed; clears local undo history" />
         <HelpRow keys={<>Correct report</>} action="Confirmed report: enter a reason to open a correction draft; old revision stays official" />
         <HelpRow keys={<>Frozen revisions</>} action="Confirmed reports reprint frozen pay rows; later edits never recalculate them" />

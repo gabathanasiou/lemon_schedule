@@ -119,10 +119,10 @@ export function ProfileEditor({
           data-pay-affected-counts
         >
           {profile.retired
-            ? `Retired terms stay in historical snapshots${usageCount > 0 ? ` and remain referenced by ${usageLabel(usage).toLowerCase()}` : ''}. Restore to make this profile selectable again.`
-            : `Terms apply to future calculations only — confirmed reports and snapshots keep the terms they captured. ${
-              usageCount > 0 ? `Currently affects ${usageLabel(usage)}.` : 'No department or person settings reference it yet.'
-            }`}
+            ? `Retired${usageCount > 0 ? ` · still referenced by ${usageLabel(usage).toLowerCase()}` : ''}. Restore to make it selectable again.`
+            : usageCount > 0
+              ? `Used by ${usageLabel(usage)}.`
+              : 'Not referenced by any department or person yet.'}
         </div>
 
         <InspectorGroupCard label="General">
@@ -314,8 +314,7 @@ export function ProfileEditor({
               />
             </InspectorRow>
             <p className="text-[10px] leading-relaxed text-[color:var(--ui-text-faint)]" data-pay-profile-rest-hint>
-              Optional. When set, the Daily Report compares each reported wrap with that person&rsquo;s next planned call on a later day and shows a live shortfall warning.
-              Leave blank for no minimum — no statutory rest rule is applied.
+              Optional. Warns when reported wrap to the next planned call is shorter than this. Blank = no minimum — no statutory rest rule is applied.
             </p>
           </InspectorSection>
         </InspectorGroupCard>

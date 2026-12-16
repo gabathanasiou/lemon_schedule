@@ -115,7 +115,7 @@ describe('reviewDailyReport', () => {
     const before = JSON.stringify(report);
     const review = reviewDailyReport(report);
 
-    expect(review).toEqual({ blocking: [], warnings: [], rows: resolveReportPay(report) });
+    expect(review).toEqual({ blocking: [], warnings: [], rows: resolveReportPay(report), issues: [], issueGroups: [] });
     expect(review.rows[0]).toMatchObject({
       key: 'crew:s1',
       start: '22:00',
@@ -328,6 +328,15 @@ describe('reviewDailyReport', () => {
       'Resource "Picture Car": release time not reported',
       'Resource "Unused Prop": resource status not reported',
     ]);
+    // Structured cause groups keep counts, subjects and the full accessible list.
+    expect(partialReview.issueGroups.map(group => [group.key, group.count, group.subjects])).toEqual([
+      ['resource-stage-timing', 1, ['Picture Car']],
+      ['resource-release', 1, ['Picture Car']],
+      ['resource-status', 1, ['Unused Prop']],
+    ]);
+    expect(partialReview.issues).toHaveLength(partialReview.warnings.length);
+    expect(partialReview.issues.every(issue => !issue.unclassified && !issue.blocking)).toBe(true);
+    expect(partialReview.issueGroups.flatMap(group => group.issues.map(issue => issue.message))).toEqual(partialReview.warnings);
 
     const complete = makeReport({
       resources,
@@ -344,6 +353,6 @@ describe('reviewDailyReport', () => {
       },
     });
     const completeReview = reviewDailyReport(complete);
-    expect(completeReview).toEqual({ blocking: [], warnings: [], rows: [] });
+    expect(completeReview).toEqual({ blocking: [], warnings: [], rows: [], issues: [], issueGroups: [] });
   });
 });

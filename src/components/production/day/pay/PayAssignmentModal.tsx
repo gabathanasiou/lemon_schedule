@@ -179,8 +179,7 @@ export default function PayAssignmentModal({
     >
       <div className="space-y-3 px-5 py-4" data-pay-assignment-modal data-pay-assignment-key={row.key}>
         <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
-          Changes apply only to {row.name || 'this person'}&rsquo;s assignment on this report day. Edits commit as you
-          leave a field; inherited terms are never edited here.
+          Day exception for {row.name || 'this person'} on this report only. Edits commit on blur; inherited terms stay unchanged.
         </p>
 
         {locked && (
@@ -218,8 +217,7 @@ export default function PayAssignmentModal({
             />
           </div>
           <p className={HINT_CLASS}>
-            Captured profiles only. Retired profiles stay hidden from new day exceptions; choose Inherited to remove the
-            profile exception.
+            Captured profiles only; retired profiles are hidden. Choose Inherited to remove the day exception.
           </p>
         </div>
 

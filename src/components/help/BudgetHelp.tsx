@@ -65,8 +65,10 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Mult</>} action="Multiplies Qty × Rate; 1.5 means time and a half" />
         <HelpRow keys={<>Currency</>} action="Line currency for Rate and Total; band totals convert to base" />
         <HelpRow keys={<>Total</>} action="Calculated line total in its currency, including fringes" />
-        <HelpRow keys={<>Fringes</>} action="Percent, per-unit or flat costs added on top of the line" />
-        <HelpRow keys={<>Groups</>} action="Tags that add group fringes and collect lines in reports" />
+        <HelpRow keys={<>Fringes</>} action="Percent, per-unit or flat costs added on top of the line; a per-unit fringe can charge on its own time unit" />
+        <HelpRow keys={<>Fixed fee</>} action="Flat / Allow deal charged once; Qty and Mult stay 1. Legacy Flat/Allow lines keep their saved multiplication" />
+        <HelpRow keys={<>Converted linked Qty</>} action="Explicitly converts schedule days into a time unit (days × source hours ÷ target hours); never inferred" />
+        <HelpRow keys={<>Groups</>} action="Tags that add group fringes and collect lines in reports; include or exclude them per version" />
         <HelpRow keys={<>Band totals</>} action="Account and category totals in the base currency, including fringes" />
         <HelpRow keys={<>Calculated</>} action="Blue-grey cells and the ƒ header are read-only and never fill" />
         <HelpRow keys={<>Σ icon</>} action="Formula drives this value; hover Σ to see the formula with line names" />
@@ -80,8 +82,10 @@ export function BudgetSheetSections() {
       </HelpCard>
 
       <HelpCard title="Sheet controls">
-        <HelpRow keys={<>Summary bar</>} action="Grand total, whole budget and ATL / BTL / Post shares" />
-        <HelpRow keys={<>Show breakdown</>} action="Shows base costs, fringes, markups, group shares and scope notes" />
+        <HelpRow keys={<>Summary bar</>} action="Net estimate with gross and estimated incentives when a credit is an estimated incentive; otherwise Grand total and group shares" />
+        <HelpRow keys={<>Show breakdown</>} action="Shows base costs, fringes, ordinary adjustments, gross, estimated incentives, net, group shares and scope notes" />
+        <HelpRow keys={<>Inspector</>} action="Optional side panel for Groups and Fringes: include or exclude per version, preview subtotal/net effect, assign to the selected line, and open shared Library details; collapses narrow screens into an overlay" />
+        <HelpRow keys={<>Excluded lines</>} action="Version exclusions mute matching lines with a reason; they stay visible and keep recorded-spend warnings" />
         <HelpRow keys={<>Add line</>} action="Adds a line near the selected row and focuses Description" />
         <HelpRow keys={<>Add menu</>} action="New category, new account, multiple lines or new markup" />
         <HelpRow keys={<>Add line below</>} action="Inserts a new line directly below the clicked line in its account" />
@@ -165,6 +169,9 @@ export function BudgetFormulasSections() {
 
       <HelpCard title="References">
         <HelpRow keys={<>Formula</>} action="Start with =; use numbers, names, @Line.Property, + - * / and brackets" />
+        <HelpRow keys={<>HOURS / CONVERT</>} action="HOURS(Day) returns the Unit’s hours; CONVERT(value, Day, Hour) converts once using stored unit identities" />
+        <HelpRow keys={<>CEIL</>} action="Rounds up to a whole number, e.g. =CEIL(LINK_QTY / 5) counts whole five-day blocks" />
+        <HelpRow keys={<>Unit errors</>} action="Missing, non-time or zero-hours units explain the failure and mark totals incomplete; never a 1:1 fallback" />
         <HelpRow keys={<>Line reference</>} action="Adds another line’s Qty, Rate, Mult or Total to this formula" />
         <HelpRow keys={<>Default property</>} action="Picking a line chooses the column’s value first: Qty, Rate or Mult" />
         <HelpRow keys={<>Other properties</>} action="Pick .Qty, .Rate, .Mult or .Total; type . to reopen the list" />
@@ -226,7 +233,8 @@ export function BudgetCostSections() {
         <HelpRow keys={<>Reports</>} action="Same report templates, Print and Save as design as the Budget sheet" />
         <HelpRow keys={<>Print / Save design</>} action="Print, PDF and preview use the chosen as-of date and period" />
         <HelpRow keys={<>More</>} action="Export CSV writes the whole report with an as-of and period scope line" />
-        <HelpRow keys={<>Budget</>} action="Approved budget including contingency and markups" />
+        <HelpRow keys={<>Budget (gross)</>} action="Gross budget: included costs plus ordinary adjustments; estimated incentives are excluded and shown below gross" />
+        <HelpRow keys={<>Estimated incentives</>} action="Expected credits shown below gross only; never in Budget, EFC, variance, Actual, Committed, prints or Expenses" />
         <HelpRow keys={<>Actual</>} action="Money spent up to the as-of date; Period can narrow it" />
         <HelpRow keys={<>Committed</>} action="Committed expenses plus open purchase order balances" />
         <HelpRow keys={<>ETC</>} action="Estimate to Complete: remaining cost; blank means automatic" />

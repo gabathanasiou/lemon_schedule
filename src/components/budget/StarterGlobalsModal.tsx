@@ -116,7 +116,7 @@ export default function StarterGlobalsModal({
       <div className="space-y-3 px-5 py-4" data-starter-globals-modal>
         <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
           Optional estimating assumptions shared by every budget version. Pick the entries to add and edit their
-          starting values. Existing symbols are skipped, never overwritten.
+          starting values — values such as 0 are your placeholders, not recommended rates. Existing symbols are skipped, never overwritten.
         </p>
         {error && (
           <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-400">

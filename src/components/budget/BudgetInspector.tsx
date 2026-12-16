@@ -247,7 +247,6 @@ function InspectorContent({
 
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              theme="light"
               variant="outline"
               disabled={readOnly}
               onClick={() => setPendingCreate({
@@ -257,7 +256,7 @@ function InspectorContent({
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New group
             </Button>
-            <Button theme="light" variant="subtle" onClick={() => onOpenLibrary('groups')}>
+            <Button variant="subtle" onClick={() => onOpenLibrary('groups')}>
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" /> Open Library
             </Button>
           </div>
@@ -330,7 +329,6 @@ function InspectorContent({
 
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              theme="light"
               variant="outline"
               disabled={readOnly}
               onClick={() => setPendingCreate({
@@ -340,7 +338,7 @@ function InspectorContent({
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New fringe
             </Button>
-            <Button theme="light" variant="subtle" onClick={() => onOpenLibrary('fringes')}>
+            <Button variant="subtle" onClick={() => onOpenLibrary('fringes')}>
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" /> Open Library
             </Button>
           </div>
@@ -436,6 +434,7 @@ export function BudgetInspector(props: BudgetInspectorProps) {
   }
   return (
     <aside
+      id="budget-inspector"
       className="w-[300px] shrink-0 border-l border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] flex flex-col min-h-0"
       aria-label="Budget inspector"
       data-budget-inspector="side"

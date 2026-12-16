@@ -37,14 +37,14 @@ export const FORMULA_FUNCTIONS: FormulaFunctionDef[] = [
   { key: 'MAX', minArgs: 1, maxArgs: Infinity, detail: 'The largest of the arguments.', example: 'MAX(Qty, 1)', apply: args => Math.max(...args) },
   { key: 'ABS', minArgs: 1, maxArgs: 1, detail: 'Absolute value.', example: 'ABS(Balance)', apply: ([x]) => Math.abs(x) },
   { key: 'CLAMP', minArgs: 3, maxArgs: 3, detail: 'Keep a value between a low and a high bound.', example: 'CLAMP(Qty, 0, 12)', apply: ([x, lo, hi]) => Math.min(Math.max(x, lo), hi) },
-  { key: 'CEIL', minArgs: 1, maxArgs: 1, detail: 'Round up to the next whole number.', example: 'CEIL(LINK_QTY / 5)', apply: ([x]) => Math.ceil(x) },
+  { key: 'CEIL', minArgs: 1, maxArgs: 1, detail: 'Round up to the next whole number.', example: 'CEIL(SHOOT_DAYS / 5)', apply: ([x]) => Math.ceil(x) },
 ];
 
 /** Unit-aware functions are parsed specially (their arguments are unit
  *  references, not numbers) but share the Formula Book registry. */
 export const FORMULA_UNIT_FUNCTIONS = [
   { key: 'HOURS', detail: 'Hours per unit from Library → Units.', example: 'HOURS(Day)' },
-  { key: 'CONVERT', detail: 'Convert a quantity between two time units using their hours per unit.', example: 'CONVERT(LINK_QTY, Day, Hour)' },
+  { key: 'CONVERT', detail: 'Convert a quantity between two time units using their hours per unit.', example: 'CONVERT(5, Day, Hour)' },
 ] as const;
 
 const FUNCTION_BY_KEY = new Map(FORMULA_FUNCTIONS.map(f => [f.key, f]));

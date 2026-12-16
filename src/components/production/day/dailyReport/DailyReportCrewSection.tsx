@@ -120,8 +120,8 @@ export default function DailyReportCrewSection(props: ReportGridProps) {
     <div className="space-y-3" data-daily-report-crew>
       {props.report && (
         <p className="text-[11px] text-[color:var(--ui-text-faint)]">
-          Start defaults to the planned call. Finish and break follow the department, then the day.
-          {!props.readOnly && ' Clear an exception to restore the inherited value.'}
+          Start follows the planned call; finish and break inherit department → day.
+          {!props.readOnly && ' Edit a cell for today’s exception; clear it to restore the inherited value.'}
         </p>
       )}
       {!groups.length && (

@@ -61,10 +61,19 @@ export function workedIssueLabel(issue: string): string {
   return TIMING_ISSUE_LABELS.get(issue) ?? issue;
 }
 
+export interface ReportReviewSnapshot {
+  blocking: string[];
+  warnings: string[];
+  rows: ReportPayRow[];
+  /** Structured review groups (newer snapshots); older snapshots may omit them. */
+  issues?: ReviewIssue[];
+  issueGroups?: ReviewIssueGroup[];
+}
+
 export interface ReportConfirmation {
   confirmedAt: string;
   reason?: string;
-  review: ReturnType<typeof reviewDailyReport>;
+  review: ReportReviewSnapshot;
 }
 
 function rowLabel(row: ReportPayRow): string {
@@ -104,13 +113,70 @@ function hasClock(raw: string | undefined): boolean {
   return typeof raw === 'string' && !!normalizeTime(raw.trim());
 }
 
-function resourceReviewWarnings(report: DailyReport, addWarning: (message: string) => void): void {
+export interface ReviewIssue {
+  code: string;
+  groupKey: string;
+  groupLabel: string;
+  subject?: string;
+  message: string;
+  blocking: boolean;
+  /** True when the issue had no structured cause key (kept in full, never dropped). */
+  unclassified?: boolean;
+}
+
+export interface ReviewIssueGroup {
+  key: string;
+  label: string;
+  blocking: boolean;
+  count: number;
+  subjects: string[];
+  issues: ReviewIssue[];
+  unclassified?: boolean;
+}
+
+export interface ReviewIssueMeta {
+  code: string;
+  groupKey: string;
+  groupLabel: string;
+  subject?: string;
+  unclassified?: boolean;
+}
+
+const TIMING_WARNING_GROUP_LABELS: Record<string, string> = {
+  'missing-start': 'Missing start time',
+  'missing-finish': 'Missing finish time',
+  'unreported-meal': 'Meal not reported',
+  'meal-duration-unknown': 'Meal duration unknown',
+  'meal-unverified': 'Meal duration unverified',
+  'meal-interval-incomplete': 'Meal interval incomplete',
+  'extra-break-duration-unknown': 'Additional break duration unknown',
+  'extra-break-unverified': 'Additional break time unverified',
+  'extra-break-interval-incomplete': 'Additional break interval incomplete',
+  'missed-meal': 'Meal missed',
+  'short-meal': 'Meal shorter than planned',
+  'interrupted-meal': 'Meal interrupted',
+};
+
+function blockingGroupLabel(reason: string): string {
+  return reason.charAt(0).toUpperCase() + reason.slice(1);
+}
+
+function resourceReviewWarnings(
+  report: DailyReport,
+  addWarning: (message: string, meta?: ReviewIssueMeta) => void,
+): void {
   for (const resource of report.baseline?.resources || []) {
-    const label = `Resource "${resource.name || resource.key}"`;
+    const subject = resource.name || resource.key;
+    const label = `Resource "${subject}"`;
     const actual = report.actuals?.resources?.[resourceKey(resource.category, resource.key)];
 
     if (!actual?.status) {
-      addWarning(`${label}: resource status not reported`);
+      addWarning(`${label}: resource status not reported`, {
+        code: 'resource-status',
+        groupKey: 'resource-status',
+        groupLabel: 'Resource status not reported',
+        subject,
+      });
       continue;
     }
     if (actual.status !== 'used') continue;
@@ -119,10 +185,20 @@ function resourceReviewWarnings(report: DailyReport, addWarning: (message: strin
     const actualStages = actual.stages || {};
     const missingStages = plannedKeys.filter(stageKey => !hasClock(actualStages[stageKey]));
     if (missingStages.length > 0) {
-      addWarning(`${label}: missing actual timing for ${missingStages.join(', ')}`);
+      addWarning(`${label}: missing actual timing for ${missingStages.join(', ')}`, {
+        code: 'resource-stage-timing',
+        groupKey: 'resource-stage-timing',
+        groupLabel: 'Resource stage timings missing',
+        subject,
+      });
     }
     if (!hasClock(actual.released)) {
-      addWarning(`${label}: release time not reported`);
+      addWarning(`${label}: release time not reported`, {
+        code: 'resource-release',
+        groupKey: 'resource-release',
+        groupLabel: 'Resource release time not reported',
+        subject,
+      });
     }
   }
 }
@@ -131,22 +207,38 @@ export function reviewDailyReport(report: DailyReport): {
   blocking: string[];
   warnings: string[];
   rows: ReportPayRow[];
+  issues: ReviewIssue[];
+  issueGroups: ReviewIssueGroup[];
 } {
   const rows = resolveReportPay(report);
   const blocking: string[] = [];
   const warnings: string[] = [];
+  const issues: ReviewIssue[] = [];
   const seenBlocking = new Set<string>();
   const seenWarnings = new Set<string>();
-  const addBlocking = (message: string) => {
-    if (seenBlocking.has(message)) return;
-    seenBlocking.add(message);
-    blocking.push(message);
+  const addIssue = (
+    message: string,
+    isBlocking: boolean,
+    meta?: ReviewIssueMeta,
+  ) => {
+    const seen = isBlocking ? seenBlocking : seenWarnings;
+    if (seen.has(message)) return;
+    seen.add(message);
+    if (isBlocking) blocking.push(message);
+    else warnings.push(message);
+    const code = meta?.code || (isBlocking ? 'blocking-other' : 'other-warning');
+    issues.push({
+      code,
+      groupKey: meta?.groupKey || (isBlocking ? `blocking:${code}` : 'other-warning'),
+      groupLabel: meta?.groupLabel || (isBlocking ? 'Other contradictions' : 'Other warnings'),
+      ...(meta?.subject ? { subject: meta.subject } : {}),
+      message,
+      blocking: isBlocking,
+      ...(meta?.unclassified || !meta ? { unclassified: true } : {}),
+    });
   };
-  const addWarning = (message: string) => {
-    if (seenWarnings.has(message)) return;
-    seenWarnings.add(message);
-    warnings.push(message);
-  };
+  const addBlocking = (message: string, meta?: ReviewIssueMeta) => addIssue(message, true, meta);
+  const addWarning = (message: string, meta?: ReviewIssueMeta) => addIssue(message, false, meta);
 
   for (const row of rows) {
     const label = rowLabel(row);
@@ -165,34 +257,94 @@ export function reviewDailyReport(report: DailyReport): {
     }
 
     for (const [code, reason] of BLOCKING_TIMING_ISSUES) {
-      if (timingIssues.has(code)) addBlocking(`${label}: ${reason}`);
+      if (timingIssues.has(code)) {
+        addBlocking(`${label}: ${reason}`, {
+          code,
+          groupKey: `blocking:${code}`,
+          groupLabel: blockingGroupLabel(reason),
+          subject: label,
+        });
+      }
     }
     for (const [code, reason] of WARNING_TIMING_ISSUES) {
-      if (timingIssues.has(code)) addWarning(`${label}: ${reason}`);
+      if (timingIssues.has(code)) {
+        addWarning(`${label}: ${reason}`, {
+          code,
+          groupKey: `timing:${code}`,
+          groupLabel: TIMING_WARNING_GROUP_LABELS[code] || reason,
+          subject: label,
+        });
+      }
     }
 
     let hasPayWarning = false;
     for (const issue of row.issues) {
       if (TIMING_CODES.has(issue)) continue;
       if (issue.startsWith('Missing paid stage')) {
-        addWarning(`${label}: ${issue}`);
+        addWarning(`${label}: ${issue}`, {
+          code: 'pay-missing-stage',
+          groupKey: 'pay-missing-stage',
+          groupLabel: 'Missing paid stages',
+          subject: label,
+        });
         continue;
       }
       hasPayWarning = true;
       if (issue === 'Missing rate') {
-        addWarning(`${label}: pay incomplete — missing rate (not treated as zero)`);
+        addWarning(`${label}: pay incomplete — missing rate (not treated as zero)`, {
+          code: 'pay-missing-rate',
+          groupKey: 'pay-missing-rate',
+          groupLabel: 'Missing pay rates',
+          subject: label,
+        });
       } else if (issue === 'Pay could not be calculated') {
-        addWarning(`${label}: pay incomplete — pay could not be calculated`);
+        addWarning(`${label}: pay incomplete — pay could not be calculated`, {
+          code: 'pay-calculation',
+          groupKey: 'pay-calculation',
+          groupLabel: 'Pay could not be calculated',
+          subject: label,
+        });
       } else {
-        addWarning(`${label}: pay incomplete — ${issue}`);
+        addWarning(`${label}: pay incomplete — ${issue}`, {
+          code: 'pay-incomplete',
+          groupKey: 'pay-incomplete',
+          groupLabel: 'Other pay warnings',
+          subject: label,
+        });
       }
     }
     if (!row.covered && row.totalCents === undefined && !hasPayWarning) {
-      addWarning(`${label}: pay incomplete — cannot calculate until timing is complete`);
+      addWarning(`${label}: pay incomplete — cannot calculate until timing is complete`, {
+        code: 'pay-timing-incomplete',
+        groupKey: 'pay-timing-incomplete',
+        groupLabel: 'Pay waiting on complete timing',
+        subject: label,
+      });
     }
   }
 
   resourceReviewWarnings(report, addWarning);
 
-  return { blocking, warnings, rows };
+  const groupMap = new Map<string, ReviewIssueGroup>();
+  for (const issue of issues) {
+    let group = groupMap.get(issue.groupKey);
+    if (!group) {
+      group = {
+        key: issue.groupKey,
+        label: issue.groupLabel,
+        blocking: issue.blocking,
+        count: 0,
+        subjects: [],
+        issues: [],
+        ...(issue.unclassified ? { unclassified: true } : {}),
+      };
+      groupMap.set(issue.groupKey, group);
+    }
+    group.issues.push(issue);
+    group.count += 1;
+    if (issue.subject && !group.subjects.includes(issue.subject)) group.subjects.push(issue.subject);
+  }
+  const issueGroups = [...groupMap.values()];
+
+  return { blocking, warnings, rows, issues, issueGroups };
 }

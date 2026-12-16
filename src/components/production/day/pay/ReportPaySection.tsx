@@ -102,8 +102,8 @@ export default function ReportPaySection({
         >
           <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1">
-            No pay snapshot on this draft. Capture the current pay profiles and rates to show pay.
-            {locked && ' Capture is locked in this view.'}
+            No pay snapshot on this draft. Capture current pay profiles and rates to show pay.
+            {locked && ' Locked in this view.'}
           </span>
           <Button
             variant="outline"
@@ -168,11 +168,11 @@ export default function ReportPaySection({
                 className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800"
                 data-report-pay-issue-count
                 title={confirmed
-                  ? 'People with missing or ambiguous pay terms frozen at confirmation — open a row’s breakdown for details'
-                  : 'People with missing or ambiguous pay terms — open a row’s breakdown for details'}
+                  ? 'People with missing or ambiguous pay terms frozen at confirmation — details are shown beside each person and in the breakdown'
+                  : 'People with missing or ambiguous pay terms — details are shown beside each person and in the breakdown'}
               >
                 <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
-                {issueCount} {issueCount === 1 ? 'issue' : 'issues'}
+                {issueCount} {issueCount === 1 ? 'person needs' : 'people need'} review
               </span>
             )}
             {showCosts && unpricedCount > 0 && (
@@ -206,11 +206,11 @@ export default function ReportPaySection({
           <div className="space-y-0.5 text-[11px] leading-relaxed text-[color:var(--ui-text-faint)]" data-report-pay-footnotes>
             {confirmed ? (
               <p data-report-pay-frozen-note>
-                Frozen at confirmation — missing terms stay unresolved, never zero. 0m and {formatPayMoney(0, currency) || '0.00'} are real values.
+                Frozen at confirmation. Missing = unresolved (never zero); 0m and {formatPayMoney(0, currency) || '0.00'} are real values.
               </p>
             ) : (
               <p>
-                Draft estimate — not a payroll calculation. Missing means no figure was resolved; 0m and {formatPayMoney(0, currency) || '0.00'} are real zeroes.
+                Draft estimate only. Missing = unresolved; 0m and {formatPayMoney(0, currency) || '0.00'} are real zeroes.
               </p>
             )}
           </div>

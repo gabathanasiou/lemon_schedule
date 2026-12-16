@@ -1204,7 +1204,7 @@ export function BudgetView({
               variant={inspectorOpen ? 'outline' : 'subtle'}
               onClick={() => setInspectorOpenPersisted(!inspectorOpen)}
               aria-pressed={inspectorOpen}
-              aria-controls="budget-inspector"
+              aria-controls={(workspaceWidth > 0 ? workspaceWidth : (typeof window !== 'undefined' ? window.innerWidth : 1280)) < 1024 ? undefined : 'budget-inspector'}
               title="Groups & Fringes inspector"
               data-budget-inspector-toggle
             >

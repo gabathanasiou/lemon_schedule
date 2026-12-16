@@ -16,7 +16,7 @@ export interface ReportPayRowViewProps {
   onEdit: (key: string) => void;
 }
 
-const MISSING_CLASS = 'whitespace-nowrap text-[11px] italic text-[color:var(--ui-text-faint)]';
+const MISSING_CLASS = 'whitespace-nowrap text-[11px] italic text-[color:var(--ui-text-muted)]';
 const VALUE_CLASS = 'whitespace-nowrap text-xs tabular-nums text-[color:var(--ui-text-strong)]';
 const CELL_CLASS = `${DAY_TD} ${DAY_ALIGN.right} align-top`;
 const SOURCE_CLASS = 'block max-w-[14rem] truncate text-[10px] text-[color:var(--ui-text-faint)]';
@@ -135,6 +135,17 @@ export default function ReportPayRowView({
           <div className="text-[10px] text-[color:var(--ui-text-faint)]">
             {[row.role, row.dept].filter(Boolean).join(' · ') || '—'}
           </div>
+          {row.issues.length > 0 && (
+            <div
+              className="mt-0.5 max-w-[18rem] text-[10px] leading-snug text-amber-700"
+              data-report-pay-issue-text
+            >
+              {friendlyIssues[0]}
+              {row.issues.length > 1 && (
+                <span className="text-[color:var(--ui-text-muted)]"> +{row.issues.length - 1} more</span>
+              )}
+            </div>
+          )}
         </td>
 
         <td className={`${DAY_TD} ${DAY_ALIGN.left} align-top`}>

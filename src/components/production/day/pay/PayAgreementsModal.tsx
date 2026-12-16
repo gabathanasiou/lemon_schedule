@@ -4,6 +4,7 @@ import type { Project } from '../../../../types';
 import type { PayRate, PaySettings } from '../../../../lib/payTypes';
 import Modal, { ModalFooter } from '../../../Modal';
 import ModalFooterButton from '../../../ModalFooterButton';
+import Button from '../../../Button';
 import { AgreementTargetPicker } from './AgreementTargetPicker';
 import { AgreementEditor } from './AgreementEditor';
 import {
@@ -33,6 +34,7 @@ export function PayAgreementsModal({
   project, settings, locked, onChange, onClose,
 }: PayAgreementsModalProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const pickerRef = React.useRef<HTMLDivElement>(null);
   const targets = useMemo(() => buildAgreementTargets(project, settings), [project, settings]);
   const selected = targets.find(target => target.id === selectedId) ?? null;
 
@@ -84,7 +86,7 @@ export function PayAgreementsModal({
           </div>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 flex-1">
+          <div ref={pickerRef} className="min-w-0 flex-1">
             <AgreementTargetPicker
               targets={targets}
               selectedId={selectedId}
@@ -107,8 +109,16 @@ export function PayAgreementsModal({
             onSetRate={rate => handleSetRate(selected, rate)}
           />
         ) : (
-          <div className="flex min-w-0 items-center justify-center rounded-lg border border-dashed border-[color:var(--ui-border)] px-4 py-8 text-center text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]" data-agreement-empty>
-            Choose a department or person above to set their overtime profile and personal rate.
+          <div className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[color:var(--ui-border)] px-4 py-6 text-center text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]" data-agreement-empty>
+            <span>No department or person selected. Pick one to set their overtime profile and personal rate.</span>
+            <Button
+              variant="outline"
+              size="minimal"
+              onClick={() => pickerRef.current?.querySelector<HTMLButtonElement>('button')?.click()}
+              data-agreement-empty-pick
+            >
+              Choose department or person
+            </Button>
           </div>
         )}
       </div>

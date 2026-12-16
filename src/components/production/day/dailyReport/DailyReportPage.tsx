@@ -415,11 +415,6 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
       )}
       {report && !isCaptured && (
         <>
-          <span className="hidden lg:inline text-[11px] text-[color:var(--ui-text-faint)]" data-daily-report-plan>
-            Plan: {report.source.scheduleVersionName || report.source.scheduleVersionId} · Rev {report.revision} · {reportConfirmed
-              ? `confirmed ${capturedClock(confirmation.confirmedAt || '') || '—'}`
-              : `captured ${capturedClock(report.createdAt)}`}
-          </span>
           {reportConfirmed ? (
             canCorrect && (
               <Button
@@ -622,11 +617,6 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
             <DailyReportCastResources {...gridProps} project={project} />
           </DaySectionCard>
 
-          {report && (
-            <p className="text-[11px] text-[color:var(--ui-text-faint)]" data-daily-report-prototype-note>
-              Draft actuals stay sparse — leave a field blank to inherit it. Confirmed revisions stay frozen in History.
-            </p>
-          )}
         </div>
       </div>
 

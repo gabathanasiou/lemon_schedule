@@ -39,7 +39,7 @@ export default function DailyReportSummaryCard(props: ReportGridProps) {
       <ReportTimesGrid {...props} scope={`${props.scope}:summary`} columns={columns} lines={lines} />
       <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-faint)]">
         {!report ? 'Start the report to record actual times, meals and crew exceptions.'
-          : 'On duty spans call to wrap before meal deductions. Blank means not reported. Pick a meal or type minutes; clear a cell to reset it.'}
+          : 'On duty spans call to wrap before meal deductions. Blank = not reported; clear a cell to reset it.'}
       </p>
     </div>
   );
