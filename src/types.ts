@@ -1361,8 +1361,22 @@ export interface DailyReportRemovedResource {
   actual: DailyReportResourceActual;
 }
 
+/** A baseline cast member no longer on the live plan whose recorded actuals
+ *  stay visible ("No longer scheduled") and are counted once. */
+export interface DailyReportRemovedCast {
+  category: string;
+  key: string;
+  name: string;
+  boardId?: string;
+  plannedCall: string;
+  added?: boolean;
+  actual: DailyReportActualFields;
+}
+
 export interface DailyReportActuals {
   cast?: Record<string, DailyReportActualFields>;
+  /** RM-361: cast removed from the live plan after capture whose recorded work stays visible. */
+  removedCast?: DailyReportRemovedCast[];
   day?: DailyReportActualFields;
   departments?: Record<string, DailyReportActualFields>;
   /** Keyed by baseline assignment `slotId` — one person can hold two roles. */

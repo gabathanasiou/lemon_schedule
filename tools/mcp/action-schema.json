@@ -2730,6 +2730,46 @@
         }
       ]
     },
+    "DailyReportRemovedCast": {
+      "name": "DailyReportRemovedCast",
+      "fields": [
+        {
+          "name": "category",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "boardId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "plannedCall",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "added",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "actual",
+          "optional": false,
+          "type": "DailyReportActualFields"
+        }
+      ]
+    },
     "DailyReportActuals": {
       "name": "DailyReportActuals",
       "fields": [
@@ -2737,6 +2777,11 @@
           "name": "cast",
           "optional": true,
           "type": "Record<string, DailyReportActualFields>"
+        },
+        {
+          "name": "removedCast",
+          "optional": true,
+          "type": "DailyReportRemovedCast[]"
         },
         {
           "name": "day",

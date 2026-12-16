@@ -3,6 +3,7 @@ import type {
 } from '../../types';
 import type { PayRate } from '../payTypes';
 import { latestConfirmedReport, reportedPayRows } from '../dailyReportRevisions';
+import { COVERED_WITHOUT_PAYER_ISSUE, type ReportPayRow } from '../dailyReportPay';
 import { roundHalfUp } from './fringes';
 import type { CostReportModel } from './costReport';
 
@@ -273,7 +274,17 @@ function buildSection(
       const sourceKey = String(payRow.key ?? '');
       const name = String(payRow.name ?? '').trim() || sourceKey || 'Unassigned';
       const issues = cleanIssues(payRow.issues);
-      const covered = payRow.covered === true;
+      const rawCovered = payRow.covered === true;
+      // A Valid Covered row needs another non-covered assignment for the same
+      // person in this report; legacy frozen all-covered/sole-covered rows are
+      // treated as unresolved so they cannot silently disappear from totals.
+      const hasCoveredPayer = rawCovered && resolved.some((other, otherIndex) =>
+        otherIndex !== index
+        && other && typeof other === 'object'
+        && (other as ReportPayRow).personKey === payRow.personKey
+        && (other as ReportPayRow).covered !== true);
+      const covered = rawCovered && hasCoveredPayer;
+      if (rawCovered && !covered) addIssue(issues, COVERED_WITHOUT_PAYER_ISSUE);
 
       let groupKind: ReportPayMemoGroupKind = 'day';
       let lineInfo: LineInfo | undefined;
@@ -432,6 +443,7 @@ function buildSection(
   let issueCount = 0;
   let fxMissingCount = 0;
   let unavailableCount = 0;
+  let unresolvedCoverageCount = 0;
   for (const row of allRows) {
     if (row.covered) {
       coveredCount += 1;
@@ -444,6 +456,7 @@ function buildSection(
       if (row.unknownReason === 'fx-missing') fxMissingCount += 1;
       else unavailableCount += 1;
     }
+    if (row.issues.includes(COVERED_WITHOUT_PAYER_ISSUE)) unresolvedCoverageCount += 1;
     if (row.issues.length > 0) issueCount += 1;
   }
 
@@ -468,6 +481,9 @@ function buildSection(
   }
   if (coveredCount > 0) {
     notes.push(`${coveredCount} covered assignment${coveredCount === 1 ? '' : 's'} not counted separately`);
+  }
+  if (unresolvedCoverageCount > 0) {
+    notes.push(`${unresolvedCoverageCount} covered assignment${unresolvedCoverageCount === 1 ? '' : 's'} unresolved — no separately paid assignment; counted as incomplete`);
   }
 
   const incomplete = issueCount > 0

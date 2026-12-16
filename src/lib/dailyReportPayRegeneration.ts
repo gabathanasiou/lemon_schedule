@@ -1,8 +1,9 @@
 import type {
   DailyReport,
-  DailyReportActualFields,
   DailyReportBaseline,
   DailyReportBaselineCrew,
+  DailyReportBaselineElement,
+  DailyReportRemovedCast,
 } from '../types';
 import type { CapturedPay, PayAssignment, PaySettings } from './payTypes';
 
@@ -18,16 +19,6 @@ import type { CapturedPay, PayAssignment, PaySettings } from './payTypes';
 function cloneValue<T>(value: T): T {
   if (value == null) return value;
   return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function cleanCastActualFields(fields: DailyReportActualFields | undefined): DailyReportActualFields | undefined {
-  if (!fields || typeof fields !== 'object') return undefined;
-  const out: DailyReportActualFields = {};
-  if (typeof fields.call === 'string' && fields.call.trim()) out.call = fields.call;
-  if (typeof fields.wrap === 'string' && fields.wrap.trim()) out.wrap = fields.wrap;
-  if (fields.lunch) out.lunch = cloneValue(fields.lunch);
-  if (typeof fields.note === 'string' && fields.note.trim()) out.note = fields.note;
-  return Object.keys(out).length ? out : undefined;
 }
 
 /** One stable crew assignment identity retained when the same slot is still
@@ -46,7 +37,7 @@ function crewIdentityRetained(
 
 /** One stable cast identity retained only when the same Board ID key still
  *  carries the same captured name (a recycled Board ID is a different person). */
-function castIdentityRetained(
+export function castIdentityRetained(
   oldBaseline: DailyReportBaseline,
   newBaseline: DailyReportBaseline,
   key: string,
@@ -56,6 +47,76 @@ function castIdentityRetained(
   const newList = (newBaseline.cast || []).filter(cast => cast.key === key);
   if (newList.length !== 1) return false;
   return oldList[0].name === newList[0].name;
+}
+
+/** Stable synthetic identity for recorded cast work kept after removal. The
+ *  captured Board ID + name pair survives repeated regenerations and cannot
+ *  collide with a recycled live Board ID. */
+export function removedCastRetainedKey(cast: Pick<DailyReportBaselineElement, 'key' | 'name'>): string {
+  return `removed:${encodeURIComponent(cast.key)}:${encodeURIComponent(cast.name || '')}`;
+}
+
+/** Assignment and person key for a removed cast row in pay rows/snapshots. */
+export function removedCastAssignmentKey(cast: Pick<DailyReportBaselineElement, 'key' | 'name'>): string {
+  return `cast:${removedCastRetainedKey(cast)}`;
+}
+
+function pickStored<T>(map: Record<string, T> | undefined, keys: readonly string[]): T | undefined {
+  if (!map) return undefined;
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(map, key)) continue;
+    const value = map[key];
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
+function uniqueKeys(keys: readonly string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const key of keys) {
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+  }
+  return out;
+}
+
+export interface RemovedCastPayCarry {
+  /** Assignment/person key on the refreshed report. */
+  toKey: string;
+  /** Stored snapshot keys to read, in priority order. */
+  fromKeys: string[];
+}
+
+/**
+ * Map frozen pay keys for cast identities that stay removed or return to the
+ * refreshed baseline. The old synthetic retained key is checked first so a
+ * recycled Board ID can never lend its current terms to the removed person.
+ */
+export function removedCastPayCarries(
+  priorRemovedCast: readonly DailyReportRemovedCast[] = [],
+  removedCast: readonly DailyReportRemovedCast[] = [],
+  newBaseline: DailyReportBaseline | undefined,
+): { removed: RemovedCastPayCarry[]; restored: RemovedCastPayCarry[] } {
+  const removed = removedCast.map(entry => ({
+    toKey: removedCastAssignmentKey(entry),
+    fromKeys: uniqueKeys([removedCastAssignmentKey(entry), `cast:${entry.key}`]),
+  }));
+  const removedIds = new Set(removedCast.map(entry => removedCastRetainedKey(entry)));
+  const activeCast = newBaseline?.cast || [];
+  const restored: RemovedCastPayCarry[] = [];
+  for (const entry of priorRemovedCast) {
+    if (removedIds.has(removedCastRetainedKey(entry))) continue;
+    const matches = activeCast.filter(cast => cast.key === entry.key);
+    if (matches.length !== 1 || matches[0].name !== entry.name) continue;
+    const toKey = `cast:${entry.key}`;
+    restored.push({
+      toKey,
+      fromKeys: uniqueKeys([removedCastAssignmentKey(entry), toKey]),
+    });
+  }
+  return { removed, restored };
 }
 
 export interface PayIdentityMismatch {
@@ -186,11 +247,14 @@ function filterStoredSettings(
   newBaseline: DailyReportBaseline,
   mismatches: Map<string, PayIdentityMismatch>,
   removedCrew: readonly DailyReportBaselineCrew[] = [],
+  castCarries: { removed: RemovedCastPayCarry[]; restored: RemovedCastPayCarry[] } = { removed: [], restored: [] },
 ): PaySettings {
   const stored = settings || { profiles: [] };
   const blockedPeople = mismatchPersonKeys(mismatches);
   const removedInfo = removedCrewPayKeys(removedCrew);
   const removedPeople = new Set(removedInfo.map(info => info.personKey));
+  const removedCastByTo = new Map(castCarries.removed.map(carry => [carry.toKey, carry]));
+  const restoredCastByTo = new Map(castCarries.restored.map(carry => [carry.toKey, carry]));
   const newDepts = new Set([
     ...(newBaseline.crew || []).map(crew => crew.dept),
     ...removedInfo.map(info => info.dept),
@@ -200,12 +264,22 @@ function filterStoredSettings(
     if (newDepts.has(dept)) departments[dept] = profileId;
   }
   const people: NonNullable<PaySettings['people']> = {};
-  const keys = new Set([...baselinePersonKeys(newBaseline), ...removedPeople]);
+  const keys = new Set([
+    ...baselinePersonKeys(newBaseline),
+    ...removedPeople,
+    ...removedCastByTo.keys(),
+  ]);
   for (const key of keys) {
     const isRemovedPerson = removedPeople.has(key);
-    if (blockedPeople.has(key) && !isRemovedPerson) continue;
-    if (!isRemovedPerson && !personIdentityRetained(key, oldBaseline, newBaseline)) continue;
-    const assignment = stored.people?.[key];
+    const removedCast = removedCastByTo.get(key);
+    const restoredCast = restoredCastByTo.get(key);
+    if (blockedPeople.has(key) && !isRemovedPerson && !removedCast) continue;
+    if (!isRemovedPerson && !removedCast && !restoredCast && !personIdentityRetained(key, oldBaseline, newBaseline)) continue;
+    const assignment = removedCast
+      ? pickStored(stored.people, removedCast.fromKeys)
+      : restoredCast
+        ? pickStored(stored.people, restoredCast.fromKeys)
+        : stored.people?.[key];
     if (assignment && typeof assignment === 'object') people[key] = cloneValue(assignment);
   }
   return {
@@ -222,8 +296,16 @@ function mergeKeepSettings(
   newBaseline: DailyReportBaseline,
   mismatches: Map<string, PayIdentityMismatch>,
   removedCrew: readonly DailyReportBaselineCrew[] = [],
+  castCarries: { removed: RemovedCastPayCarry[]; restored: RemovedCastPayCarry[] } = { removed: [], restored: [] },
 ): PaySettings {
-  const base = filterStoredSettings(stored, oldBaseline, newBaseline, mismatches, removedCrew);
+  const base = filterStoredSettings(
+    stored,
+    oldBaseline,
+    newBaseline,
+    mismatches,
+    removedCrew,
+    castCarries,
+  );
   const blockedPeople = mismatchPersonKeys(mismatches);
   const removedInfo = removedCrewPayKeys(removedCrew);
   const profiles = base.profiles.map(profile => cloneValue(profile));
@@ -257,6 +339,13 @@ function mergeKeepSettings(
     if (people[info.personKey]) continue;
     const assignment = stored?.people?.[info.personKey];
     if (assignment && typeof assignment === 'object') people[info.personKey] = cloneValue(assignment);
+  }
+  // Removed cast with recorded work keep their frozen individual agreement
+  // under the synthetic retained key; returning cast copy it back from there.
+  for (const carry of castCarries.removed) {
+    if (people[carry.toKey]) continue;
+    const assignment = pickStored(stored?.people, carry.fromKeys);
+    if (assignment && typeof assignment === 'object') people[carry.toKey] = cloneValue(assignment);
   }
   return {
     profiles,
@@ -324,51 +413,48 @@ export function carryPayOverrides(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** Keep-mode cast actuals: preserve recorded fields only for the same cast
- *  identity (key + captured name); never transfer to a replacement. */
-export function carryCastActuals(
-  report: DailyReport,
-  currentBaseline: DailyReportBaseline,
-): Record<string, DailyReportActualFields> | undefined {
-  const old = report.actuals?.cast;
-  if (!old || typeof old !== 'object') return undefined;
-  const out: Record<string, DailyReportActualFields> = {};
-  for (const [rawKey, fields] of Object.entries(old)) {
-    if (!fields) continue;
-    const directKey = (report.baseline.cast || []).some(cast => cast.key === rawKey)
-      ? rawKey
-      : rawKey.startsWith('cast:')
-        ? rawKey.slice('cast:'.length)
-        : rawKey;
-    const oldMatches = (report.baseline.cast || []).filter(cast => cast.key === directKey);
-    if (oldMatches.length !== 1) continue;
-    if (!castIdentityRetained(report.baseline, currentBaseline, directKey)) continue;
-    const clean = cleanCastActualFields(fields);
-    if (clean) out[rawKey] = clean;
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
 /** Pure keep-mode carry of captured pay sources for retained identities. New
  *  identities are filled in by the store reducer from the trusted project
- *  capture (never from an actor payload). */
+ *  capture (never from an actor payload). Removed cast with recorded work keep
+ *  their frozen sources/settings under the synthetic retained key; a cast that
+ *  returns to the refreshed baseline moves those frozen terms back. */
 export function carryPayTerms(
   pay: CapturedPay | undefined,
   oldBaseline: DailyReportBaseline,
   newBaseline: DailyReportBaseline,
+  removedCast: readonly DailyReportRemovedCast[] = [],
+  priorRemovedCast: readonly DailyReportRemovedCast[] = [],
 ): CapturedPay | undefined {
   if (!pay) return undefined;
   const retained = retainedPayKeys(oldBaseline, newBaseline);
   const mismatches = payIdentityMismatches(oldBaseline, newBaseline);
+  const castCarries = removedCastPayCarries(priorRemovedCast, removedCast, newBaseline);
   const sources: CapturedPay['sources'] = {};
   for (const key of Object.keys(pay.sources || {})) {
     if (!retained.has(key)) continue;
     const source = pay.sources[key];
     if (source) sources[key] = cloneValue(source);
   }
+  for (const carry of castCarries.restored) {
+    if (sources[carry.toKey]) continue;
+    const source = pickStored(pay.sources, carry.fromKeys);
+    if (source) sources[carry.toKey] = cloneValue(source);
+  }
+  for (const carry of castCarries.removed) {
+    if (sources[carry.toKey]) continue;
+    const source = pickStored(pay.sources, carry.fromKeys);
+    if (source) sources[carry.toKey] = cloneValue(source);
+  }
   return {
     currency: pay.currency,
-    settings: filterStoredSettings(pay.settings, oldBaseline, newBaseline, mismatches),
+    settings: filterStoredSettings(
+      pay.settings,
+      oldBaseline,
+      newBaseline,
+      mismatches,
+      [],
+      castCarries,
+    ),
     sources,
   };
 }
@@ -379,6 +465,8 @@ export function carryPayTerms(
  * terms for new identities; fresh mode uses the new capture throughout.
  * Identity mismatches (crew swap / mutable cast ID reuse) flag the source and
  * drop that person's inherited personal terms instead of inferring a match.
+ * Removed crew/cast with recorded work keep their frozen terms under synthetic
+ * keys; returning cast recover their frozen terms from the synthetic key.
  */
 export function mergeRegeneratedPay(
   storedPay: CapturedPay | undefined,
@@ -387,6 +475,8 @@ export function mergeRegeneratedPay(
   newBaseline: DailyReportBaseline,
   mode: 'keep' | 'fresh',
   removedCrew: readonly DailyReportBaselineCrew[] = [],
+  removedCast: readonly DailyReportRemovedCast[] = [],
+  priorRemovedCast: readonly DailyReportRemovedCast[] = [],
 ): CapturedPay {
   const mismatches = payIdentityMismatches(oldBaseline, newBaseline);
   if (mode === 'fresh' || !storedPay) {
@@ -402,6 +492,8 @@ export function mergeRegeneratedPay(
     return fresh;
   }
   const retained = retainedPayKeys(oldBaseline, newBaseline);
+  const castCarries = removedCastPayCarries(priorRemovedCast, removedCast, newBaseline);
+  const restoredCastByTo = new Map(castCarries.restored.map(carry => [carry.toKey, carry]));
   const sources: CapturedPay['sources'] = {};
   for (const key of Object.keys(freshPay.sources || {})) {
     const mismatch = mismatches.get(key);
@@ -413,7 +505,12 @@ export function mergeRegeneratedPay(
       };
       continue;
     }
-    const frozen = retained.has(key) ? storedPay.sources?.[key] : undefined;
+    const restored = restoredCastByTo.get(key);
+    const frozen = retained.has(key)
+      ? storedPay.sources?.[key]
+      : restored
+        ? pickStored(storedPay.sources, restored.fromKeys)
+        : undefined;
     const source = frozen || freshPay.sources[key];
     if (source) sources[key] = cloneValue(source);
   }
@@ -428,6 +525,11 @@ export function mergeRegeneratedPay(
       ?? (info.fromKey ? storedPay.sources?.[info.fromKey] : undefined);
     if (source) sources[info.toKey] = cloneValue(source);
   }
+  for (const carry of castCarries.removed) {
+    if (sources[carry.toKey]) continue;
+    const source = pickStored(storedPay.sources, carry.fromKeys);
+    if (source) sources[carry.toKey] = cloneValue(source);
+  }
   return {
     currency: storedPay.currency,
     settings: mergeKeepSettings(
@@ -437,6 +539,7 @@ export function mergeRegeneratedPay(
       newBaseline,
       mismatches,
       removedCrew,
+      castCarries,
     ),
     sources,
   };

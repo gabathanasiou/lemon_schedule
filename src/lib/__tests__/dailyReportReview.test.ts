@@ -8,7 +8,7 @@ import type {
 } from '../../types';
 import type { CapturedPay, PayAssignment, PayProfile, PayRate } from '../payTypes';
 import { starterPayProfiles } from '../payProfiles';
-import { resolveReportPay } from '../dailyReportPay';
+import { COVERED_WITHOUT_PAYER_ISSUE, resolveReportPay } from '../dailyReportPay';
 import { resourceKey } from '../dailyReportResources';
 import { reviewDailyReport, type ReportConfirmation } from '../dailyReportReview';
 
@@ -279,6 +279,21 @@ describe('reviewDailyReport', () => {
     expect(issueReview.blocking).toEqual([]);
     expect(issueReview.warnings).toContain('Anna: pay incomplete — No linked Budget rate for this person');
     expect(issueReview.rows[0].totalCents).toBeUndefined();
+  });
+
+  it('warns when a Covered assignment has no separately paid peer', () => {
+    const report = makeReport({
+      cast: [MARY],
+      actuals: { day: { wrap: '19:00', lunch: { kind: 'missed' } } },
+      pay: capturedPay({
+        'cast:1': { rate: GB_DAY_RATE, stages: { arrival: '07:00' } },
+      }),
+      payOverrides: { 'cast:1': { disposition: 'covered' } },
+    });
+    const review = reviewDailyReport(report);
+    expect(review.blocking).toEqual([]);
+    expect(review.rows[0].covered).toBe(false);
+    expect(review.warnings.join(' ')).toContain(COVERED_WITHOUT_PAYER_ISSUE);
   });
 
   it('flags incomplete resources for explicit review without blocking', () => {

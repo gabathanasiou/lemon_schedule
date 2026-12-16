@@ -4,7 +4,10 @@ import { calculateAssignmentPay } from './budget/assignmentPay';
 import { starterPayProfiles } from './payProfiles';
 import { resolveWorkedMinutes } from './dailyReportWorked';
 import { normalizeClockInput, resolveReportFinishAndMeal } from './dailyReport';
-import { removedReportCrew } from './dailyReportRegeneration';
+import { removedCastAssignmentKey, removedReportCast, removedReportCrew } from './dailyReportRegeneration';
+
+/** Explicit issue for a Covered disposition that has no separately paid peer. */
+export const COVERED_WITHOUT_PAYER_ISSUE = 'Covered assignment needs another separately paid assignment';
 
 /**
  * RM-361 Wave 3 — resolve Daily Report pay rows from the captured report only
@@ -153,6 +156,23 @@ function castDescriptors(report: DailyReport, element: DailyReportBaselineElemen
   };
 }
 
+function removedCastDescriptors(report: DailyReport): RowDescriptor[] {
+  return removedReportCast(report).map(element => {
+    const key = removedCastAssignmentKey(element);
+    return {
+      kind: 'cast',
+      key,
+      personKey: key,
+      name: element.name,
+      role: 'Cast',
+      dept: 'Cast',
+      plannedCall: element.plannedCall,
+      assignment: element.actual,
+      castActual: element.actual,
+    };
+  });
+}
+
 function resolveStart(
   descriptor: RowDescriptor,
   profile: PayProfile,
@@ -211,14 +231,19 @@ export function resolveReportPay(report: DailyReport): ReportPayRow[] {
     // totals once under their stable removed assignment key.
     ...removedReportCrew(report).map(crew => crewDescriptors(report, crew)),
     ...(report.baseline?.cast || []).map(cast => castDescriptors(report, cast)),
+    // Retained removed cast with recorded work stay in pay totals once under
+    // their synthetic key, isolated from a recycled live Board ID.
+    ...removedCastDescriptors(report),
   ];
 
   const personCounts = new Map<string, number>();
   for (const descriptor of descriptors) {
     personCounts.set(descriptor.personKey, (personCounts.get(descriptor.personKey) || 0) + 1);
   }
+  const dispositions = descriptors.map(descriptor =>
+    resolveDisposition(descriptor.personKey, descriptor.key, pay, overrides));
 
-  return descriptors.map(descriptor => {
+  return descriptors.map((descriptor, descriptorIndex) => {
     const issues: string[] = [];
     const { profile, source: profileSource } = resolveProfile(
       descriptor.kind,
@@ -231,12 +256,24 @@ export function resolveReportPay(report: DailyReport): ReportPayRow[] {
       issues,
     );
 
-    const disposition = resolveDisposition(descriptor.personKey, descriptor.key, pay, overrides);
+    const disposition = dispositions[descriptorIndex];
     const duplicate = (personCounts.get(descriptor.personKey) || 0) > 1;
     let covered = false;
     let ambiguous = false;
     if (disposition === 'covered') {
-      covered = true;
+      // "Covered" is only valid when another assignment for the same person on
+      // this report is actually paid separately. A sole or all-covered set is
+      // unresolved, not silently zero.
+      const hasPaidPeer = descriptors.some((other, otherIndex) =>
+        otherIndex !== descriptorIndex
+        && other.personKey === descriptor.personKey
+        && dispositions[otherIndex] === 'separate');
+      if (hasPaidPeer) {
+        covered = true;
+      } else {
+        ambiguous = true;
+        pushIssue(issues, COVERED_WITHOUT_PAYER_ISSUE);
+      }
     } else if (duplicate && disposition !== 'separate') {
       ambiguous = true;
       pushIssue(issues, 'Ambiguous duplicate assignment');

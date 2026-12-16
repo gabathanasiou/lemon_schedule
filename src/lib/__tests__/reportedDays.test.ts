@@ -4,7 +4,7 @@ import type {
 } from '../../types';
 import { makeBlankProject } from '../../store/reducer';
 import { featureBudget } from '../budget/templates';
-import { resolveReportPay, type ReportPayRow } from '../dailyReportPay';
+import { COVERED_WITHOUT_PAYER_ISSUE, resolveReportPay, type ReportPayRow } from '../dailyReportPay';
 import { reviewDailyReport, type ReportConfirmation } from '../dailyReportReview';
 import type { CapturedPay, PayAssignment, PayRate } from '../payTypes';
 import {
@@ -286,6 +286,32 @@ describe('buildReportedDays', () => {
     expect(duplicate.missingRates).toBe(0);
     expect(duplicate.totalCostCents).toBe(71875);
     expect(duplicate.incomplete).toBe(false);
+  });
+
+  it('counts unresolved covered assignments honestly instead of dropping them as covered', () => {
+    const project = makeProject();
+    const report = confirmed(makeReport({
+      id: 'unresolved-covered',
+      crew: [
+        CREW,
+        { ...CREW, slotId: 's2', roleLabel: 'Second role' },
+      ],
+      pay: capturedPay({
+        'crew:s1': { rate: DAY_RATE },
+        'crew:s2': { rate: DAY_RATE },
+      }),
+      payOverrides: {
+        'crew:s1': { disposition: 'covered' },
+        'crew:s2': { disposition: 'covered' },
+      },
+    }));
+    project.dailyReports = [report];
+    const [day] = buildReportedDays(project);
+    expect(day.jobs).toBe(2);
+    expect(day.rows.every(row => row.covered === false)).toBe(true);
+    expect(day.rows.every(row => row.issues.includes(COVERED_WITHOUT_PAYER_ISSUE))).toBe(true);
+    expect(day.incomplete).toBe(true);
+    expect(day.totalCostCents).toBe(0);
   });
 
   it('never converts missing frozen FX with today’s live currency table', () => {

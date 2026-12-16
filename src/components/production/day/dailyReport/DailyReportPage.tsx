@@ -10,6 +10,7 @@ import {
 } from '../../../../lib/dailyReport';
 import { productionDayId } from '../../../../lib/dailyReportIdentity';
 import { reportedPayRows } from '../../../../lib/dailyReportRevisions';
+import { removedReportCast } from '../../../../lib/dailyReportRegeneration';
 import { starterPayProfiles } from '../../../../lib/payProfiles';
 import { formatDateShort, formatDuration, generateUUID } from '../../../../lib/utils';
 import { useSaveReportDesign } from '../../../reports/useSaveReportDesign';
@@ -340,6 +341,10 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
     () => new Set((baseline?.resources || []).map(r => r.category)).size,
     [baseline],
   );
+  const removedCastCount = useMemo(
+    () => (report ? removedReportCast(report).length : 0),
+    [report],
+  );
   const historyCount = (project.dailyReports || []).length;
 
   if (!baseline) return null;
@@ -611,7 +616,7 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
             {...fixedCard}
             title="Cast & called elements"
             icon={<Package className="w-3.5 h-3.5" />}
-            summary={`${baseline.cast.length} cast · ${baseline.elements.length} called elements · ${baseline.scenes.length} scenes`}
+            summary={`${baseline.cast.length} cast · ${baseline.elements.length} called elements · ${baseline.scenes.length} scenes${removedCastCount > 0 ? ` · ${removedCastCount} cast removed` : ''}`}
             data-section="daily-report-elements"
           >
             <DailyReportCastResources {...gridProps} project={project} />

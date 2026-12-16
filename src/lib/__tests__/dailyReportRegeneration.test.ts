@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   compareDailyReport,
   regenerateDailyReport,
+  removedReportCast,
   removedReportCrew,
   REMOVED_CREW_NOTE,
 } from '../dailyReportRegeneration';
@@ -704,5 +705,54 @@ describe('Daily Production Report — regeneration revisions', () => {
     expect(collidingKey).toBeDefined();
     expect(collidingKey).not.toBe('s2');
     expect(assignments[collidingKey!]).toEqual({ call: '08:15' });
+  });
+
+  it('retains removed cast with recorded actuals across keep regenerations and clears them on fresh', () => {
+    const saved = report({
+      actuals: {
+        cast: { '1': { call: '07:30', wrap: '18:00', note: 'Late arrival' } },
+      },
+    });
+    const withoutCast = baseline({ cast: [] });
+    expect(compareDailyReport(saved, withoutCast).recordedCount).toBe(1);
+    const kept = regenerateDailyReport(saved, currentFrom(withoutCast), 'keep');
+    expect(kept.actuals.cast).toBeUndefined();
+    const removed = removedReportCast(kept);
+    expect(removed).toEqual([{
+      category: 'cast',
+      key: '1',
+      name: 'GEORGE',
+      boardId: '1',
+      plannedCall: '08:00',
+      actual: { call: '07:30', wrap: '18:00', note: 'Late arrival' },
+    }]);
+    expect(removed[0].actual).toEqual({ call: '07:30', wrap: '18:00', note: 'Late arrival' });
+
+    const rev3 = regenerateDailyReport(
+      kept,
+      currentFrom(withoutCast, '2026-12-16T07:15:00.000Z'),
+      'keep',
+    );
+    expect(rev3.actuals.removedCast).toEqual(kept.actuals.removedCast);
+    expect(removedReportCast(rev3)).toEqual(removed);
+
+    // Board ID recycled to a different name: old recorded work stays under
+    // its original identity; the new person starts unreported.
+    const recycled = baseline({
+      cast: [{ category: 'cast', key: '1', boardId: '1', name: 'NEW PERSON', plannedCall: '09:00' }],
+    });
+    const keptRecycled = regenerateDailyReport(saved, currentFrom(recycled), 'keep');
+    expect(keptRecycled.actuals.cast).toBeUndefined();
+    expect(removedReportCast(keptRecycled)).toEqual(removed);
+
+    const fresh = regenerateDailyReport(
+      kept,
+      currentFrom(withoutCast, '2026-12-17T07:15:00.000Z'),
+      'fresh',
+    );
+    expect(fresh.actuals.removedCast).toBeUndefined();
+    expect(fresh.actuals.cast).toBeUndefined();
+    expect(fresh.history?.[fresh.history.length - 1].actuals.removedCast)
+      .toEqual(kept.actuals.removedCast);
   });
 });

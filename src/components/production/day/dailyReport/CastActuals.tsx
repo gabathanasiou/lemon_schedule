@@ -1,4 +1,4 @@
-import type { DailyReport, DailyReportBaselineElement } from '../../../../types';
+import type { DailyReport, DailyReportActualFields, DailyReportBaselineElement } from '../../../../types';
 import { clockSpanMinutes, resolveMealValue } from '../../../../lib/dailyReport';
 import { resolveReportPay } from '../../../../lib/dailyReportPay';
 import { formatDuration } from '../../../../lib/utils';
@@ -19,7 +19,8 @@ export function castPaidStarts(report: DailyReport | undefined): Map<string, str
   if (!report) return out;
   for (const row of resolveReportPay(report)) {
     if (!row.key.startsWith('cast:')) continue;
-    out.set(row.key.slice('cast:'.length), row.start || '');
+    out.set(row.key, row.start || '');
+    if (!row.key.startsWith('cast:removed:')) out.set(row.key.slice('cast:'.length), row.start || '');
   }
   return out;
 }
@@ -28,8 +29,9 @@ export function buildCastTimeRow(
   element: DailyReportBaselineElement,
   report: DailyReport,
   paidStart: string | undefined,
+  actualOverride?: DailyReportActualFields,
 ): TimeRow {
-  const actual = report.actuals?.cast?.[element.key];
+  const actual = actualOverride ?? report.actuals?.cast?.[element.key];
   const day = report.actuals?.day;
   const override = actual?.call?.trim() || '';
   const call = override || (paidStart || '');

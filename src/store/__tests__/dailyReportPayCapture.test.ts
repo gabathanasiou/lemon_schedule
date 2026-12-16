@@ -4,6 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { buildNonShootSet, computeRowData } from '../../lib/daybreakUtils';
 import { buildDayViews } from '../../lib/dayView';
 import { createDailyReport } from '../../lib/dailyReport';
+import {
+  removedCastAssignmentKey,
+  removedReportCast,
+} from '../../lib/dailyReportRegeneration';
 import { captureReportPay } from '../../lib/dailyReportCapturePay';
 import { starterPayProfiles } from '../../lib/payProfiles';
 import { makeBlankProject, reducer, type State } from '../reducer';
@@ -397,8 +401,18 @@ describe('Daily Report pay capture — regeneration', () => {
     });
     const next = kept.present.dailyReports![0];
     expect(next.revision).toBe(2);
-    expect(next.payOverrides).toBeUndefined();
+    // The old cast keeps its recorded work and override under a synthetic
+    // removed key; the recycled active Board ID inherits neither.
+    const removed = removedReportCast(next);
+    expect(removed).toHaveLength(1);
+    expect(removed[0]).toMatchObject({ key: cast.key, name: cast.name });
+    const retainedKey = removedCastAssignmentKey(removed[0]);
+    expect(retainedKey).not.toBe(castKey);
     expect(next.actuals.cast).toBeUndefined();
+    expect(next.actuals.removedCast?.[0].actual).toEqual({ wrap: '19:30' });
+    expect(next.payOverrides?.[retainedKey]).toEqual(prior.payOverrides?.[castKey]);
+    expect(next.payOverrides?.[castKey]).toBeUndefined();
+    expect(next.pay?.sources[retainedKey]).toEqual(prior.pay?.sources[castKey]);
     // Re-captured fresh terms, not the recycled identity's frozen source.
     expect(next.pay?.sources[castKey]).not.toEqual(prior.pay?.sources[castKey]);
   });
@@ -523,12 +537,25 @@ describe('Daily Report pay capture — regeneration', () => {
       });
       const next = regenerated.present.dailyReports![0];
       expect(next.revision, mode).toBe(2);
-      expect(next.payOverrides, mode).toBeUndefined();
       expect(next.actuals.cast, mode).toBeUndefined();
-      expect(next.pay?.settings.people?.[personKey], mode).toBeUndefined();
       expect(next.pay?.sources[castKey]?.issue, mode).toMatch(/mismatch/i);
       expect(next.pay?.sources[castKey]?.rate, mode).toBeUndefined();
       expect(next.pay?.sources[castKey]?.stages, mode).not.toEqual(prior.pay?.sources[castKey]?.stages);
+      if (mode === 'keep') {
+        const removed = removedReportCast(next);
+        expect(removed).toHaveLength(1);
+        const retainedKey = removedCastAssignmentKey(removed[0]);
+        expect(next.actuals.removedCast?.[0].actual).toEqual({ wrap: '19:30' });
+        expect(next.payOverrides?.[retainedKey]).toEqual(prior.payOverrides?.[castKey]);
+        expect(next.payOverrides?.[castKey]).toBeUndefined();
+        expect(next.pay?.settings.people?.[retainedKey]).toEqual(prior.pay?.settings.people?.[personKey]);
+        expect(next.pay?.sources[retainedKey]).toEqual(prior.pay?.sources[castKey]);
+      } else {
+        expect(removedReportCast(next)).toEqual([]);
+        expect(next.actuals.removedCast).toBeUndefined();
+        expect(next.payOverrides).toBeUndefined();
+      }
+      expect(next.pay?.settings.people?.[personKey], mode).toBeUndefined();
       expect(next.history?.[0].pay, mode).toEqual(prior.pay);
       expect(next.history?.[0].payOverrides, mode).toEqual(prior.payOverrides);
       expect(next.history?.[0].actuals.cast, mode).toEqual({ [cast.key]: { wrap: '19:30' } });

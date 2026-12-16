@@ -2,6 +2,7 @@ import type { DailyReport, DailyReportMealActual } from '../types';
 import { resolveWorkedMinutes, type WorkedMinutesIssue } from './dailyReportWorked';
 import { resolveReportPay, type ReportPayRow } from './dailyReportPay';
 import { resolveReportFinishAndMeal } from './dailyReport';
+import { removedCastAssignmentKey, removedReportCast } from './dailyReportRegeneration';
 import { resourceKey } from './dailyReportResources';
 import { normalizeTime } from './timeUtils';
 
@@ -88,7 +89,8 @@ function mealContextForRow(
   }
   if (row.key.startsWith('cast:')) {
     const key = row.key.slice('cast:'.length);
-    const actual = report.actuals?.cast?.[key];
+    const actual = report.actuals?.cast?.[key]
+      ?? removedReportCast(report).find(entry => removedCastAssignmentKey(entry) === row.key)?.actual;
     const day = report.actuals?.day;
     return {
       meal: actual?.lunch ?? day?.lunch,

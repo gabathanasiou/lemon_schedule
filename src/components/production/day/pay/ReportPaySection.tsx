@@ -206,7 +206,7 @@ export default function ReportPaySection({
           <div className="space-y-0.5 text-[11px] leading-relaxed text-[color:var(--ui-text-faint)]" data-report-pay-footnotes>
             {confirmed ? (
               <p data-report-pay-frozen-note>
-                Frozen at confirmation — missing terms stay unresolved, never zero. `0m` and {formatPayMoney(0, currency) || '0.00'} are real values.
+                Frozen at confirmation — missing terms stay unresolved, never zero. 0m and {formatPayMoney(0, currency) || '0.00'} are real values.
               </p>
             ) : (
               <p>

@@ -281,6 +281,46 @@ describe('report pay memo (RM-361 Wave 4 confirmed + separate drafts)', () => {
     expect(memo.drafts.notes.join(' ')).toMatch(/covered assignment.*not counted separately/i);
   });
 
+  it('flags unresolved covered assignments in memo totals instead of silently dropping them', () => {
+    const { project, line, versionId } = makeProject();
+    const rate: PayRate = { ...DAY_RATE, lineId: line.id, versionId };
+    project.dailyReports = [
+      makeReport({
+        crew: [
+          CREW,
+          { ...CREW, slotId: 's2', roleKey: 'assistant', roleLabel: 'Assistant' },
+        ],
+        pay: capturedPay({
+          'crew:s1': { rate },
+          'crew:s2': { rate },
+        }),
+        payOverrides: {
+          'crew:s1': { disposition: 'covered' },
+          'crew:s2': { disposition: 'covered' },
+        },
+      }),
+    ];
+    const memo = buildReportPayMemo(project, costReportFor(project));
+    expect(memo.drafts.totals).toMatchObject({
+      rowCount: 2,
+      countedCount: 0,
+      coveredCount: 0,
+      unknownCount: 2,
+    });
+    expect(memo.drafts.incomplete).toBe(true);
+    expect(memo.drafts.notes.join(' ')).toMatch(/2 covered assignments unresolved/i);
+    const rows = memo.drafts.groups.flatMap(group => group.rows);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.covered).toBe(false);
+      expect(row.incomplete).toBe(true);
+      expect(row.issues.join(' ')).toMatch(/Covered assignment needs another separately paid assignment/);
+      expect(row.totalCents).toBeUndefined();
+    }
+    expect(memo.drafts.groups[0].incomplete).toBe(true);
+    expect(memo.drafts.groups[0].unknownCount).toBe(2);
+  });
+
   it('keeps foreign/missing conversion unknown instead of zero and stays closed by default', () => {
     const { project, line, versionId } = makeProject({
       currencies: [

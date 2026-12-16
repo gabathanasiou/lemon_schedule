@@ -2,8 +2,13 @@ import { describe, it, expect } from 'vitest';
 import type { DailyReport, DailyReportActuals, DailyReportBaselineCrew, DailyReportBaselineElement } from '../../types';
 import type { CapturedPay, PayAssignment, PayProfile } from '../payTypes';
 import { starterPayProfiles } from '../payProfiles';
-import { resolveReportPay } from '../dailyReportPay';
-import { regenerateDailyReport } from '../dailyReportRegeneration';
+import { COVERED_WITHOUT_PAYER_ISSUE, resolveReportPay } from '../dailyReportPay';
+import {
+  regenerateDailyReport,
+  removedCastAssignmentKey,
+  removedReportCast,
+  removedReportCrew,
+} from '../dailyReportRegeneration';
 import { mergeRegeneratedPay } from '../dailyReportPayRegeneration';
 
 const GB_DAY_RATE = { unit: 'day' as const, cents: 50000, currency: 'GBP', fx: 1 };
@@ -395,5 +400,239 @@ describe('resolveReportPay', () => {
     expect(covered[1].covered).toBe(true);
     expect(covered[1].totalCents).toBeUndefined();
     expect(covered[1].workedMinutes).toBe(570);
+    expect(covered[1].issues).not.toContain(COVERED_WITHOUT_PAYER_ISSUE);
+  });
+
+  it('treats a sole or inherited Covered assignment as unresolved, never silent zero', () => {
+    const sole = resolveReportPay(makeReport({
+      cast: [MARY],
+      actuals: { day: { wrap: '19:00', lunch: { kind: 'missed' } } },
+      pay: capturedPay({ 'cast:1': { rate: GB_HOUR_RATE } }),
+      payOverrides: { 'cast:1': { disposition: 'covered' } },
+    }));
+    expect(sole).toHaveLength(1);
+    expect(sole[0]).toMatchObject({ name: 'MARY', covered: false });
+    expect(sole[0].issues).toContain(COVERED_WITHOUT_PAYER_ISSUE);
+    expect(sole[0].totalCents).toBeUndefined();
+
+    const inherited = resolveReportPay(makeReport({
+      crew: [CREW],
+      actuals: { day: { wrap: '19:00', lunch: { kind: 'missed' } } },
+      pay: capturedPay({ 'crew:s1': { rate: GB_HOUR_RATE } }, {
+        people: { 'crew:p1': { disposition: 'covered' } },
+      }),
+    }));
+    expect(inherited).toHaveLength(1);
+    expect(inherited[0].covered).toBe(false);
+    expect(inherited[0].issues).toContain(COVERED_WITHOUT_PAYER_ISSUE);
+    expect(inherited[0].totalCents).toBeUndefined();
+
+    const duo = [CREW, { ...CREW, slotId: 's2', roleKey: 'gaffer', roleLabel: 'Gaffer' }];
+    const allCovered = resolveReportPay(makeReport({
+      crew: duo,
+      actuals: { day: { wrap: '19:00', lunch: { kind: 'missed' } } },
+      pay: capturedPay({
+        'crew:s1': { rate: GB_HOUR_RATE },
+        'crew:s2': { rate: GB_HOUR_RATE },
+      }),
+      payOverrides: {
+        'crew:s1': { disposition: 'covered' },
+        'crew:s2': { disposition: 'covered' },
+      },
+    }));
+    expect(allCovered.map(row => row.covered)).toEqual([false, false]);
+    for (const row of allCovered) {
+      expect(row.issues).toContain(COVERED_WITHOUT_PAYER_ISSUE);
+      expect(row.totalCents).toBeUndefined();
+    }
+  });
+
+  it('keeps removed cast with recorded work, frozen terms, settings and overrides once across repeated keep regenerations', () => {
+    const GEORGE: DailyReportBaselineElement = {
+      category: 'cast', key: '1', boardId: '1', name: 'GEORGE', plannedCall: '08:00',
+    };
+    const LUCILLE: DailyReportBaselineElement = {
+      category: 'cast', key: '2', boardId: '2', name: 'LUCILLE', plannedCall: '09:00',
+    };
+    const stored = makeReport({
+      cast: [GEORGE, LUCILLE],
+      actuals: {
+        day: { wrap: '19:00', lunch: { kind: 'missed' } },
+        cast: { '1': { call: '07:10', wrap: '18:00' }, '2': { call: '08:15' } },
+      },
+      pay: capturedPay({
+        'cast:1': { rate: GB_DAY_RATE, stages: { arrival: '07:00' } },
+        'cast:2': { rate: GB_HOUR_RATE, stages: { arrival: '08:30' } },
+      }, {
+        people: {
+          'cast:1': { profileId: 'cast', rate: { ...GB_DAY_RATE, cents: 52000 }, disposition: 'separate' },
+        },
+      }),
+      payOverrides: {
+        'cast:1': { profileId: 'cast', rate: { ...GB_HOUR_RATE, cents: 7000 } },
+      },
+    });
+    const fresh = makeReport({
+      cast: [LUCILLE],
+      actuals: { day: { wrap: '19:00', lunch: { kind: 'missed' } } },
+      pay: capturedPay({ 'cast:2': { rate: GB_DAY_RATE, stages: { arrival: '10:00' } } }),
+    });
+    const next = regenerateDailyReport(stored, fresh, 'keep');
+    const removed = removedReportCast(next);
+    expect(removed).toHaveLength(1);
+    expect(removed[0]).toMatchObject({ key: '1', name: 'GEORGE', plannedCall: '08:00' });
+    expect(removed[0].actual).toEqual({ call: '07:10', wrap: '18:00' });
+    expect(next.actuals.cast?.['1']).toBeUndefined();
+    expect(next.actuals.cast?.['2']).toEqual({ call: '08:15' });
+    const retainedKey = removedCastAssignmentKey(removed[0]);
+    expect(retainedKey).not.toBe('cast:1');
+    expect(next.payOverrides?.[retainedKey]).toEqual(stored.payOverrides?.['cast:1']);
+    expect(next.payOverrides?.['cast:1']).toBeUndefined();
+    expect(next.pay?.sources[retainedKey]).toEqual(stored.pay!.sources['cast:1']);
+    expect(next.pay?.settings.people?.[retainedKey]).toEqual(stored.pay!.settings.people?.['cast:1']);
+
+    const merged = mergeRegeneratedPay(
+      stored.pay,
+      fresh.pay!,
+      stored.baseline,
+      next.baseline,
+      'keep',
+      removedReportCrew(next),
+      removed,
+      removedReportCast(stored),
+    );
+    const rows = resolveReportPay({ ...next, pay: merged });
+    expect(rows.map(row => row.name).sort()).toEqual(['GEORGE', 'LUCILLE']);
+    const george = rows.find(row => row.name === 'GEORGE')!;
+    expect(george.key).toBe(retainedKey);
+    expect(george.rate).toEqual({ ...GB_HOUR_RATE, cents: 7000 });
+    expect(george.totalCents).toBeGreaterThan(0);
+    expect(george.issues).not.toContain(COVERED_WITHOUT_PAYER_ISSUE);
+
+    // Repeated keep carry: no duplicate retained rows/keys and identical total.
+    const stored2: DailyReport = { ...next, pay: merged };
+    const next2 = regenerateDailyReport(stored2, fresh, 'keep');
+    const removed2 = removedReportCast(next2);
+    expect(removed2).toHaveLength(1);
+    expect(next2.actuals.removedCast).toHaveLength(1);
+    const merged2 = mergeRegeneratedPay(
+      merged,
+      fresh.pay!,
+      next.baseline,
+      next2.baseline,
+      'keep',
+      removedReportCrew(next2),
+      removed2,
+      removed,
+    );
+    const rows2 = resolveReportPay({ ...next2, pay: merged2 });
+    expect(rows2).toHaveLength(2);
+    expect(rows2.find(row => row.name === 'GEORGE')).toMatchObject({
+      key: retainedKey,
+      totalCents: george.totalCents,
+    });
+    expect(merged2.sources[retainedKey]).toEqual(merged.sources[retainedKey]);
+    expect(merged2.settings.people?.[retainedKey]).toEqual(merged.settings.people?.[retainedKey]);
+
+    // Same cast returns after a clean removal (its Board ID was not occupied
+    // by another person in the prior baseline): recorded work and frozen terms
+    // move back to the active key and the removed row disappears.
+    const returning = makeReport({
+      cast: [GEORGE, LUCILLE],
+      actuals: { day: { wrap: '19:00', lunch: { kind: 'missed' } } },
+      pay: capturedPay({
+        'cast:1': { rate: GB_HOUR_RATE, stages: { arrival: '08:45' } },
+        'cast:2': { rate: GB_HOUR_RATE, stages: { arrival: '10:15' } },
+      }),
+    });
+    const back = regenerateDailyReport(stored2, returning, 'keep');
+    expect(removedReportCast(back)).toEqual([]);
+    expect(back.actuals.removedCast).toBeUndefined();
+    expect(back.actuals.cast).toEqual({
+      '1': { call: '07:10', wrap: '18:00' },
+      '2': { call: '08:15' },
+    });
+    expect(back.payOverrides?.['cast:1']).toEqual(stored.payOverrides?.['cast:1']);
+    expect(back.payOverrides?.[retainedKey]).toBeUndefined();
+    const mergedBack = mergeRegeneratedPay(
+      merged2,
+      returning.pay!,
+      next2.baseline,
+      back.baseline,
+      'keep',
+      removedReportCrew(back),
+      removedReportCast(back),
+      removed2,
+    );
+    const backRows = resolveReportPay({ ...back, pay: mergedBack });
+    expect(backRows.filter(row => row.name === 'GEORGE')).toHaveLength(1);
+    expect(backRows.find(row => row.name === 'GEORGE')).toMatchObject({
+      key: 'cast:1',
+      rate: { ...GB_HOUR_RATE, cents: 7000 },
+    });
+    expect(mergedBack.settings.people?.[retainedKey]).toBeUndefined();
+    expect(mergedBack.sources[retainedKey]).toBeUndefined();
+    expect(mergedBack.sources['cast:1']).toEqual(stored.pay!.sources['cast:1']);
+  });
+
+  it('isolates a removed cast from a recycled Board ID', () => {
+    const GEORGE: DailyReportBaselineElement = {
+      category: 'cast', key: '1', boardId: '1', name: 'GEORGE', plannedCall: '08:00',
+    };
+    const NEW_PERSON: DailyReportBaselineElement = {
+      category: 'cast', key: '1', boardId: '1', name: 'NEW PERSON', plannedCall: '09:00',
+    };
+    const stored = makeReport({
+      cast: [GEORGE],
+      actuals: {
+        day: { wrap: '18:00', lunch: { kind: 'missed' } },
+        cast: { '1': { call: '07:15' } },
+      },
+      pay: capturedPay({
+        'cast:1': { rate: GB_HOUR_RATE, stages: { arrival: '07:10' } },
+      }, {
+        people: {
+          'cast:1': { profileId: 'cast', rate: { ...GB_DAY_RATE, cents: 61000 }, disposition: 'separate' },
+        },
+      }),
+      payOverrides: { 'cast:1': { profileId: 'cast' } },
+    });
+    const recycled = makeReport({
+      cast: [NEW_PERSON],
+      actuals: { day: { wrap: '18:00', lunch: { kind: 'missed' } } },
+      pay: capturedPay({ 'cast:1': { rate: GB_HOUR_RATE, stages: { arrival: '09:00' } } }),
+    });
+    const next = regenerateDailyReport(stored, recycled, 'keep');
+    const removed = removedReportCast(next);
+    expect(removed).toHaveLength(1);
+    expect(removed[0]).toMatchObject({ key: '1', name: 'GEORGE' });
+    expect(next.actuals.cast).toBeUndefined();
+    const retainedKey = removedCastAssignmentKey(removed[0]);
+    expect(next.payOverrides?.[retainedKey]).toEqual(stored.payOverrides?.['cast:1']);
+    expect(next.payOverrides?.['cast:1']).toBeUndefined();
+    const merged = mergeRegeneratedPay(
+      stored.pay,
+      recycled.pay!,
+      stored.baseline,
+      next.baseline,
+      'keep',
+      [],
+      removed,
+      removedReportCast(stored),
+    );
+    const rows = resolveReportPay({ ...next, pay: merged });
+    expect(rows).toHaveLength(2);
+    const george = rows.find(row => row.name === 'GEORGE')!;
+    const newcomer = rows.find(row => row.name === 'NEW PERSON')!;
+    expect(george.key).toBe(retainedKey);
+    expect(george.rate).toEqual({ ...GB_DAY_RATE, cents: 61000 });
+    expect(george.totalCents).toBeGreaterThan(0);
+    expect(newcomer.key).toBe('cast:1');
+    expect(newcomer.rate).toBeUndefined();
+    expect(newcomer.totalCents).toBeUndefined();
+    expect(newcomer.issues.join(' ')).toMatch(/identity mismatch/i);
+    expect(merged.settings.people?.['cast:1']).toBeUndefined();
+    expect(merged.settings.people?.[retainedKey]).toEqual(stored.pay!.settings.people?.['cast:1']);
+    expect(merged.sources[retainedKey]).toEqual(stored.pay!.sources['cast:1']);
   });
 });

@@ -57,6 +57,7 @@ export const ENTITY_NAMES = [
   'DailyReportBaselineResource',
   'DailyReportResourceActual',
   'DailyReportRemovedResource',
+  'DailyReportRemovedCast',
   'DailyReportActuals',
   'DailyReportActualFields',
   'DailyReportMealActual',

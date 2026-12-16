@@ -5,7 +5,8 @@ import { featureBudget } from '../budget/templates';
 import { getReportFieldDefs, fieldsForScope, fieldScopeFor, reportFieldValueByKey, type ReportFieldDef } from '../reportFields';
 import type { ReportCtx } from '../reportData';
 import type { ReportedDay } from '../reportedDays';
-import type { ReportPayRow } from '../dailyReportPay';
+import { COVERED_WITHOUT_PAYER_ISSUE, type ReportPayRow } from '../dailyReportPay';
+import { evalReportSummary } from '../reportSummary';
 import type { PayProfile } from '../payTypes';
 import type {
   ReportedBreakItem,
@@ -359,6 +360,30 @@ describe('reportedCrew / reportedCast fields — frozen pay rows', () => {
     expect(map.reportedTotalOtHours.getNumeric!(ctxFor(project), allUnpriced)).toBeNull();
     const complete = makeDay();
     expect(map.reportedTotalOtCost.summaryUnpriced!(ctxFor(project), complete)).toBe(0);
+  });
+
+  it('keeps unresolved covered assignments unpriced in fields and summaries', () => {
+    const unresolved: ReportPayRow = {
+      ...PRICED_ROW,
+      covered: false,
+      issues: [COVERED_WITHOUT_PAYER_ISSUE],
+    };
+    delete unresolved.otMinutes;
+    delete unresolved.otCents;
+    delete unresolved.totalCents;
+    expect(read(project, 'reportedCrewRate', unresolved)).not.toBe('Covered');
+    expect(read(project, 'reportedCrewOtCost', unresolved)).toBe('Incomplete');
+    expect(read(project, 'reportedCrewTotal', unresolved)).toBe('Incomplete');
+    const map = fieldMap(project);
+    expect(map.reportedCrewTotal.summaryExcluded!(ctxFor(project), unresolved)).toBe(false);
+    expect(map.reportedCrewTotal.getNumeric!(ctxFor(project), unresolved)).toBeNull();
+    const summary = evalReportSummary(
+      ctxFor(project),
+      map,
+      { op: 'sum', field: 'reportedCrewTotal', scope: { kind: 'parentRows' } },
+      [unresolved],
+    );
+    expect(summary).toMatchObject({ text: 'Unpriced', value: null, known: 0, unpriced: 1 });
   });
 
   it('serves cast rows through the reportedCast family only', () => {

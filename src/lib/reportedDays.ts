@@ -7,6 +7,7 @@ import type {
   Project,
 } from '../types';
 import { resourceKey } from './dailyReportResources';
+import { removedCastAssignmentKey } from './dailyReportRegeneration';
 import type { CostReportModel } from './budget/costReport';
 import { buildReportPayMemo, type ReportPayMemoRow } from './budget/reportPayMemo';
 import type { ReportPayRow } from './dailyReportPay';
@@ -206,6 +207,11 @@ export function reportedBreaksOf(day: ReportedDay): ReportedBreak[] {
   for (const [castKey, actual] of Object.entries(actuals.cast || {})) {
     const cast = castByKey.get(castKey);
     pushMeal('cast', castKey, `${cast?.name || castKey} meal`, actual?.lunch);
+  }
+  for (const removed of actuals.removedCast || []) {
+    if (!removed || typeof removed !== 'object' || !removed.actual) continue;
+    const key = removedCastAssignmentKey(removed);
+    pushMeal('cast', key, `${removed.name || removed.key || key} meal`, removed.actual.lunch);
   }
   return out;
 }

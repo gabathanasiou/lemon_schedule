@@ -5,7 +5,7 @@ import { buildDailyReportBaseline, applyDailyReportActual, dailyReportMatchesDay
 import { normalizeResourceActual, normalizeResourceField, resourceKey } from '../../lib/dailyReportResources';
 import { attachProductionDayId } from '../../lib/dailyReportIdentity';
 import { captureReportPay } from '../../lib/dailyReportCapturePay';
-import { mergeRegeneratedPay, regenerateDailyReport, removedReportCrew } from '../../lib/dailyReportRegeneration';
+import { mergeRegeneratedPay, regenerateDailyReport, removedReportCast, removedReportCrew } from '../../lib/dailyReportRegeneration';
 import { buildNonShootSet, computeRowData } from '../../lib/daybreakUtils';
 import { buildDayViews, type DayView } from '../../lib/dayViewModel';
 import { projectsEqual } from '../../lib/rooms/projectCompare';
@@ -302,6 +302,8 @@ export function caseRegenerateDailyReport(state: State, action: Action, applyCha
       regenerated.baseline,
       mode,
       removedReportCrew(regenerated),
+      removedReportCast(regenerated),
+      removedReportCast(stored),
     ),
   };
   if (projectsEqual(stored, next)) return state;

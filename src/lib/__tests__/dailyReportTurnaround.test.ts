@@ -700,7 +700,10 @@ describe('Daily Report turnaround — Wave 4 live rest warnings', () => {
     expect(row.warning?.shortfallMinutes).toBe(330);
     expect(row.warning?.profileName).toBe('Sound 12h');
 
-    const covered = withPay(report, report.pay!, { 'crew:s2': { disposition: 'covered' } });
+    const covered = withPay(report, report.pay!, {
+      'crew:s1': { disposition: 'separate' },
+      'crew:s2': { disposition: 'covered' },
+    });
     const [coveredRow] = projectUTC(covered, days);
     expect(coveredRow.minimumRestMinutes).toBe(600);
     expect(coveredRow.warning?.shortfallMinutes).toBe(210);

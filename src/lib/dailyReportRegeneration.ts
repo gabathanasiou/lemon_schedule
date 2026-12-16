@@ -8,14 +8,16 @@ import type {
   DailyReportBaselineElement,
   DailyReportBaselineResource,
   DailyReportBaselineScene,
+  DailyReportRemovedCast,
   DailyReportRemovedResource,
   DailyReportResourceActual,
 } from '../types';
 import { normalizeResourceActual, resourceKey } from './dailyReportResources';
 import {
-  carryCastActuals,
   carryPayOverrides,
   carryPayTerms,
+  removedCastPayCarries,
+  removedCastRetainedKey,
 } from './dailyReportPayRegeneration';
 import type { PayAssignment } from './payTypes';
 
@@ -24,6 +26,9 @@ export {
   retainedPayKeys,
   carryPayTerms,
   mergeRegeneratedPay,
+  removedCastRetainedKey,
+  removedCastAssignmentKey,
+  removedCastPayCarries,
   type PayIdentityMismatch,
 } from './dailyReportPayRegeneration';
 
@@ -118,9 +123,49 @@ function cleanRemovedResources(list: DailyReportRemovedResource[] | undefined): 
     .map(([, entry]) => entry);
 }
 
+function cleanRemovedCast(list: DailyReportRemovedCast[] | undefined): DailyReportRemovedCast[] {
+  if (!Array.isArray(list)) return [];
+  const byKey = new Map<string, DailyReportRemovedCast>();
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object') continue;
+    const key = typeof raw.key === 'string' ? raw.key.trim() : '';
+    if (!key) continue;
+    const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : key;
+    const actual = cleanFields(raw.actual);
+    if (!actual) continue;
+    const retainedKey = removedCastRetainedKey({ key, name });
+    if (byKey.has(retainedKey)) continue;
+    const boardId = typeof raw.boardId === 'string' && raw.boardId.trim() ? raw.boardId.trim() : undefined;
+    const plannedCall = typeof raw.plannedCall === 'string' ? raw.plannedCall.trim() : '';
+    const category = typeof raw.category === 'string' && raw.category.trim() ? raw.category.trim() : 'cast';
+    const entry: DailyReportRemovedCast = {
+      category,
+      key,
+      name,
+      ...(boardId ? { boardId } : {}),
+      plannedCall,
+      ...(raw.added ? { added: true } : {}),
+      actual,
+    };
+    byKey.set(retainedKey, entry);
+  }
+  return [...byKey.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, entry]) => entry);
+}
+
 function cleanActuals(actuals: DailyReportActuals | undefined): DailyReportActuals {
   const out: DailyReportActuals = {};
   if (!actuals) return out;
+  const cast: Record<string, DailyReportActualFields> = {};
+  for (const [key, fields] of Object.entries(actuals.cast || {})) {
+    if (!key) continue;
+    const clean = cleanFields(fields);
+    if (clean) cast[key] = clean;
+  }
+  if (Object.keys(cast).length) out.cast = cast;
+  const removedCast = cleanRemovedCast(actuals.removedCast);
+  if (removedCast.length) out.removedCast = removedCast;
   const day = cleanFields(actuals.day);
   if (day) out.day = day;
   const departments: Record<string, DailyReportActualFields> = {};
@@ -147,10 +192,12 @@ function cleanActuals(actuals: DailyReportActuals | undefined): DailyReportActua
   return out;
 }
 
-/** One recorded scope entry (day / department / assignment / resource) = one entry. */
+/** One recorded scope entry (day / department / assignment / cast / resource) = one entry. */
 function recordedEntryCount(actuals: DailyReportActuals | undefined): number {
   const clean = cleanActuals(actuals);
   let count = clean.day ? 1 : 0;
+  count += Object.keys(clean.cast || {}).length;
+  count += (clean.removedCast || []).length;
   count += Object.keys(clean.departments || {}).length;
   count += Object.keys(clean.assignments || {}).length;
   count += Object.keys(clean.resources || {}).length;
@@ -305,6 +352,95 @@ function carryResources(
   if (Object.keys(resources).length) out.resources = resources;
   if (removed.length) out.removedResources = removed;
   return out;
+}
+
+/** Keep-mode cast actuals: preserve recorded fields for the same cast identity
+ *  (key + captured name); removed/replaced cast with recorded work stay in
+ *  `removedCast` under their original metadata, never on a recycled Board ID. */
+function carryCastState(
+  report: DailyReport,
+  currentBaseline: DailyReportBaseline,
+): { cast?: Record<string, DailyReportActualFields>; removedCast?: DailyReportRemovedCast[] } {
+  const active: Record<string, DailyReportActualFields> = {};
+  const removed = new Map<string, DailyReportRemovedCast>();
+  const oldCast = report.baseline?.cast || [];
+  const newCast = currentBaseline.cast || [];
+  const newByKey = groupBy(newCast, cast => cast.key);
+
+  const rememberRemoved = (element: DailyReportBaselineElement, fields: DailyReportActualFields) => {
+    const name = typeof element.name === 'string' && element.name.trim() ? element.name.trim() : element.key;
+    const id = removedCastRetainedKey({ key: element.key, name });
+    if (removed.has(id)) return;
+    removed.set(id, {
+      category: element.category || 'cast',
+      key: element.key,
+      name,
+      ...(element.boardId ? { boardId: element.boardId } : {}),
+      plannedCall: element.plannedCall || '',
+      ...(element.added ? { added: true } : {}),
+      actual: cloneValue(fields),
+    });
+  };
+
+  for (const [rawKey, rawFields] of Object.entries(report.actuals?.cast || {})) {
+    if (!rawKey) continue;
+    const fields = cleanFields(rawFields);
+    if (!fields) continue;
+    const directKey = oldCast.some(cast => cast.key === rawKey)
+      ? rawKey
+      : rawKey.startsWith('cast:')
+        ? rawKey.slice('cast:'.length)
+        : rawKey;
+    const oldList = oldCast.filter(cast => cast.key === directKey);
+    if (oldList.length !== 1) continue;
+    const oldElement = oldList[0];
+    const newList = newByKey.get(directKey) || [];
+    if (newList.length === 1 && newList[0].name === oldElement.name) {
+      mergeFields(active, directKey, fields);
+    } else {
+      rememberRemoved(oldElement, fields);
+    }
+  }
+
+  for (const entry of cleanRemovedCast(report.actuals?.removedCast)) {
+    const id = removedCastRetainedKey(entry);
+    const newList = newByKey.get(entry.key) || [];
+    if (newList.length === 1 && newList[0].name === entry.name) {
+      // The same cast identity returned to the live plan: restore its recorded
+      // work to the active key (still once, never alongside a removed row).
+      if (!active[entry.key]) active[entry.key] = cloneValue(entry.actual);
+      continue;
+    }
+    if (!removed.has(id)) {
+      removed.set(id, {
+        category: entry.category,
+        key: entry.key,
+        name: entry.name,
+        ...(entry.boardId ? { boardId: entry.boardId } : {}),
+        plannedCall: entry.plannedCall,
+        ...(entry.added ? { added: true } : {}),
+        actual: cloneValue(entry.actual),
+      });
+    }
+  }
+
+  const removedList = [...removed.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, entry]) => entry);
+  return {
+    ...(Object.keys(active).length ? { cast: active } : {}),
+    ...(removedList.length ? { removedCast: removedList } : {}),
+  };
+}
+
+/** Removed cast with recorded work, reconstructed from the retained actuals
+ *  metadata. Entries whose exact identity is active again are excluded. */
+export function removedReportCast(report: DailyReport): DailyReportRemovedCast[] {
+  const active = report.baseline?.cast || [];
+  return cleanRemovedCast(report.actuals?.removedCast).filter(entry => {
+    const sameKey = active.filter(cast => cast.key === entry.key);
+    return !(sameKey.length === 1 && sameKey[0].name === entry.name);
+  });
 }
 
 /** Remap recorded actuals onto the current plan (keep mode). Sparse explicit
@@ -462,36 +598,58 @@ export function regenerateDailyReport(
   ];
   const actuals = mode === 'keep' ? carryActuals(report, nextBaseline) : {};
   if (mode === 'keep') {
-    const castActuals = carryCastActuals(report, nextBaseline);
-    if (castActuals) actuals.cast = castActuals;
+    const castState = carryCastState(report, nextBaseline);
+    if (castState.cast) actuals.cast = castState.cast;
+    if (castState.removedCast) actuals.removedCast = castState.removedCast;
   }
+  const priorRemovedCast = cleanRemovedCast(report.actuals?.removedCast);
+  const nextRemovedCast = cleanRemovedCast(actuals.removedCast);
+  const castCarries = mode === 'keep'
+    ? removedCastPayCarries(priorRemovedCast, nextRemovedCast, nextBaseline)
+    : { removed: [], restored: [] };
   let payOverrides = mode === 'keep' ? carryPayOverrides(report, nextBaseline) : undefined;
-  if (mode === 'keep' && report.payOverrides && actuals.assignments) {
+  if (mode === 'keep' && report.payOverrides) {
     const combined: Record<string, PayAssignment> = { ...(payOverrides || {}) };
-    const historySnapshots = (oldReport.history || []) as DailyReportWithLineage[];
-    const oldCrew = [
-      ...(report.baseline?.crew || []),
-      ...historySnapshots.slice().reverse().flatMap(snapshot => snapshot.baseline?.crew || []),
-    ];
-    for (const [key, assignment] of Object.entries(report.payOverrides)) {
-      if (!assignment || typeof assignment !== 'object' || combined[key]) continue;
-      if (!key.startsWith('crew:')) continue;
-      const slot = key.slice('crew:'.length);
-      let retainedKey = slot.startsWith(REMOVED_SLOT_PREFIX) ? slot : '';
-      if (!retainedKey) {
-        const owners = new Set(oldCrew.filter(crew => crew.slotId === slot).map(crew => crew.personId));
-        if (owners.size === 1) {
-          const personId = [...owners][0];
-          const candidate = retainedCrewSlotId(slot, personId);
-          if (actuals.assignments[candidate]) retainedKey = candidate;
+    if (actuals.assignments) {
+      const historySnapshots = (oldReport.history || []) as DailyReportWithLineage[];
+      const oldCrew = [
+        ...(report.baseline?.crew || []),
+        ...historySnapshots.slice().reverse().flatMap(snapshot => snapshot.baseline?.crew || []),
+      ];
+      for (const [key, assignment] of Object.entries(report.payOverrides)) {
+        if (!assignment || typeof assignment !== 'object' || combined[key]) continue;
+        if (!key.startsWith('crew:')) continue;
+        const slot = key.slice('crew:'.length);
+        let retainedKey = slot.startsWith(REMOVED_SLOT_PREFIX) ? slot : '';
+        if (!retainedKey) {
+          const owners = new Set(oldCrew.filter(crew => crew.slotId === slot).map(crew => crew.personId));
+          if (owners.size === 1) {
+            const personId = [...owners][0];
+            const candidate = retainedCrewSlotId(slot, personId);
+            if (actuals.assignments[candidate]) retainedKey = candidate;
+          }
         }
+        if (!retainedKey || !actuals.assignments[retainedKey]) continue;
+        combined[`crew:${retainedKey}`] = cloneValue(assignment);
       }
-      if (!retainedKey || !actuals.assignments[retainedKey]) continue;
-      combined[`crew:${retainedKey}`] = cloneValue(assignment);
+    }
+    const pickOverride = (keys: readonly string[]): PayAssignment | undefined => {
+      for (const key of keys) {
+        const assignment = report.payOverrides?.[key];
+        if (assignment && typeof assignment === 'object') return assignment;
+      }
+      return undefined;
+    };
+    for (const carry of [...castCarries.removed, ...castCarries.restored]) {
+      if (combined[carry.toKey]) continue;
+      const assignment = pickOverride(carry.fromKeys);
+      if (assignment) combined[carry.toKey] = cloneValue(assignment);
     }
     if (Object.keys(combined).length > 0) payOverrides = combined;
   }
-  const pay = mode === 'keep' ? carryPayTerms(oldReport.pay, report.baseline, nextBaseline) : undefined;
+  const pay = mode === 'keep'
+    ? carryPayTerms(oldReport.pay, report.baseline, nextBaseline, nextRemovedCast, priorRemovedCast)
+    : undefined;
   const source = cloneValue(current.source);
   // The stable production-day identity is preserved from the original report;
   // the current snapshot supplies the refreshed provenance fields only.
