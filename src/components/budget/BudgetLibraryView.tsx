@@ -6,6 +6,7 @@ import type {
   BudgetUnit, BudgetVersion, Project,
 } from '../../types';
 import { notifyGlideLocalChange } from '../../lib/glideFlash';
+import { registerInFlightEdits } from '../../lib/inFlightEdits';
 import type { BudgetModel } from '../../lib/budget/calc';
 import {
   activeBudgetVersion, budgetGroupRollup,
@@ -49,6 +50,7 @@ import {
 } from './BudgetLibrarySections';
 import { confirmBudgetLibraryDelete } from './libraryDeleteDialog';
 import { BudgetGroupModal } from './BudgetGroupModal';
+import { BudgetFringeFormModal } from './BudgetEntityForms';
 
 import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { FormulaBookModal } from './FormulaBookModal';
@@ -241,6 +243,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   const settings = model.settings;
   const [section, setSection] = React.useState<BudgetLibrarySectionId>(readStoredSection);
   const [editingGroupId, setEditingGroupId] = React.useState<string | null>(null);
+  const [editingFringeId, setEditingFringeId] = React.useState<string | null>(null);
   const [editingMarkupId, setEditingMarkupId] = React.useState<string | null>(null);
   const [formulaBookOpen, setFormulaBookOpen] = React.useState(false);
   const [starterGlobalsOpen, setStarterGlobalsOpen] = React.useState(false);
@@ -253,6 +256,9 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   const [gridFocusRequest, setGridFocusRequest] = React.useState<{ token: number; rowKey: string } | null>(null);
   const [viewRestore, setViewRestore] = React.useState<GlideViewRestore | null>(null);
   const [draft, setDraft] = React.useState<LibraryDraft | null>(null);
+  const draftRef = React.useRef<LibraryDraft | null>(null);
+  draftRef.current = draft;
+  React.useEffect(() => registerInFlightEdits(() => draftRef.current !== null), []);
   const savedViewsRef = React.useRef<Partial<Record<LibraryTableKey, GlideViewState>>>({});
   const restoreSeqRef = React.useRef(0);
   const activeSectionRef = React.useRef(section);
@@ -271,6 +277,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   }, []);
 
   const editingGroup = editingGroupId ? (budget.groups || []).find(g => g.id === editingGroupId) : undefined;
+  const editingFringe = editingFringeId ? (budget.fringes || []).find(f => f.id === editingFringeId) : undefined;
   const editingMarkup = editingMarkupId ? (budget.markups || []).find(m => m.id === editingMarkupId) : undefined;
 
   /** Measured schedule globals + missing-date metadata (never fake zeros). */
@@ -336,7 +343,6 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
       active.blur();
     }
     setCurrencyMenuOpen(false);
-    setDraft(null);
     activeSectionRef.current = next;
     const saved = isTableSection(next) ? savedViewsRef.current[next] : undefined;
     setViewRestore(saved ? { ...saved, token: ++restoreSeqRef.current } : null);
@@ -392,6 +398,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     if (!draft) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (section !== draft.section) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
       if (document.querySelector('[role="dialog"]')) return;
@@ -400,7 +407,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [draft, clearLibraryError]);
+  }, [draft, section, clearLibraryError]);
 
   // ---- settings ------------------------------------------------------------
   const currencyItems: PickerItem[] = (budget.currencies || []).map(c => ({ id: c.code, label: c.symbol ? `${c.symbol} ${c.code}` : c.code }));
@@ -475,7 +482,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     if (realEdits.length > 0) finishLibraryCommit('fringes', commitBudgetFringeEdits(budget.fringes || [], realEdits, groupIdByName, budget.units || []));
   };
   const startFringeDraft = () => {
-    if (readOnly) return;
+    if (readOnly || draft) return;
     const fringes = budget.fringes || [];
     startDraft('fringes', {
       key: 'draft:fringes', id: '', __draft: '1',
@@ -551,7 +558,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     if (realEdits.length > 0) finishLibraryCommit('groups', commitBudgetGroupEdits(budget.groups || [], realEdits));
   };
   const startGroupDraft = () => {
-    if (readOnly) return;
+    if (readOnly || draft) return;
     const groups = budget.groups || [];
     startDraft('groups', {
       key: 'draft:groups', id: '', __draft: '1',
@@ -717,7 +724,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   }, [readOnly, projectGlobals, globalEntriesById, formulaBookEntries, budget.globals, systemGlobals, budget.units]);
 
   const addGlobal = () => {
-    if (readOnly) return;
+    if (readOnly || draft) return;
     const globals = budget.globals || [];
     const created = makeBudgetGlobal({
       symbol: nextGeneratedIdentifier('G', [
@@ -845,7 +852,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     finishLibraryCommit('units', result);
   };
   const startUnitDraft = () => {
-    if (readOnly) return;
+    if (readOnly || draft) return;
     const units = budget.units || [];
     startDraft('units', {
       key: 'draft:units', id: '', __draft: '1',
@@ -929,7 +936,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     if (realEdits.length > 0) finishLibraryCommit('currencies', commitBudgetCurrencyEdits(budget.currencies || [], realEdits));
   };
   const startCurrencyDraft = () => {
-    if (readOnly) return;
+    if (readOnly || draft) return;
     startDraft('currencies', {
       key: 'draft:currencies', id: '', __draft: '1', code: '', symbol: '', rate: '',
     }, 'code');
@@ -959,24 +966,70 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
 
   // ---- markups -------------------------------------------------------------
   const computedMarkupById = new Map(model.markups.map(row => [row.markup.id, row]));
-  const markupScopeLabel = (markup: BudgetMarkup): string => {
-    if (isWholeBudgetMarkup(markup)) return 'Whole budget';
+  const sortedMarkups = [...(budget.markups || [])].sort((a, b) => a.sort - b.sort);
+  const markupTargetLabels = (markup: BudgetMarkup, includeMissingIds = true): { parts: string[]; except: string[] } => {
+    const groupName = (id: string) => (budget.groups || []).find(item => item.id === id)?.name;
+    const categoryName = (id: string) => {
+      const category = (budget.categories || []).find(item => item.id === id);
+      return category ? (category.number ? `${category.number} ${category.name}` : category.name) : undefined;
+    };
+    const accountName = (id: string) => (budget.accounts || []).find(item => item.id === id)?.name;
     const parts: string[] = [];
     for (const id of markup.appliesTo?.groups || []) {
-      const group = (budget.groups || []).find(item => item.id === id);
-      parts.push(group ? `● ${group.name}` : id);
+      if (id === 'atl' || id === 'btl' || id === 'post' || id === 'other') {
+        const group = (budget.groups || []).find(item => budgetGroupRollup(item.id) === id);
+        parts.push(`● ${group?.name || id}`);
+      } else {
+        const name = groupName(id);
+        parts.push(name ? `● ${name}` : (includeMissingIds ? `Missing group ${id}` : id));
+      }
     }
     for (const id of markup.appliesTo?.categories || []) {
-      const category = (budget.categories || []).find(item => item.id === id);
-      if (category) parts.push(category.number ? `${category.number} ${category.name}` : category.name);
+      const name = categoryName(id);
+      parts.push(name || (includeMissingIds ? `Missing category ${id}` : id));
     }
     for (const id of markup.appliesTo?.accounts || []) {
-      const account = (budget.accounts || []).find(item => item.id === id);
-      if (account) parts.push(account.name);
+      const name = accountName(id);
+      parts.push(name || (includeMissingIds ? `Missing account ${id}` : id));
     }
-    return parts.length > 0 ? parts.join(', ') : 'Whole budget';
+    const except: string[] = [];
+    for (const id of markup.except?.groups || []) {
+      const name = groupName(id);
+      except.push(name || `group ${id}`);
+    }
+    for (const id of markup.except?.categories || []) {
+      const name = categoryName(id);
+      except.push(name || `category ${id}`);
+    }
+    for (const id of markup.except?.accounts || []) {
+      const name = accountName(id);
+      except.push(name || `account ${id}`);
+    }
+    return { parts, except };
   };
-  const markupRows: LibraryRow[] = [...(budget.markups || [])].sort((a, b) => a.sort - b.sort).map(m => {
+  const markupScopeLabel = (markup: BudgetMarkup): string => {
+    const { parts, except } = markupTargetLabels(markup);
+    if (isWholeBudgetMarkup(markup)) {
+      return except.length > 0 ? `Whole budget · except ${except.join(', ')}` : 'Whole budget';
+    }
+    const scopeText = parts.length > 0 ? parts.join(', ') : 'No groups selected';
+    return except.length > 0 ? `${scopeText} · except ${except.join(', ')}` : scopeText;
+  };
+  const markupRowTooltip = (row: Record<string, string>, rowIndex: number, colKey: string): React.ReactNode => {
+    if (colKey !== 'appliesTo' && colKey !== 'effect' && colKey !== 'treatment') return null;
+    const markup = sortedMarkups[rowIndex];
+    if (!markup) return null;
+    const computed = computedMarkupById.get(markup.id);
+    const { except } = markupTargetLabels(markup);
+    if (!computed?.explanation && except.length === 0) return null;
+    return (
+      <div data-markup-hover-info className="max-w-xs space-y-0.5 text-[11px] leading-snug">
+        {computed?.explanation && <p>{computed.explanation}</p>}
+        {except.length > 0 && <p>Excluded from scope: {except.join(', ')}</p>}
+      </div>
+    );
+  };
+  const markupRows: LibraryRow[] = sortedMarkups.map(m => {
     const computed = computedMarkupById.get(m.id);
     const treatment = isEstimatedIncentiveMarkup(m)
       ? 'Estimated incentive'
@@ -1076,6 +1129,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   };
 
   const addMarkup = () => {
+    if (draft) return;
     const markup = makeDefaultBudgetMarkup((budget.markups || []).length);
     setLibrary('markups', [...(budget.markups || []), markup]);
     setEditingMarkupId(markup.id);
@@ -1125,15 +1179,8 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             onCommit={commitFringes}
             onAdd={startFringeDraft}
             onDelete={deleteItemFor('fringes')}
-            cellReadOnly={(row, colKey) => {
-              if (row.__draft !== '1') return false;
-              const calc = row.calc;
-              if (colKey === 'percent') return calc !== 'Percent';
-              if (colKey === 'amount') return !(calc === 'Flat' || calc === 'Fixed per unit');
-              if (colKey === 'basisUnit') return calc !== 'Fixed per unit';
-              if (colKey === 'cutoff') return !calc;
-              return false;
-            }}
+            onEdit={(id) => setEditingFringeId(id)}
+            addDisabled={draft !== null}
             draftPlaceholders={fringeDraftPlaceholders}
             draftBar={fringeDraftBar}
             editors={{
@@ -1163,6 +1210,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             onAdd={startGroupDraft}
             onDelete={deleteItemFor('groups')}
             onEdit={(id) => setEditingGroupId(id)}
+            addDisabled={draft !== null}
             draftPlaceholders={{ type: 'Group', lines: '—', subtotal: '—' }}
             draftBar={groupDraftBar}
             columns={GROUPS_COLUMNS}
@@ -1194,7 +1242,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
               >
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Starter globals…
               </Button>
-              <Button theme="light" variant="primary" onClick={addGlobal} disabled={readOnly || activeLocked} data-budget-add-global>
+              <Button theme="light" variant="primary" onClick={addGlobal} disabled={readOnly || activeLocked || draft !== null} title={draft ? 'Finish or discard the open draft first' : undefined} data-budget-add-global>
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Global
               </Button>
             </BudgetLibrarySectionHeader>
@@ -1248,7 +1296,8 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             onCommit={commitUnits}
             onAdd={startUnitDraft}
             onDelete={deleteItemFor('units')}
-            cellReadOnly={(row, colKey) => colKey === 'hours' && row.type !== 'Time'}
+            cellReadOnly={(row, colKey) => row.__draft !== '1' && colKey === 'hours' && row.type !== 'Time'}
+            addDisabled={draft !== null}
             draftPlaceholders={row => ({ lines: '—', hours: row.type === 'Time' ? '' : '—' })}
             draftBar={unitDraftBar}
             editors={{ type: { kind: 'enum', options: UNIT_TYPE_OPTIONS.map(o => o.l) } }}
@@ -1276,6 +1325,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
               if (colKey === 'code') return true;
               return colKey === 'rate' && row.code.toUpperCase() === settings.currency.toUpperCase() && row.rate === '1';
             }}
+            addDisabled={draft !== null}
             draftPlaceholders={{ code: 'Code', symbol: 'Symbol', rate: 'Rate' }}
             cellDisplayData={(row, colKey) => (
               colKey === 'rate' && row.__draft !== '1' && row.code.toUpperCase() !== settings.currency.toUpperCase() && !row.rate
@@ -1312,6 +1362,8 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             onAdd={addMarkup}
             onDelete={deleteItemFor('markups')}
             onEdit={(id) => setEditingMarkupId(id)}
+            addDisabled={draft !== null}
+            rowTooltip={markupRowTooltip}
             footerNote={markupSummary}
             columns={MARKUPS_COLUMNS}
             viewRestore={viewRestore}
@@ -1357,6 +1409,22 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
           initialProfileId={overtimeKind}
           onClose={() => setOvertimeKind(null)}
           onChange={(paySettings) => dispatch({ type: 'SET_PAY_SETTINGS', payload: paySettings })}
+        />
+      )}
+
+      {editingFringe && (
+        <BudgetFringeFormModal
+          open
+          fringe={editingFringe}
+          fringes={budget.fringes || []}
+          units={budget.units || []}
+          settingsPosting={settings.fringePosting}
+          readOnly={readOnly}
+          onClose={() => setEditingFringeId(null)}
+          onSave={patch => {
+            setLibrary('fringes', (budget.fringes || []).map(fringe => (fringe.id === editingFringe.id ? { ...fringe, ...patch, id: fringe.id } : fringe)));
+            setEditingFringeId(null);
+          }}
         />
       )}
 

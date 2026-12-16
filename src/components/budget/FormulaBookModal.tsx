@@ -5,6 +5,7 @@ import Modal from '../Modal';
 import ModalFooterButton from '../ModalFooterButton';
 import { SettingSelect } from './SettingSelect';
 import { clipboardWrite } from '../../lib/utils';
+import { isImeConfirm } from '../../lib/keys';
 import type { FormulaBookEntry, FormulaBookKind } from '../../lib/budget/formulaBook';
 import { formatFormulaNumber } from '../../lib/budget/formulaEntry';
 
@@ -210,7 +211,7 @@ function buildBookItems(entries: FormulaBookEntry[], query: string, hasLinkQtyEn
         example: entry.example,
         result,
         entry,
-        action: 'insert',
+        action: entry.unitType === 'time' && entry.unitHoursValid === true ? 'insert' : 'none',
         copyText: entry.insert,
       });
       continue;
@@ -317,7 +318,8 @@ export function FormulaBookModal({
   onClose: () => void;
   entries: FormulaBookEntry[];
   readOnly?: boolean;
-  onInsert: (entry: FormulaBookEntry) => void;
+  /** Return `false` to keep the book open when insertion was not possible. */
+  onInsert: (entry: FormulaBookEntry) => boolean | void;
   /** Reference-only hosts (Library → Globals) swap Insert for Copy syntax. */
   showInsert?: boolean;
   /** Line fields only: insert `@` at the caret and open the line picker. */
@@ -427,7 +429,8 @@ export function FormulaBookModal({
     if (!item || !action) return;
     if (action.kind === 'insert') {
       if (readOnly) return;
-      onInsert(item.entry as FormulaBookEntry);
+      const inserted = onInsert(item.entry as FormulaBookEntry);
+      if (inserted === false) return;
       onClose();
       return;
     }
@@ -446,7 +449,7 @@ export function FormulaBookModal({
   };
 
   const onRootKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isImeConfirm(event)) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       moveSelection(1);
@@ -571,10 +574,16 @@ export function FormulaBookModal({
             onChange={event => {
               setQuery(event.target.value);
               setCategory('all');
+              setSelectedId(null);
               setCopiedId(null);
             }}
             placeholder="Search functions, symbols and references…"
             aria-label="Search the formula book"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={`${uid}-listbox`}
+            aria-autocomplete="list"
+            aria-activedescendant={selectedIndex >= 0 ? rowDomId(selectedIndex) : undefined}
             autoFocus
             spellCheck={false}
           />
@@ -586,6 +595,9 @@ export function FormulaBookModal({
               ariaLabel="Formula book category"
             />
           </div>
+        </div>
+        <div className="sr-only" role="status" aria-live="polite" data-formula-book-count>
+          {visible.length} {visible.length === 1 ? 'result' : 'results'}{query.trim() ? ` for ${query.trim()}` : ''}
         </div>
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <nav
@@ -616,9 +628,9 @@ export function FormulaBookModal({
           <div
             ref={listRef}
             className="min-h-0 flex-1 overflow-y-auto scrollbar-custom p-1.5"
+            id={`${uid}-listbox`}
             role="listbox"
             aria-label="Formula book results"
-            aria-activedescendant={selectedIndex >= 0 ? rowDomId(selectedIndex) : undefined}
             data-formula-book-results
           >
             {visible.length === 0 ? (

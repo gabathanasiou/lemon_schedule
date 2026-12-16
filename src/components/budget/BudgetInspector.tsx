@@ -3,7 +3,9 @@ import { Check, ChevronDown, Pencil, Plus, X } from 'lucide-react';
 import { inputCls, useKitTheme } from '@gabriel/ui-kit';
 import type { BudgetFringe, BudgetGlobal, BudgetGroup, BudgetUnit, Project } from '../../types';
 import { excludedDependencyLineNames, type BudgetModel, type ComputedBudgetLine } from '../../lib/budget/calc';
-import { formulaSymbols } from '../../lib/budget/formula';
+import { formulaDisplayExpression, formulaSerializeExpression, formulaSymbols } from '../../lib/budget/formula';
+import { isImeConfirm } from '../../lib/keys';
+import { registerInFlightEdits } from '../../lib/inFlightEdits';
 import { combinedGroupSubtotalCents, planBudgetGroupToggle } from '../../lib/budget/groups';
 import { formatMoney } from '../../lib/budget/format';
 import { makeBudgetGlobal } from '../../lib/budget/model';
@@ -77,24 +79,46 @@ function resolveInitialTab(): InspectorTab {
 }
 
 function InlineGlobalRow({
-  global, model, readOnly, onCommitGlobalEdit,
+  global, model, units, readOnly, onCommitGlobalEdit,
 }: {
   global: BudgetGlobal;
   model: BudgetModel;
+  units: readonly BudgetUnit[];
   readOnly: boolean;
   onCommitGlobalEdit: (globalId: string, edit: BudgetGlobalEdit) => string | null;
 }) {
-  const valueText = global.formula ? `=${global.formula}` : String(global.value ?? 0);
+  const unitBindings = React.useMemo(
+    () => formulaDisplayExpression('', undefined, { units }).bindings,
+    [units],
+  );
+  const displayFormula = global.formula ? formulaDisplayExpression(global.formula, undefined, { units }).display : '';
+  const valueText = global.formula ? `=${displayFormula}` : String(global.value ?? 0);
   const [symbolDraft, setSymbolDraft] = React.useState(global.symbol);
   const [valueDraft, setValueDraft] = React.useState(valueText);
   const [error, setError] = React.useState<string | null>(null);
   React.useEffect(() => { setSymbolDraft(global.symbol); }, [global.symbol]);
   React.useEffect(() => { setValueDraft(valueText); }, [valueText]);
+  const dirtyRef = React.useRef(false);
+  dirtyRef.current = symbolDraft !== global.symbol || valueDraft !== valueText;
+  React.useEffect(() => registerInFlightEdits(() => dirtyRef.current), []);
   const commit = (colKey: 'symbol' | 'value', draft: string) => {
     if (readOnly) return;
     const current = colKey === 'symbol' ? global.symbol : valueText;
     if (draft.trim() === current.trim()) return;
-    const message = onCommitGlobalEdit(global.id, { colKey, value: draft });
+    let value = draft;
+    if (colKey === 'value') {
+      const formulaText = draft.trim();
+      if (formulaText.startsWith('=') && formulaText.slice(1).trim()) {
+        const serialized = formulaSerializeExpression(formulaText.slice(1).trim(), unitBindings);
+        if ('error' in serialized) {
+          setError(serialized.error);
+          setValueDraft(valueText);
+          return;
+        }
+        value = `=${serialized.expression}`;
+      }
+    }
+    const message = onCommitGlobalEdit(global.id, { colKey, value });
     if (message) {
       setError(message);
       if (colKey === 'symbol') setSymbolDraft(global.symbol);
@@ -117,8 +141,8 @@ function InlineGlobalRow({
           onChange={event => { setSymbolDraft(event.target.value); setError(null); }}
           onBlur={() => commit('symbol', symbolDraft)}
           onKeyDown={event => {
-            if (event.key === 'Enter') { event.preventDefault(); (event.target as HTMLInputElement).blur(); }
-            if (event.key === 'Escape') { event.preventDefault(); setSymbolDraft(global.symbol); setError(null); }
+            if (event.key === 'Enter' && !isImeConfirm(event)) { event.preventDefault(); (event.target as HTMLInputElement).blur(); }
+            else if (event.key === 'Escape') { event.preventDefault(); setSymbolDraft(global.symbol); setError(null); }
           }}
           disabled={readOnly}
           aria-label={`Global symbol ${global.symbol}`}
@@ -130,8 +154,8 @@ function InlineGlobalRow({
           onChange={event => { setValueDraft(event.target.value); setError(null); }}
           onBlur={() => commit('value', valueDraft)}
           onKeyDown={event => {
-            if (event.key === 'Enter') { event.preventDefault(); (event.target as HTMLInputElement).blur(); }
-            if (event.key === 'Escape') { event.preventDefault(); setValueDraft(valueText); setError(null); }
+            if (event.key === 'Enter' && !isImeConfirm(event)) { event.preventDefault(); (event.target as HTMLInputElement).blur(); }
+            else if (event.key === 'Escape') { event.preventDefault(); setValueDraft(valueText); setError(null); }
           }}
           disabled={readOnly}
           aria-label={`Global value ${global.symbol}`}
@@ -160,6 +184,10 @@ function InspectorContent({
   const fringes = model.budget.fringes || [];
   const units = model.budget.units || [];
   const currencies = model.budget.currencies || [];
+  const unitBindings = React.useMemo(
+    () => formulaDisplayExpression('', undefined, { units }).bindings,
+    [units],
+  );
   const selectedDependencyNames = selectedLine ? excludedDependencyLineNames(model, selectedLine) : [];
   const [pendingCreate, setPendingCreate] = React.useState<BudgetCreateRequest | null>(null);
   const [editingGroupId, setEditingGroupId] = React.useState<string | null>(null);
@@ -170,6 +198,9 @@ function InspectorContent({
   const [globalSymbol, setGlobalSymbol] = React.useState('');
   const [globalValue, setGlobalValue] = React.useState('');
   const [globalError, setGlobalError] = React.useState<string | null>(null);
+  const quickDirtyRef = React.useRef(false);
+  quickDirtyRef.current = (quickGlobalOpen && (globalSymbol.trim() !== '' || globalValue.trim() !== '')) || quickGroupOpen;
+  React.useEffect(() => registerInFlightEdits(() => quickDirtyRef.current), []);
 
   const plans = React.useMemo(() => {
     const map = new Map<string, ReturnType<typeof planBudgetGroupToggle>>();
@@ -254,9 +285,15 @@ function InspectorContent({
     const unitCollision = units.find(unit => unit.name.trim().toUpperCase() === requested);
     if (unitCollision) { setGlobalError(`A unit already uses “${unitCollision.name}”.`); return; }
     const created = makeBudgetGlobal({ symbol: requested, value: 0 });
+    let valueInput = globalValue.trim() || '0';
+    if (valueInput.startsWith('=') && valueInput.slice(1).trim()) {
+      const serialized = formulaSerializeExpression(valueInput.slice(1).trim(), unitBindings);
+      if ('error' in serialized) { setGlobalError(serialized.error); return; }
+      valueInput = `=${serialized.expression}`;
+    }
     const result = commitBudgetGlobalEdits(
       [...globalList, created],
-      [{ row: globalList.length, colKey: 'value', value: globalValue.trim() || '0' }],
+      [{ row: globalList.length, colKey: 'value', value: valueInput }],
       { units },
     );
     if (isLibraryCommitError(result)) { setGlobalError(result.error); return; }
@@ -680,6 +717,7 @@ function InspectorContent({
                     key={global.id}
                     global={global}
                     model={model}
+                    units={units}
                     readOnly={readOnly}
                     onCommitGlobalEdit={onCommitGlobalEdit}
                   />
@@ -699,7 +737,7 @@ function InspectorContent({
                     disabled={readOnly}
                     autoFocus
                     onKeyDown={event => {
-                      if (event.key === 'Enter') { event.preventDefault(); submitNewGlobal(); }
+                      if (event.key === 'Enter' && !isImeConfirm(event)) { event.preventDefault(); submitNewGlobal(); }
                       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setQuickGlobalOpen(false); setGlobalError(null); }
                     }}
                   />
@@ -711,7 +749,7 @@ function InspectorContent({
                     aria-label="New global value"
                     disabled={readOnly}
                     onKeyDown={event => {
-                      if (event.key === 'Enter') { event.preventDefault(); submitNewGlobal(); }
+                      if (event.key === 'Enter' && !isImeConfirm(event)) { event.preventDefault(); submitNewGlobal(); }
                       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setQuickGlobalOpen(false); setGlobalError(null); }
                     }}
                   />

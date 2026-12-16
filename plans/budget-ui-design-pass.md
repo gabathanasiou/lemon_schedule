@@ -12,7 +12,7 @@
 
 - [x] Formula Book rebuilt as a three-pane searchable browser (categories, compact results, details, footer action; Units included; References/Errors searchable; Copy syntax in Library mode, Insert in formula fields; narrow category picker + stacked details).
 - [x] Formula Book search resets to All while typing, ranks exact/prefix matches first, has a Clear search empty state, and ignores Enter during IME composition.
-- [x] Library rebuilt as a flat spreadsheet workspace: grouped Setup/Definitions nav, shared section headers ("Shared across versions"), no floating cards/hint bands, row menu (`⋯`) instead of permanent trash icons, quiet empty states.
+- [x] Library rebuilt as a flat spreadsheet workspace: grouped Setup/Definitions nav, shared section headers ("Shared across versions"), no floating cards/hint bands, quiet empty states. **Owner decision 2026-12-16:** keep the trailing red trash icon for delete and put the row editor behind a hover/selected **(i) action lane beside the Name** (Fringes, Groups, Markups) instead of a `⋯` row menu.
 - [x] Library inline drafts: Fringes require an explicit calculation and rate (deliberate zero valid; Escape discards; no silent 0% fringe); Currencies ask for a 3-letter unique code in a draft row; Groups and Units draft rows focus Name and cancel cleanly.
 - [x] Library Markups becomes an adjustment ledger: Adjustment | Treatment | Rate | Applies to | Basis | Effect, signed effect and Line cost / Gross / Estimated incentives / Net estimate reconciliation.
 - [x] Library Globals puts editable project globals first; Schedule values is a compact collapsible read-only table; formula book + starter globals + global actions in the section header.
@@ -22,6 +22,7 @@
 - [x] Inspector dock motion honours reduced motion + morph opt-out in both directions and makes the leaving panel inert; focus restored to the toggle.
 
 ### Accepted deviations / follow-ups
+- **Owner decision (2026-12-16):** trailing delete is the red trash icon again; row-editor access is a hover/selected (i) lane in the Name cell (Glide cell-actions pattern), not a `⋯` menu. Right-click keeps Edit/Delete.
 - Fringe rate is shown as separate Rate % / Amount columns (not one merged Rate adapter); deliberate blank vs zero is enforced by the draft row.
 - Global creation persists an inline draft row in the grid (existing behavior) instead of a local-only draft.
 - Markup creation still opens the existing `BudgetMarkupModal` after adding a default markup; converting to an unsaved draft is a follow-up.

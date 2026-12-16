@@ -891,8 +891,8 @@ export function FormulaField({
 
   /** Stage 1: pick a line, insert `@<label>.` (trailing dot) and immediately
    *  open the `.Property` list — never auto-append `.Qty`. */
-  const applySuggestion = (entry: FormulaBookEntry) => {
-    if (readOnly) return;
+  const applySuggestion = (entry: FormulaBookEntry): boolean => {
+    if (readOnly) return false;
     if (entry.kind === 'line' && entry.lineId && lineRefsActive && lineRefs) {
       const lineId = entry.lineId;
       const baseToken = formulaLineRefBaseToken(lineId, lineRefs.targets, lineRefLabels ?? {}, bindings);
@@ -905,16 +905,16 @@ export function FormulaField({
       setDismissedAt(null);
       setFocused(true);
       focusInputAt(after);
-      return;
+      return true;
     }
     let insertText = entry.insert;
     if (entry.kind === 'unit') {
-      // Broken time definitions (no positive hours) are not usable yet.
-      if (entry.error) return;
+      // Typed eligibility from the registry: only time units with positive
+      // hours can be inserted; bare only inside HOURS()/CONVERT() unit args,
+      // otherwise wrap as HOURS(Unit).
+      if (entry.unitType !== 'time' || entry.unitHoursValid !== true) return false;
       const before = draft.slice(0, Math.max(0, Math.min(caret, draft.length)));
       if (!caretInsideUnitArgument(before)) {
-        const isTimeUnit = /h per|hours per unit/i.test(entry.detail) && !/not a time unit/i.test(entry.detail);
-        if (!isTimeUnit) return;
         insertText = `HOURS(${entry.label})`;
       }
     }
@@ -926,6 +926,7 @@ export function FormulaField({
     setDismissedAt(after);
     setFocused(true);
     focusInputAt(after);
+    return true;
   };
 
   /** Stage 2: insert/replace the `.Property` (Qty/Rate/Mult/Total), bind the

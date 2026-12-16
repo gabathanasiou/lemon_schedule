@@ -281,6 +281,10 @@ export function planBudgetGlobalRename(
   if (symbolError) return blocked(symbolError);
   const duplicate = globals.find(global => global.id !== target.id && upper(global.symbol) === to);
   if (duplicate) return blocked(`Symbol “${to}” is already used by another global.`);
+  const unitCollision = (budget.units || []).find(unit => unit.name.trim().toUpperCase() === to);
+  if (unitCollision) {
+    return blocked(`Symbol “${to}” is already used by a unit. Choose another name so formulas stay unambiguous.`);
+  }
   const active = activeBudgetVersion(budget);
   if (active?.locked) {
     return blocked('The active budget version is locked — unlock it before renaming a shared global.');

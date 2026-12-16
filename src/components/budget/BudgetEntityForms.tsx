@@ -1,4 +1,6 @@
 import React from 'react';
+import { isImeConfirm } from '../../lib/keys';
+import { registerInFlightEdits } from '../../lib/inFlightEdits';
 import { Check, Layers, Palette, Percent, X } from 'lucide-react';
 import { inputCls } from '@gabriel/ui-kit';
 import type { BudgetFringe, BudgetGroup, BudgetUnit } from '../../types';
@@ -39,7 +41,7 @@ function DraftInput({
       autoFocus={autoFocus}
       inputMode={inputMode}
       onKeyDown={event => {
-        if (event.key === 'Enter' && !event.shiftKey && onEnter) {
+        if (event.key === 'Enter' && !event.shiftKey && onEnter && !isImeConfirm(event)) {
           event.preventDefault();
           onEnter();
         }
@@ -100,6 +102,9 @@ export function GroupQuickCreateRow({
 }) {
   const [name, setName] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
+  const dirtyRef = React.useRef(false);
+  dirtyRef.current = name.trim() !== '';
+  React.useEffect(() => registerInFlightEdits(() => dirtyRef.current), []);
   const submit = () => {
     if (readOnly) return;
     const result = validateGroupDraft({ name, color: '', notes: '' }, groups);
@@ -124,8 +129,8 @@ export function GroupQuickCreateRow({
           disabled={readOnly}
           autoFocus
           onKeyDown={event => {
-            if (event.key === 'Enter') { event.preventDefault(); submit(); }
-            if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); }
+            if (event.key === 'Enter' && !isImeConfirm(event)) { event.preventDefault(); submit(); }
+            else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); }
           }}
         />
         <button

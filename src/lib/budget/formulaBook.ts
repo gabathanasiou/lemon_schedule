@@ -38,6 +38,10 @@ export interface FormulaBookEntry {
   account?: string;
   /** Line reference entry: current effective (charged) quantity, when known. */
   qty?: number;
+  /** Unit entry: Library unit type. Only valid time units can be inserted. */
+  unitType?: BudgetUnit['type'];
+  /** Unit entry: true when a time unit has positive finite hours. */
+  unitHoursValid?: boolean;
 }
 
 export interface SystemGlobalInfo {
@@ -107,6 +111,9 @@ export interface FormulaBookOptions {
   /** Budget units for HOURS()/CONVERT() and unit entries. */
   units?: readonly BudgetUnit[];
 }
+
+/** Typed unit eligibility carried on `kind: 'unit'` book entries so the
+ *  editor and Formula Book never infer it from prose. */
 
 function isOptionsArg(arg: unknown): arg is FormulaBookOptions {
   if (!arg || typeof arg !== 'object') return false;
@@ -242,9 +249,12 @@ export function buildFormulaBook(
     const bookKey = `UNIT:${name}`;
     if (seen.has(bookKey)) continue;
     seen.add(bookKey);
-    const hours = Number.isFinite(unit.hours as number) ? `${unit.hours} h per ${unit.plural || unit.name}` : null;
+    const hoursValue = typeof unit.hours === 'number' && Number.isFinite(unit.hours) && unit.hours > 0
+      ? unit.hours
+      : null;
+    const hours = hoursValue != null ? `${unit.hours} h per ${unit.plural || unit.name}` : null;
     const detail = unit.type === 'time'
-      ? (unit.hours != null && (unit.hours as number) > 0 && hours
+      ? (hoursValue != null && hours
         ? `${hours} — use in HOURS(${name}) or CONVERT(qty, ${name}, target).`
         : `${name} has no positive hours per unit — set it in Library → Units before converting.`)
       : unit.type === 'flat'
@@ -259,7 +269,9 @@ export function buildFormulaBook(
       detail,
       example: `HOURS(${name})`,
       insert: name,
-      ...(hours ? {} : unit.type === 'time' ? { error: '#VALUE!' } : {}),
+      unitType: unit.type,
+      unitHoursValid: unit.type === 'time' ? hoursValue != null : false,
+      ...(unit.type === 'time' && hoursValue == null ? { error: '#VALUE!' } : {}),
     });
   }
   return out;

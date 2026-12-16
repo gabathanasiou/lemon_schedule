@@ -405,6 +405,14 @@ describe('Budget Library deletion — globals block while referenced in any vers
     expect(planBudgetGlobalRename(budget, 'g1', '1BAD').ok).toBe(false);
     expect(planBudgetGlobalRename(budget, 'missing', 'X').ok).toBe(false);
 
+    // Unit names are reserved for formula clarity too (Day vs HOURS(CONVERT)).
+    budget.units = budget.units.concat({ id: 'unit-day', name: 'Day', plural: 'Days', type: 'time', hours: 10 });
+    const unitPlan = planBudgetGlobalRename(budget, 'g1', 'day');
+    expect(unitPlan.ok).toBe(false);
+    expect(unitPlan.reason).toMatch(/unit/i);
+    expect(unitPlan.versionUpdates).toEqual([]);
+    expect(budget.globals[0].symbol).toBe('DAYS');
+
     // Locked active version blocks shared library edits even without references.
     const activeLocked = makeProject();
     activeLocked.budget!.globals = [{ id: 'g1', symbol: 'DAYS', value: 2 }];

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Plus } from 'lucide-react';
 import type { GridCell } from '@glideapps/glide-data-grid';
+import { kitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import { InlineGlideTable, type InlineGlideCellAnchor, type InlineGlideColumn, type InlineGlideEdit, type InlineGlideRowAction } from '../InlineGlideTable';
 import { textCell, colorSwatchCell } from '../../lib/glideCells';
 import type { GlideColumnEditor } from '../../lib/glideEditor';
@@ -19,8 +20,11 @@ export interface LibraryRow extends Record<string, string> {
 /**
  * One Library reference table (roadmap 334/410): the shared InlineGlideTable
  * recipe on the flat Library page (no floating card), with a compact section
- * header, row menu (Edit/Delete), optional draft row and per-key presence
- * scope so selection/scroll survive section switches.
+ * header, trailing delete action, optional draft row and per-key presence
+ * scope so selection/scroll survive section switches. Rows with a shared
+ * editor (Fringes/Groups/Markups) also carry an in-cell (i) action lane in
+ * their first column, revealed on hover or selection (same contract as the
+ * Budget sheet's item cell).
  */
 const LIBRARY_ERROR_THEME = { textDark: '#b91c1c', textMedium: '#b91c1c', textLight: '#b91c1c' };
 const PLACEHOLDER_THEME = { textDark: '#a1a1aa', textMedium: '#a1a1aa', textLight: '#a1a1aa' };
@@ -94,6 +98,8 @@ interface BudgetLibraryTableProps {
   draftPlaceholders?: Record<string, string> | ((row: LibraryRow) => Record<string, string>);
   /** The section header is rendered by the host (e.g. Globals with its own actions). */
   hideHeader?: boolean;
+  /** Disable the add action while an unfinished library draft is open. */
+  addDisabled?: boolean;
   /** Painted display override for a cell whose stored value is empty/different
    *  (e.g. currencies: `Missing rate` in amber while the editor stays blank). */
   cellDisplayData?: (row: LibraryRow, colKey: string) => { text: string; tone?: 'warning' } | undefined;
@@ -109,7 +115,7 @@ export function BudgetLibraryTable(props: BudgetLibraryTableProps) {
 function BudgetLibraryTableInner({
   title, scopeKey, summary, columns, rows, readOnly, onCommit, onAdd, onDelete, addLabel, editors, onEdit,
   headerActions, footerNote, gridHeightClass, error, errorNonce, onDismissError, viewRestore, onViewChange, cellReadOnly,
-  cellError, getEditor, focusRequest, rowTooltip, draftBar, draftPlaceholders, hideHeader, cellDisplayData,
+  cellError, getEditor, focusRequest, rowTooltip, draftBar, draftPlaceholders, hideHeader, cellDisplayData, addDisabled,
 }: BudgetLibraryTableProps) {
   const editable = React.useMemo(() => new Set(columns.filter(c => c.editable).map(c => c.key)), [columns]);
   const { show: showFeedback, clear: clearFeedback, region: feedbackRegion } = useBudgetFeedback();
@@ -192,13 +198,26 @@ function BudgetLibraryTableInner({
     const hasError = !!cellError?.(row, col.key);
     const raw = row[col.key] ?? '';
     const isDraft = row.__draft === '1';
+    const align = col.align === 'right' ? 'right' as const : col.align === 'center' ? 'center' as const : 'left' as const;
+    // Shared editor rows: the first column carries the hover/selected (i)
+    // action lane that opens the row's modal (Glide cell-actions contract).
+    if (onEdit && !isDraft && col.key === columns[0]?.key) {
+      return kitActionFieldCell({
+        value: raw,
+        readonly: !canEdit,
+        allowOverlay: canEdit,
+        align,
+        action: { icon: 'info', label: `Edit ${raw || 'row'}`, onActivate: () => onEdit(row.id) },
+        ...(hasError ? { themeOverride: LIBRARY_ERROR_THEME } : {}),
+      });
+    }
     const placeholders = typeof draftPlaceholders === 'function' ? draftPlaceholders(row) : draftPlaceholders;
     const placeholder = isDraft && !raw ? placeholders?.[col.key] : undefined;
     const display = cellDisplayData?.(row, col.key);
     return textCell(raw, {
       readonly: !canEdit,
       allowOverlay: canEdit,
-      align: col.align === 'right' ? 'right' : col.align === 'center' ? 'center' : 'left',
+      align,
       ...(display
         ? { displayData: display.text, ...(display.tone === 'warning' ? { themeOverride: WARNING_TEXT_THEME } : {}) }
         : placeholder
@@ -206,18 +225,19 @@ function BudgetLibraryTableInner({
           : {}),
       ...(hasError ? { themeOverride: LIBRARY_ERROR_THEME } : {}),
     });
-  }, [editable, readOnly, onEdit, cellReadOnly, cellError, draftPlaceholders, cellDisplayData]);
+  }, [editable, readOnly, onEdit, cellReadOnly, cellError, draftPlaceholders, cellDisplayData, columns]);
 
   const rowActions = React.useCallback((rowIndex: number): InlineGlideRowAction[] => {
+    if (readOnly) return [];
     const row = rows[rowIndex];
-    if (!row || row.__draft === '1' || !hasRowMenu) return [];
+    if (!row || row.__draft === '1') return [];
     return [{
-      key: 'menu',
-      title: `Actions for ${row[columns[0].key] || 'row'}`,
-      icon: 'menu',
-      onClick: () => {},
+      key: 'delete',
+      title: `Delete ${row[columns[0].key] || 'row'}`,
+      icon: 'trash',
+      onClick: () => onDelete(row.id),
     }];
-  }, [rows, columns, hasRowMenu]);
+  }, [rows, columns, readOnly, onDelete]);
 
   const isEmpty = rows.length === 0;
 
@@ -227,7 +247,14 @@ function BudgetLibraryTableInner({
       {!hideHeader && (
         <BudgetLibrarySectionHeader title={title}>
           {headerActions}
-          <Button theme="light" variant="primary" onClick={onAdd} disabled={readOnly} data-budget-library-add>
+          <Button
+            theme="light"
+            variant="primary"
+            onClick={onAdd}
+            disabled={readOnly || addDisabled}
+            title={addDisabled ? 'Finish or discard the open draft first' : undefined}
+            data-budget-library-add
+          >
             <Plus className="w-3.5 h-3.5" /> {addLabel}
           </Button>
         </BudgetLibrarySectionHeader>
@@ -238,7 +265,7 @@ function BudgetLibraryTableInner({
           <div className="flex flex-col items-center gap-2 px-3 py-10 text-center" data-budget-library-empty>
             <p className="text-xs text-[color:var(--ui-text-faint)]">No {title.toLowerCase()} yet</p>
             {!readOnly && (
-              <Button theme="light" variant="outline" onClick={onAdd}>
+              <Button theme="light" variant="outline" onClick={onAdd} disabled={addDisabled}>
                 <Plus className="w-3.5 h-3.5" /> Add first {addLabel.toLowerCase()}
               </Button>
             )}
@@ -253,7 +280,7 @@ function BudgetLibraryTableInner({
               onRegisterCellAnchor={registerCellAnchor}
               editableKeys={editable}
               readOnly={readOnly}
-              rowActions={hasRowMenu ? rowActions : undefined}
+              rowActions={readOnly ? undefined : rowActions}
               editors={editors}
               getEditor={getEditor}
               rowTooltip={rowTooltip}

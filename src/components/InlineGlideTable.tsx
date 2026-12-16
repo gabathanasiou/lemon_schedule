@@ -160,9 +160,7 @@ export interface InlineGlideCellAnchor {
 export interface InlineGlideRowAction {
   key: string;
   title: string;
-  /** `menu` renders the row-menu affordance and opens `rowMenuItems` at this
-   *  row (anchored to the actions lane); the onClick is ignored. */
-  icon: 'plus' | 'trash' | 'chevron' | 'info' | 'menu';
+  icon: 'plus' | 'trash' | 'chevron' | 'info';
   onClick: () => void;
 }
 
@@ -731,7 +729,6 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const escapeCancel = useGlideEscapeCancel();
 
   const gridRef = useRef<DataEditorRef>(null);
-  const openRowMenuAtRef = useRef<((row: number) => void) | null>(null);
   // Cell/grid viewport-rect resolver for host feedback anchoring. Refs keep it
   // stable across data churn; Glide's getBounds already returns viewport coords.
   const anchorColumnsRef = useRef(COLUMNS);
@@ -1432,12 +1429,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       const kitActions = actions.filter(action => action.icon !== 'info');
       if (kitActions.length === 0) return stampGlideCellRole(withBand(textCell('', { readonly: true, allowOverlay: false })), { columnEditable: false, gridReadOnly: true });
       const buttons = kitActions.map(action => ({
-        icon: (action.icon === 'menu' ? 'chevron' : action.icon) as 'plus' | 'trash' | 'chevron',
+        icon: action.icon as 'plus' | 'trash' | 'chevron',
         label: action.title,
-        tone: action.icon === 'trash' ? ('danger' as const) : action.icon === 'chevron' || action.icon === 'info' || action.icon === 'menu' ? ('neutral' as const) : ('accent' as const),
-        onActivate: action.icon === 'menu'
-          ? () => { openRowMenuAtRef.current?.(row); }
-          : action.onClick,
+        tone: action.icon === 'trash' ? ('danger' as const) : action.icon === 'chevron' || action.icon === 'info' ? ('neutral' as const) : ('accent' as const),
+        onActivate: action.onClick,
       }));
       return stampGlideCellRole(withBand(buttons.length > 1
         ? kitGlyphGroupCell({ lane: 'full', buttons })
@@ -2229,9 +2224,6 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const y = bounds ? bounds.y + Math.min(Math.max(2, bounds.height - 2), 18) : (fallback?.top ?? 0) + 12;
     setContextMenu({ x, y, row, col });
   }, [gridSizeRef]);
-  openRowMenuAtRef.current = rowMenuItems
-    ? (row: number) => { openCellContextMenuAt([Math.max(0, COLUMNS.length - 1), row]); }
-    : null;
 
   const openHeaderContextMenuAt = useCallback((col: number): boolean => {
     if (!headerMenuItems) return false;

@@ -109,6 +109,27 @@ describe('system value labels (roadmap 410)', () => {
     expect(entries.filter(e => e.key === 'MAX')).toHaveLength(1);
   });
 
+  it('carries typed unit eligibility and rejects zero-hour time units in the formula book', () => {
+    const entries = buildFormulaBook({
+      system: {},
+      globals: [],
+      units: [
+        { id: 'unit-day', name: 'Day', plural: 'Days', type: 'time', hours: 10 },
+        { id: 'unit-zero', name: 'Zero', plural: 'Zeros', type: 'time', hours: 0 },
+        { id: 'unit-each', name: 'Each', plural: 'Each', type: 'quantity' },
+      ],
+    });
+    const day = entries.find(entry => entry.kind === 'unit' && entry.label === 'Day');
+    expect(day).toMatchObject({ unitType: 'time', unitHoursValid: true, insert: 'Day' });
+    expect(day?.error).toBeUndefined();
+    const zero = entries.find(entry => entry.kind === 'unit' && entry.label === 'Zero');
+    expect(zero).toMatchObject({ unitType: 'time', unitHoursValid: false, error: '#VALUE!' });
+    expect(zero?.detail).toContain('no positive hours');
+    const each = entries.find(entry => entry.kind === 'unit' && entry.label === 'Each');
+    expect(each).toMatchObject({ unitType: 'quantity', unitHoursValid: false });
+    expect(each?.error).toBeUndefined();
+  });
+
   it('supports self-exclusion and offers LINK_QTY only when the shared line context has a valid source', () => {
     const globals: Array<{ id: string; symbol: string; value?: number }> = [
       { id: 'g1', symbol: 'RENTAL_DAYS', value: 2 },

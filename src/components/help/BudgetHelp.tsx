@@ -86,7 +86,7 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Show breakdown</>} action="Shows base costs, fringes, ordinary adjustments, gross, estimated incentives, net, group shares and scope notes" />
         <HelpRow keys={<>Inspector</>} action="Optional side panel: Line shows the selected line, formula globals, Groups and Fringes with that line’s own cost; Version shows section/group inclusion, Shared globals and adjustments. Library opens any shared section. Categories collapses while it is open; narrow screens open Version when no line is selected." />
         <HelpRow keys={<>Excluded lines</>} action="Excluded rows stay visible and muted with an Excluded status and a ⊘ total glyph; the row tooltip and Line details show the estimate, £0 included, reason and any recorded spend. Cost Report keeps actuals legible." />
-        <HelpRow keys={<>New group</>} action="Type a name and press Enter in Library or Inspector. Line → New group also assigns it to the selected line; colour and notes stay in Edit." />
+        <HelpRow keys={<>New group</>} action="In Library use + Group: type a name, then Add group. In Inspector → New group: type a name and press Enter (Line also assigns it to the selected line). Colour and notes stay in Edit." />
         <HelpRow keys={<>Shared globals</>} action="Add or edit a number or =formula in Inspector → Version → Shared globals or Library → Globals. Changes affect every budget version." />
         <HelpRow keys={<>Add line</>} action="Adds a line near the selected row and focuses Description" />
         <HelpRow keys={<>Add menu</>} action="New category, new account, multiple lines or new markup" />
@@ -312,7 +312,8 @@ export function BudgetLibrarySections() {
         <HelpRow keys={<>Sync rates</>} action="Fetches daily ECB rates; hand-edited rates win" />
         <HelpRow keys={<>Markups</>} action="Adjustment ledger: treatment, rate, scope, basis and signed Effect. Estimated incentives appear below gross; open a row to edit details." />
         <HelpRow keys={<>Add a row</>} action="+ Fringe, + Group, + Unit and + Currency add a draft row in the table. Fill required cells, then Add — Escape discards without saving." />
-        <HelpRow keys={<>Delete</>} action="Confirms first and clears active-version references in one undo; row menus and right-click both work" />
+        <HelpRow keys={<>Delete</>} action="Trailing trash (or right-click) confirms first and clears active-version references in one undo" />
+        <HelpRow keys={<>Edit details (i)</>} action="Hover or select the Name cell on a Fringe, Group or Markup to reveal the (i) button and open its editor (works read-only too)" />
         <HelpRow keys={<>Protected delete</>} action="Blocked if another version, locked version, shared group or fallback unit needs it" />
         <HelpRow keys={<>Validation</>} action="Bad numbers, symbols or cutoffs are rejected; prior values stay" />
         <HelpRow keys={<>View bar</>} action="Each table keeps its own personal columns, order, freeze and presets" />
