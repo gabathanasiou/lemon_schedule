@@ -50,6 +50,16 @@ const TIMING_CODES = new Set<string>([
   ...WARNING_TIMING_ISSUES.map(([code]) => code),
 ]);
 
+const TIMING_ISSUE_LABELS = new Map<string, string>([
+  ...BLOCKING_TIMING_ISSUES,
+  ...WARNING_TIMING_ISSUES,
+]);
+
+/** Friendly wording for a timing code stored on a ReportPayRow. */
+export function workedIssueLabel(issue: string): string {
+  return TIMING_ISSUE_LABELS.get(issue) ?? issue;
+}
+
 export interface ReportConfirmation {
   confirmedAt: string;
   reason?: string;

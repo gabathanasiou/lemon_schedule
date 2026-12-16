@@ -248,10 +248,13 @@ async function main(): Promise<void> {
   const health = await fetch(`${BASE}/health`);
   if (!health.ok) throw new Error(`room worker unhealthy at ${BASE} (${health.status})`);
 
-  check('RM-361 actions are on the room allowlist',
-    isRoomActionAllowed('START_DAILY_REPORT')
-    && isRoomActionAllowed('SET_DAILY_REPORT_ACTUAL')
-    && isRoomActionAllowed('REGENERATE_DAILY_REPORT'));
+  const RM361_ACTIONS = [
+    'START_DAILY_REPORT', 'SET_DAILY_REPORT_ACTUAL', 'SET_DAILY_REPORT_RESOURCE_ACTUAL',
+    'REGENERATE_DAILY_REPORT', 'SET_PAY_SETTINGS', 'CAPTURE_REPORT_PAY',
+    'SET_REPORT_PAY_OVERRIDE', 'CONFIRM_DAILY_REPORT', 'CORRECT_DAILY_REPORT',
+  ] as const;
+  check('all RM-361 actions are on the room allowlist',
+    RM361_ACTIONS.every(type => isRoomActionAllowed(type)));
 
   const project = JSON.parse(fs.readFileSync(SEED, 'utf8')) as Project;
   const startReport = snapshot(project, 'room-dr-1', '2026-12-15T07:15:00.000Z');
@@ -289,6 +292,17 @@ async function main(): Promise<void> {
     'viewer REGENERATE_DAILY_REPORT',
     'view-only',
   );
+  const moreViewerWrites: Array<[string, Action]> = [
+    ['v-resource', { type: 'SET_DAILY_REPORT_RESOURCE_ACTUAL', payload: { reportId: 'room-dr-1', resourceKey: 'vehicles:van', field: 'status', value: 'used' } }],
+    ['v-pay-settings', { type: 'SET_PAY_SETTINGS', payload: { profiles: [] } as any }],
+    ['v-capture-pay', { type: 'CAPTURE_REPORT_PAY', payload: { reportId: 'room-dr-1', expectedRevision: 1 } }],
+    ['v-pay-override', { type: 'SET_REPORT_PAY_OVERRIDE', payload: { reportId: 'room-dr-1', expectedRevision: 1, key: 'crew:s1', assignment: { profileId: 'crew' } } }],
+    ['v-confirm', { type: 'CONFIRM_DAILY_REPORT', payload: { expectedReport: startReport, confirmedAt: '2026-12-15T07:30:00.000Z', acknowledged: true } }],
+    ['v-correct', { type: 'CORRECT_DAILY_REPORT', payload: { expectedReport: startReport, reason: 'Fix wrap' } }],
+  ];
+  for (const [actionId, action] of moreViewerWrites) {
+    await expectRejected(viewer, actionId, action, `viewer ${action.type}`, 'view-only');
+  }
   check('viewer refusals left the room at rev 0', (await roomInfo(PROJECT_ID)).rev === 0);
 
   // --- accepted Start via the real Durable Object ---------------------------

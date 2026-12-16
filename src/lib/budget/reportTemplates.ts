@@ -176,6 +176,7 @@ export function reportDesignReplaceContent(design: ReportDesign): {
   footer: ReportBlock[];
   headerSkipFirst: boolean;
   footerSkipFirst: boolean;
+  reportedScope: ReportDesign['reportedScope'] | null;
 } {
   return {
     blocks: design.blocks,
@@ -183,6 +184,7 @@ export function reportDesignReplaceContent(design: ReportDesign): {
     footer: design.footer || [],
     headerSkipFirst: design.headerSkipFirst ?? false,
     footerSkipFirst: design.footerSkipFirst ?? false,
+    reportedScope: design.reportedScope ? { ...design.reportedScope } : null,
   };
 }
 

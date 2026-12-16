@@ -274,6 +274,18 @@ describe('Daily Report turnaround facts — pure projection', () => {
     expect(row.nextCall).toMatchObject({ date: '2026-12-17', time: '08:00', dayLabel: 'Day 2' });
     expect(row.rest).toEqual({ status: 'known', minutes: 2160, label: '36h 0m' });
 
+    // A different live day reusing the old governing row id is still a later
+    // day for a report that has a durable identity.
+    const reusedRowDay = makeDay(
+      '2026-12-16',
+      'Day 2',
+      2,
+      [{ personId: 'p1', resolvedCall: '06:00' }],
+      { productionDayId: 'pd-2', governingRowId: 'row-1' },
+    );
+    const [reused] = projectUTC(report, [movedOwnDay, reusedRowDay]);
+    expect(reused.nextCall).toMatchObject({ date: '2026-12-16', time: '06:00', dayLabel: 'Day 2' });
+
     // Legacy report without a durable id still excludes its governing row even when the date moved.
     const legacyReport = makeReport(
       '2026-12-15',

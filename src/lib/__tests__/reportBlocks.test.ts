@@ -184,6 +184,48 @@ describe('free-table column ops keep cells aligned', () => {
   });
 });
 
+describe('collection-table summaryFooter follows column edits', () => {
+  const sum = { op: 'sum' as const, field: 'reportedCrewOtCost', scope: { kind: 'parentRows' as const } };
+  const table = (): ReportBlock => b('t', 'table', {
+    collection: 'reportedCrew',
+    columns: [
+      { id: 'c1', field: 'reportedCrewName', width: 50 },
+      { id: 'c2', field: 'reportedCrewOtCost', width: 50 },
+      { id: 'c3', field: 'reportedCrewTotal', width: 50 },
+    ],
+    summaryFooter: { cells: ['Total', '', sum] },
+  });
+
+  it('moves footer cells with their columns and trims trailing blanks', () => {
+    const [moved] = moveTableColumn([table()], 't', 0, 2);
+    expect(moved.columns!.map(c => c.id)).toEqual(['c2', 'c3', 'c1']);
+    expect(moved.summaryFooter?.cells).toEqual(['', sum, 'Total']);
+    const [back] = moveTableColumn([moved], 't', 2, 0);
+    expect(back.summaryFooter?.cells).toEqual(['Total', '', sum]);
+  });
+
+  it('drops a removed column footer cell and leaves inserted columns blank', () => {
+    const [removed] = removeTableColumnAt([table()], 't', 2);
+    expect(removed.columns!.map(c => c.id)).toEqual(['c1', 'c2']);
+    expect(removed.summaryFooter?.cells).toEqual(['Total']);
+    const [removedSum] = removeTableColumnAt([table()], 't', 1);
+    expect(removedSum.summaryFooter?.cells).toEqual(['Total', sum]);
+    const [inserted] = insertTableColumnAt([table()], 't', 1);
+    expect(inserted.summaryFooter?.cells.slice(0, 3)).toEqual(['Total', '', '']);
+    expect(inserted.summaryFooter?.cells[3]).toEqual(sum);
+    const [endInsert] = insertTableColumnAt([table()], 't', 99);
+    expect(endInsert.summaryFooter?.cells).toEqual(['Total', '', sum]);
+  });
+
+  it('removes summaryFooter entirely when no cells remain', () => {
+    const two = table();
+    two.columns = [two.columns![0], two.columns![1]];
+    two.summaryFooter = { cells: ['Total', ''] };
+    const [removed] = removeTableColumnAt([two], 't', 0);
+    expect(removed.summaryFooter).toBeUndefined();
+  });
+});
+
 describe('free-table structural edits drop cut merges (roadmap 189)', () => {
   const custom = (over: Partial<ReportBlock> = {}): ReportBlock => b('t', 'table', {
     custom: true,

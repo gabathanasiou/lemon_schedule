@@ -1,7 +1,7 @@
 import React from 'react';
 import type { DailyReport } from '../../../../types';
 import type { ReportPayRow } from '../../../../lib/dailyReportPay';
-import { formatPayMinutes, formatPayMoney, formatPayRate } from './ReportPayFormat';
+import { formatPayAmountInBase, formatPayMinutes, formatPayRate } from './ReportPayFormat';
 
 export interface AssignmentTermsSummaryProps {
   report: DailyReport;
@@ -52,6 +52,7 @@ export default function AssignmentTermsSummary({ report, row, hasOverride }: Ass
   const profile = row.profile;
   const currency = report.pay?.currency || row.rate?.currency || '';
   const rateText = formatPayRate(row.rate);
+  const totalDisplay = formatPayAmountInBase(row.totalCents, row.rate, currency);
   const tiers = profile?.tiers || [];
   const guarantee = profile?.guaranteeMinutes;
   const budgetDetail = row.rateSource === 'budget'
@@ -123,8 +124,12 @@ export default function AssignmentTermsSummary({ report, row, hasOverride }: Ass
           {row.rate && (
             <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-[color:var(--ui-text-muted)]">
               <div>
-                <dt className="text-[color:var(--ui-text-faint)]">Captured base currency</dt>
-                <dd>{row.rate.currency || currency || '—'}</dd>
+                <dt className="text-[color:var(--ui-text-faint)]">Report base currency</dt>
+                <dd>{currency || '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-[color:var(--ui-text-faint)]">Rate currency</dt>
+                <dd>{row.rate.currency || '—'}</dd>
               </div>
               <div>
                 <dt className="text-[color:var(--ui-text-faint)]">FX to base</dt>
@@ -132,12 +137,13 @@ export default function AssignmentTermsSummary({ report, row, hasOverride }: Ass
               </div>
             </dl>
           )}
-          {row.totalCents != null && (
+          {totalDisplay?.text != null && (
             <div className="mt-1.5 text-[10px] text-[color:var(--ui-text-muted)]">
               Day total{' '}
               <span className="font-semibold tabular-nums text-[color:var(--ui-text-strong)]">
-                {formatPayMoney(row.totalCents, currency)}
+                {totalDisplay.text}
               </span>
+              {totalDisplay.converted && <span> · converted to {totalDisplay.currency}</span>}
             </div>
           )}
         </div>

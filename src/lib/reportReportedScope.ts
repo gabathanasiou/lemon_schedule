@@ -1,6 +1,7 @@
 import type { DailyReport, Project, ReportBlock, ReportDesign } from '../types';
 import type { ReportPrintOptions, ReportScopeFilter } from './reportData';
 import { buildReportedDays, type ReportedDay, type ReportedScope } from './reportedDays';
+import { parseSummaryToken } from './reportSummary';
 
 /**
  * RM-361 Wave 5 — one seam for carrying a report design's historical
@@ -20,6 +21,34 @@ export type ReportPrintOptionsWithReportedScope = ReportPrintOptions & {
   reportedScope?: ReportedScope;
 };
 
+function tokenUsesReported(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('summary.')) {
+    const spec = parseSummaryToken(trimmed);
+    return !!spec && spec.scope.kind === 'collection' && spec.scope.collection.startsWith('reported');
+  }
+  const field = trimmed.split('|')[0]?.trim() || '';
+  return field.startsWith('reported');
+}
+
+function textUsesReported(text: string | undefined): boolean {
+  if (!text || !text.includes('{{')) return false;
+  const re = /\{\{([^}]+)\}\}/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    if (tokenUsesReported(match[1])) return true;
+  }
+  return false;
+}
+
+function summaryUsesReported(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const scope = (raw as { scope?: unknown }).scope;
+  if (!scope || typeof scope !== 'object') return false;
+  const collection = (scope as { collection?: unknown }).collection;
+  return typeof collection === 'string' && collection.startsWith('reported');
+}
+
 function blocksUseReportedCollection(blocks: readonly ReportBlock[] | undefined): boolean {
   for (const block of blocks || []) {
     if (
@@ -27,6 +56,13 @@ function blocksUseReportedCollection(blocks: readonly ReportBlock[] | undefined)
       && typeof block.collection === 'string'
       && block.collection.startsWith('reported')
     ) return true;
+    if (typeof block.field === 'string' && block.field.startsWith('reported')) return true;
+    if ((block.columns || []).some(col => typeof col.field === 'string' && col.field.startsWith('reported'))) return true;
+    if (textUsesReported(block.text)) return true;
+    if ((block.customRows || []).some(row => (row.cells || []).some(textUsesReported))) return true;
+    if ((block.summaryFooter?.cells || []).some(cell =>
+      typeof cell === 'string' ? textUsesReported(cell) : summaryUsesReported(cell))) return true;
+    if (block.titleBlock && blocksUseReportedCollection([block.titleBlock])) return true;
     if (blocksUseReportedCollection(block.children)) return true;
     for (const col of block.cols || []) {
       if (blocksUseReportedCollection(col.blocks)) return true;

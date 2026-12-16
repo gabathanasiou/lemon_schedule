@@ -20,6 +20,7 @@ export function useSaveReportDesign() {
   const saveReportDesign = useCallback(async (design: ReportDesign) => {
     const existingDesigns = projectRef.current.reportDesigns || [];
     const defaultName = uniqueReportDesignName(design.name || 'Report', existingDesigns.map(d => d.name));
+    const reportedScope = design.reportedScope ? { ...design.reportedScope } : null;
     const raw = await dialog.prompt({
       title: 'Save report design',
       message: 'Saves this template as a new report design. Existing designs are kept; another save gets a unique name.',
@@ -68,6 +69,7 @@ export function useSaveReportDesign() {
         footer: design.footer,
         headerSkipFirst: design.headerSkipFirst,
         footerSkipFirst: design.footerSkipFirst,
+        reportedScope,
       },
     });
   }, [dialog, dispatch]);

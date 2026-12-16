@@ -20,10 +20,12 @@ export function caseReportRevision(state: State, action: Action, applyChange: Ap
       || !Number.isFinite(Date.parse(confirmedAt)) || new Date(confirmedAt).toISOString() !== confirmedAt) return state;
     const review = reviewDailyReport(current);
     if (review.blocking.length) return state;
+    const { correctionReason, ...confirmedDraft } = current;
     next = {
-      ...current, status: 'confirmed',
-      confirmation: { confirmedAt, review, ...(current.correctionReason && { reason: current.correctionReason }) },
+      ...confirmedDraft, status: 'confirmed',
+      confirmation: { confirmedAt, review, ...(correctionReason && { reason: correctionReason }) },
     };
+    delete next.correctionReason;
   } else {
     const { reason } = action.payload;
     if (current.status !== 'confirmed' || !current.confirmation || typeof reason !== 'string' || !reason.trim()) return state;

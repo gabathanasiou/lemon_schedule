@@ -710,6 +710,7 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
       blocks: activeDesign.blocks,
       header: activeDesign.header || [],
       footer: activeDesign.footer || [],
+      ...(activeDesign.reportedScope ? { reportedScope: activeDesign.reportedScope } : {}),
     }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -735,6 +736,7 @@ export default function ReportDesigner({ headerTarget, onPrint, zone }: ReportDe
             footer: parsed.footer || [],
             page: parsed.page === 'landscape' ? 'landscape' : 'portrait',
             pageSetup: parsed.pageSetup,
+            reportedScope: parsed.reportedScope,
           },
         });
         flushPendingText();

@@ -20,6 +20,7 @@ import { roomsConfigured, roomsUrl, usesDevRoomTokens } from '../lib/rooms/rooms
 import type { RoomQueueInfo, RoomStatus } from '../lib/rooms/roomClient';
 import type { RoomRole } from '../lib/rooms/protocol';
 import { serializeProject } from '../lib/projectCodec';
+import { remapCopiedReportSources } from '../lib/dailyReportIdentity';
 import { projectThemeOf, type ProjectTheme } from '../lib/projectTheme';
 import { sanitizeProjectReportHtml } from '../lib/reportSanitize';
 import {
@@ -1057,20 +1058,20 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const isCurrentOnlineProject = useCallback(() => {
     return !!projectListRef.current.find(p => p.id === currentProjectIdRef.current)?.onlineId;
   }, []);
-  const guardedDispatch = useCallback((rawAction: Action, opts?: { notify?: boolean }) => {
+  const guardedDispatch = useCallback((rawAction: Action, opts?: { notify?: boolean }): boolean => {
     // Complete omitted budget snapshot payloads BEFORE the local apply and room
     // send: a stale room worker still runs the old fallbacks, so it, the
     // broadcast and this client all apply the same explicit values. Unsupported
     // omitted no-ops are skipped at both boundaries.
     const budgetSafeAction = normalizeBudgetSnapshotAction(presentRef.current, rawAction);
-    if (!budgetSafeAction) return;
+    if (!budgetSafeAction) return false;
     // UPDATE_LOCATION clears arrive as `undefined` keys; JSON (room send /
     // worker log) drops them, so turn them into explicit null sentinels before
     // the local apply and sendAction so peers and replay clear the same fields.
     const action = normalizeLocationUpdateAction(budgetSafeAction);
     if (action.type !== 'LOAD') {
-      if (!realOnline && isCurrentCloudProject()) return;
-      if (isCurrentOnlineProject() && !canEditRef.current) return;
+      if (!realOnline && isCurrentCloudProject()) return false;
+      if (isCurrentOnlineProject() && !canEditRef.current) return false;
       changeCounterRef.current++;
       const projectId = currentProjectIdRef.current;
       const meta = projectId ? projectListRef.current.find(p => p.id === projectId) : undefined;
@@ -1110,6 +1111,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     // notifies itself after its flushSync, so listeners that read state see
     // the committed action.
     if (opts?.notify !== false) notifyAgentBridge(action);
+    return true;
   }, [realOnline, isCurrentCloudProject, isCurrentOnlineProject]);
 
   /**
@@ -1170,10 +1172,18 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   // state reads + dispatch as window.__lemonSchedule — see AGENTS.md.
   // Notify the bridge of every action (it no-ops when uninstalled).
   const bridgeDispatch = useCallback((action: Action) => {
+    // LOAD replaces the whole project and normally bypasses the edit gates
+    // for app boot/sync; the debug/agent bridge must never use it to bypass
+    // read-only/viewer sessions.
+    if (action.type === 'LOAD' && (!connStateRef.current.realOnline || !canEditRef.current)) {
+      throw new Error('[lemon bridge] LOAD is refused while the project is read-only or view-only');
+    }
     // flushSync: agent dispatches must be visible to an immediately-following
     // getState() read (React would otherwise batch the update to the next
     // render, making same-tick dispatch→read pairs return stale state).
-    flushSync(() => { guardedDispatch(action, { notify: false }); });
+    let applied = false;
+    flushSync(() => { applied = guardedDispatch(action, { notify: false }); });
+    if (!applied) throw new Error('[lemon bridge] dispatch refused — the project is read-only or view-only');
     notifyAgentBridge(action);
   }, [guardedDispatch]);
 
@@ -2016,15 +2026,27 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
 
     if (!flushCurrentProject().ok) return false;
     const newId = generateUUID();
+    const versionIds = new Map<string, string>();
+    const rowIds = new Map<string, string>();
+    const copiedVersions = original.versions.map(v => {
+      const nextVersionId = generateUUID();
+      versionIds.set(v.id, nextVersionId);
+      return {
+        ...v,
+        id: nextVersionId,
+        rows: v.rows.map(r => {
+          const nextRowId = generateUUID();
+          rowIds.set(r.id, nextRowId);
+          return { ...r, id: nextRowId };
+        }),
+      };
+    });
+    const withReports = remapCopiedReportSources(original, versionIds, rowIds);
     const newProject: Project = {
-      ...original,
+      ...withReports,
       id: newId,
       title: `${original.title} Copy`,
-      versions: original.versions.map(v => ({
-        ...v,
-        id: generateUUID(),
-        rows: v.rows.map(r => ({ ...r, id: generateUUID() }))
-      })),
+      versions: copiedVersions,
       ribbonDesigns: original.ribbonDesigns || [],
       activeRibbonId: original.activeRibbonId || '',
     };

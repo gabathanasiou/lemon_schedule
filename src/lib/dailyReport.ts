@@ -459,10 +459,13 @@ function normalizeBreakDetails(v: Partial<DailyReportMealActual>): { ok: true; v
 /** Normalize one actuals value for a field. `undefined` = invalid (ignore the
  *  write); `null` = clear; otherwise the sparse value to store. Meal details
  *  are factual only; no pay/OT/worked-hour treatment is inferred. */
+const DAILY_REPORT_ACTUAL_FIELDS: readonly DailyReportActualField[] = ['call', 'wrap', 'lunch', 'note'];
+
 export function normalizeDailyReportFieldValue(
   field: DailyReportActualField,
   value: unknown,
 ): string | DailyReportMealActual | null | undefined {
+  if (!DAILY_REPORT_ACTUAL_FIELDS.includes(field)) return undefined;
   if (value == null) return null;
   if (field === 'lunch') {
     if (typeof value !== 'object' || Array.isArray(value)) return undefined;
@@ -510,6 +513,9 @@ export function applyDailyReportActual(
   rawValue: unknown,
 ): { actuals: DailyReportActuals; changed: boolean } {
   const current = actuals || {};
+  if (scope !== 'day' && scope !== 'department' && scope !== 'assignment' && scope !== 'cast') {
+    return { actuals: current, changed: false };
+  }
   const value = normalizeDailyReportFieldValue(field, rawValue);
   if (value === undefined) return { actuals: current, changed: false };
 

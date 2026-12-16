@@ -64,6 +64,14 @@ export interface ReportFieldDef {
   getNumeric?: (ctx: ReportCtx, item?: any, aux?: FieldAux) => number | null;
   /** ISO currency of a `cents` field's raw value (undefined when unknown). */
   getCurrency?: (ctx: ReportCtx, item?: any, aux?: FieldAux) => string | undefined;
+  /** Summary-only: a row excluded from totals entirely (e.g. a covered
+   *  duplicate pay row) rather than counted as unpriced. */
+  summaryExcluded?: (ctx: ReportCtx, item?: any, aux?: FieldAux) => boolean;
+  /** Summary-only: extra unpriced/unknown contributors carried by a known
+   *  partial value (e.g. a partially priced reported day's missing rates). */
+  summaryUnpriced?: (ctx: ReportCtx, item?: any, aux?: FieldAux) => number;
+  /** Summary-only: incomplete (non-rate) contributors carried by a partial value. */
+  summaryIncomplete?: (ctx: ReportCtx, item?: any, aux?: FieldAux) => number;
   get: (ctx: ReportCtx, item?: any, aux?: FieldAux) => string;
 }
 
@@ -85,6 +93,9 @@ export interface FieldAux {
   /** Per-day call-sheet content overriding every `callSheetEdit` zone in the
    *  design (item 10) — the host supplies the selected day's stored blocks. */
   callSheetBlocks?: ReportBlock[];
+  /** Nearest enclosing ReportedDay item — lets child-collection summaries
+   *  resolve inside nested repeats beneath a Reported Days repeat. */
+  reportedDay?: any;
 }
 
 const s = (v: unknown): string => (v == null ? '' : String(v));
@@ -103,6 +114,15 @@ export function blockAuxFor(
   ancestors: ReportCollectionItem[] | undefined,
   aux?: FieldAux,
 ): FieldAux {
+  const isReportedDayItem = (value: unknown): boolean => {
+    const candidate = value as { report?: unknown; rows?: unknown; date?: unknown } | undefined;
+    return !!candidate && typeof candidate === 'object'
+      && !!candidate.report && typeof candidate.report === 'object'
+      && Array.isArray(candidate.rows) && typeof candidate.date === 'string';
+  };
+  const reportedDay = (isReportedDayItem(item) ? item : undefined)
+    ?? ancestors?.find(isReportedDayItem)
+    ?? aux?.reportedDay;
   return {
     ...aux,
     counterStart: block.counterStart ?? aux?.counterStart,
@@ -114,6 +134,7 @@ export function blockAuxFor(
     outerSceneScope: ancestorSceneScope(ctx, ancestors?.filter(a => a !== item)),
     locationChoice: block.locationChoice ?? aux?.locationChoice,
     dayDate: aux?.dayDate ?? (ancestors?.find(a => typeof (a as any).section?.index === 'number') as any)?.date,
+    ...(reportedDay ? { reportedDay } : {}),
   };
 }
 

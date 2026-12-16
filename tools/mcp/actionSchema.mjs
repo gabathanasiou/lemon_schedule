@@ -46,6 +46,41 @@ export const ENTITY_NAMES = [
   'OvertimePersonSettings',
   'OvertimeOverride',
   'DayOvertime',
+  // RM-361 Daily Production Report / pay / historical reporting
+  'DailyReport',
+  'DailyReportSource',
+  'DailyReportBaseline',
+  'DailyReportBaselineCrew',
+  'DailyReportBaselineElement',
+  'DailyReportBaselineBreak',
+  'DailyReportBaselineScene',
+  'DailyReportBaselineResource',
+  'DailyReportResourceActual',
+  'DailyReportRemovedResource',
+  'DailyReportActuals',
+  'DailyReportActualFields',
+  'DailyReportMealActual',
+  'DailyReportBreakDetails',
+  'DailyReportExtraBreak',
+  'PayProfile',
+  'PayRate',
+  'PayAssignment',
+  'PaySettings',
+  'CapturedPay',
+  'ReportedScope',
+  'ReportedDay',
+  'ReportedResource',
+  'ReportedBreak',
+  'ReportedDepartment',
+  'ReportedException',
+  'ReportSummary',
+];
+
+/** Entities outside `src/types.ts` (RM-361 pure modules own their shapes). */
+const EXTRA_ENTITY_FILES = [
+  'src/lib/payTypes.ts',
+  'src/lib/reportedDays.ts',
+  'src/lib/reportSummary.ts',
 ];
 
 const CACHE_TTL_MS = 2000;
@@ -150,13 +185,25 @@ export function buildSchema({ root = REPO_ROOT, force = false } = {}) {
   if (fs.existsSync(reducerPath) && fs.existsSync(typesPath)) {
     const reducerSf = parseSource(fs.readFileSync(reducerPath, 'utf8'), 'reducer.ts');
     const typesSf = parseSource(fs.readFileSync(typesPath, 'utf8'), 'types.ts');
+    const extraSfs = EXTRA_ENTITY_FILES
+      .map((rel) => {
+        const full = path.join(root, rel);
+        return fs.existsSync(full) ? parseSource(fs.readFileSync(full, 'utf8'), path.basename(rel)) : null;
+      })
+      .filter(Boolean);
     const actions = parseActionUnion(reducerSf).map((a) => ({
       type: a.type,
       payload: a.payloadType,
     }));
     const entities = {};
     for (const name of ENTITY_NAMES) {
-      const entity = parseEntity(typesSf, name);
+      let entity = parseEntity(typesSf, name);
+      if (!entity) {
+        for (const sourceFile of extraSfs) {
+          entity = parseEntity(sourceFile, name);
+          if (entity) break;
+        }
+      }
       if (entity) entities[name] = entity;
     }
     value = {

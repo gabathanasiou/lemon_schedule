@@ -111,6 +111,37 @@ describe('locked budget version content guards (defense-in-depth)', () => {
     expect(allowed.present.productionInfo?.overtime).toEqual({});
   });
 
+  it('UPDATE_PROJECT cannot bypass the locked budget or frozen productionInfo keys', () => {
+    const { state, versionId, lineId } = lockedSetup();
+    const budget = state.present.budget!;
+    const changedLine = { ...budget.versions[0].lines[0], rateCents: 999999 };
+    const budgetBypass = reducer(state, {
+      type: 'UPDATE_PROJECT',
+      payload: { budget: { ...budget, versions: [{ ...budget.versions[0], lines: [changedLine] }] } },
+    });
+    expect(budgetBypass).toBe(state);
+    const overtimeBypass = reducer(state, {
+      type: 'UPDATE_PROJECT',
+      payload: { productionInfo: { ...(state.present.productionInfo || {}), overtime: {} as never } },
+    });
+    expect(overtimeBypass.present.productionInfo?.overtime).toBeUndefined();
+    // Other fields still apply while the budget payload is stripped.
+    const mixed = reducer(state, {
+      type: 'UPDATE_PROJECT',
+      payload: { title: 'Still allowed', budget: { ...budget, versions: [{ ...budget.versions[0], lines: [changedLine] }] } },
+    });
+    expect(mixed.present.title).toBe('Still allowed');
+    expect(mixed.present.budget).toBe(state.present.budget);
+    const line = mixed.present.budget!.versions[0].lines.find(l => l.id === lineId)!;
+    expect(line.rateCents).toBe(50000);
+    const unlocked = reducer(state, { type: 'UNLOCK_BUDGET_VERSION', payload: versionId });
+    const allowed = reducer(unlocked, {
+      type: 'UPDATE_PROJECT',
+      payload: { budget: { ...unlocked.present.budget!, versions: [{ ...unlocked.present.budget!.versions[0], lines: [changedLine] }] } },
+    });
+    expect(allowed.present.budget!.versions[0].lines[0].rateCents).toBe(999999);
+  });
+
   it('leaves an unlocked active version writable even when another version is locked', () => {
     const { state: locked } = lockedSetup();
     const copy = reducer(locked, { type: 'NEW_BUDGET_VERSION', payload: { name: 'Working', cloneFromId: null } });

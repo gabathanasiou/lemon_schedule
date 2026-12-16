@@ -182,6 +182,31 @@ describe('Daily Report Wave 3 — resolveWorkedMinutes', () => {
     expect(result.issues).toContain('short-meal');
   });
 
+  it('flags an interruption longer than a duration-only or planned meal', () => {
+    const durationOnly = resolveWorkedMinutes(
+      '08:00', '20:00',
+      meal({ kind: 'minutes', minutes: 20, interrupted: true, interruptionMinutes: 30 }),
+      60, false, true,
+    );
+    expect(durationOnly.issues).toContain('interruption-exceeds-break');
+    expect(durationOnly.issues).toContain('short-meal');
+
+    const planned = resolveWorkedMinutes(
+      '08:00', '20:00',
+      meal({ kind: 'asPlanned', interrupted: true, interruptionMinutes: 45 }),
+      30, false, true,
+    );
+    expect(planned.issues).toContain('interruption-exceeds-break');
+
+    const within = resolveWorkedMinutes(
+      '08:00', '20:00',
+      meal({ kind: 'minutes', minutes: 30, interrupted: true, interruptionMinutes: 25 }),
+      60, false, true,
+    );
+    expect(within.issues).toContain('interrupted-meal');
+    expect(within.issues).not.toContain('interruption-exceeds-break');
+  });
+
   it('deducts additional breaks and unions overlapping intervals to avoid double deduction', () => {
     const result = resolveWorkedMinutes(
       '08:00', '20:00',

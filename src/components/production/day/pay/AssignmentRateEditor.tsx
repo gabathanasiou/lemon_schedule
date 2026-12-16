@@ -30,10 +30,12 @@ const LABEL_CLASS = 'text-[10px] font-semibold uppercase tracking-wide text-[col
 
 /**
  * Explicit-rate opt-in for one assignment. The linked Budget rate is never
- * copied or exposed into an override: only an explicit click creates an
- * agreed rate in the report's captured base currency with FX 1. Amount edits
- * commit on blur / Enter (MoneyField), Escape reverts, and removing the rate
- * returns the assignment to its inherited (possibly linked) rate.
+ * copied or exposed into an override: only a committed amount (or the explicit
+ * "Save as unpaid (0)" choice) creates an agreed rate in the report's captured
+ * base currency with FX 1. Amount edits commit on blur / Enter (MoneyField),
+ * Escape reverts, and removing the rate returns the assignment to its
+ * inherited (possibly linked) rate. Opening the opt-in form alone writes
+ * nothing.
  */
 export default function AssignmentRateEditor({
   rate,
@@ -42,42 +44,58 @@ export default function AssignmentRateEditor({
   disabled = false,
   onChange,
 }: AssignmentRateEditorProps) {
-  // Optimistic local rate so the editor opens immediately even if the host
-  // updates props on a later render. Cleared once the controlled rate arrives.
-  const [pending, setPending] = useState<PayRate | null>(null);
+  // Unsaved opt-in draft: nothing reaches the report until an amount is
+  // committed or the user explicitly chooses unpaid 0.
+  const [draft, setDraft] = useState<PayRate | null>(null);
   useEffect(() => {
-    if (rate) setPending(null);
+    if (rate) setDraft(null);
   }, [rate]);
 
-  const effective = rate ?? pending;
+  const effective = rate ?? draft;
+  const isDraft = !rate && !!draft;
   const canOptIn = !disabled && !!currency;
 
   const setOptIn = () => {
     if (!canOptIn) return;
-    const next: PayRate = {
+    // Mirror the inherited unit so the form opens ready; no override yet.
+    setDraft({
       unit: inheritedRate?.unit ?? 'day',
       cents: 0,
       currency,
       fx: 1,
-    };
-    setPending(next);
-    onChange(next);
+    });
   };
 
-  const update = (patch: Partial<PayRate>) => {
+  const commit = (next: PayRate) => {
+    if (disabled) return;
+    const agreed: PayRate = { ...next, currency, fx: 1 };
+    // Never carry linked Budget metadata onto an explicit agreed rate.
+    delete agreed.lineId;
+    delete agreed.versionId;
+    delete agreed.description;
+    setDraft(null);
+    onChange(agreed);
+  };
+
+  const update = (patch: Partial<PayRate>, commitZero = false) => {
     if (!effective || disabled) return;
     const next: PayRate = { ...effective, ...patch, currency, fx: 1 };
-    // Never carry linked Budget metadata onto an explicit agreed rate.
-    delete next.lineId;
-    delete next.versionId;
-    delete next.description;
-    if (!rate) setPending(next);
-    onChange(next);
+    if (isDraft) {
+      // Amount zero on a draft is not implicit unpaid — only an explicit
+      // "Save as unpaid (0)" or a positive committed amount creates the rate.
+      if (next.cents > 0 || commitZero) commit(next);
+      else setDraft(next);
+    } else {
+      commit(next);
+    }
   };
 
   const clear = () => {
     if (disabled) return;
-    setPending(null);
+    if (isDraft) {
+      setDraft(null);
+      return;
+    }
     onChange(null);
   };
 
@@ -121,10 +139,10 @@ export default function AssignmentRateEditor({
             variant="subtle"
             size="minimal"
             onClick={clear}
-            title="Remove today's explicit rate and use the inherited rate"
+            title={isDraft ? 'Cancel this unsaved rate (writes nothing)' : "Remove today's explicit rate and use the inherited rate"}
             data-pay-rate-clear
           >
-            <X className="h-3 w-3" aria-hidden="true" /> Remove rate
+            <X className="h-3 w-3" aria-hidden="true" /> {isDraft ? 'Cancel' : 'Remove rate'}
           </Button>
         )}
       </div>
@@ -163,6 +181,22 @@ export default function AssignmentRateEditor({
           </div>
         </div>
       </div>
+      {isDraft && !disabled && (
+        <div className="flex items-center gap-2">
+          <Button
+            variant="subtle"
+            size="minimal"
+            onClick={() => update({ cents: 0 }, true)}
+            title="Explicitly save this assignment's rate as unpaid (0)"
+            data-pay-rate-unpaid
+          >
+            Save as unpaid (0)
+          </Button>
+          <span className="text-[10px] leading-relaxed text-[color:var(--ui-text-faint)]">
+            Nothing is saved until an amount is committed or you choose unpaid.
+          </span>
+        </div>
+      )}
       <p className={HINT_CLASS}>
         Agreed in the captured base currency ({currency || '—'}), FX 1. Amount commits on blur or Enter; Escape reverts.
         The linked Budget rate stays unchanged.

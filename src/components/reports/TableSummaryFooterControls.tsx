@@ -5,9 +5,11 @@ import type { Project, ReportBlock, ReportCollection } from '../../types';
 import type { ReportSummary } from '../../lib/reportSummary';
 import { tableItemCollection } from '../../lib/reportBlocks';
 import { getReportFieldMap, type ReportFieldDef } from '../../lib/reportFields';
+import { resolveCollection } from '../../lib/reportData';
 import { useActiveDesignId, REPORT_ACTIVE_DESIGN_KEY } from '../../lib/persist';
 import { useReportCtx } from '../../lib/useReportCtx';
 import { ReportSummaryPicker } from './ReportSummaryPicker';
+import { resolveCollectionTableRows } from './reportTableFooter';
 import { ContentRow } from './reportEditorLayout';
 
 // Collection-table summary footer editor (RM-361 Wave 6). Renders in the
@@ -48,6 +50,23 @@ const TableSummaryFooterControls: React.FC<TableSummaryFooterControlsProps> = ({
   const collection = tableItemCollection(block, parentCollection);
   const cells: FooterCell[] = block.summaryFooter?.cells || [];
   const [pickingCol, setPickingCol] = useState<number | null>(null);
+  const previewItem = useMemo(() => {
+    if (parentCollection !== 'reportedDays') return undefined;
+    const days = resolveCollection(ctx, 'reportedDays', undefined, undefined) as any[];
+    return days[0];
+  }, [ctx, parentCollection]);
+  // Footer preview must evaluate over the same rows the table renders (after
+  // itemFilter and skip-empty hiding), never the unfiltered collection.
+  const previewRows = useMemo(() => {
+    if (!collection) return undefined;
+    try {
+      return resolveCollectionTableRows({
+        block, ctx, fieldMap, item: previewItem, parentCollection,
+      }).shown;
+    } catch {
+      return undefined;
+    }
+  }, [block, collection, ctx, fieldMap, parentCollection, previewItem]);
 
   const patchCells = (next: FooterCell[]) => {
     const trimmed = next.slice();
@@ -115,6 +134,8 @@ const TableSummaryFooterControls: React.FC<TableSummaryFooterControlsProps> = ({
                     <ReportSummaryPicker
                       ctx={ctx}
                       collection={collection}
+                      previewItem={previewItem}
+                      previewRows={previewRows}
                       disabled={readOnly}
                       onSelect={spec => { setCell(ci, spec); setPickingCol(null); }}
                     />

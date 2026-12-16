@@ -27,7 +27,11 @@ export interface AgreementTarget {
   groupKey: string;
   /** Crew/cast identity for linked-Budget lookup and roster matching. */
   personId?: string;
+  /** First listed crew role (label/detail). */
   roleKey?: string;
+  /** Every crew role the person holds — an individual's linked Budget line
+   *  counts whichever of their roles it is linked under. */
+  roleKeys?: string[];
   dept?: string;
   /** True when the settings key no longer matches anyone in the project roster. */
   stale?: boolean;
@@ -64,16 +68,23 @@ export function buildAgreementTargets(project: Project, settings: PaySettings): 
   }
 
   const seenPeople = new Set<string>();
+  const crewTargetsByKey = new Map<string, AgreementTarget>();
   const crewDepts: string[] = [];
   for (const role of project.crewRoles || []) {
     const dept = crewRoleGroup(role);
     for (const person of project.crew?.[role.key] || []) {
       if (!person?.id) continue;
       const key = crewPersonKey(person.id);
-      if (seenPeople.has(key)) continue;
+      if (seenPeople.has(key)) {
+        const existing = crewTargetsByKey.get(key);
+        if (existing && role.key && !existing.roleKeys?.includes(role.key)) {
+          existing.roleKeys = [...(existing.roleKeys || []), role.key];
+        }
+        continue;
+      }
       seenPeople.add(key);
       if (!crewDepts.includes(dept)) crewDepts.push(dept);
-      targets.push({
+      const target: AgreementTarget = {
         id: key,
         kind: 'crew',
         settingsKey: key,
@@ -82,8 +93,11 @@ export function buildAgreementTargets(project: Project, settings: PaySettings): 
         groupKey: crewGroupKey(dept),
         personId: person.id,
         roleKey: role.key,
+        roleKeys: role.key ? [role.key] : [],
         dept,
-      });
+      };
+      crewTargetsByKey.set(key, target);
+      targets.push(target);
     }
   }
 
@@ -280,7 +294,7 @@ export function linkedBudgetRateOf(
   if (target.kind === 'department' || target.stale || !target.personId) return null;
   const lookup = budgetPayRates(project);
   return target.kind === 'crew'
-    ? lookup('crew', target.personId, target.roleKey)
+    ? lookup('crew', target.personId, target.roleKeys?.length ? target.roleKeys : target.roleKey)
     : lookup('cast', target.personId);
 }
 

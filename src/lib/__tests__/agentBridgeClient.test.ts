@@ -75,6 +75,20 @@ describe('applyActionsToBridge', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it('refuses writes for view-only shared projects across apply/undo/redo', async () => {
+    const { bridge, dispatch, undo, redo } = fakeBridge({
+      diagnostics: () => ({ readOnly: false, canEdit: false }) as never,
+    });
+    expect(() => applyActionsToBridge(bridge, [{ type: 'UNDO' }] as Action[])).toThrow(/view-only/);
+    expect(dispatch).not.toHaveBeenCalled();
+    const handle = createAgentBridgeRequestHandler(bridge);
+    await expect(handle('undo')).rejects.toThrow(/view-only/);
+    await expect(handle('redo')).rejects.toThrow(/view-only/);
+    await expect(handle('repairScript')).rejects.toThrow(/view-only/);
+    expect(undo).not.toHaveBeenCalled();
+    expect(redo).not.toHaveBeenCalled();
+  });
+
   it('caps batch size', () => {
     const { bridge } = fakeBridge();
     const actions = Array.from({ length: AGENT_BRIDGE_MAX_ACTIONS + 1 }, () => ({ type: 'UNDO' })) as Action[];

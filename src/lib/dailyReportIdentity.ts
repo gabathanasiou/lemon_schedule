@@ -72,6 +72,55 @@ export function attachProductionDayId(project: Project, report: DailyReport): Pr
 }
 
 /**
+ * Remap copied Daily Report source ids after a project duplicate rewrites its
+ * schedule versions/rows. History snapshots are remapped too so copied drafts
+ * remain operable against the copy's live plan instead of dangling on the
+ * original ids. Returns the same project when there is nothing to remap.
+ */
+export function remapCopiedReportSources(
+  project: Project,
+  versionIds: ReadonlyMap<string, string>,
+  rowIds: ReadonlyMap<string, string>,
+): Project {
+  const reports = project.dailyReports;
+  if (!reports || reports.length === 0) return project;
+  const remapReport = (report: DailyReport): DailyReport => {
+    const source = report.source;
+    const nextVersionId = source?.scheduleVersionId ? versionIds.get(source.scheduleVersionId) : undefined;
+    const nextRowId = source?.governingRowId ? rowIds.get(source.governingRowId) : undefined;
+    const nextSource = source && (nextVersionId || nextRowId)
+      ? {
+          ...source,
+          ...(nextVersionId ? { scheduleVersionId: nextVersionId } : {}),
+          ...(nextRowId ? { governingRowId: nextRowId } : {}),
+        }
+      : source;
+    let history = report.history;
+    let historyChanged = false;
+    if (Array.isArray(report.history)) {
+      const mapped = report.history.map(entry => remapReport(entry as DailyReport));
+      if (mapped.some((entry, index) => entry !== report.history![index])) {
+        history = mapped;
+        historyChanged = true;
+      }
+    }
+    if (nextSource === source && !historyChanged) return report;
+    return {
+      ...report,
+      ...(nextSource ? { source: nextSource } : {}),
+      ...(history !== undefined ? { history } : {}),
+    };
+  };
+  let changed = false;
+  const nextReports = reports.map(report => {
+    const next = remapReport(report);
+    if (next !== report) changed = true;
+    return next;
+  });
+  return changed ? { ...project, dailyReports: nextReports } : project;
+}
+
+/**
  * Strips production-day identity from cloned DAYBREAK rows. Use when cloning a
  * schedule version (`NEW_VERSION` with `cloneFromId`) or duplicating a
  * DAYBREAK row, so a planning copy never hosts a second live day with the same

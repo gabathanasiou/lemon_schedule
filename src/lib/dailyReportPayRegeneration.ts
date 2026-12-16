@@ -2,6 +2,7 @@ import type {
   DailyReport,
   DailyReportActualFields,
   DailyReportBaseline,
+  DailyReportBaselineCrew,
 } from '../types';
 import type { CapturedPay, PayAssignment, PaySettings } from './payTypes';
 
@@ -153,23 +154,57 @@ function personIdentityRetained(
 
 /** Filter a stored settings snapshot to the new report's population, keeping
  *  stored context only for stable retained identities. */
+interface RemovedCrewPayKey {
+  toKey: string;
+  fromKey: string;
+  personKey: string;
+  dept: string;
+}
+
+function removedCrewPayKeys(removed: readonly DailyReportBaselineCrew[]): RemovedCrewPayKey[] {
+  return removed.map(crew => {
+    const slot = crew.slotId || '';
+    const prefix = 'removed:';
+    const suffix = `:${crew.personId || ''}`;
+    let fromKey = '';
+    if (slot.startsWith(prefix) && slot.endsWith(suffix)) {
+      const oldSlot = slot.slice(prefix.length, slot.length - suffix.length);
+      if (oldSlot) fromKey = `crew:${oldSlot}`;
+    }
+    return {
+      toKey: `crew:${slot}`,
+      fromKey,
+      personKey: `crew:${crew.personId}`,
+      dept: crew.dept || '',
+    };
+  });
+}
+
 function filterStoredSettings(
   settings: PaySettings | undefined,
   oldBaseline: DailyReportBaseline,
   newBaseline: DailyReportBaseline,
   mismatches: Map<string, PayIdentityMismatch>,
+  removedCrew: readonly DailyReportBaselineCrew[] = [],
 ): PaySettings {
   const stored = settings || { profiles: [] };
   const blockedPeople = mismatchPersonKeys(mismatches);
-  const newDepts = new Set((newBaseline.crew || []).map(crew => crew.dept).filter(Boolean));
+  const removedInfo = removedCrewPayKeys(removedCrew);
+  const removedPeople = new Set(removedInfo.map(info => info.personKey));
+  const newDepts = new Set([
+    ...(newBaseline.crew || []).map(crew => crew.dept),
+    ...removedInfo.map(info => info.dept),
+  ].filter(Boolean));
   const departments: Record<string, string> = {};
   for (const [dept, profileId] of Object.entries(stored.departments || {})) {
     if (newDepts.has(dept)) departments[dept] = profileId;
   }
   const people: NonNullable<PaySettings['people']> = {};
-  for (const key of baselinePersonKeys(newBaseline)) {
-    if (blockedPeople.has(key)) continue;
-    if (!personIdentityRetained(key, oldBaseline, newBaseline)) continue;
+  const keys = new Set([...baselinePersonKeys(newBaseline), ...removedPeople]);
+  for (const key of keys) {
+    const isRemovedPerson = removedPeople.has(key);
+    if (blockedPeople.has(key) && !isRemovedPerson) continue;
+    if (!isRemovedPerson && !personIdentityRetained(key, oldBaseline, newBaseline)) continue;
     const assignment = stored.people?.[key];
     if (assignment && typeof assignment === 'object') people[key] = cloneValue(assignment);
   }
@@ -186,9 +221,11 @@ function mergeKeepSettings(
   oldBaseline: DailyReportBaseline,
   newBaseline: DailyReportBaseline,
   mismatches: Map<string, PayIdentityMismatch>,
+  removedCrew: readonly DailyReportBaselineCrew[] = [],
 ): PaySettings {
-  const base = filterStoredSettings(stored, oldBaseline, newBaseline, mismatches);
+  const base = filterStoredSettings(stored, oldBaseline, newBaseline, mismatches, removedCrew);
   const blockedPeople = mismatchPersonKeys(mismatches);
+  const removedInfo = removedCrewPayKeys(removedCrew);
   const profiles = base.profiles.map(profile => cloneValue(profile));
   const seenProfiles = new Set(profiles.map(profile => profile.id));
   for (const profile of fresh.profiles || []) {
@@ -197,7 +234,10 @@ function mergeKeepSettings(
       seenProfiles.add(profile.id);
     }
   }
-  const newDepts = new Set((newBaseline.crew || []).map(crew => crew.dept).filter(Boolean));
+  const newDepts = new Set([
+    ...(newBaseline.crew || []).map(crew => crew.dept),
+    ...removedInfo.map(info => info.dept),
+  ].filter(Boolean));
   const departments: Record<string, string> = { ...(base.departments || {}) };
   for (const dept of newDepts) {
     if (departments[dept] !== undefined) continue;
@@ -210,6 +250,13 @@ function mergeKeepSettings(
     if (personIdentityRetained(key, oldBaseline, newBaseline)) continue;
     const assignment = fresh.people?.[key];
     if (assignment && typeof assignment === 'object') people[key] = cloneValue(assignment);
+  }
+  // Retained removed crew with recorded work keep their earlier individual
+  // agreements even when their old slot was reused by a replacement.
+  for (const info of removedInfo) {
+    if (people[info.personKey]) continue;
+    const assignment = stored?.people?.[info.personKey];
+    if (assignment && typeof assignment === 'object') people[info.personKey] = cloneValue(assignment);
   }
   return {
     profiles,
@@ -339,6 +386,7 @@ export function mergeRegeneratedPay(
   oldBaseline: DailyReportBaseline,
   newBaseline: DailyReportBaseline,
   mode: 'keep' | 'fresh',
+  removedCrew: readonly DailyReportBaselineCrew[] = [],
 ): CapturedPay {
   const mismatches = payIdentityMismatches(oldBaseline, newBaseline);
   if (mode === 'fresh' || !storedPay) {
@@ -374,6 +422,12 @@ export function mergeRegeneratedPay(
     const source = storedPay.sources[key];
     if (source) sources[key] = cloneValue(source);
   }
+  for (const info of removedCrewPayKeys(removedCrew)) {
+    if (sources[info.toKey]) continue;
+    const source = storedPay.sources?.[info.toKey]
+      ?? (info.fromKey ? storedPay.sources?.[info.fromKey] : undefined);
+    if (source) sources[info.toKey] = cloneValue(source);
+  }
   return {
     currency: storedPay.currency,
     settings: mergeKeepSettings(
@@ -382,6 +436,7 @@ export function mergeRegeneratedPay(
       oldBaseline,
       newBaseline,
       mismatches,
+      removedCrew,
     ),
     sources,
   };

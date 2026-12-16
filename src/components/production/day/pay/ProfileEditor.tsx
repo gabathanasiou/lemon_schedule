@@ -131,6 +131,7 @@ export function ProfileEditor({
               <CommitInput
                 value={profile.name}
                 readOnly={readOnly}
+                ariaLabel="Profile name"
                 className={`${TB_INPUT} w-full max-w-56`}
                 onCommit={value => {
                   const trimmed = value.trim();

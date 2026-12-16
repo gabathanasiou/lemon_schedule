@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { TB_INPUT } from '@gabriel/ui-kit';
 import type { PaySettings } from '../../../../lib/payTypes';
 
@@ -50,8 +50,9 @@ export function parseMinutesText(text: string, options: { label?: string } = {})
   if (!/^\d+(?:\.\d+)?$/.test(trimmed)) {
     return { ok: false, error: `Enter ${options.label || 'minutes'} as a number of minutes.` };
   }
-  const minutes = Math.max(1, Math.round(Number(trimmed)));
-  if (!Number.isFinite(minutes) || minutes > 24 * 60) {
+  const raw = Number(trimmed);
+  const minutes = Math.round(raw);
+  if (!Number.isFinite(raw) || raw < 0.5 || raw > 24 * 60 || minutes < 1 || minutes > 24 * 60) {
     return { ok: false, error: `Enter between 0.5 and 1440 minutes.` };
   }
   return { ok: true, value: minutes };
@@ -85,13 +86,26 @@ export function ProfileNumberField<T>({
 }) {
   const errorId = useId();
   const [draft, setDraft] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cancelRef = useRef(false);
   const shown = draft ?? format(value);
 
+  useEffect(() => {
+    if (!dirty && draft !== null) setDraft(format(value));
+  }, [value, dirty, draft]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const commit = () => {
-    if (draft === null) return;
+    if (cancelRef.current) {
+      cancelRef.current = false;
+      setDirty(false);
+      setDraft(null);
+      return;
+    }
+    if (draft === null || !dirty) return;
     const parsed = parse(draft);
     setDraft(null);
+    setDirty(false);
     if (!parsed.ok) {
       setError('error' in parsed ? parsed.error : 'Enter a valid value.');
       return;
@@ -115,18 +129,24 @@ export function ProfileNumberField<T>({
           className={`${TB_INPUT} ${width} text-right tabular-nums disabled:opacity-50`}
           onChange={event => {
             setDraft(event.target.value);
+            setDirty(true);
             if (error) setError(null);
           }}
           onFocus={event => {
             setDraft(format(value));
+            setDirty(false);
             event.target.select();
           }}
           onBlur={commit}
           onKeyDown={event => {
             if (event.key === 'Enter') event.currentTarget.blur();
             if (event.key === 'Escape') {
+              cancelRef.current = true;
               setDraft(null);
+              setDirty(false);
               setError(null);
+              event.preventDefault();
+              event.stopPropagation();
               event.currentTarget.blur();
             }
           }}

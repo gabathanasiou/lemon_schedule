@@ -175,8 +175,11 @@ function mealSeedSignature(own: DailyReportMealActual | undefined, inherited: In
     if (!meal) return null;
     return normalizeDailyReportFieldValue('lunch', meal) ?? meal;
   };
+  // A shadowed inherited meal cannot affect the effective meal: only sign the
+  // source that currently wins.
+  if (own) return JSON.stringify({ own: canonical(own) });
   return JSON.stringify({
-    own: canonical(own),
+    own: null,
     inherited: inherited ? { source: inherited.source, meal: canonical(inherited.meal) } : null,
   });
 }

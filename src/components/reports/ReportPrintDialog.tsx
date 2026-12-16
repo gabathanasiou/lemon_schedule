@@ -423,6 +423,15 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
     });
   };
 
+  const reportedRangeInvalid = reportedScopeActive && reportedMode === 'range'
+    && ((!rangeFrom && !rangeTo) || (!!rangeFrom && !!rangeTo && rangeFrom > rangeTo));
+  const printBlocked = noPrintableContent || reportedRangeInvalid;
+  const printBlockedReason = reportedRangeInvalid
+    ? (rangeFrom && rangeTo && rangeFrom > rangeTo
+      ? 'The range start date is after its end date. Choose a valid date range.'
+      : 'Choose at least one date for the range, or switch back to Current selection.')
+    : 'No pages match your selection. Select at least one item to print or export.';
+
   // The Print and Export PDF actions share exactly this scope/settings recipe.
   const outputSettings = () => {
     // Only pass lists that actually narrow: all categories/accounts = no
@@ -449,13 +458,13 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
   };
 
   const doPrint = () => {
-    if (noPrintableContent) return;
+    if (printBlocked) return;
     const { scopes, printOptions, budgetFilter } = outputSettings();
     onPrint(scopes, printOptions, budgetFilter);
   };
 
   const doExport = () => {
-    if (pdfExportBusy || noPrintableContent) return;
+    if (pdfExportBusy || printBlocked) return;
     const { scopes, printOptions, budgetFilter } = outputSettings();
     onExportPdf?.(scopes, printOptions, budgetFilter);
   };
@@ -496,8 +505,8 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
               <ModalFooterButton
                 variant="ghost"
                 onClick={() => setPreviewing(true)}
-                disabled={noPrintableContent || !ctx}
-                title={noPrintableContent ? 'No pages match your selection' : 'Preview the final output with these settings'}
+                disabled={printBlocked || !ctx}
+                title={printBlocked ? printBlockedReason : 'Preview the final output with these settings'}
               >
                 <Eye className="w-3.5 h-3.5" />
                 Preview
@@ -505,19 +514,19 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
               <ModalFooterButton
                 variant="ghost"
                 onClick={doPrint}
-                disabled={noPrintableContent}
-                title={noPrintableContent ? 'No pages match your selection' : undefined}
+                disabled={printBlocked}
+                title={printBlocked ? printBlockedReason : undefined}
               >
                 <Printer className="w-3.5 h-3.5" />
                 Print…
               </ModalFooterButton>
               <ModalFooterButton
                 onClick={doExport}
-                disabled={pdfExportBusy || noPrintableContent}
+                disabled={pdfExportBusy || printBlocked}
                 aria-busy={pdfExportBusy || undefined}
                 title={pdfExportBusy
                   ? 'A PDF export is already in progress'
-                  : noPrintableContent ? 'No pages match your selection' : undefined}
+                  : printBlocked ? printBlockedReason : undefined}
               >
                 {pdfExportBusy
                   ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -530,16 +539,16 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
               <ModalFooterButton
                 variant="ghost"
                 onClick={() => setPreviewing(true)}
-                disabled={noPrintableContent || !ctx}
-                title={noPrintableContent ? 'No pages match your selection' : 'Preview the final output with these settings'}
+                disabled={printBlocked || !ctx}
+                title={printBlocked ? printBlockedReason : 'Preview the final output with these settings'}
               >
                 <Eye className="w-3.5 h-3.5" />
                 Preview
               </ModalFooterButton>
               <ModalFooterButton
                 onClick={doPrint}
-                disabled={noPrintableContent}
-                title={noPrintableContent ? 'No pages match your selection' : undefined}
+                disabled={printBlocked}
+                title={printBlocked ? printBlockedReason : undefined}
               >
                 <Printer className="w-3.5 h-3.5" />
                 Print / Save PDF
@@ -550,14 +559,14 @@ const ReportPrintDialog: React.FC<ReportPrintDialogProps> = ({ design, initialDa
       }
     >
       <div className="px-6 py-4 space-y-4">
-        {(noPrintableContent || restoredNotice) && (
+        {(printBlocked || restoredNotice) && (
           <div
             role="status"
             aria-live="polite"
             data-report-print-notice
             className="rounded border border-red-900/50 bg-red-950/40 px-2.5 py-2 text-[11px] text-red-400"
           >
-            {restoredNotice || 'No pages match your selection. Select at least one item to print or export.'}
+            {reportedRangeInvalid ? printBlockedReason : restoredNotice || printBlockedReason}
           </div>
         )}
         {pdfExportBusy && (

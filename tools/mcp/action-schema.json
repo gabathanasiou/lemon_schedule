@@ -271,11 +271,11 @@
     },
     {
       "type": "ADD_REPORT_DESIGN",
-      "payload": "{ name: string; cloneFromId?: string; blocks?: ReportBlock[]; page?: 'portrait' | 'landscape'; pageSetup?: ReportPageSetup; id?: string; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean }"
+      "payload": "{ name: string; cloneFromId?: string; blocks?: ReportBlock[]; page?: 'portrait' | 'landscape'; pageSetup?: ReportPageSetup; id?: string; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean; reportedScope?: ReportedScope | null }"
     },
     {
       "type": "UPDATE_REPORT_DESIGN",
-      "payload": "{ id: string; blocks?: ReportBlock[]; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean }"
+      "payload": "{ id: string; blocks?: ReportBlock[]; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean; reportedScope?: ReportedScope | null }"
     },
     {
       "type": "UPDATE_REPORT_PAGE",
@@ -2277,6 +2277,1011 @@
           "name": "postedExpenseIds",
           "optional": true,
           "type": "string[]"
+        }
+      ]
+    },
+    "DailyReport": {
+      "name": "DailyReport",
+      "fields": [
+        {
+          "name": "confirmation",
+          "optional": true,
+          "type": "import('./lib/dailyReportReview').ReportConfirmation"
+        },
+        {
+          "name": "correctionReason",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "pay",
+          "optional": true,
+          "type": "import('./lib/payTypes').CapturedPay"
+        },
+        {
+          "name": "payOverrides",
+          "optional": true,
+          "type": "Record<string, import('./lib/payTypes').PayAssignment>"
+        },
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "status",
+          "optional": false,
+          "type": "DailyReportStatus"
+        },
+        {
+          "name": "revision",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "createdAt",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "optional": false,
+          "type": "DailyReportSource"
+        },
+        {
+          "name": "baseline",
+          "optional": false,
+          "type": "DailyReportBaseline"
+        },
+        {
+          "name": "actuals",
+          "optional": false,
+          "type": "DailyReportActuals"
+        },
+        {
+          "name": "history",
+          "optional": true,
+          "type": "Omit<DailyReport, 'history'>[]"
+        }
+      ]
+    },
+    "DailyReportSource": {
+      "name": "DailyReportSource",
+      "fields": [
+        {
+          "name": "scheduleVersionId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "scheduleVersionName",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "calendarVersionId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "calendarVersionName",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "governingRowId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "productionDayId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "sectionIndex",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "date",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "dayLabel",
+          "optional": false,
+          "type": "string"
+        }
+      ]
+    },
+    "DailyReportBaseline": {
+      "name": "DailyReportBaseline",
+      "fields": [
+        {
+          "name": "dayLabel",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "date",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "chronoDay",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "generalCall",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "plannedWrap",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "firstCall",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "plannedLunchMin",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "plannedLunchLabel",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "plannedLunchTime",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "breaks",
+          "optional": false,
+          "type": "DailyReportBaselineBreak[]"
+        },
+        {
+          "name": "crew",
+          "optional": false,
+          "type": "DailyReportBaselineCrew[]"
+        },
+        {
+          "name": "cast",
+          "optional": false,
+          "type": "DailyReportBaselineElement[]"
+        },
+        {
+          "name": "elements",
+          "optional": false,
+          "type": "DailyReportBaselineElement[]"
+        },
+        {
+          "name": "resources",
+          "optional": true,
+          "type": "DailyReportBaselineResource[]"
+        },
+        {
+          "name": "scenes",
+          "optional": false,
+          "type": "DailyReportBaselineScene[]"
+        },
+        {
+          "name": "locations",
+          "optional": false,
+          "type": "{ master?: string; keys: string[] }"
+        },
+        {
+          "name": "notes",
+          "optional": true,
+          "type": "string"
+        }
+      ]
+    },
+    "DailyReportBaselineCrew": {
+      "name": "DailyReportBaselineCrew",
+      "fields": [
+        {
+          "name": "slotId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "personId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "roleKey",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "roleLabel",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "dept",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "plannedCall",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "noCall",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "note",
+          "optional": true,
+          "type": "string"
+        }
+      ]
+    },
+    "DailyReportBaselineElement": {
+      "name": "DailyReportBaselineElement",
+      "fields": [
+        {
+          "name": "category",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "boardId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "plannedCall",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "added",
+          "optional": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    "DailyReportBaselineBreak": {
+      "name": "DailyReportBaselineBreak",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "label",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "durationMin",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "time",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "isLunch",
+          "optional": false,
+          "type": "boolean"
+        }
+      ]
+    },
+    "DailyReportBaselineScene": {
+      "name": "DailyReportBaselineScene",
+      "fields": [
+        {
+          "name": "rowId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "sceneId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "sceneNumber",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "callTime",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "durationMin",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "pages",
+          "optional": true,
+          "type": "number"
+        }
+      ]
+    },
+    "DailyReportBaselineResource": {
+      "name": "DailyReportBaselineResource",
+      "fields": [
+        {
+          "name": "category",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "boardId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "added",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "plannedStages",
+          "optional": false,
+          "type": "Record<string, string>"
+        }
+      ]
+    },
+    "DailyReportResourceActual": {
+      "name": "DailyReportResourceActual",
+      "fields": [
+        {
+          "name": "status",
+          "optional": true,
+          "type": "DailyReportResourceStatus"
+        },
+        {
+          "name": "stages",
+          "optional": true,
+          "type": "Record<string, string>"
+        },
+        {
+          "name": "released",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "optional": true,
+          "type": "string"
+        }
+      ]
+    },
+    "DailyReportRemovedResource": {
+      "name": "DailyReportRemovedResource",
+      "fields": [
+        {
+          "name": "category",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "boardId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "plannedStages",
+          "optional": true,
+          "type": "Record<string, string>"
+        },
+        {
+          "name": "actual",
+          "optional": false,
+          "type": "DailyReportResourceActual"
+        }
+      ]
+    },
+    "DailyReportActuals": {
+      "name": "DailyReportActuals",
+      "fields": [
+        {
+          "name": "cast",
+          "optional": true,
+          "type": "Record<string, DailyReportActualFields>"
+        },
+        {
+          "name": "day",
+          "optional": true,
+          "type": "DailyReportActualFields"
+        },
+        {
+          "name": "departments",
+          "optional": true,
+          "type": "Record<string, DailyReportActualFields>"
+        },
+        {
+          "name": "assignments",
+          "optional": true,
+          "type": "Record<string, DailyReportActualFields>"
+        },
+        {
+          "name": "resources",
+          "optional": true,
+          "type": "Record<string, DailyReportResourceActual>"
+        },
+        {
+          "name": "removedResources",
+          "optional": true,
+          "type": "DailyReportRemovedResource[]"
+        }
+      ]
+    },
+    "DailyReportActualFields": {
+      "name": "DailyReportActualFields",
+      "fields": [
+        {
+          "name": "call",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "wrap",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "lunch",
+          "optional": true,
+          "type": "DailyReportMealActual"
+        },
+        {
+          "name": "note",
+          "optional": true,
+          "type": "string"
+        }
+      ]
+    },
+    "DailyReportMealActual": {
+      "name": "DailyReportMealActual",
+      "fields": [
+        {
+          "name": "kind",
+          "optional": false,
+          "type": "DailyReportMealKind"
+        },
+        {
+          "name": "minutes",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "note",
+          "optional": true,
+          "type": "string"
+        }
+      ]
+    },
+    "DailyReportBreakDetails": {
+      "name": "DailyReportBreakDetails",
+      "fields": [
+        {
+          "name": "start",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "end",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "interrupted",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "interruptionMinutes",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "additionalBreaks",
+          "optional": true,
+          "type": "DailyReportExtraBreak[]"
+        },
+        {
+          "name": "reason",
+          "optional": true,
+          "type": "string"
+        }
+      ]
+    },
+    "DailyReportExtraBreak": {
+      "name": "DailyReportExtraBreak",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "label",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "minutes",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "start",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "end",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "optional": true,
+          "type": "string"
+        }
+      ]
+    },
+    "PayProfile": {
+      "name": "PayProfile",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "dayMinutes",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "guaranteeMinutes",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "minimumRestMinutes",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "tiers",
+          "optional": false,
+          "type": "{ afterMinutes: number; multiplier: number }[]"
+        },
+        {
+          "name": "roundMinutes",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "paidBreaks",
+          "optional": false,
+          "type": "boolean"
+        },
+        {
+          "name": "startStage",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "retired",
+          "optional": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    "PayRate": {
+      "name": "PayRate",
+      "fields": [
+        {
+          "name": "unit",
+          "optional": false,
+          "type": "'hour' | 'day' | 'flat'"
+        },
+        {
+          "name": "cents",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "currency",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "fx",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "lineId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "versionId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "description",
+          "optional": true,
+          "type": "string"
+        }
+      ]
+    },
+    "PayAssignment": {
+      "name": "PayAssignment",
+      "fields": [
+        {
+          "name": "profileId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "rate",
+          "optional": true,
+          "type": "PayRate"
+        },
+        {
+          "name": "disposition",
+          "optional": true,
+          "type": "'separate' | 'covered'"
+        }
+      ]
+    },
+    "PaySettings": {
+      "name": "PaySettings",
+      "fields": [
+        {
+          "name": "profiles",
+          "optional": false,
+          "type": "PayProfile[]"
+        },
+        {
+          "name": "departments",
+          "optional": true,
+          "type": "Record<string, string>"
+        },
+        {
+          "name": "people",
+          "optional": true,
+          "type": "Record<string, PayAssignment>"
+        }
+      ]
+    },
+    "CapturedPay": {
+      "name": "CapturedPay",
+      "fields": [
+        {
+          "name": "currency",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "settings",
+          "optional": false,
+          "type": "PaySettings"
+        },
+        {
+          "name": "sources",
+          "optional": false,
+          "type": "Record<string, {\n    rate?: PayRate;\n    issue?: string;\n    stages?: Record<string, string>;\n  }>"
+        }
+      ]
+    },
+    "ReportedScope": {
+      "name": "ReportedScope",
+      "fields": [
+        {
+          "name": "from",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "to",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "reportId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "revision",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "includeDrafts",
+          "optional": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    "ReportedDay": {
+      "name": "ReportedDay",
+      "fields": [
+        {
+          "name": "report",
+          "optional": false,
+          "type": "DailyReport"
+        },
+        {
+          "name": "rows",
+          "optional": false,
+          "type": "ReportPayRow[]"
+        },
+        {
+          "name": "date",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "label",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "baseCurrency",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "jobs",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "otMinutes",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "otCostCents",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "totalCostCents",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "missingRates",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "incomplete",
+          "optional": false,
+          "type": "boolean"
+        }
+      ]
+    },
+    "ReportedResource": {
+      "name": "ReportedResource",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "actual",
+          "optional": true,
+          "type": "DailyReportResourceActual"
+        },
+        {
+          "name": "removed",
+          "optional": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    "ReportedBreak": {
+      "name": "ReportedBreak",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "optional": false,
+          "type": "'planned' | 'reported'"
+        },
+        {
+          "name": "scope",
+          "optional": false,
+          "type": "'day' | 'department' | 'crew' | 'cast'"
+        },
+        {
+          "name": "scopeKey",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "label",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "isLunch",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "time",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "durationMin",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "meal",
+          "optional": true,
+          "type": "DailyReportMealActual"
+        }
+      ]
+    },
+    "ReportedDepartment": {
+      "name": "ReportedDepartment",
+      "fields": [
+        {
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "label",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "actual",
+          "optional": true,
+          "type": "DailyReportActualFields"
+        },
+        {
+          "name": "rows",
+          "optional": false,
+          "type": "ReportPayRow[]"
+        },
+        {
+          "name": "jobs",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "otMinutes",
+          "optional": false,
+          "type": "number"
+        }
+      ]
+    },
+    "ReportedException": {
+      "name": "ReportedException",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "optional": false,
+          "type": "'pay' | 'missing-rate' | 'resource-status'"
+        },
+        {
+          "name": "scope",
+          "optional": false,
+          "type": "'crew' | 'cast' | 'resource'"
+        },
+        {
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "message",
+          "optional": false,
+          "type": "string"
+        }
+      ]
+    },
+    "ReportSummary": {
+      "name": "ReportSummary",
+      "fields": [
+        {
+          "name": "op",
+          "optional": false,
+          "type": "SummaryOp"
+        },
+        {
+          "name": "field",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "scope",
+          "optional": false,
+          "type": "SummaryScope"
         }
       ]
     }

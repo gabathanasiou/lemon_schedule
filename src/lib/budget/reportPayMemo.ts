@@ -158,9 +158,10 @@ function addIssue(issues: string[], message: string): void {
 
 function inScope(date: string, costReport: CostReportModel): boolean {
   const asOf = costReport.asOf || '';
+  if ((asOf || costReport.from || costReport.to) && !date) return false;
   if (date && asOf && date > asOf) return false;
-  if (costReport.from && date && date < costReport.from) return false;
-  if (costReport.to && date && date > costReport.to) return false;
+  if (costReport.from && date < costReport.from) return false;
+  if (costReport.to && date > costReport.to) return false;
   return true;
 }
 
@@ -185,24 +186,43 @@ function lineInfoMap(costReport: CostReportModel): Map<string, LineInfo> {
 }
 
 /**
- * Base-currency factor for a captured PayRate: 1 for the base currency,
- * otherwise the captured effective FX (base units per foreign unit), then the
- * budget currency table's rate. `null` means unknown conversion — never 1:1.
+ * Base-currency factor for a captured PayRate. `rate.fx` is relative to the
+ * report's captured base currency, not the current Cost Report base — after a
+ * base-currency switch convert through the live currency table instead of
+ * reusing the old fx as 1:1. `null` means unknown conversion.
  */
 function conversionFactor(
   rate: PayRate,
   baseCurrency: string,
+  capturedBaseCurrency: string,
   currencies: readonly BudgetCurrency[],
 ): number | null {
-  const baseKey = (baseCurrency || 'USD').trim().toUpperCase();
-  const currencyKey = (rate.currency || '').trim().toUpperCase();
-  if (!currencyKey || currencyKey === baseKey) return 1;
-  if (typeof rate.fx === 'number' && Number.isFinite(rate.fx) && rate.fx > 0) return rate.fx;
-  const info = currencies.find(c => (c.code || '').trim().toUpperCase() === currencyKey);
-  if (info?.rateToBase != null && Number.isFinite(info.rateToBase) && info.rateToBase > 0) {
-    return info.rateToBase;
+  const keyOf = (code: unknown) => String(code || '').trim().toUpperCase();
+  const rateKey = keyOf(rate.currency);
+  const baseKey = keyOf(baseCurrency) || 'USD';
+  if (!rateKey || rateKey === baseKey) return 1;
+  const capturedKey = keyOf(capturedBaseCurrency) || baseKey;
+  const tableRate = (code: string): number | undefined => {
+    const info = currencies.find(c => keyOf(c.code) === code);
+    return info?.rateToBase != null && Number.isFinite(info.rateToBase) && info.rateToBase > 0
+      ? info.rateToBase
+      : undefined;
+  };
+  let toCaptured: number | null = null;
+  if (rateKey === capturedKey) {
+    toCaptured = 1;
+  } else if (typeof rate.fx === 'number' && Number.isFinite(rate.fx) && rate.fx > 0) {
+    toCaptured = rate.fx;
+  } else {
+    const rateTable = tableRate(rateKey);
+    const capturedTable = tableRate(capturedKey);
+    if (capturedKey === baseKey && rateTable) toCaptured = rateTable;
+    else if (rateTable && capturedTable) toCaptured = rateTable / capturedTable;
   }
-  return null;
+  if (toCaptured === null) return null;
+  if (capturedKey === baseKey) return toCaptured;
+  const capturedToBase = tableRate(capturedKey);
+  return capturedToBase !== undefined ? toCaptured * capturedToBase : null;
 }
 
 function reportDateOf(dayReport: DailyReport): string {
@@ -286,7 +306,8 @@ function buildSection(
           unknownReason = 'fx-missing';
           addIssue(issues, 'Missing rate — cannot convert to base currency');
         } else {
-          const fx = conversionFactor(rate, baseCurrency, currencies);
+          const capturedBase = String(dayReport.pay?.currency || '').trim() || baseCurrency;
+          const fx = conversionFactor(rate, baseCurrency, capturedBase, currencies);
           if (fx === null) {
             unknownReason = 'fx-missing';
             addIssue(issues, `Missing FX rate for ${(rate.currency || '').trim() || 'foreign currency'}`);
@@ -498,6 +519,16 @@ export function buildReportPayMemo(project: Project, costReport: CostReportModel
   const confirmedEntries: SectionEntry[] = [];
   const draftEntries: SectionEntry[] = [];
   const confirmedSeen = new Set<string>();
+  const latestConfirmedById = new Map<string, DailyReport>();
+  for (const dayReport of dayReports) {
+    const confirmed = latestConfirmedReport(dayReport);
+    if (!confirmed) continue;
+    const key = confirmed.id || `revision:${revisionNumber(confirmed)}`;
+    const previous = latestConfirmedById.get(key);
+    if (!previous || revisionNumber(confirmed) > revisionNumber(previous)) {
+      latestConfirmedById.set(key, confirmed);
+    }
+  }
   const confirmedOmitted = { missingPayReports: 0, missingFrozenReports: 0 };
   const draftOmitted = { missingPayReports: 0, missingFrozenReports: 0 };
   let correctionDraftReports = 0;
@@ -505,11 +536,12 @@ export function buildReportPayMemo(project: Project, costReport: CostReportModel
   for (const dayReport of dayReports) {
     const rawStatus = (dayReport as DailyReport & { status?: string }).status;
 
-    // Latest confirmed revision wins even while a correction draft is open.
+    // Latest confirmed revision wins even while a correction draft is open,
+    // and duplicate top-level records with the same report id count once.
     const confirmed = latestConfirmedReport(dayReport);
     if (confirmed) {
-      const confirmedKey = `${confirmed.id || ''}|${revisionNumber(confirmed)}`;
-      if (!confirmedSeen.has(confirmedKey)) {
+      const confirmedKey = confirmed.id || `revision:${revisionNumber(confirmed)}`;
+      if (latestConfirmedById.get(confirmedKey) === confirmed && !confirmedSeen.has(confirmedKey)) {
         confirmedSeen.add(confirmedKey);
         const confirmedDate = reportDateOf(confirmed);
         if (inScope(confirmedDate, costReport)) {

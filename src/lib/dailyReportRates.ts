@@ -22,7 +22,7 @@ import type { PayRate } from './payTypes';
 export type BudgetPayRateLookup = (
   kind: 'crew' | 'cast',
   personId: string,
-  roleKey?: string,
+  roleKey?: string | readonly string[],
 ) => { rate?: PayRate; issue?: string };
 
 type PayRateBasis = 'hour' | 'day';
@@ -38,19 +38,27 @@ function payRateUnitOf(units: readonly BudgetUnit[], line: BudgetLine): PayRateB
   return undefined;
 }
 
+function roleListOf(roleKey: string | readonly string[] | undefined): string[] | null {
+  if (roleKey == null) return null;
+  const list = typeof roleKey === 'string' ? [roleKey] : [...roleKey];
+  const cleaned = list.map(role => role.trim()).filter(Boolean);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
 function matchesPerson(
   project: Project,
   versionId: string,
   line: BudgetLine,
   kind: 'crew' | 'cast',
   personId: string,
-  roleKey?: string,
+  roleKey?: string | readonly string[],
 ): boolean {
   const source = line.source;
   if (kind === 'crew') {
+    const roles = roleListOf(roleKey);
     return source?.kind === 'crewRole'
       && source.personId === personId
-      && (!roleKey || source.roleKey === roleKey);
+      && (!roles || (!!source.roleKey && roles.includes(source.roleKey)));
   }
   if (source?.kind !== 'cast' || source.castId !== personId) return false;
   // A retired cast identity's Budget link is never live pay for whoever now
@@ -123,10 +131,11 @@ export function budgetPayRates(project: Project): BudgetPayRateLookup {
     }
 
     if (kind === 'crew') {
+      const roles = roleListOf(roleKey);
       const roleOnly = model.version.lines.some(line =>
         line.source?.kind === 'crewRole'
         && !line.source.personId
-        && (!roleKey || line.source.roleKey === roleKey));
+        && (!roles || (!!line.source.roleKey && roles.includes(line.source.roleKey))));
       if (roleOnly) return { issue: 'Budget only links this role, not an individual' };
     }
 

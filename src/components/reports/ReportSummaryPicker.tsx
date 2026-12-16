@@ -29,16 +29,16 @@ export interface ReportSummaryPickerProps {
   ctx: ReportCtx;
   /** Table/footer collection backing `parentRows` scoped summaries. */
   collection?: ReportCollection;
+  /** Current ReportedDay item when the editor knows it (inside a repeat);
+   *  absent means child reported collections cannot preview truthfully. */
+  previewItem?: any;
+  /** Actual filtered table/footer rows when the editor knows them. */
+  previewRows?: any[];
   onSelect: (spec: ReportSummary) => void;
   disabled?: boolean;
 }
 
-const DEFAULT_COLLECTION = 'reportedCrew';
 const DEPARTMENT_COLLECTIONS = new Set<string>(['reportedCrew', 'reportedCast']);
-
-function isSummaryCollection(collection: string): collection is ReportCollection {
-  return REPORTED_SUMMARY_COLLECTIONS.has(collection);
-}
 
 function collectionLabel(collection: ReportCollection): string {
   return COLLECTION_LABELS[collection] || collection;
@@ -70,17 +70,15 @@ function unitsLabel(op: 'sum' | 'count', def: ReportFieldDef | undefined): strin
 }
 
 export const ReportSummaryPicker: React.FC<ReportSummaryPickerProps> = ({
-  ctx, collection, onSelect, disabled = false,
+  ctx, collection, previewItem, previewRows, onSelect, disabled = false,
 }) => {
   const surface = useInspectorSurface();
   const [op, setOp] = useState<'sum' | 'count'>('sum');
-  const defaultScope = useMemo(() => {
-    if (isSummaryCollection(DEFAULT_COLLECTION)) return `collection:${DEFAULT_COLLECTION}`;
-    const first = [...REPORTED_SUMMARY_COLLECTIONS][0];
-    return first ? `collection:${first}` : 'parentRows';
-  }, []);
+  const hasDayContext = !!previewItem && typeof previewItem === 'object'
+    && !!previewItem.report && Array.isArray(previewItem.rows);
+  const defaultScope = 'collection:reportedDays';
   const [scopeValue, setScopeValue] = useState<string>(collection ? 'parentRows' : defaultScope);
-  const [collectionKey, setCollectionKey] = useState<string>(defaultScope.replace(/^collection:/, ''));
+  const collectionKey = 'reportedDays';
   const [field, setField] = useState('');
   const [dept, setDept] = useState('');
 
@@ -91,19 +89,23 @@ export const ReportSummaryPicker: React.FC<ReportSummaryPickerProps> = ({
   );
 
   const scopeOptions = useMemo(() => {
-    const options = [...REPORTED_SUMMARY_COLLECTIONS].map(c => ({
+    const available = hasDayContext
+      ? [...REPORTED_SUMMARY_COLLECTIONS]
+      : ['reportedDays'];
+    const options = available.map(c => ({
       value: `collection:${c}`,
       label: collectionLabel(c as ReportCollection),
     }));
     if (collection) options.unshift({ value: 'parentRows', label: 'This table’s rows' });
     return options;
-  }, [collection]);
+  }, [collection, hasDayContext]);
 
+  const fallbackScope = scopeOptions[0]?.value || `collection:${collectionKey}`;
   const effectiveScopeValue = scopeValue === 'parentRows' && !collection
-    ? `collection:${collectionKey}`
-    : scopeValue === 'parentRows' || scopeOptions.some(o => o.value === scopeValue)
+    ? fallbackScope
+    : scopeOptions.some(o => o.value === scopeValue)
       ? scopeValue
-      : `collection:${collectionKey}`;
+      : fallbackScope;
   const isParentRows = effectiveScopeValue === 'parentRows';
   const selectedCollection = isParentRows
     ? collection
@@ -119,24 +121,18 @@ export const ReportSummaryPicker: React.FC<ReportSummaryPickerProps> = ({
   const effectiveField = op === 'sum' && numericFields.some(f => f.key === field) ? field : '';
   const selectedDef = effectiveField ? fieldMap[effectiveField] : undefined;
 
-  // Current reported day sample for previewing child collections.
-  const sampleDay = useMemo(() => {
-    const days = resolveCollection(ctx, 'reportedDays', undefined, undefined) as any[];
-    return days.length ? days[days.length - 1] : undefined;
-  }, [ctx]);
-
-  // Department filter choices come from the reported rows themselves (crew/cast
-  // reported pay rows carry `dept`); never hand-maintained.
+  // Department filter choices come from the actual current reported day when
+  // the editor knows one; never fabricated from another day.
   const departments = useMemo(() => {
-    if (isParentRows || !selectedCollection || !DEPARTMENT_COLLECTIONS.has(selectedCollection) || !sampleDay) return [];
-    const rows = resolveCollection(ctx, selectedCollection, undefined, sampleDay) as any[];
+    if (isParentRows || !selectedCollection || !DEPARTMENT_COLLECTIONS.has(selectedCollection) || !hasDayContext) return [];
+    const rows = resolveCollection(ctx, selectedCollection, undefined, previewItem) as any[];
     const seen = new Set<string>();
     for (const row of rows) {
       const value = String(row?.dept ?? row?.department ?? '').trim();
       if (value) seen.add(value);
     }
     return [...seen].sort((a, b) => a.localeCompare(b));
-  }, [ctx, isParentRows, sampleDay, selectedCollection]);
+  }, [ctx, isParentRows, hasDayContext, previewItem, selectedCollection]);
   const effectiveDept = departments.includes(dept) ? dept : '';
 
   const spec: ReportSummary | null = useMemo(() => {
@@ -160,13 +156,12 @@ export const ReportSummaryPicker: React.FC<ReportSummaryPickerProps> = ({
     if (!spec) return '';
     if (isParentRows) {
       if (!collection) return '';
-      if (collection !== 'reportedDays' && !sampleDay) return 'No reported days';
-      const rows = resolveCollection(ctx, collection, undefined, sampleDay) as any[];
-      return evalReportSummary(ctx, fieldMap, spec, rows, sampleDay).text;
+      const rows = previewRows ?? resolveCollection(ctx, collection, undefined, previewItem) as any[];
+      return evalReportSummary(ctx, fieldMap, spec, rows, previewItem).text;
     }
-    if (selectedCollection !== 'reportedDays' && !sampleDay) return 'No reported days';
-    return evalReportSummary(ctx, fieldMap, spec, undefined, sampleDay).text;
-  }, [collection, ctx, fieldMap, isParentRows, sampleDay, spec, selectedCollection]);
+    if (selectedCollection !== 'reportedDays' && !hasDayContext) return '#REF!';
+    return evalReportSummary(ctx, fieldMap, spec, undefined, previewItem).text;
+  }, [collection, ctx, fieldMap, hasDayContext, isParentRows, previewItem, previewRows, selectedCollection, spec]);
 
   const onOpChange = (next: string) => {
     const nextOp = next === 'count' ? 'count' : 'sum';
@@ -177,12 +172,11 @@ export const ReportSummaryPicker: React.FC<ReportSummaryPickerProps> = ({
     setScopeValue(next);
     setField('');
     setDept('');
-    if (next.startsWith('collection:')) setCollectionKey(next.slice('collection:'.length));
   };
 
   const scopeText = spec ? summaryScopeLabel(spec) : '';
   const units = unitsLabel(op, selectedDef);
-  const canInsert = !!spec && !disabled;
+  const canInsert = !!spec && !disabled && preview !== '#REF!' && preview !== '#VALUE!';
 
   return (
     <div

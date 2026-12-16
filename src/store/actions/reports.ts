@@ -3,6 +3,7 @@ import { generateUUID } from '../../lib/utils';
 import { getDefaultReportDesign } from '../../lib/reportTemplates';
 import { designPageSetup, normalizeReportPageSetup } from '../../lib/reportPage';
 import { sanitizeReportBlocks } from '../../lib/reportSanitize';
+import { isPaySettings } from '../../lib/payProfiles';
 import type { Action, State } from '../reducer';
 import { applyLocationUpdates } from './locationUpdates';
 import { applyCrewPersonUpdates, type CrewPersonUpdatesPatch } from './crewUpdates';
@@ -15,6 +16,23 @@ export type { CrewOvertimePatch, CrewPersonUpdatesPatch } from './crewUpdates';
 export type ApplyChange = (p: Project) => State;
 
 // ---- report designs ----------------------------------------------------------
+
+/** Validate/normalise an untrusted reported-print binding; null clears it. */
+function cleanReportedScope(raw: unknown): ReportDesign['reportedScope'] | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const src = raw as Record<string, unknown>;
+  const out: NonNullable<ReportDesign['reportedScope']> = {};
+  if (typeof src.reportId === 'string' && src.reportId.trim()) out.reportId = src.reportId.trim();
+  if (typeof src.revision === 'number' && Number.isFinite(src.revision)) out.revision = src.revision;
+  if (typeof src.from === 'string' && src.from.trim()) out.from = src.from.trim();
+  if (typeof src.to === 'string' && src.to.trim()) out.to = src.to.trim();
+  if (src.includeDrafts === true) out.includeDrafts = true;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function cloneReportedScope(scope: ReportDesign['reportedScope']): ReportDesign['reportedScope'] | undefined {
+  return cleanReportedScope(scope);
+}
 
 export function caseAddReportDesign(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'ADD_REPORT_DESIGN') return state;
@@ -45,6 +63,9 @@ export function caseAddReportDesign(state: State, action: Action, applyChange: A
     : source
       ? designPageSetup(source)
       : undefined;
+  const reportedScope = action.payload.reportedScope !== undefined
+    ? cleanReportedScope(action.payload.reportedScope)
+    : cloneReportedScope(source?.reportedScope);
   const newDesign: ReportDesign = {
     id: action.payload.id || generateUUID(),
     name: action.payload.name,
@@ -56,6 +77,7 @@ export function caseAddReportDesign(state: State, action: Action, applyChange: A
     footer,
     headerSkipFirst: action.payload.headerSkipFirst ?? source?.headerSkipFirst,
     footerSkipFirst: action.payload.footerSkipFirst ?? source?.footerSkipFirst,
+    ...(reportedScope ? { reportedScope } : {}),
   };
   return applyChange({
     ...state.present,
@@ -66,12 +88,12 @@ export function caseAddReportDesign(state: State, action: Action, applyChange: A
 
 export function caseUpdateReportDesign(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'UPDATE_REPORT_DESIGN') return state;
-  const { id, blocks, header, footer, headerSkipFirst, footerSkipFirst } = action.payload;
+  const { id, blocks, header, footer, headerSkipFirst, footerSkipFirst, reportedScope } = action.payload;
   return applyChange({
     ...state.present,
     reportDesigns: (state.present.reportDesigns || []).map(d => {
       if (d.id !== id) return d;
-      return {
+      const next: ReportDesign = {
         ...d,
         ...(blocks !== undefined ? { blocks: sanitizeReportBlocks(blocks) } : {}),
         ...(header !== undefined ? { header: sanitizeReportBlocks(header) } : {}),
@@ -79,6 +101,12 @@ export function caseUpdateReportDesign(state: State, action: Action, applyChange
         ...(headerSkipFirst !== undefined ? { headerSkipFirst } : {}),
         ...(footerSkipFirst !== undefined ? { footerSkipFirst } : {}),
       };
+      if (reportedScope !== undefined) {
+        const cleaned = cleanReportedScope(reportedScope);
+        if (cleaned) next.reportedScope = cleaned;
+        else delete next.reportedScope;
+      }
+      return next;
     }),
   });
 }
@@ -174,15 +202,23 @@ export function caseSetReportTextStyles(state: State, action: Action, applyChang
 /** Budget-owned productionInfo keys (overtime policies live in Budget →
  *  Library). A locked active budget version freezes these while leaving
  *  unrelated Production details (company, timezone, …) editable. */
-const BUDGET_PRODUCTION_INFO_KEYS = ['overtime', 'castOvertime'] as const;
+export const BUDGET_PRODUCTION_INFO_KEYS = ['overtime', 'castOvertime'] as const;
 
 export function caseSetProductionInfo(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'SET_PRODUCTION_INFO') return state;
+  const rawPayload = action.payload as Partial<ProductionInfo> | null | undefined;
+  if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) return state;
+  if (
+    Object.prototype.hasOwnProperty.call(rawPayload, 'paySettings')
+    && !isPaySettings((rawPayload as { paySettings?: unknown }).paySettings)
+  ) {
+    return state;
+  }
   const budget = state.present.budget;
   const active = budget
     ? budget.versions.find(v => v.id === budget.activeVersionId) || budget.versions[0]
     : undefined;
-  let payload = action.payload;
+  let payload = rawPayload;
   if (active?.locked && BUDGET_PRODUCTION_INFO_KEYS.some(key => key in payload)) {
     const rest: Partial<ProductionInfo> = { ...payload };
     for (const key of BUDGET_PRODUCTION_INFO_KEYS) delete rest[key];

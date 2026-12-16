@@ -392,7 +392,9 @@ function isReportOwnDay(day: TurnaroundDayLike, identity: ReportDayIdentity): bo
   const reportDurable = identity.productionDayId;
   const dayDurable = productionDayIdOfMeta(day.meta)
     ?? productionDayIdOfMeta(day.daybreakRow?.daybreakMeta);
-  if (reportDurable && dayDurable && reportDurable === dayDurable) return true;
+  if (reportDurable) return dayDurable === reportDurable;
+  // Row-id fallback is legacy-only; a reused governing row id on another day
+  // must never hide that day from rest calculation.
   const dayGov = typeof day.daybreakRow?.id === 'string' ? day.daybreakRow.id.trim() : '';
   if (identity.governingRowId && dayGov && identity.governingRowId === dayGov) return true;
   return false;

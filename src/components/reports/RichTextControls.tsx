@@ -9,6 +9,7 @@ import { TextStyleMenu, TextStylesModal } from './TextStyleMenu';
 import RichTextFormatBar from './RichTextFormatBar';
 import ReportSummaryPicker from './ReportSummaryPicker';
 import { useReportCtx } from '../../lib/useReportCtx';
+import { useActiveDesignId, REPORT_ACTIVE_DESIGN_KEY } from '../../lib/persist';
 import { composeSummaryToken } from '../../lib/reportSummary';
 
 // ONE shared rich-text control body for every report surface that edits rich
@@ -81,7 +82,11 @@ export const RichTextControls: React.FC<RichTextControlsProps> = ({
   onDefaults, onStyle, onPickStyle, onUpdateFromSelection, verticalAlign, onSaveTextStyles,
 }) => {
   const [stylesOpen, setStylesOpen] = useState(false);
-  const reportCtx = useReportCtx();
+  const [editingDesignId] = useActiveDesignId(
+    REPORT_ACTIVE_DESIGN_KEY, project.reportDesigns || [], project.activeReportId,
+  );
+  const activeDesign = project.reportDesigns?.find(d => d.id === editingDesignId) || project.reportDesigns?.[0];
+  const reportCtx = useReportCtx(undefined, activeDesign?.reportedScope);
   const rt = active ?? RICH_TEXT_STATE_IDLE;
   const hasSelection = rt.hasSelection;
   const align = value?.align ?? 'left';

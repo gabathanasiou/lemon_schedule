@@ -245,7 +245,15 @@ export function resolveWorkedMinutes(
     if (mealValue.interrupted === true || (interruption !== undefined && interruption > 0)) {
       issues.add('interrupted-meal');
     }
-    if (interruption !== undefined && intervalKnownLength(mealValue) !== undefined && interruption > (intervalKnownLength(mealValue) as number)) {
+    const knownMealLength = mealValue.kind === 'missed'
+      ? undefined
+      : intervalKnownLength(mealValue)
+        ?? (mealValue.kind === 'minutes'
+          ? validMinutes(mealValue.minutes)
+          : mealValue.kind === 'asPlanned' && projected !== undefined && projected >= 0
+            ? projected
+            : undefined);
+    if (interruption !== undefined && knownMealLength !== undefined && interruption > knownMealLength) {
       issues.add('interruption-exceeds-break');
     }
   }

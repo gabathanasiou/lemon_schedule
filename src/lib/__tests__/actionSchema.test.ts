@@ -32,7 +32,7 @@ describe('action schema (derived from source)', () => {
     expect(cast).toEqual(['address', 'agent', 'agentEmail', 'agentPhone', 'email', 'guaranteeHours', 'id', 'name', 'notes', 'overtime', 'per', 'performer', 'phone', 'rate', 'rateCents', 'rateUnit']);
   });
 
-  it('exposes the Reports Designer entities', () => {
+  it('exposes the Reports Designer and RM-361 report/pay entities', () => {
     const block = schema.entities.ReportBlock.fields.map((f: { name: string }) => f.name);
     expect(block).toContain('type');
     expect(block).toContain('collection');
@@ -40,6 +40,13 @@ describe('action schema (derived from source)', () => {
     const design = schema.entities.ReportDesign.fields.map((f: { name: string }) => f.name);
     expect(design).toContain('blocks');
     expect(design).toContain('page');
+    expect(design).toContain('reportedScope');
+    const dayReport = schema.entities.DailyReport.fields.map((f: { name: string }) => f.name);
+    expect(dayReport).toEqual(expect.arrayContaining(['status', 'revision', 'baseline', 'actuals', 'history']));
+    const pay = schema.entities.PaySettings.fields.map((f: { name: string }) => f.name);
+    expect(pay).toEqual(expect.arrayContaining(['profiles', 'departments', 'people']));
+    expect(schema.entities.ReportedScope.fields.map((f: { name: string }) => f.name)).toContain('revision');
+    expect(schema.entities.ReportSummary.fields.map((f: { name: string }) => f.name)).toContain('scope');
   });
 
   it('parser helpers read the union + mirror directly', () => {

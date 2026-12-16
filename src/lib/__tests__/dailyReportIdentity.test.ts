@@ -6,6 +6,7 @@ import type { DayView } from '../dayView';
 import {
   attachProductionDayId,
   productionDayId,
+  remapCopiedReportSources,
   stripProductionDayIdsFromRows,
 } from '../dailyReportIdentity';
 import {
@@ -414,6 +415,31 @@ describe('Daily report identity — real calendar rotations and deletion', () =>
 });
 
 describe('Daily report identity — copy/clone isolation', () => {
+  it('remaps copied report source ids including flat history snapshots', () => {
+    const project = projectWithRows([pinnedRow({ productionDayId: 'day-1' }), sceneRow('a')]);
+    const prior = {
+      id: 'dr-1', status: 'confirmed', revision: 1, createdAt: 't0',
+      source: { scheduleVersionId: 'v1', calendarVersionId: 'c1', sectionIndex: 0, date: '2026-08-31', dayLabel: 'Day 1', governingRowId: 'pinned', productionDayId: 'dr-1' },
+      baseline: { dayLabel: 'Day 1', date: '2026-08-31', chronoDay: 1, generalCall: '08:00', plannedWrap: '20:00', firstCall: '08:00', breaks: [], crew: [], cast: [], elements: [], scenes: [], locations: { keys: [] } },
+      actuals: {},
+    } as any;
+    const draft = {
+      ...prior,
+      id: 'dr-1', status: 'draft', revision: 2,
+      source: { ...prior.source },
+      history: [prior],
+    } as DailyReport;
+    project.dailyReports = [draft];
+    const versionIds = new Map([['v1', 'v2']]);
+    const rowIds = new Map([['pinned', 'p2']]);
+    const remapped = remapCopiedReportSources(project, versionIds, rowIds);
+    expect(remapped).not.toBe(project);
+    expect(remapped.dailyReports![0].source).toMatchObject({ scheduleVersionId: 'v2', governingRowId: 'p2', productionDayId: 'dr-1' });
+    expect(remapped.dailyReports![0].history![0].source).toMatchObject({ scheduleVersionId: 'v2', governingRowId: 'p2' });
+    expect(project.dailyReports![0].source.scheduleVersionId).toBe('v1');
+    expect(remapCopiedReportSources(project, new Map(), new Map())).toBe(project);
+  });
+
   it('strips identities from cloned rows without touching other planning meta or inputs', () => {
     const rows = [
       pinnedRow({ productionDayId: 'day-1', note: 'keep' }),

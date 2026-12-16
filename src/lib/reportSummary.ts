@@ -39,6 +39,7 @@ export interface SummaryResult {
   value: number | null;
   known: number;
   unpriced: number;
+  incomplete?: number;
 }
 
 /** Fields get these from the field registry (other agent lands the types). */
@@ -46,6 +47,9 @@ type NumericFieldDef = ReportFieldDef & {
   numeric?: 'minutes' | 'cents' | 'number';
   getNumeric?: (ctx: ReportCtx, item: any, aux?: any) => number | null;
   getCurrency?: (ctx: ReportCtx, item: any, aux?: any) => string | undefined;
+  summaryExcluded?: (ctx: ReportCtx, item: any, aux?: any) => boolean;
+  summaryUnpriced?: (ctx: ReportCtx, item: any, aux?: any) => number;
+  summaryIncomplete?: (ctx: ReportCtx, item: any, aux?: any) => number;
 };
 
 /** Only historical reported collections can be summarised. */
@@ -137,8 +141,28 @@ function sumResult(spec: ReportSummary, fieldMap: Record<string, ReportFieldDef>
   let total = 0;
   let known = 0;
   let unpriced = 0;
+  let incomplete = 0;
   const currencies = new Set<string>();
   for (const row of rows) {
+    try {
+      if (def.summaryExcluded?.(ctx, row, undefined)) continue;
+    } catch {
+      // A broken exclusion check must not crash the summary; treat normally.
+    }
+    let extraUnpriced = 0;
+    let extraIncomplete = 0;
+    try {
+      const n = def.summaryUnpriced?.(ctx, row, undefined);
+      if (typeof n === 'number' && Number.isFinite(n) && n > 0) extraUnpriced = Math.floor(n);
+    } catch {
+      extraUnpriced = 0;
+    }
+    try {
+      const n = def.summaryIncomplete?.(ctx, row, undefined);
+      if (typeof n === 'number' && Number.isFinite(n) && n > 0) extraIncomplete = Math.floor(n);
+    } catch {
+      extraIncomplete = 0;
+    }
     let value: number | null = null;
     try {
       value = def.getNumeric(ctx, row, undefined);
@@ -151,6 +175,8 @@ function sumResult(spec: ReportSummary, fieldMap: Record<string, ReportFieldDef>
     }
     known += 1;
     total += value;
+    unpriced += extraUnpriced;
+    incomplete += extraIncomplete;
     if (unit === 'cents') {
       let currency: string | undefined;
       try {
@@ -165,8 +191,13 @@ function sumResult(spec: ReportSummary, fieldMap: Record<string, ReportFieldDef>
   if (unit === 'cents' && currencies.size > 1) {
     return { text: 'Mixed currencies', value: null, known: 0, unpriced: 0 };
   }
+  if (known === 0 && unpriced === 0) {
+    // No contributing rows (or every row excluded, e.g. covered duplicates):
+    // never present an empty selection as a confident zero amount.
+    return { text: '—', value: null, known: 0, unpriced: 0, ...(incomplete > 0 ? { incomplete } : {}) };
+  }
   if (known === 0 && unpriced > 0) {
-    return { text: 'Unpriced', value: null, known: 0, unpriced };
+    return { text: 'Unpriced', value: null, known: 0, unpriced, ...(incomplete > 0 ? { incomplete } : {}) };
   }
   const currency = [...currencies][0];
   let formatted: string;
@@ -177,8 +208,11 @@ function sumResult(spec: ReportSummary, fieldMap: Record<string, ReportFieldDef>
     const settings = ctx.project?.budget?.settings;
     formatted = formatMoney(total, { ...(settings || {}), currency: code, currencySymbol: symbol }, { decimals: 2, symbol });
   } else formatted = String(total);
-  const text = unpriced > 0 ? `${formatted} known · ${unpriced} unpriced` : formatted;
-  return { text, value: total, known, unpriced };
+  const notes: string[] = [];
+  if (unpriced > 0) notes.push(`${unpriced} unpriced`);
+  if (incomplete > 0) notes.push(`${incomplete} incomplete`);
+  const text = notes.length ? `${formatted} known · ${notes.join(' · ')}` : formatted;
+  return { text, value: total, known, unpriced, ...(incomplete > 0 ? { incomplete } : {}) };
 }
 
 /** Evaluate one summary against reported rows only. `parentRows` backs the

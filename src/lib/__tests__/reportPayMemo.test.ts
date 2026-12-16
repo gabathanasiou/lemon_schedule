@@ -195,6 +195,31 @@ describe('report pay memo (RM-361 Wave 4 confirmed + separate drafts)', () => {
     expect(memo.drafts.groups[0].rows[0].issues).toEqual([]);
   });
 
+  it('re-converts captured fx through the live currency table after a base-currency switch', () => {
+    const { project, line, versionId } = makeProject();
+    // Captured while the report base was GBP: rate is in GBP with fx 1.
+    // The Cost Report base is now USD, whose table says GBP = 1.25 USD.
+    const rate: PayRate = { ...DAY_RATE, fx: 1, lineId: line.id, versionId };
+    project.dailyReports = [
+      makeReport({ pay: capturedPay({ 'crew:s1': { rate } }, undefined, 'GBP') }),
+    ];
+    const memo = buildReportPayMemo(project, costReportFor(project));
+    expect(memo.baseCurrency).toBe('USD');
+    expect(memo.drafts.totals).toMatchObject({
+      otCents: 9375,
+      totalCents: 71875,
+      countedCount: 1,
+      unknownCount: 0,
+    });
+    expect(memo.drafts.groups[0].rows[0]).toMatchObject({
+      localOtCents: 7500,
+      localTotalCents: 57500,
+      otCents: 9375,
+      totalCents: 71875,
+      incomplete: false,
+    });
+  });
+
   it('falls back to one day group when a linked line is not from the matching Budget version', () => {
     const { project, line } = makeProject();
     const rate: PayRate = {
@@ -347,6 +372,18 @@ describe('report pay memo (RM-361 Wave 4 confirmed + separate drafts)', () => {
     expect(memo.drafts.incomplete).toBe(true); // missing captured pay on an in-scope draft
     expect(memo.drafts.notes.join(' ')).toMatch(/no captured pay/i);
     expect(memo.drafts.groups.flatMap(g => g.rows)).toHaveLength(1);
+  });
+
+  it('excludes undated reports when an as-of or date bound is active', () => {
+    const { project, line, versionId } = makeProject();
+    const rate: PayRate = { ...DAY_RATE, lineId: line.id, versionId };
+    project.dailyReports = [
+      makeReport({ id: 'undated', date: '', pay: capturedPay({ 'crew:s1': { rate } }) }),
+    ];
+    const memo = buildReportPayMemo(project, costReportFor(project, { asOf: '2026-12-31' }));
+    expect(memo.drafts.groups).toEqual([]);
+    expect(memo.drafts.totals).toMatchObject({ reportCount: 0, rowCount: 0, countedCount: 0 });
+    expect(memo.drafts.omitted).toEqual({ missingPayReports: 0, missingFrozenReports: 0 });
   });
 
   it('omits a draft report with no captured pay rather than showing zero pay', () => {

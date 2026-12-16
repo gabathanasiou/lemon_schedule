@@ -469,15 +469,32 @@ function mapTableColumns(blocks: ReportBlock[], tableId: string, fn: (cols: Repo
     if (b.type !== 'table') return b;
     const prev = b.columns || [];
     const next = fn(prev);
-    if (next === prev || !b.custom) return { ...b, columns: next };
+    if (next === prev) return b;
+    const indexById = new Map(prev.map((c, i) => [c.id, i]));
+    // Summary footer cells are positional like free-table cells (RM-361
+    // Wave 6): keep each value under its column through insert/remove/reorder;
+    // a new column starts blank and trailing blanks collapse.
+    let summaryFooter = b.summaryFooter;
+    if (summaryFooter?.cells?.length) {
+      const cells = next.map(c => summaryFooter!.cells[indexById.get(c.id) ?? -1] ?? '');
+      while (cells.length > 0) {
+        const last = cells[cells.length - 1];
+        if (typeof last === 'string' && last.trim() === '') cells.pop();
+        else break;
+      }
+      summaryFooter = cells.length > 0 ? { ...summaryFooter, cells } : undefined;
+    }
+    const { summaryFooter: _dropFooter, ...withoutFooter } = b;
+    const base = summaryFooter
+      ? { ...withoutFooter, columns: next, summaryFooter }
+      : { ...withoutFooter, columns: next };
+    if (!b.custom) return base;
     // Free-table rows store cells positionally: remap by column ID so a value
     // follows its column through inserts, removes and reorders (a fresh
     // column contributes an empty cell). Merged-cell rectangles follow the
     // same rule — any edit that cuts one drops it (roadmap 189).
-    const indexById = new Map(prev.map((c, i) => [c.id, i]));
     return {
-      ...b,
-      columns: next,
+      ...base,
       customRows: (b.customRows || []).map(r => ({
         ...r,
         cells: next.map(c => r.cells[indexById.get(c.id) ?? -1] ?? ''),

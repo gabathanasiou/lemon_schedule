@@ -343,6 +343,22 @@ describe('reportedCrew / reportedCast fields — frozen pay rows', () => {
     expect(read(project, 'reportedCrewOtHours', covered)).toBe('');
     expect(read(project, 'reportedCrewOtCost', covered)).toBe('');
     expect(read(project, 'reportedCrewTotal', covered)).toBe('');
+    const map = fieldMap(project);
+    for (const key of ['reportedCrewWorked', 'reportedCrewDeducted', 'reportedCrewOtHours', 'reportedCrewRate', 'reportedCrewOtCost', 'reportedCrewTotal']) {
+      expect(map[key].summaryExcluded!(ctxFor(project), covered)).toBe(true);
+      expect(map[key].summaryExcluded!(ctxFor(project), PRICED_ROW)).toBe(false);
+    }
+    const partial = makeDay({ jobs: 2, missingRates: 1, otMinutes: 120, otCostCents: 15000, incomplete: true });
+    expect(map.reportedTotalOtHours.summaryUnpriced!(ctxFor(project), partial)).toBe(1);
+    expect(map.reportedTotalOtCost.summaryUnpriced!(ctxFor(project), partial)).toBe(1);
+    const partialNoRate = makeDay({ jobs: 2, missingRates: 0, otMinutes: 120, otCostCents: 15000, incomplete: true });
+    expect(map.reportedTotalOtCost.summaryUnpriced!(ctxFor(project), partialNoRate)).toBe(0);
+    expect(map.reportedTotalOtCost.summaryIncomplete!(ctxFor(project), partialNoRate)).toBe(1);
+    const allUnpriced = makeDay({ jobs: 1, missingRates: 1, otMinutes: 0, otCostCents: 0, incomplete: true });
+    expect(map.reportedTotalOtCost.getNumeric!(ctxFor(project), allUnpriced)).toBeNull();
+    expect(map.reportedTotalOtHours.getNumeric!(ctxFor(project), allUnpriced)).toBeNull();
+    const complete = makeDay();
+    expect(map.reportedTotalOtCost.summaryUnpriced!(ctxFor(project), complete)).toBe(0);
   });
 
   it('serves cast rows through the reportedCast family only', () => {

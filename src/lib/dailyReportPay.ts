@@ -4,6 +4,7 @@ import { calculateAssignmentPay } from './budget/assignmentPay';
 import { starterPayProfiles } from './payProfiles';
 import { resolveWorkedMinutes } from './dailyReportWorked';
 import { normalizeClockInput, resolveReportFinishAndMeal } from './dailyReport';
+import { removedReportCrew } from './dailyReportRegeneration';
 
 /**
  * RM-361 Wave 3 — resolve Daily Report pay rows from the captured report only
@@ -206,6 +207,9 @@ export function resolveReportPay(report: DailyReport): ReportPayRow[] {
 
   const descriptors: RowDescriptor[] = [
     ...(report.baseline?.crew || []).map(crew => crewDescriptors(report, crew)),
+    // Retained "No longer scheduled" crew with recorded work stay in pay
+    // totals once under their stable removed assignment key.
+    ...removedReportCrew(report).map(crew => crewDescriptors(report, crew)),
     ...(report.baseline?.cast || []).map(cast => castDescriptors(report, cast)),
   ];
 

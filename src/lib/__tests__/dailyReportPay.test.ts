@@ -3,6 +3,8 @@ import type { DailyReport, DailyReportActuals, DailyReportBaselineCrew, DailyRep
 import type { CapturedPay, PayAssignment, PayProfile } from '../payTypes';
 import { starterPayProfiles } from '../payProfiles';
 import { resolveReportPay } from '../dailyReportPay';
+import { regenerateDailyReport } from '../dailyReportRegeneration';
+import { mergeRegeneratedPay } from '../dailyReportPayRegeneration';
 
 const GB_DAY_RATE = { unit: 'day' as const, cents: 50000, currency: 'GBP', fx: 1 };
 const GB_HOUR_RATE = { unit: 'hour' as const, cents: 5000, currency: 'GBP', fx: 1 };
@@ -81,6 +83,85 @@ function profileWith(id: string, name = id): PayProfile {
 }
 
 describe('resolveReportPay', () => {
+  it('keeps retained removed crew with recorded work as a priced row', () => {
+    const ben: DailyReportBaselineCrew = {
+      ...CREW, slotId: 's2', personId: 'p2', name: 'Ben',
+    };
+    const retainedKey = 'removed:s2:p2';
+    const report = makeReport({
+      crew: [CREW],
+      actuals: {
+        day: { lunch: { kind: 'minutes', minutes: 0 } },
+        departments: { Camera: { wrap: '20:00' } },
+        assignments: { [retainedKey]: { call: '08:10' } },
+      },
+      pay: capturedPay({
+        'crew:s1': { rate: GB_DAY_RATE },
+        [`crew:${retainedKey}`]: { rate: GB_DAY_RATE },
+      }),
+    });
+    (report as DailyReport & { history?: DailyReport[] }).history = [{
+      ...report,
+      baseline: { ...report.baseline, crew: [CREW, ben] },
+      actuals: {},
+    }];
+    const rows = resolveReportPay(report);
+    const retained = rows.find(row => row.key === `crew:${retainedKey}`);
+    expect(retained).toMatchObject({
+      name: 'Ben', personKey: 'crew:p2', start: '08:10', finish: '20:00', workedMinutes: 710,
+    });
+    expect(retained?.totalCents).toBeGreaterThan(50000);
+  });
+
+  it('carries retained removed crew pay sources, settings and overrides on keep', () => {
+    const ben: DailyReportBaselineCrew = {
+      ...CREW, slotId: 's2', personId: 'p2', name: 'Ben',
+    };
+    const theo: DailyReportBaselineCrew = {
+      ...CREW, slotId: 's2', personId: 'p4', name: 'Theo',
+    };
+    const retained = { ...ben, slotId: 'removed:s2:p2', noCall: true, note: 'No longer scheduled' };
+    const stored = makeReport({
+      crew: [CREW, ben],
+      pay: capturedPay({
+        'crew:s1': { rate: GB_DAY_RATE },
+        'crew:s2': { rate: GB_HOUR_RATE, stages: { call: '08:10' } },
+      }, {
+        people: {
+          'crew:p2': {
+            profileId: 'crew',
+            rate: GB_DAY_RATE,
+            disposition: 'separate',
+          },
+        },
+      }),
+    });
+    const fresh = makeReport({
+      crew: [CREW, theo],
+      pay: capturedPay({ 'crew:s1': { rate: GB_DAY_RATE }, 'crew:s2': { rate: GB_HOUR_RATE } }),
+    });
+    const merged = mergeRegeneratedPay(
+      stored.pay,
+      fresh.pay!,
+      stored.baseline,
+      fresh.baseline,
+      'keep',
+      [retained],
+    );
+    expect(merged.sources['crew:removed:s2:p2']).toEqual(stored.pay!.sources['crew:s2']);
+    expect(merged.settings.people?.['crew:p2']).toEqual(stored.pay!.settings.people?.['crew:p2']);
+
+    const withOverride: DailyReport = {
+      ...stored,
+      actuals: { assignments: { 'removed:s2:p2': { call: '08:10' } } },
+      payOverrides: {
+        'crew:s2': { disposition: 'separate', rate: GB_DAY_RATE },
+      },
+    };
+    const next = regenerateDailyReport(withOverride, fresh, 'keep');
+    expect(next.payOverrides?.['crew:removed:s2:p2']).toEqual({ disposition: 'separate', rate: GB_DAY_RATE });
+  });
+
   it('pays crew from the slot call including precall, inherited wrap and 45m lunch', () => {
     const report = makeReport({
       crew: [{ ...CREW, plannedCall: '06:30' }],

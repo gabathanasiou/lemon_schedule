@@ -140,8 +140,16 @@ const REPORTED_DAY_FIELDS: ReportFieldDef[] = [
     return labelledAmount(day, hours, day.otMinutes === 0, ' h');
   }, getNumeric: (_c, it) => {
     const day = dayOf(it);
-    if (!day || (day.incomplete && day.rows.length === 0)) return null;
+    if (!day) return null;
+    if (day.incomplete && (day.rows.length === 0 || (day.missingRates > 0 && day.missingRates >= day.jobs))) return null;
     return numOrNull(day.otMinutes);
+  }, summaryUnpriced: (_c, it) => {
+    const day = dayOf(it);
+    if (!day || !day.incomplete || day.rows.length === 0) return 0;
+    return day.missingRates > 0 ? Math.max(1, day.missingRates) : 0;
+  }, summaryIncomplete: (_c, it) => {
+    const day = dayOf(it);
+    return day && day.incomplete && day.rows.length > 0 && day.missingRates === 0 ? 1 : 0;
   } },
   { key: 'reportedTotalOtCost', label: 'Total OT Cost', group: 'Reported Day', scope: 'reportedDays', align: 'right', money: true, numeric: 'cents', defaultWidth: 12, get: (ctx, it) => {
     const day = dayOf(it);
@@ -150,9 +158,17 @@ const REPORTED_DAY_FIELDS: ReportFieldDef[] = [
     return labelledAmount(day, known, day.otCostCents === 0);
   }, getNumeric: (_c, it) => {
     const day = dayOf(it);
-    if (!day || (day.incomplete && day.rows.length === 0)) return null;
+    if (!day) return null;
+    if (day.incomplete && (day.rows.length === 0 || (day.missingRates > 0 && day.missingRates >= day.jobs))) return null;
     return numOrNull(day.otCostCents);
-  }, getCurrency: (_c, it) => dayOf(it)?.baseCurrency || undefined },
+  }, getCurrency: (_c, it) => dayOf(it)?.baseCurrency || undefined, summaryUnpriced: (_c, it) => {
+    const day = dayOf(it);
+    if (!day || !day.incomplete || day.rows.length === 0) return 0;
+    return day.missingRates > 0 ? Math.max(1, day.missingRates) : 0;
+  }, summaryIncomplete: (_c, it) => {
+    const day = dayOf(it);
+    return day && day.incomplete && day.rows.length > 0 && day.missingRates === 0 ? 1 : 0;
+  } },
   { key: 'reportedMissingRates', label: 'Missing Rates', group: 'Reported Day', scope: 'reportedDays', align: 'center', numeric: 'number', defaultWidth: 9, get: (_c, it) => s(dayOf(it)?.missingRates), getNumeric: (_c, it) => numOrNull(dayOf(it)?.missingRates) },
 ];
 
@@ -160,9 +176,13 @@ const REPORTED_DAY_FIELDS: ReportFieldDef[] = [
 
 function payRowOf(it: unknown): ReportPayRow | undefined {
   const row = it as ReportPayRow | undefined;
-  return row && typeof row.key === 'string' && typeof row.name === 'string' && row.profile
-    ? row
-    : undefined;
+  return row && typeof row === 'object' && typeof row.key === 'string' ? row : undefined;
+}
+
+/** Covered duplicate assignments stay visible as rows but are excluded from
+ *  summary totals (never mislabelled as "unpriced" or double-counted). */
+function summaryExcludesCoveredPay(_ctx: ReportCtx, it: unknown): boolean {
+  return payRowOf(it)?.covered === true;
 }
 
 function rateLabel(ctx: ReportCtx, rate: PayRate): string {
@@ -181,13 +201,13 @@ function payRowFields(prefix: 'reportedCrew' | 'reportedCast', scope: 'reportedC
       if (!row) return '';
       if (typeof row.workedMinutes === 'number' && Number.isFinite(row.workedMinutes)) return formatDuration(row.workedMinutes);
       return row.start && row.finish ? 'Incomplete' : '';
-    }, getNumeric: (_c, it) => numOrNull(payRowOf(it)?.workedMinutes) },
+    }, getNumeric: (_c, it) => numOrNull(payRowOf(it)?.workedMinutes), summaryExcluded: summaryExcludesCoveredPay },
     { key: `${prefix}Deducted`, label: 'Deducted', group: 'Reported Pay', scope, align: 'right', numeric: 'minutes', defaultWidth: 9, get: (_c, it) => {
       const row = payRowOf(it);
       if (!row) return '';
       if (typeof row.deductedMinutes === 'number' && Number.isFinite(row.deductedMinutes)) return formatDuration(row.deductedMinutes);
       return row.start && row.finish && row.workedMinutes == null ? 'Incomplete' : '';
-    }, getNumeric: (_c, it) => numOrNull(payRowOf(it)?.deductedMinutes) },
+    }, getNumeric: (_c, it) => numOrNull(payRowOf(it)?.deductedMinutes), summaryExcluded: summaryExcludesCoveredPay },
     { key: `${prefix}OtHours`, label: 'OT Hours', group: 'Reported Pay', scope, align: 'right', numeric: 'minutes', defaultWidth: 9, get: (_c, it) => {
       const row = payRowOf(it);
       if (!row) return '';
@@ -197,7 +217,7 @@ function payRowFields(prefix: 'reportedCrew' | 'reportedCast', scope: 'reportedC
     }, getNumeric: (_c, it) => {
       const row = payRowOf(it);
       return row && !row.covered ? numOrNull(row.otMinutes) : null;
-    } },
+    }, summaryExcluded: summaryExcludesCoveredPay },
     { key: `${prefix}Rate`, label: 'Rate', group: 'Reported Pay', scope, align: 'right', money: true, numeric: 'cents', defaultWidth: 13, separator: true, get: (ctx, it) => {
       const row = payRowOf(it);
       if (!row) return '';
@@ -209,7 +229,7 @@ function payRowFields(prefix: 'reportedCrew' | 'reportedCast', scope: 'reportedC
     }, getCurrency: (_c, it) => {
       const row = payRowOf(it);
       return row && !row.covered ? row.rate?.currency : undefined;
-    } },
+    }, summaryExcluded: summaryExcludesCoveredPay },
     { key: `${prefix}OtCost`, label: 'OT Cost', group: 'Reported Pay', scope, align: 'right', money: true, numeric: 'cents', defaultWidth: 11, get: (ctx, it) => {
       const row = payRowOf(it);
       if (!row) return '';
@@ -223,7 +243,7 @@ function payRowFields(prefix: 'reportedCrew' | 'reportedCast', scope: 'reportedC
     }, getCurrency: (_c, it) => {
       const row = payRowOf(it);
       return row && !row.covered ? row.rate?.currency : undefined;
-    } },
+    }, summaryExcluded: summaryExcludesCoveredPay },
     { key: `${prefix}Total`, label: 'Total', group: 'Reported Pay', scope, align: 'right', money: true, numeric: 'cents', defaultWidth: 11, get: (ctx, it) => {
       const row = payRowOf(it);
       if (!row) return '';
@@ -237,7 +257,7 @@ function payRowFields(prefix: 'reportedCrew' | 'reportedCast', scope: 'reportedC
     }, getCurrency: (_c, it) => {
       const row = payRowOf(it);
       return row && !row.covered ? row.rate?.currency : undefined;
-    } },
+    }, summaryExcluded: summaryExcludesCoveredPay },
     { key: `${prefix}Issues`, label: 'Issues', group: 'Reported Pay', scope, defaultWidth: 24, separator: true, get: (_c, it) => {
       const issues = payRowOf(it)?.issues;
       return Array.isArray(issues) ? issues.join('; ') : '';

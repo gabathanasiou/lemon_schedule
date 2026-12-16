@@ -6,7 +6,7 @@ import { buildDayViews } from '../../lib/dayView';
 import { createDailyReport } from '../../lib/dailyReport';
 import { captureReportPay } from '../../lib/dailyReportCapturePay';
 import { starterPayProfiles } from '../../lib/payProfiles';
-import { reducer, type State } from '../reducer';
+import { makeBlankProject, reducer, type State } from '../reducer';
 import type { DailyReport, Project } from '../../types';
 import type { DayView } from '../../lib/dayViewModel';
 
@@ -633,5 +633,26 @@ describe('Daily Report pay capture — regeneration', () => {
     expect('pay' in next.history![0]).toBe(false);
     expect('payOverrides' in next.history![0]).toBe(false);
     expect('cast' in next.history![0].actuals).toBe(false);
+  });
+});
+
+describe('pay settings validation on broad project actions', () => {
+  const stateOf = (): State => ({
+    past: [], present: makeBlankProject('Pay Settings Guard'), future: [], _batchDepth: 0,
+  });
+
+  it('refuses invalid paySettings and malformed UPDATE_PROJECT payloads', () => {
+    const state = stateOf();
+    const bad = { profiles: 'bad' };
+    expect(reducer(state, {
+      type: 'UPDATE_PROJECT',
+      payload: { productionInfo: { ...(state.present.productionInfo || {}), paySettings: bad } } as any,
+    })).toBe(state);
+    expect(reducer(state, {
+      type: 'SET_PRODUCTION_INFO',
+      payload: { paySettings: bad } as any,
+    })).toBe(state);
+    expect(reducer(state, { type: 'UPDATE_PROJECT', payload: null as any })).toBe(state);
+    expect(reducer(state, { type: 'UPDATE_PROJECT', payload: { title: 'Still OK' } }).present.title).toBe('Still OK');
   });
 });

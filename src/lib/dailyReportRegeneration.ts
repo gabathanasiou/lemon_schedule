@@ -17,6 +17,7 @@ import {
   carryPayOverrides,
   carryPayTerms,
 } from './dailyReportPayRegeneration';
+import type { PayAssignment } from './payTypes';
 
 export {
   payIdentityMismatches,
@@ -464,7 +465,32 @@ export function regenerateDailyReport(
     const castActuals = carryCastActuals(report, nextBaseline);
     if (castActuals) actuals.cast = castActuals;
   }
-  const payOverrides = mode === 'keep' ? carryPayOverrides(report, nextBaseline) : undefined;
+  let payOverrides = mode === 'keep' ? carryPayOverrides(report, nextBaseline) : undefined;
+  if (mode === 'keep' && report.payOverrides && actuals.assignments) {
+    const combined: Record<string, PayAssignment> = { ...(payOverrides || {}) };
+    const historySnapshots = (oldReport.history || []) as DailyReportWithLineage[];
+    const oldCrew = [
+      ...(report.baseline?.crew || []),
+      ...historySnapshots.slice().reverse().flatMap(snapshot => snapshot.baseline?.crew || []),
+    ];
+    for (const [key, assignment] of Object.entries(report.payOverrides)) {
+      if (!assignment || typeof assignment !== 'object' || combined[key]) continue;
+      if (!key.startsWith('crew:')) continue;
+      const slot = key.slice('crew:'.length);
+      let retainedKey = slot.startsWith(REMOVED_SLOT_PREFIX) ? slot : '';
+      if (!retainedKey) {
+        const owners = new Set(oldCrew.filter(crew => crew.slotId === slot).map(crew => crew.personId));
+        if (owners.size === 1) {
+          const personId = [...owners][0];
+          const candidate = retainedCrewSlotId(slot, personId);
+          if (actuals.assignments[candidate]) retainedKey = candidate;
+        }
+      }
+      if (!retainedKey || !actuals.assignments[retainedKey]) continue;
+      combined[`crew:${retainedKey}`] = cloneValue(assignment);
+    }
+    if (Object.keys(combined).length > 0) payOverrides = combined;
+  }
   const pay = mode === 'keep' ? carryPayTerms(oldReport.pay, report.baseline, nextBaseline) : undefined;
   const source = cloneValue(current.source);
   // The stable production-day identity is preserved from the original report;

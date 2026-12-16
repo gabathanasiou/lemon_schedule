@@ -11,12 +11,10 @@ import { groupLabelOf, type AgreementTarget } from './AgreementModel';
 export function AgreementTargetPicker({
   targets,
   selectedId,
-  locked,
   onSelect,
 }: {
   targets: AgreementTarget[];
   selectedId: string | null;
-  locked: boolean;
   onSelect: (id: string) => void;
 }) {
   const { items, groups } = useMemo(() => {
@@ -25,7 +23,6 @@ export function AgreementTargetPicker({
       label: target.label,
       group: target.groupKey,
       detail: target.detail,
-      disabled: locked,
       keywords: [target.settingsKey, target.detail, target.personId, target.roleKey]
         .filter(Boolean)
         .join(' '),
@@ -43,7 +40,7 @@ export function AgreementTargetPicker({
       count: targets.filter(t => t.groupKey === key).length,
     }));
     return { items, groups };
-  }, [targets, locked]);
+  }, [targets]);
 
   const selected = targets.find(target => target.id === selectedId);
   return (
@@ -64,10 +61,7 @@ export function AgreementTargetPicker({
         groupExpandMode="single"
         emptyTitle="No matching department or person"
         emptyHint="Try a name, role, department or Board ID."
-        onSelect={item => {
-          if (locked) return;
-          onSelect(item.id);
-        }}
+        onSelect={item => onSelect(item.id)}
       />
     </div>
   );

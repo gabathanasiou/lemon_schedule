@@ -107,17 +107,18 @@ export interface ReportedException {
 
 
 function reportedRowName(row: ReportPayRow): string {
-  return (row.name || '').trim() || row.key;
+  const name = typeof row.name === 'string' ? row.name.trim() : '';
+  return name || (typeof row.key === 'string' ? row.key : '');
 }
 
 /** Crew pay rows for one reported day (captured/frozen rows only). */
 export function reportedCrewOf(day: ReportedDay): ReportPayRow[] {
-  return day.rows.filter(row => row && typeof row === 'object' && row.key.startsWith('crew:'));
+  return day.rows.filter(row => row && typeof row === 'object' && typeof row.key === 'string' && row.key.startsWith('crew:'));
 }
 
 /** Cast pay rows for one reported day (captured/frozen rows only). */
 export function reportedCastOf(day: ReportedDay): ReportPayRow[] {
-  return day.rows.filter(row => row && typeof row === 'object' && row.key.startsWith('cast:'));
+  return day.rows.filter(row => row && typeof row === 'object' && typeof row.key === 'string' && row.key.startsWith('cast:'));
 }
 
 /** Baseline resources + captured actuals (including retained removed resources). */
@@ -126,6 +127,7 @@ export function reportedResourcesOf(day: ReportedDay): ReportedResource[] {
   const out: ReportedResource[] = [];
   const seen = new Set<string>();
   for (const resource of day.report.baseline?.resources || []) {
+    if (!resource || typeof resource !== 'object') continue;
     const id = resourceKey(resource.category, resource.key);
     if (seen.has(id)) continue;
     seen.add(id);
@@ -133,6 +135,7 @@ export function reportedResourcesOf(day: ReportedDay): ReportedResource[] {
     out.push({ ...resource, id, ...(actual ? { actual } : {}) });
   }
   for (const removed of day.report.actuals?.removedResources || []) {
+    if (!removed || typeof removed !== 'object') continue;
     const id = resourceKey(removed.category, removed.key);
     if (seen.has(id)) continue;
     seen.add(id);
@@ -156,6 +159,7 @@ export function reportedBreaksOf(day: ReportedDay): ReportedBreak[] {
   const out: ReportedBreak[] = [];
   for (let index = 0; index < (report.baseline?.breaks || []).length; index++) {
     const entry = report.baseline.breaks[index];
+    if (!entry || typeof entry !== 'object') continue;
     out.push({
       id: `planned:${entry.id || index}`,
       source: 'planned',
@@ -188,13 +192,17 @@ export function reportedBreaksOf(day: ReportedDay): ReportedBreak[] {
   for (const [dept, actual] of Object.entries(actuals.departments || {})) {
     pushMeal('department', dept, `${dept} meal`, actual?.lunch);
   }
-  const crewBySlot = new Map((report.baseline?.crew || []).map(crew => [crew.slotId, crew]));
+  const crewBySlot = new Map((report.baseline?.crew || [])
+    .filter(crew => crew && typeof crew === 'object' && typeof crew.slotId === 'string')
+    .map(crew => [crew.slotId, crew]));
   for (const [slotKey, actual] of Object.entries(actuals.assignments || {})) {
     const slotId = slotKey.startsWith('crew:') ? slotKey.slice('crew:'.length) : slotKey;
     const crew = crewBySlot.get(slotId);
     pushMeal('crew', slotKey, `${crew?.name || slotId} meal`, actual?.lunch);
   }
-  const castByKey = new Map((report.baseline?.cast || []).map(cast => [cast.key, cast]));
+  const castByKey = new Map((report.baseline?.cast || [])
+    .filter(cast => cast && typeof cast === 'object' && typeof cast.key === 'string')
+    .map(cast => [cast.key, cast]));
   for (const [castKey, actual] of Object.entries(actuals.cast || {})) {
     const cast = castByKey.get(castKey);
     pushMeal('cast', castKey, `${cast?.name || castKey} meal`, actual?.lunch);
@@ -210,7 +218,7 @@ export function reportedDepartmentsOf(day: ReportedDay): ReportedDepartment[] {
     const text = (key || '').trim();
     if (text && !keys.includes(text)) keys.push(text);
   };
-  for (const crew of report.baseline?.crew || []) add(crew.dept);
+  for (const crew of report.baseline?.crew || []) if (crew && typeof crew === 'object') add(crew.dept);
   const actuals = report.actuals?.departments || {};
   for (const key of Object.keys(actuals)) add(key);
   const crewRows = reportedCrewOf(day);
@@ -238,6 +246,7 @@ export function reportedExceptionsOf(day: ReportedDay): ReportedException[] {
   const out: ReportedException[] = [];
   for (const row of day.rows) {
     if (!row || typeof row !== 'object' || row.covered) continue;
+    if (typeof row.key !== 'string' || !row.key) continue;
     const scope: ReportedException['scope'] = row.key.startsWith('crew:') ? 'crew' : 'cast';
     const name = reportedRowName(row);
     const issues = (Array.isArray(row.issues) ? row.issues : [])
@@ -353,11 +362,11 @@ function topLevelReports(project: Project): DailyReport[] {
     .slice();
 }
 
-function baseCurrencyOf(project: Project, report: DailyReport): string {
+function baseCurrencyOf(_project: Project, report: DailyReport): string {
   const captured = (report.pay?.currency || '').trim();
   if (captured) return captured;
-  const projectCode = (project.budget?.settings?.currency || '').trim();
-  return projectCode || 'USD';
+  // Never read the live project's changing base-currency setting for history.
+  return 'USD';
 }
 
 function memoRowsFor(
@@ -370,7 +379,7 @@ function memoRowsFor(
 
   const costReport: CostReportModel = {
     settings: { currency: baseCurrency, decimals: 2 },
-    currencies: project.budget?.currencies || [],
+    currencies: [],
     versionId: '',
     asOf: '',
     categories: [],
@@ -380,8 +389,14 @@ function memoRowsFor(
     purchaseOrderCount: 0,
     periodApplied: false,
   };
-  // Isolate this exact revision so the memo's selection never picks a sibling.
-  const isolated: Project = { ...project, dailyReports: [report] };
+  // Isolate this exact revision so the memo's selection never picks a sibling,
+  // and hide today's live currency table: frozen rows must convert only with
+  // their captured FX, never move when the Budget FX table changes later.
+  const isolated: Project = {
+    ...project,
+    ...(project.budget ? { budget: { ...project.budget, currencies: [] } } : {}),
+    dailyReports: [report],
+  };
   const memo = buildReportPayMemo(isolated, costReport);
   const section = isConfirmed(report) ? memo.confirmed : memo.drafts;
   return section.groups.flatMap(group => group.rows);
@@ -394,17 +409,25 @@ function toReportedDay(project: Project, report: DailyReport): ReportedDay {
   const baseCurrency = baseCurrencyOf(project, report);
   const missingFrozen = isConfirmed(report) && !hasFrozenRows(report);
   const memoRows = missingFrozen ? [] : memoRowsFor(project, report, rows, baseCurrency);
+  // Memo groups sort rows by name/group, so pair converted amounts by sourceKey
+  // (the original ReportPayRow.key), never by array position.
+  const memoBySource = new Map<string, typeof memoRows>();
+  for (const memoRow of memoRows) {
+    const key = String(memoRow.sourceKey ?? '');
+    const list = memoBySource.get(key);
+    if (list) list.push(memoRow);
+    else memoBySource.set(key, [memoRow]);
+  }
 
   let jobs = 0;
   let otMinutes = 0;
   let missingRates = 0;
   let knownCostRows = 0;
-  let memoIndex = 0;
 
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
     if (!row || typeof row !== 'object') continue;
-    const converted = memoRows[memoIndex++];
+    const converted = memoBySource.get(String(row.key ?? ''))?.shift();
     if (row.covered) continue;
     jobs += 1;
     if (!row.rate) missingRates += 1;

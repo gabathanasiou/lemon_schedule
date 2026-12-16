@@ -376,12 +376,17 @@ function pathExtends(prev: ParsedLookupKey, next: ParsedLookupKey): boolean {
 }
 
 function resolveToken(ctx: ReportCtx, fieldMap: Record<string, ReportFieldDef>, raw: string, item: any, aux?: FieldAux, opts?: TokenResolveOptions): string {
-  if (raw.startsWith(SUMMARY_TOKEN_PREFIX)) {
-    const spec = parseSummaryToken(raw);
+  const trimmedRaw = raw.trim();
+  if (trimmedRaw.startsWith(SUMMARY_TOKEN_PREFIX)) {
+    const spec = parseSummaryToken(trimmedRaw);
     if (!spec) return '#VALUE!';
-    // The containing reportedDays repeat already passes its ReportedDay as
-    // `item`; use it when no explicit summaryItem override is supplied.
-    return evalReportSummary(ctx, fieldMap, spec, opts?.summaryRows, opts?.summaryItem ?? item).text;
+    // The containing reportedDays repeat passes its ReportedDay as `item`;
+    // nested repeats inherit the nearest day through `aux.reportedDay`.
+    const isReportedDay = !!item && typeof item === 'object'
+      && !!item.report && typeof item.report === 'object'
+      && Array.isArray(item.rows) && typeof item.date === 'string';
+    const summaryItem = opts?.summaryItem ?? (isReportedDay ? item : aux?.reportedDay);
+    return evalReportSummary(ctx, fieldMap, spec, opts?.summaryRows, summaryItem).text;
   }
   const lookup = parseLookupKey(raw);
   if (lookup) {

@@ -294,7 +294,7 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
   }, [report, payAssignmentKey]);
 
   const openPayAssignment = useCallback((key: string) => {
-    if (locked || isCaptured || reportConfirmed || !report) return;
+    if (locked || isCaptured || reportConfirmed || !report || !report.pay) return;
     setPayAssignmentKey(key);
   }, [locked, isCaptured, reportConfirmed, report]);
 
@@ -350,6 +350,9 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
   const editsLocked = isCaptured || locked || reportConfirmed;
   const gridProps = { baseline, scope, report, dispatch, readOnly: editsLocked || !report };
   const payLocked = editsLocked || !report;
+  // Project pay defaults stay editable on a draft, but viewing a confirmed
+  // report must not let an editor change the project's pay settings.
+  const paySettingsLocked = locked || reportConfirmed;
   const payCaptureUnavailable = !!report && ((!report.pay && planChanged) || reportConfirmed);
   const paySectionLocked = payLocked || payCaptureUnavailable;
   const regenerationLocked = reportConfirmed || !!correctionReason;
@@ -390,7 +393,7 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
             theme="light"
             onClick={() => setPayProfilesOpen(true)}
             data-daily-report-pay-profiles
-            title={locked ? 'View overtime profiles (locked)' : 'Open overtime profiles'}
+            title={paySettingsLocked ? 'View overtime profiles (read-only)' : 'Open overtime profiles'}
           >
             Overtime profiles
           </Button>
@@ -399,7 +402,7 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
             theme="light"
             onClick={() => setPayAgreementsOpen(true)}
             data-daily-report-pay-agreements
-            title={locked ? 'View pay agreements (locked)' : 'Open pay agreements'}
+            title={paySettingsLocked ? 'View pay agreements (read-only)' : 'Open pay agreements'}
           >
             Agreements
           </Button>
@@ -660,7 +663,7 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
       {payProfilesOpen && !isCaptured && (
         <PayProfilesModal
           settings={paySettings}
-          locked={locked}
+          locked={paySettingsLocked}
           onChange={settings => dispatch({ type: 'SET_PAY_SETTINGS', payload: settings })}
           onClose={() => setPayProfilesOpen(false)}
         />
@@ -669,7 +672,7 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
         <PayAgreementsModal
           project={project}
           settings={paySettings}
-          locked={locked}
+          locked={paySettingsLocked}
           onChange={settings => dispatch({ type: 'SET_PAY_SETTINGS', payload: settings })}
           onClose={() => setPayAgreementsOpen(false)}
         />

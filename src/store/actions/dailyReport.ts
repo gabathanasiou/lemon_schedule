@@ -5,7 +5,7 @@ import { buildDailyReportBaseline, applyDailyReportActual, dailyReportMatchesDay
 import { normalizeResourceActual, normalizeResourceField, resourceKey } from '../../lib/dailyReportResources';
 import { attachProductionDayId } from '../../lib/dailyReportIdentity';
 import { captureReportPay } from '../../lib/dailyReportCapturePay';
-import { mergeRegeneratedPay, regenerateDailyReport } from '../../lib/dailyReportRegeneration';
+import { mergeRegeneratedPay, regenerateDailyReport, removedReportCrew } from '../../lib/dailyReportRegeneration';
 import { buildNonShootSet, computeRowData } from '../../lib/daybreakUtils';
 import { buildDayViews, type DayView } from '../../lib/dayViewModel';
 import { projectsEqual } from '../../lib/rooms/projectCompare';
@@ -166,19 +166,32 @@ export function caseStartDailyReport(state: State, action: Action, applyChange: 
 
 export function caseSetDailyReportActual(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'SET_DAILY_REPORT_ACTUAL') return state;
-  const { reportId, scope, targetId, field, value, expectedRevision } = action.payload || ({} as any);
+  const payload = action.payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return state;
+  const { reportId, scope, targetId, field, value, expectedRevision } = payload;
   if (!reportId || !scope || !field) return state;
+  if (scope !== 'day' && scope !== 'department' && scope !== 'assignment' && scope !== 'cast') return state;
+  if (field !== 'call' && field !== 'wrap' && field !== 'lunch' && field !== 'note') return state;
+  if (!Object.prototype.hasOwnProperty.call(payload, 'value') || value === undefined) return state;
   const list = state.present.dailyReports || [];
   const index = list.findIndex(r => r.id === reportId);
   if (index < 0) return state;
   const report = list[index];
   if (report.status !== 'draft') return state;
   if (expectedRevision !== undefined && report.revision !== expectedRevision) return state;
+  const target = typeof targetId === 'string' ? targetId.trim() : '';
   if (scope === 'cast') {
-    const castKey = typeof targetId === 'string' ? targetId.trim() : '';
-    if (!castKey || !(report.baseline?.cast || []).some(cast => cast.key === castKey)) return state;
+    if (!target || !(report.baseline?.cast || []).some(cast => cast.key === target)) return state;
+  } else if (scope === 'assignment') {
+    const known = (report.baseline?.crew || []).some(crew => crew.slotId === target)
+      || Object.prototype.hasOwnProperty.call(report.actuals?.assignments || {}, target);
+    if (!target || !known) return state;
+  } else if (scope === 'department') {
+    const known = (report.baseline?.crew || []).some(crew => crew.dept === target)
+      || Object.prototype.hasOwnProperty.call(report.actuals?.departments || {}, target);
+    if (!target || !known) return state;
   }
-  const { actuals, changed } = applyDailyReportActual(report.actuals, scope, targetId, field, value);
+  const { actuals, changed } = applyDailyReportActual(report.actuals, scope, target, field, value);
   if (!changed) return state;
   const next = list.slice();
   next[index] = { ...report, actuals };
@@ -266,10 +279,12 @@ export function caseRegenerateDailyReport(state: State, action: Action, applyCha
   // separately so a stale/omitted lineage array never blocks an otherwise
   // identical prior revision.
   if (!projectsEqual(withoutHistory(stored), withoutHistory(expectedReport))) return state;
-  // Same-day association: never regenerate one day's report from another day.
-  const storedDayId = stored.source?.productionDayId || '';
-  const currentDayId = current.source?.productionDayId || '';
-  if (storedDayId && currentDayId && storedDayId !== currentDayId) return state;
+  // Same-day association: canonical snapshots always carry a durable id; a
+  // missing/mismatched id could regenerate one day's report onto another day.
+  const storedDayId = productionDayIdOfMeta(stored.source);
+  const currentDayId = productionDayIdOfMeta(current.source);
+  if (!currentDayId) return state;
+  if (storedDayId && storedDayId !== currentDayId) return state;
   // Peer-race guard: the fresh actor snapshot must still match the live source.
   const match = matchSnapshotToLiveProject(project, current);
   if (!match.ok || !match.liveDay) return state;
@@ -286,6 +301,7 @@ export function caseRegenerateDailyReport(state: State, action: Action, applyCha
       stored.baseline,
       regenerated.baseline,
       mode,
+      removedReportCrew(regenerated),
     ),
   };
   if (projectsEqual(stored, next)) return state;

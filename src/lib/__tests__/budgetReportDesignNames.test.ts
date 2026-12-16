@@ -122,4 +122,35 @@ describe('report design replace payload (roadmap 406)', () => {
     expect(design.headerSkipFirst).toBe(true);
     expect(design.footerSkipFirst).toBe(true);
   });
+
+  it('persists reportedScope on add/update/replace and clears it for ordinary designs', () => {
+    const p = makeBlankProject('Design scope');
+    let state = { past: [], present: p, future: [], _batchDepth: 0 } as Parameters<typeof reducer>[0];
+    const scope = { reportId: 'r1', revision: 2 };
+    state = reducer(state, {
+      type: 'ADD_REPORT_DESIGN',
+      payload: { id: 'd1', name: 'Payroll', reportedScope: scope },
+    });
+    const added = () => state.present.reportDesigns!.find(d => d.id === 'd1')!;
+    expect(added().reportedScope).toEqual(scope);
+
+    state = reducer(state, {
+      type: 'UPDATE_REPORT_DESIGN',
+      payload: { id: 'd1', blocks: [textBlock('b1', 'One')] },
+    });
+    expect(added().reportedScope).toEqual(scope);
+
+    state = reducer(state, {
+      type: 'UPDATE_REPORT_DESIGN',
+      payload: { id: 'd1', ...reportDesignReplaceContent({ id: 'tpl', name: 'Payroll', createdAt: 0, page: 'portrait', blocks: [textBlock('b2', 'Two')] }) },
+    });
+    expect(added().reportedScope).toBeUndefined();
+
+    const updatedScope = { from: '2026-12-01', to: '2026-12-31', includeDrafts: true };
+    state = reducer(state, {
+      type: 'UPDATE_REPORT_DESIGN',
+      payload: { id: 'd1', reportedScope: updatedScope },
+    });
+    expect(added().reportedScope).toEqual(updatedScope);
+  });
 });

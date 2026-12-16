@@ -6,18 +6,69 @@ import type { Action, State } from '../reducer';
 import { ensurePinnedDaybreak } from '../rows';
 import { preserveDayMetaProductionDayId } from '../../lib/dayMeta';
 import { stripProductionDayIdsFromRows } from '../../lib/dailyReportIdentity';
+import { isActiveBudgetVersionLocked } from './budget';
+import { BUDGET_PRODUCTION_INFO_KEYS } from './reports';
+import { isPaySettings } from '../../lib/payProfiles';
 
 export type ApplyChange = (p: Project) => State;
 
 export function caseUpdateProject(state: State, action: Action, applyChange: ApplyChange): State {
   if (action.type !== 'UPDATE_PROJECT') return state;
+  const rawPayload = action.payload as Partial<Project> | null | undefined;
+  if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) return state;
   // Only revision-aware actions can replace historical records.
-  if (Object.hasOwn(action.payload, 'dailyReports')) return state;
+  if (Object.hasOwn(rawPayload, 'dailyReports')) return state;
+  if (
+    rawPayload.productionInfo
+    && typeof rawPayload.productionInfo === 'object'
+    && Object.prototype.hasOwnProperty.call(rawPayload.productionInfo, 'paySettings')
+    && !isPaySettings((rawPayload.productionInfo as { paySettings?: unknown }).paySettings)
+  ) {
+    return state;
+  }
+  let payload = rawPayload;
+  // Defense-in-depth: UPDATE_PROJECT is a broad Partial<Project> spread and
+  // must not bypass the locked active budget-version guard or freeze on its
+  // budget-owned productionInfo keys.
+  if (isActiveBudgetVersionLocked(state)) {
+    const guarded: Partial<Project> = { ...payload };
+    if (Object.hasOwn(guarded, 'budget')) delete guarded.budget;
+    if (guarded.productionInfo && typeof guarded.productionInfo === 'object') {
+      const incoming = guarded.productionInfo as Record<string, unknown>;
+      const current = (state.present.productionInfo || {}) as Record<string, unknown>;
+      const clean: Record<string, unknown> = { ...incoming };
+      let touched = false;
+      for (const key of BUDGET_PRODUCTION_INFO_KEYS) {
+        if (!Object.hasOwn(clean, key)) continue;
+        touched = true;
+        if (Object.hasOwn(current, key)) clean[key] = current[key];
+        else delete clean[key];
+      }
+      if (touched) {
+        const merged = { ...current, ...clean };
+        for (const key of BUDGET_PRODUCTION_INFO_KEYS) {
+          if (!Object.hasOwn(incoming, key)) continue;
+          if (Object.hasOwn(current, key)) merged[key] = current[key];
+          else delete merged[key];
+        }
+        guarded.productionInfo = merged;
+      }
+    }
+    if (Object.keys(guarded).length === 0) return state;
+    // A locked payload that only tried to rewrite the existing locked value
+    // with no other field is a no-op — keep the exact state reference.
+    if (
+      Object.keys(guarded).length === 1
+      && guarded.productionInfo !== undefined
+      && JSON.stringify(guarded.productionInfo) === JSON.stringify(state.present.productionInfo || {})
+    ) return state;
+    payload = guarded;
+  }
   // The payload is a broad `Partial<Project>` spread — report fields carried
   // through it get the same ingest strip as the dedicated report actions
   // (roadmap 274; `text`/`blocks` never ride UPDATE_PROJECT today, but the
   // spread makes it reachable for agents and future callers).
-  const { reportDesigns, reportTrash, ...rest } = action.payload;
+  const { reportDesigns, reportTrash, ...rest } = payload;
   if (reportDesigns === undefined && reportTrash === undefined) {
     return applyChange({ ...state.present, ...rest });
   }

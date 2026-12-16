@@ -45,6 +45,66 @@ export function getDayMeta(row?: ScheduleRow | null): DayMeta {
   return row?.daybreakMeta ?? EMPTY_DAY_META;
 }
 
+/** Follow or clear cast Board-ID references in this day's call overrides and
+ *  added-element lists. Returns the same object when nothing changes. */
+export function cascadeCastInDayMeta(
+  meta: DayMeta,
+  fromId: string,
+  toId?: string,
+): DayMeta | undefined {
+  const from = String(fromId || '').trim();
+  if (!from || !meta || typeof meta !== 'object') return meta;
+  const target = toId === undefined ? undefined : String(toId || '').trim();
+  let next = meta;
+  let changed = false;
+
+  const castCalls = meta.elementCalls?.cast;
+  if (castCalls && Object.prototype.hasOwnProperty.call(castCalls, from)) {
+    const calls = { ...castCalls };
+    const value = calls[from];
+    delete calls[from];
+    if (target && !Object.prototype.hasOwnProperty.call(calls, target)) calls[target] = value;
+    const elementCalls = { ...(meta.elementCalls || {}) };
+    if (Object.keys(calls).length > 0) elementCalls.cast = calls;
+    else delete elementCalls.cast;
+    next = {
+      ...next,
+      ...(Object.keys(elementCalls).length > 0 ? { elementCalls } : { elementCalls: undefined }),
+    };
+    changed = true;
+  }
+
+  const extras = meta.extraElements?.cast;
+  if (Array.isArray(extras) && extras.some(key => String(key).toLowerCase() === from.toLowerCase())) {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const key of extras) {
+      const text = String(key);
+      const replaces = text.toLowerCase() === from.toLowerCase();
+      if (replaces && !target) continue;
+      const mapped = replaces ? target! : text;
+      const norm = mapped.toLowerCase();
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      list.push(mapped);
+    }
+    const extraElements = { ...(meta.extraElements || {}) };
+    if (list.length > 0) extraElements.cast = list;
+    else delete extraElements.cast;
+    next = {
+      ...next,
+      ...(Object.keys(extraElements).length > 0 ? { extraElements } : { extraElements: undefined }),
+    };
+    changed = true;
+  }
+
+  if (!changed) return meta;
+  const cleaned = Object.fromEntries(
+    Object.entries(next).filter(([, value]) => value !== undefined),
+  ) as DayMeta;
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
 /** Canonical read of the durable production-day anchor (trimmed id or undefined). */
 export function productionDayIdOfMeta(meta?: Pick<DayMeta, 'productionDayId'> | null): string | undefined {
   const raw = meta?.productionDayId;

@@ -1,9 +1,11 @@
 import React, { useId, useState } from 'react';
 import { ChevronDown, ChevronUp, Pencil, TriangleAlert } from 'lucide-react';
 import type { ReportPayRow } from '../../../../lib/dailyReportPay';
+import { workedIssueLabel } from '../../../../lib/dailyReportReview';
+import { profileSourceLabel, rateSourceLabel } from './AssignmentTermsSummary';
 import Button from '../../../Button';
 import { DAY_ALIGN, DAY_TD } from '../tableStyles';
-import { formatPayMinutes, formatPayMoney, formatPayRate } from './ReportPayFormat';
+import { formatPayAmountInBase, formatPayMinutes, formatPayRate } from './ReportPayFormat';
 
 export interface ReportPayRowViewProps {
   row: ReportPayRow;
@@ -76,14 +78,22 @@ export default function ReportPayRowView({
   const detailId = useId();
   const columnCount = showCosts ? 9 : 6;
   const rateText = formatPayRate(row.rate);
-  const otCostText = formatPayMoney(row.otCents, currency);
-  const totalText = formatPayMoney(row.totalCents, currency);
-  const issueText = row.issues.join('; ');
+  const otDisplay = formatPayAmountInBase(row.otCents, row.rate, currency);
+  const totalDisplay = formatPayAmountInBase(row.totalCents, row.rate, currency);
+  const otCostText = otDisplay?.text ?? null;
+  const totalText = totalDisplay?.text ?? null;
+  const amountCaption = (display: typeof totalDisplay) => display
+    ? `Currency ${display.currency}${display.converted ? ' (converted)' : ''}`
+    : undefined;
+  const profileSourceText = profileSourceLabel(row.profileSource, row);
+  const rateSourceText = rateSourceLabel(row.rateSource);
+  const friendlyIssues = row.issues.map(workedIssueLabel);
+  const issueText = friendlyIssues.join('; ');
   const issueLabel = `${row.issues.length} ${row.issues.length === 1 ? 'issue' : 'issues'}: ${issueText}`;
 
   const rateDetailCaption = row.rate
     ? [
-        row.rateSource,
+        rateSourceText,
         `Currency ${row.rate.currency}`,
         row.rate.fx !== 1 ? `FX ${row.rate.fx}` : '',
         row.rate.description,
@@ -92,7 +102,7 @@ export default function ReportPayRowView({
       ]
         .filter(Boolean)
         .join(' · ')
-    : row.rateSource;
+    : rateSourceText;
 
   return (
     <>
@@ -129,8 +139,8 @@ export default function ReportPayRowView({
 
         <td className={`${DAY_TD} ${DAY_ALIGN.left} align-top`}>
           <span className="block text-[11px] text-[color:var(--ui-text-muted)]">{row.profile?.name || 'No profile'}</span>
-          <span className={SOURCE_CLASS} title={row.profileSource}>
-            {row.profileSource || 'Source not set'}
+          <span className={SOURCE_CLASS} title={profileSourceText}>
+            {profileSourceText}
           </span>
           {row.profile?.retired && <span className={`${PILL_CLASS} mt-0.5`}>Retired</span>}
         </td>
@@ -150,8 +160,8 @@ export default function ReportPayRowView({
                 <span className={MISSING_CLASS}>No rate</span>
               )}
               {rateText && (
-                <span className={SOURCE_CLASS} title={row.rateSource}>
-                  {row.rateSource || 'Source not set'}
+                <span className={SOURCE_CLASS} title={rateSourceText}>
+                  {rateSourceText}
                 </span>
               )}
             </td>
@@ -237,7 +247,7 @@ export default function ReportPayRowView({
                 <DetailItem
                   label="Profile"
                   value={row.profile?.name || 'No profile'}
-                  caption={row.profileSource || 'Source not set'}
+                  caption={profileSourceText}
                 />
                 {showCosts && (
                   <>
@@ -251,13 +261,13 @@ export default function ReportPayRowView({
                       label="OT cost"
                       value={otCostText ?? 'Not priced'}
                       missing={otCostText == null}
-                      caption={currency ? `Currency ${currency}` : undefined}
+                      caption={amountCaption(otDisplay)}
                     />
                     <DetailItem
                       label="Total"
                       value={totalText ?? 'Not priced'}
                       missing={totalText == null}
-                      caption={currency ? `Currency ${currency}` : undefined}
+                      caption={amountCaption(totalDisplay)}
                     />
                   </>
                 )}
@@ -279,8 +289,8 @@ export default function ReportPayRowView({
                 <div className="mt-2" data-report-pay-issue-list>
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">Issues</p>
                   <ul className="mt-0.5 list-disc pl-4 text-[11px] text-amber-700">
-                    {row.issues.map((issue, index) => (
-                      <li key={`${index}:${issue}`}>{issue}</li>
+                    {friendlyIssues.map((issue, index) => (
+                      <li key={`${index}:${row.issues[index]}`}>{issue}</li>
                     ))}
                   </ul>
                 </div>

@@ -203,6 +203,7 @@ function followRenamedCastInBudget(
   fromId: string,
   toId: string,
   markStale: (versionId: string, line: BudgetLine, castId: string) => void,
+  isStaleLine: (versionId: string, line: BudgetLine) => boolean,
   conflicts: CastPayIdentityConflict[],
   preservedLocked: Set<string>,
 ): Budget | undefined {
@@ -210,7 +211,9 @@ function followRenamedCastInBudget(
 
   const rewriteVersion = (version: BudgetVersion): BudgetVersion | undefined => {
     const lines = version.lines || [];
-    const matching = lines.filter(line => castSourceId(line) === fromId);
+    // Already-stale links belong to retired identities: neither follow the
+    // rename (which would revive them as live) nor occupy the target ID.
+    const matching = lines.filter(line => castSourceId(line) === fromId && !isStaleLine(version.id, line));
     if (matching.length === 0) return undefined;
 
     if (version.locked) {
@@ -219,7 +222,7 @@ function followRenamedCastInBudget(
       return undefined;
     }
 
-    const targetOccupied = lines.some(line => castSourceId(line) === toId);
+    const targetOccupied = lines.some(line => castSourceId(line) === toId && !isStaleLine(version.id, line));
     if (targetOccupied) {
       conflicts.push({
         area: 'budget',
@@ -232,8 +235,9 @@ function followRenamedCastInBudget(
     }
 
     let versionChanged = false;
+    const liveIds = new Set(matching.map(line => line.id));
     const nextLines = lines.map(line => {
-      if (castSourceId(line) !== fromId) return line;
+      if (!liveIds.has(line.id)) return line;
       versionChanged = true;
       return {
         ...line,
@@ -330,6 +334,10 @@ export function reconcileCastPayIdentity(
           change.fromId,
           change.toId,
           markStale,
+          (versionId, line) => {
+            const castId = castSourceId(line);
+            return !!castId && markers[castPayLineKey(versionId, line.id)] === castId;
+          },
           conflicts,
           preservedLocked,
         );

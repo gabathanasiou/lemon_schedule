@@ -73,8 +73,12 @@ function asActionList(actions: unknown): Action[] {
 }
 
 function assertWritable(bridge: LemonAgentBridge): void {
-  if (bridge.diagnostics().readOnly) {
+  const diagnostics = bridge.diagnostics();
+  if (diagnostics.readOnly) {
     throw new AgentBridgeError('The project is read-only (offline cloud project); writes are refused.');
+  }
+  if (diagnostics.canEdit === false) {
+    throw new AgentBridgeError('The project is view-only for this member; writes are refused.');
   }
 }
 
@@ -188,9 +192,11 @@ export function createAgentBridgeRequestHandler(
         assertWritable(bridge);
         return bridge.sortRows((params ?? {}) as AgentBridgeSortRowsParams);
       case 'undo':
+        assertWritable(bridge);
         bridge.undo();
         return { ok: true };
       case 'redo':
+        assertWritable(bridge);
         bridge.redo();
         return { ok: true };
       default:

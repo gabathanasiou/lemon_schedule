@@ -21,7 +21,7 @@ import { CellRef } from '../../lib/reportTableMerges';
 import { PageChunk, FragmentPartUnit, FlowRowPart, FlowTextSlice, splittableKind } from '../../lib/reportPagination';
 import ReportFlowFragment from './ReportFlowFragment';
 import { imageAlignStyle } from '../../lib/reportImageLayout';
-import { hasTableFooter, resolveTableFooterCells } from './reportTableFooter';
+import { hasTableFooter, resolveCollectionTableRows, resolveTableFooterCells } from './reportTableFooter';
 
 // Pure block renderer for reports (designer canvas + print). All data comes
 // from the canonical ReportCtx; items are resolved by the parent repeat.
@@ -782,30 +782,17 @@ const TABLE_ITEM_W = 72;
 const TABLE_PREVIEW_LIMIT = 6;
 
 const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: ReportBlock; showKeys?: boolean; title?: React.ReactNode }> = ({ block, ctx, fieldMap, item, parentCategory, parentCollection, scopeFilter, hint, mode, showKeys, showUnresolved, aux, onceTable, ancestors, onColumnSelect, onColumnContextMenu, onMoveColumn, selectedColumn, editorTableLimit, rowRange, repeatTableHeader, rowParts, showTableHeader, onPatchBlock, selected, cellSelection, onCellSelectionChange, cellEditorRef, onCellRtStateChange, cellDocked, onToggleEditorMode, onCellSaveTextStyles, tableEditing, focusCell, onEnterTableEdit, title }) => {
-  const nested = !!parentCollection;
-  const itemCollection = tableItemCollection(block, parentCollection);
-  // Per-item only when the effective collection IS the parent item type
-  // (crew parents, same-collection tables). An EXPLICIT different collection
-  // under a contextual-less parent must resolve normally.
-  const isPerItem = nested && itemCollection === parentCollection && !onceTable;
-  // Element tables filter by element category; location tables by location
-  // type (the flat DB's `block.category`). Same key, two registries.
-  const categoryFilter = itemCollection === 'elements' || itemCollection === 'elementsOfScene' || itemCollection === 'locations'
-    ? block.category
-    : undefined;
-  const items = isPerItem
-    ? (item ? [item] : [])
-    : (resolveCollectionItems(ctx, itemCollection, categoryFilter, item, parentCategory, block, ancestors) as ReportCollectionItem[]);
-  // Per-item rows were already scoped by the parent repeat — the print
-  // inclusion list must not re-filter the one-item array by position.
-  const scoped = isPerItem ? items : filterItemsByScope(items, itemCollection, itemCollection === 'elements' ? block.category : undefined, scopeFilter);
-  const filtered = applyItemFilter(scoped, block.itemFilter, (it, field) => String(reportFieldValueByKey(ctx, fieldMap, field, it, rowScopeAux(aux)) ?? ''));
-
+  const attributes = block.columns || [];
+  if (attributes.length === 0) return null;
+  const {
+    itemCollection, isPerItem, filtered, shown,
+  } = resolveCollectionTableRows({
+    block, ctx, fieldMap, item, parentCollection, parentCategory,
+    scopeFilter, aux, ancestors, onceTable,
+  });
   const baseStyle = getReportBlockBaseStyle(block, ctx.project);
   const cellPad = { padding: `${block.paddingV ?? 2}px ${block.paddingH ?? 4}px` };
   const border = getReportBorder(block.showBorders !== false);
-  const attributes = block.columns || [];
-  if (attributes.length === 0) return null;
 
   // Optional title (item 140) — wrapped around every non-empty return so it
   // never renders when the table itself renders nothing (preview/print).
@@ -856,9 +843,10 @@ const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Repo
       : <TableColumnsGrid block={block} ctx={ctx} fieldMap={fieldMap} items={items} attributes={attributes} baseStyle={baseStyle} cellPad={cellPad} border={border} showKeys={showKeys} aux={aux} perItemIndex={perItemIndex} skeleton={skeleton} footerCells={footerCells} onColumnSelect={onColumnSelect} onColumnContextMenu={onColumnContextMenu} onMoveColumn={onMoveColumn} selectedColumn={selectedColumn} rowRange={rowRange} repeatTableHeader={repeatTableHeader} rowParts={rowParts} showTableHeader={showTableHeader} />;
 
   // Footer (RM-361 Wave 6): evaluated once on the final pagination fragment
-  // from the full filtered row set (never per-page subtotals).
-  const footerFor = (): string[] | undefined =>
-    hasTableFooter(block) ? resolveTableFooterCells(block, ctx, fieldMap, filtered, item) ?? undefined : undefined;
+  // from the full displayed row set (after skip-empty hiding, never per-page
+  // subtotals). Assigned after `shown` below.
+  const footerFor = (rows: ReportCollectionItem[]): string[] | undefined =>
+    hasTableFooter(block) ? resolveTableFooterCells(block, ctx, fieldMap, rows, item) ?? undefined : undefined;
 
   // Designer canvas: an empty collection still shows the table skeleton
   // (header + field-key row) so the layout is visible without data.
@@ -868,20 +856,8 @@ const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Repo
     return null;
   }
 
-  // Per-column skip: hide items whose cell is empty in a column marked
-  // skipEmpty (document fields like the counter always count as filled).
-  // The legacy global skipEmptyRows flag still applies when set.
-  const skipCols = attributes.some(c => c.skipEmpty);
-  const shown = (block.skipEmptyRows || skipCols)
-    ? filtered.filter((it: any) => attributes.every(c => {
-        const def = fieldMap[c.field];
-        if (def?.scope === 'document') return true;
-        if (!c.skipEmpty && !block.skipEmptyRows) return true;
-        // Same row aux the cell will render with — a scoped list must be
-        // skipped exactly when the scoped VALUE is empty (roadmap 380).
-        return reportFieldValueByKey(ctx, fieldMap, c.field, it, rowScopeAux(aux)).trim() !== '';
-      }))
-    : filtered;
+  // Empty after itemFilter or skip-empty hiding (row resolution above owns the
+  // shared filter + skip-empty rules used by both renderer and footer preview).
   if (shown.length === 0) {
     if (hint && attributes.length > 0) return withTitle(renderTable([], true));
     return null;
@@ -896,7 +872,7 @@ const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Repo
     const more = shown.length - TABLE_PREVIEW_LIMIT;
     return withTitle(
       <>
-        {renderTable(shown.slice(0, TABLE_PREVIEW_LIMIT), false, footerFor())}
+        {renderTable(shown.slice(0, TABLE_PREVIEW_LIMIT), false, footerFor(shown))}
         <div className="report-table-cols" style={{ border: 'none', borderLeft: border, borderRight: border, borderBottom: border }}>
           <div style={{ padding: '4px 8px', textAlign: 'center', fontStyle: 'italic', color: '#8f8f8f', fontSize: 10, background: '#fafafa' }}>
             +{more} more
@@ -909,7 +885,7 @@ const ReportTableView: React.FC<Omit<ReportRenderProps, 'block'> & { block: Repo
   return withTitle(renderTable(
     rowParts ? shown : rowRange ? shown.slice(rowRange[0], rowRange[1]) : shown,
     false,
-    isLastFragment ? footerFor() : undefined,
+    isLastFragment ? footerFor(shown) : undefined,
   ));
 };
 

@@ -212,6 +212,76 @@ describe('cast Board-ID pay identity', () => {
     expect(project.dailyReports).toEqual(reportsBefore);
   });
 
+  it('cascades cast day-meta call overrides and added-element keys on rename and delete', () => {
+    const before = makeProject();
+    before.versions = [{
+      id: 'v1',
+      name: 'V1',
+      rows: [{
+        id: 'db1', type: 'DAYBREAK', containerId: 1, order: 0,
+        daybreakMeta: {
+          note: 'keep me',
+          elementCalls: {
+            cast: { '1': { arrive: '07:00' }, '2': { arrive: '08:00' } },
+          },
+          extraElements: { cast: ['1', '2'] },
+        },
+      }],
+    }] as any;
+    before.activeVersionId = 'v1';
+
+    const renamed = apply(stateOf(before), {
+      type: 'UPDATE_ELEMENT',
+      payload: { category: 'cast', id: '1', updates: { id: '7' } },
+    });
+    const meta = renamed.present.versions[0].rows[0].daybreakMeta!;
+    expect(meta.note).toBe('keep me');
+    expect(meta.elementCalls?.cast).toEqual({ '2': { arrive: '08:00' }, '7': { arrive: '07:00' } });
+    expect(meta.extraElements?.cast).toEqual(['7', '2']);
+
+    const deleted = apply(renamed, {
+      type: 'DELETE_ELEMENT',
+      payload: { category: 'cast', id: '7' },
+    });
+    const afterDelete = deleted.present.versions[0].rows[0].daybreakMeta!;
+    expect(afterDelete.elementCalls?.cast).toEqual({ '2': { arrive: '08:00' } });
+    expect(afterDelete.extraElements?.cast).toEqual(['2']);
+  });
+
+  it('refuses restoring a trashed cast member when a new holder has its Board ID', () => {
+    const before = makeProject();
+    let state = apply(stateOf(before), {
+      type: 'DELETE_ELEMENT',
+      payload: { category: 'cast', id: '1' },
+    });
+    state = apply(state, { type: 'ADD_CAST_MEMBER', payload: { id: '1', name: 'NEW PERSON' } });
+    const attempted = apply(state, { type: 'RESTORE_ELEMENT_FROM_TRASH', payload: '1' });
+    expect(attempted).toBe(state);
+    expect(attempted.present.castMembers.filter(c => c.id === '1')).toHaveLength(1);
+    expect(attempted.present.castMembers.find(c => c.id === '1')?.name).toBe('NEW PERSON');
+  });
+
+  it('keeps a deleted cast Budget link stale when a new holder of the same ID is later renamed', () => {
+    const before = makeProject();
+    let state = apply(stateOf(before), {
+      type: 'DELETE_ELEMENT',
+      payload: { category: 'cast', id: '1' },
+    });
+    state = apply(state, { type: 'ADD_CAST_MEMBER', payload: { id: '1', name: 'NEW PERSON' } });
+    state = apply(state, {
+      type: 'UPDATE_ELEMENT',
+      payload: { category: 'cast', id: '1', updates: { id: '7' } },
+    });
+    const project = state.present;
+    const line = activeBudgetVersion(project.budget!)!.lines.find(l => l.id === 'line-george')!;
+    expect(line.source).toEqual({ kind: 'cast', castId: '1' });
+    expect(isStaleCastPayLine(project, project.budget!.activeVersionId, line)).toBe(true);
+    const lookup = budgetPayRates(project);
+    expect(lookup('cast', '7').rate).toBeUndefined();
+    expect(lookup('cast', '7').issue).toMatch(/No linked Budget rate/);
+    expect(lookup('cast', '2').rate).toMatchObject({ cents: 40000 });
+  });
+
   it('removes the agreement and retires the Budget link on DELETE_CAST_MEMBER', () => {
     const before = makeProject();
     const reportsBefore = clone(before.dailyReports);

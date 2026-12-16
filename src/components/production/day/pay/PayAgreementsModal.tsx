@@ -90,7 +90,6 @@ export function PayAgreementsModal({
             <AgreementTargetPicker
               targets={targets}
               selectedId={selectedId}
-              locked={locked}
               onSelect={setSelectedId}
             />
           </div>

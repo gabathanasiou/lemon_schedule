@@ -3,6 +3,8 @@ import type { Project, ReportBlock, ReportDesign } from '../../types';
 import { makeBlankProject } from '../../store/reducer';
 import type { ReportedScope } from '../reportedDays';
 import { payrollReviewDesign, reportedDayDesign } from '../reportedTemplates';
+import { designUsesReportedDays } from '../reportReportedScope';
+import { composeSummaryToken } from '../reportSummary';
 
 type ScopedDesign = ReportDesign & { reportedScope?: ReportedScope };
 
@@ -143,5 +145,38 @@ describe('reportedTemplates', () => {
         }
       }
     }
+  });
+
+  it('detects reported usage through fields, summary tokens and footer specs', () => {
+    const base = { id: 'd', name: 'Design', createdAt: 0, page: 'portrait' as const, blocks: [] as ReportBlock[] };
+    expect(designUsesReportedDays({ ...base, blocks: [{ id: 't', type: 'text', text: '{{sceneNumber}}' }] })).toBe(false);
+    expect(designUsesReportedDays({ ...base, blocks: [{ id: 'f', type: 'field', field: 'reportedDayLabel' }] })).toBe(true);
+    const summaryToken = composeSummaryToken({
+      op: 'sum', field: 'reportedDayOtCost', scope: { kind: 'collection', collection: 'reportedDays' },
+    });
+    expect(designUsesReportedDays({ ...base, blocks: [{ id: 't', type: 'text', text: `Total {{ ${summaryToken} }}` }] })).toBe(true);
+    expect(designUsesReportedDays({
+      ...base,
+      blocks: [{
+        id: 'tbl', type: 'table', collection: 'days',
+        columns: [{ id: 'c1', field: 'date', width: 100 }],
+        summaryFooter: { cells: [{ op: 'count', scope: { kind: 'collection', collection: 'reportedDays' } }] },
+      }],
+    })).toBe(true);
+    expect(designUsesReportedDays({
+      ...base,
+      blocks: [{
+        id: 'tbl', type: 'table', collection: 'days',
+        columns: [{ id: 'c1', field: 'reportedDayLabel', width: 100 }],
+      }],
+    })).toBe(true);
+    expect(designUsesReportedDays({
+      ...base,
+      blocks: [{
+        id: 'tbl', type: 'table', custom: true, collection: 'days',
+        columns: [{ id: 'c1', field: '', width: 100 }],
+        customRows: [{ id: 'r1', cells: [`{{${composeSummaryToken({ op: 'count', scope: { kind: 'collection', collection: 'reportedCrew' } })}}}`] }],
+      }],
+    })).toBe(true);
   });
 });

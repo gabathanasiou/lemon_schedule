@@ -7,7 +7,9 @@ import { featureBudget } from '../budget/templates';
 import { resolveReportPay, type ReportPayRow } from '../dailyReportPay';
 import { reviewDailyReport, type ReportConfirmation } from '../dailyReportReview';
 import type { CapturedPay, PayAssignment, PayRate } from '../payTypes';
-import { buildReportedDays, type ReportedDay } from '../reportedDays';
+import {
+  buildReportedDays, reportedBreaksOf, reportedCrewOf, reportedExceptionsOf, type ReportedDay,
+} from '../reportedDays';
 import { buildReportCtx, reportItemKey, reportItemLabel, resolveCollection, resolveCollectionItems } from '../reportData';
 import { contextualCollectionsFor, validCollections, repeatMenuCollections } from '../reportBlocks';
 
@@ -284,6 +286,66 @@ describe('buildReportedDays', () => {
     expect(duplicate.missingRates).toBe(0);
     expect(duplicate.totalCostCents).toBe(71875);
     expect(duplicate.incomplete).toBe(false);
+  });
+
+  it('never converts missing frozen FX with today’s live currency table', () => {
+    const project = makeProject();
+    const rate = { unit: 'day' as const, cents: 50000, currency: 'GBP' } as any;
+    const report = confirmed(makeReport({
+      pay: capturedPay({ 'crew:s1': { rate } }, 'USD'),
+    }));
+    project.dailyReports = [report];
+    const first = buildReportedDays(project)[0];
+    expect(first.incomplete).toBe(true);
+    expect(first.totalCostCents).toBe(0);
+    expect(first.otCostCents).toBe(0);
+    project.budget!.currencies = [
+      { code: 'USD', symbol: '$', rateToBase: 1 },
+      { code: 'GBP', symbol: '£', rateToBase: 1.5 },
+    ];
+    const second = buildReportedDays(project)[0];
+    expect(second.totalCostCents).toBe(0);
+    expect(second.otCostCents).toBe(0);
+    expect(second.incomplete).toBe(true);
+  });
+
+  it('pairs converted memo rows by source key when a covered duplicate sorts differently', () => {
+    const project = makeProject();
+    const ZED = { ...CREW, slotId: 's1', personId: 'p1', name: 'ZED' };
+    const AMY = { ...CREW, slotId: 's2', personId: 'p1', name: 'AMY' };
+    const pay = capturedPay({
+      'crew:s1': { rate: DAY_RATE },
+      'crew:s2': { rate: DAY_RATE },
+    });
+    pay.settings.people = { 'crew:p1': { disposition: 'separate' } };
+    const report = confirmed(makeReport({
+      crew: [ZED, AMY],
+      pay,
+      payOverrides: { 'crew:s1': { disposition: 'covered' } },
+    }));
+    project.dailyReports = [report];
+    const days = buildReportedDays(project);
+    expect(days).toHaveLength(1);
+    expect(days[0].jobs).toBe(1);
+    expect(days[0].missingRates).toBe(0);
+    expect(days[0].totalCostCents).toBeGreaterThan(0);
+    expect(days[0].incomplete).toBe(false);
+  });
+
+  it('tolerates malformed frozen rows and breaks without crashing collections', () => {
+    const project = makeProject();
+    const report = confirmed(makeReport({
+      crew: [null as any, CREW],
+      pay: capturedPay({ 'crew:s1': { rate: DAY_RATE } }),
+    }), [null as any, { name: 'No Key' } as any, { key: 'crew:s1', name: 'Anna' } as any]);
+    report.baseline.breaks = [null as any];
+    project.dailyReports = [report];
+    const days = buildReportedDays(project);
+    const day = days[0];
+    expect(() => reportedCrewOf(day)).not.toThrow();
+    expect(reportedCrewOf(day)).toHaveLength(1);
+    expect(() => reportedBreaksOf(day)).not.toThrow();
+    expect(() => reportedExceptionsOf(day)).not.toThrow();
   });
 
   it('marks a confirmed revision with missing frozen rows incomplete and never recomputes it', () => {

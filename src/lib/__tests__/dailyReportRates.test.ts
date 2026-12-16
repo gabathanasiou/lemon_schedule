@@ -234,6 +234,25 @@ describe('budgetPayRates', () => {
     expect(missing.issue).toMatch(/no linked budget rate/i);
   });
 
+  it('matches a person across all held roles when given a role list', () => {
+    const p = projectWithBudget();
+    addLine(p, {
+      rateCents: 65000,
+      source: { kind: 'crewRole', roleKey: 'camera', personId: 'p1' },
+    });
+    const lookup = budgetPayRates(p);
+    expect(lookup('crew', 'p1', ['director', 'camera']).rate?.cents).toBe(65000);
+    expect(lookup('crew', 'p1', ['director']).issue).toMatch(/no linked budget rate/i);
+    // A role-only line for one of the person's roles still warns, while an
+    // unrelated role-only line does not.
+    addLine(p, {
+      rateCents: 40000,
+      source: { kind: 'crewRole', roleKey: 'director' },
+    });
+    expect(lookup('crew', 'p1', ['director', 'camera']).rate?.cents).toBe(65000);
+    expect(lookup('crew', 'p2', ['camera']).issue).toMatch(/no linked budget rate/i);
+  });
+
   it('is pure — resolving never rewrites the project or budget lines', () => {
     const p = projectWithBudget();
     addLine(p, {

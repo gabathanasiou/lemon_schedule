@@ -198,7 +198,7 @@ export default function ReportPaySection({
               rows={filtered}
               showCosts={showCosts}
               currency={currency}
-              locked={locked}
+              locked={locked || !hasSnapshot}
               onEdit={onEdit}
             />
           )}

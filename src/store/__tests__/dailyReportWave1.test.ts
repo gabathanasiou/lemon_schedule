@@ -8,7 +8,7 @@ import { removedReportCrew } from '../../lib/dailyReportRegeneration';
 import { starterPayProfiles } from '../../lib/payProfiles';
 import { moveProductionDay } from '../../lib/calendarDayMove';
 import { reducer, ACTION_TYPES } from '../reducer';
-import type { State } from '../reducer';
+import type { Action, State } from '../reducer';
 import type { DailyReport, Project } from '../../types';
 
 const SEED = fileURLToPath(new URL('../../../e2e/fixtures/seed.lemon', import.meta.url));
@@ -296,6 +296,34 @@ describe('Daily Production Report — Wave 1 actuals revision guard', () => {
     });
     expect(legacy.present.dailyReports?.[0].actuals.day).toEqual({ wrap: '20:00', call: '08:05' });
   });
+
+  it('refuses missing/undefined values and unknown scopes, fields or targets', () => {
+    const built = seeded();
+    const { report } = makeReport(built.project, { id: 'dr-malformed' });
+    const started = reducer(stateOf(built.project), { type: 'START_DAILY_REPORT', payload: { report } });
+    const withWrap = reducer(started, {
+      type: 'SET_DAILY_REPORT_ACTUAL',
+      payload: { reportId: 'dr-malformed', scope: 'day', field: 'wrap', value: '20:00' },
+    });
+    expect(withWrap.present.dailyReports?.[0].actuals.day?.wrap).toBe('20:00');
+    const malformed: Array<Record<string, unknown>> = [
+      { reportId: 'dr-malformed', scope: 'day', field: 'wrap' },
+      { reportId: 'dr-malformed', scope: 'day', field: 'wrap', value: undefined },
+      { reportId: 'dr-malformed', scope: 'bogus', targetId: 'x', field: 'call', value: '08:10' },
+      { reportId: 'dr-malformed', scope: 'day', field: 'bogusField', value: 'x' },
+      { reportId: 'dr-malformed', scope: 'assignment', targetId: 'missing-slot', field: 'call', value: '08:10' },
+      { reportId: 'dr-malformed', scope: 'department', targetId: 'Missing Dept', field: 'call', value: '08:10' },
+      { reportId: 'dr-malformed', scope: 'cast', targetId: 'missing-cast', field: 'call', value: '08:10' },
+    ];
+    for (const payload of malformed) {
+      expect(reducer(withWrap, { type: 'SET_DAILY_REPORT_ACTUAL', payload } as Action)).toBe(withWrap);
+    }
+    const cleared = reducer(withWrap, {
+      type: 'SET_DAILY_REPORT_ACTUAL',
+      payload: { reportId: 'dr-malformed', scope: 'day', field: 'wrap', value: null },
+    });
+    expect(cleared.present.dailyReports?.[0].actuals.day).toBeUndefined();
+  });
 });
 
 describe('Daily Production Report — Wave 1 regeneration', () => {
@@ -573,6 +601,14 @@ describe('Daily Production Report — Wave 1 regeneration', () => {
     expect(staleCurrent).toBe(peerPlanState);
     expect(staleCurrent.present.dailyReports?.[0].revision).toBe(1);
     expect(staleCurrent.past).toHaveLength(0);
+
+    // A current snapshot without a durable day id is malformed and refused.
+    const noDayId = { ...current, source: { ...current.source, productionDayId: undefined } };
+    const missingId = reducer(peerPlanState, {
+      type: 'REGENERATE_DAILY_REPORT',
+      payload: { reportId: prior.id, expectedReport: prior, current: noDayId, mode: 'keep' },
+    });
+    expect(missingId).toBe(peerPlanState);
   });
 });
 

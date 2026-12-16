@@ -131,11 +131,39 @@ describe('evalReportSummary — parentRows and typed arithmetic', () => {
     expect(evalReportSummary(ctx, fieldMap, spec('reportedCrewOtCost'), undefined)).toEqual({ text: '#REF!', value: null, known: 0, unpriced: 0 });
   });
 
+  it('renders an explicit empty marker for Sum over no contributing rows', () => {
+    const sum = { op: 'sum', field: 'reportedCrewOtCost', scope: { kind: 'parentRows' } } as ReportSummary;
+    expect(evalReportSummary(ctx, fieldMap, sum, [])).toEqual({ text: '—', value: null, known: 0, unpriced: 0 });
+    const excluded = field('excluded', {
+      numeric: 'cents', getNumeric: () => 100, getCurrency: () => 'USD',
+      summaryExcluded: () => true,
+    });
+    expect(evalReportSummary(ctx, { ...fieldMap, excluded }, { op: 'sum', field: 'excluded', scope: { kind: 'parentRows' } }, [rowA]).text).toBe('—');
+  });
+
   it('handles all-unpriced rows and throwing getters honestly', () => {
     expect(evalReportSummary(ctx, fieldMap, { op: 'sum', field: 'reportedCrewOtCost', scope: { kind: 'parentRows' } }, [rowUnpriced]))
       .toEqual({ text: 'Unpriced', value: null, known: 0, unpriced: 1 });
     const broken = { ...fieldMap, reportedCrewOtCost: field('reportedCrewOtCost', { numeric: 'cents', getNumeric: () => { throw new Error('boom'); } }) };
     expect(evalReportSummary(ctx, broken, { op: 'sum', field: 'reportedCrewOtCost', scope: { kind: 'parentRows' } }, [rowA]).text).toBe('Unpriced');
+  });
+
+  it('skips summary-excluded rows and carries extra unpriced counts on partial values', () => {
+    const hooked = field('hooked', {
+      numeric: 'cents',
+      getNumeric: (_c: any, it: any) => (typeof it?.cents === 'number' ? it.cents : null),
+      getCurrency: () => 'USD',
+      summaryExcluded: (_c: any, it: any) => it?.excluded === true,
+      summaryUnpriced: (_c: any, it: any) => it?.extra ?? 0,
+    });
+    const map = { ...fieldMap, hooked };
+    const res = evalReportSummary(
+      ctx,
+      map,
+      { op: 'sum', field: 'hooked', scope: { kind: 'parentRows' } },
+      [{ cents: 100 }, { excluded: true }, { cents: 200, extra: 2 }],
+    );
+    expect(res).toEqual({ text: '$3.00 known · 2 unpriced', value: 300, known: 2, unpriced: 2 });
   });
 
   it('refuses to combine mixed currencies', () => {
@@ -209,6 +237,20 @@ describe('summary tokens in report text', () => {
     expect(resolveReportTokens(ctx, fieldMap, `{{${child}}}`, { label: 'live day' })).toBe('#REF!');
     expect(resolveReportTokensHtml(ctx, fieldMap, `<p>{{${child}}}</p>`, null))
       .toBe('<p><span class="report-cell-error">#REF!</span></p>');
+  });
+
+  it('tolerates whitespace around summary tokens in plain and HTML text', () => {
+    const child = composeSummaryToken(sumCrewCost());
+    expect(resolveReportTokens(ctx, fieldMap, `{{ ${child} }}`, day1)).toBe('$450.00 known · 1 unpriced');
+    expect(resolveReportTokensHtml(ctx, fieldMap, `<p>{{ ${child} }}</p>`, day1))
+      .toBe('<p>$450.00 known · 1 unpriced</p>');
+  });
+
+  it('inherits the enclosing reported day in nested repeats through aux', () => {
+    const child = composeSummaryToken(sumCrewCost());
+    const innerRow = { key: 'crew:s1', name: 'Inner' };
+    expect(resolveReportTokens(ctx, fieldMap, `{{${child}}}`, innerRow, { reportedDay: day1 } as any))
+      .toBe('$450.00 known · 1 unpriced');
   });
 
   it('shows loud errors for invalid/malformed summary tokens instead of blank or field fallback', () => {

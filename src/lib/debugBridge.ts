@@ -85,6 +85,8 @@ export interface AgentBridgeConnectivitySnapshot {
   onlineProjectCount: number;
   navigatorOnLine: boolean;
   readOnly: boolean;
+  /** False for a view-only member of the open shared project. */
+  canEdit: boolean;
   /** S3 presence channel snapshot (active project only). */
   presence: PresenceDiagnostics;
   /** S3.5 — a peer save is waiting behind unsaved local edits. */

@@ -1,6 +1,7 @@
 import { Project, Scene, ScheduleVersion, CalendarVersion, ScheduleRow, ProjectRule, CastMember, SceneRibbonColumn, SCENE_RIBBON_DEFAULTS, RibbonDesign, RibbonRow, CustomCategoryDef, SceneColorPalette, ColorRule, ReportBlock, ReportPageSetup, CrewRole, CrewPerson, ProductionInfo, ReportTextStyle, ProjectLocation, DayTypeDef, ScriptDocument, ScriptAnnotation, Budget, BudgetCategory, BudgetAccount, BudgetLine, BudgetSettings, BudgetLineSource, Expense, PurchaseOrder, DailyReport, DailyReportMealActual } from '../types';
 import type { DailyReportActualScope, DailyReportActualField } from '../lib/dailyReport';
 import type { PayAssignment, PaySettings } from '../lib/payTypes';
+import type { ReportedScope } from '../lib/reportedDays';
 import { caseReportPay } from './actions/reportPay';
 import { caseReportRevision } from './actions/reportRevision';
 import { generateUUID, makeBlankCalendarVersion } from '../lib/utils';
@@ -248,8 +249,8 @@ export type Action =
   | { type: 'RESTORE_COLOR_RULE_FROM_TRASH'; payload: string }
   | { type: 'REORDER_COLOR_RULES'; payload: ColorRule[] }
   // Reports Designer + Production Info
-  | { type: 'ADD_REPORT_DESIGN'; payload: { name: string; cloneFromId?: string; blocks?: ReportBlock[]; page?: 'portrait' | 'landscape'; pageSetup?: ReportPageSetup; id?: string; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean } }
-  | { type: 'UPDATE_REPORT_DESIGN'; payload: { id: string; blocks?: ReportBlock[]; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean } }
+  | { type: 'ADD_REPORT_DESIGN'; payload: { name: string; cloneFromId?: string; blocks?: ReportBlock[]; page?: 'portrait' | 'landscape'; pageSetup?: ReportPageSetup; id?: string; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean; reportedScope?: ReportedScope | null } }
+  | { type: 'UPDATE_REPORT_DESIGN'; payload: { id: string; blocks?: ReportBlock[]; header?: ReportBlock[]; footer?: ReportBlock[]; headerSkipFirst?: boolean; footerSkipFirst?: boolean; reportedScope?: ReportedScope | null } }
   | { type: 'UPDATE_REPORT_PAGE'; payload: { id: string; page: 'portrait' | 'landscape' } }
   | { type: 'UPDATE_REPORT_PAGE_SETUP'; payload: { id: string; pageSetup: ReportPageSetup } }
   | { type: 'RENAME_REPORT_DESIGN'; payload: { id: string; name: string } }
@@ -569,9 +570,14 @@ export function reducer(state: State, action: Action): State {
   }
 
   if (action.type === 'BATCH_COMMIT') {
+    // Ignore an unbalanced commit with no open batch.
+    if (state._batchDepth <= 0) return state;
     const newDepth = state._batchDepth - 1;
     if (newDepth <= 0) {
       const base = state._batchBase ?? state.present;
+      if (base === state.present) {
+        return { ...state, _batchDepth: 0, _batchBase: undefined };
+      }
       return {
         past: [...state.past, base].slice(-50),
         present: state.present,

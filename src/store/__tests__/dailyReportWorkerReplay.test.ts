@@ -296,6 +296,17 @@ describe('Daily Production Report — deterministic worker replay', () => {
       }
     });
 
+    it('ignores unbalanced batch commits and avoids an equal-state undo entry', () => {
+      const base = startedState();
+      const withHistory = confirm(base.state, base.report);
+      expect(reducer(withHistory, { type: 'BATCH_COMMIT' })).toBe(withHistory);
+      const open = reducer(withHistory, { type: 'BATCH_START' });
+      const committed = reducer(open, { type: 'BATCH_COMMIT' });
+      expect(committed.past).toEqual(withHistory.past);
+      expect(committed.present).toBe(withHistory.present);
+      expect(committed._batchDepth).toBe(0);
+    });
+
     it('protects confirmation and correction boundaries from undo and generic patches', () => {
       const base = startedState();
       const confirmed = confirm(base.state, base.report);
@@ -328,6 +339,7 @@ describe('Daily Production Report — deterministic worker replay', () => {
       const second = reconfirmed.present.dailyReports![0];
       expect(second.status).toBe('confirmed');
       expect(second.revision).toBe(2);
+      expect(second.correctionReason).toBeUndefined();
       expect(second.confirmation?.confirmedAt).toBe(RECONFIRMED_AT);
       expect(second.confirmation?.reason).toBe('Fix meal interval');
       expect(second.history).toHaveLength(1);

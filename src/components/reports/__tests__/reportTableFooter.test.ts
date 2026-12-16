@@ -3,7 +3,7 @@ import type { Project, ReportBlock } from '../../../types';
 import type { ReportCtx, ReportCollectionItem } from '../../../lib/reportData';
 import type { ReportFieldDef } from '../../../lib/reportFields';
 import type { ReportSummary } from '../../../lib/reportSummary';
-import { hasTableFooter, resolveTableFooterCells } from '../reportTableFooter';
+import { hasTableFooter, resolveCollectionTableRows, resolveTableFooterCells } from '../reportTableFooter';
 
 // RM-361 Wave 6 — collection table footer evaluated once from full filtered rows.
 
@@ -34,6 +34,14 @@ function field(key: string, extra: Partial<ReportFieldDef> & Record<string, unkn
 }
 
 const fieldMap: Record<string, ReportFieldDef> = {
+  reportedCrewRole: field('reportedCrewRole', {
+    label: 'Role',
+    get: (_c: any, it: any) => it?.role || '',
+  }),
+  reportedCrewBonus: field('reportedCrewBonus', {
+    label: 'Bonus',
+    get: (_c: any, it: any) => (typeof it?.otCents === 'number' ? 'Has cost' : ''),
+  }),
   reportedCrewOtCost: field('reportedCrewOtCost', {
     label: 'OT cost',
     numeric: 'cents',
@@ -75,6 +83,33 @@ describe('resolveTableFooterCells', () => {
     const spec: ReportSummary = { op: 'sum', field: 'reportedDayOtCost', scope: { kind: 'collection', collection: 'reportedDays' } };
     const cells = resolveTableFooterCells(table({ summaryFooter: { cells: ['', spec] } }), ctx, fieldMap, rows);
     expect(cells?.[1]).toBe('$450.00');
+  });
+
+  it('resolves displayed rows (itemFilter + skip-empty) for the shared footer preview', () => {
+    const raw = [
+      { key: 'crew:a', personKey: 'a', name: 'a', role: 'Camera', otCents: 1000 },
+      { key: 'crew:b', personKey: 'b', name: 'b', role: 'Camera', otCents: undefined },
+      { key: 'crew:c', personKey: 'c', name: 'c', role: 'Sound', otCents: 2000 },
+    ] as unknown as ReportCollectionItem[];
+    const block = table({
+      itemFilter: { field: 'reportedCrewRole', values: ['Camera'] },
+      columns: [
+        { id: 'c1', field: 'reportedCrewRole', width: 50 },
+        { id: 'c2', field: 'reportedCrewBonus', width: 50, skipEmpty: true },
+        { id: 'c3', field: 'reportedCrewOtCost', width: 50 },
+      ],
+      summaryFooter: { cells: ['', '', { op: 'sum', field: 'reportedCrewOtCost', scope: { kind: 'parentRows' } }] },
+    });
+    const rawCtx = {
+      ...ctx,
+      reportedDays: [{ ...day, rows: raw }],
+    } as unknown as ReportCtx;
+    const rowsResolved = resolveCollectionTableRows({
+      block, ctx: rawCtx, fieldMap, item: rawCtx.reportedDays![0] as any, parentCollection: 'reportedDays',
+    });
+    expect(rowsResolved.filtered).toHaveLength(2);
+    expect(rowsResolved.shown.map((r: any) => r.name)).toEqual(['a']);
+    expect(resolveTableFooterCells(block, rawCtx, fieldMap, rowsResolved.shown)?.[2]).toBe('$10.00');
   });
 
   it('returns null for free tables, rows-mode tables, and empty footers', () => {

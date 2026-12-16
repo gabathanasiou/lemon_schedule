@@ -49,3 +49,32 @@ export function formatPayRate(rate: PayRate | undefined | null): string | null {
   if (rate.unit === 'day') return `${money}/day`;
   return `${money} flat`;
 }
+
+export interface PayAmountDisplay {
+  text: string | null;
+  currency: string;
+  converted: boolean;
+}
+
+/** Display a resolved row amount in the report base currency. Uses the
+ *  captured rate.fx when the row currency differs; without a usable fx it
+ *  falls back to the row's own currency instead of mislabelling the amount. */
+export function formatPayAmountInBase(
+  cents: number | undefined | null,
+  rate: PayRate | undefined | null,
+  baseCurrency: string | undefined | null,
+): PayAmountDisplay | null {
+  if (cents == null || !Number.isFinite(cents)) return null;
+  const base = (baseCurrency || '').trim();
+  const rateCurrency = (rate?.currency || '').trim() || base;
+  const same = !!base && rateCurrency.toUpperCase() === base.toUpperCase();
+  if (!rateCurrency || same) {
+    const currency = base || rateCurrency;
+    return { text: formatPayMoney(cents, currency), currency, converted: false };
+  }
+  const fx = rate?.fx;
+  if (typeof fx === 'number' && Number.isFinite(fx) && fx > 0 && base) {
+    return { text: formatPayMoney(Math.round(cents * fx), base), currency: base, converted: true };
+  }
+  return { text: formatPayMoney(cents, rateCurrency), currency: rateCurrency, converted: false };
+}
