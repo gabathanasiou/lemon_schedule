@@ -186,7 +186,9 @@ are the #1 documented drift cause here (`docs/KNOWN-TEST-FAILURES.md`).
 
 ## Flake policy
 
-- **Transient** (passes on retry): leave it. The retry + `trace: 'on-first-retry'` handles it.
+- **Transient** (passes on retry): record spec/title, failing assertion and retry outcome in the run handover. Don't rerun just for a clean log. On recurrence, update the watchlist here with evidence. Check reachability from the diff before attributing a failure; never waive a red run because a title matches.
+- **Retry watchlist** (not quarantine; no extra reruns to populate it):
+  - 2026-12-16, RM-334 package B, two separate full runs: `e2e/locations.spec.ts` · “address cell pin opens the shared picker…” (test :353, assertion :472) expected `12 Main Street`, received `Bailey House Final`; retry 1 passed both times. Cause unconfirmed. On relevant work inspect the address edit/commit sequence and trace before changing waits. Distinct from old Locations layout failures.
 - **Chronic** (fails on repeated runs, unrelated to the current diff):
   1. Tag every test in the spec `@quarantine` (or the single test) — excluded from the default
      suite immediately.
