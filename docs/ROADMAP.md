@@ -1294,19 +1294,6 @@ fallback; manual desktop morph + narrow-viewport fallback + iPad keyboard; docs
 extends 260/262 (File → Help); reuses 172/319 (`SearchMenu` / `MorphActionField`) and
 header chrome from 258.
 
-## 426. Budget — show group colors and clarify exclusion semantics (`[~]`, P1)
-
-Adjustments and sheet Groups show library color dots beside names (427).
-Built-in group `inBudget: false` now excludes its category rollup
-(ATL/BTL/Post/Other) from grand totals; custom tag-only groups show `—` and
-have no In budget toggle. [Budget V1, package D](../plans/budget-v1.md#d-make-a-cheaper-version-without-deleting-lines)
-owns the worked example. **Owner approved option A (2026-12-16):** any exclusion
-wins; both built-in sections and custom groups toggle per version. Preserve legacy
-totals, references and recorded spend. Verify exclusion, restore,
-duplicate, expense visibility and undo against that example.
-
-**Relations:** follows 408/410; coordinate with 407/416; blocks 334 package E.
-
 ## 433. Budget — formula line-reference chips (future) (`[ ]`, P2)
 
 **Owner request:** inline formula line references should render as chips instead of plain `@Director of Photography.Qty` text. One reference is one token (line/account label + property suffix Qty/Rate/Mult/Total); Backspace deletes the whole chip.
@@ -1346,31 +1333,6 @@ suite. Record before/after failure rates, remaining uncertainty and recurrence
 triggers. Retire quarantines only with evidence.
 
 **Relations:** follows 393; coordinate with 447 for shared kit causes.
-
-## 446. Budget — quick Library inspector and inline creation (`[ ]`)
-
-Build an optional, collapsible sheet-side inspector for Groups and Fringes, not another line
-editor (440). Keep the grid selection and scroll position. Show version-wide
-inclusion, subtotal and net effect separately from selected-line membership.
-Reuse RM-426 controls and totals. Label shared Library edits versus this version.
-Use the same content in an overlay on narrow screens; link to full Library.
-
-Reuse one shared create/edit form per type across sheet pickers and Library.
-Prefill unknown names; offer fast group creation with optional colour/details.
-Require explicit fringe calculation and value (including deliberate zero); never
-silently assign a new 0% fringe. Review multiple unknowns together on paste.
-Check all creation paths (`BudgetView.tsx`, `BudgetLibraryView.tsx`, line editor).
-
-Create globals only from Library, never implicitly from cells. Prefer kit
-NumberInput where precision permits, the existing decimal-safe Budget field
-otherwise, and existing Glide/formula editing for tabular formula data. Do not
-flatten formulas. Defer sliders until a bounded use case justifies a kit primitive.
-
-Verify keyboard flow, Cancel leaves no orphan or
-lost prior assignment, one undo for create + attach, duplicates, locks, mixed
-selection, version switching and restoring sheet focus. No new calculation engine.
-
-**Relations:** extends 334 and 440; depends on 426 for version scenarios.
 
 ## 445. MCP — review schema and agent skills for practical authoring (`[ ]`)
 

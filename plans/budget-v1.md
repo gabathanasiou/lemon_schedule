@@ -1,6 +1,6 @@
 # Lemon Budget V1: release plan and scope
 
-**Status: open, 15 December 2026.** This is the source of truth for what ships under [RM-334](../docs/ROADMAP.md#334-budgeting--cost-tracking--master-plan-big). Read it before adding budget work. The [budget manual](../docs/BUDGETING.md) describes current behaviour. Earlier phase lists and [market research](../docs/BUDGETING-RESEARCH.md) are background, not release commitments.
+**Status: open, updated 16 December 2026.** This is the source of truth for what ships under [RM-334](../docs/ROADMAP.md#334-budgeting--cost-tracking--master-plan-big). A–E, RM-426 and RM-446 are landed with automated reconciliation; F's producer walkthrough and the room-worker deploy remain open. The [budget manual](../docs/BUDGETING.md) describes current behaviour. Earlier phase lists and [market research](../docs/BUDGETING-RESEARCH.md) are background, not release commitments.
 
 **Release goal:** A producer can price a shoot before hiring anyone, revise the estimate as the schedule changes, compare options, track spend and hand someone a budget they can reconcile. When the [release checks](#release-checks) pass, put V1 in producers' hands. Stop adding scope until a production shows us what broke or what they couldn't do.
 
@@ -36,7 +36,7 @@ These are work packages within RM-334, not new roadmap numbers. RM-426 owns the 
 | C | Essential formula tools | A for time conversion | Landed (2026-12-16) — `CEIL`, `HOURS(@unit.Unit)`, `CONVERT(value, @from.Unit, @to.Unit)` in `formula.ts`/`formulaEntry.ts`/`formulaBook.ts`; stable unit ids, rename-safe display |
 | D | Group scenarios and subtotals | RM-426 approved | Landed (2026-12-16) — version `excludedSections`/`excludedGroups` (any exclusion wins; legacy sections migrate once; explicit empty preserved), `SET_BUDGET_VERSION_EXCLUSION`, `groupSummaries`/`planBudgetGroupToggle`/`combinedGroupSubtotalCents` in `groups.ts`, muted excluded rows with reasons + recorded-spend flags, Cost Report keeps actuals visible; room worker deploy needed for the new action type |
 | E | Targeted adjustments and estimated credits | D for included lines | Landed (2026-12-16) — line-scoped markups (`appliesTo.groups` custom tags/any-match/empty-scope zero), `estimatedIncentive` credit flag, gross/estimated/net totals in `calc.ts`, Cost Report gross basis; `BudgetMarkupModal` scope/treatment + effect preview |
-| F | Reconcile reports, verify old projects and run a producer walkthrough | A through E | In progress (2026-12-16) — summary, print report rows, comparison, report fields, CSV/JSON reconciled; automated checks/release record below |
+| F | Reconcile reports, verify old projects and run a producer walkthrough | A through E | In progress (2026-12-16) — summary/KPIs, print report rows, comparison, report fields and CSV/JSON reconciled (excluded lines omitted from line-detail prints/CSV); automated checks green; producer walkthrough pending owner evidence |
 
 **Money decisions.** Owner approved A, D and E on 2026-12-16. Implementation and reconciliation remain open.
 
@@ -177,11 +177,20 @@ These are examples of requests that would justify a fresh decision. No package s
 | Evidence | Result or link |
 |---|---|
 | Owner decisions for A, D and E | Approved 2026-12-16 |
-| Verified build, automated checks and legacy project reconciliation | Unit/lint evidence in `budgetUnitsFormulas.test.ts`, `budgetGroupScenarios.test.ts`, `budgetCreation.test.ts`, `budgetScopedCredits.test.ts`, `budgetReconciliation.test.ts`; full-suite evidence recorded at wrap (pending final run) |
+| Verified build, automated checks and legacy project reconciliation | 2026-12-16 tree on `feature/361-wave3-pay`: `npm run lint` green; `npm run test:unit` 207 files / 2431 tests passed; full `PLAYWRIGHT_PORT=3007 npx playwright test` 414 passed, 16 skipped, 1 known flaky retry pass (`new-cast-naming` Glide guard), 0 failed; adversarial non-fast DeepSeek review findings fixed and covered (`budgetUnitsFormulas.test.ts`, `budgetGroupScenarios.test.ts`, `budgetCreation.test.ts`, `budgetScopedCredits.test.ts`, `budgetReconciliation.test.ts`, `dailyReportReview.test.ts`, `e2e/budget.spec.ts` inline creation test). Version 0.7.9. |
 | Producer walkthrough, including printed estimate and Cost Report | Pending — needs owner/producer confirmation with evidence; not marked passed |
 | Release decision and outstanding issues | Open — room worker deploy required for `SET_BUDGET_VERSION_EXCLUSION`; see handover |
 
 ### 446 inspector / 445 MCP status
 
-- **RM-446** implemented alongside D/E: optional collapsible Budget inspector (Groups/Fringes, version-wide inclusion vs selected-line membership, subtotal/net preview, shared Library edit labels, overlay on narrow screens), shared group/fringe create/edit forms in sheet pickers, inspector and Library, explicit fringe calculation/value (no silent 0%), unknown paste review together, globals created only in Library, one-batch create+attach undo; no sliders.
+- **RM-446** implemented alongside D/E and closed on the roadmap: optional collapsible Budget inspector (Groups/Fringes, version-wide inclusion vs selected-line membership, subtotal/net preview, shared Library edit labels, overlay on narrow screens), shared group/fringe create/edit forms in sheet pickers, inspector and Library, explicit fringe calculation/value (no silent 0%), unknown paste review together, globals created only in Library, one-batch create+attach undo; no sliders. E2E covers both inspector creation and the sheet picker unknown-name confirm/Cancel flow.
 - **RM-445** optional MCP review remains open unless quota/evidence allows; do not claim Astra reviewed it without a fresh exercise.
+
+### Manual checks before release (eyes-on, not automated)
+
+1. Budget sheet → paste an unknown Fringe name into a line: the create modal opens, Cancel leaves no row change, Create attaches once and a single Undo removes both.
+2. Budget sheet → select a line → open the Inspector: version inclusion and selected-line membership read as separate controls; narrow width shows the same content in an overlay; dark theme buttons and warning copy stay legible.
+3. Budget → Adjustments: a Credit marked as an estimated incentive previews gross, estimated incentives and net; the sheet summary and Cost Report label the gross spend basis.
+4. Daily Report → Review & confirm: the header reads “Day 1”, contradictions appear first with the close-and-correct action, warnings group by cause with counts and names, and the acknowledgement stays explicit.
+5. Daily Report → Pay: a missing-facts row shows its issue inline without hover; Costs remains opt-in; Pay agreements empty state offers Choose department or person.
+6. Print a line-detail budget and export CSV from a version with an excluded group: excluded lines are absent and category/account/total rows reconcile.
