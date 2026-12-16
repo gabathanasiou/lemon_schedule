@@ -1591,3 +1591,18 @@ a three-digit scene with suffix, larger text and access to the last note.
 **Relations:** `relates to` 391.
 
 ---
+
+## 449. UI kit — hover actions in dropdowns, item selects and multi-selects (`[ ]`)
+
+**Owner request (2026-12-16):** Assess the UI kit's dropdowns, item selects,
+multi-selects and entity dropdowns for inline row action buttons. Example: in a
+multi-select (e.g. the Budget Fringes picker), hovering a row reveals a button
+that opens that item's edit modal — the same discoverable affordance used by
+Glide cell actions. Have Astra review the primitives and real usage across the
+app, decide where hover actions make sense (and where they would clutter or
+fight selection/removal), suggest other valuable placements, and update the
+design/primitive docs with the outcome. Keep resting rows clean; actions must
+stay keyboard/touch reachable, must not trigger selection and must respect
+read-only/locked gates.
+
+**Relations:** follows 335/440/446; UI-kit primitives owned in the sibling kit repo.
