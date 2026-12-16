@@ -34,16 +34,16 @@ These are work packages within RM-334, not new roadmap numbers. RM-426 owns the 
 | A | Units, fixed fees and fringes | Agree how old lines open | Open |
 | B | Producer assumptions | Existing Globals | Landed (2026-12-16) — `src/lib/budget/starterGlobals.ts`, `src/components/budget/StarterGlobalsModal.tsx`; Library → Globals **Add starter globals** |
 | C | Essential formula tools | A for time conversion | Open |
-| D | Group scenarios and subtotals | RM-426 decision | In progress under RM-426 |
+| D | Group scenarios and subtotals | RM-426 approved | Ready for implementation under RM-426 |
 | E | Targeted adjustments and estimated credits | D for included lines | Open |
 | F | Reconcile reports, verify old projects and run a producer walkthrough | A through E | Open |
 
-**Decisions to confirm before changing money.** The following are proposed defaults, not claims about current behaviour. Record the owner's answer here before implementing the affected package. A different answer must include a worked example and a migration rule.
+**Money decisions.** A and E remain proposals pending owner approval. D is approved, not yet implemented.
 
 | Package | Proposed default | Why it matters |
 |---|---|---|
 | A | Preserve existing Flat/Allow lines exactly. Apply fixed-fee rules to new fixed deals and explicit conversions only. | A saved `3 × €1,000` must never reopen as €1,000. |
-| D | Any excluded custom group wins. Save custom exclusions per budget version. Keep existing shared section controls clearly separate. | Trying a cheaper cut must leave the original version intact. |
+| D | **Approved 2026-12-16, option A:** any exclusion wins. Both built-in sections and custom groups have version-specific inclusion settings. | Trying a cheaper cut must leave the original version intact. |
 | E | Track new estimated incentives below gross. Compare actual spend against gross. Preserve the treatment of existing credits until deliberately reclassified. | A promised rebate must not create a false production overrun or change old reports on open. |
 
 ### A. Price by the unit the producer agreed
@@ -86,7 +86,7 @@ Expose descriptions, units, current values and errors in autocomplete, Formula B
 
 ### D. Make a cheaper version without deleting lines
 
-Use [RM-426](../docs/ROADMAP.md#426-budget--show-group-colors-and-clarify-exclusion-semantics--p1) for this work. Group colours already exist.
+Use [RM-426](../docs/ROADMAP.md#426-budget--show-group-colors-and-clarify-exclusion-semantics--p1) for this work. Group colours already exist. Share definitions and colours, not inclusion decisions. On upgrade preserve every version's existing totals by carrying legacy shared section exclusions into each version once; custom groups start included. An explicitly empty exclusion set must stay empty on reload. Test a legacy excluded section, restore it in one copy and verify the original stays excluded.
 
 | Action | Effect |
 |---|---|
@@ -176,7 +176,7 @@ These are examples of requests that would justify a fresh decision. No package s
 
 | Evidence | Result or link |
 |---|---|
-| Owner decisions for A, D and E | Pending |
+| Owner decisions for A, D and E | D approved; A and E pending |
 | Verified build, automated checks and legacy project reconciliation | Pending |
 | Producer walkthrough, including printed estimate and Cost Report | Pending |
 | Release decision and outstanding issues | Open |

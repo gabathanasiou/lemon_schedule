@@ -1300,8 +1300,9 @@ Adjustments and sheet Groups show library color dots beside names (427).
 Built-in group `inBudget: false` now excludes its category rollup
 (ATL/BTL/Post/Other) from grand totals; custom tag-only groups show `—` and
 have no In budget toggle. [Budget V1, package D](../plans/budget-v1.md#d-make-a-cheaper-version-without-deleting-lines)
-owns the proposed behaviour and worked example. Confirm the overlap rule and
-version scope with the owner before changing totals. Verify exclusion, restore,
+owns the worked example. **Owner approved option A (2026-12-16):** any exclusion
+wins; both built-in sections and custom groups toggle per version. Preserve legacy
+totals, references and recorded spend. Verify exclusion, restore,
 duplicate, expense visibility and undo against that example.
 
 **Relations:** follows 408/410; coordinate with 407/416; blocks 334 package E.
