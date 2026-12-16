@@ -221,7 +221,7 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>Agreements</>} action="Department and individual profiles plus optional personal hour / day / flat rate" />
         <HelpRow keys={<>Pay row</>} action="Pencil edits the day exception; chevron shows breakdown, rate source and issues" />
         <HelpRow keys={<>Day exception</>} action="Profile, rate or duplicate job for this report only; Clear returns to inherited" />
-        <HelpRow keys={<>Duplicate job</>} action="When one person holds two roles today, pick Separate pay or Covered" />
+        <HelpRow keys={<>Duplicate job</>} action="When one person holds two roles today, pick Separate pay on the paying role and Covered on the other; Covered alone stays flagged" />
         <HelpRow keys={<>Capture pay</>} action="Older draft without a snapshot: capture current profiles and rates onto it" />
         <HelpRow keys={<>Paid start</>} action="Crew starts at slot call including precall; cast at Arrival unless reported" />
         <HelpRow keys={<>Missing facts</>} action="Missing rate, start, wrap or meal is flagged — never treated as zero or unpaid" />

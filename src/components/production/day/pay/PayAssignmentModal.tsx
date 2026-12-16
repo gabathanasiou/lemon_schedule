@@ -254,7 +254,7 @@ export default function PayAssignmentModal({
               value={effectiveDisposition ?? ''}
               options={[
                 { v: 'separate', l: 'Separate pay', title: 'Pay this assignment separately' },
-                { v: 'covered', l: 'Covered', title: 'No separate pay — covered by the other assignment today' },
+                { v: 'covered', l: 'Covered', title: 'No separate pay — covered by the separately paid role today' },
               ]}
               onChange={setDisposition}
               disabled={!editable}
@@ -265,7 +265,7 @@ export default function PayAssignmentModal({
                 ? effectiveDisposition === 'covered'
                   ? 'Covered — this assignment is not paid separately.'
                   : 'Separate pay — this assignment is paid on its own terms.'
-                : 'This person appears more than once today. Choose Separate pay or Covered to resolve the duplicate.'}
+                : 'This person appears more than once today. Choose Separate pay on the paying role and Covered on the other.'}
             </p>
           </div>
         )}
