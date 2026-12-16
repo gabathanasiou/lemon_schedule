@@ -171,14 +171,22 @@ export const TOOL_DEFS = [
   },
   {
     name: 'get_schema',
-    title: 'Get action + entity schema',
+    title: 'Get action + entity + type schema',
     description:
-      'Derived from source: every dispatchable store action with its payload type, every core entity interface with its fields, plus the write conventions. Call this before building apply_actions payloads so field names are never guessed. Ask for specific names when you know them; if a referenced type is missing from the published schema, request the whole schema once rather than repeating guessed names.',
+      'Derived from source: every dispatchable store action with its payload type, every core entity interface with its fields, every reachable local type alias / auxiliary interface (unions, optional fields, dependencies, source) and the write conventions. Call this before building apply_actions payloads so field names are never guessed. Ask for several names at once with names[] (up to 40) and pass conventions:"none" on follow-up lookups; use index:true for the compact name index, or the default all section for everything. Unknown names come back with suggestions; type names referenced but defined outside the local graph are marked external/opaque.',
     inputSchema: {
       type: 'object',
       properties: {
-        section: { type: 'string', enum: ['actions', 'entities', 'all'], description: 'Default all.' },
-        name: { type: 'string', description: 'Return only this action type or entity interface name.' },
+        section: { type: 'string', enum: ['actions', 'entities', 'types', 'all'], description: 'Default all (actions + entities + reachable types + index).' },
+        name: { type: 'string', description: 'Return one action type, entity interface or reachable local type name.' },
+        names: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: 40,
+          description: 'Batch lookup: up to 40 action/entity/type names; returns per-name hits, or misses with suggestions/reason.',
+        },
+        index: { type: 'boolean', description: 'Return only the compact name index (actions, entities, types, externalTypes).' },
+        conventions: { type: 'string', enum: ['full', 'none'], description: 'Include the write conventions digest (default full); use none for follow-up schema calls.' },
       },
       additionalProperties: false,
     },
@@ -480,6 +488,75 @@ function actionError(message) {
   return new Error(`${message} — call get_schema for the full action list and payload shapes.`);
 }
 
+function schemaIndex(schema) {
+  return {
+    actions: schema.actions.map((a) => a.type),
+    entities: Object.keys(schema.entities || {}),
+    types: Object.keys(schema.types || {}),
+    externalTypes: schema.externalTypes || [],
+  };
+}
+
+function schemaSuggestions(schema, name) {
+  const needle = String(name || '').toLowerCase();
+  const all = [
+    ...schema.actions.map((a) => a.type),
+    ...Object.keys(schema.entities || {}),
+    ...Object.keys(schema.types || {}),
+    ...(schema.externalTypes || []),
+  ];
+  const scored = [];
+  for (const candidate of new Set(all)) {
+    const lower = candidate.toLowerCase();
+    let score = null;
+    if (lower === needle) score = 0;
+    else if (lower.startsWith(needle) || needle.startsWith(lower)) score = 1;
+    else if (lower.includes(needle) || needle.includes(lower)) score = 2;
+    else if (needle.length >= 3) {
+      // Small bounded edit distance (Levenshtein, early exit on length gap).
+      const a = needle;
+      const b = lower;
+      if (Math.abs(a.length - b.length) <= 3) {
+        const prev = new Array(b.length + 1);
+        for (let j = 0; j <= b.length; j++) prev[j] = j;
+        for (let i = 1; i <= a.length; i++) {
+          let diag = prev[0];
+          prev[0] = i;
+          for (let j = 1; j <= b.length; j++) {
+            const temp = prev[j];
+            prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+            diag = temp;
+          }
+        }
+        if (prev[b.length] <= Math.max(2, Math.floor(needle.length / 3))) score = 3 + prev[b.length];
+      }
+    }
+    if (score !== null) scored.push({ candidate, score, lengthDiff: Math.abs(candidate.length - needle.length) });
+  }
+  scored.sort((a, b) => a.score - b.score || a.lengthDiff - b.lengthDiff || a.candidate.localeCompare(b.candidate));
+  return scored.slice(0, 6).map((s) => s.candidate);
+}
+
+function resolveSchemaName(schema, name) {
+  const action = schema.actions.find((a) => a.type === name);
+  if (action) return { kind: 'action', value: action };
+  const entity = schema.entities?.[name];
+  if (entity) return { kind: 'entity', value: entity };
+  const type = schema.types?.[name];
+  if (type) return { kind: 'type', value: type };
+  if ((schema.externalTypes || []).includes(name)) {
+    return {
+      kind: 'external',
+      value: {
+        name,
+        opaque: true,
+        note: 'Referenced by the schema but defined outside the local type graph (external/opaque); consult its source library/type definitions.',
+      },
+    };
+  }
+  return null;
+}
+
 /**
  * Execute one tool. `ctx` provides `callApp(method, params)` (primary mode) and
  * `isAppConnected()`. Throwing marks the tool result as an execution error.
@@ -565,20 +642,47 @@ export async function callTool(name, rawArgs, ctx) {
     case 'get_schema': {
       const section = args.section || 'all';
       const schema = buildSchema();
-      if (args.name) {
-        const action = schema.actions.find((a) => a.type === args.name);
-        if (!action) {
-          const entity = schema.entities[args.name];
-          if (!entity) throw actionError(`Unknown action or entity '${args.name}'`);
-          return { conventions: CONVENTIONS, entity };
-        }
-        return { conventions: CONVENTIONS, action };
+      const conventions = args.conventions === 'none' ? undefined : CONVENTIONS;
+      const withConventions = (payload) => (conventions === undefined ? payload : { conventions, ...payload });
+      if (args.name && Array.isArray(args.names)) {
+        throw new Error('get_schema accepts either name (single) or names (array), not both.');
       }
-      return {
-        conventions: CONVENTIONS,
-        actions: section === 'entities' ? undefined : schema.actions,
-        entities: section === 'actions' ? undefined : schema.entities,
-      };
+      if (args.names !== undefined) {
+        if (!Array.isArray(args.names) || args.names.length === 0 || args.names.length > 40 || args.names.some((n) => typeof n !== 'string' || !n.trim())) {
+          throw new Error('get_schema.names must be a non-empty array of up to 40 type/action names.');
+        }
+        const results = args.names.map((name) => {
+          const found = resolveSchemaName(schema, name);
+          if (found) return { name, found: true, kind: found.kind, [found.kind]: found.value };
+          const external = (schema.externalTypes || []).includes(name);
+          return {
+            name,
+            found: false,
+            reason: external ? 'referenced-external' : 'unknown',
+            suggestions: schemaSuggestions(schema, name),
+          };
+        });
+        return withConventions({ results });
+      }
+      if (args.name) {
+        const found = resolveSchemaName(schema, args.name);
+        if (!found) {
+          const suggestions = schemaSuggestions(schema, args.name);
+          const hint = suggestions.length ? ` Did you mean: ${suggestions.join(', ')}?` : '';
+          throw actionError(`Unknown action, entity or type '${args.name}'.${hint}`);
+        }
+        return withConventions({ [found.kind]: found.value });
+      }
+      if (args.index) return withConventions({ index: schemaIndex(schema) });
+      const response = { ...(conventions === undefined ? {} : { conventions }) };
+      if (section === 'all') response.index = schemaIndex(schema);
+      if (section !== 'entities' && section !== 'types') response.actions = schema.actions;
+      if (section !== 'actions' && section !== 'types') response.entities = schema.entities;
+      if (section !== 'actions' && section !== 'entities') {
+        response.types = schema.types || {};
+        response.externalTypes = schema.externalTypes || [];
+      }
+      return response;
     }
     case 'apply_actions': {
       requireApp(ctx);

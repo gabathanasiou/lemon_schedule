@@ -3415,6 +3415,3090 @@
       ]
     }
   },
+  "types": {
+    "Budget": {
+      "name": "Budget",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "categories",
+          "optional": false,
+          "type": "BudgetCategory[]"
+        },
+        {
+          "name": "accounts",
+          "optional": false,
+          "type": "BudgetAccount[]"
+        },
+        {
+          "name": "fringes",
+          "optional": false,
+          "type": "BudgetFringe[]"
+        },
+        {
+          "name": "fringeRanges",
+          "optional": true,
+          "type": "BudgetFringeRange[]"
+        },
+        {
+          "name": "groups",
+          "optional": false,
+          "type": "BudgetGroup[]"
+        },
+        {
+          "name": "globals",
+          "optional": false,
+          "type": "BudgetGlobal[]"
+        },
+        {
+          "name": "units",
+          "optional": false,
+          "type": "BudgetUnit[]"
+        },
+        {
+          "name": "currencies",
+          "optional": false,
+          "type": "BudgetCurrency[]"
+        },
+        {
+          "name": "markups",
+          "optional": false,
+          "type": "BudgetMarkup[]"
+        },
+        {
+          "name": "settings",
+          "optional": false,
+          "type": "BudgetSettings"
+        },
+        {
+          "name": "versions",
+          "optional": false,
+          "type": "BudgetVersion[]"
+        },
+        {
+          "name": "activeVersionId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "versionTrash",
+          "optional": true,
+          "type": "BudgetVersionTrashItem[]"
+        },
+        {
+          "name": "unitsVersion",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "createdAt",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "updatedAt",
+          "optional": true,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface Budget {\n  /** Shared across every version — the non-duplication boundary. */\n  categories: BudgetCategory[];\n  accounts: BudgetAccount[];\n  fringes: BudgetFringe[];\n  fringeRanges?: BudgetFringeRange[];\n  groups: BudgetGroup[];\n  globals: BudgetGlobal[];\n  units: BudgetUnit[];\n  currencies: BudgetCurrency[];\n  markups: BudgetMarkup[];\n  settings: BudgetSettings;\n  versions: BudgetVersion[];\n  activeVersionId: string;\n  versionTrash?: BudgetVersionTrashItem[];\n  /** One-time Library seed marker (package A added Month/Each defaults). */\n  unitsVersion?: number;\n  createdAt?: number;\n  updatedAt?: number;\n}",
+      "dependencies": [
+        "BudgetCategory",
+        "BudgetAccount",
+        "BudgetFringe",
+        "BudgetFringeRange",
+        "BudgetGroup",
+        "BudgetGlobal",
+        "BudgetUnit",
+        "BudgetCurrency",
+        "BudgetMarkup",
+        "BudgetSettings",
+        "BudgetVersion",
+        "BudgetVersionTrashItem"
+      ]
+    },
+    "BudgetAccount": {
+      "name": "BudgetAccount",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "categoryId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "number",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "sort",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "notes",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "locked",
+          "optional": true,
+          "type": "boolean"
+        }
+      ],
+      "declaration": "export interface BudgetAccount {\n  id: string;\n  categoryId: string;\n  number: string;\n  name: string;\n  sort: number;\n  notes?: string;\n  locked?: boolean;\n}",
+      "dependencies": []
+    },
+    "BudgetCategory": {
+      "name": "BudgetCategory",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "number",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "group",
+          "optional": false,
+          "type": "BudgetGroupKind"
+        },
+        {
+          "name": "sort",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "color",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "notes",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "locked",
+          "optional": true,
+          "type": "boolean"
+        }
+      ],
+      "declaration": "export interface BudgetCategory {\n  id: string;\n  number: string;\n  name: string;\n  group: BudgetGroupKind;\n  sort: number;\n  color?: string;\n  notes?: string;\n  locked?: boolean;\n}",
+      "dependencies": [
+        "BudgetGroupKind"
+      ]
+    },
+    "BudgetCurrency": {
+      "name": "BudgetCurrency",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "code",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "symbol",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "rateToBase",
+          "optional": true,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface BudgetCurrency {\n  code: string;\n  symbol?: string;\n  rateToBase?: number;\n}",
+      "dependencies": []
+    },
+    "BudgetFringe": {
+      "name": "BudgetFringe",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "calc",
+          "optional": false,
+          "type": "'percent' | 'fixedPerUnit' | 'flat'"
+        },
+        {
+          "name": "percent",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "amountCents",
+          "optional": true,
+          "type": "MoneyCents"
+        },
+        {
+          "name": "cutoffCents",
+          "optional": true,
+          "type": "MoneyCents"
+        },
+        {
+          "name": "basisUnit",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "groups",
+          "optional": true,
+          "type": "string[]"
+        },
+        {
+          "name": "posting",
+          "optional": true,
+          "type": "'topsheet' | 'category' | 'account'"
+        },
+        {
+          "name": "color",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "notes",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface BudgetFringe {\n  id: string;\n  name: string;\n  calc: 'percent' | 'fixedPerUnit' | 'flat';\n  percent?: number;\n  amountCents?: MoneyCents;\n  cutoffCents?: MoneyCents;\n  /** Package A: optional time-unit basis for a fixed-per-unit fringe\n   *  (converts effective Qty × Mult into this unit once). Unset = legacy\n   *  per-line-unit rule. */\n  basisUnit?: string;\n  groups?: string[];\n  posting?: 'topsheet' | 'category' | 'account';\n  color?: string;\n  notes?: string;\n}",
+      "dependencies": [
+        "MoneyCents"
+      ]
+    },
+    "BudgetFringeRange": {
+      "name": "BudgetFringeRange",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface BudgetFringeRange {\n  id: string;\n  name: string;\n}",
+      "dependencies": []
+    },
+    "BudgetGlobal": {
+      "name": "BudgetGlobal",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "symbol",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "description",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "unit",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "formula",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "system",
+          "optional": true,
+          "type": "boolean"
+        }
+      ],
+      "declaration": "export interface BudgetGlobal {\n  id: string;\n  symbol: string;\n  description?: string;\n  unit?: string;\n  value?: number;\n  formula?: string;\n  system?: boolean;\n}",
+      "dependencies": []
+    },
+    "BudgetGroup": {
+      "name": "BudgetGroup",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "color",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "inBudget",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "notes",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface BudgetGroup {\n  id: string;\n  name: string;\n  color?: string;\n  /** false = excluded from totals (MMB InBT off). */\n  inBudget?: boolean;\n  notes?: string;\n}",
+      "dependencies": []
+    },
+    "BudgetGroupKind": {
+      "name": "BudgetGroupKind",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type BudgetGroupKind = 'atl' | 'btl' | 'post' | 'other';",
+      "dependencies": []
+    },
+    "BudgetLibraryPayload": {
+      "name": "BudgetLibraryPayload",
+      "kind": "alias",
+      "source": "src/store/actions/budget.ts",
+      "declaration": "export type BudgetLibraryPayload =\n  | { key: 'fringes'; value: BudgetFringe[] }\n  | { key: 'groups'; value: BudgetGroup[] }\n  | { key: 'globals'; value: BudgetGlobal[] }\n  | { key: 'units'; value: BudgetUnit[] }\n  | { key: 'currencies'; value: BudgetCurrency[] }\n  | { key: 'markups'; value: BudgetMarkup[] }\n  | { key: 'fringeRanges'; value: BudgetFringeRange[] };",
+      "dependencies": [
+        "BudgetFringe",
+        "BudgetGroup",
+        "BudgetGlobal",
+        "BudgetUnit",
+        "BudgetCurrency",
+        "BudgetMarkup",
+        "BudgetFringeRange"
+      ]
+    },
+    "BudgetLine": {
+      "name": "BudgetLine",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "accountId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "description",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "optional": true,
+          "type": "BudgetLineKind"
+        },
+        {
+          "name": "qty",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "unit",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "rateCents",
+          "optional": false,
+          "type": "MoneyCents"
+        },
+        {
+          "name": "multiplier",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "qtyFormula",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "rateFormula",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "multiplierFormula",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "currency",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "fxRate",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "fringes",
+          "optional": true,
+          "type": "string[]"
+        },
+        {
+          "name": "fringeRangeId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "groups",
+          "optional": true,
+          "type": "string[]"
+        },
+        {
+          "name": "locationId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "setId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "phase",
+          "optional": true,
+          "type": "'prep' | 'shoot' | 'wrap' | 'post'"
+        },
+        {
+          "name": "startDate",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "endDate",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "capCents",
+          "optional": true,
+          "type": "MoneyCents"
+        },
+        {
+          "name": "notes",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "etcCents",
+          "optional": true,
+          "type": "MoneyCents"
+        },
+        {
+          "name": "etcReason",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "approvedOverageCents",
+          "optional": true,
+          "type": "MoneyCents"
+        },
+        {
+          "name": "original",
+          "optional": true,
+          "type": "{ qty: number; rateCents: MoneyCents; multiplier: number; totalCents: MoneyCents }"
+        },
+        {
+          "name": "source",
+          "optional": true,
+          "type": "BudgetLineSource"
+        },
+        {
+          "name": "qtyOverride",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "rateOverride",
+          "optional": true,
+          "type": "MoneyCents"
+        },
+        {
+          "name": "fixedFee",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "conversion",
+          "optional": true,
+          "type": "{ fromUnit: string; toUnit: string }"
+        },
+        {
+          "name": "sort",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface BudgetLine {\n  id: string;\n  accountId: string;\n  description: string;\n  kind?: BudgetLineKind;\n  qty: number;\n  unit: string;\n  rateCents: MoneyCents;\n  multiplier: number;\n  qtyFormula?: string;\n  rateFormula?: string;\n  multiplierFormula?: string;\n  currency?: string;\n  fxRate?: number;\n  fringes?: string[];\n  fringeRangeId?: string;\n  groups?: string[];\n  locationId?: string;\n  setId?: string;\n  phase?: 'prep' | 'shoot' | 'wrap' | 'post';\n  startDate?: string;\n  endDate?: string;\n  capCents?: MoneyCents;\n  notes?: string;\n  etcCents?: MoneyCents;\n  etcReason?: string;\n  approvedOverageCents?: MoneyCents;\n  original?: { qty: number; rateCents: MoneyCents; multiplier: number; totalCents: MoneyCents };\n  /** Schedule link: quantity/rate derive from the schedule unless pinned. */\n  source?: BudgetLineSource;\n  qtyOverride?: number;\n  rateOverride?: MoneyCents;\n  /** Package A: new fixed deals charge Rate once (Qty/Mult inactive = 1).\n   *  Missing/false = legacy Flat/Allow multiplication, preserved verbatim. */\n  fixedFee?: boolean;\n  /** Package A: explicit conversion from a linked schedule's source unit into\n   *  this line's unit (only applies while unit === toUnit). */\n  conversion?: { fromUnit: string; toUnit: string };\n  sort: number;\n}",
+      "dependencies": [
+        "BudgetLineKind",
+        "MoneyCents",
+        "BudgetLineSource"
+      ]
+    },
+    "BudgetLineKind": {
+      "name": "BudgetLineKind",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type BudgetLineKind = 'labor' | 'purchase' | 'rental' | 'allowance' | 'flat';",
+      "dependencies": []
+    },
+    "BudgetLineSource": {
+      "name": "BudgetLineSource",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type BudgetLineSource =\n  | { kind: 'shootDays'; label?: string }\n  | { kind: 'crewRole'; roleKey: string; personId?: string }\n  | { kind: 'cast'; castId: string }\n  | { kind: 'location'; locationId: string }\n  | { kind: 'element'; category: string; key: string }\n  | { kind: 'perDay'; method?: string };",
+      "dependencies": []
+    },
+    "BudgetMarkup": {
+      "name": "BudgetMarkup",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "optional": false,
+          "type": "'markup' | 'discount' | 'charge' | 'credit'"
+        },
+        {
+          "name": "calc",
+          "optional": false,
+          "type": "'percent' | 'flat'"
+        },
+        {
+          "name": "percent",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "amountCents",
+          "optional": true,
+          "type": "MoneyCents"
+        },
+        {
+          "name": "appliesTo",
+          "optional": true,
+          "type": "{ all?: boolean; categories?: string[]; accounts?: string[]; groups?: string[] }"
+        },
+        {
+          "name": "except",
+          "optional": true,
+          "type": "{ categories?: string[]; accounts?: string[]; groups?: string[] }"
+        },
+        {
+          "name": "marksUp",
+          "optional": true,
+          "type": "'base' | 'fringes' | 'both'"
+        },
+        {
+          "name": "compound",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "estimatedIncentive",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "capCents",
+          "optional": true,
+          "type": "MoneyCents"
+        },
+        {
+          "name": "capType",
+          "optional": true,
+          "type": "'none' | 'qualifiedSpend' | 'credit'"
+        },
+        {
+          "name": "discountPercent",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "sort",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface BudgetMarkup {\n  id: string;\n  name: string;\n  kind: 'markup' | 'discount' | 'charge' | 'credit';\n  calc: 'percent' | 'flat';\n  percent?: number;\n  amountCents?: MoneyCents;\n  /** Scope: omitted/{all:true} = whole budget. Restricted scopes match lines\n   *  by any selected category/account/group (custom tag id or built-in section\n   *  kind); an explicit empty scope contributes zero, never whole budget. */\n  appliesTo?: { all?: boolean; categories?: string[]; accounts?: string[]; groups?: string[] };\n  except?: { categories?: string[]; accounts?: string[]; groups?: string[] };\n  marksUp?: 'base' | 'fringes' | 'both';\n  compound?: boolean;\n  /** Credits only (package E): true = estimated incentive shown below gross;\n   *  omitted/false preserves legacy ordinary credit treatment. */\n  estimatedIncentive?: boolean;\n  capCents?: MoneyCents;\n  capType?: 'none' | 'qualifiedSpend' | 'credit';\n  discountPercent?: number;\n  sort: number;\n}",
+      "dependencies": [
+        "MoneyCents"
+      ]
+    },
+    "BudgetSettings": {
+      "name": "BudgetSettings",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "currency",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "currencySymbol",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "decimals",
+          "optional": false,
+          "type": "0 | 2"
+        },
+        {
+          "name": "negativeStyle",
+          "optional": true,
+          "type": "'minus' | 'parentheses'"
+        },
+        {
+          "name": "fringePosting",
+          "optional": true,
+          "type": "'topsheet' | 'category' | 'account'"
+        },
+        {
+          "name": "ratesSyncedAt",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "templateKey",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "locked",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "notes",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface BudgetSettings {\n  currency: string;\n  currencySymbol?: string;\n  decimals: 0 | 2;\n  negativeStyle?: 'minus' | 'parentheses';\n  fringePosting?: 'topsheet' | 'category' | 'account';\n  /** Last successful manual \"Sync rates\" fetch (ISO timestamp, roadmap 341). */\n  ratesSyncedAt?: string;\n  templateKey?: string;\n  locked?: boolean;\n  notes?: string;\n}",
+      "dependencies": []
+    },
+    "BudgetUnit": {
+      "name": "BudgetUnit",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "plural",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "type",
+          "optional": false,
+          "type": "'time' | 'quantity' | 'flat' | 'percent'"
+        },
+        {
+          "name": "hours",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "color",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface BudgetUnit {\n  id: string;\n  name: string;\n  plural: string;\n  type: 'time' | 'quantity' | 'flat' | 'percent';\n  hours?: number;\n  color?: string;\n}",
+      "dependencies": []
+    },
+    "BudgetVersion": {
+      "name": "BudgetVersion",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "createdAt",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "updatedAt",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "lines",
+          "optional": false,
+          "type": "BudgetLine[]"
+        },
+        {
+          "name": "excludedSections",
+          "optional": true,
+          "type": "BudgetGroupKind[]"
+        },
+        {
+          "name": "excludedGroups",
+          "optional": true,
+          "type": "string[]"
+        },
+        {
+          "name": "settings",
+          "optional": true,
+          "type": "Partial<BudgetSettings>"
+        },
+        {
+          "name": "locked",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "lockedAt",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "note",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface BudgetVersion {\n  id: string;\n  name: string;\n  createdAt: number;\n  updatedAt: number;\n  lines: BudgetLine[];\n  /** Package D (RM-426 option A): version-specific exclusions. Any exclusion\n   *  wins; omitted legacy arrays are migrated once from shared built-in group\n   *  exclusions. An explicit empty array stays empty on reload. */\n  excludedSections?: BudgetGroupKind[];\n  excludedGroups?: string[];\n  /** Per-version overrides for settings (currency/fringe posting); unset = Budget.settings. */\n  settings?: Partial<BudgetSettings>;\n  /** Approved scenario: editing is frozen and linked quantities are pinned. */\n  locked?: boolean;\n  lockedAt?: number;\n  note?: string;\n}",
+      "dependencies": [
+        "BudgetLine",
+        "BudgetGroupKind",
+        "BudgetSettings"
+      ]
+    },
+    "BudgetVersionTrashItem": {
+      "name": "BudgetVersionTrashItem",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "version",
+          "optional": false,
+          "type": "BudgetVersion"
+        },
+        {
+          "name": "deletedAt",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface BudgetVersionTrashItem {\n  version: BudgetVersion;\n  deletedAt: number;\n}",
+      "dependencies": [
+        "BudgetVersion"
+      ]
+    },
+    "CalendarVersionTrashItem": {
+      "name": "CalendarVersionTrashItem",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "version",
+          "optional": false,
+          "type": "CalendarVersion"
+        },
+        {
+          "name": "deletedAt",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface CalendarVersionTrashItem {\n  version: CalendarVersion;\n  deletedAt: number;\n}",
+      "dependencies": [
+        "CalendarVersion"
+      ]
+    },
+    "CallStageDef": {
+      "name": "CallStageDef",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "label",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "abbrev",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "lead",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface CallStageDef {\n  key: string;\n  label: string;\n  /** Short column header (P, Arr, HMU, Cost, OnSet). */\n  abbrev?: string;\n  /** Default lead expression relative to the NEXT (later) stage: `-1h`, `-45m`. */\n  lead?: string;\n}",
+      "dependencies": []
+    },
+    "CallTimeSettings": {
+      "name": "CallTimeSettings",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "stages",
+          "optional": false,
+          "type": "CallStageDef[]"
+        },
+        {
+          "name": "categoryStages",
+          "optional": false,
+          "type": "Record<string, string[]>"
+        },
+        {
+          "name": "resourceTracking",
+          "optional": true,
+          "type": "Record<string, boolean>"
+        }
+      ],
+      "declaration": "export interface CallTimeSettings {\n  stages: CallStageDef[];\n  /** category key → stage keys that apply (defaults: cast = all,\n   *  backgroundActors = arrive + onSet). */\n  categoryStages: Record<string, string[]>;\n  /** RM-361: explicit per-category \"Track on Daily Report\" overrides\n   *  (category key → boolean). Absent = default: tracked except cast and\n   *  backgroundActors. Additive/legacy-safe. */\n  resourceTracking?: Record<string, boolean>;\n}",
+      "dependencies": [
+        "CallStageDef"
+      ]
+    },
+    "CategoryTrashItem": {
+      "name": "CategoryTrashItem",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "category",
+          "optional": false,
+          "type": "CustomCategoryDef"
+        },
+        {
+          "name": "elements",
+          "optional": false,
+          "type": "ProjectElement[]"
+        },
+        {
+          "name": "sceneValues",
+          "optional": false,
+          "type": "Record<string, string>"
+        },
+        {
+          "name": "deletedAt",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface CategoryTrashItem {\n  category: CustomCategoryDef;\n  elements: ProjectElement[];\n  sceneValues: Record<string, string>;\n  deletedAt: number;\n}",
+      "dependencies": [
+        "CustomCategoryDef",
+        "ProjectElement"
+      ]
+    },
+    "ColorOverride": {
+      "name": "ColorOverride",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type ColorOverride =\n  | { type: 'single'; background: string; text: string }\n  | { type: 'matrix'; sceneColors: SceneColorEntry[] };",
+      "dependencies": [
+        "SceneColorEntry"
+      ]
+    },
+    "ColorRuleCondition": {
+      "name": "ColorRuleCondition",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "category",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "elementId",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface ColorRuleCondition {\n  category: string;\n  elementId: string;\n}",
+      "dependencies": []
+    },
+    "ColorRuleTrashItem": {
+      "name": "ColorRuleTrashItem",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "rule",
+          "optional": false,
+          "type": "ColorRule"
+        },
+        {
+          "name": "deletedAt",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface ColorRuleTrashItem {\n  rule: ColorRule;\n  deletedAt: number;\n}",
+      "dependencies": [
+        "ColorRule"
+      ]
+    },
+    "CrewLink": {
+      "name": "CrewLink",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "personId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "category",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "elementKey",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface CrewLink {\n  id: string;\n  personId: string;\n  category: string;\n  elementKey: string;\n}",
+      "dependencies": []
+    },
+    "CrewOvertimePatch": {
+      "name": "CrewOvertimePatch",
+      "kind": "interface",
+      "source": "src/store/actions/crewUpdates.ts",
+      "fields": [
+        {
+          "name": "dailyHours",
+          "optional": true,
+          "type": "number | null"
+        },
+        {
+          "name": "multiplier",
+          "optional": true,
+          "type": "number | null"
+        },
+        {
+          "name": "guaranteeHours",
+          "optional": true,
+          "type": "number | null"
+        }
+      ],
+      "declaration": "export interface CrewOvertimePatch {\n  dailyHours?: number | null;\n  multiplier?: number | null;\n  guaranteeHours?: number | null;\n}",
+      "dependencies": []
+    },
+    "CrewPersonUpdatesPatch": {
+      "name": "CrewPersonUpdatesPatch",
+      "kind": "alias",
+      "source": "src/store/actions/crewUpdates.ts",
+      "declaration": "export type CrewPersonUpdatesPatch = {\n  [K in keyof CrewPerson]?: K extends 'overtime'\n    ? OvertimePersonSettings | CrewOvertimePatch | null\n    : CrewPerson[K] | null;\n};",
+      "dependencies": [
+        "CrewPerson",
+        "OvertimePersonSettings",
+        "CrewOvertimePatch"
+      ]
+    },
+    "CrewTemplate": {
+      "name": "CrewTemplate",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "crewIds",
+          "optional": true,
+          "type": "string[]"
+        },
+        {
+          "name": "slots",
+          "optional": true,
+          "type": "DayCrewSlot[]"
+        },
+        {
+          "name": "excludedCrewDepts",
+          "optional": true,
+          "type": "string[]"
+        },
+        {
+          "name": "departmentPrecalls",
+          "optional": true,
+          "type": "Record<string, string>"
+        },
+        {
+          "name": "reportToId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "departmentReportTo",
+          "optional": true,
+          "type": "Record<string, string>"
+        }
+      ],
+      "declaration": "export interface CrewTemplate {\n  /** @deprecated item 146 — superseded by `slots`. */\n  crewIds?: string[];\n  slots?: DayCrewSlot[];\n  excludedCrewDepts?: string[];\n  departmentPrecalls?: Record<string, string>;\n  /** Item 156: project default \"Report to\" location id for every crew member. */\n  reportToId?: string;\n  /** Item 156: department key → default \"Report to\" location id (overridden\n   *  per slot, and per day through `DayMeta.departmentReportTo`). */\n  departmentReportTo?: Record<string, string>;\n}",
+      "dependencies": [
+        "DayCrewSlot"
+      ]
+    },
+    "CrewTrashItem": {
+      "name": "CrewTrashItem",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "person",
+          "optional": false,
+          "type": "CrewPerson"
+        },
+        {
+          "name": "role",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "roleLabel",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "deletedAt",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface CrewTrashItem {\n  person: CrewPerson;\n  role: string;\n  roleLabel: string;\n  deletedAt: number;\n}",
+      "dependencies": [
+        "CrewPerson"
+      ]
+    },
+    "DailyReportActualField": {
+      "name": "DailyReportActualField",
+      "kind": "alias",
+      "source": "src/lib/dailyReport.ts",
+      "declaration": "export type DailyReportActualField = 'call' | 'wrap' | 'lunch' | 'note';",
+      "dependencies": []
+    },
+    "DailyReportActualScope": {
+      "name": "DailyReportActualScope",
+      "kind": "alias",
+      "source": "src/lib/dailyReport.ts",
+      "declaration": "export type DailyReportActualScope = 'day' | 'department' | 'assignment' | 'cast';",
+      "dependencies": []
+    },
+    "DailyReportMealKind": {
+      "name": "DailyReportMealKind",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type DailyReportMealKind = 'asPlanned' | 'minutes' | 'missed';",
+      "dependencies": []
+    },
+    "DailyReportResourceStatus": {
+      "name": "DailyReportResourceStatus",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type DailyReportResourceStatus = 'used' | 'unused' | 'noShow';",
+      "dependencies": []
+    },
+    "DailyReportStatus": {
+      "name": "DailyReportStatus",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type DailyReportStatus = 'draft' | 'confirmed';",
+      "dependencies": []
+    },
+    "DayCrewCall": {
+      "name": "DayCrewCall",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "personId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "callTime",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface DayCrewCall {\n  personId: string;\n  callTime?: string;\n  note?: string;\n}",
+      "dependencies": []
+    },
+    "DayCrewSlot": {
+      "name": "DayCrewSlot",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "role",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "personId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "callTime",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "noCall",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "reportToId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface DayCrewSlot {\n  id: string;\n  /** Crew role key (`project.crewRoles`). */\n  role: string;\n  /** Assigned crew person id; undefined = unfilled slot. */\n  personId?: string;\n  /** Call override (absolute `7:30` or relative `-1h`), anchored on the\n   *  DEPARTMENT call (the dept pre-call resolved against the day call). */\n  callTime?: string;\n  /** Explicitly no call — wins over the department / day call (blank box). */\n  noCall?: boolean;\n  /** Who/where this crew member reports to (item 156) — a Locations-DB id\n   *  (`project.locations`). Overrides the department default, which overrides\n   *  the everyone default; resolve via `resolveSlotReportToId`. */\n  reportToId?: string;\n  /** Optional free note carried to the call sheet. */\n  note?: string;\n}",
+      "dependencies": []
+    },
+    "DayMeta": {
+      "name": "DayMeta",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "locationId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "locationIds",
+          "optional": true,
+          "type": "string[]"
+        },
+        {
+          "name": "note",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "weatherOverride",
+          "optional": true,
+          "type": "DayWeatherOverride"
+        },
+        {
+          "name": "crewIds",
+          "optional": true,
+          "type": "string[]"
+        },
+        {
+          "name": "crewCalls",
+          "optional": true,
+          "type": "DayCrewCall[]"
+        },
+        {
+          "name": "crewSlots",
+          "optional": true,
+          "type": "DayCrewSlot[]"
+        },
+        {
+          "name": "excludedCrewDepts",
+          "optional": true,
+          "type": "string[]"
+        },
+        {
+          "name": "departmentPrecalls",
+          "optional": true,
+          "type": "Record<string, string>"
+        },
+        {
+          "name": "reportToId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "departmentReportTo",
+          "optional": true,
+          "type": "Record<string, string>"
+        },
+        {
+          "name": "elementCalls",
+          "optional": true,
+          "type": "Record<string, Record<string, ElementCallTimes>>"
+        },
+        {
+          "name": "extraElements",
+          "optional": true,
+          "type": "Record<string, string[]>"
+        },
+        {
+          "name": "callSheets",
+          "optional": true,
+          "type": "Record<string, ReportBlock[]>"
+        },
+        {
+          "name": "includeBreaks",
+          "optional": true,
+          "type": "string[]"
+        },
+        {
+          "name": "includeNotes",
+          "optional": true,
+          "type": "string[]"
+        },
+        {
+          "name": "overtime",
+          "optional": true,
+          "type": "DayOvertime"
+        },
+        {
+          "name": "productionDayId",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface DayMeta {\n  /** Master location (Locations DB id). */\n  locationId?: string;\n  /** Key locations (DB ids, ordered). */\n  locationIds?: string[];\n  /** Day notes / announcements (fed to call sheets). */\n  note?: string;\n  /** Manual sun/weather for this day (roadmap 301) — wins over the API at\n   *  render time; blank fields fall back to the fetched value. */\n  weatherOverride?: DayWeatherOverride;\n  /** Day crew (crew person ids). Empty/undefined = full roster.\n   *  @deprecated item 146 — superseded by `crewSlots`. */\n  crewIds?: string[];\n  /** Per-person call overrides / notes for this day (item 99).\n   *  @deprecated item 146 — superseded by `crewSlots`. */\n  crewCalls?: DayCrewCall[];\n  /** Item 146: the day's crew roster as department/role slots. Undefined =\n   *  inherit the project crew template (which itself derives from the roster\n   *  when unset). */\n  crewSlots?: DayCrewSlot[];\n  /** Item 146: departments excluded from this day's call sheet. */\n  excludedCrewDepts?: string[];\n  /** Department key → call-time expression (absolute or relative). */\n  departmentPrecalls?: Record<string, string>;\n  /** Item 156: day-wide \"Report to\" override — a Locations-DB id\n   *  (`project.locations`). Blank = the project crew template's default. */\n  reportToId?: string;\n  /** Item 156: department key → \"Report to\" location id for this day. Blank /\n   *  missing keys fall back to the template's department defaults. */\n  departmentReportTo?: Record<string, string>;\n  /** category → element key → call times (item 99). */\n  elementCalls?: Record<string, Record<string, ElementCallTimes>>;\n  /** Item 164: elements added to this day with no scheduled scene — a fitting,\n   *  an agency day. `category → keys` in the SAME key space as `elementCalls`\n   *  (cast = Board IDs, every other category = names). The day read model\n   *  (`dayView`) and the `elementCallsOfDay` report resolver merge these into\n   *  the day's element set, so the grid and the call sheet never diverge. */\n  extraElements?: Record<string, string[]>;\n  /** Report design id → per-day callSheetEdit zone blocks (item 10). */\n  callSheets?: Record<string, ReportBlock[]>;\n  /** Break/NOTE row ids ticked for call-sheet inclusion (default: all). */\n  includeBreaks?: string[];\n  includeNotes?: string[];\n  /** Phase 3 (roadmap 334): actual times, policy overrides and the posted\n   *  expense ids for this day's overtime. */\n  overtime?: DayOvertime;\n  /** RM-361: durable production-day identity, anchored lazily on Start\n   *  (`report.source.productionDayId`). Travels with this day's meta; never\n   *  copied by day-copy or version cloning. */\n  productionDayId?: string;\n}",
+      "dependencies": [
+        "DayWeatherOverride",
+        "DayCrewCall",
+        "DayCrewSlot",
+        "ElementCallTimes",
+        "ReportBlock",
+        "DayOvertime"
+      ]
+    },
+    "DayNight": {
+      "name": "DayNight",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type DayNight = string;",
+      "dependencies": []
+    },
+    "DayWeatherOverride": {
+      "name": "DayWeatherOverride",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "enabled",
+          "optional": false,
+          "type": "boolean"
+        },
+        {
+          "name": "sunrise",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "sunset",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "weather",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "tempMin",
+          "optional": true,
+          "type": "number | null"
+        },
+        {
+          "name": "tempMax",
+          "optional": true,
+          "type": "number | null"
+        }
+      ],
+      "declaration": "export interface DayWeatherOverride {\n  enabled: boolean;\n  sunrise?: string;\n  sunset?: string;\n  weather?: string;\n  tempMin?: number | null;\n  tempMax?: number | null;\n}",
+      "dependencies": []
+    },
+    "ElementCallTimes": {
+      "name": "ElementCallTimes",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "pickup",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "arrive",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "hmua",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "costume",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "onSet",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface ElementCallTimes {\n  pickup?: string;\n  arrive?: string;\n  hmua?: string;\n  costume?: string;\n  onSet?: string;\n  note?: string;\n}",
+      "dependencies": []
+    },
+    "ElementLink": {
+      "name": "ElementLink",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "anchorCategory",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "anchorValue",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "linkedCategory",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "linkedValue",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface ElementLink {\n  id: string;\n  anchorCategory: string;\n  anchorValue: string;\n  linkedCategory: string;\n  linkedValue: string;\n}",
+      "dependencies": []
+    },
+    "ElementTrashItem": {
+      "name": "ElementTrashItem",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "category",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "element",
+          "optional": false,
+          "type": "ProjectElement"
+        },
+        {
+          "name": "deletedAt",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface ElementTrashItem {\n  category: string;\n  element: ProjectElement;\n  deletedAt: number;\n}",
+      "dependencies": [
+        "ProjectElement"
+      ]
+    },
+    "EmptyBehavior": {
+      "name": "EmptyBehavior",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type EmptyBehavior = 'show' | 'hideText' | 'hideBlock';",
+      "dependencies": []
+    },
+    "Expense": {
+      "name": "Expense",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "date",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "description",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "accountId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "lineId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "vendor",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "amountCents",
+          "optional": false,
+          "type": "MoneyCents"
+        },
+        {
+          "name": "currency",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "method",
+          "optional": false,
+          "type": "ExpenseMethod"
+        },
+        {
+          "name": "status",
+          "optional": false,
+          "type": "ExpenseStatus"
+        },
+        {
+          "name": "poId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "receiptUrl",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "notes",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "dayDate",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "dayNumber",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "createdAt",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "updatedAt",
+          "optional": true,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface Expense {\n  id: string;\n  /** ISO `YYYY-MM-DD` — the invoice/posting date (drives as-of + period). */\n  date: string;\n  description: string;\n  /** Budget account; unset = project-level \"Unallocated\". */\n  accountId?: string;\n  /** Optional budget line within the account; unset at account level =\n   *  the account's \"Unallocated\" child in the cost report. */\n  lineId?: string;\n  vendor?: string;\n  amountCents: MoneyCents;\n  currency?: string;\n  method: ExpenseMethod;\n  status: ExpenseStatus;\n  poId?: string;\n  /** Linked receipt — a URL only; never store an image/blob in state. */\n  receiptUrl?: string;\n  notes?: string;\n  /** Production-day attribution (either key; the Day Manager matches both). */\n  dayDate?: string;\n  dayNumber?: number;\n  createdAt?: number;\n  updatedAt?: number;\n}",
+      "dependencies": [
+        "MoneyCents",
+        "ExpenseMethod",
+        "ExpenseStatus"
+      ]
+    },
+    "ExpenseMethod": {
+      "name": "ExpenseMethod",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type ExpenseMethod = 'card' | 'cash' | 'cheque' | 'transfer' | 'payroll' | 'pettyCash' | 'other';",
+      "dependencies": []
+    },
+    "ExpenseStatus": {
+      "name": "ExpenseStatus",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type ExpenseStatus = 'planned' | 'committed' | 'actual' | 'paid' | 'void';",
+      "dependencies": []
+    },
+    "HeadingAliases": {
+      "name": "HeadingAliases",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "intExt",
+          "optional": true,
+          "type": "Record<string, string>"
+        },
+        {
+          "name": "dayNight",
+          "optional": true,
+          "type": "Record<string, string>"
+        }
+      ],
+      "declaration": "export interface HeadingAliases {\n  intExt?: Record<string, string>;\n  dayNight?: Record<string, string>;\n}",
+      "dependencies": []
+    },
+    "IntExt": {
+      "name": "IntExt",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type IntExt = string;",
+      "dependencies": []
+    },
+    "Link": {
+      "name": "Link",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "anchorKind",
+          "optional": false,
+          "type": "LinkKind"
+        },
+        {
+          "name": "anchorCategory",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "anchorValue",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "linkedKind",
+          "optional": false,
+          "type": "LinkKind"
+        },
+        {
+          "name": "linkedCategory",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "linkedValue",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface Link {\n  id: string;\n  anchorKind: LinkKind;\n  /** Element category when `anchorKind === 'element'`. */\n  anchorCategory?: string;\n  anchorValue: string;\n  linkedKind: LinkKind;\n  /** Element category when `linkedKind === 'element'`. */\n  linkedCategory?: string;\n  linkedValue: string;\n}",
+      "dependencies": [
+        "LinkKind"
+      ]
+    },
+    "LinkKind": {
+      "name": "LinkKind",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type LinkKind = 'element' | 'crew' | 'department' | 'location';",
+      "dependencies": []
+    },
+    "LocationNearbyPatch": {
+      "name": "LocationNearbyPatch",
+      "kind": "interface",
+      "source": "src/store/actions/locationUpdates.ts",
+      "fields": [
+        {
+          "name": "hospitalId",
+          "optional": true,
+          "type": "string | null"
+        },
+        {
+          "name": "policeId",
+          "optional": true,
+          "type": "string | null"
+        }
+      ],
+      "declaration": "export interface LocationNearbyPatch {\n  hospitalId?: string | null;\n  policeId?: string | null;\n}",
+      "dependencies": []
+    },
+    "LocationTrashItem": {
+      "name": "LocationTrashItem",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "location",
+          "optional": false,
+          "type": "ProjectLocation"
+        },
+        {
+          "name": "deletedAt",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "typeLabel",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface LocationTrashItem {\n  location: ProjectLocation;\n  deletedAt: number;\n  /** The type's human label at delete time — restore re-creates a deleted\n   *  type with this, not the slug (roadmap 31). */\n  typeLabel?: string;\n}",
+      "dependencies": [
+        "ProjectLocation"
+      ]
+    },
+    "LocationUpdatesPatch": {
+      "name": "LocationUpdatesPatch",
+      "kind": "alias",
+      "source": "src/store/actions/locationUpdates.ts",
+      "declaration": "export type LocationUpdatesPatch = {\n  [K in keyof ProjectLocation]?: K extends 'nearby'\n    ? LocationNearbyPatch | null\n    : ProjectLocation[K] | null;\n};",
+      "dependencies": [
+        "ProjectLocation",
+        "LocationNearbyPatch"
+      ]
+    },
+    "MoneyCents": {
+      "name": "MoneyCents",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type MoneyCents = number;",
+      "dependencies": []
+    },
+    "Project": {
+      "name": "Project",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "draftNumber",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "scenes",
+          "optional": false,
+          "type": "Scene[]"
+        },
+        {
+          "name": "versions",
+          "optional": false,
+          "type": "ScheduleVersion[]"
+        },
+        {
+          "name": "activeVersionId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "calendarVersions",
+          "optional": false,
+          "type": "CalendarVersion[]"
+        },
+        {
+          "name": "activeCalendarVersionId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "trash",
+          "optional": false,
+          "type": "TrashItem[]"
+        },
+        {
+          "name": "versionTrash",
+          "optional": false,
+          "type": "VersionTrashItem[]"
+        },
+        {
+          "name": "calendarVersionTrash",
+          "optional": true,
+          "type": "CalendarVersionTrashItem[]"
+        },
+        {
+          "name": "rulesTrash",
+          "optional": false,
+          "type": "RuleTrashItem[]"
+        },
+        {
+          "name": "colorRulesTrash",
+          "optional": false,
+          "type": "ColorRuleTrashItem[]"
+        },
+        {
+          "name": "ribbonTrash",
+          "optional": false,
+          "type": "RibbonTrashItem[]"
+        },
+        {
+          "name": "rules",
+          "optional": false,
+          "type": "ProjectRule[]"
+        },
+        {
+          "name": "castMembers",
+          "optional": false,
+          "type": "CastMember[]"
+        },
+        {
+          "name": "customCategories",
+          "optional": false,
+          "type": "CustomCategoryDef[]"
+        },
+        {
+          "name": "hiddenCategories",
+          "optional": false,
+          "type": "string[]"
+        },
+        {
+          "name": "lockedElementIds",
+          "optional": true,
+          "type": "Record<string, string[]>"
+        },
+        {
+          "name": "categoryLabels",
+          "optional": false,
+          "type": "Record<string, string>"
+        },
+        {
+          "name": "elementsTrash",
+          "optional": false,
+          "type": "ElementTrashItem[]"
+        },
+        {
+          "name": "categoryTrash",
+          "optional": false,
+          "type": "CategoryTrashItem[]"
+        },
+        {
+          "name": "breakdownElements",
+          "optional": false,
+          "type": "Record<string, ProjectElement[]>"
+        },
+        {
+          "name": "sceneRibbon",
+          "optional": false,
+          "type": "SceneRibbonColumn[]"
+        },
+        {
+          "name": "ribbonDesigns",
+          "optional": false,
+          "type": "RibbonDesign[]"
+        },
+        {
+          "name": "activeRibbonId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "colorPalette",
+          "optional": true,
+          "type": "SceneColorPalette"
+        },
+        {
+          "name": "productionInfo",
+          "optional": true,
+          "type": "ProductionInfo"
+        },
+        {
+          "name": "crewTemplate",
+          "optional": true,
+          "type": "CrewTemplate"
+        },
+        {
+          "name": "crewRoles",
+          "optional": true,
+          "type": "CrewRole[]"
+        },
+        {
+          "name": "crew",
+          "optional": true,
+          "type": "Record<string, CrewPerson[]>"
+        },
+        {
+          "name": "crewOrder",
+          "optional": true,
+          "type": "string[]"
+        },
+        {
+          "name": "crewTrash",
+          "optional": true,
+          "type": "CrewTrashItem[]"
+        },
+        {
+          "name": "locationTypes",
+          "optional": true,
+          "type": "CrewRole[]"
+        },
+        {
+          "name": "locations",
+          "optional": true,
+          "type": "ProjectLocation[]"
+        },
+        {
+          "name": "locationsTrash",
+          "optional": true,
+          "type": "LocationTrashItem[]"
+        },
+        {
+          "name": "dayTypes",
+          "optional": true,
+          "type": "DayTypeDef[]"
+        },
+        {
+          "name": "links",
+          "optional": true,
+          "type": "Link[]"
+        },
+        {
+          "name": "elementLinks",
+          "optional": true,
+          "type": "ElementLink[]"
+        },
+        {
+          "name": "crewLinks",
+          "optional": true,
+          "type": "CrewLink[]"
+        },
+        {
+          "name": "reportDesigns",
+          "optional": true,
+          "type": "ReportDesign[]"
+        },
+        {
+          "name": "dailyReports",
+          "optional": true,
+          "type": "DailyReport[]"
+        },
+        {
+          "name": "castPayStaleLinks",
+          "optional": true,
+          "type": "Record<string, string>"
+        },
+        {
+          "name": "activeReportId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "reportTrash",
+          "optional": true,
+          "type": "ReportTrashItem[]"
+        },
+        {
+          "name": "reportTextStyles",
+          "optional": true,
+          "type": "ReportTextStyle[]"
+        },
+        {
+          "name": "reportBlockStyles",
+          "optional": true,
+          "type": "ReportBlockStyle[]"
+        },
+        {
+          "name": "scriptDocument",
+          "optional": true,
+          "type": "ScriptDocument"
+        },
+        {
+          "name": "scriptBaseline",
+          "optional": true,
+          "type": "ScriptDocument"
+        },
+        {
+          "name": "scriptBaselineFields",
+          "optional": true,
+          "type": "SceneFieldSnapshot[]"
+        },
+        {
+          "name": "scriptAnnotations",
+          "optional": true,
+          "type": "ScriptAnnotation[]"
+        },
+        {
+          "name": "headingAliases",
+          "optional": true,
+          "type": "HeadingAliases"
+        },
+        {
+          "name": "budget",
+          "optional": true,
+          "type": "Budget"
+        },
+        {
+          "name": "expenses",
+          "optional": true,
+          "type": "Expense[]"
+        },
+        {
+          "name": "purchaseOrders",
+          "optional": true,
+          "type": "PurchaseOrder[]"
+        }
+      ],
+      "declaration": "export interface Project {\n  id: string;\n  title: string;\n  draftNumber: string;\n  scenes: Scene[];\n  versions: ScheduleVersion[];\n  activeVersionId: string;\n  /** Independent calendar plans (production window + day statuses/events) —\n   *  item 66. The active calendar version drives the stripboard's dates and\n   *  every calendar surface. */\n  calendarVersions: CalendarVersion[];\n  activeCalendarVersionId: string;\n  trash: TrashItem[];\n  versionTrash: VersionTrashItem[];\n  /** Deleted calendar plans (item 66) — same retention as version trash\n   *  (30-day TTL + newest 10), so the project file never bloats. */\n  calendarVersionTrash?: CalendarVersionTrashItem[];\n  rulesTrash: RuleTrashItem[];\n  colorRulesTrash: ColorRuleTrashItem[];\n  ribbonTrash: RibbonTrashItem[];\n  rules: ProjectRule[];\n  castMembers: CastMember[];\n  customCategories: CustomCategoryDef[];\n  hiddenCategories: string[];\n  /** Per-category element locks (cast = Board IDs) protected from Auto-ID renumbering. */\n  lockedElementIds?: Record<string, string[]>;\n  categoryLabels: Record<string, string>;\n  elementsTrash: ElementTrashItem[];\n  categoryTrash: CategoryTrashItem[];\n  breakdownElements: Record<string, ProjectElement[]>;\n  sceneRibbon: SceneRibbonColumn[];\n  ribbonDesigns: RibbonDesign[];\n  activeRibbonId: string;\n  colorPalette?: SceneColorPalette;\n  // Reports Designer + Production Info\n  productionInfo?: ProductionInfo;\n  /** Usual-crew template for the Day Manager's crew section (item 99). */\n  crewTemplate?: CrewTemplate;\n  crewRoles?: CrewRole[];\n  crew?: Record<string, CrewPerson[]>;\n  /** Flat display order of crew member ids across all roles — the crew glide\n   *  renders in this order (insertion order by default) instead of grouping by\n   *  role; manual sorts rewrite it. */\n  crewOrder?: string[];\n  crewTrash?: CrewTrashItem[];\n  locationTypes?: CrewRole[];\n  locations?: ProjectLocation[];\n  locationsTrash?: LocationTrashItem[];\n  /**\n   * Custom day types (calendar day statuses). Built-ins present unless\n   *  untouched (old projects fall back via `getDayTypes` in lib/dayTypes). */\n  dayTypes?: DayTypeDef[];\n  /** Unified links (roadmap 308) — elements, crew and locations in ONE store.\n   *  See `lib/links.ts`; only element→element links propagate into scenes. */\n  links?: Link[];\n  /** LEGACY element links — migrated into `links` on load (roadmap 308). */\n  elementLinks?: ElementLink[];\n  /** LEGACY crew links (roadmap 11) — migrated into `links` on load. */\n  crewLinks?: CrewLink[];\n  reportDesigns?: ReportDesign[];\n  /** RM-361 Daily Production Report records (project-level, undoable, synced). */\n  dailyReports?: DailyReport[];\n  /** Budget version + line key → retired Board ID. Never reuse its rate for a new performer. */\n  castPayStaleLinks?: Record<string, string>;\n  activeReportId?: string;\n  reportTrash?: ReportTrashItem[];\n  reportTextStyles?: ReportTextStyle[];\n  /** Named block-surface presets (roadmap 372) — applied by copying values. */\n  reportBlockStyles?: ReportBlockStyle[];\n  /** Retained screenplay body (roadmap 123 Phase 0) — see ScriptDocument. */\n  scriptDocument?: ScriptDocument;\n  /** The last imported screenplay (roadmap 123 Phase 0): the reference for\n   *  item 38 conflict detection and one-step restore. */\n  scriptBaseline?: ScriptDocument;\n  /** Scene field values as of the last accepted script import (roadmap 38) —\n   *  the conflict reference for fields (the body's own baseline is\n   *  `scriptBaseline`). See `SceneFieldSnapshot`. */\n  scriptBaselineFields?: SceneFieldSnapshot[];\n  /** Identity-anchored tags on the retained screenplay body (roadmap 123\n   *  Phase 2 / 132 Part B). See `ScriptAnnotation`. */\n  scriptAnnotations?: ScriptAnnotation[];\n  /** Custom/localized INT-EXT & day-night value mappings (roadmap 127). */\n  headingAliases?: HeadingAliases;\n  /** Budgeting & cost tracking (roadmap 334) — undefined until created. */\n  budget?: Budget;\n  /** Cost tracking (roadmap 334 phase 2) — project-level expenses/POs. */\n  expenses?: Expense[];\n  purchaseOrders?: PurchaseOrder[];\n}",
+      "dependencies": [
+        "Scene",
+        "ScheduleVersion",
+        "CalendarVersion",
+        "TrashItem",
+        "VersionTrashItem",
+        "CalendarVersionTrashItem",
+        "RuleTrashItem",
+        "ColorRuleTrashItem",
+        "RibbonTrashItem",
+        "ProjectRule",
+        "CastMember",
+        "CustomCategoryDef",
+        "ElementTrashItem",
+        "CategoryTrashItem",
+        "ProjectElement",
+        "SceneRibbonColumn",
+        "RibbonDesign",
+        "SceneColorPalette",
+        "ProductionInfo",
+        "CrewTemplate",
+        "CrewRole",
+        "CrewPerson",
+        "CrewTrashItem",
+        "ProjectLocation",
+        "LocationTrashItem",
+        "DayTypeDef",
+        "Link",
+        "ElementLink",
+        "CrewLink",
+        "ReportDesign",
+        "DailyReport",
+        "ReportTrashItem",
+        "ReportTextStyle",
+        "ReportBlockStyle",
+        "ScriptDocument",
+        "SceneFieldSnapshot",
+        "ScriptAnnotation",
+        "HeadingAliases",
+        "Budget",
+        "Expense",
+        "PurchaseOrder"
+      ]
+    },
+    "ProjectLocationNearby": {
+      "name": "ProjectLocationNearby",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "hospitalId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "policeId",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface ProjectLocationNearby {\n  /** Location DB id of the nearest hospital / police station (links, not text). */\n  hospitalId?: string;\n  policeId?: string;\n}",
+      "dependencies": []
+    },
+    "ProjectRule": {
+      "name": "ProjectRule",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type ProjectRule =\n  | { id: string; type: 'MAX_HOURS'; castId: string; maxHours: number; dates?: string[] }\n  | { id: string; type: 'DATE_RESTRICTION'; castId: string; dates: string[] }\n  | { id: string; type: 'TIME_WINDOW'; castId: string; dates: string[]; windowStart?: string; windowEnd?: string }\n  | { id: string; type: 'CAST_CONFLICT'; castIds: string[]; conflictCastIds: string[] }\n  | { id: string; type: 'CAST_SCENE_FLAG'; castIds: string[] }",
+      "dependencies": []
+    },
+    "PurchaseOrder": {
+      "name": "PurchaseOrder",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "number",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "vendor",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "description",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "issuedDate",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "accountId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "lineId",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "amountCents",
+          "optional": false,
+          "type": "MoneyCents"
+        },
+        {
+          "name": "status",
+          "optional": false,
+          "type": "PurchaseOrderStatus"
+        },
+        {
+          "name": "notes",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "createdAt",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "updatedAt",
+          "optional": true,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface PurchaseOrder {\n  id: string;\n  /** Human PO number (\"PO-1042\"); a label, never a reference. */\n  number: string;\n  vendor?: string;\n  description?: string;\n  issuedDate?: string;\n  accountId?: string;\n  lineId?: string;\n  amountCents: MoneyCents;\n  status: PurchaseOrderStatus;\n  notes?: string;\n  createdAt?: number;\n  updatedAt?: number;\n}",
+      "dependencies": [
+        "MoneyCents",
+        "PurchaseOrderStatus"
+      ]
+    },
+    "PurchaseOrderStatus": {
+      "name": "PurchaseOrderStatus",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type PurchaseOrderStatus = 'open' | 'partial' | 'received' | 'cancelled';",
+      "dependencies": []
+    },
+    "RepeatAxis": {
+      "name": "RepeatAxis",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type RepeatAxis = 'rows' | 'columns';",
+      "dependencies": []
+    },
+    "ReportBlockStyle": {
+      "name": "ReportBlockStyle",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "background",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "border",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "borderColor",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "borderWidth",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "borderRadius",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "paddingV",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "paddingH",
+          "optional": true,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface ReportBlockStyle {\n  id: string;\n  name: string;\n  background?: string;\n  border?: boolean;\n  borderColor?: string;\n  borderWidth?: number;\n  borderRadius?: number;\n  paddingV?: number;\n  paddingH?: number;\n}",
+      "dependencies": []
+    },
+    "ReportCollection": {
+      "name": "ReportCollection",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type ReportCollection =\n  | 'scenes' | 'days' | 'cast' | 'elements' | 'categories' | 'crew' | 'departments' | 'violationTypes' | 'locations' | 'locationTypes'\n  | 'scenesOfDay' | 'scenesOfElement' | 'scenesOfCast' | 'daysOfCast' | 'elementsOfCategory' | 'elementsOfScene' | 'locationsOfType'\n  | 'dayTypes' | 'dayTypesOfElement' | 'crewOfDay' | 'elementCallsOfDay' | 'departmentCallsOfDay' | 'locationsOfDay'\n  // Budgeting (roadmap 334 phase 1)\n  | 'budgetCategories' | 'budgetAccounts' | 'budgetLines' | 'budgetLinesOfAccount'\n  // Cost tracking (roadmap 334 phase 2)\n  | 'costReport' | 'expenses' | 'expensesOfDay' | 'purchaseOrders'\n  // Daily Production Report historical print (RM-361 Wave 5)\n  | 'reportedDays' | 'reportedCrew' | 'reportedCast' | 'reportedResources'\n  | 'reportedBreaks' | 'reportedDepartments' | 'reportedExceptions';",
+      "dependencies": []
+    },
+    "ReportConfirmation": {
+      "name": "ReportConfirmation",
+      "kind": "interface",
+      "source": "src/lib/dailyReportReview.ts",
+      "fields": [
+        {
+          "name": "confirmedAt",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "reason",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "review",
+          "optional": false,
+          "type": "ReportReviewSnapshot"
+        }
+      ],
+      "declaration": "export interface ReportConfirmation {\n  confirmedAt: string;\n  reason?: string;\n  review: ReportReviewSnapshot;\n}",
+      "dependencies": [
+        "ReportReviewSnapshot"
+      ]
+    },
+    "ReportPageMargins": {
+      "name": "ReportPageMargins",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "top",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "right",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "bottom",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "left",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface ReportPageMargins {\n  top: number;    // mm\n  right: number;  // mm\n  bottom: number; // mm\n  left: number;   // mm\n}",
+      "dependencies": []
+    },
+    "ReportPaperSize": {
+      "name": "ReportPaperSize",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type ReportPaperSize = 'A4' | 'Letter' | 'Legal' | 'A3';",
+      "dependencies": []
+    },
+    "ReportPayRow": {
+      "name": "ReportPayRow",
+      "kind": "interface",
+      "source": "src/lib/dailyReportPay.ts",
+      "fields": [
+        {
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "personKey",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "role",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "dept",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "profile",
+          "optional": false,
+          "type": "PayProfile"
+        },
+        {
+          "name": "profileSource",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "rate",
+          "optional": true,
+          "type": "PayRate"
+        },
+        {
+          "name": "rateSource",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "start",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "finish",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "workedMinutes",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "deductedMinutes",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "otMinutes",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "otCents",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "totalCents",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "issues",
+          "optional": false,
+          "type": "string[]"
+        },
+        {
+          "name": "covered",
+          "optional": false,
+          "type": "boolean"
+        }
+      ],
+      "declaration": "export interface ReportPayRow {\n  key: string;\n  personKey: string;\n  name: string;\n  role: string;\n  dept: string;\n  profile: PayProfile;\n  profileSource: string;\n  rate?: PayRate;\n  rateSource: string;\n  start?: string;\n  finish?: string;\n  workedMinutes?: number;\n  deductedMinutes?: number;\n  otMinutes?: number;\n  otCents?: number;\n  totalCents?: number;\n  issues: string[];\n  covered: boolean;\n}",
+      "dependencies": [
+        "PayProfile",
+        "PayRate"
+      ]
+    },
+    "ReportReviewSnapshot": {
+      "name": "ReportReviewSnapshot",
+      "kind": "interface",
+      "source": "src/lib/dailyReportReview.ts",
+      "fields": [
+        {
+          "name": "blocking",
+          "optional": false,
+          "type": "string[]"
+        },
+        {
+          "name": "warnings",
+          "optional": false,
+          "type": "string[]"
+        },
+        {
+          "name": "rows",
+          "optional": false,
+          "type": "ReportPayRow[]"
+        },
+        {
+          "name": "issues",
+          "optional": true,
+          "type": "ReviewIssue[]"
+        },
+        {
+          "name": "issueGroups",
+          "optional": true,
+          "type": "ReviewIssueGroup[]"
+        }
+      ],
+      "declaration": "export interface ReportReviewSnapshot {\n  blocking: string[];\n  warnings: string[];\n  rows: ReportPayRow[];\n  /** Structured review groups (newer snapshots); older snapshots may omit them. */\n  issues?: ReviewIssue[];\n  issueGroups?: ReviewIssueGroup[];\n}",
+      "dependencies": [
+        "ReportPayRow",
+        "ReviewIssue",
+        "ReviewIssueGroup"
+      ]
+    },
+    "ReportTrashItem": {
+      "name": "ReportTrashItem",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "design",
+          "optional": false,
+          "type": "ReportDesign"
+        },
+        {
+          "name": "deletedAt",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface ReportTrashItem {\n  design: ReportDesign;\n  deletedAt: number;\n}",
+      "dependencies": [
+        "ReportDesign"
+      ]
+    },
+    "ReviewIssue": {
+      "name": "ReviewIssue",
+      "kind": "interface",
+      "source": "src/lib/dailyReportReview.ts",
+      "fields": [
+        {
+          "name": "code",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "groupKey",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "groupLabel",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "subject",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "message",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "blocking",
+          "optional": false,
+          "type": "boolean"
+        },
+        {
+          "name": "unclassified",
+          "optional": true,
+          "type": "boolean"
+        }
+      ],
+      "declaration": "export interface ReviewIssue {\n  code: string;\n  groupKey: string;\n  groupLabel: string;\n  subject?: string;\n  message: string;\n  blocking: boolean;\n  /** True when the issue had no structured cause key (kept in full, never dropped). */\n  unclassified?: boolean;\n}",
+      "dependencies": []
+    },
+    "ReviewIssueGroup": {
+      "name": "ReviewIssueGroup",
+      "kind": "interface",
+      "source": "src/lib/dailyReportReview.ts",
+      "fields": [
+        {
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "label",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "blocking",
+          "optional": false,
+          "type": "boolean"
+        },
+        {
+          "name": "count",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "subjects",
+          "optional": false,
+          "type": "string[]"
+        },
+        {
+          "name": "issues",
+          "optional": false,
+          "type": "ReviewIssue[]"
+        },
+        {
+          "name": "unclassified",
+          "optional": true,
+          "type": "boolean"
+        }
+      ],
+      "declaration": "export interface ReviewIssueGroup {\n  key: string;\n  label: string;\n  blocking: boolean;\n  count: number;\n  subjects: string[];\n  issues: ReviewIssue[];\n  unclassified?: boolean;\n}",
+      "dependencies": [
+        "ReviewIssue"
+      ]
+    },
+    "RibbonCell": {
+      "name": "RibbonCell",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "field",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "align",
+          "optional": true,
+          "type": "'left' | 'center' | 'right'"
+        },
+        {
+          "name": "verticalAlign",
+          "optional": true,
+          "type": "'top' | 'middle' | 'bottom'"
+        },
+        {
+          "name": "wrap",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "truncation",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "overflowVisible",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "prefix",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "suffix",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "textContent",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "textSizeOffset",
+          "optional": true,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface RibbonCell {\n  id: string;\n  field: string;          // 'sceneNumber' | 'set' | 'cast' | '' for spacer | 'text'\n  align?: 'left' | 'center' | 'right';\n  verticalAlign?: 'top' | 'middle' | 'bottom';\n  wrap?: boolean;\n  truncation?: boolean;   // false = disable text truncation (show full content)\n  overflowVisible?: boolean; // text overflows cell bounds without wrapping\n  prefix?: string;\n  suffix?: string;\n  textContent?: string;   // for 'text' type static cells\n  textSizeOffset?: number; // px offset vs the design's master textSize (−8…+8); 0/unset = master\n}",
+      "dependencies": []
+    },
+    "RibbonRow": {
+      "name": "RibbonRow",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "cells",
+          "optional": false,
+          "type": "RibbonCell[]"
+        }
+      ],
+      "declaration": "export interface RibbonRow {\n  id: string;\n  name: string;\n  cells: RibbonCell[];\n}",
+      "dependencies": [
+        "RibbonCell"
+      ]
+    },
+    "RibbonTrashItem": {
+      "name": "RibbonTrashItem",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "design",
+          "optional": false,
+          "type": "RibbonDesign"
+        },
+        {
+          "name": "deletedAt",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface RibbonTrashItem {\n  design: RibbonDesign;\n  deletedAt: number;\n}",
+      "dependencies": [
+        "RibbonDesign"
+      ]
+    },
+    "RowType": {
+      "name": "RowType",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type RowType = 'SCENE' | 'BREAK' | 'NOTE' | 'DAYBREAK';",
+      "dependencies": []
+    },
+    "RuleTrashItem": {
+      "name": "RuleTrashItem",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "rule",
+          "optional": false,
+          "type": "ProjectRule"
+        },
+        {
+          "name": "deletedAt",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface RuleTrashItem {\n  rule: ProjectRule;\n  deletedAt: number;\n}",
+      "dependencies": [
+        "ProjectRule"
+      ]
+    },
+    "SceneColorEntry": {
+      "name": "SceneColorEntry",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "intExt",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "dayNight",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "background",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface SceneColorEntry {\n  intExt: string;\n  dayNight: string;\n  background: string;\n  text: string;\n}",
+      "dependencies": []
+    },
+    "SceneColorPalette": {
+      "name": "SceneColorPalette",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "intExtOptions",
+          "optional": false,
+          "type": "string[]"
+        },
+        {
+          "name": "dayNightOptions",
+          "optional": false,
+          "type": "string[]"
+        },
+        {
+          "name": "sceneColors",
+          "optional": false,
+          "type": "SceneColorEntry[]"
+        },
+        {
+          "name": "colorRules",
+          "optional": true,
+          "type": "ColorRule[]"
+        },
+        {
+          "name": "selectedStripBg",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "selectedStripText",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "dayHeaderBg",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "dayHeaderText",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "dayFooterBg",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "dayFooterText",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "noteBg",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "noteText",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "fallbackStripBg",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "fallbackStripText",
+          "optional": true,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface SceneColorPalette {\n  intExtOptions: string[];\n  dayNightOptions: string[];\n  sceneColors: SceneColorEntry[];\n  colorRules?: ColorRule[];\n  selectedStripBg: string;\n  selectedStripText: string;\n  dayHeaderBg: string;\n  dayHeaderText: string;\n  dayFooterBg: string;\n  dayFooterText: string;\n  noteBg: string;\n  noteText: string;\n  fallbackStripBg?: string;\n  fallbackStripText?: string;\n}",
+      "dependencies": [
+        "SceneColorEntry",
+        "ColorRule"
+      ]
+    },
+    "SceneFieldSnapshot": {
+      "name": "SceneFieldSnapshot",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "sceneNumber",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "fields",
+          "optional": false,
+          "type": "Record<string, string>"
+        },
+        {
+          "name": "pageCountDecimal",
+          "optional": true,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface SceneFieldSnapshot {\n  sceneNumber: string;\n  fields: Record<string, string>;\n  pageCountDecimal?: number;\n}",
+      "dependencies": []
+    },
+    "SceneRibbonColumn": {
+      "name": "SceneRibbonColumn",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "key",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "width",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface SceneRibbonColumn {\n  key: string;\n  width: number;\n}",
+      "dependencies": []
+    },
+    "ScriptAnnotation": {
+      "name": "ScriptAnnotation",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "sceneId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "blockIndex",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "start",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "end",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "text",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "category",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "elementKey",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "recognized",
+          "optional": true,
+          "type": "boolean"
+        }
+      ],
+      "declaration": "export interface ScriptAnnotation {\n  id: string;\n  sceneId: string;\n  blockIndex: number;\n  start: number;\n  end: number;\n  text: string;\n  category: string;\n  elementKey: string;\n  recognized?: boolean;\n}",
+      "dependencies": []
+    },
+    "ScriptBlock": {
+      "name": "ScriptBlock",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type ScriptBlock = [ScriptBlockType, string, ScriptInline[]?];",
+      "dependencies": [
+        "ScriptBlockType",
+        "ScriptInline"
+      ]
+    },
+    "ScriptBlockType": {
+      "name": "ScriptBlockType",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type ScriptBlockType =\n  | 'heading'\n  | 'action'\n  | 'character'\n  | 'parenthetical'\n  | 'dialogue'\n  /** Dual dialogue columns (Fountain `dual_dialogue` / FDX dual). */\n  | 'dual_left'\n  | 'dual_right'\n  | 'transition'\n  | 'shot'\n  | 'page_break';",
+      "dependencies": []
+    },
+    "ScriptFormat": {
+      "name": "ScriptFormat",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type ScriptFormat = 'fdx' | 'fountain';",
+      "dependencies": []
+    },
+    "ScriptInline": {
+      "name": "ScriptInline",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "text",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "bold",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "italic",
+          "optional": true,
+          "type": "boolean"
+        },
+        {
+          "name": "underline",
+          "optional": true,
+          "type": "boolean"
+        }
+      ],
+      "declaration": "export interface ScriptInline {\n  text: string;\n  bold?: boolean;\n  italic?: boolean;\n  underline?: boolean;\n}",
+      "dependencies": []
+    },
+    "ScriptScene": {
+      "name": "ScriptScene",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "sceneNumber",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "scriptPage",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "blocks",
+          "optional": false,
+          "type": "ScriptBlock[]"
+        }
+      ],
+      "declaration": "export interface ScriptScene {\n  sceneNumber: string;\n  /** Script page the scene starts on (FDX <Page> marker), when known. */\n  scriptPage?: string;\n  blocks: ScriptBlock[];\n}",
+      "dependencies": [
+        "ScriptBlock"
+      ]
+    },
+    "ScriptTitlePage": {
+      "name": "ScriptTitlePage",
+      "kind": "alias",
+      "source": "src/types.ts",
+      "declaration": "export type ScriptTitlePage = Record<string, string>;",
+      "dependencies": []
+    },
+    "SummaryOp": {
+      "name": "SummaryOp",
+      "kind": "alias",
+      "source": "src/lib/reportSummary.ts",
+      "declaration": "export type SummaryOp = 'sum' | 'count';",
+      "dependencies": []
+    },
+    "SummaryScope": {
+      "name": "SummaryScope",
+      "kind": "alias",
+      "source": "src/lib/reportSummary.ts",
+      "declaration": "export type SummaryScope =\n  | { kind: 'parentRows' }\n  | {\n      kind: 'collection';\n      collection: ReportCollection;\n      category?: string;\n      filter?: { field: string; values: string[] };\n    };",
+      "dependencies": [
+        "ReportCollection"
+      ]
+    },
+    "TrashItem": {
+      "name": "TrashItem",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "scene",
+          "optional": false,
+          "type": "Scene"
+        },
+        {
+          "name": "deletedAt",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "versionName",
+          "optional": false,
+          "type": "string"
+        }
+      ],
+      "declaration": "export interface TrashItem {\n  scene: Scene;\n  deletedAt: number;\n  versionName: string;\n}",
+      "dependencies": [
+        "Scene"
+      ]
+    },
+    "VersionTrashItem": {
+      "name": "VersionTrashItem",
+      "kind": "interface",
+      "source": "src/types.ts",
+      "fields": [
+        {
+          "name": "version",
+          "optional": false,
+          "type": "ScheduleVersion"
+        },
+        {
+          "name": "deletedAt",
+          "optional": false,
+          "type": "number"
+        }
+      ],
+      "declaration": "export interface VersionTrashItem {\n  version: ScheduleVersion;\n  deletedAt: number;\n}",
+      "dependencies": [
+        "ScheduleVersion"
+      ]
+    }
+  },
+  "externalTypes": [],
   "consistency": {
     "unionCount": 144,
     "mirrorCount": 144,

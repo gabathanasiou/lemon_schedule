@@ -26,8 +26,10 @@ Read:
 - at most one related seed template if useful (`get_report_design`);
 - `get_report_registry()` once and retain only the collections/fields you need
   (`scope`, `contextual`, `typedChildOf`, `multiValue`, `dayList`);
-- `get_schema` only for the shapes you use: `ADD_REPORT_DESIGN`, `ReportBlock`,
-  `ReportTableColumn`, `ReportCustomRow`, `ReportTableColumn` etc.
+- `get_schema` only for the shapes you use — batch them with
+  `names: ["ADD_REPORT_DESIGN", "ReportBlock", "ReportSummary", "SummaryScope"]`
+  (up to 40 names, per-name misses/suggestions) and pass `conventions: "none"`
+  on follow-ups; reachable local aliases/unions are published under `types`.
 
 Existing edits: read the target design first and preserve siblings,
 header/footer and IDs. `UPDATE_REPORT_DESIGN` is not a generic name/page patch.

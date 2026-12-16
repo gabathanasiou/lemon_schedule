@@ -7,6 +7,7 @@ import {
   parseActionTypesMirror,
   parseSource,
 } from '../../../tools/mcp/actionSchema.mjs';
+import { callTool } from '../../../tools/mcp/tools.mjs';
 
 const schema = buildSchema();
 
@@ -47,6 +48,57 @@ describe('action schema (derived from source)', () => {
     expect(pay).toEqual(expect.arrayContaining(['profiles', 'departments', 'people']));
     expect(schema.entities.ReportedScope.fields.map((f: { name: string }) => f.name)).toContain('revision');
     expect(schema.entities.ReportSummary.fields.map((f: { name: string }) => f.name)).toContain('scope');
+  });
+
+  it('publishes the reachable local type graph (aliases, unions, dependencies)', () => {
+    const types = schema.types as Record<string, { kind: string; declaration: string; fields?: unknown[]; dependencies: string[] }>;
+    expect(Object.keys(schema.entities)).toContain('ReportPageSetup');
+    expect(Object.keys(schema.entities)).toContain('ReportCellMerge');
+    expect(Object.keys(schema.entities)).toContain('ReportCellStyle');
+    for (const name of ['EmptyBehavior', 'RepeatAxis', 'SummaryOp', 'SummaryScope', 'ReportCollection', 'ReportConfirmation']) {
+      expect(types[name]).toBeTruthy();
+    }
+    expect(types.EmptyBehavior.declaration).toContain("'show'");
+    expect(types.SummaryOp.declaration).toContain("'count'");
+    expect(types.SummaryScope.declaration).toContain('ReportCollection');
+    expect(types.SummaryScope.dependencies).toContain('ReportCollection');
+    expect(types.ReportConfirmation.dependencies.length).toBeGreaterThan(0);
+    // Every dependency of a published type resolves locally or is external/opaque.
+    const known = new Set([...Object.keys(schema.entities), ...Object.keys(types), ...schema.externalTypes]);
+    for (const entry of Object.values(types)) {
+      for (const dep of entry.dependencies) expect(known.has(dep)).toBe(true);
+    }
+    // No unresolved references hide in entity field types.
+    const builtin = new Set(['Array', 'Record', 'Partial', 'Omit', 'Pick', 'Readonly']);
+    for (const entity of Object.values(schema.entities) as { fields: { type: string }[] }[]) {
+      for (const field of entity.fields) {
+        for (const match of field.type.matchAll(/\b([A-Z][A-Za-z0-9_]*)\b/g)) {
+          expect(known.has(match[1]) || builtin.has(match[1])).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('get_schema supports index, plural lookup, suggestions and convention omission', async () => {
+    const ctx = { isAppConnected: () => false };
+    const index = await callTool('get_schema', { index: true, conventions: 'none' }, ctx);
+    expect(index.conventions).toBeUndefined();
+    expect(index.index.actions).toContain('ADD_REPORT_DESIGN');
+    expect(index.index.types).toContain('SummaryScope');
+    expect(index.index.entities).toContain('ReportBlock');
+    const plural = await callTool('get_schema', {
+      names: ['ADD_REPORT_DESIGN', 'ReportBlock', 'SummaryScope', 'ReportBlok'],
+      conventions: 'none',
+    }, ctx);
+    const [action, entity, type, miss] = plural.results;
+    expect(action.kind).toBe('action');
+    expect(entity.kind).toBe('entity');
+    expect(type.kind).toBe('type');
+    expect(type.type.dependencies).toContain('ReportCollection');
+    expect(miss).toMatchObject({ found: false, reason: 'unknown' });
+    expect(miss.suggestions).toContain('ReportBlock');
+    await expect(callTool('get_schema', { name: 'ReportBlok' }, ctx)).rejects.toThrow(/Did you mean: ReportBlock/);
+    await expect(callTool('get_schema', { name: 'ADD_SCENE', names: ['ReportBlock'] }, ctx)).rejects.toThrow(/either name/);
   });
 
   it('parser helpers read the union + mirror directly', () => {

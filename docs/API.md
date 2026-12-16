@@ -22,8 +22,10 @@ MCP client ──stdio──▶ tools/mcp/lemon-mcp.mjs ──WebSocket──▶
 - **`tools/mcp/tools.mjs`** — tool definitions + handlers. Reads are nouns,
   writes funnel through one `apply_actions` tool.
 - **`tools/mcp/actionSchema.mjs`** — parses `src/store/reducer.ts` (the `Action`
-  union) and `src/types.ts` (core entity interfaces) with the TypeScript
-  parser. `get_schema` serves that output, so agents never guess field names.
+  union), `src/types.ts` (core entity interfaces) and the reachable local type
+  graph (interfaces, aliases/unions, imported summary types, dependencies;
+  external/opaque types marked) with the TypeScript parser. `get_schema`
+  serves that output, so agents never guess field names.
 - **`src/lib/agentBridgeClient.ts`** — wire protocol + method whitelist (no
   `eval`). **`src/lib/useAgentBridge.ts`** — React glue (connect/reconnect).
 - **`src/lib/debugBridge.ts`** — the bridge object is always installed
@@ -106,7 +108,7 @@ API; `e2e/debug-bridge.spec.ts` proves it.
 | `repair_script` | write | Renumber/prune/re-link the script map (one undo entry). |
 | `list_entities` | read | `kind`: cast · crew · locations · categories · day_types · element_categories · rules · reports. |
 | `get_versions` | read | Schedule versions + calendar versions + active ids. |
-| `get_schema` | read | Derived actions (with payload types), entity interfaces, write conventions. |
+| `get_schema` | read | Derived actions (with payload types), entity interfaces, reachable local types (unions/aliases + dependencies), compact name index (`index:true`), batch lookup (`names[]`, up to 40 with per-name suggestions/misses) and write conventions (`conventions:"none"` on follow-ups). |
 | `get_report_registry` | read | Reports-Designer vocabulary: collections, field registry, block types. |
 | `get_report_design` | read | One report design's full block tree (start from a seeded template). |
 | `make_report_block` | read | Valid blank ReportBlock (build `ADD_REPORT_DESIGN` payloads). |
@@ -370,8 +372,13 @@ loopback, and the helper accepts only localhost origins.
   standalone npm package (`lemon-schedule-mcp`) — `tools/mcp/package.json` +
   `tools/mcp/action-schema.json`, the derived snapshot the installed package
   reads (it has no `src/` to parse). Regenerate the snapshot after touching the
-  `Action` union or core entity interfaces with `npm run mcp:schema`; the unit
-  test fails if it drifts. Publishing is deferred until the desktop path lands.
+  `Action` union, core entity interfaces or reachable local types with
+  `npm run mcp:schema`; the unit test fails if it drifts. `get_schema` returns
+  `types` for reachable local aliases/interfaces outside `entities`
+  (`EmptyBehavior`, `RepeatAxis`, `SummaryOp`, `SummaryScope`, …) with their
+  `declaration`, optional `fields` and bounded `dependencies`; unresolved names
+  referenced by the graph are listed in `externalTypes` (opaque). Publishing is
+  deferred until the desktop path lands.
 - **Ship path (planned):** a desktop app (Tauri/Electron) that renders the web
   UI and hosts this MCP server on `127.0.0.1` in one process — the Figma Dev
   Mode model. One download, no Node, data stays local, toggle shown to every

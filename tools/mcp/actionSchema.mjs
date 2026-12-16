@@ -172,6 +172,350 @@ function compareUnionAndMirror(unionTypes, mirror) {
   };
 }
 
+/** TS/JS builtins that are intentionally opaque (never expanded locally). */
+const BUILTIN_TYPE_NAMES = new Set([
+  'Array', 'ReadonlyArray', 'Record', 'Partial', 'Required', 'Readonly', 'Pick', 'Omit',
+  'Exclude', 'Extract', 'NonNullable', 'Promise', 'Map', 'ReadonlyMap', 'Set', 'ReadonlySet',
+  'WeakMap', 'WeakSet', 'Date', 'RegExp', 'Error', 'File', 'Blob', 'FormData', 'URL',
+  'Uint8Array', 'ArrayBuffer', 'Iterator', 'Iterable', 'AsyncIterable', 'Generator',
+  'AsyncGenerator', 'Function', 'Object', 'String', 'Number', 'Boolean', 'Symbol', 'BigInt',
+  'JSX', 'Element', 'Node', 'HTMLElement', 'Event', 'KeyboardEvent', 'MouseEvent', 'PointerEvent',
+  'DragEvent', 'ReactNode', 'ReactElement', 'CSSProperties', 'SVGProps',
+]);
+
+const MAX_TYPE_DEPENDENCIES = 80;
+const MAX_REACHABLE_TYPES = 600;
+
+function normalizeSlashes(value) {
+  return value.split(path.sep).join('/');
+}
+
+/** Every local TS/TSX source file (excluding tests) whose declarations can
+ *  satisfy a referenced type name. */
+function collectSourceFiles(root) {
+  const srcRoot = path.join(root, 'src');
+  if (!fs.existsSync(srcRoot)) return [];
+  const files = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === '__tests__' || entry.name === 'dist' || entry.name === 'coverage') continue;
+        walk(full);
+      } else if (
+        /\.(ts|tsx)$/.test(entry.name) &&
+        !/\.(test|spec)\.(ts|tsx)$/.test(entry.name) &&
+        !/\.d\.ts$/.test(entry.name)
+      ) {
+        files.push(full);
+      }
+    }
+  };
+  walk(srcRoot);
+  files.sort((a, b) => normalizeSlashes(path.relative(root, a)).localeCompare(normalizeSlashes(path.relative(root, b))));
+  return files;
+}
+
+function resolveRelativeModule(fromFile, specifier, fileSet) {
+  if (!specifier || !specifier.startsWith('.')) return null;
+  const base = path.resolve(path.dirname(fromFile), specifier);
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    path.join(base, 'index.ts'),
+    path.join(base, 'index.tsx'),
+  ];
+  for (const candidate of candidates) {
+    const normalized = path.resolve(candidate);
+    if (fileSet.has(normalized)) return normalized;
+  }
+  return null;
+}
+
+function memberFields(members, sourceFile) {
+  const fields = [];
+  for (const member of members || []) {
+    if (!ts.isPropertySignature(member) || !member.name) continue;
+    fields.push({
+      name: member.name.getText(sourceFile).replace(/^['"]|['"]$/g, ''),
+      optional: !!member.questionToken,
+      type: member.type ? member.type.getText(sourceFile) : 'unknown',
+    });
+  }
+  return fields;
+}
+
+function typeDeclInfo(node, file, sourceFile, displayFile) {
+  if (ts.isInterfaceDeclaration(node)) {
+    return {
+      name: node.name.text,
+      kind: 'interface',
+      source: displayFile,
+      file,
+      fields: memberFields(node.members, sourceFile),
+      declaration: node.getText(sourceFile),
+      node,
+      sourceFile,
+    };
+  }
+  if (ts.isTypeAliasDeclaration(node)) {
+    return {
+      name: node.name.text,
+      kind: 'alias',
+      source: displayFile,
+      file,
+      ...(node.type && ts.isTypeLiteralNode(node.type) ? { fields: memberFields(node.type.members, sourceFile) } : {}),
+      declaration: node.getText(sourceFile),
+      node,
+      sourceFile,
+    };
+  }
+  return null;
+}
+
+/**
+ * Build a symbol table of every local interface / type alias across `src/`
+ * and resolve type references across relative imports (including inline
+ * `import('./file').Type` nodes). Parse-only; external names stay opaque.
+ */
+function buildTypeGraph(root) {
+  const files = collectSourceFiles(root);
+  const fileSet = new Set(files.map((f) => path.resolve(f)));
+  const parsed = new Map();
+  const importsByFile = new Map();
+  const declsByFile = new Map();
+  const globalByName = new Map();
+
+  for (const file of files) {
+    const abs = path.resolve(file);
+    const displayFile = normalizeSlashes(path.relative(root, abs));
+    const sourceFile = parseSource(fs.readFileSync(abs, 'utf8'), displayFile);
+    const imports = new Map();
+    const fileDecls = new Map();
+    for (const stmt of sourceFile.statements) {
+      if (ts.isImportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+        const specifier = stmt.moduleSpecifier.text;
+        const clause = stmt.importClause;
+        const named = clause?.namedBindings && ts.isNamedImports(clause.namedBindings) ? clause.namedBindings.elements : [];
+        for (const spec of named) {
+          const localName = spec.name.text;
+          const importedName = spec.propertyName ? spec.propertyName.text : localName;
+          imports.set(localName, { specifier, importedName, resolvedFile: resolveRelativeModule(abs, specifier, fileSet) });
+        }
+        if (clause?.name) {
+          imports.set(clause.name.text, { specifier, importedName: 'default', resolvedFile: resolveRelativeModule(abs, specifier, fileSet) });
+        }
+      }
+      const info = typeDeclInfo(stmt, abs, sourceFile, displayFile);
+      if (info) {
+        fileDecls.set(info.name, info);
+        if (!globalByName.has(info.name)) globalByName.set(info.name, []);
+        globalByName.get(info.name).push(info);
+      }
+    }
+    parsed.set(abs, sourceFile);
+    importsByFile.set(abs, imports);
+    declsByFile.set(abs, fileDecls);
+  }
+
+  const priority = (file) => {
+    const rel = normalizeSlashes(path.relative(root, file));
+    if (rel === 'src/types.ts') return 0;
+    if (EXTRA_ENTITY_FILES.includes(rel)) return 1;
+    if (rel.startsWith('src/lib/')) return 2;
+    if (rel.startsWith('src/store/')) return 3;
+    return 4;
+  };
+  for (const list of globalByName.values()) {
+    list.sort((a, b) => priority(a.file) - priority(b.file) || a.source.localeCompare(b.source));
+  }
+
+  const resolveByName = (name, contextFile) => {
+    const imports = importsByFile.get(contextFile);
+    const imp = imports?.get(name);
+    if (imp) {
+      if (imp.resolvedFile) {
+        const target = declsByFile.get(imp.resolvedFile)?.get(imp.importedName);
+        if (target) return target;
+      } else if (!imp.specifier.startsWith('.')) {
+        return { external: true, name: imp.importedName, module: imp.specifier };
+      }
+    }
+    const local = declsByFile.get(contextFile)?.get(name);
+    if (local) return local;
+    const global = globalByName.get(name);
+    if (global?.length) return global[0];
+    return null;
+  };
+
+  const refsCache = new Map();
+
+  const walkTypeNode = (node, contextFile, refs, seenNodes, scope = null) => {
+    if (!node || seenNodes.has(node)) return;
+    seenNodes.add(node);
+    if (ts.isTypeReferenceNode(node)) {
+      const typeName = node.typeName;
+      if (ts.isIdentifier(typeName)) {
+        if (!scope?.has(typeName.text)) {
+          const resolved = resolveByName(typeName.text, contextFile);
+          refs.push({ name: typeName.text, resolved });
+        }
+      } else {
+        refs.push({ name: typeName.getText(), resolved: null, qualified: true });
+      }
+      for (const arg of node.typeArguments || []) walkTypeNode(arg, contextFile, refs, seenNodes, scope);
+      return;
+    }
+    if (ts.isImportTypeNode(node)) {
+      const literal = node.argument && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)
+        ? node.argument.literal.text : null;
+      const qualifier = node.qualifier ? node.qualifier.getText() : null;
+      if (literal && qualifier) {
+        const resolvedFile = resolveRelativeModule(contextFile, literal, fileSet);
+        const target = resolvedFile ? declsByFile.get(resolvedFile)?.get(qualifier) : null;
+        if (target) refs.push({ name: qualifier, resolved: target });
+        else if (!literal.startsWith('.')) refs.push({ name: qualifier, resolved: { external: true, name: qualifier, module: literal } });
+        else if (!target) refs.push({ name: qualifier, resolved: null, missingImport: literal });
+      }
+      for (const arg of node.typeArguments || []) walkTypeNode(arg, contextFile, refs, seenNodes, scope);
+      return;
+    }
+    if (ts.isExpressionWithTypeArguments(node)) {
+      const exprText = node.expression.getText();
+      if (/^[A-Za-z_$][\w$]*$/.test(exprText)) {
+        refs.push({ name: exprText, resolved: resolveByName(exprText, contextFile) });
+      } else {
+        refs.push({ name: exprText, resolved: null, qualified: true });
+      }
+      for (const arg of node.typeArguments || []) walkTypeNode(arg, contextFile, refs, seenNodes, scope);
+      return;
+    }
+    let childScope = scope;
+    const typeParams = [];
+    if (node.typeParameters) typeParams.push(...node.typeParameters);
+    if (ts.isMappedTypeNode(node) && node.typeParameter) typeParams.push(node.typeParameter);
+    if (typeParams.length > 0) {
+      childScope = new Set(scope || []);
+      for (const param of typeParams) if (param.name) childScope.add(param.name.getText());
+    }
+    ts.forEachChild(node, (child) => walkTypeNode(child, contextFile, refs, seenNodes, childScope));
+  };
+
+  const refsOfDecl = (decl) => {
+    if (refsCache.has(decl)) return refsCache.get(decl);
+    const refs = [];
+    const seenNodes = new Set();
+    if (decl.kind === 'interface') {
+      for (const member of decl.node.members || []) {
+        if (ts.isPropertySignature(member) && member.type) walkTypeNode(member.type, decl.file, refs, seenNodes);
+      }
+      for (const clause of decl.node.heritageClauses || []) {
+        for (const type of clause.types || []) walkTypeNode(type, decl.file, refs, seenNodes);
+      }
+    } else if (decl.node.type) {
+      walkTypeNode(decl.node.type, decl.file, refs, seenNodes);
+    }
+    refsCache.set(decl, refs);
+    return refs;
+  };
+
+  const refsOfText = (typeText, contextFile) => {
+    if (!typeText) return [];
+    const sourceFile = parseSource(`type __Inline = ${typeText};`, 'inline.ts');
+    const alias = sourceFile.statements.find((stmt) => ts.isTypeAliasDeclaration(stmt));
+    if (!alias?.type) return [];
+    const refs = [];
+    walkTypeNode(alias.type, contextFile, refs, new Set());
+    return refs;
+  };
+
+  return {
+    refsOfDecl,
+    refsOfText,
+    declForEntity: (name) => {
+      const list = globalByName.get(name) || [];
+      return list.find((d) => d.source === 'src/types.ts' || EXTRA_ENTITY_FILES.includes(d.source)) || null;
+    },
+    hasFile: (abs) => fileSet.has(abs),
+    relativeDisplay: (abs) => normalizeSlashes(path.relative(root, abs)),
+  };
+}
+
+/**
+ * Walk the type graph from the exported roots (action payloads + core entity
+ * fields) and publish every reachable local interface/alias not already in
+ * `entities`, preserving union declarations and optional fields. References
+ * that do not resolve locally are listed as external/opaque rather than
+ * silently omitted.
+ */
+function deriveReachableTypes({ root, reducerFile, graph, actions, entities, entityDecls }) {
+  const types = {};
+  const external = new Set();
+  const queue = [];
+  const visited = new Set();
+
+  const enqueueRefs = (refs, owner) => {
+    for (const ref of refs) {
+      const resolved = ref.resolved;
+      if (resolved?.external) {
+        if (!BUILTIN_TYPE_NAMES.has(resolved.name)) external.add(resolved.name);
+        continue;
+      }
+      if (!resolved) {
+        const base = ref.name.split('.')[0];
+        if (!BUILTIN_TYPE_NAMES.has(base) && !ref.qualified) external.add(ref.name);
+        continue;
+      }
+      if (visited.has(resolved.name)) continue;
+      queue.push(resolved);
+    }
+  };
+
+  for (const action of actions) {
+    if (!action.payload) continue;
+    enqueueRefs(graph.refsOfText(action.payload, reducerFile), action.type);
+  }
+  for (const entityDecl of entityDecls) {
+    if (!entityDecl) continue;
+    visited.add(entityDecl.name);
+    enqueueRefs(graph.refsOfDecl(entityDecl), entityDecl.name);
+  }
+
+  while (queue.length > 0 && visited.size < MAX_REACHABLE_TYPES) {
+    const decl = queue.shift();
+    if (!decl || visited.has(decl.name)) continue;
+    visited.add(decl.name);
+    const refs = graph.refsOfDecl(decl);
+    enqueueRefs(refs, decl.name);
+    if (entities[decl.name]) continue; // shallow entity is already published
+    const dependencies = [];
+    const seenDeps = new Set();
+    for (const ref of refs) {
+      if (ref.resolved?.external) {
+        if (!BUILTIN_TYPE_NAMES.has(ref.resolved.name)) external.add(ref.resolved.name);
+        continue;
+      }
+      const depName = ref.resolved?.name;
+      if (!depName || depName === decl.name || seenDeps.has(depName)) continue;
+      seenDeps.add(depName);
+      if (dependencies.length < MAX_TYPE_DEPENDENCIES) dependencies.push(depName);
+    }
+    const entry = {
+      name: decl.name,
+      kind: decl.kind,
+      source: decl.source,
+      ...(decl.fields ? { fields: decl.fields } : {}),
+      declaration: decl.declaration,
+      dependencies,
+    };
+    types[decl.name] = entry;
+  }
+
+  const sortedTypes = Object.fromEntries(Object.keys(types).sort().map((k) => [k, types[k]]));
+  return { types: sortedTypes, externalTypes: [...external].sort() };
+}
+
 let cache = null;
 
 /** Committed snapshot shipped by the npm package (installed packages have no
@@ -200,6 +544,7 @@ export function buildSchema({ root = REPO_ROOT, force = false } = {}) {
       payload: a.payloadType,
     }));
     const entities = {};
+    const entityDecls = [];
     for (const name of ENTITY_NAMES) {
       let entity = parseEntity(typesSf, name);
       if (!entity) {
@@ -210,10 +555,25 @@ export function buildSchema({ root = REPO_ROOT, force = false } = {}) {
       }
       if (entity) entities[name] = entity;
     }
+    const graph = buildTypeGraph(root);
+    for (const name of Object.keys(entities)) {
+      const decl = graph.declForEntity(name);
+      if (decl) entityDecls.push(decl);
+    }
+    const { types, externalTypes } = deriveReachableTypes({
+      root,
+      reducerFile: path.resolve(reducerPath),
+      graph,
+      actions,
+      entities,
+      entityDecls,
+    });
     value = {
       version: 1,
       actions,
       entities,
+      types,
+      externalTypes,
       consistency: compareUnionAndMirror(actions.map((a) => a.type), parseActionTypesMirror(reducerSf)),
     };
   } else if (fs.existsSync(ACTION_SCHEMA_JSON_PATH)) {

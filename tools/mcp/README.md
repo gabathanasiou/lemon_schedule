@@ -54,6 +54,7 @@ Live tool discovery is authoritative (`tools/list`); the main areas are:
   `get_days`/`get_day`/`get_violations`/`get_element_stats`, `list_entities`
   (cast, crew, locations, categories, day types, rules, reports),
   `get_versions`, `get_schema` (derived Action union + entity interfaces +
+  reachable local types; `index:true`, batch `names[]`, suggestions, optional
   conventions), `get_report_registry`, `get_report_design`,
   `get_bridge_status`, `get_lab_state`/`get_lab_surfaces`.
 - **Writes:** `apply_actions` (the same Action union the UI dispatches; one
