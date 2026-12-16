@@ -18,13 +18,18 @@ export function BudgetField({ label, children }: { label: string; children: Reac
 }
 
 /** Modal text input on the kit's tokenized field (never a raw white box). */
-export function BudgetInput({ value, onCommit, readOnly, placeholder, autoFocus, onEscape }: {
+export function BudgetInput({ value, onCommit, readOnly, placeholder, autoFocus, onEscape, ariaLabel, ariaInvalid, ariaDescribedBy, inputMode, className }: {
   value: string;
   onCommit: (v: string) => void;
   readOnly?: boolean;
   placeholder?: string;
   autoFocus?: boolean;
   onEscape?: () => void;
+  ariaLabel?: string;
+  ariaInvalid?: boolean;
+  ariaDescribedBy?: string;
+  inputMode?: 'decimal' | 'numeric';
+  className?: string;
 }) {
   return (
     <CommitInput
@@ -34,7 +39,11 @@ export function BudgetInput({ value, onCommit, readOnly, placeholder, autoFocus,
       placeholder={placeholder}
       autoFocus={autoFocus}
       onEscape={onEscape}
-      className={`${inputCls('md')} w-full`}
+      ariaLabel={ariaLabel}
+      ariaInvalid={ariaInvalid}
+      ariaDescribedBy={ariaDescribedBy}
+      inputMode={inputMode}
+      className={className ?? `${inputCls('md')} w-full`}
     />
   );
 }

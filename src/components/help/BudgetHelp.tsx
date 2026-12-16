@@ -326,6 +326,7 @@ export function BudgetLibrarySections() {
         <HelpRow keys={<>Limits</>} action="Use schedule values, other Project values and functions only" />
         <HelpRow keys={<>Reserved names</>} action="Names save uppercase and cannot repeat or use reserved words" />
         <HelpRow keys={<>Add global</>} action="Add creates a new symbol ready to name" />
+        <HelpRow keys={<>Add starter globals</>} action="Pick optional assumptions, edit values; existing symbols are skipped; one undo removes them" />
         <HelpRow keys={<>Rename global</>} action="Updates every formula using it; blocked if a locked version uses it" />
         <HelpRow keys={<>Delete global</>} action="Blocked while any line or global formula uses it; shows where" />
         <HelpRow keys={<>Hover info</>} action="Hover Symbol or Description for formula, result and where used" />

@@ -870,7 +870,9 @@ constant, so category pickers everywhere already match the cast chips).
 Clicking the chip prepares the text: single selects all (retype replaces), multi sets the caret at
 the end (typing appends a segment). **Escape inside any open dropdown dismisses only the dropdown,
 never the enclosing modal** (`useEscapeCapture` in `src/lib/dropdown.ts` — a mount-registered
-document-capture interceptor; Radix dialogs close on Escape otherwise).
+document-capture interceptor; Radix dialogs close on Escape otherwise). The same capture contract
+applies while editing a commit-on-blur field (`CommitInput` / `BudgetInput`): Escape cancels only
+that field's draft and keeps the enclosing modal open.
 Panel = dark surface: `bg-zinc-950/95 backdrop-blur-md border border-zinc-800 rounded-lg shadow-2xl
 z-[10001] p-1 min-w-[200px]`, items `DD_ITEM_BASE_DARK_LIB` — **`px-4 py-3 text-sm` on coarse
 (`IS_COARSE`), `px-3 py-2 text-xs` on desktop** (roadmap 77: the dark panel rows + chip trigger

@@ -1645,6 +1645,119 @@ test.describe('Budget Library globals and schedule values', () => {
     await expect(root.locator('#glide-cell-1-0')).toContainText('Rental days');
   });
 
+  test('Add starter globals edits values, previews existing collisions and adds them in one undo', async ({ page }) => {
+    await openFeature(page);
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      b.dispatch({
+        type: 'SET_BUDGET_LIBRARY',
+        payload: {
+          key: 'globals',
+          value: [{ id: 'g-existing-crew', symbol: 'crew', description: 'Existing crew assumption', value: 35 }],
+        },
+      });
+    });
+    await openGlobalsLibrary(page);
+
+    const before = await readBudgetState(page);
+    await page.locator('[data-budget-add-starter-globals]').click();
+    const modal = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Add starter globals' }) });
+    await expect(modal).toBeVisible();
+
+    const crewRow = modal.locator('[data-starter-global-row="CREW"]');
+    await expect(crewRow).toHaveAttribute('data-starter-global-exists', 'true');
+    await expect(crewRow.locator('[data-starter-global-collision]')).toContainText('Already exists');
+    await expect(crewRow.locator('[data-starter-global-existing]')).toContainText('35');
+    await expect(crewRow.getByRole('textbox')).toHaveCount(0);
+
+    const submit = modal.locator('[data-starter-globals-submit]');
+    await expect(submit).toHaveText('Add selected (7)');
+    await modal.locator('[data-starter-global-row="CAST"] label[for]').click();
+    await expect(submit).toHaveText('Add selected (6)');
+    const dailiesInput = modal.getByRole('textbox', { name: 'Value for DAILIES' });
+    await dailiesInput.fill('3');
+    await dailiesInput.press('Enter');
+    const otInput = modal.getByRole('textbox', { name: 'Value for OT_MULT' });
+    await otInput.fill('1.5');
+    await otInput.press('Escape');
+    await expect(modal).toBeVisible();
+    await expect(otInput).toHaveValue('0');
+    await expect(dailiesInput).toHaveValue('3');
+    await expect(submit).toHaveText('Add selected (6)');
+
+    // Skipping the whole set writes nothing.
+    await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    expect(await readBudgetState(page)).toEqual(before);
+
+    // Re-open: edits start fresh, then add chosen entries with decimal values.
+    await page.locator('[data-budget-add-starter-globals]').click();
+    const addModal = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Add starter globals' }) });
+    await expect(addModal).toBeVisible();
+    await addModal.locator('[data-starter-global-row="CAST"] label[for]').click();
+    for (const [symbol, value] of [['DAILIES', '3'], ['MEALS_PER_DAY', '2'], ['OT_MULT', '1.5']] as const) {
+      const input = addModal.getByRole('textbox', { name: `Value for ${symbol}` });
+      await input.fill(value);
+      if (symbol !== 'OT_MULT') await input.press('Enter');
+      await expect(input).toHaveValue(value);
+    }
+
+    // The last edited value is still focused; clicking Add blurs/commits it first.
+    await addModal.locator('[data-starter-globals-submit]').click();
+    await expect(addModal).toHaveCount(0);
+    const persistedSymbols = ['crew', 'DAILIES', 'EXTRAS', 'GUESTS', 'MEALS_PER_DAY', 'PER_DIEM', 'OT_MULT'];
+    await expect.poll(async () => (await readBudgetState(page)).globals.map((g: any) => g.symbol))
+      .toEqual(persistedSymbols);
+    const after = await readBudgetState(page);
+    expect(after.globals.find((g: any) => g.symbol === 'crew')).toMatchObject({
+      id: 'g-existing-crew', value: 35, description: 'Existing crew assumption',
+    });
+    expect(after.globals.find((g: any) => g.symbol === 'DAILIES')).toMatchObject({
+      value: 3, description: 'Estimated additional dailies per day.',
+    });
+    expect(after.globals.find((g: any) => g.symbol === 'MEALS_PER_DAY')).toMatchObject({ value: 2 });
+    expect(after.globals.find((g: any) => g.symbol === 'OT_MULT')).toMatchObject({ value: 1.5 });
+    expect(after.globals.some((g: any) => g.symbol === 'CAST')).toBe(false);
+
+    // Values and collisions survive save/reload; reopening only offers the
+    // missing starter, and one undo removes just that later addition.
+    await waitForPersistedProject(page, "p.budget && p.budget.globals.some(g => g.symbol === 'OT_MULT' && g.value === 1.5)");
+    await page.reload();
+    await page.locator(budgetTab).click();
+    await page.locator(librarySubTab).click();
+    await page.locator('[data-library-section="globals"]').click();
+    await expect.poll(async () => (await readBudgetState(page)).globals.map((g: any) => g.symbol))
+      .toEqual(persistedSymbols);
+    expect((await readBudgetState(page)).globals.find((g: any) => g.symbol === 'OT_MULT')).toMatchObject({ value: 1.5 });
+    await page.locator('[data-budget-add-starter-globals]').click();
+    const reopened = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Add starter globals' }) });
+    await expect(reopened).toBeVisible();
+    await expect(reopened.locator('[data-starter-global-exists="true"]')).toHaveCount(7);
+    const reopenedSubmit = reopened.locator('[data-starter-globals-submit]');
+    await expect(reopenedSubmit).toHaveText('Add selected (1)');
+    const castInput = reopened.getByRole('textbox', { name: 'Value for CAST' });
+    await castInput.fill('4');
+    await castInput.press('Enter');
+    await reopenedSubmit.click();
+    await expect(reopened).toHaveCount(0);
+    await expect.poll(async () => (await readBudgetState(page)).globals.map((g: any) => g.symbol))
+      .toEqual([...persistedSymbols, 'CAST']);
+    await page.locator('[data-budget-add-starter-globals]').click();
+    const full = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Add starter globals' }) });
+    await expect(full).toBeVisible();
+    await expect(full.locator('[data-starter-global-exists="true"]')).toHaveCount(8);
+    await expect(full.locator('[data-starter-globals-submit]')).toBeDisabled();
+    await expect(full.locator('[data-starter-globals-all-exist]')).toBeVisible();
+    await full.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(full).toHaveCount(0);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => (await readBudgetState(page)).globals.map((g: any) => g.symbol))
+      .toEqual(persistedSymbols);
+    expect((await readBudgetState(page)).globals[0]).toMatchObject({
+      id: 'g-existing-crew', value: 35, description: 'Existing crew assumption',
+    });
+  });
+
   test('renaming a referenced global cascades atomically, rejected renames show floating feedback, and deletes are protected', async ({ page }) => {
     await openFeature(page);
     await page.evaluate(() => {

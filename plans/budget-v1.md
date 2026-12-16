@@ -32,7 +32,7 @@ These are work packages within RM-334, not new roadmap numbers. RM-426 owns the 
 | Order | Package | Depends on | Status |
 |---|---|---|---|
 | A | Units, fixed fees and fringes | Agree how old lines open | Open |
-| B | Producer assumptions | Existing Globals | Open |
+| B | Producer assumptions | Existing Globals | Landed (2026-12-16) — `src/lib/budget/starterGlobals.ts`, `src/components/budget/StarterGlobalsModal.tsx`; Library → Globals **Add starter globals** |
 | C | Essential formula tools | A for time conversion | Open |
 | D | Group scenarios and subtotals | RM-426 decision | In progress under RM-426 |
 | E | Targeted adjustments and estimated credits | D for included lines | Open |
@@ -64,7 +64,7 @@ Add **Add starter globals** to Library → Globals. Let the producer choose indi
 | Optional symbols | Meaning |
 |---|---|
 | `CREW`, `DAILIES`, `CAST`, `EXTRAS`, `GUESTS` | Estimated people per day. Core crew excludes additional dailies. |
-| `MEALS_PER_DAY`, `PER_DIEM`, `OT_MULT` | Meals per person, allowance per eligible day and estimated overtime multiplier. No contractual defaults. |
+| `MEALS_PER_DAY`, `PER_DIEM`, `OT_MULT` | Meals per person, allowance per eligible person-day and estimated overtime multiplier. No contractual defaults. |
 
 Keep the five live schedule globals: `SHOOT_DAYS`, `PREP_DAYS`, `PREP_WEEKS`, `POST_WEEKS`, `TOTAL_WEEKS`. Explain date assumptions and missing inputs in the existing picker. Keep hours per unit in the Library. Producers can define a different assumption for a particular deal.
 

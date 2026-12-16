@@ -181,7 +181,7 @@ function BudgetLibraryTableInner({
           {summary && <div className="text-[11px] text-[color:var(--ui-text-muted)]">{summary}</div>}
           {hint && <p className="text-[10px] text-[color:var(--ui-text-faint)]">{hint}</p>}
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
           {headerActions}
           <Button theme="light" onClick={onAdd} disabled={readOnly}>
             <Plus className="w-3.5 h-3.5" /> {addLabel}

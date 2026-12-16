@@ -109,7 +109,8 @@ Formulas tab + persistent alert), `budget-line-fringes` (group-derived fringe +
 canonical contribution) and `budget-line-locked` (read-only/locked); the
 scenarios inject a deterministic 3-shoot-day schedule so live quantities always
 resolve. Other Budget surfaces include `budget-node` (partial rollup — only
-available metrics render), `budget-markup` (the shared editor),
+available metrics render), `budget-markup` (the shared editor), `starter-globals`
+(optional producer assumptions with an existing-symbol collision skipped),
 `expense` (Spend / Allocation / Receipt & Notes tabs with persistent summary),
 `schedule-review`, `formula-book`, `budget-trash`, `budget-help`, and the
 existing group/global/overtime policy modals. These cover the roadmap 408/409

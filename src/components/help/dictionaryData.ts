@@ -90,6 +90,7 @@ export const GLOSSARY: Record<GlossaryGroupKey, GlossaryGroup> = {
       { term: 'Formula book', def: 'Searchable list (book button or F1) of System, Project, This line and Functions with live values' },
       { term: 'System global', def: 'A read-only value from the active schedule and calendar; missing dates count as 0 (e.g. SHOOT_DAYS)' },
       { term: 'Project global', def: 'Your own named value or formula in Library \u2192 Globals, shared by every budget version' },
+      { term: 'Starter globals', def: 'Optional producer assumptions (people per day, meals, allowance, overtime multiplier) added from Library \u2192 Globals after choosing entries and values' },
       { term: 'LINK_QTY', def: 'This line\u2019s live schedule qty in Qty/Rate/Mult formulas; needs a valid schedule source or #REF!' },
       { term: 'Line reference', def: 'A formula\u2019s live link to another line\u2019s Qty, Rate, Mult or Total; =@ defaults to the column property; survives rename' },
       { term: 'Formula colours', def: 'Hover Σ or edit a formula: each @line.Property and its target cells share one colour; unresolved refs stay uncoloured' },

@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, RefreshCw } from 'lucide-react';
+import { BookOpen, RefreshCw, Sparkles } from 'lucide-react';
 import { type PickerItem } from '@gabriel/ui-kit';
 import type {
   Budget, BudgetCurrency, BudgetFringe, BudgetGlobal, BudgetGroup, BudgetMarkup,
@@ -48,6 +48,7 @@ import { confirmBudgetLibraryDelete } from './libraryDeleteDialog';
 import { BudgetGroupModal } from './BudgetGroupModal';
 import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { FormulaBookModal } from './FormulaBookModal';
+import StarterGlobalsModal from './StarterGlobalsModal';
 import { starterPayProfiles } from '../../lib/payProfiles';
 import { PayProfilesModal } from '../production/day/pay/PayProfilesModal';
 
@@ -144,11 +145,13 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   const { dispatch } = useProject();
   const dialog = useDialog();
   const budget = model.budget;
+  const activeLocked = !!activeBudgetVersion(budget)?.locked;
   const settings = model.settings;
   const [section, setSection] = React.useState<BudgetLibrarySectionId>(readStoredSection);
   const [editingGroupId, setEditingGroupId] = React.useState<string | null>(null);
   const [editingMarkupId, setEditingMarkupId] = React.useState<string | null>(null);
   const [formulaBookOpen, setFormulaBookOpen] = React.useState(false);
+  const [starterGlobalsOpen, setStarterGlobalsOpen] = React.useState(false);
   const [currencyMenuOpen, setCurrencyMenuOpen] = React.useState(false);
   const [rateSyncing, setRateSyncing] = React.useState(false);
   const [rateError, setRateError] = React.useState<string | null>(null);
@@ -469,6 +472,31 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     clearLibraryError('globals');
   };
 
+  const addStarterGlobals = React.useCallback((additions: BudgetGlobal[]) => {
+    if (readOnly || additions.length === 0) return;
+    if (activeBudgetVersion(budget)?.locked) {
+      setStarterGlobalsOpen(false);
+      setLibraryError('globals', 'The active budget version is locked — unlock it before editing shared globals.');
+      return;
+    }
+    setLibrary('globals', [...(budget.globals || []), ...additions]);
+    setStarterGlobalsOpen(false);
+    clearLibraryError('globals');
+    // Keep the new rows discoverable (same grid focus/scroll contract as Add Global).
+    const first = additions[0];
+    if (first) {
+      const rowIndex = projectGlobals.length;
+      const rowKey = `global:${first.id}`;
+      const token = ++restoreSeqRef.current;
+      setViewRestore({
+        token,
+        scroll: { rowKey, rowIndex, offset: 0 },
+        selection: { rowKey, rowIndex, colKey: 'symbol' },
+      });
+      setGridFocusRequest({ token, rowKey });
+    }
+  }, [budget, clearLibraryError, projectGlobals.length, readOnly, setLibrary, setLibraryError]);
+
   // ---- units ---------------------------------------------------------------
   const unitRows: LibraryRow[] = (budget.units || []).map(u => ({
     key: `unit:${u.id}`, id: u.id, name: u.name, plural: u.plural, type: UNIT_TYPE_OPTIONS.find(t => t.v === u.type)?.l || 'Quantity', hours: u.hours != null ? String(u.hours) : '',
@@ -679,7 +707,13 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             <BudgetLibraryTable
               title="Project globals"
               scopeKey="globals"
-              hint="Value accepts a number or =formula; broken formulas show their error in the cell."
+              hint={
+                readOnly
+                  ? 'View only — shared globals cannot be edited.'
+                  : activeLocked
+                    ? 'The active budget version is locked — unlock it to edit shared globals.'
+                    : 'Value accepts a number or =formula; broken formulas show their error in the cell.'
+              }
               addLabel="Global"
               rows={globalRows}
               readOnly={readOnly}
@@ -693,9 +727,27 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
               onAdd={addGlobal}
               onDelete={deleteItemFor('globals')}
               headerActions={(
-                <Button theme="light" variant="outline" onClick={() => setFormulaBookOpen(true)}>
-                  <BookOpen className="w-3.5 h-3.5" /> Formula book
-                </Button>
+                <>
+                  <Button
+                    theme="light"
+                    variant="outline"
+                    onClick={() => setStarterGlobalsOpen(true)}
+                    disabled={readOnly || activeLocked}
+                    title={
+                      readOnly
+                        ? 'View only'
+                        : activeLocked
+                          ? 'Unlock the active budget version to add shared globals'
+                          : 'Choose optional estimating assumptions to add'
+                    }
+                    data-budget-add-starter-globals
+                  >
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Add starter globals
+                  </Button>
+                  <Button theme="light" variant="outline" onClick={() => setFormulaBookOpen(true)}>
+                    <BookOpen className="w-3.5 h-3.5" /> Formula book
+                  </Button>
+                </>
               )}
               columns={GLOBALS_COLUMNS}
               viewRestore={viewRestore}
@@ -848,6 +900,16 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
           showInsert={false}
           onInsert={() => {}}
           onClose={() => setFormulaBookOpen(false)}
+        />
+      )}
+
+      {starterGlobalsOpen && (
+        <StarterGlobalsModal
+          existing={budget.globals || []}
+          readOnly={readOnly}
+          locked={activeLocked}
+          onClose={() => setStarterGlobalsOpen(false)}
+          onAdd={addStarterGlobals}
         />
       )}
     </div>

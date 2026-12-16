@@ -96,6 +96,14 @@ export const meta = [
     sources: ['src/components/budget/BudgetGlobalModal.tsx'],
   },
   {
+    id: 'starter-globals',
+    title: 'Add starter globals',
+    group: 'Budget',
+    note: 'Optional producer assumptions with editable values and existing-symbol collision preview.',
+    kind: 'modal',
+    sources: ['src/components/budget/StarterGlobalsModal.tsx'],
+  },
+  {
     id: 'expense',
     title: 'Expense',
     group: 'Budget',

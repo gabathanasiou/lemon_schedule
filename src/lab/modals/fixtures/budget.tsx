@@ -9,6 +9,7 @@ import { BudgetNodeModal } from '../../../components/budget/BudgetNodeModal';
 import { BudgetTrashModal } from '../../../components/budget/BudgetTrashModal';
 import { ExpenseModal } from '../../../components/budget/ExpenseModal';
 import { FormulaBookModal } from '../../../components/budget/FormulaBookModal';
+import StarterGlobalsModal from '../../../components/budget/StarterGlobalsModal';
 import { BudgetHelpModal } from '../../../components/budget/BudgetHelpModal';
 import { PayProfilesModal } from '../../../components/production/day/pay/PayProfilesModal';
 import { starterPayProfiles } from '../../../lib/payProfiles';
@@ -426,6 +427,32 @@ function FormulaBookFixture({ ctx }: { ctx: FixtureContext }) {
   );
 }
 
+function StarterGlobalsFixture({ ctx }: { ctx: FixtureContext }) {
+  const demo = useBudgetDemo(ctx);
+  const existing: BudgetGlobal[] = [
+    ...(demo.budget.globals || []),
+    { id: 'studio-crew', symbol: 'CREW', description: 'Existing crew assumption', value: 35 },
+  ];
+  return (
+    <StarterGlobalsModal
+      existing={existing}
+      onClose={ctx.close}
+      onAdd={(additions) => {
+        if (ctx.project?.budget) {
+          ctx.dispatch({
+            type: 'SET_BUDGET_LIBRARY',
+            payload: {
+              key: 'globals',
+              value: [...(ctx.project.budget.globals || []), ...additions],
+            },
+          });
+        }
+        ctx.close();
+      }}
+    />
+  );
+}
+
 function PayProfilesFixture({ ctx }: { ctx: FixtureContext }) {
   const stored = ctx.project!.productionInfo?.paySettings;
   const settings = useMemo(
@@ -453,6 +480,7 @@ export const render: Record<Id, SurfaceRender> = {
   'budget-node': ctx => <BudgetNodeFixture ctx={ctx} />,
   'budget-group': ctx => <BudgetGroupFixture ctx={ctx} />,
   'budget-global': ctx => <BudgetGlobalFixture ctx={ctx} />,
+  'starter-globals': ctx => <StarterGlobalsFixture ctx={ctx} />,
   'budget-markup': ctx => <BudgetMarkupFixture ctx={ctx} />,
   expense: ctx => <ExpenseFixture ctx={ctx} />,
   'overtime-policy': ctx => <PayProfilesFixture ctx={ctx} />,
