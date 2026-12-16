@@ -7,6 +7,8 @@ import { evaluateFormula, normalizeFormulaExpression } from '../../lib/budget/fo
 import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
 import { duplicateBudgetLine, isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
+import { commitBudgetGlobalEdits, isLibraryCommitError } from '../../lib/budget/libraryInputs';
+import { analyzeBudgetLibraryDelete, planBudgetGlobalRename } from '../../lib/budget/libraryReferences';
 import { formatPercent, isMoneyInputBatchError, parseMoneyInputs } from '../../lib/budget/format';
 import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, isBudgetJsonParseError, parseBudgetJsonResult } from '../../lib/budget/export';
 import { computeCostReport } from '../../lib/budget/costReport';
@@ -41,6 +43,8 @@ import { BudgetGrid, type BudgetGridCommit } from './BudgetGrid';
 import { BudgetKpis } from './BudgetKpis';
 import { BudgetScopeFooter } from './BudgetScopeFooter';
 import { BudgetToolbar } from './BudgetToolbar';
+import { SettingSelect } from './SettingSelect';
+import type { BudgetLibrarySectionId } from '../../lib/budget/librarySections';
 import { CategoryRail, type CategoryRailItem } from './CategoryRail';
 import { CostReportView } from './CostReportView';
 import { CostReportToolbar, type CostPeriodState } from './CostReportToolbar';
@@ -88,7 +92,7 @@ export function BudgetView({
   readOnly: boolean;
   onPrintDesign?: (design: ReportDesign) => void;
   mode: 'budget' | 'cost';
-  onOpenLibrary?: (section: 'groups' | 'fringes') => void;
+  onOpenLibrary?: (section: BudgetLibrarySectionId) => void;
 }) {
   const { dispatch } = useProject();
   const dialog = useDialog();
@@ -116,6 +120,22 @@ export function BudgetView({
     setInspectorOpen(open);
     try { localStorage.setItem('lemon_schedule_budget_inspector', open ? '1' : '0'); } catch { /* ignore */ }
   }, []);
+  const inspectorToggleWrapRef = React.useRef<HTMLSpanElement | null>(null);
+  const closeInspector = React.useCallback(() => {
+    setInspectorOpenPersisted(false);
+    requestAnimationFrame(() => {
+      inspectorToggleWrapRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    });
+  }, [setInspectorOpenPersisted]);
+  const [viewBarHost, setViewBarHost] = React.useState<HTMLDivElement | null>(null);
+  const measuredWorkspace = workspaceWidth > 0
+    ? workspaceWidth
+    : (typeof window !== 'undefined' ? window.innerWidth : 1280);
+  const inspectorNarrow = measuredWorkspace < 1024;
+  const inspectorReserve = inspectorOpen && !inspectorNarrow ? 300 : 0;
+  const availableSheetWidth = Math.max(0, measuredWorkspace - inspectorReserve);
+  const narrowCategoryPicker = measuredWorkspace > 0 && availableSheetWidth < 860;
+
   const [selectedRowKey, setSelectedRowKey] = React.useState<string | null>(null);
   const [pendingCreate, setPendingCreate] = React.useState<{ commits: BudgetGridCommit[]; request: BudgetCreateRequest } | null>(null);
   const fixedFeePlan = React.useMemo(
@@ -359,7 +379,7 @@ export function BudgetView({
       description: 'New Line',
       qty: 1,
       rateCents: 0,
-      unit: 'unit-flat',
+      unit: 'unit-day',
       sort: nextBudgetLineSort(model.version.lines, accountId),
     });
     dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
@@ -377,7 +397,7 @@ export function BudgetView({
     const accounts = budget.accounts
       .filter(a => a.categoryId === categoryId)
       .sort((a, b) => a.sort - b.sort || a.number.localeCompare(b.number));
-    const line = makeBudgetLine({ accountId: '', description: 'New Line', qty: 1, rateCents: 0, unit: 'unit-flat' });
+    const line = makeBudgetLine({ accountId: '', description: 'New Line', qty: 1, rateCents: 0, unit: 'unit-day' });
     dispatch({ type: 'BATCH_START' });
     try {
       let accountId = accounts[0]?.id;
@@ -403,7 +423,7 @@ export function BudgetView({
       description: 'New Line',
       qty: 1,
       rateCents: 0,
-      unit: 'unit-flat',
+      unit: 'unit-day',
       sort: nextBudgetLineSort(model.version.lines, accountId),
     });
     dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
@@ -426,7 +446,7 @@ export function BudgetView({
       description: 'New Line',
       qty: 1,
       rateCents: 0,
-      unit: 'unit-flat',
+      unit: 'unit-day',
       sort: plan.sort,
     });
     dispatch({ type: 'BATCH_START' });
@@ -457,7 +477,7 @@ export function BudgetView({
   const quickAddFirstLine = React.useCallback((): string => {
     const category = makeBudgetCategory({ name: 'New Category', sort: 0 });
     const account = makeBudgetAccount({ categoryId: category.id, name: 'General' });
-    const line = makeBudgetLine({ accountId: account.id, description: 'New Line', qty: 1, rateCents: 0, unit: 'unit-flat' });
+    const line = makeBudgetLine({ accountId: account.id, description: 'New Line', qty: 1, rateCents: 0, unit: 'unit-day' });
     dispatch({ type: 'BATCH_START' });
     try {
       dispatch({ type: 'ADD_BUDGET_CATEGORY', payload: category });
@@ -540,7 +560,7 @@ export function BudgetView({
       for (let i = 0; i < count; i++) {
         dispatch({
           type: 'ADD_BUDGET_LINE',
-          payload: makeBudgetLine({ accountId, description: 'New Line', qty: 1, rateCents: 0, unit: 'unit-flat', sort: sort++ }),
+          payload: makeBudgetLine({ accountId, description: 'New Line', qty: 1, rateCents: 0, unit: 'unit-day', sort: sort++ }),
         });
       }
     } finally {
@@ -1297,7 +1317,10 @@ export function BudgetView({
         id: cat.category.id,
         number: cat.category.number,
         name: cat.category.name,
-        meta: formatPercent(cat.percentOfGrand, 1),
+        // Share of included pre-adjustment costs (never gross vs net-after-incentives).
+        meta: model.totals.subtotalCents > 0
+          ? formatPercent((cat.totalCents / model.totals.subtotalCents) * 100, 1)
+          : '',
         amountCents: cat.totalCents,
       }));
 
@@ -1328,18 +1351,21 @@ export function BudgetView({
               onExportCsv={exportCsv}
               onExportJson={exportJson}
               onImport={() => fileRef.current?.click()}
+              viewMenuHostRef={setViewBarHost}
             />
-            <Button
-              theme="light"
-              variant={inspectorOpen ? 'outline' : 'subtle'}
-              onClick={() => setInspectorOpenPersisted(!inspectorOpen)}
-              aria-pressed={inspectorOpen}
-              aria-controls={(workspaceWidth > 0 ? workspaceWidth : (typeof window !== 'undefined' ? window.innerWidth : 1280)) < 1024 ? undefined : 'budget-inspector'}
-              title="Groups & Fringes inspector"
-              data-budget-inspector-toggle
-            >
-              <PanelRight className="w-3.5 h-3.5" aria-hidden="true" /> Inspector
-            </Button>
+            <span ref={inspectorToggleWrapRef} className="contents">
+              <Button
+                theme="light"
+                variant={inspectorOpen ? 'outline' : 'subtle'}
+                onClick={() => setInspectorOpenPersisted(!inspectorOpen)}
+                aria-pressed={inspectorOpen}
+                aria-controls={inspectorNarrow ? undefined : 'budget-inspector'}
+                title="Line, version and Library inspector"
+                data-budget-inspector-toggle
+              >
+                <PanelRight className="w-3.5 h-3.5" aria-hidden="true" /> Inspector
+              </Button>
+            </span>
           </>
         ) : (
           <CostReportToolbar
@@ -1380,20 +1406,42 @@ export function BudgetView({
       />
 
       <div ref={workspaceRef} className="flex-1 flex min-h-0">
-        <CategoryRail
-          items={railItems}
-          settings={mode === 'cost' ? costSettings : settings}
-          focusCategoryId={focusCategoryId}
-          onFocus={(id) => { unfoldAll(); setFocusCategoryId(id); }}
-          mode={mode}
-          readOnly={readOnly}
-          onAddCategory={mode === 'budget' ? addCategory : undefined}
-          onMenu={mode === 'budget' ? (e, categoryId) => setRailMenu({ x: e.clientX, y: e.clientY, categoryId }) : undefined}
-          workspaceWidth={workspaceWidth}
-          sheetFullWidth={(mode === 'cost' ? COST_SHEET_WIDTH : BUDGET_SHEET_WIDTH) + GLIDE_SCROLL_GUTTER}
-        />
+        {!narrowCategoryPicker && (
+          <CategoryRail
+            items={railItems}
+            settings={mode === 'cost' ? costSettings : settings}
+            focusCategoryId={focusCategoryId}
+            onFocus={(id) => { unfoldAll(); setFocusCategoryId(id); }}
+            mode={mode}
+            readOnly={readOnly}
+            onAddCategory={mode === 'budget' ? addCategory : undefined}
+            onMenu={mode === 'budget' ? (e, categoryId) => setRailMenu({ x: e.clientX, y: e.clientY, categoryId }) : undefined}
+            workspaceWidth={availableSheetWidth}
+            sheetFullWidth={(mode === 'cost' ? COST_SHEET_WIDTH : BUDGET_SHEET_WIDTH) + GLIDE_SCROLL_GUTTER}
+            inspectorOpen={inspectorOpen && !inspectorNarrow}
+          />
+        )}
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
+          {narrowCategoryPicker && (
+            <div className="flex shrink-0 items-center gap-2 border-b border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-2 py-1.5" data-budget-category-picker>
+              <span className="shrink-0 text-[10px] font-medium text-[color:var(--ui-text-muted)]">Category</span>
+              <div className="min-w-0 w-56 max-w-full">
+                <SettingSelect
+                  value={focusCategoryId ?? ''}
+                  options={[
+                    { v: '', l: 'All categories' },
+                    ...railItems.map(item => ({
+                      v: item.id,
+                      l: [item.number, item.name].filter(Boolean).join(' '),
+                    })),
+                  ]}
+                  onChange={value => { unfoldAll(); setFocusCategoryId(value || null); }}
+                  ariaLabel="Filter by category"
+                />
+              </div>
+            </div>
+          )}
           {mode === 'cost' ? (
             costReport ? (
               <CostReportView
@@ -1448,6 +1496,7 @@ export function BudgetView({
               onRegisterCellAnchor={registerBudgetCellAnchor}
               onBeginRangeBatch={() => dispatch({ type: 'BATCH_START' })}
               onEndRangeBatch={() => dispatch({ type: 'BATCH_COMMIT' })}
+              viewMenuPortalTarget={viewBarHost}
             />
           )}
           <BudgetScopeFooter
@@ -1464,12 +1513,12 @@ export function BudgetView({
         {mode === 'budget' && (
           <BudgetInspector
             open={inspectorOpen}
-            narrow={(workspaceWidth > 0 ? workspaceWidth : (typeof window !== 'undefined' ? window.innerWidth : 1280)) < 1024}
+            narrow={inspectorNarrow}
             project={project}
             model={model}
             readOnly={readOnly}
             selectedLine={selectedLine}
-            onClose={() => setInspectorOpenPersisted(false)}
+            onClose={closeInspector}
             onOpenLibrary={(section) => onOpenLibrary?.(section)}
             onSetGroupExcluded={(groupId, excluded) => {
               if (readOnly) return;
@@ -1495,6 +1544,45 @@ export function BudgetView({
               if (readOnly) return;
               notifyLineEdit(lineId, ['fringes']);
               dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id: lineId, updates: { fringes } } });
+            }}
+            onCreateGlobal={(global) => {
+              if (readOnly) return;
+              notifyGlideLocalChange();
+              dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'globals', value: [...(budget.globals || []), global] } });
+            }}
+            onCommitGlobalEdit={(globalId, edit) => {
+              if (readOnly) return 'This budget is read-only.';
+              if (edit.colKey === 'symbol') {
+                const plan = planBudgetGlobalRename(budget, globalId, edit.value);
+                if (!plan.ok) return plan.reason || 'Rename blocked.';
+                if (plan.changedGlobalCount > 0 || plan.changedLineCount > 0) {
+                  notifyGlideLocalChange();
+                  dispatch({ type: 'RENAME_BUDGET_GLOBAL', payload: { id: globalId, symbol: plan.to } });
+                }
+                return null;
+              }
+              const globals = budget.globals || [];
+              const row = globals.findIndex(global => global.id === globalId);
+              if (row < 0) return 'Global not found.';
+              const result = commitBudgetGlobalEdits(
+                globals,
+                [{ row, colKey: edit.colKey, value: edit.value }],
+                { units: budget.units || [] },
+              );
+              if (isLibraryCommitError(result)) return result.error;
+              notifyGlideLocalChange();
+              dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'globals', value: result.value } });
+              return null;
+            }}
+            onDeleteGlobal={(globalId) => {
+              if (readOnly) return;
+              const analysis = analyzeBudgetLibraryDelete(budget, 'globals', globalId);
+              if (analysis.blocked) {
+                void dialog.alert({ title: 'Cannot delete global', message: analysis.message });
+                return;
+              }
+              notifyGlideLocalChange();
+              dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'globals', value: (budget.globals || []).filter(global => global.id !== globalId) } });
             }}
           />
         )}

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isImeConfirm } from '../lib/keys';
 import DataEditor, {
@@ -79,7 +80,6 @@ import { ContextMenu, ContextMenuItem, ContextMenuDivider } from './ContextMenu'
 import { CellActionChooser } from './CellActionChooser';
 import { FloatingTooltip } from './FloatingTooltip';
 import DropdownDivider from './DropdownDivider';
-import { TableCopyContextItems, TableCopyDropdownItems } from './TableCopyMenu';
 import { copyTableToClipboard, summarizeTableCopy, type TableCopyColumn, type TableCopyInput, type TableCopyScope } from '../lib/tableCopy';
 import {
   parentKeyForRow, resolveGlideViewRestore,
@@ -160,7 +160,9 @@ export interface InlineGlideCellAnchor {
 export interface InlineGlideRowAction {
   key: string;
   title: string;
-  icon: 'plus' | 'trash' | 'chevron' | 'info';
+  /** `menu` renders the row-menu affordance and opens `rowMenuItems` at this
+   *  row (anchored to the actions lane); the onClick is ignored. */
+  icon: 'plus' | 'trash' | 'chevron' | 'info' | 'menu';
   onClick: () => void;
 }
 
@@ -307,6 +309,10 @@ export interface InlineGlideTableProps {
    *  402); defaults to `presenceScope || dataAttr`. Pass `false` to disable
    *  (modal-owned template grids). Category/day/version belong in the key. */
   viewKey?: string | false | null;
+  /** Optional host toolbar slot: when provided (even before it mounts), the
+   *  personal View/columns menu portals into that toolbar node instead of
+   *  rendering its own separate row above the grid. */
+  viewMenuPortalTarget?: HTMLElement | null;
   /** Full-page host capability (roadmap 439): opt in to the personal column
    *  layout, View bar/manager and column hiding/reordering. Nested/mini grids
    *  default false — no layout store is read or written (stale saved hides or
@@ -425,6 +431,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   onViewChange,
   viewKey,
   configurableColumns = false,
+  viewMenuPortalTarget,
   selectionKey: explicitSelectionKey,
   columnSpecs: columnSpecsProp,
   onResetColumnWidths,
@@ -724,6 +731,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const escapeCancel = useGlideEscapeCancel();
 
   const gridRef = useRef<DataEditorRef>(null);
+  const openRowMenuAtRef = useRef<((row: number) => void) | null>(null);
   // Cell/grid viewport-rect resolver for host feedback anchoring. Refs keep it
   // stable across data churn; Glide's getBounds already returns viewport coords.
   const anchorColumnsRef = useRef(COLUMNS);
@@ -1424,10 +1432,12 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       const kitActions = actions.filter(action => action.icon !== 'info');
       if (kitActions.length === 0) return stampGlideCellRole(withBand(textCell('', { readonly: true, allowOverlay: false })), { columnEditable: false, gridReadOnly: true });
       const buttons = kitActions.map(action => ({
-        icon: action.icon as 'plus' | 'trash' | 'chevron',
+        icon: (action.icon === 'menu' ? 'chevron' : action.icon) as 'plus' | 'trash' | 'chevron',
         label: action.title,
-        tone: action.icon === 'trash' ? ('danger' as const) : action.icon === 'chevron' || action.icon === 'info' ? ('neutral' as const) : ('accent' as const),
-        onActivate: action.onClick,
+        tone: action.icon === 'trash' ? ('danger' as const) : action.icon === 'chevron' || action.icon === 'info' || action.icon === 'menu' ? ('neutral' as const) : ('accent' as const),
+        onActivate: action.icon === 'menu'
+          ? () => { openRowMenuAtRef.current?.(row); }
+          : action.onClick,
       }));
       return stampGlideCellRole(withBand(buttons.length > 1
         ? kitGlyphGroupCell({ lane: 'full', buttons })
@@ -2219,6 +2229,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const y = bounds ? bounds.y + Math.min(Math.max(2, bounds.height - 2), 18) : (fallback?.top ?? 0) + 12;
     setContextMenu({ x, y, row, col });
   }, [gridSizeRef]);
+  openRowMenuAtRef.current = rowMenuItems
+    ? (row: number) => { openCellContextMenuAt([Math.max(0, COLUMNS.length - 1), row]); }
+    : null;
 
   const openHeaderContextMenuAt = useCallback((col: number): boolean => {
     if (!headerMenuItems) return false;
@@ -2408,21 +2421,23 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         }
       }}
     >
-      {resolvedViewKey && derivedColumnSpecs.length > 0 && (
-        <div className="flex shrink-0 items-center justify-end px-2 pt-1" data-glide-view-bar>
+      {resolvedViewKey && derivedColumnSpecs.length > 0 && (() => {
+        const viewMenu = (
           <GlideViewMenu
             model={columnView}
             compact
             align="right"
-            extraItems={(
-              <>
-                <DropdownDivider />
-                <TableCopyDropdownItems summary={copySummary} onCopy={handleCopyTable} group="Copy" />
-              </>
-            )}
           />
-        </div>
-      )}
+        );
+        if (viewMenuPortalTarget !== undefined) {
+          return viewMenuPortalTarget ? createPortal(viewMenu, viewMenuPortalTarget) : null;
+        }
+        return (
+          <div className="flex shrink-0 items-center justify-end px-2 pt-1" data-glide-view-bar>
+            {viewMenu}
+          </div>
+        );
+      })()}
       <div ref={gridSizeRef} className={`relative ${heightMode === 'fill' ? 'flex-1 min-h-0' : ''}`} style={{ touchAction: 'none' }}>
         {/* Auto-fit columns to the card is THIS module's job (COLUMNS above).
             Glide's defaults (min 50 / max 500 per column) would re-clamp our
@@ -2491,11 +2506,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
 
       <ContextMenu open={!!contextMenu} x={contextMenu?.x ?? 0} y={contextMenu?.y ?? 0} onClose={() => setContextMenu(null)}>
         {contextMenu && contextMenu.header && headerMenuItems ? (
-          <>
-            {headerMenuItems(() => setContextMenu(null))}
-            <ContextMenuDivider />
-            <TableCopyContextItems summary={copySummary} onCopy={handleCopyTable} />
-          </>
+          headerMenuItems(() => setContextMenu(null))
         ) : contextMenu ? (
           <>
             {rowMenuItems && contextMenu.row >= 0 && (
@@ -2517,8 +2528,6 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
             <ContextMenuItem onClick={handleCut} icon={<Scissors className="w-3.5 h-3.5 text-[color:var(--ui-text-faint)]" />} disabled={!hasSelection || readOnly}>
               Cut
             </ContextMenuItem>
-            <ContextMenuDivider />
-            <TableCopyContextItems summary={copySummary} onCopy={handleCopyTable} />
           </>
         ) : null}
       </ContextMenu>

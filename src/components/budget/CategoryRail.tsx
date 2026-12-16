@@ -57,7 +57,7 @@ function railIconLabel(item: CategoryRailItem): string {
  */
 export function CategoryRail({
   items, settings, focusCategoryId, onFocus, mode, readOnly,
-  onAddCategory, onMenu, workspaceWidth = 0, sheetFullWidth = 0,
+  onAddCategory, onMenu, workspaceWidth = 0, sheetFullWidth = 0, inspectorOpen = false,
 }: {
   items: CategoryRailItem[];
   settings: BudgetSettings;
@@ -71,12 +71,16 @@ export function CategoryRail({
   workspaceWidth?: number;
   /** Designed width of the whole sheet for the current mode. */
   sheetFullWidth?: number;
+  /** While the right inspector is open, the default `auto` rail yields to it
+   *  (collapses to the compact strip) and restores automatically on close;
+   *  an explicit Show categories click still wins. */
+  inspectorOpen?: boolean;
 }) {
   const canMenu = !readOnly && mode === 'budget' && !!onMenu;
   const [preference, setPreference] = useState<RailPreference>('auto');
   const [width, setWidth] = useState(RAIL_DEFAULT_W);
   const autoCollapsed = preference === 'auto'
-    && shouldAutoCollapseRail(workspaceWidth, width, sheetFullWidth);
+    && (inspectorOpen || shouldAutoCollapseRail(workspaceWidth, width, sheetFullWidth));
   const collapsed = preference === 'collapsed' || autoCollapsed;
   const onResizeDown = usePaneResize({
     width,
@@ -138,7 +142,7 @@ export function CategoryRail({
                     aria-label={`${label} — ${amount}`}
                     aria-pressed={active}
                     data-budget-rail-item={item.id}
-                    className={`flex h-6 w-8 shrink-0 items-center justify-center rounded text-[9px] font-semibold leading-none ${active ? 'bg-[var(--ui-item-hover-bg)] text-[color:var(--ui-text-strong)] ring-1 ring-[color:var(--ui-border-strong)]' : 'text-[color:var(--ui-text-muted)] hover:bg-[var(--ui-item-hover-bg)] hover:text-[color:var(--ui-text-strong)]'}`}
+                    className={`flex h-6 w-8 shrink-0 items-center justify-center rounded text-[10px] font-semibold leading-none ${active ? 'bg-[var(--ui-item-hover-bg)] text-[color:var(--ui-text-strong)] ring-1 ring-[color:var(--ui-border-strong)]' : 'text-[color:var(--ui-text-muted)] hover:bg-[var(--ui-item-hover-bg)] hover:text-[color:var(--ui-text-strong)]'}`}
                   >
                     {railIconLabel(item)}
                   </button>
@@ -216,7 +220,7 @@ export function CategoryRail({
                 <span className="ml-1 text-[9px] font-normal text-[color:var(--ui-text-faint)]">not in budget</span>
               )}
             </span>
-            <span className="text-[10px] shrink-0">{item.meta}</span>
+            {item.meta && <span className="text-[10px] shrink-0 tabular-nums">{item.meta}</span>}
           </div>
           <div className="flex items-baseline justify-between gap-1 text-[10px] opacity-80">
             <span>{formatMoney(item.amountCents, settings)}</span>

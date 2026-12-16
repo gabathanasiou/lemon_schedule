@@ -89,6 +89,36 @@ interface InlineCellBox {
   viewportHeight: number;
 }
 
+/** True when the caret sits inside a unit argument (HOURS(unit) or
+ *  CONVERT(qty, from, to)) — the only positions where a bare unit name is a
+ *  valid formula token. Anywhere else a time unit must be wrapped in HOURS(). */
+function caretInsideUnitArgument(text: string): boolean {
+  let depth = 0;
+  let openIndex = -1;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const ch = text[i];
+    if (ch === ')') depth++;
+    else if (ch === '(') {
+      if (depth === 0) { openIndex = i; break; }
+      depth--;
+    }
+  }
+  if (openIndex < 0) return false;
+  const nameMatch = /([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(text.slice(0, openIndex));
+  const fn = nameMatch?.[1]?.toUpperCase();
+  const argText = text.slice(openIndex + 1);
+  let commas = 0;
+  let nested = 0;
+  for (const ch of argText) {
+    if (ch === '(') nested++;
+    else if (ch === ')') nested--;
+    else if (ch === ',' && nested === 0) commas++;
+  }
+  if (fn === 'HOURS') return commas === 0;
+  if (fn === 'CONVERT') return commas === 1 || commas === 2;
+  return false;
+}
+
 function sameBindings(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
   const aKeys = Object.keys(a);
   if (aKeys.length !== Object.keys(b).length) return false;
@@ -877,8 +907,19 @@ export function FormulaField({
       focusInputAt(after);
       return;
     }
+    let insertText = entry.insert;
+    if (entry.kind === 'unit') {
+      // Broken time definitions (no positive hours) are not usable yet.
+      if (entry.error) return;
+      const before = draft.slice(0, Math.max(0, Math.min(caret, draft.length)));
+      if (!caretInsideUnitArgument(before)) {
+        const isTimeUnit = /h per|hours per unit/i.test(entry.detail) && !/not a time unit/i.test(entry.detail);
+        if (!isTimeUnit) return;
+        insertText = `HOURS(${entry.label})`;
+      }
+    }
     setPendingBase(null);
-    const { next, caret: after } = insertFormulaText(draft, caret, entry.insert);
+    const { next, caret: after } = insertFormulaText(draft, caret, insertText);
     savedCaretRef.current = after;
     setDraft(next);
     setCaret(after);

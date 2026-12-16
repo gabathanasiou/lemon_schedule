@@ -3,6 +3,7 @@ import { ArrowDownRight, ArrowUpRight, ChevronDown, ChevronUp, Minus, TriangleAl
 import type { BudgetModel, ComputedBudgetCategory } from '../../lib/budget/calc';
 import type { CostCategoryNode, CostReportModel } from '../../lib/budget/costReport';
 import { isoToday } from '../../lib/budget/model';
+import { formatMoney } from '../../lib/budget/format';
 import type { PeriodKey } from '../../lib/budget/period';
 import {
   buildBudgetSummaryModel, buildCostSummaryModel, type SummaryMetric, type SummaryTone,
@@ -117,9 +118,11 @@ export function BudgetKpis({
           <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-[color:var(--ui-text-strong)]">
             {summary.headline.value}
           </span>
-          <span className="hidden text-[10px] text-[color:var(--ui-text-faint)] sm:inline">
-            {summary.headline.scopeLabel}
-          </span>
+          {summary.headline.scopeLabel && summary.headline.scopeLabel !== 'Whole budget' && summary.headline.scopeLabel !== 'Whole cost report' && (
+            <span className="hidden text-[10px] text-[color:var(--ui-text-faint)] sm:inline">
+              {summary.headline.scopeLabel}
+            </span>
+          )}
         </div>
         {summary.incomplete && (
           <span
@@ -144,7 +147,10 @@ export function BudgetKpis({
             {variance.label}
           </span>
         )}
-        {summary.metrics.map(metric => <Metric key={metric.key} metric={metric} />)}
+        {summary.metrics
+          .filter(metric => !['atl', 'btl', 'post', 'other'].includes(metric.key)
+            || metric.value !== formatMoney(0, model.settings))
+          .map(metric => <Metric key={metric.key} metric={metric} />)}
         <button
           type="button"
           onClick={() => setOpen(value => !value)}
@@ -166,9 +172,8 @@ export function BudgetKpis({
           <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2 xl:grid-cols-3">
             {summary.breakdown.map(line => (
               <div key={line.key} className="flex min-w-0 items-baseline justify-between gap-3" data-budget-summary-line={line.key}>
-                <dt className="min-w-0 text-[11px] text-[color:var(--ui-text-muted)]">
-                  <span className="block">{line.label}</span>
-                  {line.hint && <span className="block text-[10px] text-[color:var(--ui-text-faint)]">{line.hint}</span>}
+                <dt className="min-w-0 truncate text-[11px] text-[color:var(--ui-text-muted)]" title={line.hint || line.label}>
+                  <span className="block truncate">{line.label}</span>
                 </dt>
                 <dd className={`shrink-0 whitespace-nowrap text-[11px] font-semibold tabular-nums ${toneClass(line.tone)}`}>
                   {line.value}
@@ -187,15 +192,6 @@ export function BudgetKpis({
           )}
           <div className="space-y-0.5 text-[10px] text-[color:var(--ui-text-muted)]" data-budget-summary-scope>
             {summary.scopeNotes.map(note => <p key={note}>{note}</p>)}
-          </div>
-          <div className="space-y-0.5 text-[10px] text-[color:var(--ui-text-faint)]" data-budget-summary-export>
-            {summary.exportNotes.map(note => <p key={note}>{note}</p>)}
-          </div>
-          <div
-            className="flex flex-wrap gap-x-4 gap-y-0.5 border-t border-[color:var(--ui-border)] pt-1.5 text-[10px] text-[color:var(--ui-text-faint)]"
-            data-budget-summary-legend
-          >
-            {summary.legend.map(line => <span key={line}>{line}</span>)}
           </div>
         </div>
       )}

@@ -31,7 +31,7 @@ describe('budget CSV incomplete notice', () => {
     const csv = exportBudgetCsv(project);
     const lines = csv.split('\n');
     expect(lines[0]).toBe('Category #,Category,Account #,Account,Description,Qty,Unit,Rate,X,Currency,Fringes,Total (local),Total (base),Notes');
-    expect(lines[1]).toBe('1000,Above the Line,1100,Story & Rights,Screenplay,1,Flat,6000.00,1,USD,,6000.00,6000.00,');
+    expect(lines[1]).toBe('1000,Above the Line,1100,Story & Rights,Screenplay,1,Day,6000.00,1,USD,,6000.00,6000.00,');
     expect(lines[2]).toBe('');
     expect(lines[3]).toBe('Category,Name,Fringes,Total (base)');
     expect(csv).not.toContain('Notice');

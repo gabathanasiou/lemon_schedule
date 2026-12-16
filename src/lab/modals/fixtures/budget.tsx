@@ -505,6 +505,9 @@ function BudgetInspectorFixture({ ctx }: { ctx: FixtureContext }) {
       onSetLibraryFringes={() => {}}
       onAssignLineGroups={() => {}}
       onAssignLineFringes={() => {}}
+      onCreateGlobal={() => {}}
+      onCommitGlobalEdit={() => null}
+      onDeleteGlobal={() => {}}
     />
   );
 }

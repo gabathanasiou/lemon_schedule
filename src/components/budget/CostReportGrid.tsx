@@ -210,15 +210,9 @@ export function CostReportGrid({
   const rowTheme = React.useCallback((rowIndex: number) => {
     const row = rowMeta.get(rowIndex);
     if (!row) return undefined;
-    const base = budgetBandTheme(row.kind);
-    if (row.excluded !== '1') return base;
-    return {
-      ...(base || {}),
-      bgCell: base ? base.bgCell : '#f4f4f5',
-      textDark: '#71717a',
-      textMedium: '#71717a',
-      textLight: '#8a8a93',
-    };
+    // Keep Cost Report actuals/commitments at full contrast even when the
+    // budget scenario excludes a line; the item cell carries the Excluded cue.
+    return budgetBandTheme(row.kind);
   }, [rowMeta]);
 
   const getCellContent = React.useCallback((col: InlineGlideColumn, row: CostGridRow): GridCell => {
@@ -242,7 +236,7 @@ export function CostReportGrid({
         return textCell(row.item, {
           readonly: true,
           allowOverlay: false,
-          displayData: row.excluded === '1' && row.exclusionDisplay ? `${row.item} — ${row.exclusionDisplay}` : undefined,
+          displayData: row.excluded === '1' ? `Excluded · ${row.item}` : undefined,
           role: isLine ? undefined : 'structural',
         });
       case 'budget':

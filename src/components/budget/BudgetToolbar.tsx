@@ -39,8 +39,15 @@ function BudgetAddMenu({
       width="w-64"
       theme="light"
       trigger={
-        <Button theme="light" aria-label="Add" title="Add a category, account, markup or several lines" disabled={readOnly}>
-          Add <ChevronDown className="w-3 h-3" />
+        <Button
+          theme="light"
+          variant="outline"
+          aria-label="Add"
+          title="Add a category, account, markup or several lines"
+          disabled={readOnly}
+          className="!rounded-l-none !px-1.5"
+        >
+          <ChevronDown className="w-3 h-3" />
         </Button>
       }
     >
@@ -92,7 +99,7 @@ export function BudgetToolbar({
   onOpenReview,
   rateReviewActive, onToggleRateReview,
   printDesigns, onPrintDesign, onSaveDesign,
-  onExportCsv, onExportJson, onImport,
+  onExportCsv, onExportJson, onImport, viewMenuHostRef,
 }: {
   readOnly: boolean;
   reviewStatus: BudgetReviewStatus | null;
@@ -115,6 +122,8 @@ export function BudgetToolbar({
   onExportCsv: () => void;
   onExportJson: () => void;
   onImport: () => void;
+  /** Toolbar slot that receives the sheet's personal View/columns menu. */
+  viewMenuHostRef?: (el: HTMLDivElement | null) => void;
 }) {
   const schedule = reviewStatus?.schedule;
   const pricing = reviewStatus?.pricing;
@@ -127,24 +136,27 @@ export function BudgetToolbar({
 
   return (
     <>
-      <Button
-        variant="primary"
-        theme="light"
-        onClick={onAddLine}
-        disabled={readOnly}
-        title="Add a line to the budget sheet"
-      >
-        <Plus className="w-3.5 h-3.5" /> Add line
-      </Button>
-      <BudgetAddMenu
-        readOnly={readOnly}
-        categories={categories}
-        canAddMultipleLines={categories.length > 0}
-        onAddCategory={onAddCategory}
-        onAddAccount={onAddAccount}
-        onAddMarkup={onAddMarkup}
-        onAddMultipleLines={onAddMultipleLines}
-      />
+      <div className="inline-flex items-center" data-budget-add-split>
+        <Button
+          variant="primary"
+          theme="light"
+          onClick={onAddLine}
+          disabled={readOnly}
+          title="Add a line to the budget sheet"
+          className="!rounded-r-none"
+        >
+          <Plus className="w-3.5 h-3.5" /> Add line
+        </Button>
+        <BudgetAddMenu
+          readOnly={readOnly}
+          categories={categories}
+          canAddMultipleLines={categories.length > 0}
+          onAddCategory={onAddCategory}
+          onAddAccount={onAddAccount}
+          onAddMarkup={onAddMarkup}
+          onAddMultipleLines={onAddMultipleLines}
+        />
+      </div>
       <GlideFilter
         value={rowFilter}
         onChange={onRowFilterChange}
@@ -166,37 +178,26 @@ export function BudgetToolbar({
           {schedule.label}
         </Button>
       )}
-      {pricing && pricing.totalLines > 0 && (
-        pricing.reviewCount > 0
-          ? (
-            <Button
-              theme="light"
-              variant="outline"
-              active={rateReviewActive}
-              activeTone="warning"
-              aria-pressed={rateReviewActive}
-              onClick={onToggleRateReview}
-              icon={<CircleAlert className="w-3.5 h-3.5" />}
-              title={rateReviewActive
-                ? 'Stop filtering to lines whose rate needs review'
-                : 'Filter the sheet to lines whose rate needs review (zero, formula zero or invalid)'}
-              data-budget-pricing-status
-              data-budget-rate-review-toggle
-            >
-              {pricing.label}
-            </Button>
-          )
-          : (
-            <span
-              data-budget-pricing-status
-              className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-[color:var(--ui-text-muted)]"
-              title="Every line has a rate — zero lines with an explicit zero override are not counted"
-            >
-              <Check className="w-3 h-3 shrink-0" /> {pricing.label}
-            </span>
-          )
+      {pricing && pricing.totalLines > 0 && pricing.reviewCount > 0 && (
+        <Button
+          theme="light"
+          variant="outline"
+          active={rateReviewActive}
+          activeTone="warning"
+          aria-pressed={rateReviewActive}
+          onClick={onToggleRateReview}
+          icon={<CircleAlert className="w-3.5 h-3.5" />}
+          title={rateReviewActive
+            ? 'Stop filtering to lines whose rate needs review'
+            : 'Filter the sheet to lines whose rate need review (zero, formula zero or invalid)'}
+          data-budget-pricing-status
+          data-budget-rate-review-toggle
+        >
+          {pricing.label}
+        </Button>
       )}
       <div className="ml-auto flex items-center gap-1">
+        <span ref={viewMenuHostRef} className="inline-flex shrink-0 items-center" data-budget-view-slot />
         <BudgetReportsMenu
           designs={printDesigns}
           onPrintDesign={onPrintDesign}

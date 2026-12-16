@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Pencil } from 'lucide-react';
 import { type PickerItem } from '@gabriel/ui-kit';
 import type { BudgetGlobal, BudgetSettings, BudgetUnit, Project } from '../../types';
 import type { BudgetModel } from '../../lib/budget/calc';
@@ -19,6 +19,7 @@ import Button from '../Button';
 import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
 import { SettingSelect } from './SettingSelect';
+import { BudgetLibrarySectionHeader } from './BudgetLibraryTable';
 
 /** Placeholder for the Library/modal Value field: plain number or `=formula`. */
 export const GLOBAL_VALUE_PLACEHOLDER = '500 or =SHOOT_DAYS + 2';
@@ -163,8 +164,9 @@ export function describeGlobalUsage(usage: BudgetGlobalUsageSummary | null | und
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
-/** General settings (roadmap 356/410): base currency, number format, fringe
- *  posting and a read-only cost context. Commits on pick. */
+/** General settings (roadmap 356/410): compact labelled rows for base
+ *  currency, number format and fringe posting plus an amount preview. Commits
+ *  on pick. */
 export function BudgetLibraryGeneralSection({
   model, currencyItems, currencyMenuOpen, onCurrencyMenuOpenChange, onPickCurrency, onUpdateSettings, readOnly,
 }: {
@@ -177,85 +179,105 @@ export function BudgetLibraryGeneralSection({
   readOnly: boolean;
 }) {
   const settings = model.settings;
+  const sample = 125000;
+  const positivePreview = formatMoney(sample, settings);
+  const negativePreview = formatMoney(-sample, settings);
+  const minusPreview = formatMoney(-sample, { ...settings, negativeStyle: 'minus' });
+  const parenPreview = formatMoney(-sample, { ...settings, negativeStyle: 'parentheses' });
+  const rowCls = 'flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-2.5';
+  const labelCls = 'text-xs font-medium text-[color:var(--ui-text-strong)]';
+  const controlCls = 'w-[176px] max-w-full shrink-0';
   return (
-    <section className="rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] p-3" aria-labelledby="budget-library-general-heading">
-      <h2 id="budget-library-general-heading" className="text-xs font-semibold text-[color:var(--ui-text-strong)] mb-2">Budget settings</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <label className="flex flex-col gap-1">
-          <span className="text-[10px] uppercase tracking-wide text-[color:var(--ui-text-faint)]">Base currency</span>
-          <DropdownMenu
-            open={currencyMenuOpen}
-            onOpenChange={onCurrencyMenuOpenChange}
-            width="w-44"
-            theme="light"
-            trigger={
-              <Button variant="outline" theme="light" className="w-full justify-between" disabled={readOnly}>
-                <span className="truncate">{currencyItems.find(c => c.id === settings.currency)?.label || settings.currency}</span>
-                <ChevronDown className="w-3 h-3 shrink-0" />
-              </Button>
-            }
-          >
-            {currencyItems.map(item => (
-              <DropdownItem
-                key={item.id}
-                onClick={() => { onCurrencyMenuOpenChange(false); onPickCurrency(item.id); }}
-                icon={item.id === settings.currency ? <span className="text-[10px]">✓</span> : undefined}
-              >
-                {item.label}
-              </DropdownItem>
-            ))}
-          </DropdownMenu>
-        </label>
-        <div className="flex flex-col gap-1">
-          <span className="text-[10px] uppercase tracking-wide text-[color:var(--ui-text-faint)]">Decimals</span>
-          <SettingSelect
-            value={String(settings.decimals)}
-            options={[{ v: '0', l: 'Whole' }, { v: '2', l: '2 dp' }]}
-            onChange={v => onUpdateSettings({ decimals: v === '2' ? 2 : 0 })}
-            disabled={readOnly}
-            ariaLabel="Decimals"
-          />
+    <section aria-labelledby="budget-library-general-heading" data-budget-library-general>
+      <BudgetLibrarySectionHeader title="General" headingId="budget-library-general-heading" />
+      <div className="max-w-[620px] space-y-5">
+        <div>
+          <h3 className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--ui-text-faint)]">Money</h3>
+          <div className="divide-y divide-[var(--ui-border)] border-y border-[var(--ui-border)]">
+            <div className={rowCls}>
+              <span className={labelCls}>Base currency</span>
+              <div className={controlCls}>
+                <DropdownMenu
+                  open={currencyMenuOpen}
+                  onOpenChange={onCurrencyMenuOpenChange}
+                  width="w-44"
+                  theme="light"
+                  trigger={
+                    <Button variant="outline" theme="light" className="w-full justify-between" disabled={readOnly} aria-label="Base currency">
+                      <span className="truncate">{currencyItems.find(c => c.id === settings.currency)?.label || settings.currency}</span>
+                      <ChevronDown className="w-3 h-3 shrink-0" />
+                    </Button>
+                  }
+                >
+                  {currencyItems.map(item => (
+                    <DropdownItem
+                      key={item.id}
+                      onClick={() => { onCurrencyMenuOpenChange(false); onPickCurrency(item.id); }}
+                      icon={item.id === settings.currency ? <span className="text-[10px]">✓</span> : undefined}
+                    >
+                      {item.label}
+                    </DropdownItem>
+                  ))}
+                </DropdownMenu>
+              </div>
+            </div>
+            <div className={rowCls}>
+              <span className={labelCls}>Decimal places</span>
+              <div className={controlCls}>
+                <SettingSelect
+                  value={String(settings.decimals)}
+                  options={[{ v: '0', l: '0' }, { v: '2', l: '2' }]}
+                  onChange={v => onUpdateSettings({ decimals: v === '2' ? 2 : 0 })}
+                  disabled={readOnly}
+                  ariaLabel="Decimal places"
+                />
+              </div>
+            </div>
+            <div className={rowCls}>
+              <span className={labelCls}>Negative amounts</span>
+              <div className={controlCls}>
+                <SettingSelect
+                  value={settings.negativeStyle || 'minus'}
+                  options={[{ v: 'minus', l: minusPreview }, { v: 'parentheses', l: parenPreview }]}
+                  onChange={v => onUpdateSettings({ negativeStyle: v === 'parentheses' ? 'parentheses' : 'minus' })}
+                  disabled={readOnly}
+                  ariaLabel="Negative amounts"
+                />
+              </div>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-[10px] uppercase tracking-wide text-[color:var(--ui-text-faint)]">Negatives</span>
-          <SettingSelect
-            value={settings.negativeStyle || 'minus'}
-            options={[{ v: 'minus', l: '-100' }, { v: 'parentheses', l: '(100)' }]}
-            onChange={v => onUpdateSettings({ negativeStyle: v === 'parentheses' ? 'parentheses' : 'minus' })}
-            disabled={readOnly}
-            ariaLabel="Negatives"
-          />
+        <div>
+          <h3 className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[color:var(--ui-text-faint)]">Posting</h3>
+          <div className="divide-y divide-[var(--ui-border)] border-y border-[var(--ui-border)]">
+            <div className={rowCls}>
+              <span className={labelCls}>Fringes</span>
+              <div className={controlCls}>
+                <SettingSelect
+                  value={settings.fringePosting || 'topsheet'}
+                  options={FRINGE_POSTING_OPTIONS.map(o => ({ v: o.v, l: o.l }))}
+                  onChange={v => onUpdateSettings({ fringePosting: v as BudgetSettings['fringePosting'] })}
+                  disabled={readOnly}
+                  ariaLabel="Fringe posting"
+                />
+              </div>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-col gap-1 sm:col-span-2">
-          <span className="text-[10px] uppercase tracking-wide text-[color:var(--ui-text-faint)]">Fringe posting</span>
-          <SettingSelect
-            value={settings.fringePosting || 'topsheet'}
-            options={FRINGE_POSTING_OPTIONS.map(o => ({ v: o.v, l: o.l }))}
-            onChange={v => onUpdateSettings({ fringePosting: v as BudgetSettings['fringePosting'] })}
-            disabled={readOnly}
-            ariaLabel="Fringe posting"
-          />
-          <p className="text-[10px] text-[color:var(--ui-text-faint)]">
-            Top sheet = one combined row per fringe; Category / Account = posted inside bands.
-          </p>
-        </div>
-        <div className="flex flex-col gap-1 sm:col-span-2">
-          <span className="text-[10px] uppercase tracking-wide text-[color:var(--ui-text-faint)]">Cost context</span>
-          <span className="text-xs text-[color:var(--ui-text-muted)]">
-            {model.lineCount} {model.lineCount === 1 ? 'line' : 'lines'} · {model.linkedLineCount} linked · {formatMoney(model.totals.grandTotalCents, settings)} total
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-[var(--ui-border)] bg-[var(--ui-card-bg)] px-3 py-2" data-budget-amount-preview>
+          <span className="text-[11.5px] text-[color:var(--ui-text-muted)]">Amount preview</span>
+          <span className="flex items-center gap-3 text-[12px] font-medium tabular-nums text-[color:var(--ui-text-strong)]">
+            <span>{positivePreview}</span>
+            <span>{negativePreview}</span>
           </span>
         </div>
       </div>
-      <p className="mt-3 text-[10px] text-[color:var(--ui-text-faint)]">
-        Chart and library are shared across every budget version.
-      </p>
     </section>
   );
 }
 
-/** Project overtime profile cards (roadmap 358/410/361) — the cards summarise
- *  the crew/cast default profiles and open the shared overtime-profile manager
- *  (read-only still opens to view). */
+/** Project overtime profiles (roadmap 358/410/361) — a two-row summary table
+ *  opening the shared overtime-profile manager. */
 export function BudgetLibraryOvertimeSection({
   project, readOnly, onEdit,
 }: {
@@ -266,52 +288,59 @@ export function BudgetLibraryOvertimeSection({
   const profiles = project.productionInfo?.paySettings?.profiles ?? starterPayProfiles();
   const hours = (minutes: number) => String(Number((minutes / 60).toFixed(2)));
   return (
-    <section aria-labelledby="budget-library-overtime-heading">
-      <h2 id="budget-library-overtime-heading" className="sr-only">Overtime</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {(['crew', 'cast'] as const).map(kind => {
-          const profile = profiles.find(p => p.id === kind);
-          return (
-            <button
-              key={kind}
-              type="button"
-              onClick={() => onEdit(kind)}
-              title={readOnly ? `View ${kind} overtime profiles` : `Edit ${kind} overtime profiles`}
-              className="text-left rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-3 py-2.5 hover:bg-[var(--ui-card-hover)]"
-              data-overtime-policy={kind}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[color:var(--ui-text-strong)]">{kind === 'crew' ? 'Crew' : 'Cast'}</span>
-                <span className="text-[10px] text-[color:var(--ui-text-faint)]">
-                  {profile ? `${hours(profile.dayMinutes)}h day` : 'No profile'}
+    <section aria-labelledby="budget-library-overtime-heading" data-budget-library-overtime>
+      <BudgetLibrarySectionHeader title="Overtime" headingId="budget-library-overtime-heading">
+        <Button theme="light" variant="outline" onClick={() => onEdit('crew')} data-overtime-manage>
+          <Pencil className="w-3.5 h-3.5" aria-hidden="true" /> Manage profiles…
+        </Button>
+      </BudgetLibrarySectionHeader>
+      <div className="overflow-hidden rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)]">
+        <div className="grid grid-cols-[minmax(110px,1.1fr)_minmax(64px,0.6fr)_minmax(140px,1.5fr)_minmax(80px,0.8fr)_minmax(74px,0.7fr)_minmax(74px,0.7fr)] gap-x-3 border-b border-[color:var(--ui-border)] bg-[var(--ui-card-band)] px-3 py-1.5 text-[9.5px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)] max-md:hidden">
+          <span>Default profile</span>
+          <span>Day</span>
+          <span>Overtime tiers</span>
+          <span>Breaks</span>
+          <span>Rounding</span>
+          <span>Start</span>
+        </div>
+        <div className="divide-y divide-[var(--ui-border)]">
+          {(['crew', 'cast'] as const).map(kind => {
+            const profile = profiles.find(p => p.id === kind);
+            const startLabel = profile
+              ? ({ call: 'Call', arrival: 'Arrival', first_shot: 'First shot', wrap: 'Wrap' } as Record<string, string>)[profile.startStage] || profile.startStage
+              : '—';
+            return (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => onEdit(kind)}
+                title={readOnly ? `View ${kind} overtime profiles` : `Edit ${kind} overtime profiles`}
+                className="grid w-full grid-cols-[minmax(110px,1.1fr)_minmax(64px,0.6fr)_minmax(140px,1.5fr)_minmax(80px,0.8fr)_minmax(74px,0.7fr)_minmax(74px,0.7fr)] items-center gap-x-3 px-3 py-2 text-left text-xs hover:bg-[var(--ui-card-hover)] max-md:grid-cols-2 max-md:gap-y-0.5"
+                data-overtime-policy={kind}
+              >
+                <span className="font-medium text-[color:var(--ui-text-strong)]">{kind === 'crew' ? 'Crew' : 'Cast'}</span>
+                <span className="tabular-nums text-[color:var(--ui-text-muted)] max-md:col-start-2 max-md:text-right">{profile ? `${hours(profile.dayMinutes)}h` : '—'}</span>
+                <span className="truncate text-[color:var(--ui-text-muted)] max-md:col-span-2">
+                  {profile ? profile.tiers.map(t => `${hours(t.afterMinutes)}h ×${t.multiplier}`).join(' → ') : 'No profile'}
                 </span>
-              </div>
-              {profile ? (
-                <>
-                  <div className="mt-0.5 text-[10px] text-[color:var(--ui-text-muted)]">
-                    {profile.tiers.map(t => `${hours(t.afterMinutes)}h ×${t.multiplier}`).join(' → ')}
-                    {' '}· round {profile.roundMinutes}m · starts at {profile.startStage}
-                  </div>
-                  <div className="mt-1 text-[10px] text-[color:var(--ui-text-faint)]">
-                    {profile.retired ? 'Retired' : profile.paidBreaks ? 'Paid breaks' : 'Unpaid breaks'}
-                    {profile.guaranteeMinutes != null ? ` · guarantee ${hours(profile.guaranteeMinutes)}h` : ''}
-                  </div>
-                </>
-              ) : (
-                <div className="mt-0.5 text-[10px] text-[color:var(--ui-text-muted)]">Open Overtime profiles to configure.</div>
-              )}
-            </button>
-          );
-        })}
+                <span className="text-[color:var(--ui-text-muted)] max-md:col-start-1">{profile ? (profile.retired ? 'Retired' : profile.paidBreaks ? 'Paid' : 'Unpaid') : '—'}</span>
+                <span className="tabular-nums text-[color:var(--ui-text-muted)] max-md:col-start-2 max-md:text-right">{profile ? `${profile.roundMinutes} min` : '—'}</span>
+                <span className="text-[color:var(--ui-text-muted)] max-md:col-span-2">{profile ? startLabel : '—'}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
+      <p className="pt-2 text-[11px] text-[color:var(--ui-text-faint)]">
+        Profile changes apply to future captures. Confirmed reports keep their saved terms.
+      </p>
     </section>
   );
 }
 
-/** Schedule values (roadmap 410): read-only schedule globals advertised by the
- *  ONE system registry (hidden WRAP placeholders never appear), with measured
- *  values or a missing-date cue (never a fake zero), a text read-only cue and
- *  the formula identifier selectable/copyable. */
+/** Schedule values (roadmap 410): a collapsible read-only reference table of
+ *  the schedule globals advertised by the ONE system registry (hidden WRAP
+ *  placeholders never appear), with measured values or a missing-date cue. */
 export function BudgetLibrarySystemValues({
   values, errors, missingDates,
 }: {
@@ -322,64 +351,80 @@ export function BudgetLibrarySystemValues({
   /** Explicit missing-date metadata keyed by system symbol. */
   missingDates?: Record<string, boolean>;
 }) {
+  const [open, setOpen] = React.useState(true);
   const systemErrors = ADVERTISED_SYSTEM_GLOBAL_KEYS.filter(key => !!errors[key]);
+  const rowsId = React.useId();
   return (
-    <section className="rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)]" aria-labelledby="budget-library-system-values-heading">
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 border-b border-[color:var(--ui-border)]">
-        <h2 id="budget-library-system-values-heading" className="text-xs font-semibold text-[color:var(--ui-text-muted)]">Schedule values</h2>
-        <span className="rounded-full border border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[color:var(--ui-text-faint)]">
-          Calculated · read-only
-        </span>
-        <span className="text-[10px] text-[color:var(--ui-text-faint)] sm:ml-auto">Live from the schedule and calendar</span>
-      </header>
-      <div className="grid grid-cols-1 gap-1.5 p-3 sm:grid-cols-2 xl:grid-cols-3">
-        {ADVERTISED_SYSTEM_GLOBAL_KEYS.map(key => {
-          const info = systemGlobalInfo(key);
-          const error = errors[key];
-          const missing = missingDates?.[key] === true;
-          const value = values[key];
-          const shown = error
-            ? error
-            : missing
-              ? 'Dates not set'
-              : typeof value === 'number' && Number.isFinite(value)
-                ? formatFormulaNumber(value)
-                : '—';
-          const missingDatesFlag = !error && missing;
-          return (
-            <div
-              key={key}
-              data-system-global={key}
-              data-system-global-missing={missingDatesFlag ? 'true' : undefined}
-              className="min-w-0 rounded-md border border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] px-2 py-1.5"
-            >
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="truncate text-[11px] font-medium text-[color:var(--ui-text-muted)]">{info.label}</span>
-                <span
-                  data-system-global-value
-                  className={`shrink-0 text-xs font-semibold tabular-nums ${error || missingDatesFlag ? 'text-amber-700' : 'text-[color:var(--ui-text-muted)]'}`}
+    <section aria-labelledby="budget-library-system-values-heading" data-budget-system-values>
+      <button
+        type="button"
+        onClick={() => setOpen(prev => !prev)}
+        aria-expanded={open}
+        aria-controls={rowsId}
+        className="mb-1.5 flex w-full items-center gap-1.5 rounded-md py-1 text-left hover:bg-[var(--ui-item-hover-bg)]"
+      >
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-[color:var(--ui-text-faint)] transition-transform ${open ? '' : '-rotate-90'}`}
+          aria-hidden="true"
+        />
+        <h2 id="budget-library-system-values-heading" className="text-xs font-semibold text-[color:var(--ui-text-strong)]">Schedule values</h2>
+        <span className="text-[10.5px] text-[color:var(--ui-text-faint)]">Read only</span>
+      </button>
+      {open && (
+        <div id={rowsId} className="overflow-hidden rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)]">
+          <div className="grid grid-cols-[150px_minmax(0,1fr)_130px] gap-x-3 border-b border-[color:var(--ui-border)] bg-[var(--ui-card-band)] px-3 py-1.5 text-[9.5px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)] max-sm:grid-cols-[minmax(0,1fr)_100px]">
+            <span>Symbol</span>
+            <span className="max-sm:hidden">Source</span>
+            <span className="text-right">Value</span>
+          </div>
+          <div className="divide-y divide-[var(--ui-border)]" role="list">
+            {ADVERTISED_SYSTEM_GLOBAL_KEYS.map(key => {
+              const info = systemGlobalInfo(key);
+              const error = errors[key];
+              const missing = missingDates?.[key] === true;
+              const value = values[key];
+              const shown = error
+                ? error
+                : missing
+                  ? 'Dates not set'
+                  : typeof value === 'number' && Number.isFinite(value)
+                    ? formatFormulaNumber(value)
+                    : '—';
+              const missingDatesFlag = !error && missing;
+              return (
+                <div
+                  key={key}
+                  data-system-global={key}
+                  data-system-global-missing={missingDatesFlag ? 'true' : undefined}
+                  role="listitem"
+                  className="grid grid-cols-[150px_minmax(0,1fr)_130px] items-baseline gap-x-3 px-3 py-1.5 text-[11.5px] max-sm:grid-cols-[minmax(0,1fr)_100px]"
                 >
-                  {shown}
-                </span>
-              </div>
-              <code
-                className="mt-0.5 block select-all cursor-text truncate font-sans text-[10px] text-[color:var(--ui-text-faint)]"
-                title="Select to copy the formula identifier"
-              >
-                {key}
-              </code>
-              <p className="mt-0.5 text-[10px] leading-snug text-[color:var(--ui-text-faint)]">{info.detail}</p>
-              {missingDatesFlag && (
-                <p className="mt-0.5 text-[10px] leading-snug text-amber-700">Set the calendar dates to measure this value.</p>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {systemErrors.length > 0 && (
-        <p role="alert" className="px-3 pb-3 text-[10px] text-amber-700">
-          {systemErrors.map(key => `${key}: ${errors[key]}`).join(' · ')}
-        </p>
+                  <code
+                    className="select-all cursor-text truncate font-mono text-[11.5px] font-medium text-[color:var(--ui-text-strong)]"
+                    title={`${info.detail} — select to copy the identifier`}
+                  >
+                    {key}
+                  </code>
+                  <span className="min-w-0 truncate text-[color:var(--ui-text-muted)] max-sm:hidden" title={info.detail}>
+                    {info.detail}
+                  </span>
+                  <span
+                    data-system-global-value
+                    title={missingDatesFlag ? `${info.detail} Set the calendar dates to measure this value.` : undefined}
+                    className={`truncate text-right tabular-nums ${error || missingDatesFlag ? 'text-amber-700' : 'font-medium text-[color:var(--ui-text-strong)]'}`}
+                  >
+                    {shown}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {systemErrors.length > 0 && (
+            <p role="alert" className="border-t border-[color:var(--ui-border)] px-3 py-1.5 text-[10px] text-amber-700">
+              {systemErrors.map(key => `${key}: ${errors[key]}`).join(' · ')}
+            </p>
+          )}
+        </div>
       )}
     </section>
   );

@@ -1,20 +1,33 @@
 import React from 'react';
-import { ExternalLink, Pencil, Plus, X } from 'lucide-react';
-import type { BudgetFringe, BudgetGroup, BudgetUnit, Project } from '../../types';
+import { Check, ChevronDown, Pencil, Plus, X } from 'lucide-react';
+import { inputCls, useKitTheme } from '@gabriel/ui-kit';
+import type { BudgetFringe, BudgetGlobal, BudgetGroup, BudgetUnit, Project } from '../../types';
 import { excludedDependencyLineNames, type BudgetModel, type ComputedBudgetLine } from '../../lib/budget/calc';
+import { formulaSymbols } from '../../lib/budget/formula';
 import { combinedGroupSubtotalCents, planBudgetGroupToggle } from '../../lib/budget/groups';
 import { formatMoney } from '../../lib/budget/format';
-import { uniqueGeneratedName } from '../../lib/budget/libraryInputs';
+import { makeBudgetGlobal } from '../../lib/budget/model';
+import { uniqueGeneratedName, commitBudgetGlobalEdits, globalSymbolValidationError, isLibraryCommitError, isSystemBudgetGlobal } from '../../lib/budget/libraryInputs';
+import { BUDGET_LIBRARY_SECTIONS, type BudgetLibrarySectionId } from '../../lib/budget/librarySections';
 import { GroupColorDot } from './GroupColorDot';
 import Button from '../Button';
 import Checkbox from '../Checkbox';
+import DropdownItem from '../DropdownItem';
+import DropdownMenu from '../DropdownMenu';
 import Modal from '../Modal';
 import Seg from '../Seg';
+import { InspectorSection, InspectorSurfaceContext } from '../inspector';
+import { DockedInspectorPresence } from '../inspector/InspectorPresence';
 import {
-  BudgetCreateModal, BudgetFringeFormModal, BudgetGroupFormModal, type BudgetCreateRequest,
+  BudgetCreateModal, BudgetFringeFormModal, BudgetGroupFormModal, GroupQuickCreateRow,
+  type BudgetCreateRequest,
 } from './BudgetEntityForms';
+import type { BudgetGlobalEdit } from './BudgetGlobalModal';
 
-type InspectorTab = 'groups' | 'fringes';
+type InspectorTab = 'line' | 'version';
+const INSPECTOR_TAB_STORAGE_KEY = 'lemon_schedule_budget_inspector_tab';
+const INSPECTOR_LIBRARY_SECTIONS: BudgetLibrarySectionId[] = ['general', 'overtime', 'fringes', 'groups', 'globals', 'units', 'currencies', 'markups'];
+const inputClsForInspector = inputCls('md');
 
 export interface BudgetInspectorProps {
   open: boolean;
@@ -24,12 +37,15 @@ export interface BudgetInspectorProps {
   readOnly: boolean;
   selectedLine?: ComputedBudgetLine | null;
   onClose: () => void;
-  onOpenLibrary: (section: InspectorTab) => void;
+  onOpenLibrary: (section: BudgetLibrarySectionId) => void;
   onSetGroupExcluded: (groupId: string, excluded: boolean) => void;
   onSetLibraryGroups: (groups: BudgetGroup[]) => void;
   onSetLibraryFringes: (fringes: BudgetFringe[]) => void;
   onAssignLineGroups: (lineId: string, groups: string[]) => void;
   onAssignLineFringes: (lineId: string, fringes: string[]) => void;
+  onCreateGlobal: (global: BudgetGlobal) => void;
+  onCommitGlobalEdit: (globalId: string, edit: BudgetGlobalEdit) => string | null;
+  onDeleteGlobal: (globalId: string) => void;
 }
 
 function signedMoney(cents: number, settings: Parameters<typeof formatMoney>[1]): string {
@@ -45,21 +61,115 @@ function fringeRateLabel(fringe: BudgetFringe, units: readonly BudgetUnit[], set
   return `${amount} per ${basis || 'line unit'}`;
 }
 
+function formatGlobalValue(value: number): string {
+  const rounded = Math.round(value * 1e6) / 1e6;
+  return String(Object.is(rounded, -0) ? 0 : rounded);
+}
+
+function resolveInitialTab(): InspectorTab {
+  try {
+    const stored = localStorage.getItem(INSPECTOR_TAB_STORAGE_KEY);
+    if (stored === 'line') return 'line';
+    if (stored === 'version' || stored === 'groups') return 'version';
+    if (stored === 'fringes') return 'line';
+  } catch { /* ignore */ }
+  return 'line';
+}
+
+function InlineGlobalRow({
+  global, model, readOnly, onCommitGlobalEdit,
+}: {
+  global: BudgetGlobal;
+  model: BudgetModel;
+  readOnly: boolean;
+  onCommitGlobalEdit: (globalId: string, edit: BudgetGlobalEdit) => string | null;
+}) {
+  const valueText = global.formula ? `=${global.formula}` : String(global.value ?? 0);
+  const [symbolDraft, setSymbolDraft] = React.useState(global.symbol);
+  const [valueDraft, setValueDraft] = React.useState(valueText);
+  const [error, setError] = React.useState<string | null>(null);
+  React.useEffect(() => { setSymbolDraft(global.symbol); }, [global.symbol]);
+  React.useEffect(() => { setValueDraft(valueText); }, [valueText]);
+  const commit = (colKey: 'symbol' | 'value', draft: string) => {
+    if (readOnly) return;
+    const current = colKey === 'symbol' ? global.symbol : valueText;
+    if (draft.trim() === current.trim()) return;
+    const message = onCommitGlobalEdit(global.id, { colKey, value: draft });
+    if (message) {
+      setError(message);
+      if (colKey === 'symbol') setSymbolDraft(global.symbol);
+      else setValueDraft(valueText);
+      return;
+    }
+    setError(null);
+  };
+  const evaluated = model.globals[global.symbol];
+  const evalError = model.globalErrors[global.symbol];
+  const resultTitle = evalError
+    ? `Error ${evalError}`
+    : `Evaluated: ${evaluated !== undefined ? formatGlobalValue(evaluated) : '—'}`;
+  return (
+    <div className="flex flex-col gap-0.5 py-1 first:pt-0 last:pb-0" data-budget-inspector-global={global.id}>
+      <div className="flex items-center gap-1">
+        <input
+          className={`${inputClsForInspector} min-w-0 flex-1 text-[11px] font-medium uppercase`}
+          value={symbolDraft}
+          onChange={event => { setSymbolDraft(event.target.value); setError(null); }}
+          onBlur={() => commit('symbol', symbolDraft)}
+          onKeyDown={event => {
+            if (event.key === 'Enter') { event.preventDefault(); (event.target as HTMLInputElement).blur(); }
+            if (event.key === 'Escape') { event.preventDefault(); setSymbolDraft(global.symbol); setError(null); }
+          }}
+          disabled={readOnly}
+          aria-label={`Global symbol ${global.symbol}`}
+          spellCheck={false}
+        />
+        <input
+          className={`${inputClsForInspector} w-[92px] shrink-0 text-right text-[10px] tabular-nums`}
+          value={valueDraft}
+          onChange={event => { setValueDraft(event.target.value); setError(null); }}
+          onBlur={() => commit('value', valueDraft)}
+          onKeyDown={event => {
+            if (event.key === 'Enter') { event.preventDefault(); (event.target as HTMLInputElement).blur(); }
+            if (event.key === 'Escape') { event.preventDefault(); setValueDraft(valueText); setError(null); }
+          }}
+          disabled={readOnly}
+          aria-label={`Global value ${global.symbol}`}
+          title={`${resultTitle} — enter a number or =formula`}
+          spellCheck={false}
+        />
+      </div>
+      {error
+        ? <p className="text-[10px] leading-snug text-rose-600" role="alert" data-budget-global-inline-error>{error}</p>
+        : global.formula && <p className="truncate text-right text-[9.5px] tabular-nums text-[color:var(--ui-text-faint)]" title={resultTitle}>{evalError ? `Error ${evalError}` : `= ${evaluated !== undefined ? formatGlobalValue(evaluated) : '—'}`}</p>}
+    </div>
+  );
+}
+
 function InspectorContent({
-  project, model, readOnly, selectedLine, tab, onTabChange, onOpenLibrary,
+  project, model, readOnly, selectedLine, tab, onTabChange, onOpenLibrary, onClose,
   onSetGroupExcluded, onSetLibraryGroups, onSetLibraryFringes, onAssignLineGroups, onAssignLineFringes,
-}: Omit<BudgetInspectorProps, 'open' | 'narrow' | 'onClose'> & {
+  onCreateGlobal, onCommitGlobalEdit,
+}: Omit<BudgetInspectorProps, 'open' | 'narrow'> & {
   tab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
 }) {
+  const kitTheme = (useKitTheme()?.mode ?? 'light') as 'light' | 'dark';
   const settings = model.settings;
   const groups = model.budget.groups || [];
   const fringes = model.budget.fringes || [];
   const units = model.budget.units || [];
+  const currencies = model.budget.currencies || [];
   const selectedDependencyNames = selectedLine ? excludedDependencyLineNames(model, selectedLine) : [];
   const [pendingCreate, setPendingCreate] = React.useState<BudgetCreateRequest | null>(null);
   const [editingGroupId, setEditingGroupId] = React.useState<string | null>(null);
   const [editingFringeId, setEditingFringeId] = React.useState<string | null>(null);
+  const [quickGroupOpen, setQuickGroupOpen] = React.useState(false);
+  const [libraryOpen, setLibraryOpen] = React.useState(false);
+  const [quickGlobalOpen, setQuickGlobalOpen] = React.useState(false);
+  const [globalSymbol, setGlobalSymbol] = React.useState('');
+  const [globalValue, setGlobalValue] = React.useState('');
+  const [globalError, setGlobalError] = React.useState<string | null>(null);
 
   const plans = React.useMemo(() => {
     const map = new Map<string, ReturnType<typeof planBudgetGroupToggle>>();
@@ -83,7 +193,7 @@ function InspectorContent({
     return result;
   }, [model.groupSummaries, selectedLine, selectedLineGroups]);
 
-  const fringeImpact = React.useMemo(() => {
+  const versionFringeTotals = React.useMemo(() => {
     const map = new Map<string, { cents: number; lines: number }>();
     for (const cat of model.categories) {
       for (const acc of cat.accounts) {
@@ -101,11 +211,100 @@ function InspectorContent({
     return map;
   }, [model]);
 
+  const sectionSummaries = React.useMemo(
+    () => model.groupSummaries.filter(summary => summary.kind === 'section'),
+    [model.groupSummaries],
+  );
+  const customSummaries = React.useMemo(
+    () => model.groupSummaries.filter(summary => summary.kind === 'custom'),
+    [model.groupSummaries],
+  );
+
   const selectedCombinedSubtotal = selectedLineGroups.length > 0
     ? combinedGroupSubtotalCents(model, selectedLineGroups).subtotalCents
     : 0;
+  const fringeContributionForLine = (fringe: BudgetFringe): { cents: number; sourceLabel: string } | null => {
+    if (!selectedLine) return null;
+    const item = selectedLine.fringes.find(entry => entry.id === fringe.id);
+    if (!item) return null;
+    const direct = selectedLineFringes.includes(fringe.id);
+    const matchedGroupNames = (fringe.groups || [])
+      .filter(id => selectedLineGroups.includes(id))
+      .map(id => groups.find(group => group.id === id)?.name)
+      .filter((name): name is string => !!name);
+    const viaLabel = matchedGroupNames.length > 0 ? `via ${matchedGroupNames.join(', ')}` : 'via group';
+    if (direct && matchedGroupNames.length > 0) return { cents: item.cents, sourceLabel: `direct · also ${viaLabel}` };
+    if (direct) return { cents: item.cents, sourceLabel: 'direct' };
+    return { cents: item.cents, sourceLabel: viaLabel };
+  };
   const editingGroup = editingGroupId ? groups.find(group => group.id === editingGroupId) : undefined;
   const editingFringe = editingFringeId ? fringes.find(fringe => fringe.id === editingFringeId) : undefined;
+  const globalList = (model.budget.globals || []).filter(global => !isSystemBudgetGlobal(global));
+
+  const submitNewGlobal = () => {
+    if (readOnly) return;
+    const requested = globalSymbol.trim().toUpperCase();
+    if (!requested) { setGlobalError('Enter a global symbol.'); return; }
+    const symbolFailure = globalSymbolValidationError(requested);
+    if (symbolFailure) { setGlobalError(symbolFailure); return; }
+    if (globalList.some(global => global.symbol.trim().toUpperCase() === requested)) {
+      setGlobalError(`Another global already uses “${requested}”.`);
+      return;
+    }
+    const unitCollision = units.find(unit => unit.name.trim().toUpperCase() === requested);
+    if (unitCollision) { setGlobalError(`A unit already uses “${unitCollision.name}”.`); return; }
+    const created = makeBudgetGlobal({ symbol: requested, value: 0 });
+    const result = commitBudgetGlobalEdits(
+      [...globalList, created],
+      [{ row: globalList.length, colKey: 'value', value: globalValue.trim() || '0' }],
+      { units },
+    );
+    if (isLibraryCommitError(result)) { setGlobalError(result.error); return; }
+    const saved = result.value[result.value.length - 1];
+    setGlobalError(null);
+    setGlobalSymbol('');
+    setGlobalValue('');
+    setQuickGlobalOpen(false);
+    onCreateGlobal(saved);
+  };
+
+  // Assigned groups / fringes first so the selected line's context wins.
+  const lineCustomGroups = React.useMemo(() => {
+    return model.groupSummaries
+      .filter(summary => summary.kind === 'custom')
+      .slice()
+      .sort((a, b) => Number(selectedGroupMatching.has(b.id)) - Number(selectedGroupMatching.has(a.id)));
+  }, [model.groupSummaries, selectedGroupMatching]);
+  const sortedFringes = React.useMemo(() => (
+    fringes.slice().sort((a, b) => Number(selectedLineFringes.includes(b.id)) - Number(selectedLineFringes.includes(a.id)))
+  ), [fringes, selectedLineFringes]);
+
+  const formulaRows = React.useMemo(() => {
+    if (!selectedLine) return [] as { label: string; formula: string }[];
+    const line = selectedLine.line;
+    const rows: { label: string; formula: string }[] = [];
+    if (line.qtyFormula) rows.push({ label: 'Qty', formula: line.qtyFormula });
+    if (line.rateFormula) rows.push({ label: 'Rate', formula: line.rateFormula });
+    if (line.multiplierFormula) rows.push({ label: 'Mult', formula: line.multiplierFormula });
+    return rows;
+  }, [selectedLine]);
+
+  const formulaGlobals = React.useMemo(() => {
+    if (!selectedLine) return [] as { symbol: string; value: string }[];
+    const symbols = new Set<string>();
+    for (const row of formulaRows) {
+      for (const symbol of formulaSymbols(row.formula)) {
+        const upper = symbol.toUpperCase();
+        if (upper === 'LINK_QTY' || upper === 'CELL' || upper === 'ME') continue;
+        if (model.globals[symbol] !== undefined || model.globals[upper] !== undefined) symbols.add(upper);
+      }
+    }
+    return [...symbols].map(symbol => {
+      const global = (model.budget.globals || []).find(item => item.symbol.toUpperCase() === symbol);
+      const value = model.globals[symbol] ?? (global ? model.globals[global.symbol] : undefined);
+      return value !== undefined ? { symbol, value: formatGlobalValue(value) } : null;
+    }).filter((item): item is { symbol: string; value: string } => !!item);
+  }, [selectedLine, formulaRows, model.globals, model.budget.globals]);
 
   const toggleSelectedGroup = (groupId: string, checked: boolean) => {
     if (!selectedLineId) return;
@@ -124,232 +323,452 @@ function InspectorContent({
 
   return (
     <div className="flex flex-col gap-3 min-h-0" data-budget-inspector-content>
-      <Seg
-        variant="track"
-        value={tab}
-        options={[{ v: 'groups', l: 'Groups' }, { v: 'fringes', l: 'Fringes' }]}
-        onChange={value => onTabChange(value as InspectorTab)}
-      />
-      <p className="text-[10px] leading-relaxed text-[color:var(--ui-text-muted)]">
-        <span className="font-medium text-[color:var(--ui-text-strong)]">This version</span> — include, exclude, subtotal and net effect for {model.version.name}.
-        Names, colours and fringe rates are <span className="font-medium text-[color:var(--ui-text-strong)]">shared Library</span> settings.
-      </p>
-
-      {tab === 'groups' && (model.excludedSpendCents !== 0 || model.excludedSpendLineIds.length > 0 || model.excludedSpendAccountIds.length > 0) && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] leading-snug text-amber-800" data-budget-inspector-spend-warning>
-          Excluded lines or accounts still have recorded spending ({formatMoney(model.excludedSpendCents, settings)} net) — kept visible in Cost Report actuals.
+      <div className="sticky top-0 z-10 -mx-3 flex items-center gap-2 border-b border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-3 py-2">
+        <div className="min-w-0 flex-1">
+          <Seg
+            variant="track"
+            value={tab}
+            options={[{ v: 'line', l: 'Line' }, { v: 'version', l: 'Version' }]}
+            onChange={value => onTabChange(value as InspectorTab)}
+          />
         </div>
-      )}
-
-      {tab === 'groups' && (
-        <>
-          <div className="rounded-md border border-[var(--ui-border)] px-2.5 py-2 text-[11px]" data-budget-inspector-selected-line>
-            {selectedLine ? (
-              <>
-                <div className="font-medium text-[color:var(--ui-text-strong)] truncate" title={selectedLine.line.description}>
-                  Selected line: {selectedLine.line.description || 'Untitled line'}
-                </div>
-                <div className="mt-0.5 text-[color:var(--ui-text-muted)] tabular-nums">
-                  {formatMoney(selectedLine.totalCents, { ...settings, currencySymbol: selectedLine.currencySymbol })}
-                  {!selectedLine.included ? ' · excluded in this version' : ' · included'}
-                  {selectedLineGroups.length > 0 ? ` · groups subtotal ${formatMoney(selectedCombinedSubtotal, settings)}` : ''}
-                </div>
-                {selectedDependencyNames.length > 0 && (
-                  <div className="mt-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] leading-snug text-amber-800" data-budget-inspector-dependency>
-                    Uses excluded totals from {selectedDependencyNames.join(', ')}. Those values stay effective while excluded.
-                  </div>
-                )}
-                {!readOnly && (
-                  <p className="mt-1 text-[10px] text-[color:var(--ui-text-muted)]">
-                    “On selected line” toggles only this line’s membership; “In this version” changes every line.
-                  </p>
-                )}
-              </>
-            ) : (
-              <span className="text-[color:var(--ui-text-muted)]">Select a budget line to see and assign its group membership here.</span>
-            )}
-          </div>
-
-          <div className="space-y-2" role="list" aria-label="Budget groups">
-            {model.groupSummaries.map(summary => {
-              const group = groups.find(item => item.id === summary.id) || { id: summary.id, name: summary.name, color: summary.color };
-              const plan = plans.get(summary.id);
-              const disabled = readOnly || !!plan?.locked;
-              const delta = plan?.deltaGrandTotalCents ?? 0;
-              const onLine = !!selectedLine && selectedGroupMatching.has(summary.id);
-              return (
-                <div
-                  key={summary.id}
-                  role="listitem"
-                  className={`rounded-md border px-2.5 py-2 ${summary.excluded ? 'border-[var(--ui-border)] bg-[var(--ui-panel-bg)] opacity-80' : 'border-[var(--ui-border)]'}`}
-                  data-budget-inspector-group={summary.id}
-                  data-excluded={summary.excluded ? '1' : ''}
-                >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <GroupColorDot color={group.color} />
-                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-[color:var(--ui-text-strong)]" title={summary.name}>
-                      {summary.name}
-                    </span>
-                    <span className="rounded bg-[var(--ui-chip-bg,var(--ui-panel-bg))] px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-[color:var(--ui-text-faint)]">
-                      {summary.kind === 'section' ? 'Section' : 'Group'}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={`Edit shared group ${summary.name}`}
-                      title="Edit shared group details"
-                      disabled={readOnly}
-                      onClick={() => setEditingGroupId(summary.id)}
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-accent-focus)]"
-                    >
-                      <Pencil className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div className="mt-1 text-[11px] leading-snug text-[color:var(--ui-text-muted)] tabular-nums" data-budget-inspector-impact>
-                    {summary.excluded ? (
-                      <>
-                        <span className="font-medium text-[color:var(--ui-text-strong)]">Excluded</span>
-                        {summary.toggleLineCount > 0 && plan ? (
-                          <> · restoring adds {signedMoney(delta, settings)} total ({formatMoney(summary.toggleSubtotalCents, settings)} before markups)</>
-                        ) : (
-                          <> · no lines return while another exclusion applies</>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        Subtotal {formatMoney(summary.subtotalCents, settings)} before markups
-                        {summary.toggleLineCount > 0 && plan ? (
-                          <> · excluding changes total by {signedMoney(delta, settings)}</>
-                        ) : <> · no included lines match</>}
-                      </>
-                    )}
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <Checkbox
-                      variant="plain"
-                      checked={!summary.excluded}
-                      disabled={disabled}
-                      onChange={checked => onSetGroupExcluded(summary.id, !checked)}
-                      label={<span className="text-[11px] text-[color:var(--ui-text-strong)]">In this version</span>}
-                      labelClassName="text-[11px]!"
-                    />
-                    {summary.kind === 'custom' && selectedLine && (
-                      <Checkbox
-                        variant="plain"
-                        checked={onLine}
-                        disabled={readOnly}
-                        onChange={checked => toggleSelectedGroup(summary.id, checked)}
-                        label={<span className="text-[11px] text-[color:var(--ui-text-muted)]">On selected line</span>}
-                        labelClassName="text-[11px]!"
-                      />
-                    )}
-                    {summary.kind === 'section' && selectedLine && (
-                      <span className="text-[10px] text-[color:var(--ui-text-faint)]">
-                        {onLine ? 'Selected line is in this section' : 'Selected line is outside this section'}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+        <DropdownMenu
+          open={libraryOpen}
+          onOpenChange={setLibraryOpen}
+          width="w-44"
+          theme={kitTheme}
+          trigger={
             <Button
               variant="outline"
-              disabled={readOnly}
-              onClick={() => setPendingCreate({
-                groupNames: [uniqueGeneratedName('New Group', groups.map(group => group.name))],
-                fringeNames: [],
-              })}
+              theme={kitTheme}
+              aria-label="Open Library section"
+              title="Open a shared Library section"
+              data-budget-inspector-library
             >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New group
+              Library <ChevronDown className="w-3 h-3" aria-hidden="true" />
             </Button>
-            <Button variant="subtle" onClick={() => onOpenLibrary('groups')}>
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" /> Open Library
-            </Button>
-          </div>
-        </>
-      )}
+          }
+        >
+          {INSPECTOR_LIBRARY_SECTIONS.map(id => (
+            <DropdownItem
+              key={id}
+              onClick={() => { setLibraryOpen(false); onOpenLibrary(id); }}
+              data-inspector-library-item={id}
+            >
+              {BUDGET_LIBRARY_SECTIONS.find(section => section.id === id)?.label || id}
+            </DropdownItem>
+          ))}
+        </DropdownMenu>
+        {onClose && (
+          <button
+            type="button"
+            aria-label="Close inspector"
+            title="Collapse inspector"
+            onClick={onClose}
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)]"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
 
-      {tab === 'fringes' && (
-        <>
-          <div className="rounded-md border border-[var(--ui-border)] px-2.5 py-2 text-[11px]" data-budget-inspector-selected-line>
-            {selectedLine ? (
-              <span className="text-[color:var(--ui-text-muted)]">
-                Selected line: <span className="font-medium text-[color:var(--ui-text-strong)]">{selectedLine.line.description || 'Untitled line'}</span>
-                {' '}· its fringe assignment is separate from the shared rate.
-              </span>
-            ) : (
-              <span className="text-[color:var(--ui-text-muted)]">Select a budget line to assign its fringe membership here.</span>
-            )}
-          </div>
+      {tab === 'line' && (
+        !selectedLine ? (
+          <p className="text-[11px] leading-snug text-[color:var(--ui-text-muted)]" data-budget-inspector-empty>
+            Select a line in the sheet to see its details, formula globals and assignments.
+          </p>
+        ) : (
+          <>
+            <div className="space-y-1.5" data-budget-inspector-selected-line>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[color:var(--ui-text-strong)]" title={selectedLine.line.description}>
+                  {selectedLine.line.description || 'Untitled line'}
+                </span>
+                <span className="shrink-0 text-[11px] font-semibold tabular-nums text-[color:var(--ui-text-strong)]">
+                  {formatMoney(selectedLine.totalCents, { ...settings, currencySymbol: selectedLine.currencySymbol })}
+                </span>
+              </div>
+              <div className="text-[10px] text-[color:var(--ui-text-muted)]">
+                {selectedLine.included
+                  ? (selectedLineGroups.length > 0 ? `Included · groups subtotal ${formatMoney(selectedCombinedSubtotal, settings)}` : 'Included in this version')
+                  : `Estimate ${formatMoney(selectedLine.totalCents, { ...settings, currencySymbol: selectedLine.currencySymbol })} · £0 included${selectedLine.exclusionReasons.length ? ` · ${selectedLine.exclusionReasons.join(' · ')}` : ''}`}
+              </div>
+              <div className="grid grid-cols-[52px_minmax(0,1fr)] gap-x-2 gap-y-1 text-[10.5px] leading-snug">
+                <span className="text-right text-[color:var(--ui-text-muted)]">Account</span>
+                <span className="min-w-0 truncate text-[color:var(--ui-text-strong)]" title={`${selectedLine.category.number} ${selectedLine.category.name} / ${selectedLine.account.number} ${selectedLine.account.name}`}>
+                  {[selectedLine.category.number, selectedLine.category.name].filter(Boolean).join(' ')} / {[selectedLine.account.number, selectedLine.account.name].filter(Boolean).join(' ')}
+                </span>
+                <span className="text-right text-[color:var(--ui-text-muted)]">Unit</span>
+                <span className="truncate text-[color:var(--ui-text-strong)]">{units.find(unit => unit.id === selectedLine.line.unit)?.name || selectedLine.line.unit}</span>
+                <span className="text-right text-[color:var(--ui-text-muted)]">Currency</span>
+                <span className="truncate text-[color:var(--ui-text-strong)]">
+                  {currencies.find(currency => currency.code === selectedLine.currency)?.symbol ? `${currencies.find(currency => currency.code === selectedLine.currency)?.symbol} ` : ''}{selectedLine.currency}
+                </span>
+              </div>
+              {formulaRows.length > 0 && (
+                <div className="grid grid-cols-[52px_minmax(0,1fr)] gap-x-2 gap-y-1 text-[10.5px] leading-snug" data-budget-inspector-formulas>
+                  {formulaRows.map(row => (
+                    <React.Fragment key={row.label}>
+                      <span className="text-right text-[color:var(--ui-text-muted)]">{row.label} ƒ</span>
+                      <span className="min-w-0 break-words font-mono text-[10px] text-[color:var(--ui-text-strong)]">{row.formula}</span>
+                    </React.Fragment>
+                  ))}
+                  {formulaGlobals.length > 0 && (
+                    <>
+                      <span className="text-right text-[color:var(--ui-text-muted)]">Globals</span>
+                      <span className="min-w-0 break-words text-[color:var(--ui-text-strong)]" data-budget-inspector-globals>
+                        {formulaGlobals.map(item => `${item.symbol} = ${item.value}`).join(' · ')}
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+              {selectedDependencyNames.length > 0 && (
+                <div className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] leading-snug text-amber-800" data-budget-inspector-dependency>
+                  Uses excluded totals from {selectedDependencyNames.join(', ')}. Those values stay effective while excluded.
+                </div>
+              )}
+            </div>
 
-          {fringes.length === 0 ? (
-            <p className="text-[11px] text-[color:var(--ui-text-muted)]">No fringes in the shared Library yet.</p>
-          ) : (
-            <div className="space-y-2" role="list" aria-label="Budget fringes">
-              {fringes.map(fringe => {
-                const impact = fringeImpact.get(fringe.id);
-                const onLine = selectedLineFringes.includes(fringe.id);
-                return (
-                  <div key={fringe.id} className="rounded-md border border-[var(--ui-border)] px-2.5 py-2" role="listitem" data-budget-inspector-fringe={fringe.id}>
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <GroupColorDot color={fringe.color} />
-                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-[color:var(--ui-text-strong)]" title={fringe.name}>
-                        {fringe.name}
-                      </span>
-                      <span className="shrink-0 text-[11px] tabular-nums text-[color:var(--ui-text-muted)]">
-                        {fringeRateLabel(fringe, units, settings)}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={`Edit shared fringe ${fringe.name}`}
-                        title="Edit shared fringe rate and cap"
-                        disabled={readOnly}
-                        onClick={() => setEditingFringeId(fringe.id)}
-                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-accent-focus)]"
+            <InspectorSection label="Groups">
+              {lineCustomGroups.length === 0 ? (
+                <p className="text-[10.5px] text-[color:var(--ui-text-muted)]">No custom groups in the Library yet.</p>
+              ) : (
+                <div className="divide-y divide-[var(--ui-border)]" role="list" aria-label="Groups on the selected line">
+                  {lineCustomGroups.map(summary => {
+                    const group = groups.find(item => item.id === summary.id) || { id: summary.id, name: summary.name, color: summary.color };
+                    const onLine = selectedGroupMatching.has(summary.id);
+                    return (
+                      <div
+                        key={summary.id}
+                        role="listitem"
+                        className="flex items-center gap-2 py-1 first:pt-0 last:pb-0"
+                        data-budget-inspector-line-group={summary.id}
                       >
-                        <Pencil className="w-3 h-3" aria-hidden="true" />
-                      </button>
-                    </div>
-                    <div className="mt-1 text-[11px] leading-snug text-[color:var(--ui-text-muted)] tabular-nums" data-budget-inspector-impact>
-                      {impact && impact.cents !== 0
-                        ? <>This version: {formatMoney(impact.cents, settings)} across {impact.lines} included line{impact.lines === 1 ? '' : 's'}</>
-                        : <>No calculated impact on included lines in this version.</>}
-                    </div>
-                    {selectedLine && (
-                      <div className="mt-1.5">
                         <Checkbox
                           variant="plain"
                           checked={onLine}
                           disabled={readOnly}
-                          onChange={checked => toggleSelectedFringe(fringe.id, checked)}
-                          label={<span className="text-[11px] text-[color:var(--ui-text-muted)]">On selected line</span>}
-                          labelClassName="text-[11px]!"
+                          onChange={checked => toggleSelectedGroup(summary.id, checked)}
+                          label={<span className="sr-only">Assign {summary.name} to this line</span>}
                         />
+                        <GroupColorDot color={group.color} />
+                        <span className="min-w-0 flex-1 truncate text-[11px] text-[color:var(--ui-text-strong)]" title={summary.name}>{summary.name}</span>
+                        {summary.excluded && (
+                          <span className="shrink-0 text-[10px] text-[color:var(--ui-text-muted)]" title="This group is excluded in the current version">Excluded</span>
+                        )}
                       </div>
-                    )}
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              )}
+              {quickGroupOpen ? (
+                <GroupQuickCreateRow
+                  groups={groups}
+                  readOnly={readOnly}
+                  onCreate={group => {
+                    onSetLibraryGroups([...groups, group]);
+                    if (selectedLineId) onAssignLineGroups(selectedLineId, [...new Set([...selectedLineGroups, group.id])]);
+                    setQuickGroupOpen(false);
+                  }}
+                  onCancel={() => setQuickGroupOpen(false)}
+                />
+              ) : (
+                <div>
+                  <Button
+                    variant="outline"
+                    theme={kitTheme}
+                    disabled={readOnly}
+                    onClick={() => setQuickGroupOpen(true)}
+                    data-budget-inspector-new-group-line
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New group
+                  </Button>
+                </div>
+              )}
+            </InspectorSection>
+
+            <InspectorSection label="Fringes">
+              {sortedFringes.length === 0 ? (
+                <p className="text-[10.5px] text-[color:var(--ui-text-muted)]">No fringes in the shared Library yet.</p>
+              ) : (
+                <div className="divide-y divide-[var(--ui-border)]" role="list" aria-label="Budget fringes">
+                  {sortedFringes.map(fringe => {
+                    const contribution = fringeContributionForLine(fringe);
+                    const onLine = selectedLineFringes.includes(fringe.id);
+                    return (
+                      <div
+                        key={fringe.id}
+                        role="listitem"
+                        className="flex flex-col gap-0.5 py-1 first:pt-0 last:pb-0"
+                        data-budget-inspector-fringe={fringe.id}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Checkbox
+                            variant="plain"
+                            checked={onLine}
+                            disabled={readOnly}
+                            onChange={checked => toggleSelectedFringe(fringe.id, checked)}
+                            label={<span className="sr-only">Assign {fringe.name} to this line</span>}
+                          />
+                          <GroupColorDot color={fringe.color} />
+                          <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[color:var(--ui-text-strong)]" title={fringe.name}>{fringe.name}</span>
+                          <span className="shrink-0 text-[10px] tabular-nums text-[color:var(--ui-text-muted)]" title={fringeRateLabel(fringe, units, settings)}>
+                            {fringeRateLabel(fringe, units, settings)}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Edit shared fringe ${fringe.name}`}
+                            title="Edit shared fringe rate and cap"
+                            disabled={readOnly}
+                            onClick={() => setEditingFringeId(fringe.id)}
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)]"
+                          >
+                            <Pencil className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                        {contribution && (
+                          <div className="flex items-center justify-end gap-2 pl-6">
+                            <span className="max-w-[80%] truncate text-[10px] tabular-nums text-[color:var(--ui-text-muted)]" data-budget-inspector-impact title={!selectedLine?.included ? 'Excluded lines are not counted in version totals' : undefined}>
+                              {selectedLine?.included
+                                ? `${formatMoney(contribution.cents, { ...settings, currencySymbol: selectedLine.currencySymbol })} · ${contribution.sourceLabel}`
+                                : 'Excluded · not counted'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <div>
+                <Button
+                  variant="outline"
+                  theme={kitTheme}
+                  disabled={readOnly}
+                  onClick={() => setPendingCreate({
+                    groupNames: [],
+                    fringeNames: [uniqueGeneratedName('New Fringe', fringes.map(fringe => fringe.name))],
+                  })}
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New fringe
+                </Button>
+              </div>
+            </InspectorSection>
+          </>
+        )
+      )}
+
+      {tab === 'version' && (
+        <>
+          {(model.excludedSpendCents !== 0 || model.excludedSpendLineIds.length > 0 || model.excludedSpendAccountIds.length > 0) && (
+            <div className="rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-[10.5px] leading-snug text-amber-800" data-budget-inspector-spend-warning>
+              Excluded items carry {formatMoney(model.excludedSpendCents, settings)} recorded spend — visible in Cost Report.
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              disabled={readOnly}
-              onClick={() => setPendingCreate({
-                groupNames: [],
-                fringeNames: [uniqueGeneratedName('New Fringe', fringes.map(fringe => fringe.name))],
-              })}
-            >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New fringe
-            </Button>
-            <Button variant="subtle" onClick={() => onOpenLibrary('fringes')}>
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" /> Open Library
-            </Button>
-          </div>
+          <InspectorSection label={`Included in ${model.version.name}`}>
+            {[{ label: 'Sections', list: sectionSummaries }, { label: 'Groups', list: customSummaries }]
+              .filter(part => part.list.length > 0)
+              .map(part => (
+                <div key={part.label} className="space-y-1" role="list" aria-label={`Budget ${part.label.toLowerCase()}`}>
+                  <div className="text-[9px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">{part.label}</div>
+                  <div className="divide-y divide-[var(--ui-border)]">
+                    {part.list.map(summary => {
+                      const group = groups.find(item => item.id === summary.id) || { id: summary.id, name: summary.name, color: summary.color };
+                      const plan = plans.get(summary.id);
+                      const disabled = readOnly || !!plan?.locked;
+                      const delta = plan?.deltaGrandTotalCents ?? 0;
+                      const amountTitle = summary.excluded
+                        ? (summary.toggleLineCount > 0 && plan
+                          ? `Excluded from ${model.version.name} · Restoring adds ${signedMoney(delta, settings)}`
+                          : `Excluded from ${model.version.name}`)
+                        : `Subtotal in ${model.version.name}`;
+                      return (
+                        <div
+                          key={summary.id}
+                          role="listitem"
+                          className={`flex items-center gap-1.5 py-1.5 first:pt-0 last:pb-0 ${summary.excluded ? 'opacity-80' : ''}`}
+                          data-budget-inspector-group={summary.id}
+                          data-excluded={summary.excluded ? '1' : ''}
+                        >
+                          <Checkbox
+                            variant="plain"
+                            checked={!summary.excluded}
+                            disabled={disabled}
+                            onChange={checked => onSetGroupExcluded(summary.id, !checked)}
+                            label={<span className="sr-only">Include {summary.name} in {model.version.name}</span>}
+                          />
+                          <GroupColorDot color={group.color} />
+                          <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-[color:var(--ui-text-strong)]" title={summary.name}>
+                            {summary.name}
+                          </span>
+                          <span className="max-w-[48%] shrink-0 truncate text-[10px] tabular-nums text-[color:var(--ui-text-muted)]" data-budget-inspector-impact title={amountTitle}>
+                            {summary.excluded ? (
+                              summary.toggleLineCount > 0 && plan
+                                ? <>Restore {signedMoney(delta, settings)}</>
+                                : <>Excluded</>
+                            ) : (
+                              formatMoney(summary.subtotalCents, settings)
+                            )}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Edit shared group ${summary.name}`}
+                            title="Edit shared group details"
+                            disabled={readOnly}
+                            onClick={() => setEditingGroupId(summary.id)}
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)]"
+                          >
+                            <Pencil className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            {quickGroupOpen ? (
+              <GroupQuickCreateRow
+                groups={groups}
+                readOnly={readOnly}
+                onCreate={group => {
+                  onSetLibraryGroups([...groups, group]);
+                  setQuickGroupOpen(false);
+                }}
+                onCancel={() => setQuickGroupOpen(false)}
+              />
+            ) : (
+              <div>
+                <Button
+                  variant="outline"
+                  theme={kitTheme}
+                  disabled={readOnly}
+                  onClick={() => setQuickGroupOpen(true)}
+                  data-budget-inspector-new-group
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New group
+                </Button>
+              </div>
+            )}
+          </InspectorSection>
+
+          {versionFringeTotals.size > 0 && (
+            <InspectorSection label={`Fringes in ${model.version.name}`}>
+              <div className="divide-y divide-[var(--ui-border)]">
+                {fringes.map(fringe => {
+                  const total = versionFringeTotals.get(fringe.id);
+                  if (!total || total.cents === 0) return null;
+                  return (
+                    <div key={fringe.id} className="flex items-baseline justify-between gap-2 py-1 first:pt-0 last:pb-0" data-budget-inspector-fringe-total={fringe.id}>
+                      <span className="min-w-0 truncate text-[11px] text-[color:var(--ui-text-strong)]" title={fringe.name}>{fringe.name}</span>
+                      <span className="shrink-0 text-[11px] tabular-nums text-[color:var(--ui-text-muted)]">{formatMoney(total.cents, settings)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </InspectorSection>
+          )}
+
+          <InspectorSection label="Shared globals">
+            {globalList.length === 0 ? (
+              <p className="text-[10.5px] text-[color:var(--ui-text-muted)]">No project globals yet.</p>
+            ) : (
+              <div className="divide-y divide-[var(--ui-border)]" data-budget-inspector-globals-list>
+                {globalList.map(global => (
+                  <InlineGlobalRow
+                    key={global.id}
+                    global={global}
+                    model={model}
+                    readOnly={readOnly}
+                    onCommitGlobalEdit={onCommitGlobalEdit}
+                  />
+                ))}
+              </div>
+            )}
+            {quickGlobalOpen ? (
+              <div className="space-y-1" data-budget-global-quick-create>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    className={`${inputClsForInspector} min-w-0 flex-1`}
+                    value={globalSymbol}
+                    onChange={event => { setGlobalSymbol(event.target.value); setGlobalError(null); }}
+                    placeholder="Symbol"
+                    aria-label="New global symbol"
+                    aria-invalid={!!globalError}
+                    disabled={readOnly}
+                    autoFocus
+                    onKeyDown={event => {
+                      if (event.key === 'Enter') { event.preventDefault(); submitNewGlobal(); }
+                      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setQuickGlobalOpen(false); setGlobalError(null); }
+                    }}
+                  />
+                  <input
+                    className={`${inputClsForInspector} min-w-0 w-24`}
+                    value={globalValue}
+                    onChange={event => { setGlobalValue(event.target.value); setGlobalError(null); }}
+                    placeholder="Value / =formula"
+                    aria-label="New global value"
+                    disabled={readOnly}
+                    onKeyDown={event => {
+                      if (event.key === 'Enter') { event.preventDefault(); submitNewGlobal(); }
+                      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setQuickGlobalOpen(false); setGlobalError(null); }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Create global"
+                    title="Create global (Enter)"
+                    disabled={readOnly}
+                    onClick={submitNewGlobal}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[color:var(--ui-border)] text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-card-hover)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)]"
+                  >
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Cancel new global"
+                    title="Cancel (Esc)"
+                    onClick={() => { setQuickGlobalOpen(false); setGlobalError(null); }}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-accent-focus)]"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+                {globalError && <p className="text-[10px] text-rose-600" role="alert" data-budget-global-quick-error>{globalError}</p>}
+              </div>
+            ) : (
+              <div>
+                <Button
+                  variant="outline"
+                  theme={kitTheme}
+                  disabled={readOnly}
+                  onClick={() => setQuickGlobalOpen(true)}
+                  data-budget-inspector-new-global
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add global
+                </Button>
+              </div>
+            )}
+          </InspectorSection>
+
+          <InspectorSection label="Adjustments">
+            {model.markups.length === 0 ? (
+              <p className="text-[10.5px] text-[color:var(--ui-text-muted)]">No adjustments or credits.</p>
+            ) : (
+              <div className="divide-y divide-[var(--ui-border)]">
+                {model.markups.map(row => (
+                  <div key={row.markup.id} className="flex items-baseline justify-between gap-2 py-1 first:pt-0 last:pb-0" data-budget-inspector-markup={row.markup.id}>
+                    <span className="min-w-0 truncate text-[11px] text-[color:var(--ui-text-strong)]" title={row.markup.name}>
+                      {row.markup.name}
+                      {row.incentive && <span className="ml-1 text-[9px] uppercase tracking-wide text-[color:var(--ui-text-faint)]">est.</span>}
+                    </span>
+                    <span className="shrink-0 text-[11px] tabular-nums text-[color:var(--ui-text-muted)]">{signedMoney(row.sign * row.cents, settings)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </InspectorSection>
         </>
       )}
 
@@ -400,30 +819,30 @@ function InspectorContent({
   );
 }
 
-/** RM-446 optional sheet-side inspector. Desktop = collapsible right panel;
- *  narrow = the same content in a modal overlay. Inclusion lives per version
- *  and is visually separate from the selected line's membership. */
+/** Optional sheet-side inspector. Desktop = collapsible/animated right panel;
+ *  narrow = the same content in the shared modal overlay. Line is selection-
+ *  focused; Version owns version-wide inclusion and adjustments; shared
+ *  definitions stay in Library (direct section menu). */
 export function BudgetInspector(props: BudgetInspectorProps) {
   const { open, narrow, onClose } = props;
-  const [tab, setTab] = React.useState<InspectorTab>('groups');
+  const [tab, setTab] = React.useState<InspectorTab>(resolveInitialTab);
   React.useEffect(() => {
-    if (!open) return;
-    try {
-      const stored = localStorage.getItem('lemon_schedule_budget_inspector_tab');
-      if (stored === 'groups' || stored === 'fringes') setTab(stored);
-    } catch { /* ignore */ }
+    if (open) setTab(resolveInitialTab());
   }, [open]);
   const changeTab = (next: InspectorTab) => {
     setTab(next);
-    try { localStorage.setItem('lemon_schedule_budget_inspector_tab', next); } catch { /* ignore */ }
+    try { localStorage.setItem(INSPECTOR_TAB_STORAGE_KEY, next); } catch { /* ignore */ }
   };
-  if (!open) return null;
-  const content = (
-    <InspectorContent
-      {...props}
-      tab={tab}
-      onTabChange={changeTab}
-    />
+  const effectiveTab: InspectorTab = narrow && !props.selectedLine ? 'version' : tab;
+  const content = (withClose: boolean) => (
+    <InspectorSurfaceContext.Provider value="panel">
+      <InspectorContent
+        {...props}
+        tab={effectiveTab}
+        onTabChange={changeTab}
+        onClose={withClose ? onClose : undefined}
+      />
+    </InspectorSurfaceContext.Provider>
   );
   if (narrow) {
     return (
@@ -435,33 +854,24 @@ export function BudgetInspector(props: BudgetInspectorProps) {
         footer={null}
       >
         <div className="px-4 py-3 max-h-[min(70vh,600px)] overflow-y-auto scrollbar-custom" data-budget-inspector="overlay">
-          {content}
+          {content(false)}
         </div>
       </Modal>
     );
   }
   return (
-    <aside
+    <DockedInspectorPresence
+      open={open}
       id="budget-inspector"
+      ariaLabel="Budget inspector"
+      dataAttrs={{ 'data-budget-inspector': 'side' }}
       className="w-[300px] shrink-0 border-l border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] flex flex-col min-h-0"
-      aria-label="Budget inspector"
-      data-budget-inspector="side"
     >
-      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[color:var(--ui-border)] shrink-0">
-        <span className="text-xs font-semibold text-[color:var(--ui-text-strong)]">Inspector</span>
-        <button
-          type="button"
-          aria-label="Close inspector"
-          title="Collapse inspector"
-          onClick={onClose}
-          className="inline-flex h-6 w-6 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-accent-focus)]"
-        >
-          <X className="w-3.5 h-3.5" aria-hidden="true" />
-        </button>
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-custom">
+        <div className="px-3 pb-3">
+          {content(true)}
+        </div>
       </div>
-      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-custom px-3 py-3">
-        {content}
-      </div>
-    </aside>
+    </DockedInspectorPresence>
   );
 }

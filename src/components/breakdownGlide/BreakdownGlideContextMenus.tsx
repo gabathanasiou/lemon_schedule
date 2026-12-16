@@ -2,7 +2,6 @@ import {
   ArrowDown, ArrowUp, ClipboardPaste, Columns3, Copy, CopyPlus, ExternalLink, Eye, EyeOff, Plus, Scissors, Trash2,
 } from 'lucide-react';
 import { ContextMenu, ContextMenuDivider, ContextMenuItem, ContextMenuSub } from '../ContextMenu';
-import { TableCopyContextItems } from '../TableCopyMenu';
 import type { TableCopyScope, TableCopySummary } from '../../lib/tableCopy';
 
 export interface BreakdownRowContextMenuState {
@@ -132,9 +131,6 @@ export function BreakdownGlideContextMenus(props: {
                 )}
                 <ContextMenuItem onClick={onClear} icon={<Trash2 className={iconCls} />} disabled={!hasSelection || locked || selectMode}>Clear</ContextMenuItem>
                 <ContextMenuDivider />
-                <ContextMenuSub id="breakdown-row-copy-table" label="Copy table" icon={<Copy className={iconCls} />} width="w-72">
-                  <TableCopyContextItems summary={copySummary} onCopy={onCopyTable} />
-                </ContextMenuSub>
               </>
             )}
           </>

@@ -18,17 +18,42 @@ export interface LibraryRow extends Record<string, string> {
 
 /**
  * One Library reference table (roadmap 334/410): the shared InlineGlideTable
- * recipe with a compact action header, row (i) editor hook, trash delete and
- * per-key presence scope so selection/scroll survive section switches.
+ * recipe on the flat Library page (no floating card), with a compact section
+ * header, row menu (Edit/Delete), optional draft row and per-key presence
+ * scope so selection/scroll survive section switches.
  */
 const LIBRARY_ERROR_THEME = { textDark: '#b91c1c', textMedium: '#b91c1c', textLight: '#b91c1c' };
+const PLACEHOLDER_THEME = { textDark: '#a1a1aa', textMedium: '#a1a1aa', textLight: '#a1a1aa' };
+const WARNING_TEXT_THEME = { textDark: '#b45309', textMedium: '#b45309', textLight: '#b45309' };
+
+export function BudgetLibrarySectionHeader({
+  title, subtitle = 'Shared across versions', headingId, children,
+}: {
+  title: string;
+  subtitle?: string;
+  headingId?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-3" data-budget-library-section-header>
+      <div className="flex min-w-0 items-baseline gap-2.5">
+        <h2 id={headingId} className="truncate text-[15px] font-semibold tracking-[-0.01em] text-[color:var(--ui-text-strong)]">{title}</h2>
+        {subtitle && <span className="truncate text-[11px] text-[color:var(--ui-text-faint)]">{subtitle}</span>}
+      </div>
+      {children && (
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
+          {children}
+        </div>
+      )}
+    </header>
+  );
+}
 
 interface BudgetLibraryTableProps {
   title: string;
   /** Stable presence scope for this library table (`budget:library:<key>`). */
   scopeKey: LibraryTableKey;
-  hint?: string;
-  /** Quiet context line on the header's left (e.g. currency defaults summary). */
+  /** Quiet context line above the table (e.g. currency defaults summary). */
   summary?: React.ReactNode;
   columns: (InlineGlideColumn & { editable?: boolean; swatch?: boolean })[];
   rows: LibraryRow[];
@@ -59,10 +84,19 @@ interface BudgetLibraryTableProps {
   /** Per-(row,column) inline editor config (e.g. global Value formula cell). */
   getEditor?: (row: number, colKey: string) => GlideColumnEditor | undefined | null;
   /** Activates the selected cell editor after a host-initiated selection
-   *  (Add Global: symbol cell selected for immediate naming). */
+   *  (Add Global / draft rows: name cell selected for immediate naming). */
   focusRequest?: { token: number; rowKey?: string } | null;
   /** Optional minimal hover info (e.g. globals symbol/description hint). */
   rowTooltip?: (row: Record<string, string>, rowIndex: number, colKey: string) => React.ReactNode;
+  /** Host-rendered draft row validation line + actions (Add / Discard). */
+  draftBar?: React.ReactNode;
+  /** Muted placeholder text for empty cells on a draft row (`__draft: '1'`). */
+  draftPlaceholders?: Record<string, string> | ((row: LibraryRow) => Record<string, string>);
+  /** The section header is rendered by the host (e.g. Globals with its own actions). */
+  hideHeader?: boolean;
+  /** Painted display override for a cell whose stored value is empty/different
+   *  (e.g. currencies: `Missing rate` in amber while the editor stays blank). */
+  cellDisplayData?: (row: LibraryRow, colKey: string) => { text: string; tone?: 'warning' } | undefined;
 }
 
 /** Keyed per section so switching Library sections remounts the table (and
@@ -73,9 +107,9 @@ export function BudgetLibraryTable(props: BudgetLibraryTableProps) {
 }
 
 function BudgetLibraryTableInner({
-  title, scopeKey, hint, summary, columns, rows, readOnly, onCommit, onAdd, onDelete, addLabel, editors, onEdit,
+  title, scopeKey, summary, columns, rows, readOnly, onCommit, onAdd, onDelete, addLabel, editors, onEdit,
   headerActions, footerNote, gridHeightClass, error, errorNonce, onDismissError, viewRestore, onViewChange, cellReadOnly,
-  cellError, getEditor, focusRequest, rowTooltip,
+  cellError, getEditor, focusRequest, rowTooltip, draftBar, draftPlaceholders, hideHeader, cellDisplayData,
 }: BudgetLibraryTableProps) {
   const editable = React.useMemo(() => new Set(columns.filter(c => c.editable).map(c => c.key)), [columns]);
   const { show: showFeedback, clear: clearFeedback, region: feedbackRegion } = useBudgetFeedback();
@@ -89,6 +123,8 @@ function BudgetLibraryTableInner({
   const handledFocusTokenRef = React.useRef<number | null>(null);
   const onDismissErrorRef = React.useRef(onDismissError);
   onDismissErrorRef.current = onDismissError;
+  const hasRowMenu = !readOnly || !!onEdit;
+
   // Library validation lives in the view (`BudgetLibraryView`): surface its
   // error through the shared floating feedback path (unanchored by cell →
   // anchored at the table grid). Auto-dismiss clears the view's error state.
@@ -102,9 +138,10 @@ function BudgetLibraryTableInner({
       onDismiss: () => onDismissErrorRef.current?.(),
     });
   }, [error, errorNonce, showFeedback, clearFeedback]);
-  // Host-requested selection (Add Global) lands on the new Symbol cell via
-  // `viewRestore`. Once Glide's accessible selection reflects it, activate
-  // that cell's editor so the symbol is selected and typing names it at once.
+
+  // Host-requested selection (Add Global / draft rows) lands on the target
+  // cell via `viewRestore`. Once Glide's accessible selection reflects it,
+  // activate that cell's editor so typing names it at once.
   React.useEffect(() => {
     if (!focusRequest || handledFocusTokenRef.current === focusRequest.token) return;
     handledFocusTokenRef.current = focusRequest.token;
@@ -142,93 +179,120 @@ function BudgetLibraryTableInner({
       window.clearTimeout(timer);
     };
   }, [focusRequest]);
+
   const getCellContent = React.useCallback((col: InlineGlideColumn & { swatch?: boolean }, row: LibraryRow): GridCell => {
     if (col.swatch) {
       return colorSwatchCell({
         color: row[col.key] || '#d4d4d8',
         label: row[col.key] || 'No colour',
-        onActivate: onEdit && !readOnly ? () => onEdit(row.id) : undefined,
+        onActivate: onEdit && !readOnly && row.__draft !== '1' ? () => onEdit(row.id) : undefined,
       });
     }
     const canEdit = !readOnly && editable.has(col.key) && !cellReadOnly?.(row, col.key);
     const hasError = !!cellError?.(row, col.key);
-    return textCell(row[col.key] ?? '', {
+    const raw = row[col.key] ?? '';
+    const isDraft = row.__draft === '1';
+    const placeholders = typeof draftPlaceholders === 'function' ? draftPlaceholders(row) : draftPlaceholders;
+    const placeholder = isDraft && !raw ? placeholders?.[col.key] : undefined;
+    const display = cellDisplayData?.(row, col.key);
+    return textCell(raw, {
       readonly: !canEdit,
       allowOverlay: canEdit,
       align: col.align === 'right' ? 'right' : col.align === 'center' ? 'center' : 'left',
+      ...(display
+        ? { displayData: display.text, ...(display.tone === 'warning' ? { themeOverride: WARNING_TEXT_THEME } : {}) }
+        : placeholder
+          ? { displayData: placeholder, themeOverride: PLACEHOLDER_THEME }
+          : {}),
       ...(hasError ? { themeOverride: LIBRARY_ERROR_THEME } : {}),
     });
-  }, [editable, readOnly, onEdit, cellReadOnly, cellError]);
-  const rowInfo = React.useCallback((rowIndex: number) => {
-    if (!onEdit) return null;
-    const row = rows[rowIndex];
-    if (!row) return null;
-    return { title: `Edit ${row[columns[0].key] || 'row'}`, onClick: () => onEdit(row.id) };
-  }, [rows, columns, onEdit]);
+  }, [editable, readOnly, onEdit, cellReadOnly, cellError, draftPlaceholders, cellDisplayData]);
+
   const rowActions = React.useCallback((rowIndex: number): InlineGlideRowAction[] => {
-    if (readOnly) return [];
     const row = rows[rowIndex];
-    if (!row) return [];
-    return [{ key: 'delete', title: `Delete ${row[columns[0].key] || 'row'}`, icon: 'trash', onClick: () => onDelete(row.id) }];
-  }, [readOnly, rows, columns, onDelete]);
+    if (!row || row.__draft === '1' || !hasRowMenu) return [];
+    return [{
+      key: 'menu',
+      title: `Actions for ${row[columns[0].key] || 'row'}`,
+      icon: 'menu',
+      onClick: () => {},
+    }];
+  }, [rows, columns, hasRowMenu]);
+
+  const isEmpty = rows.length === 0;
 
   return (
-    <section className="rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)]" aria-label={title}>
+    <section className="min-w-0" aria-label={title} data-budget-library-table={scopeKey}>
       {feedbackRegion}
-      <header className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[color:var(--ui-border)]">
-        <div className="min-w-0 flex-1">
-          <h2 className="sr-only">{title}</h2>
-          {summary && <div className="text-[11px] text-[color:var(--ui-text-muted)]">{summary}</div>}
-          {hint && <p className="text-[10px] text-[color:var(--ui-text-faint)]">{hint}</p>}
-        </div>
-        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
+      {!hideHeader && (
+        <BudgetLibrarySectionHeader title={title}>
           {headerActions}
-          <Button theme="light" onClick={onAdd} disabled={readOnly}>
+          <Button theme="light" variant="primary" onClick={onAdd} disabled={readOnly} data-budget-library-add>
             <Plus className="w-3.5 h-3.5" /> {addLabel}
           </Button>
-        </div>
-      </header>
-      <div ref={tableRef} className={gridHeightClass ? `${gridHeightClass} flex flex-col` : undefined}>
-        <InlineGlideTable
-          columns={columns}
-          rows={rows}
-          getCellContent={getCellContent}
-          onCommit={onCommit}
-          onRegisterCellAnchor={registerCellAnchor}
-          editableKeys={editable}
-          readOnly={readOnly}
-          rowActions={rowActions}
-          rowInfo={onEdit ? rowInfo : undefined}
-          editors={editors}
-          getEditor={getEditor}
-          rowTooltip={rowTooltip}
-          heightMode={gridHeightClass ? 'fill' : 'content'}
-          presenceScope={`budget:library:${scopeKey}`}
-          viewRestore={viewRestore}
-          onViewChange={onViewChange}
-          rowMenuItems={(rowIndex, close) => {
-            if (readOnly) return null;
-            const row = rows[rowIndex];
-            if (!row) return null;
-            return (
-              <>
-                {onEdit && (
-                  <ContextMenuItem onClick={() => { close(); onEdit(row.id); }}>
-                    Edit {row[columns[0].key] || 'row'}
-                  </ContextMenuItem>
-                )}
-                <ContextMenuItem onClick={() => { close(); onDelete(row.id); }}>
-                  Delete {row[columns[0].key] || 'row'}
-                </ContextMenuItem>
-              </>
-            );
-          }}
-          baseRowHeight={26}
-          baseHeaderHeight={28}
-          emptyLabel={`No ${title.toLowerCase()} yet`}
-        />
+        </BudgetLibrarySectionHeader>
+      )}
+      {summary && <div className="pb-2 text-[11px] text-[color:var(--ui-text-muted)]">{summary}</div>}
+      <div className="overflow-hidden rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)]">
+        {isEmpty ? (
+          <div className="flex flex-col items-center gap-2 px-3 py-10 text-center" data-budget-library-empty>
+            <p className="text-xs text-[color:var(--ui-text-faint)]">No {title.toLowerCase()} yet</p>
+            {!readOnly && (
+              <Button theme="light" variant="outline" onClick={onAdd}>
+                <Plus className="w-3.5 h-3.5" /> Add first {addLabel.toLowerCase()}
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div ref={tableRef} className={gridHeightClass ? `${gridHeightClass} flex flex-col` : undefined}>
+            <InlineGlideTable
+              columns={columns}
+              rows={rows}
+              getCellContent={getCellContent}
+              onCommit={onCommit}
+              onRegisterCellAnchor={registerCellAnchor}
+              editableKeys={editable}
+              readOnly={readOnly}
+              rowActions={hasRowMenu ? rowActions : undefined}
+              editors={editors}
+              getEditor={getEditor}
+              rowTooltip={rowTooltip}
+              heightMode={gridHeightClass ? 'fill' : 'content'}
+              presenceScope={`budget:library:${scopeKey}`}
+              viewRestore={viewRestore}
+              onViewChange={onViewChange}
+              rowMenuItems={hasRowMenu ? (rowIndex, close) => {
+                const row = rows[rowIndex];
+                if (!row || row.__draft === '1') return null;
+                const label = row[columns[0].key] || 'row';
+                return (
+                  <>
+                    {onEdit && (
+                      <ContextMenuItem onClick={() => { close(); onEdit(row.id); }}>
+                        Edit {label}
+                      </ContextMenuItem>
+                    )}
+                    {!readOnly && (
+                      <ContextMenuItem onClick={() => { close(); onDelete(row.id); }}>
+                        Delete {label}
+                      </ContextMenuItem>
+                    )}
+                  </>
+                );
+              } : undefined}
+              baseRowHeight={26}
+              baseHeaderHeight={28}
+              emptyLabel={`No ${title.toLowerCase()} yet`}
+            />
+          </div>
+        )}
       </div>
-      {footerNote && <div className="px-3 py-1.5 border-t border-[color:var(--ui-border)]">{footerNote}</div>}
+      {draftBar && (
+        <div className="flex flex-wrap items-center gap-2 px-1 pt-2 text-[11px]" data-budget-library-draft-bar>
+          {draftBar}
+        </div>
+      )}
+      {footerNote && <div className="px-1 pt-2 text-[11px]">{footerNote}</div>}
     </section>
   );
 }

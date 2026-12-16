@@ -62,6 +62,11 @@ export interface BudgetGridRow extends SheetRowBase {
   exclusionDisplay: string;
   /** Included line referencing an excluded line's effective total (disclosure). */
   dependencyDisplay: string;
+  /** Compact exclusion presentation (status chip text, reason, spend, total note). */
+  excludedStatus: string;
+  excludedReason: string;
+  excludedSpend: string;
+  excludedTotalNote: string;
 }
 
 export interface CostGridRow extends SheetRowBase {
@@ -143,6 +148,18 @@ export function buildBudgetRows(
       : '';
     return `${reasons}${spend}`;
   };
+  const excludedLineDetail = (line: ComputedBudgetLine) => {
+    if (line.included) return { status: '', reason: '', spend: '', totalNote: '' };
+    const symbolSettings = { ...settings, currencySymbol: line.currencySymbol };
+    const reason = line.exclusionReasons.join(' · ') || 'Excluded in this version';
+    const spend = line.excludedWithSpend ? `${formatMoney(line.recordedSpendCents, settings)} recorded spend` : '';
+    return {
+      status: 'Excluded',
+      reason,
+      spend,
+      totalNote: `${formatMoney(line.localTotalCents, symbolSettings)} estimate · ${formatMoney(0, symbolSettings)} included`,
+    };
+  };
 
   const out: BudgetGridRow[] = [];
   for (const cat of model.categories) {
@@ -163,8 +180,12 @@ export function buildBudgetRows(
       total: rawMoney(cat.totalCents),
       totalDisplay: formatMoney(cat.totalCents, settings),
       excluded: sectionExcluded ? '1' : '',
-      exclusionDisplay: sectionExcluded ? `Excluded · ${sectionReason}` : '',
+      exclusionDisplay: sectionExcluded ? 'Excluded' : '',
       dependencyDisplay: '',
+      excludedStatus: sectionExcluded ? 'Excluded' : '',
+      excludedReason: sectionExcluded ? sectionReason : '',
+      excludedSpend: '',
+      excludedTotalNote: sectionExcluded ? 'Excluded in this version' : '',
     });
     for (const acc of cat.accounts) {
       const accText = norm([cat.category.number, cat.category.name, acc.account.number, acc.account.name]);
@@ -181,14 +202,19 @@ export function buildBudgetRows(
         total: rawMoney(acc.totalCents),
         totalDisplay: formatMoney(acc.totalCents, settings),
         excluded: sectionExcluded ? '1' : '',
-        exclusionDisplay: sectionExcluded ? `Excluded · ${sectionReason}` : '',
+        exclusionDisplay: sectionExcluded ? 'Excluded' : '',
         dependencyDisplay: '',
+        excludedStatus: sectionExcluded ? 'Excluded' : '',
+        excludedReason: sectionExcluded ? sectionReason : '',
+        excludedSpend: '',
+        excludedTotalNote: sectionExcluded ? 'Excluded in this version' : '',
       });
       for (const line of acc.lines) {
         const unit = unitName(line.line.unit);
         const fringeNames = namesById(line.line.fringes, fringes);
         const groupNames = namesById(line.line.groups, groups);
         const exclusionDisplay = lineExclusion(line);
+        const exclusionDetail = excludedLineDetail(line);
         const dependencyNames = excludedDependencyLineNames(model, line);
         const dependencyDisplay = dependencyNames.length > 0
           ? `Uses excluded: ${dependencyNames.join(', ')}`
@@ -199,7 +225,8 @@ export function buildBudgetRows(
           hasChildren: '',
           searchText: norm([
             catText, accText, line.line.description, line.line.notes, unit,
-            line.currency, fringeNames, groupNames, exclusionDisplay, dependencyDisplay,
+            line.currency, fringeNames, groupNames, exclusionDisplay, exclusionDetail.status,
+            exclusionDetail.reason, exclusionDetail.spend, dependencyDisplay,
             rateReviewIds.has(line.line.id) ? RATE_REVIEW_FILTER_TAG : '',
           ]),
           item: line.line.description,
@@ -217,6 +244,10 @@ export function buildBudgetRows(
           excluded: line.included ? '' : '1',
           exclusionDisplay: exclusionDisplay ? `Excluded · ${exclusionDisplay}` : '',
           dependencyDisplay,
+          excludedStatus: exclusionDetail.status,
+          excludedReason: exclusionDetail.reason,
+          excludedSpend: exclusionDetail.spend,
+          excludedTotalNote: exclusionDetail.totalNote,
         });
       }
     }
@@ -236,6 +267,7 @@ export function buildBudgetRows(
       totalDisplay: formatMoney(signed, settings),
       excluded: '', exclusionDisplay: '',
       dependencyDisplay: '',
+      excludedStatus: '', excludedReason: '', excludedSpend: '', excludedTotalNote: '',
     });
   }
   return out;
@@ -296,7 +328,7 @@ export function buildCostRows(
       item: itemLabel(cat.number, cat.name) + (notInBudget ? ' (not in budget)' : ''),
       lineId: '', notInBudget,
       excluded: notInBudget ? '1' : '',
-      exclusionDisplay: notInBudget ? 'Excluded · section excluded' : '',
+      exclusionDisplay: notInBudget ? 'Excluded' : '',
       ...costAmounts(cat.row, settings),
     });
     for (const acc of cat.accounts) {
@@ -309,7 +341,7 @@ export function buildCostRows(
         item: itemLabel(acc.number, acc.name),
         lineId: '', notInBudget,
         excluded: notInBudget ? '1' : '',
-        exclusionDisplay: notInBudget ? 'Excluded · section excluded' : '',
+        exclusionDisplay: notInBudget ? 'Excluded' : '',
         ...costAmounts(acc.row, settings),
       });
       for (const line of acc.lines) {
@@ -327,7 +359,7 @@ export function buildCostRows(
           item: line.name,
           lineId, notInBudget: lineOut || notInBudget,
           excluded: lineOut ? '1' : (notInBudget ? '1' : ''),
-          exclusionDisplay: lineOut ? `Excluded · ${reason}` : (notInBudget ? 'Excluded · section excluded' : ''),
+          exclusionDisplay: lineOut ? `Excluded · ${reason}` : (notInBudget ? 'Excluded' : ''),
           ...costAmounts(line, settings),
         });
       }
@@ -340,7 +372,7 @@ export function buildCostRows(
           item: 'Unallocated',
           lineId: '', notInBudget,
           excluded: notInBudget ? '1' : '',
-          exclusionDisplay: notInBudget ? 'Excluded · section excluded' : '',
+          exclusionDisplay: notInBudget ? 'Excluded' : '',
           ...costAmounts(acc.unallocated, settings),
         });
       }

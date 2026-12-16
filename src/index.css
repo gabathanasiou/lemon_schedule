@@ -983,3 +983,31 @@ html [data-mode="light"].ui-modal .text-zinc-400 { color: #52525b !important; }
     transform: scaleX(0);
   }
 }
+
+/* Docked inspectors: right-edge anchored entrance/exit (shared presence
+   wrapper). Width stays fixed so Glide measures the sheet once at final
+   geometry; reduced motion + modal-morph opt-out are handled by the host. */
+@keyframes inspector-dock-in {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes inspector-dock-out {
+  to { opacity: 0; transform: translateX(18px); }
+}
+.inspector-dock-presence[data-motion="off"] {
+  animation: none !important;
+}
+.inspector-dock-presence {
+  animation: inspector-dock-in 220ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  will-change: transform, opacity;
+}
+.inspector-dock-presence[data-leaving="1"] {
+  animation: inspector-dock-out 220ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .inspector-dock-presence,
+  .inspector-dock-presence[data-leaving="1"] {
+    animation-duration: 1ms;
+  }
+}

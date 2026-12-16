@@ -177,7 +177,7 @@ export function makeBudgetAccount(partial: Partial<BudgetAccount> & { categoryId
 }
 
 export function makeBudgetLine(partial: Partial<BudgetLine> & { accountId: string }): BudgetLine {
-  const unit = partial.unit ?? 'unit-flat';
+  const unit = partial.unit ?? 'unit-day';
   // New Flat/Allow lines are fixed-fee deals (Rate once); legacy lines loaded
   // from saved data have no fixedFee flag and keep their old multiplication.
   const fixedFee = partial.fixedFee ?? (isFixedFeeUnit(unit, undefined) ? true : undefined);

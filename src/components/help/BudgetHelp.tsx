@@ -84,15 +84,18 @@ export function BudgetSheetSections() {
       <HelpCard title="Sheet controls">
         <HelpRow keys={<>Summary bar</>} action="Net estimate with gross and estimated incentives when a credit is an estimated incentive; otherwise Grand total and group shares" />
         <HelpRow keys={<>Show breakdown</>} action="Shows base costs, fringes, ordinary adjustments, gross, estimated incentives, net, group shares and scope notes" />
-        <HelpRow keys={<>Inspector</>} action="Optional side panel for Groups and Fringes: include or exclude per version, preview subtotal/net effect, assign to the selected line, and open shared Library details; collapses narrow screens into an overlay" />
-        <HelpRow keys={<>Excluded lines</>} action="Version exclusions mute matching lines with a reason; they stay visible and keep recorded-spend warnings" />
+        <HelpRow keys={<>Inspector</>} action="Optional side panel: Line shows the selected line, formula globals, Groups and Fringes with that line’s own cost; Version shows section/group inclusion, Shared globals and adjustments. Library opens any shared section. Categories collapses while it is open; narrow screens open Version when no line is selected." />
+        <HelpRow keys={<>Excluded lines</>} action="Excluded rows stay visible and muted with an Excluded status and a ⊘ total glyph; the row tooltip and Line details show the estimate, £0 included, reason and any recorded spend. Cost Report keeps actuals legible." />
+        <HelpRow keys={<>New group</>} action="Type a name and press Enter in Library or Inspector. Line → New group also assigns it to the selected line; colour and notes stay in Edit." />
+        <HelpRow keys={<>Shared globals</>} action="Add or edit a number or =formula in Inspector → Version → Shared globals or Library → Globals. Changes affect every budget version." />
         <HelpRow keys={<>Add line</>} action="Adds a line near the selected row and focuses Description" />
         <HelpRow keys={<>Add menu</>} action="New category, new account, multiple lines or new markup" />
         <HelpRow keys={<>Add line below</>} action="Inserts a new line directly below the clicked line in its account" />
         <HelpRow keys={<>Right-click row</>} action="Opens Line details, Add line below, Duplicate and Delete" />
         <HelpRow keys={<>Reports</>} action="Choose a template, then Print or Save as design" />
         <HelpRow keys={<>Save as design</>} action="Asks before replacing a name; saved designs keep their scope" />
-        <HelpRow keys={<>More</>} action="Import JSON, or export the budget as CSV or JSON" />
+        <HelpRow keys={<>More</>} action="Import JSON, or export the budget as CSV or JSON. CSV exports the active version’s lines plus summary rows — ordinary adjustments and Grand total when they change money, or gross/estimated incentives/net for estimated-incentive budgets; JSON keeps the full budget, chart, library and all versions." />
+        <HelpRow keys={<>Legend</>} action="ATL/BTL/Post/Other are budget sections; Mult applies to Qty × Rate; line Rate/Total stay in the line currency while band totals convert to base; fringes apply per line and adjustments after category totals." />
         <HelpRow keys={<>Filter</>} action="Comma tags match all terms; totals stay whole budget; footer counts rows" />
         <HelpRow keys={<>Fill handle</>} action="Drag to copy values or formulas into nearby cells" />
         <HelpRow keys={<>Collapse band</>} action="Click the chevron to fold a category or account; totals stay" />
@@ -123,8 +126,6 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Hidden columns</>} action="Keep their data and stay searchable; show them in Manage columns…" />
         <HelpRow keys={<>Personal layout</>} action="Columns, widths and presets stay on this device only" />
         <HelpRow keys={<>Narrow sheet</>} action="All columns stay visible; scroll sideways when space runs out" />
-        <HelpRow keys={<>Copy table</>} action="Copies visible rows and columns with headers and scope labels" />
-        <HelpRow keys={<>Copy all data</>} action="Copies the same rows with every column, including hidden ones" />
         <HelpRow keys={<>Clipboard</>} action="Raw numbers and quoted text paste cleanly into Excel" />
         <HelpRow keys={<>Read-only</>} action="Locked or view-only rows grey out; details, folding, print and export still work" />
       </HelpCard>
@@ -189,7 +190,7 @@ export function BudgetFormulasSections() {
         <HelpRow keys={<>Line copies</>} action="Duplicated lines keep their references; copied versions point at their copy" />
         <HelpRow keys={<>Σ tooltip</>} action="Hover Σ to see the formula with line names, e.g. =@Director of Photography.Total" />
         <HelpRow keys={<>Formula colours</>} action="Hover Σ or edit: each reference and its cell share one colour; missing stay plain" />
-        <HelpRow keys={<>Formula Book</>} action="Lists System values, Project values, This line, lines and functions" />
+        <HelpRow keys={<>Formula book</>} action="Searchable browser: Functions, Globals, Schedule, Units, References and Errors. ↑↓ selects, Enter inserts or copies, Esc closes." />
         <HelpRow keys={<>Book insert</>} action="Adds the chosen entry at the cursor without saving the cell" />
         <HelpRow keys={<>Long formulas</>} action="The editor widens and wraps; text scrolls after six lines" />
       </HelpCard>
@@ -290,37 +291,36 @@ export function BudgetLibrarySections() {
       <HelpCard title="Sections & settings">
         <HelpRow keys={<>Sections</>} action="General, Overtime, Fringes, Groups, Globals, Units, Currencies and Markups" />
         <HelpRow keys={<>Remembered</>} action="Library reopens on the section you used last on this device" />
-        <HelpRow keys={<>Shared</>} action="Chart and Library are shared by every budget version" />
+        <HelpRow keys={<>Shared</>} action="Definitions are shared across versions; version inclusion and calculated effects belong to each budget version" />
         <HelpRow keys={<>Settings</>} action="Base currency, decimals, negatives and fringe posting save on pick" />
         <HelpRow keys={<>Base currency</>} action="Sets the currency for totals; changing it asks first" />
         <HelpRow keys={<>Rebase</>} action="Changing base rebases usable saved rates without changing line amounts" />
         <HelpRow keys={<>Negatives</>} action="Show negative amounts with a minus sign or in parentheses" />
-        <HelpRow keys={<>Fringe posting</>} action="Top sheet shows one combined row per fringe; bands post inside categories" />
-        <HelpRow keys={<>Overtime</>} action="Crew and Cast profile cards open the shared Overtime profiles manager" />
+        <HelpRow keys={<>Fringe posting</>} action="Top sheet combines fringes at the top; Category or Account posts them inside bands" />
+        <HelpRow keys={<>Overtime</>} action="Crew and Cast summaries open the shared Overtime profiles manager; confirmed reports keep their saved terms" />
         <HelpRow keys={<>Pay profiles</>} action="Defaults and custom profiles: paid day, guarantee, start stage, tiers, rounding, breaks" />
         <HelpRow keys={<>Profile edits</>} action="Commit on blur for future calculations; retire keeps references and never rewrites snapshots" />
         <HelpRow keys={<>Switching sections</>} action="Saves typed values before showing the next section" />
       </HelpCard>
 
       <HelpCard title="Library tables">
-        <HelpRow keys={<>Fringes</>} action="Name, calculation, percent or amount, cutoff, posting and groups" />
-        <HelpRow keys={<>Groups</>} action="Name, colour and whether it counts in the budget" />
+        <HelpRow keys={<>Fringes</>} action="Choose a calculation and enter an explicit rate — 0 is valid, blank is not. Fixed per unit can use a time basis; optional cutoff, posting and groups." />
+        <HelpRow keys={<>Groups</>} action="Sections are built-in category rollups; Groups are assignable tags. Edit names and colours here; change inclusion in Inspector → Version." />
         <HelpRow keys={<>Group colour</>} action="Click the colour swatch to edit the group" />
-        <HelpRow keys={<>Units</>} action="Name, plural, type and hours" />
-        <HelpRow keys={<>Currencies</>} action="Symbol and rate to base; the base currency is always 1" />
+        <HelpRow keys={<>Units</>} action="Set Hours per unit for time conversions; Hours is editable only for Time units. Renaming preserves formula references; changing hours asks first." />
+        <HelpRow keys={<>Currencies</>} action="Enter a unique 3-letter code and how much one unit is worth in the base currency; the base rate is fixed at 1 and missing rates stay explicit." />
         <HelpRow keys={<>Sync rates</>} action="Fetches daily ECB rates; hand-edited rates win" />
-        <HelpRow keys={<>Markups</>} action="Edit name, kind, calculation, percent or amount, compounding" />
-        <HelpRow keys={<>Add row</>} action="Add creates a new row in the current table" />
-        <HelpRow keys={<>Delete</>} action="Confirms first and clears active-version references in one undo" />
+        <HelpRow keys={<>Markups</>} action="Adjustment ledger: treatment, rate, scope, basis and signed Effect. Estimated incentives appear below gross; open a row to edit details." />
+        <HelpRow keys={<>Add a row</>} action="+ Fringe, + Group, + Unit and + Currency add a draft row in the table. Fill required cells, then Add — Escape discards without saving." />
+        <HelpRow keys={<>Delete</>} action="Confirms first and clears active-version references in one undo; row menus and right-click both work" />
         <HelpRow keys={<>Protected delete</>} action="Blocked if another version, locked version, shared group or fallback unit needs it" />
         <HelpRow keys={<>Validation</>} action="Bad numbers, symbols or cutoffs are rejected; prior values stay" />
         <HelpRow keys={<>View bar</>} action="Each table keeps its own personal columns, order, freeze and presets" />
         <HelpRow keys={<>Hidden columns</>} action="Stay searchable; tick them in Manage columns… to show them again" />
-        <HelpRow keys={<>Copy</>} action="Copy table or Copy all data columns from View or right-click" />
       </HelpCard>
 
       <HelpCard title="Globals">
-        <HelpRow keys={<>Layout</>} action="Read-only Schedule values above editable Project values; Formula book lists both" />
+        <HelpRow keys={<>Layout</>} action="Editable Project globals first; collapsible read-only Schedule values below. Formula book lists both." />
         <HelpRow keys={<>Schedule values</>} action="Live from the active schedule and calendar; read-only" />
         <HelpRow keys={<>SHOOT_DAYS</>} action="Production days in the active schedule" />
         <HelpRow keys={<>PREP_DAYS</>} action="Elapsed days from prep start to production start; 0 if unset" />
@@ -333,8 +333,8 @@ export function BudgetLibrarySections() {
         <HelpRow keys={<>Clear formula</>} action="A number removes the formula; clearing it restores the stored number" />
         <HelpRow keys={<>Limits</>} action="Use schedule values, other Project values and functions only" />
         <HelpRow keys={<>Reserved names</>} action="Names save uppercase and cannot repeat or use reserved words" />
-        <HelpRow keys={<>Add global</>} action="Add creates a new symbol ready to name" />
-        <HelpRow keys={<>Add starter globals</>} action="Pick optional assumptions, edit values; existing symbols are skipped; one undo removes them" />
+        <HelpRow keys={<>Add global</>} action="Adds a project global row ready to name; Inspector → Version → Shared globals edits the same values" />
+        <HelpRow keys={<>Starter globals…</>} action="Pick optional assumptions, edit values; existing symbols are skipped; one undo removes them" />
         <HelpRow keys={<>Rename global</>} action="Updates every formula using it; blocked if a locked version uses it" />
         <HelpRow keys={<>Delete global</>} action="Blocked while any line or global formula uses it; shows where" />
         <HelpRow keys={<>Hover info</>} action="Hover Symbol or Description for formula, result and where used" />

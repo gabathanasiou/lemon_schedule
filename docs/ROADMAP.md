@@ -1173,6 +1173,7 @@ surface); `relates to` 325.
 ## 334. Budgeting & cost tracking — master plan (big)
 
 **Read first: [Budget V1 release plan](../plans/budget-v1.md) (2026-12-15).**
+**Budget UI design pass (2026-12-16): [plans/budget-ui-design-pass.md](../plans/budget-ui-design-pass.md)** — saved Astra design brief (Formula Book / Library / Inspector + ASCII wireframes) with the implementation checklist and accepted deviations for the Budget V1 UI craftsmanship pass (this item). Prototype: `/tmp/astra-design/index.html`.
 This plan owns the remaining work, decisions, release checks and producer-request
 triggers. Deliver A through F using the existing engines. Coordinate group
 exclusions with 426. The Daily Report agreement work (361) and formula chips

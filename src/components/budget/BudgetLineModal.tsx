@@ -88,6 +88,9 @@ export function BudgetLineModal({
   };
   const displayErrors = deriveLineDialogErrors(badgeInput);
   const dependencyNames = computed ? excludedDependencyLineNames(model, computed) : [];
+  const excludedNote = computed && !computed.included
+    ? `${formatMoney(computed.localTotalCents, { ...model.settings, currencySymbol: computed.currencySymbol })} estimate · ${formatMoney(0, { ...model.settings, currencySymbol: computed.currencySymbol })} included${computed.exclusionReasons.length ? ` — ${computed.exclusionReasons.join(' · ')}` : ''}${computed.excludedWithSpend ? ` · ${formatMoney(computed.recordedSpendCents, model.settings)} recorded spend` : ''}`
+    : '';
 
   return (
     <Modal
@@ -136,6 +139,11 @@ export function BudgetLineModal({
     >
       <div className="flex min-h-0 flex-col">
         <LineContextHeader category={category} account={account} errors={displayErrors} />
+        {excludedNote && (
+          <div className="mx-5 mt-2 rounded border border-[color:var(--ui-border)] bg-[var(--ui-card-band)] px-2.5 py-1.5 text-[11px] leading-snug text-[color:var(--ui-text-muted)]" data-budget-line-excluded>
+            {excludedNote}
+          </div>
+        )}
         {dependencyNames.length > 0 && (
           <div className="mx-5 mt-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-snug text-amber-800" data-budget-line-dependency>
             Uses excluded totals from {dependencyNames.join(', ')}. Those values stay effective while the referenced line is excluded.

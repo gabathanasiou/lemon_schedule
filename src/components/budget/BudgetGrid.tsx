@@ -126,7 +126,7 @@ export function BudgetGrid({
   onCommit, onUnpinLine, onUnlinkLine, onOpenLine, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLineBelow, onQuickAddLastLine,
   onBulkAddLines, onDuplicateLine,
   onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup,
-  viewRestore, onViewChange, onRestoreCell, onRegisterCellAnchor, onBeginRangeBatch, onEndRangeBatch,
+  viewRestore, onViewChange, onRestoreCell, onRegisterCellAnchor, onBeginRangeBatch, onEndRangeBatch, viewMenuPortalTarget,
 }: {
   model: BudgetModel;
   /** Project read for schedule source health (LINK_QTY) and line refs. */
@@ -174,6 +174,7 @@ export function BudgetGrid({
   onOpenMarkup: (id: string) => void;
   viewRestore?: GlideViewRestore | null;
   onViewChange?: (state: GlideViewState) => void;
+  viewMenuPortalTarget?: HTMLElement | null;
   /** Moves focus/selection to a row key + column key after a confirmed row delete. */
   onRestoreCell?: (rowKey: string, colKey: string) => void;
   /** Registers the cell/grid rect resolver so BudgetView can anchor floating
@@ -750,7 +751,8 @@ export function BudgetGrid({
     if (readOnly) return [];
     if (row.kind === 'category') {
       return [
-        { label: 'Add line…', run: () => onBulkAddLines('category', row.id) },
+        { label: 'Add line', run: () => { onQuickAddLine(row.id); } },
+        { label: 'Add multiple lines…', run: () => { void onBulkAddLines('category', row.id); } },
         { label: 'Edit category', run: () => onOpenNode('category', row.id) },
         { label: 'Add account', run: () => onAddAccount(row.id) },
         { label: 'Delete category', run: () => onDeleteCategory(row.id), danger: true },
@@ -758,7 +760,8 @@ export function BudgetGrid({
     }
     if (row.kind === 'account') {
       return [
-        { label: 'Add line…', run: () => onBulkAddLines('account', row.id) },
+        { label: 'Add line', run: () => { onQuickAddAccountLine(row.id); } },
+        { label: 'Add multiple lines…', run: () => { void onBulkAddLines('account', row.id); } },
         { label: 'Edit account', run: () => onOpenNode('account', row.id) },
         { label: 'Delete account', run: () => onDeleteAccount(row.id), danger: true },
       ];
@@ -770,6 +773,7 @@ export function BudgetGrid({
           if (line) onOpenLine(line);
         } },
         { label: 'Add line below', run: () => { onQuickAddLineBelow(row.id); } },
+        { label: 'Add multiple lines…', run: () => { void onBulkAddLines('account', row.accId); } },
         { label: 'Duplicate line', run: () => onDuplicateLine(row.id) },
         { label: 'Delete line', run: () => { void deleteRow(rowIndex); }, danger: true },
       ];
@@ -835,9 +839,9 @@ export function BudgetGrid({
     return {
       ...(base || {}),
       bgCell: base ? base.bgCell : '#f4f4f5',
-      textDark: '#71717a',
-      textMedium: '#71717a',
-      textLight: '#8a8a93',
+      textDark: '#52525b',
+      textMedium: '#52525b',
+      textLight: '#6b7280',
     };
   }, [rowMeta]);
 
@@ -849,14 +853,13 @@ export function BudgetGrid({
     return (
       <>
         {actions.map(action => (
-          <button
+          <ContextMenuItem
             key={action.label}
-            type="button"
+            variant={action.danger ? 'danger' : 'default'}
             onClick={() => { close(); action.run(); }}
-            className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-[var(--ui-item-hover-bg)] ${action.danger ? 'text-red-600' : 'text-[color:var(--ui-text-strong)]'}`}
           >
             {action.label}
-          </button>
+          </ContextMenuItem>
         ))}
       </>
     );
@@ -939,7 +942,9 @@ export function BudgetGrid({
       case 'item':
         return kitActionFieldCell({
           value: row.item,
-          displayValue: row.excluded === '1' && row.exclusionDisplay ? `${row.item} — ${row.exclusionDisplay}` : undefined,
+          displayValue: row.excluded === '1' && row.exclusionDisplay
+            ? (row.excludedStatus ? `${row.excludedStatus} · ${row.item}` : `${row.item} — ${row.exclusionDisplay}`)
+            : undefined,
           readonly: !editable,
           allowOverlay: editable,
           align: 'left',
@@ -1037,7 +1042,13 @@ export function BudgetGrid({
           role: kind === 'category' || kind === 'account' ? 'calculated' : undefined,
         });
       case 'total':
-        return textCell(row.total, { readonly: true, allowOverlay: false, displayData: row.totalDisplay, align: 'right', role: 'calculated' });
+        return textCell(row.total, {
+          readonly: true,
+          allowOverlay: false,
+          displayData: row.excluded === '1' ? `⊘ ${row.totalDisplay}` : row.totalDisplay,
+          align: 'right',
+          role: 'calculated',
+        });
       default:
         return textCell(row[col.key] ?? '', { readonly: true, allowOverlay: false });
     }
@@ -1061,6 +1072,7 @@ export function BudgetGrid({
         columns={responsive.columns}
         columnSpecs={responsive.specs}
         configurableColumns
+        viewMenuPortalTarget={viewMenuPortalTarget}
         rows={rows}
         getCellContent={getCellContent}
         cellLabels={cellLabels}
@@ -1075,10 +1087,16 @@ export function BudgetGrid({
         onGlyphHover={handleGlyphHover}
         onRegisterCellAnchor={onRegisterCellAnchor}
         rowTooltip={(row, _index, key) => {
-          if (row.excluded === '1' && key === 'total' && row.exclusionDisplay) {
+          if (row.excluded === '1' && (key === 'total' || key === 'item') && row.exclusionDisplay) {
             return (
               <div className="max-w-xs break-words rounded bg-[var(--ui-tooltip-bg)] px-2 py-1.5 text-xs text-[var(--ui-tooltip-text)] shadow" data-budget-exclusion-tooltip>
-                {row.exclusionDisplay}
+                {row.excludedTotalNote && <div className="font-medium">{row.excludedTotalNote}</div>}
+                {row.excludedReason && <div className={row.excludedTotalNote ? 'mt-0.5 text-[11px] leading-4 opacity-90' : undefined}>{row.excludedReason}</div>}
+                {row.excludedSpend && (
+                  <div className="mt-0.5 text-[11px] font-medium leading-4 text-amber-600" data-budget-exclusion-spend>
+                    {row.excludedSpend}
+                  </div>
+                )}
               </div>
             );
           }
