@@ -1317,21 +1317,56 @@ duplicate, expense visibility and undo against that example.
 
 **Relations:** extends 432 / RM-430 formula editor; not blocking.
 
-## 446. Budget — quick Library inspector and inline creation (design proposal, `[ ]`)
+## 447. UI kit — audit and tighten smart test selection (`[ ]`)
 
-Evaluate an optional sheet-side inspector for Groups and Fringes, not another line
+The sibling `ui-kit` already has `scripts/smart-test.mjs` but `AGENTS.md` requires
+the full playground suite before completing behavior changes. Measure actual
+selection and repeated full runs before changing policy. Compare app RM-393
+(`52636638`, `3ece084a`): pure tested selector, unmapped paths, canaries,
+prior failures, test hygiene and escalation for shared surfaces. Check committed
+dist churn, CI and desktop/iPad coverage. Implement in a separate kit assignment.
+
+Verify `--list` against representative component, shared, test-only and build
+diffs. Compare selection, missed failures and elapsed time with full runs;
+keep full coverage at release and for risky shared changes.
+
+**Relations:** follows 393 and 138; separate from 448.
+
+## 448. Recurring browser flakes — Astra diagnosis and prevention (`[ ]`)
+
+Astra and owner review repeated assertion signatures and traces together. Start
+with Locations address commit (`docs/TESTING.md`), crew Glide quarantine and
+formula suggestion timing. Distinguish product races from setup, test ordering,
+focus, unstable selectors and worker contention. Check history before rerunning.
+Fix confirmed causes at the shared boundary; encode reproducible prevention in
+helpers, lint or focused tests where justified. No blanket waits or retry increases.
+
+Verify targeted repetitions under solo and normal parallel load, then required
+suite. Record before/after failure rates, remaining uncertainty and recurrence
+triggers. Retire quarantines only with evidence.
+
+**Relations:** follows 393; coordinate with 447 for shared kit causes.
+
+## 446. Budget — quick Library inspector and inline creation (`[ ]`)
+
+Build an optional, collapsible sheet-side inspector for Groups and Fringes, not another line
 editor (440). Keep the grid selection and scroll position. Show version-wide
 inclusion, subtotal and net effect separately from selected-line membership.
 Reuse RM-426 controls and totals. Label shared Library edits versus this version.
 Use the same content in an overlay on narrow screens; link to full Library.
 
-Prototype one shared create/edit form per type across sheet pickers and Library.
+Reuse one shared create/edit form per type across sheet pickers and Library.
 Prefill unknown names; offer fast group creation with optional colour/details.
 Require explicit fringe calculation and value (including deliberate zero); never
 silently assign a new 0% fringe. Review multiple unknowns together on paste.
 Check all creation paths (`BudgetView.tsx`, `BudgetLibraryView.tsx`, line editor).
 
-Verify with owner before building: keyboard flow, Cancel leaves no orphan or
+Create globals only from Library, never implicitly from cells. Prefer kit
+NumberInput where precision permits, the existing decimal-safe Budget field
+otherwise, and existing Glide/formula editing for tabular formula data. Do not
+flatten formulas. Defer sliders until a bounded use case justifies a kit primitive.
+
+Verify keyboard flow, Cancel leaves no orphan or
 lost prior assignment, one undo for create + attach, duplicates, locks, mixed
 selection, version switching and restoring sheet focus. No new calculation engine.
 

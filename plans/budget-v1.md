@@ -38,9 +38,9 @@ These are work packages within RM-334, not new roadmap numbers. RM-426 owns the 
 | E | Targeted adjustments and estimated credits | D for included lines | Open |
 | F | Reconcile reports, verify old projects and run a producer walkthrough | A through E | Open |
 
-**Money decisions.** A and E remain proposals pending owner approval. D is approved, not yet implemented.
+**Money decisions.** Owner approved A, D and E on 2026-12-16. Implementation and reconciliation remain open.
 
-| Package | Proposed default | Why it matters |
+| Package | Approved rule | Why it matters |
 |---|---|---|
 | A | Preserve existing Flat/Allow lines exactly. Apply fixed-fee rules to new fixed deals and explicit conversions only. | A saved `3 × €1,000` must never reopen as €1,000. |
 | D | **Approved 2026-12-16, option A:** any exclusion wins. Both built-in sections and custom groups have version-specific inclusion settings. | Trying a cheaper cut must leave the original version intact. |
@@ -176,7 +176,7 @@ These are examples of requests that would justify a fresh decision. No package s
 
 | Evidence | Result or link |
 |---|---|
-| Owner decisions for A, D and E | D approved; A and E pending |
+| Owner decisions for A, D and E | Approved 2026-12-16 |
 | Verified build, automated checks and legacy project reconciliation | Pending |
 | Producer walkthrough, including printed estimate and Cost Report | Pending |
 | Release decision and outstanding issues | Open |
