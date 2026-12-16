@@ -30,7 +30,7 @@ function setup(): { p: Project; line: BudgetLine; state: Parameters<typeof reduc
   p.budget.categories = [{ id: 'c1', number: '1000', name: 'ATL', group: 'atl', sort: 0 }];
   p.budget.accounts = [{ id: 'a1', categoryId: 'c1', number: '1100', name: 'Production', sort: 0 }];
   const l = makeBudgetLine({
-    accountId: 'a1', description: 'Camera package', qty: 2, rateCents: 10000, multiplier: 2,
+    accountId: 'a1', description: 'Camera package', qty: 2, rateCents: 10000, multiplier: 2, unit: 'unit-each',
   });
   activeBudgetVersion(p.budget)!.lines = [l];
   const state = { past: [], present: p, future: [], _batchDepth: 0 } as Parameters<typeof reducer>[0];

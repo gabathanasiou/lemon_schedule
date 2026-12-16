@@ -10,6 +10,7 @@ import {
 import {
   FRINGE_CALC_OPTIONS, FRINGE_POSTING_OPTIONS, UNIT_TYPE_OPTIONS,
 } from './libraryCatalog';
+import { unitNameCollision } from './units';
 
 /**
  * Pure Budget Library grid commit logic (roadmap 424).
@@ -246,6 +247,7 @@ export function commitBudgetFringeEdits(
   fringes: readonly BudgetFringe[],
   edits: readonly LibraryCellEdit[],
   groupIdByName: ReadonlyMap<string, string>,
+  units?: readonly BudgetUnit[],
 ): LibraryCommitResult<BudgetFringe[]> {
   const next = fringes.map(f => ({ ...f }));
   const priorNames = next.map(f => f.name);
@@ -283,6 +285,22 @@ export function commitBudgetFringeEdits(
       case 'posting': {
         const option = FRINGE_POSTING_OPTIONS.find(o => o.l === edit.value);
         if (option) fringe.posting = option.v as BudgetFringe['posting'];
+        break;
+      }
+      case 'basisUnit': {
+        const raw = edit.value.trim();
+        if (!raw || /^(line unit|—|-)$/i.test(raw)) {
+          fringe.basisUnit = undefined;
+          break;
+        }
+        const unit = (units || []).find(u => u.id === raw || u.name.trim().toLowerCase() === raw.toLowerCase());
+        if (!unit) {
+          failures.push(`Basis “${edit.value}” rejected for “${fringe.name}”: Unknown unit — use an existing unit or Line unit.`);
+        } else if (unit.type !== 'time') {
+          failures.push(`Basis “${edit.value}” rejected for “${fringe.name}”: only time units can be a per-unit fringe basis.`);
+        } else {
+          fringe.basisUnit = unit.id;
+        }
         break;
       }
       case 'groups': {
@@ -323,6 +341,7 @@ export function commitBudgetGroupEdits(
   const next = groups.map(g => ({ ...g }));
   const priorNames = next.map(g => g.name);
   const touchedNames = new Set<number>();
+  const failures: string[] = [];
 
   for (const edit of edits) {
     const group = next[edit.row];
@@ -336,16 +355,16 @@ export function commitBudgetGroupEdits(
         group.color = edit.value.trim() || undefined;
         break;
       case 'inBudget':
-        group.inBudget = edit.value.trim().toLowerCase() !== 'no';
+        failures.push(`In budget “${edit.value}” rejected for “${group.name}”: inclusion is set per budget version on the Budget sheet.`);
         break;
       default:
         break;
     }
   }
 
-  const failures = duplicateFailures(
+  failures.push(...duplicateFailures(
     next, touchedNames, priorNames, group => group.name, 'Name', 'Another group already uses this name.',
-  );
+  ));
   return failures.length > 0 ? fail(failures) : ok(next);
 }
 
@@ -357,7 +376,11 @@ export function commitBudgetGroupEdits(
 export function validateBudgetGlobalFormula(
   formula: string,
   globals: readonly BudgetGlobal[],
-  options: { editedIndex?: number; systemValues?: Record<string, number> } = {},
+  options: {
+    editedIndex?: number;
+    systemValues?: Record<string, number>;
+    units?: readonly BudgetUnit[];
+  } = {},
 ): string | null {
   const normalized = normalizeFormulaExpression(stripFormulaPrefix(formula));
   if (!normalized) return null;
@@ -368,11 +391,12 @@ export function validateBudgetGlobalFormula(
   const evaluation = evaluateGlobals(
     next.filter(global => !isSystemBudgetGlobal(global)),
     options.systemValues ?? systemValidationValues(),
+    options.units,
   );
   for (const [key, error] of Object.entries(evaluation.errors)) {
     const index = next.findIndex(global => !isSystemBudgetGlobal(global) && global.symbol.trim().toUpperCase() === key);
     if (options.editedIndex != null && index !== options.editedIndex) continue;
-    return formulaErrorMessage(error);
+    return evaluation.messages[key] || formulaErrorMessage(error);
   }
   return null;
 }
@@ -380,12 +404,14 @@ export function validateBudgetGlobalFormula(
 export function commitBudgetGlobalEdits(
   globals: readonly BudgetGlobal[],
   edits: readonly LibraryCellEdit[],
+  options: { units?: readonly BudgetUnit[] } = {},
 ): LibraryCommitResult<BudgetGlobal[]> {
   const next = globals.map(g => ({ ...g }));
   const touchedFormulaRows = new Set<number>();
   const failures: string[] = [];
   const systemValues = systemValidationValues();
-  const initialEvaluation = evaluateGlobals(next.filter(global => !isSystemBudgetGlobal(global)), systemValues);
+  const units = options.units;
+  const initialEvaluation = evaluateGlobals(next.filter(global => !isSystemBudgetGlobal(global)), systemValues, units);
 
   for (const edit of edits) {
     const global = next[edit.row];
@@ -458,7 +484,7 @@ export function commitBudgetGlobalEdits(
 
   // Atomic dry-run of the final global set: syntax, unknown names, cycles and
   // dependency errors across all project globals (case-insensitive).
-  const finalEvaluation = evaluateGlobals(next.filter(global => !isSystemBudgetGlobal(global)), systemValues);
+  const finalEvaluation = evaluateGlobals(next.filter(global => !isSystemBudgetGlobal(global)), systemValues, units);
   const dryRunFailures: Array<{ priority: number; message: string }> = [];
   for (const [key, error] of Object.entries(finalEvaluation.errors)) {
     const index = next.findIndex(global => !isSystemBudgetGlobal(global) && global.symbol.trim().toUpperCase() === key);
@@ -474,7 +500,7 @@ export function commitBudgetGlobalEdits(
     const expression = global.formula?.trim() || String(global.value ?? 0);
     dryRunFailures.push({
       priority: touched ? 0 : 1,
-      message: `Formula “${expression}” rejected for “${global.symbol}”: ${formulaErrorMessage(error)}`,
+      message: `Formula “${expression}” rejected for “${global.symbol}”: ${finalEvaluation.messages[key] || formulaErrorMessage(error)}`,
     });
   }
   dryRunFailures.sort((a, b) => a.priority - b.priority);
@@ -487,6 +513,7 @@ export function commitBudgetGlobalEdits(
 export function commitBudgetUnitEdits(
   units: readonly BudgetUnit[],
   edits: readonly LibraryCellEdit[],
+  options: { globals?: readonly BudgetGlobal[] } = {},
 ): LibraryCommitResult<BudgetUnit[]> {
   const next = units.map(u => ({ ...u }));
   const priorNames = next.map(u => u.name);
@@ -522,6 +549,16 @@ export function commitBudgetUnitEdits(
   failures.push(...duplicateFailures(
     next, touchedNames, priorNames, unit => unit.name, 'Name', 'Another unit already uses this name.',
   ));
+  // Unit names appear inside HOURS()/CONVERT(): never let them shadow a
+  // global, function or reserved system symbol.
+  for (const index of [...touchedNames].sort((a, b) => a - b)) {
+    const unit = next[index];
+    if (!unit) continue;
+    const collision = unitNameCollision([], options.globals, unit.name, unit.id);
+    if (collision) {
+      failures.push(`Name “${unit.name}” rejected for “${priorNames[index] ?? unit.name}”: ${collision}`);
+    }
+  }
   return failures.length > 0 ? fail(failures) : ok(next);
 }
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Sigma } from 'lucide-react';
+import type { BudgetUnit } from '../../../types';
 import type { FormulaBookEntry } from '../../../lib/budget/formulaBook';
 import type { FormulaPreview } from '../../../lib/budget/formulaEntry';
 import type { FormulaLineRefsContext } from '../../../lib/budget/formulaLinePicker';
@@ -9,7 +10,7 @@ import { FormulaField } from '../FormulaField';
  *  the shared FormulaField for a stored formula or after `=` / Σ. */
 export function LineFormulaValueField({
   field, formulaValue, onCommitFormula, editable, addLabel, ariaLabel, placeholder,
-  entries, lineRefs, preview, numeric, clearValidation, result = null, className = '',
+  entries, lineRefs, units, preview, numeric, clearValidation, result = null, className = '',
 }: {
   field: 'qty' | 'rate' | 'x';
   formulaValue: string;
@@ -20,6 +21,7 @@ export function LineFormulaValueField({
   placeholder: string;
   entries: FormulaBookEntry[];
   lineRefs: FormulaLineRefsContext;
+  units?: readonly BudgetUnit[];
   preview: (draft: string) => FormulaPreview | null;
   numeric: React.ReactNode;
   clearValidation?: () => void;
@@ -144,6 +146,7 @@ export function LineFormulaValueField({
               ariaLabel={ariaLabel}
               placeholder={placeholder}
               lineRefs={lineRefs}
+              units={units}
               preview={preview}
             />
           </div>

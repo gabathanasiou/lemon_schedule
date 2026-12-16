@@ -5,6 +5,7 @@ import type {
   Project, PurchaseOrder, PurchaseOrderStatus,
 } from '../../types';
 import { generateUUID } from '../utils';
+import { isFixedFeeUnit } from './unitConversion';
 
 /**
  * Budget model factories, defaults and version helpers. Canonical plan:
@@ -28,10 +29,18 @@ export const DEFAULT_BUDGET_UNITS: BudgetUnit[] = [
   { id: 'unit-day', name: 'Day', plural: 'Days', type: 'time', hours: 10 },
   { id: 'unit-week', name: 'Week', plural: 'Weeks', type: 'time', hours: 50 },
   { id: 'unit-hour', name: 'Hour', plural: 'Hours', type: 'time', hours: 1 },
+  { id: 'unit-month', name: 'Month', plural: 'Months', type: 'time', hours: 200 },
+  { id: 'unit-each', name: 'Each', plural: 'Each', type: 'quantity' },
   { id: 'unit-flat', name: 'Flat', plural: 'Flat', type: 'flat' },
   { id: 'unit-allow', name: 'Allow', plural: 'Allow', type: 'flat' },
   { id: 'unit-percent', name: '%', plural: '%', type: 'percent' },
 ];
+
+/** Package A Library seed: Month (200 h) and Each were added after v1 budgets
+ *  shipped. Existing projects receive them once without touching their own
+ *  definitions (including edited hours); a later deletion stays deleted. */
+export const BUDGET_UNITS_VERSION = 2;
+const SEEDED_UNIT_IDS = ['unit-month', 'unit-each'];
 
 export const DEFAULT_BUDGET_CURRENCIES: BudgetCurrency[] = [
   { code: 'USD', symbol: '$', rateToBase: 1 },
@@ -168,15 +177,21 @@ export function makeBudgetAccount(partial: Partial<BudgetAccount> & { categoryId
 }
 
 export function makeBudgetLine(partial: Partial<BudgetLine> & { accountId: string }): BudgetLine {
+  const unit = partial.unit ?? 'unit-flat';
+  // New Flat/Allow lines are fixed-fee deals (Rate once); legacy lines loaded
+  // from saved data have no fixedFee flag and keep their old multiplication.
+  const fixedFee = partial.fixedFee ?? (isFixedFeeUnit(unit, undefined) ? true : undefined);
   return {
     id: partial.id || generateUUID(),
     accountId: partial.accountId,
     description: partial.description ?? 'New Line',
     kind: partial.kind,
     qty: partial.qty ?? 1,
-    unit: partial.unit ?? 'unit-flat',
+    unit,
     rateCents: partial.rateCents ?? 0,
     multiplier: partial.multiplier ?? 1,
+    ...(fixedFee !== undefined ? { fixedFee } : {}),
+    ...(partial.conversion ? { conversion: partial.conversion } : {}),
     qtyFormula: partial.qtyFormula,
     rateFormula: partial.rateFormula,
     multiplierFormula: partial.multiplierFormula,
@@ -211,6 +226,7 @@ export function makeBudgetFringe(partial: Partial<BudgetFringe> = {}): BudgetFri
     percent: partial.percent ?? 0,
     amountCents: partial.amountCents ?? 0,
     cutoffCents: partial.cutoffCents,
+    basisUnit: partial.basisUnit,
     groups: partial.groups,
     posting: partial.posting,
     color: partial.color,
@@ -263,6 +279,7 @@ export function makeBudgetMarkup(partial: Partial<BudgetMarkup> & { sort: number
     except: partial.except,
     marksUp: partial.marksUp ?? 'both',
     compound: partial.compound ?? false,
+    ...(partial.estimatedIncentive !== undefined ? { estimatedIncentive: partial.estimatedIncentive } : {}),
     capCents: partial.capCents,
     capType: partial.capType ?? 'none',
     discountPercent: partial.discountPercent,
@@ -291,6 +308,8 @@ export function makeBudgetVersion(partial: Partial<BudgetVersion> & { name: stri
     createdAt: partial.createdAt ?? now,
     updatedAt: partial.updatedAt ?? now,
     lines: partial.lines ?? [],
+    excludedSections: partial.excludedSections ? [...partial.excludedSections] : [],
+    excludedGroups: partial.excludedGroups ? [...partial.excludedGroups] : [],
     settings: partial.settings,
     locked: partial.locked,
     lockedAt: partial.lockedAt,
@@ -316,6 +335,7 @@ export function makeBlankBudget(name = 'v01', partial: Partial<Budget> = {}): Bu
     versions: partial.versions ?? [version],
     activeVersionId: partial.activeVersionId ?? version.id,
     versionTrash: partial.versionTrash ?? [],
+    unitsVersion: partial.unitsVersion ?? BUDGET_UNITS_VERSION,
     createdAt: partial.createdAt ?? now,
     updatedAt: partial.updatedAt ?? now,
   };
@@ -356,6 +376,9 @@ export function cloneBudgetVersion(
     id,
     name,
     lines: source?.lines ?? [],
+    // Exclusions are per-version: duplicating copies them, then versions diverge.
+    excludedSections: source ? source.excludedSections : [],
+    excludedGroups: source ? source.excludedGroups : [],
     settings: source?.settings,
   });
   return {
@@ -392,6 +415,15 @@ export function migrateBudget(project: { budget?: Budget }): boolean {
   ensure('groups', DEFAULT_BUDGET_GROUPS.map(g => ({ ...g })));
   ensure('globals', []);
   ensure('units', DEFAULT_BUDGET_UNITS.map(u => ({ ...u })));
+  if (!b.unitsVersion || b.unitsVersion < BUDGET_UNITS_VERSION) {
+    const existingIds = new Set((b.units || []).map(unit => unit.id));
+    const missing = DEFAULT_BUDGET_UNITS.filter(unit => SEEDED_UNIT_IDS.includes(unit.id) && !existingIds.has(unit.id));
+    if (missing.length > 0) {
+      b.units = [...(b.units || []), ...missing.map(unit => ({ ...unit }))];
+      changed = true;
+    }
+    if (b.unitsVersion !== BUDGET_UNITS_VERSION) { b.unitsVersion = BUDGET_UNITS_VERSION; changed = true; }
+  }
   ensure('markups', []);
   ensure('versionTrash', []);
   if (!b.settings) { b.settings = { ...DEFAULT_BUDGET_SETTINGS }; changed = true; }
@@ -425,12 +457,34 @@ export function migrateBudget(project: { budget?: Budget }): boolean {
     b.activeVersionId = b.versions[0].id;
     changed = true;
   }
+  // Package D: carry legacy shared built-in section exclusions into every
+  // version once; custom groups start included. Defined arrays (including an
+  // explicit []) are preserved so an empty exclusion set survives reload.
+  const legacyExcludedSections: BudgetGroupKind[] = [];
+  for (const group of b.groups || []) {
+    const rollup = budgetGroupRollup(group.id);
+    if (rollup && group.inBudget === false && !legacyExcludedSections.includes(rollup)) {
+      legacyExcludedSections.push(rollup);
+    }
+  }
+  const migrateExclusions = (version: BudgetVersion) => {
+    if (!Array.isArray(version.excludedSections)) {
+      version.excludedSections = [...legacyExcludedSections];
+      changed = true;
+    }
+    if (!Array.isArray(version.excludedGroups)) {
+      version.excludedGroups = [];
+      changed = true;
+    }
+  };
   for (const v of b.versions) {
     if (!Array.isArray(v.lines)) { v.lines = []; changed = true; }
     if (!v.name) { v.name = 'v01'; changed = true; }
     if (!v.createdAt) { v.createdAt = Date.now(); changed = true; }
     if (!v.updatedAt) { v.updatedAt = v.createdAt; changed = true; }
+    migrateExclusions(v);
   }
+  for (const item of b.versionTrash || []) migrateExclusions(item.version);
   // Trash is bounded on every read path.
   const pruned = pruneBudgetVersionTrash(b.versionTrash);
   if (pruned.length !== (b.versionTrash || []).length) { b.versionTrash = pruned; changed = true; }

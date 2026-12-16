@@ -56,7 +56,7 @@ function accountId(p: Project, number: string): string {
 
 function addLine(p: Project, partial: Partial<BudgetLine> & { accountId: string }): BudgetLine {
   const version = activeBudgetVersion(p.budget)!;
-  const line = makeBudgetLine({ ...partial, sort: version.lines.length });
+  const line = makeBudgetLine({ unit: 'unit-each', ...partial, sort: version.lines.length });
   version.lines = [...version.lines, line];
   return line;
 }

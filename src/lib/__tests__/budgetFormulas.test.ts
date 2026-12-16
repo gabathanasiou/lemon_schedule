@@ -42,7 +42,7 @@ function addLine(p: Project, partial: Partial<BudgetLine> & { accountId: string 
   const version = versionId
     ? p.budget!.versions.find(v => v.id === versionId)!
     : activeBudgetVersion(p.budget)!;
-  const line = makeBudgetLine({ ...partial, sort: version.lines.length });
+  const line = makeBudgetLine({ unit: 'unit-each', ...partial, sort: version.lines.length });
   version.lines = [...version.lines, line];
   return line;
 }
@@ -974,7 +974,7 @@ describe('line-reference qty engine in computeBudget', () => {
     const lines: BudgetLine[] = [];
     for (let i = 0; i < 400; i++) {
       lines.push(makeBudgetLine({
-        id: `l${i}`, accountId: 'a1', description: `L${i}`, qty: 1, rateCents: 1,
+        unit: 'unit-each', id: `l${i}`, accountId: 'a1', description: `L${i}`, qty: 1, rateCents: 1,
         qtyFormula: i === 0 ? '1' : `@l${i - 1}.Qty + 1`, sort: i,
       }));
     }

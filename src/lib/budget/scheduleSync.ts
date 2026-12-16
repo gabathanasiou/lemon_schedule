@@ -1,8 +1,9 @@
-import type { BudgetLine, BudgetLineSource, Project } from '../../types';
+import type { BudgetLine, BudgetLineSource, BudgetUnit, Project } from '../../types';
 import { buildNonShootSet, computeRowData } from '../daybreakUtils';
 import { getLabel } from '../categories';
 import { buildDayViews } from '../dayViewModel';
 import { activeBudgetVersion } from './model';
+import { activeLineConversion, convertScheduleQuantity } from './units';
 import {
   ADVERTISED_SYSTEM_GLOBAL_KEYS, PLACEHOLDER_SYSTEM_GLOBAL_KEYS,
   SYSTEM_GLOBAL_DEFS, SYSTEM_GLOBAL_KEYS, systemGlobalDefinition,
@@ -349,6 +350,8 @@ export interface LineBaseQtyState {
   qty: number;
   /** `#REF!` when a linked line has no pin and its schedule source is broken. */
   error?: string;
+  /** Explanatory detail (e.g. an explicit unit conversion that cannot run). */
+  message?: string;
 }
 
 /**
@@ -356,12 +359,15 @@ export interface LineBaseQtyState {
  * wins (including a pinned line whose source later broke); an unpinned linked
  * line reads the live schedule only when its source target still exists —
  * broken/missing sources are `#REF!`, never a plausible zero. Manual lines
- * use override/stored qty. Shared by calc, preview and validation.
+ * use override/stored qty. An explicit, unit-matching conversion converts
+ * the live schedule quantity once (package A); pins store charged quantities.
+ * Shared by calc, preview and validation.
  */
 export function lineBaseQtyState(
   project: Project | undefined,
-  line: Pick<BudgetLine, 'source' | 'qtyOverride' | 'qty'>,
+  line: Pick<BudgetLine, 'source' | 'qtyOverride' | 'qty'> & Partial<Pick<BudgetLine, 'unit' | 'conversion'>>,
   quantities?: ScheduleQuantities,
+  units?: readonly BudgetUnit[],
 ): LineBaseQtyState {
   if (line.source) {
     if (line.qtyOverride != null) return { qty: line.qtyOverride };
@@ -369,14 +375,25 @@ export function lineBaseQtyState(
     if (project && scheduleSourceIssue(project, line.source)) {
       return { qty: 0, error: '#REF!' };
     }
-    return { qty: scheduleQtyFor(line.source, quantities) };
+    const raw = scheduleQtyFor(line.source, quantities);
+    const conversion = activeLineConversion(line as BudgetLine);
+    if (!conversion || !line.unit) return { qty: raw };
+    const converted = convertScheduleQuantity(raw, line as BudgetLine, units ?? project?.budget?.units);
+    if (!converted.ok || converted.value == null) {
+      return {
+        qty: 0,
+        error: '#VALUE!',
+        message: `Cannot convert the linked quantity: ${converted.error || 'the conversion is unavailable.'}`,
+      };
+    }
+    return { qty: converted.value };
   }
   return { qty: line.qtyOverride ?? line.qty };
 }
 
 /** Base charged quantity number (kept for existing callers). */
 export function lineBaseQty(
-  line: Pick<BudgetLine, 'source' | 'qtyOverride' | 'qty'>,
+  line: Pick<BudgetLine, 'source' | 'qtyOverride' | 'qty'> & Partial<Pick<BudgetLine, 'unit' | 'conversion'>>,
   quantities?: ScheduleQuantities,
   project?: Project,
 ): number {
@@ -394,7 +411,15 @@ export function lockBudgetVersion(project: Project, versionId: string): { id: st
   if (version) {
     const quantities = computeScheduleQuantities(project);
     for (const line of version.lines) {
-      if (line.source && line.qtyOverride == null) pinned[line.id] = scheduleQtyFor(line.source, quantities);
+      if (line.source && line.qtyOverride == null) {
+        const raw = scheduleQtyFor(line.source, quantities);
+        if (activeLineConversion(line)) {
+          const converted = convertScheduleQuantity(raw, line, project.budget?.units);
+          pinned[line.id] = converted.ok && converted.value != null ? converted.value : 0;
+        } else {
+          pinned[line.id] = raw;
+        }
+      }
     }
   }
   return { id: versionId, pinned };

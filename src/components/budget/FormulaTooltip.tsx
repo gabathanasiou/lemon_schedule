@@ -3,6 +3,7 @@ import {
   formulaDisplayExpression, FORMULA_MISSING_LINE_LABEL,
   type FormulaLineRefLabelMap, type LineRefProperty,
 } from '../../lib/budget/formula';
+import type { BudgetUnit } from '../../types';
 import { formulaHighlights } from '../../lib/budget/formulaHighlights';
 
 /** Roadmap 435/437 — one readable Σ-tooltip expression run. Reference runs
@@ -29,11 +30,13 @@ export type FormulaTooltipRun =
 export function formulaTooltipRuns(
   expression: string | null | undefined,
   labels?: FormulaLineRefLabelMap | null,
+  units?: readonly BudgetUnit[],
 ): FormulaTooltipRun[] {
   const source = String(expression ?? '').trim();
   if (!source) return [];
   const display = formulaDisplayExpression(source, labels ?? undefined, {
     missingLabel: FORMULA_MISSING_LINE_LABEL,
+    units,
   });
   const highlightByKey = new Map(
     formulaHighlights(source, labels).map(item => [`${item.lineId}\u0000${item.property}`, item]),
@@ -72,13 +75,15 @@ export function formulaTooltipRuns(
 export function FormulaTooltip({
   expression,
   labels,
+  units,
   inexactTotal = false,
 }: {
   expression: string;
   labels?: FormulaLineRefLabelMap | null;
+  units?: readonly BudgetUnit[];
   inexactTotal?: boolean;
 }) {
-  const runs = React.useMemo(() => formulaTooltipRuns(expression, labels), [expression, labels]);
+  const runs = React.useMemo(() => formulaTooltipRuns(expression, labels, units), [expression, labels, units]);
   return (
     <div
       className="max-w-sm break-words rounded bg-[var(--ui-tooltip-bg)] px-2 py-1.5 text-xs text-[var(--ui-tooltip-text)] shadow"

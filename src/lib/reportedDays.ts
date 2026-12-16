@@ -304,6 +304,7 @@ type RevisionReport = DailyReport & {
 const ZERO_TOTALS = {
   budgetCents: 0,
   markupCents: 0,
+  estimatedIncentiveCents: 0,
   approvedOverageCents: 0,
   actualCents: 0,
   actualAsOfCents: 0,
@@ -394,6 +395,8 @@ function memoRowsFor(
     expenseCount: 0,
     purchaseOrderCount: 0,
     periodApplied: false,
+    excludedSpendCents: 0,
+    excludedSpendLineIds: [],
   };
   // Isolate this exact revision so the memo's selection never picks a sibling,
   // and hide today's live currency table: frozen rows must convert only with

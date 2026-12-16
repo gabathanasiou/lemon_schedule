@@ -70,10 +70,11 @@ export function LineEditor({
       errors: model.globalErrors,
       linkQty,
       systemMissingDates: systemGlobals.missingDates,
+      units: model.budget.units,
     }),
     [
       systemGlobals.values, systemGlobals.missingDates,
-      model.budget.globals, model.globals, model.globalErrors, linkQty,
+      model.budget.globals, model.globals, model.globalErrors, linkQty, model.budget.units,
     ],
   );
   /** `@` line-reference targets shared by Qty, Rate and Mult: every line in

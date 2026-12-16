@@ -510,6 +510,10 @@
       "payload": "string"
     },
     {
+      "type": "SET_BUDGET_VERSION_EXCLUSION",
+      "payload": "{ groupId: string; excluded: boolean; versionId?: string }"
+    },
+    {
       "type": "ADD_EXPENSE",
       "payload": "Partial<Expense>"
     },
@@ -3332,8 +3336,8 @@
     }
   },
   "consistency": {
-    "unionCount": 143,
-    "mirrorCount": 143,
+    "unionCount": 144,
+    "mirrorCount": 144,
     "missingInMirror": [],
     "extraInMirror": []
   }

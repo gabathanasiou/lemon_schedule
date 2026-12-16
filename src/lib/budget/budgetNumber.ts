@@ -112,6 +112,8 @@ export function commitBudgetLineMultiplier(
 ): Partial<BudgetLine> | null {
   if (options.readOnly || options.locked) return null;
   if (multiplier == null || budgetMultiplierValueError(multiplier) !== null) return null;
+  // Fixed-fee deals charge Rate once: Mult is inactive (always 1).
+  if (line.fixedFee === true) return null;
   if (line.multiplierFormula) return null;
   const next = multiplier === 0 ? 0 : multiplier;
   if (line.multiplier === next) return null;

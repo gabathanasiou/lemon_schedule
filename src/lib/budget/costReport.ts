@@ -56,6 +56,10 @@ export interface CostRow {
   etcReason?: string;
   /** False for out-of-budget categories (rows stay visible, excluded from totals). */
   inBudget: boolean;
+  /** Package D: excluded line/section details (rows stay visible). */
+  excluded?: boolean;
+  exclusionReasons?: string[];
+  excludedWithSpend?: boolean;
   /** The budget line a line row edits (inline ETC/reason). */
   line?: BudgetLine;
 }
@@ -81,8 +85,10 @@ export interface CostCategoryNode {
 
 export interface CostTotals {
   budgetCents: MoneyCents;
-  /** Contingency/markups already inside `budgetCents`. */
+  /** Ordinary adjustments already inside `budgetCents` (gross basis). */
   markupCents: MoneyCents;
+  /** Estimated incentives shown below gross; never inside budget/variance. */
+  estimatedIncentiveCents: MoneyCents;
   approvedOverageCents: MoneyCents;
   actualCents: MoneyCents;
   actualAsOfCents: MoneyCents;
@@ -109,6 +115,9 @@ export interface CostReportModel {
   purchaseOrderCount: number;
   /** True when a period filter narrowed the displayed Actual. */
   periodApplied: boolean;
+  /** Recorded spend on excluded lines (flagged, never hidden). */
+  excludedSpendCents: MoneyCents;
+  excludedSpendLineIds: string[];
 }
 
 export interface CostReportOptions {
@@ -272,12 +281,17 @@ export function computeCostReport(project: Project, options: CostReportOptions =
       for (const line of acc.lines) {
         const bucket = lineBuckets.get(line.line.id) || emptyBucket();
         addBucket(accBucket, bucket);
-        const budget = line.totalCents;
-        const overage = line.line.approvedOverageCents ?? 0;
-        const override = line.line.etcCents != null;
-        const etc = override
-          ? (line.line.etcCents as number)
-          : Math.max(0, budget - bucket.actualAsOf - bucket.committed);
+        // Package D: excluded lines keep their actual/committed spend visible
+        // (variance flags it) but contribute no budget, overage or ETC.
+        const included = line.included;
+        const budget = included ? line.totalCents : 0;
+        const overage = included ? (line.line.approvedOverageCents ?? 0) : 0;
+        const override = included && line.line.etcCents != null;
+        const etc = !included
+          ? 0
+          : override
+            ? (line.line.etcCents as number)
+            : Math.max(0, budget - bucket.actualAsOf - bucket.committed);
         lineRows.push({
           key: `line:${line.line.id}`,
           kind: 'line',
@@ -287,7 +301,12 @@ export function computeCostReport(project: Project, options: CostReportOptions =
           lineId: line.line.id,
           number: acc.account.number,
           name: line.line.description,
-          inBudget: cat.inBudget,
+          inBudget: included,
+          ...(line.included ? {} : {
+            excluded: true,
+            exclusionReasons: line.exclusionReasons,
+            ...(line.excludedWithSpend ? { excludedWithSpend: true } : {}),
+          }),
           etcReason: line.line.etcReason,
           line: line.line,
           ...rowMath(budget, overage, bucket, etc, override),
@@ -375,10 +394,13 @@ export function computeCostReport(project: Project, options: CostReportOptions =
     };
   }
 
-  const inBudget = categories.filter(c => c.inBudget);
+  // Actuals, commitments and ETC/EFC count every category — an exclusion
+  // changes the estimate, never the recorded spend. Package E: actuals compare
+  // against GROSS (included costs + ordinary adjustments), never against an
+  // estimated incentive (credits do not create a false overrun or hide spend).
   const sum = (pick: (row: CostRow) => number) =>
-    inBudget.reduce((s, c) => s + pick(c.row), 0) + (unallocated ? pick(unallocated) : 0);
-  const budgetCents = model.totals.grandTotalCents;
+    categories.reduce((s, c) => s + pick(c.row), 0) + (unallocated ? pick(unallocated) : 0);
+  const budgetCents = model.totals.grossTotalCents;
   const approvedOverageCents = sum(r => r.approvedOverageCents);
   const actualAsOfCents = sum(r => r.actualAsOfCents);
   const committedCents = sum(r => r.committedCents);
@@ -397,7 +419,8 @@ export function computeCostReport(project: Project, options: CostReportOptions =
     unallocated,
     totals: {
       budgetCents,
-      markupCents: model.totals.markupCents,
+      markupCents: model.totals.ordinaryAdjustmentCents,
+      estimatedIncentiveCents: model.totals.estimatedIncentiveCents,
       approvedOverageCents,
       actualCents: sum(r => r.actualCents),
       actualAsOfCents,
@@ -410,6 +433,8 @@ export function computeCostReport(project: Project, options: CostReportOptions =
     expenseCount: expenses.length,
     purchaseOrderCount: purchaseOrders.length,
     periodApplied,
+    excludedSpendCents: model.excludedSpendCents,
+    excludedSpendLineIds: model.excludedSpendLineIds,
   };
 }
 

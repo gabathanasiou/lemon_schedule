@@ -6,10 +6,12 @@ import {
   activeBudgetVersion, budgetGroupRollup, budgetVersionSettings,
 } from './model';
 import {
-  evaluateGlobals, QTY_NEGATIVE_MESSAGE, resolveLinePropertyGraph,
+  evaluateGlobals, formulaLineRefDetails, QTY_NEGATIVE_MESSAGE, resolveLinePropertyGraph,
   type FormulaLinkQtyState,
 } from './formula';
 import { computeLineFringes, fringeRangeBases, roundHalfUp } from './fringes';
+import { activeLineConversion, isFixedFeeLine, SCHEDULE_SOURCE_UNIT_ID } from './units';
+import { isEstimatedIncentiveMarkup, isWholeBudgetMarkup } from './markupScope';
 import {
   computeScheduleQuantities, computeSystemGlobals, lineBaseQtyState, lineLinkQtyContext,
   scheduleQtyFor, scheduleSourceIssue, ScheduleQuantities,
@@ -61,6 +63,25 @@ export interface ComputedBudgetLine {
   pinned: boolean;
   /** The quantity the schedule says, even when overridden (drift display). */
   scheduleQty?: number;
+  /** Schedules count production days; set when the line carries a source. */
+  sourceUnitId?: string;
+  /** Explicit conversion currently applied to an unpinned linked quantity. */
+  conversion?: { fromUnit: string; toUnit: string };
+  /** True for new fixed-fee deals (Rate once; Qty/Mult = 1). */
+  fixedFee: boolean;
+  /** Package D: false when excluded by the version's section or custom-group
+   *  exclusions (any exclusion wins). Excluded lines stay visible but do not
+   *  contribute to account/category/grand totals or markups. */
+  included: boolean;
+  /** Human reasons why this line is excluded (empty when included). */
+  exclusionReasons: string[];
+  /** Non-void expenses / open POs recorded against this line (base cents). */
+  recordedSpendCents: MoneyCents;
+  /** True when excluded AND has recorded spend — never hidden to balance a scenario. */
+  excludedWithSpend: boolean;
+  /** Included line formulas that reference an excluded line (kept bound to
+   *  its effective values; disclosed so the dependency is never silent). */
+  excludedDependencyLineIds: string[];
 }
 
 export interface ComputedBudgetAccount {
@@ -87,9 +108,45 @@ export interface ComputedBudgetCategory {
 
 export interface ComputedBudgetMarkup {
   markup: BudgetMarkup;
+  /** Positive magnitude before the sign is applied. */
   cents: MoneyCents;
   /** +1 (markup/charge) or −1 (discount/credit). */
   sign: 1 | -1;
+  /** True for a credit marked as an estimated incentive (below gross). */
+  incentive: boolean;
+  /** True when the markup has a restricted scope (never compounds in V1). */
+  scoped: boolean;
+  qualifyingLineCount: number;
+  qualifyingBaseCents: MoneyCents;
+  qualifyingFringeCents: MoneyCents;
+  /** Qualifying amount used by the rate (base, fringes or both). */
+  qualifyingCents: MoneyCents;
+  /** Base after any legacy whole-budget compounding. */
+  appliedBaseCents: MoneyCents;
+  explanation?: string;
+  missingTargets?: string[];
+}
+
+/** Per-version group summary for scenarios/inspector (before general markups). */
+export interface ComputedBudgetGroupSummary {
+  id: string;
+  name: string;
+  color?: string;
+  /** Built-in section (excludes its category rollup) or custom line tag. */
+  kind: 'section' | 'custom';
+  rollupKind?: BudgetGroupKind;
+  /** True when excluded in this version. */
+  excluded: boolean;
+  /** All matching lines in this scope (including excluded lines). */
+  lineCount: number;
+  /** Matching lines currently included in totals. */
+  includedLineCount: number;
+  /** Currently included matching lines' total (base+fringes, before markups). */
+  subtotalCents: MoneyCents;
+  /** Change to that subtotal if this group's exclusion is toggled:
+   *  amount removed when currently included, amount restored when excluded. */
+  toggleSubtotalCents: MoneyCents;
+  toggleLineCount: number;
 }
 
 export interface BudgetModel {
@@ -106,7 +163,19 @@ export interface BudgetModel {
   totals: {
     baseCents: MoneyCents;
     fringeCents: MoneyCents;
+    /** Included line costs before any adjustments (base + fringes). */
+    subtotalCents: MoneyCents;
+    /** Signed ordinary adjustments (markups, charges, ordinary discounts/credits). */
+    ordinaryAdjustmentCents: MoneyCents;
+    /** Gross estimate after ordinary adjustments, before estimated incentives. */
+    grossTotalCents: MoneyCents;
+    /** Signed estimated incentives (negative when a rebate is expected). */
+    estimatedIncentiveCents: MoneyCents;
+    /** Gross + estimated incentives. */
+    netTotalCents: MoneyCents;
+    /** All signed adjustments (ordinary + estimated incentives); legacy meaning. */
     markupCents: MoneyCents;
+    /** Net total (existing total fields keep their historical meaning). */
     grandTotalCents: MoneyCents;
     byGroup: Record<BudgetGroupKind, MoneyCents>;
     percentByGroup: Record<BudgetGroupKind, number>;
@@ -115,6 +184,14 @@ export interface BudgetModel {
   linkedLineCount: number;
   pinnedLineCount: number;
   lineCount: number;
+  /** Per-version section/custom group inclusion summary. */
+  groupSummaries: ComputedBudgetGroupSummary[];
+  /** Recorded spend (base cents) on excluded lines + their ids (flagged never hidden). */
+  excludedSpendCents: MoneyCents;
+  excludedSpendLineIds: string[];
+  excludedLineCount: number;
+  /** Included formulas referencing excluded lines (kept effective, disclosed). */
+  excludedReferenceDependencies: { excludedLineId: string; dependentLineId: string }[];
   /** True when a line formula error (including refs/LINK_QTY/domain errors)
    *  means the model's totals exclude/zero an affected line — totals are incomplete. */
   totalsIncomplete: boolean;
@@ -128,75 +205,141 @@ function roundToCents(value: number): MoneyCents {
   return roundHalfUp(value);
 }
 
-function markupQualifies(
+const BUILTIN_SECTION_KINDS = new Set(['atl', 'btl', 'post', 'other']);
+
+function markupGroupMatches(scopeGroupId: string, category: BudgetCategory, line: BudgetLine): boolean {
+  if (scopeGroupId === category.group) return true;
+  if (BUILTIN_SECTION_KINDS.has(scopeGroupId)) return scopeGroupId === category.group;
+  const rollup = budgetGroupRollup(scopeGroupId);
+  if (rollup) return rollup === category.group;
+  return (line.groups || []).includes(scopeGroupId);
+}
+
+/** Package E: line-level scope match. Whole-budget legacy scopes qualify every
+ *  included line; restricted scopes match ANY selected category/account/group
+ *  and explicit empty scopes match nothing (never fall back to whole budget). */
+function markupLineQualifies(
   markup: BudgetMarkup,
   category: BudgetCategory,
-  accounts: ComputedBudgetAccount[],
+  account: BudgetAccount,
+  line: BudgetLine,
 ): boolean {
   const except = markup.except;
   if (except) {
     if (except.categories?.includes(category.id)) return false;
-    if (except.groups?.includes(category.group)) return false;
+    if (except.accounts?.includes(account.id)) return false;
+    if (except.groups?.some(groupId => markupGroupMatches(groupId, category, line))) return false;
   }
-  const scope = markup.appliesTo || { all: true };
-  if (except?.accounts && accounts.every(a => except.accounts!.includes(a.account.id))) return false;
-  if (scope.all) return true;
+  if (isWholeBudgetMarkup(markup)) return true;
+  const scope = markup.appliesTo;
+  if (!scope || scope.all === false) {
+    // An explicit all:false without any selected target is an empty scope.
+    return false;
+  }
   if (scope.categories?.includes(category.id)) return true;
-  if (scope.groups?.includes(category.group)) return true;
-  if (scope.accounts && accounts.some(a => scope.accounts!.includes(a.account.id))) return true;
+  if (scope.accounts?.includes(account.id)) return true;
+  if (scope.groups?.some(groupId => markupGroupMatches(groupId, category, line))) return true;
   return false;
 }
 
-function qualifiedCents(
-  markup: BudgetMarkup,
-  category: BudgetCategory,
-  accounts: ComputedBudgetAccount[],
-  mode: 'base' | 'fringes' | 'both',
-): number {
-  if (!markupQualifies(markup, category, accounts)) return 0;
-  const except = markup.except;
-  const scope = markup.appliesTo || { all: true };
-  let base = 0;
-  let fringes = 0;
-  for (const a of accounts) {
-    if (except?.accounts?.includes(a.account.id)) continue;
-    // A qualifier by account sums only those accounts.
-    if (!scope.all && !scope.categories?.includes(category.id) && !scope.groups?.includes(category.group) && scope.accounts && !scope.accounts.includes(a.account.id)) continue;
-    base += a.baseCents;
-    fringes += a.fringeCents;
-  }
-  if (mode === 'base') return base;
-  if (mode === 'fringes') return fringes;
-  return base + fringes;
-}
-
-/** Compute a markup's cents from the active categories (scope-aware). */
+/** Compute signed markup rows from included lines in base currency. A line is
+ *  counted once even when it matches several selected tags. */
 function computeMarkups(
   markups: BudgetMarkup[],
   categories: ComputedBudgetCategory[],
-): { rows: ComputedBudgetMarkup[]; totalCents: number } {
+  budget: Budget,
+): { rows: ComputedBudgetMarkup[]; totalCents: number; ordinaryCents: number; incentiveCents: number } {
   const rows: ComputedBudgetMarkup[] = [];
   let total = 0;
+  let ordinary = 0;
+  let incentives = 0;
   let priorQualified = 0;
+  const categoryIds = new Set((budget.categories || []).map(c => c.id));
+  const accountIds = new Set((budget.accounts || []).map(a => a.id));
+  const groupIds = new Set((budget.groups || []).map(g => g.id));
   const sorted = [...markups].sort((a, b) => a.sort - b.sort);
   for (const markup of sorted) {
     const mode = markup.marksUp || 'both';
-    let base = 0;
-    for (const cat of categories) {
-      if (!cat.inBudget) continue;
-      base += qualifiedCents(markup, cat.category, cat.accounts, mode);
+    const scoped = !isWholeBudgetMarkup(markup);
+    const incentive = isEstimatedIncentiveMarkup(markup);
+    const scope = markup.appliesTo;
+    const scopeKeys = scope
+      ? (scope.categories?.length || 0) + (scope.accounts?.length || 0) + (scope.groups?.length || 0)
+      : 0;
+    const emptyScope = scoped && scopeKeys === 0;
+    const missingTargets: string[] = [];
+    if (scoped && scope) {
+      for (const id of scope.categories || []) if (!categoryIds.has(id)) missingTargets.push(`category ${id}`);
+      for (const id of scope.accounts || []) if (!accountIds.has(id)) missingTargets.push(`account ${id}`);
+      for (const id of scope.groups || []) {
+        if (!groupIds.has(id) && !BUILTIN_SECTION_KINDS.has(id)) missingTargets.push(`group ${id}`);
+      }
     }
-    if (markup.compound) base += priorQualified;
+    let qualifyingLineCount = 0;
+    let qualifyingBaseCents = 0;
+    let qualifyingFringeCents = 0;
+    if (!emptyScope) {
+      for (const cat of categories) {
+        if (!cat.inBudget) continue;
+        for (const acc of cat.accounts) {
+          for (const line of acc.lines) {
+            if (!line.included) continue;
+            if (!markupLineQualifies(markup, cat.category, acc.account, line.line)) continue;
+            qualifyingLineCount += 1;
+            qualifyingBaseCents += line.baseCents;
+            qualifyingFringeCents += line.fringeCents;
+          }
+        }
+      }
+    }
+    const qualifyingCents = mode === 'base'
+      ? qualifyingBaseCents
+      : mode === 'fringes' ? qualifyingFringeCents : qualifyingBaseCents + qualifyingFringeCents;
+    // New scoped adjustments are non-compounding in V1; legacy whole-budget
+    // compounding keeps its exact prior-qualified base.
+    let appliedBaseCents = qualifyingCents;
+    if (!scoped && markup.compound) appliedBaseCents += priorQualified;
     let cents = markup.calc === 'percent'
-      ? roundToCents((base * (markup.percent || 0)) / 100)
+      ? roundToCents((appliedBaseCents * (markup.percent || 0)) / 100)
       : Math.abs(markup.amountCents || 0);
     if (markup.capCents != null) cents = Math.min(cents, Math.abs(markup.capCents));
+    let explanation: string | undefined;
+    if (emptyScope) {
+      cents = 0;
+      explanation = 'Empty scope — choose at least one group, or use Whole budget.';
+    } else if (scoped && qualifyingLineCount === 0) {
+      // Scoped flat amounts apply once only when the scope matches; percent is
+      // already zero. Missing targets are reported, never replaced by all lines.
+      if (markup.calc === 'flat') cents = 0;
+      explanation = missingTargets.length > 0
+        ? `Missing target: ${missingTargets.join(', ')}.`
+        : 'No included lines match this scope.';
+    } else if (missingTargets.length > 0) {
+      explanation = `Missing target: ${missingTargets.join(', ')}.`;
+    }
     const sign: 1 | -1 = markup.kind === 'discount' || markup.kind === 'credit' ? -1 : 1;
     total += sign * cents;
-    priorQualified += cents;
-    rows.push({ markup, cents, sign });
+    if (incentive) incentives += sign * cents;
+    else {
+      ordinary += sign * cents;
+      priorQualified += cents;
+    }
+    rows.push({
+      markup,
+      cents,
+      sign,
+      incentive,
+      scoped,
+      qualifyingLineCount,
+      qualifyingBaseCents,
+      qualifyingFringeCents,
+      qualifyingCents,
+      appliedBaseCents,
+      ...(explanation ? { explanation } : {}),
+      ...(missingTargets.length > 0 ? { missingTargets } : {}),
+    });
   }
-  return { rows, totalCents: total };
+  return { rows, totalCents: total, ordinaryCents: ordinary, incentiveCents: incentives };
 }
 
 export interface ComputeBudgetOptions {
@@ -254,16 +397,43 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
   const settings = budgetVersionSettings(budget, version);
   const quantities = options.quantities ?? computeScheduleQuantities(project);
   const systemGlobals = options.systemGlobals ?? computeSystemGlobals(project, quantities);
-  const { values: globals, errors: globalErrors } = evaluateGlobals(budget.globals || [], systemGlobals);
+  const { values: globals, errors: globalErrors } = evaluateGlobals(budget.globals || [], systemGlobals, budget.units || []);
 
   const errors: BudgetError[] = [];
-  // The built-in group's In budget flag excludes its whole category rollup
-  // (ATL/BTL/Post/Other); custom tag-only groups never exclude rollups.
-  const groupInBudget = new Map<string, boolean>();
-  for (const g of budget.groups || []) {
-    const rollup = budgetGroupRollup(g.id);
-    if (rollup) groupInBudget.set(rollup, g.inBudget !== false);
+  // Package D (RM-426 option A): version-specific exclusions. Both built-in
+  // sections and custom groups toggle per version; ANY exclusion wins.
+  const excludedSections = new Set<BudgetGroupKind>(version.excludedSections || []);
+  const excludedGroups = new Set<string>(version.excludedGroups || []);
+  const groupNameById = new Map<string, string>((budget.groups || []).map(g => [g.id, g.name || 'Group']));
+  const sectionLabel = (kind: BudgetGroupKind) => {
+    const group = (budget.groups || []).find(g => budgetGroupRollup(g.id) === kind);
+    return group?.name || kind;
+  };
+  const exclusionReasonsFor = (line: BudgetLine, category: BudgetCategory | undefined): string[] => {
+    const reasons: string[] = [];
+    if (category && excludedSections.has(category.group)) reasons.push(`${sectionLabel(category.group)} excluded`);
+    for (const groupId of line.groups || []) {
+      if (excludedGroups.has(groupId)) reasons.push(`${groupNameById.get(groupId) || 'Group'} excluded`);
+    }
+    return reasons;
+  };
+
+  // Recorded spend per line (never hidden or removed to balance a scenario).
+  // Expenses actual/paid/committed + open/partial POs (mirrors cost report basis).
+  const recordedSpendByLine = new Map<string, number>();
+  const addLineSpend = (lineId: string | undefined, cents: number) => {
+    if (!lineId || !Number.isFinite(cents)) return;
+    recordedSpendByLine.set(lineId, (recordedSpendByLine.get(lineId) || 0) + Math.abs(cents));
+  };
+  for (const expense of project.expenses || []) {
+    if (expense.status === 'planned' || expense.status === 'void') continue;
+    addLineSpend(expense.lineId, expense.amountCents || 0);
   }
+  for (const po of project.purchaseOrders || []) {
+    if (po.status !== 'open' && po.status !== 'partial') continue;
+    addLineSpend(po.lineId, po.amountCents || 0);
+  }
+
   const accountById = new Map(budget.accounts.map(a => [a.id, a]));
   const categoryById = new Map(budget.categories.map(c => [c.id, c]));
   const filter = options.filter;
@@ -322,9 +492,18 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
       continue;
     }
     const { qty: qtyNode, rate: rateNode, mult: multNode, total: totalNode } = props;
-    if (qtyNode.error && qtyNode.fromFormula) {
-      formulaError = true;
-      lineErrors.push(qtyNode.negative ? `Qty ${QTY_NEGATIVE_MESSAGE}` : `Qty ${qtyNode.error}`);
+    const fixedFee = isFixedFeeLine(line, budget.units || []);
+    if (qtyNode.error) {
+      if (qtyNode.fromFormula) {
+        formulaError = true;
+        lineErrors.push(qtyNode.negative ? `Qty ${QTY_NEGATIVE_MESSAGE}` : `Qty ${qtyNode.error}`);
+        if (qtyNode.message && !qtyNode.negative) lineErrors.push(qtyNode.message);
+      } else if (qtyNode.message) {
+        // Base qty error outside formulas (e.g. broken unit conversion).
+        formulaError = true;
+        lineErrors.push(`Qty ${qtyNode.error}`);
+        lineErrors.push(qtyNode.message);
+      }
     }
     const qty = qtyNode.error ? 0 : (qtyNode.value ?? 0);
 
@@ -332,6 +511,7 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
       if (rateNode.fromFormula) {
         formulaError = true;
         lineErrors.push(`Rate ${rateNode.error}`);
+        if (rateNode.message) lineErrors.push(rateNode.message);
       } else {
         lineErrors.push('Rate #VALUE!');
       }
@@ -349,9 +529,9 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
     }
     const multiplier = multNode.error ? 0 : (multNode.value ?? 0);
 
-    const hasQtyFormula = typeof line.qtyFormula === 'string' && line.qtyFormula.trim().length > 0;
+    const hasQtyFormula = !fixedFee && typeof line.qtyFormula === 'string' && line.qtyFormula.trim().length > 0;
     const hasRateFormula = typeof line.rateFormula === 'string' && line.rateFormula.trim().length > 0;
-    const hasMultFormula = typeof line.multiplierFormula === 'string' && line.multiplierFormula.trim().length > 0;
+    const hasMultFormula = !fixedFee && typeof line.multiplierFormula === 'string' && line.multiplierFormula.trim().length > 0;
     if (totalNode.overflow) {
       lineErrors.push('Line total is too large — check Qty, Rate and X.');
       // Overflow caused by any formula-derived field makes totals incomplete;
@@ -362,11 +542,47 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
     mathById.set(line.id, { qty, rateCents, multiplier, localBaseCents, errors: lineErrors, formulaError });
   }
 
-  const rangeBases = fringeRangeBases(validLines.map(line => ({
-    line,
-    localBaseCents: mathById.get(line.id)?.localBaseCents || 0,
-  })));
+  // Inclusion is resolved BEFORE fringe ranges: excluded lines never
+  // contribute to a range base, cutoff, percentage base or markup.
+  const lineReasons = new Map<string, string[]>();
+  const lineIncluded = new Map<string, boolean>();
+  for (const line of validLines) {
+    const account = accountById.get(line.accountId);
+    const category = account ? categoryById.get(account.categoryId) : undefined;
+    const reasons = exclusionReasonsFor(line, category);
+    lineReasons.set(line.id, reasons);
+    lineIncluded.set(line.id, reasons.length === 0);
+  }
+  const rangeBases = fringeRangeBases(validLines
+    .filter(line => lineIncluded.get(line.id))
+    .map(line => ({
+      line,
+      localBaseCents: mathById.get(line.id)?.localBaseCents || 0,
+    })));
   const rangeSeen = new Set<string>();
+
+  // Line refs stay bound to the source's effective values even when the source
+  // line is excluded; record those dependencies for disclosure.
+  const excludedDependenciesByLine = new Map<string, string[]>();
+  const excludedReferenceDependencies: { excludedLineId: string; dependentLineId: string }[] = [];
+  const seenDependency = new Set<string>();
+  for (const line of validLines) {
+    if (lineIncluded.get(line.id) === false) continue;
+    const refIds = new Set<string>();
+    for (const expr of [line.qtyFormula, line.rateFormula, line.multiplierFormula]) {
+      for (const ref of formulaLineRefDetails(expr)) refIds.add(ref.lineId);
+    }
+    for (const refId of refIds) {
+      if (lineIncluded.get(refId) !== false) continue;
+      if (!excludedDependenciesByLine.has(line.id)) excludedDependenciesByLine.set(line.id, []);
+      excludedDependenciesByLine.get(line.id)!.push(refId);
+      const key = `${line.id}\u0000${refId}`;
+      if (!seenDependency.has(key)) {
+        seenDependency.add(key);
+        excludedReferenceDependencies.push({ excludedLineId: refId, dependentLineId: line.id });
+      }
+    }
+  }
 
   const categories: ComputedBudgetCategory[] = [];
   const formulaErrorLineIds: string[] = [];
@@ -384,22 +600,29 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
       const accountLines = (linesByAccount.get(account.id) || []).sort((a, b) => a.sort - b.sort);
       for (const line of accountLines) {
         const math = mathById.get(line.id)!;
+        const fixedFee = isFixedFeeLine(line, budget.units || []);
         const lineErrors = [...math.errors];
         const missing = scheduleSourceIssue(project, line.source);
         if (missing) lineErrors.push(missing);
         const scheduleQty = line.source ? scheduleQtyFor(line.source, quantities) : undefined;
         const { qty, rateCents, multiplier, localBaseCents } = math;
         if (math.formulaError) formulaErrorLineIds.push(line.id);
+        const included = lineIncluded.get(line.id) !== false;
+        const exclusionReasons = lineReasons.get(line.id) || [];
 
+        // Excluded lines stay visible with a standalone display amount; they
+        // never anchor or join a shared fringe range for included totals.
         const isRangeAnchor = !line.fringeRangeId || !rangeSeen.has(line.fringeRangeId);
-        if (line.fringeRangeId && isRangeAnchor) rangeSeen.add(line.fringeRangeId);
+        if (included && line.fringeRangeId && isRangeAnchor) rangeSeen.add(line.fringeRangeId);
         const fringeResult = computeLineFringes(
           line,
           localBaseCents,
           budget.fringes || [],
-          line.fringeRangeId ? rangeBases.get(line.fringeRangeId) : undefined,
-          isRangeAnchor,
+          included && line.fringeRangeId ? rangeBases.get(line.fringeRangeId) : undefined,
+          included ? isRangeAnchor : true,
+          { effectiveQty: qty, effectiveMult: multiplier, fixedFee, units: budget.units || [] },
         );
+        for (const fringeError of fringeResult.errors) lineErrors.push(fringeError);
         const localFringeCents = fringeResult.cents;
         const localTotalCents = localBaseCents + localFringeCents;
 
@@ -445,11 +668,20 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
           linked: !!line.source && line.qtyOverride == null,
           pinned: !!line.source && line.qtyOverride != null,
           scheduleQty,
+          ...(line.source ? { sourceUnitId: SCHEDULE_SOURCE_UNIT_ID } : {}),
+          ...(line.qtyOverride == null && activeLineConversion(line) ? { conversion: activeLineConversion(line)! } : {}),
+          fixedFee,
+          included,
+          exclusionReasons,
+          recordedSpendCents: recordedSpendByLine.get(line.id) || 0,
+          excludedWithSpend: !included && (recordedSpendByLine.get(line.id) || 0) > 0,
+          excludedDependencyLineIds: excludedDependenciesByLine.get(line.id) || [],
         });
         for (const e of lineErrors) accErrors.push({ message: e, lineId: line.id, accountId: account.id });
       }
-      const baseCents = lines.reduce((s, l) => s + l.baseCents, 0);
-      const fringeCents = lines.reduce((s, l) => s + l.fringeCents, 0);
+      const includedLines = lines.filter(l => l.included);
+      const baseCents = includedLines.reduce((s, l) => s + l.baseCents, 0);
+      const fringeCents = includedLines.reduce((s, l) => s + l.fringeCents, 0);
       accounts.push({
         account,
         category,
@@ -470,16 +702,24 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
       fringeCents,
       totalCents,
       percentOfGrand: 0,
-      inBudget: groupInBudget.get(category.group) !== false,
+      inBudget: !excludedSections.has(category.group),
       errors: catErrors,
     });
   }
 
-  const { rows: markups, totalCents: markupTotal } = computeMarkups(budget.markups || [], categories);
+  const {
+    rows: markups, totalCents: markupTotal, ordinaryCents: ordinaryAdjustmentCents,
+    incentiveCents: estimatedIncentiveCents,
+  } = computeMarkups(budget.markups || [], categories, budget);
   const inBudgetCats = categories.filter(c => c.inBudget);
   const grandBase = inBudgetCats.reduce((s, c) => s + c.baseCents, 0);
   const grandFringes = inBudgetCats.reduce((s, c) => s + c.fringeCents, 0);
-  const grandTotalCents = grandBase + grandFringes + markupTotal;
+  const subtotalCents = grandBase + grandFringes;
+  const grossTotalCents = subtotalCents + ordinaryAdjustmentCents;
+  const netTotalCents = grossTotalCents + estimatedIncentiveCents;
+  // Existing total fields keep their meaning: grand/markup total include all
+  // adjustments; gross/estimated incentives are additive fields for package E.
+  const grandTotalCents = netTotalCents;
   for (const cat of categories) {
     cat.percentOfGrand = grandTotalCents === 0 ? 0 : (cat.totalCents / grandTotalCents) * 100;
   }
@@ -494,15 +734,73 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
   let linkedLineCount = 0;
   let pinnedLineCount = 0;
   let lineCount = 0;
+  let excludedLineCount = 0;
+  let excludedSpendCents = 0;
+  const excludedSpendLineIds: string[] = [];
+  const allComputed: { line: ComputedBudgetLine; category: ComputedBudgetCategory }[] = [];
   for (const cat of categories) {
     for (const acc of cat.accounts) {
       for (const line of acc.lines) {
         lineCount++;
         if (line.linked) linkedLineCount++;
         if (line.pinned) pinnedLineCount++;
+        allComputed.push({ line, category: cat });
+        if (!line.included) {
+          excludedLineCount++;
+          if (line.recordedSpendCents > 0) {
+            excludedSpendCents += line.recordedSpendCents;
+            excludedSpendLineIds.push(line.line.id);
+          }
+        }
       }
     }
   }
+
+  // Group scenarios summary (before general markups): built-in groups are
+  // section rollups; custom groups are line tags. A line can appear in several
+  // group subtotals; totals always count it once.
+  const groupSummaries: ComputedBudgetGroupSummary[] = (budget.groups || []).map(group => {
+    const rollup = budgetGroupRollup(group.id);
+    const matching = allComputed.filter(item => (
+      rollup
+        ? item.category.category.group === rollup
+        : (item.line.line.groups || []).includes(group.id)
+    ));
+    const excluded = rollup ? excludedSections.has(rollup) : excludedGroups.has(group.id);
+    const includedMatches = matching.filter(item => item.line.included);
+    let toggleMatches: typeof matching;
+    if (!excluded) {
+      toggleMatches = includedMatches;
+    } else if (rollup) {
+      // Re-including this section restores its lines unless a custom group
+      // exclusion still applies (any exclusion wins).
+      toggleMatches = matching.filter(item => (
+        !item.line.included
+        && !(item.line.line.groups || []).some(gid => excludedGroups.has(gid))
+      ));
+    } else {
+      // Re-including this custom group restores lines only when no excluded
+      // section or other excluded custom group still applies.
+      toggleMatches = matching.filter(item => (
+        !item.line.included
+        && !excludedSections.has(item.category.category.group)
+        && !(item.line.line.groups || []).some(gid => gid !== group.id && excludedGroups.has(gid))
+      ));
+    }
+    return {
+      id: group.id,
+      name: group.name,
+      color: group.color,
+      kind: rollup ? 'section' as const : 'custom' as const,
+      ...(rollup ? { rollupKind: rollup } : {}),
+      excluded,
+      lineCount: matching.length,
+      includedLineCount: includedMatches.length,
+      subtotalCents: includedMatches.reduce((s, item) => s + item.line.totalCents, 0),
+      toggleSubtotalCents: toggleMatches.reduce((s, item) => s + item.line.totalCents, 0),
+      toggleLineCount: toggleMatches.length,
+    };
+  });
 
   return {
     budget,
@@ -516,6 +814,11 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
     totals: {
       baseCents: grandBase,
       fringeCents: grandFringes,
+      subtotalCents,
+      ordinaryAdjustmentCents,
+      grossTotalCents,
+      estimatedIncentiveCents,
+      netTotalCents,
       markupCents: markupTotal,
       grandTotalCents,
       byGroup,
@@ -525,6 +828,11 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
     linkedLineCount,
     pinnedLineCount,
     lineCount,
+    groupSummaries,
+    excludedSpendCents,
+    excludedSpendLineIds,
+    excludedLineCount,
+    excludedReferenceDependencies,
     totalsIncomplete: formulaErrorLineIds.length > 0,
     formulaErrorCount: formulaErrorLineIds.length,
     formulaErrorLineIds,

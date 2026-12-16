@@ -21,7 +21,7 @@ function budgetProject() {
 function addBrokenLine(project: ReturnType<typeof budgetProject>['project'], accountId: string, description: string) {
   const version = activeBudgetVersion(project.budget)!;
   version.lines = [...version.lines, makeBudgetLine({
-    accountId, description, qty: 1, rateCents: 1000, qtyFormula: 'LINK_QTY',
+    accountId, description, qty: 1, rateCents: 1000, unit: 'unit-day', qtyFormula: 'LINK_QTY',
   })];
 }
 

@@ -31,12 +31,12 @@ These are work packages within RM-334, not new roadmap numbers. RM-426 owns the 
 
 | Order | Package | Depends on | Status |
 |---|---|---|---|
-| A | Units, fixed fees and fringes | Agree how old lines open | Open |
+| A | Units, fixed fees and fringes | Agree how old lines open | Landed (2026-12-16) — `src/lib/budget/unitConversion.ts`, `units.ts`, `fixedFee.ts`, `fixedFee`/`conversion` line flags; Month 200 h + Each seeded once in `migrateBudget` |
 | B | Producer assumptions | Existing Globals | Landed (2026-12-16) — `src/lib/budget/starterGlobals.ts`, `src/components/budget/StarterGlobalsModal.tsx`; Library → Globals **Add starter globals** |
-| C | Essential formula tools | A for time conversion | Open |
-| D | Group scenarios and subtotals | RM-426 approved | Ready for implementation under RM-426 |
-| E | Targeted adjustments and estimated credits | D for included lines | Open |
-| F | Reconcile reports, verify old projects and run a producer walkthrough | A through E | Open |
+| C | Essential formula tools | A for time conversion | Landed (2026-12-16) — `CEIL`, `HOURS(@unit.Unit)`, `CONVERT(value, @from.Unit, @to.Unit)` in `formula.ts`/`formulaEntry.ts`/`formulaBook.ts`; stable unit ids, rename-safe display |
+| D | Group scenarios and subtotals | RM-426 approved | Landed (2026-12-16) — version `excludedSections`/`excludedGroups` (any exclusion wins; legacy sections migrate once; explicit empty preserved), `SET_BUDGET_VERSION_EXCLUSION`, `groupSummaries`/`planBudgetGroupToggle`/`combinedGroupSubtotalCents` in `groups.ts`, muted excluded rows with reasons + recorded-spend flags, Cost Report keeps actuals visible; room worker deploy needed for the new action type |
+| E | Targeted adjustments and estimated credits | D for included lines | Landed (2026-12-16) — line-scoped markups (`appliesTo.groups` custom tags/any-match/empty-scope zero), `estimatedIncentive` credit flag, gross/estimated/net totals in `calc.ts`, Cost Report gross basis; `BudgetMarkupModal` scope/treatment + effect preview |
+| F | Reconcile reports, verify old projects and run a producer walkthrough | A through E | In progress (2026-12-16) — summary, print report rows, comparison, report fields, CSV/JSON reconciled; automated checks/release record below |
 
 **Money decisions.** Owner approved A, D and E on 2026-12-16. Implementation and reconciliation remain open.
 
@@ -177,6 +177,11 @@ These are examples of requests that would justify a fresh decision. No package s
 | Evidence | Result or link |
 |---|---|
 | Owner decisions for A, D and E | Approved 2026-12-16 |
-| Verified build, automated checks and legacy project reconciliation | Pending |
-| Producer walkthrough, including printed estimate and Cost Report | Pending |
-| Release decision and outstanding issues | Open |
+| Verified build, automated checks and legacy project reconciliation | Unit/lint evidence in `budgetUnitsFormulas.test.ts`, `budgetGroupScenarios.test.ts`, `budgetCreation.test.ts`, `budgetScopedCredits.test.ts`, `budgetReconciliation.test.ts`; full-suite evidence recorded at wrap (pending final run) |
+| Producer walkthrough, including printed estimate and Cost Report | Pending — needs owner/producer confirmation with evidence; not marked passed |
+| Release decision and outstanding issues | Open — room worker deploy required for `SET_BUDGET_VERSION_EXCLUSION`; see handover |
+
+### 446 inspector / 445 MCP status
+
+- **RM-446** implemented alongside D/E: optional collapsible Budget inspector (Groups/Fringes, version-wide inclusion vs selected-line membership, subtotal/net preview, shared Library edit labels, overlay on narrow screens), shared group/fringe create/edit forms in sheet pickers, inspector and Library, explicit fringe calculation/value (no silent 0%), unknown paste review together, globals created only in Library, one-batch create+attach undo; no sliders.
+- **RM-445** optional MCP review remains open unless quota/evidence allows; do not claim Astra reviewed it without a fresh exercise.

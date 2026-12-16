@@ -107,7 +107,9 @@ export function BudgetKpis({
           data-budget-summary-headline
           title={summary.mode === 'cost'
             ? 'EFC — estimate at completion = Actual (as of) + Committed + ETC'
-            : 'Grand total — in-budget categories (base + fringes) plus contingency & markups'}
+            : summary.headline.label === 'Net estimate'
+              ? 'Net estimate — gross after ordinary adjustments plus estimated incentives (actuals compare with gross)'
+              : 'Grand total — in-budget categories (base + fringes) plus contingency & markups'}
         >
           <span className="shrink-0 text-[10px] uppercase tracking-wide text-[color:var(--ui-text-faint)]">
             {summary.headline.label}

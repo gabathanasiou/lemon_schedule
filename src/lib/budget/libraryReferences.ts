@@ -1,4 +1,4 @@
-import type { Budget, BudgetGlobal, BudgetLine } from '../../types';
+import type { Budget, BudgetGlobal, BudgetLine, BudgetVersion } from '../../types';
 import { activeBudgetVersion } from './model';
 import { formulaSymbols, renameFormulaSymbol } from './formula';
 import { globalSymbolValidationError, isSystemBudgetGlobal } from './libraryInputs';
@@ -421,11 +421,49 @@ export function analyzeBudgetLibraryDelete(
   const other = versionUses(budget, active?.id, countLines);
   const noun = key === 'fringes' ? 'fringe' : key === 'groups' ? 'group' : key === 'units' ? 'unit' : 'currency';
 
+  if (key === 'units') {
+    // Package A/C references: conversions, per-unit fringe bases and HOURS()/
+    // CONVERT() unit refs in globals or line formulas (all versions + trash).
+    // These are shared calculations, never silently rewritten by a delete.
+    const unitToken = `@${id}.Unit`.toLowerCase();
+    const parts: string[] = [];
+    const basisFringes = (budget.fringes || []).filter(item => item.calc === 'fixedPerUnit' && item.basisUnit === id);
+    if (basisFringes.length > 0) {
+      parts.push(`${plural(basisFringes.length, 'fringe', 'fringes')} (${basisFringes.map(item => item.name || 'Untitled fringe').join(', ')})`);
+    }
+    let conversionCount = 0;
+    let formulaCount = 0;
+    const scan = (version: BudgetVersion) => {
+      for (const line of version.lines || []) {
+        if (line.conversion && (line.conversion.fromUnit === id || line.conversion.toUnit === id)) conversionCount++;
+        if ([line.qtyFormula, line.rateFormula, line.multiplierFormula].some(expr => String(expr ?? '').toLowerCase().includes(unitToken))) formulaCount++;
+      }
+    };
+    for (const version of budget.versions || []) scan(version);
+    for (const item of budget.versionTrash || []) scan(item.version);
+    const globalFormulaCount = (budget.globals || []).filter(global => String(global.formula ?? '').toLowerCase().includes(unitToken)).length;
+    if (conversionCount > 0) parts.push(plural(conversionCount, 'linked quantity conversion', 'linked quantity conversions'));
+    if (formulaCount > 0) parts.push(`${plural(formulaCount, 'line formula', 'line formulas')} using HOURS()/CONVERT()`);
+    if (globalFormulaCount > 0) parts.push(`${plural(globalFormulaCount, 'global formula', 'global formulas')} using HOURS()/CONVERT()`);
+    if (parts.length > 0) {
+      return result(true, `Referenced by ${joinAnd(parts)}. Deleting this unit would break those calculations, so it was not deleted.`, activeCount, activeStoredCount);
+    }
+  }
+
   if (key === 'groups') {
     const fringes = (budget.fringes || []).filter(item => (item.groups || []).includes(id));
     const parts: string[] = [];
     if (fringes.length > 0) {
       parts.push(`${plural(fringes.length, 'shared fringe', 'shared fringes')} (${fringes.map(item => item.name || 'Untitled fringe').join(', ')})`);
+    }
+    // Package D: group exclusions are version-specific; deleting a group
+    // referenced by any version/trash exclusion would leave a dangling id.
+    const excludedUses = [
+      ...(budget.versions || []).map(version => ({ version, trashed: false })),
+      ...(budget.versionTrash || []).map(item => ({ version: item.version, trashed: true })),
+    ].filter(({ version }) => (version.excludedGroups || []).includes(id));
+    if (excludedUses.length > 0) {
+      parts.push(joinAnd(excludedUses.map(({ version, trashed }) => `exclusions in ${trashed ? `${version.name} (in trash)` : version.name}`)));
     }
     if (other.length > 0) parts.push(versionSummary(other, 'line', 'lines'));
     if (parts.length > 0) {
@@ -474,7 +512,20 @@ export function planBudgetLibraryDelete(
       }
     } else if (key === 'units') {
       const fallback = unitFallbackTarget(budget, id) || BUDGET_FALLBACK_UNIT_ID;
-      for (const line of lines) if (line.unit === id) lineUpdates.push({ id: line.id, updates: { unit: fallback } });
+      const fallbackUnit = (budget.units || []).find(unit => unit.id === fallback);
+      const fallbackIsFlat = fallbackUnit ? fallbackUnit.type === 'flat' : (fallback === BUDGET_FALLBACK_UNIT_ID);
+      for (const line of lines) {
+        if (line.unit === id) {
+          lineUpdates.push({
+            id: line.id,
+            updates: {
+              unit: fallback,
+              ...(line.conversion ? { conversion: undefined } : {}),
+              ...(!fallbackIsFlat && line.fixedFee ? { fixedFee: undefined } : {}),
+            },
+          });
+        }
+      }
     } else if (key === 'currencies') {
       for (const line of lines) if (line.currency === id) lineUpdates.push({ id: line.id, updates: { currency: undefined } });
     }

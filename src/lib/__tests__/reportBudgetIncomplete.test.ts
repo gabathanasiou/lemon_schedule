@@ -33,7 +33,7 @@ function budgetProject() {
 
 function addBrokenLine(project: ReturnType<typeof budgetProject>['project'], accountId: string, description: string) {
   const version = activeBudgetVersion(project.budget)!;
-  const line = makeBudgetLine({ accountId, description, qty: 1, rateCents: 1000, qtyFormula: 'LINK_QTY' });
+  const line = makeBudgetLine({ accountId, description, qty: 1, rateCents: 1000, unit: 'unit-day', qtyFormula: 'LINK_QTY' });
   version.lines = [...version.lines, line];
   return line;
 }
@@ -100,7 +100,7 @@ describe('report budget incomplete flags (canonical BudgetModel passthrough)', (
     const { project, account } = budgetProject();
     const base = activeBudgetVersion(project.budget)!;
     const brokenLine = makeBudgetLine({
-      accountId: account.id, description: 'Broken link', qty: 1, rateCents: 1000, qtyFormula: 'LINK_QTY',
+      accountId: account.id, description: 'Broken link', qty: 1, rateCents: 1000, unit: 'unit-day', qtyFormula: 'LINK_QTY',
     });
     const brokenVersion = { ...base, id: 'v02', name: 'v02', lines: [...base.lines, brokenLine] };
     project.budget!.versions = [base, brokenVersion];

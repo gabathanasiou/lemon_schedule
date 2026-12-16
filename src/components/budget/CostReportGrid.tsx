@@ -209,7 +209,16 @@ export function CostReportGrid({
 
   const rowTheme = React.useCallback((rowIndex: number) => {
     const row = rowMeta.get(rowIndex);
-    return row ? budgetBandTheme(row.kind) : undefined;
+    if (!row) return undefined;
+    const base = budgetBandTheme(row.kind);
+    if (row.excluded !== '1') return base;
+    return {
+      ...(base || {}),
+      bgCell: base ? base.bgCell : '#f4f4f5',
+      textDark: '#71717a',
+      textMedium: '#71717a',
+      textLight: '#8a8a93',
+    };
   }, [rowMeta]);
 
   const getCellContent = React.useCallback((col: InlineGlideColumn, row: CostGridRow): GridCell => {
@@ -233,6 +242,7 @@ export function CostReportGrid({
         return textCell(row.item, {
           readonly: true,
           allowOverlay: false,
+          displayData: row.excluded === '1' && row.exclusionDisplay ? `${row.item} — ${row.exclusionDisplay}` : undefined,
           role: isLine ? undefined : 'structural',
         });
       case 'budget':
@@ -250,7 +260,7 @@ export function CostReportGrid({
         });
       }
       case 'etc':
-        if (!isLine) return textCell(row.etc, { readonly: true, allowOverlay: false, displayData: row.etcDisplay, align: 'right', role: 'calculated' });
+        if (!isLine || row.excluded === '1') return textCell(row.etc, { readonly: true, allowOverlay: false, displayData: row.etcDisplay, align: 'right', role: 'calculated' });
         return readOnly
           ? textCell(row.etc, { readonly: true, allowOverlay: false, displayData: row.etcDisplay, align: 'right' })
           : textCell(row.etc, { allowOverlay: true, displayData: row.etcDisplay, align: 'right' });

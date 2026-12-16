@@ -27,7 +27,7 @@ function makeProject(days: number): Project {
 
 function addLine(p: Project, partial: Partial<BudgetLine> & { accountId: string }): BudgetLine {
   const version = activeBudgetVersion(p.budget)!;
-  const line = makeBudgetLine({ ...partial, sort: version.lines.length });
+  const line = makeBudgetLine({ unit: 'unit-each', ...partial, sort: version.lines.length });
   version.lines = [...version.lines, line];
   return line;
 }
@@ -297,7 +297,7 @@ describe('budget quantity snapshots without optional payloads (roadmap 420)', ()
   it('locks canonical quantities for omitted/partial maps with explicit zero, guards and undo', () => {
     const { state: base, lineId } = setup();
     const second = makeBudgetLine({
-      accountId: 'a1', description: 'Second linked', qty: 1, rateCents: 1000, source: { kind: 'shootDays' },
+      accountId: 'a1', description: 'Second linked', qty: 1, rateCents: 1000, unit: 'unit-day', source: { kind: 'shootDays' },
     });
     const state = reducer(base, { type: 'ADD_BUDGET_LINE', payload: second });
     const versionId = state.present.budget!.activeVersionId;
@@ -369,7 +369,7 @@ describe('budget quantity snapshots without optional payloads (roadmap 420)', ()
     expect(normalize(completeLock)).toBe(completeLock);
 
     const second = makeBudgetLine({
-      accountId: 'a1', description: 'Second linked', qty: 1, rateCents: 1000, source: { kind: 'shootDays' },
+      accountId: 'a1', description: 'Second linked', qty: 1, rateCents: 1000, unit: 'unit-day', source: { kind: 'shootDays' },
     });
     const withSecond = reducer(state, { type: 'ADD_BUDGET_LINE', payload: second });
     expect(normalizeBudgetSnapshotAction(withSecond.present, {

@@ -94,6 +94,8 @@ export function commitBudgetLineQty(
 ): Partial<BudgetLine> | null {
   if (options.readOnly || options.locked) return null;
   if (qty == null || !Number.isFinite(qty)) return null;
+  // Fixed-fee deals charge Rate once: Qty is inactive (always 1).
+  if (line.fixedFee === true) return null;
   const next = Math.max(0, qty);
   // calc.ts gives qtyFormula precedence over source and overrides.
   if (line.qtyFormula) return null;

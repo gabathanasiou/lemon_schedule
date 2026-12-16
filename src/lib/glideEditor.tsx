@@ -129,6 +129,8 @@ export type GlideColumnEditor =
        *  suggestions); Qty, Rate and Mult formula fields receive it in
        *  BudgetGrid; globals UI never does. */
       lineRefs?: FormulaLineRefsContext;
+      /** Budget units for unit refs in formulas (HOURS/CONVERT). */
+      units?: readonly import('../types').BudgetUnit[];
       /** Optional Qty `@` schedule-link overlay config. Only triggers on a
        *  direct edit-on-type `@` when this cell has NO stored formula (formula
        *  cells reserve `@` for budget-line refs in the formula editor). */
@@ -537,6 +539,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               ariaLabel={cfg.ariaLabel}
               placeholder={absoluteMode ? 'New value or expression…' : cfg.placeholder}
               lineRefs={cfg.lineRefs}
+              units={cfg.units}
               inline={{
                 onCommit: (next, { changed, movement }) => {
                   if (!changed && (!next || next === cfg.formula)) {

@@ -17,8 +17,9 @@ import {
 } from '../../lib/budget/formulaBook';
 import { formatFormulaNumber, type FormulaPreview } from '../../lib/budget/formulaEntry';
 import {
-  formulaDisplayExpression, type FormulaSerializeResult, type LineRefProperty,
+  formulaDisplayExpression, formulaSerializeExpression, type FormulaSerializeResult, type LineRefProperty,
 } from '../../lib/budget/formula';
+import type { BudgetUnit } from '../../types';
 import { formulaHighlights } from '../../lib/budget/formulaHighlights';
 import {
   columnDefaultProperty, formulaDisplayHighlightSegments, formulaHighlightRuns,
@@ -147,6 +148,7 @@ export function FormulaField({
   /** Line-reference context (Qty only): targets + unique labels. Passing a
    *  context with a non-qty field (or omitting it) disables line refs. */
   lineRefs,
+  units,
   /** Live canonical preview while this field is being edited (focused and
    *  serializable), or null when the draft is invalid/editing ends; cleared on
    *  unmount. The host can feed it to `formulaHighlights` for matching cell
@@ -169,6 +171,9 @@ export function FormulaField({
   preview?: (draft: string) => FormulaPreview | null;
   onDraftChange?: (draft: string) => void;
   lineRefs?: FormulaLineRefsContext;
+  /** Budget units: displays `@<unitId>.Unit` refs with current unit names and
+   *  serializes them back to stable ids. Also works without line refs (globals). */
+  units?: readonly BudgetUnit[];
   onFormulaPreviewChange?: (canonicalExpression: string | null) => void;
   /** Leading operator switches the inline editor from formula to relative edit. */
   relativeOperator?: '+' | '-' | '*' | '/' | null;
@@ -213,11 +218,12 @@ export function FormulaField({
   }, []);
   const lineRefsActive = lineRefs != null;
   const lineRefLabels = lineRefsActive ? lineRefs?.labels : undefined;
+  const unitsActive = (units?.length ?? 0) > 0;
   const seed = React.useMemo(
-    () => lineRefsActive
-      ? formulaDisplayExpression(value, lineRefLabels)
+    () => lineRefsActive || unitsActive
+      ? formulaDisplayExpression(value, lineRefLabels, unitsActive ? { units } : undefined)
       : { display: value, bindings: {} as Record<string, string>, refs: [] },
-    [value, lineRefsActive, lineRefLabels],
+    [value, lineRefsActive, lineRefLabels, unitsActive, units],
   );
   const [draft, setDraft] = React.useState(seed.display);
   const [bindings, setBindings] = React.useState<Record<string, string>>(seed.bindings);
@@ -268,8 +274,10 @@ export function FormulaField({
   const serialization: FormulaSerializeResult = React.useMemo(
     () => lineRefsActive
       ? serializeFormulaLineDisplay(draft, bindings, knownLineIds, { pendingBaseBinding: pendingBase })
-      : { ok: true, expression: draft },
-    [lineRefsActive, draft, bindings, knownLineIds, pendingBase],
+      : unitsActive
+        ? formulaSerializeExpression(draft, bindings)
+        : { ok: true, expression: draft },
+    [lineRefsActive, unitsActive, draft, bindings, knownLineIds, pendingBase],
   );
   const serializedExpression = serializedExpressionOf(serialization);
   const serializationError = serializationErrorOf(serialization) ?? (serializedExpression === null ? 'Choose a line from suggestions.' : null);

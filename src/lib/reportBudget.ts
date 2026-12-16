@@ -56,6 +56,9 @@ export interface BudgetReportTotals {
   baseCents: MoneyCents;
   fringeCents: MoneyCents;
   markupCents: MoneyCents;
+  grossTotalCents: MoneyCents;
+  estimatedIncentiveCents: MoneyCents;
+  netTotalCents: MoneyCents;
   grandTotalCents: MoneyCents;
 }
 
@@ -286,13 +289,80 @@ function accountSubtotalRow(model: BudgetModel, account: ComputedBudgetAccount):
   };
 }
 
-/** Budget-level rows after the categories: subtotal, markups/credits, grand. */
+/** Budget-level rows after the categories: subtotal, ordinary adjustments,
+ *  gross, estimated incentives and net (legacy rows unchanged when no
+ *  estimated incentive exists). */
 function totalRows(model: BudgetModel): BudgetReportRow[] {
   const rows: BudgetReportRow[] = [];
   const base = model.totals.baseCents;
   const fringes = model.totals.fringeCents;
+  const subtotal = base + fringes;
   const grand = model.totals.grandTotalCents;
+  const hasIncentive = model.markups.some(m => m.incentive);
   const nontrivialMarkups = model.markups.filter(m => m.cents !== 0);
+  const markupRow = (m: BudgetModel['markups'][number]): BudgetReportRow => ({
+    key: `markup:${m.markup.id}`,
+    kind: 'markup',
+    depth: 2,
+    cells: {
+      name: m.markup.name,
+      ...(m.markup.calc === 'percent' ? { percent: (m.markup.percent || 0) * m.sign } : {}),
+      total: m.sign * m.cents,
+    },
+  });
+  if (hasIncentive) {
+    rows.push({
+      key: 'subtotal',
+      kind: 'subtotal',
+      depth: 2,
+      bold: true,
+      cells: { name: 'Subtotal', subtotal: base, fringes, total: subtotal, percent: percentOfGrand(subtotal, grand) },
+    });
+    for (const m of model.markups) {
+      if (m.cents === 0 || m.incentive) continue;
+      rows.push(markupRow(m));
+    }
+    rows.push({
+      key: 'gross',
+      kind: 'subtotal',
+      depth: 2,
+      bold: true,
+      cells: {
+        name: 'Gross after ordinary adjustments',
+        subtotal: base,
+        fringes,
+        total: model.totals.grossTotalCents,
+        percent: percentOfGrand(model.totals.grossTotalCents, grand),
+      },
+    });
+    for (const m of model.markups) {
+      if (m.cents === 0 || !m.incentive) continue;
+      rows.push(markupRow(m));
+    }
+    if (model.totals.estimatedIncentiveCents !== 0) {
+      rows.push({
+        key: 'estimated-incentives',
+        kind: 'markup',
+        depth: 2,
+        bold: true,
+        cells: { name: 'Estimated incentives', total: model.totals.estimatedIncentiveCents },
+      });
+    }
+    rows.push({
+      key: 'grand',
+      kind: 'grand',
+      depth: 2,
+      bold: true,
+      cells: {
+        name: 'Net estimate',
+        subtotal: base,
+        fringes,
+        total: model.totals.netTotalCents,
+        percent: model.totals.netTotalCents === 0 ? 0 : 100,
+      },
+    });
+    return rows;
+  }
   if (nontrivialMarkups.length > 0) {
     rows.push({
       key: 'subtotal',
@@ -303,22 +373,13 @@ function totalRows(model: BudgetModel): BudgetReportRow[] {
         name: 'Subtotal',
         subtotal: base,
         fringes,
-        total: base + fringes,
-        percent: percentOfGrand(base + fringes, grand),
+        total: subtotal,
+        percent: percentOfGrand(subtotal, grand),
       },
     });
     for (const m of model.markups) {
       if (m.cents === 0) continue;
-      rows.push({
-        key: `markup:${m.markup.id}`,
-        kind: 'markup',
-        depth: 2,
-        cells: {
-          name: m.markup.name,
-          ...(m.markup.calc === 'percent' ? { percent: (m.markup.percent || 0) * m.sign } : {}),
-          total: m.sign * m.cents,
-        },
-      });
+      rows.push(markupRow(m));
     }
   }
   rows.push({
@@ -385,6 +446,9 @@ export function buildBudgetReport(
       baseCents: model.totals.baseCents,
       fringeCents: model.totals.fringeCents,
       markupCents: model.totals.markupCents,
+      grossTotalCents: model.totals.grossTotalCents,
+      estimatedIncentiveCents: model.totals.estimatedIncentiveCents,
+      netTotalCents: model.totals.netTotalCents,
       grandTotalCents: model.totals.grandTotalCents,
     },
     settings: model.settings,
@@ -498,6 +562,9 @@ export function buildCostReportReport(
       baseCents: cost.totals.actualAsOfCents,
       fringeCents: cost.totals.committedCents,
       markupCents: cost.totals.etcCents,
+      grossTotalCents: cost.totals.budgetCents,
+      estimatedIncentiveCents: cost.totals.estimatedIncentiveCents,
+      netTotalCents: cost.totals.budgetCents + cost.totals.estimatedIncentiveCents,
       grandTotalCents: cost.totals.efcCents,
     },
     settings: cost.settings,
@@ -617,7 +684,9 @@ export function buildComparisonReport(
   if (rows.length > 0) {
     const budgetSubtotal = budget.totals.baseCents + budget.totals.fringeCents;
     const originalSubtotal = original.totals.baseCents + original.totals.fringeCents;
-    if (budget.totals.markupCents !== 0 || original.totals.markupCents !== 0) {
+    const hasIncentive = budget.markups.some(m => m.incentive) || original.markups.some(m => m.incentive);
+    const hasOrdinary = budget.totals.ordinaryAdjustmentCents !== 0 || original.totals.ordinaryAdjustmentCents !== 0;
+    if (hasOrdinary || hasIncentive || budget.totals.markupCents !== 0 || original.totals.markupCents !== 0) {
       rows.push({
         key: 'subtotal',
         kind: 'subtotal',
@@ -625,12 +694,34 @@ export function buildComparisonReport(
         bold: true,
         cells: { name: 'Subtotal', ...comparisonCells(originalSubtotal, budgetSubtotal) },
       });
-      rows.push({
-        key: 'markups',
-        kind: 'markup',
-        depth: 2,
-        cells: { name: 'Markups & credits', ...comparisonCells(original.totals.markupCents, budget.totals.markupCents) },
-      });
+      if (hasIncentive) {
+        rows.push({
+          key: 'ordinary',
+          kind: 'markup',
+          depth: 2,
+          cells: { name: 'Ordinary adjustments', ...comparisonCells(original.totals.ordinaryAdjustmentCents, budget.totals.ordinaryAdjustmentCents) },
+        });
+        rows.push({
+          key: 'gross',
+          kind: 'subtotal',
+          depth: 2,
+          bold: true,
+          cells: { name: 'Gross after ordinary adjustments', ...comparisonCells(original.totals.grossTotalCents, budget.totals.grossTotalCents) },
+        });
+        rows.push({
+          key: 'incentives',
+          kind: 'markup',
+          depth: 2,
+          cells: { name: 'Estimated incentives', ...comparisonCells(original.totals.estimatedIncentiveCents, budget.totals.estimatedIncentiveCents) },
+        });
+      } else {
+        rows.push({
+          key: 'markups',
+          kind: 'markup',
+          depth: 2,
+          cells: { name: 'Markups & credits', ...comparisonCells(original.totals.markupCents, budget.totals.markupCents) },
+        });
+      }
     }
     rows.push({
       key: 'grand',
@@ -638,7 +729,7 @@ export function buildComparisonReport(
       depth: 2,
       bold: true,
       cells: {
-        name: 'Grand total',
+        name: hasIncentive ? 'Net estimate' : 'Grand total',
         ...comparisonCells(original.totals.grandTotalCents, budget.totals.grandTotalCents),
       },
     });
@@ -653,6 +744,9 @@ export function buildComparisonReport(
       baseCents: budget.totals.baseCents,
       fringeCents: budget.totals.fringeCents,
       markupCents: budget.totals.markupCents,
+      grossTotalCents: budget.totals.grossTotalCents,
+      estimatedIncentiveCents: budget.totals.estimatedIncentiveCents,
+      netTotalCents: budget.totals.netTotalCents,
       grandTotalCents: budget.totals.grandTotalCents,
     },
     settings: budget.settings,

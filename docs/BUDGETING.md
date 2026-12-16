@@ -27,8 +27,27 @@ Status: **RM-334, phases 1 to 3 and version comparison shipped.** This manual de
   linked quantities, but formulas (e.g. `SHOOT_DAYS`, `LINK_QTY`, line refs)
   still recalculate live — lock is not a frozen financial snapshot.
 - **Budget versions are a third independent axis** (schedule / calendar /
-  budget): chart/library shared, only lines per version; Create/Duplicate clone
-  copy-on-write.
+  budget): chart/library shared, lines and scenario exclusions per version; Create/Duplicate clone
+  copy-on-write. **Package D (RM-426 option A):** each version stores
+  `excludedSections` (ATL/BTL/Post/Other rollups) and `excludedGroups` (custom
+  tag ids); any exclusion wins (a custom group never restores an excluded
+  section). Legacy shared built-in `group.inBudget: false` exclusions migrate
+  into every version once; explicit empty arrays survive reload; duplicating a
+  version copies exclusions, blank versions start included. Exclusion changes go
+  through `SET_BUDGET_VERSION_EXCLUSION` (locked versions refuse; new action type
+  needs the room worker redeployed for realtime rooms). Library owns group
+  definitions/colours only — inclusion is NOT editable from the shared Library.
+  Excluded lines stay visible and muted with reasons (`included`,
+  `exclusionReasons`); included-only account/category/grand totals, fringe
+  ranges, cutoffs, markup bases and markups recompute through `computeBudget`.
+  Line refs stay bound to excluded source lines' effective values and are
+  disclosed (`excludedDependencyLineIds` / `excludedReferenceDependencies`).
+  Recorded spend on excluded lines is flagged (`recordedSpendCents`,
+  `excludedWithSpend`, `excludedSpendCents`/`excludedSpendLineIds`); Cost Report
+  keeps actuals/commitments/EFC visible with budget 0 on excluded lines (variance
+  flags overspend), never hiding invoices. Scenario read models live in
+  `groups.ts` (`groupSummaries`, `planBudgetGroupToggle`,
+  `combinedGroupSubtotalCents` — overlapping lines count once).
 - **Schedule links are live, with no automatic sync.** `source` lines derive quantity at read time; `qtyOverride` pins it (`rateOverride` is an agent/data seam); locked versions pin linked quantities. **Display and charge the effective qty** (`lib/budget/lineQty.ts`, 397): `budgetQtyState` reads effective qty/mode (formula | linked | pinned | manual) + schedule qty from `computeBudget`; `commitBudgetLineQty` is the ONE write seam — linked lines (following OR pinned) always write `qtyOverride` on every edit, formula lines refuse inert numeric edits (type `=` on a sheet Qty/Rate/X cell; typing a number replaces the formula atomically via `replaceFormulaWithNumber`, clearing it and pinning a linked Qty; backing value untouched), unpin follows schedule, zero is a real value, locked/no-op/invalid return null. Delete on a live linked Qty unlinks keeping the charged qty as manual. Manual **review sync** (348, §4) only refreshes stored snapshots, adds missing sources and resolves dead links — never rates; **schedule freshness and rate review are separate read models** (`priceReview.ts`, 411, §4).
 - **Reports use the Reports Designer engine**: one `budgetTable` leaf + budget
   collections/fields; no second report engine. Modes are `topsheet` /
@@ -79,18 +98,24 @@ BudgetLine {
   fringes?; fringeRangeId?; groups?;
   locationId?; setId?; phase?; startDate?; endDate?; capCents?; notes?;
   etcCents?; etcReason?; approvedOverageCents?; original?; // reserved for phase 2/4
-  source?; qtyOverride?; rateOverride?; sort;
+  source?; qtyOverride?; rateOverride?;
+  fixedFee?;                                              // A: new fixed deals (missing = legacy)
+  conversion?: { fromUnit; toUnit };                      // A: explicit linked-unit conversion
+  sort;
 }
 BudgetVersion { id; name; createdAt; updatedAt; lines; settings?; locked?; lockedAt?; note? }
 BudgetFringe { id; name; calc: 'percent'|'fixedPerUnit'|'flat'; percent?; amountCents?;
-               cutoffCents?; groups?; posting?; color?; notes? }
+               cutoffCents?; basisUnit?; groups?; posting?; color?; notes? }
 BudgetGroup { id; name; color?; inBudget?; notes? }
 BudgetGlobal { id; symbol; description?; unit?; value?; formula?; system? }
 BudgetUnit { id; name; plural; type: 'time'|'quantity'|'flat'|'percent'; hours?; color? }
+// Default units: Day 10h, Week 50h, Hour 1h, Month 200h, Each, Flat, Allow, %.
+// Existing budgets receive missing Month/Each once (unitsVersion marker); edits survive.
 BudgetCurrency { code; symbol?; rateToBase? }
 BudgetMarkup { id; name; kind: 'markup'|'discount'|'charge'|'credit';
                calc: 'percent'|'flat'; percent?; amountCents?;
-               appliesTo?; except?; marksUp?; compound?; capCents?; capType?;
+               appliesTo?: { all?; categories?; accounts?; groups? }; except?;
+               marksUp?; compound?; estimatedIncentive?; capCents?; capType?;
                discountPercent?; sort }
 BudgetSettings { currency; currencySymbol?; decimals: 0|2; negativeStyle?;
                  fringePosting?; ratesSyncedAt?; templateKey?; locked?; notes? }
@@ -180,12 +205,14 @@ Not built yet: binary/MMB import.
 ### Line maths (exact)
 
 ```
-qty        = resolveLineQtyGraph(...)   // effective: qtyFormula (refs/LINK_QTY) wins;
-             // else line.source ? (line.qtyOverride ?? scheduleQty(source)) : (line.qtyOverride ?? line.qty)
+qty        = fixed-fee line (fixedFee === true && unit type flat) ? 1
+             : qtyFormula (refs/LINK_QTY) else
+               line.source ? (qtyOverride ?? convert(scheduleQty, conversion))
+                           : (qtyOverride ?? qty)
+multiplier = fixed-fee line ? 1 : multiplierFormula else line.multiplier
 rateMajor  = eval(rateFormula)          // NORMAL money units: =500 -> 500
 rateCents  = rateFormula ? rateMajorToCents(rateMajor) // x100, roundHalfUp once
              : line.rateOverride ?? line.rateCents
-multiplier = eval(multiplierFormula) else line.multiplier
 rawBase    = unit.type === 'percent'
              ? qty * rateCents * multiplier / 100
              : qty * rateCents * multiplier
@@ -199,18 +226,39 @@ fringeCents= roundHalfUp(localFringeCents * fx)
 totalCents = baseCents + fringeCents
 ```
 
+- **Package A pricing:** `fixedFee` marks new Flat/Allow deals (Rate charged once; Qty/Mult inactive and read 1 in formulas/refs/export; edits refused). Legacy lines without the flag keep multiplying exactly as saved. `planFixedFeeConversion` previews switching an existing line: Rate becomes today's line subtotal before fringes, rate formula/override replaced, dormant Qty/Mult inputs kept but inactive. Linked lines convert schedule days to a time unit only through `conversion` after a before/after confirmation (`quantity × source hours ÷ target hours`, full precision; `planScheduleUnitConversion`); missing/zero/incompatible units explain and never fall back to 1:1. `unitChangePatch` clears conversion on label change and resets dormant inputs when leaving a fixed fee. Hours edits in Library confirm affected conversions, fringe bases and formulas (`unitHoursDependencies`).
+
 - **Rate formulas use normal major currency units** (`=500` → £500, `=250.25 * 2` → £500.50); `rateMajorToCents` converts once at the shared money boundary (same conversion for preview, line dialog, sheet, totals, Cost Report, reports and exports). The old cents-based rate formulas are superseded — no compatibility mode/migration; old expressions now mean major units.
 - **Line properties:** `resolveLinePropertyGraph` resolves each line's four effective properties in the requested version BEFORE filtering/sorting, iterative/memoized over `(lineId, property)` nodes: **Qty** = formula else pin/live/manual; **Rate** = `rateFormula` in normal major units via `rateMajorToCents` else override/stored; **Mult** = `multiplierFormula` else stored; **Total** = the line's local base total in normal major units of the line (unit/percent × Qty × Rate × Mult, cap and half-up rounding included; before FX, fringes and markups). `@<lineId>.<Property>` is legal in Qty/Rate/Mult formulas and follows the target's effective property; dependencies are line+property nodes, so cycles across any properties are `#CYCLE!`, missing lines/properties `#REF!`, and dependency errors propagate. Project globals never accept line refs or `LINK_QTY`.
 - **Errors propagate, not zero-on-error:** a formula error sets the charged field to 0 for display and adds `Qty #REF!` / `Rate #VALUE!` / `X #VALUE!` to line errors; dependents (line refs across any property, global formulas) receive the same error instead of a plausible zero; `calc.ts` marks the line and sets `model.totalsIncomplete = true`, `formulaErrorCount` and `formulaErrorLineIds`. Surfaces: Budget/Cost summary bar shows a quiet `Incomplete` pill + breakdown note (“Totals exclude N line(s) with formula errors — fix the flagged cells”); reports/print show an `Incomplete totals — N line(s) with formula errors` strip; Budget CSV appends a trailing `Notice: Incomplete totals - N line(s) with formula errors; fix flagged formulas` line (healthy CSV unchanged). Never a valid-looking total. Errors are values + messages, never thrown.
 - Round only at the line boundary; sum integer cents after.
 - `localBaseCents`/`localFringeCents`/`localTotalCents` stay in the line's
   currency; `baseCents`/`fringeCents`/`totalCents` are base cents.
-- Account/category totals sum line totals; markups apply after category totals
-  (phase-1 UI exposes name/kind/calc/percent/amount/compound only, so markups
-  apply to all in-budget categories, base + fringes, non-compound default);
-  `grandTotal = in-budget categories + signed markups`.
-- Built-in group `inBudget: false` excludes its category rollup from grand
-  totals/KPIs (rows visible); custom groups: no toggle.
+- Account/category totals sum included line totals. **Package E (RM-334):**
+  markups operate on INCLUDED lines in base currency; scope matches ANY
+  selected category/account/group (custom line tag id or built-in section kind),
+  counts each line once, respects `except`, and an explicit empty/missing scope
+  contributes zero with an explanation — never reverts to whole budget. Scoped
+  flat amounts apply once when the scope matches; new scoped adjustments are
+  non-compounding in V1. Legacy whole-budget compounding is preserved.
+  **Estimated incentives** are Credit rows with `estimatedIncentive: true`
+  (ordinary credits keep legacy treatment until deliberately reclassified):
+  `subtotal = included base + fringes`; `grossTotal = subtotal + ordinary
+  adjustments`; `estimatedIncentive = signed sum of incentive rows`;
+  `netTotal = grossTotal + estimatedIncentive`; `grandTotal = netTotal`,
+  `markupCents = all signed adjustments` (existing fields keep their meaning).
+  Estimated incentives never feed their own or another adjustment's base.
+  Cost Report Budget/EFC/variance compare actual spend against **gross**
+  (`grossTotalCents`), never against estimated incentives (no expense/receipt/
+  commitment is created). Gross, estimated incentives and net are reconciled in
+  summary/KPIs, print report rows, comparison, report fields
+  (`budgetGrossTotal`, `budgetEstimatedIncentives`, `budgetNet`,
+  `budgetGrandTotal` = net), Budget CSV (summary lines only when an incentive
+  exists; otherwise byte-identical) and JSON round-trip; Cost Report summary/CSV
+  label the gross spend basis.
+- Package D: excluded categories/lines contribute 0 to account/category/grand
+  totals/KPIs; excluded rows remain visible and muted with a reason. Group
+  `inBudget` on the shared group is legacy-migration input only.
 - Every computed line carries `fringes` (id/name/cents/percent), `errors`,
   `linked`, `pinned` and `scheduleQty` so the UI/report can explain a number.
 - The sheet and line dialog render `computed.qty` (effective) — never the
@@ -218,12 +266,12 @@ totalCents = baseCents + fringeCents
 
 ### Fringes (exact)
 
-- **A fringe applies to a line when the line names it (`line.fringes`) OR the line shares one of the fringe's groups (`fringe.groups` → `line.groups`).** Percent: `roundHalfUp(min(base, cutoffCents ?? base) * percent / 100)`; fixed per unit: `roundHalfUp(amountCents * line.qty * line.multiplier)`; flat: `roundHalfUp(amountCents)` once per line.
+- **A fringe applies to a line when the line names it (`line.fringes`) OR the line shares one of the fringe's groups (`fringe.groups` → `line.groups`).** Percent: `roundHalfUp(min(base, cutoffCents ?? base) * percent / 100)`; fixed per unit: `roundHalfUp(amountCents * effectiveQty * effectiveMult converted to basisUnit)` when a time `basisUnit` is set (effective Qty×Mult, fixed-fee = 1×1; conversion failure contributes 0 + line error), else legacy `roundHalfUp(amountCents * line.qty * line.multiplier)` (fixed-fee = 1); flat: `roundHalfUp(amountCents)` once per line. Example: €2/hour basis on five Day (10h) units = 50h × €2 = €100.
 - **Fringe ranges:** lines sharing a `fringeRangeId` are summed for the percent base; a percent fringe applies ONCE over that range sum, attached to the FIRST line (by computed line order), and 0 to the others; fixed/flat stay per line. No range-editor UI (data field live for imports/agents). Posting (`topsheet`/`category`/`account`) is stored/editable, but totals always show fringes as their own column and roll into account/category totals.
 
 ### Globals / formulas
 
-- Grammar: numbers, `+ - * /`, parentheses, unary minus, global symbols, safe functions `ROUND/MIN/MAX/ABS/CLAMP` (arity-checked), `LINK_QTY` and line references `@<lineId>.<Property>` where property is `Qty|Rate|Mult|Total` (Qty/Rate/Mult formulas only; canonical suffix case-insensitive input normalized to `Qty|Rate|Mult|Total`). No arbitrary property access, no JS `eval`.
+- Grammar: numbers, `+ - * /`, parentheses, unary minus, global symbols, safe functions `ROUND/MIN/MAX/ABS/CLAMP/CEIL` (arity-checked), unit-aware `HOURS(unit)` and `CONVERT(value, fromUnit, toUnit)` (unit args are stable `@<unitId>.Unit` refs displayed as current unit names: `HOURS(Day)`, `CONVERT(LINK_QTY, Day, Hour)`; missing/non-time/zero-hours units explain errors and never 1:1), `LINK_QTY` and line references `@<lineId>.<Property>` where property is `Qty|Rate|Mult|Total` (Qty/Rate/Mult formulas only; canonical suffix case-insensitive input normalized to `Qty|Rate|Mult|Total`). No arbitrary property access, no JS `eval`. Unit names may not collide with globals/reserved symbols; referenced units cannot be deleted (`libraryReferences.ts`).
 - Errors: unknown symbol/deleted line/`LINK_QTY` without a valid source → `#REF!`; circular dependency → `#CYCLE!`; division by zero → `#DIV/0!`; syntax/arity/non-finite/negative Qty or Mult → `#VALUE!`. Project globals may reference other globals; a failed dependency's error propagates and its symbol is absent from `values` (never used as 0 downstream). All errors are values + messages, never crashes.
 - **System globals** (`SYSTEM_GLOBAL_DEFS`; read-only, recomputed from the active schedule/calendar; advertised keys only — `WRAP_DAYS`/`WRAP_WEEKS` are hidden placeholders until a wrap window exists). Advertised globals always resolve to finite numbers; **missing calendar dates → 0, never `#REF!`/absent** (missing-date hints are informational):
   - `SHOOT_DAYS` = production-day count in the active schedule.

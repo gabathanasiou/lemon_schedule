@@ -368,7 +368,10 @@ export interface LemonAgentBridge {
       multiplier: number; totalCents: number; currency: string;
       linked: boolean; pinned: boolean;
     }[];
-    totals: { baseCents: number; fringeCents: number; markupCents: number; grandTotalCents: number };
+    totals: {
+      baseCents: number; fringeCents: number; markupCents: number; grandTotalCents: number;
+      grossTotalCents: number; estimatedIncentiveCents: number; netTotalCents: number;
+    };
     errors: string[];
   } | null;
   getReportRegistry: () => AgentBridgeReportRegistry;
@@ -889,6 +892,9 @@ function buildBridge(): LemonAgentBridge {
           fringeCents: model.totals.fringeCents,
           markupCents: model.totals.markupCents,
           grandTotalCents: model.totals.grandTotalCents,
+          grossTotalCents: model.totals.grossTotalCents,
+          estimatedIncentiveCents: model.totals.estimatedIncentiveCents,
+          netTotalCents: model.totals.netTotalCents,
         },
         errors: model.errors.map(e => e.message),
       });

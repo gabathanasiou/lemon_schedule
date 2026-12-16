@@ -1107,6 +1107,12 @@ export interface BudgetLine {
   source?: BudgetLineSource;
   qtyOverride?: number;
   rateOverride?: MoneyCents;
+  /** Package A: new fixed deals charge Rate once (Qty/Mult inactive = 1).
+   *  Missing/false = legacy Flat/Allow multiplication, preserved verbatim. */
+  fixedFee?: boolean;
+  /** Package A: explicit conversion from a linked schedule's source unit into
+   *  this line's unit (only applies while unit === toUnit). */
+  conversion?: { fromUnit: string; toUnit: string };
   sort: number;
 }
 
@@ -1116,6 +1122,11 @@ export interface BudgetVersion {
   createdAt: number;
   updatedAt: number;
   lines: BudgetLine[];
+  /** Package D (RM-426 option A): version-specific exclusions. Any exclusion
+   *  wins; omitted legacy arrays are migrated once from shared built-in group
+   *  exclusions. An explicit empty array stays empty on reload. */
+  excludedSections?: BudgetGroupKind[];
+  excludedGroups?: string[];
   /** Per-version overrides for settings (currency/fringe posting); unset = Budget.settings. */
   settings?: Partial<BudgetSettings>;
   /** Approved scenario: editing is frozen and linked quantities are pinned. */
@@ -1136,6 +1147,10 @@ export interface BudgetFringe {
   percent?: number;
   amountCents?: MoneyCents;
   cutoffCents?: MoneyCents;
+  /** Package A: optional time-unit basis for a fixed-per-unit fringe
+   *  (converts effective Qty × Mult into this unit once). Unset = legacy
+   *  per-line-unit rule. */
+  basisUnit?: string;
   groups?: string[];
   posting?: 'topsheet' | 'category' | 'account';
   color?: string;
@@ -1189,10 +1204,16 @@ export interface BudgetMarkup {
   calc: 'percent' | 'flat';
   percent?: number;
   amountCents?: MoneyCents;
+  /** Scope: omitted/{all:true} = whole budget. Restricted scopes match lines
+   *  by any selected category/account/group (custom tag id or built-in section
+   *  kind); an explicit empty scope contributes zero, never whole budget. */
   appliesTo?: { all?: boolean; categories?: string[]; accounts?: string[]; groups?: string[] };
   except?: { categories?: string[]; accounts?: string[]; groups?: string[] };
   marksUp?: 'base' | 'fringes' | 'both';
   compound?: boolean;
+  /** Credits only (package E): true = estimated incentive shown below gross;
+   *  omitted/false preserves legacy ordinary credit treatment. */
+  estimatedIncentive?: boolean;
   capCents?: MoneyCents;
   capType?: 'none' | 'qualifiedSpend' | 'credit';
   discountPercent?: number;
@@ -1550,6 +1571,8 @@ export interface Budget {
   versions: BudgetVersion[];
   activeVersionId: string;
   versionTrash?: BudgetVersionTrashItem[];
+  /** One-time Library seed marker (package A added Month/Each defaults). */
+  unitsVersion?: number;
   createdAt?: number;
   updatedAt?: number;
 }

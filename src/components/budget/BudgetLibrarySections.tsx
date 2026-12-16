@@ -1,15 +1,16 @@
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
 import { type PickerItem } from '@gabriel/ui-kit';
-import type { BudgetGlobal, BudgetSettings, Project } from '../../types';
+import type { BudgetGlobal, BudgetSettings, BudgetUnit, Project } from '../../types';
 import type { BudgetModel } from '../../lib/budget/calc';
 import { formatMoney } from '../../lib/budget/format';
 import { starterPayProfiles } from '../../lib/payProfiles';
 import { FRINGE_POSTING_OPTIONS } from '../../lib/budget/libraryCatalog';
 import { systemGlobalInfo } from '../../lib/budget/formulaBook';
 import {
-  evaluateGlobals, formulaErrorMessage, formulaSymbols, normalizeFormulaExpression,
+  evaluateGlobals, formulaErrorMessage, formulaSymbols, formulaUnitRefIds, normalizeFormulaExpression,
 } from '../../lib/budget/formula';
+import { findBudgetUnit, unitHoursError } from '../../lib/budget/unitConversion';
 import { formatFormulaNumber, type FormulaPreview } from '../../lib/budget/formulaEntry';
 import { isSystemBudgetGlobal } from '../../lib/budget/libraryInputs';
 import { ADVERTISED_SYSTEM_GLOBAL_KEYS } from '../../lib/budget/scheduleSync';
@@ -67,6 +68,7 @@ export function previewGlobalFormulaDraft(
     globals: readonly BudgetGlobal[];
     systemValues: Record<string, number>;
     systemMissingDates?: Record<string, boolean>;
+    units?: readonly BudgetUnit[];
   },
 ): FormulaPreview | null {
   const expression = normalizeFormulaExpression(String(draft ?? '').trim().replace(/^=/, '').trim());
@@ -87,7 +89,7 @@ export function previewGlobalFormulaDraft(
   if (!projectGlobals.some(g => g.id === target.id)) {
     projectGlobals.push({ ...target, formula: expression });
   }
-  const { values, errors } = evaluateGlobals(projectGlobals, options.systemValues);
+  const { values, errors, messages } = evaluateGlobals(projectGlobals, options.systemValues, options.units);
   const key = String(target.symbol ?? '').trim().toUpperCase();
   const missingSymbols = symbols
     .map(symbol => symbol.toUpperCase())
@@ -97,7 +99,7 @@ export function previewGlobalFormulaDraft(
     : '';
   const error = errors[key];
   if (error) {
-    const message = formulaErrorMessage(error);
+    const message = messages[key] || formulaErrorMessage(error);
     return {
       result: error,
       error: message,
@@ -118,6 +120,13 @@ export function previewGlobalFormulaDraft(
       seen.add(upper);
       detailParts.push(`${upper} = ${formatFormulaNumber(value)}`);
     }
+  }
+  for (const unitId of formulaUnitRefIds(expression)) {
+    const unit = findBudgetUnit(options.units, unitId);
+    if (!unit) continue;
+    const problem = unitHoursError(unit);
+    if (problem) detailParts.push(problem);
+    else if (unit.type === 'time' && unit.hours != null) detailParts.push(`${unit.name} = ${formatFormulaNumber(unit.hours)} h`);
   }
   if (missingDetail) detailParts.push(missingDetail);
   return {

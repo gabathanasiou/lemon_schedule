@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { makeBudgetLine } from '../budget/model';
+import { makeBudgetLine as rawMakeBudgetLine } from '../budget/model';
 import type { BudgetLine, BudgetSettings, Project } from '../../types';
 import { makeBlankProject } from '../../store/reducer';
 import { templateBudget } from '../budget/templates';
@@ -14,6 +14,7 @@ import {
   validateFormulaDraft,
 } from '../budget/formulaEntry';
 
+const makeBudgetLine = (partial: Partial<BudgetLine> & { accountId: string }) => rawMakeBudgetLine({ unit: 'unit-each', ...partial });
 const settings: BudgetSettings = { currency: 'USD', currencySymbol: '$', decimals: 2 };
 const globals = { SHOOT_DAYS: 3, PREP_WEEKS: 2, CREW_DAYS: 12 };
 

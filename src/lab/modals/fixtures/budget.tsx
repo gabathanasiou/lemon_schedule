@@ -4,6 +4,9 @@ import { meta } from '../surfaces/budget';
 import { BudgetGlobalModal } from '../../../components/budget/BudgetGlobalModal';
 import { BudgetGroupModal } from '../../../components/budget/BudgetGroupModal';
 import { BudgetMarkupModal } from '../../../components/budget/BudgetMarkupModal';
+import { FixedFeeConversionModal } from '../../../components/budget/FixedFeeConversionModal';
+import { BudgetInspector } from '../../../components/budget/BudgetInspector';
+import { planFixedFeeConversion } from '../../../lib/budget/fixedFee';
 import { BudgetLineModal } from '../../../components/budget/BudgetLineModal';
 import { BudgetNodeModal } from '../../../components/budget/BudgetNodeModal';
 import { BudgetTrashModal } from '../../../components/budget/BudgetTrashModal';
@@ -75,7 +78,7 @@ function useBudgetDemo(ctx: FixtureContext): BudgetDemo {
       accountId: DEMO_ACCOUNT.id,
       description: 'Lead cast — shoot days',
       qty: 1,
-      unit: 'unit-flat',
+      unit: 'unit-each',
       rateCents: 250000,
       source: { kind: 'shootDays' },
     });
@@ -346,6 +349,7 @@ function BudgetMarkupFixture({ ctx }: { ctx: FixtureContext }) {
       open
       markup={markup}
       settings={demo.model.settings}
+      model={demo.model}
       readOnly={false}
       onClose={ctx.close}
       onUpdate={() => {}}
@@ -469,7 +473,45 @@ function PayProfilesFixture({ ctx }: { ctx: FixtureContext }) {
   );
 }
 
+function FixedFeeConversionFixture({ ctx }: { ctx: FixtureContext }) {
+  const demo = useBudgetDemo(ctx);
+  const plan = planFixedFeeConversion(demo.project, demo.line.id, 'unit-flat');
+  if (!plan) return <p className="p-6 text-xs text-[color:var(--ui-text-muted)]">This line is already a fixed-fee deal.</p>;
+  return (
+    <FixedFeeConversionModal
+      open
+      plan={plan}
+      settings={demo.model.settings}
+      onCancel={ctx.close}
+      onConfirm={ctx.close}
+    />
+  );
+}
+
+function BudgetInspectorFixture({ ctx }: { ctx: FixtureContext }) {
+  const demo = useBudgetDemo(ctx);
+  return (
+    <BudgetInspector
+      open
+      narrow
+      project={demo.project}
+      model={demo.model}
+      readOnly={false}
+      selectedLine={demo.model.categories[0]?.accounts[0]?.lines[0] ?? null}
+      onClose={ctx.close}
+      onOpenLibrary={() => ctx.close()}
+      onSetGroupExcluded={() => {}}
+      onSetLibraryGroups={() => {}}
+      onSetLibraryFringes={() => {}}
+      onAssignLineGroups={() => {}}
+      onAssignLineFringes={() => {}}
+    />
+  );
+}
+
 export const render: Record<Id, SurfaceRender> = {
+  'budget-inspector': ctx => <BudgetInspectorFixture ctx={ctx} />,
+  'budget-fixed-fee': ctx => <FixedFeeConversionFixture ctx={ctx} />,
   'budget-line': ctx => <BudgetLineFixture ctx={ctx} />,
   'budget-line-unlinked': ctx => <BudgetLineUnlinkedFixture ctx={ctx} />,
   'budget-line-pinned': ctx => <BudgetLinePinnedFixture ctx={ctx} />,

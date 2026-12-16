@@ -1,10 +1,11 @@
 import type { BudgetLine, BudgetSettings, BudgetUnit, Project } from '../../types';
 import {
-  formulaErrorMessage, formulaLineRefDetails, formulaSymbols, linePropertyKey,
-  LINK_QTY_SYMBOL, normalizeFormulaExpression, QTY_NEGATIVE_MESSAGE,
+  formulaErrorMessage, formulaLineRefDetails, formulaSymbols, formulaUnitRefIds,
+  linePropertyKey, LINK_QTY_SYMBOL, normalizeFormulaExpression, QTY_NEGATIVE_MESSAGE,
   resolveLinePropertyGraph, type FormulaLineRefLabelMap, type FormulaLinkQtyState,
   type LinePropertyKey, type ResolvedLineProperties,
 } from './formula';
+import { findBudgetUnit, unitHoursError } from './unitConversion';
 import { budgetMultiplierValueError, commitBudgetLineMultiplier } from './budgetNumber';
 import { commitBudgetLineQty } from './lineQty';
 import { formatMoney } from './format';
@@ -88,8 +89,9 @@ export interface FormulaValidationContext {
   linkQty?: FormulaLinkQtyState;
   /** Friendly labels for line references in preview detail. */
   lineRefLabels?: FormulaLineRefLabelMap;
-  /** Budget units for percent-unit Total parity (`model.budget.units`). When
-   *  omitted, the built-in `unit-percent` id is treated as percent. */
+  /** Budget units for percent-unit Total parity, unit refs in formulas
+   *  (`model.budget.units`) and linked unit conversions. When omitted, the
+   *  built-in `unit-percent` id is treated as percent. */
   units?: readonly BudgetUnit[];
 }
 
@@ -216,7 +218,7 @@ function resolveDraft(
     globals,
     globalErrors: ctx.globalErrors,
     linkStateFor: linkFor,
-    baseQtyFor: line => lineBaseQtyState(ctx.project, line, ctx.quantities),
+    baseQtyFor: line => lineBaseQtyState(ctx.project, line, ctx.quantities, ctx.units),
     units: ctx.units,
   });
   const resolved = propertiesByLine.get(editLineId)?.[propertyKey];
@@ -334,6 +336,20 @@ export function previewFormulaDraft(
   const detailParts: string[] = [];
   const globalsDetail = evaluatedGlobals(expression, ctx.globals);
   if (globalsDetail.length) detailParts.push(globalsDetail.join(' · '));
+  for (const unitId of formulaUnitRefIds(expression)) {
+    const unit = findBudgetUnit(ctx.units, unitId);
+    if (!unit) {
+      detailParts.push(`Missing unit: #REF!`);
+      continue;
+    }
+    if (unit.type !== 'time') {
+      detailParts.push(`${unit.name}: not a time unit (#VALUE!)`);
+      continue;
+    }
+    const problem = unitHoursError(unit);
+    if (problem) detailParts.push(problem);
+    else detailParts.push(`${unit.name} = ${formatFormulaNumber(unit.hours as number)} h`);
+  }
 
   for (const ref of formulaLineRefDetails(expression)) {
     const label = labelOf(ctx.lineRefLabels, ref.lineId, ctx.lines, ctx.line);
@@ -402,6 +418,8 @@ export function commitFormulaToLine(
   options: CommitFormulaOptions = {},
 ): Partial<BudgetLine> | null {
   if (options.readOnly || options.locked) return null;
+  // Fixed-fee deals price by Rate only; Qty and Mult formulas are inactive.
+  if (line.fixedFee === true && (field === 'qty' || field === 'x')) return null;
   const expression = stripFormulaEntryPrefix(rawExpression);
   const key = FORMULA_FIELD_KEY[field];
   const prior = String(line[key] ?? '').trim();
@@ -435,6 +453,7 @@ export function replaceFormulaWithNumber(
 ): Partial<BudgetLine> | null {
   if (options.readOnly || options.locked) return null;
   if (value != null && !Number.isFinite(value)) return null;
+  if (line.fixedFee === true && (field === 'qty' || field === 'x')) return null;
 
   if (field === 'qty') {
     if (value == null) return null;

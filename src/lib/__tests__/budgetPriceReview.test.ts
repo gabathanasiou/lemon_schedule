@@ -70,7 +70,7 @@ function addEmptyProductionDay(p: Project): void {
 
 function addLine(p: Project, partial: Partial<BudgetLine> & { accountId: string }): BudgetLine {
   const version = activeBudgetVersion(p.budget)!;
-  const line = makeBudgetLine({ ...partial, sort: version.lines.length });
+  const line = makeBudgetLine({ unit: 'unit-each', ...partial, sort: version.lines.length });
   version.lines = [...version.lines, line];
   return line;
 }
@@ -390,15 +390,15 @@ describe('budget review status — sheet filter agreement and ordering', () => {
     // One actionable update (shootDays), one kept pinned line (cast), one orphan check.
     version.lines = [
       makeBudgetLine({
-        accountId: accountId(p, '2400'), description: 'Production days', qty: 0,
+        accountId: accountId(p, '2400'), description: 'Production days', qty: 0, unit: 'unit-day',
         rateCents: 50000, source: { kind: 'shootDays' }, sort: 0,
       }),
       makeBudgetLine({
-        accountId: accountId(p, '1400'), description: '1. MARY', qty: 1, qtyOverride: 3,
+        accountId: accountId(p, '1400'), description: '1. MARY', qty: 1, unit: 'unit-day', qtyOverride: 3,
         rateCents: 10000, source: { kind: 'cast', castId: '1' }, sort: 0,
       }),
       makeBudgetLine({
-        accountId: 'missing-account', description: 'Orphan', qty: 1, rateCents: 100, sort: 0,
+        accountId: 'missing-account', description: 'Orphan', qty: 1, rateCents: 100, unit: 'unit-each', sort: 0,
       }),
     ];
     const diff = computeScheduleBudgetDiff(p, version.id)!;

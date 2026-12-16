@@ -375,8 +375,9 @@ export function BudgetGrid({
       globals: model.budget.globals,
       values: model.globals,
       errors: model.globalErrors,
+      units: model.budget.units,
     }),
-    [model.globals, model.globalErrors, model.budget.globals],
+    [model.globals, model.globalErrors, model.budget.globals, model.budget.units],
   );
   /** Per-linked-line formula book with the shared LINK_QTY context (live
    *  count + source label). Valid in Qty/Rate/Mult; only offered when the
@@ -453,6 +454,7 @@ export function BudgetGrid({
   const formulaForCell = React.useCallback((row: { kind?: string; id?: string }, key: string): string | null => {
     if (row.kind !== 'line' || !row.id || !isFormulaFieldKey(key)) return null;
     const computed = computedByLineId.get(row.id);
+    if (computed?.fixedFee && (key === 'qty' || key === 'x')) return null;
     return computed?.line[FORMULA_FIELD_KEY[key]] || null;
   }, [computedByLineId]);
 
@@ -583,6 +585,8 @@ export function BudgetGrid({
       const computed = computedByLineId.get(row.id);
       const line = computed?.line;
       if (!line) return undefined;
+      // Fixed-fee deals charge Rate once: Qty and Mult are inactive (= 1).
+      if (computed?.fixedFee && (colKey === 'qty' || colKey === 'x')) return undefined;
       const field = colKey;
       // Preserve main's existing rate-override lock (no numeric or formula
       // editing from the sheet; the line dialog's Formulas tab still does it).
@@ -623,6 +627,7 @@ export function BudgetGrid({
         ariaLabel: `${FORMULA_FIELD_LABEL[field]} formula`,
         placeholder: FORMULA_FIELD_PLACEHOLDER[field],
         lineRefs,
+        units: model.budget.units,
         ...(scheduleLink ? { scheduleLink } : {}),
         // RM437: live formula references paint matching target cells while
         // the inline editor is open; null (invalid draft / closed) clears them.
@@ -823,7 +828,17 @@ export function BudgetGrid({
 
   const rowTheme = React.useCallback((rowIndex: number) => {
     const row = rowMeta.get(rowIndex);
-    return row ? budgetBandTheme(row.kind) : undefined;
+    if (!row) return undefined;
+    const base = budgetBandTheme(row.kind);
+    if (row.excluded !== '1') return base;
+    // Excluded scenario rows stay visible, muted and recoverable.
+    return {
+      ...(base || {}),
+      bgCell: base ? base.bgCell : '#f4f4f5',
+      textDark: '#71717a',
+      textMedium: '#71717a',
+      textLight: '#8a8a93',
+    };
   }, [rowMeta]);
 
   const rowMenuItems = React.useCallback((rowIndex: number, close: () => void) => {
@@ -880,6 +895,7 @@ export function BudgetGrid({
       if (heading.mode === 'merged' && heading.span) {
         return kitActionFieldCell({
           value: row.item,
+          displayValue: row.excluded === '1' && row.exclusionDisplay ? `${row.item} — ${row.exclusionDisplay}` : undefined,
           readonly: true,
           allowOverlay: false,
           align: 'left',
@@ -891,6 +907,7 @@ export function BudgetGrid({
       if (heading.mode === 'single' && heading.headingKey === col.key) {
         return kitActionFieldCell({
           value: row.item,
+          displayValue: row.excluded === '1' && row.exclusionDisplay ? `${row.item} — ${row.exclusionDisplay}` : undefined,
           readonly: true,
           allowOverlay: false,
           align: 'left',
@@ -922,6 +939,7 @@ export function BudgetGrid({
       case 'item':
         return kitActionFieldCell({
           value: row.item,
+          displayValue: row.excluded === '1' && row.exclusionDisplay ? `${row.item} — ${row.exclusionDisplay}` : undefined,
           readonly: !editable,
           allowOverlay: editable,
           align: 'left',
@@ -932,7 +950,8 @@ export function BudgetGrid({
       case 'rate':
       case 'x': {
         const field = col.key;
-        const formula = field === 'qty' ? formulaQty : field === 'rate' ? formulaRate : formulaX;
+        const fixedInactive = !!computedLine?.fixedFee && (field === 'qty' || field === 'x');
+        const formula = fixedInactive ? false : field === 'qty' ? formulaQty : field === 'rate' ? formulaRate : formulaX;
         const error = field === 'qty' ? qtyError : field === 'rate' ? rateError : xError;
         const value = error || row[field];
         const align = field === 'rate' ? 'right' : 'center';
@@ -959,13 +978,29 @@ export function BudgetGrid({
               },
             });
           }
-          const writable = editable && !(field === 'rate' && lineState?.rateOverride != null);
+          const fixedField = !!computedLine?.fixedFee && (field === 'qty' || field === 'x');
+          const writable = editable && !fixedField && !(field === 'rate' && lineState?.rateOverride != null);
           return textCell(value, { align, displayData: displayValue, readonly: !writable, allowOverlay: writable });
         }
         const scheduleQty = computedLine?.scheduleQty;
-        const status = formula ? `${FORMULA_FIELD_LABEL[field]} formula` : icon === 'pin'
-          ? `Pinned at ${row.qty}${scheduleQty == null ? '' : `, schedule ${scheduleQty}`}`
-          : 'Following schedule';
+        const unitName = (id: string | undefined) => units.find(u => u.id === id)?.name || '';
+        const sourceUnitName = unitName(computedLine?.sourceUnitId) || 'Day';
+        const sourceQtyText = scheduleQty == null ? '' : `${scheduleQty} ${sourceUnitName}`;
+        const conversionText = computedLine?.conversion
+          ? `${scheduleQty ?? 0} ${sourceUnitName} → ${computedLine.qty} ${unitName(computedLine.conversion.toUnit)}`
+          : '';
+        const sameSourceUnit = !computedLine?.sourceUnitId || computedLine.sourceUnitId === lineState?.unit;
+        const status = formula
+          ? `${FORMULA_FIELD_LABEL[field]} formula`
+          : (computedLine?.fixedFee && (field === 'qty' || field === 'x'))
+            ? `Fixed fee — ${field === 'qty' ? 'Qty' : 'Mult'} stays 1`
+            : icon === 'pin'
+              ? `Pinned at ${row.qty}${scheduleQty == null ? '' : `, schedule ${sameSourceUnit ? scheduleQty : sourceQtyText}`}`
+              : conversionText
+                ? `Following schedule: ${conversionText}`
+                : sameSourceUnit
+                  ? 'Following schedule'
+                  : `Following schedule: ${sourceQtyText} charged as ${computedLine?.qty ?? row.qty} ${unitName(lineState?.unit)}`;
         const tab = formula ? 'formulas' : 'schedule';
         return multiActionFieldCell({
           value, displayValue, align,
@@ -1040,6 +1075,13 @@ export function BudgetGrid({
         onGlyphHover={handleGlyphHover}
         onRegisterCellAnchor={onRegisterCellAnchor}
         rowTooltip={(row, _index, key) => {
+          if (row.excluded === '1' && key === 'total' && row.exclusionDisplay) {
+            return (
+              <div className="max-w-xs break-words rounded bg-[var(--ui-tooltip-bg)] px-2 py-1.5 text-xs text-[var(--ui-tooltip-text)] shadow" data-budget-exclusion-tooltip>
+                {row.exclusionDisplay}
+              </div>
+            );
+          }
           if (row.kind !== 'line' || !isFormulaFieldKey(key)) return null;
           const computed = computedByLineId.get(row.id);
           if (!computed) return null;
@@ -1051,7 +1093,7 @@ export function BudgetGrid({
               const target = computedByLineId.get(ref.lineId);
               return !!target && target.localTotalCents !== target.localBaseCents;
             });
-            return <FormulaTooltip expression={formula} labels={lineRefLabels} inexactTotal={inexactTotal} />;
+            return <FormulaTooltip expression={formula} labels={lineRefLabels} units={model.budget.units} inexactTotal={inexactTotal} />;
           }
           if (key === 'rate' && computed.line.rateOverride != null) {
             return (

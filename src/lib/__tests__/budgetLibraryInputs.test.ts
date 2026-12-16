@@ -168,11 +168,12 @@ describe('group commits (roadmap 424)', () => {
     const next = expectOk(commitBudgetGroupEdits(groups, [
       { row: 0, colKey: 'name', value: 'ATL' },
       { row: 0, colKey: 'color', value: ' #ff0000 ' },
-      { row: 0, colKey: 'inBudget', value: 'No' },
-      { row: 1, colKey: 'inBudget', value: 'Yes' },
     ]));
-    expect(next[0]).toMatchObject({ name: 'ATL', color: '#ff0000', inBudget: false });
-    expect(next[1].inBudget).toBe(true);
+    expect(next[0]).toMatchObject({ name: 'ATL', color: '#ff0000' });
+    // Inclusion is per version (package D) — the shared Library edit is refused.
+    const sharedInBudget = commitBudgetGroupEdits(groups, [{ row: 0, colKey: 'inBudget', value: 'No' }]);
+    expect(sharedInBudget.ok).toBe(false);
+    if (isLibraryCommitError(sharedInBudget)) expect(sharedInBudget.error).toMatch(/per budget version/i);
     expect(commitBudgetGroupEdits(groups, [{ row: 0, colKey: 'name', value: 'below the line' }]).ok).toBe(false);
   });
 });

@@ -198,7 +198,7 @@ describe('corrected money persists through the budget and cost report', () => {
     project.budget = templateBudget('blank');
     project.budget.categories = [{ id: 'c1', number: '1000', name: 'ATL', group: 'atl', sort: 0 }];
     project.budget.accounts = [{ id: 'a1', categoryId: 'c1', number: '1100', name: 'Cast', sort: 0 }];
-    const line = makeBudgetLine({ accountId: 'a1', description: 'Set rate', qty: 30, rateCents: 50000 });
+    const line = makeBudgetLine({ accountId: 'a1', description: 'Set rate', qty: 30, rateCents: 50000, unit: 'unit-each' });
     project.budget.versions[0].lines = [line];
 
     const parsed = parseMoneyInput('12,50');

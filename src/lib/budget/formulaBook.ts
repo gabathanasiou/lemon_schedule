@@ -1,7 +1,8 @@
-import type { BudgetGlobal } from '../../types';
+import type { BudgetGlobal, BudgetUnit } from '../../types';
 import {
   CONTEXT_FORMULA_SYMBOLS, evaluateGlobals, formulaErrorMessage, FORMULA_FUNCTIONS,
-  LINK_QTY_SYMBOL, SYSTEM_GLOBAL_DEFS, SYSTEM_GLOBAL_KEYS, systemGlobalDefinition,
+  FORMULA_UNIT_FUNCTIONS, LINK_QTY_SYMBOL, SYSTEM_GLOBAL_DEFS, SYSTEM_GLOBAL_KEYS,
+  systemGlobalDefinition,
   type FormulaLinkQtyState,
 } from './formula';
 import { parseSearchTags } from '@gabriel/ui-kit';
@@ -14,7 +15,7 @@ import { parseSearchTags } from '@gabriel/ui-kit';
  * context (`LINK_QTY`, only when the line has a valid source) and functions
  * from the safe evaluator. Each normalized symbol appears at most once.
  */
-export type FormulaBookKind = 'system' | 'project' | 'function' | 'context' | 'line';
+export type FormulaBookKind = 'system' | 'project' | 'function' | 'context' | 'line' | 'unit';
 
 export interface FormulaBookEntry {
   /** The identifier (global symbol or function name). */
@@ -81,6 +82,7 @@ const KIND_LABEL: Record<FormulaBookKind, string> = {
   context: 'This line',
   line: 'Lines',
   function: 'Functions',
+  unit: 'Units',
 };
 
 export function formulaBookKindLabel(kind: FormulaBookKind): string {
@@ -102,11 +104,13 @@ export interface FormulaBookOptions {
   linkQty?: FormulaLinkQtyState;
   /** Explicit missing-date metadata keyed by system symbol. */
   systemMissingDates?: Record<string, boolean>;
+  /** Budget units for HOURS()/CONVERT() and unit entries. */
+  units?: readonly BudgetUnit[];
 }
 
 function isOptionsArg(arg: unknown): arg is FormulaBookOptions {
   if (!arg || typeof arg !== 'object') return false;
-  return ['system', 'globals', 'values', 'errors', 'excludeSymbol', 'linkQty', 'systemMissingDates']
+  return ['system', 'globals', 'values', 'errors', 'excludeSymbol', 'linkQty', 'systemMissingDates', 'units']
     .some(key => Object.prototype.hasOwnProperty.call(arg, key));
 }
 
@@ -122,8 +126,8 @@ export function buildFormulaBook(
   const system = options.system ?? {};
   const globals = options.globals ?? [];
   const evaluated = (options.values || options.errors)
-    ? { values: options.values ?? {}, errors: options.errors ?? {} }
-    : evaluateGlobals(globals, system);
+    ? { values: options.values ?? {}, errors: options.errors ?? {}, messages: {} as Record<string, string> }
+    : evaluateGlobals(globals, system, options.units);
   const values = evaluated.values;
   const errors = evaluated.errors;
   const exclude = options.excludeSymbol?.trim().toUpperCase() || undefined;
@@ -217,6 +221,45 @@ export function buildFormulaBook(
       detail: fn.detail,
       example: fn.example,
       insert: `${fn.key}(`,
+    });
+  }
+  for (const fn of FORMULA_UNIT_FUNCTIONS) {
+    const key = fn.key.toUpperCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      key,
+      kind: 'function',
+      label: fn.key,
+      detail: fn.detail,
+      example: fn.example,
+      insert: `${fn.key}(`,
+    });
+  }
+  for (const unit of options.units || []) {
+    const name = unit.name?.trim();
+    if (!name) continue;
+    const bookKey = `UNIT:${name}`;
+    if (seen.has(bookKey)) continue;
+    seen.add(bookKey);
+    const hours = Number.isFinite(unit.hours as number) ? `${unit.hours} h per ${unit.plural || unit.name}` : null;
+    const detail = unit.type === 'time'
+      ? (unit.hours != null && (unit.hours as number) > 0 && hours
+        ? `${hours} — use in HOURS(${name}) or CONVERT(qty, ${name}, target).`
+        : `${name} has no positive hours per unit — set it in Library → Units before converting.`)
+      : unit.type === 'flat'
+        ? 'Fixed price unit — new fixed deals charge Rate once; Qty and Mult stay 1.'
+        : unit.id === 'unit-each'
+          ? 'Each — repeated fixed-price purchases (quantity × rate). Not a time unit, so it cannot be converted.'
+          : `${unit.name} is not a time unit — it cannot be converted with HOURS() or CONVERT().`;
+    out.push({
+      key: bookKey,
+      kind: 'unit',
+      label: name,
+      detail,
+      example: `HOURS(${name})`,
+      insert: name,
+      ...(hours ? {} : unit.type === 'time' ? { error: '#VALUE!' } : {}),
     });
   }
   return out;

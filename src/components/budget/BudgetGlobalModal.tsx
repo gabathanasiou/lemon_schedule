@@ -1,6 +1,6 @@
 import React from 'react';
 import { Globe2, Trash2 } from 'lucide-react';
-import type { BudgetGlobal } from '../../types';
+import type { BudgetGlobal, BudgetUnit } from '../../types';
 import type { BudgetGlobalUsageSummary } from '../../lib/budget/libraryReferences';
 import Modal, { ModalFooter } from '../Modal';
 import ModalFooterButton from '../ModalFooterButton';
@@ -42,7 +42,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
  * shared registry/commit helpers. System/Schedule values stay read-only.
  */
 export function BudgetGlobalModal({
-  open, global, globals, systemValues, values, errors, systemMissingDates, usage,
+  open, global, globals, systemValues, values, errors, systemMissingDates, usage, units,
   readOnly, onClose, onUpdate, onCommitEdit, onDelete,
 }: {
   open: boolean;
@@ -56,6 +56,8 @@ export function BudgetGlobalModal({
   errors?: Record<string, string>;
   systemMissingDates?: Record<string, boolean>;
   usage?: BudgetGlobalUsageSummary | null;
+  /** Budget units for HOURS()/CONVERT() formulas. */
+  units?: readonly BudgetUnit[];
   readOnly: boolean;
   onClose: () => void;
   /** Validated host commit (BudgetLibraryView). Returns a rejection message or null. */
@@ -73,9 +75,9 @@ export function BudgetGlobalModal({
     },
   }), []);
   const evaluated = React.useMemo(() => {
-    if (values || errors) return { values: values ?? {}, errors: errors ?? {} };
-    return evaluateGlobals(globals, systemValues);
-  }, [values, errors, globals, systemValues]);
+    if (values || errors) return { values: values ?? {}, errors: errors ?? {}, messages: {} as Record<string, string> };
+    return evaluateGlobals(globals, systemValues, units);
+  }, [values, errors, globals, systemValues, units]);
   const isSystem = !!global && isSystemBudgetGlobal(global);
   const formulaEntries = React.useMemo(() => {
     if (!global) return [];
@@ -86,8 +88,9 @@ export function BudgetGlobalModal({
       errors: evaluated.errors,
       excludeSymbol: isSystem ? undefined : global.symbol,
       systemMissingDates,
+      units,
     });
-  }, [global, globals, systemValues, evaluated.values, evaluated.errors, systemMissingDates, isSystem]);
+  }, [global, globals, systemValues, evaluated.values, evaluated.errors, systemMissingDates, isSystem, units]);
 
   if (!global) return null;
   const display = globalDisplayValue(global, evaluated.values, evaluated.errors, systemMissingDates);
@@ -104,6 +107,7 @@ export function BudgetGlobalModal({
       globals,
       systemValues,
       systemMissingDates,
+      units,
     });
 
   /** Isolated-host fallback: description/value/formula go through the shared
@@ -116,12 +120,15 @@ export function BudgetGlobalModal({
       if (globals.some(g => g.id !== global.id && g.symbol.trim().toUpperCase() === next)) {
         return `Symbol “${next}” is already used by another global.`;
       }
+      if ((units || []).some(unit => unit.name.trim().toUpperCase() === next)) {
+        return `A unit already uses “${edit.value}”. Choose another name so formulas stay unambiguous.`;
+      }
       if (next !== global.symbol) onUpdate?.({ symbol: next });
       return null;
     }
     const index = globals.findIndex(g => g.id === global.id);
     if (index < 0) return 'Global not found.';
-    const result = commitBudgetGlobalEdits(globals, [{ row: index, colKey: edit.colKey, value: edit.value }]);
+    const result = commitBudgetGlobalEdits(globals, [{ row: index, colKey: edit.colKey, value: edit.value }], { units });
     if (isLibraryCommitError(result)) return result.error;
     const next = result.value[index];
     if (!next) return null;
@@ -199,6 +206,7 @@ export function BudgetGlobalModal({
                 readOnly={readOnly || isSystem}
                 ariaLabel={`Value for ${global.symbol}`}
                 placeholder={GLOBAL_VALUE_PLACEHOLDER}
+                units={units}
                 preview={preview}
               />
               {display.error ? (

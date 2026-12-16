@@ -85,7 +85,7 @@ export const meta = [
     group: 'Budget',
     note: 'Fringe/markup/global group editor.',
     kind: 'modal',
-    sources: ['src/components/budget/BudgetGroupModal.tsx'],
+    sources: ['src/components/budget/BudgetGroupModal.tsx', 'src/components/budget/BudgetEntityForms.tsx'],
   },
   {
     id: 'budget-global',
@@ -140,6 +140,22 @@ export const meta = [
     note: 'Shared markup editor (roadmap 410) — opened from the Budget sheet and Library → Markups.',
     kind: 'modal',
     sources: ['src/components/budget/BudgetMarkupModal.tsx'],
+  },
+  {
+    id: 'budget-inspector',
+    title: 'Budget inspector',
+    group: 'Budget',
+    note: 'RM-446 optional Groups & Fringes inspector (same content as collapsible side panel; narrow overlay shown here).',
+    kind: 'modal',
+    sources: ['src/components/budget/BudgetInspector.tsx'],
+  },
+  {
+    id: 'budget-fixed-fee',
+    title: 'Convert to fixed fee',
+    group: 'Budget',
+    note: 'Package A — before/after confirmation when switching an existing line to a fixed-fee deal.',
+    kind: 'modal',
+    sources: ['src/components/budget/FixedFeeConversionModal.tsx'],
   },
   {
     id: 'budget-trash',

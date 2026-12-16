@@ -50,6 +50,14 @@ export function exportBudgetCsv(project: Project): string {
     for (const cat of model.categories) {
       rows.push([csvCell(cat.category.number), csvCell(cat.category.name), csvCell(cat.fringeCents / 100), csvCell(cat.totalCents / 100)].join(','));
     }
+    // Package E: when estimated incentives exist, show gross, estimated
+    // credits and net below the table; budgets without them stay byte-identical.
+    if (model.markups.some(row => row.incentive)) {
+      rows.push('');
+      rows.push([csvCell('Gross after ordinary adjustments'), csvCell((model.totals.grossTotalCents / 100).toFixed(2))].join(','));
+      rows.push([csvCell('Estimated incentives'), csvCell((model.totals.estimatedIncentiveCents / 100).toFixed(2))].join(','));
+      rows.push([csvCell('Net estimate'), csvCell((model.totals.netTotalCents / 100).toFixed(2))].join(','));
+    }
     if (model.totalsIncomplete) {
       const count = Math.max(1, Math.floor(model.formulaErrorCount || 0));
       rows.push('');
@@ -229,6 +237,11 @@ export function exportCostReportCsv(model: CostReportModel, periodText?: string)
   const periodScope = model.periodApplied
     ? `${periodText || 'Selected period'}${model.from || model.to ? ` (${model.from || '…'} → ${model.to || '…'})` : ''}`
     : (periodText || 'All time');
+  rows.push(csvCell('# Spend basis: Gross budget (actuals compare with gross; estimated incentives are excluded from Budget/EFC/variance)'));
+  if (model.totals.estimatedIncentiveCents !== 0) {
+    rows.push(csvCell(`# Estimated incentives (below gross): ${centsText(model.totals.estimatedIncentiveCents)}`));
+  }
+  // Keep the scope row last for existing consumers/tests.
   rows.push(csvCell(`# Scope: As of ${model.asOf} · Period: ${periodScope} · EFC/variance/% used stay as of ${model.asOf}`));
   return rows.join('\n');
 }

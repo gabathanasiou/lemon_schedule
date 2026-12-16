@@ -19,6 +19,7 @@ import { BudgetVersionMenu } from './BudgetVersionMenu';
 import { BudgetHelpModal } from './BudgetHelpModal';
 import { HelpButton } from '../help/HelpShell';
 import { BudgetEmptyState } from './BudgetEmptyState';
+import { BUDGET_LIBRARY_SECTION_STORAGE_KEY } from '../../lib/budget/librarySections';
 import { BudgetView } from './BudgetView';
 import { BudgetLibraryView } from './BudgetLibraryView';
 import { ExpensesView } from './ExpensesView';
@@ -165,6 +166,10 @@ export default function BudgetTab({
           readOnly={locked}
           onPrintDesign={onPrintDesign}
           mode={subTab === 'cost' ? 'cost' : 'budget'}
+          onOpenLibrary={(section) => {
+            try { localStorage.setItem(BUDGET_LIBRARY_SECTION_STORAGE_KEY, section); } catch { /* ignore */ }
+            onSubTabChange('library');
+          }}
         />
       )}
       <BudgetHelpModal open={showHelp} onClose={() => setShowHelp(false)} />

@@ -1,6 +1,7 @@
 import type { BudgetGlobal, BudgetLine, BudgetUnit } from '../../types';
 import { roundHalfUp } from './fringes';
 import { budgetMultiplierValueError } from './budgetNumber';
+import { findBudgetUnit, isFixedFeeUnit, unitHoursError } from './unitConversion';
 
 /**
  * Safe arithmetic evaluator for budget formulas (`docs/BUDGETING.md` §4).
@@ -16,6 +17,8 @@ import { budgetMultiplierValueError } from './budgetNumber';
 export interface FormulaResult {
   value: number;
   error?: string;
+  /** Explanatory detail for user-correctable errors (e.g. unit conversion). */
+  message?: string;
 }
 
 /** Safe functions: key = display name, arity-checked before evaluation. */
@@ -34,7 +37,15 @@ export const FORMULA_FUNCTIONS: FormulaFunctionDef[] = [
   { key: 'MAX', minArgs: 1, maxArgs: Infinity, detail: 'The largest of the arguments.', example: 'MAX(Qty, 1)', apply: args => Math.max(...args) },
   { key: 'ABS', minArgs: 1, maxArgs: 1, detail: 'Absolute value.', example: 'ABS(Balance)', apply: ([x]) => Math.abs(x) },
   { key: 'CLAMP', minArgs: 3, maxArgs: 3, detail: 'Keep a value between a low and a high bound.', example: 'CLAMP(Qty, 0, 12)', apply: ([x, lo, hi]) => Math.min(Math.max(x, lo), hi) },
+  { key: 'CEIL', minArgs: 1, maxArgs: 1, detail: 'Round up to the next whole number.', example: 'CEIL(LINK_QTY / 5)', apply: ([x]) => Math.ceil(x) },
 ];
+
+/** Unit-aware functions are parsed specially (their arguments are unit
+ *  references, not numbers) but share the Formula Book registry. */
+export const FORMULA_UNIT_FUNCTIONS = [
+  { key: 'HOURS', detail: 'Hours per unit from Library → Units.', example: 'HOURS(Day)' },
+  { key: 'CONVERT', detail: 'Convert a quantity between two time units using their hours per unit.', example: 'CONVERT(LINK_QTY, Day, Hour)' },
+] as const;
 
 const FUNCTION_BY_KEY = new Map(FORMULA_FUNCTIONS.map(f => [f.key, f]));
 
@@ -121,12 +132,15 @@ export interface FormulaEvalContext {
   linkQty?: FormulaLinkQtyState;
   /** Errors for globals that exist but failed (propagated, not #REF!). */
   globalErrors?: Record<string, string>;
+  /** Budget units for HOURS()/CONVERT() unit references (`@<unitId>.Unit`). */
+  units?: readonly BudgetUnit[];
 }
 
 type Token =
   | { t: 'num'; v: number }
   | { t: 'sym'; v: string }
   | { t: 'ref'; id: string; field: string }
+  | { t: 'unit'; id: string }
   | { t: 'op'; v: string }
   | { t: 'lparen' }
   | { t: 'rparen' };
@@ -163,7 +177,11 @@ function tokenize(input: string): { tokens: Token[]; error?: string } {
       CANONICAL_REF_RE.lastIndex = i;
       const match = CANONICAL_REF_RE.exec(input);
       if (!match) return { tokens: [], error: '#VALUE!' };
-      tokens.push({ t: 'ref', id: match[1], field: match[2] });
+      if (match[2].toLowerCase() === 'unit' && !canonicalLineRefProperty(match[2])) {
+        tokens.push({ t: 'unit', id: match[1] });
+      } else {
+        tokens.push({ t: 'ref', id: match[1], field: match[2] });
+      }
       i = CANONICAL_REF_RE.lastIndex;
       continue;
     }
@@ -182,6 +200,7 @@ function tokenize(input: string): { tokens: Token[]; error?: string } {
 class Parser {
   private pos = 0;
   private error?: string;
+  private detail?: string;
   constructor(
     private tokens: Token[],
     private globals: Record<string, number>,
@@ -191,10 +210,84 @@ class Parser {
   parse(): FormulaResult {
     if (this.tokens.length === 0) return { value: 0, error: '#VALUE!' };
     const value = this.expr();
-    if (this.error) return { value: 0, error: this.error };
+    if (this.error) return { value: 0, error: this.error, ...(this.detail ? { message: this.detail } : {}) };
     if (this.pos !== this.tokens.length) return { value: 0, error: '#VALUE!' };
     if (!Number.isFinite(value)) return { value: 0, error: '#VALUE!' };
     return { value };
+  }
+
+  private setError(code: string, detail?: string): void {
+    if (!this.error) this.error = code;
+    if (detail && !this.detail) this.detail = detail;
+  }
+
+  /** Read one `@<unitId>.Unit` token inside HOURS()/CONVERT(). */
+  private readUnitArg(): BudgetUnit | undefined {
+    const tok = this.peek();
+    if (!tok || tok.t !== 'unit') {
+      this.setError('#VALUE!', 'Choose a unit from the list — for example Day or Hour (#VALUE!).');
+      return undefined;
+    }
+    this.pos++;
+    const unit = findBudgetUnit(this.context.units, tok.id);
+    if (!unit) {
+      this.setError('#REF!', 'That unit is no longer in Library → Units (#REF!).');
+      return undefined;
+    }
+    return unit;
+  }
+
+  private requireComma(): boolean {
+    const tok = this.peek();
+    if (tok?.t === 'op' && tok.v === ',') { this.pos++; return true; }
+    this.setError('#VALUE!', 'Check the arguments — separate them with commas (#VALUE!).');
+    return false;
+  }
+
+  private requireClose(): boolean {
+    if (this.peek()?.t === 'rparen') { this.pos++; return true; }
+    this.setError('#VALUE!', 'Close the formula with a parenthesis (#VALUE!).');
+    return false;
+  }
+
+  private hoursCall(): number {
+    this.pos++; // '('
+    const unit = this.readUnitArg();
+    if (this.error || !unit) return 0;
+    if (!this.requireClose()) return 0;
+    if (unit.type !== 'time') {
+      this.setError('#VALUE!', `${unit.name} is not a time unit — HOURS() needs a time unit such as Day or Hour.`);
+      return 0;
+    }
+    const problem = unitHoursError(unit);
+    if (problem) { this.setError('#VALUE!', problem); return 0; }
+    return unit.hours as number;
+  }
+
+  private convertCall(): number {
+    this.pos++; // '('
+    const value = this.expr();
+    if (this.error) return 0;
+    if (!this.requireComma()) return 0;
+    const from = this.readUnitArg();
+    if (this.error || !from) return 0;
+    if (!this.requireComma()) return 0;
+    const to = this.readUnitArg();
+    if (this.error || !to) return 0;
+    if (!this.requireClose()) return 0;
+    if (!Number.isFinite(value)) { this.setError('#VALUE!'); return 0; }
+    if (from.id === to.id) return value === 0 ? 0 : value;
+    if (from.type !== 'time' || to.type !== 'time') {
+      this.setError('#VALUE!', `Cannot convert ${from.name} to ${to.name} — only time units have an hours conversion.`);
+      return 0;
+    }
+    const fromProblem = unitHoursError(from);
+    if (fromProblem) { this.setError('#VALUE!', `Cannot convert ${from.name} to ${to.name}: ${fromProblem}`); return 0; }
+    const toProblem = unitHoursError(to);
+    if (toProblem) { this.setError('#VALUE!', `Cannot convert ${from.name} to ${to.name}: ${toProblem}`); return 0; }
+    const converted = (value * (from.hours as number)) / (to.hours as number);
+    if (!Number.isFinite(converted)) { this.setError('#VALUE!', 'The converted quantity is too large.'); return 0; }
+    return converted === 0 ? 0 : converted;
   }
 
   private peek(): Token | undefined { return this.tokens[this.pos]; }
@@ -270,6 +363,8 @@ class Parser {
       const key = tok.v.toUpperCase();
       // Function call: the symbol is immediately followed by `(`.
       if (this.peek()?.t === 'lparen') {
+        if (key === 'HOURS') return this.hoursCall();
+        if (key === 'CONVERT') return this.convertCall();
         const fn = FUNCTION_BY_KEY.get(key);
         if (!fn) { this.error = '#REF!'; return 0; }
         this.pos++;
@@ -360,6 +455,8 @@ export function formulaLineRefDetails(expr: string | undefined): FormulaLineRefD
   let match: RegExpExecArray | null;
   while ((match = re.exec(text))) {
     const property = canonicalLineRefProperty(match[2]);
+    // `@<unitId>.Unit` is a unit reference, never a line reference.
+    if (!property && match[2].toLowerCase() === 'unit') continue;
     const key = `${match[1]}\u0000${match[2].toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -378,7 +475,16 @@ export function formulaLineRefs(expr: string | undefined): string[] {
 
 /** True when an expression contains any canonical line-reference token. */
 export function formulaHasLineRefs(expr: string | undefined): boolean {
-  return /@[A-Za-z0-9_-]+\.[A-Za-z_][A-Za-z0-9_]*/.test(String(expr ?? ''));
+  return formulaLineRefDetails(expr).length > 0;
+}
+
+/** Extract canonical unit reference ids (`@<unitId>.Unit`), unique/ordered. */
+export function formulaUnitRefIds(expr: string | undefined): string[] {
+  const out = new Set<string>();
+  const re = /@([A-Za-z0-9_-]+)\.Unit(?![A-Za-z0-9_])/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(String(expr ?? '')))) out.add(match[1]);
+  return [...out];
 }
 
 /** Line-ref tokenizer scanner used by normalizer/renamer (skips labels/ids). */
@@ -426,7 +532,8 @@ export function normalizeFormulaExpression(expr: string | undefined): string {
     if (ch === '@') {
       const ref = scanRefAt(text, i);
       if (ref) {
-        const field = canonicalLineRefProperty(ref.field) ?? ref.field;
+        const field = canonicalLineRefProperty(ref.field)
+          ?? (ref.field.toLowerCase() === 'unit' ? 'Unit' : ref.field);
         out += `@${ref.content}.${field}`;
         i = ref.end;
         continue;
@@ -576,6 +683,9 @@ export interface FormulaDisplayOptions {
    *  a deleted target in a tooltip). Omitted = the editor's id fallback,
    *  which keeps round-trip serialization working for unresolved refs. */
   missingLabel?: string;
+  /** Budget units: `@<unitId>.Unit` displays as the current unit name so a
+   *  rename keeps the stored formula identity stable. */
+  units?: readonly BudgetUnit[];
 }
 
 /** Plain label for a referenced line that no longer exists in the version. */
@@ -598,32 +708,56 @@ export function formulaDisplayExpression(
   const usedTokens = new Map<string, string>();
   const refs: FormulaDisplayRef[] = [];
   const missingLabel = options.missingLabel?.trim() || undefined;
-  const re = /@([A-Za-z0-9_-]+)\.(Qty|Rate|Mult|Total)\b/gi;
+  const units = options.units;
+  const re = /@([A-Za-z0-9_-]+)\.([A-Za-z_][A-Za-z0-9_]*)\b/gi;
   let out = '';
   let last = 0;
   let match: RegExpExecArray | null;
   while ((match = re.exec(text))) {
-    out += text.slice(last, match.index);
     const id = match[1];
-    const property = canonicalLineRefProperty(match[2])!;
-    const canonical = `@${id}.${property}`;
-    const label = labelFor(labels, id) ?? missingLabel;
-    let token = `@${label ?? id}.${property}`;
-    const owner = usedTokens.get(token);
-    if (owner && owner !== id) {
-      let n = 2;
-      while (usedTokens.has(token)) {
-        token = label ? `@${label} (${n}).${property}` : `@${id} (${n}).${property}`;
-        n++;
+    const rawProp = match[2];
+    const property = canonicalLineRefProperty(rawProp);
+    if (property) {
+      out += text.slice(last, match.index);
+      const canonical = `@${id}.${property}`;
+      const label = labelFor(labels, id) ?? missingLabel;
+      let token = `@${label ?? id}.${property}`;
+      const owner = usedTokens.get(token);
+      if (owner && owner !== id) {
+        let n = 2;
+        while (usedTokens.has(token)) {
+          token = label ? `@${label} (${n}).${property}` : `@${id} (${n}).${property}`;
+          n++;
+        }
       }
+      usedTokens.set(token, id);
+      bindings[token] = id;
+      refs.push({ lineId: id, property, token, canonical, ...(label ? { label } : {}) });
+      out += token;
+      last = match.index + match[0].length;
+      continue;
     }
-    usedTokens.set(token, id);
-    bindings[token] = id;
-    refs.push({ lineId: id, property, token, canonical, ...(label ? { label } : {}) });
-    out += token;
+    if (rawProp.toLowerCase() === 'unit') {
+      out += text.slice(last, match.index);
+      const unit = findBudgetUnit(units, id);
+      const token = unit?.name?.trim() ? unit.name : `@${id}.Unit`;
+      if (!(token in bindings) || bindings[token] === `unit:${id}`) bindings[token] = `unit:${id}`;
+      out += token;
+      last = match.index + match[0].length;
+      continue;
+    }
+    // Unknown property: leave untouched so serialization rejects it.
+    out += text.slice(last, match.index + match[0].length);
     last = match.index + match[0].length;
   }
   out += text.slice(last);
+  // Bind every library unit's display name so a unit picked/typed after the
+  // field was seeded still serializes back to its stable id.
+  for (const unit of units || []) {
+    const name = unit.name?.trim();
+    if (!name || Object.prototype.hasOwnProperty.call(bindings, name)) continue;
+    bindings[name] = `unit:${unit.id}`;
+  }
   return { display: out, bindings, refs };
 }
 
@@ -664,30 +798,53 @@ export function formulaSerializeExpression(
 ): FormulaSerializeResult {
   const text = String(display ?? '');
   const entries = bindingEntries(bindings);
+  const unitEntries = entries.filter(([token, value]) => !token.startsWith('@') && value.startsWith('unit:'));
+  const isWordChar = (ch: string | undefined) => !!ch && /[A-Za-z0-9_]/.test(ch);
   let out = '';
   let i = 0;
   while (i < text.length) {
     const ch = text[i];
-    if (ch !== '@') { out += ch; i++; continue; }
-    const rest = text.slice(i);
-    const hit = entries.find(([token]) => rest.startsWith(token));
-    if (hit) {
-      const after = rest[hit[0].length] || '';
-      const suffix = /\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(hit[0])?.[1] ?? '';
-      const property = canonicalLineRefProperty(suffix);
-      if (property && !/[A-Za-z0-9_]/.test(after)) {
-        out += `@${hit[1]}.${property}`;
-        i += hit[0].length;
-        continue;
+    if (ch === '@') {
+      const rest = text.slice(i);
+      const hit = entries.find(([token]) => rest.startsWith(token));
+      if (hit) {
+        const after = rest[hit[0].length] || '';
+        if (hit[1].startsWith('unit:')) {
+          if (!/[A-Za-z0-9_]/.test(after)) {
+            out += `@${hit[1].slice('unit:'.length)}.Unit`;
+            i += hit[0].length;
+            continue;
+          }
+        } else {
+          const suffix = /\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(hit[0])?.[1] ?? '';
+          const property = canonicalLineRefProperty(suffix);
+          if (property && !/[A-Za-z0-9_]/.test(after)) {
+            out += `@${hit[1]}.${property}`;
+            i += hit[0].length;
+            continue;
+          }
+        }
       }
+      const candidate = /^@[^\n@]*?\.[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_])/.exec(rest)?.[0]
+        ?? /^@[A-Za-z0-9_-]*\.?[A-Za-z_][A-Za-z0-9_]*/.exec(rest)?.[0]
+        ?? rest.slice(0, 1);
+      return {
+        ok: false,
+        error: `Unknown or edited line reference “${candidate}”. Pick a line from the list or undo the edit.`,
+      };
     }
-    const candidate = /^@[^\n@]*?\.[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_])/.exec(rest)?.[0]
-      ?? /^@[A-Za-z0-9_-]*\.?[A-Za-z_][A-Za-z0-9_]*/.exec(rest)?.[0]
-      ?? rest.slice(0, 1);
-    return {
-      ok: false,
-      error: `Unknown or edited line reference “${candidate}”. Pick a line from the list or undo the edit.`,
-    };
+    const unitHit = unitEntries.find(([token]) => (
+      text.startsWith(token, i)
+      && !isWordChar(text[i - 1])
+      && !isWordChar(text[i + token.length])
+    ));
+    if (unitHit) {
+      out += `@${unitHit[1].slice('unit:'.length)}.Unit`;
+      i += unitHit[0].length;
+      continue;
+    }
+    out += ch;
+    i++;
   }
   return { ok: true, expression: out };
 }
@@ -710,6 +867,8 @@ export interface LineQtyBaseResolution {
   qty: number;
   /** Source-health error for a linked line without a formula (e.g. #REF!). */
   error?: string;
+  /** Explanatory detail (e.g. a unit conversion that cannot be made). */
+  message?: string;
 }
 
 export interface LineQtyGraphInput {
@@ -808,7 +967,12 @@ export function resolveLinePropertyGraph(input: LinePropertyGraphInput): Map<str
       if (!Number.isFinite(raw)) return { error: '#VALUE!', fromFormula: false, hasFormula: false };
       return { value: raw, fromFormula: false, hasFormula: false };
     }
-    if (raw.error) return errorRef(raw.error);
+    if (raw.error) {
+      return {
+        ...errorRef(raw.error),
+        ...(raw.message ? { message: raw.message } : {}),
+      };
+    }
     return { value: raw.qty, fromFormula: false, hasFormula: false };
   };
   const baseRateResolution = (line: BudgetLine): LinePropertyResolution => {
@@ -868,12 +1032,18 @@ export function resolveLinePropertyGraph(input: LinePropertyGraphInput): Map<str
 
   const evaluatePropertyFrame = (frame: Frame): LinePropertyResolution => {
     const { line, property } = frame;
+    const fixedFee = line.fixedFee === true && isFixedFeeUnit(line.unit, units);
+    // New fixed deals charge Rate once: Qty and Mult are inactive and read as
+    // 1 everywhere (formula refs, totals, export), while legacy Flat/Allow
+    // lines without `fixedFee` keep multiplying exactly as before.
+    if (fixedFee && property === 'qty') return { value: 1, fromFormula: false, hasFormula: false };
+    if (fixedFee && property === 'mult') return { value: 1, fromFormula: false, hasFormula: false };
     const hasFormulaField = hasFormula(line, property);
     if (property === 'total') {
       const qtyRes = frame.deps.get(nodeKey(line.id, 'qty')) || errorRef('#REF!');
       const rateRes = frame.deps.get(nodeKey(line.id, 'rate')) || errorRef('#REF!');
       const multRes = frame.deps.get(nodeKey(line.id, 'mult')) || errorRef('#REF!');
-      const anyFormula = hasFormula(line, 'qty') || hasFormula(line, 'rate') || hasFormula(line, 'mult');
+      const anyFormula = hasFormula(line, 'rate') || (!fixedFee && (hasFormula(line, 'qty') || hasFormula(line, 'mult')));
       for (const dep of [qtyRes, rateRes, multRes]) {
         if (dep.error) {
           return {
@@ -908,6 +1078,7 @@ export function resolveLinePropertyGraph(input: LinePropertyGraphInput): Map<str
     }
     const result = evaluateFormula(formulaOf(line, property), globals, {
       globalErrors,
+      units: units as readonly BudgetUnit[] | undefined,
       linkQty: linkStateFor?.(line),
       resolveLineRef: (id, prop) => {
         const dep = frame.deps.get(nodeKey(id, linePropertyKey(prop)));
@@ -918,7 +1089,10 @@ export function resolveLinePropertyGraph(input: LinePropertyGraphInput): Map<str
       },
     });
     if (result.error) {
-      return { error: result.error, fromFormula: true, hasFormula: true };
+      return {
+        error: result.error, fromFormula: true, hasFormula: true,
+        ...(result.message ? { message: result.message } : {}),
+      };
     }
     if (!Number.isFinite(result.value)) {
       return { error: '#VALUE!', fromFormula: true, hasFormula: true };
@@ -1103,6 +1277,8 @@ export function rateMajorToCents(major: number): RateCentsResult {
 export interface GlobalEvaluation {
   values: Record<string, number>;
   errors: Record<string, string>;
+  /** Explanatory messages (unit conversion errors) keyed like `errors`. */
+  messages: Record<string, string>;
 }
 
 /**
@@ -1111,7 +1287,11 @@ export interface GlobalEvaluation {
  * to its dependents (errored symbols are absent from `values`). System
  * globals are supplied already-computed and are never re-evaluated.
  */
-export function evaluateGlobals(defs: BudgetGlobal[], system: Record<string, number> = {}): GlobalEvaluation {
+export function evaluateGlobals(
+  defs: BudgetGlobal[],
+  system: Record<string, number> = {},
+  units?: readonly BudgetUnit[],
+): GlobalEvaluation {
   const reservedSystem = new Set(SYSTEM_GLOBAL_KEYS.map(key => key.toUpperCase()));
   const advertisedSystem = new Set(ADVERTISED_SYSTEM_GLOBAL_KEYS.map(key => key.toUpperCase()));
   const reservedContext = new Set(CONTEXT_FORMULA_SYMBOLS.map(key => key.toUpperCase()));
@@ -1125,10 +1305,10 @@ export function evaluateGlobals(defs: BudgetGlobal[], system: Record<string, num
     if (reservedSystem.has(key) || reservedContext.has(key)) continue;
     if (!projectDefs.has(key)) projectDefs.set(key, def);
   }
-  const memo = new Map<string, { value?: number; error?: string }>();
+  const memo = new Map<string, { value?: number; error?: string; message?: string }>();
   const visiting = new Set<string>();
 
-  const resolve = (key: string): { value?: number; error?: string } => {
+  const resolve = (key: string): { value?: number; error?: string; message?: string } => {
     const cached = memo.get(key);
     if (cached) return cached;
     if (reservedContext.has(key)) return { error: '#REF!' };
@@ -1144,11 +1324,12 @@ export function evaluateGlobals(defs: BudgetGlobal[], system: Record<string, num
     if (visiting.has(key)) return { error: '#CYCLE!' };
     visiting.add(key);
     const def = projectDefs.get(key)!;
-    let result: { value?: number; error?: string };
+    let result: { value?: number; error?: string; message?: string };
     const formula = String(def.formula ?? '').trim();
     if (formula) {
       const symbols = formulaSymbols(formula);
       let depError: string | undefined;
+      let depMessage: string | undefined;
       const resolved: Record<string, number> = {};
       for (const symbol of symbols) {
         const symbolKey = symbol.toUpperCase();
@@ -1157,15 +1338,16 @@ export function evaluateGlobals(defs: BudgetGlobal[], system: Record<string, num
           break;
         }
         const dep = resolve(symbolKey);
-        if (dep.error) { depError = dep.error; break; }
+        if (dep.error) { depError = dep.error; depMessage = dep.message; break; }
         resolved[symbolKey] = dep.value ?? 0;
       }
       if (depError) {
-        result = { error: depError };
+        result = { error: depError, ...(depMessage ? { message: depMessage } : {}) };
       } else {
-        const evaluated = evaluateFormula(formula, resolved);
-        if (evaluated.error) result = { error: evaluated.error };
-        else if (!Number.isFinite(evaluated.value)) result = { error: '#VALUE!' };
+        const evaluated = evaluateFormula(formula, resolved, { units });
+        if (evaluated.error) {
+          result = { error: evaluated.error, ...(evaluated.message ? { message: evaluated.message } : {}) };
+        } else if (!Number.isFinite(evaluated.value)) result = { error: '#VALUE!' };
         else result = { value: evaluated.value };
       }
     } else {
@@ -1184,12 +1366,15 @@ export function evaluateGlobals(defs: BudgetGlobal[], system: Record<string, num
     if (typeof value === 'number' && Number.isFinite(value)) values[key] = value;
   }
   const errors: Record<string, string> = {};
+  const messages: Record<string, string> = {};
   for (const key of projectDefs.keys()) {
     const resolved = resolve(key);
-    if (resolved.error) errors[key] = resolved.error;
-    else values[key] = resolved.value ?? 0;
+    if (resolved.error) {
+      errors[key] = resolved.error;
+      if (resolved.message) messages[key] = resolved.message;
+    } else values[key] = resolved.value ?? 0;
   }
-  return { values, errors };
+  return { values, errors, messages };
 }
 
 export function isValidFormulaSymbol(symbol: string): boolean {

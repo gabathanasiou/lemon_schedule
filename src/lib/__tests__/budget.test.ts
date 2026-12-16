@@ -45,7 +45,7 @@ function accountId(p: Project, number: string): string {
 
 function addLine(p: Project, partial: Partial<BudgetLine> & { accountId: string }): BudgetLine {
   const version = activeBudgetVersion(p.budget)!;
-  const line = makeBudgetLine({ ...partial, sort: version.lines.length });
+  const line = makeBudgetLine({ unit: 'unit-each', ...partial, sort: version.lines.length });
   version.lines = [...version.lines, line];
   return line;
 }
@@ -152,14 +152,19 @@ describe('budget calculation', () => {
     addLine(p, { accountId: 'a-atl', qty: 1, rateCents: 100000, sort: 0 });
     addLine(p, { accountId: 'a-btl', qty: 1, rateCents: 200000, sort: 0 });
     b.groups = [
-      ...DEFAULT_BUDGET_GROUPS.map(g => (g.id === 'grp-atl' ? { ...g, inBudget: false } : g)),
+      ...DEFAULT_BUDGET_GROUPS,
       { id: 'tag-cam', name: 'Camera', inBudget: false },
     ];
+    // Package D: inclusion is per version; the legacy shared tag flag is ignored.
+    b.versions[0].excludedSections = ['atl'];
     const model = computeBudget(p)!;
     expect(model.totals.grandTotalCents).toBe(200000);
-    expect(model.categories.find(c => c.category.id === 'c-atl')?.totalCents).toBe(100000);
+    expect(model.categories.find(c => c.category.id === 'c-atl')?.totalCents).toBe(0);
     expect(model.categories.find(c => c.category.id === 'c-atl')?.inBudget).toBe(false);
     expect(model.categories.find(c => c.category.id === 'c-btl')?.inBudget).toBe(true);
+    // Excluded lines stay visible in the model.
+    expect(model.categories.find(c => c.category.id === 'c-atl')?.accounts[0].lines).toHaveLength(1);
+    expect(model.categories.find(c => c.category.id === 'c-atl')?.accounts[0].lines[0].included).toBe(false);
   });
 
   it('applies percent, cutoff, fixed and flat fringes', () => {

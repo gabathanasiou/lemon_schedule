@@ -58,7 +58,7 @@ import {
   caseSetBudgetLibrary, caseRenameBudgetGlobal, caseUpdateBudgetSettings, caseApplyBudgetTemplate, caseImportBudget,
   caseNewBudgetVersion, caseRenameBudgetVersion, caseDeleteBudgetVersion,
   caseRestoreBudgetVersionFromTrash, caseSetActiveBudgetVersion,
-  caseLockBudgetVersion, caseUnlockBudgetVersion,
+  caseLockBudgetVersion, caseUnlockBudgetVersion, caseSetBudgetVersionExclusion,
 } from './actions/budget';
 import type { BudgetLibraryPayload } from './actions/budget';
 import type { LocationUpdatesPatch } from './actions/locationUpdates';
@@ -310,6 +310,7 @@ export type Action =
   | { type: 'SET_ACTIVE_BUDGET_VERSION'; payload: string }
   | { type: 'LOCK_BUDGET_VERSION'; payload: { id: string; pinned?: Record<string, number> } }
   | { type: 'UNLOCK_BUDGET_VERSION'; payload: string }
+  | { type: 'SET_BUDGET_VERSION_EXCLUSION'; payload: { groupId: string; excluded: boolean; versionId?: string } }
   // Cost tracking (roadmap 334 phase 2)
   | { type: 'ADD_EXPENSE'; payload: Partial<Expense> }
   | { type: 'UPDATE_EXPENSE'; payload: { id: string; updates: Partial<Expense> } }
@@ -398,7 +399,7 @@ export const ACTION_TYPES = new Set<string>([
   'SET_BUDGET_LIBRARY', 'RENAME_BUDGET_GLOBAL', 'UPDATE_BUDGET_SETTINGS', 'APPLY_BUDGET_TEMPLATE', 'IMPORT_BUDGET',
   'NEW_BUDGET_VERSION', 'RENAME_BUDGET_VERSION', 'DELETE_BUDGET_VERSION',
   'RESTORE_BUDGET_VERSION_FROM_TRASH', 'SET_ACTIVE_BUDGET_VERSION',
-  'LOCK_BUDGET_VERSION', 'UNLOCK_BUDGET_VERSION',
+  'LOCK_BUDGET_VERSION', 'UNLOCK_BUDGET_VERSION', 'SET_BUDGET_VERSION_EXCLUSION',
   // Cost tracking (roadmap 334 phase 2) — KEEP IN SYNC with the union above.
   'ADD_EXPENSE', 'UPDATE_EXPENSE', 'DELETE_EXPENSE', 'BULK_ADD_EXPENSES',
   'ADD_PURCHASE_ORDER', 'UPDATE_PURCHASE_ORDER', 'DELETE_PURCHASE_ORDER',
@@ -748,6 +749,7 @@ export function reducer(state: State, action: Action): State {
     case 'SET_ACTIVE_BUDGET_VERSION': return caseSetActiveBudgetVersion(state, action, applyChange);
     case 'LOCK_BUDGET_VERSION': return caseLockBudgetVersion(state, action, applyChange);
     case 'UNLOCK_BUDGET_VERSION': return caseUnlockBudgetVersion(state, action, applyChange);
+    case 'SET_BUDGET_VERSION_EXCLUSION': return caseSetBudgetVersionExclusion(state, action, applyChange);
     case 'ADD_EXPENSE': return caseAddExpense(state, action, applyChange);
     case 'UPDATE_EXPENSE': return caseUpdateExpense(state, action, applyChange);
     case 'DELETE_EXPENSE': return caseDeleteExpense(state, action, applyChange);

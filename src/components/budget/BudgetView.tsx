@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus } from 'lucide-react';
+import { PanelRight, Plus } from 'lucide-react';
 import type { BudgetFringe, BudgetGroup, BudgetLine, MoneyCents, Project, ReportDesign } from '../../types';
 import { notifyGlideLocalChange } from '../../lib/glideFlash';
 import { applyRelativeOperator, parseAbsoluteDraft, parseRelativeDraft, replaceCellToken } from '../../lib/relativeExpression';
@@ -19,6 +19,7 @@ import type { GlideScrollAnchor, GlideViewRestore, GlideViewState } from '../../
 import { useProject } from '../../store';
 import { useCurrentDocument } from '../../lib/popoutTarget';
 import { useDialog } from '../Dialog';
+import Button from '../Button';
 import { budgetReportDesigns, costReportDesign } from '../../lib/budget/reportTemplates';
 import { useSaveReportDesign } from '../reports/useSaveReportDesign';
 import { buildScheduleDiffApply, computeScheduleBudgetDiff } from '../../lib/budget/diff';
@@ -47,6 +48,10 @@ import { clearBudgetCollapse, collapsedAccountIds, collapsedCategoryIds } from '
 import { BudgetLineModal } from './BudgetLineModal';
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { BudgetMarkupModal } from './BudgetMarkupModal';
+import { BudgetInspector } from './BudgetInspector';
+import { BudgetCreateModal, type BudgetCreateRequest } from './BudgetEntityForms';
+import { FixedFeeConversionModal } from './FixedFeeConversionModal';
+import { planFixedFeeConversion, unitChangePatch } from '../../lib/budget/fixedFee';
 import { BudgetNodeModal } from './BudgetNodeModal';
 import { budgetFeedbackCellAnchor, useBudgetFeedback } from './BudgetFeedback';
 import type { InlineGlideCellAnchor } from '../InlineGlideTable';
@@ -76,13 +81,14 @@ function pureNumericFormulaValue(expr: string): number | null {
 }
 
 export function BudgetView({
-  model, project, readOnly, onPrintDesign, mode,
+  model, project, readOnly, onPrintDesign, mode, onOpenLibrary,
 }: {
   model: BudgetModel;
   project: Project;
   readOnly: boolean;
   onPrintDesign?: (design: ReportDesign) => void;
   mode: 'budget' | 'cost';
+  onOpenLibrary?: (section: 'groups' | 'fringes') => void;
 }) {
   const { dispatch } = useProject();
   const dialog = useDialog();
@@ -102,6 +108,20 @@ export function BudgetView({
   }, []);
   const [editingNode, setEditingNode] = React.useState<{ kind: 'category' | 'account'; id: string } | null>(null);
   const [editingMarkupId, setEditingMarkupId] = React.useState<string | null>(null);
+  const [fixedFeeRequest, setFixedFeeRequest] = React.useState<{ lineId: string; targetUnitId: string } | null>(null);
+  const [inspectorOpen, setInspectorOpen] = React.useState<boolean>(() => {
+    try { return localStorage.getItem('lemon_schedule_budget_inspector') === '1'; } catch { return false; }
+  });
+  const setInspectorOpenPersisted = React.useCallback((open: boolean) => {
+    setInspectorOpen(open);
+    try { localStorage.setItem('lemon_schedule_budget_inspector', open ? '1' : '0'); } catch { /* ignore */ }
+  }, []);
+  const [selectedRowKey, setSelectedRowKey] = React.useState<string | null>(null);
+  const [pendingCreate, setPendingCreate] = React.useState<{ commits: BudgetGridCommit[]; request: BudgetCreateRequest } | null>(null);
+  const fixedFeePlan = React.useMemo(
+    () => (fixedFeeRequest ? planFixedFeeConversion(project, fixedFeeRequest.lineId, fixedFeeRequest.targetUnitId) : null),
+    [fixedFeeRequest, project],
+  );
   const [railMenu, setRailMenu] = React.useState<{ x: number; y: number; categoryId?: string } | null>(null);
   const [rowFilter, setRowFilter] = React.useState('');
   const [filterCounts, setFilterCounts] = React.useState({ shown: 0, total: 0 });
@@ -135,6 +155,8 @@ export function BudgetView({
   const [sheetRestore, setSheetRestore] = React.useState<GlideViewRestore | null>(null);
   const handleViewChange = React.useCallback((state: GlideViewState) => {
     sheetViewRef.current = state;
+    const rowKey = state.selection?.rowKey ?? null;
+    setSelectedRowKey(prev => (prev === rowKey ? prev : rowKey));
   }, []);
   /** Move the sheet selection to a row key + column key and return keyboard
    *  focus to the canvas (typing edits via editOnType). Row-adjacent actions
@@ -289,6 +311,7 @@ export function BudgetView({
     for (const line of flatBudgetLines(model)) map.set(line.line.id, line);
     return map;
   }, [model]);
+  const selectedLine = selectedRowKey?.startsWith('line:') ? linesById.get(selectedRowKey.slice(5)) ?? null : null;
   const editingLine = editingLineId ? linesById.get(editingLineId)?.line : undefined;
   const editingCategory = editingNode?.kind === 'category' ? budget.categories.find(c => c.id === editingNode.id) : undefined;
   const editingAccount = editingNode?.kind === 'account' ? budget.accounts.find(a => a.id === editingNode.id) : undefined;
@@ -623,7 +646,7 @@ export function BudgetView({
     dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: id, keepQty } });
   }, [dispatch, clearFeedback]);
 
-  const commitEdits = React.useCallback((commits: BudgetGridCommit[]) => {
+  const commitEdits = React.useCallback((commits: BudgetGridCommit[], createdLibrary?: { groups?: BudgetGroup[]; fringes?: BudgetFringe[] }) => {
     // Roadmap 396/397: validate every money and quantity cell in the operation
     // before starting the batch. One bad cell rejects the whole commit (no
     // partial paste) and leaves the grid showing its prior model values.
@@ -749,6 +772,12 @@ export function BudgetView({
       const currentComputed = linesById.get(commit.id);
       const current = currentComputed?.line;
       if (!current) continue;
+      if (current.fixedFee === true && (commit.colKey === 'qty' || commit.colKey === 'x')) {
+        showFeedback('Fixed fee: Qty and Multiplier stay 1. Change the Rate instead.', {
+          anchor: budgetFeedbackCellAnchor(() => budgetCellAnchorRef.current, commit.rowKey, commit.colKey),
+        });
+        return;
+      }
       const baseForCell = commit.colKey === 'qty' ? currentComputed.qty
         : commit.colKey === 'rate' ? currentComputed.rateCents / 100
           : currentComputed.multiplier;
@@ -769,25 +798,51 @@ export function BudgetView({
     }
     clearFeedback();
 
+    // RM-446: unknown group/fringe names typed or pasted into pickers never
+    // auto-create a silent 0% fringe. Collect every unknown in this batch,
+    // review them together, and create + attach in ONE batch/undo only after
+    // explicit confirmation (Cancel writes nothing).
+    const existingFringeNames = new Map((budget.fringes || []).map(f => [f.name.trim().toLowerCase(), f.id]));
+    const existingGroupNames = new Map((budget.groups || []).map(g => [g.name.trim().toLowerCase(), g.id]));
+    const unknownFringeNames: string[] = [];
+    const unknownGroupNames: string[] = [];
+    for (const c of commits) {
+      if (c.kind !== 'line' || c.reset || (c.colKey !== 'groups' && c.colKey !== 'fringes')) continue;
+      const names = c.value.split(',').map(name => name.trim()).filter(Boolean);
+      const known = c.colKey === 'fringes' ? existingFringeNames : existingGroupNames;
+      for (const name of names) {
+        const key = name.toLowerCase();
+        if (known.has(key)) continue;
+        if (c.colKey === 'fringes') {
+          if (!unknownFringeNames.some(item => item.toLowerCase() === key)) unknownFringeNames.push(name);
+        } else if (!unknownGroupNames.some(item => item.toLowerCase() === key)) {
+          unknownGroupNames.push(name);
+        }
+      }
+    }
+    if (unknownFringeNames.length > 0 || unknownGroupNames.length > 0) {
+      setPendingCreate({
+        commits,
+        request: { groupNames: unknownGroupNames, fringeNames: unknownFringeNames },
+      });
+      return;
+    }
+
     const lineUpdates = new Map<string, Partial<BudgetLine>>();
-    const newFringes: BudgetFringe[] = [];
-    const newGroups: BudgetGroup[] = [];
-    const fringeIdByName = new Map((budget.fringes || []).map(f => [f.name.trim().toLowerCase(), f.id]));
-    const groupIdByName = new Map((budget.groups || []).map(g => [g.name.trim().toLowerCase(), g.id]));
-    const resolveNamed = <T extends { id: string; name: string }>(
-      raw: string,
-      existing: Map<string, string>,
-      created: T[],
-      make: (name: string) => T,
-    ): string[] => raw.split(',').map(x => x.trim()).filter(Boolean).map(name => {
-      const key = name.toLowerCase();
-      const hit = existing.get(key);
-      if (hit) return hit;
-      const item = make(name);
-      existing.set(key, item.id);
-      created.push(item);
-      return item.id;
-    });
+    const createdFringes = createdLibrary?.fringes || [];
+    const createdGroups = createdLibrary?.groups || [];
+    const newFringes: BudgetFringe[] = [...createdFringes];
+    const newGroups: BudgetGroup[] = [...createdGroups];
+    const fringeIdByName = new Map([...(budget.fringes || []), ...createdFringes].map(f => [f.name.trim().toLowerCase(), f.id]));
+    const groupIdByName = new Map([...(budget.groups || []), ...createdGroups].map(g => [g.name.trim().toLowerCase(), g.id]));
+    const resolveNamed = (raw: string, existing: Map<string, string>): string[] => raw
+      .split(',')
+      .map(x => x.trim())
+      .filter(Boolean)
+      .flatMap(name => {
+        const hit = existing.get(name.toLowerCase());
+        return hit ? [hit] : [];
+      });
 
     dispatch({ type: 'BATCH_START' });
     try {
@@ -985,14 +1040,22 @@ export function BudgetView({
             }
           } else if (c.colKey === 'unit') {
             const unit = (budget.units || []).find(u => u.name.trim().toLowerCase() === c.value.trim().toLowerCase());
-            if (unit) patch.unit = unit.id;
+            if (unit && !readOnly && !versionLocked && unit.id !== current.unit) {
+              if (unit.type === 'flat' && current.fixedFee !== true) {
+                // Never silently turn an existing line into a fixed deal: open
+                // the before/after confirmation instead of mutating now.
+                setFixedFeeRequest({ lineId: current.id, targetUnitId: unit.id });
+              } else {
+                Object.assign(patch, unitChangePatch(current, unit.id, budget.units));
+              }
+            }
           } else if (c.colKey === 'cur') {
             const code = (budget.currencies || []).find(x => x.code.toUpperCase() === c.value.trim().toUpperCase())?.code;
             if (code) patch.currency = code;
           } else if (c.colKey === 'fringes') {
-            patch.fringes = resolveNamed(c.value, fringeIdByName, newFringes, (name) => makeBudgetFringe({ name }));
+            patch.fringes = resolveNamed(c.value, fringeIdByName);
           } else if (c.colKey === 'groups') {
-            patch.groups = resolveNamed(c.value, groupIdByName, newGroups, (name) => makeBudgetGroup({ name }));
+            patch.groups = resolveNamed(c.value, groupIdByName);
           }
           if (Object.keys(patch).length > 0) lineUpdates.set(c.id, patch);
         } else if (c.kind === 'category' && c.colKey === 'item') {
@@ -1113,28 +1176,41 @@ export function BudgetView({
       {feedbackRegion}
       <div className="flex items-center gap-2 px-3 py-2 border-b border-[color:var(--ui-border)] shrink-0 flex-wrap">
         {mode === 'budget' ? (
-          <BudgetToolbar
-            readOnly={readOnly}
-            reviewStatus={reviewStatus}
-            rowFilter={rowFilter}
-            onRowFilterChange={setRowFilter}
-            filterCounts={filterCounts}
-            onAddLine={addLinePrimary}
-            onAddCategory={addCategory}
-            onAddAccount={addAccount}
-            onAddMarkup={addMarkup}
-            onAddMultipleLines={addMultipleLines}
-            categories={addCategoryOptions}
-            onOpenReview={() => setReviewOpen(true)}
-            rateReviewActive={rateReviewActive}
-            onToggleRateReview={toggleRateReviewFilter}
-            printDesigns={printDesigns}
-            onPrintDesign={onPrintDesign}
-            onSaveDesign={(design) => { void saveReportDesign(design); }}
-            onExportCsv={exportCsv}
-            onExportJson={exportJson}
-            onImport={() => fileRef.current?.click()}
-          />
+          <>
+            <BudgetToolbar
+              readOnly={readOnly}
+              reviewStatus={reviewStatus}
+              rowFilter={rowFilter}
+              onRowFilterChange={setRowFilter}
+              filterCounts={filterCounts}
+              onAddLine={addLinePrimary}
+              onAddCategory={addCategory}
+              onAddAccount={addAccount}
+              onAddMarkup={addMarkup}
+              onAddMultipleLines={addMultipleLines}
+              categories={addCategoryOptions}
+              onOpenReview={() => setReviewOpen(true)}
+              rateReviewActive={rateReviewActive}
+              onToggleRateReview={toggleRateReviewFilter}
+              printDesigns={printDesigns}
+              onPrintDesign={onPrintDesign}
+              onSaveDesign={(design) => { void saveReportDesign(design); }}
+              onExportCsv={exportCsv}
+              onExportJson={exportJson}
+              onImport={() => fileRef.current?.click()}
+            />
+            <Button
+              theme="light"
+              variant={inspectorOpen ? 'outline' : 'subtle'}
+              onClick={() => setInspectorOpenPersisted(!inspectorOpen)}
+              aria-pressed={inspectorOpen}
+              aria-controls="budget-inspector"
+              title="Groups & Fringes inspector"
+              data-budget-inspector-toggle
+            >
+              <PanelRight className="w-3.5 h-3.5" aria-hidden="true" /> Inspector
+            </Button>
+          </>
         ) : (
           <CostReportToolbar
             report={costReport}
@@ -1255,6 +1331,43 @@ export function BudgetView({
             lineCount={linesById.size}
           />
         </div>
+        {mode === 'budget' && (
+          <BudgetInspector
+            open={inspectorOpen}
+            narrow={(workspaceWidth > 0 ? workspaceWidth : (typeof window !== 'undefined' ? window.innerWidth : 1280)) < 1024}
+            project={project}
+            model={model}
+            readOnly={readOnly}
+            selectedLine={selectedLine}
+            onClose={() => setInspectorOpenPersisted(false)}
+            onOpenLibrary={(section) => onOpenLibrary?.(section)}
+            onSetGroupExcluded={(groupId, excluded) => {
+              if (readOnly) return;
+              notifyGlideLocalChange();
+              dispatch({ type: 'SET_BUDGET_VERSION_EXCLUSION', payload: { groupId, excluded } });
+            }}
+            onSetLibraryGroups={(groups) => {
+              if (readOnly) return;
+              notifyGlideLocalChange();
+              dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'groups', value: groups } });
+            }}
+            onSetLibraryFringes={(fringes) => {
+              if (readOnly) return;
+              notifyGlideLocalChange();
+              dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'fringes', value: fringes } });
+            }}
+            onAssignLineGroups={(lineId, groups) => {
+              if (readOnly) return;
+              notifyLineEdit(lineId, ['groups']);
+              dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id: lineId, updates: { groups } } });
+            }}
+            onAssignLineFringes={(lineId, fringes) => {
+              if (readOnly) return;
+              notifyLineEdit(lineId, ['fringes']);
+              dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id: lineId, updates: { fringes } } });
+            }}
+          />
+        )}
       </div>
 
       <ContextMenu open={!!railMenu} x={railMenu?.x ?? 0} y={railMenu?.y ?? 0} onClose={() => setRailMenu(null)}>
@@ -1299,6 +1412,7 @@ export function BudgetView({
           open
           markup={editingMarkup}
           settings={settings}
+          model={model}
           readOnly={readOnly}
           onClose={() => setEditingMarkupId(null)}
           onUpdate={(updates) => {
@@ -1330,6 +1444,41 @@ export function BudgetView({
           onUnpin={() => unpinLine(editingLine.id)}
         />
       )}
+
+      <BudgetCreateModal
+        open={!!pendingCreate}
+        request={pendingCreate?.request ?? null}
+        groups={budget.groups || []}
+        fringes={budget.fringes || []}
+        units={budget.units || []}
+        settingsPosting={settings.fringePosting}
+        readOnly={readOnly}
+        onCancel={() => {
+          const first = pendingCreate?.commits[0];
+          setPendingCreate(null);
+          if (first) focusGridCell(first.rowKey, first.colKey, { preserveScroll: true });
+        }}
+        onConfirm={({ groups: createdGroups, fringes: createdFringes }) => {
+          const pending = pendingCreate;
+          setPendingCreate(null);
+          if (!pending) return;
+          commitEdits(pending.commits, { groups: createdGroups, fringes: createdFringes });
+          const first = pending.commits[0];
+          if (first) focusGridCell(first.rowKey, first.colKey, { preserveScroll: true });
+        }}
+      />
+
+      <FixedFeeConversionModal
+        open={!!fixedFeeRequest && !!fixedFeePlan}
+        plan={fixedFeePlan}
+        settings={model.settings}
+        onCancel={() => setFixedFeeRequest(null)}
+        onConfirm={plan => {
+          setFixedFeeRequest(null);
+          notifyGlideLocalChange();
+          dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id: plan.lineId, updates: plan.patch } });
+        }}
+      />
 
       {reviewOpen && reviewDiff && (
         <ScheduleReviewModal

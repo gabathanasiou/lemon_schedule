@@ -208,7 +208,7 @@ describe('budget line dialog badge derivation (roadmap 408)', () => {
       description: 'Broken formula',
       qty: 1,
       rateCents: 10000,
-      unit: 'unit-flat',
+      unit: 'unit-day',
       qtyFormula: 'NOPE * 2',
     });
     project.budget.versions[0].lines = [line];

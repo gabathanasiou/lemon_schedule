@@ -1,4 +1,5 @@
-import type { BudgetFringe, BudgetLine } from '../../types';
+import type { BudgetFringe, BudgetLine, BudgetUnit } from '../../types';
+import { convertUnitQuantity } from './unitConversion';
 
 /** Half-up rounding to the cent — the ONE rounding rule (lines only). */
 export function roundHalfUp(value: number): number {
@@ -9,6 +10,8 @@ export function roundHalfUp(value: number): number {
 export interface FringeApplication {
   fringe: BudgetFringe;
   cents: number;
+  /** Set when a fixed-per-unit basis conversion could not be made. */
+  error?: string;
 }
 
 function groupsMatch(fringe: BudgetFringe, line: BudgetLine): boolean {
@@ -26,10 +29,25 @@ export function fringesForLine(line: BudgetLine, fringes: BudgetFringe[]): Budge
   return fringes.filter(f => fringeApplies(f, line));
 }
 
+/** Effective pricing context passed by calc.ts (and preview parity). */
+export interface FringeLineContext {
+  /** Resolved effective Qty (after fixed-fee/conversion rules). */
+  effectiveQty?: number;
+  /** Resolved effective Mult. */
+  effectiveMult?: number;
+  /** True when the line is a fixed-fee deal (Qty/Mult inactive = 1). */
+  fixedFee?: boolean;
+  units?: readonly BudgetUnit[];
+}
+
 /**
  * Fringe amount for one line. `rangeBaseCents` is the shared base when lines
  * share a `fringeRangeId` (percent fringes then apply ONCE over the range sum,
  * attached to the first line); `isRangeAnchor` says whether this line owns it.
+ * With `context`, a fixed-per-unit fringe with its own `basisUnit` converts
+ * effective Qty × Mult once into that time unit; an unspecified basis keeps
+ * the legacy per-line-unit rule. Failure returns 0 with `context` errors
+ * surfaced by `computeLineFringes`.
  */
 export function fringeCentsForLine(
   fringe: BudgetFringe,
@@ -37,8 +55,17 @@ export function fringeCentsForLine(
   localBaseCents: number,
   rangeBaseCents?: number,
   isRangeAnchor = true,
+  context?: FringeLineContext,
 ): number {
   if (fringe.calc === 'fixedPerUnit') {
+    if (fringe.basisUnit) {
+      const qty = context?.fixedFee ? 1 : (context?.effectiveQty ?? line.qty);
+      const mult = context?.fixedFee ? 1 : (context?.effectiveMult ?? line.multiplier);
+      const converted = convertUnitQuantity(qty * mult, line.unit, fringe.basisUnit, context?.units);
+      if (!converted.ok || converted.value == null) return 0;
+      return roundHalfUp((fringe.amountCents || 0) * converted.value);
+    }
+    if (context?.fixedFee) return roundHalfUp(fringe.amountCents || 0);
     return roundHalfUp((fringe.amountCents || 0) * line.qty * line.multiplier);
   }
   if (fringe.calc === 'flat') {
@@ -53,6 +80,7 @@ export function fringeCentsForLine(
 export interface LineFringeResult {
   items: FringeApplication[];
   cents: number;
+  errors: string[];
 }
 
 /** Fringe breakdown for every applicable fringe on a line. */
@@ -62,15 +90,27 @@ export function computeLineFringes(
   fringes: BudgetFringe[],
   rangeBaseCents?: number,
   isRangeAnchor = true,
+  context?: FringeLineContext,
 ): LineFringeResult {
   const items: FringeApplication[] = [];
+  const errors: string[] = [];
   let cents = 0;
   for (const fringe of fringesForLine(line, fringes)) {
-    const amount = fringeCentsForLine(fringe, line, localBaseCents, rangeBaseCents, isRangeAnchor);
-    items.push({ fringe, cents: amount });
+    let error: string | undefined;
+    if (fringe.calc === 'fixedPerUnit' && fringe.basisUnit && context) {
+      const qty = context.fixedFee ? 1 : (context.effectiveQty ?? line.qty);
+      const mult = context.fixedFee ? 1 : (context.effectiveMult ?? line.multiplier);
+      const converted = convertUnitQuantity(qty * mult, line.unit, fringe.basisUnit, context.units);
+      if (!converted.ok) {
+        error = `Fringe “${fringe.name}”: ${converted.error}`;
+        errors.push(error);
+      }
+    }
+    const amount = fringeCentsForLine(fringe, line, localBaseCents, rangeBaseCents, isRangeAnchor, context);
+    items.push({ fringe, cents: amount, ...(error ? { error } : {}) });
     cents += amount;
   }
-  return { items, cents };
+  return { items, cents, errors };
 }
 
 /** Range totals for percent fringes: lines sharing `fringeRangeId`. */

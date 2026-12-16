@@ -4,7 +4,7 @@ import type {
   BudgetMarkup, BudgetSettings, BudgetUnit, BudgetVersion, BudgetVersionTrashItem, Project,
 } from '../../types';
 import type { Action, State } from '../reducer';
-import { cloneBudgetVersion, nextBudgetNumber, pruneBudgetVersionTrash } from '../../lib/budget/model';
+import { budgetGroupRollup, cloneBudgetVersion, nextBudgetNumber, pruneBudgetVersionTrash } from '../../lib/budget/model';
 import { templateBudget } from '../../lib/budget/templates';
 import { defaultBudgetSettingsForProject } from '../../lib/budget/currencyDefaults';
 import { planBaseCurrencySwitch } from '../../lib/budget/currencySwitch';
@@ -265,7 +265,7 @@ export function caseLinkBudgetLine(state: State, action: Action, applyChange: Ap
   if (action.type !== 'LINK_BUDGET_LINE') return state;
   const { lineId, source } = action.payload;
   return updateActiveLines(state, applyChange, lines => lines.map(l =>
-    l.id === lineId ? { ...l, source, qtyOverride: undefined, rateOverride: l.rateOverride } : l));
+    l.id === lineId ? { ...l, source, qtyOverride: undefined, conversion: undefined, rateOverride: l.rateOverride } : l));
 }
 
 export function caseUnlinkBudgetLine(state: State, action: Action, applyChange: ApplyChange): State {
@@ -276,7 +276,7 @@ export function caseUnlinkBudgetLine(state: State, action: Action, applyChange: 
   return updateActiveLines(state, applyChange, lines => lines.map(l => {
     if (l.id !== lineId) return l;
     const qty = keepQty ?? l.qtyOverride ?? l.qty;
-    return { ...l, source: undefined, qtyOverride: undefined, qty };
+    return { ...l, source: undefined, qtyOverride: undefined, conversion: undefined, qty };
   }));
 }
 
@@ -530,5 +530,38 @@ export function caseUnlockBudgetVersion(state: State, action: Action, applyChang
   return withBudget(state, applyChange, b => ({
     ...b,
     versions: b.versions.map(v => (v.id === id ? { ...v, locked: false, lockedAt: undefined, updatedAt: Date.now() } : v)),
+  }));
+}
+
+/** Package D (RM-426): toggle a group's inclusion for ONE budget version.
+ *  Built-in groups excl/exclude their section rollup; custom groups exclude
+ *  their tagged lines (any exclusion wins). Locked versions refuse. */
+export function caseSetBudgetVersionExclusion(state: State, action: Action, applyChange: ApplyChange): State {
+  if (action.type !== 'SET_BUDGET_VERSION_EXCLUSION') return state;
+  const budget = state.present.budget;
+  if (!budget) return state;
+  const active = activeVersion(budget);
+  const versionId = action.payload.versionId ?? active?.id;
+  if (!versionId) return state;
+  const version = budget.versions.find(v => v.id === versionId);
+  if (!version || version.locked) return state;
+  const group = (budget.groups || []).find(g => g.id === action.payload.groupId);
+  if (!group) return state;
+  const rollup = budgetGroupRollup(group.id);
+  return withBudget(state, applyChange, b => ({
+    ...b,
+    versions: b.versions.map(v => {
+      if (v.id !== versionId) return v;
+      if (rollup) {
+        const set = new Set(v.excludedSections || []);
+        if (action.payload.excluded) set.add(rollup);
+        else set.delete(rollup);
+        return { ...v, excludedSections: [...set], updatedAt: Date.now() };
+      }
+      const set = new Set(v.excludedGroups || []);
+      if (action.payload.excluded) set.add(group.id);
+      else set.delete(group.id);
+      return { ...v, excludedGroups: [...set], updatedAt: Date.now() };
+    }),
   }));
 }

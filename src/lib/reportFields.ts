@@ -864,9 +864,10 @@ const BUDGET_FIELDS: ReportFieldDef[] = [
     if (account) return budgetMoney(ctx, account.totals.fringeCents);
     return budgetMoney(ctx, budgetCategoryItem(it)?.totals.fringeCents);
   } },
-  { key: 'budgetContingency', label: 'Contingency & Markups', group: 'Budget', scope: 'budget', align: 'right', money: true, defaultWidth: 12, get: (ctx) => budgetMoney(ctx, ctx.budget?.totals.markupCents) },
-  // Credits/incentives are a later phase — Net equals the grand total today.
-  { key: 'budgetNet', label: 'Net', group: 'Budget', scope: 'budget', align: 'right', money: true, defaultWidth: 12, get: (ctx) => budgetMoney(ctx, ctx.budget?.totals.grandTotalCents) },
+  { key: 'budgetContingency', label: 'Contingency & Markups', group: 'Budget', scope: 'budget', align: 'right', money: true, defaultWidth: 12, get: (ctx) => budgetMoney(ctx, ctx.budget?.totals.ordinaryAdjustmentCents ?? ctx.budget?.totals.markupCents) },
+  { key: 'budgetGrossTotal', label: 'Gross Budget', group: 'Budget', scope: 'budget', align: 'right', money: true, defaultWidth: 14, get: (ctx) => budgetMoney(ctx, ctx.budget?.totals.grossTotalCents) },
+  { key: 'budgetEstimatedIncentives', label: 'Estimated Incentives', group: 'Budget', scope: 'budget', align: 'right', money: true, defaultWidth: 14, get: (ctx) => budgetMoney(ctx, ctx.budget?.totals.estimatedIncentiveCents) },
+  { key: 'budgetNet', label: 'Net', group: 'Budget', scope: 'budget', align: 'right', money: true, defaultWidth: 12, get: (ctx) => budgetMoney(ctx, ctx.budget?.totals.netTotalCents ?? ctx.budget?.totals.grandTotalCents) },
   { key: 'budgetCostPerShootDay', label: 'Cost per Shoot Day', group: 'Budget', scope: 'budget', align: 'right', money: true, defaultWidth: 12, get: (ctx) => {
     const days = ctx.totals.shootDays;
     const grand = ctx.budget?.totals.grandTotalCents;

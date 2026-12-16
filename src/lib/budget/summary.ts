@@ -133,7 +133,17 @@ export function buildBudgetSummaryModel({
   const byGroup = totals.byGroup;
   const pct = (value: number) => formatPercent(value, 1);
 
-  const metrics: SummaryMetric[] = [
+  const hasIncentive = model.markups.some(row => row.incentive);
+  const metrics: SummaryMetric[] = hasIncentive ? [
+    {
+      key: 'gross', label: 'Gross', value: money(totals.grossTotalCents), tone: 'muted',
+      title: 'Gross estimate after ordinary adjustments, before estimated incentives',
+    },
+    {
+      key: 'incentives', label: 'Est. incentives', value: money(totals.estimatedIncentiveCents), tone: 'muted',
+      title: 'Estimated incentives shown below gross; actual spend is compared with gross',
+    },
+  ] : [
     {
       key: 'atl', label: 'ATL', value: money(byGroup.atl), tone: 'muted',
       title: 'Above the line — categories in the ATL group, including fringes (before markups)',
@@ -147,7 +157,7 @@ export function buildBudgetSummaryModel({
       title: 'Post-production — categories in the Post group, including fringes (before markups)',
     },
   ];
-  if (byGroup.other) {
+  if (!hasIncentive && byGroup.other) {
     metrics.push({
       key: 'other', label: 'Other', value: money(byGroup.other), tone: 'muted',
       title: 'Categories in the Other group',
@@ -164,9 +174,23 @@ export function buildBudgetSummaryModel({
       hint: 'Applied per line; included in category totals',
     },
     {
-      key: 'markups', label: 'Contingency & markups', value: money(totals.markupCents),
-      hint: 'Applied after in-budget category totals',
+      key: 'markups', label: hasIncentive ? 'Ordinary adjustments' : 'Contingency & markups', value: money(totals.ordinaryAdjustmentCents),
+      hint: 'Applied after in-budget category totals (markups, charges, ordinary discounts/credits)',
     },
+    ...(hasIncentive ? [
+      {
+        key: 'gross', label: 'Gross after ordinary adjustments', value: money(totals.grossTotalCents),
+        hint: 'Estimate compared with actual spend in Cost Report',
+      },
+      {
+        key: 'incentives', label: 'Estimated incentives', value: money(totals.estimatedIncentiveCents),
+        hint: 'Shown below gross; never reduces recorded spend or Cost Report budget',
+      },
+      {
+        key: 'net', label: 'Net estimate', value: money(totals.netTotalCents),
+        hint: 'Gross plus estimated incentives',
+      },
+    ] as SummaryLine[] : []),
     {
       key: 'atl-detail', label: 'Above the line (ATL)', value: money(byGroup.atl),
       hint: `${pct(totals.percentByGroup.atl)} of grand total · includes fringes, excludes markups`,
@@ -199,7 +223,7 @@ export function buildBudgetSummaryModel({
   if (filtered) scopeNotes.push(filtered);
 
   const exportNotes = [
-    `CSV export: active version (${model.version.name}) lines · whole budget · file named with project + version (no date stamp)`,
+    `CSV export: active version (${model.version.name}) lines · whole budget${hasIncentive ? ' · gross, estimated incentives and net summary appended' : ''} · file named with project + version (no date stamp)`,
     `JSON export: whole budget with chart, library and all versions · file named with project + version (no date stamp)`,
   ];
 
@@ -208,12 +232,20 @@ export function buildBudgetSummaryModel({
     'Mult = multiplier applied to Qty × Rate',
     'Currency: line Rate and Total are in the line currency; account, category and grand totals convert to the base currency',
     'Fringes apply per line; contingency & markups apply after category totals',
+    ...(hasIncentive ? [
+      'Estimated incentives appear below gross; actual spend and Cost Report variance compare with gross',
+      'Grand total / Net estimate = gross after ordinary adjustments plus estimated incentives',
+    ] : []),
   ];
 
   return {
     mode: 'budget',
     ariaLabel: 'Budget summary',
-    headline: {
+    headline: hasIncentive ? {
+      label: 'Net estimate',
+      value: money(totals.netTotalCents),
+      scopeLabel: 'Whole budget',
+    } : {
       label: 'Grand total',
       value: money(totals.grandTotalCents),
       scopeLabel: 'Whole budget',
@@ -250,8 +282,8 @@ export function buildCostSummaryModel({
 
   const metrics: SummaryMetric[] = [
     {
-      key: 'budget', label: 'Budget', value: money(totals.budgetCents), tone: 'muted',
-      title: 'Approved budget, including contingency & markups',
+      key: 'budget', label: 'Budget (gross)', value: money(totals.budgetCents), tone: 'muted',
+      title: 'Gross budget: included costs + ordinary adjustments (estimated incentives are below gross and excluded from Budget/EFC/variance)',
     },
     {
       key: 'actual', label: actualLabel, value: money(totals.actualCents), tone: 'muted',
@@ -265,9 +297,16 @@ export function buildCostSummaryModel({
 
   const breakdown: SummaryLine[] = [
     {
-      key: 'budget', label: 'Budget', value: money(totals.budgetCents),
-      hint: `Includes contingency & markups of ${money(totals.markupCents)}`,
+      key: 'budget', label: 'Budget (gross)', value: money(totals.budgetCents),
+      hint: `Spend basis: gross budget · includes ordinary adjustments of ${money(totals.markupCents)} · excludes estimated incentives`,
     },
+    ...(totals.estimatedIncentiveCents !== 0 ? [{
+      key: 'estimated-incentives',
+      label: 'Estimated incentives (below gross)',
+      value: money(totals.estimatedIncentiveCents),
+      hint: 'Estimate only — not in Budget, EFC or variance; no expense, receipt or commitment is posted',
+      tone: 'muted' as SummaryTone,
+    }] : []),
     {
       key: 'actual', label: report.periodApplied ? `Actual (${periodText})` : `Actual (as of ${asOf})`,
       value: money(totals.actualCents),
@@ -308,6 +347,7 @@ export function buildCostSummaryModel({
 
   const scopeNotes = [
     `Whole cost report${versionName ? ` · version ${versionName}` : ''} · As of ${asOf} · Period: ${periodText}`,
+    'Spend basis: gross budget — actual spend is compared with gross; estimated incentives are shown below gross and never inside Budget, EFC or variance.',
     report.periodApplied
       ? `Period narrows Actual only — EFC, variance and % used stay as of ${asOf}.`
       : `Actual includes expenses dated on or before ${asOf}.`,

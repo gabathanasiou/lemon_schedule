@@ -143,7 +143,7 @@ test.describe('Budget', () => {
       const lineId = await page.evaluate(() => {
         const b = (window as any).__lemonSchedule;
         const account = b.getProject().budget.accounts[0];
-        const line = b.makeBudgetLine({ accountId: account.id, description: 'Info row proof', qty: 1, rateCents: 100 });
+        const line = b.makeBudgetLine({ accountId: account.id, description: 'Info row proof', qty: 1, rateCents: 100, unit: 'unit-each' });
         b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
         return line.id;
       });
@@ -270,7 +270,7 @@ test.describe('Budget', () => {
       const formulaLineId = await page.evaluate(() => {
         const b = (window as any).__lemonSchedule;
         const account = b.getProject().budget.accounts[0];
-        const line = b.makeBudgetLine({ accountId: account.id, description: 'Formula read-only proof', qty: 1, rateCents: 100 });
+        const line = b.makeBudgetLine({ accountId: account.id, description: 'Formula read-only proof', qty: 1, rateCents: 100, unit: 'unit-each' });
         line.qtyFormula = '1';
         line.rateFormula = '500';
         line.multiplierFormula = '2';
@@ -703,8 +703,8 @@ test.describe('Budget', () => {
       const p = b.getProject();
       const a1 = p.budget.accounts.find((a: any) => a.number === '1100') || p.budget.accounts[0];
       const a2 = p.budget.accounts.find((a: any) => a.number === '1200') || p.budget.accounts[1];
-      const l1 = b.makeBudgetLine({ accountId: a1.id, description: 'Camera rental', qty: 1, rateCents: 100000 });
-      const l2 = b.makeBudgetLine({ accountId: a2.id, description: 'Producer fee', qty: 1, rateCents: 50000 });
+      const l1 = b.makeBudgetLine({ accountId: a1.id, description: 'Camera rental', qty: 1, rateCents: 100000, unit: 'unit-each' });
+      const l2 = b.makeBudgetLine({ accountId: a2.id, description: 'Producer fee', qty: 1, rateCents: 50000, unit: 'unit-each' });
       for (const line of [l1, l2]) b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
       const po = b.makePurchaseOrder({ number: 'PO-1001', vendor: 'Acme Camera', amountCents: 500000, accountId: a1.id, status: 'open' });
       b.dispatch({ type: 'ADD_PURCHASE_ORDER', payload: po });
@@ -869,10 +869,10 @@ test.describe('Budget', () => {
         unit: 'unit-day', source: { kind: 'shootDays' },
       });
       const manualZero = b.makeBudgetLine({
-        accountId: account.id, description: 'Manual unpriced', qty: 1, rateCents: 0, unit: 'unit-flat',
+        accountId: account.id, description: 'Manual unpriced', qty: 1, rateCents: 0, unit: 'unit-each',
       });
       const priced = b.makeBudgetLine({
-        accountId: account.id, description: 'Priced line', qty: 1, rateCents: 5000, unit: 'unit-flat',
+        accountId: account.id, description: 'Priced line', qty: 1, rateCents: 5000, unit: 'unit-each',
       });
       for (const line of [linkedZero, manualZero, priced]) {
         b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
@@ -1251,7 +1251,7 @@ test.describe('Budget', () => {
     await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
     const lineId = await page.evaluate(() => {
       const b = (window as any).__lemonSchedule;
-      const line = b.makeBudgetLine({ accountId: b.getProject().budget.accounts[0].id, description: 'Strict multiplier line', qty: 2, rateCents: 10000 });
+      const line = b.makeBudgetLine({ accountId: b.getProject().budget.accounts[0].id, description: 'Strict multiplier line', qty: 2, rateCents: 10000, unit: 'unit-each' });
       b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
       return line.id;
     });
@@ -1319,7 +1319,7 @@ test.describe('Budget formula suggestions', () => {
       const v = p.versions.find((x: any) => x.id === p.activeVersionId);
       b.dispatch({ type: 'UPDATE_VERSION', payload: { id: v.id, rows: [...v.rows, { id: b.newId(), type: 'DAYBREAK', containerId: 1, order: 99999, daybreakCallTime: '08:00' }] } });
       const account = p.budget.accounts[0];
-      const line = b.makeBudgetLine({ accountId: account.id, description: 'Formula proof', qty: 1, rateCents: 100, unit: 'unit-flat' });
+      const line = b.makeBudgetLine({ accountId: account.id, description: 'Formula proof', qty: 1, rateCents: 100, unit: 'unit-each' });
       b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
       return line.id;
     });
@@ -1775,7 +1775,7 @@ test.describe('Budget Library globals and schedule values', () => {
       });
       const account = b.getProject().budget.accounts[0];
       const line = b.makeBudgetLine({
-        accountId: account.id, description: 'Camera package', qty: 1, rateCents: 10000, qtyFormula: 'RENTAL + DAYS',
+        accountId: account.id, description: 'Camera package', qty: 1, rateCents: 10000, unit: 'unit-each', qtyFormula: 'RENTAL + DAYS',
       });
       b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
     });
@@ -1964,7 +1964,7 @@ test.describe('Budget Library globals and schedule values', () => {
       });
       const account = b.getProject().budget.accounts[0];
       const line = b.makeBudgetLine({
-        accountId: account.id, description: 'Camera package', qty: 1, rateCents: 10000,
+        accountId: account.id, description: 'Camera package', qty: 1, rateCents: 10000, unit: 'unit-day',
         source: { kind: 'shootDays' }, qtyFormula: 'RENTAL_DAYS',
       });
       b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
@@ -2011,7 +2011,7 @@ test.describe('Budget Library globals and schedule values', () => {
     let lineBook = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Formula book' }) });
     await expect(lineBook).toBeVisible();
     await expect(lineBook.getByText('This line', { exact: true })).toBeVisible();
-    await expect(lineBook.getByText(/LINK_QTY/)).toBeVisible();
+    await expect(lineBook.getByText(/LINK_QTY/).first()).toBeVisible();
     await expect(lineBook).toContainText('SHOOT_DAYS');
     await expect(lineBook).toContainText('RENTAL_DAYS');
     await lineBook.getByRole('button', { name: 'Done', exact: true }).click();
@@ -2096,7 +2096,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
       const v = p.versions.find((x: any) => x.id === p.activeVersionId);
       b.dispatch({ type: 'UPDATE_VERSION', payload: { id: v.id, rows: [...v.rows, { id: b.newId(), type: 'DAYBREAK', containerId: 1, order: 99999, daybreakCallTime: '08:00' }] } });
       const account = p.budget.accounts[0];
-      const line = b.makeBudgetLine({ accountId: account.id, description: 'Formula cell', qty: 1, rateCents: 50000, unit: 'unit-flat', ...extra });
+      const line = b.makeBudgetLine({ accountId: account.id, description: 'Formula cell', qty: 1, rateCents: 50000, unit: 'unit-each', ...extra });
       b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
       return line.id;
     }, partial);
@@ -2185,7 +2185,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
       const account = p.budget.accounts[0];
       return (defs as Record<string, unknown>[]).map((def, i) => {
         const line = b.makeBudgetLine({
-          accountId: account.id, description: `Line ${i + 1}`, qty: 1, rateCents: 10000, unit: 'unit-flat', sort: i, ...def,
+          accountId: account.id, description: `Line ${i + 1}`, qty: 1, rateCents: 10000, unit: 'unit-each', sort: i, ...def,
         });
         b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
         return line.id as string;
@@ -2766,10 +2766,10 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
       });
       const account = b.getProject().budget.accounts[0];
       const manual = b.makeBudgetLine({
-        accountId: account.id, description: 'Camera package', qty: 4, rateCents: 10000, unit: 'unit-flat',
+        accountId: account.id, description: 'Camera package', qty: 4, rateCents: 10000, unit: 'unit-each',
       });
       const formula = b.makeBudgetLine({
-        accountId: account.id, description: 'Formula line', qty: 1, rateCents: 10000, unit: 'unit-flat',
+        accountId: account.id, description: 'Formula line', qty: 1, rateCents: 10000, unit: 'unit-each',
         qtyFormula: 'SHOOT_DAYS * 2', sort: 1,
       });
       b.dispatch({ type: 'ADD_BUDGET_LINE', payload: manual });
@@ -2948,7 +2948,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
       const b = (window as any).__lemonSchedule;
       const account = b.getProject().budget.accounts[0];
       const line = b.makeBudgetLine({
-        accountId: account.id, description: 'Offline manual line', qty: 3, rateCents: 10000, unit: 'unit-flat',
+        accountId: account.id, description: 'Offline manual line', qty: 3, rateCents: 10000, unit: 'unit-each',
       });
       b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
       return line.id as string;
@@ -3016,7 +3016,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
         { description: 'Director of Photography', qty: 2, rateCents: 50000, multiplier: 1.5, unit: 'unit-day', sort: 0 },
         { description: 'Camera operator', qty: 1, rateCents: 25000, multiplier: 1, unit: 'unit-day', sort: 1, source: { kind: 'shootDays' } },
         { description: 'Custom percent fee', qty: 10, rateCents: 5000, multiplier: 1, unit: 'unit-custom-pct', sort: 2 },
-        { description: 'Total parity line', qty: 1, rateCents: 10000, multiplier: 1, unit: 'unit-flat', sort: 3 },
+        { description: 'Total parity line', qty: 1, rateCents: 10000, multiplier: 1, unit: 'unit-each', sort: 3 },
       ];
       return defs.map((def) => {
         const line = b.makeBudgetLine({ accountId: account.id, ...def });
@@ -3239,8 +3239,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await openFeatureSheet(page);
     const symbol = await page.evaluate(() => (window as any).__lemonSchedule.getProject().budget.settings.currencySymbol || '$');
     const ids = await seedLines(page, [
-      { description: 'Manual rate', qty: 1, rateCents: 20000, unit: 'unit-flat' },
-      { description: 'Override rate', qty: 1, rateCents: 50000, rateOverride: 12000, unit: 'unit-flat' },
+      { description: 'Manual rate', qty: 1, rateCents: 20000, unit: 'unit-each' },
+      { description: 'Override rate', qty: 1, rateCents: 50000, rateOverride: 12000, unit: 'unit-each' },
     ]);
     const before = await readSheetLines(page, ids);
     // Anchor the range on the manual rate so the formula editor opens there.
@@ -3270,7 +3270,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await openFeatureSheet(page);
     const ids = await seedLines(page, [
       { description: 'Linked row', qty: 1, rateCents: 10000, unit: 'unit-day', source: { kind: 'shootDays' } },
-      { description: 'Manual row', qty: 7, rateCents: 20000, unit: 'unit-flat' },
+      { description: 'Manual row', qty: 7, rateCents: 20000, unit: 'unit-each' },
     ]);
     const before = await readSheetLines(page, ids);
     await dragCellRange(page, await cellPoint(page, 2, 2), await cellPoint(page, 2, 3));
@@ -3295,9 +3295,9 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
   test('multi-cell numeric range replacement clears selected formulas and fills manual neighbors', async ({ page }) => {
     await openFeatureSheet(page);
     const ids = await seedLines(page, [
-      { description: 'Manual top', qty: 5, rateCents: 10000, unit: 'unit-flat' },
-      { description: 'Formula middle', qty: 1, rateCents: 10000, unit: 'unit-flat', qtyFormula: 'SHOOT_DAYS * 2' },
-      { description: 'Manual bottom', qty: 9, rateCents: 10000, unit: 'unit-flat' },
+      { description: 'Manual top', qty: 5, rateCents: 10000, unit: 'unit-each' },
+      { description: 'Formula middle', qty: 1, rateCents: 10000, unit: 'unit-each', qtyFormula: 'SHOOT_DAYS * 2' },
+      { description: 'Manual bottom', qty: 9, rateCents: 10000, unit: 'unit-each' },
     ]);
     const before = await readSheetLines(page, ids);
     await dragCellRange(page, await cellPoint(page, 2, 2), await cellPoint(page, 2, 4));
@@ -3327,8 +3327,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
   test('fill-handle drag copies a formula expression down in one undo', async ({ page }) => {
     await openFeatureSheet(page);
     const ids = await seedLines(page, [
-      { description: 'Formula source', qty: 1, rateCents: 10000, unit: 'unit-flat', qtyFormula: 'SHOOT_DAYS * 2' },
-      { description: 'Manual target', qty: 5, rateCents: 10000, unit: 'unit-flat' },
+      { description: 'Formula source', qty: 1, rateCents: 10000, unit: 'unit-each', qtyFormula: 'SHOOT_DAYS * 2' },
+      { description: 'Manual target', qty: 5, rateCents: 10000, unit: 'unit-each' },
     ]);
     const before = await readSheetLines(page, ids);
     const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
@@ -3706,7 +3706,7 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
     await page.evaluate(() => {
       const b = (window as any).__lemonSchedule;
       const account = b.getProject().budget.accounts[0];
-      const line = b.makeBudgetLine({ accountId: account.id, description: 'Shortcut line', qty: 7, rateCents: 10000, unit: 'unit-flat' });
+      const line = b.makeBudgetLine({ accountId: account.id, description: 'Shortcut line', qty: 7, rateCents: 10000, unit: 'unit-each' });
       b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
     });
     const readLines = () => page.evaluate(() => {
@@ -3811,7 +3811,7 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
       const account = p.budget.accounts[0];
       const line = b.makeBudgetLine({
         accountId: account.id, description: 'Clear target', qty: 3, rateCents: 12500,
-        multiplier: 2, unit: 'unit-flat', fringes: [fringe.id], groups: ['grp-atl'],
+        multiplier: 2, unit: 'unit-each', fringes: [fringe.id], groups: ['grp-atl'],
       });
       b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
       return line.id as string;
@@ -3846,7 +3846,7 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
     await page.keyboard.press('Delete');
     await expect.poll(async () => (await readLine()).unit).toBe('unit-day');
     await undo();
-    await expect.poll(async () => (await readLine()).unit).toBe('unit-flat');
+    await expect.poll(async () => (await readLine()).unit).toBe('unit-each');
 
     // Fringes: Backspace clears the assignment to empty without touching the library.
     await select(7);
@@ -3895,7 +3895,7 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
       const p = b.getProject();
       const [account, otherAccount] = p.budget.accounts;
       const add = (accountId: string, description: string, qty: number, sort: number) => {
-        const line = b.makeBudgetLine({ accountId, description, qty, rateCents: 100, sort });
+        const line = b.makeBudgetLine({ accountId, description, qty, rateCents: 100, unit: 'unit-each', sort });
         b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
         return line.id as string;
       };
@@ -4052,7 +4052,7 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
     const lineId = await page.evaluate(() => {
       const b = (window as any).__lemonSchedule;
       const account = b.getProject().budget.accounts[0];
-      const line = b.makeBudgetLine({ accountId: account.id, description: 'Feedback line', qty: 2, rateCents: 10000, unit: 'unit-flat' });
+      const line = b.makeBudgetLine({ accountId: account.id, description: 'Feedback line', qty: 2, rateCents: 10000, unit: 'unit-each' });
       b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
       return line.id as string;
     });
@@ -4114,10 +4114,10 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
       const b = (window as any).__lemonSchedule;
       const account = b.getProject().budget.accounts[0];
       const healthy = b.makeBudgetLine({
-        accountId: account.id, description: 'Healthy line', qty: 2, rateCents: 10000, unit: 'unit-flat', sort: 0,
+        accountId: account.id, description: 'Healthy line', qty: 2, rateCents: 10000, unit: 'unit-each', sort: 0,
       });
       const broken = b.makeBudgetLine({
-        accountId: account.id, description: 'Broken line', qty: 1, rateCents: 10000, unit: 'unit-flat', sort: 1,
+        accountId: account.id, description: 'Broken line', qty: 1, rateCents: 10000, unit: 'unit-each', sort: 1,
       });
       b.dispatch({ type: 'ADD_BUDGET_LINE', payload: healthy });
       b.dispatch({ type: 'ADD_BUDGET_LINE', payload: broken });
@@ -4253,5 +4253,145 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
     expect(formulaCopy).not.toMatch(/From the schedule|Delete to unpin/);
     await hover(4, true);
     await expect(formulaTip).toHaveCount(0);
+  });
+});
+
+test.describe('Budget inspector, explicit creation and estimated credits (RM-446, RM-334 E)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('inspector toggles version inclusion, creates fringes explicitly, and gross/credits/net reconcile', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+
+    const seeded = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const budget = p.budget;
+      const account = budget.accounts[0];
+      const groups = [
+        ...(budget.groups || []),
+        { id: 'g-optional', name: 'Optional', color: '#f59e0b' },
+        { id: 'g-rebate', name: 'Rebate Eligible', color: '#10b981' },
+      ];
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'groups', value: groups } });
+      const eligible = b.makeBudgetLine({
+        accountId: account.id, description: 'Eligible build', unit: 'unit-each', qty: 1, rateCents: 600000,
+        groups: ['g-rebate'], sort: 0,
+      });
+      const other = b.makeBudgetLine({
+        accountId: account.id, description: 'Other cost', unit: 'unit-each', qty: 1, rateCents: 400000, sort: 1,
+      });
+      for (const line of [eligible, other]) b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'markups', value: [
+        ...(budget.markups || []).filter((m: any) => m.name !== 'Contingency'),
+        {
+          id: 'm-credit', name: 'Estimated rebate', kind: 'credit', calc: 'percent', percent: 30,
+          appliesTo: { groups: ['g-rebate'] }, estimatedIncentive: true, sort: 1,
+        },
+      ] } });
+      return { eligibleId: eligible.id, otherId: other.id };
+    });
+    await expect.poll(async () => page.evaluate(() => (window as any).__lemonSchedule.budgetSummary().totals.estimatedIncentiveCents))
+      .toBe(-180000);
+
+    // E: summary shows gross, estimated incentives and net; actuals compare to gross.
+    const summary = page.locator('[data-budget-summary]');
+    await expect(summary.locator('[data-budget-summary-headline]')).toContainText('Net estimate');
+    await expect(summary.locator('[data-budget-summary-metric="gross"]')).toContainText('10,000');
+    await expect(summary.locator('[data-budget-summary-metric="incentives"]')).toContainText('1,800');
+    await page.locator('[data-budget-summary-toggle]').click();
+    await expect(page.locator('[data-budget-summary-line="gross"]')).toContainText('10,000');
+    await expect(page.locator('[data-budget-summary-line="incentives"]')).toContainText('1,800');
+    await expect(page.locator('[data-budget-summary-line="net"]')).toContainText('8,200');
+    await page.locator('[data-presence-anchor="nav:subtab:cost"]').click();
+    await expect(page.locator('[data-budget-summary]')).toContainText('Budget (gross)');
+    await page.locator('[data-budget-summary-toggle]').click();
+    await expect(page.locator('[data-budget-summary-line="budget"]')).toContainText('Budget (gross)');
+    await expect(page.locator('[data-budget-summary-scope]')).toContainText('Spend basis: gross budget');
+    await page.locator('[data-presence-anchor="nav:subtab:budget"]').click();
+
+    // RM-446: inspector opens beside the sheet; version inclusion is separate from line membership.
+    await page.locator('[data-budget-inspector-toggle]').click();
+    const inspector = page.locator('[data-budget-inspector="side"]');
+    await expect(inspector).toBeVisible();
+    const optionalRow = inspector.locator('[data-budget-inspector-group="g-optional"]');
+    await expect(optionalRow).toBeVisible();
+    const rebateRow = inspector.locator('[data-budget-inspector-group="g-rebate"]');
+    await expect(rebateRow).toContainText('Subtotal');
+    await expect(rebateRow).toContainText('6,000');
+
+    // Select the eligible line in the sheet (row 2, category/account rows above).
+    const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(box).toBeTruthy();
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    await page.mouse.click(box!.x + widths[0] + widths[1] / 2, box!.y + 30 + 2 * 26 + 13);
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Eligible build');
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('6,000');
+
+    // Assign Optional only to the selected line (membership), then exclude Optional in this version.
+    await optionalRow.getByText('On selected line').click();
+    await expect.poll(async () => page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      return v.lines.find((l: any) => l.id === id)?.groups || [];
+    }, seeded.eligibleId)).toEqual(['g-rebate', 'g-optional']);
+    await optionalRow.getByText('In this version').click();
+    await expect.poll(async () => optionalRow.getAttribute('data-excluded')).toBe('1');
+    // Excluding the only eligible line leaves €4,000 gross, €0 eligible credit and €4,000 net.
+    await expect.poll(async () => page.evaluate(() => (window as any).__lemonSchedule.budgetSummary().totals.netTotalCents)).toBe(400000);
+    await expect.poll(async () => page.evaluate(() => (window as any).__lemonSchedule.budgetSummary().totals.estimatedIncentiveCents)).toBe(0);
+    const excludedLines = await page.evaluate(() => (window as any).__lemonSchedule.budgetSummary().lines);
+    expect(excludedLines).toBe(2);
+    // Undo restores membership and inclusion in one step each (two edits, two undos).
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => page.evaluate(() => (window as any).__lemonSchedule.budgetSummary().totals.estimatedIncentiveCents)).toBe(-180000);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      return v.lines.find((l: any) => l.id === id)?.groups || [];
+    }, seeded.eligibleId)).toEqual(['g-rebate']);
+
+    // RM-446: new fringe requires explicit calculation and value (no silent 0%).
+    await inspector.getByText('Fringes', { exact: true }).click();
+    await inspector.getByRole('button', { name: 'New fringe' }).click();
+    const modal = page.getByRole('dialog').last();
+    await expect(modal.getByRole('heading', { name: 'New fringe' })).toBeVisible();
+    await modal.getByRole('button', { name: 'Create fringe' }).click();
+    await expect(modal.locator('[data-budget-form-errors]')).toContainText(/Choose how this fringe is calculated/);
+    await modal.getByRole('button', { name: 'New fringe calculation' }).click();
+    await page.getByText('Percent', { exact: true }).last().click();
+    await modal.getByRole('button', { name: 'Create fringe' }).click();
+    await expect(modal.locator('[data-budget-form-errors]')).toContainText(/Enter a percentage/);
+    await modal.getByLabel('New fringe value').fill('12.5');
+    await modal.getByRole('button', { name: 'Create fringe' }).click();
+    await expect.poll(async () => page.evaluate(() => {
+      const p = (window as any).__lemonSchedule.getProject();
+      const f = (p.budget.fringes || []).find((item: any) => item.name.startsWith('New Fringe'));
+      return f ? { calc: f.calc, percent: f.percent } : null;
+    })).toEqual({ calc: 'percent', percent: 12.5 });
+
+    // Cancel on a new group writes nothing / no orphan.
+    await inspector.getByText('Groups', { exact: true }).click();
+    const groupsBefore = await page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.groups || []).length);
+    await inspector.getByRole('button', { name: 'New group' }).click();
+    const groupModal = page.getByRole('dialog').last();
+    await expect(groupModal.getByRole('heading', { name: 'New group' })).toBeVisible();
+    await groupModal.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(async () => page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.groups || []).length)).toBe(groupsBefore);
+
+    // New group Enter creates in one undo-able write, prefilled and trimmed.
+    await inspector.getByRole('button', { name: 'New group' }).click();
+    const createModal = page.getByRole('dialog').last();
+    await createModal.getByLabel('New group name').fill('Camera tests');
+    await createModal.getByLabel('New group name').press('Enter');
+    await expect.poll(async () => page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.groups || []).some((g: any) => g.name === 'Camera tests'))).toBe(true);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.groups || []).some((g: any) => g.name === 'Camera tests'))).toBe(false);
   });
 });
