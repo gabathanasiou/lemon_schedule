@@ -3,7 +3,7 @@ import type { BudgetLine, BudgetUnit, Project } from '../../types';
 import { makeBlankProject, reducer } from '../../store/reducer';
 import { templateBudget } from '../budget/templates';
 import {
-  activeBudgetVersion, BUDGET_UNITS_VERSION, DEFAULT_BUDGET_UNITS, makeBudgetLine, makeBudgetUnit,
+  activeBudgetVersion, BUDGET_UNITS_VERSION, DEFAULT_BUDGET_UNITS, duplicateBudgetLine, makeBudgetLine, makeBudgetUnit,
   migrateBudget,
 } from '../budget/model';
 import { computeBudget, flatBudgetLines } from '../budget/calc';
@@ -397,6 +397,55 @@ describe('Budget A legacy money invariants', () => {
     const fixed = makeBudgetLine({ accountId: 'a1', unit: 'unit-flat', qty: 3, multiplier: 2, rateCents: 100000 });
     expect(isFixedFeeLine(fixed, DEFAULT_BUDGET_UNITS)).toBe(true);
     expect(fixed.fixedFee).toBe(true);
+  });
+
+  it('duplicates lines verbatim: legacy Flat/Allow keeps multiplying, fixed deals stay fixed', () => {
+    const legacy: BudgetLine = {
+      id: 'old', accountId: 'a1', description: 'Old flat', qty: 3, unit: 'unit-flat', rateCents: 100000, multiplier: 2, sort: 0,
+    };
+    const legacyCopy = duplicateBudgetLine(legacy, { description: 'Old flat (copy)', sort: 1 });
+    expect(legacyCopy.id).not.toBe('old');
+    expect(legacyCopy.fixedFee).toBeUndefined();
+    const fixed = makeBudgetLine({ accountId: 'a1', unit: 'unit-flat', qty: 1, rateCents: 100000 });
+    expect(duplicateBudgetLine(fixed).fixedFee).toBe(true);
+    const p = makeProject();
+    p.budget!.versions[0].lines = [legacyCopy];
+    expect(lineOf(p, legacyCopy.id).localBaseCents).toBe(600000);
+  });
+
+  it('marks totals incomplete when a fixed-per-unit fringe unit conversion fails', () => {
+    const p = makeProject();
+    const fringe = makeBudgetFringe({ id: 'fr-each', name: 'Per each kit', calc: 'fixedPerUnit', amountCents: 10000, basisUnit: 'unit-each' });
+    p.budget!.fringes = [...(p.budget!.fringes || []), fringe];
+    addLine(p, { accountId: 'a1', description: 'Day line', unit: 'unit-day', qty: 5, rateCents: 10000, fringes: ['fr-each'] });
+    const model = computeBudget(p)!;
+    const line = flatBudgetLines(model)[0];
+    expect(line.errors.join(' ')).toMatch(/only time units/);
+    expect(model.totalsIncomplete).toBe(true);
+    expect(model.formulaErrorCount).toBe(1);
+  });
+
+  it('does not seed default units that collide with an existing unit or legacy global name', () => {
+    const budget: any = templateBudget('blank');
+    budget.units = budget.units.filter((u: BudgetUnit) => u.id !== 'unit-month' && u.id !== 'unit-each');
+    budget.globals = [{ id: 'gm', symbol: 'Month', value: 12 }];
+    delete budget.unitsVersion;
+    migrateBudget({ budget });
+    expect(budget.units.some((u: BudgetUnit) => u.id === 'unit-month')).toBe(false);
+    expect(budget.units.some((u: BudgetUnit) => u.id === 'unit-each')).toBe(true);
+    expect(budget.globals.find((g: any) => g.symbol === 'Month')?.value).toBe(12);
+  });
+
+  it('serializes unit tokens only inside HOURS/CONVERT arguments, never bare words', () => {
+    const bindings = { Month: 'unit:unit-month', Day: 'unit:unit-day', Hour: 'unit:unit-hour' };
+    expect(formulaSerializeExpression('Month + 1', bindings)).toEqual({ ok: true, expression: 'Month + 1' });
+    expect(formulaSerializeExpression('HOURS(Month)', bindings)).toEqual({ ok: true, expression: 'HOURS(@unit-month.Unit)' });
+    expect(formulaSerializeExpression('CONVERT(2, Month, Day)', bindings)).toEqual({
+      ok: true, expression: 'CONVERT(2, @unit-month.Unit, @unit-day.Unit)',
+    });
+    expect(formulaSerializeExpression('CONVERT(MAX(1, 2), Day, Hour)', bindings)).toEqual({
+      ok: true, expression: 'CONVERT(MAX(1, 2), @unit-day.Unit, @unit-hour.Unit)',
+    });
   });
 
   it('keeps update-budget-line actions undoable through the reducer', () => {

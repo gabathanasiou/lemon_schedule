@@ -218,6 +218,22 @@ export function makeBudgetLine(partial: Partial<BudgetLine> & { accountId: strin
   };
 }
 
+/** Duplicate an existing line verbatim (new id, optional description/sort
+ *  override): preserves legacy missing `fixedFee` vs explicit fixed deals,
+ *  links, pins, formulas and conversions without applying new-line defaults. */
+export function duplicateBudgetLine(
+  line: BudgetLine,
+  overrides: { description?: string; sort?: number } = {},
+): BudgetLine {
+  const { id: _id, ...rest } = line;
+  return {
+    ...rest,
+    id: generateUUID(),
+    description: overrides.description ?? line.description,
+    sort: overrides.sort ?? line.sort,
+  };
+}
+
 export function makeBudgetFringe(partial: Partial<BudgetFringe> = {}): BudgetFringe {
   return {
     id: partial.id || generateUUID(),
@@ -417,7 +433,18 @@ export function migrateBudget(project: { budget?: Budget }): boolean {
   ensure('units', DEFAULT_BUDGET_UNITS.map(u => ({ ...u })));
   if (!b.unitsVersion || b.unitsVersion < BUDGET_UNITS_VERSION) {
     const existingIds = new Set((b.units || []).map(unit => unit.id));
-    const missing = DEFAULT_BUDGET_UNITS.filter(unit => SEEDED_UNIT_IDS.includes(unit.id) && !existingIds.has(unit.id));
+    // Never seed a default unit whose display name collides with an existing
+    // unit or legacy global symbol — formulas using that global must not be
+    // reinterpreted as unit references on first edit.
+    const takenNames = new Set([
+      ...(b.units || []).map(unit => unit.name.trim().toUpperCase()),
+      ...(b.globals || []).map(global => String(global.symbol || '').trim().toUpperCase()),
+    ]);
+    const missing = DEFAULT_BUDGET_UNITS.filter(unit => (
+      SEEDED_UNIT_IDS.includes(unit.id)
+      && !existingIds.has(unit.id)
+      && !takenNames.has(unit.name.trim().toUpperCase())
+    ));
     if (missing.length > 0) {
       b.units = [...(b.units || []), ...missing.map(unit => ({ ...unit }))];
       changed = true;

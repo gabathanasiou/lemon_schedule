@@ -62,7 +62,9 @@ function InspectorContent({
 
   const plans = React.useMemo(() => {
     const map = new Map<string, ReturnType<typeof planBudgetGroupToggle>>();
-    for (const summary of model.groupSummaries) map.set(summary.id, planBudgetGroupToggle(project, summary.id));
+    for (const summary of model.groupSummaries) {
+      map.set(summary.id, planBudgetGroupToggle(project, summary.id, model.version.id));
+    }
     return map;
   }, [project, model]);
 
@@ -134,7 +136,7 @@ function InspectorContent({
 
       {tab === 'groups' && model.excludedSpendCents > 0 && (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] leading-snug text-amber-800" data-budget-inspector-spend-warning>
-          Excluded lines still carry {formatMoney(model.excludedSpendCents, settings)} recorded spend — kept visible in Cost Report actuals.
+          Excluded lines or accounts still carry {formatMoney(model.excludedSpendCents, settings)} recorded spend — kept visible in Cost Report actuals.
         </div>
       )}
 

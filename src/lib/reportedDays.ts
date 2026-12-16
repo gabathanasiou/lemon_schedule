@@ -397,6 +397,7 @@ function memoRowsFor(
     periodApplied: false,
     excludedSpendCents: 0,
     excludedSpendLineIds: [],
+    excludedSpendAccountIds: [],
   };
   // Isolate this exact revision so the memo's selection never picks a sibling,
   // and hide today's live currency table: frozen rows must convert only with

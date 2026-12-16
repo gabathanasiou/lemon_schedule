@@ -239,7 +239,7 @@ export function BudgetMarkupModal({
                 </span>
               </div>
               {computed.explanation && (
-                <p className="text-amber-700" data-markup-preview-explanation>{computed.explanation}</p>
+                <p className="text-amber-300" data-markup-preview-explanation>{computed.explanation}</p>
               )}
               {model && (
                 <div className="mt-1.5 border-t border-[var(--ui-border)] pt-1.5 grid grid-cols-[1fr_auto] gap-x-3 tabular-nums">

@@ -10,7 +10,8 @@ import { computeCostReport } from '../budget/costReport';
 import { buildBudgetRows, filterBudgetRows } from '../budget/gridRows';
 import { combinedGroupSubtotalCents, planBudgetGroupToggle } from '../budget/groups';
 import { analyzeBudgetLibraryDelete } from '../budget/libraryReferences';
-import { exportBudgetJson, parseBudgetJson } from '../budget/export';
+import { exportBudgetCsv, exportBudgetJson, parseBudgetJson } from '../budget/export';
+import { buildBudgetReport } from '../reportBudget';
 
 function makeProject(): Project {
   const p = makeBlankProject('Group scenarios');
@@ -266,6 +267,46 @@ describe('Budget D / RM-426 — version-specific group scenarios', () => {
     // Expenses themselves are untouched.
     expect(p.expenses).toHaveLength(2);
     expect(p.purchaseOrders).toHaveLength(2);
+  });
+
+  it('counts PO-linked spend once and flags account-level spend in excluded sections', () => {
+    const p = makeProject();
+    p.expenses = [
+      makeExpense({ id: 'e-actual', date: '2026-08-10', lineId: 'drone', accountId: 'a1', amountCents: 10000, status: 'actual' }),
+      makeExpense({ id: 'e-po', date: '2026-08-10', lineId: 'drone', accountId: 'a1', poId: 'po1', amountCents: 30000, status: 'committed' }),
+      makeExpense({ id: 'e-acc', date: '2026-08-10', accountId: 'a1', amountCents: 40000, status: 'paid' }),
+    ];
+    p.purchaseOrders = [
+      makePurchaseOrder({ id: 'po1', number: 'PO-1', lineId: 'drone', accountId: 'a1', amountCents: 50000, status: 'open' }),
+    ];
+    let state = toggle(stateOf(p), 'g-opt', true);
+    const model = computeBudget(state.present)!;
+    const drone = flatBudgetLines(model).find(l => l.line.id === 'drone')!;
+    // 100 actual + 200 PO remaining; the PO-linked committed expense is counted through the PO only.
+    expect(drone.recordedSpendCents).toBe(30000);
+    // Account-level spend inside an excluded section is still flagged.
+    state = toggle(state, 'grp-btl', true);
+    const allExcluded = computeBudget(state.present)!;
+    expect(allExcluded.excludedSpendCents).toBe(70000);
+    expect(allExcluded.excludedSpendAccountIds).toEqual(['a1']);
+    const cost = computeCostReport(state.present, { asOf: '2026-08-31' })!;
+    expect(cost.excludedSpendCents).toBe(70000);
+    expect(cost.excludedSpendAccountIds).toEqual(['a1']);
+    expect(cost.totals.actualAsOfCents + cost.totals.committedCents).toBe(70000);
+  });
+
+  it('omits excluded lines from line-detail prints and CSV so rows reconcile with totals', () => {
+    const state = toggle(stateOf(makeProject()), 'g-opt', true);
+    const model = computeBudget(state.present)!;
+    const report = buildBudgetReport(model, { mode: 'lines' })!;
+    const lineNames = report.rows.filter(row => row.kind === 'line').map(row => row.cells.name);
+    expect(lineNames).toEqual(['Main unit']);
+    const csv = exportBudgetCsv(state.present);
+    expect(csv).toContain('Main unit');
+    expect(csv).not.toContain('Drone');
+    expect(csv).not.toContain('Pickup day');
+    const accountRow = report.rows.find(row => row.kind === 'account')!;
+    expect(accountRow.cells.total).toBe(10000000);
   });
 
   it('guards group deletion while excluded in a version and respects locks', () => {

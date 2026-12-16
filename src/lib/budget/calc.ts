@@ -189,6 +189,7 @@ export interface BudgetModel {
   /** Recorded spend (base cents) on excluded lines + their ids (flagged never hidden). */
   excludedSpendCents: MoneyCents;
   excludedSpendLineIds: string[];
+  excludedSpendAccountIds: string[];
   excludedLineCount: number;
   /** Included formulas referencing excluded lines (kept effective, disclosed). */
   excludedReferenceDependencies: { excludedLineId: string; dependentLineId: string }[];
@@ -418,20 +419,56 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
     return reasons;
   };
 
-  // Recorded spend per line (never hidden or removed to balance a scenario).
-  // Expenses actual/paid/committed + open/partial POs (mirrors cost report basis).
+  // Recorded spend (never hidden or removed to balance a scenario). Mirrors
+  // the Cost Report basis: actual/paid expenses + committed expenses without
+  // a PO + open/partial PO remaining (PO-charged expenses are not double-counted).
+  const lineIdsForSpend = new Set((version.lines || []).map(line => line.id));
+  const accountIdSet = new Set(budget.accounts.map(account => account.id));
+  const lineAccountForSpend = new Map((version.lines || []).map(line => [line.id, line.accountId]));
   const recordedSpendByLine = new Map<string, number>();
-  const addLineSpend = (lineId: string | undefined, cents: number) => {
-    if (!lineId || !Number.isFinite(cents)) return;
-    recordedSpendByLine.set(lineId, (recordedSpendByLine.get(lineId) || 0) + Math.abs(cents));
+  const recordedSpendByAccount = new Map<string, number>();
+  const addSpend = (map: Map<string, number>, id: string | undefined, cents: number) => {
+    if (!id || !Number.isFinite(cents)) return;
+    const amount = Math.abs(cents);
+    if (amount === 0) return;
+    map.set(id, (map.get(id) || 0) + amount);
   };
-  for (const expense of project.expenses || []) {
-    if (expense.status === 'planned' || expense.status === 'void') continue;
-    addLineSpend(expense.lineId, expense.amountCents || 0);
+  const expenseLine = (expense: { lineId?: string; accountId?: string }): string | undefined => {
+    if (expense.lineId && lineIdsForSpend.has(expense.lineId) && accountIdSet.has(lineAccountForSpend.get(expense.lineId) || '')) return expense.lineId;
+    return undefined;
+  };
+  const expenseAccount = (expense: { lineId?: string; accountId?: string }): string | undefined => (
+    expense.accountId && accountIdSet.has(expense.accountId) ? expense.accountId : undefined
+  );
+  const isActualLike = (status: string | undefined) => status === 'actual' || status === 'paid';
+  const isCommittedLike = (status: string | undefined) => status === 'committed';
+  const expenses = project.expenses || [];
+  for (const expense of expenses) {
+    const status = expense.status || 'actual';
+    if (status === 'void' || status === 'planned') continue;
+    const lineId = expenseLine(expense);
+    const accountId = expenseAccount(expense);
+    const amount = expense.amountCents || 0;
+    const add = (cents: number) => {
+      if (isActualLike(status) || (isCommittedLike(status) && !expense.poId)) {
+        if (lineId) addSpend(recordedSpendByLine, lineId, cents);
+        else if (accountId) addSpend(recordedSpendByAccount, accountId, cents);
+      }
+    };
+    add(amount);
   }
   for (const po of project.purchaseOrders || []) {
     if (po.status !== 'open' && po.status !== 'partial') continue;
-    addLineSpend(po.lineId, po.amountCents || 0);
+    const charged = expenses
+      .filter(expense => expense.poId === po.id && (isActualLike(expense.status) || isCommittedLike(expense.status)))
+      .reduce((sum, expense) => sum + (expense.amountCents || 0), 0);
+    const remaining = Math.max(0, (po.amountCents || 0) - charged);
+    if (remaining === 0) continue;
+    if (po.lineId && lineIdsForSpend.has(po.lineId) && accountIdSet.has(lineAccountForSpend.get(po.lineId) || '')) {
+      addSpend(recordedSpendByLine, po.lineId, remaining);
+    } else if (po.accountId && accountIdSet.has(po.accountId)) {
+      addSpend(recordedSpendByAccount, po.accountId, remaining);
+    }
   }
 
   const accountById = new Map(budget.accounts.map(a => [a.id, a]));
@@ -606,7 +643,6 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
         if (missing) lineErrors.push(missing);
         const scheduleQty = line.source ? scheduleQtyFor(line.source, quantities) : undefined;
         const { qty, rateCents, multiplier, localBaseCents } = math;
-        if (math.formulaError) formulaErrorLineIds.push(line.id);
         const included = lineIncluded.get(line.id) !== false;
         const exclusionReasons = lineReasons.get(line.id) || [];
 
@@ -623,6 +659,7 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
           { effectiveQty: qty, effectiveMult: multiplier, fixedFee, units: budget.units || [] },
         );
         for (const fringeError of fringeResult.errors) lineErrors.push(fringeError);
+        if (math.formulaError || fringeResult.errors.length > 0) formulaErrorLineIds.push(line.id);
         const localFringeCents = fringeResult.cents;
         const localTotalCents = localBaseCents + localFringeCents;
 
@@ -737,6 +774,7 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
   let excludedLineCount = 0;
   let excludedSpendCents = 0;
   const excludedSpendLineIds: string[] = [];
+  const excludedSpendAccountIds: string[] = [];
   const allComputed: { line: ComputedBudgetLine; category: ComputedBudgetCategory }[] = [];
   for (const cat of categories) {
     for (const acc of cat.accounts) {
@@ -752,6 +790,19 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
             excludedSpendLineIds.push(line.line.id);
           }
         }
+      }
+    }
+  }
+  // Account-level recorded spend in an excluded section has no included line
+  // to carry the warning; include it in the excluded-spend summary so invoices
+  // are never silently missing from the scenario warning.
+  for (const cat of categories) {
+    if (!excludedSections.has(cat.category.group)) continue;
+    for (const acc of cat.accounts) {
+      const spend = recordedSpendByAccount.get(acc.account.id) || 0;
+      if (spend > 0) {
+        excludedSpendCents += spend;
+        excludedSpendAccountIds.push(acc.account.id);
       }
     }
   }
@@ -831,6 +882,7 @@ export function computeBudget(project: Project, options: ComputeBudgetOptions = 
     groupSummaries,
     excludedSpendCents,
     excludedSpendLineIds,
+    excludedSpendAccountIds,
     excludedLineCount,
     excludedReferenceDependencies,
     totalsIncomplete: formulaErrorLineIds.length > 0,

@@ -427,7 +427,9 @@ export function buildBudgetReport(
     } else if (mode === 'lines') {
       for (const account of accounts) {
         rows.push(accountRow(model, account, true));
-        const lines = account.lines.filter(l => visible(l.totalCents));
+        // Excluded lines are out of the estimate: never print their full total
+        // beneath included-only category/account subtotals.
+        const lines = account.lines.filter(l => l.included && visible(l.totalCents));
         for (const line of lines) rows.push(lineRow(model, line));
         // A single-line account's subtotal would repeat its only line.
         if (lines.length > 1) rows.push(accountSubtotalRow(model, account));

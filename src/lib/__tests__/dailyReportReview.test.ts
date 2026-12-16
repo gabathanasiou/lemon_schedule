@@ -296,6 +296,21 @@ describe('reviewDailyReport', () => {
     expect(review.warnings.join(' ')).toContain(COVERED_WITHOUT_PAYER_ISSUE);
   });
 
+  it('keeps same-named people as separate issues and counts them', () => {
+    const second: DailyReportBaselineCrew = { ...CREW, slotId: 's2', personId: 'p2', name: 'Anna' };
+    const report = makeReport({
+      crew: [CREW, second],
+      actuals: { day: { wrap: '19:00', lunch: { kind: 'missed' } } },
+      pay: capturedPay({ 'crew:s1': { rate: GB_DAY_RATE }, 'crew:s2': { rate: GB_DAY_RATE } }),
+    });
+    const review = reviewDailyReport(report);
+    expect(review.warnings.filter(warning => warning === 'Anna: meal missed')).toHaveLength(2);
+    const missedMeal = review.issueGroups.find(group => group.key === 'timing:missed-meal')!;
+    expect(missedMeal.count).toBe(2);
+    expect(missedMeal.issues).toHaveLength(2);
+    expect(missedMeal.subjects).toEqual(['Anna']);
+  });
+
   it('flags incomplete resources for explicit review without blocking', () => {
     const resources: DailyReportBaselineResource[] = [
       PICTURE_CAR,

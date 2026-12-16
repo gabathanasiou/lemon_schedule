@@ -106,6 +106,16 @@ export function FringeDraftFields({
 }) {
   const timeUnits = units.filter(unit => unit.type === 'time');
   const valueText = draft.calc === 'percent' ? draft.percent : draft.amount;
+  const showAdditional = !!draft.cutoff || !!draft.notes || !!draft.color
+    || (draft.posting !== 'topsheet' && !!draft.posting && draft.posting !== settingsPosting);
+  // Keep Additional settings open once revealed while editing: changing
+  // Posting back to Top sheet (or clearing notes) must not collapse the section
+  // under the user's cursor. Reset only for a different form instance/prefix.
+  const [additionalOpen, setAdditionalOpen] = React.useState<boolean>(() => showAdditional);
+  React.useEffect(() => {
+    setAdditionalOpen(showAdditional);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idPrefix]);
   const setValue = (value: string) => {
     if (draft.calc === 'percent') onChange({ ...draft, percent: value });
     else onChange({ ...draft, amount: value });
@@ -114,8 +124,6 @@ export function FringeDraftFields({
     { v: '', l: 'Line unit (legacy)' },
     ...timeUnits.map(unit => ({ v: unit.id, l: `${unit.name}${unit.hours != null ? ` (${unit.hours}h)` : ''}` })),
   ];
-  const showAdditional = !!draft.cutoff || !!draft.notes || !!draft.color
-    || (draft.posting !== 'topsheet' && !!draft.posting && draft.posting !== settingsPosting);
   return (
     <div className="space-y-2.5">
       <BudgetField label="Name">
@@ -170,7 +178,14 @@ export function FringeDraftFields({
           </p>
         </>
       )}
-      <details className="rounded-md border border-[var(--ui-border)] px-3 py-2" open={showAdditional || undefined}>
+      <details
+        className="rounded-md border border-[var(--ui-border)] px-3 py-2"
+        open={additionalOpen || undefined}
+        onToggle={event => {
+          const nextOpen = event.currentTarget.open;
+          if (nextOpen !== additionalOpen) setAdditionalOpen(nextOpen);
+        }}
+      >
         <summary className="cursor-pointer select-none text-[11px] font-medium text-[color:var(--ui-text-muted)]">
           Additional settings
         </summary>
@@ -308,7 +323,7 @@ export function BudgetCreateModal({
                   <GroupDraftFields
                     draft={draft}
                     onChange={next => setGroupDrafts(prev => prev.map((item, i) => (i === index ? next : item)))}
-                    autoFocusName={index === 0}
+                    autoFocusName={index === 0 && groupCount > 0}
                     idPrefix={groupCount > 1 ? `Group ${index + 1}` : 'New'}
                   />
                 </div>
@@ -325,7 +340,7 @@ export function BudgetCreateModal({
                     onChange={next => setFringeDrafts(prev => prev.map((item, i) => (i === index ? next : item)))}
                     units={units}
                     settingsPosting={settingsPosting}
-                    autoFocusName={index === 0}
+                    autoFocusName={groupCount === 0 && index === 0}
                     idPrefix={fringeCount > 1 ? `Fringe ${index + 1}` : 'New'}
                   />
                 </div>

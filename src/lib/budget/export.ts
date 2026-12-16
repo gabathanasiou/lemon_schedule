@@ -27,6 +27,9 @@ export function exportBudgetCsv(project: Project): string {
   const rows: string[] = [CSV_HEADER.join(',')];
   if (model) {
     for (const line of flatBudgetLines(model)) {
+      // Excluded lines contribute €0 to the estimate; keep CSV rows
+      // reconcilable with the category/total rows.
+      if (!line.included) continue;
       const unit = (model.budget.units || []).find(u => u.id === line.line.unit);
       rows.push([
         line.category.number,

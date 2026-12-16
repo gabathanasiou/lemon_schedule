@@ -118,6 +118,7 @@ export interface CostReportModel {
   /** Recorded spend on excluded lines (flagged, never hidden). */
   excludedSpendCents: MoneyCents;
   excludedSpendLineIds: string[];
+  excludedSpendAccountIds: string[];
 }
 
 export interface CostReportOptions {
@@ -435,6 +436,7 @@ export function computeCostReport(project: Project, options: CostReportOptions =
     periodApplied,
     excludedSpendCents: model.excludedSpendCents,
     excludedSpendLineIds: model.excludedSpendLineIds,
+    excludedSpendAccountIds: model.excludedSpendAccountIds,
   };
 }
 

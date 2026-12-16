@@ -4394,4 +4394,71 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     await expect.poll(async () => page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.groups || []).some((g: any) => g.name === 'Camera tests'))).toBe(false);
   });
+
+  test('sheet picker unknown fringe confirms explicitly, creates + attaches in one undo, and Cancel writes nothing', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    const lineId = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const line = b.makeBudgetLine({
+        accountId: b.getProject().budget.accounts[0].id, description: 'Unknown fringe target',
+        unit: 'unit-each', qty: 1, rateCents: 100000,
+      });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return line.id as string;
+    });
+    const readState = () => page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      const fringe = (p.budget.fringes || []).find((f: any) => f.name === 'Paint & Prep');
+      return {
+        lineFringes: v.lines.find((l: any) => l.id === id)?.fringes ?? [],
+        fringe: fringe ? { id: fringe.id, calc: fringe.calc, percent: fringe.percent } : null,
+        pastCount: b.pastCount(),
+      };
+    }, lineId);
+    const pasteFringe = async () => {
+      const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+      expect(box).toBeTruthy();
+      const widths = await renderedWidths(page, '[data-budget-grid]');
+      const x = box!.x + widths.slice(0, 7).reduce((sum, width) => sum + width, 0) + widths[7] / 2;
+      await page.mouse.click(x, box!.y + 30 + 2 * 26 + 13);
+      await waitForGlideCellSelected(page, glideCellId(7, 2));
+      await page.evaluate(async () => { await navigator.clipboard.writeText('Paint & Prep'); });
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
+    };
+    const before = await readState();
+
+    // Cancel writes nothing: no library item, no assignment, no undo entry.
+    await pasteFringe();
+    let modal = page.getByRole('dialog').last();
+    await expect(modal.getByRole('heading', { name: 'New fringe' })).toBeVisible();
+    await modal.getByRole('button', { name: 'Cancel' }).click();
+    await expect(modal).toHaveCount(0);
+    expect(await readState()).toEqual(before);
+
+    // Confirm creates the fringe and attaches it to the line in ONE undo entry.
+    await pasteFringe();
+    modal = page.getByRole('dialog').last();
+    await expect(modal.getByRole('heading', { name: 'New fringe' })).toBeVisible();
+    await modal.getByRole('button', { name: 'Create fringe' }).click();
+    await expect(modal.locator('[data-budget-form-errors]')).toContainText(/Choose how this fringe is calculated/);
+    await modal.getByRole('button', { name: 'New fringe calculation' }).click();
+    await page.getByText('Percent', { exact: true }).last().click();
+    await modal.getByLabel('New fringe value').fill('10');
+    await modal.getByRole('button', { name: 'Create fringe' }).click();
+    await expect.poll(async () => {
+      const state = await readState();
+      return { calc: state.fringe?.calc, percent: state.fringe?.percent, attached: state.fringe ? state.lineFringes.includes(state.fringe.id) : false };
+    }).toEqual({ calc: 'percent', percent: 10, attached: true });
+    expect((await readState()).pastCount).toBe(before.pastCount + 1);
+    // One undo removes both the assignment and the library item.
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    expect(await readState()).toEqual(before);
+  });
 });

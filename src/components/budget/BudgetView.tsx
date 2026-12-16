@@ -6,7 +6,7 @@ import { applyRelativeOperator, parseAbsoluteDraft, parseRelativeDraft, replaceC
 import { evaluateFormula } from '../../lib/budget/formula';
 import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
-import { isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
+import { duplicateBudgetLine, isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
 import { formatPercent, isMoneyInputBatchError, parseMoneyInputs } from '../../lib/budget/format';
 import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, isBudgetJsonParseError, parseBudgetJsonResult } from '../../lib/budget/export';
 import { computeCostReport } from '../../lib/budget/costReport';
@@ -561,9 +561,7 @@ export function BudgetView({
   const duplicateLine = React.useCallback((lineId: string) => {
     const source = linesById.get(lineId)?.line;
     if (!source) return;
-    const copy = makeBudgetLine({
-      ...source,
-      id: undefined,
+    const copy = duplicateBudgetLine(source, {
       description: `${source.description} (copy)`,
       sort: source.sort + 0.5,
     });
@@ -796,14 +794,15 @@ export function BudgetView({
         return;
       }
     }
-    clearFeedback();
-
     // RM-446: unknown group/fringe names typed or pasted into pickers never
     // auto-create a silent 0% fringe. Collect every unknown in this batch,
     // review them together, and create + attach in ONE batch/undo only after
-    // explicit confirmation (Cancel writes nothing).
-    const existingFringeNames = new Map((budget.fringes || []).map(f => [f.name.trim().toLowerCase(), f.id]));
-    const existingGroupNames = new Map((budget.groups || []).map(g => [g.name.trim().toLowerCase(), g.id]));
+    // explicit confirmation (Cancel writes nothing). Confirmed creations are
+    // added to the scan maps so the replayed commit attaches them immediately.
+    const createdFringes = createdLibrary?.fringes || [];
+    const createdGroups = createdLibrary?.groups || [];
+    const existingFringeNames = new Map([...(budget.fringes || []), ...createdFringes].map(f => [f.name.trim().toLowerCase(), f.id]));
+    const existingGroupNames = new Map([...(budget.groups || []), ...createdGroups].map(g => [g.name.trim().toLowerCase(), g.id]));
     const unknownFringeNames: string[] = [];
     const unknownGroupNames: string[] = [];
     for (const c of commits) {
@@ -828,13 +827,29 @@ export function BudgetView({
       return;
     }
 
+    // Switching lines to a fixed fee needs a per-line before/after decision.
+    // Refuse a multi-line paste to Flat/Allow instead of silently converting
+    // only the last line.
+    const flatTargets = commits.filter(c => {
+      if (c.kind !== 'line' || c.reset || c.colKey !== 'unit') return false;
+      const current = linesById.get(c.id)?.line;
+      if (!current || current.fixedFee === true) return false;
+      const unit = (budget.units || []).find(u => u.name.trim().toLowerCase() === c.value.trim().toLowerCase());
+      return !!unit && unit.type === 'flat' && unit.id !== current.unit;
+    });
+    if (flatTargets.length > 1) {
+      showFeedback('Switching lines to a fixed fee needs per-line confirmation — change one line at a time.', {
+        anchor: budgetFeedbackCellAnchor(() => budgetCellAnchorRef.current, flatTargets[0].rowKey, flatTargets[0].colKey),
+      });
+      return;
+    }
+    clearFeedback();
+
     const lineUpdates = new Map<string, Partial<BudgetLine>>();
-    const createdFringes = createdLibrary?.fringes || [];
-    const createdGroups = createdLibrary?.groups || [];
     const newFringes: BudgetFringe[] = [...createdFringes];
     const newGroups: BudgetGroup[] = [...createdGroups];
-    const fringeIdByName = new Map([...(budget.fringes || []), ...createdFringes].map(f => [f.name.trim().toLowerCase(), f.id]));
-    const groupIdByName = new Map([...(budget.groups || []), ...createdGroups].map(g => [g.name.trim().toLowerCase(), g.id]));
+    const fringeIdByName = existingFringeNames;
+    const groupIdByName = existingGroupNames;
     const resolveNamed = (raw: string, existing: Map<string, string>): string[] => raw
       .split(',')
       .map(x => x.trim())

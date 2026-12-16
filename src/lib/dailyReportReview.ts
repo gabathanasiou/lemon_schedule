@@ -139,6 +139,8 @@ export interface ReviewIssueMeta {
   groupKey: string;
   groupLabel: string;
   subject?: string;
+  /** Identity for dedupe (row key/resource key) so same-named people are not collapsed. */
+  dedupeKey?: string;
   unclassified?: boolean;
 }
 
@@ -170,12 +172,14 @@ function resourceReviewWarnings(
     const label = `Resource "${subject}"`;
     const actual = report.actuals?.resources?.[resourceKey(resource.category, resource.key)];
 
+    const dedupeKey = `resource:${resourceKey(resource.category, resource.key)}`;
     if (!actual?.status) {
       addWarning(`${label}: resource status not reported`, {
         code: 'resource-status',
         groupKey: 'resource-status',
         groupLabel: 'Resource status not reported',
         subject,
+        dedupeKey,
       });
       continue;
     }
@@ -190,6 +194,7 @@ function resourceReviewWarnings(
         groupKey: 'resource-stage-timing',
         groupLabel: 'Resource stage timings missing',
         subject,
+        dedupeKey,
       });
     }
     if (!hasClock(actual.released)) {
@@ -198,6 +203,7 @@ function resourceReviewWarnings(
         groupKey: 'resource-release',
         groupLabel: 'Resource release time not reported',
         subject,
+        dedupeKey,
       });
     }
   }
@@ -222,11 +228,12 @@ export function reviewDailyReport(report: DailyReport): {
     meta?: ReviewIssueMeta,
   ) => {
     const seen = isBlocking ? seenBlocking : seenWarnings;
-    if (seen.has(message)) return;
-    seen.add(message);
+    const code = meta?.code || (isBlocking ? 'blocking-other' : 'other-warning');
+    const dedupeKey = `${code}\u0000${meta?.dedupeKey || message}`;
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
     if (isBlocking) blocking.push(message);
     else warnings.push(message);
-    const code = meta?.code || (isBlocking ? 'blocking-other' : 'other-warning');
     issues.push({
       code,
       groupKey: meta?.groupKey || (isBlocking ? `blocking:${code}` : 'other-warning'),
@@ -263,6 +270,7 @@ export function reviewDailyReport(report: DailyReport): {
           groupKey: `blocking:${code}`,
           groupLabel: blockingGroupLabel(reason),
           subject: label,
+          dedupeKey: row.key,
         });
       }
     }
@@ -273,6 +281,7 @@ export function reviewDailyReport(report: DailyReport): {
           groupKey: `timing:${code}`,
           groupLabel: TIMING_WARNING_GROUP_LABELS[code] || reason,
           subject: label,
+          dedupeKey: row.key,
         });
       }
     }
@@ -286,6 +295,7 @@ export function reviewDailyReport(report: DailyReport): {
           groupKey: 'pay-missing-stage',
           groupLabel: 'Missing paid stages',
           subject: label,
+          dedupeKey: row.key,
         });
         continue;
       }
@@ -296,6 +306,7 @@ export function reviewDailyReport(report: DailyReport): {
           groupKey: 'pay-missing-rate',
           groupLabel: 'Missing pay rates',
           subject: label,
+          dedupeKey: row.key,
         });
       } else if (issue === 'Pay could not be calculated') {
         addWarning(`${label}: pay incomplete — pay could not be calculated`, {
@@ -303,6 +314,7 @@ export function reviewDailyReport(report: DailyReport): {
           groupKey: 'pay-calculation',
           groupLabel: 'Pay could not be calculated',
           subject: label,
+          dedupeKey: row.key,
         });
       } else {
         addWarning(`${label}: pay incomplete — ${issue}`, {
@@ -310,6 +322,7 @@ export function reviewDailyReport(report: DailyReport): {
           groupKey: 'pay-incomplete',
           groupLabel: 'Other pay warnings',
           subject: label,
+          dedupeKey: row.key,
         });
       }
     }
@@ -319,6 +332,7 @@ export function reviewDailyReport(report: DailyReport): {
         groupKey: 'pay-timing-incomplete',
         groupLabel: 'Pay waiting on complete timing',
         subject: label,
+        dedupeKey: row.key,
       });
     }
   }

@@ -798,15 +798,19 @@ export function formulaSerializeExpression(
 ): FormulaSerializeResult {
   const text = String(display ?? '');
   const entries = bindingEntries(bindings);
+  const atEntries = entries.filter(([token]) => token.startsWith('@'));
   const unitEntries = entries.filter(([token, value]) => !token.startsWith('@') && value.startsWith('unit:'));
   const isWordChar = (ch: string | undefined) => !!ch && /[A-Za-z0-9_]/.test(ch);
+  const callStack: { fn: string; arg: number }[] = [];
+  let pendingFn: string | null = null;
   let out = '';
   let i = 0;
   while (i < text.length) {
     const ch = text[i];
     if (ch === '@') {
+      pendingFn = null;
       const rest = text.slice(i);
-      const hit = entries.find(([token]) => rest.startsWith(token));
+      const hit = atEntries.find(([token]) => rest.startsWith(token));
       if (hit) {
         const after = rest[hit[0].length] || '';
         if (hit[1].startsWith('unit:')) {
@@ -833,16 +837,60 @@ export function formulaSerializeExpression(
         error: `Unknown or edited line reference “${candidate}”. Pick a line from the list or undo the edit.`,
       };
     }
-    const unitHit = unitEntries.find(([token]) => (
-      text.startsWith(token, i)
-      && !isWordChar(text[i - 1])
-      && !isWordChar(text[i + token.length])
-    ));
-    if (unitHit) {
-      out += `@${unitHit[1].slice('unit:'.length)}.Unit`;
-      i += unitHit[0].length;
+    if (ch === '(') {
+      callStack.push({ fn: pendingFn || '', arg: 0 });
+      pendingFn = null;
+      out += ch;
+      i++;
       continue;
     }
+    if (ch === ')') {
+      callStack.pop();
+      pendingFn = null;
+      out += ch;
+      i++;
+      continue;
+    }
+    if (ch === ',') {
+      const top = callStack[callStack.length - 1];
+      if (top) top.arg += 1;
+      pendingFn = null;
+      out += ch;
+      i++;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      // Unit display names serialize only as HOURS()/CONVERT() unit arguments,
+      // never as bare words that could be legacy globals or arbitrary text.
+      const top = callStack[callStack.length - 1];
+      const unitArg = !!top && (
+        (top.fn === 'HOURS' && top.arg === 0)
+        || (top.fn === 'CONVERT' && (top.arg === 1 || top.arg === 2))
+      );
+      if (unitArg) {
+        const unitHit = unitEntries.find(([token]) => (
+          text.startsWith(token, i)
+          && !isWordChar(text[i - 1])
+          && !isWordChar(text[i + token.length])
+        ));
+        if (unitHit) {
+          out += `@${unitHit[1].slice('unit:'.length)}.Unit`;
+          i += unitHit[0].length;
+          pendingFn = null;
+          continue;
+        }
+      }
+      let j = i;
+      while (j < text.length && /[A-Za-z0-9_]/.test(text[j])) j++;
+      const word = text.slice(i, j);
+      let k = j;
+      while (k < text.length && /\s/.test(text[k])) k++;
+      pendingFn = text[k] === '(' && /^(HOURS|CONVERT)$/i.test(word) ? word.toUpperCase() : null;
+      out += word;
+      i = j;
+      continue;
+    }
+    pendingFn = null;
     out += ch;
     i++;
   }

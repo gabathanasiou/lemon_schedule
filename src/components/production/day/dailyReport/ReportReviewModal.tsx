@@ -126,8 +126,11 @@ const ReportReviewModal: React.FC<ReportReviewModalProps> = ({
 
   const title = confirmed ? 'Correct confirmed daily report' : 'Review & confirm daily report';
   const warningCauses = warningGroups.length;
+  const dayLabelText = report.source.dayLabel
+    ? (/^day\b/i.test(report.source.dayLabel.trim()) ? report.source.dayLabel.trim() : `Day ${report.source.dayLabel.trim()}`)
+    : null;
   const dayContext = [
-    report.source.dayLabel ? `Day ${report.source.dayLabel}` : null,
+    dayLabelText,
     report.source.date ? formatDateShort(report.source.date) : null,
     report.source.scheduleVersionName ? `Plan ${report.source.scheduleVersionName}` : null,
   ].filter(Boolean).join(' · ');
