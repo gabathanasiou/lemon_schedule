@@ -39,6 +39,9 @@ export const ENTITY_NAMES = [
   'ReportTableColumn',
   'ReportColumn',
   'ReportCustomRow',
+  'ReportCellMerge',
+  'ReportCellStyle',
+  'ReportPageSetup',
   'ReportTableRow',
   // Overtime (roadmap 334 phase 3)
   'OvertimeTier',

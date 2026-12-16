@@ -2129,6 +2129,86 @@
         }
       ]
     },
+    "ReportCellMerge": {
+      "name": "ReportCellMerge",
+      "fields": [
+        {
+          "name": "rowId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "colId",
+          "optional": false,
+          "type": "string"
+        },
+        {
+          "name": "colSpan",
+          "optional": false,
+          "type": "number"
+        },
+        {
+          "name": "rowSpan",
+          "optional": false,
+          "type": "number"
+        }
+      ]
+    },
+    "ReportCellStyle": {
+      "name": "ReportCellStyle",
+      "fields": [
+        {
+          "name": "fontFamily",
+          "optional": true,
+          "type": "string"
+        },
+        {
+          "name": "fontSize",
+          "optional": true,
+          "type": "number"
+        },
+        {
+          "name": "align",
+          "optional": true,
+          "type": "'left' | 'center' | 'right'"
+        },
+        {
+          "name": "verticalAlign",
+          "optional": true,
+          "type": "'top' | 'middle' | 'bottom'"
+        },
+        {
+          "name": "textStyle",
+          "optional": true,
+          "type": "string"
+        }
+      ]
+    },
+    "ReportPageSetup": {
+      "name": "ReportPageSetup",
+      "fields": [
+        {
+          "name": "size",
+          "optional": false,
+          "type": "ReportPaperSize"
+        },
+        {
+          "name": "orientation",
+          "optional": false,
+          "type": "'portrait' | 'landscape'"
+        },
+        {
+          "name": "margins",
+          "optional": false,
+          "type": "ReportPageMargins"
+        },
+        {
+          "name": "scale",
+          "optional": false,
+          "type": "number"
+        }
+      ]
+    },
     "ReportTableRow": {
       "name": "ReportTableRow",
       "fields": [

@@ -1337,6 +1337,8 @@ triggers. Retire quarantines only with evidence.
 
 ## 445. MCP — review schema and agent skills for practical authoring (`[ ]`)
 
+**Progress (2026-12-16):** comprehensive Astra review report at [plans/mcp-review-445.md](../plans/mcp-review-445.md) + fresh-agent disposable-project exercise (cast Board IDs `1`/`2` tagged on scene 1 and `MCP Exercise Report` saved; evidence `/tmp/mcp-agent-run.jsonl`, `/tmp/mcp-agent-final.md`, `/tmp/mcp-exercise-state.json`). Fixed verified findings: corrected `create-cast-members` skill + added `author-report-designs` skill; aligned MCP conventions/API/README (cast recipe, free vs collection table, tokens/no preview, `applied`/atomic receipt semantics, local origins, repo-helper install); removed stale `make_report_block` enum (accepts `budgetTable`, points to live registry); derived schema adds `ReportCellMerge`/`ReportCellStyle`/`ReportPageSetup` (144 actions, 59 entities). Remaining: free-table validator/example, token composer, bounded report evaluation/render probe, full reachable-type closure + plural schema lookup, app-side scoped reads, controlled before/after experiment — see report §Worker action log. Leave open until those + matched verification land.
+
 Have Astra or an equivalent high-reasoning model review `tools/mcp/tools.mjs`,
 `actionSchema.mjs`, derived schema, `docs/API.md` and MCP-facing skills (including
 `create-cast-members`). Can a fresh agent discover the right operations cheaply,

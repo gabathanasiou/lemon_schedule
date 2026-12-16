@@ -70,12 +70,11 @@ API; `e2e/debug-bridge.spec.ts` proves it.
 
 1. `npm install` (dev deps `@modelcontextprotocol/sdk`, `ws`).
 2. Register the server:
-   - **Published package (works anywhere, no clone):** add
-     `npx -y lemon-schedule-mcp` as an MCP server in your client.
-   - **From this repo:** `npm run mcp:install` — detects opencode,
+   - **From this repo (works today):** `npm run mcp:install` — detects opencode,
      Codex / ChatGPT desktop, Claude Desktop and Cursor, and merges the config
      (backing up every changed file as `<file>.bak`). Flags: `--dry-run`,
      `--all` (create configs for clients not installed), `--only=<ids>`.
+   - **Packaged helper (prepared, not published yet — roadmap 145):** `npx -y lemon-schedule-mcp` is the intended future one-line install; until it is published, use the repo helper.
    - **Manual:** add it in the client's own config. opencode uses the repo's
      `opencode.json`; others take:
      ```json
@@ -83,7 +82,7 @@ API; `e2e/debug-bridge.spec.ts` proves it.
      ```
      Run from the repo root, or use the script's absolute path to make it work
      from any directory. `LEMON_MCP_PORT` overrides the port.
-3. Start the app (`npm run dev`) and open a project.
+3. Start the app on an allowed local origin — **`http://localhost:3000`** (dev) or **`http://localhost:4173`** (preview) — and open a project. Other dev ports are rejected by the helper's origin allowlist; the bridge toggle shows only on loopback.
 4. **File → Connect agent bridge.** The first time, a short how-to dialog
    explains the flow (checkbox suppresses it for 24 hours); the dot then shows
    connecting / connected / helper not running. Connection failures surface as
@@ -135,15 +134,9 @@ Reads never expose the undo history (`getState`) or the OAuth token/session.
 
 ## Bulk edits
 
-One large `apply_actions` batch is fine for a few dozen actions, but the app
-applies each action through a React update — a single nested batch of ~100+
-throws `Maximum update depth exceeded` (the whole call fails). For bulk work
-(e.g. writing a description on every scene, or a mass breakdown pass), LOOP
-`apply_actions` in chunks of **~20–30 actions**, with `atomic:false` so one
-oversize chunk cannot abort the run; per-chunk undo entries are an acceptable
-trade for bulk edits. Read the items first (`list_scenes`, `get_scene_script`)
-so every payload carries a real id — never hand-craft ids. (Proven on the "Lair"
-project: 172 scene descriptions written as 9 chunked calls.)
+One large `apply_actions` batch is fine for a few dozen actions, but the app applies each action through a React update — a single nested batch of ~100+ throws `Maximum update depth exceeded` (the whole call fails). For bulk work (e.g. writing a description on every scene, or a mass breakdown pass), use sequential `apply_actions` calls of **~20–30 actions** (fewer when scene element edits auto-register new names and add dispatches), verifying each chunk by read-back. Keep `atomic:true` (the default) so each chunk is one undo entry; pass `atomic:false` only when you deliberately want individual history per action. Read the items first (`list_scenes`, `get_scene_script`) so every payload carries a real id — never hand-craft ids. Never split a dependent create/tag pair across an unchecked boundary.
+
+**Write receipts:** `apply_actions` returns `{ applied }` where `applied` is the number of actions **submitted**, not a per-action success receipt (it also returns `elementsRegistered` when a scene edit introduced new Element Manager entries). `atomic:true` groups history into one undo entry; it is **not** a rollback — if a later dispatch fails, earlier dispatches in the same call may already be applied. Verify intended targets by read-back after every write, and after a timeout or disconnect reconcile with reads before retrying. `LOAD` and `EMPTY_TRASH` are blocked over the bridge; writes are refused while offline/read-only (`diagnostics().readOnly`) or view-only (`diagnostics().canEdit === false`), and budget version locks refuse content writes for that version.
 
 ## Schedule edits (ordering, day breaks, timing)
 
@@ -179,33 +172,15 @@ for row ids. `reorder_rows`/`move_row` return `{applied, versionId, rowCount, da
 
 ## Reports Designer (call sheets & templates)
 
-Report designs are project data and every report action is in the `Action`
-union, so `apply_actions` already creates/edits them (`ADD_REPORT_DESIGN`,
-`UPDATE_REPORT_DESIGN`, `UPDATE_REPORT_PAGE`, `RENAME_/SET_ACTIVE_/DELETE_/
-RESTORE_REPORT_DESIGN`, `SET_REPORT_TEXT_STYLES`). The MCP surface adds the
-vocabulary an agent needs to do it without guessing:
+Report designs are project data and every report action is in the `Action` union, so `apply_actions` already creates/edits them (`ADD_REPORT_DESIGN`, `UPDATE_REPORT_DESIGN`, `UPDATE_REPORT_PAGE`, `RENAME_/SET_ACTIVE_/DELETE_/RESTORE_REPORT_DESIGN`, `SET_REPORT_TEXT_STYLES`). The MCP surface adds the vocabulary an agent needs:
 
-- **`get_report_registry`** — collections (key/label, `contextual` = only valid
-  inside its parent repeat/table, `scoped` = honors the Lego scope filter,
-  `typedChildOf`), the field registry (key/label/group/scope + `multiValue`/
-  `dayList`/`link`), and the block types. Derived from the same registries the
-  designer uses (`reportBlocks.ts`, `reportFields.ts`) — never re-derived.
-- **`get_report_design`** — one design's full tree (blocks/header/footer/page).
-  New projects seed templates — One-Liner, Cast List, Element Breakdown, Category
-  Breakdown, Scene Breakdown, Crew Contact Sheet and **Call Sheet**. The reliable
-  path to a great result is to read the seeded Call Sheet, then
-  `ADD_REPORT_DESIGN { cloneFromId }` and customise, rather than composing from
-  nothing.
-- **`make_report_block`** — a valid block (`makeReportBlock`), then assemble the
-  tree and write it back with `ADD_REPORT_DESIGN`/`UPDATE_REPORT_DESIGN`.
-- `list_entities` kind **`reports`** lists designs (id/name/page/block counts),
-  the active id and the named text styles.
-
-The three pillars — block tree (`lib/reportBlocks.ts`), collection resolver
-(`lib/reportData.ts`), field registry (`lib/reportFields.ts`) — each have ONE
-canonical implementation; read `docs/REPORTS-DESIGNER.md` before deeper work.
-There is **no generic sum/count attribute** on blocks: use an existing count/sum
-field or the DOOD totals, never view logic.
+- **`get_report_registry`** — the live block types (`blockTypes`), collections (`contextual` = only valid inside its parent repeat/table, `scoped` = honors scope filtering, `typedChildOf`), and field registry (`scope`, `multiValue`, `dayList`, `link`), derived from the designer registries (`reportBlocks.ts`, `reportFields.ts`).
+- **`get_report_design`** — one design's full tree. New projects seed templates (One-Liner, Cast List, Element Breakdown, Category Breakdown, Scene Breakdown, Crew Contact Sheet, Call Sheet); inspect at most one relevant template rather than treating seeds as a prerequisite.
+- **`make_report_block`** — builds a block with type defaults and a fresh block id. It accepts every advertised `blockTypes` entry (including `budgetTable`); it does **not** recursively allocate ids for supplied `columns[]`/`customRows[]` — supply unique stable ids yourself. Merge the returned block into the tree and save via `ADD_REPORT_DESIGN`/`UPDATE_REPORT_DESIGN`. `UPDATE_REPORT_DESIGN` is not a generic name/page patch; read the target and preserve siblings/header/footer/ids.
+- **Two different tables.** A *collection table* is `type:"table"` + `collection` + field columns (`{field}` bound); a **free table** is `type:"table"` with `custom:true` + `customRows:[{id,cells:[…]}]` (literal rich-text rows; free mode overrides collection resolution). Nested blocks belong in a repeat's `children`, not in table cells. Keep a repeated free table **inside** its parent repeat.
+- **Tokens the app supports** (see [REPORTS-TOKENS-AND-TABLES.md](REPORTS-TOKENS-AND-TABLES.md)): field interpolation `{{field}}`; item/path lookups `{{lookup.<collection>.<field>.<encoded id>}}`; absolute/relative cell references `{{cellref.<rowId>.<colId>}}`, `{{cellref.rel.-1.0}}`, pinned attributes on a one-item lookup; structured `summary.` (`count`/`sum` over collection/rows/`parentRows`) tokens. Arbitrary arithmetic (`=A1+B1`) is **not** supported — the UI's `=` opens a reference picker and is never stored. A collection summary is not automatically a per-day count; `parentRows` needs a real row context.
+- **No render/preview tool exists over MCP.** A saved tree or `get_report_design` read-back proves structure only (mode, placement, ids, row width, scopes, untouched seeds); it does not prove rendered Values/print output. `get_days`/`get_day` are the oracle for expected membership. Mark rendering **unverified** unless an independent observer inspects the app. See the `create-cast-members` and `author-report-designs` skills for worked recipes.
+- **Canonical code:** block tree `lib/reportBlocks.ts`, collection resolver `lib/reportData.ts`, field registry `lib/reportFields.ts`, tokens `lib/reportTokens.ts` / `lib/reportLookup.ts` / `lib/reportSummary.ts`. There is no generic sum/count attribute on blocks. Read [REPORTS-DESIGNER.md](REPORTS-DESIGNER.md) before deeper work.
 
 ## Budget & cost tracking (roadmap 334)
 
@@ -317,10 +292,7 @@ also in the MCP `get_schema` conventions, so agents inherit it automatically.
   `applyActionsToBridge`, so `{applied, elementsRegistered}` comes back and the
   value is a first-class element. Agents do **not** send `ADD_ELEMENT` by hand
   for these.
-- **Cast is the exception.** `scene.cast` holds comma-separated cast **IDs**
-  referencing `project.castMembers`; cast is never auto-created (a new member
-  needs the naming modal). Reference existing ids only; to add a person:
-  `ADD_CAST_MEMBER` (blank) then `UPDATE_CAST_MEMBER` with the name.
+- **Cast is the exception.** `scene.cast` holds comma-separated numeric cast **Board IDs** referencing `project.castMembers`; cast is never auto-created by scene writes. Load the `create-cast-members` skill for the full recipe: resolve existing names case-insensitively and reuse their exact stored id; allocate new ids **after the highest existing numeric Board ID** (`07` and `7` collide; `1,3,07` → `8`); add each missing member once with named `ADD_ELEMENT` `{category:"cast", element:{id, name}}` (upserts by exact ID only — never by name; blank-name/`ADD_CAST_MEMBER` is the UI naming-modal path and appends even duplicates); merge the id list in order and `UPDATE_SCENE` once. Untag one scene with `UPDATE_SCENE`, never `DELETE_CAST_MEMBER` (which strips the id everywhere).
 - **Scene description (the one-liner):** ONE concise present-tense action line —
   what happens and who, in order, specific (never "the scene continues"), no
   quoted dialogue. Flag the schedule-critical facts. Never invent elements or
@@ -357,9 +329,10 @@ Whitelisted app methods: `getProject`, `getProjectList`, `getCurrentProjectId`,
 ## Security model
 
 - Loopback only (`127.0.0.1`), never a public endpoint; off by default.
-- Browser `Origin` allowlist (`localhost:3000`/`:4173` + the GitHub Pages
-  origin) **and** a `Host` header check (DNS-rebinding), plus an explicit
-  user toggle for consent.
+- Browser `Origin` allowlist (currently `localhost:3000` and `localhost:4173` plus
+  their `127.0.0.1` equivalents and the helper port — run the app on those ports)
+  **and** a `Host` header check (DNS-rebinding), plus an explicit user toggle for
+  consent.
 - No arbitrary code: the helper can only call the whitelisted methods; writes
   go through the reducer and are undoable.
 - Project data is untrusted input (scene names, notes, imports) — treat tool
@@ -375,7 +348,8 @@ helper's origin allowlist has no hosted origin — visitors to the deployed site
 never see a dead menu item, and a hosted copy cannot reach a local helper. The
 intended way to ship this to everyone is a desktop app that hosts the web UI and
 this MCP server in one process (item 145). The npm package under `tools/mcp/`
-is prepared for power users but is not published yet.
+is prepared for power users but is not published yet. App-to-helper transport is
+loopback only; your MCP client receives whatever project data the helper returns.
 
 ## Adding features
 
