@@ -90,7 +90,7 @@ export default function ReportPaySection({
         >
           <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1">
-            This confirmed report has no frozen pay rows. Reported pay is unavailable rather than recomputed from current terms.
+            This confirmed report has no frozen pay rows. Pay is unavailable rather than recomputed.
           </span>
         </div>
       )}
@@ -102,7 +102,7 @@ export default function ReportPaySection({
         >
           <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1">
-            No pay snapshot is stored on this earlier draft. Capture the current pay profiles and rates to show pay for its crew and cast.
+            No pay snapshot on this draft. Capture the current pay profiles and rates to show pay.
             {locked && ' Capture is locked in this view.'}
           </span>
           <Button
@@ -126,10 +126,10 @@ export default function ReportPaySection({
         !missingFrozen && (
           <p className="text-xs leading-relaxed text-[color:var(--ui-text-faint)]" data-report-pay-empty>
             {confirmed
-              ? 'No crew or cast on this report’s frozen baseline to summarize.'
+              ? 'No crew or cast on this frozen baseline to summarize.'
               : hasSnapshot
-                ? 'No crew or cast on this report’s captured baseline to summarize.'
-                : 'Pay will appear once a pay snapshot is captured on this draft.'}
+                ? 'No crew or cast on this captured baseline to summarize.'
+                : 'Pay appears once a pay snapshot is captured.'}
           </p>
         )
       ) : (
@@ -204,17 +204,15 @@ export default function ReportPaySection({
           )}
 
           <div className="space-y-0.5 text-[11px] leading-relaxed text-[color:var(--ui-text-faint)]" data-report-pay-footnotes>
-            <p>
-              Worked, deductions and overtime are shown by default. Rates, OT cost, total and their sources appear only with Show costs.
-            </p>
-            {confirmed && (
+            {confirmed ? (
               <p data-report-pay-frozen-note>
-                Frozen at confirmation — these rows are not recalculated. Missing terms stay unresolved and are never treated as zero.
+                Frozen at confirmation — missing terms stay unresolved, never zero. `0m` and {formatPayMoney(0, currency) || '0.00'} are real values.
+              </p>
+            ) : (
+              <p>
+                Draft estimate — not a payroll calculation. Missing means no figure was resolved; 0m and {formatPayMoney(0, currency) || '0.00'} are real zeroes.
               </p>
             )}
-            <p>
-              Missing means no figure was resolved for that person; 0m and {formatPayMoney(0, currency) || '0.00'} are real zeroes. {confirmed ? 'Confirmed reported pay.' : 'Draft pay estimate — not a payroll calculation.'}
-            </p>
           </div>
         </>
       )}

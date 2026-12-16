@@ -249,15 +249,16 @@ export function ProfileEditor({
                         width="w-14"
                       />
                       {!readOnly && profile.tiers.length > 1 && (
-                        <button
-                          type="button"
+                        <Button
+                          variant="subtle"
+                          iconOnly
+                          size="minimal"
                           onClick={() => removeTier(index)}
-                          className="mt-0.5 rounded p-1 text-[color:var(--ui-text-faint)] transition-colors hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-danger-text)]"
                           title={`Remove tier ${index + 1}`}
                           aria-label={`Remove tier ${index + 1}`}
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
                       )}
                     </div>
                   );

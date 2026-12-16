@@ -684,6 +684,8 @@ migration candidates — the components are dark-only today).
 | Success feedback | `text-[10px] text-emerald-400` (inline, after an action) — `LinkManagerModal.tsx:302` |
 | Warning/selection pills | `bg-amber-100 text-amber-700 rounded-full` (light) — `ScheduleToolbar.tsx:105` |
 | Violation | `Flag` icon `w-3.5 h-3.5 text-red-500`, pill `bg-red-100 text-red-600` |
+| Correction draft (Daily Report) | sky pill/banner (`border-sky-300 bg-sky-50 text-sky-800`); distinct from amber Draft |
+| Warning / danger card inside a dark modal | dark translucent surface — warning `border-amber-500/40 bg-amber-500/10 text-amber-300`, danger `border-red-500/40 bg-red-500/10 text-red-300`; never `bg-amber-50`/`bg-red-50` light cards (mixing layers) |
 
 ### Icon sizing ladder
 `w-3.5 h-3.5 shrink-0` = standard menu/row/button icon · `w-3 h-3` = micro (checkmarks, chevrons in

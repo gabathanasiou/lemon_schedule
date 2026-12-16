@@ -15,7 +15,7 @@ identity/memoization.** Storage keys and the load/migrate pipeline live in `src/
 
 ## Module layout (`src/store/` — barrel `index.ts`)
 
-- `storage.ts` (keys, ProjectMeta, load/migrate pipeline) · `reducer.ts` (59-type Action union,
+- `storage.ts` (keys, ProjectMeta, load/migrate pipeline) · `reducer.ts` (143-type Action union,
   State, reducer → dispatches to `actions/{schedule,breakdown,design}.ts`; `rows.ts` holds
   `ensurePinnedDaybreak`/`ensureAllScenesHaveRows`) · `provider.tsx` (`ProjectProvider`,
   `useProject()`, `useProjectTheme()`/`useIsOnlineProject()`, connectivity probe, debounced save,

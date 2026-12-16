@@ -126,9 +126,7 @@ export function PayProfilesModal({
     >
       <div className="space-y-3 px-5 py-4" data-pay-profiles-modal>
         <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
-          Crew and Cast defaults set the terms for new assignments; custom profiles cover individual agreements.
-          Edits commit when you leave a field, apply to future calculations only, and never rewrite a confirmed
-          report or snapshot. Retire referenced terms instead of deleting them.
+          Terms for future captures only — confirmed reports keep their snapshot. Retire referenced profiles instead of deleting them.
         </p>
         <div className="flex min-w-0 flex-col gap-4 sm:flex-row">
           <ProfileList

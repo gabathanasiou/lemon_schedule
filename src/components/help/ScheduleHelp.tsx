@@ -151,7 +151,7 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>Reported days</>} action="Reported Days collection with crew, cast, resources, breaks, departments and exceptions" />
         <HelpRow keys={<>Reported fields</>} action="Read captured or frozen report data only — never live schedule, crew, pay or private notes" />
         <HelpRow keys={<>Reported scope</>} action="Print dialog: Current selection uses saved scope; Date range uses latest confirmed per day" />
-        <HelpRow keys={<>Summary (partial)</>} action="Sum / Count evaluator and summary tokens exist; picker and table-footer UI not built" />
+        <HelpRow keys={<>Summary</>} action="Sum / Count over reported days, child reported collections or a table’s displayed rows — insert into text, free-table cells and collection-table footers; preview matches print" />
       </HelpCard>
 
       <HelpCard title="Element Manager">

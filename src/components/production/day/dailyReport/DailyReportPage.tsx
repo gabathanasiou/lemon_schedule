@@ -619,7 +619,7 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
 
           {report && (
             <p className="text-[11px] text-[color:var(--ui-text-faint)]" data-daily-report-prototype-note>
-              Draft actuals cover day times, lunch, crew inheritance, called-resource facts, cast actuals and pay terms. Confirmation, corrections and cost visibility are handled through the report review and pay sections.
+              Draft actuals stay sparse — leave a field blank to inherit it. Confirmed revisions stay frozen in History.
             </p>
           )}
         </div>

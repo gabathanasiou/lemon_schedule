@@ -112,9 +112,8 @@ const ReportReviewModal: React.FC<ReportReviewModalProps> = ({
       <div className="space-y-5 p-6" data-report-review-modal data-report-review-mode={confirmed ? 'confirmed' : 'draft'}>
         <p className="text-xs leading-relaxed text-[color:var(--ui-text-muted)]">
           {confirmed
-            ? `Revision ${report.revision} is confirmed. A correction starts a new draft; the confirmed revision, its terms and its reason stay preserved in history and remain the official version until the correction is confirmed.`
-            : `Confirming revision ${report.revision} freezes the actuals, applied terms and calculated results. Later changes require a correction with a reason.`}
-          {' '}This starts a new local undo history for the project.
+            ? `Revision ${report.revision} stays the official version until a correction is confirmed. Confirmed terms and history stay preserved; this starts a new local undo history.`
+            : `Confirming revision ${report.revision} freezes actuals, applied terms and results. Later changes need a correction; this starts a new local undo history.`}
         </p>
 
         {locked && (
@@ -157,7 +156,7 @@ const ReportReviewModal: React.FC<ReportReviewModalProps> = ({
               <section
                 role="alert"
                 aria-label="Contradictions blocking confirmation"
-                className={`${CARD} border-red-300 bg-red-50 text-red-800`}
+                className={`${CARD} border-red-500/40 bg-red-500/10 text-red-300`}
                 data-report-review-blocking
               >
                 <div className="mb-1 flex items-center gap-1.5 font-semibold">
@@ -173,7 +172,7 @@ const ReportReviewModal: React.FC<ReportReviewModalProps> = ({
             {warnings.length > 0 && (
               <section
                 aria-label="Warnings to review"
-                className={`${CARD} border-amber-300 bg-amber-50 text-amber-800`}
+                className={`${CARD} border-amber-500/40 bg-amber-500/10 text-amber-300`}
                 data-report-review-warnings
               >
                 <div className="mb-1 flex items-center gap-1.5 font-semibold">

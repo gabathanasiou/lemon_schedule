@@ -280,15 +280,16 @@ const MinutesField: React.FC<{
       className="w-full min-w-0 text-center text-xs tabular-nums"
     />
     {!readOnly && value != null && (
-      <button
-        type="button"
+      <Button
+        variant="subtle"
+        iconOnly
+        size="minimal"
         onClick={() => onChange(undefined)}
         aria-label={`Clear ${label.toLowerCase()}`}
         title="Clear"
-        className="shrink-0 rounded p-0.5 text-[color:var(--ui-text-faint)] transition-colors hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)]"
       >
-        <X className="w-3 h-3" />
-      </button>
+        <X className="h-3 w-3" aria-hidden="true" />
+      </Button>
     )}
   </div>
 );
@@ -717,15 +718,15 @@ const BreakFactsModal: React.FC<BreakFactsModalProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-[color:var(--ui-text-strong)]">Break {index + 1}</span>
                     {!readOnly && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="subtle"
+                        size="minimal"
                         onClick={() => removeExtraBreak(entry.id)}
                         aria-label={`Remove additional break ${index + 1}`}
                         title="Remove break"
-                        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[color:var(--ui-text-muted)] transition-colors hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-danger-text)]"
                       >
-                        <X className="w-3.5 h-3.5" /> Remove
-                      </button>
+                        <X className="h-3.5 w-3.5" aria-hidden="true" /> Remove
+                      </Button>
                     )}
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

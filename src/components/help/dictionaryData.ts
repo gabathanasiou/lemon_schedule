@@ -118,7 +118,7 @@ export const GLOSSARY: Record<GlossaryGroupKey, GlossaryGroup> = {
       { term: 'Correction draft', def: 'A new draft revision opened from a confirmed report with a reason; prior confirmed stays official' },
       { term: 'Reported day', def: 'A captured Daily Report revision printed through reported collections; defaults to latest confirmed' },
       { term: 'Reported scope', def: 'Selection of reported days for printing: exact report/revision, saved selection or date range' },
-      { term: 'Summary token', def: 'Encoded Sum / Count expression over reported rows; evaluator and tokens only, no picker yet' },
+      { term: 'Summary token', def: 'Encoded Sum / Count expression over reported rows; insert from the Summary picker in text, free-table cells and collection-table footers' },
       { term: 'DOOD', def: 'Day Out of Days \u2014 the grid of which days each element works' },
       { term: 'Violation', def: 'A Rules-tab rule broken on a day or scene; the red flag shows details' },
       { term: 'Edit mode', def: 'The Schedule toolbar toggle that makes ribbon fields editable' },

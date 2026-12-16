@@ -134,9 +134,8 @@ export default function DailyReportTurnaroundCard({
         createTheme={createDayTimesTheme}
       />
       <p className="text-[11px] text-[color:var(--ui-text-faint)]">
-        Rest runs from each person&rsquo;s reported wrap to their earliest planned call on a later live production day.
-        Unknown means no later call is planned or a time is unavailable and is never a warning. A shortfall warning
-        appears only when the saved pay profile sets a minimum rest — no default statutory minimum is applied.
+        Rest: reported wrap → earliest next planned call on a later live day. Unknown is never a warning; a shortfall
+        uses the saved profile&rsquo;s minimum rest (no statutory default).
       </p>
     </div>
   );

@@ -2,6 +2,7 @@ import React from 'react';
 import type { DailyReport } from '../../../../types';
 import type { ReportPayRow } from '../../../../lib/dailyReportPay';
 import { formatPayAmountInBase, formatPayMinutes, formatPayRate } from './ReportPayFormat';
+import { workedIssueLabel } from '../../../../lib/dailyReportReview';
 
 export interface AssignmentTermsSummaryProps {
   report: DailyReport;
@@ -152,10 +153,10 @@ export default function AssignmentTermsSummary({ report, row, hasOverride }: Ass
       {row.issues.length > 0 && (
         <div
           role="status"
-          className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[10px] leading-relaxed text-amber-800"
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px] leading-relaxed text-amber-300"
           data-pay-assignment-issues
         >
-          {row.issues.join('; ')}
+          {row.issues.map(workedIssueLabel).join('; ')}
         </div>
       )}
     </div>

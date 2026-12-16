@@ -73,9 +73,7 @@ export function PayAgreementsModal({
     >
       <div className="space-y-3 px-5 py-4" data-pay-agreements-modal data-pay-agreements-locked={locked ? 'true' : 'false'}>
         <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
-          Assign an active overtime profile and optional personal rate to a department or person. Agreements are
-          defaults for future report snapshots only — confirmed reports keep their captured terms, Budget is never
-          rewritten, and ordinary production prints omit money.
+          Future-capture defaults for a department or person. Confirmed reports keep their captured terms; ordinary prints omit money.
         </p>
         {locked && (
           <div

@@ -100,7 +100,7 @@ export function DailyReportStatusBanner({
         {correctionReason && (
           <span className="text-[color:var(--ui-text-muted)]" data-daily-report-correction-reason>Reason: {correctionReason}</span>
         )}
-        {confirmation.reason && (
+        {confirmation.reason && confirmation.reason !== correctionReason && (
           <span className="text-[color:var(--ui-text-muted)]" data-daily-report-confirmation-reason>Reason: {confirmation.reason}</span>
         )}
         <span className="text-[color:var(--ui-text-faint)]">History snapshot — read-only. Captured plan and actuals are shown as saved.</span>

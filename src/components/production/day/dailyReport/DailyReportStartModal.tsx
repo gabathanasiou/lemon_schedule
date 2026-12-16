@@ -40,10 +40,10 @@ const DailyReportStartModal: React.FC<DailyReportStartModalProps> = ({
           Start a draft for {day.label} · {formatDateShort(day.date)}?
         </p>
         <p className="text-xs leading-relaxed text-[color:var(--ui-text-muted)]">
-          This saves the current calls, people, resources and scenes. Later schedule changes won&rsquo;t update this report automatically. Actuals start blank.
+          Saves the current calls, people, resources and scenes. Later schedule changes won&rsquo;t update this report; actuals start blank.
         </p>
         {staleNotice && (
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+          <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-300">
             <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-px" />
             <span>{staleNotice}</span>
           </div>

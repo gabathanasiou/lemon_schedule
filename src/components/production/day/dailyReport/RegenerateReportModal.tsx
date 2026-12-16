@@ -382,7 +382,7 @@ const RegenerateReportModal: React.FC<RegenerateReportModalProps> = ({
               ref={stalePromptRef}
               role="alert"
               tabIndex={-1}
-              className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-300 outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
             >
               <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-px" />
               <span>{staleMessage}</span>
@@ -415,7 +415,7 @@ const RegenerateReportModal: React.FC<RegenerateReportModalProps> = ({
           )}
           {dayMoved && (
             <div className="space-y-2 pt-1">
-              <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-800" data-regeneration-moved>
+              <div role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-300" data-regeneration-moved>
                 <div className="flex items-start gap-2">
                   <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-px" />
                   <div className="min-w-0 space-y-1">

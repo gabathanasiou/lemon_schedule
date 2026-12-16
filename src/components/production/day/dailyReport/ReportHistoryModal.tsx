@@ -136,8 +136,7 @@ const ReportHistoryModal: React.FC<ReportHistoryModalProps> = ({ reports, onClos
     >
       <div className="p-6 space-y-4" data-report-history-modal>
         <p className="text-xs leading-relaxed text-[color:var(--ui-text-muted)]">
-          Every saved daily report, including days later removed from the schedule, with its earlier revisions.
-          Pick one to open the captured report read-only.
+          Every saved daily report and its earlier revisions, including days later removed. Pick one to open it read-only.
         </p>
         {totalSnapshots === 0 ? (
           <div className="rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] px-4 py-8 text-center text-xs text-[color:var(--ui-text-muted)]" data-report-history-empty>
@@ -206,7 +205,6 @@ const ReportHistoryModal: React.FC<ReportHistoryModalProps> = ({ reports, onClos
         {totalSnapshots > 0 && (
           <p className="text-[11px] text-[color:var(--ui-text-faint)]" data-report-history-summary>
             {reports.length} saved report{reports.length !== 1 ? 's' : ''} · {totalSnapshots} snapshot{totalSnapshots !== 1 ? 's' : ''}
-            {' '}— selecting one opens that revision read-only.
           </p>
         )}
       </div>
