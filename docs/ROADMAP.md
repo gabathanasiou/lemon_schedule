@@ -1317,6 +1317,26 @@ duplicate, expense visibility and undo against that example.
 
 **Relations:** extends 432 / RM-430 formula editor; not blocking.
 
+## 446. Budget — quick Library inspector and inline creation (design proposal, `[ ]`)
+
+Evaluate an optional sheet-side inspector for Groups and Fringes, not another line
+editor (440). Keep the grid selection and scroll position. Show version-wide
+inclusion, subtotal and net effect separately from selected-line membership.
+Reuse RM-426 controls and totals. Label shared Library edits versus this version.
+Use the same content in an overlay on narrow screens; link to full Library.
+
+Prototype one shared create/edit form per type across sheet pickers and Library.
+Prefill unknown names; offer fast group creation with optional colour/details.
+Require explicit fringe calculation and value (including deliberate zero); never
+silently assign a new 0% fringe. Review multiple unknowns together on paste.
+Check all creation paths (`BudgetView.tsx`, `BudgetLibraryView.tsx`, line editor).
+
+Verify with owner before building: keyboard flow, Cancel leaves no orphan or
+lost prior assignment, one undo for create + attach, duplicates, locks, mixed
+selection, version switching and restoring sheet focus. No new calculation engine.
+
+**Relations:** extends 334 and 440; depends on 426 for version scenarios.
+
 ## 445. MCP — review schema and agent skills for practical authoring (`[ ]`)
 
 Have Astra or an equivalent high-reasoning model review `tools/mcp/tools.mjs`,
