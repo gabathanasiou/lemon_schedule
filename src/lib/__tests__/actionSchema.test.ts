@@ -111,9 +111,11 @@ describe('action schema (derived from source)', () => {
       fs.writeFileSync(path.join(tmp, 'src/lib/other.ts'), 'export type Thing = { n: number };\n');
       fs.writeFileSync(path.join(tmp, 'src/types.ts'), [
         "import * as NS from './lib/other';",
+        "import * as Map from 'some-package';",
         'export interface Scene { probe?: Probe<string>; named?: NS.Thing; missing?: NS.Missing; }',
         'export type Bound = string;',
-        'export type Probe<TProbe extends Bound = Bound> = { v: TProbe; w: Namespace.Missing };',
+        'export type toString = string;',
+        'export type Probe<TProbe extends Bound = Bound> = { v: TProbe; w: Namespace.Missing; t?: toString; m(): Namespace.MethodMissing; q?: Map.Missing; };',
       ].join('\n'));
       fs.writeFileSync(path.join(tmp, 'src/store/reducer.ts'), [
         "import type { Scene } from '../types';",
@@ -134,9 +136,16 @@ describe('action schema (derived from source)', () => {
       expect(fixture.externalTypes).not.toContain('TProbe');
       expect(types.Probe.dependencies).toContain('Bound');
       // Namespace imports resolve local declarations; unresolvable qualified
-      // names are reported opaque instead of silently dropped.
+      // names are reported opaque instead of silently dropped. Method
+      // signatures and qualified names with a builtin root (external
+      // `Map.Missing`, regardless of the builtin `Map` type) are included.
       expect(fixture.externalTypes).toContain('Namespace.Missing');
       expect(fixture.externalTypes).toContain('NS.Missing');
+      expect(fixture.externalTypes).toContain('Namespace.MethodMissing');
+      expect(fixture.externalTypes).toContain('Map.Missing');
+      // Prototype-named local types publish as own entries and dependencies.
+      expect(types.toString).toBeTruthy();
+      expect(types.Probe.dependencies).toEqual(expect.arrayContaining(['Bound', 'toString']));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
       buildSchema({ force: true });

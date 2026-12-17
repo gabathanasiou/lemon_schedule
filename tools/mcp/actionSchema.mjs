@@ -452,10 +452,11 @@ function buildTypeGraph(root) {
       if (param.default) walkTypeNode(param.default, decl.file, refs, seenNodes, scope);
     }
     if (decl.kind === 'interface') {
+      // Visit each complete member (properties, methods, call/construct and
+      // index signatures) so parameter/return/key types and method-level type
+      // parameters are walked with the declaration's bindings in scope.
       for (const member of decl.node.members || []) {
-        if ((ts.isPropertySignature(member) || ts.isIndexSignatureDeclaration(member)) && member.type) {
-          walkTypeNode(member.type, decl.file, refs, seenNodes, scope);
-        }
+        walkTypeNode(member, decl.file, refs, seenNodes, scope);
       }
       for (const clause of decl.node.heritageClauses || []) {
         for (const type of clause.types || []) walkTypeNode(type, decl.file, refs, seenNodes, scope);
@@ -497,7 +498,9 @@ function buildTypeGraph(root) {
  * silently omitted.
  */
 function deriveReachableTypes({ root, reducerFile, graph, actions, entities, entityDecls }) {
-  const types = {};
+  // Null-prototype table: a local type named `toString`/`constructor` must be
+  // published as an own entry, never read through Object.prototype.
+  const types = Object.create(null);
   const external = new Set();
   const queue = [];
   const visitedDecls = new Set();
@@ -510,8 +513,10 @@ function deriveReachableTypes({ root, reducerFile, graph, actions, entities, ent
         continue;
       }
       if (!resolved) {
-        const base = ref.name.split('.')[0];
-        if (!BUILTIN_TYPE_NAMES.has(ref.name) && !BUILTIN_TYPE_NAMES.has(base)) external.add(ref.name);
+        // Filter only bare builtins: a qualified name such as Map.Missing (an
+        // external namespace import) is an opaque reference even when its
+        // root identifier matches a builtin type name.
+        if (!BUILTIN_TYPE_NAMES.has(ref.name)) external.add(ref.name);
         continue;
       }
       if (visitedDecls.has(resolved)) continue;
@@ -535,7 +540,7 @@ function deriveReachableTypes({ root, reducerFile, graph, actions, entities, ent
     visitedDecls.add(decl);
     const refs = graph.refsOfDecl(decl);
     enqueueRefs(refs, decl.name);
-    if (entities[decl.name] || types[decl.name]) continue; // already published
+    if (Object.hasOwn(entities, decl.name) || Object.hasOwn(types, decl.name)) continue; // already published
     const dependencies = [];
     const seenDeps = new Set();
     for (const ref of refs) {
