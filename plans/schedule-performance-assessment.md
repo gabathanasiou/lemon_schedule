@@ -200,11 +200,30 @@ show no demonstrated independent bottleneck. Leave shared overlay behavior alone
 
 ## Decision and guardrails
 
-1. **First pass:** trial warning equality alone, repeat the controlled blur and genuine warning changes.
-   Then scope focus separately. Stop if interaction improves enough. No kit or schema change needed.
-2. **Only if still objectionable:** profile return and pickup on the owner's device. Prioritize ribbon
-   layout reuse for mount, or drag boundary work for pickup, according to the trace.
-3. **Do not** replace DOM ribbons with canvas, add workers, disable StrictMode, hide warnings or change
+### Architecture handoff — three independent changes, each reversible
+
+1. **Edit:** use the shared ordered warning comparison above at both memo boundaries, then scope
+   focus independently. Measure blur with all six rules. Neither optimization avoids a fresh mount.
+2. **Return:** `ScheduleTab` owns one `useDaybreakSections` result; pass the needed slices to
+   `StripBlock`. Derive the scene ribbon layout once per design, shared across rows. A mount-local
+   memo saves repeated work within a visit; it does not retain a board across visits. Measure click
+   → correct saved/target row visible and interactive, not just pill feedback or first DOM insertion.
+   If React creation still dominates, prototype staged mount **only**: retain chunk shells, fill the
+   restored viewport + buffer first, then adjacent chunks in interruptible batches. Use measured
+   heights keyed by version, row sequence, design and width; fall back to full mount on uncertainty.
+   Cancel stale work on navigation. Reject if immediate drag, keyboard jump, find, follow or popout
+   can encounter missing targets, scroll drift or delayed interaction. No permanent partial DOM.
+3. **Drag:** `StripBlock` should trial grouping the full ordered IDs **before** filtering moving IDs
+   within each chunk. Pass unfiltered membership separately from `ScheduleTab`; retain the existing
+   filtered sortable sequence and ghost positions. Keep empty shell geometry under test. Never freeze
+   project data. On cancel restore membership; on drop regroup from committed order. This targets
+   pickup, not all release work. Compare node replacements (17 → target 0 unrelated on pickup),
+   pointer-to-ghost, move frame gaps and release-to-stable-order separately. If geometry dominates,
+   discard the grouping experiment. Verify multi-select across boundaries and live peer updates.
+
+### Shared constraints
+
+**Do not** replace DOM ribbons with canvas, add workers, disable StrictMode, hide warnings or change
    undo/save timing. Preserve `store/provider.tsx:1481–1495,2265`, `store/reducer.ts:569–573`,
    immutable WeakMap fingerprints (`lib/daybreakUtils.ts:90–114`), no per-row `useProject()`,
    single `UPDATE_ROW` patches and bulk `BATCH_START/COMMIT`. Keep blur/in-flight and linked-edit guards.
