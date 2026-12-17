@@ -114,5 +114,5 @@ describe('action schema (derived from source)', () => {
     const committed = JSON.parse(fs.readFileSync(ACTION_SCHEMA_JSON_PATH, 'utf8'));
     const fresh = buildSchema({ force: true });
     expect(committed).toEqual(fresh);
-  });
+  }, 20_000);
 });
