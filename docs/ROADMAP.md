@@ -1790,3 +1790,169 @@ viewport meta default.
 **Relations:** `relates to` 270 (iPhone Capacitor shell), 387 (phone call-time
 readability), 450 (Budget Inspector narrow/touch behavior); builds on completed
 265/267/271/272/273 viewport work.
+
+---
+
+## 453. Schedule responsiveness — warning-list churn and interaction waits (`[ ]`)
+
+**Request (2026-12-17, owner):** Final Astra assessment of why the Schedule page can
+feel slow/sluggish, using the `IT'S A WONDERFUL LIFE.lemon` project from Downloads,
+with recommendations only where worth the risk. Report:
+[plans/schedule-performance-assessment.md](../plans/schedule-performance-assessment.md)
+(copy tested from `/tmp`; original untouched). **Verdict:** sluggishness is real
+in bursts — targeted optimization is worthwhile, a rewrite is not. Keep the
+current stripboard; typing/scrolling measured cheap.
+
+**Evidence:** production preview on Wonderful Life (146 scenes, 219 active rows /
+206 strip rows, 31 daybreaks, 6 rules): description edit commit 85–106 ms with
+rules vs 31–39 ms in a temporary rules-off control; returning to Schedule
+184–223 ms Chromium / 393–451 ms WebKit; drag pickup 114–116 ms Chromium /
+170–174 ms WebKit; typing 14–22 ms and scroll median 8.3 ms / p95 14.6 ms.
+With rules active one description edit changed warning references on **118 of
+206 rows** while zero warning text/data changed.
+
+**Approach / files:** Phase 1 (small/medium, moderate risk) — add one shared
+ordered warning-list equality helper to the row comparators in
+`src/components/SortableRibbon.tsx` and `StripBlock.tsx` (reference fast path,
+then compare every warning field including detail/cast/container/ordered
+`sceneIds`), or retain equal lists at the producer; pick one seam, never skip
+rule checks or stringify in render, keep real warning updates immediate. Also
+(low risk) pass the Enter-focus row ID only to its own row in
+`useScheduleKeyboard.ts`/`ScheduleTab.tsx`/`StripBlock.tsx` while keeping focus
+in comparators. Only if still objectionable after profiling on the owner's
+device: revisit Schedule mount cost (all 206 rows mounted; derive invariant
+ribbon cell positions once per immutable design via `lib/mergeGroups.ts`,
+keeping per-row values/colors/selection/font sizing and designer preview
+parity — no cached rendered elements or hidden-tab subscriptions), or drag
+pickup DOM churn (index-keyed 12-row groups replacing ~17 row nodes; keep stable
+IDs, live drop targets/guards/ghosts and commit timing). Low/unproven leads —
+repeated daybreak derivations, toolbar warning scan, presence/menu work — need
+profiles first. **Do not:** canvas rewrite, workers, disable StrictMode, hide
+warnings, alter undo/save timing, replace virtualization or bend memo/store
+invariants (`UPDATE_ROW`, batch, per-row no `useProject()`).
+
+**Verify:** controlled blur + genuine warning changes with zero
+unchanged-warning row invalidations; typical preview blur <50 ms on this host;
+≥20% median improvement on targeted gesture with no repeatable >10% p95
+regression elsewhere; no missed drops/wrong dates/lost edits. Rerun
+`e2e/digit-schedule.spec.ts`, `e2e/ribbon-text-size.spec.ts`, undo/redo/reload,
+rule changes, daybreak moves, Boneyard, cross-chunk drag/cancel, selection and
+popout focus; perf harness commands/acceptance in the report (≥20 warm samples,
+median+p95, fresh contexts). Physical iPhone/iPad Safari, peer/Drive activity
+and sustained memory remain unmeasured.
+
+**Relations:** `relates to` 452 (iOS mobile layout/perf measurement), 387
+(Schedule phone readability).
+
+---
+
+## 454. Scene Sheet — caret/edit integrity and draft safety (`[ ]`)
+
+**Request (2026-12-17, owner):** Astra review of the Scene Sheet page and the
+weird caret issue; owner likes the existing UI, so preserve its compact paired
+header, sticky schedule cue, category cards, wrapped values, true Sheet #,
+optional script pane and shared pickers/collision flows. Report:
+[plans/scene-sheet-caret-review.md](../plans/scene-sheet-caret-review.md).
+Confirmed in browser probes: wrapped pickers paint visible text and caret in
+different boxes/line metrics; Pages selects the whole value on first click
+(Chromium); Int/Ext lowercase middle typing jumps the caret to the end (both
+engines); clearing Synopsis/Notes/Script Day/Scene # silently restores the
+previous value; saving Notes creates unintended numbered breakdown elements.
+
+**Approach / files:** Kit fixes separately (release/pin, never patch dist):
+`PickerField` wrap editing should keep native visible text with the resting
+face's insets/line-height/wrapping/sizing (or one shared content box); uppercase
+`AutocompleteDropdown`/kit input preserves the literal draft until commit
+(case-insensitive matching) or maps selection offsets through case conversion
+after composition — no render-wide selection effect; roll back each
+independently if chips/Glide/ribbon regress. App fixes: opt Pages into native
+editing instead of select-all focus, preserve ribbon replacement defaults and
+scope grid navigation to owner document/grid; fix `commitTextEdits` so explicit
+empties persist for plain fields (keep number validation/collision policy, never
+treat absence as clear); route Notes as plain text before entity handling and
+use domain membership for Set; reconcile view/project indices by scene ID across
+sorted rename/remount/popout/delete; register pending drafts with
+`inFlightEdits`, drain once by original scene ID before replacement, respect
+locks at commit and stage guarded linked-edit side effects until acceptance
+(preserve Board IDs/naming/undo); add programmatic labels/focus-visible names
+and keyboard-operable compact controls; provide textarea growth fallback/native
+scrolling, share strict Sheet/Pages validation retaining rejected drafts, and
+coordinate touch focus/zoom/IME with RM-452. No schema changes, new editor
+surface, visual redesign or auto-deleting historical records.
+
+**Verify:** extend `e2e/scene-sheet-cell-layout.spec.ts` (insertion/selection
+after middle typing/paste, backward selection, second-line targeting with
+visible coordinates; preserve first-open append vs second-click placement),
+`e2e/scene-sheet-order.spec.ts` (remount, sorted rename, clear/undo, Notes
+isolation), `e2e/new-cast-naming.spec.ts` (declined linked edits); unit-test
+extracted offset/validation logic; composition events + real IME; iOS hover/
+coarse tests and manual desktop + physical iPhone/iPad Safari 27.3 portrait/
+landscape/popout checks (no focus zoom, clipped caret or lost draft); future
+implementation runs lint + affected unit/browser then required gates.
+
+**Owner input:** which field/gesture/device for the reported caret symptom
+(first tap, second click or typing); whether keyboard-select-all remains
+preferred for Pages; whether live uppercase is essential.
+
+**Relations:** `relates to` 95 (wrapped entity cells), 449 (kit pickers),
+452 (iOS keyboard/layout).
+
+---
+
+## 455. Script page + opening panels — mobile quick-tag selection and panel behavior (`[ ]`)
+
+**Request (2026-12-17, owner):** Astra review of the Script page and its opening
+panels; on mobile, highlighting text does not open the editor to quick-tag it.
+Report: [plans/script-page-panels-review.md](../plans/script-page-panels-review.md).
+**Top finding (confirmed gap):** both `ScriptView` and portable
+`SceneScriptPane` bind selection detection only to `mouseup`/`keyup`; native
+iOS selection can finish with neither event, so no category menu opens. Also
+confirmed: pop-out readers use opener window/document and unscoped cleanup can
+clear unrelated selections; element-boundary offsets can resolve wrong words;
+selection restoration competes with focus/scroll; portable pane width/stale
+targets; annotation keyboard/touch gaps; Cut/tag gesture overlap and touch-bar
+capture; Update review captures modified/editing shortcuts; unclear Remove
+scope and coarse hidden actions.
+
+**Approach / files:** Phase 1 (shared `useScriptTagging`): give the hook the
+mounted reader root + enabled state (`pageRef`/`bodyRef` for `ScriptView.tsx` and
+`SceneScriptPane.tsx`), listen to that document's `selectionchange` coalescing
+until stable, treat pointer/key release as hints only; use ownerDocument/
+defaultView for selection/walkers/listeners/geometry and require both endpoints
+in the visible non-Cut root; snapshot semantic target (scene/block/offsets/text/
+revision) before focus, dedupe identical targets, let adjusted ranges replace,
+ignore self-restoration, cancel timers on navigation/lock/Cut/unmount; fix
+element-boundary offset resolution (count prefix text excluding scene labels or
+reject unsupported boundaries); only clear session-owned ranges on explicit
+dismissal — never globally on mount. Preserve per-scene `sceneSpans` identity,
+deferred lowercase Find scan, `cv-chunk` perf and the one shared renderer/tag
+model (no mobile fork). Phase 2: line-rect/multi-line chooser anchor without
+double visual offsets (touch search without forced focus, kit visualViewport
+already offset-aware), clamp/resize portable pane to host (narrow full-width
+reading surface with Back to Sheet, preferred width kept; clear overlays/scroll
+targets on hide/scene change/resize), annotation Enter/Space + visible focus +
+touch-visible name/category context, Cut mode disables tag actions/hover/pending
+selection and limits touch capture to a named grip with boundary navigation,
+Update-review shortcuts ignore editable targets/modifiers/composition (show
+“Esc: Keep” and visible Cancel), say “Remove from scene”, keep kit morph/
+reduced-motion/popout portals/focus return.
+
+**Verify:** unit/DOM tests for trimmed UTF-16 offsets, repeated words, exact
+precedence, element boundaries/nested marks/labels/direction; extend
+`e2e/script-retention.spec.ts` with a touch-context case with **no mouseup**
+(collapsed release → delayed range → handle extension → correct words/scene/
+single write in full Script + portrait Sheet; no writes on scroll/dismissal/
+stale scene/lock/Cut); keep desktop selection-through-search/cast Save-Cancel;
+child-document popout isolation; annotation tap/keyboard; pane reopen; Cut on
+tagged text; modified shortcuts. Manual: iPhone/iPad Safari 27.3 (both
+orientations, bars/handles/keyboard/rotation, Glide pane, suggestion/retag/
+Remove from scene/named cast Cancel/cut bar/undo), desktop keyboard/popouts/
+nested Escape/reduced motion.
+
+**Owner choices:** default to automatic categories after stable selection, or
+persistent “Tag selection” action if native controls conflict; keep portrait
+navigation unchanged with full-width Sheet reader unless full Script in portrait
+is explicitly wanted; confirm Escape still keeps-and-advances in Update review.
+
+**Relations:** builds on completed 132/136 (portable pane, script tagging
+overhaul); `relates to` 452 (iOS keyboard/layout), 449 (kit picker polish).
