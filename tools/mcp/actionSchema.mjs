@@ -301,14 +301,18 @@ function buildTypeGraph(root) {
       if (ts.isImportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
         const specifier = stmt.moduleSpecifier.text;
         const clause = stmt.importClause;
+        const resolvedFile = resolveRelativeModule(abs, specifier, fileSet);
         const named = clause?.namedBindings && ts.isNamedImports(clause.namedBindings) ? clause.namedBindings.elements : [];
         for (const spec of named) {
           const localName = spec.name.text;
           const importedName = spec.propertyName ? spec.propertyName.text : localName;
-          imports.set(localName, { specifier, importedName, resolvedFile: resolveRelativeModule(abs, specifier, fileSet) });
+          imports.set(localName, { specifier, importedName, resolvedFile });
+        }
+        if (clause?.namedBindings && ts.isNamespaceImport(clause.namedBindings)) {
+          imports.set(clause.namedBindings.name.text, { specifier, namespace: true, resolvedFile });
         }
         if (clause?.name) {
-          imports.set(clause.name.text, { specifier, importedName: 'default', resolvedFile: resolveRelativeModule(abs, specifier, fileSet) });
+          imports.set(clause.name.text, { specifier, importedName: 'default', resolvedFile });
         }
       }
       const info = typeDeclInfo(stmt, abs, sourceFile, displayFile);
@@ -342,7 +346,7 @@ function buildTypeGraph(root) {
   const resolveByName = (name, contextFile) => {
     const imports = importsByFile.get(contextFile);
     const imp = imports?.get(name);
-    if (imp) {
+    if (imp && !imp.namespace) {
       if (imp.resolvedFile) {
         const target = declsByFile.get(imp.resolvedFile)?.get(imp.importedName);
         if (target) return target;
@@ -355,6 +359,24 @@ function buildTypeGraph(root) {
     const global = globalByName.get(name);
     if (global?.length) return global[0];
     return null;
+  };
+
+  /* `import * as NS from './x'; NS.Type` resolves against the namespace
+     import's local module declarations. Anything else qualified stays opaque
+     (reported in externalTypes by the caller) rather than silently ignored. */
+  const resolveNamespaceMember = (rootName, memberName, contextFile) => {
+    const imp = importsByFile.get(contextFile)?.get(rootName);
+    if (!imp?.namespace || !imp.resolvedFile || !/^[A-Za-z_$][\w$]*$/.test(memberName)) return null;
+    return declsByFile.get(imp.resolvedFile)?.get(memberName) || null;
+  };
+
+  const resolveQualifiedName = (typeName, contextFile) => {
+    const text = typeName.getText();
+    if (ts.isQualifiedName(typeName) && ts.isIdentifier(typeName.left) && ts.isIdentifier(typeName.right)) {
+      const target = resolveNamespaceMember(typeName.left.text, typeName.right.text, contextFile);
+      if (target) return { name: target.name, resolved: target };
+    }
+    return { name: text, resolved: null };
   };
 
   const refsCache = new Map();
@@ -370,7 +392,7 @@ function buildTypeGraph(root) {
           refs.push({ name: typeName.text, resolved });
         }
       } else {
-        refs.push({ name: typeName.getText(), resolved: null, qualified: true });
+        refs.push(resolveQualifiedName(typeName, contextFile));
       }
       for (const arg of node.typeArguments || []) walkTypeNode(arg, contextFile, refs, seenNodes, scope);
       return;
@@ -393,6 +415,10 @@ function buildTypeGraph(root) {
       const exprText = node.expression.getText();
       if (/^[A-Za-z_$][\w$]*$/.test(exprText)) {
         refs.push({ name: exprText, resolved: resolveByName(exprText, contextFile) });
+      } else if (ts.isPropertyAccessExpression(node.expression)
+        && ts.isIdentifier(node.expression.expression) && ts.isIdentifier(node.expression.name)) {
+        const target = resolveNamespaceMember(node.expression.expression.text, node.expression.name.text, contextFile);
+        refs.push(target ? { name: target.name, resolved: target } : { name: exprText, resolved: null, qualified: true });
       } else {
         refs.push({ name: exprText, resolved: null, qualified: true });
       }
@@ -414,15 +440,28 @@ function buildTypeGraph(root) {
     if (refsCache.has(decl)) return refsCache.get(decl);
     const refs = [];
     const seenNodes = new Set();
+    const typeParams = decl.node.typeParameters || [];
+    const declScope = new Set();
+    for (const param of typeParams) if (param.name) declScope.add(param.name.getText());
+    const scope = declScope.size ? declScope : null;
+    // Walk the whole declaration: the declaration's own type parameters are
+    // in scope for every member/type, and their constraints/defaults are
+    // themselves type references (e.g. `<T extends Bound = Bound>`).
+    for (const param of typeParams) {
+      if (param.constraint) walkTypeNode(param.constraint, decl.file, refs, seenNodes, scope);
+      if (param.default) walkTypeNode(param.default, decl.file, refs, seenNodes, scope);
+    }
     if (decl.kind === 'interface') {
       for (const member of decl.node.members || []) {
-        if (ts.isPropertySignature(member) && member.type) walkTypeNode(member.type, decl.file, refs, seenNodes);
+        if ((ts.isPropertySignature(member) || ts.isIndexSignatureDeclaration(member)) && member.type) {
+          walkTypeNode(member.type, decl.file, refs, seenNodes, scope);
+        }
       }
       for (const clause of decl.node.heritageClauses || []) {
-        for (const type of clause.types || []) walkTypeNode(type, decl.file, refs, seenNodes);
+        for (const type of clause.types || []) walkTypeNode(type, decl.file, refs, seenNodes, scope);
       }
     } else if (decl.node.type) {
-      walkTypeNode(decl.node.type, decl.file, refs, seenNodes);
+      walkTypeNode(decl.node.type, decl.file, refs, seenNodes, scope);
     }
     refsCache.set(decl, refs);
     return refs;
@@ -472,7 +511,7 @@ function deriveReachableTypes({ root, reducerFile, graph, actions, entities, ent
       }
       if (!resolved) {
         const base = ref.name.split('.')[0];
-        if (!BUILTIN_TYPE_NAMES.has(base) && !ref.qualified) external.add(ref.name);
+        if (!BUILTIN_TYPE_NAMES.has(ref.name) && !BUILTIN_TYPE_NAMES.has(base)) external.add(ref.name);
         continue;
       }
       if (visitedDecls.has(resolved)) continue;

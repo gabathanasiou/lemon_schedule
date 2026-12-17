@@ -540,10 +540,12 @@ function schemaSuggestions(schema, name) {
 function resolveSchemaName(schema, name) {
   const action = schema.actions.find((a) => a.type === name);
   if (action) return { kind: 'action', value: action };
-  const entity = schema.entities?.[name];
-  if (entity) return { kind: 'entity', value: entity };
-  const type = schema.types?.[name];
-  if (type) return { kind: 'type', value: type };
+  // Own-property checks: user-supplied names like "constructor", "toString"
+  // or "__proto__" must miss, never resolve through Object.prototype.
+  const entities = schema.entities || {};
+  if (Object.hasOwn(entities, name)) return { kind: 'entity', value: entities[name] };
+  const types = schema.types || {};
+  if (Object.hasOwn(types, name)) return { kind: 'type', value: types[name] };
   if ((schema.externalTypes || []).includes(name)) {
     return {
       kind: 'external',

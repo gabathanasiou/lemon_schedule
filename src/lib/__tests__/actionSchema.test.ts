@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   ACTION_SCHEMA_JSON_PATH,
   buildSchema,
@@ -99,6 +101,59 @@ describe('action schema (derived from source)', () => {
     expect(miss.suggestions).toContain('ReportBlock');
     await expect(callTool('get_schema', { name: 'ReportBlok' }, ctx)).rejects.toThrow(/Did you mean: ReportBlock/);
     await expect(callTool('get_schema', { name: 'ADD_SCENE', names: ['ReportBlock'] }, ctx)).rejects.toThrow(/either name/);
+  });
+
+  it('walks whole generic declarations with scoped bindings and reports opaque qualified refs', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lemon-schema-'));
+    try {
+      fs.mkdirSync(path.join(tmp, 'src/store'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'src/lib'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'src/lib/other.ts'), 'export type Thing = { n: number };\n');
+      fs.writeFileSync(path.join(tmp, 'src/types.ts'), [
+        "import * as NS from './lib/other';",
+        'export interface Scene { probe?: Probe<string>; named?: NS.Thing; missing?: NS.Missing; }',
+        'export type Bound = string;',
+        'export type Probe<TProbe extends Bound = Bound> = { v: TProbe; w: Namespace.Missing };',
+      ].join('\n'));
+      fs.writeFileSync(path.join(tmp, 'src/store/reducer.ts'), [
+        "import type { Scene } from '../types';",
+        'export type PingPayload = { scene?: Scene };',
+        "export type Action = { type: 'PING'; payload: PingPayload };",
+        "export const ACTION_TYPES = new Set<string>(['PING']);",
+      ].join('\n'));
+      const fixture = buildSchema({ root: tmp, force: true });
+      const types = fixture.types as Record<string, { declaration: string; dependencies: string[] }>;
+      expect(types.Probe).toBeTruthy();
+      expect(types.Bound).toBeTruthy();
+      expect(types.Thing).toBeTruthy();
+      expect(fixture.entities.Scene.fields.map((f: { name: string }) => f.name)).toEqual(
+        expect.arrayContaining(['probe', 'named', 'missing']),
+      );
+      // Declaration type parameters stay in scope; their constraints resolve
+      // locally and never leak into externalTypes as TProbe.
+      expect(fixture.externalTypes).not.toContain('TProbe');
+      expect(types.Probe.dependencies).toContain('Bound');
+      // Namespace imports resolve local declarations; unresolvable qualified
+      // names are reported opaque instead of silently dropped.
+      expect(fixture.externalTypes).toContain('Namespace.Missing');
+      expect(fixture.externalTypes).toContain('NS.Missing');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      buildSchema({ force: true });
+    }
+  }, 20_000);
+
+  it('get_schema ignores Object.prototype names in single and plural lookups', async () => {
+    const ctx = { isAppConnected: () => false };
+    for (const name of ['constructor', '__proto__', 'toString']) {
+      await expect(callTool('get_schema', { name }, ctx)).rejects.toThrow(/Unknown action, entity or type/);
+    }
+    const plural = await callTool('get_schema', { names: ['constructor', '__proto__', 'toString'], conventions: 'none' }, ctx);
+    for (const result of plural.results) {
+      expect(result).toMatchObject({ found: false, reason: 'unknown' });
+      expect(result.entity).toBeUndefined();
+      expect(result.type).toBeUndefined();
+    }
   });
 
   it('parser helpers read the union + mirror directly', () => {
