@@ -169,3 +169,12 @@ Report: [plans/rm445-rm449-independent-review.md](rm445-rm449-independent-review
 - **Fixed — prototype names as false hits (`tools/mcp/tools.mjs` `resolveSchemaName`):** both `entities` and `types` lookups now use `Object.hasOwn`, so `constructor` / `__proto__` / `toString` miss in single and plural `get_schema` calls (test added for both).
 - **Wording corrected:** this log no longer claims generics are excluded; remaining known graph limit is that the 80-dependency / 600-visited-declaration bounds truncate silently — add a diagnostic if larger graphs ever matter.
 - **Verification:** `src/lib/__tests__/actionSchema.test.ts` 10 passed; `npm run lint` 0; full app unit 2442 passed (207 files); targeted budget E2E 2 passed. App commit `749cb903`.
+
+
+### Verification round 2 (Astra Low, 2026-12-17, report `plans/rm445-rm449-fixes-verification.md`) — MCP lows fixed
+- **Verdict context:** round-2 verification held kit release/app wiring for residual kit findings; it confirmed the MCP snapshot in sync (144 actions / 59 entities / 91 types / `externalTypes: []`) and found two remaining low graph edges, both fixed in app commit `b72eb85c`:
+  - Interface traversal now walks each complete member with declaration scope, so method signatures and index/call/construct signatures are included (method-level qualified refs such as `Namespace.MethodMissing` are reported/resolved); earlier code only walked property/index value types.
+  - Unresolved-reference filtering now drops only bare builtin names, so qualified names whose root matches a builtin (`Map.Missing` from an external `import * as Map from 'some-package'`) are reported opaque instead of swallowed.
+  - Type publication uses a null-prototype internal table plus own-key checks, so prototype-named local types (`type toString = string`) publish and resolve as dependencies instead of being skipped as already-present.
+- Synthetic temp-root fixture extended (method signature, external Map.Missing namespace, `toString` type dependency); `src/lib/__tests__/actionSchema.test.ts` 10 passed; no snapshot drift; app lint 0; full app unit 2442 passed (207 files).
+- Known remaining parser limit (documented by verification): the graph indexes module declarations, not actual exports; private names and re-export aliases remain parser limitations.
