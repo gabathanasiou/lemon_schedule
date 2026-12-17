@@ -1016,9 +1016,15 @@ html [data-mode="light"].ui-modal .text-zinc-400 { color: #52525b !important; }
    changing geometry. The checkbox/name remain the primary controls. */
 .inspector-edit-lane { opacity: 1; transition: opacity 120ms ease; }
 @media (pointer: fine) {
-  .group > .inspector-edit-lane { opacity: 0; }
-  .group:hover > .inspector-edit-lane,
-  .group:focus-within > .inspector-edit-lane { opacity: 1; }
+  .group .inspector-edit-lane { opacity: 0; }
+  .group:hover .inspector-edit-lane,
+  .group:focus-within .inspector-edit-lane { opacity: 1; }
+}
+/* Touch sizing is layout-time (never on hover/contact): enlarge the row's
+   fixed info lane to a comfortable target on coarse pointers. */
+@media (pointer: coarse) {
+  .inspector-edit-lane { min-width: 2.75rem; min-height: 2.75rem; }
+  .inspector-edit-lane > svg { width: 1.125rem; height: 1.125rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .inspector-edit-lane { transition: none; }

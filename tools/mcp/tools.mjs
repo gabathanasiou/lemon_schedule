@@ -654,11 +654,10 @@ export async function callTool(name, rawArgs, ctx) {
         const results = args.names.map((name) => {
           const found = resolveSchemaName(schema, name);
           if (found) return { name, found: true, kind: found.kind, [found.kind]: found.value };
-          const external = (schema.externalTypes || []).includes(name);
           return {
             name,
             found: false,
-            reason: external ? 'referenced-external' : 'unknown',
+            reason: 'unknown',
             suggestions: schemaSuggestions(schema, name),
           };
         });

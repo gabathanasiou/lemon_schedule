@@ -202,6 +202,7 @@ function InspectorContent({
   onTabChange: (tab: InspectorTab) => void;
 }) {
   const kitTheme = (useKitTheme()?.mode ?? 'light') as 'light' | 'dark';
+  const infoDisabled = readOnly || !!model.version.locked;
   const settings = model.settings;
   const groups = model.budget.groups || [];
   const fringes = model.budget.fringes || [];
@@ -517,7 +518,7 @@ function InspectorContent({
                         <InspectorInfoButton
                           label={`Edit shared group ${summary.name}`}
                           title="Edit shared group (changes affect every version)"
-                          disabled={readOnly}
+                          disabled={infoDisabled}
                           onClick={() => setEditingGroupId(summary.id)}
                         />
                         {summary.excluded && (
@@ -582,7 +583,7 @@ function InspectorContent({
                           <InspectorInfoButton
                             label={`Edit shared fringe ${fringe.name}`}
                             title="Edit shared fringe rate and cap"
-                            disabled={readOnly}
+                            disabled={infoDisabled}
                             onClick={() => setEditingFringeId(fringe.id)}
                           />
                           <span className="shrink-0 text-[10px] tabular-nums text-[color:var(--ui-text-muted)]" title={fringeRateLabel(fringe, units, settings)}>
@@ -668,7 +669,7 @@ function InspectorContent({
                           <InspectorInfoButton
                             label={`Edit shared group ${summary.name}`}
                             title="Edit shared group (changes affect every version)"
-                            disabled={readOnly}
+                            disabled={infoDisabled}
                             onClick={() => setEditingGroupId(summary.id)}
                           />
                           <span className="max-w-[48%] shrink-0 truncate text-[10px] tabular-nums text-[color:var(--ui-text-muted)]" data-budget-inspector-impact title={amountTitle}>

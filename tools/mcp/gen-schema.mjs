@@ -3,8 +3,9 @@
  * Regenerate `action-schema.json` — the derived action/entity schema the
  * published MCP package ships (the installed package has no `src/` to parse).
  * `npm run mcp:schema`. The unit test asserts the committed file stays in sync
- * with the source, so this only needs running when the Action union or the
- * core entity interfaces change.
+ * with the source, so this only needs running when the Action union, core
+ * entity interfaces, or any reachable local type (interfaces/aliases/unions in
+ * `src/`) change.
  */
 import fs from 'node:fs';
 import path from 'node:path';

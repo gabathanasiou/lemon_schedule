@@ -212,7 +212,11 @@ function collectSourceFiles(root) {
     }
   };
   walk(srcRoot);
-  files.sort((a, b) => normalizeSlashes(path.relative(root, a)).localeCompare(normalizeSlashes(path.relative(root, b))));
+  files.sort((a, b) => {
+    const ra = normalizeSlashes(path.relative(root, a));
+    const rb = normalizeSlashes(path.relative(root, b));
+    return ra < rb ? -1 : ra > rb ? 1 : 0;
+  });
   return files;
 }
 
@@ -328,7 +332,11 @@ function buildTypeGraph(root) {
     return 4;
   };
   for (const list of globalByName.values()) {
-    list.sort((a, b) => priority(a.file) - priority(b.file) || a.source.localeCompare(b.source));
+    list.sort((a, b) => {
+      const diff = priority(a.file) - priority(b.file);
+      if (diff !== 0) return diff;
+      return a.source < b.source ? -1 : a.source > b.source ? 1 : 0;
+    });
   }
 
   const resolveByName = (name, contextFile) => {
@@ -453,7 +461,7 @@ function deriveReachableTypes({ root, reducerFile, graph, actions, entities, ent
   const types = {};
   const external = new Set();
   const queue = [];
-  const visited = new Set();
+  const visitedDecls = new Set();
 
   const enqueueRefs = (refs, owner) => {
     for (const ref of refs) {
@@ -467,7 +475,7 @@ function deriveReachableTypes({ root, reducerFile, graph, actions, entities, ent
         if (!BUILTIN_TYPE_NAMES.has(base) && !ref.qualified) external.add(ref.name);
         continue;
       }
-      if (visited.has(resolved.name)) continue;
+      if (visitedDecls.has(resolved)) continue;
       queue.push(resolved);
     }
   };
@@ -478,17 +486,17 @@ function deriveReachableTypes({ root, reducerFile, graph, actions, entities, ent
   }
   for (const entityDecl of entityDecls) {
     if (!entityDecl) continue;
-    visited.add(entityDecl.name);
+    visitedDecls.add(entityDecl);
     enqueueRefs(graph.refsOfDecl(entityDecl), entityDecl.name);
   }
 
-  while (queue.length > 0 && visited.size < MAX_REACHABLE_TYPES) {
+  while (queue.length > 0 && visitedDecls.size < MAX_REACHABLE_TYPES) {
     const decl = queue.shift();
-    if (!decl || visited.has(decl.name)) continue;
-    visited.add(decl.name);
+    if (!decl || visitedDecls.has(decl)) continue;
+    visitedDecls.add(decl);
     const refs = graph.refsOfDecl(decl);
     enqueueRefs(refs, decl.name);
-    if (entities[decl.name]) continue; // shallow entity is already published
+    if (entities[decl.name] || types[decl.name]) continue; // already published
     const dependencies = [];
     const seenDeps = new Set();
     for (const ref of refs) {
