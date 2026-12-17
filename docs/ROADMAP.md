@@ -1611,3 +1611,50 @@ stay keyboard/touch reachable, must not trigger selection and must respect
 read-only/locked gates.
 
 **Relations:** follows 335/440/446; UI-kit primitives owned in the sibling kit repo.
+
+---
+
+## 450. Budget Inspector — UI, motion and Globals redesign (`[ ]`)
+
+**Request (2026-12-17, owner):** Astra review and design the Budget Inspector UI,
+its animations and sections, especially the Globals section. Design review is
+saved at [plans/budget-inspector-ui-design.md](../plans/budget-inspector-ui-design.md)
+(static source/CSS review + wireframes; no implementation started).
+
+**Approach / files:** Fix the correctness and interaction defects before visual
+polish in `src/components/budget/BudgetInspector.tsx` and `BudgetView.tsx`:
+format converted/excluded totals, fringe contributions and zero with budget
+settings (not a hardcoded `£`); make clearing a global value/formula restore the
+prior value (share the Library deliberate-clear mapping; explicit `0` still
+replaces); resolve known symbols against definitions, formula errors and
+system/date-missing flags before showing numbers (`BudgetLibrarySections.tsx`,
+formula helpers); let an explicit narrow-screen Line choice stand; keep rejected
+edit text as labelled unsaved; scope create-group/fringe drafts to intent and
+line id; align inspector presence lifetime with the sheet rail/reserve. Then
+extract Line / Version / **Globals** bodies from the inspector shell, reuse
+`src/components/inspector/` primitives, `FormulaField`, `BudgetGlobalModal`,
+existing validation and `Library → Globals` parity (no second model or editor).
+Promote **Globals** to a peer destination labelled `Globals` + “Shared across all
+budget versions”: evaluated result first, expression edit on demand, `(i)` opens
+the shared detail editor, read-only Schedule/system values disclosure, inline
+Add (Symbol → Value/Formula + preview, Enter advances, Cancel resets), explicit
+lock/view-only reasons, and line formulas jump/scroll to the referenced global.
+Keep the animation contract: dock open/close 220ms opacity + 18px translate with
+fixed width for Glide, reverse-safe completion + timeout, no body/tab/row
+stagger or height tween; info lane 120ms hover, instant keyboard, 44px coarse;
+reduced-motion and `lemon_schedule_modal_morph=0` settle immediately. Update
+`docs/BUDGETING-SURFACES.md`, `docs/DESIGN-LANGUAGE.md` and
+`docs/UI-PRIMITIVES.md` with the shipped grammar.
+
+**Verify:** extend unit/validator/rename tests and `e2e/budget.spec.ts` for
+cross-currency totals, blank vs explicit zero, missing schedule dates/broken
+globals, failed edits with no write, unit collision/cycle, create/cancel and one
+undo; keep Glide selection/row keys and exactly one editor commit on toggle.
+Manual/keyboard: screen-reader names for checkbox vs `(i)`, error association,
+nested Escape, modal/Library return focus; viewer/offline/locked/mid-draft lock;
+light/dark 1440, 200% zoom, 1023/1024 and 1159/1160 widths, 50 globals, long
+names, touch keyboard; reduced motion and morph opt-out with no stale timer,
+focus theft or double relayout.
+
+**Relations:** `relates to` 334 (Budget master), 373 (inspector primitives),
+449 (Inspector edit lane / kit `RecordEdit<T>` wiring).
