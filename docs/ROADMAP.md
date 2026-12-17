@@ -1658,3 +1658,135 @@ focus theft or double relayout.
 
 **Relations:** `relates to` 334 (Budget master), 373 (inspector primitives),
 449 (Inspector edit lane / kit `RecordEdit<T>` wiring).
+
+---
+
+## 451. Budget OT — implementation correctness and design pass (`[ ]`)
+
+**Request (2026-12-17, owner):** Astra review and design the OT implementation
+and UI in the Budget page at the same depth as the Budget Inspector review. Plan
+saved at
+[plans/budget-overtime-implementation-design.md](../plans/budget-overtime-implementation-design.md)
+(static source/test review + desktop/narrow wireframes; no implementation
+started). **Verdict:** coherent data flow, misleading financial presentation —
+keep the shared Daily Report manager and assignment calculator; Library defines
+defaults for future captures, Cost Report reads saved reports, nothing computes
+an OT allowance for the budget sheet, and computed OT is never posted.
+
+**Approach / files:** Fix financial semantics first — derive effective
+thresholds/guarantee explanations from `src/lib/budget/assignmentPay.ts` for the
+Library summary and profile/assignment previews (show guarantee, flag skipped
+tiers, hourly blank guarantee, flat terms; no fictitious guarantee); OT memo
+headline uses OT pay while total is labelled `Total pay incl. OT`
+(`src/components/budget/ReportPayMemo.tsx`, `src/lib/budget/reportPayMemo.ts`);
+pair personal agreement currency + FX edits until valid and require explicit
+parity (`AgreementRateFields.tsx`, `AgreementEditor.tsx`,
+`dailyReportCapturePay.ts`); include future agreements in Budget base-currency
+switch impact and rebase verified rates atomically or block with review (never
+rewrite old reports); add a shared settings reader/diagnostics in `payProfiles.ts`
+to distinguish absent vs invalid defaults across Library, Daily Report and
+capture; explain memo scope (all categories for the date range; sheet filters do
+not apply), FX provenance and complete/partial/none states; reset memo drafts and
+disclosures on hide/project switch; guard stale profile writes with
+baseline/conflict handling; make version-lock scope consistent across Budget
+Library and Daily Report; retain invalid edits and register drafts; size
+Library rows/memo/profile manager by available width; defer memo model while
+closed; replace legacy posting/policy copy in `src/components/help/BudgetHelp.tsx`,
+`docs/DAILY-REPORT-PAY.md`, `docs/BUDGETING*.md`. Reuse the existing
+`BudgetLibraryOvertimeSection` destination, shared `PayProfilesModal` /
+`ProfileList` / `ProfileEditor` / `ProfileFields` / `ProfilePreview` /
+`AssignmentTermsSummary`, kit v0.2.31 primitives and Inspector grammar — no new
+tab, grid, calculator, model or editor; actual invoices stay in Expenses, never
+post computed OT. Update Help and manuals with the shipped scope wording.
+
+**Verify:** extend `assignmentPay.test.ts`, `payProfiles.test.ts`,
+`dailyReportPay.test.ts`, `reportPayMemo.test.ts` and validator/currency tests
+(exact tier±1 min boundaries, rounding across bands, guarantee spanning tiers,
+hourly blank, flat, explicit zero, FX parity, before/after base switch, damaged
+vs absent settings, stale writers, retired agreement survival, unchanged old
+snapshots, missing-only/zero-only/covered-only groups, same-date distinct IDs,
+closed-memo reopening resets). Extend `e2e/budget.spec.ts` for Cast isolation,
+undo/reload, locked writes and draft-disclosure reset; assert Cost totals/ledger
+and ordinary print output unchanged. Manual: keyboard/VoiceOver profile edit and
+invalid-tier recovery, 320/390/768/1024 narrow + 200% zoom + themes/reduced
+motion, draft→settings change→new draft→confirm→correct, viewer/offline/lock,
+date cutoff/period/category filter/FX-missing/zero/unknown, CSV vs ordinary print
+vs explicit Payroll & OT Review.
+
+**Owner decisions:** (1) recommend project defaults remain editable for
+authorized editors independent of version lock, labelled
+`Project defaults · All versions`; (2) recommend block base switch when an
+existing personal agreement cannot be reliably rebased (show affected names);
+(3) recommend memo covers all categories for the date range with OT primary,
+total pay secondary and draft money separately opt-in.
+
+**Relations:** `relates to` 334 (Budget master), 450 (Budget Inspector design),
+449 (kit `RecordEdit<T>` / Inspector lane).
+
+---
+
+## 452. iOS mobile keyboard and layout — Safari 27.3 viewport, picker zoom, safe areas (`[ ]`)
+
+**Request (2026-12-17, owner):** Audit mobile keyboard handling and iPhone/iPad
+layout against the Safari 27.3 release notes (`interactive-widget` viewport meta:
+`resizes-visual` / `resizes-content` / `overlays-content`), fix entity-dropdown
+page zoom + keyboard layout breakage, preserve the phone design (portrait few
+tabs, landscape full app), intelligently avoid the Dynamic Island in portrait,
+and decide whether shared framework/components are needed. Plan saved at
+[plans/mobile-keyboard-ios-layout-plan.md](../plans/mobile-keyboard-ios-layout-plan.md)
+(static audit + proposed contract; no implementation started). **Verdict:** fix
+what gets focus first, then where the editor fits; keep default
+`resizes-visual` in production and trial `resizes-content` separately — the
+meta tag alone is not a one-line fix.
+
+**Approach / files:** No new framework — kit owns geometry, app owns policy.
+Extend kit `visualViewportBox`/`useDropdownPosition` with one shared frame
+observer (`Frame`/`observeFrame`, rAF-coalesced, offset-aware, zoom>1 suspends
+auto-reveal), app `useAppViewport` publishes `--vv-*`/`--usable-*` + usable
+bounds; kit modal fit (`fit="visible-if-needed"`, scrollable body, reachable
+footer, full overlay, single focus lock) and picker activation intent
+(`touchOpen: browse | edit`: touch tap opens browse without autofocus, explicit
+Search/Edit focuses synchronously; direct typing/keyboard activation edits).
+Enforce `max(16px, 1rem)` editable text before touch focus across kit inputs,
+SearchMenu/PickerField/morph slots and app raw controls (Sheet fields, Glide,
+textareas, selects) while keeping compact closed triggers; never
+`user-scalable=no`/`maximum-scale` or transform miniaturization. Preserve
+`App.tsx` portrait slot/Schedule-first/two-tab chrome + landscape full app;
+stabilize mode before keyboard trials so height-only resizes cannot flip
+portrait/landscape or trigger navigation mid-edit (`device.ts` queries, boot
+checks); keep phone `100lvh`/`--app-h` paint for now, give foreground bounded
+usable space instead of mistaking keyboard for browser chrome; fix
+`useKeyboardEnsureVisible` visual-scroll/offset/nested-scroller gaps, modal fit,
+dropdown min bounds/stale async anchors, Glide overlay reveal/fit, partial
+island/safe-area coverage (portrait one safe-top owner; landscape one-sided bleed
+and both safe edges for critical controls; shared `edge-rail` max; portal-safe;
+toasts/fixed feedback), pinch multi-touch in `useKeyboardDismissOnScroll`. Trial
+`interactive-widget=resizes-content` via a separate static entry build with the
+same single viewport tag (`main.tsx` appends only missing `viewport-fit=cover`;
+no second tag, focus-time rewrite or UA gate), compare on release devices and
+keep rollback to default. Correct stale `interactive-widget` guidance in
+`.opencode/skills/apple-web-app/references/layout-and-touch.md` and
+`ios-26-notes.md` plus `docs/UI-PRIMITIVES.md`/`docs/DESIGN-LANGUAGE.md` at
+implementation.
+
+**Verify:** device matrix — Dynamic Island / notch / SE-zero-inset iPhone
+portrait + both landscapes; iPad full/Split View/resized windows; Safari 26.x
+fallback vs shipping 27.3 tab + installed PWA; Chrome Android + desktop
+regression; hardware keyboard/trackpad/floating keyboard; larger text, pinch/pan,
+emoji/IME candidates. Exercise last-row fields, multi-select, nested edit,
+Glide cell overlay, fast field transfer, rotation while editing, Done/Back/outside
+dismissal; check no surprise zoom, lost draft, duplicate commit, stuck lock,
+unreachable action, clipped caret or frame drift. Extend
+`e2e/ipad-touch-scroll.spec.ts` mock (offsets, scroll-only pan, equal shrinking
+heights, zoom), reuse `dropdown-positioning.spec.ts`, `iphone-touch.spec.ts`,
+`ipad-modal-drag-menu.spec.ts`; map frame changes in `smartTestSelection.ts`;
+check `docs/KNOWN-TEST-FAILURES.md` first.
+
+**Owner choices:** (1) browse-first vs immediate typing for touch pickers;
+(2) whether narrow iPad windows use compact navigation independent of phone
+cover; (3) require release-device evidence before changing the production
+viewport meta default.
+
+**Relations:** `relates to` 270 (iPhone Capacitor shell), 387 (phone call-time
+readability), 450 (Budget Inspector narrow/touch behavior); builds on completed
+265/267/271/272/273 viewport work.
