@@ -299,7 +299,10 @@ export function BudgetInspectorGlobals({
   );
 
   const [scheduleOpen, setScheduleOpen] = React.useState(false);
-  const [detailGlobal, setDetailGlobal] = React.useState<BudgetGlobal | null>(null);
+  const [detailGlobalId, setDetailGlobalId] = React.useState<string | null>(null);
+  const detailGlobal = detailGlobalId
+    ? projectGlobals.find(global => global.id === detailGlobalId) ?? null
+    : null;
   const [detailTrigger, setDetailTrigger] = React.useState<HTMLElement | null>(null);
   const [adding, setAdding] = React.useState(false);
   const [newSymbol, setNewSymbol] = React.useState('');
@@ -315,7 +318,7 @@ export function BudgetInspectorGlobals({
 
   // Detail modal closes back to its trigger (focus restoration).
   const closeDetail = () => {
-    setDetailGlobal(null);
+    setDetailGlobalId(null);
     const trigger = detailTrigger;
     setDetailTrigger(null);
     if (trigger) requestAnimationFrame(() => trigger.focus());
@@ -323,7 +326,7 @@ export function BudgetInspectorGlobals({
 
   const openDetail = (global: BudgetGlobal, trigger: HTMLElement | null) => {
     setDetailTrigger(trigger);
-    setDetailGlobal(global);
+    setDetailGlobalId(global.id);
   };
 
   const closeAdd = (focusTrigger = true) => {

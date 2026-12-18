@@ -1645,6 +1645,43 @@ test.describe('Budget Library globals and schedule values', () => {
     await expect(root.locator('#glide-cell-1-0')).toContainText('Rental days');
   });
 
+  test('copies a formula global Value cell as =expression and pastes it into another global cell', async ({ page }) => {
+    await openFeature(page);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      b.dispatch({
+        type: 'SET_BUDGET_LIBRARY',
+        payload: {
+          key: 'globals',
+          value: [
+            { id: 'g-copy-src', symbol: 'SOURCE_RATE', value: 2, formula: 'SHOOT_DAYS + 3' },
+            { id: 'g-copy-dst', symbol: 'TARGET_RATE', value: 0 },
+          ],
+        },
+      });
+    });
+    await openGlobalsLibrary(page);
+    const srcPoint = await globalsCellPoint(page, 2, 0);
+    await page.mouse.click(srcPoint.x, srcPoint.y);
+    await waitForGlideCellSelected(page, glideCellId(2, 0));
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+c' : 'Control+c');
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('=SHOOT_DAYS + 3');
+    const dstPoint = await globalsCellPoint(page, 2, 1);
+    await page.mouse.click(dstPoint.x, dstPoint.y);
+    await waitForGlideCellSelected(page, glideCellId(2, 1));
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
+    await expect.poll(async () => {
+      const state = await readBudgetState(page);
+      return state.globals.find((g: any) => g.symbol === 'TARGET_RATE')?.formula ?? null;
+    }).toBe('SHOOT_DAYS + 3');
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => {
+      const state = await readBudgetState(page);
+      return state.globals.find((g: any) => g.symbol === 'TARGET_RATE')?.formula ?? null;
+    }).toBeNull();
+  });
+
   test('Add starter globals edits values, previews existing collisions and adds them in one undo', async ({ page }) => {
     await openFeature(page);
     await page.evaluate(() => {

@@ -87,6 +87,8 @@ interface BudgetLibraryTableProps {
   cellError?: (row: LibraryRow, colKey: string) => boolean;
   /** Per-(row,column) inline editor config (e.g. global Value formula cell). */
   getEditor?: (row: number, colKey: string) => GlideColumnEditor | undefined | null;
+  /** Stored formula for range copy (globals table Value cells). */
+  getFormula?: (row: number, colKey: string) => string | null | undefined;
   /** Activates the selected cell editor after a host-initiated selection
    *  (Add Global / draft rows: name cell selected for immediate naming). */
   focusRequest?: { token: number; rowKey?: string } | null;
@@ -115,7 +117,7 @@ export function BudgetLibraryTable(props: BudgetLibraryTableProps) {
 function BudgetLibraryTableInner({
   title, scopeKey, summary, columns, rows, readOnly, onCommit, onAdd, onDelete, addLabel, editors, onEdit,
   headerActions, footerNote, gridHeightClass, error, errorNonce, onDismissError, viewRestore, onViewChange, cellReadOnly,
-  cellError, getEditor, focusRequest, rowTooltip, draftBar, draftPlaceholders, hideHeader, cellDisplayData, addDisabled,
+  cellError, getEditor, getFormula, focusRequest, rowTooltip, draftBar, draftPlaceholders, hideHeader, cellDisplayData, addDisabled,
 }: BudgetLibraryTableProps) {
   const editable = React.useMemo(() => new Set(columns.filter(c => c.editable).map(c => c.key)), [columns]);
   const { show: showFeedback, clear: clearFeedback, region: feedbackRegion } = useBudgetFeedback();
@@ -283,6 +285,7 @@ function BudgetLibraryTableInner({
               rowActions={readOnly ? undefined : rowActions}
               editors={editors}
               getEditor={getEditor}
+              getFormula={getFormula}
               rowTooltip={rowTooltip}
               heightMode={gridHeightClass ? 'fill' : 'content'}
               presenceScope={`budget:library:${scopeKey}`}

@@ -723,6 +723,12 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     };
   }, [readOnly, projectGlobals, globalEntriesById, formulaBookEntries, budget.globals, systemGlobals, budget.units]);
 
+  /** Stored formula for range copy on Value cells (works even in read-only). */
+  const getGlobalFormula = React.useCallback((rowIndex: number, colKey: string) => {
+    if (colKey !== 'value') return undefined;
+    return projectGlobals[rowIndex]?.global.formula?.trim() || undefined;
+  }, [projectGlobals]);
+
   const addGlobal = () => {
     if (readOnly || draft) return;
     const globals = budget.globals || [];
@@ -1264,6 +1270,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
                 errorNonce={libraryErrorNonce}
                 onDismissError={() => clearLibraryError('globals')}
                 getEditor={getGlobalEditor}
+                getFormula={getGlobalFormula}
                 cellError={(row, colKey) => colKey === 'value' && row.error === '1'}
                 rowTooltip={globalRowTooltip}
                 onCommit={commitGlobals}
