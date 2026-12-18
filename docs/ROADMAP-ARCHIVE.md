@@ -13,6 +13,7 @@ cross-reference them; never renumber.
 
 | # | Item | Knowledge / code pointers |
 |---|---|---|
+| 478 | Rich-text caret clearance in text blocks and free cells | `docs/DESIGN-LANGUAGE.md` §Rich-text token boundaries, `src/index.css`; [Astra plan: token editing](../plans/token-editing.md) (follow-up 433) |
 | 3 | Custom reports — proper page breaks, no element cutoff | `docs/REPORT_PRINTING_AND_PAGE_BREAKS.md`; `paginateBlocks` in `src/lib/reportBlocks.ts` |
 | 4 | Reports page print button skips the modal | Reports tab print button opens the print modal first (reports UI) |
 | 5 | Custom report print modal polish | PrintDialog-style chrome, per-block ribbon options/overrides — `docs/REPORT_PRINTING_AND_PAGE_BREAKS.md` |

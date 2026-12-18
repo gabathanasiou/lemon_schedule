@@ -307,6 +307,13 @@ Every chrome control DECIDES what it really is, then uses the shared face — ne
 - **`keepLabelOnActive` is opt-in** (kit 0.1.166): toggles collapse back to the icon by default; tabs always keep the selected label. Use it only for a mode whose ON label must stay readable.
 - One shared face per pattern: every View menu and the Calendar Filter use `revealMenuTrigger`; both Boneyard entry points use `BoneyardToggle`; the Script search and Glide filter share `MorphSearchField`. Never a per-call-site copy.
 
+### Rich-text token boundaries (478)
+
+Keep the native caret in a transparent 3px inline border on each side of the
+painted token. Joined lookup attributes retain flat facing corners and a lighter
+nested label. Never add spacing characters to the document. Remove the `src/index.css`
+compatibility rule when the kit pin includes the `src/styles/tokens.css` fix.
+
 ### Inspector & control rows (roadmap 373)
 
 The grammar for every editor/property inspector — the Report Designer rail and floating chrome,
