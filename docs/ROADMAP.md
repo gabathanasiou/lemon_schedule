@@ -2117,13 +2117,6 @@ record any deferred scope. Keep the child IDs stable as they archive.
 **Relations:** owns 463–474 and 476–477. Budget 334 is a reference consumer. Dropdown fixes
 462 ship independently. No dependency on or approval of RM-56.
 
-## 463. Glide — smart navigation across merged and inert cells (`[ ]`)
-
-Implement [463](../plans/glide-architecture.md) in fork navigation/hit tests and
-shared role gates. One Right from Producers reaches Fringes; one Left returns.
-Verify reordered spans, inert rows, Tab, editing and aligned paste/fill.
-**Relations:** extends 400/416; shared mechanics for 475 and 334.
-
 ## 464. Glide — outside deselection, selection memory and rounded focus (`[ ]`)
 
 Follow [464](../plans/glide-architecture.md) in InlineGlideTable and fork rings.
@@ -2180,11 +2173,22 @@ budgetQtyState. Explain computed, relative and explicit values; reset via host.
 Verify Arrival through On Set, midnight, pins, overrides and Budget Clear.
 **Relations:** extends 99/421/442 under 475; separate from label audit 174.
 
-## 472. Glide — sticky ancestors, pinned rows and spring-loaded drag expansion (`[ ]`)
+## 472. Glide — sticky ancestors, pinned rows and spring-loaded drag expansion (`[~]`)
 
 Use [472](../plans/glide-architecture.md) for Budget hierarchy and totals.
 Verify pinned offsets, Cast auto-expansion only on valid drag, cancellation,
 keyboard alternative and no duplicated data.
+**Owner request (2026-12-18):** Budget sheet category + account header rows
+should stay sticky with logical hierarchy rules while scrolling (owner screenshot
+1400 Cast; pinned under column headers, pushed out by next sibling, cap stack on
+short screens). `plans/glide-architecture.md` §472 is the starting design.
+**Progress (2026-12-18):** sticky category/account ancestors shipped in kit
+v0.2.36 (fork patch 15 `getStickyRowAncestors` / pinned band paint + hit-testing
++ scroll-reveal clearance, generic playground `glide-sticky-card`) and Budget
+adoption (`stickyBudgetRowAncestors` in `src/lib/budget/gridRows.ts`,
+`BudgetGrid`/`InlineGlideTable` wiring, unit + `e2e/budget.spec.ts` coverage).
+Next sibling replaces the stack at the viewport edge; remaining: smooth push-out
+motion, arbitrary pinned rows/totals and spring-loaded drag auto-expansion.
 **Relations:** depends on 465; extends 334; distinct from hover scrolling in 462.
 
 ## 473. Glide — cell peek, row focus mode and shared annotations (`[ ]`)

@@ -4,6 +4,12 @@ Status: proposed, 18 Dec 2026. Companion to [Glide architecture](glide-architect
 API names illustrate contracts. Each feature is optional; a consumer can use the
 pure functions without React or replace the default presentation.
 
+**Kit status (2026-12-18):** the kit-origin pieces for RM-466/468/469/471/477 are
+shipped in `@gabriel/ui-kit` v0.2.32 (`docs/GLIDE-EDITING.md`; playground
+`#glide-editing`). App-side adoption remains the open gate where a consumer has
+not yet migrated; RM-463 (including the 18 Dec range-skip + dead-end focus bump)
+is delivered via fork patches 13–14 and kit v0.2.33–35.
+
 ## 466 · One transaction per user operation
 
 `InlineGlideTable` already commits edit arrays; Budget validates whole operations;

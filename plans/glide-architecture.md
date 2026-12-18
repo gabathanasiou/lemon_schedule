@@ -5,6 +5,18 @@ See [editing and data APIs](glide-editing.md) for 466–471 and the
 [dropdown assessment](dropdown-input-modality-assessment.md) for RM-462 and original repros.
 Numbers below are roadmap IDs. API names are sketches, not shipped exports.
 
+**Shipped snapshot (2026-12-18):** RM-463 delivered in fork patches 13–14
+(`selectable:false` inert contract, merged-span/keyboard navigation, Shift range
+skip for inert/merged header cells, dead-end focus bump that consumes the key
+instead of scrolling), kit v0.2.33–v0.2.35 (`docs/GLIDE-EDITING.md` §463), and
+app `InlineGlideTable` adoption. **RM-472 partial (kit v0.2.36):** sticky
+category/account ancestors shipped in fork patch 15 (`getStickyRowAncestors`,
+pinned-band paint/hit-testing, capped stack, scroll-reveal clearance) and wired
+into BudgetGrid via `stickyBudgetRowAncestors`; view anchors/post-delete
+restoration park rows below the pinned band (`resolveGlideViewRestore`). Remaining
+RM-472 scope is smooth push-out motion, arbitrary pinned rows/totals and
+spring-loaded drag expansion.
+
 ## Boundaries and rollout
 
 | Owner | Extend | Keep out |

@@ -13,6 +13,7 @@ cross-reference them; never renumber.
 
 | # | Item | Knowledge / code pointers |
 |---|---|---|
+| 463 | Glide — smart navigation across merged and inert cells | Fork patches 13–14 + kit v0.2.33–35 (`selectable:false` inert contract, merged-span/vertical/Tab navigation, inert-safe clipboard/edit/fill, Shift range skips inert/merged headers, dead-end focus bump without page scroll); kit `docs/GLIDE-EDITING.md` §463 + `playground/specs/glide-editing.spec.ts`; app `src/lib/glideRoles.ts`/`glideCells.ts`, `InlineGlideTable.tsx` inert gates, `e2e/budget.spec.ts`; `docs/UI-PRIMITIVES.md`/`DESIGN-LANGUAGE.md`/`GLIDE-DATA-GRID-API.md` |
 | 478 | Rich-text caret clearance in text blocks and free cells | `docs/DESIGN-LANGUAGE.md` §Rich-text token boundaries, `src/index.css`; [Astra plan: token editing](../plans/token-editing.md) (follow-up 433) |
 | 3 | Custom reports — proper page breaks, no element cutoff | `docs/REPORT_PRINTING_AND_PAGE_BREAKS.md`; `paginateBlocks` in `src/lib/reportBlocks.ts` |
 | 4 | Reports page print button skips the modal | Reports tab print button opens the print modal first (reports UI) |
