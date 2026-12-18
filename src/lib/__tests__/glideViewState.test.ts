@@ -111,6 +111,13 @@ describe('cross-view sheet restore (roadmap 349)', () => {
         selection: { rowKey: anchor.rowKey, rowIndex: anchor.rowIndex, colKey: 'item' },
       }, rows, budgetColumns, 26, sticky)!;
       expect(restored.scrollTop).toBe(scrollTop);
+      // Switching to a non-sticky view (Cost Report) keeps the same raw scroll.
+      const nonSticky = resolveGlideViewRestore({
+        token: 1,
+        scroll: anchor,
+        selection: { rowKey: anchor.rowKey, rowIndex: anchor.rowIndex, colKey: 'item' },
+      }, rows, budgetColumns, 26)!;
+      expect(nonSticky.scrollTop).toBe(anchor.rowIndex * 26 + anchor.offset);
     }
   });
 

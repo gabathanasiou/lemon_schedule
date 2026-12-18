@@ -37,6 +37,11 @@ export interface GlideScrollAnchor {
   parentKey?: string;
   /** Pixels scrolled past the top row (0 … rowHeight − 1). */
   offset: number;
+  /** `top`: anchor is the raw top body row (including a pinned row); restore
+   *  keeps its index/offset. `below`: anchor is the first row visible below
+   *  the sticky band; restore subtracts the target band height. Omitted is
+   *  treated as `below`. */
+  pinMode?: 'top' | 'below';
 }
 
 export interface GlideSelectionAnchor {
@@ -88,9 +93,9 @@ function pinnedRowIndexes(
   return new Set(pinned.filter(index => Number.isInteger(index) && index >= 0 && index < rows.length));
 }
 
-/** Emit the scroll anchor for the first visible row below the sticky band.
- *  The pinned band height at the raw top row is added to the scroll offset so
- *  the anchor always names the row a reader actually sees below the pins. */
+/** Emit the scroll anchor for the top body row, or the first row visible below
+ *  the sticky band when the raw top row is covered by pinned ancestors. The
+ *  `pinMode` tells restore which interpretation to invert. */
 export function resolveGlideScrollAnchor(
   rows: readonly GlideViewRow[],
   scrollTop: number,
@@ -101,8 +106,19 @@ export function resolveGlideScrollAnchor(
   const safeTop = Math.max(0, scrollTop);
   const rh = Math.max(1, rowHeight);
   const rawTop = Math.max(0, Math.min(rows.length - 1, Math.floor(safeTop / rh)));
-  const pinnedHeight = pinnedRowIndexes(rows, rawTop, stickyRowAncestors).size * rh;
-  const effectiveScroll = safeTop + pinnedHeight;
+  const rawOffset = Math.max(0, Math.min(rh - 1, safeTop - rawTop * rh));
+  const pinned = pinnedRowIndexes(rows, rawTop, stickyRowAncestors);
+  if (pinned.size === 0 || pinned.has(rawTop)) {
+    const top = rows[rawTop];
+    return {
+      rowKey: top.key ?? String(rawTop),
+      rowIndex: rawTop,
+      parentKey: parentKeyForRow(top),
+      offset: rawOffset,
+      pinMode: 'top',
+    };
+  }
+  const effectiveScroll = safeTop + pinned.size * rh;
   const topIndex = Math.max(0, Math.min(rows.length - 1, Math.floor(effectiveScroll / rh)));
   const offset = Math.max(0, Math.min(rh - 1, effectiveScroll - topIndex * rh));
   const top = rows[topIndex];
@@ -111,6 +127,7 @@ export function resolveGlideScrollAnchor(
     rowIndex: topIndex,
     parentKey: parentKeyForRow(top),
     offset,
+    pinMode: 'below',
   };
 }
 
@@ -149,12 +166,13 @@ export function resolveGlideViewRestore(
   if (colIndex < 0) colIndex = Math.max(0, columns.findIndex(column => column.key !== 'disclosure'));
 
   const offset = Math.max(0, Math.min(Math.max(0, rowHeight - 1), view.scroll.offset));
-  // The anchor names the first row below the sticky band. Solve for the raw
-  // top row whose pinned stack has `n` rows and sits `n` rows above the anchor
-  // (uniform row height): subtracting that band reconstructs the original
-  // scroll position even when the anchor itself is a category/account row.
+  // A raw-top anchor (including a pinned category/account row, or a view with
+  // no sticky band) restores at its own index/offset. A below-band anchor
+  // solves for the target's raw top row whose pinned stack sits `n` rows above
+  // the anchor (uniform row height), so the same visible row stays below the
+  // band and a non-sticky target (Cost) keeps it at the top.
   let pinnedHeight = 0;
-  if (stickyRowAncestors) {
+  if (view.scroll.pinMode !== 'top' && stickyRowAncestors) {
     let resolved = false;
     for (let n = 0; n <= scrollIndex; n++) {
       const rawTop = scrollIndex - n;

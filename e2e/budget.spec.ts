@@ -4823,19 +4823,25 @@ test.describe('Budget sticky category and account headers (RM-472)', () => {
     });
     const scroller = grid.locator('.dvn-scroller').first();
     await expect.poll(() => scroller.evaluate(el => el.scrollHeight > el.clientHeight + 200)).toBe(true);
+    // Capture the account row label while row 1 is in the virtualized a11y DOM
+    // (once pinned, its body row index is above the visible window).
+    await expect(page.locator(`#${glideCellId(1, 1)}`)).toBeAttached({ timeout: 5000 });
+    const accountLabel = ((await page.locator(`#${glideCellId(1, 1)}`).textContent()) ?? '').trim();
     const pinned = grid.locator('[data-glide-sticky-rows]');
     await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0');
     await scroller.evaluate(el => { el.scrollTop = 170; el.dispatchEvent(new Event('scroll')); });
     await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0,1');
     const beforeTop = await scroller.evaluate(el => (el as HTMLElement).scrollTop);
     // A pinned row is the real category/account row, not a duplicated copy:
-    // clicking the second pinned band row selects account row 1 and does not
-    // move the scroll position.
+    // its info lane still opens the account editor and the click does not move
+    // the scroll position.
     const box = (await scroller.boundingBox())!;
     const widths = await renderedWidths(page, '[data-budget-grid]');
-    const x = box.x + widths[0] + widths[1] / 2;
-    await page.mouse.click(x, box.y + 30 + 26 + 13);
-    await waitForGlideCellSelected(page, glideCellId(1, 1));
+    const bandInfoX = box.x + widths[0] + 8 + (await canvasTextWidth(page, accountLabel)) + 4 + 12;
+    await page.mouse.click(bandInfoX, box.y + 30 + 26 + 13);
+    await expect(page.getByRole('heading', { name: /^Account —/ })).toBeVisible({ timeout: 5000 });
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.getByRole('heading', { name: /^Account —/ })).toHaveCount(0);
     await expect.poll(() => scroller.evaluate(el => (el as HTMLElement).scrollTop)).toBe(beforeTop);
   });
 });
