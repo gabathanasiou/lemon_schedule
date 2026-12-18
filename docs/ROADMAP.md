@@ -2253,13 +2253,6 @@ never paint a space for padding. Compare no/leading/trailing/both spaces in WebK
 Chromium; verify unchanged wrapping, copy, accessibility, stored HTML and print.
 **Relations:** follows 478/482; promote through 480 if approved.
 
-## 482. Reports — linked attribute dot and compound navigation (`[~]`)
-
-**Astra plan:** [Token editing](../plans/token-editing.md). Join related references
-visually, skip the internal seam, edit the attribute with Enter, peel with Backspace.
-Verify real Reports Designer text and free cells in WebKit and Chromium, including undo.
-**Relations:** follows 478; pilot for 480; formula adoption remains 433.
-
 ## 483. UI kit — searchable playground and preserved regression catalogue (`[ ]`)
 
 **Astra plan:** [Playground redesign](../plans/ui-kit-playground-redesign.md).

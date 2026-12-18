@@ -3,16 +3,6 @@
 @import "@gabriel/ui-kit/ui-kit.css";
 @source "../node_modules/@gabriel/ui-kit/dist";
 
-/* RM-478: remove this bridge once the pinned kit includes the caret gap.
-   Override v0.2.31's negative margin on linked attributes in both PM DOMs. */
-.richtext-editor .rt-token,
-.richtext-editor .react-renderer.node-token + .react-renderer.node-token .rt-token:has(.rt-token-nested),
-.richtext-editor .react-renderer.node-token + .ProseMirror-separator + .react-renderer.node-token .rt-token:has(.rt-token-nested) {
-  margin-inline: 0 !important;
-  border-inline: 3px solid transparent;
-  background-clip: padding-box !important;
-}
-
 /* Report lookup paths: only link adjacent parts of the same reference.
    Override the kit's purely structural :has() rules until RM-480. */
 /* Keep caret clearance outside the painted curve: a transparent inline
