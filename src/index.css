@@ -15,11 +15,18 @@
 
 /* Report lookup paths: only link adjacent parts of the same reference.
    Override the kit's purely structural :has() rules until RM-480. */
-.richtext-editor .rt-token[data-linked-prev]:not([data-linked-next]) {
+/* Keep caret clearance outside the painted curve: a transparent inline
+   border subtracts from its horizontal radius only, flattening both ends. */
+.richtext-editor .tiptap .react-renderer.node-token .rt-token[data-linked-prev]:not([data-linked-next]):has(.rt-token-nested) {
+  margin-inline-end: 3px !important;
+  border-inline-end-width: 0 !important;
+  padding-inline-end: 2px !important;
   border-start-end-radius: 9999px !important;
   border-end-end-radius: 9999px !important;
 }
 .richtext-editor .rt-token[data-linked-next]:not([data-linked-prev]) {
+  margin-inline-start: 3px !important;
+  border-inline-start-width: 0;
   border-start-start-radius: 9999px !important;
   border-end-start-radius: 9999px !important;
 }
