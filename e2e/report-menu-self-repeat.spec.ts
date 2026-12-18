@@ -138,6 +138,10 @@ test('elements submenu grays the parent own category under a cast parent', async
   });
   const castRepeats = await repeatSources();
   await castOption.dispatchEvent('click');
+  // The disabled click is inert and the expandable picker stays open; close it
+  // (Escape) to confirm the face still reads the child's Scenes scope.
+  await expect(sourcePanel(page)).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(sourceTrigger(page, 'Scenes (of this element)')).toBeVisible();
   await expect.poll(repeatSources).toBe(castRepeats);
 
