@@ -69,8 +69,19 @@ export interface GlideColumnDef {
  *  never carries an empty leading/trailing tab. */
 const SYNTHETIC_COLUMN_KEYS = new Set(['actions', 'info', 'disclosure']);
 
-/** Serializes the selection range into tab-separated clipboard text. Rows are flat objects read by column key. */
-export function buildCopyText(rows: any[], columns: GlideColumnDef[], range: { x: number; y: number; width: number; height: number }, isSelectable?: (row: number, colIndex: number) => boolean): string {
+/**
+ * Serializes the selection range into tab-separated clipboard text. Rows are
+ * flat objects read by column key. `valueAt` optionally supplies a cell's
+ * clipboard representation — used for stored formulas (`=expression`) where
+ * the raw row holds only the computed number.
+ */
+export function buildCopyText(
+  rows: any[],
+  columns: GlideColumnDef[],
+  range: { x: number; y: number; width: number; height: number },
+  isSelectable?: (row: number, colIndex: number) => boolean,
+  valueAt?: (row: number, colIndex: number, colKey: string) => string | undefined,
+): string {
   const { x, y, width, height } = range;
   const lines: string[] = [];
   for (let r = y; r < y + height; r++) {
@@ -80,7 +91,9 @@ export function buildCopyText(rows: any[], columns: GlideColumnDef[], range: { x
       const key = columns[c]?.key;
       if (!key || SYNTHETIC_COLUMN_KEYS.has(key)) continue;
       const selectable = isSelectable ? isSelectable(r, c) : true;
-      cols.push(selectable ? escapeTableCopyField(String((rows[r] as any)[key] ?? '')) : '');
+      const override = valueAt?.(r, c, key);
+      const value = override !== undefined ? override : String((rows[r] as any)?.[key] ?? '');
+      cols.push(selectable ? escapeTableCopyField(value) : '');
     }
     lines.push(cols.join('\t'));
   }

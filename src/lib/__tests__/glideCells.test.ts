@@ -91,6 +91,22 @@ describe('selection copy escaping + quoted TSV round-trip (R4 #12)', () => {
     expect(cut.text).toBe(text);
   });
 
+  it('uses per-cell override text for formula cells while keeping fallback values', () => {
+    const rows = [
+      { name: 'Camera A', qty: '6', actions: '' },
+      { name: 'Camera B', qty: '2', actions: '' },
+    ];
+    const cols = [
+      { key: 'name', label: 'Name', width: 100 },
+      { key: 'qty', label: 'Qty', width: 80 },
+      { key: 'actions', label: '', width: 36 },
+    ];
+    const text = buildCopyText(rows, cols, { x: 0, y: 0, width: 3, height: 2 }, undefined, (r, c, key) => (
+      c === 1 && key === 'qty' && r === 0 ? '=SHOOT_DAYS + 2' : undefined
+    ));
+    expect(text).toBe('Camera A\t=SHOOT_DAYS + 2\nCamera B\t2');
+  });
+
   it('leaves ordinary unquoted TSV byte-for-byte unchanged and skips synthetic columns', () => {
     const rows = [
       { name: '0012', notes: 'plain', actions: '' },

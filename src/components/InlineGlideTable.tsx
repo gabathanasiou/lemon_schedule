@@ -237,6 +237,9 @@ export interface InlineGlideTableProps {
   /** Optional per-(row,column) editor — wins over `editors`. Use when the
    *  editor's options depend on the row (e.g. a crew slot's person list). */
   getEditor?: (row: number, colKey: string, multiSelected?: boolean) => GlideColumnEditor | undefined | null;
+  /** Optional stored formula for a cell; range copy writes `=expression` so
+   *  pasting onto another formula-capable cell keeps the formula (RM-433). */
+  getFormula?: (row: number, colKey: string) => string | null | undefined;
   /** Optional trailing actions column: shows each row's action glyphs and
    *  dispatches the one clicked. `info` renders the shared (i) glyph. */
   rowActions?: (rowIndex: number) => InlineGlideRowAction[];
@@ -419,6 +422,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   onEndRangeBatch,
   editors,
   getEditor,
+  getFormula,
   rowActions,
   rowInfo,
   rowThemeOverride,
@@ -2046,10 +2050,15 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const handleCopy = useCallback(async () => {
     const range = getEffectiveRange();
     if (!range) return;
-    const text = buildCopyText(rows, COLUMNS, range, cellSelectableAt);
+    const text = buildCopyText(rows, COLUMNS, range, cellSelectableAt, (rowIndex, _colIndex, key) => {
+      const formula = getFormula?.(rowIndex, key);
+      if (formula == null) return undefined;
+      const trimmed = String(formula).trim();
+      return trimmed ? `=${trimmed.replace(/^=/, '').trim()}` : undefined;
+    });
     if (text.length > 0) await clipboardWrite(text);
     setContextMenu(null);
-  }, [rows, COLUMNS, cellSelectableAt, getEffectiveRange]);
+  }, [rows, COLUMNS, cellSelectableAt, getEffectiveRange, getFormula]);
 
   /** Whole-table copy (roadmap 403): reads the host's rows directly (never the
    *  canvas/DOM), writes TSV + HTML, and performs no store edits/undo entry. */

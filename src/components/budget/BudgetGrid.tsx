@@ -584,6 +584,18 @@ export function BudgetGrid({
     return true;
   }, [readOnly, rowMeta, computedByLineId, units, onUnpinLine, onUnlinkLine, commit, onCommit]);
 
+  /** Stored formula expression for range copy (works even on locked/read-only
+   *  views): copying a formula cell yields `=expression` so pasting onto a
+   *  formula-capable target keeps the formula instead of its computed number. */
+  const getCellFormula = React.useCallback((rowIndex: number, colKey: string) => {
+    if (!isFormulaFieldKey(colKey)) return undefined;
+    const row = rowMeta.get(rowIndex);
+    if (!row || row.kind !== 'line') return undefined;
+    const computed = computedByLineId.get(row.id);
+    const formula = computed?.line?.[FORMULA_FIELD_KEY[colKey]];
+    return formula || undefined;
+  }, [rowMeta, computedByLineId]);
+
   const getEditorCfg = React.useCallback((rowIndex: number, colKey: string, multiSelected = false) => {
     if (isFormulaFieldKey(colKey)) {
       // Locked/read-only sheets never expose the inline formula editor.
@@ -1176,6 +1188,7 @@ export function BudgetGrid({
         onAddRow={addRowFrom}
         editors={editors}
         getEditor={getEditorCfg}
+        getFormula={getCellFormula}
         baseRowHeight={26}
         baseHeaderHeight={30}
         presenceScope={gridPresenceScope}

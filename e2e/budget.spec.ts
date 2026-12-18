@@ -5013,6 +5013,45 @@ test.describe('Budget multi-cell paste safety', () => {
     expect(await readLines(page, ids)).toEqual(beforeInvalid);
     await expect(page.locator('[data-budget-feedback]')).toHaveCount(0, { timeout: 5500 });
   });
+
+  test('copies a formula cell as =expression and pastes the formula into another formula cell (RM-433)', async ({ page }) => {
+    const [sourceId, targetId] = await openFeatureWithLines(page, ['Formula source', 'Formula target']);
+    await page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      b.dispatch({ type: 'BULK_UPDATE_BUDGET_LINES', payload: { updates: [
+        { id, updates: { qty: 1, rateCents: 10000, qtyFormula: 'SHOOT_DAYS + 2' } },
+      ] } });
+    }, sourceId);
+    await expect.poll(async () => (await readLines(page, [sourceId, targetId])).lines[0].qtyFormula).toBe('SHOOT_DAYS + 2');
+    const seededQty = (await readLines(page, [sourceId, targetId])).lines[0].qty;
+
+    const sourcePoint = await gridPoint(page, 2, 2);
+    await page.mouse.click(sourcePoint.x, sourcePoint.y);
+    await waitForGlideCellSelected(page, glideCellId(2, 2));
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+c' : 'Control+c');
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('=SHOOT_DAYS + 2');
+
+    const before = await readLines(page, [sourceId, targetId]);
+    const targetPoint = await gridPoint(page, 2, 3);
+    await page.mouse.click(targetPoint.x, targetPoint.y);
+    await waitForGlideCellSelected(page, glideCellId(2, 3));
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
+    await expect.poll(async () => (await readLines(page, [sourceId, targetId])).lines.map(line => ({
+      qty: line.qty, qtyFormula: line.qtyFormula,
+    }))).toEqual([
+      { qty: seededQty, qtyFormula: 'SHOOT_DAYS + 2' },
+      { qty: seededQty, qtyFormula: 'SHOOT_DAYS + 2' },
+    ]);
+    // One undo removes the pasted formula from the target; the source stays.
+    expect((await readLines(page, [sourceId, targetId])).pastCount).toBe(before.pastCount + 1);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => (await readLines(page, [sourceId, targetId])).lines.map(line => ({
+      qty: line.qty, qtyFormula: line.qtyFormula,
+    }))).toEqual([
+      { qty: seededQty, qtyFormula: 'SHOOT_DAYS + 2' },
+      { qty: 1, qtyFormula: null },
+    ]);
+  });
 });
 
 test.describe('Budget sticky category and account headers (RM-472)', () => {
