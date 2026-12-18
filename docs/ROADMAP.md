@@ -1301,11 +1301,13 @@ fallback; manual desktop morph + narrow-viewport fallback + iPad keyboard; docs
 extends 260/262 (File → Help); reuses 172/319 (`SearchMenu` / `MorphActionField`) and
 header chrome from 258.
 
-## 433. Budget and Breakdown — compound formula references (`[ ]`, P2)
+## 433. Budget and Breakdown — compound formula references (`[~]`, P2)
 
 **Astra plan:** [Token navigation and editing](../plans/token-editing.md). Make references keyboard-editable one component at a time. Backspace peels the last attribute in both editors.
 
 **Approach:** consume the shared behaviour from 480 in the 469 editor. Auto-tokenise confirmed references at a delimiter or valid commit, never during IME or partial input. Use quiet rectangular fills, a painted middle dot, one arrow step per reference and keyboard part editing. Preserve `@<lineId>.<Property>` storage, binding and property picker. A peeled property leaves an unfinished draft; never commit a bare line ID.
+
+**Progress (2026-12-18):** `formulaRefEditing.ts` + `FormulaField` (shared by line dialog and Glide inline editors): ArrowLeft/Right cross one `@Label.Property` atom, Shift selects it, Enter opens the property picker at the dot and Escape restores the reference selection/caret; Backspace at the end peels only `.Property` leaving `@Label.` (property list opens, commit blocked — never a bare line id), Delete before removes the atom; painted mirror splits base/dot/property with a centred dot decoration at unchanged character width; quiet 2px rectangular fills preserved. Copying a formula cell writes `=expression` so pasting onto another formula-capable cell keeps the formula through the validated batch (unit + E2E in `e2e/budget.spec.ts`). Remaining: auto-tokenise typed references at delimiters/valid commits, explicit touch/screen-reader/manual parity on Reports/Glide/dialog surfaces.
 
 **Verify:** change Qty to Rate without a mouse; peel, cancel, undo, paste and rebind safely. Check actual spaces, IME, touch, screen reader and preview/sheet/dialog/export parity.
 

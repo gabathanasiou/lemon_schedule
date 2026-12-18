@@ -22,6 +22,10 @@ import {
 import type { BudgetUnit } from '../../types';
 import { formulaHighlights } from '../../lib/budget/formulaHighlights';
 import {
+  formulaRefArrowSelection, formulaRefBackspace, formulaRefDelete, formulaRefForSelection,
+  formulaRefRanges, type FormulaRefEdit, type FormulaTextSelection,
+} from '../../lib/budget/formulaRefEditing';
+import {
   columnDefaultProperty, formulaDisplayHighlightSegments, formulaHighlightRuns,
 } from './formulaFieldEditor';
 import {
@@ -272,6 +276,9 @@ export function FormulaField({
   // Set before cancelling via Escape so the imminent blur never commits the
   // reverted draft (the same contract as MoneyField's cancelRef).
   const cancelRef = React.useRef(false);
+  /** Selection restored on the first Escape after Enter opened the property
+   *  picker from a fully-selected reference (RM-433). */
+  const refSelectionBackupRef = React.useRef<FormulaTextSelection | null>(null);
   // Inline mode finishes the overlay exactly once (a commit/cancel unmounts
   // us, and the unmount's blur must not write a second time).
   const inlineDoneRef = React.useRef(false);
@@ -620,7 +627,26 @@ export function FormulaField({
   React.useEffect(() => { if (!popoverOpen) setPos(null); }, [popoverOpen]);
   // Escape inside the open panel dismisses ONLY the panel (never the enclosing
   // modal) — the shared window-capture interceptor, not a local keydown.
-  useEscapeCapture(menuOpen, () => setDismissedAt(caret));
+  useEscapeCapture(menuOpen, () => {
+    const backup = refSelectionBackupRef.current;
+    if (backup) {
+      refSelectionBackupRef.current = null;
+      savedCaretRef.current = backup.end;
+      lastSelectionRef.current = { start: backup.start, end: backup.end };
+      setCaret(backup.end);
+      setDismissedAt(null);
+      const restore = () => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(backup.start, backup.end);
+      };
+      restore();
+      requestAnimationFrame(restore);
+      return;
+    }
+    setDismissedAt(caret);
+  });
 
   // The panel must be in the DOM for the engine to measure: mount on open and
   // hide until `onPosition` reports a measured `DropdownPanelPos` (roadmap 417).
@@ -893,6 +919,7 @@ export function FormulaField({
    *  open the `.Property` list — never auto-append `.Qty`. */
   const applySuggestion = (entry: FormulaBookEntry): boolean => {
     if (readOnly) return false;
+    refSelectionBackupRef.current = null;
     if (entry.kind === 'line' && entry.lineId && lineRefsActive && lineRefs) {
       const lineId = entry.lineId;
       const baseToken = formulaLineRefBaseToken(lineId, lineRefs.targets, lineRefLabels ?? {}, bindings);
@@ -933,6 +960,7 @@ export function FormulaField({
    *  complete token to its line id and keep focus/caret after it. */
   const applyPropertyChoice = (property: LineRefProperty) => {
     if (readOnly) return;
+    refSelectionBackupRef.current = null;
     const range = formulaLinePropertyQueryAt(draft, caret);
     if (!range) return;
     const ownerId = baseOwners[range.base];
@@ -966,6 +994,41 @@ export function FormulaField({
     focusInputAt(after);
   };
 
+  /** Apply an atomic reference edit (peel/delete) and restore the caret. */
+  const applyFormulaRefEdit = (edit: FormulaRefEdit) => {
+    refSelectionBackupRef.current = null;
+    setPendingBase(null);
+    savedCaretRef.current = edit.selection.end;
+    lastSelectionRef.current = { start: edit.selection.start, end: edit.selection.end };
+    setDraft(edit.draft);
+    setCaret(edit.selection.end);
+    setDismissedAt(null);
+    setFocused(true);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(edit.selection.start, edit.selection.end);
+    });
+  };
+
+  /** Move/select over a reference without changing the draft. */
+  const applyFormulaRefSelection = (selection: FormulaTextSelection, direction: 'forward' | 'backward' | 'none') => {
+    savedCaretRef.current = selection.end;
+    lastSelectionRef.current = { start: selection.start, end: selection.end };
+    setCaret(selection.end);
+    setDismissedAt(null);
+    const apply = () => {
+      const el = inputRef.current;
+      if (!el) return;
+      if (direction === 'backward') el.setSelectionRange(selection.start, selection.end, 'backward');
+      else if (direction === 'forward') el.setSelectionRange(selection.start, selection.end, 'forward');
+      else el.setSelectionRange(selection.start, selection.end);
+    };
+    apply();
+    requestAnimationFrame(apply);
+  };
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (!readOnly && absoluteMathMode && onAbsoluteModeExit && e.key === 'Backspace') {
       const el = inputRef.current;
@@ -985,6 +1048,67 @@ export function FormulaField({
       // No draft to protect; let Escape reach the parent modal unhindered.
       if (e.key === 'Escape') inputRef.current?.blur();
       return;
+    }
+    // RM-433 compound formula references: one arrow step per atom, Shift
+    // selects the atom, Backspace peels only its property, Delete removes it
+    // from before, and Enter on a fully selected reference opens the property
+    // picker. Ordinary keys/caret positions keep native/text behaviour.
+    if (lineRefsActive && !relativeOperator && !absoluteMathMode && !suggestionsOpen && !menuOpen && !bookOpen && !isImeConfirm(e.nativeEvent)) {
+      const el = e.currentTarget;
+      const selStart = el.selectionStart ?? caret;
+      const selEnd = el.selectionEnd ?? caret;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (!e.altKey && !e.ctrlKey && !e.metaKey) {
+          const refs = formulaRefRanges(draft, baseOwners);
+          const next = formulaRefArrowSelection(refs, { start: selStart, end: selEnd }, e.key, e.shiftKey);
+          if (next) {
+            e.preventDefault();
+            e.stopPropagation();
+            applyFormulaRefSelection(next, e.shiftKey ? (e.key === 'ArrowLeft' ? 'backward' : 'forward') : 'none');
+            return;
+          }
+        }
+      } else if (e.key === 'Backspace' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && selStart === selEnd) {
+        const refs = formulaRefRanges(draft, baseOwners);
+        const edit = formulaRefBackspace(draft, refs, selStart, baseOwners);
+        if (edit) {
+          e.preventDefault();
+          e.stopPropagation();
+          applyFormulaRefEdit(edit);
+          return;
+        }
+      } else if (e.key === 'Delete' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && selStart === selEnd) {
+        const refs = formulaRefRanges(draft, baseOwners);
+        const edit = formulaRefDelete(draft, refs, { start: selStart, end: selEnd });
+        if (edit) {
+          e.preventDefault();
+          e.stopPropagation();
+          applyFormulaRefEdit(edit);
+          return;
+        }
+      } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        const refs = formulaRefRanges(draft, baseOwners);
+        const selectedRef = formulaRefForSelection(refs, { start: selStart, end: selEnd });
+        if (selectedRef) {
+          e.preventDefault();
+          e.stopPropagation();
+          refSelectionBackupRef.current = { start: selStart, end: selEnd };
+          setPendingBase(null);
+          setDismissedAt(null);
+          setFocused(true);
+          savedCaretRef.current = selectedRef.propertyStart;
+          lastSelectionRef.current = { start: selectedRef.propertyStart, end: selectedRef.propertyStart };
+          setCaret(selectedRef.propertyStart);
+          el.setSelectionRange(selectedRef.propertyStart, selectedRef.propertyStart);
+          requestAnimationFrame(() => {
+            const input = inputRef.current;
+            if (!input) return;
+            input.focus();
+            input.setSelectionRange(selectedRef.propertyStart, selectedRef.propertyStart);
+          });
+          return;
+        }
+      }
     }
     if (e.key === 'F1') {
       // Browser help is intercepted; open the same shared book as the trailing
@@ -1055,6 +1179,7 @@ export function FormulaField({
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (readOnly) return;
+    refSelectionBackupRef.current = null;
     // A wrapped textarea is still a single expression: pasted/typed line
     // breaks collapse into spaces (the browser does the same for `<input>`).
     let raw = inline ? e.target.value.replace(/[\r\n]+/g, ' ') : e.target.value;
@@ -1108,6 +1233,7 @@ export function FormulaField({
     // Swapping input<->textarea keeps editing in place; the focusout from the
     // detached node is not a real blur.
     if (inlineSwappingRef.current) return;
+    refSelectionBackupRef.current = null;
     // The book modal takes focus while the edit is still alive; keep the
     // focused draft/preview state so the cell never commits on open, and
     // restore focus/caret from the modal's onClose path instead.
@@ -1274,23 +1400,35 @@ export function FormulaField({
             data-formula-highlights
           >
             <div ref={highlightScrollRef} style={highlightMirrorInnerStyle}>
-              {highlightRuns.map((run, index) => run.kind === 'highlight' ? (
-                <span
-                  key={`${run.segment.lineId}:${run.segment.property}:${index}`}
-                  data-formula-reference=""
-                  data-formula-line-id={run.segment.lineId}
-                  data-formula-property={run.segment.property}
-                  style={{
-                    color: run.segment.color,
-                    backgroundColor: run.segment.backgroundColor,
-                    borderRadius: 2,
-                    boxDecorationBreak: 'clone',
-                    WebkitBoxDecorationBreak: 'clone',
-                  }}
-                >
-                  {run.text}
-                </span>
-              ) : run.text)}
+              {highlightRuns.map((run, index) => {
+                if (run.kind !== 'highlight') return run.text;
+                const baseLength = run.segment.baseEnd - run.segment.start;
+                const baseText = run.text.slice(0, baseLength);
+                const dotText = run.text.slice(baseLength, baseLength + 1);
+                const propertyText = run.text.slice(baseLength + 1);
+                return (
+                  <span
+                    key={`${run.segment.lineId}:${run.segment.property}:${index}`}
+                    data-formula-reference=""
+                    data-formula-line-id={run.segment.lineId}
+                    data-formula-property={run.segment.property}
+                    style={{
+                      color: run.segment.color,
+                      backgroundColor: run.segment.backgroundColor,
+                      borderRadius: 2,
+                      boxDecorationBreak: 'clone',
+                      WebkitBoxDecorationBreak: 'clone',
+                      ['--formula-ref-fg' as string]: run.segment.color,
+                    }}
+                  >
+                    <span data-formula-reference-base>{baseText}</span>
+                    {dotText === '.'
+                      ? <span data-formula-reference-dot className="formula-ref-dot">.</span>
+                      : dotText}
+                    <span data-formula-reference-prop>{propertyText}</span>
+                  </span>
+                );
+              })}
             </div>
           </div>
         )}

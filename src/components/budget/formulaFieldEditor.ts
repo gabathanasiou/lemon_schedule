@@ -23,6 +23,10 @@ export interface FormulaReferenceColor {
 export interface FormulaHighlightSegment {
   start: number;
   end: number;
+  /** End of the base label; the dot sits at `baseEnd` and the property
+   *  starts at `propertyStart` (`baseEnd + 1`). */
+  baseEnd: number;
+  propertyStart: number;
   lineId: string;
   property: LineRefProperty;
   color: string;
@@ -75,6 +79,8 @@ export function formulaDisplayHighlightSegments(
       segments.push({
         start: i,
         end,
+        baseEnd: i + base.length,
+        propertyStart: i + base.length + 1,
         lineId,
         property,
         color: color.color,

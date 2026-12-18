@@ -1029,3 +1029,22 @@ html [data-mode="light"].ui-modal .text-zinc-400 { color: #52525b !important; }
 @media (prefers-reduced-motion: reduce) {
   .inspector-edit-lane { transition: none; }
 }
+
+/* RM-433 compound formula references (editor mirror only): the base label and
+   property stay literal characters aligned with the input; the separator
+   period is repainted as a quiet centred dot inside the same character cell
+   (no layout/width change, decoration only). */
+.formula-ref-dot {
+  position: relative;
+  color: transparent !important;
+}
+.formula-ref-dot::after {
+  content: "·";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--formula-ref-fg, currentColor);
+  font-weight: 700;
+  pointer-events: none;
+}

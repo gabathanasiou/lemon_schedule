@@ -2782,6 +2782,72 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     expect(await readLine(page, cameraId)).toMatchObject({ rateCents: 20000, storedRateCents: 10000, qty: 22 });
   });
 
+  test('compound formula references: arrows cross/select, Enter edits one part, Backspace peels only its property (RM-433)', async ({ page }) => {
+    await openFeatureSheet(page);
+    const [dpId] = await seedLines(page, [
+      { description: 'Director of Photography', qty: 20, rateCents: 20000, unit: 'unit-day' },
+    ]);
+    const [camId] = await seedLines(page, [
+      { description: 'Camera', qty: 1, rateCents: 5000, unit: 'unit-each', qtyFormula: `@${dpId}.Qty` },
+    ]);
+    await selectCell(page, 2, 3);
+    await page.keyboard.press('Enter');
+    const input = inlineInput(page);
+    const display = '@Director of Photography.Qty';
+    await expect(input).toHaveValue(display);
+    const selection = () => input.evaluate(el => { const field = el as HTMLInputElement; return [field.selectionStart, field.selectionEnd]; });
+    const len = display.length;
+
+    // One arrow step crosses the whole reference from either outer edge.
+    await input.evaluate((el) => { const field = el as HTMLInputElement; field.focus(); field.setSelectionRange(field.value.length, field.value.length); });
+    expect(await selection()).toEqual([len, len]);
+    await input.press('ArrowLeft');
+    expect(await selection()).toEqual([0, 0]);
+    await input.press('ArrowRight');
+    expect(await selection()).toEqual([len, len]);
+
+    // Shift+Left selects exactly one reference; Enter opens the same property
+    // picker at the dot and Escape restores the original path/caret.
+    await input.press('Shift+ArrowLeft');
+    expect(await selection()).toEqual([0, len]);
+    await input.press('Enter');
+    const panel = page.getByRole('listbox').last();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('option', { name: /^Qty/ })).toBeVisible();
+    await input.press('Escape');
+    await expect(panel).toHaveCount(0);
+    expect(await selection()).toEqual([0, len]);
+
+    // Change Qty to Rate with no mouse; canonical storage keeps the line id.
+    await input.press('Enter');
+    await expect(panel).toBeVisible();
+    await panel.getByRole('option', { name: /^Rate/ }).click();
+    await expect(input).toHaveValue('@Director of Photography.Rate');
+    await expect(input).toBeFocused();
+    await input.press('Enter');
+    await expect.poll(async () => (await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Rate`);
+    await expect(inlineInput(page)).toHaveCount(0);
+
+    // Backspace at the reference end peels only `.Rate`, leaving an incomplete
+    // `@Label.` draft that opens the property list; Escape discards it and the
+    // stored canonical reference never becomes a bare line id.
+    await paceClick(page);
+    await selectCell(page, 2, 3);
+    await page.keyboard.press('Enter');
+    const reopened = inlineInput(page);
+    await expect(reopened).toHaveValue('@Director of Photography.Rate');
+    await reopened.evaluate((el) => { const field = el as HTMLInputElement; field.focus(); field.setSelectionRange(field.value.length, field.value.length); });
+    await reopened.press('Backspace');
+    await expect(reopened).toHaveValue('@Director of Photography.');
+    await expect(page.getByRole('listbox').last()).toBeVisible();
+    expect((await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Rate`);
+    await reopened.press('Escape');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await reopened.press('Escape');
+    await expect(inlineInput(page)).toHaveCount(0);
+    expect((await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Rate`);
+  });
+
   test('direct @ opens the Schedule Source overlay: groups expand, link/current/unlink commit with undo, Escape cancels', async ({ page }) => {
     await openFeatureSheet(page);
     const seeded = await page.evaluate(() => {
