@@ -391,10 +391,12 @@ Vendored edits are part of our code review. Do not add `.map` files.
    renderer in its clipped slice (row separators, column borders) and mirrors
    pinned focus/range outlines including dead-end bump offsets without
    duplicating data or selection; pinned-row damage counts as in view so press
-   flashes repaint immediately. `data-grid.js` maps pointer coordinates,
-   keyboard bounds and imperative `getBounds` inside the band through
-   `getBoundsForPinnedItem` so hover, clicks, actions, anchors and activation
-   hit the real pinned row. The wrapper exposes `data-glide-sticky-rows="0,1"`
+   flashes repaint immediately. `data-grid.js` maps pointer coordinates
+   through `getBoundsForPinnedItem` so hover, clicks, actions, anchors and
+   activation hit the real pinned row with full-row local coordinates for cell
+   renderers; keyboard bounds and imperative `getBounds` use the clipped visible
+   slice, and fully hidden pins fall back to their body row instead of
+   overlapping the band. The wrapper exposes `data-glide-sticky-rows="0,1"`
    for observability/tests. Markers: `/* fork: sticky ancestor rows (RM-472)`,
    `fork: sticky band hit testing maps to the pinned ancestor row (RM-472).`,
    `/* fork: a pinned sticky row is already visible; body rows`.

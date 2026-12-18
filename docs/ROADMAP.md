@@ -2139,7 +2139,11 @@ repaints pinned damage, and round-trips view anchors without changing the pinned
 stack. v0.2.42 ships smooth sibling push-out (`getStickyRowPush` /
 `stickyRowPush` + `stickyBudgetRowPush`: clamped pinned bottoms, lower rows clip
 under earlier ones, visible-slice hit testing reveals the arriving body header;
-desktop + iPad playground and `e2e/budget.spec.ts`). Remaining with concrete
+desktop + iPad playground and `e2e/budget.spec.ts`). v0.2.43 fixes clipped-pin
+external bounds: keyboard/imperative `getBounds` use the visible slice, fully
+hidden pins fall back to their body row instead of overlapping a header, pointer
+renderers keep full-row local coordinates, and horizontal reveal still scrolls
+(partial/fully clipped rows covered in the kit sticky spec and app). Remaining with concrete
 blockers (detail in `plans/glide-architecture.md` §472): arbitrary pinned
 rows/totals need a body-excluding row projection and have no current Glide
 totals-row consumer (Budget totals render in `BudgetScopeFooter`); spring-loaded

@@ -543,8 +543,10 @@ Budget's category and account header rows stay sticky under the column headers
 via `stickyRowAncestors` (fork patch 15): the current category pins above its
 account, the next account/category replaces the stack, pinned rows are capped to
 half the body height and remain the real rows for clicks, actions, focus,
-keyboard/imperative bounds, pinned outline/shake and damage repaints; reveal still
-scrolls horizontally (`data-glide-sticky-rows` exposes the stack for tests).
+pinned outline/shake and damage repaints; keyboard/imperative bounds use the
+visible slice and fully hidden pins fall back to their body row, while pointer
+renderer actions keep full-row local coordinates; reveal still scrolls
+horizontally (`data-glide-sticky-rows` exposes the stack for tests).
 **Selected/range column headers** use the quiet
 `bgHeaderHasFocus` + `textDark` contrast rule (never a bright accent slab/same-colour title).
 **Hover policy** is per grid (`none | cell | row`; `none` removes paint only — focus/clicks/

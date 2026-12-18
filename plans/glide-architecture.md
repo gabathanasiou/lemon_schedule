@@ -9,14 +9,18 @@ Numbers below are roadmap IDs. API names are sketches, not shipped exports.
 (`selectable:false` inert contract, merged-span/keyboard navigation, Shift range
 skip for inert/merged header cells, dead-end focus bump that consumes the key
 instead of scrolling), kit v0.2.33–v0.2.35 (`docs/GLIDE-EDITING.md` §463), and
-app `InlineGlideTable` adoption. **RM-472 partial (kit v0.2.36–v0.2.37 + v0.2.42):**
+app `InlineGlideTable` adoption. **RM-472 partial (kit v0.2.36–v0.2.37 + v0.2.42–v0.2.43):**
 sticky category/account ancestors shipped in fork patch 15 (`getStickyRowAncestors`,
 pinned-band paint/hit-testing, capped stack, scroll-reveal clearance) and wired
 into BudgetGrid via `stickyBudgetRowAncestors`; view anchors/post-delete
 restoration park rows below the pinned band (`resolveGlideViewRestore`).
 v0.2.42 adds smooth sibling push-out (`getStickyRowPush` / `stickyRowPush`,
 clamped bottoms, clip-under-parent slices, visible-slice hit testing; tested on
-desktop + iPad) wired through `stickyBudgetRowPush`. Remaining RM-472 scope and
+desktop + iPad) wired through `stickyBudgetRowPush`. v0.2.43 fixes clipped-pin
+geometry: keyboard/imperative `getBounds` report the visible slice, fully hidden
+pins are excluded from pinned lookup and fall back to their body row, pointer
+actions keep full-row local coordinates, and horizontal reveal still scrolls
+(partial/fully clipped + reveal cases covered on desktop + iPad). Remaining RM-472 scope and
 concrete blockers: **arbitrary pinned rows/totals** need a fork row projection
 that removes pinned rows from the body's scroll range and offsets (otherwise a
 pinned in-flow row duplicates or leaves a hole); no current Lemon grid has a

@@ -2955,6 +2955,64 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
+  test('auto-tokenisation keeps the native caret before an existing suffix in inline and dialog hosts (RM-433)', async ({ page }) => {
+    await openFeatureSheet(page);
+    const [dpId, camId] = await seedLines(page, [
+      { description: 'Director of Photography', qty: 20, rateCents: 20000, unit: 'unit-day' },
+      { description: 'Camera', qty: 1, rateCents: 5000, unit: 'unit-each' },
+    ]);
+    const selectionOf = (field: ReturnType<typeof inlineInput>) => field.evaluate((el) => {
+      const input = el as HTMLInputElement | HTMLTextAreaElement;
+      return [input.selectionStart, input.selectionEnd];
+    });
+
+    // Inline Glide host: start with a suffix, paste a mixed-case reference
+    // before it, and immediately multiply the pasted operand.
+    await selectCell(page, 2, 3);
+    await page.keyboard.press('=');
+    const input = inlineInput(page);
+    await expect(input).toBeFocused();
+    await input.fill('+2');
+    await input.evaluate((el) => { const field = el as HTMLInputElement; field.focus(); field.setSelectionRange(0, 0); });
+    await page.keyboard.insertText('@director of photography.qty ');
+    await expect(input).toHaveValue('@Director of Photography.Qty +2');
+    const inlineCaret = '@Director of Photography.Qty '.length;
+    expect(await selectionOf(input)).toEqual([inlineCaret, inlineCaret]);
+    await page.keyboard.type('*3');
+    await expect(input).toHaveValue('@Director of Photography.Qty *3+2');
+    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('62');
+    await input.press('Enter');
+    await expect.poll(async () => (await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Qty *3+2`);
+
+    // Dialog host: the same controlled display rewrite must restore the
+    // mapped native selection inside the Line modal's Rate formula field.
+    await paceClick(page);
+    const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(box).toBeTruthy();
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 3 * 26 + 13);
+    await expect(page.getByRole('heading', { name: 'Line — Camera' })).toBeVisible({ timeout: 5000 });
+    const modal = page.getByRole('dialog').last();
+    await modal.getByRole('button', { name: 'Add Rate formula' }).click();
+    const rateField = modal.getByRole('textbox', { name: 'Rate formula' });
+    await expect(rateField).toBeVisible();
+    await rateField.fill('+1');
+    await rateField.evaluate((el) => { const field = el as HTMLInputElement; field.focus(); field.setSelectionRange(0, 0); });
+    await page.keyboard.insertText('@director of photography.rate ');
+    await expect(rateField).toHaveValue('@Director of Photography.Rate +1');
+    const dialogCaret = '@Director of Photography.Rate '.length;
+    expect(await rateField.evaluate((el) => {
+      const field = el as HTMLInputElement;
+      return [field.selectionStart, field.selectionEnd];
+    })).toEqual([dialogCaret, dialogCaret]);
+    await page.keyboard.type('*3');
+    await expect(rateField).toHaveValue('@Director of Photography.Rate *3+1');
+    await rateField.press('Enter');
+    await expect.poll(async () => (await readLine(page, camId)).rateFormula).toBe(`@${dpId}.Rate *3+1`);
+    await modal.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
   test.describe('touch entry parity (RM-433)', () => {
     test.use({
       hasTouch: true,

@@ -273,6 +273,8 @@ export function FormulaField({
   const bookOpenRef = React.useRef(false);
   const savedCaretRef = React.useRef(seed.display.length);
   const composingRef = React.useRef(false);
+  const pendingNativeSelectionRef = React.useRef<{ value: string; start: number; end: number } | null>(null);
+  const [selectionRewriteSeq, setSelectionRewriteSeq] = React.useState(0);
   const [pos, setPos] = React.useState<DropdownPanelPos | null>(null);
   // Set before cancelling via Escape so the imminent blur never commits the
   // reverted draft (the same contract as MoneyField's cancelRef).
@@ -826,6 +828,23 @@ export function FormulaField({
     inlineSwappingRef.current = false;
   }, [inline, inlineWrap, inlineWidth, draft]);
 
+  // RM-433: React's controlled-input commit rewrites a canonical display
+  // token and moves the native caret to the end. Restore the mapped selection
+  // after that commit on the focused editor so arithmetic keeps editing at
+  // the user's caret; IME composition stays entirely native.
+  React.useLayoutEffect(() => {
+    const pending = pendingNativeSelectionRef.current;
+    if (!pending) return;
+    pendingNativeSelectionRef.current = null;
+    if (draft !== pending.value || composingRef.current) return;
+    const el = inputRef.current;
+    if (!el || el.ownerDocument?.activeElement !== el || el.value !== pending.value) return;
+    const start = Math.max(0, Math.min(pending.start, el.value.length));
+    const end = Math.max(start, Math.min(pending.end, el.value.length));
+    if (el.selectionStart !== start || el.selectionEnd !== end) el.setSelectionRange(start, end);
+    lastSelectionRef.current = { start, end };
+  }, [draft, selectionRewriteSeq]);
+
   // Mirror layer follows the controlled draft, textarea growth/wrap changes,
   // focus and caret-driven scrolling. Synced after layout (and once more on
   // the next frame, after the browser has scrolled the caret into view).
@@ -1228,9 +1247,12 @@ export function FormulaField({
     // Relative edits show proper math glyphs in the input while normal
     // formulas keep `/` and `*`.
     const shownRaw = relativeOperator && looksLikeRelativeStart(raw) ? raw.replace(/\*/g, '×').replace(/\//g, '÷') : raw;
+    const rawStart = Math.min(e.target.selectionStart ?? raw.length, raw.length);
+    const rawEnd = Math.min(e.target.selectionEnd ?? rawStart, raw.length);
     let nextDraft = shownRaw;
-    let nextCaret = Math.min(e.target.selectionStart ?? raw.length, shownRaw.length);
-    const nextEnd = Math.min(e.target.selectionEnd ?? nextCaret, raw.length);
+    let nextCaret = Math.min(rawStart, shownRaw.length);
+    let nextEnd = Math.min(rawEnd, shownRaw.length);
+    let nativeRewrite = false;
     const composing = composingRef.current
       || (typeof InputEvent !== 'undefined' && e.nativeEvent instanceof InputEvent && e.nativeEvent.isComposing);
     if (lineRefsActive && lineRefs && !composing) {
@@ -1244,8 +1266,30 @@ export function FormulaField({
       if (resolved.changed) {
         nextDraft = resolved.display;
         nextCaret = resolved.caret;
+        if (resolved.display !== shownRaw) {
+          nativeRewrite = true;
+          if (rawEnd > rawStart) {
+            const endResolved = resolveTypedFormulaLineRefs(shownRaw, bindings, lineRefs.targets, lineRefLabels ?? {}, {
+              includeTrailing: false,
+              caret: rawEnd,
+            });
+            nextEnd = Math.max(nextCaret, endResolved.caret);
+          } else {
+            nextEnd = nextCaret;
+          }
+        } else {
+          nextEnd = Math.max(nextCaret, nextEnd);
+        }
         if (resolved.bindings !== bindings) setBindings(resolved.bindings);
+      } else {
+        nextEnd = Math.max(nextCaret, nextEnd);
       }
+    } else {
+      nextEnd = Math.max(nextCaret, nextEnd);
+    }
+    if (nativeRewrite) {
+      pendingNativeSelectionRef.current = { value: nextDraft, start: nextCaret, end: Math.max(nextCaret, nextEnd) };
+      setSelectionRewriteSeq(seq => seq + 1);
     }
     setDraft(nextDraft);
     lastSelectionRef.current = { start: nextCaret, end: Math.max(nextCaret, nextEnd) };

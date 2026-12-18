@@ -43,6 +43,25 @@ const glideCellDescription = (cell) => {
         parts.push(`Action: ${cell.glideActionLabel}`);
     return parts.length > 0 ? parts.join(". ") : undefined;
 };
+/* fork: visible slice of a pinned sticky row (RM-472). Pushed rows clip under
+   earlier pinned rows and clip at the band, so external bounds and lookup use
+   only the actually painted slice; fully hidden pins are not pinned. */
+const getPinnedStickySlice = (band, pinned) => {
+    const bandTop = band?.top ?? 0;
+    const bandBottom = band !== undefined && Number.isFinite(band.height) ? bandTop + band.height : Number.POSITIVE_INFINITY;
+    const clipTop = Math.max(bandTop, pinned.clipTop ?? pinned.y, pinned.y);
+    const clipBottom = Math.min(bandBottom, pinned.y + pinned.height);
+    return { top: clipTop, bottom: clipBottom };
+};
+const getVisiblePinnedSticky = (band, row) => {
+    if (band === undefined || row === undefined)
+        return undefined;
+    const pin = band.rows?.find(p => p.row === row);
+    if (pin === undefined)
+        return undefined;
+    const slice = getPinnedStickySlice(band, pin);
+    return slice.bottom > slice.top ? { pin, slice } : undefined;
+};
 const DataGrid = (p, forwardedRef) => {
     const { width, height, accessibilityHeight, columns, cellXOffset: cellXOffsetReal, cellYOffset, headerHeight, fillHandle = false, groupHeaderHeight, rowHeight, rows, getCellContent, getRowThemeOverride, onHeaderMenuClick, onHeaderIndicatorClick, enableGroups, isFilling, onCanvasFocused, onCanvasBlur, isFocused, selection, freezeColumns, onContextMenu, freezeTrailingRows, fixedShadowX = true, fixedShadowY = true, drawFocusRing, onMouseDown, onMouseUp, onMouseMoveRaw, onMouseMove, onItemHovered, dragAndDropState, firstColAccessible, onKeyDown, onKeyUp, highlightRegions, canvasRef, onDragStart, onDragEnd, eventTargetRef, isResizing, resizeColumn: resizeCol, isDragging, isDraggable = false, allowResize, disabledRows, hasAppendRow, getGroupDetails, theme, prelightCells, headerIcons, verticalBorder, drawCell: drawCellCallback, drawHeader: drawHeaderCallback, onCellFocused, onDragOverCell, onDrop, onDragLeave, imageWindowLoader, smoothScrollX = false, smoothScrollY = false, experimental, getCellRenderer, resizeIndicator = "full", } = p;
     const translateX = p.translateX ?? 0;
@@ -144,7 +163,7 @@ const DataGrid = (p, forwardedRef) => {
         mappedColumns,
         rowHeight,
     ]);
-    const getBoundsForPinnedItem = React.useCallback((canvas, col, hit) => {
+    const getBoundsForPinnedItem = React.useCallback((canvas, col, hit, slice) => {
         const rect = canvas.getBoundingClientRect();
         if (col >= mappedColumns.length)
             return undefined;
@@ -154,6 +173,12 @@ const DataGrid = (p, forwardedRef) => {
         result.width *= scale;
         result.y = hit.y * scale;
         result.height = hit.height * scale;
+        /* fork: external bounds use the visible painted slice; pointer events
+           omit `slice` to preserve full-row local coordinates for renderers. */
+        if (slice !== undefined) {
+            result.y = slice.top * scale;
+            result.height = (slice.bottom - slice.top) * scale;
+        }
         result.x += rect.x;
         result.y += rect.y;
         return result;
@@ -198,12 +223,12 @@ const DataGrid = (p, forwardedRef) => {
         // -1 === off right edge
         const col = getColumnIndexForX(x, effectiveCols, translateX);
         /* fork: sticky band hit testing maps to the pinned ancestor row (RM-472).
-           Pushed rows are clipped under earlier pinned rows, so hit only their
-           visible [clipTop, bottom) slice; gaps fall through to body rows. */
+           Pushed rows are clipped under earlier pinned rows and the band, so
+           hit only their visible slice; gaps fall through to body rows. */
         const stickyRows = theme?.glideStickyRows;
         const stickyHit = stickyRows?.rows?.find(p => {
-            const clipTop = Math.max(stickyRows.top ?? 0, p.clipTop ?? p.y, p.y);
-            return y >= clipTop && y < p.y + p.height;
+            const slice = getPinnedStickySlice(stickyRows, p);
+            return y >= slice.top && y < slice.bottom;
         });
         // -1: header or above
         // undefined: offbottom
@@ -983,9 +1008,9 @@ const DataGrid = (p, forwardedRef) => {
         let location = undefined;
         if (selection.current !== undefined) {
             const cell = selection.current.cell;
-            const pin = theme?.glideStickyRows?.rows?.find(p => p.row === cell[1]);
-            bounds = pin !== undefined
-                ? getBoundsForPinnedItem(canvas, cell[0], pin)
+            const pinInfo = getVisiblePinnedSticky(theme?.glideStickyRows, cell[1]);
+            bounds = pinInfo !== undefined
+                ? getBoundsForPinnedItem(canvas, cell[0], pinInfo.pin, pinInfo.slice)
                 : getBoundsForItem(canvas, cell[0], cell[1]);
             location = cell;
         }
@@ -1012,9 +1037,9 @@ const DataGrid = (p, forwardedRef) => {
         let location = undefined;
         if (selection.current !== undefined) {
             const cell = selection.current.cell;
-            const pin = theme?.glideStickyRows?.rows?.find(p => p.row === cell[1]);
-            bounds = pin !== undefined
-                ? getBoundsForPinnedItem(canvas, cell[0], pin)
+            const pinInfo = getVisiblePinnedSticky(theme?.glideStickyRows, cell[1]);
+            bounds = pinInfo !== undefined
+                ? getBoundsForPinnedItem(canvas, cell[0], pinInfo.pin, pinInfo.slice)
                 : getBoundsForItem(canvas, cell[0], cell[1]);
             location = cell;
         }
@@ -1232,10 +1257,11 @@ const DataGrid = (p, forwardedRef) => {
             }
             const targetCol = col ?? 0;
             const targetRow = row ?? -1;
-            /* fork: pinned sticky rows answer with their visual band bounds (RM-472). */
-            const pin = targetRow >= 0 ? theme?.glideStickyRows?.rows?.find(p => p.row === targetRow) : undefined;
-            return pin !== undefined
-                ? getBoundsForPinnedItem(canvasRef.current, targetCol, pin)
+            /* fork: visible pinned sticky rows answer with their clipped visual
+               band bounds (RM-472); fully hidden pins fall back to the body. */
+            const pinInfo = getVisiblePinnedSticky(theme?.glideStickyRows, targetRow >= 0 ? targetRow : undefined);
+            return pinInfo !== undefined
+                ? getBoundsForPinnedItem(canvasRef.current, targetCol, pinInfo.pin, pinInfo.slice)
                 : getBoundsForItem(canvasRef.current, targetCol, targetRow);
         },
         getContentBounds: (col, row) => {
