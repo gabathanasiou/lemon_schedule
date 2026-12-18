@@ -11,6 +11,8 @@ skill, §Queries.
   pointers; full narratives in git history).
 - **New asks** go through the triage/dedupe gate (AGENTS.md, §Roadmap Work)
   before becoming an item here.
+- **Astra plans:** link each new plan from its roadmap item as `Astra plan: [title](../plans/…)`.
+  Keep the link in the archive entry when closing the item.
 - **Commits** for an item carry its reference in the subject — `feat(area): ... (RM-<id>)`
   (`manage-roadmap` §Commit references); `/changelog` uses it to pull the narrative.
 - **December audit references** (382–393): [product and engineering](../audits/2026-12-12-product-and-engineering-review.md),
@@ -1299,15 +1301,15 @@ fallback; manual desktop morph + narrow-viewport fallback + iPad keyboard; docs
 extends 260/262 (File → Help); reuses 172/319 (`SearchMenu` / `MorphActionField`) and
 header chrome from 258.
 
-## 433. Budget — formula line-reference chips (future) (`[ ]`, P2)
+## 433. Kit — compound tokens in formulas and rich text (`[ ]`, P2)
 
-**Owner request:** inline formula line references should render as chips instead of plain `@Director of Photography.Qty` text. One reference is one token (line/account label + property suffix Qty/Rate/Mult/Total); Backspace deletes the whole chip.
+**Astra plan:** [Token navigation and editing](../plans/token-editing.md). Make references keyboard-editable one component at a time. Backspace peels the last attribute in both editors.
 
-**Approach (future, after the plain-text editor wave):** choose a contenteditable/tokenized formula editor or a companion chip strip over the existing `FormulaField`, preserving canonical `@<lineId>.<Property>` storage, display-label bindings and the two-stage line/property picker. Reuse UI-kit token/chip primitives where suitable (`Token`, `TokenChipView`, `TokenExtension`, PickerField chip appearance). Keep copy/paste, keyboard, touch and accessibility parity, error/preview honesty and no silent rebinding.
+**Approach:** extend the 469 editor after its port. Preserve `@<lineId>.<Property>` storage, binding and property picker. Maintain rich text atoms and free-table reference behaviour.
 
-**Verify:** DP → Camera Hire chip editing; property suffix change; Backspace deletes one chip; copy/paste round-trip; keyboard-only, screen reader and touch; preview/sheet/dialog/export match.
+**Verify:** change Qty to Rate without a mouse; peel, cancel, undo, paste and rebind safely. Check actual spaces, IME, touch, screen reader and preview/sheet/dialog/export parity.
 
-**Relations:** extends 432 / RM-430 formula editor; not blocking.
+**Relations:** extends 432 / 430; depends on 469 for formulas; follows 478 for rich text.
 
 ## 447. UI kit — audit and tighten smart test selection (`[ ]`)
 
@@ -2216,3 +2218,11 @@ minutes and live Call Times offsets. Verify locale formatting, leap days, DST,
 overnight carry, duration totals over 24h, linked stages and bulk undo.
 **Relations:** part of 475; reuses 476 interaction; integrates with 468/470/471
 and existing 99. Call-stage policy stays in Lemon.
+
+## 479. Schedule — strip duration previews and Day Manager call expressions (`[ ]`)
+
+**Astra plan:** [Schedule time editing](../plans/schedule-time-editing.md).
+Anchor the desktop editor at the duration; preview each selected scene in place.
+Keep mobile quick entry. Store minutes on strips; support live call references in Day Manager.
+Verify per-scene maths, one undo, offline/viewer guards, cycles and midnight rollover.
+**Relations:** consumes 476/477 and 433; extends 99; coordinate with 469/471.
