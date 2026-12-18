@@ -309,10 +309,11 @@ Every chrome control DECIDES what it really is, then uses the shared face — ne
 
 ### Rich-text token boundaries (478)
 
-Keep the native caret in a transparent 3px inline border on each side of the
-painted token. Joined lookup attributes retain flat facing corners and a lighter
-nested label. Never add spacing characters to the document. Remove the `src/index.css`
-compatibility rule when the kit pin includes the `src/styles/tokens.css` fix.
+Kit 0.2.32 keeps the native caret in a transparent 3px inline border outside
+the painted token. Reports Designer (482) joins related adjacent parts into one
+bubble with flat facing corners, a lighter nested label and a small centred dot.
+No internal caret stop. Never insert the dot or padding characters into the document.
+Keep independent references separate even if only a single space intervenes.
 
 ### Inspector & control rows (roadmap 373)
 

@@ -117,6 +117,14 @@ export function composeRelativeCellRefKey(dx: number, dy: number, field?: string
   return `cellref.rel.${dx}.${dy}${field ? `.${field}` : ''}`;
 }
 
+/** Whether two cellrefs address the same target cell (the optional pinned
+ *  attribute is ignored) — the shared 121 reference+pinned pair rule. */
+export function sameCellRefTarget(a: CellRefKey, b: CellRefKey): boolean {
+  if (a.kind === 'abs' && b.kind === 'abs') return a.rowId === b.rowId && a.colId === b.colId;
+  if (a.kind === 'rel' && b.kind === 'rel') return a.dx === b.dx && a.dy === b.dy;
+  return false;
+}
+
 /** The formula cell's own table position — relative offsets resolve from here. */
 export interface CellRefContext {
   block: ReportBlock;
@@ -169,8 +177,7 @@ function suppressCellRefPairs(text: string): string {
     const pa = parseCellRefKey(a);
     const pb = parseCellRefKey(b);
     if (!pa || !pb || pa.field || !pb.field) return m;
-    if (pa.kind === 'abs' && pb.kind === 'abs' && pa.rowId === pb.rowId && pa.colId === pb.colId) return `{{${b}}}`;
-    if (pa.kind === 'rel' && pb.kind === 'rel' && pa.dx === pb.dx && pa.dy === pb.dy) return `{{${b}}}`;
+    if (sameCellRefTarget(pa, pb)) return `{{${b}}}`;
     return m;
   });
 }
@@ -364,7 +371,7 @@ function suppressLookupPairs(text: string): string {
 
 /** True when `next` is `prev` plus exactly one navigation hop (roadmap 196):
  *  the chain chip sits directly after its anchor chip and suppresses it. */
-function pathExtends(prev: ParsedLookupKey, next: ParsedLookupKey): boolean {
+export function pathExtends(prev: ParsedLookupKey, next: ParsedLookupKey): boolean {
   const np = next.path;
   if (!np || np.hops.length === 0) return false;
   if (prev.path) {
@@ -568,10 +575,7 @@ function unresolvedCellRefPairChips(
     const pa = parseCellRefKey(a);
     const pb = parseCellRefKey(b);
     if (!pa || !pb || pa.field || !pb.field) return m;
-    const sameTarget =
-      (pa.kind === 'abs' && pb.kind === 'abs' && pa.rowId === pb.rowId && pa.colId === pb.colId) ||
-      (pa.kind === 'rel' && pb.kind === 'rel' && pa.dx === pb.dx && pa.dy === pb.dy);
-    if (!sameTarget) return m;
+    if (!sameCellRefTarget(pa, pb)) return m;
     const r = resolveCellRefAtom(ctx, fieldMap, opts.cellRef!, pb, item, aux, seen);
     const empty = r.kind === 'empty' || (r.kind === 'pinned' && !r.value);
     if (!empty) return `{{${b}}}`;
