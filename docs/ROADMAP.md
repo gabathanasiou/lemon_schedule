@@ -2249,14 +2249,6 @@ Keep mobile quick entry. Store minutes on strips; support live call references i
 Verify per-scene maths, one undo, offline/viewer guards, cycles and midnight rollover.
 **Relations:** consumes 476/477 and 433; extends 99; coordinate with 469/471.
 
-## 481. Tokens — make real spaces distinguishable during editing (`[ ]`)
-
-**Astra plan:** [Whitespace cases](../plans/token-editing.md). Trial an editing-only
-space marker at the active boundary. Distinguish it from the permanent attribute dot;
-never paint a space for padding. Compare no/leading/trailing/both spaces in WebKit and
-Chromium; verify unchanged wrapping, copy, accessibility, stored HTML and print.
-**Relations:** follows 478/482; promote through 480 if approved.
-
 ## 483. UI kit — searchable playground and preserved regression catalogue (`[ ]`)
 
 **Astra plan:** [Playground redesign](../plans/ui-kit-playground-redesign.md).

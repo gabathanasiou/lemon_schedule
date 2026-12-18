@@ -238,6 +238,7 @@ const RichTextEditor = React.forwardRef<RichTextEditorHandle, RichTextEditorProp
         tokenRelationship={areReportTokensLinked}
         onTokenPartActivate={menu.onTokenPartActivate}
         onTokenPartCancel={menu.onTokenPartCancel}
+        markBoundarySpaces
       />
       {menu.panel}
     </div>

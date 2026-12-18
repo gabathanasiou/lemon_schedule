@@ -321,7 +321,12 @@ internal caret stop, never stored text, clipboard or accessible label.
 `activateTokenPart` / `cancelTokenActivation` / `replaceTokenPart` editor
 commands (Enter on a selected part, second tap, or host picker commit) replace
 per-surface DOM event adapters. Never insert the dot or padding characters
-into the document; Backspace/Delete stay native (peel one atom, one undo).
+into the document; Backspace/Delete stay native (peel one atom, one undo). RM-481
+trial: `markBoundarySpaces` paints a faint low underline over the actual ASCII
+space at an active token boundary (no space / leading / trailing / both), never
+a padding shadow and never the relationship dot; it is an editor-only
+decoration, so wrapping, clipboard, accessibility, stored HTML and print stay
+unchanged.
 
 ### Inspector & control rows (roadmap 373)
 
