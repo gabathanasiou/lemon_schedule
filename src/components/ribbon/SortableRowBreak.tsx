@@ -1,18 +1,18 @@
 import React from 'react';
 import { ComputedRowInput } from '../../lib/daybreakUtils';
-import { formatDuration, parseDuration } from '../../lib/utils';
+import { formatDuration } from '../../lib/utils';
 import { getRibbonCellBaseStyle, ribCellTextSize, getNoteBreakPad } from '../../lib/ribbonUtils';
 import { RibbonCellText } from '../RibbonCellText';
 import { CellInput } from '../CellInput';
-import DurationKeypad from '../DurationKeypad';
 import { RowRenderCtx } from './rowRenderTypes';
+import { ScheduleDurationCell } from '../ScheduleDurationCell';
 import { ensureReadableText } from '../../lib/contrast';
 
 export default function SortableRowBreak({ row, ctx }: { row: ComputedRowInput; ctx: RowRenderCtx }) {
   const {
-    isSelected, isFaded, isCompact, focusedRowId, onRowNavigate, ribbon, colWidths,
+    isSelected, isFaded, isCompact, focusedRowId, ribbon, colWidths,
     cellPaddingV, cellPaddingH, textSize, edgePadding, palette, nb, sel,
-    updateRow, inputClass, noteBreakPadPx, fmt, elapsedCaption, isTouchMode, alignTextClass, rowAriaLabel,
+    updateRow, inputClass, noteBreakPadPx, fmt, elapsedCaption, alignTextClass, rowAriaLabel,
   } = ctx;
 
   const breakStyle: React.CSSProperties = { background: nb.background, color: nb.color };
@@ -78,28 +78,16 @@ export default function SortableRowBreak({ row, ctx }: { row: ComputedRowInput; 
                   padding: noteBreakPadPx,
                   overflow: 'visible',
                 }}>
-                  {isTouchMode ? (
-                    <DurationKeypad
-                      value={row.breakDuration || 0}
-                      onChange={val => updateRow({breakDuration: val})}
-                      className={`${inputClass} ${alignTextClass(cell)}`}
-                      autoFocus={focusedRowId === row.id}
-                      onOpen={() => onRowNavigate?.(row.id)}
-                      ariaLabel={`${rowAriaLabel} — Duration`}
-                    />
-                  ) : (
-                    <CellInput
-                      value={formatDuration(row.breakDuration || 0)}
-                      ariaLabel={`${rowAriaLabel} — Duration`}
-                      onChange={val => updateRow({breakDuration: parseDuration(val)})}
-                      clearOnType
-                      col="duration"
-                      className={`${inputClass} ${alignTextClass(cell)}`}
-                      suffix={cell.suffix}
-                      noTruncate={!!cell.overflowVisible || cell.truncation === false}
-                      onRowNavigate={onRowNavigate}
-                    />
-                  )}
+                  <ScheduleDurationCell
+                    rowId={row.id}
+                    field="breakDuration"
+                    value={row.breakDuration || 0}
+                    display={formatDuration(row.breakDuration || 0)}
+                    ariaLabel={`${rowAriaLabel} — Duration`}
+                    className={`${inputClass} ${alignTextClass(cell)}`}
+                    autoFocus={focusedRowId === row.id}
+                    suffix={cell.suffix}
+                  />
                   {ci === estColIdx && elapsedCaption && (
                     <span style={captionTs(cell)}>{elapsedCaption}</span>
                   )}
@@ -153,27 +141,15 @@ export default function SortableRowBreak({ row, ctx }: { row: ComputedRowInput; 
                   <td className="col-call">{row.computedCallTime}</td>
                   <td className="col-dur">
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
-                      {isTouchMode ? (
-                        <DurationKeypad
-                          value={row.breakDuration || 0}
-                          onChange={val => updateRow({breakDuration: val})}
-                          className={`${inputClass} text-center`}
-                          autoFocus={focusedRowId === row.id}
-                          onOpen={() => onRowNavigate?.(row.id)}
-                          ariaLabel={`${rowAriaLabel} — Duration`}
-                        />
-                      ) : (
-                        <CellInput
-                          value={formatDuration(row.breakDuration || 0)}
-                          ariaLabel={`${rowAriaLabel} — Duration`}
-                          onChange={val => updateRow({breakDuration: parseDuration(val)})}
-                          clearOnType
-                          col="duration"
-                          className={`${inputClass} text-center`}
-                          autoFocus={focusedRowId === row.id}
-                          onRowNavigate={onRowNavigate}
-                        />
-                      )}
+                      <ScheduleDurationCell
+                        rowId={row.id}
+                        field="breakDuration"
+                        value={row.breakDuration || 0}
+                        display={formatDuration(row.breakDuration || 0)}
+                        ariaLabel={`${rowAriaLabel} — Duration`}
+                        className={`${inputClass} text-center`}
+                        autoFocus={focusedRowId === row.id}
+                      />
                       {elapsedCaption && (
                         <span>{elapsedCaption}</span>
                       )}

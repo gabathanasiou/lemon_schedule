@@ -4,9 +4,9 @@ import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } 
 import { CSS } from '@dnd-kit/utilities';
 import { Clock, GripVertical, Plus, X } from 'lucide-react';
 import { useProject } from '../../../store';
-import { getCallTimeSettings } from '../../../lib/callTimes';
+import { callRefOptions, getCallTimeSettings } from '../../../lib/callTimes';
 import { CREW_DEPARTMENTS } from '../../../lib/crewCatalog';
-import { assignSlotPerson, buildDefaultSlots, templateSlots } from '../../../lib/dayCrew';
+import { assignSlotPerson, buildDefaultSlots, departmentOrder, templateSlots } from '../../../lib/dayCrew';
 import { locationFromPick } from '../../../lib/locations';
 import type { PickedLocation } from '../../../lib/places';
 import { ELEMENT_CATEGORIES, CAT_ICONS, getCustomIcon, getLabel } from '../../../lib/categories';
@@ -200,6 +200,7 @@ export const CallTimesSettingsModal: React.FC<{ onClose: () => void }> = ({ onCl
     () => Object.entries(settings.categoryStages).filter(([, keys]) => keys.length > 0),
     [settings.categoryStages],
   );
+  const templateRefOptions = useMemo(() => callRefOptions(departmentOrder(project)), [project]);
 
   const addCategoryKeys: { key: string; isCustom: boolean }[] = useMemo(() => {
     const keys: { key: string; isCustom: boolean }[] = [];
@@ -433,9 +434,10 @@ export const CallTimesSettingsModal: React.FC<{ onClose: () => void }> = ({ onCl
                       if (v.trim()) next[dept.name] = v.trim(); else delete next[dept.name];
                       setTemplate({ departmentPrecalls: Object.keys(next).length ? next : undefined });
                     }}
+                    callRefs={templateRefOptions}
                     readOnly={locked}
                     placeholder="-30m"
-                    className="w-28"
+                    className="w-36"
                   />
                 </div>
               ))}

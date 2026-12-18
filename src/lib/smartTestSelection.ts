@@ -219,6 +219,8 @@ const RULES: Rule[] = [
   { g: 'src/components/LiveStatus.tsx', s: [...SCHED, ...CAL] },
   { g: 'src/components/CellInput.tsx', s: [...SCHED, ...RIBBON, ...GLIDE, ...SHEET, ...ENTITY_CTX] },
   { g: 'src/components/DurationKeypad.tsx', s: [...SCHED, ...RIBBON] },
+  { g: 'src/components/ScheduleDuration*.tsx', s: [...SCHED, ...RIBBON] },
+  { g: 'src/lib/scheduleDurationEdit.ts', s: SCHED },
   // schedule stripboard
   { g: 'src/components/schedule/**', s: SCHED },
   { g: 'src/components/ScheduleTab.tsx', s: SCHED },
@@ -330,8 +332,10 @@ const RULES: Rule[] = [
   { g: 'src/components/production/day/**', s: ['day-manager', 'day-call-times', 'day-times-glide', 'call-sheet-day', 'report-grid-blocks', ...CREWLINKS, ...BUDGET] },
   { g: 'src/components/ProductionTab.tsx', s: ['day-manager', ...MANAGERS] },
   { g: 'src/lib/dayView.ts', s: ['day-manager'] },
-  { g: 'src/lib/callTimes.ts', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-collections'] },
-  { g: 'src/components/TimeField.tsx', s: ['day-manager'] },
+  { g: 'src/lib/dayViewModel.ts', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-grid-blocks'] },
+  { g: 'src/lib/dayCrew.ts', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-grid-blocks', 'call-sheet-day'] },
+  { g: 'src/lib/callTimes.ts', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-collections', 'report-grid-blocks', 'call-sheet-day'] },
+  { g: 'src/components/TimeField.tsx', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-grid-blocks', 'call-sheet-day'] },
   { g: 'src/components/DurationField.tsx', s: ['day-manager'] },
   // import / export
   { g: 'src/lib/import/**', s: IMPORT },

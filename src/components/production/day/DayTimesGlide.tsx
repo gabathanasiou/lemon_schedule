@@ -4,7 +4,8 @@ import { useKitTheme } from '@gabriel/ui-kit';
 import type { GridCell } from '@glideapps/glide-data-grid';
 import type { DayElementEntry, DayView } from '../../../lib/dayView';
 import type { DayMeta, Project } from '../../../types';
-import { computeElementCallChain, describeCalculatedCallStage, describeCallStageOverride, getCallTimeSettings, setElementCall } from '../../../lib/callTimes';
+import { callRefOptions, computeElementCallChain, describeCalculatedCallStage, describeCallStageOverride, getCallTimeSettings, isValidTimeExpression, setElementCall, type ResolvedCallTimeExpression } from '../../../lib/callTimes';
+import { dayCallContext } from '../../../lib/dayCrew';
 import { createDayTimesTheme } from '../../../lib/glideTheme';
 import { doodCellStyle, doodCellText } from '../../../lib/doodCells';
 import { getLabel } from '../../../lib/categories';
@@ -77,15 +78,20 @@ const DayTimesGlide: React.FC<DayTimesGlideProps> = ({ day, category, patchMeta,
 
   const entries: DayElementEntry[] = category === 'cast' ? day.cast : (day.elements[category] || []);
   const stageKeySet = useMemo(() => new Set(stageKeys), [stageKeys]);
+  const callContext = useMemo(
+    () => dayCallContext(project, day.meta, day.callTime, [category, ...day.crewGroups.map(g => g.dept)]),
+    [project, day.meta, day.callTime, category, day.crewGroups],
+  );
+  const refOptions = useMemo(() => callRefOptions(callContext.departments), [callContext.departments]);
 
   const resolvedByKey = useMemo(() => {
-    const map = new Map<string, Record<string, { time: string }>>();
+    const map = new Map<string, Record<string, { time: string; dayOffset?: number; issue?: { code: string; message: string } }>>();
     for (const e of entries) {
       const overrides = day.meta.elementCalls?.[category]?.[e.key];
-      map.set(e.key, computeElementCallChain(settings.stages, stageKeys, e.firstCallTime, overrides));
+      map.set(e.key, computeElementCallChain(settings.stages, stageKeys, e.firstCallTime, overrides, callContext));
     }
     return map;
-  }, [entries, day.meta.elementCalls, category, settings.stages, stageKeys]);
+  }, [entries, day.meta.elementCalls, category, settings.stages, stageKeys, callContext]);
 
   const rows = useMemo<GridRow[]>(() => entries.map(e => {
     const row: GridRow = {
@@ -130,7 +136,11 @@ const DayTimesGlide: React.FC<DayTimesGlideProps> = ({ day, category, patchMeta,
       return textCell(row[col.key], { readonly: true, allowOverlay: false, cursor: 'default', themeOverride: { textDark: '#52525b' } });
     }
     const raw = row[col.key] || '';
-    const resolved = resolvedByKey.get(row.key)?.[col.key]?.time || '';
+    const resolvedCall = resolvedByKey.get(row.key)?.[col.key];
+    const resolved = resolvedCall?.time || '';
+    const resolvedDisplay = resolvedCall?.issue
+      ? '!'
+      : `${resolved}${resolvedCall?.dayOffset ? (resolvedCall.dayOffset > 0 ? ` +${resolvedCall.dayOffset}d` : ` -${Math.abs(resolvedCall.dayOffset)}d`) : ''}`;
     // No override stored → seed the editor with the DEFAULT expression (the
     // stage lead, e.g. `-1h`) when there is one, else the resolved time, fully
     // selected (roadmap 141) — so editing a computed cell shows what produced
@@ -140,7 +150,7 @@ const DayTimesGlide: React.FC<DayTimesGlideProps> = ({ day, category, patchMeta,
     const seed = raw || lead || resolved;
     const cell = multiActionFieldCell({
       value: seed,
-      displayValue: resolved,
+      displayValue: resolvedDisplay,
       align: 'center',
       readonly: !!readOnly,
       allowOverlay: !readOnly,
@@ -157,10 +167,43 @@ const DayTimesGlide: React.FC<DayTimesGlideProps> = ({ day, category, patchMeta,
     } as GridCell;
   }, [resolvedByKey, readOnly, anchorKey, stageDefByKey, dark]);
 
-  /** Touch cells open the shared time keypad; desktop keeps the stock text
-   *  editor (roadmap 301 sweep). Only the stage columns are time cells. */
-  const getEditor = useCallback((_row: number, colKey: string): GlideColumnEditor | undefined =>
-    stageKeySet.has(colKey) ? { kind: 'time', align: 'center' } : undefined, [stageKeySet]);
+  const resolveStageDraft = useCallback((
+    entry: DayElementEntry,
+    colKey: string,
+    raw: string,
+  ): ResolvedCallTimeExpression => {
+    const trimmed = raw.trim();
+    if (!trimmed) return { status: 'empty' };
+    if (!isValidTimeExpression(trimmed)) {
+      return {
+        status: 'error',
+        issue: { code: 'invalid-expression', message: 'Enter a time like 7:30, an offset like -30m, or a call reference.' },
+      };
+    }
+    const current = ((day.meta.elementCalls?.[category]?.[entry.key] || {}) as Record<string, string>);
+    const candidate = { ...current, [colKey]: trimmed };
+    const chain = computeElementCallChain(settings.stages, stageKeys, entry.firstCallTime, candidate as typeof current as never, callContext);
+    const resolved = chain[colKey];
+    if (!resolved) return { status: 'error', issue: { code: 'missing-source', message: 'Call stage is not configured.' } };
+    if (resolved.issue) return { status: 'error', issue: resolved.issue };
+    if (!resolved.time) return { status: 'error', issue: { code: 'missing-source', message: 'The call time has no valid source.' } };
+    return { status: 'clock', time: resolved.time, ...(resolved.dayOffset ? { dayOffset: resolved.dayOffset } : {}) };
+  }, [day.meta.elementCalls, category, settings.stages, stageKeys, callContext]);
+
+  /** Call-time cells reuse the shared TimeField + token picker (RM-479). */
+  const getEditor = useCallback((rowIndex: number, colKey: string): GlideColumnEditor | undefined => {
+    if (!stageKeySet.has(colKey)) return undefined;
+    const entry = entries[rowIndex];
+    if (!entry) return undefined;
+    return {
+      kind: 'callTime',
+      align: 'center',
+      ariaLabel: `${entry.name} — ${stageDefByKey.get(colKey)?.label || colKey}`,
+      callRefs: refOptions,
+      expressionContext: callContext,
+      resolveExpression: (raw: string) => resolveStageDraft(entry, colKey, raw),
+    };
+  }, [stageKeySet, entries, stageDefByKey, refOptions, callContext, resolveStageDraft]);
 
   const onCommit = useCallback((edits: InlineGlideEdit[]) => {
     let calls = day.meta.elementCalls;
@@ -223,6 +266,8 @@ const DayTimesGlide: React.FC<DayTimesGlideProps> = ({ day, category, patchMeta,
       } : undefined}
       iconTooltip={(row, rowIndex, colKey) => {
         if (!colKey || !stageKeySet.has(colKey) || !entries[rowIndex]) return null;
+        const call = resolvedByKey.get(row.key || entries[rowIndex].key)?.[colKey];
+        if (call?.issue) return call.issue.message;
         if (row[colKey]) return describeCallStageOverride(settings.stages, stageKeys, colKey, row[colKey]);
         return describeCalculatedCallStage(settings.stages, stageKeys, colKey);
       }}

@@ -335,3 +335,151 @@ describe('describeCallStageOverride', () => {
     }
   });
 });
+
+describe('live call expressions (roadmap 479)', () => {
+  it('resolves a department call against the day call and an element stage against a department', async () => {
+    // Imported here so the legacy describe blocks above stay untouched.
+    const {
+      DAY_CALL_TOKEN, deptCallToken, resolveCallTimeExpression, resolveDepartmentCalls,
+      resolveCrewCall, formatCallExpressionDisplay, serializeCallExpressionDisplay, callRefOptions,
+      isValidTimeExpression, isCallFormulaExpression,
+    } = await import('../callTimes');
+    expect(DAY_CALL_TOKEN).toBe('@day');
+    const cameraToken = deptCallToken('Camera');
+    expect(cameraToken).not.toContain(' ');
+    expect(resolveCallTimeExpression(`${cameraToken} - 20m`, {
+      context: { dayCall: '07:00', precalls: { Camera: '@day - 30m' }, departments: ['Camera'] },
+    })).toMatchObject({ status: 'clock', time: '06:10' });
+    expect(resolveCallTimeExpression(`${cameraToken} - 20m`, {
+      context: { dayCall: '08:00', precalls: { Camera: '@day - 30m' }, departments: ['Camera'] },
+    })).toMatchObject({ status: 'clock', time: '07:10' });
+
+    const context = (dayCall: string) => ({
+      dayCall,
+      precalls: { Camera: '@day - 30m' },
+      departments: ['Camera'],
+    });
+    const at7 = computeElementCallChain(
+      DEFAULT_CALL_STAGES,
+      ['pickup', 'onSet'],
+      '09:00',
+      { pickup: `${cameraToken} - 20m` },
+      context('07:00'),
+    );
+    expect(at7.onSet.time).toBe('09:00');
+    expect(at7.pickup).toEqual({ time: '06:10', source: 'override', expr: `${cameraToken} - 20m` });
+    const at8 = computeElementCallChain(
+      DEFAULT_CALL_STAGES,
+      ['pickup', 'onSet'],
+      '09:00',
+      { pickup: `${cameraToken} - 20m` },
+      context('08:00'),
+    );
+    expect(at8.pickup.time).toBe('07:10');
+
+    // Legacy relative offsets inside the same helper still anchor on the parent stage.
+    expect(resolveCrewCall('-30m', '@day - 30m', '07:00', context('07:00'))).toBe('06:00');
+    expect(resolveDepartmentCalls({ Camera: '@day - 30m', Sound: `${cameraToken} + 15m` }, '07:00', ['Camera', 'Sound']).Sound.time).toBe('06:45');
+  });
+
+  it('reports cycles with the offending path and never invents midnight for a missing source', async () => {
+    const {
+      resolveDepartmentCalls, resolveCallTimeExpression, resolveCrewCall, deptCallToken,
+    } = await import('../callTimes');
+    const resolved = resolveDepartmentCalls(
+      { Camera: '@dept:Lighting - 30m', Lighting: '@dept:Camera - 30m' },
+      '07:00',
+      ['Camera', 'Lighting'],
+    );
+    expect(resolved.Camera.time).toBe('');
+    expect(resolved.Camera.issue?.code).toBe('cycle');
+    expect(resolved.Camera.issue?.path).toEqual(['Camera', 'Lighting', 'Camera']);
+    expect(resolved.Camera.issue?.message).toContain('Camera → Lighting → Camera');
+
+    const missing = resolveCallTimeExpression('@dept:Unknown - 30m', {
+      context: { dayCall: '07:00', precalls: {}, departments: ['Camera'] },
+    });
+    expect(missing.status).toBe('error');
+    expect(missing.issue?.code).toBe('missing-source');
+    expect(missing.issue?.message).toContain('Unknown');
+    expect(missing.time).toBeUndefined();
+
+    const missingDay = resolveCallTimeExpression('@day - 30m', { context: { dayCall: '', precalls: {}, departments: [] } });
+    expect(missingDay.status).toBe('error');
+    expect(missingDay.issue?.code).toBe('missing-source');
+    expect(missingDay.time).toBeUndefined();
+
+    // A structured reference failure must not silently fall back to the day call.
+    expect(resolveCrewCall(`${deptCallToken('Unknown')} - 30m`, '', '07:00', { dayCall: '07:00', precalls: {}, departments: [] })).toBe('');
+    expect(resolveCrewCall('@dept:Unknown - 30m', '', '07:00', { dayCall: '07:00', precalls: {}, departments: [] })).toBe('');
+  });
+
+  it('applies clock ± duration and rejects two clocks', async () => {
+    const { resolveCallTimeExpression, resolveCallExpression } = await import('../callTimes');
+    expect(resolveCallExpression('@day - 30m', '08:00', { dayCall: '08:00', precalls: {}, departments: [] })).toBe('07:30');
+    expect(resolveCallTimeExpression('7:30 - 30m')).toMatchObject({ status: 'clock', time: '07:00' });
+    expect(resolveCallTimeExpression('7:30 + 1h 15m')).toMatchObject({ status: 'clock', time: '08:45' });
+    const twoClocks = resolveCallTimeExpression('7:30 + 8:00');
+    expect(twoClocks.status).toBe('error');
+    expect(twoClocks.issue?.code).toBe('two-clocks');
+    const refClock = resolveCallTimeExpression('@day - 7:30', { dayCall: '08:00' });
+    expect(refClock.status).toBe('error');
+    expect(refClock.issue?.code).toBe('two-clocks');
+  });
+
+  it('tracks next/previous day offsets across midnight for clocks and stage chains', async () => {
+    const { resolveCallTimeExpression, computeElementCallChain, resolveDepartmentCalls } = await import('../callTimes');
+    const prev = resolveCallTimeExpression('@day - 30m', { dayCall: '00:15', precalls: {}, departments: [] });
+    expect(prev).toMatchObject({ status: 'clock', time: '23:45', dayOffset: -1 });
+    const next = resolveCallTimeExpression('@day + 30m', { dayCall: '23:45', precalls: {}, departments: [] });
+    expect(next).toMatchObject({ status: 'clock', time: '00:15', dayOffset: 1 });
+
+    const chain = computeElementCallChain(
+      DEFAULT_CALL_STAGES,
+      ['hmua', 'onSet'],
+      '00:15',
+      { hmua: '-1h' },
+    );
+    expect(chain.onSet.time).toBe('00:15');
+    expect(chain.hmua).toMatchObject({ time: '23:15', source: 'override', dayOffset: -1 });
+
+    const dept = resolveDepartmentCalls({ Camera: '@day - 30m' }, '00:15', ['Camera']);
+    expect(dept.Camera).toMatchObject({ time: '23:45', dayOffset: -1 });
+  });
+
+  it('formats readable edit labels and round-trips them to stable tokens', async () => {
+    const {
+      deptCallToken, formatCallExpressionDisplay, serializeCallExpressionDisplay, callRefOptions,
+      resolveCallTimeExpression, isValidTimeExpression, isCallFormulaExpression,
+    } = await import('../callTimes');
+    const dept = 'Camera & Lighting / Grip-1';
+    const token = deptCallToken(dept);
+    expect(token).not.toMatch(/[ -]/);
+    expect(resolveCallTimeExpression(`${token} - 10m`, {
+      context: { dayCall: '08:00', precalls: { [dept]: '07:30' }, departments: [dept] },
+    })).toMatchObject({ status: 'clock', time: '07:20' });
+
+    const options = callRefOptions(['Camera', dept]);
+    const display = formatCallExpressionDisplay(`@dept:${deptCallToken(dept).slice(6)} - 30m`, options);
+    expect(display).toBe('[Camera & Lighting / Grip-1 · Call time] - 30m');
+    const serialized = serializeCallExpressionDisplay(display, options);
+    expect(serialized).toMatchObject({ ok: true, raw: `${token} - 30m` });
+    expect(serializeCallExpressionDisplay('[Nope · Call time] - 30m', options)).toMatchObject({
+      ok: false,
+      error: { code: 'unknown-token' },
+    });
+    expect(isValidTimeExpression(serialized.raw)).toBe(true);
+    expect(isCallFormulaExpression(serialized.raw)).toBe(true);
+    expect(isCallFormulaExpression('08:00')).toBe(false);
+    expect(isCallFormulaExpression('-30m')).toBe(true);
+  });
+
+  it('keeps legacy department tolerance and describes token overrides', async () => {
+    const { resolveDepartmentCalls, describeCallStageOverride, isValidTimeExpression } = await import('../callTimes');
+    const legacy = resolveDepartmentCalls({ Camera: 'garbage' }, '07:00', ['Camera']);
+    expect(legacy.Camera.time).toBe('07:00');
+    expect(describeCallStageOverride(DEFAULT_CALL_STAGES, DEFAULT_CATEGORY_STAGES.cast, 'pickup', '@dept:Camera - 20m')).toBe('Live call reference');
+    expect(isValidTimeExpression('@dept:Camera - 20m')).toBe(true);
+    expect(isValidTimeExpression('@dept: - 20m')).toBe(false);
+  });
+});

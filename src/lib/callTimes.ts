@@ -1,17 +1,25 @@
+import { addClockMinutes, parseDurationInput } from '@gabriel/ui-kit';
 import { addMinutesToTime, formatDuration, normalizeTime, parseDuration } from './timeUtils';
 import type { CallStageDef, CallTimeSettings, ElementCallTimes, Project } from '../types';
 
 /**
  * Optional 1st-AD call-time helper (item 99, D9-D11). Computed on read from
  * the settings + schedule; only OVERRIDES are stored (`daybreakMeta.elementCalls`).
- * A box accepts an ABSOLUTE time (`7:30`, `730`, `7:30am`) or a RELATIVE offset
- * (`-1h`, `-45m`, `+30m`) measured from the NEXT (later) stage. A bare duration
- * (`2h`, `30m`, `2h 30m`) with no sign also means BEFORE the next stage
- * (same as `-2h`). Precedence: signed expression → signed relative; otherwise
- * an absolute clock (normalizeTime) → absolute; otherwise a bare duration
- * containing h/m units → negative relative. This module is the single parser +
- * chain computer — TimeField, the call-times section and the report
- * collections all go through it.
+ *
+ * Legacy expressions stay byte-for-byte compatible:
+ *   absolute (`7:30`, `730`, `7:30am`) or relative (`-1h`, `+30m`, bare `2h`)
+ *   measured from the next stage / day call / first scene call.
+ *
+ * Live call references (RM-479) use canonical tokens inside the same stored
+ * string: `@day` (the day's general call) and `@dept:<id>` (a department call).
+ * They can be combined with ± elapsed durations:
+ *   `@day - 30m`, `@dept:Camera - 20m`, `@dept:Sound + 1h 15m`.
+ * A clock reference ± duration yields a clock (carrying a +1/-1 day offset
+ * across midnight); adding/subtracting two clocks is rejected. A missing
+ * source or dependency cycle is reported as an issue (never midnight / never a
+ * silent fallback to the day call). Human-readable display labels like
+ * `[Crew call]` / `[Camera · Call time]` live only in the edit buffer and are
+ * mapped back to these stable tokens by `serializeCallExpressionDisplay`.
  */
 
 export type TimeExpression =
@@ -19,9 +27,203 @@ export type TimeExpression =
   | { kind: 'relative'; minutes: number }
   | { kind: 'empty' };
 
+export type CallTimeRef =
+  | { kind: 'day' }
+  | { kind: 'dept'; dept: string };
+
+export type CallResolutionIssueCode =
+  | 'missing-source'
+  | 'cycle'
+  | 'invalid-expression'
+  | 'two-clocks'
+  | 'invalid-duration'
+  | 'unknown-token'
+  | 'incomplete';
+
+export interface CallResolutionIssue {
+  code: CallResolutionIssueCode;
+  message: string;
+  /** Human-readable dependency chain (e.g. Camera → Lighting → Camera). */
+  path?: readonly string[];
+}
+
+export interface CallRefContext {
+  /** The day's general call (governing daybreak call time). */
+  dayCall: string;
+  /** Effective precall expressions by department ID (blank = inherits day). */
+  precalls?: Readonly<Record<string, string | undefined>>;
+  /** Known department IDs for missing-source checks (defaults to precall keys). */
+  departments?: readonly string[];
+}
+
+export interface ResolvedDepartmentCall {
+  dept: string;
+  time: string;
+  source: 'precall' | 'day';
+  expr?: string;
+  /** Nonzero (+1 next day / -1 previous day) when the resolved clock crossed midnight. */
+  dayOffset?: number;
+  issue?: CallResolutionIssue;
+}
+
+export interface ResolvedCallTimeExpression {
+  status: 'empty' | 'clock' | 'relative' | 'error';
+  time?: string;
+  minutes?: number;
+  /** Nonzero day carry (+1 next day / -1 previous day). */
+  dayOffset?: number;
+  /** True when a relative expression was resolved against `options.anchor`
+   *  (its dayOffset is then a carry relative to the anchor's day). */
+  relativeToAnchor?: boolean;
+  issue?: CallResolutionIssue;
+  refs?: readonly CallTimeRef[];
+}
+
+export interface ResolveCallTimeOptions {
+  /** Anchor used to resolve a plain relative expression into a clock. */
+  anchor?: string;
+  context?: CallRefContext;
+  dayCall?: string;
+  precalls?: Readonly<Record<string, string | undefined>>;
+  departments?: readonly string[];
+}
+
+// ---------------------------------------------------------------------------
+// Canonical call-reference tokens + display labels
+// ---------------------------------------------------------------------------
+
+const REF_TOKEN_RE = /@(?:day\b|dept:[A-Za-z0-9_.~%]+)/g;
+const REF_TOKEN_AT_START_RE = /^@(?:day\b|dept:[A-Za-z0-9_.~%]+)/;
+
+function encodeTokenId(value: string): string {
+  return Array.from(encodeURIComponent(value)).map(ch =>
+    /[A-Za-z0-9_.~%]/.test(ch)
+      ? ch
+      : `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`,
+  ).join('');
+}
+
+function decodeTokenId(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
+export const DAY_CALL_TOKEN = '@day';
+
+export function deptCallToken(dept: string): string {
+  return `@dept:${encodeTokenId(dept.trim())}`;
+}
+
+export function callRefToken(ref: CallTimeRef): string {
+  return ref.kind === 'day' ? DAY_CALL_TOKEN : deptCallToken(ref.dept);
+}
+
+export function callRefKey(ref: CallTimeRef): string {
+  return ref.kind === 'day' ? 'day' : `dept:${ref.dept}`;
+}
+
+export function callRefLabel(ref: CallTimeRef): string {
+  return ref.kind === 'day' ? 'Crew call' : `${ref.dept} · Call time`;
+}
+
+export interface CallRefOption {
+  ref: CallTimeRef;
+  label: string;
+}
+
+/** Available token-picker entries: the day's crew call plus every department. */
+export function callRefOptions(departments: readonly string[]): CallRefOption[] {
+  const seen = new Set<string>();
+  const out: CallRefOption[] = [{ ref: { kind: 'day' }, label: callRefLabel({ kind: 'day' }) }];
+  for (const dept of departments) {
+    const name = dept.trim();
+    if (!name || name === 'Crew call' || seen.has(name)) continue;
+    seen.add(name);
+    out.push({ ref: { kind: 'dept', dept: name }, label: callRefLabel({ kind: 'dept', dept: name }) });
+  }
+  return out;
+}
+
+function parseRefToken(token: string): CallTimeRef | null {
+  if (/^@day(?:\b|$)/.test(token)) return { kind: 'day' };
+  const match = /^@dept:([A-Za-z0-9_.~%]+)/.exec(token);
+  if (!match) return null;
+  const dept = decodeTokenId(match[1]);
+  return dept ? { kind: 'dept', dept } : null;
+}
+
+export function containsCallRef(raw: string | undefined | null): boolean {
+  return REF_TOKEN_RE.test(String(raw ?? '')) && (REF_TOKEN_RE.lastIndex = 0, true);
+}
+
+export function isStructuredCallExpression(raw: string | undefined | null): boolean {
+  const text = String(raw ?? '').trim();
+  if (!text) return false;
+  if (text.startsWith('=') || containsCallRef(text)) return true;
+  return /[+\-*/×÷]/.test(text) || /\d\s*[hm]\b/i.test(text);
+}
+
+/** Format stored canonical tokens as readable edit labels (`[Crew call]`). */
+export function formatCallExpressionDisplay(
+  raw: string | undefined | null,
+  options: readonly CallRefOption[],
+): string {
+  const byKey = new Map(options.map(option => [callRefKey(option.ref), option.label]));
+  return String(raw ?? '').replace(REF_TOKEN_RE, token => {
+    const ref = parseRefToken(token);
+    if (!ref) return token;
+    const label = byKey.get(callRefKey(ref)) ?? (ref.kind === 'day' ? callRefLabel(ref) : 'Unknown call');
+    return `[${label}]`;
+  });
+}
+
+export interface CallExpressionSerializeResult {
+  ok: boolean;
+  raw: string;
+  error?: CallResolutionIssue;
+}
+
+/** Map readable edit labels (`[Crew call]`, `[Camera · Call time]`) back to
+ *  canonical stable tokens. Unknown bracket labels reject without writing. */
+export function serializeCallExpressionDisplay(
+  display: string | undefined | null,
+  options: readonly CallRefOption[],
+): CallExpressionSerializeResult {
+  let error: CallResolutionIssue | undefined;
+  const text = String(display ?? '');
+  const raw = text.replace(/\[([^\[\]]*)\]/g, (whole, rawLabel: string) => {
+    const label = rawLabel.trim().toLowerCase();
+    const match = options.find(option => option.label.toLowerCase() === label)
+      ?? (label === 'crew call' || label === 'day call'
+        ? { ref: { kind: 'day' } as CallTimeRef }
+        : undefined);
+    if (!match) {
+      if (!error) {
+        error = {
+          code: 'unknown-token',
+          message: `Unknown call reference “[${rawLabel}]”.`,
+        };
+      }
+      return whole;
+    }
+    return callRefToken(match.ref);
+  });
+  if (error) return { ok: false, raw, error };
+  return { ok: true, raw };
+}
+
+// ---------------------------------------------------------------------------
+// Legacy expression parser (unchanged contract; token expressions fall through)
+// ---------------------------------------------------------------------------
+
 export function parseTimeExpression(raw: string | undefined | null): TimeExpression {
   const s = (raw || '').trim();
   if (!s) return { kind: 'empty' };
+  // Token / explicit expressions belong to the structured resolver below.
+  if (s.startsWith('@') || containsCallRef(s)) return { kind: 'empty' };
   if (/^[+-]/.test(s)) {
     const minutes = parseDuration(s.replace(/^[+-]/, ''));
     if (!Number.isNaN(minutes) && minutes > 0) {
@@ -43,41 +245,519 @@ export function parseTimeExpression(raw: string | undefined | null): TimeExpress
   return { kind: 'empty' };
 }
 
-/** True when the raw string parses to an absolute time or a relative offset. */
+// ---------------------------------------------------------------------------
+// Structured expression parsing + resolution
+// ---------------------------------------------------------------------------
+
+type ParsedCallTerm =
+  | { kind: 'clock'; time: string }
+  | { kind: 'ref'; ref: CallTimeRef }
+  | { kind: 'duration'; minutes: number };
+
+type ParsedCallExpression =
+  | { ok: true; terms: ParsedCallTerm[]; ops: readonly ('+' | '-')[]; refs: readonly CallTimeRef[] }
+  | { ok: false; status: 'empty'; refs: readonly CallTimeRef[] }
+  | { ok: false; status: 'error'; issue: CallResolutionIssue; refs: readonly CallTimeRef[] };
+
+function issue(code: CallResolutionIssueCode, message: string, path?: readonly string[]): CallResolutionIssue {
+  return { code, message, ...(path && path.length ? { path } : {}) };
+}
+
+function parseGeneralCallExpression(body: string): ParsedCallExpression {
+  const text = body.trim();
+  if (!text) return { ok: false, status: 'empty', refs: [] };
+  const terms: ParsedCallTerm[] = [];
+  const ops: ('+' | '-')[] = [];
+  const refs: CallTimeRef[] = [];
+  const len = text.length;
+  const skipSpaces = (pos: number): number => {
+    let i = pos;
+    while (i < len && /\s/.test(text[i])) i++;
+    return i;
+  };
+  let i = 0;
+  let termIndex = 0;
+  while (true) {
+    i = skipSpaces(i);
+    if (i >= len) {
+      return { ok: false, status: 'error', issue: issue('incomplete', 'Incomplete call expression.'), refs };
+    }
+    let termSign = 1;
+    if (termIndex === 0 && (text[i] === '+' || text[i] === '-' || text[i] === '−')) {
+      termSign = text[i] === '-' || text[i] === '−' ? -1 : 1;
+      i = skipSpaces(i + 1);
+      if (i >= len) {
+        return { ok: false, status: 'error', issue: issue('incomplete', 'Incomplete call expression.'), refs };
+      }
+    }
+    if (text[i] === '@') {
+      const matched = REF_TOKEN_AT_START_RE.exec(text.slice(i));
+      if (!matched) {
+        return {
+          ok: false,
+          status: 'error',
+          issue: issue('invalid-expression', `Invalid call reference near “${text.slice(i, i + 16)}”.`),
+          refs,
+        };
+      }
+      const ref = parseRefToken(matched[0]);
+      if (!ref) {
+        return { ok: false, status: 'error', issue: issue('unknown-token', 'Unknown call reference.'), refs };
+      }
+      if (termSign === -1) {
+        return {
+          ok: false,
+          status: 'error',
+          issue: issue('invalid-expression', 'Start a call expression with the call reference, then subtract durations.'),
+          refs,
+        };
+      }
+      terms.push({ kind: 'ref', ref });
+      if (ref.kind === 'dept') refs.push(ref);
+      i += matched[0].length;
+    } else {
+      let j = i;
+      while (j < len && text[j] !== '+' && text[j] !== '-' && text[j] !== '−') j++;
+      const rawTerm = text.slice(i, j).trim();
+      if (!rawTerm) {
+        return {
+          ok: false,
+          status: 'error',
+          issue: issue('invalid-expression', 'Expected a duration or clock after the operator.'),
+          refs,
+        };
+      }
+      i = j;
+      let parsedTerm: ParsedCallTerm | null = null;
+      const clockCandidate =
+        /^\d{1,2}:\d{2}(?:\s*(?:am|pm|a|p))?$/i.test(rawTerm)
+        || /^\d{1,2}\.\d{2}(?:\s*(?:am|pm|a|p))?$/i.test(rawTerm)
+        || /^\d{3,4}$/.test(rawTerm)
+        || /^\d{1,2}\s*(?:am|pm|a|p)$/i.test(rawTerm);
+      if (termSign === 1 && clockCandidate) {
+        const clock = normalizeTime(rawTerm);
+        if (clock) parsedTerm = { kind: 'clock', time: clock };
+      }
+      if (!parsedTerm) {
+        const unsigned = /^[+-]/.test(rawTerm) ? rawTerm.slice(1).trim() : rawTerm;
+        const duration = parseDurationInput(unsigned);
+        if (duration.status === 'valid') {
+          parsedTerm = { kind: 'duration', minutes: termSign * duration.value };
+        } else if (duration.status === 'invalid' && duration.code === 'negative-duration') {
+          return {
+            ok: false,
+            status: 'error',
+            issue: issue('invalid-duration', duration.message),
+            refs,
+          };
+        }
+      }
+      if (!parsedTerm) {
+        return {
+          ok: false,
+          status: 'error',
+          issue: issue('invalid-expression', `Invalid call expression near “${rawTerm}”.`),
+          refs,
+        };
+      }
+      terms.push(parsedTerm);
+    }
+    termIndex++;
+    i = skipSpaces(i);
+    if (i >= len) break;
+    const op = text[i];
+    if (op !== '+' && op !== '-' && op !== '−') {
+      return {
+        ok: false,
+        status: 'error',
+        issue: issue('invalid-expression', `Expected + or - between “${text.slice(0, i)}” and “${text.slice(i)}”.`),
+        refs,
+      };
+    }
+    ops.push(op === '−' ? '-' : op);
+    i++;
+  }
+  return { ok: true, terms, ops, refs };
+}
+
+interface ClockValue {
+  ok: true;
+  time: string;
+  dayOffset: number;
+}
+
+interface ClockError {
+  ok: false;
+  issue: CallResolutionIssue;
+}
+
+interface RefResolver {
+  resolveRef: (ref: CallTimeRef, stack: readonly string[]) => ClockValue | ClockError;
+}
+
+function applyRelativeExpression(
+  minutes: number,
+  options: ResolveCallTimeOptions,
+): ResolvedCallTimeExpression {
+  if (options.anchor === undefined) {
+    return { status: 'relative', minutes };
+  }
+  const base = normalizeTime(options.anchor);
+  if (!base) {
+    return {
+      status: 'error',
+      issue: issue('missing-source', options.anchor.trim()
+        ? `The anchor call “${options.anchor}” is not a valid clock.`
+        : 'The anchor call is missing.'),
+    };
+  }
+  const shifted = addClockMinutes(base, minutes);
+  if (!shifted) {
+    return { status: 'error', issue: issue('invalid-duration', 'The call time could not be calculated.') };
+  }
+  return {
+    status: 'clock',
+    time: shifted.time,
+    relativeToAnchor: true,
+    ...(shifted.dayCarry ? { dayOffset: shifted.dayCarry } : {}),
+  };
+}
+
+function resolveParsedValue(
+  raw: string,
+  resolver: RefResolver,
+  options: ResolveCallTimeOptions,
+  stack: readonly string[],
+): ResolvedCallTimeExpression {
+  const trimmed = raw.trim();
+  if (!trimmed) return { status: 'empty' };
+  const explicit = trimmed.startsWith('=');
+  const body = explicit ? trimmed.slice(1).trim() : trimmed;
+  if (!body) {
+    return {
+      status: 'error',
+      issue: issue('incomplete', 'Enter a time, offset or call expression.'),
+    };
+  }
+  const hasInnerOperator = /[+\-−×÷]/.test(body.slice(1));
+  if (!explicit && !containsCallRef(body) && !hasInnerOperator) {
+    const legacy = parseTimeExpression(body);
+    if (legacy.kind === 'absolute') return { status: 'clock', time: legacy.time };
+    if (legacy.kind === 'relative') return applyRelativeExpression(legacy.minutes, options);
+  }
+  const parsed = parseGeneralCallExpression(body);
+  if ('status' in parsed) {
+    if (parsed.status === 'empty') return { status: 'empty', refs: parsed.refs };
+    return { status: 'error', issue: parsed.issue, refs: parsed.refs };
+  }
+  const first = parsed.terms[0];
+  if (!first) return { status: 'empty' };
+  if (first.kind === 'duration') {
+    if (parsed.terms.slice(1).some(term => term.kind !== 'duration')) {
+      return {
+        status: 'error',
+        issue: issue('invalid-expression', 'Start a call expression with the clock or call reference.'),
+        refs: parsed.refs,
+      };
+    }
+    let minutes = first.minutes;
+    for (let i = 1; i < parsed.terms.length; i++) {
+      const term = parsed.terms[i];
+      if (term.kind !== 'duration') continue;
+      const sign = parsed.ops[i - 1] === '-' ? -1 : 1;
+      minutes += sign * term.minutes;
+    }
+    if (minutes === 0) return { status: 'empty', refs: parsed.refs };
+    const applied = applyRelativeExpression(minutes, options);
+    return parsed.refs.length ? { ...applied, refs: parsed.refs } : applied;
+  }
+  let start: ClockValue;
+  if (first.kind === 'clock') {
+    start = { ok: true, time: first.time, dayOffset: 0 };
+  } else {
+    const resolved = resolver.resolveRef(first.ref, stack);
+    if ('issue' in resolved) return { status: 'error', issue: resolved.issue, refs: parsed.refs };
+    start = resolved;
+  }
+  let delta = 0;
+  for (let i = 1; i < parsed.terms.length; i++) {
+    const term = parsed.terms[i];
+    if (term.kind !== 'duration') {
+      return {
+        status: 'error',
+        issue: issue('two-clocks', 'Use one clock source; add or subtract a duration instead of another clock.'),
+        refs: parsed.refs,
+      };
+    }
+    const sign = parsed.ops[i - 1] === '-' ? -1 : 1;
+    delta += sign * term.minutes;
+  }
+  let time = start.time;
+  let dayOffset = start.dayOffset;
+  if (delta !== 0) {
+    const shifted = addClockMinutes(time, delta);
+    if (!shifted) {
+      return { status: 'error', issue: issue('invalid-duration', 'The call time could not be calculated.'), refs: parsed.refs };
+    }
+    time = shifted.time;
+    dayOffset += shifted.dayCarry;
+  }
+  return {
+    status: 'clock',
+    time,
+    ...(dayOffset ? { dayOffset } : {}),
+    refs: parsed.refs,
+  };
+}
+
+function makeContext(options: ResolveCallTimeOptions): CallRefContext {
+  if (options.context) return options.context;
+  return {
+    dayCall: options.dayCall ?? options.anchor ?? '',
+    ...(options.precalls ? { precalls: options.precalls } : {}),
+    ...(options.departments ? { departments: options.departments } : {}),
+  };
+}
+
+function issuePathLabel(path: readonly string[]): string {
+  return path.join(' → ');
+}
+
+function createCallResolver(context: CallRefContext): {
+  resolver: RefResolver;
+  resolveDepartment: (dept: string, stack: readonly string[]) => ResolvedDepartmentCall;
+} {
+  const precalls = context.precalls || {};
+  const known = new Set<string>([...(context.departments || []), ...Object.keys(precalls)]);
+  const cache = new Map<string, ResolvedDepartmentCall>();
+  const day = context.dayCall.trim() ? normalizeTime(context.dayCall) : null;
+  const dayIssue = (stack: readonly string[]): CallResolutionIssue => issue(
+    'missing-source',
+    context.dayCall.trim()
+      ? `The day call “${context.dayCall}” is not a valid clock.`
+      : 'The day call is missing.',
+    stack.length ? stack : undefined,
+  );
+
+  const resolver: RefResolver = {
+    resolveRef(ref, stack) {
+      if (ref.kind === 'day') {
+        if (!day) return { ok: false, issue: dayIssue(stack) };
+        return { ok: true, time: day, dayOffset: 0 };
+      }
+      if (!known.has(ref.dept)) {
+        const path = [...stack, ref.dept];
+        return {
+          ok: false,
+          issue: issue(
+            'missing-source',
+            `Call reference source “${ref.dept}” was not found${path.length > 1 ? ` (${issuePathLabel(path)})` : ''}.`,
+            path,
+          ),
+        };
+      }
+      if (stack.includes(ref.dept)) {
+        const path = [...stack, ref.dept];
+        return {
+          ok: false,
+          issue: issue('cycle', `Call reference cycle: ${issuePathLabel(path)}.`, path),
+        };
+      }
+      const resolved = resolveDepartment(ref.dept, [...stack, ref.dept]);
+      if (resolved.issue) return { ok: false, issue: resolved.issue };
+      return { ok: true, time: resolved.time, dayOffset: resolved.dayOffset || 0 };
+    },
+  };
+
+  function resolveDepartment(dept: string, stack: readonly string[]): ResolvedDepartmentCall {
+    const cached = cache.get(dept);
+    if (cached) return cached;
+    const expr = (precalls[dept] ?? '').trim();
+    if (!expr) {
+      if (!day) {
+        return { dept, time: '', source: 'day', issue: dayIssue(stack) };
+      }
+      const result: ResolvedDepartmentCall = { dept, time: day, source: 'day' };
+      cache.set(dept, result);
+      return result;
+    }
+    const resolved = resolveParsedValue(
+      expr,
+      resolver,
+      { dayCall: context.dayCall, precalls, departments: context.departments, anchor: day || undefined },
+      stack,
+    );
+    if (resolved.status === 'clock' && resolved.time) {
+      const result: ResolvedDepartmentCall = {
+        dept,
+        time: resolved.time,
+        source: 'precall',
+        expr,
+        ...(resolved.dayOffset ? { dayOffset: resolved.dayOffset } : {}),
+      };
+      cache.set(dept, result);
+      return result;
+    }
+    if (resolved.status === 'error') {
+      if (!isStructuredCallExpression(expr) && day) {
+        // Preserve legacy tolerance for unparseable plain text: fall back to
+        // the day call (never for reference/structured failures).
+        const result: ResolvedDepartmentCall = { dept, time: day, source: 'day', expr };
+        cache.set(dept, result);
+        return result;
+      }
+      return {
+        dept,
+        time: '',
+        source: 'precall',
+        expr,
+        issue: resolved.issue
+          ? { ...resolved.issue, ...(resolved.issue.path?.length ? {} : { path: stack }) }
+          : issue('invalid-expression', 'Invalid call expression.', stack),
+      };
+    }
+    if (!day) {
+      return { dept, time: '', source: 'precall', expr, issue: dayIssue(stack) };
+    }
+    const result: ResolvedDepartmentCall = { dept, time: day, source: 'day', expr };
+    cache.set(dept, result);
+    return result;
+  }
+
+  return { resolver, resolveDepartment };
+}
+
+/**
+ * Resolve one call expression against an optional anchor/context. Plain
+ * absolute/relative expressions keep their legacy meaning; token/compound
+ * expressions resolve references, reject two clocks, and report missing
+ * sources/cycles without ever inventing midnight.
+ */
+export function resolveCallTimeExpression(
+  raw: string | undefined | null,
+  options: ResolveCallTimeOptions = {},
+): ResolvedCallTimeExpression {
+  const context = makeContext(options);
+  const { resolver } = createCallResolver(context);
+  const resolved = resolveParsedValue(String(raw ?? ''), resolver, options, []);
+  if (resolved.status === 'clock' && resolved.time) {
+    return { ...resolved, time: normalizeTime(resolved.time) || resolved.time };
+  }
+  return resolved;
+}
+
+/** True when a stored/draft expression is syntactically valid and non-empty
+ *  (reference targets are validated separately against the day's context). */
 export function isValidTimeExpression(raw: string | undefined | null): boolean {
-  return parseTimeExpression(raw).kind !== 'empty';
+  const text = String(raw ?? '').trim();
+  if (!text) return false;
+  if (!text.startsWith('=') && !containsCallRef(text) && !/[+\-−×÷]/.test(text.slice(1))) {
+    const legacy = parseTimeExpression(text);
+    if (legacy.kind !== 'empty') return true;
+  }
+  const body = text.startsWith('=') ? text.slice(1).trim() : text;
+  const parsed = parseGeneralCallExpression(body);
+  if (!parsed.ok || parsed.terms.length === 0) return false;
+  // A lone zero offset is still "empty" (existing zero-offset convention).
+  if (parsed.terms.every(term => term.kind === 'duration' && term.minutes === 0)) return false;
+  return true;
+}
+
+/** True for a live/relative formula rather than a plain absolute clock — the
+ *  quiet ƒ cue and readable-label editing apply to these at rest. */
+export function isCallFormulaExpression(raw: string | undefined | null): boolean {
+  const text = String(raw ?? '').trim();
+  if (!text) return false;
+  if (text.startsWith('=') || containsCallRef(text)) return true;
+  const legacy = parseTimeExpression(text);
+  if (legacy.kind === 'relative') return true;
+  if (legacy.kind === 'absolute') return false;
+  return isValidTimeExpression(text);
+}
+
+/** Resolve the full department precall graph with cycle/missing detection. */
+export function resolveDepartmentCalls(
+  precalls: Readonly<Record<string, string | undefined>>,
+  dayCall: string,
+  departments?: readonly string[],
+): Record<string, ResolvedDepartmentCall> {
+  const context: CallRefContext = {
+    dayCall,
+    precalls,
+    ...(departments ? { departments } : {}),
+  };
+  const { resolveDepartment } = createCallResolver(context);
+  const known = new Set<string>([...(departments || []), ...Object.keys(precalls)]);
+  const out: Record<string, ResolvedDepartmentCall> = {};
+  for (const dept of known) out[dept] = resolveDepartment(dept, [dept]);
+  return out;
 }
 
 /**
  * Resolves a stored call expression against an anchor time (the general call
  * for department precalls / crew overrides): absolute → the time itself,
- * relative → anchor + offset, empty/invalid → ''. One source for every
- * single-expression consumer (crew, departments) so relative values don't leak
- * into call sheets as raw `-30m` text.
+ * relative → anchor + offset, reference expression → resolved clock; empty /
+ * invalid / missing source → ''. One source for every single-expression
+ * consumer so raw tokens never leak into call sheets.
  */
-export function resolveCallExpression(raw: string | undefined | null, anchor: string): string {
-  const parsed = parseTimeExpression(raw);
-  if (parsed.kind === 'absolute') return parsed.time;
-  if (parsed.kind === 'relative') return addMinutesToTime(anchor, parsed.minutes);
-  return '';
+export function resolveCallExpression(
+  raw: string | undefined | null,
+  anchor: string,
+  context?: CallRefContext,
+): string {
+  const resolved = resolveCallTimeExpression(raw, {
+    anchor,
+    ...(context
+      ? { context }
+      : { dayCall: anchor, precalls: {}, departments: [] }),
+  });
+  return resolved.status === 'clock' && resolved.time ? resolved.time : '';
+}
+
+/** Detailed single-expression resolution (used by TimeField / Glide previews). */
+export function resolveCallTimePreview(
+  raw: string | undefined | null,
+  options: ResolveCallTimeOptions,
+): ResolvedCallTimeExpression {
+  return resolveCallTimeExpression(raw, options);
 }
 
 /**
  * One crew slot's call time for a day (item 146). The chain is:
  *   day call → department pre-call resolves against it = DEPARTMENT call
  *            → the slot override resolves against the department call.
- * A missing / invalid department pre-call leaves the day call as the anchor;
- * an explicit `noCall` is handled by the caller (`resolveSlotCall`).
+ * A missing / invalid department pre-call leaves the day call as the anchor
+ * for legacy plain text; a structured reference failure returns '' (never a
+ * silent day fallback). An explicit `noCall` is handled by the caller.
  */
 export function resolveCrewCall(
   override: string | null | undefined,
   precall: string | null | undefined,
   dayCall: string,
+  context?: CallRefContext,
 ): string {
-  const deptCall = resolveCallExpression(precall, dayCall) || dayCall;
+  const day = normalizeTime(dayCall) || '';
+  const ctx: CallRefContext = context ?? { dayCall: day, precalls: {}, departments: [] };
+  const precallRaw = (precall || '').trim();
+  let deptCall = day;
+  if (precallRaw) {
+    const resolvedDept = resolveCallTimeExpression(precallRaw, { anchor: day, context: ctx });
+    if (resolvedDept.status === 'clock' && resolvedDept.time) {
+      deptCall = resolvedDept.time;
+    } else if (resolvedDept.status === 'error' && isStructuredCallExpression(precallRaw)) {
+      return '';
+    }
+  }
   if (override) {
-    const t = resolveCallExpression(override, deptCall);
-    if (t) return t;
+    const resolvedOverride = resolveCallTimeExpression(override, {
+      anchor: deptCall,
+      context: { ...ctx, dayCall: day || ctx.dayCall },
+    });
+    if (resolvedOverride.status === 'clock' && resolvedOverride.time) return resolvedOverride.time;
+    if (resolvedOverride.status === 'error' && isStructuredCallExpression(override)) return '';
+    const parsed = parseTimeExpression(override);
+    if (parsed.kind === 'absolute') return parsed.time;
+    if (parsed.kind === 'relative') return deptCall ? addMinutesToTime(deptCall, parsed.minutes) : '';
   }
   return deptCall;
 }
@@ -111,21 +791,26 @@ export interface ResolvedCall {
   source: 'override' | 'computed';
   /** The raw override expression, when one is stored. */
   expr?: string;
+  /** Nonzero when the resolved clock crossed midnight (+1 next / -1 previous). */
+  dayOffset?: number;
+  /** Reference resolution failure (missing source, cycle, two clocks…). */
+  issue?: CallResolutionIssue;
 }
 
 /**
  * Computes every stage's call time for one element. The LAST stage in
  * `stageKeys` is the anchor (On Set) — its computed default is the element's
  * first scene call. Earlier stages walk backwards, each using its override
- * (absolute or relative) or its configured default lead. The anchor takes the
- * same overrides: absolute pins the time, relative measures from the
- * first-scene call — either re-bases the earlier stages.
+ * (absolute, relative or live call reference) or its configured default lead.
+ * The anchor takes the same overrides: absolute/reference pins the time,
+ * relative measures from the first-scene call.
  */
 export function computeElementCallChain(
   stages: CallStageDef[],
   stageKeys: string[],
   anchor: string,
   overrides?: ElementCallTimes,
+  context?: CallRefContext,
 ): Record<string, ResolvedCall> {
   const byKey = new Map(stages.map(s => [s.key, s]));
   // Order follows the CONFIGURED stage order (Call Times settings), not the
@@ -135,41 +820,99 @@ export function computeElementCallChain(
   const ordered = stages.filter(s => keySet.has(s.key)).map(s => s.key);
   const out: Record<string, ResolvedCall> = {};
   if (ordered.length === 0) return out;
+  const refContext: CallRefContext = context ?? {
+    dayCall: anchor,
+    precalls: {},
+    departments: [],
+  };
 
   let nextTime = anchor;
+  let nextDayOffset = 0;
+
+  const hasRefFailure = (raw: string, resolved: ResolvedCallTimeExpression): boolean =>
+    resolved.status === 'error' && (containsCallRef(raw) || isStructuredCallExpression(raw));
+
+  const withOffset = (offset: number) => (offset ? { dayOffset: offset } : {});
+
   for (let i = ordered.length - 1; i >= 0; i--) {
     const key = ordered[i];
     const override = (overrides as Record<string, string | undefined> | undefined)?.[key];
     const isAnchor = i === ordered.length - 1;
 
     if (isAnchor) {
-      const parsed = parseTimeExpression(override);
-      if (override && parsed.kind === 'absolute') {
-        out[key] = { time: parsed.time, source: 'override', expr: override };
-        nextTime = parsed.time;
-      } else if (parsed.kind === 'relative') {
-        // A relative override measures from the anchor (the first-scene call).
-        const time = addMinutesToTime(anchor, parsed.minutes);
-        out[key] = { time, source: 'override', expr: override };
-        nextTime = time;
-      } else {
+      if (!override) {
         out[key] = { time: anchor, source: 'computed' };
         nextTime = anchor;
+        nextDayOffset = 0;
+        continue;
+      }
+      const resolved = resolveCallTimeExpression(override, { anchor, context: refContext });
+      if (resolved.status === 'clock' && resolved.time) {
+        const offset = resolved.dayOffset || 0;
+        out[key] = {
+          time: resolved.time,
+          source: 'override',
+          expr: override,
+          ...withOffset(offset),
+        };
+        nextTime = resolved.time;
+        nextDayOffset = offset;
+      } else if (hasRefFailure(override, resolved)) {
+        out[key] = {
+          time: '',
+          source: 'override',
+          expr: override,
+          ...(resolved.issue ? { issue: resolved.issue } : {}),
+        };
+        nextTime = '';
+        nextDayOffset = 0;
+      } else {
+        // Legacy invalid/unparseable override falls back to the computed anchor.
+        out[key] = { time: anchor, source: 'computed' };
+        nextTime = anchor;
+        nextDayOffset = 0;
       }
       continue;
     }
 
+    if (!nextTime) {
+      out[key] = {
+        time: '',
+        source: override ? 'override' : 'computed',
+        ...(override ? { expr: override } : {}),
+        issue: issue('missing-source', 'The later call stage has no valid time.'),
+      };
+      continue;
+    }
+
     const expr = override ?? byKey.get(key)?.lead;
-    const parsed = parseTimeExpression(expr);
-    if (override && parsed.kind === 'absolute') {
-      out[key] = { time: parsed.time, source: 'override', expr: override };
-      nextTime = parsed.time;
-    } else if (parsed.kind === 'relative') {
-      const time = addMinutesToTime(nextTime, parsed.minutes);
-      out[key] = { time, source: override ? 'override' : 'computed', expr: override };
-      nextTime = time;
+    if (!expr) {
+      out[key] = { time: nextTime, source: 'computed', ...withOffset(nextDayOffset) };
+      continue;
+    }
+    const resolved = resolveCallTimeExpression(expr, { anchor: nextTime, context: refContext });
+    if (resolved.status === 'clock' && resolved.time) {
+      const offset = (resolved.relativeToAnchor ? nextDayOffset : 0) + (resolved.dayOffset || 0);
+      const source: ResolvedCall['source'] = override ? 'override' : 'computed';
+      out[key] = {
+        time: resolved.time,
+        source,
+        ...(override || resolved.relativeToAnchor ? { expr: override } : {}),
+        ...withOffset(offset),
+      };
+      nextTime = resolved.time;
+      nextDayOffset = offset;
+    } else if (hasRefFailure(expr, resolved)) {
+      out[key] = {
+        time: '',
+        source: override ? 'override' : 'computed',
+        ...(override ? { expr: override } : {}),
+        ...(resolved.issue ? { issue: resolved.issue } : {}),
+      };
+      nextTime = '';
+      nextDayOffset = 0;
     } else {
-      out[key] = { time: nextTime, source: 'computed' };
+      out[key] = { time: nextTime, source: 'computed', ...withOffset(nextDayOffset) };
     }
   }
   return out;
@@ -215,10 +958,10 @@ export function describeCalculatedCallStage(
  * Plain-words explanation of a STORED stage override, in the same configured
  * stage order as the chain: a relative override (signed or bare duration, e.g.
  * `-2h`, `2h`, `+30m`) reads `2h before Costume` / `30m after On Set`, or
- * `30m after first scene call` when the stage is the chain anchor. Only an
- * actual absolute clock override (e.g. `12.30`) is a `Custom value`; unknown
- * stages/invalid text also fall back to `Custom value`, while blank/zero
- * expresses no override and falls back to the calculated description.
+ * `30m after first scene call` when the stage is the chain anchor. A live
+ * reference expression reads `Live call reference`; only an actual absolute
+ * clock override reads `Custom value`; unknown/invalid text also falls back to
+ * `Custom value`.
  */
 export function describeCallStageOverride(
   stages: CallStageDef[],
@@ -232,6 +975,7 @@ export function describeCallStageOverride(
   if (index < 0) return 'Custom value';
   const raw = (expression || '').trim();
   if (!raw) return describeCalculatedCallStage(stages, stageKeys, stageKey);
+  if (containsCallRef(raw) || raw.startsWith('=')) return 'Live call reference';
   const parsed = parseTimeExpression(raw);
   if (parsed.kind === 'absolute') return 'Custom value';
   if (parsed.kind === 'relative') {
@@ -280,3 +1024,4 @@ export function setElementCall(
 }
 
 export { normalizeTime };
+export { issuePathLabel };

@@ -1,6 +1,6 @@
 import type { CrewPerson, CrewRole, DayCrewSlot, DayMeta, Project } from '../types';
 import { CREW_DEPARTMENTS, crewRoleGroup } from './crewCatalog';
-import { resolveCrewCall } from './callTimes';
+import { isValidTimeExpression, resolveCrewCall, resolveDepartmentCalls, type CallRefContext, type CallResolutionIssue, type ResolvedCallTimeExpression, type ResolvedDepartmentCall } from './callTimes';
 import { generateUUID } from './ids';
 
 /**
@@ -166,9 +166,9 @@ export function resolveSlotReportToId(slot: DayCrewSlot, deptId: string, dayId: 
 
 /** The resolved call for one slot: noCall → blank; else the override anchored
  *  on the department call; else the department call itself. */
-export function resolveSlotCall(slot: DayCrewSlot, precall: string, dayCall: string): string {
+export function resolveSlotCall(slot: DayCrewSlot, precall: string, dayCall: string, context?: CallRefContext): string {
   if (slot.noCall) return '';
-  return resolveCrewCall(slot.callTime, precall, dayCall);
+  return resolveCrewCall(slot.callTime, precall, dayCall, context);
 }
 
 export interface DayCrewGroup {
@@ -179,9 +179,86 @@ export interface DayCrewGroup {
   precall: string;
   /** The department call, resolved against the day call. */
   deptCall: string;
+  /** Nonzero day carry when the resolved department clock crossed midnight. */
+  deptCallDayOffset?: number;
+  /** Missing-source/cycle/expression failure for a live reference precall. */
+  deptCallIssue?: CallResolutionIssue;
   /** Item 156: the department's effective default "Report to" location id
    *  ('' = none). */
   reportToId: string;
+}
+
+/**
+ * Resolve a candidate department-pre-call edit against the whole department
+ * graph (cycles/missing sources included) without writing it. Used by the
+ * TimeField live preview and commit guard so an invalid draft can never
+ * replace the last valid override.
+ */
+export function resolveDepartmentDraft(
+  project: Project,
+  meta: DayMeta,
+  dayCall: string,
+  dept: string,
+  raw: string,
+): ResolvedCallTimeExpression {
+  const text = raw.trim();
+  if (!text) return { status: 'empty' };
+  if (!isValidTimeExpression(text)) {
+    return {
+      status: 'error',
+      issue: {
+        code: 'invalid-expression',
+        message: 'Enter a time like 7:30, an offset like -30m, or a call reference.',
+      },
+    };
+  }
+  const nextDayPrecalls = { ...(meta.departmentPrecalls || {}) };
+  nextDayPrecalls[dept] = text;
+  const ctx = dayCallContext(project, { ...meta, departmentPrecalls: nextDayPrecalls }, dayCall, [dept]);
+  const resolved = ctx.resolved[dept];
+  if (!resolved) {
+    return { status: 'error', issue: { code: 'missing-source', message: `Call reference source “${dept}” was not found.` } };
+  }
+  if (resolved.issue) return { status: 'error', issue: resolved.issue };
+  if (!resolved.time) return { status: 'error', issue: { code: 'missing-source', message: `The day call for ${dept} is missing.` } };
+  return { status: 'clock', time: resolved.time, ...(resolved.dayOffset ? { dayOffset: resolved.dayOffset } : {}) };
+}
+
+export interface DayCallContext extends CallRefContext {
+  departments: string[];
+  precalls: Record<string, string>;
+  resolved: Record<string, ResolvedDepartmentCall>;
+}
+
+/**
+ * The ONE day-level call graph: known departments in display order, effective
+ * precall expressions (day override → project template), and their resolved
+ * clocks with cycle/missing-source issues. Every Day Manager surface (Crew
+ * section, precalls grid, element Call Times, reports) builds its reference
+ * resolution from this helper so the same override resolves identically.
+ */
+export function dayCallContext(
+  project: Project,
+  meta: DayMeta,
+  dayCall: string,
+  extraDepartments: readonly string[] = [],
+): DayCallContext {
+  const templatePrecalls = project.crewTemplate?.departmentPrecalls || {};
+  const dayPrecalls = meta.departmentPrecalls || {};
+  const departments = departmentOrder(project, [
+    ...Object.keys(templatePrecalls),
+    ...Object.keys(dayPrecalls),
+    ...extraDepartments,
+  ]);
+  const precalls: Record<string, string> = {};
+  for (const dept of departments) {
+    const value = meta.departmentPrecalls && Object.prototype.hasOwnProperty.call(dayPrecalls, dept)
+      ? dayPrecalls[dept] ?? ''
+      : templatePrecalls[dept] ?? '';
+    precalls[dept] = value;
+  }
+  const resolved = resolveDepartmentCalls(precalls, dayCall, departments);
+  return { dayCall, precalls, departments, resolved };
 }
 
 /** Groups a slot list into department blocks in display order. Slots inside a
@@ -202,17 +279,22 @@ export function groupSlotsByDept(
   }
   const roleIndex = new Map((project.crewRoles || []).map((r, i) => [r.key, i]));
   const order = departmentOrder(project, [...byDept.keys()]);
+  const callCtx = dayCallContext(project, meta, dayCall, [...byDept.keys()]);
   const out: DayCrewGroup[] = [];
   for (const dept of order) {
     const deptSlots = byDept.get(dept);
     if (!deptSlots || deptSlots.length === 0) continue;
     const precall = deptPrecallExpr(project, meta, dept);
+    const resolved = callCtx.resolved[dept];
+    const legacyFallback = !resolved?.issue ? resolveCrewCall(null, precall, dayCall, callCtx) : '';
     out.push({
       dept,
       slots: [...deptSlots].sort((a, b) => (roleIndex.get(a.role) ?? 999) - (roleIndex.get(b.role) ?? 999)),
       excluded: excluded.has(dept),
       precall,
-      deptCall: resolveCrewCall(null, precall, dayCall),
+      deptCall: resolved?.time || legacyFallback,
+      ...(resolved?.dayOffset ? { deptCallDayOffset: resolved.dayOffset } : {}),
+      ...(resolved?.issue ? { deptCallIssue: resolved.issue } : {}),
       reportToId: deptReportToId(project, meta, dept),
     });
   }
@@ -229,6 +311,10 @@ export interface DayDepartmentInfo {
    *  no pre-call exists). */
   deptCall: string;
   excluded: boolean;
+  /** Nonzero day carry when the resolved department clock crossed midnight. */
+  deptCallDayOffset?: number;
+  /** Missing-source/cycle/expression failure for a live reference precall. */
+  deptCallIssue?: CallResolutionIssue;
 }
 
 /**
@@ -240,14 +326,33 @@ export interface DayDepartmentInfo {
 export function dayDepartments(project: Project, meta: DayMeta, dayCall: string): DayDepartmentInfo[] {
   const groups = groupSlotsByDept(project, meta, slotsForDay(project, meta), dayCall);
   const byDept = new Map<string, DayDepartmentInfo>(
-    groups.map(g => [g.dept, { dept: g.dept, precall: g.precall, deptCall: g.deptCall, excluded: g.excluded }]),
+    groups.map(g => [g.dept, {
+      dept: g.dept,
+      precall: g.precall,
+      deptCall: g.deptCall,
+      excluded: g.excluded,
+      ...(g.deptCallDayOffset ? { deptCallDayOffset: g.deptCallDayOffset } : {}),
+      ...(g.deptCallIssue ? { deptCallIssue: g.deptCallIssue } : {}),
+    }]),
   );
-  const precalls = { ...(project.crewTemplate?.departmentPrecalls || {}), ...(meta.departmentPrecalls || {}) };
+  const templatePrecalls = project.crewTemplate?.departmentPrecalls || {};
+  const dayPrecalls = meta.departmentPrecalls || {};
+  const effectivePrecalls = { ...templatePrecalls, ...dayPrecalls };
+  const callCtx = dayCallContext(project, meta, dayCall, [...Object.keys(effectivePrecalls), ...byDept.keys()]);
   const excluded = new Set(excludedDeptsForDay(project, meta));
-  for (const dept of Object.keys(precalls)) {
+  for (const dept of Object.keys(effectivePrecalls)) {
     if (byDept.has(dept)) continue;
     const precall = deptPrecallExpr(project, meta, dept);
-    byDept.set(dept, { dept, precall, deptCall: resolveCrewCall(null, precall, dayCall), excluded: excluded.has(dept) });
+    const resolved = callCtx.resolved[dept];
+    const legacyFallback = !resolved?.issue ? resolveCrewCall(null, precall, dayCall, callCtx) : '';
+    byDept.set(dept, {
+      dept,
+      precall,
+      deptCall: resolved?.time || legacyFallback,
+      excluded: excluded.has(dept),
+      ...(resolved?.dayOffset ? { deptCallDayOffset: resolved.dayOffset } : {}),
+      ...(resolved?.issue ? { deptCallIssue: resolved.issue } : {}),
+    });
   }
   return departmentOrder(project, [...byDept.keys()]).flatMap(dept => {
     const d = byDept.get(dept);

@@ -6,7 +6,7 @@ import { boardIdOf, getCategoryElements, elementMatchId } from './elements';
 import { getNonShootEntryMap, isElementMarked } from './nonShootHelpers';
 import { computeSectionViolationMap } from './rulesEngine';
 import { codeForType } from './dayTypes';
-import { groupSlotsByDept, resolveSlotCall, slotsForDay, type DayCrewGroup } from './dayCrew';
+import { dayCallContext, groupSlotsByDept, resolveSlotCall, slotsForDay, type DayCrewGroup } from './dayCrew';
 import { dayLocationRefs } from './dayLocations';
 import { getElementOutgoingLinks } from './links';
 
@@ -342,6 +342,7 @@ export function buildDayViews(input: DayViewInputs): DayView[] {
       .filter(Boolean) as ProjectLocation[];
 
     const crewGroups = groupSlotsByDept(project, meta, slotsForDay(project, meta), callTime);
+    const crewCallCtx = dayCallContext(project, meta, callTime, crewGroups.map(g => g.dept));
     const crew: DayCrewEntry[] = [];
     for (const group of crewGroups) {
       if (group.excluded) continue;
@@ -357,7 +358,7 @@ export function buildDayViews(input: DayViewInputs): DayView[] {
           callTime: slot.callTime,
           noCall: slot.noCall,
           note: slot.note,
-          resolvedCall: resolveSlotCall(slot, group.precall, callTime),
+          resolvedCall: resolveSlotCall(slot, group.precall, callTime, crewCallCtx),
         });
       }
     }

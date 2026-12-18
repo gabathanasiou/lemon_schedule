@@ -20,8 +20,8 @@ import { computeDayOvertime, type OvertimeDayResult } from './budget/overtime';
 import { resolveRoleCategories } from './crewCatalog';
 import { linkedElementLabelsForPerson, linkedCrewNamesForPerson, linkedCrewNamesForElement, crewLinkWarnings, targetLabelForLink, crewNameMap, elementLabelForLink, CrewLinkWarning } from './crewLinks';
 import { crewIdsForDepartment } from './linkTargets';
-import { computeElementCallChain, getCallTimeSettings, resolveCallExpression, ResolvedCall } from './callTimes';
-import { crewPeopleById, dayDepartments, departmentOfRole, groupSlotsByDept, projectDepartments, reportToIdForDay, resolveSlotCall, resolveSlotReportToId, rolesForDept, roleLabelOf, slotsForDay } from './dayCrew';
+import { computeElementCallChain, getCallTimeSettings, ResolvedCall } from './callTimes';
+import { crewPeopleById, dayCallContext, dayDepartments, departmentOfRole, groupSlotsByDept, projectDepartments, reportToIdForDay, resolveSlotCall, resolveSlotReportToId, rolesForDept, roleLabelOf, slotsForDay } from './dayCrew';
 import { SectionInfo, ComputedRow } from './daybreakUtils';
 import { productionDayIdOfMeta, sectionCallTime } from './dayMeta';
 import { loadCategoryElements, elementMatchId, boardIdOf, boardLabel, compareBoardIds } from './elements';
@@ -1465,6 +1465,7 @@ export function resolveCollection(
         crewCalls: day.crewCalls,
       };
       const groups = groupSlotsByDept(ctx.project, meta, slotsForDay(ctx.project, meta), day.callTime);
+      const crewCallCtx = dayCallContext(ctx.project, meta, day.callTime, groups.map(g => g.dept));
       const byPerson = new Map(ctx.crewItems.map(c => [c.id, c]));
       const byId = crewPeopleById(ctx.project);
       const dayReportToId = reportToIdForDay(ctx.project, meta);
@@ -1507,7 +1508,7 @@ export function resolveCollection(
             linkedElements: base?.linkedElements,
             linkedCrew: base?.linkedCrew,
             // Slot override anchored on the department call (item 146).
-            callTime: resolveSlotCall(slot, group.precall, day.callTime),
+            callTime: resolveSlotCall(slot, group.precall, day.callTime, crewCallCtx),
             // Item 156: slot → department → everyone default (location id → name).
             reportTo: locationLabelById(ctx.project, resolveSlotReportToId(slot, group.reportToId, dayReportToId)) || undefined,
           });
@@ -1520,6 +1521,8 @@ export function resolveCollection(
       if (!day) return [];
       const settings = getCallTimeSettings(ctx.project);
       const sceneInfos = ctx.sceneInfos.filter(si => si.sectionIndex === day.section.index);
+      const meta: DayMeta = { crewSlots: day.crewSlots, excludedCrewDepts: day.excludedCrewDepts, departmentPrecalls: day.departmentPrecalls, reportToId: day.reportToId, departmentReportTo: day.departmentReportTo };
+      const callCtx = dayCallContext(ctx.project, meta, day.callTime);
       const seen = new Set<string>();
       const out: ReportElementCallItem[] = [];
       /** Dedupe key across the scene set AND the day's added elements. */
@@ -1545,7 +1548,7 @@ export function resolveCollection(
               boardId: boardIdOf(el, cat) || undefined,
               code: elementDayCode(ctx, day, cat, key),
               firstScene: si.scene.sceneNumber,
-              callTimes: computeElementCallChain(settings.stages, stageKeys, si.callTime, overrides),
+              callTimes: computeElementCallChain(settings.stages, stageKeys, si.callTime, overrides, callCtx),
               details: cat === 'cast' ? el.details : undefined,
             });
           }
@@ -1568,7 +1571,7 @@ export function resolveCollection(
             boardId: boardIdOf(el, cat) || undefined,
             code: elementDayCode(ctx, day, cat, key),
             firstScene: '',
-            callTimes: computeElementCallChain(settings.stages, stageKeys, day.callTime, overrides),
+            callTimes: computeElementCallChain(settings.stages, stageKeys, day.callTime, overrides, callCtx),
             details: cat === 'cast' ? el.details : undefined,
           });
         }
@@ -1591,7 +1594,7 @@ export function resolveCollection(
         .filter(d => !d.excluded && (crewDepts.has(d.dept) || d.precall))
         .map(d => {
           const ot = overtimeDay?.departments.find(row => row.department === d.dept);
-          return { key: d.dept, label: d.dept, callTime: (d.precall && resolveCallExpression(d.precall, day.callTime)) || undefined, otHours: ot?.otHours, otCostCents: ot?.otCostCents };
+          return { key: d.dept, label: d.dept, callTime: (d.precall && d.deptCall) || undefined, otHours: ot?.otHours, otCostCents: ot?.otCostCents };
         });
     }
     case 'locationsOfDay': {

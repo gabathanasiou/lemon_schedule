@@ -151,7 +151,7 @@ test.describe('Day Times Glide (roadmap 101)', () => {
     // committed selection and would drop the first keystroke otherwise (§E).
     await waitForGlideCellSelected(page, glideCellId(4, 0));
     await page.keyboard.type('06:00');
-    const ta = page.locator('#portal textarea').first();
+    const ta = page.locator('#portal input, #portal textarea').first();
     await expect(ta).toBeAttached({ timeout: 4000 });
     await ta.fill('06:00');
     await ta.press('Enter');
@@ -205,7 +205,7 @@ test.describe('Day Times Glide (roadmap 101)', () => {
     // cell WITHOUT firing onChange); pressing Enter immediately must commit
     // that seeded value instead of closing with undefined and losing it.
     await page.keyboard.type('7');
-    const ta = page.locator('#portal textarea').first();
+    const ta = page.locator('#portal input, #portal textarea').first();
     await expect(ta).toBeAttached({ timeout: 4000 });
     await expect(ta).toHaveValue('7');
     await page.keyboard.press('Enter');

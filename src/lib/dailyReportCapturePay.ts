@@ -2,6 +2,7 @@ import type { DailyReport, DailyReportBaselineElement, Project } from '../types'
 import type { CapturedPay, PaySettings } from './payTypes';
 import type { DayView } from './dayViewModel';
 import { computeElementCallChain, getCallTimeSettings } from './callTimes';
+import { dayCallContext } from './dayCrew';
 import { budgetPayRates } from './dailyReportRates';
 import { isPaySettings, starterPayProfiles } from './payProfiles';
 import { normalizeTime } from './timeUtils';
@@ -92,11 +93,15 @@ function castStages(
   if (stageKeys.length === 0) return undefined;
   const anchor = String(live.firstCallTime || day?.callTime || '').trim();
   if (!anchor) return undefined;
+  const callCtx = day
+    ? dayCallContext(project, day.meta, day.callTime, ['cast'])
+    : undefined;
   const chain = computeElementCallChain(
     cfg.stages,
     stageKeys,
     anchor,
     castCallOverrides(day as DayView, live.key),
+    callCtx,
   );
   const stages: Record<string, string> = {};
   for (const stage of cfg.stages) {

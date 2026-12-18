@@ -90,7 +90,7 @@ test.describe('Report grid blocks (items 111/112/159)', () => {
     const before = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
     const pt = await stageCellPoint(page, 0, 0, callSheetGrid(page));
     await page.mouse.dblclick(pt.x, pt.y);
-    const ta = page.locator('#portal textarea').first();
+    const ta = page.locator('#portal input, #portal textarea').first();
     await expect(ta).toBeAttached({ timeout: 4000 });
     await ta.click();
     await ta.fill('07:00');
@@ -154,7 +154,7 @@ test.describe('Report grid blocks (items 111/112/159)', () => {
     const y = box.y + 30 + 14;
 
     await page.mouse.dblclick(x, y);
-    const ta = page.locator('#portal textarea').first();
+    const ta = page.locator('#portal input, #portal textarea').first();
     await expect(ta).toBeAttached({ timeout: 4000 });
     await ta.click();
     await ta.fill('-30m');
@@ -205,7 +205,7 @@ test.describe('Report grid blocks (items 111/112/159)', () => {
     });
 
     await page.mouse.dblclick(x, y);
-    const ta = page.locator('#portal textarea').first();
+    const ta = page.locator('#portal input, #portal textarea').first();
     await expect(ta).toBeAttached({ timeout: 4000 });
     await ta.click();
     await ta.fill('-45m');

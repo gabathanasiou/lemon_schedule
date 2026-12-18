@@ -5,7 +5,10 @@ import type { DayCrewSlot, DayMeta, Project } from '../../../types';
 import {
   addSlot as addSlotToList,
   assignSlotPerson,
+  dayCallContext,
   departmentOrder,
+  resolveDepartmentDraft,
+  type DayCallContext,
   groupSlotsByDept,
   peopleForRole,
   removeSlot as removeSlotFromList,
@@ -17,7 +20,7 @@ import {
   setSlotReportToId,
 } from '../../../lib/dayCrew';
 import { crewRoleGroup } from '../../../lib/crewCatalog';
-import { resolveCallExpression, resolveCrewCall } from '../../../lib/callTimes';
+import { callRefOptions, isValidTimeExpression, resolveCallTimeExpression, resolveCrewCall, type CallRefOption, type ResolvedCallTimeExpression } from '../../../lib/callTimes';
 import { locationLabelById } from '../../../lib/locations';
 import { ADD_LOCATION_SENTINEL, locationOptions } from '../../../lib/locationOptions';
 import type { PickedLocation } from '../../../lib/places';
@@ -112,6 +115,10 @@ interface DeptTableProps {
   onNewLocation: (target: NewLocationTarget, address?: string) => void;
   /** Peer-selection scope for this department's grid (roadmap 234). */
   presenceScope?: string;
+  /** Resolved day call graph (department refs, cycles, offsets). */
+  callContext: DayCallContext;
+  refOptions: readonly CallRefOption[];
+  resolvePrecallDraft: (raw: string) => ResolvedCallTimeExpression;
 }
 
 /** Where a newly created location should be assigned. */
@@ -145,7 +152,7 @@ const DeptTable: React.FC<DeptTableProps> = ({
   dept, slots, excluded, precall, templatePrecall, dayCall, project, readOnly,
   allSlots, onSlotsChange, onExcludedChange, onDeptPrecallChange, excludedDepts, onCreatePerson, contacts,
   dayReportToId, deptReportToId, onDeptReportToChange, onNewLocation,
-  presenceScope,
+  presenceScope, callContext, refOptions, resolvePrecallDraft,
 }) => {
   const crewRoles = project.crewRoles || [];
   /* A pre-call that differs from the project template is a local override. */
@@ -160,6 +167,7 @@ const DeptTable: React.FC<DeptTableProps> = ({
     () => (contacts ? [...COLUMNS, ...CONTACT_COLUMNS] : COLUMNS),
     [contacts],
   );
+  const precallResolved = callContext.resolved[dept] ?? null;
 
   const rows = useMemo(
     () => slots.map(slot => {
@@ -168,6 +176,11 @@ const DeptTable: React.FC<DeptTableProps> = ({
         ? Object.values(project.crew || {}).flat().find(p => p.id === slot.personId)
         : undefined;
       const resolvedReportToId = resolveSlotReportToId(slot, deptReportToId, dayReportToId);
+      const deptCall = precallResolved && !precallResolved.issue ? precallResolved.time : dayCall;
+      const slotCallRes = slot.callTime
+        ? resolveCallTimeExpression(slot.callTime, { anchor: deptCall, context: callContext })
+        : null;
+      const resolvedCall = resolveSlotCall(slot, precall, dayCall, callContext);
       return {
         key: slot.id,
         slotId: slot.id,
@@ -186,16 +199,35 @@ const DeptTable: React.FC<DeptTableProps> = ({
         /** Source state: own slot override, inherited department pre-call, or day plan. */
         callSource: slot.callTime
           ? 'custom'
-          : !slot.noCall && !!resolveCallExpression(precall, dayCall)
+          : !slot.noCall && !!(precallResolved?.time && !precallResolved.issue)
             ? 'department'
             : 'plan',
         call: slot.callTime || '',
         precall,
-        resolved: resolveSlotCall(slot, precall, dayCall),
+        resolved: resolvedCall,
+        resolvedOffset: slotCallRes?.status === 'clock' && slotCallRes.dayOffset ? String(slotCallRes.dayOffset) : '',
+        resolvedIssue: slotCallRes?.status === 'error' ? slotCallRes.issue?.message || 'Invalid call expression.' : '',
       };
     }),
-    [slots, precall, dayCall, crewRoles, project, deptReportToId, dayReportToId],
+    [slots, precall, dayCall, crewRoles, project, deptReportToId, dayReportToId, callContext, precallResolved],
   );
+
+  const resolveSlotDraft = useCallback((row: Record<string, string>, raw: string): ResolvedCallTimeExpression => {
+    const trimmed = raw.trim();
+    if (!trimmed) return { status: 'empty' };
+    if (trimmed === '-') return { status: 'empty' };
+    if (!isValidTimeExpression(trimmed)) {
+      return {
+        status: 'error',
+        issue: { code: 'invalid-expression', message: 'Enter a time like 7:30, an offset like -30m, or a call reference.' },
+      };
+    }
+    const deptCall = precallResolved && !precallResolved.issue ? precallResolved.time : dayCall;
+    const resolved = resolveCallTimeExpression(trimmed, { anchor: deptCall, context: callContext });
+    if (resolved.status === 'error') return resolved;
+    if (resolved.status === 'clock' && resolved.time) return resolved;
+    return { status: 'error', issue: { code: 'missing-source', message: 'The call time has no valid source.' } };
+  }, [precallResolved, dayCall, callContext]);
 
   const getEditor = useCallback((row: number, colKey: string): GlideColumnEditor | undefined | null => {
     const r = rows[row];
@@ -222,8 +254,17 @@ const DeptTable: React.FC<DeptTableProps> = ({
         onCreateItem: onCreatePerson ? (val: string) => onCreatePerson(r.roleKey, val, r.slotId) : undefined,
       };
     }
-    // Touch call cells open the shared time keypad (roadmap 301 sweep).
-    if (colKey === 'call') return { kind: 'time', align: 'center' };
+    // Call cells reuse the shared TimeField + token picker (RM-479).
+    if (colKey === 'call') {
+      return {
+        kind: 'callTime',
+        align: 'center',
+        ariaLabel: `${r.person || r.role} — Call`,
+        callRefs: refOptions,
+        expressionContext: callContext,
+        resolveExpression: (raw: string) => resolveSlotDraft(r, raw),
+      };
+    }
     if (colKey === 'reportTo') {
       // Locations DB, id-keyed (a rename moves the printed name with it). The
       // trailing action row opens the shared map picker; typed unmatched text
@@ -254,7 +295,7 @@ const DeptTable: React.FC<DeptTableProps> = ({
       };
     }
     return undefined;
-  }, [rows, project, onCreatePerson, onNewLocation, locationItems]);
+  }, [rows, project, onCreatePerson, onNewLocation, locationItems, refOptions, callContext, resolveSlotDraft]);
 
   const getCellContent = useCallback((col: InlineGlideColumn, row: Record<string, string>): GridCell => {
     if (col.key === 'role') {
@@ -290,9 +331,12 @@ const DeptTable: React.FC<DeptTableProps> = ({
     const noCall = row.isNoCall === 'true';
     const seed = noCall ? '' : row.call;
     const source = row.callSource === 'custom' ? 'custom' : row.callSource === 'department' ? 'department' : 'plan';
+    const offset = row.resolvedOffset
+      ? (Number(row.resolvedOffset) > 0 ? ` +${row.resolvedOffset}d` : ` -${Math.abs(Number(row.resolvedOffset))}d`)
+      : '';
     const cell = multiActionFieldCell({
       value: seed,
-      displayValue: noCall ? '—' : row.resolved,
+      displayValue: noCall ? '—' : row.resolvedIssue ? '!' : `${row.resolved}${offset}`,
       align: 'center',
       readonly: !!readOnly,
       allowOverlay: !readOnly,
@@ -456,14 +500,20 @@ const DeptTable: React.FC<DeptTableProps> = ({
               <TimeField
                 value={precall}
                 onChange={v => onDeptPrecallChange(dept, v)}
+                resolvedTime={dayCall && precallResolved && !precallResolved.issue ? precallResolved.time : ''}
+                resolvedDayOffset={dayCall ? precallResolved?.dayOffset : undefined}
+                resolvedIssue={dayCall ? precallResolved?.issue : undefined}
+                callRefs={refOptions}
+                expressionContext={dayCall ? callContext : undefined}
+                resolveExpression={dayCall ? resolvePrecallDraft : undefined}
+                ariaLabel={`${dept} pre-call`}
                 readOnly={readOnly}
                 placeholder="-"
                 boxed
                 hideOverrideDot={!customPrecall}
-                className="w-24"
+                className="w-36"
               />
             </span>
-            {dayCall && precall && <span className="text-[11px] text-[color:var(--ui-text-faint)]">{resolveCrewCall(null, precall, dayCall)}</span>}
           </span>
         </span>
       </div>
@@ -623,6 +673,11 @@ export const CrewRosterEditor: React.FC<CrewRosterEditorProps> = ({
     () => groupSlotsByDept(project, meta, slots, dayCall),
     [project, meta, slots, dayCall],
   );
+  const callContext = useMemo(
+    () => dayCallContext(project, meta, dayCall, groups.map(g => g.dept)),
+    [project, meta, dayCall, groups],
+  );
+  const refOptions = useMemo(() => callRefOptions(callContext.departments), [callContext.departments]);
   const allRoles = useMemo(() => project.crewRoles || [], [project.crewRoles]);
   const locationItems = useMemo(() => locationOptions(project), [project]);
   const ambientTheme = useKitTheme()?.mode ?? 'light';
@@ -702,6 +757,9 @@ export const CrewRosterEditor: React.FC<CrewRosterEditorProps> = ({
           onDeptReportToChange={onDeptReportToChange}
           onNewLocation={requestNewLocation}
           presenceScope={presenceScopePrefix ? `${presenceScopePrefix}:${g.dept}` : undefined}
+          callContext={callContext}
+          refOptions={refOptions}
+          resolvePrecallDraft={(raw) => resolveDepartmentDraft(project, meta, dayCall, g.dept, raw)}
         />
       ))}
       {locationPickerNode}

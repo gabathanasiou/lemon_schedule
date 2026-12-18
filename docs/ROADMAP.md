@@ -2243,13 +2243,15 @@ overnight carry, duration totals over 24h, linked stages and bulk undo.
 **Relations:** part of 475; reuses 476 interaction; integrates with 468/470/471
 and existing 99. Call-stage policy stays in Lemon.
 
-## 479. Schedule — strip duration previews and Day Manager call expressions (`[ ]`)
+## 479. Schedule — strip duration previews and Day Manager call expressions (`[~]`)
 
 **Astra plan:** [Schedule time editing](../plans/schedule-time-editing.md).
 Anchor the desktop editor at the duration; preview each selected scene in place.
 Keep mobile quick entry. Store minutes on strips; support live call references in Day Manager.
 Verify per-scene maths, one undo, offline/viewer guards, cycles and midnight rollover.
 **Relations:** consumes 476/477 and 433; extends 99; coordinate with 469/471.
+
+**Progress (2026-12-18):** Strip durations — `ScheduleDurationEditProvider` + `ScheduleDurationCell` + `ScheduleDurationOverlay` (kit `FormulaInput` desktop / shared `DurationKeypadSurface` touch) snapshot selected SCENE rows only, preview each affected cell via row-ID-pinned portal cues with a stronger active row outline/preview beside input, show an offscreen count and polite aria-live summary; `planScheduleDurationEdit` over the kit duration adapter handles `+20`/`+20m`/`-15m`/`*2`/`/2`/`+10%`, plain replace and blank clear, stores only minutes, commits one atomic undo batch, rejects stale/deleted/locked targets atomically and clears immediately on Escape; mobile keypad surface adds relative keys and commits once. Day Manager — `callTimes.ts` adds canonical `@day`/`@dept:` live references (readable `[Crew call]`/`[Camera · Call time]` edit labels via SearchMenu token picker), cycle/missing-source issues with offending path, two-clock rejection, clock ± duration, ±1d midnight carry and `resolveDepartmentCalls`/`dayCallContext`; `TimeField`, `CrewRosterEditor` precalls, `DayTimesGlide`, `PrecallsGlide` and crew call cells share the field/token validation and display resolved clocks with a quiet `ƒ` cue; canonical Day Manager/report read models consume the same context. Docs: `docs/CALL-TIME-EXPRESSIONS.md`, `docs/RIBBON.md`. Tests: unit (2478) + `digit-schedule` strip suites + `day-call-times` live-reference E2E + Day Times/report grid/call sheet suites. Remaining: real touch/WebKit pass, locked/view-only/offline UI round-trip, offscreen-selection count assertion, moved-day/copy/print parity snapshots.
 
 ## 483. UI kit — searchable playground and preserved regression catalogue (`[ ]`)
 

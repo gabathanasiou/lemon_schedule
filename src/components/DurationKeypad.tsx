@@ -1,9 +1,238 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Delete } from 'lucide-react';
-import { parseDuration, formatDuration } from '../lib/utils';
 import { usePortalTarget, useCurrentDocument, useCurrentWindow } from '../lib/popoutTarget';
 import { isImeConfirm } from '../lib/keys';
+import {
+  formatScheduleDuration,
+  planScheduleDurationEdit,
+  scheduleDurationCommitError,
+} from '../lib/scheduleDurationEdit';
+
+/**
+ * DurationKeypadSurface — the shared mobile duration panel (digits, H/M,
+ * Backspace, Clear, Enter) used by both the legacy `DurationKeypad` trigger
+ * and the stripboard's selection-aware duration editor (RM-479). It owns only
+ * the draft interaction; the caller owns validation/commit. Relative-math
+ * keys (`+ − × ÷ %`) are opt-in for the stripboard session.
+ */
+export interface DurationKeypadSurfaceProps {
+  draft: string;
+  onDraftChange: (next: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+  ariaLabel: string;
+  sceneNumber?: string;
+  pageCount?: string;
+  /** Show the relative-math operator keys (+ − × ÷ %). */
+  relative?: boolean;
+  /** Short result/error line shown inside the display box. */
+  previewText?: string;
+  previewError?: boolean;
+  /** Extra aria-live summary (screen readers get the long message). */
+  liveSummary?: string;
+}
+
+const KEY = 'flex items-center justify-center rounded-md text-base font-semibold transition-all cursor-pointer active:scale-90 h-11 min-w-[48px] select-none';
+const NUM = `${KEY} bg-[var(--ui-card-count-bg)] text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-border-strong)] hover:text-[color:var(--ui-text-strong)] active:bg-[var(--ui-text-faint)] active:text-[color:var(--ui-text-strong)]`;
+const ACT = `${KEY} bg-[var(--ui-card-band)] text-[color:var(--ui-text-muted)] hover:bg-[var(--ui-border-strong)] hover:text-[color:var(--ui-text)] active:bg-[var(--ui-text-faint)] active:text-[color:var(--ui-text-strong)]`;
+const CMD = `${KEY} bg-[var(--ui-text-strong)] text-[var(--ui-panel-bg)] hover:bg-[var(--ui-text)] active:bg-[var(--ui-text-muted)]`;
+const PNUM = 'bg-[var(--ui-text-faint)] text-[color:var(--ui-text-strong)] scale-90';
+const PACT = 'bg-[var(--ui-text-faint)] text-[color:var(--ui-text-strong)] scale-90';
+const PCMD = 'bg-[var(--ui-text-muted)] text-[var(--ui-panel-bg)] scale-90';
+
+function KeyButton({
+  children, className, label, pressed, onPress,
+}: {
+  children: React.ReactNode;
+  className: string;
+  label?: string;
+  pressed: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className={`${className} ${pressed ? PNUM : ''}`}
+      onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onPress(); }}
+      onClick={(e) => { if (e.detail === 0) onPress(); }}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function DurationKeypadSurface({
+  draft,
+  onDraftChange,
+  onCommit,
+  onCancel,
+  ariaLabel,
+  sceneNumber,
+  pageCount,
+  relative = false,
+  previewText,
+  previewError = false,
+  liveSummary,
+}: DurationKeypadSurfaceProps) {
+  const currentWindow = useCurrentWindow();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [pressedKey, setPressedKey] = useState<string | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const handlersRef = useRef({ onDraftChange, onCommit, onCancel });
+  handlersRef.current = { onDraftChange, onCommit, onCancel };
+
+  useEffect(() => {
+    panelRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const press = useCallback((ch: string) => {
+    handlersRef.current.onDraftChange(draftRef.current + ch);
+  }, []);
+  const backspace = useCallback(() => {
+    handlersRef.current.onDraftChange(draftRef.current.slice(0, -1));
+  }, []);
+  const clear = useCallback(() => {
+    handlersRef.current.onDraftChange('');
+  }, []);
+
+  useEffect(() => {
+    const keydownHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && !isImeConfirm(e)) {
+        e.preventDefault(); e.stopPropagation();
+        setPressedKey('Enter'); handlersRef.current.onCommit(); return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        handlersRef.current.onCancel(); return;
+      }
+      if (e.key === 'Backspace') {
+        e.preventDefault(); e.stopPropagation();
+        setPressedKey('Backspace'); backspace(); return;
+      }
+      if (relative) {
+        if (/^[0-9hm+\-*/×÷%.]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          setPressedKey(e.key.toLowerCase()); press(e.key.toLowerCase()); return;
+        }
+        return;
+      }
+      if (/^[0-9hm]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setPressedKey(e.key.toLowerCase()); press(e.key.toLowerCase());
+      }
+    };
+    const keyupHandler = () => setPressedKey(null);
+    currentWindow.addEventListener('keydown', keydownHandler, true);
+    currentWindow.addEventListener('keyup', keyupHandler, true);
+    return () => {
+      currentWindow.removeEventListener('keydown', keydownHandler, true);
+      currentWindow.removeEventListener('keyup', keyupHandler, true);
+      setPressedKey(null);
+    };
+  }, [currentWindow, relative, press, backspace]);
+
+  const pk = pressedKey;
+  const previewChanged = previewText !== undefined && previewText !== '';
+  return (
+    <div
+      ref={panelRef}
+      role="dialog"
+      aria-label={`${ariaLabel} keypad`}
+      tabIndex={-1}
+      className="bg-[var(--ui-panel-bg)] backdrop-blur-md border border-[color:var(--ui-border)] rounded-lg shadow-[0_-1px_8px_rgba(0,0,0,0.04),0_12px_40px_rgba(0,0,0,0.13)] p-4 min-w-[220px] font-sans outline-none"
+      onPointerDown={e => { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); }}
+    >
+      {(sceneNumber || pageCount) && (
+        <div className="flex items-center justify-between text-[11px] text-[color:var(--ui-text-muted)] font-medium mb-3 px-1">
+          <span>{sceneNumber ? `Scene ${sceneNumber}` : ''}</span>
+          <span>{pageCount ? `${pageCount} pgs` : ''}</span>
+        </div>
+      )}
+      <div
+        data-duration-draft
+        className="text-right text-[color:var(--ui-text-strong)] text-base font-mono mb-3 px-3 py-2 bg-[var(--ui-card-count-bg)] border-2 border-[color:var(--ui-border-strong)] rounded min-h-[32px]"
+      >
+        <div>{draft || '\u00A0'}</div>
+        {previewChanged && (
+          <div
+            data-duration-preview
+            data-duration-error={previewError ? 'true' : undefined}
+            className={`text-xs font-sans mt-1 truncate ${previewError ? 'font-semibold text-red-600 dark:text-red-400' : 'font-semibold text-[color:var(--ui-text-muted)]'}`}
+          >
+            {previewText}
+          </div>
+        )}
+      </div>
+      {liveSummary && <span role="status" aria-live="polite" className="sr-only">{liveSummary}</span>}
+      {relative ? (
+        <>
+          <div className="grid grid-cols-4 gap-2">
+            <KeyButton className={NUM} pressed={pk === '1'} onPress={() => press('1')}>1</KeyButton>
+            <KeyButton className={NUM} pressed={pk === '2'} onPress={() => press('2')}>2</KeyButton>
+            <KeyButton className={NUM} pressed={pk === '3'} onPress={() => press('3')}>3</KeyButton>
+            <KeyButton className={ACT} label="Backspace" pressed={pk === 'Backspace'} onPress={backspace}><Delete className="w-5 h-5" aria-hidden="true" /></KeyButton>
+            {(['4', '5', '6'] as const).map(k => (
+              <KeyButton key={k} className={NUM} pressed={pk === k} onPress={() => press(k)}>{k}</KeyButton>
+            ))}
+            <KeyButton className={ACT} pressed={pk === 'h'} onPress={() => press('h')}>H</KeyButton>
+            {(['7', '8', '9'] as const).map(k => (
+              <KeyButton key={k} className={NUM} pressed={pk === k} onPress={() => press(k)}>{k}</KeyButton>
+            ))}
+            <KeyButton className={ACT} pressed={pk === 'm'} onPress={() => press('m')}>M</KeyButton>
+            <KeyButton className={ACT} pressed={pk === '+'} onPress={() => press('+')}>+</KeyButton>
+            <KeyButton className={ACT} pressed={pk === '-'} onPress={() => press('-')}>−</KeyButton>
+            <KeyButton className={ACT} pressed={pk === '×'} onPress={() => press('×')}>×</KeyButton>
+            <KeyButton className={ACT} pressed={pk === '÷'} onPress={() => press('÷')}>÷</KeyButton>
+            <KeyButton className={NUM} pressed={pk === '0'} onPress={() => press('0')}>0</KeyButton>
+            <KeyButton className={ACT} pressed={pk === '%'} onPress={() => press('%')}>%</KeyButton>
+            <button
+              type="button"
+              className={ACT}
+              onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); clear(); }}
+              onClick={(e) => { if (e.detail === 0) clear(); }}
+            >Clear</button>
+            <button
+              type="button"
+              aria-label="Enter"
+              className={`${CMD} ${pk === 'Enter' ? PCMD : ''}`}
+              onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onCommit(); }}
+              onClick={(e) => { if (e.detail === 0) onCommit(); }}
+            >⏎</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="grid grid-cols-4 gap-2">
+            <KeyButton className={NUM} pressed={pk === '1'} onPress={() => press('1')}>1</KeyButton>
+            <KeyButton className={NUM} pressed={pk === '2'} onPress={() => press('2')}>2</KeyButton>
+            <KeyButton className={NUM} pressed={pk === '3'} onPress={() => press('3')}>3</KeyButton>
+            <KeyButton className={ACT} label="Backspace" pressed={pk === 'Backspace'} onPress={backspace}><Delete className="w-5 h-5" aria-hidden="true" /></KeyButton>
+            {(['4', '5', '6'] as const).map(k => (
+              <KeyButton key={k} className={NUM} pressed={pk === k} onPress={() => press(k)}>{k}</KeyButton>
+            ))}
+            <KeyButton className={ACT} pressed={pk === 'h'} onPress={() => press('h')}>H</KeyButton>
+            {(['7', '8', '9'] as const).map(k => (
+              <KeyButton key={k} className={NUM} pressed={pk === k} onPress={() => press(k)}>{k}</KeyButton>
+            ))}
+            <KeyButton className={ACT} pressed={pk === 'm'} onPress={() => press('m')}>M</KeyButton>
+            <div />
+            <KeyButton className={NUM} pressed={pk === '0'} onPress={() => press('0')}>0</KeyButton>
+            <button
+              type="button"
+              aria-label="Enter"
+              className={`${CMD} col-span-2 ${pk === 'Enter' ? PCMD : ''}`}
+              onPointerDown={(e) => { e.nativeEvent.stopImmediatePropagation(); e.stopPropagation(); onCommit(); }}
+              onClick={(e) => { if (e.detail === 0) onCommit(); }}
+            >⏎ Enter</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 interface DurationKeypadProps {
   value: number;
@@ -21,14 +250,11 @@ interface DurationKeypadProps {
   ariaLabel?: string;
 }
 
-const KEY = 'flex items-center justify-center rounded-md text-base font-semibold transition-all cursor-pointer active:scale-90 h-11 min-w-[48px] select-none';
-const NUM = `${KEY} bg-[var(--ui-card-count-bg)] text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-border-strong)] hover:text-[color:var(--ui-text-strong)] active:bg-[var(--ui-text-faint)] active:text-[color:var(--ui-text-strong)]`;
-const ACT = `${KEY} bg-[var(--ui-card-band)] text-[color:var(--ui-text-muted)] hover:bg-[var(--ui-border-strong)] hover:text-[color:var(--ui-text)] active:bg-[var(--ui-text-faint)] active:text-[color:var(--ui-text-strong)]`;
-const CMD = `${KEY} bg-[var(--ui-text-strong)] text-[var(--ui-panel-bg)] hover:bg-[var(--ui-text)] active:bg-[var(--ui-text-muted)]`;
-const PNUM = 'bg-[var(--ui-text-faint)] text-[color:var(--ui-text-strong)] scale-90';
-const PACT = 'bg-[var(--ui-text-faint)] text-[color:var(--ui-text-strong)] scale-90';
-const PCMD = 'bg-[var(--ui-text-muted)] text-[var(--ui-panel-bg)] scale-90';
-
+/**
+ * Legacy self-contained trigger + mobile keypad (Day Manager forms, banners).
+ * The stripboard's selection-aware editor renders the same surface from its
+ * shared session overlay instead.
+ */
 export default function DurationKeypad({
   value,
   onChange,
@@ -49,14 +275,16 @@ export default function DurationKeypad({
   const openRef = useRef(false);
   const [draft, setDraft] = useState('');
   const draftRef = useRef('');
-  const [isPristine, setIsPristine] = useState(true);
+  const [commitError, setCommitError] = useState<string | null>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
-  const keypadRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: 0, left: 0 });
-  const [pressedKey, setPressedKey] = useState<string | null>(null);
 
-  const displayText = display ?? formatDuration(value || 0);
+  const displayText = display ?? formatScheduleDuration(value || 0);
   const triggerLabel = ariaLabel || (sceneNumber ? `Scene ${sceneNumber} — Duration` : 'Duration');
+  const plan = useMemo(
+    () => planScheduleDurationEdit([{ key: 'value', value: value || 0 }], draft),
+    [value, draft],
+  );
 
   const reposition = useCallback(() => {
     if (triggerRef.current) {
@@ -98,13 +326,14 @@ export default function DurationKeypad({
 
   const handleOpen = useCallback(() => {
     reposition();
-    setDraft(displayText);
-    draftRef.current = displayText;
-    setIsPristine(true);
+    const initial = formatScheduleDuration(value || 0);
+    setDraft(initial);
+    draftRef.current = initial;
+    setCommitError(null);
     setOpen(true);
     openRef.current = true;
     onOpen?.();
-  }, [reposition, displayText, onOpen]);
+  }, [reposition, value, onOpen]);
 
   useEffect(() => {
     if (autoFocus) {
@@ -134,7 +363,7 @@ export default function DurationKeypad({
       currentDocument.removeEventListener('click', block, true);
       currentDocument.removeEventListener('pointerup', block, true);
     };
-  }, []);
+  }, [currentDocument]);
 
   useEffect(() => {
     if (open) {
@@ -149,77 +378,25 @@ export default function DurationKeypad({
     setOpen(false);
     setDraft('');
     draftRef.current = '';
-    setIsPristine(true);
-    setPressedKey(null);
+    setCommitError(null);
     currentWindow.requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
   }, [currentWindow]);
 
-  useEffect(() => {
-    if (!open) return;
-    const target = keypadRef.current;
-    if (target) target.focus({ preventScroll: true });
-  }, [open]);
-
   const handleCommit = useCallback(() => {
-    if (draft.length > 0) {
-      onChange(parseDuration(draft));
+    const fresh = planScheduleDurationEdit([{ key: 'value', value: value || 0 }], draftRef.current);
+    if (!fresh.ok) {
+      setCommitError(scheduleDurationCommitError(fresh) || 'Enter a duration.');
+      return;
     }
+    onChange(fresh.updates.value ?? 0);
     handleClose();
     onExit?.();
-  }, [draft, onChange, handleClose, onExit]);
+  }, [value, onChange, handleClose, onExit]);
 
   const handleCancel = useCallback(() => {
     handleClose();
     onExit?.();
   }, [handleClose, onExit]);
-
-  const handleKeyPress = useCallback((ch: string) => {
-    const next = isPristine ? ch : draftRef.current + ch;
-    setDraft(next);
-    draftRef.current = next;
-    setIsPristine(false);
-    onChange(parseDuration(next));
-  }, [isPristine, onChange]);
-
-  const backspace = useCallback(() => {
-    const next = isPristine ? '' : draftRef.current.slice(0, -1);
-    setDraft(next);
-    draftRef.current = next;
-    if (isPristine) setIsPristine(false);
-    onChange(parseDuration(next || '0'));
-  }, [isPristine, onChange]);
-
-  const handleKeyPressText = useCallback((ch: string) => {
-    const next = isPristine ? ch : draftRef.current + ch;
-    setDraft(next);
-    draftRef.current = next;
-    setIsPristine(false);
-  }, [isPristine]);
-
-  const backspaceText = useCallback(() => {
-    const next = isPristine ? '' : draftRef.current.slice(0, -1);
-    setDraft(next);
-    draftRef.current = next;
-    if (isPristine) setIsPristine(false);
-  }, [isPristine]);
-
-  useEffect(() => {
-    if (!open) return;
-    const keydownHandler = (e: KeyboardEvent) => {
-      if (e.key === 'Enter' && !isImeConfirm(e)) { e.preventDefault(); setPressedKey('Enter'); handleCommit(); return; }
-      if (e.key === 'Escape') { e.preventDefault(); handleCancel(); return; }
-      if (e.key === 'Backspace') { e.preventDefault(); setPressedKey('Backspace'); backspaceText(); return; }
-      if (/^[0-9hm]$/i.test(e.key)) { e.preventDefault(); setPressedKey(e.key.toLowerCase()); handleKeyPressText(e.key.toLowerCase()); }
-    };
-    const keyupHandler = () => setPressedKey(null);
-    currentWindow.addEventListener('keydown', keydownHandler, true);
-    currentWindow.addEventListener('keyup', keyupHandler, true);
-    return () => {
-      currentWindow.removeEventListener('keydown', keydownHandler, true);
-      currentWindow.removeEventListener('keyup', keyupHandler, true);
-      setPressedKey(null);
-    };
-  }, [open, handleCommit, handleCancel, backspaceText, handleKeyPressText]);
 
   useEffect(() => {
     if (!open) return;
@@ -231,7 +408,9 @@ export default function DurationKeypad({
     };
   }, [open, reposition]);
 
-  const pk = pressedKey;
+  const previewText = plan.ok
+    ? formatScheduleDuration(plan.updates.value ?? 0)
+    : (commitError ? 'Invalid' : (plan.status === 'incomplete' ? '…' : undefined));
 
   return (
     <>
@@ -261,50 +440,30 @@ export default function DurationKeypad({
       </div>
       {open && createPortal(
         <div
-          className="fixed inset-0 z-[10002]"
+          className="click-outside-ignore fixed inset-0 z-[10002]"
           style={{ pointerEvents: 'auto' }}
           onPointerDown={(e) => { e.nativeEvent.stopImmediatePropagation(); handleCommit(); }}
         >
           <div
-            ref={keypadRef}
-            role="dialog"
-            aria-label={`${triggerLabel} keypad`}
-            tabIndex={-1}
-            className="fixed z-[10003] outline-none"
+            className="click-outside-ignore fixed z-[10003] outline-none"
             style={{ top: pos.top, left: pos.left }}
-            onPointerDown={e => { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); }}
           >
-            <div className="bg-[var(--ui-panel-bg)] backdrop-blur-md border border-[color:var(--ui-border)] rounded-lg shadow-[0_-1px_8px_rgba(0,0,0,0.04),0_12px_40px_rgba(0,0,0,0.13)] p-4 min-w-[220px] font-sans">
-              {(sceneNumber || pageCount) && (
-                <div className="flex items-center justify-between text-[11px] text-[color:var(--ui-text-muted)] font-medium mb-3 px-1">
-                  <span>{sceneNumber ? `Scene ${sceneNumber}` : ''}</span>
-                  <span>{pageCount ? `${pageCount} pgs` : ''}</span>
-                </div>
-              )}
-              <div className="text-right text-[color:var(--ui-text-strong)] text-base font-mono mb-3 px-3 py-2 bg-[var(--ui-card-count-bg)] border-2 border-[color:var(--ui-border-strong)] rounded min-h-[32px]">
-                {draft || '\u00A0'}
-              </div>
-              <div className="grid grid-cols-4 gap-2">
-                {(['1','2','3'] as const).map(k => (
-                  <button key={k} type="button" className={`${NUM} ${pk === k ? PNUM : ''}`} onPointerDown={() => handleKeyPress(k)} onClick={(e) => { if (e.detail === 0) handleKeyPressText(k); }}>{k}</button>
-                ))}
-                <button type="button" aria-label="Backspace" className={`${ACT} ${pk === 'Backspace' ? PACT : ''}`} onPointerDown={backspace} onClick={(e) => { if (e.detail === 0) backspaceText(); }}><Delete className="w-5 h-5" aria-hidden="true" /></button>
-                {(['4','5','6'] as const).map(k => (
-                  <button key={k} type="button" className={`${NUM} ${pk === k ? PNUM : ''}`} onPointerDown={() => handleKeyPress(k)} onClick={(e) => { if (e.detail === 0) handleKeyPressText(k); }}>{k}</button>
-                ))}
-                <button type="button" className={`${ACT} ${pk === 'h' ? PACT : ''}`} onPointerDown={() => handleKeyPress('h')} onClick={(e) => { if (e.detail === 0) handleKeyPressText('h'); }}>H</button>
-                {(['7','8','9'] as const).map(k => (
-                  <button key={k} type="button" className={`${NUM} ${pk === k ? PNUM : ''}`} onPointerDown={() => handleKeyPress(k)} onClick={(e) => { if (e.detail === 0) handleKeyPressText(k); }}>{k}</button>
-                ))}
-                <button type="button" className={`${ACT} ${pk === 'm' ? PACT : ''}`} onPointerDown={() => handleKeyPress('m')} onClick={(e) => { if (e.detail === 0) handleKeyPressText('m'); }}>M</button>
-                <div />
-                <button type="button" className={`${NUM} ${pk === '0' ? PNUM : ''}`} onPointerDown={() => handleKeyPress('0')} onClick={(e) => { if (e.detail === 0) handleKeyPressText('0'); }}>0</button>
-                <button type="button" aria-label="Enter" className={`${CMD} col-span-2 ${pk === 'Enter' ? PCMD : ''}`} onPointerDown={(e) => { e.nativeEvent.stopImmediatePropagation(); e.stopPropagation(); handleCommit(); }} onClick={(e) => { if (e.detail === 0) handleCommit(); }}>⏎ Enter</button>
-              </div>
-            </div>
+            <DurationKeypadSurface
+              draft={draft}
+              onDraftChange={(next) => { setDraft(next); draftRef.current = next; setCommitError(null); }}
+              onCommit={handleCommit}
+              onCancel={handleCancel}
+              ariaLabel={triggerLabel}
+              sceneNumber={sceneNumber}
+              pageCount={pageCount}
+              relative={false}
+              previewText={previewText}
+              previewError={!plan.ok && !!commitError}
+              liveSummary={commitError ?? undefined}
+            />
           </div>
         </div>,
-        portalTarget ?? document.body
+        portalTarget ?? document.body,
       )}
     </>
   );

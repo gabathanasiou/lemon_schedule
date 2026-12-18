@@ -1,5 +1,8 @@
-import { test, expect } from '@playwright/test';
-import { openDayManager, expandDaySection as expand, loadSeedProject, waitForPersistedProject } from './helpers';
+import { test, expect, type Page } from '@playwright/test';
+import {
+  openDayManager, expandDaySection as expand, loadSeedProject, waitForPersistedProject,
+  day1CastIds, stageCellPoint, openGlideCellEditor, callsFor, glideCellId,
+} from './helpers';
 import { crewRoleGroup } from '../src/lib/crewCatalog';
 
 test.describe('Day call times + crew (roadmap 99)', () => {
@@ -248,7 +251,7 @@ test.describe('Day call times + crew (roadmap 99)', () => {
     const callY = box.y + 30 + 14;
 
     await page.mouse.dblclick(callX, callY);
-    const ta = page.locator('#portal textarea').first();
+    const ta = page.locator('#portal input, #portal textarea').first();
     await expect(ta).toBeAttached({ timeout: 4000 });
     await ta.click();
     await ta.fill('07:30');
@@ -299,7 +302,7 @@ test.describe('Day call times + crew (roadmap 99)', () => {
     // Escape cancels JUST the edit: the editor closes, nothing commits, and
     // the Call Times modal stays open.
     await page.mouse.dblclick(callX, callY);
-    const ta = page.locator('[data-glide-overlay-layer] textarea').first();
+    const ta = page.locator('[data-glide-overlay-layer] input, [data-glide-overlay-layer] textarea').first();
     await expect(ta).toBeAttached({ timeout: 4000 });
     await ta.click();
     await ta.fill('06:00');
@@ -315,7 +318,7 @@ test.describe('Day call times + crew (roadmap 99)', () => {
     // Reopen (edit-on-type) and commit for real.
     await page.mouse.click(callX, callY);
     await page.keyboard.press('0');
-    const ta2 = page.locator('[data-glide-overlay-layer] textarea').first();
+    const ta2 = page.locator('[data-glide-overlay-layer] input, [data-glide-overlay-layer] textarea').first();
     await expect(ta2).toBeAttached({ timeout: 4000 });
     await ta2.click();
     await ta2.fill('07:30');
@@ -328,3 +331,210 @@ test.describe('Day call times + crew (roadmap 99)', () => {
     }), { timeout: 5000 }).toBe(true);
   });
 });
+
+const readDay = (page: Page) => page.evaluate(() =>
+  (window as any).__lemonSchedule.getDay({ chronoDay: 1 }),
+);
+
+const readMeta = (page: Page) => page.evaluate(() => {
+  const b: any = (window as any).__lemonSchedule;
+  const p = b.getProject();
+  const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+  const gov = v.rows.find((r: any) => r.type === 'DAYBREAK' && r.pinned);
+  return gov?.daybreakMeta || {};
+});
+
+const fieldOf = (input: ReturnType<Page['getByLabel']>) =>
+  input.locator('xpath=ancestor::*[@data-call-expression-field]');
+
+const setPinnedMeta = (page: Page, patch: Record<string, unknown>) => page.evaluate((p) => {
+  const b: any = (window as any).__lemonSchedule;
+  const proj = b.getProject();
+  const v = proj.versions.find((x: any) => x.id === proj.activeVersionId);
+  const gov = v.rows.find((r: any) => r.type === 'DAYBREAK' && r.pinned);
+  const meta = { ...(gov?.daybreakMeta || {}), ...p };
+  b.dispatch({
+    type: 'UPDATE_ROW',
+    payload: { versionId: v.id, rowId: gov.id, updates: { daybreakMeta: meta } },
+  });
+}, patch);
+
+async function waitForGrid(page: Page, scope: ReturnType<Page['locator']>) {
+  const grid = scope.locator('[data-day-times-glide]').first();
+  await expect(grid).toBeVisible({ timeout: 8000 });
+  await expect(grid.locator('.dvn-scroller').first()).toBeAttached({ timeout: 8000 });
+  await grid.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => {
+    const el = document.querySelector('[data-day-times-glide] .dvn-scroller') as HTMLElement | null;
+    if (!el) return false;
+    const w = el.clientWidth;
+    const prev = (window as any).__callExprGridWidth;
+    (window as any).__callExprGridWidth = w;
+    return w > 0 && prev === w;
+  }, undefined, { timeout: 5000 });
+  return grid;
+}
+
+test.describe('Call-time live expressions (roadmap 479)', () => {
+  test('day call → department pre-call → element stage update live and store canonical tokens', async ({ page }) => {
+    await openDayManager(page);
+
+    // Day general call 07:00 via the shared TimeField.
+    const general = page.getByLabel('General call');
+    await expect(general).toBeVisible({ timeout: 8000 });
+    await general.click();
+    await general.fill('07:00');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await readDay(page)).callTime).toBe('07:00');
+
+    // Camera pre-call: insert [Crew call] through the token picker, then -30m.
+    const camera = page.getByLabel('Camera pre-call');
+    await camera.scrollIntoViewIfNeeded();
+    await camera.click();
+    await camera.fill('[');
+    const crewOption = page.getByRole('option', { name: 'Crew call', exact: true });
+    await expect(crewOption).toBeVisible({ timeout: 4000 });
+    await crewOption.click();
+    await expect(camera).toHaveValue('[Crew call] ');
+    await page.keyboard.type('- 30m');
+    await expect(fieldOf(camera).locator('[data-call-preview]')).toHaveText('→ 06:30');
+    await page.keyboard.press('Enter');
+
+    await expect.poll(async () => (await readMeta(page)).departmentPrecalls?.Camera).toBe('@day - 30m');
+    await expect.poll(async () =>
+      (await readDay(page)).crewGroups.find((g: any) => g.dept === 'Camera')?.deptCall,
+    ).toBe('06:30');
+    await expect(camera).toHaveValue('06:30');
+    await expect(fieldOf(camera).locator('[data-call-formula-cue]')).toHaveCount(1);
+
+    // Pickup stage of the first cast row references Camera's call − 20m.
+    const castIds = await day1CastIds(page);
+    expect(castIds.length).toBeGreaterThan(0);
+    const callTimes = page.locator('[data-section="callTimes"]');
+    await configCallTimes(page, callTimes);
+    const cell = await stageCellPoint(page, 0, 0, callTimes);
+    const pickup = await openGlideCellEditor(page, cell, glideCellId(4, 0));
+    await pickup.click();
+    await pickup.fill('[');
+    const cameraOption = page.getByRole('option', { name: 'Camera · Call time', exact: true });
+    await expect(cameraOption).toBeVisible({ timeout: 4000 });
+    await cameraOption.click();
+    await expect(pickup).toHaveValue('[Camera · Call time] ');
+    await page.keyboard.type('- 20m');
+    const pickupField = fieldOf(pickup);
+    await expect(pickupField.locator('[data-call-preview]')).toHaveText('→ 06:10');
+    await page.keyboard.press('Enter');
+
+    await expect.poll(() => callsFor(page, castIds[0])).toEqual({ pickup: '@dept:Camera - 20m' });
+
+    // Move the general call to 08:00: Camera resolves 07:30, Pickup 07:10.
+    await setPinnedMeta(page, {});
+    await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const gov = v.rows.find((r: any) => r.type === 'DAYBREAK' && r.pinned);
+      b.dispatch({
+        type: 'UPDATE_ROW',
+        payload: { versionId: v.id, rowId: gov.id, updates: { daybreakCallTime: '08:00' } },
+      });
+    });
+    await expect.poll(async () =>
+      (await readDay(page)).crewGroups.find((g: any) => g.dept === 'Camera')?.deptCall,
+    ).toBe('07:30');
+    await expect(camera).toHaveValue('07:30');
+
+    // Reopen the element stage: its stored token label is readable and the
+    // live preview reflects the moved day call.
+    const pickup2 = await openGlideCellEditor(page, cell, glideCellId(4, 0));
+    await expect(pickup2).toHaveValue('[Camera · Call time] - 20m');
+    await expect(fieldOf(pickup2).locator('[data-call-preview]')).toHaveText('→ 07:10');
+    await pickup2.press('Escape');
+  });
+
+  test('shows cross-midnight offsets, rejects cycles/missing sources with the path, and keeps the last valid override', async ({ page }) => {
+    await openDayManager(page);
+    // Seed day call 00:15 and Camera pre-call @day - 30m, Production depends on Camera.
+    await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const gov = v.rows.find((r: any) => r.type === 'DAYBREAK' && r.pinned);
+      const meta = {
+        ...(gov?.daybreakMeta || {}),
+        departmentPrecalls: {
+          Camera: '@day - 30m',
+          Production: '@dept:Camera - 15m',
+        },
+      };
+      b.batch(() => {
+        b.dispatch({ type: 'UPDATE_ROW', payload: { versionId: v.id, rowId: gov.id, updates: { daybreakCallTime: '00:15' } } });
+        b.dispatch({ type: 'UPDATE_ROW', payload: { versionId: v.id, rowId: gov.id, updates: { daybreakMeta: meta } } });
+      });
+    });
+
+    const camera = page.getByLabel('Camera pre-call');
+    await camera.scrollIntoViewIfNeeded();
+    await expect(camera).toHaveValue('23:45');
+    await expect(fieldOf(camera).locator('[data-call-formula-cue]')).toHaveCount(1);
+    const offset = fieldOf(camera).locator('[data-call-day-offset]');
+    await expect(offset).toHaveText('-1d');
+    await expect(offset).toHaveAttribute('title', 'Previous day');
+
+    // Editing Camera to reference Production closes a cycle: preview shows the
+    // offending path; Enter rejects and the last valid stored override stays.
+    await camera.click();
+    await camera.fill('[');
+    const productionOption = page.getByRole('option', { name: 'Production · Call time', exact: true });
+    await expect(productionOption).toBeVisible({ timeout: 4000 });
+    await productionOption.click();
+    await page.keyboard.type('- 30m');
+    const cycleError = fieldOf(camera).locator('[data-call-preview][data-call-error="true"]');
+    await expect(cycleError).toContainText('Call reference cycle: Camera → Production → Camera');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await readMeta(page)).departmentPrecalls?.Camera).toBe('@day - 30m');
+    await expect(fieldOf(camera).locator('[data-call-preview][data-call-error="true"]')).toContainText('Camera → Production → Camera');
+
+    // Missing source on Production likewise rejects without replacing its override.
+    const production = page.getByLabel('Production pre-call');
+    await production.scrollIntoViewIfNeeded();
+    await production.click();
+    await production.fill('@dept:Missing - 10m');
+    await expect(fieldOf(production).locator('[data-call-preview][data-call-error="true"]'))
+      .toContainText('Call reference source “Missing” was not found');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await readMeta(page)).departmentPrecalls?.Production).toBe('@dept:Camera - 15m');
+
+    // Next-day rollover in the same surface: 23:45 + 45m resolves to 00:30 +1d.
+    await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const gov = v.rows.find((r: any) => r.type === 'DAYBREAK' && r.pinned);
+      b.dispatch({
+        type: 'UPDATE_ROW',
+        payload: { versionId: v.id, rowId: gov.id, updates: { daybreakCallTime: '23:45' } },
+      });
+    });
+    await camera.click();
+    await camera.fill('[Crew call] + 45m');
+    await expect(fieldOf(camera).locator('[data-call-preview]')).toHaveText('→ 00:30 +1d');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await readMeta(page)).departmentPrecalls?.Camera).toBe('@day + 45m');
+    await expect(camera).toHaveValue('00:30');
+    const nextOffset = fieldOf(camera).locator('[data-call-day-offset]');
+    await expect(nextOffset).toHaveText('+1d');
+    await expect(nextOffset).toHaveAttribute('title', 'Next day');
+  });
+});
+
+async function configCallTimes(page: Page, section: ReturnType<Page['locator']>) {
+  await section.scrollIntoViewIfNeeded();
+  const probe = section.locator('[data-day-times-glide]');
+  if ((await probe.count()) === 0) {
+    // expanded in All tab already; if a category list is collapsed, open it
+    const header = section.getByRole('button').first();
+    if (await header.count()) await header.click();
+  }
+  return waitForGrid(page, section);
+}

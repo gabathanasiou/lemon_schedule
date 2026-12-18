@@ -45,3 +45,22 @@ cell styling — never hardcode cell padding/font/text styles.
   The stripboard's DISPLAY layout stays the shared `project.activeRibbonId` (Schedule toolbar → View →
   Ribbon Layout; one document look for the team, and the schedule-print default). A user who never picked
   edits the displayed layout (the pref falls back to `activeRibbonId`, then the first design).
+
+## Duration cells (RM-479)
+
+- Duration cells (`estimatedDuration` / `breakDuration` on scene, note and break
+  rows) render `ScheduleDurationCell`: at rest a focusable value (`↑` for an unset
+  scene duration); focus/click opens the shared `ScheduleDurationEditProvider`
+  overlay instead of editing in place. Desktop uses the kit `FormulaInput`
+  anchored at the cell (same font/height/width, grows horizontally clamped to the
+  viewport) with portal preview cues pinned by `data-row-id`; touch uses
+  `DurationKeypadSurface` (relative `+ − × ÷ %` keys, once-only commit).
+- Selection snapshots come from the provider: a selected SCENE row edits every
+  selected SCENE row; notes/breaks/daybreaks never join a range; an unselected
+  row edits only itself. `planScheduleDurationEdit` (`lib/scheduleDurationEdit.ts`)
+  uses the kit duration adapter: `+20`/`+20m`/`-15m`/`*2`/`/2`/`+10%` apply per
+  scene, plain entries replace, blank clears; only minutes are stored. Enter /
+  valid blur commits one atomic `UPDATE_ROW` batch (one undo entry); Escape
+  cancels; stale/locked/missing targets reject atomically and highlight failures.
+- Mobile: `DurationKeypad` default trigger remains for other durations; its
+  surface is shared and commits once (no per-key store writes).

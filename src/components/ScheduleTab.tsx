@@ -46,6 +46,7 @@ import ScheduleToolbar from './schedule/ScheduleToolbar';
 import ScheduleContextMenu from './schedule/ScheduleContextMenu';
 import ScheduleModals from './schedule/ScheduleModals';
 import ScheduleOverlays from './schedule/ScheduleOverlays';
+import { ScheduleDurationEditProvider } from './ScheduleDurationEdit';
 import { computeMiddleInsertIndex } from '../lib/daybreakUtils';
 import { autoDaybreaks, deleteAllDaybreaks } from '../lib/scheduleOps';
 import { isEmptyDayMeta } from '../lib/dayMeta';
@@ -1432,6 +1433,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
 
   return (
     <ThemeScope mode="light" surface="neutral" className="flex-1 flex flex-col overflow-hidden">
+    <ScheduleDurationEditProvider selectedRowIds={selectedRowIds}>
     <div className="flex-1 flex flex-col overflow-hidden" data-presence-surface="schedule">
       <ScheduleToolbar
         shootViolations={shootViolations}
@@ -1712,6 +1714,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
       <LiveStatus />
     </DndContext>
   </div>
+    </ScheduleDurationEditProvider>
     </ThemeScope>
   );
 }

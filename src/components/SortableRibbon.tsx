@@ -3,7 +3,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Scene, ScheduleRow, RibbonRow, RibbonCell, RuleViolation, SceneColorPalette, CustomCategoryDef, ProjectElement, Link } from '../types';
 import { ComputedRowInput, formatElapsedCaption } from '../lib/daybreakUtils';
-import { formatDuration, parseDuration, parsePageCount, formatPageCount } from '../lib/utils';
+import { formatDuration, parsePageCount, formatPageCount } from '../lib/utils';
 import { getFieldValue, getFieldValueFromSample, FIELD_MAP, getRibbonCellBaseStyle, ribCellTextSize, formatCellText, getNoteBreakPad, sceneStyle, getSelectedStripColors, getNoteBannerColors, getDayHeaderColors, getDayFooterColors, getFallbackStripColors, getCellBorderProps, computeMergeGroups, getIntExtOptions, getDayNightOptions } from '../lib/ribbonUtils';
 import { RibbonCellText } from './RibbonCellText';
 import { CellBorders } from '../lib/persist';
@@ -20,7 +20,6 @@ import { announce } from '../lib/a11yAnnounce';
 import { rowLabel, sceneFieldLabel } from '../lib/a11yLabels';
 import { ensureReadableText } from '../lib/contrast';
 import { EntityDropdown } from './EntityDropdown';
-import DurationKeypad from './DurationKeypad';
 import { SelectDropdown } from './SelectDropdown';
 import { createPortal } from 'react-dom';
 import { ViolationContent } from './ViolationTooltip';
@@ -30,6 +29,7 @@ import SortableRowBreak from './ribbon/SortableRowBreak';
 import SortableRowDaybreak from './ribbon/SortableRowDaybreak';
 import SortableRowScene from './ribbon/SortableRowScene';
 import { RowRenderCtx } from './ribbon/rowRenderTypes';
+import { ScheduleDurationCell } from './ScheduleDurationCell';
 import { useLinkedEditGuard } from '../lib/useLinkedEditGuard';
 import { anchoredKeysFor } from '../lib/elementLinks';
 import { useQueueCastNaming, addNewElements } from '../lib/newCastNaming';
@@ -411,30 +411,19 @@ const SortableRowContent: React.FC<{
     if (field === 'duration') {
       return (
         <td key={cellId} style={{ width: `10%`, padding: '3pt 1pt', verticalAlign: 'top', textAlign: a as any, borderBottom: '1px solid #000', overflow: 'hidden' }}>
-          {isTouchMode ? (
-            <DurationKeypad
-              value={row.estimatedDuration || 0}
-              onChange={val => updateRow({estimatedDuration: val})}
-              display={row.estimatedDuration === 0 ? '↑' : formatDuration(row.estimatedDuration || 0)}
-              className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`}
-              autoFocus={focusedRowId === row.id}
-              onOpen={() => onRowNavigate?.(row.id)}
-              sceneNumber={scene?.sceneNumber}
-              pageCount={scene?.pageCount}
-              ariaLabel={fieldAriaLabel}
-            />
-          ) : (
-            <CellInput
-              value={row.estimatedDuration === 0 ? '↑' : formatDuration(row.estimatedDuration || 0)}
-              onChange={val => updateRow({estimatedDuration: parseDuration(val)})}
-              clearOnType
-              col="duration"
-              ariaLabel={fieldAriaLabel}
-              className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`}
-              autoFocus={focusedRowId === row.id}
-              onRowNavigate={onRowNavigate}
-            />
-          )}
+          <ScheduleDurationCell
+            rowId={row.id}
+            field="estimatedDuration"
+            value={row.estimatedDuration || 0}
+            display={row.estimatedDuration === 0 ? '↑' : formatDuration(row.estimatedDuration || 0)}
+            ariaLabel={fieldAriaLabel}
+            className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`}
+            autoFocus={focusedRowId === row.id}
+            sceneNumber={scene?.sceneNumber}
+            pageCount={scene?.pageCount}
+            style={cellFont(cell)}
+            suffix={suffix}
+          />
         </td>
       );
     }
@@ -612,30 +601,18 @@ const SortableRowContent: React.FC<{
     if (field === 'duration') {
       return (
         <div key={cellId} data-ribbon-field={field} style={style}>
-          {isTouchMode ? (
-              <DurationKeypad 
-                value={row.estimatedDuration || 0} 
-                onChange={val => updateRow({estimatedDuration: val})} 
-                display={row.estimatedDuration === 0 ? '↑' : formatDuration(row.estimatedDuration || 0)} 
-                className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`} 
-                autoFocus={focusField === field || focusedRowId === row.id} 
-                onOpen={() => onRowNavigate?.(row.id)}
-                sceneNumber={scene?.sceneNumber}
-                pageCount={scene?.pageCount}
-                ariaLabel={fieldAriaLabel}
-              />
-            ) : (
-              <CellInput 
-                value={row.estimatedDuration === 0 ? '↑' : formatDuration(row.estimatedDuration || 0)} 
-                onChange={val => updateRow({estimatedDuration: parseDuration(val)})} 
-                clearOnType
-                col="duration"
-                ariaLabel={fieldAriaLabel}
-                className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`} 
-                autoFocus={focusField === field || focusedRowId === row.id} 
-                onRowNavigate={onRowNavigate}
-              />
-            )}
+          <ScheduleDurationCell
+            rowId={row.id}
+            field="estimatedDuration"
+            value={row.estimatedDuration || 0}
+            display={row.estimatedDuration === 0 ? '↑' : formatDuration(row.estimatedDuration || 0)}
+            ariaLabel={fieldAriaLabel}
+            className={`${inputClass} ${a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left'}`}
+            autoFocus={focusField === field || focusedRowId === row.id}
+            sceneNumber={scene?.sceneNumber}
+            pageCount={scene?.pageCount}
+            suffix={suffix}
+          />
         </div>
       );
     }

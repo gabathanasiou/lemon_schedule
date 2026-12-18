@@ -4,7 +4,8 @@ import { useKitTheme } from '@gabriel/ui-kit';
 import type { GridCell } from '@glideapps/glide-data-grid';
 import type { DayView } from '../../../lib/dayView';
 import type { DayMeta, Project } from '../../../types';
-import { dayDepartments, setDeptPrecall } from '../../../lib/dayCrew';
+import { dayCallContext, dayDepartments, resolveDepartmentDraft, setDeptPrecall } from '../../../lib/dayCrew';
+import { callRefOptions } from '../../../lib/callTimes';
 import { createDayTimesTheme } from '../../../lib/glideTheme';
 import { isSeededNoop, multiActionFieldCell, sourceStatusTheme, textCell } from '../../../lib/glideCells';
 import type { GlideColumnEditor } from '../../../lib/glideEditor';
@@ -56,6 +57,11 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
   );
 
   const vertical = layout !== 'horizontal';
+  const callContext = useMemo(
+    () => dayCallContext(project, day.meta, day.callTime, departments.map(d => d.dept)),
+    [project, day.meta, day.callTime, departments],
+  );
+  const refOptions = useMemo(() => callRefOptions(callContext.departments), [callContext.departments]);
 
   // Vertical: one row per department. Horizontal: ONE row — each column is a
   // department (cells resolve by column key, not by row).
@@ -66,6 +72,8 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
           dept: d.dept,
           precall: d.precall,
           resolved: d.deptCall,
+          resolvedOffset: d.deptCallDayOffset ? String(d.deptCallDayOffset) : '',
+          resolvedIssue: d.deptCallIssue?.message || '',
           overridden: day.meta.departmentPrecalls?.[d.dept] ? 'true' : '',
         }))
       : [{ key: 'row' }],
@@ -87,11 +95,12 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
 
   /** One call cell: seed = effective expression (falls back to the resolved
    *  time), display = resolved, trailing source icon = day override vs planned. */
-  const callCell = useCallback((precall: string, resolved: string, overridden: boolean): GridCell => {
+  const callCell = useCallback((precall: string, resolved: string, overridden: boolean, dayOffset = 0, issue = ''): GridCell => {
     const seed = precall || resolved;
+    const offset = dayOffset ? (dayOffset > 0 ? ` +${dayOffset}d` : ` -${Math.abs(dayOffset)}d`) : '';
     const cell = multiActionFieldCell({
       value: seed,
-      displayValue: resolved,
+      displayValue: issue ? '!' : `${resolved}${offset}`,
       align: 'center',
       readonly: !!readOnly,
       allowOverlay: !readOnly,
@@ -108,21 +117,44 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
     } as GridCell;
   }, [readOnly, dark]);
 
-  /** Touch cells open the shared time keypad (roadmap 301 sweep). */
-  const getEditor = useCallback((_row: number, colKey: string): GlideColumnEditor | undefined =>
-    editableKeys.has(colKey) ? { kind: 'time', align: 'center' } : undefined, [editableKeys]);
+  /** Department pre-calls reuse the shared TimeField + token picker (RM-479). */
+  const getEditor = useCallback((rowIndex: number, colKey: string): GlideColumnEditor | undefined => {
+    if (!editableKeys.has(colKey)) return undefined;
+    const dept = vertical ? rows[rowIndex]?.dept : colKey;
+    if (!dept) return undefined;
+    return {
+      kind: 'callTime',
+      align: 'center',
+      ariaLabel: `${dept} pre-call`,
+      callRefs: refOptions,
+      expressionContext: callContext,
+      resolveExpression: (raw: string) => resolveDepartmentDraft(project, day.meta, day.callTime, dept, raw),
+    };
+  }, [editableKeys, vertical, rows, refOptions, callContext, project, day.meta, day.callTime]);
 
   const getCellContent = useCallback((col: InlineGlideColumn, row: Record<string, string>): GridCell => {
     if (vertical && col.key === 'dept') {
       return textCell(row.dept, { readonly: true, allowOverlay: false, cursor: 'default', themeOverride: { textDark: '#52525b' } });
     }
     if (vertical) {
-      return callCell(row.precall, row.resolved, row.overridden === 'true');
+      return callCell(
+        row.precall,
+        row.resolved,
+        row.overridden === 'true',
+        Number(row.resolvedOffset) || 0,
+        row.resolvedIssue || '',
+      );
     }
     // Horizontal: the column IS the department.
     const d = departments.find(x => x.dept === col.key);
     if (!d) return textCell('', { readonly: true, allowOverlay: false });
-    return callCell(d.precall, d.deptCall, !!day.meta.departmentPrecalls?.[d.dept]);
+    return callCell(
+      d.precall,
+      d.deptCall,
+      !!day.meta.departmentPrecalls?.[d.dept],
+      d.deptCallDayOffset || 0,
+      d.deptCallIssue?.message || '',
+    );
   }, [vertical, departments, day.meta.departmentPrecalls, callCell]);
 
   const onCommit = useCallback((edits: InlineGlideEdit[]) => {
@@ -178,11 +210,11 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
         if (!colKey) return null;
         if (vertical) {
           if (colKey !== 'precall' || !rows[rowIndex]) return null;
-          return sourceStatusLabel(rows[rowIndex].overridden === 'true');
+          return rows[rowIndex].resolvedIssue || sourceStatusLabel(rows[rowIndex].overridden === 'true');
         }
         const d = departments.find(x => x.dept === colKey);
         if (!d) return null;
-        return sourceStatusLabel(!!day.meta.departmentPrecalls?.[d.dept]);
+        return d.deptCallIssue?.message || sourceStatusLabel(!!day.meta.departmentPrecalls?.[d.dept]);
       }}
     />
   );

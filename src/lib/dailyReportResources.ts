@@ -4,6 +4,7 @@ import type {
 } from '../types';
 import type { DayView } from './dayViewModel';
 import { computeElementCallChain, getCallTimeSettings } from './callTimes';
+import { dayCallContext } from './dayCrew';
 import { normalizeTime } from './timeUtils';
 
 /**
@@ -115,6 +116,7 @@ export function projectDailyReportResources(
 
   const order = resourceCategoryOrder(project);
   const rank = new Map(order.map((key, index) => [key, index]));
+  const callCtx = dayCallContext(project, day.meta, day.callTime);
 
   const byCategory = new Map<string, DailyReportBaselineResource[]>();
   const seen = new Set<string>();
@@ -138,6 +140,7 @@ export function projectDailyReportResources(
           stageKeys,
           anchor,
           elementCallOverrides(day, category, key),
+          callCtx,
         );
         const stageKeySet = new Set(stageKeys);
         for (const stage of cfg.stages) {

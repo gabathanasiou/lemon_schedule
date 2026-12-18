@@ -1,18 +1,18 @@
 import React from 'react';
 import { ComputedRowInput } from '../../lib/daybreakUtils';
-import { formatDuration, parseDuration } from '../../lib/utils';
+import { formatDuration } from '../../lib/utils';
 import { getRibbonCellBaseStyle, ribCellTextSize, getNoteBreakPad } from '../../lib/ribbonUtils';
 import { RibbonCellText } from '../RibbonCellText';
 import { CellInput } from '../CellInput';
-import DurationKeypad from '../DurationKeypad';
 import { RowRenderCtx } from './rowRenderTypes';
+import { ScheduleDurationCell } from '../ScheduleDurationCell';
 import { ensureReadableText } from '../../lib/contrast';
 
 export default function SortableRowNote({ row, ctx }: { row: ComputedRowInput; ctx: RowRenderCtx }) {
   const {
-    isSelected, isFaded, isCompact, focusedRowId, onRowNavigate, ribbon, colWidths,
+    isSelected, isFaded, isCompact, focusedRowId, ribbon, colWidths,
     cellPaddingV, cellPaddingH, textSize, edgePadding, palette, nb, sel,
-    updateRow, inputClass, noteBreakPadPx, fmt, isTouchMode, alignTextClass, rowAriaLabel,
+    updateRow, inputClass, noteBreakPadPx, fmt, alignTextClass, rowAriaLabel,
   } = ctx;
 
   const noteStyle: React.CSSProperties = { background: row.noteColor || nb.background, color: row.noteTextColor || nb.color };
@@ -77,29 +77,16 @@ export default function SortableRowNote({ row, ctx }: { row: ComputedRowInput; c
                   padding: noteBreakPadPx,
                   overflow: 'visible',
                 }}>
-                  {isTouchMode ? (
-                    <DurationKeypad
-                      value={row.estimatedDuration || 0}
-                      onChange={val => updateRow({estimatedDuration: val})}
-                      display={!row.estimatedDuration ? '' : formatDuration(row.estimatedDuration)}
-                      className={`${inputClass} ${alignTextClass(cell)}`}
-                      autoFocus={focusedRowId === row.id}
-                      onOpen={() => onRowNavigate?.(row.id)}
-                      ariaLabel={`${rowAriaLabel} — Duration`}
-                    />
-                  ) : (
-                    <CellInput
-                      value={row.estimatedDuration === 0 || !row.estimatedDuration ? '' : formatDuration(row.estimatedDuration || 0)}
-                      ariaLabel={`${rowAriaLabel} — Duration`}
-                      onChange={val => updateRow({estimatedDuration: parseDuration(val)})}
-                      clearOnType
-                      col="duration"
-                      className={`${inputClass} ${alignTextClass(cell)}`}
-                      suffix={cell.suffix}
-                      noTruncate={!!cell.overflowVisible || cell.truncation === false}
-                      onRowNavigate={onRowNavigate}
-                    />
-                  )}
+                  <ScheduleDurationCell
+                    rowId={row.id}
+                    field="estimatedDuration"
+                    value={row.estimatedDuration || 0}
+                    display={!row.estimatedDuration ? '' : formatDuration(row.estimatedDuration)}
+                    ariaLabel={`${rowAriaLabel} — Duration`}
+                    className={`${inputClass} ${alignTextClass(cell)}`}
+                    autoFocus={focusedRowId === row.id}
+                    suffix={cell.suffix}
+                  />
                 </div>
               );
             }
@@ -135,28 +122,15 @@ export default function SortableRowNote({ row, ctx }: { row: ComputedRowInput; c
                 <>
                   <td className="col-call">{row.computedCallTime}</td>
                   <td className="col-dur">
-                    {isTouchMode ? (
-                      <DurationKeypad
-                        value={row.estimatedDuration || 0}
-                        onChange={val => updateRow({estimatedDuration: val})}
-                        display={!row.estimatedDuration ? '' : formatDuration(row.estimatedDuration)}
-                        className={`${inputClass} text-center`}
-                        autoFocus={focusedRowId === row.id}
-                        onOpen={() => onRowNavigate?.(row.id)}
-                        ariaLabel={`${rowAriaLabel} — Duration`}
-                      />
-                    ) : (
-                      <CellInput
-                        value={row.estimatedDuration === 0 || !row.estimatedDuration ? '' : formatDuration(row.estimatedDuration || 0)}
-                        ariaLabel={`${rowAriaLabel} — Duration`}
-                        onChange={val => updateRow({estimatedDuration: parseDuration(val)})}
-                        clearOnType
-                        col="duration"
-                        className={`${inputClass} text-center`}
-                        autoFocus={focusedRowId === row.id}
-                        onRowNavigate={onRowNavigate}
-                      />
-                    )}
+                    <ScheduleDurationCell
+                      rowId={row.id}
+                      field="estimatedDuration"
+                      value={row.estimatedDuration || 0}
+                      display={!row.estimatedDuration ? '' : formatDuration(row.estimatedDuration)}
+                      ariaLabel={`${rowAriaLabel} — Duration`}
+                      className={`${inputClass} text-center`}
+                      autoFocus={focusedRowId === row.id}
+                    />
                   </td>
                   <td className="col-ie" />
                   <td className="col-set" style={{textAlign: 'center'}}>

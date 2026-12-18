@@ -12,6 +12,8 @@ import type { FormulaLineRefsContext } from './budget/formulaLinePicker';
 import { isKitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import { isMultiActionFieldCell } from './glideCells';
 import TimeKeypad from '../components/TimeKeypad';
+import TimeField from '../components/TimeField';
+import type { CallRefContext, CallRefOption, ResolvedCallTimeExpression } from './callTimes';
 import { useCurrentDocument } from './popoutTarget';
 import { useTouchMode } from './useMarquee';
 
@@ -108,6 +110,19 @@ export type GlideColumnEditor =
       kind: 'time';
       placeholder?: string;
       align?: 'left' | 'center' | 'right';
+    }
+  | {
+      /** Call-time expression cell (RM-479): the SAME shared TimeField/token
+       *  picker as TimeField + department precalls, with call-reference labels,
+       *  live resolution preview, midnight offset and missing-source/cycle
+       *  rejection (retains the last valid override). */
+      kind: 'callTime';
+      placeholder?: string;
+      align?: 'left' | 'center' | 'right';
+      ariaLabel?: string;
+      callRefs: readonly CallRefOption[];
+      expressionContext?: CallRefContext;
+      resolveExpression: (raw: string) => ResolvedCallTimeExpression;
     }
   | {
       /** Inline formula cell (roadmap 419): a typed leading `=` opens the
@@ -455,6 +470,34 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
             />
           );
         }
+        if (cfg?.kind === 'callTime') {
+          const storedRes = cfg.resolveExpression(currentVal);
+          return (
+            <TimeField
+              key={activation}
+              autoFocus
+              value={currentVal}
+              onChange={() => {}}
+              onDone={(raw, changed, movement) => {
+                if (changed) handleChange(raw);
+                if (movement === 'enter') onFinishedEditing(closeCell(), [0, 1] as any);
+                else handleClose();
+              }}
+              onCancel={() => onFinishedEditing(undefined, [0, 0] as any)}
+              resolvedTime={storedRes.status === 'clock' ? storedRes.time || '' : ''}
+              resolvedDayOffset={storedRes.dayOffset}
+              resolvedIssue={storedRes.issue}
+              callRefs={cfg.callRefs}
+              expressionContext={cfg.expressionContext}
+              resolveExpression={cfg.resolveExpression}
+              placeholder={cfg.placeholder}
+              ariaLabel={cfg.ariaLabel}
+              hideOverrideDot
+              align={cfg.align === 'left' ? 'left' : 'center'}
+              className="w-full"
+            />
+          );
+        }
         if (cfg === null || (cfg.kind === 'time' && !isTouch) || (cfg.kind === 'formula' && formulaSeed === undefined)) {
           // Glide's OWN TextCell editor, re-wrapped with the column's
           // alignment (item 223): the cell's `contentAlign` is canvas-draw-only
@@ -728,7 +771,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     // SAME padded box (roadmap 347) so the popout text sits exactly where the
     // cell's canvas text does — never a `disablePadding` full-bleed editor that
     // drifts a few pixels off the cell's margins/sizing.
-    if (!editorCfg || editorCfg.kind === 'text' || editorCfg.kind === 'time' || editorCfg.kind === 'formula') return { editor: Editor };
+    if (!editorCfg || editorCfg.kind === 'text' || editorCfg.kind === 'time' || editorCfg.kind === 'callTime' || editorCfg.kind === 'formula') return { editor: Editor };
     return { editor: Editor, styleOverride: { overflow: 'visible' } };
   };
 }

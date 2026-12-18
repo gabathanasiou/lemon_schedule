@@ -122,10 +122,13 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
       await page.keyboard.press('Enter');
       const probe = await page.evaluate(() => {
         const ae = document.activeElement as HTMLElement | null;
-        const row = ae?.closest?.('[data-row-id]') as HTMLElement | null;
+        const editor = ae?.closest?.('[data-schedule-duration-editor]') as HTMLElement | null;
+        const row = (editor?.getAttribute('data-duration-row')
+          ? document.querySelector(`[data-row-id="${editor.getAttribute('data-duration-row')}"]`)
+          : ae?.closest?.('[data-row-id]')) as HTMLElement | null;
         return {
           tag: ae?.tagName || '',
-          col: ae?.getAttribute('data-col') || '',
+          col: ae?.getAttribute('data-col') || (editor ? 'duration' : ''),
           rowId: row?.getAttribute('data-row-id') || '',
           hasScene: !!row?.querySelector('[data-ribbon-field="sceneNumber"]'),
           label: ae?.getAttribute('aria-label') || '',
@@ -611,14 +614,17 @@ test.describe('Schedule keyboard & screen-reader access (roadmap 391)', () => {
     await page.keyboard.press('Enter');
     await expect.poll(async () => page.evaluate(() => {
       const ae = document.activeElement as HTMLElement | null;
-      return { tag: ae?.tagName || '', col: ae?.getAttribute('data-col') || '' };
+      return {
+        tag: ae?.tagName || '',
+        col: ae?.getAttribute('data-col') || (ae?.closest?.('[data-schedule-duration-editor]') ? 'duration' : ''),
+      };
     })).toEqual({ tag: 'INPUT', col: 'duration' });
     const before = await positionOf();
     await page.keyboard.press('Alt+ArrowDown');
     await page.keyboard.press('Alt+ArrowRight');
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     expect(await positionOf()).toEqual(before);
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('data-col'))).toBe('duration');
+    expect(await page.evaluate(() => { const ae = document.activeElement as HTMLElement | null; return ae?.getAttribute('data-col') || (ae?.closest?.('[data-schedule-duration-editor]') ? 'duration' : null); })).toBe('duration');
 
     await page.keyboard.press('Escape');
     await expect.poll(async () => page.evaluate(() => document.activeElement === document.body)).toBe(true);
@@ -732,5 +738,152 @@ test.describe('Digit scheduling to a day (roadmap 47)', () => {
 
     const row = await rawRow(page, firstId!);
     expect(row.containerId).toBe(1);
+  });
+});
+test.describe('Schedule duration editing (roadmap 479)', () => {
+  const openSchedule = async (page: import('@playwright/test').Page) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+  };
+
+  const seedThreeScenes = async (page: import('@playwright/test').Page) => {
+    return page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const scenes = v.rows
+        .filter((r: any) => r.type === 'SCENE' && r.containerId === 1)
+        .sort((a: any, c: any) => a.order - c.order)
+        .slice(0, 3);
+      const durations = [45, 70, 30];
+      b.batch(() => {
+        scenes.forEach((r: any, i: number) => {
+          b.dispatch({
+            type: 'UPDATE_ROW',
+            payload: { versionId: v.id, rowId: r.id, updates: { estimatedDuration: durations[i] } },
+          });
+        });
+      });
+      return scenes.map((r: any) => r.id as string);
+    });
+  };
+
+  const stripRow = (page: import('@playwright/test').Page, id: string) =>
+    page.locator(`[data-testid="stripboard-day"] [data-row-id="${id}"]`).first();
+  const durationTrigger = (page: import('@playwright/test').Page, id: string) =>
+    stripRow(page, id).locator('[data-col="duration"]').first();
+  const selectedRows = (page: import('@playwright/test').Page) => page.evaluate(() =>
+    Array.from(document.querySelectorAll('[data-testid="stripboard-day"] [data-row-id]'))
+      .filter(el => el.classList.contains('z-10')).map(el => el.getAttribute('data-row-id') || ''),
+  );
+  const durations = (page: import('@playwright/test').Page, ids: string[]) => page.evaluate((rowIds) => {
+    const p = (window as any).__lemonSchedule.getProject();
+    const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+    return rowIds.map(id => {
+      const r = v.rows.find((x: any) => x.id === id);
+      return r?.estimatedDuration ?? null;
+    });
+  }, ids);
+
+  const openEditor = async (page: import('@playwright/test').Page, rowId: string) => {
+    await stripRow(page, rowId).scrollIntoViewIfNeeded();
+    await durationTrigger(page, rowId).click();
+    const editor = page.locator('[data-schedule-duration-editor]');
+    await expect(editor).toBeVisible();
+    const input = editor.locator('input');
+    await expect(input).toBeFocused();
+    return input;
+  };
+
+  test('selected scene durations preview per cell, commit as one undo entry and cancel cleanly', async ({ page }) => {
+    await openSchedule(page);
+    const ids = await seedThreeScenes(page);
+
+    await stripRow(page, ids[0]).click();
+    await expect.poll(async () => selectedRows(page)).toEqual([ids[0]]);
+    await stripRow(page, ids[1]).click({ modifiers: ['Shift'] });
+    await expect.poll(async () => selectedRows(page)).toEqual([ids[0], ids[1]]);
+
+    const input = await openEditor(page, ids[0]);
+    await page.keyboard.type('+20');
+    await expect(input).toHaveValue('+20');
+    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
+    await expect(page.locator(`[data-duration-cue-row="${ids[1]}"]`)).toHaveText('1h 30m');
+    await expect(page.locator(`[data-duration-cue-row="${ids[2]}"]`)).toHaveCount(0);
+
+    // Transient only: the store still has both snapshots before Enter.
+    expect(await durations(page, ids)).toEqual([45, 70, 30]);
+
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
+    await expect.poll(async () => durations(page, ids)).toEqual([65, 90, 30]);
+
+    // One undo reverts the whole selected set.
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => durations(page, ids)).toEqual([45, 70, 30]);
+
+    // Percentage adjustment previews own minutes, then Escape cancels with no write.
+    await openEditor(page, ids[0]);
+    await page.keyboard.type('+10%');
+    await expect(page.locator('[data-duration-active-preview]')).toHaveText('50m');
+    await expect(page.locator(`[data-duration-cue-row="${ids[1]}"]`)).toHaveText('1h 17m');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
+    await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
+    await expect(page.locator('[data-duration-active-preview]')).toHaveCount(0);
+    expect(await durations(page, ids)).toEqual([45, 70, 30]);
+
+    // A negative result rejects atomically and highlights the failing cells in place.
+    await openEditor(page, ids[0]);
+    await page.keyboard.type('-100m');
+    await expect(page.locator('[data-duration-active-preview]')).toHaveText('Negative');
+    await expect(page.locator(`[data-duration-cue-row="${ids[1]}"][data-duration-cue-error]`)).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-schedule-duration-editor]')).toBeVisible();
+    await expect(page.locator('[data-duration-active-preview]')).toHaveText('Not saved');
+    expect(await durations(page, ids)).toEqual([45, 70, 30]);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
+    expect(await durations(page, ids)).toEqual([45, 70, 30]);
+  });
+
+  test('stale snapshot and concurrent changes reject without partial writes; unselected row edits only itself', async ({ page }) => {
+    await openSchedule(page);
+    const ids = await seedThreeScenes(page);
+
+    await stripRow(page, ids[0]).click();
+    await expect.poll(async () => selectedRows(page)).toEqual([ids[0]]);
+    const input = await openEditor(page, ids[0]);
+    await page.keyboard.type('+20');
+    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
+    await expect(input).toHaveValue('+20');
+
+    // Simulate a peer/save change after the session snapshot.
+    await page.evaluate((rowId) => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      b.dispatch({ type: 'UPDATE_ROW', payload: { versionId: v.id, rowId, updates: { estimatedDuration: 50 } } });
+    }, ids[0]);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-schedule-duration-editor]')).toBeVisible();
+    await expect(page.locator('[data-duration-active-preview]')).toHaveText('Not saved');
+    expect(await durations(page, ids)).toEqual([50, 70, 30]);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
+
+    // An unselected scene is edited on its own even though another row is selected.
+    await expect.poll(async () => selectedRows(page)).toEqual([ids[0]]);
+    const secondInput = await openEditor(page, ids[1]);
+    await page.keyboard.type('+20');
+    await expect(secondInput).toHaveValue('+20');
+    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 30m');
+    await expect(page.locator(`[data-duration-cue-row="${ids[0]}"]`)).toHaveCount(0);
+    await expect(page.locator(`[data-duration-cue-row="${ids[2]}"]`)).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
+    await expect.poll(async () => durations(page, ids)).toEqual([50, 90, 30]);
+    await expect.poll(async () => selectedRows(page)).toEqual([ids[0]]);
   });
 });
