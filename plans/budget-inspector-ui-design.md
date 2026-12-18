@@ -1,4 +1,4 @@
-<!-- status: RM-450 IN PROGRESS (2026-12-18) — high/medium correctness fixes, peer Globals destination, result-first editor, detail modal, schedule disclosure, locked/viewer reasons, creation validation and presence lifetime landed; Line/Version body extraction and manual visual/zoom/keyboard verification remain. -->
+<!-- status: RM-450 DONE (2026-12-18) — correctness fixes, peer Globals destination, result-first editor, detail modal, schedule disclosure, locked/viewer reasons, creation validation, presence lifetime, Line/Version body extraction and theme-aware alert tokens shipped; automated Chromium/WebKit + browser width/zoom/theme/touch/reduced-motion checks recorded below; physical-device VoiceOver/hardware-keyboard pass remains manual. -->
 
 # Budget Inspector — design review · 4610c39f
 
@@ -240,3 +240,9 @@ Do not remount Glide, select a neighbouring cell, or force sheet focus on model 
    50 globals and bottom-row errors. No sideways scroll, obscured focus, clipped amount or double scroll.
 7. Trace rapid toggle/reopen during a Glide edit with normal, reduced and opt-out motion. Confirm one
    geometry change per completed edge, no intermediate rail swap, orphan backdrop, stale timer or focus theft.
+
+## Verification log — 2026-12-18
+
+- Extraction: `BudgetInspector.tsx` is the tab/mode/draft/modal shell; Line/Version are props-in bodies (`BudgetInspectorLine.tsx` / `BudgetInspectorVersion.tsx`) sharing the canonical budget model; existing inspector E2E (4 tests) pass.
+- Browser check script (Chromium, real project with long names, broken global error and custom group): light/dark 1440 side dock, 200% zoom (720×450 overlay), 1023/1024 (overlay), 1159/1160 (side dock) and 768 coarse touch overlay. Fixed findings: raw Seg overlapped Library at 300px (now `InspectorSeg` fit fallback + compact book-icon Library button), `-mx-3` header caused 12px inspector overflow (header now outside docked scroller; narrow uses the kit Modal single scroller with `fit="visible-if-needed"`), and 18px global/disclosure triggers (now 32px desktop / 44px coarse with 44px coarse header icon buttons). Final report: zero page/inspector horizontal overflow, zero clipped nodes; touch info buttons 44px and row/disclosure targets ≥44px; token check light `--ui-danger-text` #dc2626, dark `--ui-warning-text` #fcd34d / warning bg #f59e0b1f; reduced-motion open/close settles immediately (`data-motion="off"`, closed panel unmounted).
+- Manual-only (not claimed as automated): physical-device VoiceOver/keyboard traversal + safe-area touch keyboard pass. Automated coverage includes accessible names, error roles, focus return, Escape, locked/viewer/offline states, reduced motion, and WebKit/Chromium touch layouts.

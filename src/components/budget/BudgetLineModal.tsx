@@ -145,7 +145,7 @@ export function BudgetLineModal({
           </div>
         )}
         {dependencyNames.length > 0 && (
-          <div className="mx-5 mt-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-snug text-amber-800" data-budget-line-dependency>
+          <div className="mx-5 mt-2 rounded border border-[color:var(--ui-warning-border)] bg-[var(--ui-warning-bg)] px-2.5 py-1.5 text-[11px] leading-snug text-[color:var(--ui-warning-text)]" data-budget-line-dependency>
             Uses excluded totals from {dependencyNames.join(', ')}. Those values stay effective while the referenced line is excluded.
           </div>
         )}

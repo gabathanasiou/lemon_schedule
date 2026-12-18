@@ -84,6 +84,27 @@ html[data-phone-device] #root {
   color-scheme: dark;
 }
 
+/* Semantic alert surface tokens (RM-450): status text/borders/fills follow
+   the nearest kit ThemeScope instead of fixed amber/rose light cards. The
+   existing --ui-danger-text token supplies the danger ink. */
+:root,
+[data-mode="light"],
+[data-theme="light"] {
+  --ui-warning-text: #92400e;
+  --ui-warning-bg: #fffbeb;
+  --ui-warning-border: #fde68a;
+  --ui-danger-bg: #fef2f2;
+  --ui-danger-border: #fecaca;
+}
+[data-mode="dark"],
+[data-theme="dark"] {
+  --ui-warning-text: #fcd34d;
+  --ui-warning-bg: rgba(245, 158, 11, 0.12);
+  --ui-warning-border: rgba(245, 158, 11, 0.38);
+  --ui-danger-bg: rgba(239, 68, 68, 0.12);
+  --ui-danger-border: rgba(239, 68, 68, 0.38);
+}
+
 /* App shell height on phones (roadmap 267): App.tsx sets this from the REAL
    screen height — no CSS viewport unit reaches the physical bottom on iOS 26
    Safari (WebKit bug 301108 breaks viewport-fit=cover/height=device-height;

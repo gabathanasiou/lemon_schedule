@@ -185,13 +185,13 @@ function GlobalsRow({
             setRejectedDraft(null);
             setEditing(true);
           }}
-          className={`flex min-w-0 flex-1 items-baseline justify-between gap-2 rounded px-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)] ${canEdit ? 'hover:bg-[var(--ui-item-hover-bg)]' : 'cursor-default'}`}
+          className={`flex min-w-0 flex-1 items-center justify-between gap-2 self-stretch rounded px-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)] ${canEdit ? 'hover:bg-[var(--ui-item-hover-bg)]' : 'cursor-default'}`}
         >
           <span className="min-w-0 break-words font-mono text-[11px] font-medium uppercase text-[color:var(--ui-text-strong)]" title={global.symbol}>
             {global.symbol}
           </span>
           <span
-            className={`shrink-0 text-right text-[11px] font-semibold tabular-nums ${display.error || display.missingDates ? 'text-amber-700' : 'text-[color:var(--ui-text-strong)]'}`}
+            className={`shrink-0 text-right text-[11px] font-semibold tabular-nums ${display.error || display.missingDates ? 'text-[color:var(--ui-warning-text)]' : 'text-[color:var(--ui-text-strong)]'}`}
           >
             {display.text}
           </span>
@@ -207,7 +207,7 @@ function GlobalsRow({
       {!editing && (formula || global.description || display.error || display.missingDates) && (
         <div className="flex flex-col gap-0.5 text-[10px] leading-snug text-[color:var(--ui-text-muted)]">
           {display.error ? (
-            <p role="alert" data-budget-global-inline-error>
+            <p role="alert" className="text-[color:var(--ui-danger-text)]" data-budget-global-inline-error>
               Error {display.error} — {formulaErrorMessage(display.error)}
             </p>
           ) : display.missingDates ? (
@@ -254,7 +254,7 @@ function GlobalsRow({
           </p>
           {commitError && (
             <div className="flex items-start justify-between gap-2">
-              <p className="text-[10px] leading-snug text-rose-600" role="alert" data-budget-global-inline-error>
+              <p className="text-[10px] leading-snug text-[color:var(--ui-danger-text)]" role="alert" data-budget-global-inline-error>
                 Not saved. {commitError} Last value: {display.text}.
               </p>
               <button
@@ -552,7 +552,7 @@ export function BudgetInspectorGlobals({
               {newPreview ?? 'Number or =formula. Enter a value; use 0 for zero.'}
             </p>
             {newError && (
-              <p className="text-[10px] leading-snug text-rose-600" role="alert" data-budget-global-quick-error>
+              <p className="text-[10px] leading-snug text-[color:var(--ui-danger-text)]" role="alert" data-budget-global-quick-error>
                 {newError}
               </p>
             )}
@@ -585,7 +585,7 @@ export function BudgetInspectorGlobals({
           type="button"
           aria-expanded={scheduleOpen}
           onClick={() => setScheduleOpen(open => !open)}
-          className="flex w-full items-center gap-1.5 rounded px-0.5 py-0.5 text-left text-[10px] text-[color:var(--ui-text-muted)] hover:bg-[var(--ui-item-hover-bg)]"
+          className="flex min-h-8 w-full items-center gap-1.5 rounded px-0.5 py-0.5 text-left text-[10px] text-[color:var(--ui-text-muted)] hover:bg-[var(--ui-item-hover-bg)] pointer-coarse:min-h-11"
         >
           <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${scheduleOpen ? '' : '-rotate-90'}`} aria-hidden="true" />
           <span>{scheduleCount} schedule values</span>
@@ -620,7 +620,7 @@ export function BudgetInspectorGlobals({
                     <span className="block text-[9.5px] leading-snug text-[color:var(--ui-text-faint)]">{info.label}</span>
                   </span>
                   <span
-                    className={`shrink-0 text-right tabular-nums ${error || missing ? 'text-amber-700' : 'text-[color:var(--ui-text-strong)]'}`}
+                    className={`shrink-0 text-right tabular-nums ${error || missing ? 'text-[color:var(--ui-warning-text)]' : 'text-[color:var(--ui-text-strong)]'}`}
                     data-system-global-value
                   >
                     {shown}

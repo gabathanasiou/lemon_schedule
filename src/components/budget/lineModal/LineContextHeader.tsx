@@ -25,7 +25,7 @@ export function LineContextHeader({
         <div
           role="alert"
           data-budget-line-errors
-          className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1"
+          className="text-[11px] text-[color:var(--ui-danger-text)] bg-[var(--ui-danger-bg)] border border-[color:var(--ui-danger-border)] rounded px-2 py-1"
         >
           {errors.join(' · ')}
         </div>

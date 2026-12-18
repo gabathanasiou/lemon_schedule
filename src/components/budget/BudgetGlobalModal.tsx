@@ -213,14 +213,14 @@ export function BudgetGlobalModal({
               />
               {display.error ? (
                 <p
-                  className="text-[10px] leading-snug text-rose-600"
+                  className="text-[10px] leading-snug text-[color:var(--ui-danger-text)]"
                   data-global-evaluated
                   data-global-error={display.error}
                 >
                   Error {display.error} — {formulaErrorMessage(display.error)}
                 </p>
               ) : display.missingDates ? (
-                <p className="text-[10px] leading-snug text-amber-700" data-global-evaluated data-global-missing>
+                <p className="text-[10px] leading-snug text-[color:var(--ui-warning-text)]" data-global-evaluated data-global-missing>
                   Dates not set — set calendar dates to measure this value.
                 </p>
               ) : (
