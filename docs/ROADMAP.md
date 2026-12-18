@@ -1956,3 +1956,64 @@ is explicitly wanted; confirm Escape still keeps-and-advances in Update review.
 
 **Relations:** builds on completed 132/136 (portable pane, script tagging
 overhaul); `relates to` 452 (iOS keyboard/layout), 449 (kit picker polish).
+
+## 456. Multiplayer — deterministic replay, simultaneous edits and honest undo (`[ ]`, P0)
+
+Fix the reproduced 55 vs 30 minute divergence and conflicting optimistic echoes.
+[Architecture §456](../plans/multiplayer-architecture.md) · [assessment H1/H3/M5/M6](../plans/multiplayer-assessment.md).
+Prepare stable actions before dispatch; order acknowledged state plus pending intents in
+`roomClient.ts`; validate worker compatibility, atomic redo and legacy checkpoints.
+**Verify:** add→duration, simultaneous updates, blocked history and restart agree by ID
+and value on actor, peer and late joiner. Reject incompatible builds before editing.
+
+**Relations:** builds on 229/242; coordinates with 458/459; verified by 461.
+
+## 457. Multiplayer — enforce live access changes and trustworthy roles (`[ ]`, P0)
+
+[Architecture §457](../plans/multiplayer-architecture.md) (H2/H6/H7/M1). Restrict profile
+grants, repair guest identity, invalidate room leases on membership changes, verify
+presence hints and gate unknown roles, Shared cards and mutation results.
+**Verify:** isolated SQL plus open sockets through promotion, downgrade, revoke,
+missed notification, deletion and hibernation. Record maximum stale read/write window.
+
+**Relations:** builds on 229/254; required by 460; verified by 461.
+
+## 458. Multiplayer — protect queued and unacknowledged edits (`[ ]`, P0)
+
+[Architecture §458](../plans/multiplayer-architecture.md) (H5/L2). Guard exits and stop
+overflow first. Add scoped durable outbox, worker receipts, atomic batches, reconnect
+reconciliation and accessible unsynced/recovery status in `SaveIndicator`.
+**Verify:** disconnect before/after commit, competing initializers, storage full,
+tab takeover, reload and account change. Exactly once or explicit recoverable failure.
+
+**Relations:** follows 239; durable path depends on 456/457 and 459 bootstrap; verified by 461.
+
+## 459. Multiplayer — current exports, duplication, recovery and safe Reload (`[ ]`, P0)
+
+[Architecture §459](../plans/multiplayer-architecture.md) (H4/M2). Guard stale copies
+now. Route `ProjectManager` and provider reads through authorized room head; fence
+SQL writers, bootstrap once, checkpoint by generation and protect drafts through reload.
+**Verify:** non-current export, duplicate, viewer-first open and restored copy match
+accepted content; typing during SQL Reload cancels replacement.
+
+**Relations:** depends on 456/457 for room reads; builds on 383; coordinates with 279/458.
+
+## 460. Sharing — link grants, guest conversion and atomic revocation (`[ ]`, P1)
+
+[Architecture §460](../plans/multiplayer-architecture.md) (M3/M4). Separate explicit
+and link access; make Stop Sharing transactional; unify verified project/team invite
+claims. Confirm expiry and recipient consent policy before changing existing grants.
+**Verify:** redeem vs revoke race, expired/converted guest, signed-in viewer,
+invited editor, cancelled invite, failed transaction and team-only removal.
+
+**Relations:** depends on 457; follows 254/284; mail transport stays with 280.
+
+## 461. Multiplayer — multi-client release checks and follow reliability (`[ ]`, P0 checks / P2 polish)
+
+[Architecture §461](../plans/multiplayer-architecture.md). Start disposable multi-client
+fixtures alongside 456/457. Extend `workers/rooms/test`, SQL and smart selection;
+record compatibility, recovery and revocation evidence. Reproduce L1/L2 before tuning.
+**Verify:** run the [assessment matrix](../plans/multiplayer-assessment.md) including
+two windows per leader, popouts, keyboard, iPad sleep, pen and stale drag cleanup.
+
+**Relations:** verifies 456–460; builds on 232/234–236/240–244; relates to 286/287.
