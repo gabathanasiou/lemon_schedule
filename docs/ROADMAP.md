@@ -2251,3 +2251,13 @@ Chromium; verify unchanged wrapping, copy, accessibility, stored HTML and print.
 visually, skip the internal seam, edit the attribute with Enter, peel with Backspace.
 Verify real Reports Designer text and free cells in WebKit and Chromium, including undo.
 **Relations:** follows 478; pilot for 480; formula adoption remains 433.
+
+## 483. UI kit — searchable playground and preserved regression catalogue (`[ ]`)
+
+**Astra plan:** [Playground redesign](../plans/ui-kit-playground-redesign.md).
+**Start only after Big Goal Flow Work fully finishes.** Fresh DeepSeek Goal Flow
+session, isolated kit worktree. Reuse one example registry for a focused browser
+and `/#regression`. Keep old deep links, accessible names and test coverage.
+Verify before/after spec inventory, desktop and WebKit/iPad suites, keyboard
+search, history, theme changes, narrow layouts and real Glide/editor interactions.
+**Relations:** coordinates with 447, 469, 475 and 480. Playground only; no kit release.
