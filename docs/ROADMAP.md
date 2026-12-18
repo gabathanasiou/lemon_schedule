@@ -2017,3 +2017,68 @@ record compatibility, recovery and revocation evidence. Reproduce L1/L2 before t
 two windows per leader, popouts, keyboard, iPad sleep, pen and stale drag cleanup.
 
 **Relations:** verifies 456–460; builds on 232/234–236/240–244; relates to 286/287.
+
+---
+
+## 462. UI-kit dropdowns — latest genuine input memory and no hover/edge auto-scroll (`[ ]`)
+
+**Request (2026-12-18, owner):** Dropdowns should remember the last input: after
+navigating with the keyboard, a stationary mouse must not steal the highlight
+when content/page/scroll changes move rows under the cursor; and hovering near a
+menu edge should never start runaway scrolling. Assessment:
+[plans/dropdown-input-modality-assessment.md](../plans/dropdown-input-modality-assessment.md)
+(read-only static trace; no fix yet). **Verdict:** missing kit behavior — the
+dropdown tracks the last event, not the last input; a small kit-only change is
+recommended. The second report treats “hover alone must never scroll, even with
+genuine mouse movement” as a separate acceptance criterion (no continuous
+edge-scroll loop confirmed; trace the actual scroll writer first).
+
+**Approach / files:** In `@gabriel/ui-kit` v0.2.31 (`src/DropdownMenu.tsx`,
+`DropdownItem.tsx`, `DropdownSubmenu.tsx`, `ContextMenu.tsx`, plus independent
+`SearchMenu.tsx`/`PickerField.tsx` row highlight), add one shared movement guard:
+mouse hover claims highlight only on `pointermove` with an actual `clientX/Y`
+delta from the previous sample for that pointer in the same owner document —
+reject identical coordinates and browser-generated moves (don’t rely on
+`isTrusted`, `movementX/Y` alone, timers or animation completion). Keep previous
+coordinates in refs/WeakMap across moves outside rows and pointerdown; a passive
+capture listener can cache the decision before rows consume it; share across
+portals/panes, isolate popout documents, clean up listeners, seed from open when
+available with a careful first-move fallback. Keyboard writes always win
+immediately; carry the coordinate baseline through keyboard reveal/leave/pane
+swaps, never carry the old row across close/reopen; opening under a parked
+cursor preserves the initial index or none; keep pointer-only leave clearing;
+switch highlight source even on the same index after keyboard; skip duplicate
+pointer writes to the same row. Preserve deliberate presses, disabled checks,
+pen/touch tap handling, drag cancellation, CSS hover, single-highlight/key-lock,
+ARIA active descendant, keyboard reveal, reduced motion/morphs, and open-reveal
+cancellation; audit `RichTextSuggestionPopup` if the shared pointer setter
+signature changes. **Edge scrolling:** trace real scroller `scrollTop`, panel
+rect, page scroll, wheel deltas, focus and reveal calls; check app `@radix-ui/react-menu`
+focus calls (rows use `preventScroll`, content focus on leave may not) and
+SearchMenu’s separate expand/open reveals; fix the observed scroll writer —
+never clamp scrolling or add a dead zone over selectable edge rows. Update kit
+`docs/CONTROLS.md` and app `docs/DESIGN-LANGUAGE.md`/`docs/UI-PRIMITIVES.md`
+with “latest genuine input” at bump time; release/pin kit normally.
+
+**Verify:** extend kit `playground/specs/dropdown-highlight.spec.ts`,
+submenu/context-menu specs and `searchable-dropdown.spec.ts`: park a real mouse
+on a middle row, arrow until keyboard reveal scrolls, scroll list/page without
+moving the pointer, prove `elementFromPoint` now hits another row, assert
+exactly one expected lit row and Enter activates it; include a deterministic
+same-coordinate pointerover/move replay; then 1–2px real movement within the
+parked row wins without scrolling, and keyboard wins again; verify leave,
+re-entry, reopen, disabled/key-lock and clipped-edge cases. Exercise
+ArrowRight/Left and Back in the submenu demo, ContextMenu reopen/long list,
+SearchMenu query/group reflow + PickerField active descendant/Enter. Edge-scroll
+regression: start mid-list, move 1–4px inside **both** edges with no wheel/press,
+hold through animation sampling every frame and slight movement along the edge;
+assert no drift throughout including after arrow reveal and after wheel settles;
+repeat on inner search scrollers/PickerField; confirm wheel, touch scroll and
+arrows still work. Run Chromium/WebKit, motion on/off, iPad tap/drag/Back/pen
+(no ghost selection/second highlight), and on kit adoption smoke app Ribbon
+Layout (`e2e/overlay-morph.spec.ts`) and budget PO (`e2e/budget.spec.ts`); reuse
+existing specs, no new smart-test mapping for a kit-only fix.
+
+**Relations:** builds on completed 187 (single-highlight scroll guard) and
+449 (kit pickers/record edit); `relates to` 452 (iOS keyboard/touch layout), 455
+(SearchMenu/PickerField surfaces).

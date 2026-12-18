@@ -77,6 +77,28 @@ and browser event sequence have not been reproduced.
    cancellation (`src/revealInScroller.ts:216–243`), not highlight. Keep that
    independent unless a parked cursor demonstrably cancels initial reveal.
 
+## Second report: runaway scrolling near the edge
+
+**Hover alone must never scroll, even with genuine mouse movement.** Treat this
+as a separate acceptance criterion. No continuous edge-scroll loop found:
+`src/DropdownMenu.tsx:469–493` scrolls on wheel delta; edge cues are transparent
+to pointer events. The source guard already skips pointer reveal. The movement
+fix may stop secondary highlight jumps but doesn't explain the first scroll.
+
+- Trace the actual scroller's `scrollTop`, panel rect and page scroll together
+  with wheel deltas, focus and reveal calls. This distinguishes list scrolling,
+  trackpad momentum and panel drift. App-installed `@radix-ui/react-menu/dist/index.mjs:243–246,452–468`
+  focuses rows with `preventScroll`, but focuses content on leave without it.
+  Also check SearchMenu's separate expand/open reveals (`src/SearchMenu.tsx:1421–1449`).
+  These are leads, not confirmed causes. Fix the observed scroll writer; don't
+  clamp scrolling or introduce a dead zone over selectable edge rows.
+- `dropdown-highlight.spec.ts:109–141` checks only the top edge immediately.
+  Start mid-list, move to 1–4 px inside **both** edges without a wheel or press,
+  hold through animation and sample every frame, then move slightly along the
+  edge. Assert no drift throughout, including after arrow reveal and after
+  wheel input settles. Repeat on inner search scrollers and PickerField.
+  Confirm wheel, touch scroll and arrows still work.
+
 ## Verification for implementation
 
 1. Extend kit `playground/specs/dropdown-highlight.spec.ts:35,109,215,276`
