@@ -1301,18 +1301,6 @@ fallback; manual desktop morph + narrow-viewport fallback + iPad keyboard; docs
 extends 260/262 (File → Help); reuses 172/319 (`SearchMenu` / `MorphActionField`) and
 header chrome from 258.
 
-## 433. Budget and Breakdown — compound formula references (`[~]`, P2)
-
-**Astra plan:** [Token navigation and editing](../plans/token-editing.md). Make references keyboard-editable one component at a time. Backspace peels the last attribute in both editors.
-
-**Approach:** consume the shared behaviour from 480 in the 469 editor. Auto-tokenise confirmed references at a delimiter or valid commit, never during IME or partial input. Use quiet rectangular fills, a painted middle dot, one arrow step per reference and keyboard part editing. Preserve `@<lineId>.<Property>` storage, binding and property picker. A peeled property leaves an unfinished draft; never commit a bare line ID.
-
-**Progress (2026-12-18):** `formulaRefEditing.ts` + `FormulaField` (shared by line dialog and Glide inline editors): ArrowLeft/Right cross one `@Label.Property` atom, Shift selects it, Enter opens the property picker at the dot and Escape restores the reference selection/caret; Backspace at the end peels only `.Property` leaving `@Label.` (property list opens, commit blocked — never a bare line id), Delete before removes the atom; painted mirror splits base/dot/property with a centred dot decoration at unchanged character width; quiet 2px rectangular fills preserved. Copying a formula cell writes `=expression` so pasting onto another formula-capable cell keeps the formula through the validated batch (unit + E2E in `e2e/budget.spec.ts`). Remaining: auto-tokenise typed references at delimiters/valid commits, explicit touch/screen-reader/manual parity on Reports/Glide/dialog surfaces.
-
-**Verify:** change Qty to Rate without a mouse; peel, cancel, undo, paste and rebind safely. Check actual spaces, IME, touch, screen reader and preview/sheet/dialog/export parity.
-
-**Relations:** extends 432 / 430; depends on 469 and 480; report pilot 482.
-
 ## 447. UI kit — audit and tighten smart test selection (`[ ]`)
 
 The sibling `ui-kit` already has `scripts/smart-test.mjs` but `AGENTS.md` requires
@@ -1619,67 +1607,6 @@ stay keyboard/touch reachable, must not trigger selection and must respect
 read-only/locked gates.
 
 **Relations:** follows 335/440/446; UI-kit primitives owned in the sibling kit repo.
-
----
-
-## 450. Budget Inspector — UI, motion and Globals redesign (`[~]`)
-
-**Request (2026-12-17, owner):** Astra review and design the Budget Inspector UI,
-its animations and sections, especially the Globals section. Design review is
-saved at [plans/budget-inspector-ui-design.md](../plans/budget-inspector-ui-design.md)
-(static source/CSS review + wireframes; no implementation started).
-
-**Approach / files:** Fix the correctness and interaction defects before visual
-polish in `src/components/budget/BudgetInspector.tsx` and `BudgetView.tsx`:
-format converted/excluded totals, fringe contributions and zero with budget
-settings (not a hardcoded `£`); make clearing a global value/formula restore the
-prior value (share the Library deliberate-clear mapping; explicit `0` still
-replaces); resolve known symbols against definitions, formula errors and
-system/date-missing flags before showing numbers (`BudgetLibrarySections.tsx`,
-formula helpers); let an explicit narrow-screen Line choice stand; keep rejected
-edit text as labelled unsaved; scope create-group/fringe drafts to intent and
-line id; align inspector presence lifetime with the sheet rail/reserve. Then
-extract Line / Version / **Globals** bodies from the inspector shell, reuse
-`src/components/inspector/` primitives, `FormulaField`, `BudgetGlobalModal`,
-existing validation and `Library → Globals` parity (no second model or editor).
-Promote **Globals** to a peer destination labelled `Globals` + “Shared across all
-budget versions”: evaluated result first, expression edit on demand, `(i)` opens
-the shared detail editor, read-only Schedule/system values disclosure, inline
-Add (Symbol → Value/Formula + preview, Enter advances, Cancel resets), explicit
-lock/view-only reasons, and line formulas jump/scroll to the referenced global.
-Keep the animation contract: dock open/close 220ms opacity + 18px translate with
-fixed width for Glide, reverse-safe completion + timeout, no body/tab/row
-stagger or height tween; info lane 120ms hover, instant keyboard, 44px coarse;
-reduced-motion and `lemon_schedule_modal_morph=0` settle immediately. Update
-`docs/BUDGETING-SURFACES.md`, `docs/DESIGN-LANGUAGE.md` and
-`docs/UI-PRIMITIVES.md` with the shipped grammar.
-
-**Verify:** extend unit/validator/rename tests and `e2e/budget.spec.ts` for
-cross-currency totals, blank vs explicit zero, missing schedule dates/broken
-globals, failed edits with no write, unit collision/cycle, create/cancel and one
-undo; keep Glide selection/row keys and exactly one editor commit on toggle.
-Manual/keyboard: screen-reader names for checkbox vs `(i)`, error association,
-nested Escape, modal/Library return focus; viewer/offline/locked/mid-draft lock;
-light/dark 1440, 200% zoom, 1023/1024 and 1159/1160 widths, 50 globals, long
-names, touch keyboard; reduced motion and morph opt-out with no stale timer,
-focus theft or double relayout.
-
-**Progress (2026-12-18):** correctness fixes + Globals peer destination landed in
-[plans/budget-inspector-ui-design.md](../plans/budget-inspector-ui-design.md):
-converted/excluded currency via budget settings with labelled Original; missing
-schedule/global errors and line errors resolved before display; globals result-first
-with one `FormulaField` editor, clear-restores-backing-number, explicit 0 replaces,
-unsaved rejected drafts + Revert, no Delete detail overlay; collapsible read-only
-Schedule values; inline Add validation/Enter flow; version-lock/view-only reasons;
-Line references jump to their Globals/Schedule row; intent-scoped group drafts and
-zero-cost fringe state; shared presence lifetime for dock/reserve/rail. E2E in
-`e2e/budget.spec.ts` (currency, clear, schedule dates, rejected draft, creation,
-detail focus return, locked state). Remaining: extract Line/Version bodies from
-`BudgetInspector.tsx`, full visual/manual light+dark/zoom/width/touch/reduced-motion
-pass, and theme-aware alert tokens.
-
-**Relations:** `relates to` 334 (Budget master), 373 (inspector primitives),
-449 (Inspector edit lane / kit `RecordEdit<T>` wiring).
 
 ---
 
@@ -2209,8 +2136,16 @@ Next sibling replaces the stack at the viewport edge; v0.2.37 critic hardening
 refreshes same-count filters, maps pointer/keyboard/imperative bounds to the
 pinned band, keeps horizontal reveal, mirrors focus/range outlines + edge bump,
 repaints pinned damage, and round-trips view anchors without changing the pinned
-stack; remaining: smooth push-out motion, arbitrary pinned rows/totals and
-spring-loaded drag auto-expansion.
+stack. v0.2.42 ships smooth sibling push-out (`getStickyRowPush` /
+`stickyRowPush` + `stickyBudgetRowPush`: clamped pinned bottoms, lower rows clip
+under earlier ones, visible-slice hit testing reveals the arriving body header;
+desktop + iPad playground and `e2e/budget.spec.ts`). Remaining with concrete
+blockers (detail in `plans/glide-architecture.md` §472): arbitrary pinned
+rows/totals need a body-excluding row projection and have no current Glide
+totals-row consumer (Budget totals render in `BudgetScopeFooter`); spring-loaded
+drag expansion needs a host tree-drag contract (stable parent keys, compatible
+targets, transient expansion/cancel state) plus fork row-drag hover/dwell APIs,
+and no Lemon Glide grid enables `isDraggable`/`onRowMoved` today.
 **Relations:** depends on 465; extends 334; distinct from hover scrolling in 462.
 
 ## 473. Glide — cell peek, row focus mode and shared annotations (`[ ]`)
@@ -2244,16 +2179,6 @@ minutes and live Call Times offsets. Verify locale formatting, leap days, DST,
 overnight carry, duration totals over 24h, linked stages and bulk undo.
 **Relations:** part of 475; reuses 476 interaction; integrates with 468/470/471
 and existing 99. Call-stage policy stays in Lemon.
-
-## 479. Schedule — strip duration previews and Day Manager call expressions (`[~]`)
-
-**Astra plan:** [Schedule time editing](../plans/schedule-time-editing.md).
-Anchor the desktop editor at the duration; preview each selected scene in place.
-Keep mobile quick entry. Store minutes on strips; support live call references in Day Manager.
-Verify per-scene maths, one undo, offline/viewer guards, cycles and midnight rollover.
-**Relations:** consumes 476/477 and 433; extends 99; coordinate with 469/471.
-
-**Progress (2026-12-18):** Strip durations — `ScheduleDurationEditProvider` + `ScheduleDurationCell` + `ScheduleDurationOverlay` (kit `FormulaInput` desktop / shared `DurationKeypadSurface` touch) snapshot selected SCENE rows only, preview each affected cell via row-ID-pinned portal cues with a stronger active row outline/preview beside input, show an offscreen count and polite aria-live summary; `planScheduleDurationEdit` over the kit duration adapter handles `+20`/`+20m`/`-15m`/`*2`/`/2`/`+10%`, plain replace and blank clear, stores only minutes, commits one atomic undo batch, rejects stale/deleted/locked targets atomically and clears immediately on Escape; untouched fields show no previews/cues/announcements and dismiss without writing, while explicitly typing the anchor value still replaces the selection. Mobile keypad surface adds relative keys, a visible Cancel, first-key replacement of the prefilled draft, once-only commits and ghost-click swallowing on pointerdown dismissal. Day Manager — `callTimes.ts` adds canonical `@day`/`@dept:` live references (readable `[Crew call]`/`[Camera · Call time]` edit labels via SearchMenu token picker), cycle/missing-source issues with offending path, two-clock rejection, clock ± duration, ±1d midnight carry and `resolveDepartmentCalls`/`dayCallContext`; project-template precalls validate the candidate graph against a neutral placeholder clock on both the Call Times modal and template crew editor (no shoot date required; missing/cycle paths shown, previous value kept); `TimeField`, `CrewRosterEditor` precalls, `DayTimesGlide`, `PrecallsGlide` and crew call cells share the field/token validation and display resolved clocks with a quiet `ƒ` cue; canonical Day Manager/report read models consume the same context. Docs: `docs/CALL-TIME-EXPRESSIONS.md`, `docs/RIBBON.md`. Tests: unit (2481) + `digit-schedule` strip/touch-keypad suites (Chromium + WebKit touch pass) + `day-call-times` live-reference and template-cycle E2E + Day Times/report grid/call sheet suites. Remaining: physical-device touch pass (safe areas/keyboard), locked/view-only/offline UI round-trip, offscreen-selection count assertion, moved-day/copy/print parity snapshots.
 
 ## 483. UI kit — searchable playground and preserved regression catalogue (`[ ]`)
 
