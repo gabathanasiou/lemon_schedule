@@ -4827,15 +4827,15 @@ test.describe('Budget sticky category and account headers (RM-472)', () => {
     await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0');
     await scroller.evaluate(el => { el.scrollTop = 170; el.dispatchEvent(new Event('scroll')); });
     await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0,1');
+    const beforeTop = await scroller.evaluate(el => (el as HTMLElement).scrollTop);
     // A pinned row is the real category/account row, not a duplicated copy:
-    // clicking the second pinned band row hits account row 1.
+    // clicking the second pinned band row selects account row 1 and does not
+    // move the scroll position.
     const box = (await scroller.boundingBox())!;
     const widths = await renderedWidths(page, '[data-budget-grid]');
     const x = box.x + widths[0] + widths[1] / 2;
     await page.mouse.click(x, box.y + 30 + 26 + 13);
-    await expect.poll(() => page.evaluate(() => {
-      const sc = document.querySelector('[data-budget-grid] .dvn-scroller') as HTMLElement | null;
-      return sc ? sc.scrollTop : -1;
-    })).toBeGreaterThan(0);
+    await waitForGlideCellSelected(page, glideCellId(1, 1));
+    await expect.poll(() => scroller.evaluate(el => (el as HTMLElement).scrollTop)).toBe(beforeTop);
   });
 });

@@ -8,9 +8,11 @@ release. MIT licensed; copyright typeguard, Inc. (see `LICENSE`).
 - **Pinned version:** `6.0.4-alpha24` (`upstream-package.json`; npm tarball
   integrity `sha512-o3hq7n5XKS1R7lXZ5vGyTG6O/11qPmu9DQyxPnqOej3UMuQDEe4bJth75pcnYueLCAoffpa8vTB2hz5Q0qZLHg==`)
 - **Authoritative baseline:** **this kit tree** (`ui-kit/vendor/glide-data-grid`).
-  Lemon's `vendor/glide-data-grid` is a byte-identical distribution target of it
-  (verified by the manifest below). Never maintain independent fixes in the two
-  copies and never edit `node_modules`.
+  Lemon's `vendor/glide-data-grid` is the canonical distribution target plus
+  explicitly declared app-local patches (currently patch 16, the eased change
+  flash fade), verified by the manifests below. Never maintain independent
+  fixes in the two copies and never edit `node_modules`; `--sync` refuses a
+  target carrying local patches instead of deleting them.
 - **What is here:** the published build — `dist/esm` (readable ESM; TypeScript
   output, unminified), `dist/dts` (types) and `dist/index.css`, plus our local
   patches. Upstream sources are **not** copied here; they live in the fork above.
@@ -250,9 +252,13 @@ node scripts/glide-fork-drift.mjs --verify /abs/path/to/lemon_schedule
 ```
 
 Accepts the Lemon repo root or its `vendor/glide-data-grid` directory. First
-checks the canonical kit tree, then compares every file byte-for-byte. Read-only;
-exits non-zero on any missing/extra/changed file. From a Lemon checkout with a
-sibling ui-kit, the same matching check is:
+checks the canonical kit tree, then compares every file byte-for-byte. A target
+may declare target-local patches (patch ids not in the kit manifest): shared
+patch metadata must stay identical, the target manifest hashes must match its
+tree, those local patch files may differ after all canonical markers are
+verified, and the target manifest/README may document them. Read-only; exits
+non-zero on any missing/extra/changed file or manifest error. From a Lemon
+checkout with a sibling ui-kit, the same matching check is:
 
 ```bash
 node ../ui-kit/scripts/glide-fork-drift.mjs --verify .
@@ -266,11 +272,15 @@ node scripts/glide-fork-drift.mjs --sync ../lemon_schedule
 
 Runs `--check` first (refuses to distribute a drifted kit tree), validates the
 target is a `lemon-schedule` checkout whose `vite.config.ts` aliases
-`vendor/glide-data-grid` (refuses foreign targets, symlink escapes and anything
-under `node_modules` — never edits `node_modules`), then copies the whole
-`vendor/glide-data-grid` tree (including `README.md` and `FORK-MANIFEST.json`)
-with an all-or-nothing staging/backup swap and re-verifies parity. Never edit
-Lemon's vendor copy by hand: edit here, update the manifest, commit, then sync.
+`vendor/glide-data-grid` (refuses foreign targets, symlink escapes, anything
+under `node_modules`, and targets carrying target-local patches because a
+whole-tree swap would delete them — never edit `node_modules`), then copies the
+whole `vendor/glide-data-grid` tree (including `README.md` and
+`FORK-MANIFEST.json`) with an all-or-nothing staging/backup swap and
+re-verifies parity. Never edit Lemon's vendor copy by hand: edit here, update
+the manifest, commit, then sync. When Lemon carries an app-local patch, merge
+the canonical file changes into that vendor tree and refresh the target
+manifest hashes instead of running `--sync`.
 
 ### Intentional vendored edit / manifest refresh
 
@@ -343,12 +353,15 @@ Vendored edits are part of our code review. Do not add `.map` files.
 
 14. **Range skip + dead-end focus bump (RM-463 follow-up)** — `data-editor.js`
    makes Shift-range extensions skip inert cells/rows and merged header spans
-   (`rangeCellSkipped`), returning whether the range changed; successful range
-   moves consume the key (no page scroll). When a recognized arrow/Home/End/
+   (`rangeCellSkipped`), including range-to-edge keys (Home/End), returning
+   whether the range changed; successful range moves consume the key (no page
+   scroll). PageUp/PageDown clamped onto an inert boundary row scan back toward
+   the origin for the nearest selectable row. When a recognized arrow/Home/End/
    Page navigation or range extension has no selectable destination (plain or
    Shift/Alt), the grid consumes the key and nudges the focus/range outline in
-   the attempted direction (`triggerFocusBump`, `sin(πt)` over 240ms, skipped
-   under `prefers-reduced-motion: reduce`) instead of letting the page scroll.
+   the attempted direction (`triggerFocusBump`: 5px amplitude over 300ms, three
+   decaying pulse envelopes `|sin(3πt)|^0.7 * (1 - 0.35t)`, skipped under
+   `prefers-reduced-motion: reduce`) instead of letting the page scroll.
    The wrapper exposes `data-glide-focus-bump="left|right|up|down"` while the
    nudge is active. `data-grid.render.rings.js` applies optional
    `offsetX`/`offsetY` to highlight regions after `hugRectToTarget` (new
@@ -364,17 +377,27 @@ Vendored edits are part of our code review. Do not add `.map` files.
    `getStickyRowAncestors(topRow, totalRows)` callback returning row indexes to
    pin in order under the column headers. `data-editor.js` computes a capped
    pinned band (at most half the body height, deduped/validated heroes) and
-   passes it through the internal `theme.glideStickyRows` channel; `scrollTo`
-   returns early for a pinned row and reveals body rows below the band.
-   `data-grid-render.js` paints each pinned row with the same `drawCells`
-   renderer in a clipped band (row separators, column borders, pinned focus
-   ring) without duplicating data or selection; `data-grid.js` maps pointer
-   coordinates inside the band through `getBoundsForPinnedItem` so hover,
-   clicks, actions and activation hit the real pinned row. The wrapper exposes
+   passes it through the internal `theme.glideStickyRows` channel; it asks the
+   host callback on every render so same-count filter/collapse changes refresh
+   the band, reveals body rows below the band, and still horizontally scrolls
+   pinned rows into view. `data-grid-render.js` paints each pinned row with the
+   same `drawCells` renderer in a clipped band (row separators, column borders)
+   and mirrors pinned focus/range outlines including dead-end bump offsets
+   without duplicating data or selection; pinned-row damage counts as in view
+   so press flashes repaint immediately. `data-grid.js` maps pointer
+   coordinates, keyboard bounds and imperative `getBounds` inside the band
+   through `getBoundsForPinnedItem` so hover, clicks, actions, anchors and
+   activation hit the real pinned row. The wrapper exposes
    `data-glide-sticky-rows="0,1"` for observability/tests. Markers: `/* fork:
    sticky ancestor rows (RM-472)`, `/* fork: sticky band hit testing maps to
    the pinned ancestor row (RM-472). */`, `/* fork: a pinned sticky row is
    already visible; body rows`.
+
+**Target-local patch note:** this Lemon vendor tree carries **patch 16** (app-local
+eased change-flash fade) on top of kit patches 1–15. `--verify` accepts that
+declared local patch and re-checks canonical markers; `--sync` refuses this
+target (a whole-tree swap would delete patch 16). Merge canonical vendor
+changes and refresh `FORK-MANIFEST.json` hashes instead of running `--sync`.
 
 16. **App-local eased change-flash fade (kept on top of kit patches 13–15)** —
    `data-grid-lib.js` restores the eased 640ms cubic fade with a 200–1050ms

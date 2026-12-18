@@ -79,6 +79,41 @@ export function parentKeyForRow(row: GlideViewRow): string | undefined {
   return undefined;
 }
 
+function pinnedRowIndexes(
+  rows: readonly GlideViewRow[],
+  topRow: number,
+  stickyRowAncestors?: (topRow: number, totalRows: number) => readonly number[],
+): Set<number> {
+  const pinned = stickyRowAncestors?.(topRow, rows.length) ?? [];
+  return new Set(pinned.filter(index => Number.isInteger(index) && index >= 0 && index < rows.length));
+}
+
+/** Emit the scroll anchor for the first visible row below the sticky band.
+ *  The pinned band height at the raw top row is added to the scroll offset so
+ *  the anchor always names the row a reader actually sees below the pins. */
+export function resolveGlideScrollAnchor(
+  rows: readonly GlideViewRow[],
+  scrollTop: number,
+  rowHeight: number,
+  stickyRowAncestors?: (topRow: number, totalRows: number) => readonly number[],
+): GlideScrollAnchor | null {
+  if (rows.length === 0) return null;
+  const safeTop = Math.max(0, scrollTop);
+  const rh = Math.max(1, rowHeight);
+  const rawTop = Math.max(0, Math.min(rows.length - 1, Math.floor(safeTop / rh)));
+  const pinnedHeight = pinnedRowIndexes(rows, rawTop, stickyRowAncestors).size * rh;
+  const effectiveScroll = safeTop + pinnedHeight;
+  const topIndex = Math.max(0, Math.min(rows.length - 1, Math.floor(effectiveScroll / rh)));
+  const offset = Math.max(0, Math.min(rh - 1, effectiveScroll - topIndex * rh));
+  const top = rows[topIndex];
+  return {
+    rowKey: top.key ?? String(topIndex),
+    rowIndex: topIndex,
+    parentKey: parentKeyForRow(top),
+    offset,
+  };
+}
+
 function resolveRowIndex(
   rows: GlideViewRow[],
   anchor: Pick<GlideScrollAnchor, 'rowKey' | 'rowIndex' | 'parentKey'>,
@@ -114,13 +149,26 @@ export function resolveGlideViewRestore(
   if (colIndex < 0) colIndex = Math.max(0, columns.findIndex(column => column.key !== 'disclosure'));
 
   const offset = Math.max(0, Math.min(Math.max(0, rowHeight - 1), view.scroll.offset));
-  // Sticky ancestor headers overlay the top of the body; place the anchor row
-  // just below the pinned stack instead of under it.
-  const pinned = stickyRowAncestors?.(scrollIndex, rows.length) ?? [];
-  const uniquePinned = new Set(pinned.filter(index => index >= 0 && index < rows.length));
-  // An anchor that is itself a pinned category/account row sits at its normal
-  // offset; only a body row needs the ancestor band subtracted from its top.
-  const pinnedHeight = uniquePinned.has(scrollIndex) ? 0 : uniquePinned.size * rowHeight;
+  // The anchor names the first row below the sticky band. Solve for the raw
+  // top row whose pinned stack has `n` rows and sits `n` rows above the anchor
+  // (uniform row height): subtracting that band reconstructs the original
+  // scroll position even when the anchor itself is a category/account row.
+  let pinnedHeight = 0;
+  if (stickyRowAncestors) {
+    let resolved = false;
+    for (let n = 0; n <= scrollIndex; n++) {
+      const rawTop = scrollIndex - n;
+      if (pinnedRowIndexes(rows, rawTop, stickyRowAncestors).size === n) {
+        pinnedHeight = n * rowHeight;
+        resolved = true;
+        break;
+      }
+    }
+    if (!resolved) {
+      const pinned = pinnedRowIndexes(rows, scrollIndex, stickyRowAncestors);
+      pinnedHeight = (pinned.has(scrollIndex) ? 0 : pinned.size) * rowHeight;
+    }
+  }
   return {
     rowIndex: selectionIndex,
     colIndex,

@@ -3,7 +3,7 @@
 import {} from "../data-grid-types.js";
 import { CellSet } from "../cell-set.js";
 import { computeBounds, getEffectiveColumns, rectBottomRight } from "./data-grid-lib.js";
-import { blend } from "../color-parser.js";
+import { blend, withAlpha } from "../color-parser.js";
 import { assert } from "../../../common/support.js";
 import { walkColumns, walkGroups, walkRowsInCol } from "./data-grid-render.walk.js";
 import { drawCells } from "./data-grid-render.cells.js";
@@ -163,34 +163,47 @@ export function drawGrid(arg, lastArg) {
         });
         ctx.fillStyle = theme.horizontalBorderColor ?? theme.borderColor;
         ctx.fillRect(0, Math.round(bandTop + stickyBand.height) - 1, width, 1);
-        /* The pinned row's original bounds are offscreen: draw its focus ring here. */
-        const focused = selection.current?.cell;
-        if (focused !== undefined) {
-            const pin = stickyBand.rows.find(p => p.row === focused[1]);
-            if (pin !== undefined) {
-                let focusCell;
-                try {
-                    focusCell = getCellContent(focused);
-                }
-                catch {
-                    focusCell = undefined;
-                }
-                if (focusCell !== undefined && focusCell.selectable !== false) {
-                    const span = focusCell.span;
-                    const startCol = span !== undefined ? span[0] : focused[0];
-                    const endCol = span !== undefined ? span[1] : focused[0];
-                    const leftB = computeBounds(startCol, pin.row, width, height, groupHeaderHeight, totalHeaderHeight, cellXOffset, cellYOffset, translateX, translateY, rows, freezeColumns, freezeTrailingRows, mappedColumns, rowHeight);
-                    const rightB = startCol === endCol ? leftB : computeBounds(endCol, pin.row, width, height, groupHeaderHeight, totalHeaderHeight, cellXOffset, cellYOffset, translateX, translateY, rows, freezeColumns, freezeTrailingRows, mappedColumns, rowHeight);
-                    const muted = focusCell.glideRole !== undefined ? focusCell.glideRole !== "editable" : (focusCell.readonly === true || focusCell.allowOverlay === false);
-                    ctx.strokeStyle = muted ? (theme.glideMutedFocusColor ?? theme.textMedium) : theme.accentColor;
+        ctx.restore();
+        /* fork: pinned focus/range outlines + dead-end shake travel with the
+           sticky band (RM-472). Mirror highlightRegions onto each pinned row
+           so the focus/range ring and bump offsets draw where the row is
+           actually pinned, not at its off-screen body position. */
+        if (highlightRegions !== undefined && highlightRegions.length > 0) {
+            for (const h of highlightRegions) {
+                const style = h.style ?? "dashed";
+                if (style === "no-outline")
+                    continue;
+                const range = h.range;
+                const yEnd = range.y + range.height;
+                for (const pinned of stickyBand.rows) {
+                    if (pinned.row < range.y || pinned.row >= yEnd)
+                        continue;
+                    const leftCol = Math.max(0, range.x);
+                    const rightCol = Math.min(mappedColumns.length - 1, range.x + range.width - 1);
+                    if (leftCol > rightCol)
+                        continue;
+                    const leftB = computeBounds(leftCol, pinned.row, width, height, groupHeaderHeight, totalHeaderHeight, cellXOffset, cellYOffset, translateX, translateY, rows, freezeColumns, freezeTrailingRows, mappedColumns, rowHeight);
+                    const rightB = leftCol === rightCol
+                        ? leftB
+                        : computeBounds(rightCol, pinned.row, width, height, groupHeaderHeight, totalHeaderHeight, cellXOffset, cellYOffset, translateX, translateY, rows, freezeColumns, freezeTrailingRows, mappedColumns, rowHeight);
+                    const bw = Math.max(1, rightB.x + rightB.width - leftB.x);
+                    const bx = leftB.x + (h.offsetX ?? 0);
+                    const by = pinned.y + (h.offsetY ?? 0);
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.rect(0, 0, width, height);
+                    ctx.clip();
                     ctx.lineWidth = 1;
-                    const ringX = leftB.x;
-                    const ringW = Math.max(1, rightB.x + rightB.width - leftB.x);
-                    ctx.strokeRect(ringX + 0.5, pin.y + 0.5, Math.max(1, ringW - 1), Math.max(1, pin.height - 1));
+                    if (style === "dashed")
+                        ctx.setLineDash([5, 3]);
+                    ctx.strokeStyle = style === "solid-outline"
+                        ? blend(blend(h.color, theme.borderColor), theme.bgCell)
+                        : withAlpha(h.color, 1);
+                    ctx.strokeRect(bx + 0.5, by + 0.5, Math.max(1, bw - 1), Math.max(1, pinned.height - 1));
+                    ctx.restore();
                 }
             }
         }
-        ctx.restore();
     };
     const mustDrawFocusOnHeader = drawFocus && selection.current?.cell[1] === cellYOffset && translateY === 0;
     let mustDrawHighlightRingsOnHeader = false;
@@ -220,7 +233,15 @@ export function drawGrid(arg, lastArg) {
     // handle damage updates by directly drawing to the target to avoid large blits
     if (damage !== undefined) {
         const viewRegionWidth = effectiveCols[effectiveCols.length - 1].sourceIndex + 1;
-        const damageInView = damage.hasItemInRegion([
+        /* fork: damage on a pinned sticky row must repaint its band even when
+           that row index is above cellYOffset (RM-472). */
+        const stickyDamage = theme.glideStickyRows?.rows?.some(pinned => damage.hasItemInRectangle({
+            x: 0,
+            y: pinned.row,
+            width: mappedColumns.length,
+            height: 1,
+        })) === true;
+        const damageInView = stickyDamage || damage.hasItemInRegion([
             {
                 x: cellXOffset,
                 y: -2,

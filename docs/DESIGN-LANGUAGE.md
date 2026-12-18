@@ -521,14 +521,17 @@ band wins over the disabled tint and keeps its hue under selection (low-alpha
 Display-only inert cells (`selectable:false`) never take hover, focus, selection tint,
 editing, fill, clear or paste targets (copy keeps aligned blank slots), while merged
 structural headings remain focusable as one span outline. Keyboard/range navigation
-skips inert cells/rows and merged header spans; a dead-end arrow/Home/End/Page or
+skips inert cells/rows and merged header spans; PageUp/PageDown clamped onto an inert
+boundary scan back to the nearest selectable row. A dead-end arrow/Home/End/Page or
 range key stays put, prevents page scroll and nudges the focus/range ring in the
-attempted direction (`data-glide-focus-bump`; reduced motion keeps it still).
+attempted direction (`data-glide-focus-bump`: 5px, 300ms triple decaying pulse; reduced
+motion keeps it still).
 Budget's category and account header rows stay sticky under the column headers
 via `stickyRowAncestors` (fork patch 15): the current category pins above its
 account, the next account/category replaces the stack, pinned rows are capped to
-half the body height and remain the real rows for clicks, actions and focus
-(`data-glide-sticky-rows` exposes the stack for tests).
+half the body height and remain the real rows for clicks, actions, focus,
+keyboard/imperative bounds, pinned outline/shake and damage repaints; reveal still
+scrolls horizontally (`data-glide-sticky-rows` exposes the stack for tests).
 **Selected/range column headers** use the quiet
 `bgHeaderHasFocus` + `textDark` contrast rule (never a bright accent slab/same-colour title).
 **Hover policy** is per grid (`none | cell | row`; `none` removes paint only — focus/clicks/

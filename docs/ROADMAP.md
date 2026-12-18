@@ -2187,8 +2187,12 @@ v0.2.36 (fork patch 15 `getStickyRowAncestors` / pinned band paint + hit-testing
 + scroll-reveal clearance, generic playground `glide-sticky-card`) and Budget
 adoption (`stickyBudgetRowAncestors` in `src/lib/budget/gridRows.ts`,
 `BudgetGrid`/`InlineGlideTable` wiring, unit + `e2e/budget.spec.ts` coverage).
-Next sibling replaces the stack at the viewport edge; remaining: smooth push-out
-motion, arbitrary pinned rows/totals and spring-loaded drag auto-expansion.
+Next sibling replaces the stack at the viewport edge; v0.2.37 critic hardening
+refreshes same-count filters, maps pointer/keyboard/imperative bounds to the
+pinned band, keeps horizontal reveal, mirrors focus/range outlines + edge bump,
+repaints pinned damage, and round-trips view anchors without changing the pinned
+stack; remaining: smooth push-out motion, arbitrary pinned rows/totals and
+spring-loaded drag auto-expansion.
 **Relations:** depends on 465; extends 334; distinct from hover scrolling in 462.
 
 ## 473. Glide — cell peek, row focus mode and shared annotations (`[ ]`)

@@ -83,7 +83,7 @@ import { FloatingTooltip } from './FloatingTooltip';
 import DropdownDivider from './DropdownDivider';
 import { copyTableToClipboard, summarizeTableCopy, type TableCopyColumn, type TableCopyInput, type TableCopyScope } from '../lib/tableCopy';
 import {
-  parentKeyForRow, resolveGlideViewRestore,
+  parentKeyForRow, resolveGlideScrollAnchor, resolveGlideViewRestore,
   type GlideViewRestore, type GlideViewState,
 } from '../lib/glideViewState';
 
@@ -946,30 +946,15 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const rowHeight = Math.max(1, rowHRef.current);
     const scrollTop = Math.max(0, scrollerRef.current?.scrollTop ?? scrollTopRef.current);
     scrollTopRef.current = scrollTop;
-    const rawTop = Math.max(0, Math.min(list.length - 1, Math.floor(scrollTop / rowHeight)));
-    // Sticky ancestor headers (RM-472): when the raw top row is itself pinned
-    // (a category/account at the top of its group) keep it as the anchor; when
-    // it is a body row covered by the pinned band, anchor the first row below it.
-    const pinned = stickyRowAncestorsRef.current?.(rawTop, list.length) ?? [];
-    let topIndex = rawTop;
-    let topOffset = Math.max(0, Math.min(rowHeight - 1, scrollTop - rawTop * rowHeight));
-    if (!pinned.includes(rawTop)) {
-      const pinnedHeight = new Set(pinned.filter(index => index >= 0 && index < list.length)).size * rowHeight;
-      const effectiveScroll = scrollTop + pinnedHeight;
-      topIndex = Math.max(0, Math.min(list.length - 1, Math.floor(effectiveScroll / rowHeight)));
-      topOffset = Math.max(0, Math.min(rowHeight - 1, effectiveScroll - topIndex * rowHeight));
-    }
-    const top = list[topIndex];
+    // Sticky ancestor headers (RM-472): anchor the first row visible below
+    // the pinned band; restore inverts the same pinned-stack height.
+    const scroll = resolveGlideScrollAnchor(list, scrollTop, rowHeight, stickyRowAncestorsRef.current);
+    if (!scroll) return;
     const cell = gridSelectionRef.current?.current?.cell;
     const selectedRow = cell ? list[cell[1]] : undefined;
     const selectedCol = cell ? columnsRef.current[cell[0]]?.key : undefined;
     callback({
-      scroll: {
-        rowKey: top.key ?? String(topIndex),
-        rowIndex: topIndex,
-        parentKey: parentKeyForRow(top),
-        offset: topOffset,
-      },
+      scroll,
       selection: selectedRow && selectedCol
         ? {
             rowKey: selectedRow.key ?? String(cell![1]),
@@ -1440,20 +1425,21 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const gridReadOnly = !!readOnlyRef.current;
     if (colDef.key === 'info') {
       const info = rowInfo?.(row);
-      if (gridReadOnly || !info) return stampGlideCellRole(withBand(textCell('', { readonly: true, allowOverlay: false })), { columnEditable: false, gridReadOnly: true });
+      if (gridReadOnly || !info) return stampGlideCellRole(withBand(textCell('', { readonly: true, allowOverlay: false, selectable: false })), { columnEditable: false, gridReadOnly: true });
       return stampGlideCellRole(withBand(infoGlyphCell({ label: info.title, onActivate: info.onClick })), { columnEditable: false, gridReadOnly });
     }
     if (colDef.key === 'actions') {
       // Painted row actions — the kit's canvas-native control cells. A lone
       // (i) action is the shared app glyph (details/inspect, NOT a chevron,
-      // which reads as collapse/expand).
+      // which reads as collapse/expand). Empty/disabled lanes are inert: no
+      // dead focus stop or selection target (RM-463).
       const actions = rowActions?.(row) ?? [];
-      if (gridReadOnly || actions.length === 0) return stampGlideCellRole(withBand(textCell('', { readonly: true, allowOverlay: false })), { columnEditable: false, gridReadOnly: true });
+      if (gridReadOnly || actions.length === 0) return stampGlideCellRole(withBand(textCell('', { readonly: true, allowOverlay: false, selectable: false })), { columnEditable: false, gridReadOnly: true });
       if (actions.length === 1 && actions[0].icon === 'info') {
         return stampGlideCellRole(withBand(infoGlyphCell({ label: actions[0].title, onActivate: actions[0].onClick })), { columnEditable: false, gridReadOnly });
       }
       const kitActions = actions.filter(action => action.icon !== 'info');
-      if (kitActions.length === 0) return stampGlideCellRole(withBand(textCell('', { readonly: true, allowOverlay: false })), { columnEditable: false, gridReadOnly: true });
+      if (kitActions.length === 0) return stampGlideCellRole(withBand(textCell('', { readonly: true, allowOverlay: false, selectable: false })), { columnEditable: false, gridReadOnly: true });
       const buttons = kitActions.map(action => ({
         icon: action.icon as 'plus' | 'trash' | 'chevron',
         label: action.title,

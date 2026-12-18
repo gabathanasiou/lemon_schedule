@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  parentKeyForRow, resolveGlideViewRestore, type GlideViewRestore, type GlideViewRow, type GlideViewColumn,
+  parentKeyForRow, resolveGlideScrollAnchor, resolveGlideViewRestore,
+  type GlideViewRestore, type GlideViewRow, type GlideViewColumn,
 } from '../glideViewState';
 
 const columns: GlideViewColumn[] = [
@@ -86,7 +87,31 @@ describe('cross-view sheet restore (roadmap 349)', () => {
       scroll: { rowKey: 'acc:a2', rowIndex: 3, offset: 10 },
       selection: { rowKey: 'acc:a2', rowIndex: 3, colKey: 'item' },
     }), budgetRows, budgetColumns, 26, sticky)!;
-    expect(account.scrollTop).toBe(3 * 26 + 10);
+    // The anchor is the first row below the band: two pinned rows sit above it
+    // (category + previous account), so the raw scroll starts at row 1 + 10.
+    expect(account.scrollTop).toBe(1 * 26 + 10);
+  });
+
+  it('round-trips sticky header anchors without changing the pinned stack (RM-472)', () => {
+    const rows: GlideViewRow[] = [
+      { key: 'cat:c1', kind: 'category', catId: 'c1' },
+      { key: 'acc:a1', kind: 'account', catId: 'c1', accId: 'a1' },
+      { key: 'line:l2', kind: 'line', catId: 'c1', accId: 'a1' },
+      { key: 'line:l3', kind: 'line', catId: 'c1', accId: 'a1' },
+      { key: 'acc:a2', kind: 'account', catId: 'c1', accId: 'a2' },
+      { key: 'line:l5', kind: 'line', catId: 'c1', accId: 'a2' },
+      { key: 'line:l6', kind: 'line', catId: 'c1', accId: 'a2' },
+    ];
+    const sticky = (topRow: number) => topRow === 0 ? [0] : topRow <= 3 ? [0, 1] : [0, 4];
+    for (const scrollTop of [0, 13, 26, 39, 52, 65, 104, 117]) {
+      const anchor = resolveGlideScrollAnchor(rows, scrollTop, 26, sticky)!;
+      const restored = resolveGlideViewRestore({
+        token: 1,
+        scroll: anchor,
+        selection: { rowKey: anchor.rowKey, rowIndex: anchor.rowIndex, colKey: 'item' },
+      }, rows, budgetColumns, 26, sticky)!;
+      expect(restored.scrollTop).toBe(scrollTop);
+    }
   });
 
   it('derives parent keys and refuses empty grids', () => {

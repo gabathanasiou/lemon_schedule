@@ -248,11 +248,17 @@ const DataEditorImpl = (p, forwardedRef) => {
     const cellYOffset = visibleRegion.y;
     /* fork: sticky ancestor rows (RM-472). The host returns stable row indexes
        to pin under the column headers for the current top visible row; the
-       band caps at half the body height and never duplicates row data. */
+       band caps at half the body height and never duplicates row data. Ask
+       the host on every render and memoize on the resolved index key so a
+       same-count filter/collapse change can't leave a stale pinned band. */
+    const stickyRequested = getStickyRowAncestors === undefined || rows <= 0
+        ? undefined
+        : getStickyRowAncestors(cellYOffset, rows);
+    const stickyRequestedKey = Array.isArray(stickyRequested) ? stickyRequested.join(",") : "";
     const stickyBand = React.useMemo(() => {
         if (getStickyRowAncestors === undefined || rows <= 0)
             return undefined;
-        const requested = getStickyRowAncestors(cellYOffset, rows);
+        const requested = stickyRequested;
         if (!Array.isArray(requested) || requested.length === 0)
             return undefined;
         const measuredBody = clientSize[1] || height || 0;
@@ -275,7 +281,7 @@ const DataEditorImpl = (p, forwardedRef) => {
         if (pinned.length === 0)
             return undefined;
         return { rows: pinned, height: y - totalHeaderHeight, top: totalHeaderHeight };
-    }, [getStickyRowAncestors, cellYOffset, rows, clientSize, height, totalHeaderHeight, rowHeight]);
+    }, [getStickyRowAncestors, cellYOffset, rows, stickyRequestedKey, clientSize, height, totalHeaderHeight, rowHeight]);
     const paintedTheme = React.useMemo(() => {
         return stickyBand === undefined ? mergedTheme : { ...mergedTheme, glideStickyRows: stickyBand };
     }, [mergedTheme, stickyBand]);
@@ -613,9 +619,10 @@ const DataEditorImpl = (p, forwardedRef) => {
         if (dy !== 0) {
             const desired = clamp(useIntended ? (intendedColRef.current ?? fromCol) : fromCol, rowMarkerOffset, mangledCols.length - 1);
             const step = dy > 0 ? 1 : -1;
-            let candidateRow = fromRow + dy;
-            if (Math.abs(dy) > 1)
-                candidateRow = clamp(candidateRow, 0, mangledRows - 1);
+            const rawCandidate = fromRow + dy;
+            const pageMove = Math.abs(dy) > 1;
+            const pageTarget = pageMove ? clamp(rawCandidate, 0, mangledRows - 1) : rawCandidate;
+            let candidateRow = pageTarget;
             while (candidateRow >= 0 && candidateRow < mangledRows) {
                 const info = navSpanAt(desired, candidateRow);
                 if (info !== undefined && info.selectable) {
@@ -623,6 +630,21 @@ const DataEditorImpl = (p, forwardedRef) => {
                     return [clamp(info.start, rowMarkerOffset, mangledCols.length - 1), candidateRow];
                 }
                 candidateRow += step;
+            }
+            /* fork: a PageUp/PageDown whose target/edge scan misses scans back
+               toward the origin for the nearest selectable row (RM-463). */
+            if (pageMove) {
+                let fallbackRow = pageTarget - step;
+                while (step > 0 ? fallbackRow > fromRow : fallbackRow < fromRow) {
+                    if (fallbackRow >= 0 && fallbackRow < mangledRows) {
+                        const info = navSpanAt(desired, fallbackRow);
+                        if (info !== undefined && info.selectable) {
+                            intendedColRef.current = desired;
+                            return [clamp(info.start, rowMarkerOffset, mangledCols.length - 1), fallbackRow];
+                        }
+                    }
+                    fallbackRow -= step;
+                }
             }
             return undefined;
         }
@@ -810,9 +832,9 @@ const DataEditorImpl = (p, forwardedRef) => {
                 }
                 if (targetRect !== undefined) {
                     /* fork: a pinned sticky row is already visible; body rows
-                       must clear the pinned band when revealed (RM-472). */
-                    if (stickyBand !== undefined && trueRow !== undefined && stickyBand.rows.some(p => p.row === trueRow))
-                        return;
+                       must clear the pinned band when revealed; pinned rows
+                       resolve through visual band bounds so horizontal reveal
+                       still scrolls into view (RM-472). */
                     const bounds = {
                         x: targetRect.x - paddingX,
                         y: targetRect.y - paddingY,
@@ -1986,13 +2008,20 @@ const DataEditorImpl = (p, forwardedRef) => {
         if (y !== 0) {
             switch (y) {
                 case 2: {
-                    bottom = maxRow;
+                    /* fork: range-to-edge keys skip inert cells / merged spans too (RM-463). */
+                    let nextBottom = maxRow;
+                    while (nextBottom - 1 > row && rowSkipped(nextBottom - 1, left, right))
+                        nextBottom--;
+                    bottom = nextBottom;
                     top = row;
                     scrollTo(0, bottom, "vertical");
                     break;
                 }
                 case -2: {
-                    top = minRow;
+                    let nextTop = minRow;
+                    while (nextTop < row && rowSkipped(nextTop, left, right))
+                        nextTop++;
+                    top = nextTop;
                     bottom = row + 1;
                     scrollTo(0, top, "vertical");
                     break;
@@ -2042,12 +2071,18 @@ const DataEditorImpl = (p, forwardedRef) => {
         }
         if (x !== 0) {
             if (x === 2) {
-                right = mangledCols.length;
+                let nextRight = mangledCols.length;
+                while (nextRight - 1 > col && colSkipped(nextRight - 1, top, bottom))
+                    nextRight--;
+                right = nextRight;
                 left = col;
                 scrollTo(right - 1 - rowMarkerOffset, 0, "horizontal");
             }
             else if (x === -2) {
-                left = rowMarkerOffset;
+                let nextLeft = rowMarkerOffset;
+                while (nextLeft < col && colSkipped(nextLeft, top, bottom))
+                    nextLeft++;
+                left = nextLeft;
                 right = col + 1;
                 scrollTo(left - rowMarkerOffset, 0, "horizontal");
             }

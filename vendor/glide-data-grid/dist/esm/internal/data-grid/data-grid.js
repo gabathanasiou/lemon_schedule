@@ -977,8 +977,12 @@ const DataGrid = (p, forwardedRef) => {
         let bounds;
         let location = undefined;
         if (selection.current !== undefined) {
-            bounds = getBoundsForItem(canvas, selection.current.cell[0], selection.current.cell[1]);
-            location = selection.current.cell;
+            const cell = selection.current.cell;
+            const pin = theme?.glideStickyRows?.rows?.find(p => p.row === cell[1]);
+            bounds = pin !== undefined
+                ? getBoundsForPinnedItem(canvas, cell[0], pin)
+                : getBoundsForItem(canvas, cell[0], cell[1]);
+            location = cell;
         }
         onKeyDown?.({
             bounds,
@@ -994,7 +998,7 @@ const DataGrid = (p, forwardedRef) => {
             rawEvent: event,
             location,
         });
-    }, [onKeyDown, selection, getBoundsForItem]);
+    }, [onKeyDown, selection, getBoundsForItem, getBoundsForPinnedItem, theme]);
     const onKeyUpImpl = React.useCallback((event) => {
         const canvas = ref.current;
         if (canvas === null)
@@ -1002,8 +1006,12 @@ const DataGrid = (p, forwardedRef) => {
         let bounds;
         let location = undefined;
         if (selection.current !== undefined) {
-            bounds = getBoundsForItem(canvas, selection.current.cell[0], selection.current.cell[1]);
-            location = selection.current.cell;
+            const cell = selection.current.cell;
+            const pin = theme?.glideStickyRows?.rows?.find(p => p.row === cell[1]);
+            bounds = pin !== undefined
+                ? getBoundsForPinnedItem(canvas, cell[0], pin)
+                : getBoundsForItem(canvas, cell[0], cell[1]);
+            location = cell;
         }
         onKeyUp?.({
             bounds,
@@ -1019,7 +1027,7 @@ const DataGrid = (p, forwardedRef) => {
             rawEvent: event,
             location,
         });
-    }, [onKeyUp, selection, getBoundsForItem]);
+    }, [onKeyUp, selection, getBoundsForItem, getBoundsForPinnedItem, theme]);
     const refImpl = React.useCallback((instance) => {
         ref.current = instance;
         if (canvasRef !== undefined) {
@@ -1217,7 +1225,13 @@ const DataGrid = (p, forwardedRef) => {
             if (canvasRef === undefined || canvasRef.current === null) {
                 return undefined;
             }
-            return getBoundsForItem(canvasRef.current, col ?? 0, row ?? -1);
+            const targetCol = col ?? 0;
+            const targetRow = row ?? -1;
+            /* fork: pinned sticky rows answer with their visual band bounds (RM-472). */
+            const pin = targetRow >= 0 ? theme?.glideStickyRows?.rows?.find(p => p.row === targetRow) : undefined;
+            return pin !== undefined
+                ? getBoundsForPinnedItem(canvasRef.current, targetCol, pin)
+                : getBoundsForItem(canvasRef.current, targetCol, targetRow);
         },
         getContentBounds: (col, row) => {
             if (canvasRef === undefined || canvasRef.current === null) {
@@ -1233,7 +1247,7 @@ const DataGrid = (p, forwardedRef) => {
             }
             return getMouseArgsForPosition(canvasRef.current, posX, posY, ev);
         },
-    }), [canvasRef, damage, clearHover, getBoundsForItem, getContentBoundsForItem, getMouseArgsForPosition]);
+    }), [canvasRef, damage, clearHover, getBoundsForItem, getBoundsForPinnedItem, getContentBoundsForItem, getMouseArgsForPosition, theme]);
     const lastFocusedSubdomNode = React.useRef();
     const accessibilityTree = useDebouncedMemo(() => {
         if (width < 50 || experimental?.disableAccessibilityTree === true)
