@@ -396,22 +396,30 @@ test.describe('Glide Breakdown Tab', () => {
       (window as any).__lemonSchedule.getProject().scenes[0].cast,
     ), { timeout: 5000 }).toContain(pickId);
 
-    // Keyboard flow on the same cell: Enter opens, arrows pick (keeping the
-    // panel open and RESUMING below the pick), Enter commits.
+    // Keyboard flow on the same cell: Enter opens, arrows reach an unchecked
+    // row (the stationary pointer no longer claims hover rows, RM-462), Enter
+    // toggles without closing, and the next Enter commits.
     await page.keyboard.press('Enter');
     const panel = page.locator('[data-search-panel]');
     await expect(panel).toBeVisible({ timeout: 5000 });
-    await page.keyboard.press('ArrowDown');
-    const first = await panel.locator('.ui-item-highlighted').getAttribute('data-search-item');
-    expect(first).toBeTruthy();
+    const pickUnchecked = async (): Promise<string> => {
+      for (let attempt = 0; attempt < 80; attempt++) {
+        await page.keyboard.press('ArrowDown');
+        const highlighted = panel.locator('.ui-item-highlighted');
+        if ((await highlighted.count()) !== 1) continue;
+        const id = await highlighted.getAttribute('data-search-item');
+        if (!id || (await highlighted.getAttribute('aria-selected')) === 'true') continue;
+        return id;
+      }
+      throw new Error('no unchecked cast row highlighted');
+    };
+    const first = await pickUnchecked();
     await page.keyboard.press('Enter');
     await expect(panel).toBeVisible();
     // The open field edits as Board IDs (the closed face resolves names).
     const openValue = await page.locator('#portal input').first().inputValue();
     expect(openValue).toContain(`${first}, `);
-    await page.keyboard.press('ArrowDown');
-    const second = await panel.locator('.ui-item-highlighted').getAttribute('data-search-item');
-    expect(second).toBeTruthy();
+    const second = await pickUnchecked();
     expect(second).not.toBe(first);
     await page.keyboard.press('Enter');
     // The pick consumed the highlight — the next Enter commits and closes.

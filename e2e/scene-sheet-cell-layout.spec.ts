@@ -12,7 +12,9 @@ const castBox = (page: import('@playwright/test').Page) =>
 const castEditor = (page: import('@playwright/test').Page) => castBox(page).locator('textarea').first();
 
 const castDisplay = (page: import('@playwright/test').Page) =>
-  castBox(page).locator('span.whitespace-pre-wrap').first();
+  // Roadmap 454: PickerField wrap adds an invisible sizing mirror before the
+  // visible closed display; target the painted (non-aria-hidden) span.
+  castBox(page).locator('span.whitespace-pre-wrap:not([aria-hidden="true"])').first();
 
 const notesBox = (page: import('@playwright/test').Page) =>
   page.locator('[data-scene-field="notes"]').first();
