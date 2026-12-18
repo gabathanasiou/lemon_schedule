@@ -134,36 +134,42 @@ export function drawGrid(arg, lastArg) {
     const effectiveCols = getEffectiveColumns(mappedColumns, cellXOffset, width, dragAndDropState, translateX);
     let drawRegions = [];
     /* fork: sticky ancestor rows (RM-472). Paint the pinned band above the body
-       using the same cell renderers, without duplicating data or selection. */
+       using the same cell renderers, without duplicating data or selection.
+       Each pinned row paints only its visible slice (clipped above by earlier
+       pinned rows and below by the band) so pushed-out rows slide under their
+       parent and reveal the arriving body header in the freed space. */
     const stickyBand = theme.glideStickyRows;
     const paintStickyBand = (ctx) => {
         if (stickyBand === undefined || stickyBand.rows.length === 0 || stickyBand.height <= 0)
             return;
         const bandTop = stickyBand.top;
-        if (bandTop < totalHeaderHeight || bandTop + stickyBand.height > height)
+        const bandBottom = bandTop + stickyBand.height;
+        if (bandTop < totalHeaderHeight || bandBottom > height)
             return;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(0, bandTop, width, stickyBand.height);
-        ctx.clip();
-        ctx.fillStyle = theme.bgCell;
-        ctx.fillRect(0, bandTop, width, stickyBand.height);
         for (const pinned of stickyBand.rows) {
+            const clipTop = Math.max(bandTop, pinned.clipTop ?? bandTop, pinned.y);
+            const clipBottom = Math.min(bandBottom, pinned.y + pinned.height);
+            if (clipBottom <= clipTop)
+                continue;
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, clipTop, width, clipBottom - clipTop);
+            ctx.clip();
+            ctx.fillStyle = theme.bgCell;
+            ctx.fillRect(0, clipTop, width, clipBottom - clipTop);
             drawCells(ctx, effectiveCols, mappedColumns, height, totalHeaderHeight, translateX, pinned.y - totalHeaderHeight, pinned.row, pinned.row + 1, getRowHeight, getCellContent, getGroupDetails, getRowThemeOverride, disabledRows, isFocused, drawFocus, 0, false, [], undefined, selection, prelightCells, undefined, imageLoader, spriteManager, hoverValues, hoverInfo, drawCellCallback, hyperWrapping, theme, enqueue, renderStateProvider, getCellRenderer, overrideCursor, minimumCellWidth);
+            walkColumns(effectiveCols, cellYOffset, translateX, translateY, totalHeaderHeight, (c, drawX, _colY, clipX) => {
+                const left = Math.max(drawX, clipX);
+                const right = drawX + c.width;
+                if (right > left) {
+                    ctx.fillStyle = theme.verticalBorderColor ?? theme.borderColor;
+                    ctx.fillRect(Math.round(right) - 1, clipTop, 1, clipBottom - clipTop);
+                }
+            });
             ctx.fillStyle = theme.horizontalBorderColor ?? theme.borderColor;
             ctx.fillRect(0, Math.round(pinned.y + pinned.height) - 1, width, 1);
+            ctx.restore();
         }
-        walkColumns(effectiveCols, cellYOffset, translateX, translateY, totalHeaderHeight, (c, drawX, _colY, clipX) => {
-            const left = Math.max(drawX, clipX);
-            const right = drawX + c.width;
-            if (right > left) {
-                ctx.fillStyle = theme.verticalBorderColor ?? theme.borderColor;
-                ctx.fillRect(Math.round(right) - 1, bandTop, 1, stickyBand.height);
-            }
-        });
-        ctx.fillStyle = theme.horizontalBorderColor ?? theme.borderColor;
-        ctx.fillRect(0, Math.round(bandTop + stickyBand.height) - 1, width, 1);
-        ctx.restore();
         /* fork: pinned focus/range outlines + dead-end shake travel with the
            sticky band (RM-472). Mirror highlightRegions onto each pinned row
            so the focus/range ring and bump offsets draw where the row is
@@ -178,6 +184,10 @@ export function drawGrid(arg, lastArg) {
                 for (const pinned of stickyBand.rows) {
                     if (pinned.row < range.y || pinned.row >= yEnd)
                         continue;
+                    const rowClipTop = Math.max(bandTop, pinned.clipTop ?? bandTop, pinned.y);
+                    const rowClipBottom = Math.min(bandBottom, pinned.y + pinned.height);
+                    if (rowClipBottom <= rowClipTop)
+                        continue;
                     const leftCol = Math.max(0, range.x);
                     const rightCol = Math.min(mappedColumns.length - 1, range.x + range.width - 1);
                     if (leftCol > rightCol)
@@ -191,7 +201,7 @@ export function drawGrid(arg, lastArg) {
                     const by = pinned.y + (h.offsetY ?? 0);
                     ctx.save();
                     ctx.beginPath();
-                    ctx.rect(0, 0, width, height);
+                    ctx.rect(0, rowClipTop, width, rowClipBottom - rowClipTop);
                     ctx.clip();
                     ctx.lineWidth = 1;
                     if (style === "dashed")

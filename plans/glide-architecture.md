@@ -9,13 +9,26 @@ Numbers below are roadmap IDs. API names are sketches, not shipped exports.
 (`selectable:false` inert contract, merged-span/keyboard navigation, Shift range
 skip for inert/merged header cells, dead-end focus bump that consumes the key
 instead of scrolling), kit v0.2.33–v0.2.35 (`docs/GLIDE-EDITING.md` §463), and
-app `InlineGlideTable` adoption. **RM-472 partial (kit v0.2.36):** sticky
-category/account ancestors shipped in fork patch 15 (`getStickyRowAncestors`,
+app `InlineGlideTable` adoption. **RM-472 partial (kit v0.2.36–v0.2.37 + v0.2.42):**
+sticky category/account ancestors shipped in fork patch 15 (`getStickyRowAncestors`,
 pinned-band paint/hit-testing, capped stack, scroll-reveal clearance) and wired
 into BudgetGrid via `stickyBudgetRowAncestors`; view anchors/post-delete
-restoration park rows below the pinned band (`resolveGlideViewRestore`). Remaining
-RM-472 scope is smooth push-out motion, arbitrary pinned rows/totals and
-spring-loaded drag expansion.
+restoration park rows below the pinned band (`resolveGlideViewRestore`).
+v0.2.42 adds smooth sibling push-out (`getStickyRowPush` / `stickyRowPush`,
+clamped bottoms, clip-under-parent slices, visible-slice hit testing; tested on
+desktop + iPad) wired through `stickyBudgetRowPush`. Remaining RM-472 scope and
+concrete blockers: **arbitrary pinned rows/totals** need a fork row projection
+that removes pinned rows from the body's scroll range and offsets (otherwise a
+pinned in-flow row duplicates or leaves a hole); no current Lemon grid has a
+Glide totals row (Budget totals live in `BudgetScopeFooter`, not in the grid),
+and trailing freeze (`freezeTrailingRows`) is the intended reuse point when a
+totals-row consumer exists. **Spring-loaded drag expansion** needs a host
+tree-drag contract (stable parent keys, compatible-target validation, transient
+expansion state outside rows, cancel-on-drop/leave/Escape) plus fork row-drag
+hover/dwell + hit-test APIs; no Lemon Glide grid enables `isDraggable`/`onRowMoved`
+today (Cast/Element drag paths are dnd-kit lists outside Glide; Budget collapse
+is disclosure/menu driven), so there is no honest consumer to verify the feature
+against without inventing a new interaction.
 
 ## Boundaries and rollout
 

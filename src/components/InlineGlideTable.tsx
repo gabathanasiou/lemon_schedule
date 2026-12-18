@@ -224,6 +224,9 @@ export interface InlineGlideTableProps {
   /** Optional sticky ancestor rows (RM-472): returns data row indexes to pin
    *  under the column headers for the current top visible row. */
   stickyRowAncestors?: (topRow: number, totalRows: number) => readonly number[];
+  /** Optional smooth push-out lookup (RM-472): given a pinned row, top row and
+   *  total rows, return the next sibling row that pushes it up as it arrives. */
+  stickyRowPush?: (pinnedRow: number, topRow: number, totalRows: number) => number | null | undefined;
   /** Optional Glide highlight regions passed straight to the grid. */
   highlightRegions?: DataEditorProps['highlightRegions'];
   /** Fires when the glyph-only hover target changes (visible row/col indexes),
@@ -415,6 +418,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   tooltipActivation = 'cell',
   onRegisterCellAnchor,
   stickyRowAncestors,
+  stickyRowPush,
   highlightRegions,
   onGlyphHover,
   onRowHover,
@@ -2488,6 +2492,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
             customRenderers={[...controlCellRenderers, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer, multiActionFieldRenderer]}
             getCellsForSelection={true}
             getStickyRowAncestors={stickyRowAncestors}
+            getStickyRowPush={stickyRowPush}
             gridSelection={gridSelection}
             onGridSelectionChange={onGridSelectionChange}
             theme={gridTheme}

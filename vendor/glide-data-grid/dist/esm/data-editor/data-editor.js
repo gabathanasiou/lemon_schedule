@@ -75,7 +75,7 @@ const DataEditorImpl = (p, forwardedRef) => {
     const [mouseState, setMouseState] = React.useState();
     const lastSent = React.useRef();
     const safeWindow = typeof window === "undefined" ? null : window;
-    const { imageEditorOverride, getRowThemeOverride: getRowThemeOverrideIn, markdownDivCreateNode, width, height, columns: columnsIn, rows: rowsIn, getCellContent, onCellClicked, onCellActivated, onFillPattern, onFinishedEditing, coercePasteValue, drawHeader: drawHeaderIn, drawCell: drawCellIn, editorBloom, onHeaderClicked, onColumnProposeMove, rangeSelectionColumnSpanning = true, spanRangeBehavior = "default", onGroupHeaderClicked, onCellContextMenu, className, onHeaderContextMenu, getCellsForSelection: getCellsForSelectionIn, getStickyRowAncestors, onGroupHeaderContextMenu, onGroupHeaderRenamed, onCellEdited, onCellsEdited, onSearchResultsChanged: onSearchResultsChangedIn, searchResults, onSearchValueChange, searchValue, onKeyDown: onKeyDownIn, onKeyUp: onKeyUpIn, keybindings: keybindingsIn, editOnType = true, onRowAppended, onColumnAppended, onColumnMoved, validateCell: validateCellIn, highlightRegions: highlightRegionsIn, rangeSelect = "rect", columnSelect = "multi", rowSelect = "multi", rangeSelectionBlending = "exclusive", columnSelectionBlending = "exclusive", rowSelectionBlending = "exclusive", onDelete: onDeleteIn, onDragStart, onMouseMove, onPaste, copyHeaders = false, freezeColumns = 0, cellActivationBehavior = "second-click", rowSelectionMode = "auto", columnSelectionMode = "auto", onHeaderMenuClick, onHeaderIndicatorClick, getGroupDetails, rowGrouping, onSearchClose: onSearchCloseIn, onItemHovered, onSelectionCleared, showSearch: showSearchIn, onVisibleRegionChanged, gridSelection: gridSelectionOuter, onGridSelectionChange, minColumnWidth: minColumnWidthIn = 50, maxColumnWidth: maxColumnWidthIn = 500, maxColumnAutoWidth: maxColumnAutoWidthIn, provideEditor, trailingRowOptions, freezeTrailingRows = 0, allowedFillDirections = "orthogonal", scrollOffsetX, scrollOffsetY, verticalBorder, onDragOverCell, onDrop, onColumnResize: onColumnResizeIn, onColumnResizeEnd: onColumnResizeEndIn, onColumnResizeStart: onColumnResizeStartIn, customRenderers: additionalRenderers, fillHandle, experimental, fixedShadowX, fixedShadowY, headerIcons, imageWindowLoader, initialSize, isDraggable, onDragLeave, onRowMoved, overscrollX: overscrollXIn, overscrollY: overscrollYIn, preventDiagonalScrolling, rightElement, rightElementProps, trapFocus = false, smoothScrollX, smoothScrollY, scaleToRem = false, rowHeight: rowHeightIn = 34, headerHeight: headerHeightIn = 36, groupHeaderHeight: groupHeaderHeightIn = headerHeightIn, theme: themeIn, isOutsideClick, renderers, resizeIndicator, scrollToActiveCell = true, drawFocusRing: drawFocusRingIn = true, portalElementRef, } = p;
+    const { imageEditorOverride, getRowThemeOverride: getRowThemeOverrideIn, markdownDivCreateNode, width, height, columns: columnsIn, rows: rowsIn, getCellContent, onCellClicked, onCellActivated, onFillPattern, onFinishedEditing, coercePasteValue, drawHeader: drawHeaderIn, drawCell: drawCellIn, editorBloom, onHeaderClicked, onColumnProposeMove, rangeSelectionColumnSpanning = true, spanRangeBehavior = "default", onGroupHeaderClicked, onCellContextMenu, className, onHeaderContextMenu, getCellsForSelection: getCellsForSelectionIn, getStickyRowAncestors, getStickyRowPush, onGroupHeaderContextMenu, onGroupHeaderRenamed, onCellEdited, onCellsEdited, onSearchResultsChanged: onSearchResultsChangedIn, searchResults, onSearchValueChange, searchValue, onKeyDown: onKeyDownIn, onKeyUp: onKeyUpIn, keybindings: keybindingsIn, editOnType = true, onRowAppended, onColumnAppended, onColumnMoved, validateCell: validateCellIn, highlightRegions: highlightRegionsIn, rangeSelect = "rect", columnSelect = "multi", rowSelect = "multi", rangeSelectionBlending = "exclusive", columnSelectionBlending = "exclusive", rowSelectionBlending = "exclusive", onDelete: onDeleteIn, onDragStart, onMouseMove, onPaste, copyHeaders = false, freezeColumns = 0, cellActivationBehavior = "second-click", rowSelectionMode = "auto", columnSelectionMode = "auto", onHeaderMenuClick, onHeaderIndicatorClick, getGroupDetails, rowGrouping, onSearchClose: onSearchCloseIn, onItemHovered, onSelectionCleared, showSearch: showSearchIn, onVisibleRegionChanged, gridSelection: gridSelectionOuter, onGridSelectionChange, minColumnWidth: minColumnWidthIn = 50, maxColumnWidth: maxColumnWidthIn = 500, maxColumnAutoWidth: maxColumnAutoWidthIn, provideEditor, trailingRowOptions, freezeTrailingRows = 0, allowedFillDirections = "orthogonal", scrollOffsetX, scrollOffsetY, verticalBorder, onDragOverCell, onDrop, onColumnResize: onColumnResizeIn, onColumnResizeEnd: onColumnResizeEndIn, onColumnResizeStart: onColumnResizeStartIn, customRenderers: additionalRenderers, fillHandle, experimental, fixedShadowX, fixedShadowY, headerIcons, imageWindowLoader, initialSize, isDraggable, onDragLeave, onRowMoved, overscrollX: overscrollXIn, overscrollY: overscrollYIn, preventDiagonalScrolling, rightElement, rightElementProps, trapFocus = false, smoothScrollX, smoothScrollY, scaleToRem = false, rowHeight: rowHeightIn = 34, headerHeight: headerHeightIn = 36, groupHeaderHeight: groupHeaderHeightIn = headerHeightIn, theme: themeIn, isOutsideClick, renderers, resizeIndicator, scrollToActiveCell = true, drawFocusRing: drawFocusRingIn = true, portalElementRef, } = p;
     const drawFocusRing = drawFocusRingIn === "no-editor" ? overlay === undefined : drawFocusRingIn;
     const rowMarkersObj = typeof p.rowMarkers === "string" ? undefined : p.rowMarkers;
     const rowMarkers = rowMarkersObj?.kind ?? p.rowMarkers ?? "none";
@@ -250,11 +250,14 @@ const DataEditorImpl = (p, forwardedRef) => {
        to pin under the column headers for the current top visible row; the
        band caps at half the body height and never duplicates row data. Ask
        the host on every render and memoize on the resolved index key so a
-       same-count filter/collapse change can't leave a stale pinned band. */
+       same-count filter/collapse change can't leave a stale pinned band.
+       Optional getStickyRowPush(row, topRow, totalRows) returns the next
+       sibling row that pushes that pinned row up as it arrives at the band. */
     const stickyRequested = getStickyRowAncestors === undefined || rows <= 0
         ? undefined
         : getStickyRowAncestors(cellYOffset, rows);
     const stickyRequestedKey = Array.isArray(stickyRequested) ? stickyRequested.join(",") : "";
+    const stickyTranslateY = visibleRegion.ty ?? 0;
     const stickyBand = React.useMemo(() => {
         if (getStickyRowAncestors === undefined || rows <= 0)
             return undefined;
@@ -264,8 +267,23 @@ const DataEditorImpl = (p, forwardedRef) => {
         const measuredBody = clientSize[1] || height || 0;
         const bodyHeight = Math.max(0, measuredBody - totalHeaderHeight);
         const cap = bodyHeight > 0 ? Math.max(0, Math.floor(bodyHeight * 0.5)) : Number.POSITIVE_INFINITY;
+        const bodyRowTop = (targetRow) => {
+            let top = totalHeaderHeight + stickyTranslateY;
+            if (typeof rowHeight === "number")
+                return top + (targetRow - cellYOffset) * rowHeight;
+            if (targetRow >= cellYOffset) {
+                for (let r = cellYOffset; r < targetRow; r++)
+                    top += rowHeight(r);
+            }
+            else {
+                for (let r = targetRow; r < cellYOffset; r++)
+                    top -= rowHeight(r);
+            }
+            return top;
+        };
         const pinned = [];
         let y = totalHeaderHeight;
+        let prevBottom = totalHeaderHeight;
         for (const candidate of requested) {
             const row = Math.trunc(Number(candidate));
             if (!Number.isFinite(row) || row < 0 || row >= rows || pinned.some(p => p.row === row))
@@ -275,13 +293,26 @@ const DataEditorImpl = (p, forwardedRef) => {
                 continue;
             if (y + rh - totalHeaderHeight > cap)
                 break;
-            pinned.push({ row, y, height: rh });
+            let pinnedY = y;
+            if (getStickyRowPush !== undefined) {
+                const replacement = getStickyRowPush(row, cellYOffset, rows);
+                const replacementRow = replacement == null ? NaN : Math.trunc(Number(replacement));
+                if (Number.isFinite(replacementRow) && replacementRow >= 0 && replacementRow < rows) {
+                    /* Smooth push-out: clamp this pinned row's bottom edge to the
+                       arriving sibling row's body top; lower pinned rows slide
+                       under earlier pinned rows via clipTop (paint/hit test). */
+                    pinnedY = Math.min(y, bodyRowTop(replacementRow) - rh);
+                }
+            }
+            const clipTop = Math.max(totalHeaderHeight, prevBottom);
+            pinned.push({ row, y: pinnedY, height: rh, clipTop });
+            prevBottom = pinnedY + rh;
             y += rh;
         }
         if (pinned.length === 0)
             return undefined;
         return { rows: pinned, height: y - totalHeaderHeight, top: totalHeaderHeight };
-    }, [getStickyRowAncestors, cellYOffset, rows, stickyRequestedKey, clientSize, height, totalHeaderHeight, rowHeight]);
+    }, [getStickyRowAncestors, getStickyRowPush, cellYOffset, rows, stickyRequestedKey, clientSize, height, totalHeaderHeight, rowHeight, stickyTranslateY]);
     const paintedTheme = React.useMemo(() => {
         return stickyBand === undefined ? mergedTheme : { ...mergedTheme, glideStickyRows: stickyBand };
     }, [mergedTheme, stickyBand]);

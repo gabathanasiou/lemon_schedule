@@ -5322,5 +5322,15 @@ test.describe('Budget sticky category and account headers (RM-472)', () => {
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(page.getByRole('heading', { name: /^Account —/ })).toHaveCount(0);
     await expect.poll(() => scroller.evaluate(el => (el as HTMLElement).scrollTop)).toBe(beforeTop);
+
+    // Smooth push-out (RM-472): near the next account header, the pinned
+    // account row clips under the category and the arriving body header shows
+    // through. At scrollTop 480 row 20 sits at y=70; y=75 must hit that body
+    // row, not the old pinned account row.
+    await scroller.evaluate(el => { el.scrollTop = 480; el.dispatchEvent(new Event('scroll')); });
+    await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0,1');
+    const hitPoint = { x: box.x + widths[0] + widths[1] / 2, y: box.y + 75 };
+    await page.mouse.click(hitPoint.x, hitPoint.y);
+    await waitForGlideCellSelected(page, glideCellId(1, 20));
   });
 });

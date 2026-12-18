@@ -197,9 +197,14 @@ const DataGrid = (p, forwardedRef) => {
         }
         // -1 === off right edge
         const col = getColumnIndexForX(x, effectiveCols, translateX);
-        /* fork: sticky band hit testing maps to the pinned ancestor row (RM-472). */
+        /* fork: sticky band hit testing maps to the pinned ancestor row (RM-472).
+           Pushed rows are clipped under earlier pinned rows, so hit only their
+           visible [clipTop, bottom) slice; gaps fall through to body rows. */
         const stickyRows = theme?.glideStickyRows;
-        const stickyHit = stickyRows?.rows?.find(p => y >= p.y && y < p.y + p.height);
+        const stickyHit = stickyRows?.rows?.find(p => {
+            const clipTop = Math.max(stickyRows.top ?? 0, p.clipTop ?? p.y, p.y);
+            return y >= clipTop && y < p.y + p.height;
+        });
         // -1: header or above
         // undefined: offbottom
         const row = stickyHit !== undefined

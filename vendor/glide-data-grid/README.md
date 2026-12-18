@@ -373,25 +373,31 @@ Vendored edits are part of our code review. Do not add `.map` files.
    `/* fork: transient pixel offset for a dead-end focus/range bump (RM-463
    follow-up). */`
 
-15. **Sticky ancestor rows (RM-472)** — `DataEditor` accepts an optional
-   `getStickyRowAncestors(topRow, totalRows)` callback returning row indexes to
-   pin in order under the column headers. `data-editor.js` computes a capped
-   pinned band (at most half the body height, deduped/validated heroes) and
-   passes it through the internal `theme.glideStickyRows` channel; it asks the
-   host callback on every render so same-count filter/collapse changes refresh
-   the band, reveals body rows below the band, and still horizontally scrolls
-   pinned rows into view. `data-grid-render.js` paints each pinned row with the
-   same `drawCells` renderer in a clipped band (row separators, column borders)
-   and mirrors pinned focus/range outlines including dead-end bump offsets
-   without duplicating data or selection; pinned-row damage counts as in view
-   so press flashes repaint immediately. `data-grid.js` maps pointer
-   coordinates, keyboard bounds and imperative `getBounds` inside the band
-   through `getBoundsForPinnedItem` so hover, clicks, actions, anchors and
-   activation hit the real pinned row. The wrapper exposes
-   `data-glide-sticky-rows="0,1"` for observability/tests. Markers: `/* fork:
-   sticky ancestor rows (RM-472)`, `/* fork: sticky band hit testing maps to
-   the pinned ancestor row (RM-472). */`, `/* fork: a pinned sticky row is
-   already visible; body rows`.
+15. **Sticky ancestor rows (RM-472)** — `DataEditor` accepts optional
+   `getStickyRowAncestors(topRow, totalRows)` and
+   `getStickyRowPush(pinnedRow, topRow, totalRows)` callbacks. The first
+   returns row indexes to pin in order under the column headers;
+   `data-editor.js` computes a capped pinned band (at most half the body
+   height, deduped/validated) and passes it through the internal
+   `theme.glideStickyRows` channel; it asks the host on every render so
+   same-count filter/collapse changes refresh the band, reveals body rows below
+   the band, and still horizontally scrolls pinned rows into view. The optional
+   push callback returns the next sibling row that pushes each pinned row up as
+   it approaches the band: mid-row `translateY` gives smooth motion, the pinned
+   row's bottom is clamped to the arriving body row's top, lower pinned rows
+   clip under earlier ones via `clipTop`, and hit testing only covers each
+   row's visible slice so gaps fall through to the arriving body row.
+   `data-grid-render.js` paints each pinned row through the same `drawCells`
+   renderer in its clipped slice (row separators, column borders) and mirrors
+   pinned focus/range outlines including dead-end bump offsets without
+   duplicating data or selection; pinned-row damage counts as in view so press
+   flashes repaint immediately. `data-grid.js` maps pointer coordinates,
+   keyboard bounds and imperative `getBounds` inside the band through
+   `getBoundsForPinnedItem` so hover, clicks, actions, anchors and activation
+   hit the real pinned row. The wrapper exposes `data-glide-sticky-rows="0,1"`
+   for observability/tests. Markers: `/* fork: sticky ancestor rows (RM-472)`,
+   `fork: sticky band hit testing maps to the pinned ancestor row (RM-472).`,
+   `/* fork: a pinned sticky row is already visible; body rows`.
 
 **Target-local patch note:** this Lemon vendor tree carries **patch 16** (app-local
 eased change-flash fade) on top of kit patches 1–15. `--verify` accepts that

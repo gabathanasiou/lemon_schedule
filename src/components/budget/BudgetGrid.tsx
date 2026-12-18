@@ -7,7 +7,7 @@ import { textCell, disclosureGlyphCell, multiActionFieldCell } from '../../lib/g
 import { notifyGlideLocalChange } from '../../lib/glideFlash';
 import { useGlideColumnWidths } from '../../lib/glideColumns';
 import { ContextMenuItem } from '../ContextMenu';
-import { buildBudgetRows, budgetGridPresenceScope, collapseBudgetRows, collapsedRowAnchorLookup, filterBudgetRows, stickyBudgetRowAncestors, type BudgetGridRow } from '../../lib/budget/gridRows';
+import { buildBudgetRows, budgetGridPresenceScope, collapseBudgetRows, collapsedRowAnchorLookup, filterBudgetRows, stickyBudgetRowAncestors, stickyBudgetRowPush, type BudgetGridRow } from '../../lib/budget/gridRows';
 import { formatMoney } from '../../lib/budget/format';
 import { pickBudgetRowAfterDelete } from '../../lib/budget/lineSelection';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
@@ -277,6 +277,12 @@ export function BudgetGrid({
    *  pinned row (host-provided stable row indexes). */
   const stickyRowAncestors = React.useCallback(
     (topRow: number) => stickyBudgetRowAncestors(rowsRef.current as unknown as BudgetGridRow[], topRow),
+    [],
+  );
+  /** RM-472 smooth push-out: the next category/account header pushes the
+   *  previous pinned sibling out as it reaches the band. */
+  const stickyRowPush = React.useCallback(
+    (pinnedRow: number) => stickyBudgetRowPush(rowsRef.current as unknown as BudgetGridRow[], pinnedRow),
     [],
   );
   const hoveredRowKeyRef = React.useRef<string | null>(null);
@@ -1106,6 +1112,7 @@ export function BudgetGrid({
         onGlyphHover={handleGlyphHover}
         onRegisterCellAnchor={onRegisterCellAnchor}
         stickyRowAncestors={stickyRowAncestors}
+        stickyRowPush={stickyRowPush}
         rowTooltip={(row, _index, key) => {
           if (row.excluded === '1' && (key === 'total' || key === 'item') && row.exclusionDisplay) {
             return (

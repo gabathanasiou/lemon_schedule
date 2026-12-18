@@ -476,6 +476,25 @@ export function budgetGridPresenceScope(mode: 'detail' | 'cost', versionId: stri
 /** Sticky ancestor row indexes for the Budget sheet (RM-472): category first,
  *  then account, for the current top visible row. Rows are the visible
  *  (filtered/collapsed) sequence; missing/hidden ancestors are skipped. */
+/**
+ * Smooth push-out lookup for the Budget sheet's sticky headers (RM-472): the
+ * next category or account header row after a pinned row pushes it up as it
+ * reaches the pinned band. Returns undefined when no sibling follows.
+ */
+export function stickyBudgetRowPush(
+  rows: readonly Pick<BudgetGridRow, 'kind'>[],
+  pinnedRow: number,
+): number | undefined {
+  const pinned = rows[pinnedRow];
+  if (!pinned || (pinned.kind !== 'category' && pinned.kind !== 'account')) return undefined;
+  for (let index = pinnedRow + 1; index < rows.length; index++) {
+    const row = rows[index];
+    if (row.kind === 'category') return index;
+    if (pinned.kind === 'account' && row.kind === 'account') return index;
+  }
+  return undefined;
+}
+
 export function stickyBudgetRowAncestors(
   rows: readonly Pick<BudgetGridRow, 'kind' | 'id' | 'catId' | 'accId'>[],
   topRow: number,
