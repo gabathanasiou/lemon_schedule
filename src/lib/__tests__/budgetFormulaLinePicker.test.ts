@@ -11,7 +11,7 @@ import {
   formulaLinePropertyValue, formulaLineQueryAt, formulaLineRefAccountGroups,
   formulaLineRefBaseBindings, formulaLineRefBaseToken, formulaLineRefEntryMeta,
   formulaLineRefSuggestions, formulaLineRefToken, formulaLineRefTokenForId,
-  insertFormulaLineToken, serializeFormulaLineDisplay,
+  insertFormulaLineToken, resolveTypedFormulaLineRefs, serializeFormulaLineDisplay,
   type FormulaLinePickerTarget,
 } from '../budget/formulaLinePicker';
 
@@ -368,5 +368,68 @@ describe('line-reference suggestions + formula book registry', () => {
     });
     const numberOnly = buildFormulaLineRefTargets([lines[0]], accounts, new Map([['l1', 7]]));
     expect(numberOnly[0]).toMatchObject({ qty: 7 });
+  });
+});
+
+
+describe('resolveTypedFormulaLineRefs (RM-433 auto-tokenisation)', () => {
+  it('resolves a complete unambiguous typed label only at a delimiter or valid commit', () => {
+    // No trailing delimiter / not a commit: leave the draft untouched.
+    expect(resolveTypedFormulaLineRefs('@Camera.Qty', {}, targets, labels)).toEqual({
+      display: '@Camera.Qty', bindings: {}, changed: false, caret: 11,
+    });
+    // Delimiter resolves and canonicalises label + property casing without touching spacing.
+    const delimiter = resolveTypedFormulaLineRefs('  @camera.qty  +  2 ', {}, targets, labels, { includeTrailing: false });
+    expect(delimiter.display).toBe('  @Camera.Qty  +  2 ');
+    expect(delimiter.bindings).toEqual({ '@Camera.Qty': 'cam-id' });
+    expect(delimiter.changed).toBe(true);
+    expect(delimiter.caret).toBe('  @Camera.Qty  +  2 '.length);
+    // Valid commit/preview resolves a trailing complete token too.
+    const trailing = resolveTypedFormulaLineRefs('@Director of Photography.Rate + 1', {}, targets, labels, { includeTrailing: true });
+    expect(trailing.display).toBe('@Director of Photography.Rate + 1');
+    expect(trailing.bindings).toEqual({ '@Director of Photography.Rate': 'dp-id' });
+  });
+
+  it('never resolves partial tokens, unknown properties, non-delimiter suffix or ambiguous labels', () => {
+    for (const draft of [
+      '@Camera.', '@Camera.Qt', '@Camera.Qtyx', '@Camera.Foo', '@Cam',
+      '@Camera.Qty@Camera.Rate',
+    ]) {
+      const result = resolveTypedFormulaLineRefs(draft, {}, targets, labels, { includeTrailing: true });
+      expect(result.changed, draft).toBe(false);
+      expect(result.display, draft).toBe(draft);
+      expect(result.bindings, draft).toEqual({});
+    }
+    const dupTargets: FormulaLinePickerTarget[] = [
+      { id: 'a', description: 'Camera', qty: 1 },
+      { id: 'b', description: 'Camera', qty: 2 },
+    ];
+    const ambiguous = resolveTypedFormulaLineRefs('@Camera.Qty', {}, dupTargets, { a: 'Camera', b: 'Camera' }, { includeTrailing: true });
+    expect(ambiguous.changed).toBe(false);
+    expect(ambiguous.bindings).toEqual({});
+  });
+
+  it('keeps existing display bindings and typed raw canonical ids untouched', () => {
+    const existing = resolveTypedFormulaLineRefs('@Camera.Qty + 1', { '@Camera.Qty': 'dp-id' }, targets, labels, { includeTrailing: true });
+    expect(existing.changed).toBe(false);
+    expect(existing.bindings).toEqual({ '@Camera.Qty': 'dp-id' });
+    expect(existing.display).toBe('@Camera.Qty + 1');
+
+    const rawId = resolveTypedFormulaLineRefs('@cam-id.qty + 1', {}, targets, labels, { includeTrailing: true });
+    expect(rawId.changed).toBe(false);
+    expect(rawId.bindings).toEqual({});
+    expect(serializeFormulaLineDisplay('@cam-id.qty + 1', rawId.bindings, targets.map(t => t.id))).toEqual({
+      ok: true, expression: '@cam-id.Qty + 1',
+    });
+  });
+
+  it('resolves repeated references and maps the caret through canonical display text', () => {
+    const draft = '@camera.qty + @Camera.Total * 2';
+    const result = resolveTypedFormulaLineRefs(draft, {}, targets, labels, { includeTrailing: true, caret: draft.length });
+    expect(result.display).toBe('@Camera.Qty + @Camera.Total * 2');
+    expect(result.bindings).toEqual({ '@Camera.Qty': 'cam-id', '@Camera.Total': 'cam-id' });
+    expect(result.caret).toBe(result.display.length);
+    const serialized = serializeFormulaLineDisplay(result.display, result.bindings, targets.map(t => t.id));
+    expect(serialized).toEqual({ ok: true, expression: '@cam-id.Qty + @cam-id.Total * 2' });
   });
 });

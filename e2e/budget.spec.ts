@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, devices, type Page } from '@playwright/test';
 import { APP_URL, ensureProject, waitForPersistedProject, glideCellId, waitForGlideCellSelected, openGlideCellEditor } from './helpers';
 
 /**
@@ -2883,6 +2883,127 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await reopened.press('Escape');
     await expect(inlineInput(page)).toHaveCount(0);
     expect((await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Rate`);
+  });
+
+  test('auto-tokenises unambiguous typed references on delimiter and valid commit (RM-433)', async ({ page }) => {
+    await openFeatureSheet(page);
+    const [dpId, camId] = await seedLines(page, [
+      { description: 'Director of Photography', qty: 20, rateCents: 20000, unit: 'unit-day' },
+      { description: 'Camera', qty: 1, rateCents: 5000, unit: 'unit-each' },
+    ]);
+    await selectCell(page, 2, 3);
+    await page.keyboard.press('=');
+    const input = inlineInput(page);
+    await expect(input).toBeFocused();
+    // Valid commit of a trailing complete typed token (no delimiter yet):
+    // preview resolves it, and Enter stores the canonical line id.
+    await input.fill('@director of photography.qty + 2');
+    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('22');
+    await input.press('Enter');
+    await expect.poll(async () => (await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Qty + 2`);
+    await expect(inlineInput(page)).toHaveCount(0);
+
+    // A typed delimiter canonicalises the display token immediately while
+    // preserving surrounding spaces/operators; preview shows the live value.
+    await paceClick(page);
+    await selectCell(page, 2, 3);
+    await page.keyboard.press('Enter');
+    const reopened = inlineInput(page);
+    await expect(reopened).toHaveValue('@Director of Photography.Qty + 2');
+    await reopened.fill('   @camera.qty  ');
+    await expect(reopened).toHaveValue('   @Camera.Qty  ');
+    // Mid-composition conversion is skipped; after compositionend a delimiter
+    // canonicalises normally.
+    await reopened.fill('');
+    await reopened.dispatchEvent('compositionstart');
+    await reopened.fill('@camera.qty ');
+    await expect(reopened).toHaveValue('@camera.qty ');
+    await reopened.dispatchEvent('compositionend');
+    await reopened.fill('@camera.qty + ');
+    await expect(reopened).toHaveValue('@Camera.Qty + ');
+    // Unknown typed labels stay errors; they never silently bind or commit.
+    await reopened.fill('@Nope.qty');
+    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveAttribute('data-budget-formula-error', /.+/);
+    await reopened.press('Enter');
+    await expect(reopened).toBeFocused();
+    expect((await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Qty + 2`);
+    await reopened.press('Escape');
+    await expect(inlineInput(page)).toHaveCount(0);
+
+    // Screen-reader / dialog parity: the native input keeps its accessible
+    // name and mirror text stays aria-hidden; the Line dialog auto-tokenises the
+    // same typed reference on valid commit and stores the canonical line id.
+    await paceClick(page);
+    const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(box).toBeTruthy();
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 3 * 26 + 13);
+    await expect(page.getByRole('heading', { name: 'Line — Camera' })).toBeVisible({ timeout: 5000 });
+    const modal = page.getByRole('dialog').last();
+    await modal.getByRole('button', { name: 'Add Rate formula' }).click();
+    const rateField = modal.getByRole('textbox', { name: 'Rate formula' });
+    await expect(rateField).toBeVisible();
+    await rateField.click();
+    await rateField.fill('@director of photography.rate + 1');
+    const rateFieldWrap = rateField.locator('xpath=ancestor::*[@data-formula-field]');
+    await expect(rateFieldWrap.locator('[data-formula-highlights]')).toHaveAttribute('aria-hidden', 'true');
+    await expect(rateFieldWrap.locator('[data-formula-reference]')).toHaveCount(1);
+    await expect(rateFieldWrap.locator('[data-formula-highlights]')).toContainText('@Director of Photography.Rate');
+    await rateField.press('Enter');
+    await expect.poll(async () => (await readLine(page, camId)).rateFormula).toBe(`@${dpId}.Rate + 1`);
+    await modal.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test.describe('touch entry parity (RM-433)', () => {
+    test.use({
+      hasTouch: true,
+      isMobile: true,
+      userAgent: devices['Pixel 7'].userAgent,
+      deviceScaleFactor: devices['Pixel 7'].deviceScaleFactor,
+      viewport: { width: 1280, height: 800 },
+    });
+
+    test('tap opens the inline formula field, auto-tokenises and keeps one native accessible input', async ({ page }) => {
+      await openFeatureSheet(page);
+      const [dpId, camId] = await seedLines(page, [
+        { description: 'Director of Photography', qty: 20, rateCents: 20000, unit: 'unit-day' },
+        { description: 'Camera', qty: 1, rateCents: 5000, unit: 'unit-each' },
+      ]);
+      const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+      expect(box).toBeTruthy();
+      const widths = await renderedWidths(page, '[data-budget-grid]');
+      const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+      const scale = coarse ? 12.5 / 11 : 1;
+      const rowH = Math.round(26 * scale);
+      const headerH = Math.round(30 * scale);
+      const point = {
+        x: box!.x + widths.slice(0, 2).reduce((s, w) => s + w, 0) + widths[2] / 2,
+        y: box!.y + headerH + 3 * rowH + rowH / 2,
+      };
+      await page.touchscreen.tap(point.x, point.y);
+      await waitForGlideCellSelected(page, glideCellId(2, 3));
+      await page.keyboard.press('=');
+      const input = inlineInput(page);
+      await expect(input).toBeVisible();
+      await expect(input).toHaveAttribute('aria-label', 'Qty formula');
+      await expect(page.getByRole('textbox', { name: 'Qty formula' })).toHaveCount(1);
+
+      // Typing the delimiter after a complete reference canonicalises the
+      // display token in the native input; the paint mirror stays aria-hidden.
+      await input.fill('@director of photography.qty ');
+      await expect(input).toHaveValue('@Director of Photography.Qty ');
+      const field = page.locator('[data-formula-field]');
+      await expect(field.locator('[data-formula-highlights]')).toHaveAttribute('aria-hidden', 'true');
+      await expect(field.locator('[data-formula-reference]')).toHaveCount(1);
+      await input.fill('@director of photography.qty + 2');
+      await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('22');
+      await input.press('Enter');
+      await expect(inlineInput(page)).toHaveCount(0);
+      await expect.poll(async () => (await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Qty + 2`);
+      await page.evaluate(() => (window as any).__lemonSchedule.undo());
+      await expect.poll(async () => (await readLine(page, camId)).qtyFormula).toBe(null);
+    });
   });
 
   test('direct @ opens the Schedule Source overlay: groups expand, link/current/unlink commit with undo, Escape cancels', async ({ page }) => {

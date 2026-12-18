@@ -32,7 +32,7 @@ import {
   formulaLinePropertyQueryAt, formulaLinePropertySuggestions, formulaLineQueryAt,
   formulaLineRefAccountGroups, formulaLineRefBaseBindings, formulaLineRefBaseToken,
   formulaLineRefEntryMeta, formulaLineRefSuggestions, insertFormulaLineToken,
-  serializeFormulaLineDisplay, type FormulaLineRefsContext,
+  resolveTypedFormulaLineRefs, serializeFormulaLineDisplay, type FormulaLineRefsContext,
 } from '../../lib/budget/formulaLinePicker';
 import { FormulaBookModal } from './FormulaBookModal';
 
@@ -272,6 +272,7 @@ export function FormulaField({
   const [bookOpen, setBookOpen] = React.useState(false);
   const bookOpenRef = React.useRef(false);
   const savedCaretRef = React.useRef(seed.display.length);
+  const composingRef = React.useRef(false);
   const [pos, setPos] = React.useState<DropdownPanelPos | null>(null);
   // Set before cancelling via Escape so the imminent blur never commits the
   // reverted draft (the same contract as MoneyField's cancelRef).
@@ -308,13 +309,30 @@ export function FormulaField({
     return map;
   }, [bindings, pendingBase, knownLineIds]);
 
+  // RM-433: a complete, unambiguous manually typed `@<label>.<Property>`
+  // reference resolves on delimiter/valid commit (including preview/Enter) to
+  // the current display token + stable line-id binding — never a partial
+  // label, edited property or existing binding override.
+  const typedResolution = React.useMemo(
+    () => lineRefsActive && lineRefs
+      ? resolveTypedFormulaLineRefs(draft, bindings, lineRefs.targets, lineRefLabels ?? {}, {
+        includeTrailing: true,
+      })
+      : null,
+    [lineRefsActive, lineRefs, draft, bindings, lineRefLabels],
+  );
   const serialization: FormulaSerializeResult = React.useMemo(
     () => lineRefsActive
-      ? serializeFormulaLineDisplay(draft, bindings, knownLineIds, { pendingBaseBinding: pendingBase })
+      ? serializeFormulaLineDisplay(
+        typedResolution?.display ?? draft,
+        typedResolution?.bindings ?? bindings,
+        knownLineIds,
+        { pendingBaseBinding: pendingBase },
+      )
       : unitsActive
         ? formulaSerializeExpression(draft, bindings)
         : { ok: true, expression: draft },
-    [lineRefsActive, unitsActive, draft, bindings, knownLineIds, pendingBase],
+    [lineRefsActive, unitsActive, draft, bindings, knownLineIds, pendingBase, typedResolution],
   );
   const serializedExpression = serializedExpressionOf(serialization);
   const serializationError = serializationErrorOf(serialization) ?? (serializedExpression === null ? 'Choose a line from suggestions.' : null);
@@ -1210,9 +1228,26 @@ export function FormulaField({
     // Relative edits show proper math glyphs in the input while normal
     // formulas keep `/` and `*`.
     const shownRaw = relativeOperator && looksLikeRelativeStart(raw) ? raw.replace(/\*/g, '×').replace(/\//g, '÷') : raw;
-    setDraft(shownRaw);
-    const nextCaret = Math.min(e.target.selectionStart ?? raw.length, shownRaw.length);
+    let nextDraft = shownRaw;
+    let nextCaret = Math.min(e.target.selectionStart ?? raw.length, shownRaw.length);
     const nextEnd = Math.min(e.target.selectionEnd ?? nextCaret, raw.length);
+    const composing = composingRef.current
+      || (typeof InputEvent !== 'undefined' && e.nativeEvent instanceof InputEvent && e.nativeEvent.isComposing);
+    if (lineRefsActive && lineRefs && !composing) {
+      // Auto-tokenise complete typed labels once a delimiter lands, preserving
+      // operators, spacing and the caret; partial labels/properties wait. Never
+      // convert mid-composition (IME/kanji input stays native).
+      const resolved = resolveTypedFormulaLineRefs(shownRaw, bindings, lineRefs.targets, lineRefLabels ?? {}, {
+        includeTrailing: false,
+        caret: nextCaret,
+      });
+      if (resolved.changed) {
+        nextDraft = resolved.display;
+        nextCaret = resolved.caret;
+        if (resolved.bindings !== bindings) setBindings(resolved.bindings);
+      }
+    }
+    setDraft(nextDraft);
     lastSelectionRef.current = { start: nextCaret, end: Math.max(nextCaret, nextEnd) };
     setCaret(nextCaret);
     savedCaretRef.current = nextCaret;
@@ -1279,6 +1314,8 @@ export function FormulaField({
     onScroll: syncHighlightScroll,
     onFocus: handleFocus,
     onBlur: handleBlur,
+    onCompositionStart: () => { composingRef.current = true; },
+    onCompositionEnd: () => { composingRef.current = false; },
     onKeyDown,
   };
   const highlightMirrorClass = inline

@@ -396,6 +396,124 @@ export function serializeFormulaLineDisplay(
   return formulaSerializeExpression(text, merged);
 }
 
+export interface TypedFormulaLineRefOptions {
+  /** Also resolve a complete reference at the very end of the text (valid
+   *  commit / preview); when false, a following delimiter is required. */
+  includeTrailing?: boolean;
+  /** Caret position to map through canonical display replacements. */
+  caret?: number;
+}
+
+export interface TypedFormulaLineRefResult {
+  display: string;
+  bindings: Record<string, string>;
+  changed: boolean;
+  caret: number;
+}
+
+/**
+ * Auto-tokenise manually typed `@<label>.<Property>` references (RM-433) once
+ * the complete property is unambiguous and followed by a delimiter or a valid
+ * commit. The label must match one target exactly (case-insensitive) — never a
+ * label fragment, edited/unknown property, partial typing or an already-bound
+ * base. Operators and whitespace stay byte-for-byte intact; the display label
+ * is canonicalised to the target's current label and the binding maps the
+ * display token to its stable line id for canonical storage.
+ */
+export function resolveTypedFormulaLineRefs(
+  display: string,
+  bindings: Readonly<Record<string, string>>,
+  targets: readonly FormulaLinePickerTarget[],
+  labels: Readonly<Record<string, string | undefined>>,
+  options: TypedFormulaLineRefOptions = {},
+): TypedFormulaLineRefResult {
+  const text = String(display ?? '');
+  const caretStart = Math.max(0, Math.min(Math.trunc(options.caret ?? text.length), text.length));
+  if (!text.includes('@')) {
+    return { display: text, bindings: { ...bindings }, changed: false, caret: caretStart };
+  }
+  const baseGroups = new Map<string, { base: string; ids: Set<string> }>();
+  for (const target of targets) {
+    if (!target.id) continue;
+    const base = formulaLineRefBaseToken(target.id, targets, labels, bindings);
+    if (!base.startsWith('@') || base.length <= 1) continue;
+    const key = base.toLowerCase();
+    const existing = baseGroups.get(key);
+    if (existing) existing.ids.add(target.id);
+    else baseGroups.set(key, { base, ids: new Set([target.id]) });
+  }
+  const candidates = [...baseGroups.values()]
+    .filter(group => group.ids.size === 1)
+    .map(group => ({ base: group.base, lower: group.base.toLowerCase(), lineId: [...group.ids][0] }))
+    .sort((a, b) => b.base.length - a.base.length);
+  if (candidates.length === 0) {
+    return { display: text, bindings: { ...bindings }, changed: false, caret: caretStart };
+  }
+  const existingBaseOwners = new Map<string, string>();
+  for (const [token, id] of Object.entries(bindings)) {
+    if (!token.startsWith('@')) continue;
+    const match = /^(.*)\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(token);
+    if (match && canonicalLineRefProperty(match[2])) existingBaseOwners.set(match[1].toLowerCase(), id);
+  }
+  const knownIds = new Set(targets.map(target => target.id));
+  const knownIdsLower = new Set(targets.map(target => target.id.toLowerCase()));
+  let nextBindings = bindings;
+  let changed = false;
+  let caret = caretStart;
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== '@') { out += text[i]; i++; continue; }
+    const previous = i > 0 ? text[i - 1] : '';
+    if (previous && /[A-Za-z0-9_@.]/.test(previous)) { out += text[i]; i++; continue; }
+    let match: { base: string; lower: string; lineId: string } | null = null;
+    for (const candidate of candidates) {
+      if (text.slice(i, i + candidate.base.length).toLowerCase() !== candidate.lower) continue;
+      if (text[i + candidate.base.length] !== '.') continue;
+      match = candidate;
+      break;
+    }
+    if (!match) { out += text[i]; i++; continue; }
+    const afterBase = text.slice(i + match.base.length);
+    if (!afterBase.startsWith('.')) { out += text[i]; i++; continue; }
+    const propMatch = /^\.([A-Za-z_][A-Za-z0-9_]*)(?![A-Za-z0-9_])/.exec(afterBase);
+    const property = propMatch ? canonicalLineRefProperty(propMatch[1]) : null;
+    if (!propMatch || !property) { out += text[i]; i++; continue; }
+    const tokenEnd = i + match.base.length + propMatch[0].length;
+    const nextChar = text[tokenEnd];
+    const delimiterAfter = nextChar !== undefined && /[^A-Za-z0-9_@.]/.test(nextChar);
+    const allowed = delimiterAfter || (nextChar === undefined && options.includeTrailing === true);
+    if (!allowed) { out += text[i]; i++; continue; }
+    const typedBaseRaw = text.slice(i + 1, i + match.base.length);
+    // A typed raw canonical line id wins over a label match for another line.
+    if (knownIds.has(typedBaseRaw) || knownIdsLower.has(typedBaseRaw.toLowerCase())) {
+      out += text[i];
+      i++;
+      continue;
+    }
+    const existingOwner = existingBaseOwners.get(match.lower);
+    const canonicalToken = `${match.base}.${property}`;
+    const boundOwner = Object.prototype.hasOwnProperty.call(nextBindings, canonicalToken)
+      ? nextBindings[canonicalToken]
+      : existingOwner;
+    if (boundOwner !== undefined && boundOwner !== match.lineId) { out += text[i]; i++; continue; }
+    if (nextBindings[canonicalToken] !== match.lineId) {
+      nextBindings = { ...nextBindings, [canonicalToken]: match.lineId };
+      changed = true;
+    }
+    const replacement = canonicalToken;
+    if (replacement !== text.slice(i, tokenEnd)) {
+      changed = true;
+      const delta = replacement.length - (tokenEnd - i);
+      if (caret >= tokenEnd) caret += delta;
+      else if (caret > i) caret = i + Math.max(0, Math.min(caret - i, replacement.length));
+    }
+    out += replacement;
+    i = tokenEnd;
+  }
+  return { display: out, bindings: changed ? nextBindings : { ...bindings }, changed, caret };
+}
+
 function formatLineDetail(target: FormulaLinePickerTarget): { detail: string; account?: string } {
   const parts: string[] = [];
   const accountParts = [target.accountNumber?.trim(), target.accountName?.trim()].filter(Boolean) as string[];
