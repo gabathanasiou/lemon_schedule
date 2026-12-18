@@ -3,7 +3,8 @@
 ## Delivery map
 
 - **482 — Reports pilot:** use a small painted centre dot inside a shared bubble
-  `[Day 1 · (Date)]`. It represents a relationship, never a space. The typed period
+  `[Day 1 · (Date)]`. Use fully rounded ends on both the outer pill and the inset
+  attribute so each radius follows half its own height. The dot represents a relationship, never a space. The typed period
   opens suggestions; the visible dot is decoration. No additional text or caret stop.
   An unrelated pair stays separate even if the second chip normally looks nested.
 - **480 — UI kit promotion:** move the proven presentation and navigation into

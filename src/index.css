@@ -15,6 +15,17 @@
 
 /* Report lookup paths: only link adjacent parts of the same reference.
    Override the kit's purely structural :has() rules until RM-480. */
+.richtext-editor .rt-token[data-linked-prev]:not([data-linked-next]) {
+  border-start-end-radius: 9999px !important;
+  border-end-end-radius: 9999px !important;
+}
+.richtext-editor .rt-token[data-linked-next]:not([data-linked-prev]) {
+  border-start-start-radius: 9999px !important;
+  border-end-start-radius: 9999px !important;
+}
+.richtext-editor .rt-token[data-linked-prev] .rt-token-nested {
+  border-radius: 9999px;
+}
 .richtext-editor .tiptap .react-renderer.node-token .rt-token[data-type="token"]:not([data-linked-prev]):not([data-linked-next]) {
   border-radius: 10px !important;
 }
