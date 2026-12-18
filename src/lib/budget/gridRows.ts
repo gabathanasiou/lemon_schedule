@@ -472,3 +472,28 @@ export function collapsedRowAnchorLookup<T extends SheetRowBase>(
 export function budgetGridPresenceScope(mode: 'detail' | 'cost', versionId: string): string {
   return `budget:${mode}:${versionId}`;
 }
+
+/** Sticky ancestor row indexes for the Budget sheet (RM-472): category first,
+ *  then account, for the current top visible row. Rows are the visible
+ *  (filtered/collapsed) sequence; missing/hidden ancestors are skipped. */
+export function stickyBudgetRowAncestors(
+  rows: readonly Pick<BudgetGridRow, 'kind' | 'id' | 'catId' | 'accId'>[],
+  topRow: number,
+): number[] {
+  const top = rows[topRow];
+  if (!top) return [];
+  const out: number[] = [];
+  const catId = top.kind === 'category' ? top.id : top.catId;
+  if (catId) {
+    const catIndex = rows.findIndex(r => r.kind === 'category' && r.id === catId);
+    if (catIndex >= 0) out.push(catIndex);
+  }
+  if (top.kind !== 'category') {
+    const accId = top.kind === 'account' ? top.id : top.accId;
+    if (accId) {
+      const accIndex = rows.findIndex(r => r.kind === 'account' && r.id === accId);
+      if (accIndex >= 0 && !out.includes(accIndex)) out.push(accIndex);
+    }
+  }
+  return out;
+}

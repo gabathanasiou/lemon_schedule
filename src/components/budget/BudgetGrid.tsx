@@ -7,7 +7,7 @@ import { textCell, disclosureGlyphCell, multiActionFieldCell } from '../../lib/g
 import { notifyGlideLocalChange } from '../../lib/glideFlash';
 import { useGlideColumnWidths } from '../../lib/glideColumns';
 import { ContextMenuItem } from '../ContextMenu';
-import { buildBudgetRows, budgetGridPresenceScope, collapseBudgetRows, collapsedRowAnchorLookup, filterBudgetRows, type BudgetGridRow } from '../../lib/budget/gridRows';
+import { buildBudgetRows, budgetGridPresenceScope, collapseBudgetRows, collapsedRowAnchorLookup, filterBudgetRows, stickyBudgetRowAncestors, type BudgetGridRow } from '../../lib/budget/gridRows';
 import { formatMoney } from '../../lib/budget/format';
 import { pickBudgetRowAfterDelete } from '../../lib/budget/lineSelection';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
@@ -272,6 +272,13 @@ export function BudgetGrid({
 
   const rowsRef = React.useRef(rows);
   rowsRef.current = rows;
+  /** RM-472: category + account headers stay pinned under the column header
+   *  while scrolling their children; the next sibling replaces the previous
+   *  pinned row (host-provided stable row indexes). */
+  const stickyRowAncestors = React.useCallback(
+    (topRow: number) => stickyBudgetRowAncestors(rowsRef.current as unknown as BudgetGridRow[], topRow),
+    [],
+  );
   const hoveredRowKeyRef = React.useRef<string | null>(null);
   const viewStateRef = React.useRef<GlideViewState | null>(null);
   const [pendingDelete, setPendingDelete] = React.useState<{
@@ -1086,6 +1093,7 @@ export function BudgetGrid({
         highlightRegions={highlightRegions}
         onGlyphHover={handleGlyphHover}
         onRegisterCellAnchor={onRegisterCellAnchor}
+        stickyRowAncestors={stickyRowAncestors}
         rowTooltip={(row, _index, key) => {
           if (row.excluded === '1' && (key === 'total' || key === 'item') && row.exclusionDisplay) {
             return (

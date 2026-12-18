@@ -99,6 +99,7 @@ export function resolveGlideViewRestore(
   rows: GlideViewRow[],
   columns: GlideViewColumn[],
   rowHeight: number,
+  stickyRowAncestors?: (topRow: number, totalRows: number) => readonly number[],
 ): GlideRestoreTarget | null {
   if (rows.length === 0 || columns.length === 0) return null;
 
@@ -113,9 +114,16 @@ export function resolveGlideViewRestore(
   if (colIndex < 0) colIndex = Math.max(0, columns.findIndex(column => column.key !== 'disclosure'));
 
   const offset = Math.max(0, Math.min(Math.max(0, rowHeight - 1), view.scroll.offset));
+  // Sticky ancestor headers overlay the top of the body; place the anchor row
+  // just below the pinned stack instead of under it.
+  const pinned = stickyRowAncestors?.(scrollIndex, rows.length) ?? [];
+  const uniquePinned = new Set(pinned.filter(index => index >= 0 && index < rows.length));
+  // An anchor that is itself a pinned category/account row sits at its normal
+  // offset; only a body row needs the ancestor band subtracted from its top.
+  const pinnedHeight = uniquePinned.has(scrollIndex) ? 0 : uniquePinned.size * rowHeight;
   return {
     rowIndex: selectionIndex,
     colIndex,
-    scrollTop: Math.max(0, scrollIndex * rowHeight + offset),
+    scrollTop: Math.max(0, scrollIndex * rowHeight + offset - pinnedHeight),
   };
 }

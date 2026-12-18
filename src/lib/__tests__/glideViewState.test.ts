@@ -73,6 +73,22 @@ describe('cross-view sheet restore (roadmap 349)', () => {
     expect(target.scrollTop).toBe(2 * 26);
   });
 
+  it('clears a sticky ancestor band when placing the anchor row (RM-472)', () => {
+    const sticky = (topRow: number) => topRow === 0 ? [0]
+      : topRow <= 2 ? [0, 1]
+        : topRow === 3 ? [0, 3] : [];
+    const line = resolveGlideViewRestore(view({
+      scroll: { rowKey: 'line:l1', rowIndex: 2, offset: 0 },
+      selection: { rowKey: 'line:l1', rowIndex: 2, colKey: 'item' },
+    }), budgetRows, budgetColumns, 26, sticky)!;
+    expect(line.scrollTop).toBe(0);
+    const account = resolveGlideViewRestore(view({
+      scroll: { rowKey: 'acc:a2', rowIndex: 3, offset: 10 },
+      selection: { rowKey: 'acc:a2', rowIndex: 3, colKey: 'item' },
+    }), budgetRows, budgetColumns, 26, sticky)!;
+    expect(account.scrollTop).toBe(3 * 26 + 10);
+  });
+
   it('derives parent keys and refuses empty grids', () => {
     expect(parentKeyForRow({ key: 'line:l1', kind: 'line', catId: 'c1', accId: 'a1' })).toBe('acc:a1');
     expect(parentKeyForRow({ key: 'acc:a1', kind: 'account', catId: 'c1', accId: 'a1' })).toBe('cat:c1');

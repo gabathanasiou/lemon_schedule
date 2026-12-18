@@ -31,6 +31,7 @@ import { GlideViewMenu, remapGlideSpan, useKitTheme, type GlideColumnSpec } from
 import {
   isGlideCellEditable,
   isGlideCellHovered,
+  isGlideCellSelectable,
   normalizeGlideHoverMode,
   resolveGlideCellRole,
   stampGlideCellRole,
@@ -220,6 +221,9 @@ export interface InlineGlideTableProps {
    *  anchor floating feedback near a rejected cell). Called with the resolver
    *  on mount and `null` on unmount — pass a stable callback. */
   onRegisterCellAnchor?: (anchor: InlineGlideCellAnchor | null) => void;
+  /** Optional sticky ancestor rows (RM-472): returns data row indexes to pin
+   *  under the column headers for the current top visible row. */
+  stickyRowAncestors?: (topRow: number, totalRows: number) => readonly number[];
   /** Optional Glide highlight regions passed straight to the grid. */
   highlightRegions?: DataEditorProps['highlightRegions'];
   /** Fires when the glyph-only hover target changes (visible row/col indexes),
@@ -407,6 +411,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   flashValue,
   tooltipActivation = 'cell',
   onRegisterCellAnchor,
+  stickyRowAncestors,
   highlightRegions,
   onGlyphHover,
   onRowHover,
@@ -894,6 +899,8 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const scrollTopRef = useRef(0);
   const rowHRef = useRef(rowH);
   rowHRef.current = rowH;
+  const stickyRowAncestorsRef = useRef(stickyRowAncestors);
+  stickyRowAncestorsRef.current = stickyRowAncestors;
   const columnsRef = useRef(COLUMNS);
   columnsRef.current = COLUMNS;
   const onViewChangeRef = useRef(onViewChange);
@@ -939,7 +946,19 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const rowHeight = Math.max(1, rowHRef.current);
     const scrollTop = Math.max(0, scrollerRef.current?.scrollTop ?? scrollTopRef.current);
     scrollTopRef.current = scrollTop;
-    const topIndex = Math.max(0, Math.min(list.length - 1, Math.floor(scrollTop / rowHeight)));
+    const rawTop = Math.max(0, Math.min(list.length - 1, Math.floor(scrollTop / rowHeight)));
+    // Sticky ancestor headers (RM-472): when the raw top row is itself pinned
+    // (a category/account at the top of its group) keep it as the anchor; when
+    // it is a body row covered by the pinned band, anchor the first row below it.
+    const pinned = stickyRowAncestorsRef.current?.(rawTop, list.length) ?? [];
+    let topIndex = rawTop;
+    let topOffset = Math.max(0, Math.min(rowHeight - 1, scrollTop - rawTop * rowHeight));
+    if (!pinned.includes(rawTop)) {
+      const pinnedHeight = new Set(pinned.filter(index => index >= 0 && index < list.length)).size * rowHeight;
+      const effectiveScroll = scrollTop + pinnedHeight;
+      topIndex = Math.max(0, Math.min(list.length - 1, Math.floor(effectiveScroll / rowHeight)));
+      topOffset = Math.max(0, Math.min(rowHeight - 1, effectiveScroll - topIndex * rowHeight));
+    }
     const top = list[topIndex];
     const cell = gridSelectionRef.current?.current?.cell;
     const selectedRow = cell ? list[cell[1]] : undefined;
@@ -949,7 +968,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         rowKey: top.key ?? String(topIndex),
         rowIndex: topIndex,
         parentKey: parentKeyForRow(top),
-        offset: Math.max(0, scrollTop - topIndex * rowHeight),
+        offset: topOffset,
       },
       selection: selectedRow && selectedCol
         ? {
@@ -1014,7 +1033,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     // A fill-mode grid has no scrollable height until it has measured; a
     // scrollTop set before that is clamped to 0 and silently lost.
     if (heightMode === 'fill' && fillHeight <= 0) return;
-    const target = resolveGlideViewRestore(viewRestore, rows, COLUMNS, rowH);
+    const target = resolveGlideViewRestore(viewRestore, rows, COLUMNS, rowH, stickyRowAncestors);
     if (!target) return;
     restoredViewTokenRef.current = viewRestore.token;
     const selection: GridSelection = {
@@ -1041,7 +1060,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       if (scroller) scroller.scrollTop = target.scrollTop;
       emitViewChange();
     }));
-  }, [viewRestore, rows, COLUMNS, rowH, heightMode, fillHeight, selectionKey, emitViewChange]);
+  }, [viewRestore, rows, COLUMNS, rowH, heightMode, fillHeight, selectionKey, emitViewChange, stickyRowAncestors]);
 
   // Shift+Enter quick-add (roadmap 337): move the selection onto the row the
   // host just created, once its dispatch lands in `rows`. The first EDITABLE
@@ -1348,6 +1367,12 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
 
   const getCellContentRef = useRef(getCellContent);
   getCellContentRef.current = getCellContent;
+  const cellSelectableAt = useCallback((rowIndex: number, colIndex: number): boolean => {
+    const colDef = COLUMNS[colIndex];
+    const rowObj = rowsRef.current[rowIndex];
+    if (!colDef || !rowObj) return true;
+    return isGlideCellSelectable(getCellContentRef.current(colDef, rowObj, rowIndex) as { selectable?: boolean } | null);
+  }, [COLUMNS]);
   const copyColumnByKey = useMemo(() => {
     const map = new Map(viewColumns.map(c => [c.key, c]));
     for (const c of copyAllSource) if (!map.has(c.key)) map.set(c.key, c);
@@ -1362,12 +1387,13 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     // stored cell is empty, fall back to the cell's display/computed text so
     // calculated columns (e.g. resolved call times) are not blank.
     getValue: (row, key, rowIndex) => {
+      const col = copyColumnByKey.get(key);
+      const cell = col ? getCellContentRef.current(col, row, rowIndex) as any : null;
+      // Roadmap 463: inert cells copy as blank aligned slots.
+      if (cell && !isGlideCellSelectable(cell)) return '';
       const raw = row?.[key] ?? '';
       if (raw !== '') return raw;
-      const col = copyColumnByKey.get(key);
-      if (!col) return '';
-      const cell = getCellContentRef.current(col, row, rowIndex) as any;
-      if (!cell) return '';
+      if (!col || !cell) return '';
       if (cell.kind === GridCellKind.Text) return String(cell.displayData ?? cell.data ?? '');
       return cell.copyData != null ? String(cell.copyData) : '';
     },
@@ -1720,6 +1746,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const actColDef = COLUMNS[actCol];
     const actRowObj = rowsRef.current[actRow];
     const raw = actColDef && actRowObj ? getCellContentRef.current(actColDef, actRowObj, actRow) : null;
+    if (!isGlideCellSelectable(raw as { selectable?: boolean } | null)) return;
     const role = raw
       ? resolveGlideCellRole(raw as any, {
           columnEditable: editableKeys.has(actColDef!.key),
@@ -1801,7 +1828,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       // Shared role gate: paste/fill/cut/clear never write through structural,
       // action, calculated or read-only cells (e.g. budget band rows).
       const raw = getCellContentRef.current(colDef, rowObj, edit.row);
-      const rawAny = raw as { allowOverlay?: boolean; readonly?: boolean };
+      const rawAny = raw as { allowOverlay?: boolean; readonly?: boolean; selectable?: boolean };
+      // Roadmap 463: inert cells are never write targets (paste/fill/cut/clear).
+      if (!isGlideCellSelectable(rawAny)) continue;
       if (edit.scheduleLink !== undefined) {
         // Only a cell configured with the schedule-link overlay may receive a
         // structured link choice; same writable/overlay role gate as formulas.
@@ -2031,10 +2060,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const handleCopy = useCallback(async () => {
     const range = getEffectiveRange();
     if (!range) return;
-    const text = buildCopyText(rows, COLUMNS, range);
+    const text = buildCopyText(rows, COLUMNS, range, cellSelectableAt);
     if (text.length > 0) await clipboardWrite(text);
     setContextMenu(null);
-  }, [rows, COLUMNS, getEffectiveRange]);
+  }, [rows, COLUMNS, cellSelectableAt, getEffectiveRange]);
 
   /** Whole-table copy (roadmap 403): reads the host's rows directly (never the
    *  canvas/DOM), writes TSV + HTML, and performs no store edits/undo entry. */
@@ -2047,13 +2076,13 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     if (readOnlyRef.current) { setContextMenu(null); return; }
     const range = getEffectiveRange();
     if (!range) return;
-    const { text, committers } = buildCutPlan(rows, COLUMNS, range);
+    const { text, committers } = buildCutPlan(rows, COLUMNS, range, cellSelectableAt);
     if (text.length > 0) {
       await clipboardWrite(text);
       applyEdits(committers.map(c => ({ ...c, val: '' })), true);
     }
     setContextMenu(null);
-  }, [rows, COLUMNS, applyEdits, getEffectiveRange]);
+  }, [rows, COLUMNS, applyEdits, cellSelectableAt, getEffectiveRange]);
 
   // Only a deliberate single-cell clear removes an expression. Cut, paste
   // and range edits still skip calculated cells.
@@ -2061,6 +2090,8 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     if (readOnlyRef.current || range.width !== 1 || range.height !== 1) return false;
     const colKey = COLUMNS[range.x]?.key;
     if (!colKey) return false;
+    const cellAt = rowsRef.current[range.y] ? getCellContentRef.current(COLUMNS[range.x], rowsRef.current[range.y], range.y) : null;
+    if (!isGlideCellSelectable(cellAt as { selectable?: boolean } | null)) return true;
     const editor = getEditor?.(range.y, colKey);
     if (editor?.kind === 'formula' && editor.formula) {
       applyEdits([{ row: range.y, colKey, val: '', formula: '' }], false);
@@ -2086,6 +2117,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         for (let c = range.x; c < range.x + range.width; c++) {
           const key = COLUMNS[c]?.key;
           if (!key || !editableKeys.has(key)) continue;
+          if (!cellSelectableAt(r, c)) continue;
           flashCells.push({ rowKey: rowKeyFor(rowObj, r), colKey: key });
           flashItems.push({ cell: [c, r] as Item });
         }
@@ -2116,7 +2148,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     }
     applyEdits(edits, true);
     setContextMenu(null);
-  }, [COLUMNS, editableKeys, applyEdits, getEffectiveRange, getEditor, markFlash, onBeginRangeBatch, onClearCell, onEndRangeBatch, resetSingleCell]);
+  }, [COLUMNS, editableKeys, applyEdits, cellSelectableAt, getEffectiveRange, getEditor, markFlash, onBeginRangeBatch, onClearCell, onEndRangeBatch, resetSingleCell]);
 
   const getPasteTarget = useCallback((): Item | null => {
     syncSelectionWithLayout();
@@ -2460,6 +2492,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
             onCellActivated={onCellActivated}
             customRenderers={[...controlCellRenderers, infoGlyphRenderer, colorSwatchRenderer, disclosureGlyphRenderer, multiActionFieldRenderer]}
             getCellsForSelection={true}
+            getStickyRowAncestors={stickyRowAncestors}
             gridSelection={gridSelection}
             onGridSelectionChange={onGridSelectionChange}
             theme={gridTheme}

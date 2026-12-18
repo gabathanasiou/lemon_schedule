@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { BudgetLine } from '../../types';
 import { makeBlankProject } from '../../store/reducer';
 import { computeBudget } from '../budget/calc';
-import { buildBudgetRows, buildCostRows, collapseBudgetRows, filterBudgetRows } from '../budget/gridRows';
+import { buildBudgetRows, buildCostRows, collapseBudgetRows, filterBudgetRows, stickyBudgetRowAncestors } from '../budget/gridRows';
 import { computeCostReport } from '../budget/costReport';
 import { makeExpense } from '../budget/model';
 import { formatMoney } from '../budget/format';
@@ -286,5 +286,29 @@ describe('cost report sheet rows (roadmap 349)', () => {
     const accountCollapsed = collapseBudgetRows(rows, new Set(), new Set([account.id]));
     expect(accountCollapsed.some(r => r.accId === account.id && (r.kind === 'line' || r.kind === 'unallocated'))).toBe(false);
     expect(accountCollapsed.some(r => r.kind === 'account' && r.id === account.id)).toBe(true);
+  });
+});
+
+describe('Budget sticky ancestor rows (RM-472)', () => {
+  it('pins category then account for a top row and switches at siblings', () => {
+    const rows = [
+      { kind: 'category', id: 'c1', catId: 'c1', accId: '' },
+      { kind: 'account', id: 'a1', catId: 'c1', accId: 'a1' },
+      { kind: 'line', id: 'l1', catId: 'c1', accId: 'a1' },
+      { kind: 'account', id: 'a2', catId: 'c1', accId: 'a2' },
+      { kind: 'line', id: 'l2', catId: 'c1', accId: 'a2' },
+      { kind: 'category', id: 'c2', catId: 'c2', accId: '' },
+      { kind: 'account', id: 'b1', catId: 'c2', accId: 'b1' },
+      { kind: 'line', id: 'l3', catId: 'c2', accId: 'b1' },
+    ] as any;
+    expect(stickyBudgetRowAncestors(rows, 0)).toEqual([0]);
+    expect(stickyBudgetRowAncestors(rows, 1)).toEqual([0, 1]);
+    expect(stickyBudgetRowAncestors(rows, 2)).toEqual([0, 1]);
+    expect(stickyBudgetRowAncestors(rows, 4)).toEqual([0, 3]);
+    expect(stickyBudgetRowAncestors(rows, 5)).toEqual([5]);
+    expect(stickyBudgetRowAncestors(rows, 7)).toEqual([5, 6]);
+    // Missing ancestors (filter/collapse edge cases) are skipped safely.
+    expect(stickyBudgetRowAncestors([rows[0], rows[5], rows[7]], 2)).toEqual([1]);
+    expect(stickyBudgetRowAncestors([], 0)).toEqual([]);
   });
 });

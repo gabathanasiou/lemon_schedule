@@ -3400,6 +3400,35 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect.poll(async () => (await readSheetLines(page, ids)).map(l => l.qtyFormula)).toEqual(['SHOOT_DAYS * 2', null]);
     expect((await readSheetLines(page, ids)).map(l => l.qty)).toEqual([2, 5]);
   });
+  test('merged heading arrows exit the span; a normal line still advances one column (RM-463)', async ({ page }) => {
+    await openFeatureSheet(page);
+    const findRow = (needle: string) => page.evaluate((text) => {
+      const cells = [...document.querySelectorAll('[data-budget-grid] td[id^="glide-cell-1-"]')];
+      const hit = cells.find(c => (c.textContent || '').replace(/\s+/g, ' ').includes(text));
+      return hit ? Number(hit.id.slice('glide-cell-1-'.length)) : -1;
+    }, needle);
+
+    await expect.poll(() => findRow('1200 Producers')).toBeGreaterThanOrEqual(0);
+    const producerRow = await findRow('1200 Producers');
+    // The account heading spans Account/Description through Currency (cols 1–6):
+    // one Right reaches Fringes (col 7); one Left returns to the heading anchor.
+    await selectCell(page, 1, producerRow);
+    await expect(page.locator(`#${glideCellId(1, producerRow)}`)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowRight');
+    await waitForGlideCellSelected(page, glideCellId(7, producerRow));
+    await expect(page.locator(`#${glideCellId(1, producerRow)}`)).toHaveAttribute('aria-selected', 'false');
+    await page.keyboard.press('ArrowLeft');
+    await waitForGlideCellSelected(page, glideCellId(1, producerRow));
+
+    // A normal line row (GEORGE → Qty) still advances exactly one column.
+    await seedLine(page, { description: 'GEORGE' });
+    await expect.poll(() => findRow('GEORGE')).toBeGreaterThanOrEqual(0);
+    const georgeRow = await findRow('GEORGE');
+    await selectCell(page, 1, georgeRow);
+    await waitForGlideCellSelected(page, glideCellId(1, georgeRow));
+    await page.keyboard.press('ArrowRight');
+    await waitForGlideCellSelected(page, glideCellId(2, georgeRow));
+  });
 });
 
 /**
@@ -4068,18 +4097,22 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
       const st = await scroller.evaluate(el => el.scrollTop);
       return { x: pt.x, y: pt.y - st };
     };
-    await scrollTo(4 * 26);
+    // RM-472: the sticky category+account band occupies two rows, so row 4
+    // becomes the first visible body row below it at scrollTop 2*26.
+    await scrollTo(2 * 26);
     const copyQty = await scrolledPoint(2, 4);
     await clickGrid(copyQty);
     await waitForGlideCellSelected(page, glideCellId(2, 4));
-    expect(await scroller.evaluate(el => el.scrollTop)).toBe(4 * 26);
+    expect(await scroller.evaluate(el => el.scrollTop)).toBe(2 * 26);
     await page.keyboard.press('Alt+Delete');
     await confirmDelete('Bravo (copy)');
     await expectAccount(['Alpha', 'Bravo']);
-    await expect.poll(async () => scroller.evaluate(el => el.scrollTop)).toBe(3 * 26);
+    // Row 3 becomes visible just below the pinned band, scrolling up one row.
+    await expect.poll(async () => scroller.evaluate(el => el.scrollTop)).toBe(1 * 26);
     await waitForGlideCellSelected(page, glideCellId(2, 3));
 
-    await scrollTo(2 * 26);
+    // At the top only the category heading pins (one row), so row 2 is clear.
+    await scrollTo(0);
     const alphaQty = await scrolledPoint(2, 2);
     await clickGrid(alphaQty);
     await waitForGlideCellSelected(page, glideCellId(2, 2));
@@ -4763,5 +4796,46 @@ test.describe('Budget multi-cell paste safety', () => {
     await expect(invalidAlert).toContainText(/No cells were changed/i);
     expect(await readLines(page, ids)).toEqual(beforeInvalid);
     await expect(page.locator('[data-budget-feedback]')).toHaveCount(0, { timeout: 5500 });
+  });
+});
+
+test.describe('Budget sticky category and account headers (RM-472)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('pins the category and current account under the column headers while scrolling lines', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    const grid = page.locator('[data-budget-grid]');
+    await expect(grid).toBeVisible({ timeout: 5000 });
+    // Seed enough lines under the first account to scroll deep into its rows.
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const account = p.budget.accounts[0];
+      for (let i = 0; i < 18; i++) {
+        b.dispatch({
+          type: 'ADD_BUDGET_LINE',
+          payload: b.makeBudgetLine({ accountId: account.id, description: `Sticky line ${i + 1}`, qty: 1, rateCents: 1000, unit: 'unit-each', sort: i }),
+        });
+      }
+    });
+    const scroller = grid.locator('.dvn-scroller').first();
+    await expect.poll(() => scroller.evaluate(el => el.scrollHeight > el.clientHeight + 200)).toBe(true);
+    const pinned = grid.locator('[data-glide-sticky-rows]');
+    await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0');
+    await scroller.evaluate(el => { el.scrollTop = 170; el.dispatchEvent(new Event('scroll')); });
+    await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0,1');
+    // A pinned row is the real category/account row, not a duplicated copy:
+    // clicking the second pinned band row hits account row 1.
+    const box = (await scroller.boundingBox())!;
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    const x = box.x + widths[0] + widths[1] / 2;
+    await page.mouse.click(x, box.y + 30 + 26 + 13);
+    await expect.poll(() => page.evaluate(() => {
+      const sc = document.querySelector('[data-budget-grid] .dvn-scroller') as HTMLElement | null;
+      return sc ? sc.scrollTop : -1;
+    })).toBeGreaterThan(0);
   });
 });

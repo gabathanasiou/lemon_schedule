@@ -12,7 +12,7 @@ export { sourceStatusTheme } from './glideCellGlyphs';
 export type { SourceStatusTheme } from './glideCellGlyphs';
 
 /** Builds a plain text Glide grid cell. */
-export function textCell(data: string, opts?: Partial<{ readonly: boolean; displayData: string; allowOverlay: boolean; allowWrapping: boolean; align: 'left' | 'right' | 'center'; cursor?: React.CSSProperties['cursor']; themeOverride?: { bgCell?: string; textDark?: string; textMedium?: string; textLight?: string }; selectionRange?: number | readonly [number, number]; span: readonly [number, number]; role: GlideCellRole }>): GridCell {
+export function textCell(data: string, opts?: Partial<{ readonly: boolean; displayData: string; allowOverlay: boolean; allowWrapping: boolean; align: 'left' | 'right' | 'center'; cursor?: React.CSSProperties['cursor']; themeOverride?: { bgCell?: string; textDark?: string; textMedium?: string; textLight?: string }; selectionRange?: number | readonly [number, number]; span: readonly [number, number]; role: GlideCellRole; selectable: boolean }>): GridCell {
   return {
     kind: GridCellKind.Text,
     data,
@@ -26,6 +26,7 @@ export function textCell(data: string, opts?: Partial<{ readonly: boolean; displ
     selectionRange: opts?.selectionRange,
     span: opts?.span,
     ...(opts?.role ? { glideRole: opts.role } : {}),
+    ...(opts?.selectable !== undefined ? { selectable: opts.selectable } : {}),
   } as GridCell;
 }
 
@@ -69,7 +70,7 @@ export interface GlideColumnDef {
 const SYNTHETIC_COLUMN_KEYS = new Set(['actions', 'info', 'disclosure']);
 
 /** Serializes the selection range into tab-separated clipboard text. Rows are flat objects read by column key. */
-export function buildCopyText(rows: any[], columns: GlideColumnDef[], range: { x: number; y: number; width: number; height: number }): string {
+export function buildCopyText(rows: any[], columns: GlideColumnDef[], range: { x: number; y: number; width: number; height: number }, isSelectable?: (row: number, colIndex: number) => boolean): string {
   const { x, y, width, height } = range;
   const lines: string[] = [];
   for (let r = y; r < y + height; r++) {
@@ -78,7 +79,8 @@ export function buildCopyText(rows: any[], columns: GlideColumnDef[], range: { x
     for (let c = x; c < x + width; c++) {
       const key = columns[c]?.key;
       if (!key || SYNTHETIC_COLUMN_KEYS.has(key)) continue;
-      cols.push(escapeTableCopyField(String((rows[r] as any)[key] ?? '')));
+      const selectable = isSelectable ? isSelectable(r, c) : true;
+      cols.push(selectable ? escapeTableCopyField(String((rows[r] as any)[key] ?? '')) : '');
     }
     lines.push(cols.join('\t'));
   }
@@ -91,7 +93,7 @@ export interface CutCommit {
 }
 
 /** Builds clipboard text + the cells to clear for a cut operation. */
-export function buildCutPlan(rows: any[], columns: readonly GlideColumnDef[], range: { x: number; y: number; width: number; height: number }): { text: string; committers: CutCommit[] } {
+export function buildCutPlan(rows: any[], columns: readonly GlideColumnDef[], range: { x: number; y: number; width: number; height: number }, isSelectable?: (row: number, colIndex: number) => boolean): { text: string; committers: CutCommit[] } {
   const { x, y, width, height } = range;
   const lines: string[] = [];
   const committers: CutCommit[] = [];
@@ -101,8 +103,9 @@ export function buildCutPlan(rows: any[], columns: readonly GlideColumnDef[], ra
     for (let c = x; c < x + width; c++) {
       const key = columns[c]?.key;
       if (!key || SYNTHETIC_COLUMN_KEYS.has(key)) continue;
-      cols.push(escapeTableCopyField(String((rows[r] as any)[key] ?? '')));
-      committers.push({ row: r, colKey: key });
+      const selectable = isSelectable ? isSelectable(r, c) : true;
+      cols.push(selectable ? escapeTableCopyField(String((rows[r] as any)[key] ?? '')) : '');
+      if (selectable) committers.push({ row: r, colKey: key });
     }
     lines.push(cols.join('\t'));
   }
