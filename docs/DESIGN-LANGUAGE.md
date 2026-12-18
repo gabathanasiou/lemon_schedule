@@ -1166,7 +1166,7 @@ multi-step wizards (dedicate a page), anything not related to the current task.
 | Empty state | Centered `text-zinc-500` + filled CTA button | `SceneSheet.tsx:260-272`; "Trash is empty" `App.tsx:923` |
 | Reference info | `Tooltip`/`HoverTooltip` (hover-only; touch gets info inline instead) | `ViolationTooltip` |
 | Overlay open/close | Trigger-anchored scale+fade morph (220ms modal easing, §Modal) — **feedback, not chrome**: no slides/overshoot/springs on functional menus; hover items keep `transition-colors` only; `active:transition-none` stays (instant touch) | kit `overlayMorph.ts`; `e2e/overlay-morph.spec.ts` |
-| Docked inspector open/close | Fixed final width (Glide measures once); right-edge opacity + 18px translate in/out, 220ms `cubic-bezier(.32,.72,0,1)`, reversible leave→reopen; reduced-motion and `lemon_schedule_modal_morph === '0'` skip; narrow uses the modal morph | `src/components/inspector/InspectorPresence.tsx`; Budget Inspector |
+| Docked inspector open/close | Fixed final width (Glide measures once); right-edge opacity + 18px translate in/out, 220ms `cubic-bezier(.32,.72,0,1)`, reversible leave→reopen; reduced-motion and `lemon_schedule_modal_morph === '0'` skip; narrow uses the modal morph | `src/components/inspector/InspectorPresence.tsx` (one `useInspectorPresence` lifetime shared by dock, sheet reserve and rail); Budget Inspector |
 
 **There is no toast system and none should be invented** — pick a mechanism from the table.
 

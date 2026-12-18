@@ -64,7 +64,9 @@ export function BudgetGlobalModal({
   onCommitEdit?: (globalId: string, edit: BudgetGlobalEdit) => string | null;
   /** Fallback for isolated hosts (Modals Studio): validates locally, then updates. */
   onUpdate?: (updates: Partial<BudgetGlobal>) => void;
-  onDelete: () => void;
+  /** Optional destructive action; inspector detail opens read-only usage and
+   *  directs deletion to Library (omit to hide the Delete button). */
+  onDelete?: () => void;
 }) {
   const { show: showFeedback, clear: clearFeedback, region: feedbackRegion } = useBudgetFeedback();
   const bodyRef = React.useRef<HTMLDivElement>(null);
@@ -170,7 +172,7 @@ export function BudgetGlobalModal({
       width="max-w-md"
       footer={
         <ModalFooter>
-          {!isSystem && (
+          {!isSystem && onDelete && (
             <Button variant="subtle" className="text-red-600 mr-auto" onClick={onDelete} disabled={readOnly}>
               <Trash2 className="w-3.5 h-3.5" /> Delete
             </Button>

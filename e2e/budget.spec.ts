@@ -4477,31 +4477,247 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     await expect.poll(async () => page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.groups || []).some((g: any) => g.name === 'Camera tests'))).toBe(false);
 
-    // Inspector Version → Globals can add and edit project globals in place.
+    // Inspector Globals is a peer destination: add and edit in place (RM-450).
+    await inspector.getByText('Globals', { exact: true }).click();
+    await expect(inspector.locator('[data-budget-inspector-globals-scope]')).toContainText('Shared across all budget versions');
     await inspector.getByRole('button', { name: 'Add global' }).click();
     const quickGlobal = inspector.locator('[data-budget-global-quick-create]');
     await quickGlobal.getByLabel('New global symbol').fill('EXTRA_DAYS');
     await quickGlobal.getByLabel('New global value').fill('3');
-    await quickGlobal.getByLabel('New global symbol').press('Enter');
+    await quickGlobal.getByLabel('New global value').press('Enter');
     await expect.poll(async () => page.evaluate(() => {
       const g = ((window as any).__lemonSchedule.getProject().budget.globals || []).find((x: any) => x.symbol === 'EXTRA_DAYS');
       return g ? { symbol: g.symbol, value: g.value } : null;
     })).toEqual({ symbol: 'EXTRA_DAYS', value: 3 });
-    const globalSymbolInput = inspector.getByLabel('Global symbol EXTRA_DAYS');
-    const globalValueInput = inspector.getByLabel('Global value EXTRA_DAYS');
-    await expect(globalSymbolInput).toHaveValue('EXTRA_DAYS');
-    await expect(globalValueInput).toHaveValue('3');
-    // Inline edit commits on blur/Enter without a modal; Escape reverts.
-    await globalValueInput.fill('7');
-    await globalValueInput.press('Enter');
+    const resultTrigger = inspector.locator('[data-budget-inspector-global-result]').filter({ hasText: 'EXTRA_DAYS' });
+    await expect(resultTrigger).toContainText('3');
+    await expect(resultTrigger).toBeFocused();
+    // Result-first row activates ONE editor on demand; Enter commits once.
+    await resultTrigger.click();
+    const valueField = inspector.getByRole('textbox', { name: 'Value for EXTRA_DAYS' });
+    await expect(valueField).toBeVisible();
+    await expect(valueField).toBeFocused();
+    await valueField.fill('7');
+    await valueField.press('Enter');
     await expect.poll(async () => page.evaluate(() => {
       const g = ((window as any).__lemonSchedule.getProject().budget.globals || []).find((x: any) => x.symbol === 'EXTRA_DAYS');
       return g?.value ?? null;
     })).toBe(7);
+    await expect(resultTrigger).toContainText('7');
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
-    await expect(globalValueInput).toHaveValue('3');
+    await expect(resultTrigger).toContainText('3');
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     await expect.poll(async () => page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.globals || []).some((x: any) => x.symbol === 'EXTRA_DAYS'))).toBe(false);
+  });
+
+  test('inspector formats converted/excluded currency, resolves references, clears globals safely and keeps rejected drafts (RM-450)', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      b.dispatch({ type: 'UPDATE_BUDGET_SETTINGS', payload: { currency: 'EUR', currencySymbol: '€', decimals: 0 } });
+      const currencies = [
+        ...(p.budget.currencies || []).filter((c: any) => !['EUR', 'USD'].includes(String(c.code).toUpperCase())),
+        { code: 'EUR', symbol: '€', rateToBase: 1 },
+        { code: 'USD', symbol: '$', rateToBase: 0.8 },
+      ];
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'currencies', value: currencies } });
+      b.dispatch({
+        type: 'SET_BUDGET_LIBRARY',
+        payload: {
+          key: 'globals',
+          value: [
+            ...(p.budget.globals || []).filter((g: any) => !['CAMERAS', 'CAM_FEE'].includes(g.symbol)),
+            { id: 'g-cam', symbol: 'CAMERAS', value: 2 },
+            { id: 'g-fee', symbol: 'CAM_FEE', value: 12, formula: 'CAMERAS * 6' },
+          ],
+        },
+      });
+      const account = p.budget.accounts[0];
+      const line = b.makeBudgetLine({
+        accountId: account.id, description: 'Converted camera', unit: 'unit-each', qty: 1,
+        qtyFormula: 'CAMERAS + POST_WEEKS', rateCents: 5000, currency: 'USD', sort: 0,
+      });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+    });
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+    await page.locator('[data-budget-inspector-toggle]').click();
+    const inspector = page.locator('[data-budget-inspector="side"]');
+    await expect(inspector).toBeVisible();
+    const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(box).toBeTruthy();
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    await page.mouse.click(box!.x + widths[0] + widths[1] / 2, box!.y + 30 + 2 * 26 + 13);
+
+    const linePanel = inspector.locator('[data-budget-inspector-selected-line]');
+    await expect(linePanel).toContainText('Converted camera');
+    await expect(linePanel.locator('[data-budget-inspector-line-total]')).toContainText('€80');
+    await expect(linePanel.locator('[data-budget-inspector-line-original]')).toContainText('$ (USD) 100');
+
+    // References resolve against definitions/schedule, not the raw values map.
+    await expect(linePanel.locator('[data-budget-inspector-global-ref="CAMERAS"]')).toContainText('CAMERAS = 2');
+    const scheduleRef = linePanel.locator('[data-budget-inspector-global-ref="POST_WEEKS"]');
+    await expect(scheduleRef).toContainText('POST_WEEKS = Dates not set · Schedule');
+    await scheduleRef.click();
+
+    await expect(inspector.locator('[data-budget-inspector-globals-scope]')).toContainText('Shared across all budget versions');
+    const scheduleRow = inspector.locator('[data-system-global="POST_WEEKS"]');
+    await expect(scheduleRow).toBeVisible();
+    await expect(scheduleRow).toHaveAttribute('data-system-global-missing', 'true');
+    await expect(scheduleRow).toBeFocused();
+    await expect(scheduleRow.locator('[data-system-global-value]')).toHaveText('Dates not set');
+
+    // Clearing an existing formula restores its backing number (12), one undo.
+    const feeTrigger = inspector.locator('[data-budget-inspector-global-result]').filter({ hasText: 'CAM_FEE' });
+    await expect(feeTrigger).toContainText('12');
+    await expect(inspector.locator('[data-budget-inspector-global]').filter({ hasText: 'CAM_FEE' })).toContainText('= CAMERAS * 6');
+    await feeTrigger.click();
+    let valueInput = inspector.getByRole('textbox', { name: 'Value for CAM_FEE' });
+    await expect(valueInput).toHaveValue('=CAMERAS * 6');
+    await valueInput.fill('');
+    await valueInput.blur();
+    await expect(inspector.locator('[data-budget-inspector-global-editor]')).toHaveCount(0);
+    await expect(feeTrigger).toContainText('12');
+    await expect.poll(async () => page.evaluate(() => {
+      const g = ((window as any).__lemonSchedule.getProject().budget.globals || []).find((x: any) => x.symbol === 'CAM_FEE');
+      return g ? { formula: g.formula ?? null, value: g.value ?? null } : null;
+    })).toEqual({ formula: null, value: 12 });
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect(feeTrigger).toContainText('12');
+    await expect(inspector.locator('[data-budget-inspector-global]').filter({ hasText: 'CAM_FEE' })).toContainText('= CAMERAS * 6');
+
+    // Clearing a plain value restores the prior number and writes nothing.
+    const camTrigger = inspector.locator('[data-budget-inspector-global-result]').filter({ hasText: 'CAMERAS' });
+    const pastBefore = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+    await camTrigger.click();
+    valueInput = inspector.getByRole('textbox', { name: 'Value for CAMERAS' });
+    await valueInput.fill('');
+    await valueInput.blur();
+    await expect(camTrigger).toContainText('2');
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBefore);
+
+    // A rejected draft stays labelled unsaved with its text; Revert restores.
+    await camTrigger.click();
+    valueInput = inspector.getByRole('textbox', { name: 'Value for CAMERAS' });
+    await valueInput.fill('=NOT_A_GLOBAL + 1');
+    await valueInput.blur();
+    await expect(inspector.locator('[data-budget-inspector-global-editor]')).toContainText('Not saved.');
+    await expect(inspector.getByRole('textbox', { name: 'Value for CAMERAS' })).toHaveValue('=NOT_A_GLOBAL + 1');
+    await expect(camTrigger).toContainText('2');
+    await inspector.getByRole('button', { name: 'Revert' }).click();
+    await expect(inspector.locator('[data-budget-inspector-global-editor]')).toHaveCount(0);
+    await expect(camTrigger).toContainText('2');
+
+    // Excluded-line zip uses budget settings, never a hardcoded currency glyph.
+    await inspector.getByText('Version', { exact: true }).click();
+    const firstGroup = inspector.locator('[data-budget-inspector-group]').first();
+    await firstGroup.getByRole('checkbox').click({ force: true });
+    await expect(firstGroup).toHaveAttribute('data-excluded', '1');
+    await inspector.getByText('Line', { exact: true }).click();
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Estimate €80');
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('€0 included');
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).not.toContainText('£');
+  });
+
+  test('inspector Globals enforces explicit creation, detail overlay and locked read-only state (RM-450)', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    await page.locator('[data-budget-inspector-toggle]').click();
+    const inspector = page.locator('[data-budget-inspector="side"]');
+    await expect(inspector).toBeVisible();
+    await inspector.getByText('Globals', { exact: true }).click();
+
+    // Creation: Enter moves Symbol → Value; a blank Value is rejected; unit
+    // collisions and reserved system names reject without writing; Cancel
+    // resets both drafts and returns focus to Add global.
+    const addButton = inspector.getByRole('button', { name: 'Add global' });
+    await addButton.click();
+    const quick = inspector.locator('[data-budget-global-quick-create]');
+    const symbolInput = quick.getByLabel('New global symbol');
+    const valueInput = quick.getByLabel('New global value');
+    await expect(symbolInput).toBeFocused();
+    await symbolInput.fill('CAMERAS');
+    await symbolInput.press('Enter');
+    await expect(valueInput).toBeFocused();
+    await valueInput.press('Enter');
+    await expect(quick.locator('[data-budget-global-quick-error]')).toContainText('Enter a value. Use 0 for zero.');
+    expect(await page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.globals || []).some((g: any) => g.symbol === 'CAMERAS'))).toBe(false);
+
+    await symbolInput.fill('DAY');
+    await symbolInput.press('Enter');
+    await valueInput.fill('1');
+    await valueInput.press('Enter');
+    await expect(quick.locator('[data-budget-global-quick-error]')).toContainText('A unit already uses “Day”.');
+    await symbolInput.fill('SHOOT_DAYS');
+    await valueInput.fill('1');
+    await valueInput.press('Enter');
+    await expect(quick.locator('[data-budget-global-quick-error]')).toContainText('reserved for a system value');
+
+    await symbolInput.fill('GHOST');
+    await valueInput.fill('9');
+    await quick.getByRole('button', { name: 'Cancel new global' }).click();
+    await expect(quick).toHaveCount(0);
+    await expect(addButton).toBeFocused();
+    expect(await page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.globals || []).some((g: any) => g.symbol === 'GHOST'))).toBe(false);
+
+    // Explicit zero is accepted; focus lands on the new row's value trigger;
+    // one undo removes the creation.
+    await addButton.click();
+    await quick.getByLabel('New global symbol').fill('ZERO_FLAG');
+    await quick.getByLabel('New global value').fill('0');
+    await quick.getByLabel('New global value').press('Enter');
+    const zeroTrigger = inspector.locator('[data-budget-inspector-global-result]').filter({ hasText: 'ZERO_FLAG' });
+    await expect(zeroTrigger).toContainText('0');
+    await expect(zeroTrigger).toBeFocused();
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect(zeroTrigger).toHaveCount(0);
+
+    // Detail (i) opens the shared editor without Delete; Done returns focus.
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'globals', value: [...(p.budget.globals || []), { id: 'g-cam', symbol: 'CAMERAS', value: 2, createdAt: Date.now() }] } });
+    });
+    const camRow = inspector.locator('[data-budget-inspector-global]').filter({ hasText: 'CAMERAS' });
+    const infoButton = inspector.getByRole('button', { name: 'Open details for CAMERAS' });
+    await infoButton.click();
+    let dialog = page.getByRole('dialog').last();
+    await expect(dialog.getByRole('heading', { name: 'Global — CAMERAS' })).toBeVisible();
+    await expect(dialog.getByText('Delete', { exact: true })).toHaveCount(0);
+    await expect(dialog).toContainText('Not used by any budget formula yet.');
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(infoButton).toBeFocused();
+
+    // Locked version: explicit reason, creation absent, edit lanes inert, but
+    // values/info/usage stay readable and the detail closes without writes.
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const version = p.budget.versions.find((v: any) => v.id === p.budget.activeVersionId);
+      b.dispatch({ type: 'LOCK_BUDGET_VERSION', payload: { id: version.id } });
+    });
+    await expect(inspector.locator('[data-budget-inspector-edit-denied]')).toContainText('Version locked');
+    await expect(inspector.getByRole('button', { name: 'Add global' })).toHaveCount(0);
+    const lockedTrigger = inspector.locator('[data-budget-inspector-global-result]').filter({ hasText: 'CAMERAS' });
+    await expect(lockedTrigger).toHaveAttribute('aria-disabled', 'true');
+    await lockedTrigger.click({ force: true });
+    await expect(inspector.locator('[data-budget-inspector-global-editor]')).toHaveCount(0);
+    await infoButton.click();
+    dialog = page.getByRole('dialog').last();
+    await expect(dialog.getByRole('heading', { name: 'Global — CAMERAS' })).toBeVisible();
+    await expect(dialog.getByText('Delete', { exact: true })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(camRow).toContainText('2');
   });
 
   test('sheet picker unknown fringe confirms explicitly, creates + attaches in one undo, and Cancel writes nothing', async ({ page }) => {

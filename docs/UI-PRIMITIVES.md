@@ -372,7 +372,7 @@ hit. When they disagree, DESIGN-LANGUAGE wins; update both in the same commit as
   `DropdownItem group` headers + searchable category matching, one positioning/morph path; an
   omitted `theme` follows the ambient kit mode (light page vs dark modal). `EntityItem.group` still renders headers in the bespoke `DropdownPanel` for EntityDropdown.
 - **Key patterns**: click-to-toggle menus (never `group-hover`); Lucide icons `w-3.5 h-3.5 shrink-0` in menus.
-- **Inspector rows** use `src/components/inspector/` (42px label column, groups/sub-groups) — grammar + MUST-NOTs: `docs/DESIGN-LANGUAGE.md` §Inspector & control rows. Never fork a row.
+- **Inspector rows** use `src/components/inspector/` (42px label column, groups/sub-groups) — grammar + MUST-NOTs: `docs/DESIGN-LANGUAGE.md` §Inspector & control rows. Never fork a row. Docked Budget inspector, sheet reserve and category rail share `useInspectorPresence` (220ms; reduced-motion/`modal_morph=0` settle immediately; leaving panel inert). Budget Inspector's Globals peer destination uses the shared result-first row, on-demand `FormulaField`, info lane (120ms hover, instant keyboard, 44px coarse) and `BudgetGlobalModal` detail — never a second formula model or delete path (`docs/BUDGETING-SURFACES.md`).
 
 ## Glide grids (`InlineGlideTable`)
 

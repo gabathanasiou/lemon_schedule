@@ -1,15 +1,15 @@
 import React from 'react';
-import { Check, ChevronDown, Info, Plus, X } from 'lucide-react';
-import { inputCls, useKitTheme } from '@gabriel/ui-kit';
+import { ChevronDown, Plus, X } from 'lucide-react';
+import { useKitTheme } from '@gabriel/ui-kit';
 import type { BudgetFringe, BudgetGlobal, BudgetGroup, BudgetUnit, Project } from '../../types';
 import { excludedDependencyLineNames, type BudgetModel, type ComputedBudgetLine } from '../../lib/budget/calc';
-import { formulaDisplayExpression, formulaSerializeExpression, formulaSymbols } from '../../lib/budget/formula';
+import { buildFormulaLineRefLabels, formulaDisplayExpression, formulaSymbols } from '../../lib/budget/formula';
+import { ADVERTISED_SYSTEM_GLOBAL_KEYS, computeSystemGlobalsDetailed } from '../../lib/budget/scheduleSync';
 import { isImeConfirm } from '../../lib/keys';
 import { registerInFlightEdits } from '../../lib/inFlightEdits';
 import { combinedGroupSubtotalCents, planBudgetGroupToggle } from '../../lib/budget/groups';
 import { formatMoney } from '../../lib/budget/format';
-import { makeBudgetGlobal } from '../../lib/budget/model';
-import { uniqueGeneratedName, commitBudgetGlobalEdits, globalSymbolValidationError, isLibraryCommitError, isSystemBudgetGlobal } from '../../lib/budget/libraryInputs';
+import { uniqueGeneratedName, isSystemBudgetGlobal } from '../../lib/budget/libraryInputs';
 import { BUDGET_LIBRARY_SECTIONS, type BudgetLibrarySectionId } from '../../lib/budget/librarySections';
 import { GroupColorDot } from './GroupColorDot';
 import Button from '../Button';
@@ -19,6 +19,9 @@ import DropdownMenu from '../DropdownMenu';
 import Modal from '../Modal';
 import Seg from '../Seg';
 import { InspectorSection, InspectorSurfaceContext } from '../inspector';
+import { BudgetInspectorGlobals } from './BudgetInspectorGlobals';
+import { InspectorInfoButton } from './InspectorInfoButton';
+import { globalDisplayValue } from './BudgetLibrarySections';
 import { DockedInspectorPresence } from '../inspector/InspectorPresence';
 import {
   BudgetCreateModal, BudgetFringeFormModal, BudgetGroupFormModal, GroupQuickCreateRow,
@@ -26,10 +29,10 @@ import {
 } from './BudgetEntityForms';
 import type { BudgetGlobalEdit } from './BudgetGlobalModal';
 
-type InspectorTab = 'line' | 'version';
+type InspectorTab = 'line' | 'version' | 'globals';
+export interface InspectorGlobalFocus { symbol: string; nonce: number; }
 const INSPECTOR_TAB_STORAGE_KEY = 'lemon_schedule_budget_inspector_tab';
 const INSPECTOR_LIBRARY_SECTIONS: BudgetLibrarySectionId[] = ['general', 'overtime', 'fringes', 'groups', 'globals', 'units', 'currencies', 'markups'];
-const inputClsForInspector = inputCls('md');
 
 export interface BudgetInspectorProps {
   open: boolean;
@@ -47,7 +50,6 @@ export interface BudgetInspectorProps {
   onAssignLineFringes: (lineId: string, fringes: string[]) => void;
   onCreateGlobal: (global: BudgetGlobal) => void;
   onCommitGlobalEdit: (globalId: string, edit: BudgetGlobalEdit) => string | null;
-  onDeleteGlobal: (globalId: string) => void;
 }
 
 function signedMoney(cents: number, settings: Parameters<typeof formatMoney>[1]): string {
@@ -71,135 +73,23 @@ function formatGlobalValue(value: number): string {
 function resolveInitialTab(): InspectorTab {
   try {
     const stored = localStorage.getItem(INSPECTOR_TAB_STORAGE_KEY);
-    if (stored === 'line') return 'line';
+    if (stored === 'line' || stored === 'fringes') return 'line';
     if (stored === 'version' || stored === 'groups') return 'version';
-    if (stored === 'fringes') return 'line';
+    if (stored === 'globals') return 'globals';
   } catch { /* ignore */ }
   return 'line';
 }
 
-function InspectorInfoButton({
-  label, title, disabled, onClick,
-}: {
-  label: string;
-  title: string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-haspopup="dialog"
-      title={title}
-      disabled={disabled}
-      onClick={onClick}
-      className="inspector-edit-lane inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)]"
-    >
-      <Info className="w-3.5 h-3.5" aria-hidden="true" />
-    </button>
-  );
-}
-
-function InlineGlobalRow({
-  global, model, units, readOnly, onCommitGlobalEdit,
-}: {
-  global: BudgetGlobal;
-  model: BudgetModel;
-  units: readonly BudgetUnit[];
-  readOnly: boolean;
-  onCommitGlobalEdit: (globalId: string, edit: BudgetGlobalEdit) => string | null;
-}) {
-  const unitBindings = React.useMemo(
-    () => formulaDisplayExpression('', undefined, { units }).bindings,
-    [units],
-  );
-  const displayFormula = global.formula ? formulaDisplayExpression(global.formula, undefined, { units }).display : '';
-  const valueText = global.formula ? `=${displayFormula}` : String(global.value ?? 0);
-  const [symbolDraft, setSymbolDraft] = React.useState(global.symbol);
-  const [valueDraft, setValueDraft] = React.useState(valueText);
-  const [error, setError] = React.useState<string | null>(null);
-  React.useEffect(() => { setSymbolDraft(global.symbol); }, [global.symbol]);
-  React.useEffect(() => { setValueDraft(valueText); }, [valueText]);
-  const dirtyRef = React.useRef(false);
-  dirtyRef.current = symbolDraft !== global.symbol || valueDraft !== valueText;
-  React.useEffect(() => registerInFlightEdits(() => dirtyRef.current), []);
-  const commit = (colKey: 'symbol' | 'value', draft: string) => {
-    if (readOnly) return;
-    const current = colKey === 'symbol' ? global.symbol : valueText;
-    if (draft.trim() === current.trim()) return;
-    let value = draft;
-    if (colKey === 'value') {
-      const formulaText = draft.trim();
-      if (formulaText.startsWith('=') && formulaText.slice(1).trim()) {
-        const serialized = formulaSerializeExpression(formulaText.slice(1).trim(), unitBindings);
-        if ('error' in serialized) {
-          setError(serialized.error);
-          setValueDraft(valueText);
-          return;
-        }
-        value = `=${serialized.expression}`;
-      }
-    }
-    const message = onCommitGlobalEdit(global.id, { colKey, value });
-    if (message) {
-      setError(message);
-      if (colKey === 'symbol') setSymbolDraft(global.symbol);
-      else setValueDraft(valueText);
-      return;
-    }
-    setError(null);
-  };
-  const evaluated = model.globals[global.symbol];
-  const evalError = model.globalErrors[global.symbol];
-  const resultTitle = evalError
-    ? `Error ${evalError}`
-    : `Evaluated: ${evaluated !== undefined ? formatGlobalValue(evaluated) : '—'}`;
-  return (
-    <div className="flex flex-col gap-0.5 py-1 first:pt-0 last:pb-0" data-budget-inspector-global={global.id}>
-      <div className="flex items-center gap-1">
-        <input
-          className={`${inputClsForInspector} min-w-0 flex-1 text-[11px] font-medium uppercase`}
-          value={symbolDraft}
-          onChange={event => { setSymbolDraft(event.target.value); setError(null); }}
-          onBlur={() => commit('symbol', symbolDraft)}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && !isImeConfirm(event)) { event.preventDefault(); (event.target as HTMLInputElement).blur(); }
-            else if (event.key === 'Escape') { event.preventDefault(); setSymbolDraft(global.symbol); setError(null); }
-          }}
-          disabled={readOnly}
-          aria-label={`Global symbol ${global.symbol}`}
-          spellCheck={false}
-        />
-        <input
-          className={`${inputClsForInspector} w-[92px] shrink-0 text-right text-[10px] tabular-nums`}
-          value={valueDraft}
-          onChange={event => { setValueDraft(event.target.value); setError(null); }}
-          onBlur={() => commit('value', valueDraft)}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && !isImeConfirm(event)) { event.preventDefault(); (event.target as HTMLInputElement).blur(); }
-            else if (event.key === 'Escape') { event.preventDefault(); setValueDraft(valueText); setError(null); }
-          }}
-          disabled={readOnly}
-          aria-label={`Global value ${global.symbol}`}
-          title={`${resultTitle} — enter a number or =formula`}
-          spellCheck={false}
-        />
-      </div>
-      {error
-        ? <p className="text-[10px] leading-snug text-rose-600" role="alert" data-budget-global-inline-error>{error}</p>
-        : global.formula && <p className="truncate text-right text-[9.5px] tabular-nums text-[color:var(--ui-text-faint)]" title={resultTitle}>{evalError ? `Error ${evalError}` : `= ${evaluated !== undefined ? formatGlobalValue(evaluated) : '—'}`}</p>}
-    </div>
-  );
-}
-
 function InspectorContent({
-  project, model, readOnly, selectedLine, tab, onTabChange, onOpenLibrary, onClose,
+  project, model, readOnly, selectedLine, tab, onTabChange, onOpenLibrary, onClose, narrow,
   onSetGroupExcluded, onSetLibraryGroups, onSetLibraryFringes, onAssignLineGroups, onAssignLineFringes,
-  onCreateGlobal, onCommitGlobalEdit,
-}: Omit<BudgetInspectorProps, 'open' | 'narrow'> & {
+  onCreateGlobal, onCommitGlobalEdit, focusGlobal, onFocusGlobalHandled, onInspectGlobal,
+}: Omit<BudgetInspectorProps, 'open'> & {
   tab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
+  focusGlobal: InspectorGlobalFocus | null;
+  onFocusGlobalHandled: () => void;
+  onInspectGlobal: (symbol: string) => void;
 }) {
   const kitTheme = (useKitTheme()?.mode ?? 'light') as 'light' | 'dark';
   const infoDisabled = readOnly || !!model.version.locked;
@@ -208,23 +98,20 @@ function InspectorContent({
   const fringes = model.budget.fringes || [];
   const units = model.budget.units || [];
   const currencies = model.budget.currencies || [];
-  const unitBindings = React.useMemo(
-    () => formulaDisplayExpression('', undefined, { units }).bindings,
-    [units],
-  );
   const selectedDependencyNames = selectedLine ? excludedDependencyLineNames(model, selectedLine) : [];
   const [pendingCreate, setPendingCreate] = React.useState<BudgetCreateRequest | null>(null);
   const [editingGroupId, setEditingGroupId] = React.useState<string | null>(null);
   const [editingFringeId, setEditingFringeId] = React.useState<string | null>(null);
-  const [quickGroupOpen, setQuickGroupOpen] = React.useState(false);
+  const [quickGroupLineOpen, setQuickGroupLineOpen] = React.useState(false);
+  const [quickGroupVersionOpen, setQuickGroupVersionOpen] = React.useState(false);
   const [libraryOpen, setLibraryOpen] = React.useState(false);
-  const [quickGlobalOpen, setQuickGlobalOpen] = React.useState(false);
-  const [globalSymbol, setGlobalSymbol] = React.useState('');
-  const [globalValue, setGlobalValue] = React.useState('');
-  const [globalError, setGlobalError] = React.useState<string | null>(null);
   const quickDirtyRef = React.useRef(false);
-  quickDirtyRef.current = (quickGlobalOpen && (globalSymbol.trim() !== '' || globalValue.trim() !== '')) || quickGroupOpen;
+  quickDirtyRef.current = quickGroupLineOpen || quickGroupVersionOpen;
   React.useEffect(() => registerInFlightEdits(() => quickDirtyRef.current), []);
+  const systemGlobals = React.useMemo(
+    () => computeSystemGlobalsDetailed(project, model.quantities),
+    [project, model.quantities],
+  );
 
   const plans = React.useMemo(() => {
     const map = new Map<string, ReturnType<typeof planBudgetGroupToggle>>();
@@ -235,6 +122,20 @@ function InspectorContent({
   }, [project, model]);
 
   const selectedLineId = selectedLine?.line.id;
+  React.useEffect(() => {
+    setQuickGroupLineOpen(false);
+  }, [selectedLineId]);
+  const lineRefLabels = React.useMemo(() => buildFormulaLineRefLabels(
+    model.version.lines.map(line => {
+      const account = model.budget.accounts.find(item => item.id === line.accountId);
+      return {
+        id: line.id,
+        description: line.description || 'Untitled line',
+        ...(account?.number ? { accountNumber: account.number } : {}),
+        ...(account?.name ? { accountName: account.name } : {}),
+      };
+    }),
+  ), [model.version.lines, model.budget.accounts]);
   const selectedLineGroups = selectedLine?.line.groups || [];
   const selectedLineFringes = selectedLine?.line.fringes || [];
   const selectedGroupMatching = React.useMemo(() => {
@@ -255,6 +156,7 @@ function InspectorContent({
         for (const line of acc.lines) {
           if (!line.included) continue;
           for (const item of line.fringes) {
+            if (item.cents === 0) continue;
             const current = map.get(item.id) || { cents: 0, lines: 0 };
             current.cents += item.cents;
             current.lines += 1;
@@ -294,41 +196,6 @@ function InspectorContent({
   };
   const editingGroup = editingGroupId ? groups.find(group => group.id === editingGroupId) : undefined;
   const editingFringe = editingFringeId ? fringes.find(fringe => fringe.id === editingFringeId) : undefined;
-  const globalList = (model.budget.globals || []).filter(global => !isSystemBudgetGlobal(global));
-
-  const submitNewGlobal = () => {
-    if (readOnly) return;
-    const requested = globalSymbol.trim().toUpperCase();
-    if (!requested) { setGlobalError('Enter a global symbol.'); return; }
-    const symbolFailure = globalSymbolValidationError(requested);
-    if (symbolFailure) { setGlobalError(symbolFailure); return; }
-    if (globalList.some(global => global.symbol.trim().toUpperCase() === requested)) {
-      setGlobalError(`Another global already uses “${requested}”.`);
-      return;
-    }
-    const unitCollision = units.find(unit => unit.name.trim().toUpperCase() === requested);
-    if (unitCollision) { setGlobalError(`A unit already uses “${unitCollision.name}”.`); return; }
-    const created = makeBudgetGlobal({ symbol: requested, value: 0 });
-    let valueInput = globalValue.trim() || '0';
-    if (valueInput.startsWith('=') && valueInput.slice(1).trim()) {
-      const serialized = formulaSerializeExpression(valueInput.slice(1).trim(), unitBindings);
-      if ('error' in serialized) { setGlobalError(serialized.error); return; }
-      valueInput = `=${serialized.expression}`;
-    }
-    const result = commitBudgetGlobalEdits(
-      [...globalList, created],
-      [{ row: globalList.length, colKey: 'value', value: valueInput }],
-      { units },
-    );
-    if (isLibraryCommitError(result)) { setGlobalError(result.error); return; }
-    const saved = result.value[result.value.length - 1];
-    setGlobalError(null);
-    setGlobalSymbol('');
-    setGlobalValue('');
-    setQuickGlobalOpen(false);
-    onCreateGlobal(saved);
-  };
-
   // Assigned groups / fringes first so the selected line's context wins.
   const lineCustomGroups = React.useMemo(() => {
     return model.groupSummaries
@@ -351,21 +218,52 @@ function InspectorContent({
   }, [selectedLine]);
 
   const formulaGlobals = React.useMemo(() => {
-    if (!selectedLine) return [] as { symbol: string; value: string }[];
-    const symbols = new Set<string>();
+    if (!selectedLine) return [] as Array<{
+      symbol: string;
+      text: string;
+      title: string;
+      kind: 'system' | 'project' | 'unknown';
+      error?: string;
+      missing?: boolean;
+    }>;
+    const seen = new Set<string>();
+    const symbols: string[] = [];
     for (const row of formulaRows) {
       for (const symbol of formulaSymbols(row.formula)) {
         const upper = symbol.toUpperCase();
-        if (upper === 'LINK_QTY' || upper === 'CELL' || upper === 'ME') continue;
-        if (model.globals[symbol] !== undefined || model.globals[upper] !== undefined) symbols.add(upper);
+        if (upper === 'LINK_QTY' || upper === 'CELL' || upper === 'ME' || seen.has(upper)) continue;
+        seen.add(upper);
+        symbols.push(upper);
       }
     }
-    return [...symbols].map(symbol => {
-      const global = (model.budget.globals || []).find(item => item.symbol.toUpperCase() === symbol);
-      const value = model.globals[symbol] ?? (global ? model.globals[global.symbol] : undefined);
-      return value !== undefined ? { symbol, value: formatGlobalValue(value) } : null;
-    }).filter((item): item is { symbol: string; value: string } => !!item);
-  }, [selectedLine, formulaRows, model.globals, model.budget.globals]);
+    return symbols.map(symbol => {
+      const isSystem = (ADVERTISED_SYSTEM_GLOBAL_KEYS as readonly string[]).includes(symbol);
+      const budgetGlobal = (model.budget.globals || []).find(global =>
+        !isSystemBudgetGlobal(global) && global.symbol.trim().toUpperCase() === symbol);
+      if (isSystem) {
+        const display = globalDisplayValue(
+          { id: symbol, symbol, system: true, value: 0 } as BudgetGlobal,
+          model.globals, model.globalErrors, systemGlobals.missingDates,
+        );
+        return {
+          symbol, text: display.text, title: `Schedule value: ${symbol}`, kind: 'system' as const,
+          ...(display.error ? { error: display.error } : {}),
+          ...(display.missingDates ? { missing: true } : {}),
+        };
+      }
+      if (budgetGlobal) {
+        const display = globalDisplayValue(budgetGlobal, model.globals, model.globalErrors, systemGlobals.missingDates);
+        return {
+          symbol, text: display.text, title: `Project global: ${symbol}`, kind: 'project' as const,
+          ...(display.error ? { error: display.error } : {}),
+          ...(display.missingDates ? { missing: true } : {}),
+        };
+      }
+      return {
+        symbol, text: '#REF!', title: `Unknown symbol: ${symbol}`, kind: 'unknown' as const, error: 'Unknown symbol',
+      };
+    });
+  }, [selectedLine, formulaRows, model.globals, model.globalErrors, model.budget.globals, systemGlobals]);
 
   const toggleSelectedGroup = (groupId: string, checked: boolean) => {
     if (!selectedLineId) return;
@@ -389,7 +287,7 @@ function InspectorContent({
           <Seg
             variant="track"
             value={tab}
-            options={[{ v: 'line', l: 'Line' }, { v: 'version', l: 'Version' }]}
+            options={[{ v: 'line', l: 'Line' }, { v: 'version', l: 'Version' }, { v: 'globals', l: 'Globals' }]}
             onChange={value => onTabChange(value as InspectorTab)}
           />
         </div>
@@ -435,25 +333,42 @@ function InspectorContent({
 
       {tab === 'line' && (
         !selectedLine ? (
-          <p className="text-[11px] leading-snug text-[color:var(--ui-text-muted)]" data-budget-inspector-empty>
-            Select a line in the sheet to see its details, formula globals and assignments.
-          </p>
+          <div className="space-y-1.5" data-budget-inspector-empty>
+            <p className="text-[11px] leading-snug text-[color:var(--ui-text-muted)]">
+              Select a budget line to see its costs and assignments.
+            </p>
+            {narrow && (
+              <Button variant="outline" theme={kitTheme} onClick={onClose}>
+                Close and select a line
+              </Button>
+            )}
+          </div>
         ) : (
           <>
             <div className="space-y-1.5" data-budget-inspector-selected-line>
               <div className="flex items-baseline justify-between gap-2">
-                <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[color:var(--ui-text-strong)]" title={selectedLine.line.description}>
+                <span className="min-w-0 flex-1 break-words text-xs font-semibold text-[color:var(--ui-text-strong)]" title={selectedLine.line.description}>
                   {selectedLine.line.description || 'Untitled line'}
                 </span>
-                <span className="shrink-0 text-[11px] font-semibold tabular-nums text-[color:var(--ui-text-strong)]">
-                  {formatMoney(selectedLine.totalCents, { ...settings, currencySymbol: selectedLine.currencySymbol })}
+                <span className="shrink-0 text-[11px] font-semibold tabular-nums text-[color:var(--ui-text-strong)]" data-budget-inspector-line-total>
+                  {formatMoney(selectedLine.totalCents, settings)}
                 </span>
               </div>
+              {selectedLine.currency && selectedLine.currency !== settings.currency && (
+                <div className="text-[10px] text-[color:var(--ui-text-muted)]" data-budget-inspector-line-original>
+                  Original {formatMoney(selectedLine.localTotalCents, { ...settings, currencySymbol: selectedLine.currencySymbol }, { showCode: true, code: selectedLine.currency })}
+                </div>
+              )}
               <div className="text-[10px] text-[color:var(--ui-text-muted)]">
                 {selectedLine.included
                   ? (selectedLineGroups.length > 0 ? `Included · groups subtotal ${formatMoney(selectedCombinedSubtotal, settings)}` : 'Included in this version')
-                  : `Estimate ${formatMoney(selectedLine.totalCents, { ...settings, currencySymbol: selectedLine.currencySymbol })} · £0 included${selectedLine.exclusionReasons.length ? ` · ${selectedLine.exclusionReasons.join(' · ')}` : ''}`}
+                  : `Estimate ${formatMoney(selectedLine.totalCents, settings)} · ${formatMoney(0, settings)} included${selectedLine.exclusionReasons.length ? ` · ${selectedLine.exclusionReasons.join(' · ')}` : ''}`}
               </div>
+              {selectedLine.errors.length > 0 && (
+                <div role="alert" className="rounded border border-[color:var(--ui-border)] bg-[var(--ui-card-band)] px-2 py-1 text-[10px] leading-snug text-[color:var(--ui-danger-text)]" data-budget-inspector-line-errors>
+                  {selectedLine.errors.map((message, index) => <p key={index}>{message}</p>)}
+                </div>
+              )}
               <div className="grid grid-cols-[52px_minmax(0,1fr)] gap-x-2 gap-y-1 text-[10.5px] leading-snug">
                 <span className="text-right text-[color:var(--ui-text-muted)]">Account</span>
                 <span className="min-w-0 truncate text-[color:var(--ui-text-strong)]" title={`${selectedLine.category.number} ${selectedLine.category.name} / ${selectedLine.account.number} ${selectedLine.account.name}`}>
@@ -471,14 +386,33 @@ function InspectorContent({
                   {formulaRows.map(row => (
                     <React.Fragment key={row.label}>
                       <span className="text-right text-[color:var(--ui-text-muted)]">{row.label} ƒ</span>
-                      <span className="min-w-0 break-words font-mono text-[10px] text-[color:var(--ui-text-strong)]">{row.formula}</span>
+                      <span className="min-w-0 break-words font-mono text-[10px] text-[color:var(--ui-text-strong)]" title={row.formula} data-budget-inspector-formula={row.label}>
+                        {formulaDisplayExpression(row.formula, lineRefLabels, { units }).display}
+                      </span>
                     </React.Fragment>
                   ))}
                   {formulaGlobals.length > 0 && (
                     <>
-                      <span className="text-right text-[color:var(--ui-text-muted)]">Globals</span>
-                      <span className="min-w-0 break-words text-[color:var(--ui-text-strong)]" data-budget-inspector-globals>
-                        {formulaGlobals.map(item => `${item.symbol} = ${item.value}`).join(' · ')}
+                      <span className="text-right text-[color:var(--ui-text-muted)]">Used here</span>
+                      <span className="min-w-0 break-words text-[10px] leading-relaxed text-[color:var(--ui-text-strong)]" data-budget-inspector-globals>
+                        {formulaGlobals.map((item, index) => (
+                          <React.Fragment key={item.symbol}>
+                            {index > 0 && <span className="text-[color:var(--ui-text-faint)]"> · </span>}
+                            {item.kind === 'unknown' ? (
+                              <span title={item.title} className="text-[color:var(--ui-danger-text)]">{item.symbol} = {item.text}</span>
+                            ) : (
+                              <button
+                                type="button"
+                                data-budget-inspector-global-ref={item.symbol}
+                                title={item.title}
+                                onClick={() => onInspectGlobal(item.symbol)}
+                                className="inline rounded px-0.5 font-medium underline decoration-dotted underline-offset-2 hover:bg-[var(--ui-item-hover-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)]"
+                              >
+                                {item.symbol} = {item.text}{item.kind === 'system' ? ' · Schedule' : ''}
+                              </button>
+                            )}
+                          </React.Fragment>
+                        ))}
                       </span>
                     </>
                   )}
@@ -529,16 +463,16 @@ function InspectorContent({
                   })}
                 </div>
               )}
-              {quickGroupOpen ? (
+              {quickGroupLineOpen ? (
                 <GroupQuickCreateRow
                   groups={groups}
                   readOnly={readOnly}
                   onCreate={group => {
                     onSetLibraryGroups([...groups, group]);
                     if (selectedLineId) onAssignLineGroups(selectedLineId, [...new Set([...selectedLineGroups, group.id])]);
-                    setQuickGroupOpen(false);
+                    setQuickGroupLineOpen(false);
                   }}
-                  onCancel={() => setQuickGroupOpen(false)}
+                  onCancel={() => setQuickGroupLineOpen(false)}
                 />
               ) : (
                 <div>
@@ -546,8 +480,9 @@ function InspectorContent({
                     variant="outline"
                     theme={kitTheme}
                     disabled={readOnly}
-                    onClick={() => setQuickGroupOpen(true)}
+                    onClick={() => setQuickGroupLineOpen(true)}
                     data-budget-inspector-new-group-line
+                    title="Create a custom group and assign it to this line"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New group
                   </Button>
@@ -594,7 +529,7 @@ function InspectorContent({
                           <div className="flex items-center justify-end gap-2 pl-6">
                             <span className="max-w-[80%] truncate text-[10px] tabular-nums text-[color:var(--ui-text-muted)]" data-budget-inspector-impact title={!selectedLine?.included ? 'Excluded lines are not counted in version totals' : undefined}>
                               {selectedLine?.included
-                                ? `${formatMoney(contribution.cents, { ...settings, currencySymbol: selectedLine.currencySymbol })} · ${contribution.sourceLabel}`
+                                ? `${formatMoney(contribution.cents, settings)} · ${contribution.sourceLabel}`
                                 : 'Excluded · not counted'}
                             </span>
                           </div>
@@ -687,15 +622,15 @@ function InspectorContent({
                   </div>
                 </div>
               ))}
-            {quickGroupOpen ? (
+            {quickGroupVersionOpen ? (
               <GroupQuickCreateRow
                 groups={groups}
                 readOnly={readOnly}
                 onCreate={group => {
                   onSetLibraryGroups([...groups, group]);
-                  setQuickGroupOpen(false);
+                  setQuickGroupVersionOpen(false);
                 }}
-                onCancel={() => setQuickGroupOpen(false)}
+                onCancel={() => setQuickGroupVersionOpen(false)}
               />
             ) : (
               <div>
@@ -703,8 +638,9 @@ function InspectorContent({
                   variant="outline"
                   theme={kitTheme}
                   disabled={readOnly}
-                  onClick={() => setQuickGroupOpen(true)}
+                  onClick={() => setQuickGroupVersionOpen(true)}
                   data-budget-inspector-new-group
+                  title="Create a library group (not assigned to a line)"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New group
                 </Button>
@@ -712,105 +648,26 @@ function InspectorContent({
             )}
           </InspectorSection>
 
-          {versionFringeTotals.size > 0 && (
+          {fringes.length > 0 && (
             <InspectorSection label={`Fringes in ${model.version.name}`}>
-              <div className="divide-y divide-[var(--ui-border)]">
-                {fringes.map(fringe => {
-                  const total = versionFringeTotals.get(fringe.id);
-                  if (!total || total.cents === 0) return null;
-                  return (
-                    <div key={fringe.id} className="flex items-baseline justify-between gap-2 py-1 first:pt-0 last:pb-0" data-budget-inspector-fringe-total={fringe.id}>
-                      <span className="min-w-0 truncate text-[11px] text-[color:var(--ui-text-strong)]" title={fringe.name}>{fringe.name}</span>
-                      <span className="shrink-0 text-[11px] tabular-nums text-[color:var(--ui-text-muted)]">{formatMoney(total.cents, settings)}</span>
-                    </div>
-                  );
-                })}
-              </div>
+              {versionFringeTotals.size === 0 ? (
+                <p className="text-[10.5px] text-[color:var(--ui-text-muted)]" data-budget-inspector-fringes-empty>No fringe costs included.</p>
+              ) : (
+                <div className="divide-y divide-[var(--ui-border)]">
+                  {fringes.map(fringe => {
+                    const total = versionFringeTotals.get(fringe.id);
+                    if (!total || total.cents === 0) return null;
+                    return (
+                      <div key={fringe.id} className="flex items-baseline justify-between gap-2 py-1 first:pt-0 last:pb-0" data-budget-inspector-fringe-total={fringe.id}>
+                        <span className="min-w-0 truncate text-[11px] text-[color:var(--ui-text-strong)]" title={fringe.name}>{fringe.name}</span>
+                        <span className="shrink-0 text-[11px] tabular-nums text-[color:var(--ui-text-muted)]">{formatMoney(total.cents, settings)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </InspectorSection>
           )}
-
-          <InspectorSection label="Shared globals">
-            {globalList.length === 0 ? (
-              <p className="text-[10.5px] text-[color:var(--ui-text-muted)]">No project globals yet.</p>
-            ) : (
-              <div className="divide-y divide-[var(--ui-border)]" data-budget-inspector-globals-list>
-                {globalList.map(global => (
-                  <InlineGlobalRow
-                    key={global.id}
-                    global={global}
-                    model={model}
-                    units={units}
-                    readOnly={readOnly}
-                    onCommitGlobalEdit={onCommitGlobalEdit}
-                  />
-                ))}
-              </div>
-            )}
-            {quickGlobalOpen ? (
-              <div className="space-y-1" data-budget-global-quick-create>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    className={`${inputClsForInspector} min-w-0 flex-1`}
-                    value={globalSymbol}
-                    onChange={event => { setGlobalSymbol(event.target.value); setGlobalError(null); }}
-                    placeholder="Symbol"
-                    aria-label="New global symbol"
-                    aria-invalid={!!globalError}
-                    disabled={readOnly}
-                    autoFocus
-                    onKeyDown={event => {
-                      if (event.key === 'Enter' && !isImeConfirm(event)) { event.preventDefault(); submitNewGlobal(); }
-                      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setQuickGlobalOpen(false); setGlobalError(null); }
-                    }}
-                  />
-                  <input
-                    className={`${inputClsForInspector} min-w-0 w-24`}
-                    value={globalValue}
-                    onChange={event => { setGlobalValue(event.target.value); setGlobalError(null); }}
-                    placeholder="Value / =formula"
-                    aria-label="New global value"
-                    disabled={readOnly}
-                    onKeyDown={event => {
-                      if (event.key === 'Enter' && !isImeConfirm(event)) { event.preventDefault(); submitNewGlobal(); }
-                      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setQuickGlobalOpen(false); setGlobalError(null); }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    aria-label="Create global"
-                    title="Create global (Enter)"
-                    disabled={readOnly}
-                    onClick={submitNewGlobal}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[color:var(--ui-border)] text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-card-hover)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)]"
-                  >
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Cancel new global"
-                    title="Cancel (Esc)"
-                    onClick={() => { setQuickGlobalOpen(false); setGlobalError(null); }}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-accent-focus)]"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-                {globalError && <p className="text-[10px] text-rose-600" role="alert" data-budget-global-quick-error>{globalError}</p>}
-              </div>
-            ) : (
-              <div>
-                <Button
-                  variant="outline"
-                  theme={kitTheme}
-                  disabled={readOnly}
-                  onClick={() => setQuickGlobalOpen(true)}
-                  data-budget-inspector-new-global
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add global
-                </Button>
-              </div>
-            )}
-          </InspectorSection>
 
           <InspectorSection label="Adjustments">
             {model.markups.length === 0 ? (
@@ -830,6 +687,19 @@ function InspectorContent({
             )}
           </InspectorSection>
         </>
+      )}
+
+      {tab === 'globals' && (
+        <BudgetInspectorGlobals
+          project={project}
+          model={model}
+          readOnly={readOnly}
+          focusRequest={focusGlobal}
+          onFocusHandled={onFocusGlobalHandled}
+          onOpenLibrary={section => onOpenLibrary(section)}
+          onCreateGlobal={onCreateGlobal}
+          onCommitGlobalEdit={onCommitGlobalEdit}
+        />
       )}
 
       <BudgetCreateModal
@@ -881,26 +751,36 @@ function InspectorContent({
 
 /** Optional sheet-side inspector. Desktop = collapsible/animated right panel;
  *  narrow = the same content in the shared modal overlay. Line is selection-
- *  focused; Version owns version-wide inclusion and adjustments; shared
- *  definitions stay in Library (direct section menu). */
+ *  focused; Version owns inclusion and adjustments; Globals is the peer
+ *  shared-value destination (formula inputs every version uses). */
 export function BudgetInspector(props: BudgetInspectorProps) {
   const { open, narrow, onClose } = props;
   const [tab, setTab] = React.useState<InspectorTab>(resolveInitialTab);
+  const [focusGlobal, setFocusGlobal] = React.useState<InspectorGlobalFocus | null>(null);
   React.useEffect(() => {
-    if (open) setTab(resolveInitialTab());
+    if (open) {
+      setTab(resolveInitialTab());
+      setFocusGlobal(null);
+    }
   }, [open]);
   const changeTab = (next: InspectorTab) => {
     setTab(next);
     try { localStorage.setItem(INSPECTOR_TAB_STORAGE_KEY, next); } catch { /* ignore */ }
   };
-  const effectiveTab: InspectorTab = narrow && !props.selectedLine ? 'version' : tab;
+  const inspectGlobal = (symbol: string) => {
+    setFocusGlobal({ symbol, nonce: Date.now() });
+    changeTab('globals');
+  };
   const content = (withClose: boolean) => (
     <InspectorSurfaceContext.Provider value="panel">
       <InspectorContent
         {...props}
-        tab={effectiveTab}
+        tab={tab}
         onTabChange={changeTab}
         onClose={withClose ? onClose : undefined}
+        focusGlobal={focusGlobal}
+        onFocusGlobalHandled={() => setFocusGlobal(null)}
+        onInspectGlobal={inspectGlobal}
       />
     </InspectorSurfaceContext.Provider>
   );

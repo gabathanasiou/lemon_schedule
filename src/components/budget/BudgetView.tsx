@@ -8,7 +8,7 @@ import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
 import { duplicateBudgetLine, isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
 import { commitBudgetGlobalEdits, isLibraryCommitError } from '../../lib/budget/libraryInputs';
-import { analyzeBudgetLibraryDelete, planBudgetGlobalRename } from '../../lib/budget/libraryReferences';
+import { planBudgetGlobalRename } from '../../lib/budget/libraryReferences';
 import { formatPercent, isMoneyInputBatchError, parseMoneyInputs } from '../../lib/budget/format';
 import { budgetFilename, downloadFile, exportBudgetCsv, exportBudgetJson, isBudgetJsonParseError, parseBudgetJsonResult } from '../../lib/budget/export';
 import { computeCostReport } from '../../lib/budget/costReport';
@@ -53,6 +53,7 @@ import { BudgetLineModal } from './BudgetLineModal';
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { BudgetInspector } from './BudgetInspector';
+import { useInspectorPresence } from '../inspector/InspectorPresence';
 import { BudgetCreateModal, type BudgetCreateRequest } from './BudgetEntityForms';
 import { FixedFeeConversionModal } from './FixedFeeConversionModal';
 import { planFixedFeeConversion, unitChangePatch } from '../../lib/budget/fixedFee';
@@ -132,7 +133,8 @@ export function BudgetView({
     ? workspaceWidth
     : (typeof window !== 'undefined' ? window.innerWidth : 1280);
   const inspectorNarrow = measuredWorkspace < 1024;
-  const inspectorReserve = inspectorOpen && !inspectorNarrow ? 300 : 0;
+  const inspectorPresence = useInspectorPresence(inspectorOpen);
+  const inspectorReserve = inspectorPresence.mounted && !inspectorNarrow ? 300 : 0;
   const availableSheetWidth = Math.max(0, measuredWorkspace - inspectorReserve);
   const narrowCategoryPicker = measuredWorkspace > 0 && availableSheetWidth < 860;
 
@@ -1418,7 +1420,7 @@ export function BudgetView({
             onMenu={mode === 'budget' ? (e, categoryId) => setRailMenu({ x: e.clientX, y: e.clientY, categoryId }) : undefined}
             workspaceWidth={availableSheetWidth}
             sheetFullWidth={(mode === 'cost' ? COST_SHEET_WIDTH : BUDGET_SHEET_WIDTH) + GLIDE_SCROLL_GUTTER}
-            inspectorOpen={inspectorOpen && !inspectorNarrow}
+            inspectorOpen={inspectorPresence.mounted && !inspectorNarrow}
           />
         )}
 
@@ -1573,16 +1575,6 @@ export function BudgetView({
               notifyGlideLocalChange();
               dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'globals', value: result.value } });
               return null;
-            }}
-            onDeleteGlobal={(globalId) => {
-              if (readOnly) return;
-              const analysis = analyzeBudgetLibraryDelete(budget, 'globals', globalId);
-              if (analysis.blocked) {
-                void dialog.alert({ title: 'Cannot delete global', message: analysis.message });
-                return;
-              }
-              notifyGlideLocalChange();
-              dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'globals', value: (budget.globals || []).filter(global => global.id !== globalId) } });
             }}
           />
         )}

@@ -1620,7 +1620,7 @@ read-only/locked gates.
 
 ---
 
-## 450. Budget Inspector — UI, motion and Globals redesign (`[ ]`)
+## 450. Budget Inspector — UI, motion and Globals redesign (`[~]`)
 
 **Request (2026-12-17, owner):** Astra review and design the Budget Inspector UI,
 its animations and sections, especially the Globals section. Design review is
@@ -1661,6 +1661,20 @@ nested Escape, modal/Library return focus; viewer/offline/locked/mid-draft lock;
 light/dark 1440, 200% zoom, 1023/1024 and 1159/1160 widths, 50 globals, long
 names, touch keyboard; reduced motion and morph opt-out with no stale timer,
 focus theft or double relayout.
+
+**Progress (2026-12-18):** correctness fixes + Globals peer destination landed in
+[plans/budget-inspector-ui-design.md](../plans/budget-inspector-ui-design.md):
+converted/excluded currency via budget settings with labelled Original; missing
+schedule/global errors and line errors resolved before display; globals result-first
+with one `FormulaField` editor, clear-restores-backing-number, explicit 0 replaces,
+unsaved rejected drafts + Revert, no Delete detail overlay; collapsible read-only
+Schedule values; inline Add validation/Enter flow; version-lock/view-only reasons;
+Line references jump to their Globals/Schedule row; intent-scoped group drafts and
+zero-cost fringe state; shared presence lifetime for dock/reserve/rail. E2E in
+`e2e/budget.spec.ts` (currency, clear, schedule dates, rejected draft, creation,
+detail focus return, locked state). Remaining: extract Line/Version bodies from
+`BudgetInspector.tsx`, full visual/manual light+dark/zoom/width/touch/reduced-motion
+pass, and theme-aware alert tokens.
 
 **Relations:** `relates to` 334 (Budget master), 373 (inspector primitives),
 449 (Inspector edit lane / kit `RecordEdit<T>` wiring).

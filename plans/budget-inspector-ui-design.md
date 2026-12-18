@@ -1,3 +1,5 @@
+<!-- status: RM-450 IN PROGRESS (2026-12-18) — high/medium correctness fixes, peer Globals destination, result-first editor, detail modal, schedule disclosure, locked/viewer reasons, creation validation and presence lifetime landed; Line/Version body extraction and manual visual/zoom/keyboard verification remain. -->
+
 # Budget Inspector — design review · 4610c39f
 
 **Verdict:** Keep Line and Version. Give Globals its own peer destination, labelled **Globals**,
