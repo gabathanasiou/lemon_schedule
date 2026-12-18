@@ -1172,6 +1172,10 @@ surface); `relates to` 325.
 
 ## 334. Budgeting & cost tracking — master plan (big)
 
+**Relations:** [Glide track](../plans/glide-architecture.md) 475 reuses Budget
+as the reference consumer, especially Library drafts (467), selection statistics
+(468), inline maths (476), formulas (469) and comparison (474). Keep financial rules in Budget.
+
 **Read first: [Budget V1 release plan](../plans/budget-v1.md) (2026-12-15).**
 **Budget UI design pass (2026-12-16): [plans/budget-ui-design-pass.md](../plans/budget-ui-design-pass.md)** — saved Astra design brief (Formula Book / Library / Inspector + ASCII wireframes) with the implementation checklist and accepted deviations for the Budget V1 UI craftsmanship pass (this item). Prototype: `/tmp/astra-design/index.html`.
 This plan owns the remaining work, decisions, release checks and producer-request
@@ -2022,6 +2026,11 @@ two windows per leader, popouts, keyboard, iPad sleep, pen and stale drag cleanu
 
 ## 462. UI-kit dropdowns — latest genuine input memory and no hover/edge auto-scroll (`[ ]`)
 
+**Visual acceptance:** Linked To → Props must remain readable under the top
+overflow cue. Replace the overlapping 22px fade/chevron in kit `src/styles/tokens.css`
+with a subtle inset edge shadow. Verify clipped first and last rows, label, icon
+and check in both themes, independently of the scroll diagnosis.
+
 **Request (2026-12-18, owner):** Dropdowns should remember the last input: after
 navigating with the keyboard, a stationary mouse must not steal the highlight
 when content/page/scroll changes move rows under the cursor; and hovering near a
@@ -2079,6 +2088,131 @@ arrows still work. Run Chromium/WebKit, motion on/off, iPad tap/drag/Back/pen
 Layout (`e2e/overlay-morph.spec.ts`) and budget PO (`e2e/budget.spec.ts`); reuse
 existing specs, no new smart-test mapping for a kit-only fix.
 
-**Relations:** builds on completed 187 (single-highlight scroll guard) and
-449 (kit pickers/record edit); `relates to` 452 (iOS keyboard/touch layout), 455
+**Relations:** builds on completed 187 (single-highlight scroll guard);
+`relates to` 449 (hover actions), 452 (iOS keyboard/touch layout), 455
 (SearchMenu/PickerField surfaces).
+
+## 475. Glide framework — fork, reusable kit APIs and Lemon adoption (`[ ]`, big)
+
+**Owner scope (2026-12-18):** independent project. Read [architecture and rollout](../plans/glide-architecture.md)
+and [editing and data APIs](../plans/glide-editing.md). Fork owns grid mechanics,
+kit owns optional interactions, Lemon owns meaning. Promote only the reusable
+parts named in this track; no blanket migration of app components.
+
+| Workstream | Implementation owners |
+| --- | --- |
+| Selection correctness and visual polish | 463 navigation/inert cells · 464 deselection, memory and focus ring |
+| Layout and interaction | 465 measured DOM details · 472 pinning/drag · 473 peek, annotations and focus mode |
+| Editing | 466 transactions · 467 draft UX · 476 inline calculator · 477 dates, clocks and durations · 470 series fill and paste review |
+| Data APIs | 468 headless statistics · 469 formula tools · 471 ghost values · 474 comparison and errors |
+
+**Delivery:** start with 463/464. Ship each slice independently against its own
+acceptance cases. For kit extraction require a generic example and a migrated
+consumer. Close this umbrella after adopted slices, cross-grid compatibility,
+performance checks and fork/kit/app documentation are reconciled; explicitly
+record any deferred scope. Keep the child IDs stable as they archive.
+
+**Relations:** owns 463–474 and 476–477. Budget 334 is a reference consumer. Dropdown fixes
+462 ship independently. No dependency on or approval of RM-56.
+
+## 463. Glide — smart navigation across merged and inert cells (`[ ]`)
+
+Implement [463](../plans/glide-architecture.md) in fork navigation/hit tests and
+shared role gates. One Right from Producers reaches Fringes; one Left returns.
+Verify reordered spans, inert rows, Tab, editing and aligned paste/fill.
+**Relations:** extends 400/416; shared mechanics for 475 and 334.
+
+## 464. Glide — outside deselection, selection memory and rounded focus (`[ ]`)
+
+Follow [464](../plans/glide-architecture.md) in InlineGlideTable and fork rings.
+Clear on outside click, preserve owned portals and view restoration, follow shell
+corners. Verify Units → %, switch grids, return to tab and drag out.
+**Relations:** extends 400/402; coordinate restored targets with 463.
+
+## 465. Glide fork — expandable React detail panels and measured row heights (`[ ]`)
+
+Implement [465](../plans/glide-architecture.md) in fork geometry and DOM layer.
+Match Element Breakdown's Uncle Billy detail without synthetic data records.
+Verify wrapping, multiple expansions, scroll anchoring, keyboard and paste indices.
+**Relations:** complements 327; foundation for 472–474.
+
+## 466. Kit — shared edit transactions and validation lifecycle (`[ ]`)
+
+Extract [466](../plans/glide-editing.md) from InlineGlideTable and Budget validation.
+Keep ordinary blur commits; explicit sessions support local previews and discard.
+Verify stale edits, locked rows, rejected batches and one undo.
+**Relations:** part of 475; builds on 396/416; feeds 467, 469, 470 and 474.
+
+## 467. Glide — redesign draft rows and promote pending creation (`[ ]`)
+
+Adopt [467](../plans/glide-editing.md) in Budget Library Fringes and Currencies.
+Tinted dashed band, placeholders, inline ✓/× and errors, stable insertion and
+optional multiple drafts. Verify zero vs blank, keyboard, discard and no early writes.
+**Relations:** depends on 466; extends 334 under 475.
+
+## 468. Kit — headless selection statistics API and optional summary bar (`[ ]`)
+
+Build [468](../plans/glide-editing.md) over kit gridModel. Provide custom reducers,
+formatting and copyable results. Prove Budget money and a non-money consumer;
+check mixed units, large selections, cancellation and duplicate spans.
+**Relations:** part of 475; reuse 463 eligibility and 464 ownership conventions.
+
+## 469. Kit — promote Budget formula editing and reference cues (`[ ]`)
+
+Follow [469](../plans/glide-editing.md) from FormulaField, FormulaBookModal and
+relativeExpression. Preserve Lemon's evaluator and financial rules. Verify a
+generic fixture plus Budget relative edits, references, precision and error parity.
+**Relations:** depends on 476; extends 419/427/430/437/438; chip UI stays in 433.
+
+## 470. Glide — intelligent series fill and paste preview (`[ ]`)
+
+Extend kit fill/paste plans per [470](../plans/glide-editing.md). Offer repeat
+or series and review before applying. Verify reverse dates, padded codes,
+protected cells, stale preview, cancellation and atomic undo.
+**Relations:** depends on 466; formula translation uses 469; date series use 477; respects 463.
+
+## 471. Kit — ghost values for Call Times and Budget (`[ ]`)
+
+Build [471](../plans/glide-editing.md) using computeElementCallChain then
+budgetQtyState. Explain computed, relative and explicit values; reset via host.
+Verify Arrival through On Set, midnight, pins, overrides and Budget Clear.
+**Relations:** extends 99/421/442 under 475; separate from label audit 174.
+
+## 472. Glide — sticky ancestors, pinned rows and spring-loaded drag expansion (`[ ]`)
+
+Use [472](../plans/glide-architecture.md) for Budget hierarchy and totals.
+Verify pinned offsets, Cast auto-expansion only on valid drag, cancellation,
+keyboard alternative and no duplicated data.
+**Relations:** depends on 465; extends 334; distinct from hover scrolling in 462.
+
+## 473. Glide — cell peek, row focus mode and shared annotations (`[ ]`)
+
+Implement [473](../plans/glide-architecture.md) with kit overlays and glyph lanes.
+Check Space release, touch access, editor precedence, error visibility and
+focus restoration through virtual scrolling.
+**Relations:** depends on 464/465; extends 416/428; flash timing remains in 444.
+
+## 474. Glide — inline version comparison and expandable validation errors (`[ ]`)
+
+Apply [474](../plans/glide-editing.md) to Budget's comparison model and batch
+diagnostics. Verify missing vs zero, single-value copy, error navigation,
+correction and one commit.
+**Relations:** depends on 465/466/469; extends 334; coordinate aggregates with 468.
+
+## 476. Glide — standalone inline calculator and per-cell relative maths (`[ ]`)
+
+Promote Budget's direct numeric editor path per [476](../plans/glide-editing.md)
+from glideEditor, relativeExpression and InlineGlideTable. Typing `500/2+500`
+without `=` stores 750. Verify preview/paste parity, `CELL`/`ME` snapshots,
+relative range edits, division by zero and one undo without requiring Formula Book.
+**Relations:** part of 475; uses 466; supplies 469. Budget 334 retains money rules.
+
+## 477. Kit — date arithmetic, clock and duration entry and formatting (`[ ]`)
+
+Implement [477](../plans/glide-editing.md) for standalone fields and Glide.
+Reuse datePickerModel and Lemon time helpers. Support typed Math: `=` then `+`
+then `2h 5m` moves 08:00 to 10:05 in one edit. Separate calendar shifts, elapsed
+minutes and live Call Times offsets. Verify locale formatting, leap days, DST,
+overnight carry, duration totals over 24h, linked stages and bulk undo.
+**Relations:** part of 475; reuses 476 interaction; integrates with 468/470/471
+and existing 99. Call-stage policy stays in Lemon.

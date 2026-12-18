@@ -121,3 +121,51 @@ fix may stop secondary highlight jumps but doesn't explain the first scroll.
    Reuse existing specs; no new smart-test mapping for a kit-only fix.
    Clarify “latest genuine input” in kit `docs/CONTROLS.md` and the app
    design/primitive sections above at bump time. No runtime tests run here.
+
+## Visual follow-ups from screenshots
+
+- **Linked To → Props:** the top fade and chevron obscure the selected row.
+  Kit `src/styles/tokens.css:1950–1995` overlaps 22px via negative margins;
+  `src/DropdownMenu.tsx:844–845` shows it after just 1px of overflow.
+  Prefer a subtle inset edge shadow without a floating arrow. Check both
+  ends and themes: label, icon and check must remain legible.
+- **Budget → Library → Units → %:** yes, curve the blue focus outline where
+  it meets the rounded grid shell. Inset the stroke half its width and match
+  the inner radius only at exposed outer corners; keep interior edges square.
+  Glide paints on canvas (`vendor/glide-data-grid/dist/esm/internal/data-grid/render/data-grid.render.rings.js:74`),
+  so wrapper clipping alone cuts off the stroke. Check first/last cells, ranges
+  and scrolling; preserve the fill handle and hit area. Separate from hover.
+- **Click outside Glide:** `src/components/InlineGlideTable.tsx:2162–2183`
+  tracks clipboard ownership on outside presses but leaves the controlled
+  selection intact (`:2463–2464`). On a genuine outside click, clear cells,
+  ranges, rows and columns via `onGridSelectionChange` (`:2211–2216`) so
+  the cache agrees. Preserve edit commits, owned portal menus/pickers and
+  selection-dependent actions. Verify clicking whitespace clears the blue
+  outline, switching grids leaves only the new selection, and dragging a
+  range beyond the edge doesn't count as clicking outside.
+- **Budget → 1200 Producers → Fringes:** one Right press should cross the
+  merged heading. `src/components/budget/BudgetGrid.tsx:898–905` spans Account,
+  Qty, Unit, Rate, Mult and Currency. Glide advances one underlying column
+  per press (`vendor/glide-data-grid/dist/esm/data-editor/data-editor.js:2155–2160`),
+  so the first five moves look stationary. For plain horizontal arrows use
+  the current visible span (`src/components/InlineGlideTable.tsx:1445–1453`):
+  exit past either edge and anchor a merged destination at its first column.
+  Verify Right → Fringes, Left → Producers, including hidden/reordered columns.
+  On GEORGE, Right must still go to Qty. Preserve text editing and Shift ranges.
+
+## Glide fork requests — proposed behavior
+
+- **Inert cells:** opt-in `selectable: false` independent of renderer and
+  read-only status. Display content but ignore clicks/taps, editing and fill.
+  Share the merged-cell navigation rule: arrows and Tab skip inert cells in
+  the direction of travel; no valid destination means no phantom selection.
+  A rectangular range may cross them without writing to them or shifting
+  pasted values into neighboring columns. Test an entirely inert row.
+- **Expandable DOM detail rows:** the screenshot uses a real HTML table
+  (`src/components/ElementBreakdownView.tsx:87–90,250–263,300`). Give Glide
+  an opt-in React detail renderer keyed by stable parent ID. Reserve measured
+  space below the parent in scroll geometry; mount visible panels across the
+  viewport, above canvas and below headers. Keep data indices unchanged.
+  Grid arrows skip the panel; its actual controls remain keyboard accessible.
+  Support multiple open rows, wrapped content resizing, sorting, scrolling,
+  and focus return on collapse. Verify Uncle Billy → details → Mr. Potter.
