@@ -10,6 +10,7 @@ import {
   callRefKey,
   formatCallExpressionDisplay,
   isCallFormulaExpression,
+  isValidTimeExpression,
   resolveCallTimeExpression,
   serializeCallExpressionDisplay,
   type CallRefContext,
@@ -299,6 +300,10 @@ export const TimeField: React.FC<TimeFieldProps> = ({
         setFocused(false);
         return;
       }
+    } else if (raw && expressionEnabled && !isValidTimeExpression(raw)) {
+      setError('Enter a time like 7:30, an offset like -30m, or a call reference.');
+      setFocused(false);
+      return;
     }
     setError(null);
     setFocused(false);
