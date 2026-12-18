@@ -2,7 +2,7 @@
 /* eslint-disable unicorn/no-for-loop */
 import {} from "../data-grid-types.js";
 import { CellSet } from "../cell-set.js";
-import { getEffectiveColumns, rectBottomRight } from "./data-grid-lib.js";
+import { computeBounds, getEffectiveColumns, rectBottomRight } from "./data-grid-lib.js";
 import { blend } from "../color-parser.js";
 import { assert } from "../../../common/support.js";
 import { walkColumns, walkGroups, walkRowsInCol } from "./data-grid-render.walk.js";
@@ -133,6 +133,65 @@ export function drawGrid(arg, lastArg) {
     }
     const effectiveCols = getEffectiveColumns(mappedColumns, cellXOffset, width, dragAndDropState, translateX);
     let drawRegions = [];
+    /* fork: sticky ancestor rows (RM-472). Paint the pinned band above the body
+       using the same cell renderers, without duplicating data or selection. */
+    const stickyBand = theme.glideStickyRows;
+    const paintStickyBand = (ctx) => {
+        if (stickyBand === undefined || stickyBand.rows.length === 0 || stickyBand.height <= 0)
+            return;
+        const bandTop = stickyBand.top;
+        if (bandTop < totalHeaderHeight || bandTop + stickyBand.height > height)
+            return;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, bandTop, width, stickyBand.height);
+        ctx.clip();
+        ctx.fillStyle = theme.bgCell;
+        ctx.fillRect(0, bandTop, width, stickyBand.height);
+        for (const pinned of stickyBand.rows) {
+            drawCells(ctx, effectiveCols, mappedColumns, height, totalHeaderHeight, translateX, pinned.y - totalHeaderHeight, pinned.row, pinned.row + 1, getRowHeight, getCellContent, getGroupDetails, getRowThemeOverride, disabledRows, isFocused, drawFocus, 0, false, [], undefined, selection, prelightCells, undefined, imageLoader, spriteManager, hoverValues, hoverInfo, drawCellCallback, hyperWrapping, theme, enqueue, renderStateProvider, getCellRenderer, overrideCursor, minimumCellWidth);
+            ctx.fillStyle = theme.horizontalBorderColor ?? theme.borderColor;
+            ctx.fillRect(0, Math.round(pinned.y + pinned.height) - 1, width, 1);
+        }
+        walkColumns(effectiveCols, cellYOffset, translateX, translateY, totalHeaderHeight, (c, drawX, _colY, clipX) => {
+            const left = Math.max(drawX, clipX);
+            const right = drawX + c.width;
+            if (right > left) {
+                ctx.fillStyle = theme.verticalBorderColor ?? theme.borderColor;
+                ctx.fillRect(Math.round(right) - 1, bandTop, 1, stickyBand.height);
+            }
+        });
+        ctx.fillStyle = theme.horizontalBorderColor ?? theme.borderColor;
+        ctx.fillRect(0, Math.round(bandTop + stickyBand.height) - 1, width, 1);
+        /* The pinned row's original bounds are offscreen: draw its focus ring here. */
+        const focused = selection.current?.cell;
+        if (focused !== undefined) {
+            const pin = stickyBand.rows.find(p => p.row === focused[1]);
+            if (pin !== undefined) {
+                let focusCell;
+                try {
+                    focusCell = getCellContent(focused);
+                }
+                catch {
+                    focusCell = undefined;
+                }
+                if (focusCell !== undefined && focusCell.selectable !== false) {
+                    const span = focusCell.span;
+                    const startCol = span !== undefined ? span[0] : focused[0];
+                    const endCol = span !== undefined ? span[1] : focused[0];
+                    const leftB = computeBounds(startCol, pin.row, width, height, groupHeaderHeight, totalHeaderHeight, cellXOffset, cellYOffset, translateX, translateY, rows, freezeColumns, freezeTrailingRows, mappedColumns, rowHeight);
+                    const rightB = startCol === endCol ? leftB : computeBounds(endCol, pin.row, width, height, groupHeaderHeight, totalHeaderHeight, cellXOffset, cellYOffset, translateX, translateY, rows, freezeColumns, freezeTrailingRows, mappedColumns, rowHeight);
+                    const muted = focusCell.glideRole !== undefined ? focusCell.glideRole !== "editable" : (focusCell.readonly === true || focusCell.allowOverlay === false);
+                    ctx.strokeStyle = muted ? (theme.glideMutedFocusColor ?? theme.textMedium) : theme.accentColor;
+                    ctx.lineWidth = 1;
+                    const ringX = leftB.x;
+                    const ringW = Math.max(1, rightB.x + rightB.width - leftB.x);
+                    ctx.strokeRect(ringX + 0.5, pin.y + 0.5, Math.max(1, ringW - 1), Math.max(1, pin.height - 1));
+                }
+            }
+        }
+        ctx.restore();
+    };
     const mustDrawFocusOnHeader = drawFocus && selection.current?.cell[1] === cellYOffset && translateY === 0;
     let mustDrawHighlightRingsOnHeader = false;
     if (highlightRegions !== undefined) {
@@ -203,6 +262,7 @@ export function drawGrid(arg, lastArg) {
                 damage.has(rectBottomRight(selectionCurrent.range))) {
                 drawFillHandle(ctx, width, height, cellYOffset, translateX, translateY, effectiveCols, mappedColumns, theme, totalHeaderHeight, selection, getRowHeight, getCellContent, freezeTrailingRows, hasAppendRow, fillHandle, rows);
             }
+            paintStickyBand(ctx);
         };
         if (damageInView) {
             doDamage(targetCtx);
@@ -285,6 +345,7 @@ export function drawGrid(arg, lastArg) {
     }
     highlightRedraw?.();
     focusRedraw?.();
+    paintStickyBand(targetCtx);
     if (isResizing && resizeIndicator !== "none") {
         walkColumns(effectiveCols, 0, translateX, 0, totalHeaderHeight, (c, x) => {
             if (c.sourceIndex === resizeCol) {

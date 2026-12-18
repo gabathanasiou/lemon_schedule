@@ -388,6 +388,10 @@ export interface DataEditorProps extends Props, Pick<DataGridSearchProps, "image
      * @returns A row-major collection of cells or an async thunk which returns a row-major collection.
      */
     readonly getCellsForSelection?: DataGridSearchProps["getCellsForSelection"] | true;
+    /** fork: sticky ancestor rows (RM-472). Receives the top visible data row
+     * index and total data rows; return row indexes to pin in order below the
+     * column headers. An empty array disables the band. Default none. */
+    readonly getStickyRowAncestors?: (topRow: number, totalRows: number) => readonly number[];
     /** The number of columns which should remain in place when scrolling horizontally. The row marker column, if
      * enabled is always frozen and is not included in this count.
      * @defaultValue 0

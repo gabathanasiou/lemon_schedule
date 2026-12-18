@@ -144,6 +144,34 @@ const DataGrid = (p, forwardedRef) => {
         mappedColumns,
         rowHeight,
     ]);
+    const getBoundsForPinnedItem = React.useCallback((canvas, col, hit) => {
+        const rect = canvas.getBoundingClientRect();
+        if (col >= mappedColumns.length)
+            return undefined;
+        const scale = rect.width / width;
+        const result = computeBounds(col, hit.row, width, height, groupHeaderHeight, totalHeaderHeight, cellXOffset, cellYOffset, translateX, translateY, rows, freezeColumns, freezeTrailingRows, mappedColumns, rowHeight);
+        result.x *= scale;
+        result.width *= scale;
+        result.y = hit.y * scale;
+        result.height = hit.height * scale;
+        result.x += rect.x;
+        result.y += rect.y;
+        return result;
+    }, [
+        width,
+        height,
+        groupHeaderHeight,
+        totalHeaderHeight,
+        cellXOffset,
+        cellYOffset,
+        translateX,
+        translateY,
+        rows,
+        freezeColumns,
+        freezeTrailingRows,
+        mappedColumns,
+        rowHeight,
+    ]);
     const getMouseArgsForPosition = React.useCallback((canvas, posX, posY, ev) => {
         const rect = canvas.getBoundingClientRect();
         const scale = rect.width / width;
@@ -169,9 +197,14 @@ const DataGrid = (p, forwardedRef) => {
         }
         // -1 === off right edge
         const col = getColumnIndexForX(x, effectiveCols, translateX);
+        /* fork: sticky band hit testing maps to the pinned ancestor row (RM-472). */
+        const stickyRows = theme?.glideStickyRows;
+        const stickyHit = stickyRows?.rows?.find(p => y >= p.y && y < p.y + p.height);
         // -1: header or above
         // undefined: offbottom
-        const row = getRowIndexForY(y, height, enableGroups, headerHeight, groupHeaderHeight, rows, rowHeight, cellYOffset, translateY, freezeTrailingRows);
+        const row = stickyHit !== undefined
+            ? stickyHit.row
+            : getRowIndexForY(y, height, enableGroups, headerHeight, groupHeaderHeight, rows, rowHeight, cellYOffset, translateY, freezeTrailingRows);
         const shiftKey = ev?.shiftKey === true;
         const ctrlKey = ev?.ctrlKey === true;
         const metaKey = ev?.metaKey === true;
@@ -260,7 +293,9 @@ const DataGrid = (p, forwardedRef) => {
             }
         }
         else {
-            const bounds = getBoundsForItem(canvas, col, row);
+            const bounds = stickyHit !== undefined
+                ? getBoundsForPinnedItem(canvas, col, stickyHit)
+                : getBoundsForItem(canvas, col, row);
             assert(bounds !== undefined);
             const isEdge = bounds !== undefined && bounds.x + bounds.width - posX < edgeDetectionBuffer;
             let isFillHandle = false;
@@ -320,6 +355,8 @@ const DataGrid = (p, forwardedRef) => {
         fillHandle,
         selection,
         totalHeaderHeight,
+        getBoundsForPinnedItem,
+        theme,
     ]);
     const [hoveredItem] = hoveredItemInfo ?? [];
     const enqueueRef = React.useRef(() => {
@@ -860,6 +897,18 @@ const DataGrid = (p, forwardedRef) => {
             return;
         }
         const args = expandSpanHoverArgs(rawArgs);
+        /* fork: inert cells are never hover targets (RM-463). */
+        if (args.kind === "cell" && (args.buttons ?? 0) === 0) {
+            const hoverCell = getCellContent(args.location);
+            if (hoverCell != null && hoverCell.selectable === false) {
+                clearHover();
+                setHoveredOnEdge(false);
+                setOverFill(false);
+                onMouseMoveRaw?.(ev);
+                onMouseMove(args);
+                return;
+            }
+        }
         // the point here is not to trigger re-renders every time the mouse moves over a cell
         // that doesn't care about the mouse positon.
         const maybeSetHoveredInfo = (newVal, needPosition) => {
@@ -1224,7 +1273,11 @@ const DataGrid = (p, forwardedRef) => {
                 const id = `glide-cell-${col}-${row}`;
                 const location = [col, row];
                 const cellContent = getCellContent(location, true);
-                return (React.createElement("td", { key: key, role: "gridcell", "aria-colindex": col + 1 + colOffset, "aria-selected": selected, "aria-readonly": isInnerOnlyCell(cellContent) || !isReadWriteCell(cellContent), "aria-description": glideCellDescription(cellContent), "data-glide-role": cellContent.glideRole, id: id, "data-testid": id, onClick: () => {
+                /* fork: inert a11y cells expose text without an active stop (RM-463). */
+                const cellInert = cellContent?.selectable === false;
+                return (React.createElement("td", { key: key, role: "gridcell", "aria-colindex": col + 1 + colOffset, "aria-selected": cellInert ? false : selected, "aria-readonly": cellInert || isInnerOnlyCell(cellContent) || !isReadWriteCell(cellContent), "aria-disabled": cellInert ? true : undefined, "aria-description": glideCellDescription(cellContent), "data-glide-role": cellContent.glideRole, "data-glide-selectable": cellInert ? "false" : undefined, id: id, "data-testid": id, onClick: () => {
+                        if (cellInert)
+                            return;
                         const canvas = canvasRef?.current;
                         if (canvas === null || canvas === undefined)
                             return;
@@ -1243,13 +1296,15 @@ const DataGrid = (p, forwardedRef) => {
                             location,
                         });
                     }, onFocusCapture: e => {
+                        if (cellInert)
+                            return;
                         if (e.target === focusRef.current ||
                             (lastFocusedSubdomNode.current?.[0] === col &&
                                 lastFocusedSubdomNode.current?.[1] === row))
                             return;
                         lastFocusedSubdomNode.current = location;
                         return onCellFocused?.(location);
-                    }, ref: focused ? focusElement : undefined, tabIndex: -1 }, getRowData(cellContent, getCellRenderer)));
+                    }, ref: focused && !cellInert ? focusElement : undefined, tabIndex: -1 }, getRowData(cellContent, getCellRenderer)));
             })))))));
     }, [
         width,

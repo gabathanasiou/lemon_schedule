@@ -30,16 +30,22 @@ export function drawHighlightRings(ctx, width, height, cellXOffset, cellYOffset,
             if (rect.y + rect.height >= rows) {
                 bottomRightBounds.height -= 1;
             }
+            const hugged = hugRectToTarget({
+                x: topLeftBounds.x,
+                y: topLeftBounds.y,
+                width: bottomRightBounds.x + bottomRightBounds.width - topLeftBounds.x,
+                height: bottomRightBounds.y + bottomRightBounds.height - topLeftBounds.y,
+            }, width, height, 8);
+            /* fork: transient focus-bump offset after hugging (RM-463 follow-up). */
+            const offsetX = h.offsetX ?? 0;
+            const offsetY = h.offsetY ?? 0;
             return {
                 color: h.color,
                 style,
                 clip: arg.clip,
-                rect: hugRectToTarget({
-                    x: topLeftBounds.x,
-                    y: topLeftBounds.y,
-                    width: bottomRightBounds.x + bottomRightBounds.width - topLeftBounds.x,
-                    height: bottomRightBounds.y + bottomRightBounds.height - topLeftBounds.y,
-                }, width, height, 8),
+                rect: hugged === undefined || (offsetX === 0 && offsetY === 0)
+                    ? hugged
+                    : { ...hugged, x: hugged.x + offsetX, y: hugged.y + offsetY },
             };
         });
     });
@@ -99,6 +105,9 @@ export function drawColumnResizeOutline(ctx, yOffset, xOffset, height, style) {
    never on structural headings, action controls, calculated or read-only cells. */
 function isGlideFillableCell(cell) {
     if (cell == null)
+        return false;
+    /* fork: inert cells are never fillable (RM-463). */
+    if (cell.selectable === false)
         return false;
     if (cell.glideRole !== undefined)
         return cell.glideRole === "editable";

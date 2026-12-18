@@ -172,7 +172,9 @@ export function drawCells(ctx, effectiveColumns, allColumns, height, totalHeader
                focus ring + fill handle are role-aware too; see data-editor.js
                and data-grid.render.rings.js. */
             const glideRole = cell.glideRole;
-            const glideInert = glideRole === "structural" || glideRole === "action";
+            /* fork: inert cells never receive hover/selection paint (RM-463). */
+            const selectableInert = cell.selectable === false;
+            const glideInert = glideRole === "structural" || glideRole === "action" || selectableInert;
             const isSelected = !glideInert && cellIsSelected(cellIndex, cell, selection);
             let accentCount = glideInert ? 0 : cellIsInRange(cellIndex, cell, selection, drawFocus);
             const spanIsHighlighted = !glideInert &&
@@ -313,7 +315,7 @@ export function drawCells(ctx, effectiveColumns, allColumns, height, totalHeader
                 }
                 /* fork: hoverMode 'none' paints no decorative hover fill in
                    custom/built-in renderers; focus, clicks and touch are kept. */
-                const hoverAmount = outerTheme.glideHoverMode === "none" ? 0 : (hoverValue?.hoverAmount ?? 0);
+                const hoverAmount = outerTheme.glideHoverMode === "none" || selectableInert ? 0 : (hoverValue?.hoverAmount ?? 0);
                 prepResult = drawCell(ctx, cell, c.sourceIndex, row, isLastColumn, isLastRow, cellX, drawY, cellWidth, rh, accentCount > 0, theme, fill ?? theme.bgCell, imageLoader, spriteManager, hoverAmount, hoverInfo, hyperWrapping, frameTime, drawCellCallback, prepResult, enqueue, renderStateProvider, getCellRenderer, overrideCursor);
             }
             if (didDamageClip) {

@@ -215,6 +215,9 @@ export interface BaseGridCell {
     readonly glideRoleBg?: boolean;
     /* fork: accessible action label for an in-cell action lane (roadmap 416). */
     readonly glideActionLabel?: string;
+    /* fork: inert cell contract (roadmap 463) — false = display only, never a
+       focus/selection/activation/editor/hover/fill/clear/paste target. */
+    readonly selectable?: boolean;
 }
 /** @category Cells */
 export interface LoadingCell extends BaseGridCell {

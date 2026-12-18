@@ -316,3 +316,68 @@ is proven.
   `--verify <lemon-checkout>`.
 
 Vendored edits are part of our code review. Do not add `.map` files.
+
+13. **Inert cells + merged-span navigation (RM-463)** — `dist/dts/internal/data-grid/data-grid-types.d.ts`
+   adds optional `selectable?: boolean` to `BaseGridCell` (`false` = display only;
+   no hover/focus/selection/activation/editor/drag/fill/clear/paste target,
+   independent of role/readonly). `data-editor.js` adds span-aware, truthful
+   keyboard navigation: plain Left/Right exit the current merged span at its
+   edges, incoming spans anchor at their first visible column, vertical moves
+   keep the intended column and skip inert stops, Tab follows the existing
+   right/left keybinding, and bounded searches (Home/End/Page/first/last) never
+   produce a phantom selection on an entirely inert row/grid. Pointer
+   admission ignores inert cells and anchors span clicks; overlay-edit commit
+   moves use the same resolver. Hover paint/events, selection/focus tint, fill
+   handles, fill pattern writes, Delete/clear and paste skip inert cells;
+   clipboard rectangles keep blank aligned slots for inert cells (never compact
+   writes or shift values past them). `data-grid.js` exposes inert cells to the
+   accessibility table with their text, `aria-disabled` and no active stop.
+   Markers: `/* fork: inert cell contract (roadmap 463)`,
+   `/* fork: selectable cells + merged-span navigation (roadmap 463)`,
+   `/* fork: inert cell — pointer admission leaves selection alone (RM-463)`,
+   `/* fork: inert cells copy as blank aligned slots (RM-463)`,
+   `/* fork: inert cells are never hover targets (RM-463)`,
+   `/* fork: inert a11y cells expose text without an active stop (RM-463)`,
+   `/* fork: inert cells never receive hover/selection paint (RM-463)`,
+   `/* fork: inert cells are never fillable (RM-463)`.
+
+14. **Range skip + dead-end focus bump (RM-463 follow-up)** — `data-editor.js`
+   makes Shift-range extensions skip inert cells/rows and merged header spans
+   (`rangeCellSkipped`), returning whether the range changed; successful range
+   moves consume the key (no page scroll). When a recognized arrow/Home/End/
+   Page navigation or range extension has no selectable destination (plain or
+   Shift/Alt), the grid consumes the key and nudges the focus/range outline in
+   the attempted direction (`triggerFocusBump`, `sin(πt)` over 240ms, skipped
+   under `prefers-reduced-motion: reduce`) instead of letting the page scroll.
+   The wrapper exposes `data-glide-focus-bump="left|right|up|down"` while the
+   nudge is active. `data-grid.render.rings.js` applies optional
+   `offsetX`/`offsetY` to highlight regions after `hugRectToTarget` (new
+   optional fields on `Highlight` in `data-grid-render.cells.d.ts`) so edge
+   bumps remain visible. Markers: `/* fork: range extensions skip inert cells
+   and merged spans (headers)`, `/* fork: directional focus/range ring bump at
+   a navigation dead end`, `/* fork: a dead-end navigation owns the key`,
+   `/* fork: transient focus-bump offset after hugging (RM-463 follow-up). */`,
+   `/* fork: transient pixel offset for a dead-end focus/range bump (RM-463
+   follow-up). */`
+
+15. **Sticky ancestor rows (RM-472)** — `DataEditor` accepts an optional
+   `getStickyRowAncestors(topRow, totalRows)` callback returning row indexes to
+   pin in order under the column headers. `data-editor.js` computes a capped
+   pinned band (at most half the body height, deduped/validated heroes) and
+   passes it through the internal `theme.glideStickyRows` channel; `scrollTo`
+   returns early for a pinned row and reveals body rows below the band.
+   `data-grid-render.js` paints each pinned row with the same `drawCells`
+   renderer in a clipped band (row separators, column borders, pinned focus
+   ring) without duplicating data or selection; `data-grid.js` maps pointer
+   coordinates inside the band through `getBoundsForPinnedItem` so hover,
+   clicks, actions and activation hit the real pinned row. The wrapper exposes
+   `data-glide-sticky-rows="0,1"` for observability/tests. Markers: `/* fork:
+   sticky ancestor rows (RM-472)`, `/* fork: sticky band hit testing maps to
+   the pinned ancestor row (RM-472). */`, `/* fork: a pinned sticky row is
+   already visible; body rows`.
+
+16. **App-local eased change-flash fade (kept on top of kit patches 13–15)** —
+   `data-grid-lib.js` restores the eased 640ms cubic fade with a 200–1050ms
+   batch-size `flashDuration` cap; `data-grid-render.cells.js` passes
+   `cell.flashDuration` into `drawLastUpdateUnderlay`. Lemon's `useGlideFlash`
+   supplies the per-cell duration; kit owns patches 1–15.

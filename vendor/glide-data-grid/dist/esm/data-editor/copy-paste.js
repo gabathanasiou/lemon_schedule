@@ -88,7 +88,8 @@ function createBufferFromGridCells(cells, columnIndexes) {
     const copyBuffer = cells.map((row, index) => {
         const mappedIndex = columnIndexes[index];
         return row.map(cell => {
-            if (cell.span !== undefined && cell.span[0] !== mappedIndex)
+            /* fork: inert cells copy as blank aligned slots (RM-463). */
+            if (cell.selectable === false || (cell.span !== undefined && cell.span[0] !== mappedIndex))
                 return {
                     formatted: "",
                     rawValue: "",
