@@ -1,5 +1,5 @@
 import { test, expect, devices } from '@playwright/test';
-import { openSeededProject } from './helpers';
+import { ensureProject, openSeededProject, waitForPersistedProject } from './helpers';
 
 // The stripboard day model: every row array starts with the pinned DAYBREAK
 // (containerId 1, order 0) followed by the production daybreaks. Typing a
@@ -917,6 +917,109 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
     await expect.poll(async () => durations(page, ids)).toEqual([50, 90, 30]);
     await expect.poll(async () => selectedRows(page)).toEqual([ids[0]]);
+  });
+
+  test('offscreen selected previews report a compact count, clear on scroll back and still commit', async ({ page }) => {
+    await openSchedule(page);
+    const ids = await seedThreeScenes(page);
+    // Pad Day 1 below the selected scenes so the stripboard scrolls well past
+    // the viewport without touching the selected rows.
+    await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const closing = v.rows.find((r: any) => r.type === 'DAYBREAK' && !r.pinned);
+      for (let i = 0; i < 26; i++) {
+        b.insertRow({ row: { id: crypto.randomUUID(), type: 'NOTE', noteText: `Spacer note ${i}` }, beforeRowId: closing?.id });
+      }
+    });
+    const stripScroll = page.locator('[data-testid="stripboard-day"]').first()
+      .locator('xpath=ancestor::*[@data-marquee-container]');
+    await expect.poll(() => stripScroll.evaluate(el => el.scrollHeight > el.clientHeight + 300)).toBe(true);
+
+    await stripRow(page, ids[0]).scrollIntoViewIfNeeded();
+    await stripRow(page, ids[0]).click();
+    await expect.poll(async () => selectedRows(page)).toEqual([ids[0]]);
+    await stripRow(page, ids[1]).click({ modifiers: ['Shift'] });
+    await stripRow(page, ids[2]).click({ modifiers: ['Shift'] });
+    await expect.poll(async () => {
+      const selected = await selectedRows(page);
+      return ids.every(id => selected.includes(id));
+    }).toBe(true);
+
+    const input = await openEditor(page, ids[0]);
+    await page.keyboard.type('+20');
+    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
+    await expect(page.locator('[data-duration-cue]')).toHaveCount(2);
+    await expect(page.locator('[data-duration-offscreen]')).toHaveCount(0);
+
+    // Scrolling the selected rows out of the stripboard viewport keeps the
+    // editor open, drops offscreen cues and reserves a compact count.
+    await stripScroll.evaluate(el => {
+      el.scrollTop = el.scrollHeight;
+      el.dispatchEvent(new Event('scroll'));
+    });
+    await expect(page.locator('[data-duration-offscreen]')).toHaveText('+3 offscreen');
+    await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
+    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
+    await expect(page.locator('[data-schedule-duration-editor]')).toBeVisible();
+
+    // Scrolling back restores per-cell cues and clears the badge.
+    await stripScroll.evaluate(el => {
+      el.scrollTop = 0;
+      el.dispatchEvent(new Event('scroll'));
+    });
+    await expect(page.locator('[data-duration-offscreen]')).toHaveCount(0);
+    await expect(page.locator('[data-duration-cue]')).toHaveCount(2);
+    await expect(input).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
+    await expect.poll(async () => durations(page, ids)).toEqual([65, 90, 50]);
+  });
+
+  test('offline lock keeps duration cells read-only, opens no editor and writes nothing', async ({ page }) => {
+    await openSchedule(page);
+    const ids = await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      return v.rows
+        .filter((r: any) => r.type === 'SCENE' && r.containerId === 1)
+        .sort((a: any, c: any) => a.order - c.order)
+        .slice(0, 3)
+        .map((r: any) => r.id as string);
+    });
+    const before = await durations(page, ids);
+    await page.addInitScript(() => {
+      try { Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true }); } catch { /* ignore */ }
+    });
+    await page.reload();
+    await page.waitForFunction(() => !!(window as any).__lemonSchedule, undefined, { timeout: 10000 });
+    const offlineOk = page.getByRole('button', { name: 'OK', exact: true });
+    await expect.poll(async () =>
+      (await offlineOk.isVisible().catch(() => false)) || (await page.getByRole('button', { name: 'Breakdown', exact: true }).isVisible().catch(() => false)),
+    { timeout: 10000 }).toBe(true);
+    if (await offlineOk.isVisible().catch(() => false)) await offlineOk.click();
+    await ensureProject(page);
+    await expect.poll(async () => page.evaluate(() => (window as any).__lemonSchedule.diagnostics().readOnly)).toBe(true);
+    const past = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+    await stripRow(page, ids[0]).scrollIntoViewIfNeeded();
+    const trigger = durationTrigger(page, ids[0]);
+    await expect(trigger).toHaveAttribute('aria-disabled', 'true');
+    await trigger.click({ force: true });
+    await trigger.focus();
+    await trigger.press('Enter');
+    await page.getByRole('button', { name: 'Production' }).click();
+    await page.getByRole('button', { name: 'Day Manager', exact: true }).click();
+    await expect(page.locator('[data-day-manager]')).toBeVisible({ timeout: 8000 });
+    await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
+    await expect(page.locator('[data-schedule-duration-mobile]')).toHaveCount(0);
+    expect(await durations(page, ids)).toEqual(before);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past);
   });
 });
 

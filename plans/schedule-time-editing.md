@@ -70,3 +70,9 @@ Reports, pop-outs and Day Manager must agree. No formula engine in a component.
    cross-department references after cycle and missing-source handling is verified.
 3. Test midnight, long durations, zero, invalid division, locked/view-only/offline,
    concurrent changes, offscreen selections, moved days, copy and print parity.
+
+
+## Verification log — 2026-12-18
+
+- Automated: unit (`callTimes.test.ts`, `scheduleDurationEdit.test.ts`, `dayCrew.test.ts`), `e2e/digit-schedule.spec.ts` (strip preview/undo/cancel/invalid/stale/untouched/keyboard, touch keypad Chromium coarse + WebKit, offscreen selection `+N offscreen` count + clear-on-scroll-back, offline lock read-only/no editor), `e2e/day-call-times.spec.ts` (live reference chain, token picker, cross-midnight ±1d, cycle/missing rejection with path, template graph validation on both surfaces, offline read-only values/no overlays, copy-from-day + moved-day parity with Call Sheet preview), plus Day Times/report-grid/call-sheet suites. All targeted + full runs recorded in the wave verification commit/review.
+- Manual-only (not claimed as automated): physical-device touch pass for safe-area insets and native software-keyboard behavior. View-only UI shares the same `locked = readOnly || !canEdit` gate exercised by the offline lock round-trip; viewer write rejection stays covered by existing collaboration unit/room probes.

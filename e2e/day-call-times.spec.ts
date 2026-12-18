@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
+  ensureProject, gotoDayManager, openCallSheetEdit,
   openDayManager, expandDaySection as expand, loadSeedProject, waitForPersistedProject,
   day1CastIds, stageCellPoint, openGlideCellEditor, callsFor, glideCellId,
 } from './helpers';
@@ -588,6 +589,182 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
       .toContainText('Camera → Camera');
     await page.keyboard.press('Enter');
     await expect.poll(storedPrecalls).toMatchObject({ Camera: '-30m', Production: '@dept:Camera - 15m' });
+  });
+
+  test('offline lock keeps live call values read-only and suppresses call-time overlays', async ({ page }) => {
+    await openDayManager(page, project => {
+      const v = project.versions.find((x: any) => x.id === project.activeVersionId);
+      const gov = v.rows.find((r: any) => r.type === 'DAYBREAK' && r.pinned);
+      gov.daybreakCallTime = '07:00';
+      gov.daybreakMeta = {
+        ...(gov.daybreakMeta || {}),
+        departmentPrecalls: { Camera: '@day - 30m' },
+      };
+    });
+    // Baseline: online resolution shows the live clock.
+    const camera = page.getByLabel('Camera pre-call');
+    await camera.scrollIntoViewIfNeeded();
+    await expect(camera).toHaveValue('06:30');
+
+    await page.addInitScript(() => {
+      try { Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true }); } catch { /* ignore */ }
+    });
+    await page.reload();
+    await page.waitForFunction(() => !!(window as any).__lemonSchedule, undefined, { timeout: 10000 });
+    const offlineOk = page.getByRole('button', { name: 'OK', exact: true });
+    await expect.poll(async () =>
+      (await offlineOk.isVisible().catch(() => false)) || (await page.getByRole('button', { name: 'Breakdown', exact: true }).isVisible().catch(() => false)),
+    { timeout: 10000 }).toBe(true);
+    if (await offlineOk.isVisible().catch(() => false)) await offlineOk.click();
+    await ensureProject(page);
+    await expect.poll(async () => page.evaluate(() => (window as any).__lemonSchedule.diagnostics().readOnly)).toBe(true);
+    await gotoDayManager(page);
+    await page.locator('[data-day-tab="all"]').click();
+
+    // Day Details General call is rendered as a read-only value, never an input.
+    const details = page.locator('[data-section="details"]');
+    await expect(details).toBeVisible({ timeout: 8000 });
+    await expect(page.getByRole('textbox', { name: 'General call' })).toHaveCount(0);
+    await expect(details).toContainText('07:00');
+    // Crew pre-call resolves and renders read-only too (no field/overlay).
+    await expect(page.getByRole('textbox', { name: 'Camera pre-call' })).toHaveCount(0);
+    await expect(page.locator('[data-section="crew"]')).toContainText('06:30');
+
+    // Double-clicking the call-times canvas opens no editor and writes nothing.
+    const callTimes = await expand(page, 'callTimes', '[data-day-times-glide]');
+    const grid = await configCallTimes(page, callTimes);
+    await grid.locator('.dvn-scroller').first().scrollIntoViewIfNeeded();
+    const pt = await stageCellPoint(page, 0, 0, callTimes);
+    const past = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+    await page.mouse.dblclick(pt.x, pt.y);
+    await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    await expect(page.locator('#portal textarea, #portal input')).toHaveCount(0);
+    await expect(page.locator('[data-glide-overlay-layer] input, [data-glide-overlay-layer] textarea')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past);
+    const day = await page.evaluate(() => (window as any).__lemonSchedule.getDay({ chronoDay: 1 }));
+    expect(day.callTime).toBe('07:00');
+    expect(day.crewGroups.find((g: any) => g.dept === 'Camera')?.deptCall).toBe('06:30');
+  });
+
+  test('copy-from-day and moved-day keep canonical live references resolving against their own day', async ({ page }) => {
+    await openDayManager(page, project => {
+      const v = project.versions.find((x: any) => x.id === project.activeVersionId);
+      const pinned = v.rows.find((r: any) => r.type === 'DAYBREAK' && r.pinned);
+      pinned.daybreakCallTime = '07:00';
+      pinned.daybreakMeta = {
+        ...(pinned.daybreakMeta || {}),
+        departmentPrecalls: { Camera: '@day - 30m', Production: '@dept:Camera - 15m' },
+      };
+      const nonPinned = v.rows
+        .filter((r: any) => r.type === 'DAYBREAK' && !r.pinned)
+        .sort((a: any, c: any) => a.order - c.order);
+      nonPinned[0].daybreakCallTime = '08:30';
+      nonPinned[1].daybreakCallTime = '09:00';
+      project.reportDesigns = [{
+        id: 'cs-479', name: 'Call Sheet', createdAt: Date.now(), page: 'portrait',
+        blocks: [{
+          id: 'days', type: 'repeat', collection: 'days', children: [
+            { id: 'ct', type: 'callTimes', collection: 'elementCallsOfDay' },
+            { id: 'crew', type: 'crewTable', collection: 'crewOfDay' },
+            { id: 'pre', type: 'precalls', collection: 'departmentCallsOfDay', precallsLayout: 'vertical' },
+            { id: 'zone', type: 'callSheetEdit', children: [] },
+          ],
+        }],
+        header: [], footer: [],
+      }];
+      project.activeReportId = 'cs-479';
+    });
+    const dayCount = await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      return (b.getRows().sections || []).filter((s: any) => !s.isPinned).length;
+    });
+    test.skip(dayCount < 3, 'needs 3+ production days');
+    const leadCast = (await day1CastIds(page))[0];
+    expect(leadCast).toBeTruthy();
+    await setPinnedMeta(page, { elementCalls: { cast: { [leadCast]: { pickup: '@dept:Camera - 20m' } } } });
+
+    const day1 = await page.evaluate(() => (window as any).__lemonSchedule.getDay({ chronoDay: 1 }));
+    expect(day1.crewGroups.find((g: any) => g.dept === 'Camera')?.deptCall).toBe('06:30');
+    expect(day1.crewGroups.find((g: any) => g.dept === 'Production')?.deptCall).toBe('06:15');
+
+    // Select DAY 2, then copy Crew + Call Times from DAY 1.
+    await page.getByRole('main').getByRole('button', { name: /Select day/ }).first().click();
+    await page.getByPlaceholder('Search days…').first().fill('day 2');
+    await page.getByRole('option').filter({ hasText: /^DAY 2/ }).first().click();
+    await page.getByRole('main').getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Copy from day' }).click();
+    const copyModal = page.getByRole('dialog').last();
+    await expect(copyModal).toBeVisible({ timeout: 5000 });
+    for (const title of ['Call Times', 'Crew']) {
+      const row = copyModal.locator('label').filter({ hasText: new RegExp('^' + title) }).first();
+      const box = row.locator('input[type="checkbox"]');
+      if (!(await box.isChecked())) await row.click();
+      await expect(box).toBeChecked();
+    }
+    await copyModal.getByRole('button', { name: 'Copy to this day' }).click();
+    await expect(copyModal).toHaveCount(0);
+
+    const day2AfterCopy = await page.evaluate(() => (window as any).__lemonSchedule.getDay({ chronoDay: 2 }));
+    expect(day2AfterCopy.callTime).toBe('08:30');
+    expect(day2AfterCopy.meta.departmentPrecalls).toMatchObject({
+      Camera: '@day - 30m', Production: '@dept:Camera - 15m',
+    });
+    expect(day2AfterCopy.meta.elementCalls?.cast?.[leadCast]?.pickup).toBe('@dept:Camera - 20m');
+    expect(day2AfterCopy.crewGroups.find((g: any) => g.dept === 'Camera')?.deptCall).toBe('08:00');
+    expect(day2AfterCopy.crewGroups.find((g: any) => g.dept === 'Production')?.deptCall).toBe('07:45');
+
+    // Call Sheet preview/print renders the same resolved live values on DAY 2.
+    await openCallSheetEdit(page);
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    const preview = page.locator('[data-call-sheet-edit]');
+    await expect(preview.locator('.report-page').first()).toBeAttached({ timeout: 8000 });
+    await expect(preview).toContainText('08:00');
+    await expect(preview).toContainText('07:45');
+
+    // Move/swap DAY 2 with DAY 3 on the Calendar: the copied expressions travel
+    // with their day's call time + meta and still resolve from the new day.
+    const day2Index = day2AfterCopy.sectionIndex as number;
+    const day3 = await page.evaluate(() => (window as any).__lemonSchedule.getDay({ chronoDay: 3 }));
+    const day3Index = day3.sectionIndex as number;
+    await page.getByRole('button', { name: 'Calendar' }).click();
+    await page.locator('[data-cal-grid]').waitFor({ timeout: 15000 });
+    const headers = await page.evaluate(() => Array.from(document.querySelectorAll('[data-cal-grid] [data-date-key]')).map(el => {
+      const header = el.querySelector('[data-day-header]') as HTMLElement | null;
+      if (!header) return null;
+      const hr = header.getBoundingClientRect();
+      const cr = el.getBoundingClientRect();
+      return {
+        sectionIndex: Number(header.getAttribute('data-section-index')),
+        hx: hr.x + hr.width / 2,
+        hy: hr.y + hr.height / 2,
+        cx: cr.x + cr.width / 2,
+        cy: cr.y + cr.height / 2,
+      };
+    }).filter((x): x is NonNullable<typeof x> => !!x && Number.isFinite(x.sectionIndex)));
+    const src = headers.find(h => h.sectionIndex === day2Index);
+    const tgt = headers.find(h => h.sectionIndex === day3Index);
+    expect(src).toBeTruthy();
+    expect(tgt).toBeTruthy();
+    await page.mouse.move(src!.hx, src!.hy);
+    await page.mouse.down();
+    await page.mouse.move(src!.hx + 4, src!.hy + 2);
+    await page.mouse.move(tgt!.cx, tgt!.cy, { steps: 20 });
+    await expect.poll(async () => page.evaluate(() =>
+      Array.from(document.querySelectorAll('div')).some(e => /^DAY \d+/.test(e.textContent || '') && e.children.length === 0),
+    )).toBe(true);
+    await page.mouse.up();
+    await expect.poll(async () => page.evaluate((index) => {
+      const d = (window as any).__lemonSchedule.getDay({ sectionIndex: index });
+      return {
+        tokens: d?.meta?.departmentPrecalls || null,
+        camera: d?.crewGroups?.find((g: any) => g.dept === 'Camera')?.deptCall || null,
+        production: d?.crewGroups?.find((g: any) => g.dept === 'Production')?.deptCall || null,
+      };
+    }, day3Index), { timeout: 6000 }).toEqual({
+      tokens: { Camera: '@day - 30m', Production: '@dept:Camera - 15m' },
+      camera: '08:00',
+      production: '07:45',
+    });
   });
 });
 
