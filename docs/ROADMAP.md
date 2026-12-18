@@ -1301,15 +1301,15 @@ fallback; manual desktop morph + narrow-viewport fallback + iPad keyboard; docs
 extends 260/262 (File → Help); reuses 172/319 (`SearchMenu` / `MorphActionField`) and
 header chrome from 258.
 
-## 433. Kit — compound tokens in formulas and rich text (`[ ]`, P2)
+## 433. Budget and Breakdown — compound formula references (`[ ]`, P2)
 
 **Astra plan:** [Token navigation and editing](../plans/token-editing.md). Make references keyboard-editable one component at a time. Backspace peels the last attribute in both editors.
 
-**Approach:** extend the 469 editor after its port. Preserve `@<lineId>.<Property>` storage, binding and property picker. Maintain rich text atoms and free-table reference behaviour.
+**Approach:** consume the shared behaviour from 480 in the 469 editor. Auto-tokenise confirmed references at a delimiter or valid commit, never during IME or partial input. Use quiet rectangular fills, a painted middle dot, one arrow step per reference and keyboard part editing. Preserve `@<lineId>.<Property>` storage, binding and property picker. A peeled property leaves an unfinished draft; never commit a bare line ID.
 
 **Verify:** change Qty to Rate without a mouse; peel, cancel, undo, paste and rebind safely. Check actual spaces, IME, touch, screen reader and preview/sheet/dialog/export parity.
 
-**Relations:** extends 432 / 430; depends on 469 for formulas; follows 478 for rich text.
+**Relations:** extends 432 / 430; depends on 469 and 480; report pilot 482.
 
 ## 447. UI kit — audit and tighten smart test selection (`[ ]`)
 
@@ -2226,3 +2226,28 @@ Anchor the desktop editor at the duration; preview each selected scene in place.
 Keep mobile quick entry. Store minutes on strips; support live call references in Day Manager.
 Verify per-scene maths, one undo, offline/viewer guards, cycles and midnight rollover.
 **Relations:** consumes 476/477 and 433; extends 99; coordinate with 469/471.
+
+## 480. UI kit — promote compound token presentation and keyboard editing (`[ ]`)
+
+**Astra plan:** [Token editing](../plans/token-editing.md). Promote the Reports Designer
+pilot into `@gabriel/ui-kit` with a consumer-supplied relationship predicate. Move dot,
+selection, part editing and peel commands into shared primitives; keep document positions
+in TipTap and UTF-16 ranges in the expression adapter. Remove Lemon DOM glue at adoption.
+Verify two unrelated adjacent tokens, linked chains, mixed selections, cancellation,
+mobile deletion, IME, clipboard and undo in playground plus both report surfaces.
+**Relations:** follows 482 and 478; coordinates with 469; consumed by 433 and 479.
+
+## 481. Tokens — make real spaces distinguishable during editing (`[ ]`)
+
+**Astra plan:** [Whitespace cases](../plans/token-editing.md). Trial an editing-only
+space marker at the active boundary. Distinguish it from the permanent attribute dot;
+never paint a space for padding. Compare no/leading/trailing/both spaces in WebKit and
+Chromium; verify unchanged wrapping, copy, accessibility, stored HTML and print.
+**Relations:** follows 478/482; promote through 480 if approved.
+
+## 482. Reports — linked attribute dot and compound navigation (`[~]`)
+
+**Astra plan:** [Token editing](../plans/token-editing.md). Join related references
+visually, skip the internal seam, edit the attribute with Enter, peel with Backspace.
+Verify real Reports Designer text and free cells in WebKit and Chromium, including undo.
+**Relations:** follows 478; pilot for 480; formula adoption remains 433.

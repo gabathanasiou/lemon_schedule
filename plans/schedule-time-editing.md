@@ -63,7 +63,8 @@ Reports, pop-outs and Day Manager must agree. No formula engine in a component.
 
 ## Rollout
 
-1. Consume 476/477 standalone editor after the kit port. Prove single duration,
+1. Reuse the 477 date/time adapters in kit v0.2.32 (`glide/dateTimeEntry`),
+   particularly its per-target typed maths plans, alongside 476. Prove single duration,
    then mixed selection previews, keyboard, mobile, one undo and redo.
 2. Integrate 433 tokens and 471 suggestions with existing 99 offsets. Then enable
    cross-department references after cycle and missing-source handling is verified.

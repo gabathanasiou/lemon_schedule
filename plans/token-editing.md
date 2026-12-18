@@ -1,4 +1,19 @@
-# Token editing · Astra plan · RM-433
+# Token editing · Astra plan · RM-482, 480, 481 and 433
+
+## Delivery map
+
+- **482 — Reports pilot:** use a small painted centre dot inside a shared bubble
+  `[Day 1 · (Date)]`. It represents a relationship, never a space. The typed period
+  opens suggestions; the visible dot is decoration. No additional text or caret stop.
+  An unrelated pair stays separate even if the second chip normally looks nested.
+- **480 — UI kit promotion:** move the proven presentation and navigation into
+  the kit, with the app describing which adjacent keys are related. Derive a chain
+  only across immediate siblings. Expose component activation, cancellation and
+  replacement as editor commands so hosts can drop temporary DOM adapters.
+- **481 — real spaces:** compare markers such as a low underline or open-box glyph
+  instead of using the same centre dot for whitespace and the relationship.
+- **433 — expressions:** adopt the kit contract in Budget and Breakdown. Preserve
+  the reference editor migration in 469. Schedule consumers are in [479](schedule-time-editing.md).
 
 ## What exists and what to reuse
 
@@ -8,6 +23,9 @@ Kit `TokenExtension.tsx` supplies selectable TipTap atoms. `RichTextEditor.tsx` 
 Lemon's `reports/RichTextEditor.tsx` owns labels and lookup paths. `CustomTable.tsx`
 uses that same editor plus its own empty-cell `=` picker and cell-reference navigation.
 
+Kit v0.2.32 (`341accd`) ships `FormulaInput`, `FormulaBrowserDialog`, a suggestion
+provider and `FormulaReferenceDecoration`. Extend those contracts on an isolated kit
+worktree for 480. Keep the report predicate and formula label bindings in Lemon.
 Budget `FormulaField.tsx` currently paints a mirror over plain text. Colour runs exist
 only for serializable drafts. They cannot determine navigation while an expression is
 incomplete. Coordinate with RM-469; do not fork the migration or move Glide to TipTap.
@@ -45,7 +63,7 @@ Enter        [Camera rental · ⟦Qty⟧] * 2
   a distinct selected outline in formulas. Mirror and native input must have identical
   text metrics, line breaks and scroll. No animation, fake spaces or focusable chip icons.
 - Whitespace: compare `A[token]B`, `A [token]B`, `A[token] B`, and adjacent chips.
-  If spacing alone is ambiguous, trial a faint centred dot over an actual adjacent
+  If spacing alone is ambiguous, trial a faint open-box mark over an actual adjacent
   space only at the active boundary. Keep its width, clipboard and accessible text
   unchanged; no marks in previews, saved HTML or print. Never show a dot for CSS padding.
 
