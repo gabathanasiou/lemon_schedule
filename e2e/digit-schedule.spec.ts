@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, devices } from '@playwright/test';
 import { openSeededProject } from './helpers';
 
 // The stripboard day model: every row array starts with the pinned DAYBREAK
@@ -848,6 +848,38 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     expect(await durations(page, ids)).toEqual([45, 70, 30]);
   });
 
+  test('untouched duration editor dismisses without writing; typing the anchor value replaces the selection', async ({ page }) => {
+    await openSchedule(page);
+    const ids = await seedThreeScenes(page);
+    await stripRow(page, ids[0]).click();
+    await expect.poll(async () => selectedRows(page)).toEqual([ids[0]]);
+    await stripRow(page, ids[1]).click({ modifiers: ['Shift'] });
+    await expect.poll(async () => selectedRows(page)).toEqual([ids[0], ids[1]]);
+    const past = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+
+    const input = await openEditor(page, ids[0]);
+    await expect(input).toHaveValue('45m');
+    await expect(page.locator('[data-duration-active-preview]')).toHaveCount(0);
+    await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
+    expect(await durations(page, ids)).toEqual([45, 70, 30]);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past);
+
+    // Deliberately typing the anchor's own value still replaces the selection.
+    const again = await openEditor(page, ids[0]);
+    await page.keyboard.type('45m');
+    await expect(again).toHaveValue('45m');
+    await expect(page.locator('[data-duration-active-preview]')).toHaveText('45m');
+    await expect(page.locator(`[data-duration-cue-row="${ids[1]}"]`)).toHaveText('45m');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
+    await expect.poll(async () => durations(page, ids)).toEqual([45, 45, 30]);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past + 1);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => durations(page, ids)).toEqual([45, 70, 30]);
+  });
+
   test('stale snapshot and concurrent changes reject without partial writes; unselected row edits only itself', async ({ page }) => {
     await openSchedule(page);
     const ids = await seedThreeScenes(page);
@@ -885,5 +917,115 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
     await expect.poll(async () => durations(page, ids)).toEqual([50, 90, 30]);
     await expect.poll(async () => selectedRows(page)).toEqual([ids[0]]);
+  });
+});
+
+test.describe('Schedule duration editing touch keypad (roadmap 479)', () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    userAgent: devices['Pixel 7'].userAgent,
+    deviceScaleFactor: devices['Pixel 7'].deviceScaleFactor,
+    viewport: { width: 1280, height: 800 },
+  });
+
+  test('nonempty prefill: first key replaces it, Cancel and untouched backdrop never write', async ({ page }) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Schedule', exact: true }).tap();
+    await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+
+    const ids = await page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const scenes = v.rows
+        .filter((r: any) => r.type === 'SCENE' && r.containerId === 1)
+        .sort((a: any, c: any) => a.order - c.order)
+        .slice(0, 3);
+      const values = [45, 70, 30];
+      b.batch(() => {
+        scenes.forEach((r: any, i: number) => {
+          b.dispatch({
+            type: 'UPDATE_ROW',
+            payload: { versionId: v.id, rowId: r.id, updates: { estimatedDuration: values[i] } },
+          });
+        });
+      });
+      return scenes.map((r: any) => r.id as string);
+    });
+    const stripRow = (id: string) =>
+      page.locator(`[data-testid="stripboard-day"] [data-row-id="${id}"]`).first();
+    const trigger = (id: string) => stripRow(id).locator('[data-col="duration"]').first();
+    const durations = () => page.evaluate((rowIds) => {
+      const p = (window as any).__lemonSchedule.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      return rowIds.map((id: string) => v.rows.find((r: any) => r.id === id)?.estimatedDuration ?? null);
+    }, ids);
+    const selectedRows = () => page.evaluate(() =>
+      Array.from(document.querySelectorAll('[data-testid="stripboard-day"] [data-row-id]'))
+        .filter(el => el.classList.contains('z-10')).map(el => el.getAttribute('data-row-id') || ''),
+    );
+
+    // Select two touch rows with different starting durations.
+    await stripRow(ids[0]).tap();
+    await expect.poll(selectedRows).toEqual([ids[0]]);
+    await stripRow(ids[1]).tap({ modifiers: ['Shift'] });
+    await expect.poll(selectedRows).toEqual([ids[0], ids[1]]);
+    const past = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
+
+    // Tapping the scrim on an untouched prefilled field dismisses without writing.
+    await stripRow(ids[0]).scrollIntoViewIfNeeded();
+    await trigger(ids[0]).tap();
+    const mobile = page.locator('[data-schedule-duration-mobile]');
+    await expect(mobile).toBeVisible();
+    await expect(mobile.locator('[data-duration-draft] > div').first()).toHaveText('45m');
+    await page.locator('[data-duration-mobile-scrim]').tap({ position: { x: 8, y: 8 } });
+    await expect(mobile).toHaveCount(0);
+    expect(await durations()).toEqual([45, 70, 30]);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past);
+
+    // First tapped key replaces the 45m prefill: `+` then 20 → +20.
+    await trigger(ids[0]).tap();
+    const panel = page.locator('[data-schedule-duration-mobile]');
+    await expect(panel).toBeVisible();
+    await panel.getByRole('button', { name: '+', exact: true }).tap();
+    await expect(panel.locator('[data-duration-draft] > div').first()).toHaveText('+');
+    await panel.getByRole('button', { name: '2', exact: true }).tap();
+    await panel.getByRole('button', { name: '0', exact: true }).tap();
+    await expect(panel.locator('[data-duration-draft] > div').first()).toHaveText('+20');
+    await expect(panel.locator('[data-duration-preview]')).toHaveText('→ 1h 5m');
+    await expect(page.locator(`[data-duration-cue-row="${ids[1]}"]`)).toHaveText('1h 30m');
+    await panel.getByRole('button', { name: 'Cancel', exact: true }).tap();
+    await expect(mobile).toHaveCount(0);
+    expect(await durations()).toEqual([45, 70, 30]);
+
+    // Cancel is reachable with an invalid draft (no Escape key on a phone).
+    await trigger(ids[0]).tap();
+    const invalidPanel = page.locator('[data-schedule-duration-mobile]');
+    await expect(invalidPanel).toBeVisible();
+    await invalidPanel.getByRole('button', { name: '÷', exact: true }).tap();
+    await invalidPanel.getByRole('button', { name: '0', exact: true }).tap();
+    await expect(invalidPanel.locator('[data-duration-preview]')).toHaveAttribute('data-duration-error', 'true');
+    await invalidPanel.getByRole('button', { name: 'Cancel', exact: true }).tap();
+    await expect(mobile).toHaveCount(0);
+    expect(await durations()).toEqual([45, 70, 30]);
+
+    // A digit first replaces the prefill too; Enter commits one atomic batch.
+    await expect.poll(selectedRows).toEqual([ids[0], ids[1]]);
+    await expect.poll(selectedRows).toEqual([ids[0], ids[1]]);
+    await trigger(ids[0]).tap();
+    const commitPanel = page.locator('[data-schedule-duration-mobile]');
+    await expect(commitPanel).toBeVisible();
+    await commitPanel.getByRole('button', { name: '5', exact: true }).tap();
+    await expect(commitPanel.locator('[data-duration-draft] > div').first()).toHaveText('5');
+    await commitPanel.getByRole('button', { name: '0', exact: true }).tap();
+    await expect(commitPanel.locator('[data-duration-preview]')).toHaveText('→ 50m');
+    await expect(page.locator(`[data-duration-cue-row="${ids[1]}"]`)).toHaveText('50m');
+    await commitPanel.getByRole('button', { name: 'Enter', exact: true }).tap();
+    await expect(mobile).toHaveCount(0);
+    await expect.poll(durations).toEqual([50, 50, 30]);
+    expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past + 1);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(durations).toEqual([45, 70, 30]);
   });
 });

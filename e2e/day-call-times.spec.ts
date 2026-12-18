@@ -526,6 +526,69 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
     await expect(nextOffset).toHaveText('+1d');
     await expect(nextOffset).toHaveAttribute('title', 'Next day');
   });
+
+  test('template department precalls reject cycles and missing sources without replacing stored values', async ({ page }) => {
+    await openDayManager(page);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Call Times' }).click();
+    const modal = page.getByRole('dialog').filter({ hasText: 'Call Times' });
+    await expect(modal).toBeVisible({ timeout: 5000 });
+    const storedPrecalls = () => page.evaluate(() => {
+      const p = (window as any).__lemonSchedule.getProject();
+      return p.crewTemplate?.departmentPrecalls || {};
+    });
+
+    await modal.getByRole('button', { name: 'Department precalls' }).click();
+    const camera = modal.getByLabel('Camera template pre-call', { exact: true });
+    const fieldOfTemplate = (input: ReturnType<Page['getByLabel']>) =>
+      input.locator('xpath=ancestor::*[@data-call-expression-field]');
+    await expect(camera).toBeVisible();
+    await camera.click();
+    await camera.fill('-30m');
+    await page.keyboard.press('Enter');
+    await expect.poll(storedPrecalls).toMatchObject({ Camera: '-30m' });
+
+    // Self-cycle rejects and keeps the last valid template value.
+    await camera.click();
+    await camera.fill('@dept:Camera');
+    await expect(fieldOfTemplate(camera).locator('[data-call-preview][data-call-error="true"]'))
+      .toContainText('Camera → Camera');
+    await page.keyboard.press('Enter');
+    await expect.poll(storedPrecalls).toMatchObject({ Camera: '-30m' });
+
+    // Missing source rejects too.
+    const production = modal.getByLabel('Production template pre-call', { exact: true });
+    await production.scrollIntoViewIfNeeded();
+    await production.click();
+    await production.fill('@dept:Missing - 10m');
+    await expect(fieldOfTemplate(production).locator('[data-call-preview][data-call-error="true"]'))
+      .toContainText('Missing');
+    await page.keyboard.press('Enter');
+    await expect.poll(storedPrecalls).not.toHaveProperty('Production');
+
+    // A valid cross-department reference stores, then closing the loop rejects.
+    await production.click();
+    await production.fill('[Camera · Call time] - 15m');
+    await page.keyboard.press('Enter');
+    await expect.poll(storedPrecalls).toMatchObject({ Camera: '-30m', Production: '@dept:Camera - 15m' });
+    await camera.click();
+    await camera.fill('[Production · Call time] - 30m');
+    await expect(fieldOfTemplate(camera).locator('[data-call-preview][data-call-error="true"]'))
+      .toContainText('Camera → Production → Camera');
+    await page.keyboard.press('Enter');
+    await expect.poll(storedPrecalls).toMatchObject({ Camera: '-30m', Production: '@dept:Camera - 15m' });
+
+    // The Crew template tab's pre-call fields use the same graph validation.
+    await modal.getByRole('button', { name: 'Crew template' }).click();
+    const templateCamera = modal.getByLabel('Camera pre-call', { exact: true });
+    await templateCamera.scrollIntoViewIfNeeded();
+    await templateCamera.click();
+    await templateCamera.fill('@dept:Camera');
+    await expect(fieldOfTemplate(templateCamera).locator('[data-call-preview][data-call-error="true"]'))
+      .toContainText('Camera → Camera');
+    await page.keyboard.press('Enter');
+    await expect.poll(storedPrecalls).toMatchObject({ Camera: '-30m', Production: '@dept:Camera - 15m' });
+  });
 });
 
 async function configCallTimes(page: Page, section: ReturnType<Page['locator']>) {

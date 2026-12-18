@@ -224,6 +224,54 @@ export function resolveDepartmentDraft(
   return { status: 'clock', time: resolved.time, ...(resolved.dayOffset ? { dayOffset: resolved.dayOffset } : {}) };
 }
 
+/** Neutral placeholder used only to validate template pre-call graphs when no
+ *  shoot day exists. It is never stored, displayed or sent to a day. */
+const TEMPLATE_VALIDATION_DAY_CALL = '12:00';
+
+/**
+ * Validate one project-template department pre-call candidate against the
+ * whole candidate template graph. Templates have no shoot date, so references
+ * resolve against a neutral placeholder clock for structural validation only
+ * (cycles, missing departments, two clocks, bad syntax); no concrete time is
+ * returned or previewed. Leaves the last valid stored value untouched on error.
+ */
+export function validateTemplateDepartmentDraft(
+  project: Project,
+  templatePrecalls: Readonly<Record<string, string | undefined>>,
+  dept: string,
+  raw: string,
+): ResolvedCallTimeExpression {
+  const text = raw.trim();
+  if (!text) return { status: 'empty' };
+  if (!isValidTimeExpression(text)) {
+    return {
+      status: 'error',
+      issue: {
+        code: 'invalid-expression',
+        message: 'Enter a time like 7:30, an offset like -30m, or a call reference.',
+      },
+    };
+  }
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(templatePrecalls)) {
+    const trimmed = value?.trim();
+    if (trimmed) next[key] = trimmed;
+  }
+  next[dept] = text;
+  const departments = departmentOrder(project, Object.keys(next));
+  const resolved = resolveDepartmentCalls(next, TEMPLATE_VALIDATION_DAY_CALL, departments)[dept];
+  if (!resolved) {
+    return { status: 'error', issue: { code: 'missing-source', message: `Call reference source “${dept}” was not found.` } };
+  }
+  if (resolved.issue) return { status: 'error', issue: resolved.issue };
+  if (!resolved.time) {
+    return { status: 'error', issue: { code: 'missing-source', message: `The template pre-call for ${dept} has no valid source.` } };
+  }
+  // Structural validation passed. Deliberately omit the placeholder clock so
+  // TimeField shows no fake time for a template that has no shoot day.
+  return { status: 'clock' };
+}
+
 export interface DayCallContext extends CallRefContext {
   departments: string[];
   precalls: Record<string, string>;

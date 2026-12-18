@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Delete } from 'lucide-react';
 import { usePortalTarget, useCurrentDocument, useCurrentWindow } from '../lib/popoutTarget';
 import { isImeConfirm } from '../lib/keys';
+import { swallowNextClick } from '../lib/swallowNextClick';
 import {
   formatScheduleDuration,
   planScheduleDurationEdit,
@@ -55,8 +56,8 @@ function KeyButton({
       type="button"
       aria-label={label}
       className={`${className} ${pressed ? PNUM : ''}`}
-      onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onPress(); }}
-      onClick={(e) => { if (e.detail === 0) onPress(); }}
+      onPointerDown={(e) => { e.stopPropagation(); }}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); onPress(); }}
     >
       {children}
     </button>
@@ -83,19 +84,30 @@ export function DurationKeypadSurface({
   draftRef.current = draft;
   const handlersRef = useRef({ onDraftChange, onCommit, onCancel });
   handlersRef.current = { onDraftChange, onCommit, onCancel };
+  // The panel opens with the current duration prefilled and selected (matching
+  // the desktop field): the first typed key replaces it instead of appending
+  // to it (`45m` + `+20` would otherwise become the invalid `45m+20`).
+  const pristineRef = useRef(true);
 
   useEffect(() => {
     panelRef.current?.focus({ preventScroll: true });
   }, []);
 
   const press = useCallback((ch: string) => {
-    handlersRef.current.onDraftChange(draftRef.current + ch);
+    const next = pristineRef.current ? ch : draftRef.current + ch;
+    pristineRef.current = false;
+    handlersRef.current.onDraftChange(next);
   }, []);
   const backspace = useCallback(() => {
+    pristineRef.current = false;
     handlersRef.current.onDraftChange(draftRef.current.slice(0, -1));
   }, []);
   const clear = useCallback(() => {
+    pristineRef.current = false;
     handlersRef.current.onDraftChange('');
+  }, []);
+  const cancel = useCallback(() => {
+    handlersRef.current.onCancel();
   }, []);
 
   useEffect(() => {
@@ -188,18 +200,14 @@ export function DurationKeypadSurface({
             <KeyButton className={ACT} pressed={pk === '÷'} onPress={() => press('÷')}>÷</KeyButton>
             <KeyButton className={NUM} pressed={pk === '0'} onPress={() => press('0')}>0</KeyButton>
             <KeyButton className={ACT} pressed={pk === '%'} onPress={() => press('%')}>%</KeyButton>
-            <button
-              type="button"
-              className={ACT}
-              onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); clear(); }}
-              onClick={(e) => { if (e.detail === 0) clear(); }}
-            >Clear</button>
+            <KeyButton className={ACT} pressed={false} onPress={clear}>Clear</KeyButton>
+            <KeyButton className={ACT} pressed={false} onPress={cancel}>Cancel</KeyButton>
             <button
               type="button"
               aria-label="Enter"
-              className={`${CMD} ${pk === 'Enter' ? PCMD : ''}`}
-              onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onCommit(); }}
-              onClick={(e) => { if (e.detail === 0) onCommit(); }}
+              className={`${CMD} col-span-4 ${pk === 'Enter' ? PCMD : ''}`}
+              onPointerDown={(e) => { e.stopPropagation(); }}
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); onCommit(); }}
             >⏎</button>
           </div>
         </>
@@ -218,15 +226,16 @@ export function DurationKeypadSurface({
               <KeyButton key={k} className={NUM} pressed={pk === k} onPress={() => press(k)}>{k}</KeyButton>
             ))}
             <KeyButton className={ACT} pressed={pk === 'm'} onPress={() => press('m')}>M</KeyButton>
-            <div />
+            <KeyButton className={ACT} pressed={false} onPress={clear}>Clear</KeyButton>
             <KeyButton className={NUM} pressed={pk === '0'} onPress={() => press('0')}>0</KeyButton>
+            <KeyButton className={ACT} pressed={false} onPress={cancel}>Cancel</KeyButton>
             <button
               type="button"
               aria-label="Enter"
-              className={`${CMD} col-span-2 ${pk === 'Enter' ? PCMD : ''}`}
-              onPointerDown={(e) => { e.nativeEvent.stopImmediatePropagation(); e.stopPropagation(); onCommit(); }}
-              onClick={(e) => { if (e.detail === 0) onCommit(); }}
-            >⏎ Enter</button>
+              className={`${CMD} ${pk === 'Enter' ? PCMD : ''}`}
+              onPointerDown={(e) => { e.stopPropagation(); }}
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); onCommit(); }}
+            >⏎</button>
           </div>
         </>
       )}
@@ -442,11 +451,19 @@ export default function DurationKeypad({
         <div
           className="click-outside-ignore fixed inset-0 z-[10002]"
           style={{ pointerEvents: 'auto' }}
-          onPointerDown={(e) => { e.nativeEvent.stopImmediatePropagation(); handleCommit(); }}
+          onPointerDown={(e) => {
+            if (e.target !== e.currentTarget) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.nativeEvent.stopImmediatePropagation();
+            swallowNextClick(e.currentTarget.ownerDocument, e.clientX, e.clientY);
+            handleCommit();
+          }}
         >
           <div
             className="click-outside-ignore fixed z-[10003] outline-none"
             style={{ top: pos.top, left: pos.left }}
+            onClick={(e) => e.stopPropagation()}
           >
             <DurationKeypadSurface
               draft={draft}

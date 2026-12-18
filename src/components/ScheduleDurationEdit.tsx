@@ -252,6 +252,10 @@ export function ScheduleDurationEditProvider({
             session={session}
             onCommit={commitSession}
             onCancel={cancelSession}
+            onDismiss={(movement) => {
+              close();
+              focusAdjacentTrigger(session, movement);
+            }}
           />
         </React.Fragment>,
         currentDocument.body,

@@ -6,7 +6,7 @@ import { Clock, GripVertical, Plus, X } from 'lucide-react';
 import { useProject } from '../../../store';
 import { callRefOptions, getCallTimeSettings } from '../../../lib/callTimes';
 import { CREW_DEPARTMENTS } from '../../../lib/crewCatalog';
-import { assignSlotPerson, buildDefaultSlots, departmentOrder, templateSlots } from '../../../lib/dayCrew';
+import { assignSlotPerson, buildDefaultSlots, departmentOrder, templateSlots, validateTemplateDepartmentDraft } from '../../../lib/dayCrew';
 import { locationFromPick } from '../../../lib/locations';
 import type { PickedLocation } from '../../../lib/places';
 import { ELEMENT_CATEGORIES, CAT_ICONS, getCustomIcon, getLabel } from '../../../lib/categories';
@@ -435,6 +435,13 @@ export const CallTimesSettingsModal: React.FC<{ onClose: () => void }> = ({ onCl
                       setTemplate({ departmentPrecalls: Object.keys(next).length ? next : undefined });
                     }}
                     callRefs={templateRefOptions}
+                    resolveExpression={raw => validateTemplateDepartmentDraft(
+                      project,
+                      template.departmentPrecalls || {},
+                      dept.name,
+                      raw,
+                    )}
+                    ariaLabel={`${dept.name} template pre-call`}
                     readOnly={locked}
                     placeholder="-30m"
                     className="w-36"

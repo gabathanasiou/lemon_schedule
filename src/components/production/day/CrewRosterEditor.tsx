@@ -8,6 +8,7 @@ import {
   dayCallContext,
   departmentOrder,
   resolveDepartmentDraft,
+  validateTemplateDepartmentDraft,
   type DayCallContext,
   groupSlotsByDept,
   peopleForRole,
@@ -505,7 +506,7 @@ const DeptTable: React.FC<DeptTableProps> = ({
                 resolvedIssue={dayCall ? precallResolved?.issue : undefined}
                 callRefs={refOptions}
                 expressionContext={dayCall ? callContext : undefined}
-                resolveExpression={dayCall ? resolvePrecallDraft : undefined}
+                resolveExpression={resolvePrecallDraft}
                 ariaLabel={`${dept} pre-call`}
                 readOnly={readOnly}
                 placeholder="-"
@@ -759,7 +760,9 @@ export const CrewRosterEditor: React.FC<CrewRosterEditorProps> = ({
           presenceScope={presenceScopePrefix ? `${presenceScopePrefix}:${g.dept}` : undefined}
           callContext={callContext}
           refOptions={refOptions}
-          resolvePrecallDraft={(raw) => resolveDepartmentDraft(project, meta, dayCall, g.dept, raw)}
+          resolvePrecallDraft={(raw) => dayCall
+            ? resolveDepartmentDraft(project, meta, dayCall, g.dept, raw)
+            : validateTemplateDepartmentDraft(project, effectivePrecalls, g.dept, raw)}
         />
       ))}
       {locationPickerNode}

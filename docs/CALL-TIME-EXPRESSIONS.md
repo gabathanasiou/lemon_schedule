@@ -107,6 +107,11 @@ the issue appears in place (never midnight). `crewSlots` copy their slot
   message (including the offending path) and rejecting Enter/blur leaves the
   last valid value. `resolveExpression` lets department precalls validate a
   candidate against the full graph; `resolveDepartmentDraft` does that check.
+  Project-template precalls use `validateTemplateDepartmentDraft` with a
+  neutral placeholder clock only for structural validation (cycles, missing
+  departments, two clocks, malformed text) — no shoot date is required and no
+  concrete time is stored or previewed; both the Call Times modal and the
+  template crew editor reject invalid candidates and keep the previous value.
 - **Glide `kind: 'callTime'`**: `DayTimesGlide` late-stage element call cells,
   `PrecallsGlide` department cells and `CrewRosterEditor` call cells share the
   same TimeField + token picker and commit through the same store paths; cells
@@ -121,8 +126,13 @@ the issue appears in place (never midnight). `crewSlots` copy their slot
   `-15m`, `*2`, `/2`, `+10%`, plain replace, blank clear); only minutes are
   persisted, Enter/valid blur commits one atomic undo batch, Escape clears
   everything immediately. Stale targets/deleted rows/locked projects reject
-  atomically; failures highlight in place. Mobile keypad keeps the existing
-  bottom sheet, adds relative operator keys, and commits once.
+  atomically; failures highlight in place. An untouched prefilled field shows
+  no preview/cue/announcement and Enter, blur, backdrop or Tab dismisses without
+  writing (typing the anchor value explicitly still replaces the selection).
+  Mobile keypad keeps the existing bottom sheet, adds relative operator keys,
+  a visible Cancel action, first-key replacement of the prefilled draft and
+  once-only commits; pointerdown surfaces swallow the trailing ghost click so
+  closing never selects an underlying row.
 
 ## Verification gates
 
@@ -131,11 +141,15 @@ the issue appears in place (never midnight). `crewSlots` copy their slot
   rejection, cycle/missing paths, token encode/display round-trip) and
   `src/lib/__tests__/scheduleDurationEdit.test.ts`; `dayCrew.test.ts`.
 - E2E: `e2e/digit-schedule.spec.ts` (strip selection previews, one undo, cancel,
-  invalid/stale atomicity, unselected row, keyboard) and
+  invalid/stale atomicity, unselected row, untouched dismissal/explicit same
+  value, keyboard, and touch keypad first-key replacement/visible Cancel/
+  untouched backdrop on Chromium coarse-pointer + WebKit touch) and
   `e2e/day-call-times.spec.ts` (day call → Camera pre-call → Pickup stage live
   propagation, token picker, cross-midnight ±1d, cycle/missing rejection keeps
-  last valid override); `day-times-glide`, `report-grid-blocks`,
-  `call-sheet-day` cover edited cells/call-sheet parity.
-- Remaining verification before closing RM-479: touch-device pass on real
-  WebKit/Firefox, locked/view-only/offline UI round-trip, offscreen-selection
-  count assertions, moved-day and print/copy parity snapshots.
+  last valid override, template cycle/missing rejection on both template
+  surfaces); `day-times-glide`, `report-grid-blocks`, `call-sheet-day` cover
+  edited cells/call-sheet parity.
+- Remaining verification before closing RM-479: physical-device touch pass
+  (safe areas/keyboard), locked/view-only/offline UI round-trip,
+  offscreen-selection count assertions, moved-day and print/copy parity
+  snapshots.

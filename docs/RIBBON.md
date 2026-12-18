@@ -62,5 +62,11 @@ cell styling — never hardcode cell padding/font/text styles.
   scene, plain entries replace, blank clears; only minutes are stored. Enter /
   valid blur commits one atomic `UPDATE_ROW` batch (one undo entry); Escape
   cancels; stale/locked/missing targets reject atomically and highlight failures.
+  An untouched prefilled editor shows no previews/cues/announcements and
+  dismisses on Enter/blur/backdrop/Tab without writing; typing the anchor value
+  explicitly still replaces the selected scenes.
 - Mobile: `DurationKeypad` default trigger remains for other durations; its
-  surface is shared and commits once (no per-key store writes).
+  surface is shared, adds a visible Cancel, first-key replacement of the
+  prefilled draft, once-only commits (no per-key store writes), and the
+  pointerdown scrim/actions swallow the trailing ghost click so closing never
+  selects the row underneath.

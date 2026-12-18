@@ -11,6 +11,7 @@ import {
   setDeptReportTo,
   setSlotReportToId,
   slotsForDay,
+  validateTemplateDepartmentDraft,
   addSlot,
   removeSlot,
   assignSlotPerson,
@@ -207,5 +208,52 @@ describe('slot mutations', () => {
     const cleared = setSlotCall(called, 'a', '');
     expect(cleared[0].callTime).toBeUndefined();
     expect(cleared[0].noCall).toBeUndefined();
+  });
+});
+
+describe('validateTemplateDepartmentDraft', () => {
+  it('accepts plain offsets, absolute times and valid live references without a shoot day', () => {
+    const project = proj();
+    expect(validateTemplateDepartmentDraft(project, {}, 'Camera', '-30m')).toEqual({ status: 'clock' });
+    expect(validateTemplateDepartmentDraft(project, {}, 'Camera', '07:30')).toEqual({ status: 'clock' });
+    expect(validateTemplateDepartmentDraft(project, {}, 'Camera', '@day - 30m')).toEqual({ status: 'clock' });
+    expect(validateTemplateDepartmentDraft(
+      project,
+      { Camera: '@day - 30m' },
+      'Production',
+      '@dept:Camera - 15m',
+    )).toEqual({ status: 'clock' });
+  });
+
+  it('reports a self-cycle, a two-department cycle and a missing source with the path', () => {
+    const project = proj();
+    const self = validateTemplateDepartmentDraft(project, {}, 'Camera', '@dept:Camera');
+    expect(self.status).toBe('error');
+    expect(self.issue?.code).toBe('cycle');
+    expect(self.issue?.message).toContain('Camera → Camera');
+
+    const cycle = validateTemplateDepartmentDraft(
+      project,
+      { Production: '@dept:Camera - 15m' },
+      'Camera',
+      '@dept:Production - 30m',
+    );
+    expect(cycle.status).toBe('error');
+    expect(cycle.issue?.code).toBe('cycle');
+    expect(cycle.issue?.message).toContain('Camera → Production → Camera');
+
+    const missing = validateTemplateDepartmentDraft(project, {}, 'Production', '@dept:Missing - 10m');
+    expect(missing.status).toBe('error');
+    expect(missing.issue?.code).toBe('missing-source');
+    expect(missing.issue?.message).toContain('Missing');
+    expect(missing.time).toBeUndefined();
+  });
+
+  it('rejects malformed expressions and returns empty for blank clears', () => {
+    const project = proj();
+    expect(validateTemplateDepartmentDraft(project, {}, 'Camera', '')).toEqual({ status: 'empty' });
+    const bad = validateTemplateDepartmentDraft(project, {}, 'Camera', 'garbage');
+    expect(bad.status).toBe('error');
+    expect(bad.issue?.code).toBe('invalid-expression');
   });
 });

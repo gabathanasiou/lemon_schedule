@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { FormulaInput } from '@gabriel/ui-kit';
 import { useCurrentDocument, useCurrentWindow } from '../lib/popoutTarget';
 import { useTouchMode } from '../lib/useMarquee';
+import { swallowNextClick } from '../lib/swallowNextClick';
 import {
   formatScheduleDuration,
   planScheduleDurationEdit,
@@ -21,6 +22,8 @@ export interface ScheduleDurationOverlayProps {
   session: ScheduleDurationSession;
   onCommit: (plan: ScheduleDurationPlan, movement: DurationEditMovement) => DurationCommitResult;
   onCancel: () => void;
+  /** Close an untouched field without writing (Tab still moves to the adjacent field). */
+  onDismiss: (movement: DurationEditMovement) => void;
 }
 
 interface Box {
@@ -115,11 +118,16 @@ function isCueVisible(rect: Box, viewport: { width: number; height: number }, co
  * through scroll) — never modifying row layout or heights. Immediate cancel
  * clears every cue; commit dispatches once and closes in the same update.
  */
-export function ScheduleDurationOverlay({ session, onCommit, onCancel }: ScheduleDurationOverlayProps) {
+export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss }: ScheduleDurationOverlayProps) {
   const currentDocument = useCurrentDocument();
   const currentWindow = useCurrentWindow();
   const isTouch = useTouchMode();
   const [draft, setDraft] = useState(session.initialRaw);
+  // Untouched fields only display their prefilled value: no previews, cues,
+  // announcements or commits (a multi-selection range must never be flattened
+  // just because the editor opened with the anchor's own value).
+  const [edited, setEdited] = useState(false);
+  const editedRef = useRef(false);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<OverlayMetrics>(EMPTY_METRICS);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -223,6 +231,8 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel }: Schedul
   }, [currentWindow, isTouch, session.nonce]);
 
   const handleDraftChange = useCallback((next: string) => {
+    editedRef.current = true;
+    setEdited(true);
     if (next) mathEntryRef.current = false;
     setDraft(next);
     setCommitError(null);
@@ -252,6 +262,11 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel }: Schedul
   }, [currentWindow, focusInput, onCommit]);
 
   const handleDesktopCommit = useCallback((expression: string, info: { movement: DurationEditMovement }) => {
+    if (!editedRef.current) {
+      closingRef.current = true;
+      onDismiss(info.movement);
+      return;
+    }
     const fresh = planScheduleDurationEdit(session.targets, expression);
     setDraft(expression);
     if (!fresh.ok) {
@@ -261,7 +276,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel }: Schedul
       return;
     }
     submitPlan(fresh, expression, info.movement);
-  }, [currentWindow, focusInput, session.targets, submitPlan]);
+  }, [currentWindow, focusInput, onDismiss, session.targets, submitPlan]);
 
   const handleCancel = useCallback(() => {
     closingRef.current = true;
@@ -269,19 +284,25 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel }: Schedul
   }, [onCancel]);
 
   const handleKeypadCommit = useCallback(() => {
+    if (!editedRef.current) {
+      closingRef.current = true;
+      onDismiss('stay');
+      return;
+    }
     const fresh = planScheduleDurationEdit(session.targets, draft);
     if (!fresh.ok) {
       setCommitError(scheduleDurationCommitError(fresh));
       return;
     }
     submitPlan(fresh, draft, 'stay');
-  }, [draft, session.targets, submitPlan]);
+  }, [draft, onDismiss, session.targets, submitPlan]);
 
   const handleBackdropPointerDown = useCallback((event: React.PointerEvent) => {
     event.preventDefault();
     event.stopPropagation();
+    swallowNextClick(currentDocument, event.clientX, event.clientY);
     handleKeypadCommit();
-  }, [handleKeypadCommit]);
+  }, [currentDocument, handleKeypadCommit]);
 
   const handleWrapperBlur = useCallback((event: React.FocusEvent<HTMLDivElement>) => {
     if (closingRef.current) return;
@@ -295,8 +316,8 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel }: Schedul
     }
   }, [currentWindow, draft, focusInput, plan.ok, session.targets]);
 
-  const changedKeys = plan.ok ? Object.keys(plan.changes) : [];
-  const errorKeys = plan.status === 'invalid' || plan.status === 'incomplete'
+  const changedKeys = edited && plan.ok ? Object.keys(plan.changes) : [];
+  const errorKeys = edited && (plan.status === 'invalid' || plan.status === 'incomplete')
     ? plan.targets.filter(t => t.error).map(t => t.key)
     : [];
   const cueKeys = plan.ok ? changedKeys : errorKeys;
@@ -305,7 +326,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel }: Schedul
     return !cue?.visible;
   }).length;
 
-  const previewVisible = draft.trim() !== session.initialRaw.trim() || !plan.ok;
+  const previewVisible = edited || !!commitError || !plan.ok;
   const activeValue = plan.ok
     ? plan.updates[session.anchorRowId] ?? plan.updates[changedKeys[0]] ?? session.targets.find(t => t.key === session.anchorRowId)?.value ?? 0
     : null;
@@ -317,6 +338,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel }: Schedul
   const activePreviewError = !!commitError || !plan.ok;
   const activePreviewTitle = commitError || plan.error?.message || '';
   const liveSummary = useMemo(() => {
+    if (!edited && !commitError) return '';
     if (commitError) return commitError;
     if (plan.status === 'invalid') return plan.error?.message || 'Invalid duration.';
     if (plan.status === 'incomplete') return '';
@@ -327,7 +349,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel }: Schedul
       return `${changed.length} scene durations: ${changed.slice(0, 4).map(([, value]) => formatScheduleDuration(value)).join(', ')}${changed.length > 4 ? '…' : ''}.`;
     }
     return '';
-  }, [commitError, plan]);
+  }, [commitError, edited, plan]);
 
   const layout = useMemo(() => {
     if (isTouch || !metrics.anchorRect) return null;
@@ -380,8 +402,8 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel }: Schedul
       if (target.key === session.anchorRowId) continue;
       const cue = metrics.cues[target.key];
       if (!cue?.visible) continue;
-      if (plan.ok) {
-        if (!Object.prototype.hasOwnProperty.call(plan.changes, target.key)) continue;
+      if (edited && plan.ok) {
+        if (!changedKeys.includes(target.key)) continue;
         const next = plan.changes[target.key];
         cueElements.push(
           <div
