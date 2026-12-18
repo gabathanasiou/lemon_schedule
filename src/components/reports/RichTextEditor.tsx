@@ -10,8 +10,7 @@ import {
 import type { ReportCtx } from '../../lib/reportData';
 import { parseSummaryToken } from '../../lib/reportSummary';
 import { summaryChipLabel } from './ReportSummaryPicker';
-import { markReportTokenLinks } from './reportTokenEditor';
-import { useCompoundTokenNavigation } from './useCompoundTokenNavigation';
+import { areReportTokensLinked } from '../../lib/reportTokenLinks';
 import { useReportAttributeMenu } from './useReportAttributeMenu';
 
 // App adapter: wires the kit's generic rich-text editor to the report field
@@ -88,17 +87,6 @@ const RichTextEditor = React.forwardRef<RichTextEditorHandle, RichTextEditorProp
   cellRefRef.current = cellRef;
   const editorRef = React.useRef<RichTextEditorHandle | null>(null);
   const wrapperRef = React.useRef<HTMLDivElement>(null);
-  useCompoundTokenNavigation(wrapperRef);
-
-  React.useLayoutEffect(() => {
-    const root = wrapperRef.current;
-    if (!root) return;
-    // React node views can mount after the editor transaction.
-    const observer = new MutationObserver(() => markReportTokenLinks(root));
-    observer.observe(root, { childList: true, subtree: true });
-    markReportTokenLinks(root);
-    return () => observer.disconnect();
-  }, []);
 
   /** The kit renders a chip's label + color once. When external data changes
    *  what a cellref resolves to (the target was edited in another cell), the
@@ -247,6 +235,9 @@ const RichTextEditor = React.forwardRef<RichTextEditorHandle, RichTextEditorProp
         }}
         attributeItems={attributeItems}
         onSelectionChange={onSelectionChange}
+        tokenRelationship={areReportTokensLinked}
+        onTokenPartActivate={menu.onTokenPartActivate}
+        onTokenPartCancel={menu.onTokenPartCancel}
       />
       {menu.panel}
     </div>

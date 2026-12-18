@@ -1,5 +1,5 @@
 import React from 'react';
-import { SearchMenu, type SearchMenuHandle, type TokenItem } from '@gabriel/ui-kit';
+import { SearchMenu, type SearchMenuHandle, type TokenItem, type TokenPartActivation } from '@gabriel/ui-kit';
 import { getReportTokenEditor } from './reportTokenEditor';
 import { areReportTokensLinked } from '../../lib/reportTokenLinks';
 
@@ -10,7 +10,9 @@ interface AttributeTarget {
   query: string;
 }
 
-/** Keep focus and selection in TipTap. An abandoned picker never rewrites the document. */
+/** Keep focus and selection in TipTap. An abandoned picker never rewrites the document.
+ *  The kit's compound-token commands own activation/cancellation/replacement — this
+ *  hook only owns the report attribute vocabulary and picker UI. */
 export function useReportAttributeMenu(
   wrapper: React.RefObject<HTMLDivElement | null>,
   choices: (parent: string, query: string) => TokenItem[],
@@ -18,47 +20,48 @@ export function useReportAttributeMenu(
   const [target, setTarget] = React.useState<AttributeTarget | null>(null);
   const anchor = React.useRef<HTMLElement | null>(null);
   const menu = React.useRef<SearchMenuHandle>(null);
-  React.useEffect(() => {
+
+  const editorNow = () => {
     const root = wrapper.current;
-    if (!root) return;
-    const open = (event: Event) => {
-      const editor = getReportTokenEditor(root);
-      if (!editor?.isEditable) return;
-      const pos = (event as CustomEvent<number>).detail;
-      const { nodeBefore, nodeAfter } = editor.state.doc.resolve(pos);
-      const key = nodeAfter?.attrs.field;
-      const parent = nodeBefore?.attrs.field;
-      if (!parent || !key || !areReportTokensLinked(parent, key)) return;
-      const dom = editor.view.nodeDOM(pos);
-      if (dom?.nodeType !== 1) return;
-      anchor.current = dom as HTMLElement;
-      setTarget({ pos, key, parent, query: '' });
-    };
-    root.addEventListener('edit-report-attribute', open);
-    return () => root.removeEventListener('edit-report-attribute', open);
+    return root ? getReportTokenEditor(root) : undefined;
+  };
+
+  const onTokenPartActivate = React.useCallback((part: TokenPartActivation) => {
+    if (!areReportTokensLinked(part.parentKey, part.key)) return;
+    const editor = editorNow();
+    if (!editor?.isEditable) return;
+    anchor.current = part.anchor;
+    setTarget({ pos: part.pos, key: part.key, parent: part.parentKey, query: '' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wrapper]);
 
-  const close = () => setTarget(null);
+  const onTokenPartCancel = React.useCallback(() => setTarget(null), []);
+  const dismiss = () => setTarget(null);
+
+  const cancel = () => {
+    const editor = editorNow();
+    if (editor?.isEditable) editor.commands.cancelTokenActivation();
+    setTarget(null);
+  };
+
   const items = target ? choices(target.parent, '').map(({ key, label }) => ({ id: key, label })) : [];
   const select = (id: string) => {
-    close();
-    const editor = wrapper.current && getReportTokenEditor(wrapper.current);
-    if (!target || !editor?.isEditable) return;
-    const { pos, key } = target;
-    const { doc, tr } = editor.state;
-    if (pos >= doc.content.size || doc.nodeAt(pos)?.attrs.field !== key ||
-        doc.resolve(pos).nodeBefore?.attrs.field !== target.parent) return;
-    if (id !== key) editor.view.dispatch(tr.setNodeMarkup(pos, undefined, { field: id }));
-    editor.commands.focus(pos + 1);
+    const current = target;
+    setTarget(null);
+    const editor = editorNow();
+    if (!current || !editor?.isEditable) return;
+    const { doc } = editor.state;
+    if (current.pos >= doc.content.size || doc.nodeAt(current.pos)?.attrs.field !== current.key) return;
+    if (editor.commands.replaceTokenPart(id, current.pos)) editor.commands.focus(current.pos + 1);
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (!target) return;
     if (event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey) {
-      close();
+      dismiss();
       return;
     }
     const key = event.key;
-    if (key === 'Escape') close();
+    if (key === 'Escape') cancel();
     else if (key === 'ArrowUp' || key === 'ArrowDown') menu.current?.moveHighlight(key === 'ArrowUp' ? -1 : 1);
     else if (key === 'Enter') {
       // Controlled SearchMenu leaves an exact typed match unhighlighted.
@@ -70,7 +73,7 @@ export function useReportAttributeMenu(
     else if (key === 'Backspace') setTarget({ ...target, query: target.query.slice(0, -1) });
     else if (key.length === 1) setTarget({ ...target, query: target.query + key });
     else {
-      close();
+      dismiss();
       return;
     }
     event.preventDefault();
@@ -82,10 +85,10 @@ export function useReportAttributeMenu(
       anchorRef={anchor} panelWidth={240} maxMenuHeight={280}
       placeholder="Change attribute" selectedId={target.query ? undefined : target.key} query={target.query}
       items={items}
-      onOpenChange={open => { if (!open) close(); }}
+      onOpenChange={open => { if (!open) dismiss(); }}
       emptyTitle={target.query ? `No attributes matching “${target.query}”` : 'No attributes available'}
       onSelect={({ id }) => select(id)}
     />
   );
-  return { panel, onKeyDown };
+  return { panel, onKeyDown, onTokenPartActivate, onTokenPartCancel };
 }

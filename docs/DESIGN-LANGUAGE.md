@@ -307,13 +307,21 @@ Every chrome control DECIDES what it really is, then uses the shared face — ne
 - **`keepLabelOnActive` is opt-in** (kit 0.1.166): toggles collapse back to the icon by default; tabs always keep the selected label. Use it only for a mode whose ON label must stay readable.
 - One shared face per pattern: every View menu and the Calendar Filter use `revealMenuTrigger`; both Boneyard entry points use `BoneyardToggle`; the Script search and Glide filter share `MorphSearchField`. Never a per-call-site copy.
 
-### Rich-text token boundaries (478)
+### Rich-text token boundaries (478, 480, 482)
 
-Kit 0.2.32 keeps the native caret in a transparent 3px inline border outside
-the painted token. Reports Designer (482) joins related adjacent parts into one
-bubble with flat facing corners, a lighter nested label and a small centred dot.
-No internal caret stop. Never insert the dot or padding characters into the document.
-Keep independent references separate even if only a single space intervenes.
+Kit 0.2.38 owns compound token presentation and keyboard editing in
+`RichTextEditor` (`docs/TOKEN-COMPOUNDS.md` in the kit): the consumer supplies
+`tokenRelationship(leftKey, rightKey)` and adjacent atoms join only when the
+predicate says so; unrelated adjacent chips and space-separated pairs stay
+separate. Linked outer ends keep fully rounded radii (half their own height), the
+attached nested bubble sits 2px inside with a lighter fill, facing corners are
+square, and caret clearance is a 3px outside margin plus the natural caret gap.
+A painted centre dot (`::before` on the attached part) is decoration only — no
+internal caret stop, never stored text, clipboard or accessible label.
+`activateTokenPart` / `cancelTokenActivation` / `replaceTokenPart` editor
+commands (Enter on a selected part, second tap, or host picker commit) replace
+per-surface DOM event adapters. Never insert the dot or padding characters
+into the document; Backspace/Delete stay native (peel one atom, one undo).
 
 ### Inspector & control rows (roadmap 373)
 

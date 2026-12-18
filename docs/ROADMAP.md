@@ -2235,16 +2235,6 @@ Keep mobile quick entry. Store minutes on strips; support live call references i
 Verify per-scene maths, one undo, offline/viewer guards, cycles and midnight rollover.
 **Relations:** consumes 476/477 and 433; extends 99; coordinate with 469/471.
 
-## 480. UI kit — promote compound token presentation and keyboard editing (`[ ]`)
-
-**Astra plan:** [Token editing](../plans/token-editing.md). Promote the Reports Designer
-pilot into `@gabriel/ui-kit` with a consumer-supplied relationship predicate. Move dot,
-selection, part editing and peel commands into shared primitives; keep document positions
-in TipTap and UTF-16 ranges in the expression adapter. Remove Lemon DOM glue at adoption.
-Verify two unrelated adjacent tokens, linked chains, mixed selections, cancellation,
-mobile deletion, IME, clipboard and undo in playground plus both report surfaces.
-**Relations:** follows 482 and 478; coordinates with 469; consumed by 433 and 479.
-
 ## 481. Tokens — make real spaces distinguishable during editing (`[ ]`)
 
 **Astra plan:** [Whitespace cases](../plans/token-editing.md). Trial an editing-only
