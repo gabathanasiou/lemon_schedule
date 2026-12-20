@@ -1,26 +1,61 @@
 /** Typed selection bridge for Violet (RM-497/503).
  * Owning views publish canonical ids here; Violet never infers selection from
- * rendered text. Cleared on unmount and ignored when the scope changes.
+ * rendered text. Each surface publishes under its own source so one view's
+ * cleanup cannot clear another's selection. Cleared on unmount and ignored
+ * when the scope changes.
  */
+export interface VioletElementSelection {
+  category: string;
+  key: string;
+}
+
 export interface VioletSelection {
   sceneIds?: string[];
   dayDate?: string;
   daySection?: number;
   budgetLineIds?: string[];
+  element?: VioletElementSelection;
   /** Stable revision of the selection (ids + tab/day) to detect stale context. */
   revision?: string;
 }
 
-let current: VioletSelection = {};
+const sources = new Map<string, VioletSelection>();
 
-export function setVioletSelection(selection: VioletSelection | null | undefined): void {
-  current = selection ? { ...selection } : {};
+/** Publish or clear this source's contribution. `null` clears that source. */
+export function setVioletSelection(
+  selection: VioletSelection | null | undefined,
+  source = 'default',
+): void {
+  if (!selection) {
+    sources.delete(source);
+    return;
+  }
+  sources.set(source, { ...selection });
 }
 
+/** Clear one source (default: every source). */
+export function clearVioletSelection(source?: string): void {
+  if (source) sources.delete(source);
+  else sources.clear();
+}
+
+/** Merged canonical selection from every mounted owner. */
 export function getVioletSelection(): VioletSelection {
-  return current;
-}
-
-export function clearVioletSelection(): void {
-  current = {};
+  const merged: VioletSelection = {};
+  for (const part of sources.values()) {
+    if (part.sceneIds !== undefined) merged.sceneIds = part.sceneIds;
+    if (part.dayDate !== undefined) merged.dayDate = part.dayDate;
+    if (part.daySection !== undefined) merged.daySection = part.daySection;
+    if (part.budgetLineIds !== undefined) merged.budgetLineIds = part.budgetLineIds;
+    if (part.element !== undefined) merged.element = part.element;
+  }
+  if (!Object.keys(merged).length) return {};
+  const revision = [
+    [...(merged.sceneIds || [])].sort().join(','),
+    merged.dayDate || '',
+    merged.daySection ?? '',
+    [...(merged.budgetLineIds || [])].sort().join(','),
+    merged.element ? `${merged.element.category}:${merged.element.key}` : '',
+  ].join('|');
+  return { ...merged, revision };
 }

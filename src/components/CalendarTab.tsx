@@ -3,6 +3,7 @@ import ToolbarDivider from './ToolbarDivider';
 import { DndContext, useDraggable, DragOverlay, closestCorners, CollisionDetection } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useProject } from '../store';
+import { clearVioletSelection, setVioletSelection } from '../lib/violet/selection';
 import { useAppDragSensors } from '../lib/dndSensors';
 import { ScheduleRow, Scene, RuleViolation, SceneColorPalette, NonShootDate, ProjectRule, RuleType } from '../types';
 import { resolveSceneColor, getNoteBannerColors, getFallbackStripColors } from '../lib/ribbonUtils';
@@ -421,6 +422,16 @@ export const CalendarTab: React.FC<{
   }, [activeCalendarVersion, dispatch]);
 
   const sectionDateMap = hookSectionDateMap;
+  useEffect(() => {
+    const dates = [...selectedRowIds]
+      .map(id => parseDayHeaderSelectionId(id))
+      .filter((n): n is number => n != null)
+      .map(n => sectionDateMap.get(n))
+      .filter((date): date is string => !!date);
+    if (dates.length === 1) setVioletSelection({ dayDate: dates[0] }, 'calendar');
+    else setVioletSelection(null, 'calendar');
+    return () => clearVioletSelection('calendar');
+  }, [selectedRowIds, sectionDateMap]);
   const chronoDayMap = productionChronoDayMap;
   const sections: SectionInfo[] = productionDays as SectionInfo[];
   const calendarSections = productionSections;

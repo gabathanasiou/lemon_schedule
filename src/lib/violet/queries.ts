@@ -2,10 +2,12 @@
  * canonical project state/snapshot; nothing here mutates or renders React. */
 import type { Link, Project, Scene } from '../../types';
 import type { DayView } from '../dayViewModel';
-import { boardIdOf, boardLabel, elementMatchId } from '../elements';
+import { boardIdOf, boardLabel, elementMatchId, loadCategoryElements } from '../elements';
 import { getElementIncomingLinks, getElementOutgoingLinks, isPropagationLink } from '../links';
+import { crewRoleGroup } from '../crewCatalog';
+import { departmentOrder } from '../dayCrew';
 import type { ScheduleSnapshot } from './project';
-import { categoryLabel, sceneHasElement, type ElementReference } from './references';
+import { categoryLabel, sceneHasElement, toElementReference, type ElementReference } from './references';
 
 export interface SceneInfo {
   scene: Scene;
@@ -18,6 +20,7 @@ export interface SceneFilter {
   intExt?: string;
   dayNight?: string;
   withElement?: ElementReference;
+  excludeElement?: ElementReference;
   withoutLocation?: boolean;
 }
 
@@ -47,6 +50,7 @@ export function filterScenes(project: Project, snapshot: ScheduleSnapshot, filte
     if (filter.dayNight && String(scene.dayNight || '').toUpperCase() !== filter.dayNight.toUpperCase()) return false;
     if (filter.withoutLocation && String(scene.location || '').trim() !== '') return false;
     if (filter.withElement && !sceneHasElement(project, scene, filter.withElement)) return false;
+    if (filter.excludeElement && sceneHasElement(project, scene, filter.excludeElement)) return false;
     return true;
   });
 }
@@ -62,10 +66,11 @@ export function sharedScenes(project: Project, snapshot: ScheduleSnapshot, refs:
 
 export function daysForElement(project: Project, snapshot: ScheduleSnapshot, ref: ElementReference): DayView[] {
   return snapshot.days.filter(day => {
-    if (day.cast.some(entry => entry.key === ref.key || entry.boardId === ref.boardId)) return true;
-    if (ref.category !== 'cast') {
+    if (ref.category === 'cast') {
+      if (day.cast.some(entry => entry.key === ref.key || entry.boardId === ref.boardId)) return true;
+    } else {
       const entries = day.elements[ref.category] || [];
-      if (entries.some(entry => entry.key.toLowerCase() === ref.key.toLowerCase() || entry.boardId === ref.boardId)) return true;
+      if (entries.some(entry => entry.key.toLowerCase() === ref.key.toLowerCase() || (ref.boardId && entry.boardId === ref.boardId))) return true;
     }
     return day.scenes.some(entry => entry.scene && sceneHasElement(project, entry.scene, ref));
   });
@@ -101,13 +106,15 @@ function crewNameById(project: Project, id: string): string {
   return id;
 }
 
+/** Canonical element lookup including scene-derived values (no raw cast branch). */
 function elementLabelByKey(project: Project, category: string, value: string): { label: string; dangling: boolean } {
-  const list = category === 'cast' ? (project.castMembers || []) : ((project.breakdownElements || {})[category] || []);
+  const wanted = String(value ?? '').trim();
+  const list = loadCategoryElements(project, category);
   const match = list.find(element =>
-    String(elementMatchId(element, category)).toLowerCase() === value.toLowerCase()
-    || String(boardIdOf(element, category)).toLowerCase() === value.toLowerCase());
-  if (!match) return { label: value || 'Unknown element', dangling: true };
-  const name = String(match.name ?? match.id ?? value);
+    String(elementMatchId(element, category)).toLowerCase() === wanted.toLowerCase()
+    || String(boardIdOf(element, category)).toLowerCase() === wanted.replace(/^#/, '').toLowerCase());
+  if (!match) return { label: wanted || 'Unknown element', dangling: true };
+  const name = String(match.name ?? match.id ?? wanted);
   return { label: boardLabel(boardIdOf(match, category), name), dangling: false };
 }
 
@@ -151,4 +158,169 @@ export function linksForElement(project: Project, ref: ElementReference): LinkRo
 export function removalImpact(project: Project, ref: ElementReference): { incoming: LinkRow[]; outgoing: LinkRow[] } {
   const all = linksForElement(project, ref);
   return { incoming: all.filter(row => row.direction === 'in'), outgoing: all.filter(row => row.direction === 'out') };
+}
+
+export interface LocationRevisit {
+  location: string;
+  dates: string[];
+  scenes: number;
+}
+
+/** Locations whose scheduled scenes fall on more than one distinct shoot day. */
+export function locationRevisits(project: Project, snapshot: ScheduleSnapshot): LocationRevisit[] {
+  const groups = new Map<string, { location: string; dates: Set<string>; scenes: number }>();
+  for (const info of sceneInfos(project, snapshot)) {
+    if (!info.scheduled || !info.day) continue;
+    const location = String(info.scene.location || '').trim();
+    if (!location) continue;
+    const key = location.toLowerCase();
+    const group = groups.get(key) || { location, dates: new Set<string>(), scenes: 0 };
+    group.dates.add(info.day.date);
+    group.scenes += 1;
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .filter(group => group.dates.size > 1)
+    .map(group => ({ location: group.location, dates: [...group.dates].sort(), scenes: group.scenes }))
+    .sort((a, b) => b.dates.length - a.dates.length || a.location.localeCompare(b.location));
+}
+
+export type DepartmentResolution =
+  | { kind: 'resolved'; name: string }
+  | { kind: 'ambiguous'; matches: string[] }
+  | { kind: 'not_found' };
+
+function normalizeDepartment(value: string): string {
+  return value.toLowerCase().replace(/&/g, 'and').replace(/\s+/g, ' ').trim();
+}
+
+/** Resolve a crew department phrase against canonical department groups. */
+export function resolveDepartmentName(project: Project, phrase: string): DepartmentResolution {
+  const cleaned = normalizeDepartment(
+    phrase.trim().replace(/^the\s+/i, '').replace(/\s+(?:department|dept)\s*$/i, ''),
+  );
+  if (!cleaned) return { kind: 'not_found' };
+  const departments = departmentOrder(project);
+  const exact = departments.filter(name => normalizeDepartment(name) === cleaned);
+  if (exact.length === 1) return { kind: 'resolved', name: exact[0] };
+  const partial = departments.filter(name => {
+    const n = normalizeDepartment(name);
+    return n.includes(cleaned) || cleaned.includes(n);
+  });
+  if (partial.length === 1) return { kind: 'resolved', name: partial[0] };
+  if (partial.length > 1) return { kind: 'ambiguous', matches: partial };
+  return { kind: 'not_found' };
+}
+
+export interface DepartmentCrewRow {
+  personId: string;
+  name: string;
+  roleKey: string;
+  role: string;
+  email?: string;
+  phone?: string;
+}
+
+/** People in one crew department, in roster order. */
+export function crewForDepartment(project: Project, department: string): DepartmentCrewRow[] {
+  const rows: DepartmentCrewRow[] = [];
+  for (const role of project.crewRoles || []) {
+    if (crewRoleGroup(role) !== department) continue;
+    for (const person of project.crew?.[role.key] || []) {
+      rows.push({
+        personId: person.id,
+        name: person.name,
+        roleKey: role.key,
+        role: role.label || role.key,
+        ...(person.email ? { email: person.email } : {}),
+        ...(person.phone ? { phone: person.phone } : {}),
+      });
+    }
+  }
+  return rows;
+}
+
+/** Element links tagged with a department (associations, never propagation). */
+export function departmentAssociationLinks(project: Project, department: string): { id: string; label: string; dangling: boolean }[] {
+  const wanted = department.trim().toLowerCase();
+  return (project.links || [])
+    .filter(link => link.anchorKind === 'element' && link.linkedKind === 'department'
+      && String(link.linkedValue || '').trim().toLowerCase() === wanted)
+    .map(link => {
+      const category = link.anchorCategory || 'cast';
+      const out = elementLabelByKey(project, category, link.anchorValue);
+      return { id: link.id, label: `${out.label} (${categoryLabel(project, category)})`, dangling: out.dangling };
+    });
+}
+
+export interface ElementRankRow {
+  ref: ElementReference;
+  scenes: number;
+  scheduledScenes: number;
+  days: number;
+}
+
+/** Rank elements in the given categories by scene count (stable tie-break). */
+export function rankElementsByScenes(
+  project: Project,
+  snapshot: ScheduleSnapshot,
+  categories: string[],
+  order: 'most' | 'fewest' = 'most',
+): ElementRankRow[] {
+  const infos = sceneInfos(project, snapshot);
+  const seen = new Set<string>();
+  const rows: ElementRankRow[] = [];
+  for (const category of categories) {
+    for (const element of loadCategoryElements(project, category)) {
+      const ref = toElementReference(project, category, element);
+      const sig = `${ref.category}:${ref.key}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      let scenes = 0;
+      let scheduledScenes = 0;
+      const dates = new Set<string>();
+      for (const info of infos) {
+        if (!sceneHasElement(project, info.scene, ref)) continue;
+        scenes += 1;
+        if (info.scheduled) {
+          scheduledScenes += 1;
+          if (info.day) dates.add(info.day.date);
+        }
+      }
+      for (const day of snapshot.days) {
+        if (dates.has(day.date)) continue;
+        if (ref.category === 'cast') {
+          if (day.cast.some(entry => entry.key === ref.key || entry.boardId === ref.boardId)) dates.add(day.date);
+        } else if ((day.elements[ref.category] || []).some(entry =>
+          entry.key.toLowerCase() === ref.key.toLowerCase()
+          || (ref.boardId && entry.boardId === ref.boardId))) {
+          dates.add(day.date);
+        }
+      }
+      rows.push({ ref, scenes, scheduledScenes, days: dates.size });
+    }
+  }
+  const dir = order === 'fewest' ? 1 : -1;
+  return rows.sort((a, b) =>
+    (a.scenes - b.scenes) * dir
+    || (a.days - b.days) * dir
+    || a.ref.label.localeCompare(b.ref.label)
+    || a.ref.category.localeCompare(b.ref.category));
+}
+
+export interface DaySceneCount {
+  day: DayView;
+  scenes: number;
+  cast: number;
+  crew: number;
+}
+
+/** Group scheduled scene counts per production day (chronological). */
+export function daySceneCounts(snapshot: ScheduleSnapshot): DaySceneCount[] {
+  return snapshot.days.map(day => ({
+    day,
+    scenes: day.scenes.filter(entry => !!entry.scene).length,
+    cast: day.cast.length,
+    crew: day.crew.filter(entry => !entry.noCall).length,
+  }));
 }

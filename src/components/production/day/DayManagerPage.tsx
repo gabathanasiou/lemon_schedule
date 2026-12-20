@@ -5,6 +5,7 @@ import { ArrowLeft, CalendarDays, ChevronDown, Clapperboard, Clock, CopyPlus, Ex
 import ProductionDetailsModal from './ProductionDetailsModal';
 import CallTimesSettingsModal from './CallTimesSettingsModal';
 import { useProject, useProjectTheme } from '../../../store';
+import { clearVioletSelection, setVioletSelection } from '../../../lib/violet/selection';
 import { useDayViews, type DayView } from '../../../lib/dayView';
 import { useFollowView } from '../../../lib/supabase/useFollowView';
 import { patchDayMeta } from '../../../lib/dayMeta';
@@ -165,6 +166,12 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
   }, [initialDayIndex, byIndex, prefs.selectedIndex, days]);
 
   const weatherView = ctx && selected ? daySunWeather(ctx, selected.date) : null;
+
+  useEffect(() => {
+    if (selected?.date) setVioletSelection({ dayDate: selected.date, daySection: selected.sectionIndex }, 'day-manager');
+    else setVioletSelection(null, 'day-manager');
+    return () => clearVioletSelection('day-manager');
+  }, [selected?.date, selected?.sectionIndex]);
 
   useEffect(() => {
     if (selected && prefs.selectedIndex !== selected.sectionIndex) {

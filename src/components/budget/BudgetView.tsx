@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { clearVioletSelection, setVioletSelection } from '../../lib/violet/selection';
 import { PanelRight, Plus } from 'lucide-react';
 import type { BudgetFringe, BudgetGroup, BudgetLine, MoneyCents, Project, ReportDesign } from '../../types';
 import { notifyGlideLocalChange } from '../../lib/glideFlash';
@@ -334,6 +335,12 @@ export function BudgetView({
     return map;
   }, [model]);
   const selectedLine = selectedRowKey?.startsWith('line:') ? linesById.get(selectedRowKey.slice(5)) ?? null : null;
+  useEffect(() => {
+    const lineId = selectedLine?.line.id;
+    if (lineId) setVioletSelection({ budgetLineIds: [lineId] }, 'budget');
+    else setVioletSelection(null, 'budget');
+    return () => clearVioletSelection('budget');
+  }, [selectedLine?.line.id]);
   const editingLine = editingLineId ? linesById.get(editingLineId)?.line : undefined;
   const editingCategory = editingNode?.kind === 'category' ? budget.categories.find(c => c.id === editingNode.id) : undefined;
   const editingAccount = editingNode?.kind === 'account' ? budget.accounts.find(a => a.id === editingNode.id) : undefined;

@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useProject } from '../store';
+import { clearVioletSelection, setVioletSelection } from '../lib/violet/selection';
 import { useDialog } from './Dialog';
 import { ELEMENT_CATEGORIES, getLabel } from '../lib/categories';
 import { loadCategoryElements, elementKey, boardIdOf, isDuplicateBoardId, nextBoardId } from '../lib/elements';
@@ -76,6 +77,11 @@ export function ElementManager({ initialCategory, onCategoryChange, headerTarget
    *  selected-row highlight (search/selection feedback). */
   const selectedKeyRef = useRef<string | null>(null);
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (selectedRowKey) setVioletSelection({ element: { category, key: selectedRowKey } }, 'element-manager');
+    else setVioletSelection(null, 'element-manager');
+    return () => clearVioletSelection('element-manager');
+  }, [selectedRowKey, category]);
   const glideApiRef = useRef<GlideShellApi | null>(null);
   /** Keys present before a trailing + Add click; finds the new local row. */
   const pendingAddTrackRef = useRef<Set<string> | null>(null);

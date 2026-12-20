@@ -108,12 +108,11 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
       .filter((row): row is NonNullable<typeof row> => row?.type === 'SCENE' && !!row.sceneId)
       .map(row => row.sceneId as string);
     if (sceneIds.length) {
-      const revision = `schedule:${[...sceneIds].sort().join(',')}`;
-      setVioletSelection({ sceneIds, revision });
+      setVioletSelection({ sceneIds }, 'schedule');
     } else {
-      setVioletSelection(null);
+      setVioletSelection(null, 'schedule');
     }
-    return () => clearVioletSelection();
+    return () => clearVioletSelection('schedule');
   }, [selectedRowIds, activeVersion]);
   const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
   const [activeDragIds, setActiveDragIds] = useState<Set<string>>(new Set());
