@@ -1,6 +1,6 @@
 # Violet — a local, rule-based assistant for Lemon
 
-Status: proposed architecture and delivery plan, RM-484–492. Read before implementing Violet. No runtime changes yet.
+Status: original scope, RM-484–492. See the [runtime manual](../docs/VIOLET.md) for delivered behaviour and the [next architecture](violet-workflows.md) for cards, queries and actions (RM-494–508). Shared edits remain gated by RM-490.
 
 ## What should work first
 
