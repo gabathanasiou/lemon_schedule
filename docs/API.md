@@ -104,6 +104,17 @@ API; `e2e/debug-bridge.spec.ts` proves it.
 | `get_day` | read | ONE day fully resolved (scenes, cast/elements with DOOD codes, crew, locations, notes, violations). |
 | `get_violations` | read | Rule violations across the schedule (by day + by scene). |
 | `get_element_stats` | read | Per-element work/finish/total days + day-type counts. |
+| `update_day` | write | Day Manager write on the governing DAYBREAK row: `callTime` + validated `meta` patch (`null` clears; one undo entry; read-back verified). |
+| `get_budget` | read | Projected canonical budget read: summary rollups by default; opt-in paginated `lines` / `library` / `expenses`. `null` without a budget. |
+| `get_cost_report` | read | Cost Report totals + paginated flat rows (`asOf`/`from`/`to`/`offset`/`limit`); carries `rowCount`/`nextOffset`. |
+| `get_overtime` | read | Per-day overtime summary from the one overtime engine (`dayNumber?`). |
+| `list_daily_reports` | read | Daily report summaries (status/revision/date/latest confirmed; no bodies). |
+| `get_daily_report` | read | One report's current revision + canonical review (frozen/live) + `planChanged`; `history` opt-in. |
+| `get_reported_days` | read | Paginated compact historical reported-day summaries (captured/frozen data only). |
+| `start_daily_report` | write | Start a draft from one live day (canonical `createDailyReport`; refuses an existing report). |
+| `regenerate_daily_report` | write | Rebuild a draft from the live plan (`keep`/`fresh`; blocked on confirmed/correction drafts + no-op keep). |
+| `confirm_daily_report` | write | Confirm a draft (`acknowledged:true`; blocking issues must be 0; clears undo history). |
+| `correct_daily_report` | write | Open revision + 1 draft from a confirmed report (reason required; clears undo history). |
 | `audit_script` | read | Project ↔ scriptDocument integrity report. |
 | `repair_script` | write | Renumber/prune/re-link the script map (one undo entry). |
 | `list_entities` | read | `kind`: cast · crew · locations · categories · day_types · element_categories · rules · reports. |
@@ -226,16 +237,33 @@ Purchase-order authoring has no UI yet — use these actions.
 - `budgetSummary()` returns the active version's id/name/lock, every version's
   line count, chart counts, linked/pinned counts, base totals and errors.
 - Seams: `makeExpense`/`makePurchaseOrder` build valid entities;
-  `costReportSummary({ asOf, from, to })` returns Budget/Actual/Committed/ETC/
-  EFC/Variance/% used + rows; `overtimeSummary({ dayNumber? })` returns per-day
-  hours/OT/cost/no-rate from the ONE overtime engine (null without a budget).
-- No budget MCP tool: use `apply_actions`/`get_schema` + the summaries above.
+  `costReportSummary({ asOf, from, to, offset?, limit? })` returns Budget/
+  Actual/Committed/ETC/EFC/Variance/% used + a bounded row page (`rowCount`,
+  `offset`, `limit`, `nextOffset`); `overtimeSummary({ dayNumber? })` returns
+  per-day hours/OT/cost/no-rate from the ONE overtime engine (null without a
+  budget). `getBudget(query)` is the projected canonical read behind MCP.
+- **MCP reads:** `get_budget` projects `computeBudget` inside the app (RM-445 M3): `detail:"summary"` (default) = versions, effective settings, category/account rollups, markups, totals, counts, errors; `detail:"lines"` adds ONE bounded page (`lineOffset`/`lineLimit` default 100 max 500, optional `categoryId`/`accountId`) with `total`/`offset`/`limit`/`nextOffset`; `includeLibrary` adds the shared library, `includeExpenses` one bounded expenses page + purchase orders. Money is integer cents (`totalCents`/`baseCents`/`fringeCents` base currency; `local*Cents` line currency); unknown version/filter ids error; `locked:true` = frozen. `get_cost_report` (`costReportSummary`) and `get_overtime` (`overtimeSummary`) expose the other engines. **Budget writes stay on `apply_actions` + `get_schema`** (locked active version refuses content writes).
+
+## Daily Production Report (RM-361)
+
+Reports are project state (`Project.dailyReports`), one per production day; drafts are editable, confirmed revisions are frozen, and the prior confirmed stays official while a correction draft is open. Manuals: `DAILY-PRODUCTION-REPORT.md`, `DAILY-REPORT-PAY.md`.
+
+**Reads (projected in the app):** `list_daily_reports` (summaries); `get_daily_report` (one report's current revision by `reportId` or a live day's `date|chronoDay|sectionIndex`: stored report with `history` omitted unless `includeHistory:true`, the canonical review — frozen `confirmation.review` when confirmed, live `reviewDailyReport` when draft — `latestConfirmed`, `liveDay` and `planChanged`; `null` when unmatched); `get_reported_days` (paginated compact `buildReportedDays` summaries, captured/frozen data only; scope `from`/`to`/`includeDrafts`/`reportId`+`revision`; carries `total`/`offset`/`limit`/`nextOffset`).
+
+**Writes — task-shaped only where payloads cannot be assembled cheaply** (`apply_actions` stays the boundary for the rest):
+
+- `start_daily_report` — canonical `createDailyReport` on a live day (baseline/source/identity) → `START_DAILY_REPORT`; refuses a day that already has a report.
+- `regenerate_daily_report` — rebuilds a draft (`keep` actuals / `fresh` reset) → `REGENERATE_DAILY_REPORT`; refuses confirmed, correction drafts, a missing live day and a no-op `keep`.
+- `confirm_daily_report` — requires `acknowledged:true` + zero blocking issues; freezes the review + pay rows. **Clears undo history.**
+- `correct_daily_report` — reason required; confirmed → draft revision + 1, prior confirmed goes to flat `history`. **Clears undo history.**
+- **Keep on `apply_actions` + `get_schema`:** `SET_DAILY_REPORT_ACTUAL`, `SET_DAILY_REPORT_RESOURCE_ACTUAL` (drafts only; accept `expectedRevision`), `SET_PAY_SETTINGS`, `CAPTURE_REPORT_PAY`, `SET_REPORT_PAY_OVERRIDE`. Never recompute frozen rows; never post computed OT to Expenses.
 
 ## Days, analytics & script integrity
 
 The bridge reuses the canonical computes so agents see exactly what the UI
 shows — never a parallel derivation:
 
+- **`update_day`** — Day Manager write for day properties on the governing DAYBREAK row: optional `callTime` ("HH:MM") and/or a validated `meta` patch (`locationId`, `locationIds`, `note`, `reportToId`, `departmentPrecalls`, `departmentReportTo`, `weatherOverride`, `crewSlots`, `excludedCrewDepts`, `elementCalls`, `extraElements`, `includeBreaks`, `includeNotes`; `null` clears). Merges per field via `patchDayMeta` (one undo entry), returns the read-back call time + changed paths. Refuses unknown fields and `productionDayId`/`callSheets`/`overtime`. Expenses, events and calendar statuses stay on `apply_actions` (Day Manager expenses are `project.expenses` filtered by `dayDate`/`dayNumber`).
 - **`get_days`** — every production day (the pure `buildDayViews` model the Day
   Manager uses): chrono day, date, section label, call / first call / wrap,
   scene + cast + element counts, scene locations, master location, day note,
@@ -256,58 +284,7 @@ shows — never a parallel derivation:
 
 ## Breakdowns & scene descriptions
 
-Guidance distilled from standard 1st-AD practice (see sources below) — it is
-also in the MCP `get_schema` conventions, so agents inherit it automatically.
-
-- **Break down for the schedule, not the story.** The director asks what a
-  scene *means*, the producer what it *costs*; the AD asks what it costs in
-  **time, people and logistics**. A 1-page two-hander is 20 minutes; a half-page
-  with a stunt, rain, four extras and a 90-minute move can eat a morning.
-- **Tag every element in every scene it appears.** Cast (speaking) · background/
-  extras (+rough count) · stunts · practical SFX · VFX · props · vehicles ·
-  animals (+wrangler) · wardrobe · hair/makeup · special equipment · notes
-  (permits, minors, night, weather). Repetition is the point — it is how the
-  stripboard and Day Out of Days know a car is needed on days 3, 7 and 11.
-- **Catch what the script implies, not just what it names.** "He grabs his keys
-  and leaves" = prop + vehicle + location. "The bar erupts in cheers" = count
-  the background now. "EXT. ROOFTOP - NIGHT" hides a night exterior, height
-  safety, a lighting package and a turnaround problem.
-- **Page counts in eighths, never eyeballed** (2⅜ pages, not "about two and a
-  half"); a day is planned in pages.
-- **Element fields hold comma-separated, simple atomic names.** `props`,
-  `wardrobe`, `makeup`, `sfx`, `vfx`, `sound`, `music`, `vehicles`, `stunts`,
-  `backgroundActors`, `animalsAndWranglers`, `weapons`, `greenery`, `artDept`,
-  `set` (single value) and custom categories are lists — write `STATUE`, not
-  `STATUE (blood-caked)`, and never semicolons. `description`, `notes` and
-  `location` are free text.
-- **Name elements with the exact word(s) the script uses, same form.** The
-  screenplay highlighter (`elementOccurrences`, `src/lib/scriptTagging.ts`)
-  matches an element name as a **whole word** in action/dialogue — cast instead
-  matches the **character cue**. So `SCREAMS` ≠ `SCREAM` (won't match), and
-  `BLOOD-CAKED STATUE` / `INTIMATE VIOLENCE` / `LADY ON PHONE` won't highlight
-  unless that exact phrase appears. Prefer a single scripted word (`STATUE`,
-  `WEEPING`, `BLOOD`) over an editorial label; a cast member's name should equal
-  the cue (`CAROL`). Flags with no scripted noun (a stunt, an implied effect)
-  are still valid but never highlight.
-- **Writing a scene element field AUTO-REGISTERS new names in the Element
-  Manager** — the bridge mirrors the UI's `addNewElement` (non-cast branch) in
-  `applyActionsToBridge`, so `{applied, elementsRegistered}` comes back and the
-  value is a first-class element. Agents do **not** send `ADD_ELEMENT` by hand
-  for these.
-- **Cast is the exception.** `scene.cast` holds comma-separated numeric cast **Board IDs** referencing `project.castMembers`; cast is never auto-created by scene writes. Load the `create-cast-members` skill for the full recipe: resolve existing names case-insensitively and reuse their exact stored id; allocate new ids **after the highest existing numeric Board ID** (`07` and `7` collide; `1,3,07` → `8`); add each missing member once with named `ADD_ELEMENT` `{category:"cast", element:{id, name}}` (upserts by exact ID only — never by name; blank-name/`ADD_CAST_MEMBER` is the UI naming-modal path and appends even duplicates); merge the id list in order and `UPDATE_SCENE` once. Untag one scene with `UPDATE_SCENE`, never `DELETE_CAST_MEMBER` (which strips the id everywhere).
-- **Scene description (the one-liner):** ONE concise present-tense action line —
-  what happens and who, in order, specific (never "the scene continues"), no
-  quoted dialogue. Flag the schedule-critical facts. Never invent elements or
-  cast; flag uncertainty instead of guessing.
-- **Element color code** (common Movie Magic set, *not* a fixed standard;
-  wardrobe/makeup/VFX/set-dressing vary per show): red cast · yellow silent
-  extras · green atmosphere · orange stunts · blue practical SFX · purple props ·
-  pink vehicles/animals · brown sound.
-
-Sources: Wikipedia *Script breakdown* (Honthaner, *The Complete Film Production
-Handbook*; Cleve, *Film Production Management*); AD PrePro, *How to Break Down a
-Script: A 1st AD's Method*; Tools for Film, *Script to Schedule* (DGA/PGA-aligned);
-Wikipedia *One liner schedule*.
+Guidance distilled from standard 1st-AD practice — element naming, cast Board IDs, auto-registration, one-liners and color codes — lives in [BREAKDOWNS.md](BREAKDOWNS.md). It is also in the MCP `get_schema` conventions, so agents inherit it automatically.
 
 ## Wire protocol (app ⇄ helper)
 
@@ -326,6 +303,9 @@ Whitelisted app methods: `getProject`, `getProjectList`, `getCurrentProjectId`,
 `redo`, `autoDaybreaks`, `deleteAllDaybreaks`, `moveRows`, `insertRow`,
 `reorderRows`, `sortRows`, `getReportRegistry`, `getReportDesign`,
 `makeReportBlock`, `getDays`, `getDay`, `getViolations`, `getElementStats`,
+`getBudget`, `costReportSummary`, `overtimeSummary`, `listDailyReports`,
+`getDailyReport`, `getReportedDays`, `updateDay`, `startDailyReport`,
+`regenerateDailyReport`, `confirmDailyReport`, `correctDailyReport`,
 `auditScript`, `repairScript`, `historyDepth`.
 
 ## Security model

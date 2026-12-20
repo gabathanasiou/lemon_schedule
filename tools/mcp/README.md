@@ -53,14 +53,22 @@ Live tool discovery is authoritative (`tools/list`); the main areas are:
 - **Reads:** `get_project`, `list_scenes`, `get_scene_script`, `get_schedule`,
   `get_days`/`get_day`/`get_violations`/`get_element_stats`, `list_entities`
   (cast, crew, locations, categories, day types, rules, reports),
-  `get_versions`, `get_schema` (derived Action union + entity interfaces +
-  reachable local types; `index:true`, batch `names[]`, suggestions, optional
-  conventions), `get_report_registry`, `get_report_design`,
+  `get_budget`/`get_cost_report`/`get_overtime` (canonical computed budget,
+  bounded pages opt-in), `list_daily_reports`/`get_daily_report`/
+  `get_reported_days` (drafts + canonical review, history opt-in, paginated
+  historical summaries), `get_versions`, `get_schema` (derived Action union +
+  entity interfaces + reachable local types; `index:true`, batch `names[]`,
+  suggestions, optional conventions), `get_report_registry`, `get_report_design`,
   `get_bridge_status`, `get_lab_state`/`get_lab_surfaces`.
 - **Writes:** `apply_actions` (the same Action union the UI dispatches; one
   undo entry per default `atomic:true` batch — not a rollback), `make_scene`,
   `make_report_block`, `move_row`/`reorder_rows`/`sort_rows`/`auto_daybreaks`/
-  `delete_all_daybreaks`/`add_row`, `undo`/`redo`.
+  `delete_all_daybreaks`/`add_row`, `update_day` (Day Manager day properties +
+  call time), `start_daily_report`/`regenerate_daily_report`/
+  `confirm_daily_report`/`correct_daily_report` (Daily Report lifecycle —
+  confirm/correct clear undo history), `undo`/`redo`. Budget writes, daily
+  report actuals/pay and Day Manager expenses/events stay on
+  `apply_actions` + `get_schema`.
 - **Skills in this repo:** `.opencode/skills/create-cast-members` (Board-ID
   cast recipe) and `.opencode/skills/author-report-designs` (Reports Designer
   free table, repeats, tokens, verification limits).

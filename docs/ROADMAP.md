@@ -192,6 +192,31 @@ read-only computes exposed so agents see what the UI sees — `get_days` /
 plus `audit_script` / `repair_script` whitelisted and undo depth in
 `get_bridge_status`. Project lifecycle / import-export remain out (the bridge
 binds to the open project).
+
+**Progress (stage 2d — budget, daily report & day manager, shipped)**: MCP
+surface for the three production areas, following the RM-445 good practices
+(apply_actions stays the mutation boundary; reads project in-app with explicit
+pagination; task-shaped writes only where payloads cannot be assembled
+cheaply; actionable refusals + read-back). **Budget reads:** `get_budget`
+(projected `computeBudget`: summary rollups by default, opt-in paginated
+`detail:"lines"` with category/account filters, `includeLibrary`,
+`includeExpenses`), `get_cost_report` (paginated `costReportSummary` +
+`rowCount`/`nextOffset`), `get_overtime` (`overtimeSummary`); budget writes
+stay on `apply_actions`. **Daily Report:** reads `list_daily_reports`,
+`get_daily_report` (current revision + canonical frozen/live review +
+`latestConfirmed` + `planChanged`; history opt-in), `get_reported_days`
+(paginated compact `buildReportedDays`); task-shaped writes
+`start_daily_report` (canonical `createDailyReport`), `regenerate_daily_report`,
+`confirm_daily_report` (acknowledged + zero blocking; clears undo),
+`correct_daily_report` (reason required; clears undo); actual/pay edits stay on
+`apply_actions`. **Day Manager write:** `update_day` (validated `daybreakMeta`
+patch + base call time on the governing DAYBREAK row via `patchDayMeta`, `null`
+clears, one undo entry, read-back verified; identity/callSheets/overtime
+refused). Shared pure day pipeline in `lib/liveDays.ts`; `lib/bridgeBudget.ts`,
+`lib/bridgeDailyReports.ts`, `lib/bridgeDayManager.ts`; whitelisted in
+`agentBridgeClient.ts` (writes assertWritable app-side). Unit coverage in
+`bridgeBudget`/`bridgeDailyReports`/`bridgeDayManager`/`mcpToolsBudgetReportDay`/
+`agentBridgeClient` tests; generated schema snapshot unchanged.
 Stage 1 is **local-only for now**: the app offers the toggle only when it runs on
 loopback (`isAgentBridgeAvailable`), the helper allowlists no hosted origin, and
 the npm package under `tools/mcp/` is prepared but unpublished. Shipping the
