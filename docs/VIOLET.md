@@ -1,6 +1,6 @@
 # Violet — Agent Manual
 
-Status: RM-415, 484–489, 491–492, 494–508, 509–510 built; RM-490 shared edits remain disabled pending 456–458. Read before changing `src/lib/violet/`, `src/lib/helpSearch.ts`, `src/components/help/HelpSearch.tsx`, `src/components/VioletModal.tsx`, `VioletAnswer.tsx`, `VioletTableView.tsx` or `violet.css`. Plans: [`plans/violet.md`](../plans/violet.md), [`plans/violet-workflows.md`](../plans/violet-workflows.md).
+Status: RM-415, 484–489, 491–492, 494–508, 509–510 built; RM-490 shared edits remain disabled pending 456–458. Read before changing `src/lib/violet/`, `src/lib/helpSearch.ts`, `src/components/help/HelpSearch.tsx`, `src/components/VioletModal.tsx`, `VioletAnswer.tsx`, `VioletTableView.tsx` or `violet.css`. Plans: [`plans/violet.md`](../plans/violet.md), [`plans/violet-workflows.md`](../plans/violet-workflows.md), [`plans/violet-usability.md`](../plans/violet-usability.md).
 
 ## Mental model
 

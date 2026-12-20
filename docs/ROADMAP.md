@@ -2156,3 +2156,151 @@ search, history, theme changes, narrow layouts and real Glide/editor interaction
 Shared edits remain disabled in Violet (`editGate` in `src/lib/violet/session.ts`) and are refused before preview and on confirmation. Enable [shared edits](../plans/violet.md) per capability only when permission, live state and acknowledgement can be checked end to end. Preserve read-only fallback.
 Verify two clients, role revocation, peer changes during preview, reconnect, rejected writes and undo ownership. Never retry an uncertain edit automatically.
 **Relations:** depends on 488; blocked by 456, 457 and 458. Include 489 when enabled.
+
+## 511. Violet — adversarial regression corpus and transcript harness (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) P0. Commit a deterministic
+corpus reconstructed from the Astra stress-test matrices (utterances/sequences,
+fixtures, scopes, expected semantic routing/replies/controls and dispatch/project/
+undo deltas), including terse-query, reference-identity, formula and autocomplete
+fixtures. Preserve existing passing behaviour and catalogue known failures.
+**Relations:** foundation for 512–523; read-only corpus only.
+
+## 512. Violet — confirmation and refusal safety (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) P1. Parse affirmative,
+negative, cancel and hesitation controls before broad prefix removal so
+`can you confirm?`/`ok?` cannot authorize a pending edit and `no, cancel`,
+`don't do it`, `no please`, `cancel please` and `wait` disarm proposals. Preserve
+literal note/announcement punctuation; apply unsafe-wording/compound/conditional
+guards to every write-capable grammar (crew role, cast, booking, notes, links);
+make structured scene-assignment phrasing beat free-form cast creation; never infer
+edits from terse read shorthand.
+**Relations:** depends on 511; highest-priority safety slice.
+
+## 513. Violet — session identity, selection and action ownership (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) P2. Namespace card/action
+IDs per session and bind them to owning message/proposal/lifetime; expire handoff
+and simulation actions explicitly. Store selection revision/reference origin in
+previews, simulation Review and duplicate requests; invalidate on selection/day
+change; unify selected/those/them resolution; keep empty/unresolved results from
+falling back to stale results; fix `Just Cast` casing and immutable multi-date
+context resolution; retain stable scene IDs for simulation targets; define one
+in-flight policy for filter/clear. Introduce reusable scope-bound subject refs for
+mentions and follow-ups.
+**Relations:** depends on 512; supplies binding model to 522.
+
+## 514. Violet — strict filters, links and domain invariants (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) P3. Enforce canonical link
+endpoint eligibility (sets are anchor-only) at draft, edit, Review and confirm;
+reject incomplete duplicate scene lists and conflicting break durations; make
+missing-location/missing-set predicates intersect instead of dropping one; require
+every captured filter/modifier to be respected or refused; validate broken
+department links (issue or unchecked evidence); reject contradictory editable
+draft fields.
+**Relations:** depends on 512; pairs with 513; protects 490.
+
+## 515. Violet — strict financial parsing, units and redaction (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) P4. Centralize one strict
+amount/currency/period parser across budget drafts, conversions, mixed-rate
+arithmetic, cast-rate classification/queries and booking drafts; reject malformed
+grouping, conflicting symbol+code, unknown explicit currencies and contradictory
+periods; fix currency-filtered rankings; redact both raw fields for redacted
+records; track quantity dimensions through budget drafts and refuse/ask on
+ambiguity; make displayed working agree with integer-cent computation; apply
+disclosure allowlists.
+**Relations:** depends on 511; supplies financial rules to 517/520/523.
+
+## 516. Violet — everyday conversational entry and immediate phrasing wins (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) P5. Add normalization for
+missing apostrophes, contractions, punctuation, politeness and safe wrappers;
+greetings, thanks, identity, orientation, frustration and out-of-scope recovery;
+calibrated Help fallback (no unrelated shortcut answers); common WHO roster
+variants (`who is working on Day N`, `who are working`, scene roster verbs, role/
+performer/roster basics) and conversational read wrappers; preserve write strictness.
+**Relations:** depends on 512; feeds 517–519; pairs with 522.
+
+## 517. Violet — schema-backed query foundation and elliptical reads (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) P6. Build
+`query/{types,context,fieldCatalog,disclosure,execute}` over the Reports field/
+collection registry (`getReportFieldDefs`/`getReportFieldMap`/`searchReportFields`/
+`reportFieldValueByKey`, `buildReportCtx`/`resolveCollectionItems`/
+`reportSceneInfoFor`) with scope-qualified field identity (`pageCount` collision),
+typed values/aggregates, missing/unknown handling and Boneyard-aware placement.
+Add `language/ellipticalReads.ts` (read-query types only) and the headless mention
+catalogue/binding model; support terse forms like `day 1`, `day 2 call/cast/crew/
+scenes/location/wrap/conflicts`, `scene 12`, `cast 5 scenes`, `turnaround day 2`
+and `turnaround day 2 to 5`, with ambiguity questions and zero write inference.
+**Relations:** depends on 513, 514, 515; supplies 518–520 and 522–523.
+
+## 518. Violet — broad everyday reads, roles and typed mentions (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) P7. Route by subject type
+first (day/scene/element/cast/crew role/department/location/budget line/formula);
+support natural WHO/WHAT/WHERE/WHEN variants, roles (`who is the director?`,
+`who is the camera operator?`), performer/roster lookups, scheduled vs captured
+timings, master/scene locations, day-scoped crew/cast/art questions and
+subject-attribute permutations. Integrate typed `@` mention bindings into read
+queries; keep plain text equivalent.
+**Relations:** depends on 516, 517; uses 515 disclosure rules; feeds 519–520/522.
+
+## 519. Violet — aggregates, ordinals, filters and comparisons (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) P8. Support canonical
+counts (project/day/scene/cast/crew scoped), ordinal reads (`1st/first/last
+scene`, `day one`), compound filters/intersections (missing location + set,
+element exclusions, unsupported modifiers refused), rankings/comparisons with
+alias coverage and grouping (`how many scenes does Mary have per day?`), endpoint
+inheritance (`turnaround day 2 to 5`, `compare cast 1 and 2`), ties/zero/unknown/
+incomplete evidence and Boneyard-aware totals.
+**Relations:** depends on 517, 518; extends 498; keeps reads read-only.
+
+## 520. Violet — conversation, calculation and workflow recovery (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) P9. Improve follow-ups
+subjects/roles (briefing cast, exclusion replacement, sentence continuations);
+natural date/time/ordinal aliases and bare AM/PM clarification; single-reference
+formula evaluation, project-global precedence, whitespace-tolerant explicit
+arithmetic and approved financial aliases; formula-issue/global scoping and
+existing-vs-potential stale-line accounting; workflow-specific near-miss recovery
+(unsupported what-ifs, missing destinations, malformed lists, ambiguous break
+durations) without broadening write authorization.
+**Relations:** depends on 518, 519; extends 500–502; supports 523.
+
+## 521. Violet — usability integration and release verification (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) P10. Integrate host/docs/
+Help updates, regression corpus parity, performance bounds for lazy report
+context/search, accessibility and manual checks; publish remaining limitations;
+bundle RM-522–523 when included in the same release. Preserve existing specialized
+answers until parity proven and keep RM-490 shared edits blocked.
+**Relations:** depends on all 511–520; bundles 522–523 if included.
+
+## 522. Violet — project mentions and `@` autocomplete (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) `@` mentions. Extract the
+composer from `VioletModal`; add inline `@` search using existing report lookup
+tokens, grouped day/scene/element/crew/role/department/location/budget/field
+suggestions, optional namespace entry (`@day:2`, `@scene:12`, `@cast:5`,
+`@line:Camera days`, `@field:Call Time`), canonical session-bound identities with
+live revalidation, and second-stage `.` scoped field completion (honor child
+navigation flag and disclosure policy). Reuse kit `SearchMenu`/FormulaField
+patterns; keyboard/touch/IME/paste/screen-reader behavior; plain text and terse
+reads remain equivalent.
+**Relations:** depends on 513, 517, 518; supplies shared composer to 523.
+
+## 523. Violet — formula autocomplete and reference editing in Violet (`[ ]`)
+
+Implement [usability plan](../plans/violet-usability.md) `@` formula mode. Preserve
+existing budget formula `@line.Property`/`@Description.Property` and `@Location
+days.Qty` behavior; add context-sensitive line/property/global completion using
+`formulaLinePicker.ts`/`formulaRefEditing.ts`/`formulaBook.ts` patterns, canonical
+ID serialization, atomic reference selection/deletion, clear unresolved-reference
+messaging and no arbitrary report-token execution. Keep formula queries read-only;
+edits stay in guarded previews.
+**Relations:** depends on 515, 520, 522; compatible with 492/509 formula evaluator.
