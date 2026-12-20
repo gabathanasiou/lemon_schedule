@@ -357,7 +357,12 @@ hit. When they disagree, DESIGN-LANGUAGE wins; update both in the same commit as
 - **EntityDropdown**: multi mode = comma-separated value typed in the input; single mode =
   search-then-select. `items` is REQUIRED (no context fallback — pass cast/entity items explicitly).
   `displayMode` picks the value space (`id` fields vs `name`); pass **`resolveBy="id"`** when values
-  are ids but the user should see names (crew people, locations in link rows).
+  are ids but the user should see names (crew people, locations in link rows). RM-449 opt-in
+  `editRecord`/`onEditPendingChange` forward to kit `RecordEdit<T>` only for id-keyed pickers
+  (row click still selects; the info lane opens the editor without closing the picker, and `open()`
+  settles on every exit); `GlideColumnEditor` entity configs carry `resolveBy`/`editRecord` and the
+  overlay refreshes live entity configs by row/col so a renamed definition rebases its draft by ID.
+  Keep `useGlideModalShield`/modal-aware Escape when a picker-launched modal sits above a Glide cell.
   As a cell editor ALWAYS separate commit from exit: `onChange` updates the value, `onExit` leaves
   edit mode (never call both in one handler — editor unmounts and can't reopen). **Domain lists stay
   grouped**: location pickers use `locationOptions(project)` — add-new first, then the Locations DB

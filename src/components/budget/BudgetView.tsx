@@ -1,5 +1,6 @@
 import React from 'react';
 import { PanelRight, Plus } from 'lucide-react';
+import type { RecordEditOutcome } from '@gabriel/ui-kit';
 import type { BudgetFringe, BudgetGroup, BudgetLine, MoneyCents, Project, ReportDesign } from '../../types';
 import { notifyGlideLocalChange } from '../../lib/glideFlash';
 import { applyRelativeOperator, parseAbsoluteDraft, parseRelativeDraft, replaceCellToken } from '../../lib/relativeExpression';
@@ -51,6 +52,7 @@ import { CostReportView } from './CostReportView';
 import { CostReportToolbar, type CostPeriodState } from './CostReportToolbar';
 import { clearBudgetCollapse, collapsedAccountIds, collapsedCategoryIds } from './sheetCollapse';
 import { BudgetLineModal } from './BudgetLineModal';
+import { BudgetDefinitionEditor, type BudgetDefinitionKind, type BudgetDefinitionTarget } from './BudgetDefinitionEditor';
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { BudgetInspector } from './BudgetInspector';
@@ -141,6 +143,17 @@ export function BudgetView({
 
   const [selectedRowKey, setSelectedRowKey] = React.useState<string | null>(null);
   const [pendingCreate, setPendingCreate] = React.useState<{ commits: BudgetGridCommit[]; request: BudgetCreateRequest } | null>(null);
+  /** Picker-launched shared definition editor (roadmap 449): owned outside the
+   *  transient Glide cell overlay so opening/closing the editor never commits
+   *  the cell edit or loses the picker's draft. */
+  const [definitionEdit, setDefinitionEdit] = React.useState<{
+    target: BudgetDefinitionTarget;
+    resolve: (outcome: RecordEditOutcome) => void;
+  } | null>(null);
+  const definitionEditRef = React.useRef<{
+    target: BudgetDefinitionTarget;
+    resolve: (outcome: RecordEditOutcome) => void;
+  } | null>(null);
   const fixedFeePlan = React.useMemo(
     () => (fixedFeeRequest ? planFixedFeeConversion(project, fixedFeeRequest.lineId, fixedFeeRequest.targetUnitId) : null),
     [fixedFeeRequest, project],
@@ -215,6 +228,38 @@ export function BudgetView({
   const printDesigns = React.useMemo(() => budgetReportDesigns(budget), [budget]);
   const fileRef = React.useRef<HTMLInputElement>(null);
   const settings = model.settings;
+  const closeDefinitionEditor = React.useCallback((outcome: RecordEditOutcome) => {
+    const session = definitionEditRef.current;
+    if (!session) return;
+    definitionEditRef.current = null;
+    setDefinitionEdit(null);
+    session.resolve(outcome);
+  }, []);
+  const openDefinitionEditor = React.useCallback((
+    kind: BudgetDefinitionKind,
+    id: string,
+  ): Promise<RecordEditOutcome> => {
+    if (readOnly || versionLocked) return Promise.resolve('unavailable');
+    const exists = kind === 'fringe'
+      ? (budget.fringes || []).some(fringe => fringe.id === id)
+      : (budget.groups || []).some(group => group.id === id);
+    if (!exists || definitionEditRef.current) return Promise.resolve('unavailable');
+    return new Promise<RecordEditOutcome>(resolve => {
+      const session = { target: { kind, id }, resolve };
+      definitionEditRef.current = session;
+      setDefinitionEdit(session);
+    });
+  }, [budget.fringes, budget.groups, readOnly, versionLocked]);
+  // Settle an open editor session on teardown (tab switch/popout close) so the
+  // kit's record-edit suspension never hangs.
+  React.useEffect(() => () => {
+    const session = definitionEditRef.current;
+    definitionEditRef.current = null;
+    session?.resolve('cancelled');
+  }, []);
+  React.useEffect(() => {
+    if (definitionEdit && (readOnly || versionLocked)) closeDefinitionEditor('unavailable');
+  }, [definitionEdit, readOnly, versionLocked, closeDefinitionEditor]);
   const reviewDiff = React.useMemo(
     () => computeScheduleBudgetDiff(project, model.version.id, { model }),
     [project, model],
@@ -936,6 +981,8 @@ export function BudgetView({
     const createdGroups = createdLibrary?.groups || [];
     const existingFringeNames = new Map([...(budget.fringes || []), ...createdFringes].map(f => [f.name.trim().toLowerCase(), f.id]));
     const existingGroupNames = new Map([...(budget.groups || []), ...createdGroups].map(g => [g.name.trim().toLowerCase(), g.id]));
+    const existingFringeIds = new Set([...(budget.fringes || []), ...createdFringes].map(f => f.id));
+    const existingGroupIds = new Set([...(budget.groups || []), ...createdGroups].map(g => g.id));
     for (const [original, id] of Object.entries(createdLibrary?.fringeAliases || {})) {
       if (original.trim() && id) existingFringeNames.set(original.trim().toLowerCase(), id);
     }
@@ -948,7 +995,11 @@ export function BudgetView({
       if (c.kind !== 'line' || c.reset || (c.colKey !== 'groups' && c.colKey !== 'fringes')) continue;
       const names = c.value.split(',').map(name => name.trim()).filter(Boolean);
       const known = c.colKey === 'fringes' ? existingFringeNames : existingGroupNames;
+      const knownIds = c.colKey === 'fringes' ? existingFringeIds : existingGroupIds;
       for (const name of names) {
+        // Id-space picker commits carry known stable ids for matched rows and
+        // raw typed text for unknowns (create flow).
+        if (c.valueKind === 'id' && knownIds.has(name)) continue;
         const key = name.toLowerCase();
         if (known.has(key)) continue;
         if (c.colKey === 'fringes') {
@@ -981,6 +1032,26 @@ export function BudgetView({
         const hit = existing.get(name.toLowerCase());
         return hit ? [hit] : [];
       }))];
+    /** Id-space picker commits resolve known ids directly (stable across a
+     * rename) and map raw create text through the name/alias map. */
+    const resolveDefinitionIds = (
+      raw: string,
+      valueKind: 'id' | undefined,
+      knownIds: ReadonlySet<string>,
+      namesById: Map<string, string>,
+    ): string[] => {
+      const tokens = raw.split(',').map(x => x.trim()).filter(Boolean);
+      if (valueKind !== 'id') return resolveNamed(raw, namesById);
+      const out: string[] = [];
+      for (const token of tokens) {
+        if (knownIds.has(token)) out.push(token);
+        else {
+          const hit = namesById.get(token.toLowerCase());
+          if (hit) out.push(hit);
+        }
+      }
+      return [...new Set(out)];
+    };
 
     dispatch({ type: 'BATCH_START' });
     try {
@@ -1211,10 +1282,10 @@ export function BudgetView({
             patch.fringes = directFringeSelection(
               current,
               budget.fringes || [],
-              resolveNamed(c.value, fringeIdByName),
+              resolveDefinitionIds(c.value, c.valueKind, existingFringeIds, fringeIdByName),
             );
           } else if (c.colKey === 'groups') {
-            patch.groups = resolveNamed(c.value, groupIdByName);
+            patch.groups = resolveDefinitionIds(c.value, c.valueKind, existingGroupIds, groupIdByName);
           }
           if (Object.keys(patch).length > 0) lineUpdates.set(c.id, patch);
         } else if (c.kind === 'category' && c.colKey === 'item') {
@@ -1499,6 +1570,7 @@ export function BudgetView({
               onDeleteLine={confirmDeleteLine}
               onDeleteMarkup={confirmDeleteMarkup}
               onOpenMarkup={(id) => setEditingMarkupId(id)}
+              onEditDefinition={openDefinitionEditor}
               viewRestore={sheetRestore}
               onViewChange={handleViewChange}
               onRestoreCell={restoreGridCell}
@@ -1659,6 +1731,46 @@ export function BudgetView({
           onUnlink={() => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: editingLine.id, keepQty: linesById.get(editingLine.id)?.qty } }); }}
           onPin={(qty) => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: editingLine.id, qty } }); }}
           onUnpin={() => unpinLine(editingLine.id)}
+        />
+      )}
+
+      {definitionEdit && (
+        <BudgetDefinitionEditor
+          target={definitionEdit.target}
+          fringes={budget.fringes || []}
+          groups={budget.groups || []}
+          units={budget.units || []}
+          settingsPosting={settings.fringePosting}
+          readOnly={readOnly || versionLocked}
+          onClose={outcome => closeDefinitionEditor(outcome)}
+          onSaveFringe={(id, patch) => {
+            if (readOnly || versionLocked) { closeDefinitionEditor('unavailable'); return; }
+            notifyGlideLocalChange();
+            dispatch({
+              type: 'SET_BUDGET_LIBRARY',
+              payload: {
+                key: 'fringes',
+                value: (budget.fringes || []).map(fringe => (
+                  fringe.id === id ? { ...fringe, ...patch, id: fringe.id } : fringe
+                )),
+              },
+            });
+            closeDefinitionEditor('saved');
+          }}
+          onSaveGroup={(id, patch) => {
+            if (readOnly || versionLocked) { closeDefinitionEditor('unavailable'); return; }
+            notifyGlideLocalChange();
+            dispatch({
+              type: 'SET_BUDGET_LIBRARY',
+              payload: {
+                key: 'groups',
+                value: (budget.groups || []).map(group => (
+                  group.id === id ? { ...group, ...patch } : group
+                )),
+              },
+            });
+            closeDefinitionEditor('saved');
+          }}
         />
       )}
 

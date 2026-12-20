@@ -137,6 +137,9 @@ export interface InlineGlideEdit {
   scheduleLink?: BudgetLineSource | 'unlink';
   /** Range clear: host applies its canonical single-cell reset defaults. */
   reset?: boolean;
+  /** Picker commit in the stable-id key space (known ids + raw create text);
+   *  paste/fill/clear never set it. */
+  valueKind?: 'id';
 }
 
 /** Viewport-coordinate rectangle of a grid cell / grid surface. */
@@ -1807,7 +1810,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
    *  undo entry for the caller. `flash` marks the exact cells the batch wrote
    *  (single-cell typing stays unmarked — your own keystroke needs no echo). */
   const applyEdits = useCallback((
-    edits: (PasteEdit & { formula?: string; scheduleLink?: BudgetLineSource | 'unlink'; reset?: boolean })[],
+    edits: (PasteEdit & { formula?: string; scheduleLink?: BudgetLineSource | 'unlink'; reset?: boolean; valueKind?: 'id' })[],
     flash = false,
     allowFormulaNumericReplacement = false,
   ) => {
@@ -1874,7 +1877,13 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         && rawAny.allowOverlay === true
         && rawAny.readonly !== true;
       if (!isGlideCellEditable(raw as any, { columnEditable: true, gridReadOnly: false }) && !formulaNumericReplacement) continue;
-      out.push({ row: edit.row, colKey: edit.colKey, value: edit.val, ...(edit.reset ? { reset: true } : {}) });
+      out.push({
+        row: edit.row,
+        colKey: edit.colKey,
+        value: edit.val,
+        ...(edit.reset ? { reset: true } : {}),
+        ...(edit.valueKind ? { valueKind: edit.valueKind } : {}),
+      });
     }
     if (out.length > 0) {
       const items: { cell: Item }[] = [];
@@ -1976,7 +1985,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       return true;
     }
 
-    const mappedEdits: (PasteEdit & { formula?: string; scheduleLink?: BudgetLineSource | 'unlink' })[] = [];
+    const mappedEdits: (PasteEdit & { formula?: string; scheduleLink?: BudgetLineSource | 'unlink'; valueKind?: 'id' })[] = [];
     for (const e of edits) {
       const row = e.location[1];
       const colIndex = e.location[0];
@@ -1995,10 +2004,12 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
         mappedEdits.push({ row, colKey, val: '', formula });
         continue;
       }
+      const valueKind = (e.value as { valueKind?: 'id' }).valueKind;
       mappedEdits.push({
         row,
         colKey,
         val: editText(e.value) ?? (e.value.kind === GridCellKind.Boolean ? String(e.value.data) : ''),
+        ...(valueKind ? { valueKind } : {}),
       });
     }
     if (mappedEdits.length === 0) return true;
@@ -2019,7 +2030,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       && singleEditorCfg?.kind === 'formula'
       && !!singleEditorCfg.formula;
     if (firstText !== null && range && range.width * range.height > 1) {
-      const spread = expandRangeFill(range, COLUMNS, firstText);
+      const singleValueKind = singleEdit ? (singleEdit.value as { valueKind?: 'id' }).valueKind : undefined;
+      const spread = expandRangeFill(range, COLUMNS, firstText).map(edit => (
+        singleValueKind ? { ...edit, valueKind: singleValueKind } : edit
+      ));
       if (spread.length > 1) {
         // Typing a plain number over a selected numeric range replaces any
         // formula in those cells with the number (single-cell behaviour

@@ -51,8 +51,8 @@ Companions: `BUDGETING.md`, `BUDGETING-RESEARCH.md`; this file owns the screens 
 | Rate | line | Strict `parseMoneyInput` money text (currency symbols/grouping conventions accepted); commits `rateCents` (2dp display); invalid/ambiguous rejects the whole operation. Read-only when `rateFormula` or `rateOverride != null` (effective value displayed; stored formulas open inline with trailing Σ, override-only cells show a lock glyph and open Line details → General; paste/fill/clear skip via the shared `isGlideCellEditable` gate). Rate formulas use normal major money units (`=500` → £500) converted once via `rateMajorToCents`. |
 | Mult (was X) | line | Strict non-negative multiplier via `parseBudgetMultiplierInputResult` (plain `0`, `1`, `1.5`, `.5`; `/n` reciprocal shorthand e.g. `/2` → `0.5`, `*n` shorthand e.g. `*2` → `2`; rejects blank, negatives, letters, commas, internal spaces, exponents, multiple dots, signs, trailing junk and zero/non-finite divisors). Commits through `commitBudgetLineMultiplier` (refuses formula X, locked/read-only, unchanged); read-only when `multiplierFormula` (inline `=` opens its expression; trailing Σ; effective value displayed; paste/fill/clear skip). Header/View label **Mult**; description "Multiplier applied to Qty × Rate" |
 | Currency (was Cur) | line | Painted enum picker over the currency codes; displays the symbol + code (`€ EUR`) when not editing. Header/View label **Currency**; line Rate/Total use it, band totals convert to base |
-| Fringes | line | Painted entity multi-picker listing every **applied** fringe (direct + group-derived); group-derived rows are checked/disabled with a `via <group>` subtitle, and commits store only direct `line.fringes` memberships so group-derived assignments stay implicit; typed unknown names create library fringes in the SAME batch |
-| Groups | line | Painted entity multi-picker with library dots (`glideLabelDots.ts`, `groupDotColor`) beside names even when locked; typed unknown names create library groups in the same batch |
+| Fringes | line | Painted entity multi-picker listing every **applied** fringe (direct + group-derived); group-derived rows are checked/disabled with a `via <group>` subtitle, and commits store only direct `line.fringes` memberships so group-derived assignments stay implicit; typed unknown names create library fringes in the SAME batch. Opt-in RM-449 edit lane on each eligible row edits the shared fringe by stable ID without toggling the draft (cell editing overlays always carry IDs) |
+| Groups | line | Painted entity multi-picker with library dots (`glideLabelDots.ts`, `groupDotColor`) beside names even when locked; typed unknown names create library groups in the same batch. Opt-in RM-449 edit lane edits custom groups by stable ID; built-in rollups have no lane |
 | Total | calculated | The line's LOCAL total (line currency); category/account totals are base; `calculated` role + header `ƒ` cue |
 
 - **Single-cell Delete/Backspace/Clear (429, RM-442 defaults):** single-cell Delete/Backspace and context **Clear** share one default map (`resetSingleCell`/`BudgetGrid.clearCell`/`lib/budget/cellReset.ts`): line **Description**, **Groups**, **Fringes** empty; **Unit** resets to **Day** or first library unit (empty library = no write); **Rate** `0` (rate overrides protected); **X/Mult** `1`. **Qty keeps its layered reset:** formula → prior pin/live; pinned → live link; **live linked → unlink keeping charged Qty manual**; manual → `0`. Formula fields keep their formula layer; structural names, locked cells, read-only versions, range edits untouched; one undo. **Single-cell numeric replacement** over formula commits atomically (`replaceFormulaWithNumber`: clears formula, normal numeric/pin semantics — linked Qty pins; rate override protected). **Multi-cell formula input/fill:** a `=` formula over selected Qty/Rate/Mult cells (or fill-handle drag) validates every target then writes every eligible cell — one invalid target rejects whole fill with one message, no partial writes; protected cells skipped, backing values/pins preserved, **refs stay absolute to referenced line**, one undo; numeric multi-cell input range-fills skipping formulas. **Keyboard:** Shift+Enter inserts below focused line (hovered line fallback; appends with none); right-click line **Add line below** inserts below clicked line in same account; Alt/Option+Enter cell action/chooser (info/Σ/link/pin/rate lock); Shift+F10/ContextMenu row/header menu; F1 Formula Book; Alt/Option+Shift+Enter duplicate line; Alt/Option+Delete delete line after confirmation, keeping same column on next line else previous; Delete layers above; Tab/arrows, typing/Enter/F2 edit, Esc cancels; ⌘/Ctrl+C/X/V + Z undo/redo.
@@ -76,6 +76,22 @@ Companions: `BUDGETING.md`, `BUDGETING-RESEARCH.md`; this file owns the screens 
   saving a picker value strips group-derived rows through `directFringeSelection`
   so they never become explicit assignments. The line modal's Fringes checklist
   shows the same `secondary` and applied selection. Never re-derive fringe maths.
+  **RM-449 definition editing in pickers:** the Fringes and Groups cell editors
+  are id-keyed (`resolveBy="id"`, per-row `seedValue`, names as labels) and pass
+  `editRecord` through `EntityDropdown` → `glideEditor`/`GlideColumnEditor` →
+  kit `PickerField` (`RecordEdit<T>`). Hover/focus reveals the neutral info lane
+  (persistent on coarse pointers; Alt+Enter/F2 keyboard), disabled rows and
+  rollup groups expose none, and multi-cell ranges/locked surfaces opt out.
+  `BudgetView` hosts the shared `BudgetDefinitionEditor` outside the transient
+  Glide overlay (same component used by Inspector and Library): opening it
+  suspends the picker without toggling/closing, `useGlideModalShield` keeps
+  Glide's click-outside container from finishing the cell edit, Escape closes
+  the topmost modal, the underlying entity config refreshes by ID after a
+  rename (labels rebase without recreating records), and every exit including
+  lock transitions/removal/teardown settles the pending session. Picker commits
+  carry `valueKind: 'id'` (`known ids + raw typed create text`); paste/typing
+  stays name-keyed, and BudgetView resolves ids before name→ID/create mapping.
+  Line-dialog checklist rows stay plain toggles (no nested row button).
 - **Overlay geometry (roadmap 347):** every Glide cell editor (this sheet,
   Library, Expenses, Day Times, Crew, Breakdown) uses Glide's cell padding —
   no `disablePadding` picker overlay — so the popout text sits at the cell's

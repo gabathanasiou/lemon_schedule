@@ -49,8 +49,7 @@ import {
   describeGlobalUsage, globalDisplayValue, previewGlobalFormulaDraft,
 } from './BudgetLibrarySections';
 import { confirmBudgetLibraryDelete } from './libraryDeleteDialog';
-import { BudgetGroupModal } from './BudgetGroupModal';
-import { BudgetFringeFormModal } from './BudgetEntityForms';
+import { BudgetDefinitionEditor, type BudgetDefinitionTarget } from './BudgetDefinitionEditor';
 
 import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { FormulaBookModal } from './FormulaBookModal';
@@ -242,8 +241,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   const activeLocked = !!activeBudgetVersion(budget)?.locked;
   const settings = model.settings;
   const [section, setSection] = React.useState<BudgetLibrarySectionId>(readStoredSection);
-  const [editingGroupId, setEditingGroupId] = React.useState<string | null>(null);
-  const [editingFringeId, setEditingFringeId] = React.useState<string | null>(null);
+  const [editingDefinition, setEditingDefinition] = React.useState<BudgetDefinitionTarget | null>(null);
   const [editingMarkupId, setEditingMarkupId] = React.useState<string | null>(null);
   const [formulaBookOpen, setFormulaBookOpen] = React.useState(false);
   const [starterGlobalsOpen, setStarterGlobalsOpen] = React.useState(false);
@@ -276,8 +274,6 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     });
   }, []);
 
-  const editingGroup = editingGroupId ? (budget.groups || []).find(g => g.id === editingGroupId) : undefined;
-  const editingFringe = editingFringeId ? (budget.fringes || []).find(f => f.id === editingFringeId) : undefined;
   const editingMarkup = editingMarkupId ? (budget.markups || []).find(m => m.id === editingMarkupId) : undefined;
 
   /** Measured schedule globals + missing-date metadata (never fake zeros). */
@@ -1185,7 +1181,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             onCommit={commitFringes}
             onAdd={startFringeDraft}
             onDelete={deleteItemFor('fringes')}
-            onEdit={(id) => setEditingFringeId(id)}
+            onEdit={(id) => setEditingDefinition({ kind: 'fringe', id })}
             addDisabled={draft !== null}
             draftPlaceholders={fringeDraftPlaceholders}
             draftBar={fringeDraftBar}
@@ -1215,7 +1211,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             onCommit={commitGroups}
             onAdd={startGroupDraft}
             onDelete={deleteItemFor('groups')}
-            onEdit={(id) => setEditingGroupId(id)}
+            onEdit={(id) => setEditingDefinition({ kind: 'group', id })}
             addDisabled={draft !== null}
             draftPlaceholders={{ type: 'Group', lines: '—', subtotal: '—' }}
             draftBar={groupDraftBar}
@@ -1419,33 +1415,28 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
         />
       )}
 
-      {editingFringe && (
-        <BudgetFringeFormModal
-          open
-          fringe={editingFringe}
-          fringes={budget.fringes || []}
-          units={budget.units || []}
-          settingsPosting={settings.fringePosting}
-          readOnly={readOnly}
-          onClose={() => setEditingFringeId(null)}
-          onSave={patch => {
-            setLibrary('fringes', (budget.fringes || []).map(fringe => (fringe.id === editingFringe.id ? { ...fringe, ...patch, id: fringe.id } : fringe)));
-            setEditingFringeId(null);
-          }}
-        />
-      )}
-
-      {editingGroup && (
-        <BudgetGroupModal
-          open
-          group={editingGroup}
-          groups={budget.groups || []}
-          readOnly={readOnly}
-          onClose={() => setEditingGroupId(null)}
-          onUpdate={(updates) => setLibrary('groups', (budget.groups || []).map(g => (g.id === editingGroup.id ? { ...g, ...updates } : g)))}
-          onDelete={() => { void confirmDelete('groups', editingGroup.id, editingGroup.name); setEditingGroupId(null); }}
-        />
-      )}
+      <BudgetDefinitionEditor
+        target={editingDefinition}
+        fringes={budget.fringes || []}
+        groups={budget.groups || []}
+        units={budget.units || []}
+        settingsPosting={settings.fringePosting}
+        readOnly={readOnly}
+        onClose={() => setEditingDefinition(null)}
+        onSaveFringe={(id, patch) => {
+          setLibrary('fringes', (budget.fringes || []).map(fringe => (fringe.id === id ? { ...fringe, ...patch, id: fringe.id } : fringe)));
+          setEditingDefinition(null);
+        }}
+        onSaveGroup={(id, patch) => {
+          setLibrary('groups', (budget.groups || []).map(g => (g.id === id ? { ...g, ...patch } : g)));
+          setEditingDefinition(null);
+        }}
+        onDeleteGroup={(id) => {
+          const groupName = (budget.groups || []).find(g => g.id === id)?.name;
+          void confirmDelete('groups', id, groupName || 'group');
+          setEditingDefinition(null);
+        }}
+      />
 
       {formulaBookOpen && (
         <FormulaBookModal

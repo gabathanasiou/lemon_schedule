@@ -32,8 +32,10 @@
  * trigger.
  */
 
-import React, { useCallback, useMemo } from 'react';
-import { PickerField, type PickerItem, type SearchMenuGroup } from '@gabriel/ui-kit';
+import React, { useCallback, useMemo, useRef } from 'react';
+import {
+  PickerField, type PickerItem, type RecordEdit, type RecordEditOutcome, type SearchMenuGroup,
+} from '@gabriel/ui-kit';
 import { useAmbientKitMode } from '../lib/useAmbientKitMode';
 import { useDelegatedAriaLabel } from '../lib/useDelegatedAriaLabel';
 import { Scene } from '../types';
@@ -166,6 +168,14 @@ export interface EntityDropdownProps {
    *  to them in the panel. Keys use `itemKey` space (cast: `e.id`, others:
    *  `e.name`; names matched case-insensitively). See `anchoredKeysFor`. */
   anchoredKeys?: Set<string>;
+  /** Opt-in record editing lane (roadmap 449): resolves an item to a
+   *  descriptor that opens its dedicated editor without selecting/toggling
+   *  the row. Kit forwards it only for id-valued pickers (`resolveBy="id"` or
+   *  `displayMode="id"`). */
+  editRecord?: RecordEdit<EntityItem>;
+  /** Notified synchronously when a record editor opens (`true`) and settles
+   *  on every exit (`false`) so the host can suspend its own close paths. */
+  onEditPendingChange?: (pending: boolean) => void;
   /** Accessible name stamped onto the PickerField input. */
   ariaLabel?: string;
 }
@@ -216,6 +226,8 @@ export const EntityDropdown: React.FC<EntityDropdownProps> = ({
   onCreateItem,
   resolveClosed = false,
   resolveBy,
+  editRecord,
+  onEditPendingChange,
   ariaLabel,
 }) => {
   const ambientKitMode = useAmbientKitMode();
@@ -271,17 +283,57 @@ export const EntityDropdown: React.FC<EntityDropdownProps> = ({
     return value.split(',').map(segment => segment.trim()).filter(Boolean);
   }, [value, mode]);
 
+  /* Id-valued pickers: remember every catalogue key seen during this mount.
+     If a chosen record is removed by someone else while the editor is open,
+     its stale stable id must never slip through as raw create text. Known
+     ids stay valid; genuinely typed new text was never in this set. */
+  const seenValueKeysRef = useRef<Set<string>>(new Set());
+  if (valueById) {
+    for (const item of items) seenValueKeysRef.current.add(keyOf(item));
+  }
+
   /* One commit path: the kit reports keys; the app stores a comma string.
      `uppercase` uppercases a picked single value (set fields) — typed text is
      already uppercased by the kit. */
   const handleChange = useCallback((next: string[]) => {
-    const values = uppercase && mode !== 'multi' ? next.map(v => v.toUpperCase()) : next;
+    const safe = valueById
+      ? next.filter(key => byKey.has(key) || !seenValueKeysRef.current.has(key))
+      : next;
+    const values = uppercase && mode !== 'multi' ? safe.map(v => v.toUpperCase()) : safe;
     onChangeProp(values.join(', '));
-  }, [uppercase, mode, onChangeProp]);
+  }, [uppercase, mode, onChangeProp, valueById, byKey]);
 
   /* Show the create row on every surface (the old behaviour), even where the
      host only wants the typed value committed (no naming flow). */
   const handleCreate = useCallback((item: string) => { onCreateItem?.(item); }, [onCreateItem]);
+
+  /* Resolve the kit's PickerItem back to the original EntityItem and wrap
+     open() so the host sees pending synchronously before switch, and settles
+     on every exit (including a throwing/rejected editor). */
+  const pickerEditRecord = useMemo<RecordEdit<PickerItem> | undefined>(() => {
+    if (!editRecord) return undefined;
+    return (pickerItem) => {
+      const original = byKey.get(pickerItem.id);
+      if (!original) return undefined;
+      const action = editRecord(original);
+      if (!action) return undefined;
+      return {
+        label: action.label,
+        open: () => {
+          onEditPendingChange?.(true);
+          let pending: Promise<RecordEditOutcome>;
+          try {
+            pending = Promise.resolve(action.open());
+          } catch {
+            pending = Promise.resolve('unavailable');
+          }
+          return pending
+            .catch(() => 'unavailable' as const)
+            .finally(() => { onEditPendingChange?.(false); });
+        },
+      };
+    };
+  }, [editRecord, byKey, onEditPendingChange]);
 
   const pickerSort = useMemo(() => {
     if (sortItems) {
@@ -385,6 +437,7 @@ export const EntityDropdown: React.FC<EntityDropdownProps> = ({
         formatDisplay={formatDisplay}
         formatEditing={displayMode === 'id' ? formatEditing : undefined}
         renderItem={renderPickerItem}
+        editRecord={pickerEditRecord}
         anchoredKeys={anchoredKeys}
         placeholder={placeholder}
         readOnly={readOnly}

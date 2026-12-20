@@ -9,6 +9,7 @@ import {
 import { useDropdownPosition, type DropdownPanelPos } from '../../lib/useDropdownPosition';
 import { overlayMorphOptIn } from '../../lib/overlayMotion';
 import { useCurrentDocument } from '../../lib/popoutTarget';
+import { useGlideModalShield } from '../../lib/glideModalShield';
 import { isImeConfirm } from '../../lib/keys';
 import { useEscapeCapture } from '../../lib/dropdown';
 import {
@@ -271,6 +272,7 @@ export function FormulaField({
   const [dismissedAt, setDismissedAt] = React.useState<number | null>(null);
   const [bookOpen, setBookOpen] = React.useState(false);
   const bookOpenRef = React.useRef(false);
+  useGlideModalShield(inline && bookOpen);
   const savedCaretRef = React.useRef(seed.display.length);
   const composingRef = React.useRef(false);
   const pendingNativeSelectionRef = React.useRef<{ value: string; start: number; end: number } | null>(null);
@@ -854,32 +856,6 @@ export function FormulaField({
     const frame = requestAnimationFrame(syncHighlightScroll);
     return () => cancelAnimationFrame(frame);
   }, [hasHighlightLayer, draft, inlineWrap, inlineWidth, focused, syncHighlightScroll]);
-
-  // Inline book modal portals to <body>, outside the Glide overlay wrapper. Mark
-  // the modal portal click-outside-ignore while this inline book is open so
-  // Glide's ClickOutsideContainer does not treat modal clicks as cell
-  // click-away (which would finish/cancel the overlay edit). Removed on close.
-  React.useEffect(() => {
-    if (!inline || !bookOpen) return;
-    const ownerDoc = doc ?? (typeof document !== 'undefined' ? document : null);
-    const body = ownerDoc?.body;
-    if (!ownerDoc || !body) return;
-    const marked: HTMLElement[] = [];
-    const mark = () => {
-      for (const el of Array.from(ownerDoc.querySelectorAll<HTMLElement>('[data-modal-stack], .ui-modal-overlay'))) {
-        if (el.classList.contains('click-outside-ignore')) continue;
-        el.classList.add('click-outside-ignore');
-        marked.push(el);
-      }
-    };
-    mark();
-    const observer = new MutationObserver(mark);
-    observer.observe(body, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-      for (const el of marked) el.classList.remove('click-outside-ignore');
-    };
-  }, [inline, bookOpen, doc]);
 
   const commit = () => {
     if (readOnly) {

@@ -5443,8 +5443,8 @@ test.describe('Budget group-derived fringes', () => {
     };
     await openGlideCellEditor(page, fringePoint, glideCellId(7, 2));
     const panel = page.locator('[data-search-panel]');
-    const autoOption = panel.locator('[role="option"][data-search-item="Employer tax"]');
-    const directOption = panel.locator('[role="option"][data-search-item="Per diem"]');
+    const autoOption = panel.locator('[role="option"][data-search-item="fr-employer-tax"]');
+    const directOption = panel.locator('[role="option"][data-search-item="fr-per-diem"]');
     await expect(autoOption).toHaveAttribute('aria-selected', 'true');
     await expect(autoOption).toHaveAttribute('aria-disabled', 'true');
     await expect(autoOption).toContainText('via Payroll roles');
@@ -5489,5 +5489,237 @@ test.describe('Budget group-derived fringes', () => {
     await expect(autoInspector).toContainText('via Payroll roles');
     await expect(directInspector.getByRole('checkbox')).not.toBeChecked();
     await expect(directInspector.getByRole('checkbox')).toBeEnabled();
+  });
+});
+
+/**
+ * RM-449 app wiring: the Budget sheet Fringes and Groups pickers expose the
+ * kit `editRecord` lane. Opening the shared definition editor suspends the
+ * picker (draft preserved), carries stable IDs end to end (rename never
+ * re-creates/duplicates a record or adds an assignment), edits land as their
+ * own undo step, and Escape/cancel never corrupts the underlying cell edit.
+ */
+test.describe('Budget definition editing from sheet pickers (RM-449)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  async function openSeededFeature(page: Page) {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    return page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const budget = p.budget;
+      const group = { id: 'grp-crew-tags', name: 'Crew tags', color: '#0ea5e9' };
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'groups', value: [...(budget.groups || []), group] } });
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'fringes', value: [
+        { id: 'fr-health', name: 'Health', calc: 'percent', percent: 10 },
+        { id: 'fr-pension', name: 'Pension', calc: 'percent', percent: 5 },
+      ] } });
+      const account = budget.accounts[0];
+      const covered = b.makeBudgetLine({
+        accountId: account.id, description: 'Covered crew', unit: 'unit-each',
+        qty: 1, rateCents: 10000, groups: ['grp-crew-tags'], sort: 0,
+      });
+      const other = b.makeBudgetLine({
+        accountId: account.id, description: 'Unrelated line', unit: 'unit-each',
+        qty: 1, rateCents: 20000, sort: 1,
+      });
+      for (const line of [covered, other]) b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return { coveredId: covered.id as string, otherId: other.id as string };
+    });
+  }
+
+  async function readBudget(page: Page, ids: { coveredId: string; otherId: string }) {
+    return page.evaluate(({ coveredId, otherId }) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      const snap = b.getBudget({ detail: 'lines', lineLimit: 500 });
+      const coveredStored = v.lines.find((l: any) => l.id === coveredId);
+      const coveredComputed = snap.lines.items.find((l: any) => l.id === coveredId);
+      const otherComputed = snap.lines.items.find((l: any) => l.id === otherId);
+      return {
+        past: b.pastCount() as number,
+        covered: {
+          fringes: coveredStored?.fringes || [],
+          groups: coveredStored?.groups || [],
+        },
+        other: {
+          fringes: otherComputed?.fringes || [],
+          totalCents: otherComputed?.totalCents,
+        },
+        computed: {
+          coveredFringes: coveredComputed?.fringes || [],
+          coveredLocalFringeCents: coveredComputed?.localFringeCents,
+          coveredTotalCents: coveredComputed?.totalCents,
+        },
+        fringes: (p.budget.fringes || []).map((f: any) => ({ id: f.id, name: f.name, percent: f.percent })),
+        groups: (p.budget.groups || []).map((g: any) => ({ id: g.id, name: g.name })),
+      };
+    }, ids);
+  }
+
+  async function colRowPoint(page: Page, col: number, row: number) {
+    const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(box).toBeTruthy();
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    return {
+      x: box!.x + widths.slice(0, col).reduce((sum, width) => sum + width, 0) + widths[col] / 2,
+      y: box!.y + 30 + row * 26 + 13,
+    };
+  }
+
+  test('edits shared fringes by stable ID while preserving the picker draft and undo steps', async ({ page }) => {
+    const ids = await openSeededFeature(page);
+    const before = await readBudget(page, ids);
+    const panel = page.locator('[data-search-panel]');
+    const editor = await openGlideCellEditor(page, await colRowPoint(page, 7, 2), glideCellId(7, 2));
+    expect(editor).toBeTruthy();
+    const health = panel.locator('[role="option"][data-search-item="fr-health"]');
+    const pension = panel.locator('[role="option"][data-search-item="fr-pension"]');
+    await expect(health).toHaveAttribute('aria-selected', 'false');
+    await expect(pension).toHaveAttribute('aria-selected', 'false');
+
+    // Toggle A in the draft, then edit the unchecked B from its hover lane.
+    await health.click();
+    await expect(health).toHaveAttribute('aria-selected', 'true');
+    await pension.hover();
+    await expect(panel.locator('[data-search-edit="fr-pension"]')).toBeVisible();
+    await panel.locator('[data-search-edit="fr-pension"]').click();
+    let modal = page.locator('[role="dialog"]').last();
+    await expect(modal.getByRole('heading', { name: 'Fringe — Pension' })).toBeVisible();
+    expect(await readBudget(page, ids)).toEqual(before);
+    // Rename + recalculate the shared definition; neither selects B nor writes a line.
+    await modal.getByLabel('Edit fringe name').fill('Retirement');
+    await modal.getByLabel('Edit fringe value').fill('15');
+    await modal.getByRole('button', { name: 'Save fringe' }).last().click();
+    await expect(modal).toHaveCount(0);
+    await expect.poll(async () => {
+      const state = await readBudget(page, ids);
+      return {
+        fringe: state.fringes.find(f => f.id === 'fr-pension'),
+        coveredFringes: state.covered.fringes,
+        past: state.past - before.past,
+      };
+    }).toEqual({
+      fringe: { id: 'fr-pension', name: 'Retirement', percent: 15 },
+      coveredFringes: [],
+      past: 1,
+    });
+    // The picker stays open with the draft intact and the renamed row by ID.
+    await expect(health).toHaveAttribute('aria-selected', 'true');
+    await expect(pension).toHaveAttribute('aria-selected', 'false');
+    await expect(pension).toContainText('Retirement');
+    await pension.hover();
+    await expect(panel.locator('[data-search-edit="fr-pension"]')).toBeVisible();
+
+    // Cancel a second editor: the draft survives and the saved definition stays.
+    await panel.locator('[data-search-edit="fr-pension"]').click();
+    modal = page.locator('[role="dialog"]').last();
+    await expect(modal.getByRole('heading', { name: 'Fringe — Retirement' })).toBeVisible();
+    await modal.getByLabel('Edit fringe name').fill('Discarded name');
+    await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    await expect(health).toHaveAttribute('aria-selected', 'true');
+    await expect(pension).toHaveAttribute('aria-selected', 'false');
+    const afterCancel = await readBudget(page, ids);
+    expect(afterCancel.fringes.find(f => f.id === 'fr-pension')).toEqual({ id: 'fr-pension', name: 'Retirement', percent: 15 });
+    expect(afterCancel.covered.fringes).toEqual([]);
+    expect(afterCancel.past).toBe(before.past + 1);
+
+    // Tab commits the preserved draft (A only) as its own line edit.
+    await page.keyboard.press('Tab');
+    await expect.poll(async () => (await readBudget(page, ids)).covered.fringes).toEqual(['fr-health']);
+    const committed = await readBudget(page, ids);
+    expect(committed.computed.coveredFringes.map((f: any) => ({ id: f.id, name: f.name, cents: f.cents })))
+      .toEqual([{ id: 'fr-health', name: 'Health', cents: 1000 }]);
+    expect(committed.computed.coveredLocalFringeCents).toBe(1000);
+    expect(committed.past).toBe(before.past + 2);
+    expect(committed.other.fringes).toEqual([]);
+    expect(committed.other.totalCents).toBe(before.other.totalCents);
+
+    // Undo steps are independent: the line assignment undoes without the library edit.
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => {
+      const state = await readBudget(page, ids);
+      return { fringes: state.covered.fringes, pension: state.fringes.find(f => f.id === 'fr-pension') };
+    }).toEqual({
+      fringes: [],
+      pension: { id: 'fr-pension', name: 'Retirement', percent: 15 },
+    });
+
+    // Escape closes the picker without committing a saved-definition edit or draft.
+    await openGlideCellEditor(page, await colRowPoint(page, 7, 2), glideCellId(7, 2));
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    const escaped = await readBudget(page, ids);
+    expect(escaped.covered.fringes).toEqual([]);
+    expect(escaped.fringes.find(f => f.id === 'fr-pension')).toEqual({ id: 'fr-pension', name: 'Retirement', percent: 15 });
+  });
+
+  test('edits custom groups from the Groups picker, excludes rollups, and keeps stable membership', async ({ page }) => {
+    const ids = await openSeededFeature(page);
+    const before = await readBudget(page, ids);
+    const panel = page.locator('[data-search-panel]');
+    await openGlideCellEditor(page, await colRowPoint(page, 8, 2), glideCellId(8, 2));
+    const custom = panel.locator('[role="option"][data-search-item="grp-crew-tags"]');
+    await expect(custom).toHaveAttribute('aria-selected', 'true');
+    // Built-in rollup groups are not editable from a picker.
+    await custom.hover();
+    await expect(panel.locator('[data-search-edit="grp-crew-tags"]')).toBeVisible();
+    await expect(panel.locator('[data-search-edit="grp-atl"]')).toHaveCount(0);
+    // Toggle off in the draft, edit the definition and cancel: draft stays off.
+    await custom.click();
+    await expect(custom).toHaveAttribute('aria-selected', 'false');
+    await custom.hover();
+    await expect(panel.locator('[data-search-edit="grp-crew-tags"]')).toBeVisible();
+    await panel.locator('[data-search-edit="grp-crew-tags"]').click();
+    let modal = page.locator('[role="dialog"]').last();
+    await expect(modal.getByRole('heading', { name: 'Group — Crew tags' })).toBeVisible();
+    await modal.getByLabel('Edit group name').fill('Crew labels');
+    await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    await expect(custom).toHaveAttribute('aria-selected', 'false');
+    expect((await readBudget(page, ids)).groups.find(g => g.id === 'grp-crew-tags')).toEqual({ id: 'grp-crew-tags', name: 'Crew tags' });
+
+    // Save a rename by ID: membership/cell IDs stay, the line is not rewritten.
+    await custom.hover();
+    await panel.locator('[data-search-edit="grp-crew-tags"]').click();
+    modal = page.locator('[role="dialog"]').last();
+    await modal.getByLabel('Edit group name').fill('Crew labels');
+    await modal.getByRole('button', { name: 'Save group' }).last().click();
+    await expect(modal).toHaveCount(0);
+    await expect.poll(async () => {
+      const state = await readBudget(page, ids);
+      return {
+        group: state.groups.find(g => g.id === 'grp-crew-tags'),
+        lineGroups: state.covered.groups,
+        past: state.past - before.past,
+      };
+    }).toEqual({
+      group: { id: 'grp-crew-tags', name: 'Crew labels' },
+      lineGroups: ['grp-crew-tags'],
+      past: 1,
+    });
+    await expect(custom).toContainText('Crew labels');
+    await expect(custom).toHaveAttribute('aria-selected', 'false');
+    // Dismissing the picker cancels the toggled-off draft; stored membership stays.
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    const after = await readBudget(page, ids);
+    expect(after.covered.groups).toEqual(['grp-crew-tags']);
+    expect(after.groups.find(g => g.id === 'grp-crew-tags')).toEqual({ id: 'grp-crew-tags', name: 'Crew labels' });
+
+    // Reopen, deselect by stable ID and Tab: the line loses only that group.
+    await openGlideCellEditor(page, await colRowPoint(page, 8, 2), glideCellId(8, 2));
+    await expect(custom).toHaveAttribute('aria-selected', 'true');
+    await custom.click();
+    await expect(custom).toHaveAttribute('aria-selected', 'false');
+    await page.keyboard.press('Tab');
+    await expect.poll(async () => (await readBudget(page, ids)).covered.groups).toEqual([]);
+    expect((await readBudget(page, ids)).groups.find(g => g.id === 'grp-crew-tags')).toEqual({ id: 'grp-crew-tags', name: 'Crew labels' });
   });
 });

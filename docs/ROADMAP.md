@@ -1618,25 +1618,6 @@ a three-digit scene with suffix, larger text and access to the last note.
 
 ---
 
-## 449. UI kit — hover actions in dropdowns, item selects and multi-selects (`[ ]`)
-
-**Progress (2026-12-17):** Astra architecting report saved at [plans/ui-kit-dropdown-hover-actions-449.md](../plans/ui-kit-dropdown-hover-actions-449.md) (decision matrix, 3 wireframes, interaction contract, app-vs-kit boundaries, verification plan). **P0 app-only shipped:** Inspector Groups/Fringes (Line) and Sections/Groups (Version) now use a hover/focus-revealed neutral (i) lane beside the name (always visible on coarse pointers) opening the existing shared editors — replaces the old trailing pencil; quick-create/exclusion/contribution behavior unchanged. **Kit P1 built (not yet wired):** branch `feature/449-dropdown-hover-actions` in the new ui-kit worktree (`…/worktree/2bd0d6/449-dropdown-hover-actions`, commit `e627bf2`) adds opt-in `RecordEdit<T>` on `SearchMenu`/`PickerField`: lane outside the listbox, fine-hover/keyboard reveal + persistent coarse lanes, Alt+Enter/F2/Escape/Tab, synchronous suspension of blur/close/commit, focus restore, latest-label rebase by stable ID preserving live queries, coarse tap/ghost guard, playground fixture + tests, docs + dist. Kit lint 0; unit 237 passed; targeted Playwright green; full kit suite has a pre-existing `glide-native-cells.spec.ts:102` failure reproduced on base main. **Independent review round 1 (Astra Low, 2026-12-17):** report [plans/rm445-rm449-independent-review.md](../plans/rm445-rm449-independent-review.md) — verdict hold kit release/app wiring; Inspector gates sound. Kit follow-up commit `70d43fb` fixes duplicate-label query typing dropping a key, `skipComma` later-only duplicate cancel adding the first id, Alt+Enter fallthrough on no-editor rows, max hover vs explicit `disabledIds` lanes, expandable `SearchMenu` focus return, auto-appended custom `renderItem` slot, plus rejection fixtures; docs/cap 180/dist updated. App `BudgetHelp` scopes Inspector disable wording. Wiring gates: guard host suspend synchronously in `open()` and settle every exit incl. teardown; carry IDs through `EntityDropdown`/`glideEditor`; reconcile missing/renamed before name creation; strengthen coarse tests. **Kit released (owner approved 2026-12-17):** v0.2.30 `ce5a77a` (main+tag pushed to origin github:gabathanasiou/ui-kit; package is private so tag is the publish path). Fresh Astra round-2 verification then found residual issues ([plans/rm445-rm449-fixes-verification.md](../plans/rm445-rm449-fixes-verification.md)) — fixed in kit `8185c6a` and released as **v0.2.31** `0bb6f7a` (main+tag pushed): segment-wise multi-text reconciliation preserves duplicate IDs across typed comma/backspace/earlier edits; typed commits enforce max/disabledIds while preserving selected keys; explicit `item.disabled` is inert for Enter/select-all with `aria-disabled`; `skipComma` delimiter+pick keeps the later duplicate; tests/hygiene cap 184/docs/dist. Kit full suite 363 passed / 24 skipped / 2 failed (same pre-existing `glide-native-cells.spec.ts:102`). **App pin bumped to v0.2.31 (`e6754f59`)**; install resolves `0bb6f7a`; lint 0; unit 2442 passed. **Astra Budget Inspector UI/motion/Globals design review** at [plans/budget-inspector-ui-design.md](../plans/budget-inspector-ui-design.md) (promote Globals tab; fix currency/clear/zero correctness first; motion contract; phased delivery — not yet implemented). **Next (unblocked):** wire Budget sheet Fringes then Groups through `EntityDropdown`/`glideEditor`/`BudgetGrid`/`BudgetView` modal host + rename guard + corruption E2E (gates: synchronous host suspend through open()/teardown; stable IDs end-to-end; reconcile before name creation); extract `BudgetDefinitionEditor` + line-panel sibling edit; update adoption docs/Help. No universal dropdown action; never trash in a picker.
-
-**Owner request (2026-12-16):** Assess the UI kit's dropdowns, item selects,
-multi-selects and entity dropdowns for inline row action buttons. Example: in a
-multi-select (e.g. the Budget Fringes picker), hovering a row reveals a button
-that opens that item's edit modal — the same discoverable affordance used by
-Glide cell actions. Have Astra review the primitives and real usage across the
-app, decide where hover actions make sense (and where they would clutter or
-fight selection/removal), suggest other valuable placements, and update the
-design/primitive docs with the outcome. Keep resting rows clean; actions must
-stay keyboard/touch reachable, must not trigger selection and must respect
-read-only/locked gates.
-
-**Relations:** follows 335/440/446; UI-kit primitives owned in the sibling kit repo.
-
----
-
 ## 451. Budget OT — implementation correctness and design pass (`[ ]`)
 
 **Request (2026-12-17, owner):** Astra review and design the OT implementation

@@ -97,7 +97,12 @@ highlight (the next Enter commits).
 | `src/components/production/day/GroupedSelect.tsx` | crew / locations | `indicator="check"`, department/location-type groups, `groupToken` = whole-department tags |
 
 Public props of these adapters are frozen (cast by ID, comma strings, the
-naming modal); migrate internals only.
+naming modal); migrate internals only. `EntityDropdown` also forwards the
+RM-449 opt-in `editRecord`/`onEditPendingChange` pair to `PickerField` for
+id-keyed hosts, and `GlideColumnEditor` entity configs accept `resolveBy`,
+`editRecord` and `onEditPendingChange` (Budget sheet Fringes/Groups use stable
+IDs here; multi-cell ranges opt out; `BudgetView` hosts the shared
+`BudgetDefinitionEditor` modal and shields the open cell edit).
 
 ## Menus (bulk actions)
 
