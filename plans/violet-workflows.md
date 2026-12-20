@@ -72,6 +72,8 @@ Use ordinary text, buttons and kit fields for a single value or choice. Use `Inl
 
 Keep the current two-minute pending expiry; show it in the UI and recheck in the session. On tab/selection change clear dependent references and controls. Project, version or access changes clear private state. Resolve relative dates again across midnight. Re-read results on use; if membership changed, show the difference before selection or review. Never infer an edit target from an ambiguous pronoun.
 
+**Canonical references:** allow production-day references by schedule number (“Day 2”, “Day 12”) alongside dates/labels, and entity references by Board ID (`elements.ts`/`boardIds.ts`, RM-510). Keep day numbers separate from scene numbers and dates; clarify unknown/duplicate/ambiguous IDs and never guess a write target.
+
 **Query shape:** subject → allowed relationships → typed filters → optional grouping/aggregation/comparison → sort and page → projection. Start with intersection, exclusion, missing, count, min/max and rank. Use authored aliases and typed slots; consume the whole request. Keep the 500-character limit, bound hops/rows and terminate cycles. Unsupported modifiers must not silently broaden a result. Keep Help phrasing ahead of edits. A query never grants write authority.
 
 | Question | Canonical evidence and limits |

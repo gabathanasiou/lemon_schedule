@@ -2229,3 +2229,10 @@ Pilot one bounded plan: duplicate a schedule, move the resolved scenes on the co
 Inject failure at every step. Verify unchanged original, no orphan version, no partial effects, stale/duplicate confirmation rejection, one undo and verified read-back. No general command chains.
 **Relations:** depends on 503–504 and 507; shared execution blocked by 490.
 
+## 510. Violet — day-number and Board-ID references (`[ ]`)
+
+Let typed requests refer to production days by schedule number (“Day 1”, “Day 2”, “Day 12”) as well as dates and labels, and to cast/elements by Board ID in the active project. Use canonical `DayView` chronology and `elements.ts`/`boardIds.ts`; distinguish day numbers from scene numbers and dates, and category-scoped IDs from names/duplicate IDs.
+Ask on unknown, duplicate or ambiguous references; never guess a write target or silently fall back to a different day/entity. Resolve against active schedule/calendar versions and re-check on use.
+Verify pinned Day 1, gaps/custom labels, non-shoot dates, duplicate scene numbers vs day numbers, Board IDs across categories, renumbered/deleted entities, ambiguity prompts and no mutation on unresolved references.
+**Relations:** depends on 497–499; reuses 305, 308 and 412.
+
