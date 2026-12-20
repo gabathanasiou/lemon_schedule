@@ -8,6 +8,7 @@ import { formatDateKey } from './dates';
 import { formatDuration } from '../timeUtils';
 import { rowLabel, sceneLabel as formatSceneLabel } from '../a11yLabels';
 import { validateCrewRoleDraft } from './drafts';
+import { buildDraftPlan } from './draftPlans';
 
 export type VioletEditRequest =
   | { kind: 'day.setCall'; date: string; time: string }
@@ -16,7 +17,14 @@ export type VioletEditRequest =
   | { kind: 'day.addNote'; date: string; text: string }
   | { kind: 'day.addBreak'; date: string; minutes: number; label?: string }
   | { kind: 'scene.setDuration'; sceneNumber: string; minutes: number }
-  | { kind: 'crewRole.create'; label: string; department?: string };
+  | { kind: 'crewRole.create'; label: string; department?: string }
+  | { kind: 'cast.create'; name: string; rate?: string; per?: string }
+  | { kind: 'cast.bookingTerms'; castId: string; rate: string; per: string }
+  | { kind: 'link.add'; id: string; anchorCategory: string; anchorKey: string; linkedCategory: string; linkedKey: string }
+  | { kind: 'rule.add'; id: string; castId: string; date: string }
+  | { kind: 'day.setLocation'; date: string; locationId: string }
+  | { kind: 'day.setAnnouncement'; date: string; text: string }
+  | { kind: 'crew.assignRole'; personId: string; fromRole: string; toRole: string };
 
 export interface VioletPlan {
   request: VioletEditRequest;
@@ -254,6 +262,27 @@ function planSelectedMove(
   const existingWarnings = targetDay.violations?.length ? [`Existing rule warnings on the destination: ${targetDay.violations.length}`] : [];
   const sources = [...new Set(selected.map(item => item.sourceDay ? dayHeading(item.sourceDay) : 'Boneyard'))];
   const labels = selected.map(item => formatSceneLabel(sceneById.get(item.sceneId)!));
+  const affectedDates = [...new Set([
+    ...selected.map(item => item.sourceDay?.date).filter((date): date is string => !!date),
+    request.date,
+  ])].sort();
+  const callWrapLines = affectedDates.map(date => {
+    const beforeDay = findDay(snap, date);
+    const afterDay = findDay(afterSnap, date);
+    if (!beforeDay && !afterDay) return null;
+    const heading = dayHeading((beforeDay || afterDay)!);
+    const beforeCall = beforeDay?.callTime || '08:00';
+    const afterCall = afterDay?.callTime || beforeCall;
+    const callText = beforeCall === afterCall
+      ? `call ${displayTime(afterCall)}`
+      : `call ${displayTime(beforeCall)} → ${displayTime(afterCall)}`;
+    const beforeWrap = beforeDay?.wrap || '';
+    const afterWrap = afterDay?.wrap || '';
+    const wrapText = beforeWrap === afterWrap
+      ? `wrap ${afterWrap ? displayTime(afterWrap) : 'Missing'}`
+      : `wrap ${beforeWrap ? displayTime(beforeWrap) : 'Missing'} → ${afterWrap ? displayTime(afterWrap) : 'Missing'}`;
+    return `${heading}: ${callText} · ${wrapText}`;
+  }).filter((line): line is string => !!line);
   return {
     ok: true,
     plan: {
@@ -265,6 +294,7 @@ function planSelectedMove(
         `Scenes: ${labels.join(', ')}`,
         `From: ${sources.join(', ')}`,
         `To: ${dayHeading(targetDay)} · append at the end`,
+        ...callWrapLines.map(line => `Calls: ${line}`),
         'Scene content, cast, links and day metadata are unchanged; only row placement moves.',
         ...existingWarnings,
       ],
@@ -460,6 +490,13 @@ function planSceneDuration(
   const wrapNote = beforeDay && afterDay && beforeDay.wrap !== afterDay.wrap
     ? [`Day wrap: ${beforeDay.wrap ? displayTime(beforeDay.wrap) : 'Missing'} → ${afterDay.wrap ? displayTime(afterDay.wrap) : 'Missing'}`]
     : [];
+  const beforeWarnings = new Set((beforeDay?.violations || []).map(v => v.message));
+  const newWarnings = (afterDay?.violations || [])
+    .filter(v => !beforeWarnings.has(v.message))
+    .map(v => `New rule warning: ${v.message}`);
+  const existingWarnings = (beforeDay?.violations || []).length
+    ? [`Existing rule warnings on this day: ${beforeDay!.violations.length}`]
+    : [];
   return {
     ok: true,
     plan: {
@@ -471,9 +508,10 @@ function planSceneDuration(
         `Scene: ${formatSceneLabel(scene)}`,
         `Duration: ${before ? formatDuration(before) : 'Missing'} → ${formatDuration(request.minutes)}`,
         ...wrapNote,
+        ...existingWarnings,
         'Scene content, cast, links and other rows are unchanged.',
       ],
-      warnings: [],
+      warnings: newWarnings,
       source: `Schedule / Breakdown › ${snap.versionName}`,
       verify: after => {
         if (!after) return false;
@@ -533,7 +571,8 @@ export function buildPlan(request: VioletEditRequest, project: Project, heldRowI
   if (request.kind === 'day.addNote') return planDayRowInsert('note', request, project, heldRowIds);
   if (request.kind === 'day.addBreak') return planDayRowInsert('break', request, project, heldRowIds);
   if (request.kind === 'scene.setDuration') return planSceneDuration(request, project, heldRowIds);
-  return planCrewRoleCreate(request, project);
+  if (request.kind === 'crewRole.create') return planCrewRoleCreate(request, project);
+  return buildDraftPlan(request, project, heldRowIds) ?? { ok: false, message: 'I cannot prepare that change.' };
 }
 
 /** Semantic equality of two live plans (same request, action, values, warnings). */

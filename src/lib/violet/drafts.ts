@@ -333,6 +333,16 @@ export function unusedElements(project: Project): UnusedElementRow[] {
     if (link.anchorKind === 'element' && link.anchorCategory) addRef(link.anchorCategory, link.anchorValue);
     if (link.linkedKind === 'element' && link.linkedCategory) addRef(link.linkedCategory, link.linkedValue);
   }
+  // Schedule linked budget lines (cast / element sources, legacy set ids) are
+  // live references too — never call an element unused while a line bills it.
+  for (const version of project.budget?.versions || []) {
+    for (const line of version.lines || []) {
+      const source = line.source;
+      if (source?.kind === 'cast' && source.castId) addRef('cast', source.castId);
+      else if (source?.kind === 'element' && source.category && source.key) addRef(source.category, String(source.key));
+      if (line.setId) addRef('set', String(line.setId));
+    }
+  }
   const rows: UnusedElementRow[] = [];
   for (const category of categoriesFor(project)) {
     const label = categoryLabel(project, category);

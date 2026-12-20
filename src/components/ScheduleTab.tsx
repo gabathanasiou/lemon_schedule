@@ -42,9 +42,10 @@ import { useDaybreakSections } from '../lib/useDaybreakSections';
 import { clearVioletSelection, setVioletSelection } from '../lib/violet/selection';
 import {
   acknowledgeVioletSceneSelection, clearVioletSceneFilter, countSceneRowsForFilter, getVioletWorkspaceSnapshot,
-  selectSceneRows, subscribeVioletWorkspace,
+  pruneSelectedRowIdsForFilter, selectSceneRows, subscribeVioletWorkspace,
 } from '../lib/violet/workspace';
 import { hasInFlightEdits } from '../lib/inFlightEdits';
+import { sceneLabel as formatSceneLabel } from '../lib/a11yLabels';
 import AddBannerModal, { AddBannerConfig } from './AddBannerModal';
 import { ProductionDatesModal } from './calendar/ProductionDatesModal';
 import { getContainerBlock, makeEmptyContainerIds, ContainerIds, LastSelectedByContainer } from '../lib/containers';
@@ -365,7 +366,10 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
       acknowledgeVioletSceneSelection(request.id, [], [{
         reason: 'An edit is still being typed',
         sceneIds: request.sceneIds,
-        labels: request.sceneIds,
+        labels: request.sceneIds.map(sceneId => {
+          const scene = project.scenes.find(candidate => candidate.id === sceneId);
+          return scene ? formatSceneLabel(scene) : sceneId;
+        }),
       }]);
       return;
     }
@@ -378,6 +382,10 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
     if (planned.rowIds.length) setLastClickedId(planned.rowIds[planned.rowIds.length - 1]);
     acknowledgeVioletSceneSelection(request.id, planned.sceneIds, planned.hidden);
   }, [violetWorkspace.pendingSelection?.id, project.id, project.scenes, activeVersion, heldBy, violetFilter?.sceneIds]);
+  useEffect(() => {
+    if (!violetFilter || !activeVersion) return;
+    setSelectedRowIds(prev => pruneSelectedRowIdsForFilter(activeVersion.rows, prev, violetFilter.sceneIds));
+  }, [violetFilter?.id, activeVersion]);
   const presenceScroll = usePresenceScrollSurface({
     surface: 'schedule',
     container: scheduleScrollRef,
@@ -681,6 +689,18 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
     return grouped;
   }, [activeVersion.rows, activeDragIds, violetFilter]);
 
+  const allScheduledRows = useMemo(() => {
+    const grouped = activeVersion.rows.filter(r => r.containerId != null && r.containerId !== -1).reduce((acc, row) => {
+      if (!acc[row.containerId!]) acc[row.containerId!] = [];
+      acc[row.containerId!].push(row);
+      return acc;
+    }, {} as Record<number, ScheduleRow[]>);
+    (Object.values(grouped) as ScheduleRow[][]).forEach(dayRows => {
+      dayRows.sort((a, b) => a.order - b.order);
+    });
+    return grouped;
+  }, [activeVersion.rows]);
+
   const boneyardRows = useMemo(() => {
     const filterSet = violetFilter ? new Set(violetFilter.sceneIds) : null;
     return activeVersion.rows.filter(r => {
@@ -779,7 +799,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
     if (rules.length === 0) return [];
     const result: Array<{ dayLabel: string; dateStr?: string; violations: RuleViolation[] }> = [];
     for (const dayInt of existingDays) {
-      const rows = scheduledRows[dayInt] || [];
+      const rows = allScheduledRows[dayInt] || [];
       const firstDaybreak = rows.find(r => r.type === 'DAYBREAK');
       const firstDaybreakCallTime = firstDaybreak?.daybreakCallTime || '08:00';
       let sectionRows: ScheduleRow[] = [];
@@ -823,7 +843,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
       }
     }
     return result;
-  }, [existingDays, scheduledRows, project.rules, project.scenes, project.castMembers, sectionChronoDayMap, hookSectionDateMap, daybreakRowToSection, hookNextSectionDateMap]);
+  }, [existingDays, allScheduledRows, project.rules, project.scenes, project.castMembers, sectionChronoDayMap, hookSectionDateMap, daybreakRowToSection, hookNextSectionDateMap]);
 
   const selectionSummary = useMemo(() => {
     if (selectedRowIds.size < 2) return null;
@@ -1243,7 +1263,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
   }, [sections, daybreakRowToSection]);
 
   const moveSelectedByArrow = useCallback((key: ScheduleArrowKey) => {
-    if (locked || !activeVersion || selectedRowIds.size === 0) return;
+    if (locked || violetFilter || !activeVersion || selectedRowIds.size === 0) return;
     const selected = [...selectedRowIds].filter(id => activeVersion.rows.some(r => r.id === id));
     if (selected.length === 0) return;
     const activeRows = activeVersion.rows;
@@ -1346,7 +1366,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
     const result = moveRowBlockToBoneyard(activeRows, ordered, boneyardIds, sourceIndex, blockedIds);
     if (!result) return;
     commit(result.rows, result.movedIds, { kind: 'boneyard', position: result.insertIndex });
-  }, [locked, activeVersion, selectedRowIds, containerIdsRef, lastClickedIdRef, heldBy, project.scenes, currentDocument, dispatch, scrollToRow, sectionLabelForRow, setFocusedRowId]);
+  }, [locked, violetFilter, activeVersion, selectedRowIds, containerIdsRef, lastClickedIdRef, heldBy, project.scenes, currentDocument, dispatch, scrollToRow, sectionLabelForRow, setFocusedRowId]);
 
   useScheduleKeyboard({
     currentWindow,

@@ -177,7 +177,7 @@ const RULES: Rule[] = [
   { intent: 'query.selected', re: /^(?:show(?:\s+me)?|list)\s+(?:the\s+)?selected(?:\s+scenes?)?\??$/i },
   // Workspace view operations (RM-503): temporary selection, filter and clear.
   { intent: 'workspace.selectScenes', re: /^(?:select|highlight|choose)\s+(?:(?:all\s+(?:of\s+)?)?(?:those|these|the|the\s+matching|matching)\s+)?(?:scenes?|strips?|them|results?)\??$/i },
-  { intent: 'workspace.filterScenes', re: /^(?:filter|narrow|show\s+only)\s+(?:the\s+)?(?:schedule|stripboard|view)?\s*(?:to|by|for)?\s*(?:those|these|the\s+selected|selected|the\s+matching|matching)\s+(?:scenes?|results?|matches?)(?:\s+only)?\??$/i },
+  { intent: 'workspace.filterScenes', re: /^(?:filter|narrow|show\s+only)\s+(?:the\s+)?(?:schedule|stripboard|view)?\s*(?:to|by|for)?\s*(those|these|the\s+selected|selected|the\s+matching|matching)\s+(?:scenes?|results?|matches?)(?:\s+only)?\??$/i, slots: ['ref'] },
   { intent: 'workspace.clear', re: /^clear(?:\s+(?:the\s+)?(selection|filter|schedule\s+filter|workspace|all))?\??$/i, slots: ['target'] },
   { intent: 'workspace.openDay', re: new RegExp(`^open\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
   // Drafts, handoffs and cleanup checks (RM-505).
@@ -189,6 +189,11 @@ const RULES: Rule[] = [
   { intent: 'draft.rule', re: /^(?:prepare|draft|add)\s+(?:an?\s+)?availability\s+rule\s+for\s+(.+?)(?:\s+(?:on|for)\s+(.+?))?\??$/i, slots: ['element', 'date'] },
   { intent: 'draft.dayLocation', re: new RegExp(`^(?:prepare|draft)\\s+(?:a\\s+)?(?:day\\s+)?location(?:\\s+draft)?\\s+for\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying\\s+)?)(.+?)\\??$`, 'i'), slots: ['date', 'text'] },
   { intent: 'draft.announcement', re: new RegExp(`^(?:prepare|draft)\\s+(?:an?\\s+)?announcement(?:\\s+draft)?\\s+for\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying\\s+)?)(.+?)\\??$`, 'i'), slots: ['date', 'text'] },
+  { intent: 'draft.cast', re: /^(?:create|add|prepare|draft)\s+(?:a\s+)?(?:new\s+)?cast(?:\s+(?:member|draft))?\s+(?:called\s+|named\s+|for\s+)?(.+?)(?:\s+(?:at|with)\s+(.+?))?\??$/i, slots: ['name', 'terms'] },
+  { intent: 'draft.crewAssignment', re: /^(?:assign|move)\s+(?:crew\s+)?(.+?)\s+(?:to|as)\s+(?:the\s+)?role\s+(.+?)\??$/i, slots: ['person', 'role'] },
+  { intent: 'draft.crewAssignment', re: /^(?:prepare|draft)\s+(?:a\s+)?role\s+assignment\s+for\s+(.+?)\s+(?:to|as)\s+(.+?)\??$/i, slots: ['person', 'role'] },
+  { intent: 'draft.crewAssignment', re: /^(?:assign|move)\s+(?:crew\s+)?(.+?)\s+as\s+(.+?)\??$/i, slots: ['person', 'role'] },
+  { intent: 'draft.sceneElements', re: /^(?:prepare|draft)\s+scene\s+#?([A-Za-z0-9.-]+)\s+([A-Za-z][A-Za-z &/-]*?)\s*(?:draft\s*)?[:=]\s*(.*?)\??$/i, slots: ['number', 'category', 'value'] },
   { intent: 'query.cleanup', re: /^(?:(?:find|check|show|list)\s+(?:duplicate\s+(?:element\s+)?(?:identities|names|elements?|cast)|duplicate\s+identities)|(?:find|check|show|list)\s+(?:unused\s+(?:breakdown\s+)?elements?)|(?:cleanup|clean-up)\s+(?:check|elements?))\??$/i },
   { intent: 'query.locationRevisits', re: /^(?:(?:which|what)\s+locations?\s+(?:are\s+)?(?:used|appear|revisited|recur)(?:\s+(?:on|across|in)\s+(?:more than one|multiple|several|two or more)\s+(?:shoot\s+)?days?)?|(?:location\s+revisits?|revisited\s+locations?))\??$/i },
   { intent: 'query.departmentCrew', re: /^(?:who(?:'s| is| are)?\s+(?:working\s+)?in|who\s+works\s+in|which\s+crew\s+(?:are|is)?\s*(?:in|working\s+in))\s+(?:the\s+)?(.+?)(?:\s+(?:department|dept))?\??$/i, slots: ['department'] },

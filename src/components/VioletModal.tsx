@@ -9,6 +9,7 @@ import VioletPortrait from './VioletPortrait';
 import Button from './Button';
 import { useProject } from '../store';
 import { hasInFlightEdits } from '../lib/inFlightEdits';
+import { subscribeVioletWorkspace } from '../lib/violet/workspace';
 import { useHeldItems } from '../lib/supabase/presenceContext';
 import type { AppPlace, AppTabId } from '../lib/appNav';
 import { violetAnnouncement, type DraftEdit } from '../lib/violet/cards';
@@ -153,6 +154,18 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
     if (!session.editDraft(messageId, edits)) return;
     syncThread();
   }, [session, syncThread]);
+
+  useEffect(() => {
+    if (!open) return;
+    const consume = () => {
+      const ack = session.syncWorkspaceAck();
+      if (!ack) return;
+      announce(ack);
+      syncThread();
+    };
+    consume();
+    return subscribeVioletWorkspace(consume);
+  }, [open, session, announce, syncThread]);
 
   const onCloseModal = useCallback(() => {
     session.resetConversation();

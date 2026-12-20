@@ -44,7 +44,7 @@ export const VIOLET_CAPABILITIES: VioletCapabilityDef[] = [
   {
     id: 'view.select', label: 'Select scene results', level: 1,
     description: 'Select matching stripboard scenes in the open Schedule view; temporary and reversible.',
-    examples: ['Show their scenes', 'Select those scenes', 'Clear selection'],
+    examples: ['Select those scenes', 'Show their scenes', 'Clear selection'],
   },
   {
     id: 'view.filter', label: 'Temporary schedule filter', level: 1,
@@ -54,7 +54,7 @@ export const VIOLET_CAPABILITIES: VioletCapabilityDef[] = [
   {
     id: 'prepare.crewRole', label: 'Crew role draft', level: 2,
     description: 'Prepare a new crew role with duplicate checks; nothing is created until a guarded review is applied.',
-    examples: ['Create crew role Gaffer in Lighting'],
+    examples: ['Create crew role Night Gaffer in Grip & Electric'],
   },
   {
     id: 'prepare.booking', label: 'Booking terms draft', level: 2,
@@ -64,7 +64,7 @@ export const VIOLET_CAPABILITIES: VioletCapabilityDef[] = [
   {
     id: 'prepare.links', label: 'Linked-element review', level: 2,
     description: 'Review links or prepare a link draft with propagation and duplicate warnings; the owning editor saves.',
-    examples: ['Review links for cast 1', 'Prepare a link from cast 1 to prop 5'],
+    examples: ['Review links for cast 1', 'Prepare a link from cast 1 to prop 1'],
   },
   {
     id: 'prepare.rule', label: 'Availability rule draft', level: 2,
@@ -72,7 +72,7 @@ export const VIOLET_CAPABILITIES: VioletCapabilityDef[] = [
     examples: ['Prepare an availability rule for cast 1 on Day 1'],
   },
   {
-    id: 'prepare.cleanup', label: 'Duplicate and unused checks', level: 4,
+    id: 'prepare.cleanup', label: 'Duplicate and unused checks', level: 0,
     description: 'Report duplicate identities and unused elements read-only; merges and removals stay in the element editor.',
     examples: ['Find duplicate elements', 'Find unused elements'],
   },
@@ -94,7 +94,7 @@ export const VIOLET_CAPABILITIES: VioletCapabilityDef[] = [
   {
     id: 'change.crewRole', label: 'Create a crew role', level: 3, requiresEdit: true,
     description: 'Apply a reviewed crew role draft once with read-back verification on local projects.',
-    examples: ['Create crew role Gaffer in Lighting'],
+    examples: ['Create crew role Night Gaffer in Grip & Electric'],
   },
   {
     id: 'sensitive.workflow', label: 'Dedicated workflow operations', level: 4, handoffOnly: true,
@@ -130,13 +130,22 @@ export function capabilitiesForScope(scope: VioletScope): ScopedCapability[] {
 
 /** Enabled suggestions derived from the registry (no hidden edit examples). */
 export function enabledCapabilityExamples(scope: VioletScope, limit = 8): string[] {
+  const groups = capabilitiesForScope(scope)
+    .filter(entry => entry.enabled)
+    .map(entry => entry.capability.examples);
   const examples: string[] = [];
-  for (const entry of capabilitiesForScope(scope)) {
-    if (!entry.enabled) continue;
-    for (const example of entry.capability.examples) {
+  let round = 0;
+  while (examples.length < limit) {
+    let added = false;
+    for (const group of groups) {
+      const example = group[round];
+      if (!example) continue;
+      added = true;
       if (!examples.includes(example)) examples.push(example);
-      if (examples.length >= limit) return examples;
+      if (examples.length >= limit) break;
     }
+    if (!added) break;
+    round += 1;
   }
   return examples;
 }

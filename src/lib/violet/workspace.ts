@@ -24,6 +24,9 @@ export interface VioletSceneSelectionRequest {
 
 export interface VioletSelectionAck {
   requestId: string;
+  projectId: string;
+  versionId: string;
+  clear?: boolean;
   appliedSceneIds: string[];
   hidden: VioletHiddenScenes[];
   appliedAt: number;
@@ -108,6 +111,9 @@ export function acknowledgeVioletSceneSelection(
   if (!state.pendingSelection || state.pendingSelection.id !== requestId) return null;
   const ack: VioletSelectionAck = {
     requestId,
+    projectId: state.pendingSelection.projectId,
+    versionId: state.pendingSelection.versionId,
+    ...(state.pendingSelection.clear ? { clear: true } : {}),
     appliedSceneIds: [...new Set(appliedSceneIds)],
     hidden,
     appliedAt: Date.now(),
@@ -223,6 +229,27 @@ export function countSceneRowsForFilter(
   const sceneRows = rows.filter(row => row.type === 'SCENE' && row.sceneId && getContainerBlock(row) !== 'clipboard');
   const shown = sceneRows.filter(row => allowed.has(row.sceneId!)).length;
   return { total: sceneRows.length, shown, hidden: sceneRows.length - shown };
+}
+
+/** Drop scene rows hidden by a temporary filter from the current selection;
+ * non-scene rows stay selected. Returns the original Set when unchanged. */
+export function pruneSelectedRowIdsForFilter(
+  rows: readonly ScheduleRow[],
+  selectedRowIds: Set<string>,
+  filterSceneIds: readonly string[],
+): Set<string> {
+  const allowed = new Set(filterSceneIds);
+  let changed = false;
+  const next = new Set<string>();
+  for (const id of selectedRowIds) {
+    const row = rows.find(candidate => candidate.id === id);
+    if (row?.type === 'SCENE' && !(row.sceneId && allowed.has(row.sceneId))) {
+      changed = true;
+      continue;
+    }
+    next.add(id);
+  }
+  return changed ? next : selectedRowIds;
 }
 
 export function summarizeHiddenScenes(hidden: VioletHiddenScenes[]): string[] {

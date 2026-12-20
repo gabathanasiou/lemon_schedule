@@ -6,7 +6,7 @@ import { templateBudget } from '../budget/templates';
 import { VioletSession, type VioletDeps } from '../violet/session';
 import { capabilitiesForScope, enabledCapabilityExamples } from '../violet/capabilities';
 import {
-  acknowledgeVioletSceneSelection, getVioletWorkspaceSnapshot, resetVioletWorkspace, selectSceneRows,
+  acknowledgeVioletSceneSelection, getVioletWorkspaceSnapshot, pruneSelectedRowIdsForFilter, resetVioletWorkspace, selectSceneRows,
 } from '../violet/workspace';
 import { clearVioletSelection, getVioletSelection, setVioletSelection } from '../violet/selection';
 import type { VioletScope } from '../violet/types';
@@ -34,6 +34,7 @@ function makeProject(): Project {
     { id: 'db2', type: 'DAYBREAK', containerId: 1, order: 5, daybreakCallTime: '08:00' } as never,
     { id: 'r4', type: 'SCENE', containerId: null, order: 6, sceneId: 's4', estimatedDuration: 30 } as never,
   ];
+  p.locations = [{ id: 'loc-stage', name: 'STAGE A', type: 'stage' }];
   p.budget = templateBudget('blank', { currency: 'USD', currencySymbol: '$' });
   return p;
 }
@@ -91,6 +92,7 @@ describe('Violet — capabilities and workspace actions (RM-503)', () => {
     const local = capabilitiesForScope(scope);
     expect(local.some(entry => entry.capability.level === 0 && entry.enabled)).toBe(true);
     expect(local.find(entry => entry.capability.id === 'change.dayCall')?.enabled).toBe(true);
+    expect(local.find(entry => entry.capability.id === 'prepare.cleanup')?.capability.level).toBe(0);
     expect(enabledCapabilityExamples(scope, 40).some(example => /^Set Day 2/.test(example))).toBe(true);
     const shared = capabilitiesForScope({ ...scope, shared: true });
     expect(shared.find(entry => entry.capability.id === 'change.dayCall')?.enabled).toBe(false);
@@ -105,9 +107,14 @@ describe('Violet — capabilities and workspace actions (RM-503)', () => {
     expect(caps.card?.kind).toBe('checklist');
     expect(caps.text).toContain('explicit level');
     expect(caps.card?.notes?.join(' ')).toContain('Level 0 reads');
+    expect(caps.examples).toContain('Select those scenes');
+    expect(caps.examples).toContain('Filter schedule to those scenes');
+    expect(caps.examples).toContain('Create crew role Night Gaffer in Grip & Electric');
+    expect(caps.examples?.some(example => /^Set Day 2/.test(example))).toBe(true);
     if (caps.card?.kind === 'checklist') {
       expect(caps.card.items.some(item => item.label.includes('0 · Read'))).toBe(true);
       expect(caps.card.items.some(item => item.label.includes('3 · Change'))).toBe(true);
+      expect(caps.card.items.some(item => item.label.includes('4 · Sensitive — Duplicate'))).toBe(false);
     }
     const sharedCaps = harness(p, { scope: { shared: true } }).session.send('What can you do?');
     expect(sharedCaps.text).toContain('Shared-project edits stay disabled');
@@ -220,6 +227,50 @@ describe('Violet — capabilities and workspace actions (RM-503)', () => {
     expect(missing.text).toContain('No shoot is scheduled');
     expect(h.dispatchCount).toBe(0);
   });
+
+  it('filters selected scenes from the live selection, reports mount acks and prunes hidden selection', () => {
+    const p = makeProject();
+    setVioletSelection({ sceneIds: ['s3'] }, 'schedule');
+    const h = harness(p);
+    h.session.send('What scenes is cast 1 in?');
+    const filtered = h.session.send('Filter schedule to the selected scenes');
+    expect(filtered.kind).toBe('answer');
+    expect(getVioletWorkspaceSnapshot().filter?.sceneIds).toEqual(['s3']);
+    expect(getVioletWorkspaceSnapshot().filter?.label).toBe('selected scenes');
+    resetVioletWorkspace();
+    clearVioletSelection();
+
+    const h2 = harness(makeProject());
+    h2.session.send('What scenes is cast 1 in?');
+    h2.session.send('Select those scenes');
+    const pending = getVioletWorkspaceSnapshot().pendingSelection!;
+    const ack = acknowledgeVioletSceneSelection(pending.id, ['s1'], [{
+      reason: 'Held by another edit', sceneIds: ['s2'], labels: ['Scene 2. ROOF'],
+    }]);
+    expect(ack?.hidden).toHaveLength(1);
+    const first = h2.session.syncWorkspaceAck();
+    expect(first?.kind).toBe('answer');
+    expect(first?.text).toContain('1 of 2');
+    expect(first?.card?.kind === 'checklist' && first.card.items.some(item => item.ok === false)).toBe(true);
+    expect(h2.session.syncWorkspaceAck()).toBeNull();
+
+    resetVioletWorkspace();
+    h2.session.send('What scenes is cast 1 in?');
+    h2.session.send('Select those scenes');
+    const second = getVioletWorkspaceSnapshot().pendingSelection!;
+    acknowledgeVioletSceneSelection(second.id, [], [{
+      reason: 'An edit is still being typed', sceneIds: ['s1', 's2'], labels: ['Scene 1. STAGE', 'Scene 2. ROOF'],
+    }]);
+    const refused = h2.session.syncWorkspaceAck();
+    expect(refused?.kind).toBe('unavailable');
+    expect(refused?.text).toContain('could not select');
+
+    const rows = makeProject().versions[0].rows;
+    const selection = new Set(['r1', 'r2', 'r3']);
+    const pruned = pruneSelectedRowIdsForFilter(rows, selection, ['s1']);
+    expect([...pruned]).toEqual(['r1']);
+    expect(pruneSelectedRowIdsForFilter(rows, pruned, ['s1'])).toBe(pruned);
+  });
 });
 
 describe('Violet — reviewed scheduling and Day Manager actions (RM-504)', () => {
@@ -236,6 +287,9 @@ describe('Violet — reviewed scheduling and Day Manager actions (RM-504)', () =
       expect(preview.card.actions?.map(action => action.label)).toEqual(['Apply change', 'Cancel']);
     }
     expect(h.dispatchCount).toBe(0);
+    expect(preview.details?.join(' ')).toContain('Calls:');
+    expect(preview.details?.join(' ')).toContain('wrap 10:00 AM → 8:00 AM');
+    expect(preview.details?.join(' ')).toContain('wrap 8:30 AM → 10:30 AM');
     expect(snapshotSchedule(h.project).days[1].scenes.map(entry => entry.scene.id)).toEqual(['s3']);
 
     const applied = h.session.send('yes');
@@ -340,6 +394,18 @@ describe('Violet — reviewed scheduling and Day Manager actions (RM-504)', () =
     expect(h.pastLength).toBe(4);
   });
 
+  it('warns when a duration change introduces a rule conflict', () => {
+    const p = makeProject();
+    p.rules = [{ id: 'rule-hours', type: 'MAX_HOURS', castId: '1', maxHours: 2.5 }];
+    const h = harness(p);
+    expect(snapshotSchedule(p).days[0].violations).toHaveLength(0);
+    const preview = h.session.send('Set scene 1 duration to 120 minutes');
+    expect(preview.kind).toBe('preview');
+    expect(preview.card?.kind === 'review' ? preview.card.warnings?.join(' ') : '').toContain('Can only work 2.5h');
+    expect(h.session.send('yes').kind).toBe('outcome');
+    expect((snapshotSchedule(h.project).days[0].violations || []).map(item => item.message).join(' ')).toContain('Can only work 2.5h');
+  });
+
   it('routes unsupported day swaps, day types and crew copies to their owning editors', () => {
     const p = makeProject();
     const h = harness(p);
@@ -431,97 +497,165 @@ describe('Violet — drafts, handoffs and cleanup checks (RM-505)', () => {
     expect(staleHarness.dispatchCount).toBe(0);
   });
 
-  it('prepares booking, link and availability-rule handoffs without writes', () => {
+  it('edits and applies booking, link, rule, location and announcement drafts with verification', () => {
     const p = makeProject();
     p.castMembers[0].rate = '£600/day';
     p.castMembers[0].per = 'Day';
     p.breakdownElements = { props: [{ id: 'GUN', name: 'GUN', boardId: '1' }, { id: 'HAT', name: 'HAT', boardId: '2' }] } as never;
     p.scenes = p.scenes.map(scene => scene.id === 's1' ? { ...scene, props: 'GUN' } : scene);
     const h = harness(p);
+    const lastReply = () => h.session.getHistory().at(-1)!.reply;
 
     const review = h.session.send('Review links for cast 1');
     expect(review.kind).toBe('answer');
     expect(review.card?.kind).toBe('record');
     expect(review.card?.title).toContain('Linked-element review');
     expect(review.card?.kind === 'record' && review.card.actions?.[0].label).toBe('Open Element Manager');
-    expect(review.card?.warnings?.join(' ')).toContain('Review only');
 
     const linkDraft = h.session.send('Prepare a link from cast 1 to prop 1');
-    expect(linkDraft.kind).toBe('answer');
-    expect(linkDraft.card?.kind).toBe('record');
+    expect(linkDraft.kind).toBe('preview');
+    expect(linkDraft.card?.kind).toBe('review');
+    expect(linkDraft.card?.kind === 'review' && linkDraft.card.status).toBe('Draft');
+    expect(linkDraft.card?.kind === 'review' && linkDraft.card.table?.columns.some(column => column.key === 'anchor' && column.editor === 'text')).toBe(true);
     expect(linkDraft.card?.warnings?.join(' ')).toContain('propagate scene elements');
-    if (linkDraft.card?.kind === 'record') {
-      expect(linkDraft.card.facts.find(fact => fact.id === 'anchor')?.value).toContain('1. MARA');
-      expect(linkDraft.card.facts.find(fact => fact.id === 'linked')?.value).toContain('1. GUN');
-    }
-    const self = h.session.send('Prepare a link from cast 1 to cast 1');
-    expect(self.kind).toBe('unavailable');
-    expect(self.text).toContain('itself');
-    const dupProject: Project = {
-      ...p,
-      links: [{
-        id: 'existing-link', anchorKind: 'element', anchorCategory: 'cast', anchorValue: '1',
-        linkedKind: 'element', linkedCategory: 'props', linkedValue: 'GUN',
-      }],
-    };
-    const duplicateLink = harness(dupProject).session.send('Prepare a link from cast 1 to prop 1');
-    expect(duplicateLink.kind).toBe('unavailable');
-    expect(duplicateLink.text).toContain('already exists');
+    expect(h.dispatchCount).toBe(0);
+    const draftMessageId = h.session.getHistory().at(-1)!.id;
+    expect(h.session.editDraft(draftMessageId, [{ rowId: 'form', key: 'linked', value: 'prop 999' }])).toBe(true);
+    const invalid = lastReply();
+    expect(invalid.card?.kind === 'review' && invalid.card.table?.rows[0].errors?.linked).toContain('No Props matches');
+    expect(invalid.card?.kind === 'review' && invalid.card.actions?.find(action => action.label === 'Review change')?.disabledReason).toBeTruthy();
+    expect(h.session.editDraft(draftMessageId, [{ rowId: 'form', key: 'linked', value: 'prop 1' }])).toBe(true);
+    const fixed = lastReply();
+    expect(fixed.card?.kind === 'review' && fixed.card.table?.rows[0].errors).toBeUndefined();
+    const reviewAction = fixed.card?.kind === 'review' ? fixed.card.actions?.find(action => action.label === 'Review change') : undefined;
+    expect(h.session.act(reviewAction!.id).kind).toBe('preview');
+    expect(h.session.send('yes').kind).toBe('outcome');
+    expect((h.project.links || []).some(link => link.anchorCategory === 'cast' && link.anchorValue === '1' && link.linkedCategory === 'props' && link.linkedValue === 'GUN')).toBe(true);
+    expect(h.dispatchCount).toBe(1);
+    expect(h.pastLength).toBe(1);
 
     const booking = h.session.send('Prepare booking terms for cast 1 at £500/day');
-    expect(booking.kind).toBe('answer');
-    expect(booking.card?.kind).toBe('record');
-    if (booking.card?.kind === 'record') {
-      expect(booking.card.facts.find(fact => fact.id === 'rate')?.value).toBe('£600/day');
-      expect(booking.card.facts.find(fact => fact.id === 'proposed')?.value).toBe('£500/day');
-    }
-    expect(booking.card?.warnings?.join(' ')).toContain('does not post pay');
+    expect(booking.kind).toBe('preview');
+    expect(booking.card?.kind === 'review' && booking.card.table?.rows[0].cells.rate).toBe('£500');
+    expect(booking.card?.warnings?.join(' ')).toContain('pay rates and daily reports');
+    const bookingId = h.session.getHistory().at(-1)!.id;
+    expect(h.session.editDraft(bookingId, [{ rowId: 'form', key: 'rate', value: '£550' }])).toBe(true);
+    const bookingAction = lastReply().card?.kind === 'review' ? lastReply().card.actions?.find(action => action.label === 'Review change') : undefined;
+    expect(h.session.act(bookingAction!.id).kind).toBe('preview');
+    expect(h.session.send('yes').kind).toBe('outcome');
+    expect(h.project.castMembers[0].rate).toBe('£550');
+    expect(h.project.castMembers[0].per).toBe('Day');
+
     const bookingProp = h.session.send('Prepare booking terms for prop 1');
     expect(bookingProp.kind).toBe('unavailable');
     expect(bookingProp.text).toContain('Booking terms apply to cast members');
 
     const rule = h.session.send('Prepare an availability rule for cast 1 on Day 2');
-    expect(rule.kind).toBe('answer');
-    expect(rule.card?.kind).toBe('record');
-    if (rule.card?.kind === 'record') {
-      expect(rule.card.facts.find(fact => fact.id === 'ruleType')?.value).toContain('Date restriction');
-      expect(rule.card.facts.find(fact => fact.id === 'date')?.value).toBe('2026-12-22');
-      expect(rule.card.actions?.[0].label).toBe('Open Rules');
-    }
+    expect(rule.kind).toBe('preview');
+    const ruleId = h.session.getHistory().at(-1)!.id;
+    expect(h.session.editDraft(ruleId, [{ rowId: 'form', key: 'date', value: 'Day 1' }])).toBe(true);
+    const afterRuleEdit = lastReply();
+    expect(afterRuleEdit.card?.kind === 'review' && afterRuleEdit.card.table?.rows[0].cells.date).toBe('Day 1');
+    const ruleAction = lastReply().card?.kind === 'review' ? lastReply().card.actions?.find(action => action.label === 'Review change') : undefined;
+    expect(h.session.act(ruleAction!.id).kind).toBe('preview');
+    expect(h.session.send('yes').kind).toBe('outcome');
+    expect((h.project.rules || []).some(item => item.type === 'DATE_RESTRICTION' && item.castId === '1' && item.dates.includes('2026-12-21'))).toBe(true);
+    const dupRule = h.session.send('Prepare an availability rule for cast 1 on Day 1');
+    expect(dupRule.kind).toBe('unavailable');
+    expect(dupRule.text).toContain('already has an availability rule');
     const ruleProp = h.session.send('Prepare an availability rule for prop 1 on Day 2');
     expect(ruleProp.kind).toBe('unavailable');
     expect(ruleProp.text).toContain('Availability rules target cast members');
     const badRuleDate = h.session.send('Prepare an availability rule for cast 1 on 2026-02-31');
     expect(badRuleDate.kind).toBe('invalid');
-    expect(h.dispatchCount).toBe(0);
 
     const locDraft = h.session.send('Prepare a location draft for Day 2: STAGE A');
-    expect(locDraft.kind).toBe('answer');
-    expect(locDraft.card?.kind).toBe('record');
-    expect(locDraft.card?.kind === 'record' && locDraft.card.facts.find(fact => fact.id === 'location')?.value).toBe('STAGE A');
-    expect(locDraft.card?.kind === 'record' && locDraft.card.actions?.[0].label).toBe('Open Day Manager');
-    const announce = h.session.send('Prepare an announcement for Day 2: Lunch at 13:00');
-    expect(announce.kind).toBe('answer');
-    expect(announce.card?.kind).toBe('record');
-    expect(announce.card?.kind === 'record' && announce.card.facts.find(fact => fact.id === 'announcement')?.value).toBe('Lunch at 13:00');
+    expect(locDraft.kind).toBe('preview');
+    expect(locDraft.card?.kind === 'review' && locDraft.card.table?.rows[0].cells.location).toBe('STAGE A');
+    const locAction = locDraft.card?.kind === 'review' ? locDraft.card.actions?.find(action => action.label === 'Review change') : undefined;
+    expect(h.session.act(locAction!.id).kind).toBe('preview');
+    expect(h.session.send('yes').kind).toBe('outcome');
+    expect(findDay(snapshotSchedule(h.project), '2026-12-22')?.masterLocation?.name).toBe('STAGE A');
+    expect(findDay(snapshotSchedule(h.project), '2026-12-22')?.meta.locationIds).toContain('loc-stage');
 
-    const readOnly = harness(p, { scope: { readOnly: true } }).session.send('Prepare booking terms for cast 1');
-    expect(readOnly.kind).toBe('answer');
-    expect(readOnly.card?.kind).toBe('record');
-    expect(harness(p, { scope: { readOnly: true } }).dispatchCount).toBe(0);
+    const announce = h.session.send('Prepare an announcement for Day 2: Lunch at 13:00');
+    expect(announce.kind).toBe('preview');
+    const announceId = h.session.getHistory().at(-1)!.id;
+    expect(h.session.editDraft(announceId, [{ rowId: 'form', key: 'text', value: 'Lunch at 13:30' }])).toBe(true);
+    const announceAction = lastReply().card?.kind === 'review' ? lastReply().card.actions?.find(action => action.label === 'Review change') : undefined;
+    expect(h.session.act(announceAction!.id).kind).toBe('preview');
+    expect(h.session.send('yes').kind).toBe('outcome');
+    expect(findDay(snapshotSchedule(h.project), '2026-12-22')?.meta.note).toBe('Lunch at 13:30');
+
+    const readOnly = harness(p, { scope: { readOnly: true } });
+    const readOnlyDraft = readOnly.session.send('Prepare booking terms for cast 1 at £500/day');
+    expect(readOnlyDraft.kind).toBe('preview');
+    expect(readOnlyDraft.card?.kind === 'review' && readOnlyDraft.card.actions?.find(action => action.label === 'Review change')?.disabledReason).toContain('read-only');
+    expect(readOnlyDraft.card?.actions?.some(action => action.label === 'Open Element Manager')).toBe(true);
+    expect(readOnly.dispatchCount).toBe(0);
+  });
+
+  it('creates cast and role-assignment drafts and scene-element handoffs', () => {
+    const p = makeProject();
+    p.crew = { keyGrip: [{ id: 'p1', name: 'SAM', phone: '555' }] } as never;
+    const h = harness(p);
+    const lastReply = () => h.session.getHistory().at(-1)!.reply;
+
+    const cast = h.session.send('Create cast member MARY at £300/day');
+    expect(cast.kind).toBe('preview');
+    expect(cast.card?.kind === 'review' && cast.card.table?.rows[0].cells.name).toBe('MARY');
+    expect(cast.card?.kind === 'review' && cast.card.table?.rows[0].cells.rate).toBe('£300');
+    const castId = h.session.getHistory().at(-1)!.id;
+    expect(h.session.editDraft(castId, [{ rowId: 'form', key: 'name', value: 'RUTH' }])).toBe(true);
+    const castAction = lastReply().card?.kind === 'review' ? lastReply().card.actions?.find(action => action.label === 'Review change') : undefined;
+    expect(h.session.act(castAction!.id).kind).toBe('preview');
+    expect(h.session.send('yes').kind).toBe('outcome');
+    expect((h.project.castMembers || []).find(member => member.name === 'RUTH')).toMatchObject({ id: '3', rate: '£300', per: 'Day' });
+    const duplicateCast = h.session.send('Create cast member RUTH');
+    expect(duplicateCast.kind).toBe('unavailable');
+    expect(duplicateCast.text).toContain('already exists');
+
+    const assignment = h.session.send('Assign SAM to role Gaffer');
+    expect(assignment.kind).toBe('preview');
+    expect(assignment.card?.kind === 'review' && assignment.card.table?.rows[0].cells.person).toBe('SAM');
+    const assignAction = assignment.card?.kind === 'review' ? assignment.card.actions?.find(action => action.label === 'Review change') : undefined;
+    expect(h.session.act(assignAction!.id).kind).toBe('preview');
+    expect(h.session.send('yes').kind).toBe('outcome');
+    expect(h.project.crew.gaffer?.some(person => person.id === 'p1' && person.phone === '555')).toBe(true);
+    expect(h.project.crew.keyGrip?.some(person => person.id === 'p1')).toBe(false);
+
+    const sceneDraft = h.session.send('Prepare scene 2 props: GUN, HAT');
+    expect(sceneDraft.kind).toBe('preview');
+    expect(sceneDraft.card?.kind).toBe('review');
+    const sceneCard = sceneDraft.card;
+    expect(sceneCard?.kind === 'review' && sceneCard.actions?.some(action => action.label === 'Review change')).toBe(false);
+    expect(sceneCard?.kind === 'review' && sceneCard.table?.rows[0].cells.category).toBe('props');
+    const sceneMsg = h.session.getHistory().at(-1)!.id;
+    expect(h.session.editDraft(sceneMsg, [{ rowId: 'form', key: 'value', value: 'GUN, HAT, WHIP' }])).toBe(true);
+    const openSheet = lastReply().card?.kind === 'review' ? lastReply().card.actions?.find(action => action.label === 'Open Scene Sheet') : undefined;
+    expect(openSheet).toBeTruthy();
+    expect(h.session.act(openSheet!.id).text).toContain('Opening');
+    expect(h.navigate).toHaveBeenCalledWith({ tab: 'breakdown', sub: 'sheet', sceneId: 's2' });
+    expect(h.project.scenes.find(scene => scene.id === 's2')?.props || '').toBe('');
+    expect(h.dispatchCount).toBe(2);
   });
 
   it('reports duplicate identities and unused elements read-only with an editor handoff', () => {
     const p = makeProject();
-    p.castMembers.push({ id: '3', name: 'MARA' });
+    p.castMembers.push({ id: '3', name: 'MARA' }, { id: '4', name: 'LONELY' });
     p.breakdownElements = {
       props: [
         { id: 'GUN', name: 'GUN', boardId: '1' },
         { id: 'HAT', name: 'HAT', boardId: '2' },
         { id: 'HAT2', name: 'HAT', boardId: '3' },
+        { id: 'WAND', name: 'WAND', boardId: '4' },
       ],
     } as never;
     p.scenes = p.scenes.map(scene => scene.id === 's1' ? { ...scene, props: 'GUN' } : scene);
+    p.budget.versions[0].lines = [
+      { id: 'b1', accountId: 'acc', description: 'Cast fee', qty: 1, unit: 'day', rateCents: 1000, multiplier: 1, sort: 0, source: { kind: 'cast', castId: '4' } },
+      { id: 'b2', accountId: 'acc', description: 'Wand', qty: 1, unit: 'ea', rateCents: 1000, multiplier: 1, sort: 1, source: { kind: 'element', category: 'props', key: 'WAND' } },
+    ] as never;
     const h = harness(p);
 
     const duplicates = h.session.send('Find duplicate elements');
@@ -543,6 +677,8 @@ describe('Violet — drafts, handoffs and cleanup checks (RM-505)', () => {
       expect(unused.card.table.rows.some(row => row.cells.target === '2. HAT')).toBe(true);
       expect(unused.card.table.rows.some(row => row.cells.target === '1. GUN')).toBe(false);
       expect(unused.card.table.rows.some(row => row.cells.target === '1. MARA')).toBe(false);
+      expect(unused.card.table.rows.some(row => row.cells.target === '4. WAND')).toBe(false);
+      expect(unused.card.table.rows.some(row => row.cells.target.includes('LONELY'))).toBe(false);
       expect(unused.card.actions?.[0].label).toBe('Open Element Manager');
     }
     const action = unused.card?.kind === 'collection' ? unused.card.actions?.[0] : undefined;
