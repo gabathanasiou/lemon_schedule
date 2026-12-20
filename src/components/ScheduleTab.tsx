@@ -296,6 +296,12 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
     }
   };
 
+  const handleRowNavigate = useCallback((rowId: string) => {
+    setSelectedRowIds(new Set([rowId]));
+    setLastClickedId(rowId);
+    if (editingModeRef.current) setEditingTarget({ rowId, fieldKey: null });
+  }, []);
+
   const handleCollapseChange = useCallback((collapsed: boolean) => {
     sidebarCollapsedRef.current = collapsed;
     setBoneyardCollapsed(collapsed);
@@ -1433,7 +1439,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
 
   return (
     <ThemeScope mode="light" surface="neutral" className="flex-1 flex flex-col overflow-hidden">
-    <ScheduleDurationEditProvider selectedRowIds={selectedRowIds}>
+    <ScheduleDurationEditProvider selectedRowIds={selectedRowIds} onNavigateRow={handleRowNavigate}>
     <div className="flex-1 flex flex-col overflow-hidden" data-presence-surface="schedule">
       <ScheduleToolbar
         shootViolations={shootViolations}
@@ -1546,7 +1552,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
                   return next;
                 }
                 return addMode ? new Set([...prev, ...ids]) : ids;
-              })} insertBeforeId={insertBeforeId} activeDragRow={activeDragRow} activeDragRows={activeDragRows} activeRowId={activeId} onRowNavigate={(rowId) => { setSelectedRowIds(new Set([rowId])); setLastClickedId(rowId); if (editingModeRef.current) setEditingTarget({ rowId, fieldKey: null }); }} onRowDoubleClick={handleRowDoubleClick} onCollapseChange={handleCollapseChange} collapsed={effectiveBoneyardCollapsed} ribbon={activeRibbon} colWidths={activeColWidths} cellPaddingV={cellPaddingV} cellPaddingH={cellPaddingH} textSize={textSize} edgePadding={edgePadding} cellBorders={cellBorders} forceExpanded={forceBoneyardExpanded} />
+              })} insertBeforeId={insertBeforeId} activeDragRow={activeDragRow} activeDragRows={activeDragRows} activeRowId={activeId} onRowNavigate={handleRowNavigate} onRowDoubleClick={handleRowDoubleClick} onCollapseChange={handleCollapseChange} collapsed={effectiveBoneyardCollapsed} ribbon={activeRibbon} colWidths={activeColWidths} cellPaddingV={cellPaddingV} cellPaddingH={cellPaddingH} textSize={textSize} edgePadding={edgePadding} cellBorders={cellBorders} forceExpanded={forceBoneyardExpanded} />
         
         {/* Main Schedule Area */}
         <div ref={scheduleScrollRef} data-marquee-container data-edit-mode={effectiveTextEditingEnabled ? '1' : undefined} onScroll={() => { updateRenderWindow(); if (scheduleScrollRef.current) savedScrollTopRef.current = scheduleScrollRef.current.scrollTop; presenceScroll.notify(); }} className={`flex-1 overflow-auto flex flex-col items-center relative ${phone ? 'px-1 pt-3 pb-safe-or-16' : 'p-8 pb-32'}`} style={{ touchAction: IS_COARSE ? 'pan-y pan-x' : undefined }}
@@ -1588,7 +1594,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
                   chronoDay={chronoDayMap.get(dayInt)}
                    focusedRowId={focusedRowId}
                    onRowDoubleClick={handleRowDoubleClick}
-                    onRowNavigate={(rowId) => { setSelectedRowIds(new Set([rowId])); setLastClickedId(rowId); if (editingModeRef.current) setEditingTarget({ rowId, fieldKey: null }); }}
+                    onRowNavigate={handleRowNavigate}
                       ribbon={activeRibbon}
                       colWidths={activeColWidths}
                       cellPaddingV={cellPaddingV} cellPaddingH={cellPaddingH} textSize={textSize} edgePadding={edgePadding}

@@ -243,9 +243,15 @@ export function useScheduleKeyboard(config: ScheduleKeyboardConfig) {
         }
         selectNextAfterRemove(new Set(ids as string[]));
       }
-      if (e.key === 'Enter' && !isImeConfirm(e) && selectedRowIds.size === 1 && !textEditingEnabled) {
+      if (e.key === 'Enter' && !isImeConfirm(e) && selectedRowIds.size > 0 && !textEditingEnabled) {
         if (blockedForNav) return;
-        const selectedId = [...selectedRowIds][0] as string;
+        const selectedIds = Array.from(selectedRowIds);
+        const anchorId = lastClickedIdRef.current && selectedRowIds.has(lastClickedIdRef.current)
+          ? lastClickedIdRef.current
+          : selectedIds[0];
+        const selectedId = anchorId.startsWith('empty-')
+          ? selectedIds.find(id => !id.startsWith('empty-')) ?? anchorId
+          : anchorId;
         const selectedRow = activeVersion.rows.find(r => r.id === selectedId);
         if ((selectedRow && (selectedRow.type === 'NOTE' || selectedRow.type === 'BREAK' || selectedRow.type === 'SCENE' || selectedRow.type === 'DAYBREAK')) || selectedId.startsWith('empty-')) {
           e.preventDefault();

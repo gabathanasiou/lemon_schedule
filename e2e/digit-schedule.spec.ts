@@ -805,7 +805,14 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     await stripRow(page, ids[1]).click({ modifiers: ['Shift'] });
     await expect.poll(async () => selectedRows(page)).toEqual([ids[0], ids[1]]);
 
-    const input = await openEditor(page, ids[0]);
+    // Plain Enter opens the duration editor on the anchor while every selected
+    // scene is snapshotted for the commit.
+    await page.keyboard.press('Enter');
+    const editor = page.locator('[data-schedule-duration-editor]');
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveAttribute('data-duration-row', ids[0]);
+    const input = editor.locator('input');
+    await expect(input).toBeFocused();
     await page.keyboard.type('+20');
     await expect(input).toHaveValue('+20');
     await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
@@ -878,6 +885,88 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past + 1);
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     await expect.poll(async () => durations(page, ids)).toEqual([45, 70, 30]);
+  });
+
+  test('ArrowUp/ArrowDown and Shift+Enter commit and move between row duration editors with selection following', async ({ page }) => {
+    await openSchedule(page);
+    const ids = await seedThreeScenes(page);
+    await stripRow(page, ids[0]).click();
+    await expect.poll(async () => selectedRows(page)).toEqual([ids[0]]);
+    await page.keyboard.press('Enter');
+    const editor = page.locator('[data-schedule-duration-editor]');
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveAttribute('data-duration-row', ids[0]);
+    const input = editor.locator('input');
+    await expect(input).toBeFocused();
+
+    await page.keyboard.type('+5');
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => durations(page, ids)).toEqual([50, 70, 30]);
+    await expect(editor).toHaveAttribute('data-duration-row', ids[1]);
+    await expect(editor.locator('input')).toBeFocused();
+    await expect(editor.locator('input')).toHaveValue('1h 10m');
+    await expect.poll(() => selectedRows(page)).toEqual([ids[1]]);
+
+    // Moving through an untouched cell navigates without writing or previewing.
+    await page.keyboard.press('ArrowUp');
+    await expect(editor).toHaveAttribute('data-duration-row', ids[0]);
+    await expect(editor.locator('input')).toHaveValue('50m');
+    await expect.poll(() => selectedRows(page)).toEqual([ids[0]]);
+    expect(await durations(page, ids)).toEqual([50, 70, 30]);
+
+    // Shift+Arrow stays native text selection and never commits or navigates.
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(editor).toHaveAttribute('data-duration-row', ids[0]);
+    await expect.poll(() => selectedRows(page)).toEqual([ids[0]]);
+    expect(await durations(page, ids)).toEqual([50, 70, 30]);
+
+    await editor.locator('input').evaluate((el: HTMLInputElement) => el.select());
+    await page.keyboard.type('+10m');
+    await page.keyboard.press('Shift+Enter');
+    await expect.poll(async () => durations(page, ids)).toEqual([60, 70, 30]);
+    await expect(editor).toHaveAttribute('data-duration-row', ids[1]);
+    await expect(editor.locator('input')).toBeFocused();
+    await expect.poll(() => selectedRows(page)).toEqual([ids[1]]);
+
+    // An invalid draft keeps the editor on the failing row and writes nothing.
+    await page.keyboard.type('-100m');
+    await page.keyboard.press('ArrowDown');
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveAttribute('data-duration-row', ids[1]);
+    await expect(page.locator('[data-duration-active-preview]')).toHaveText('Not saved');
+    await expect.poll(() => selectedRows(page)).toEqual([ids[1]]);
+    expect(await durations(page, ids)).toEqual([60, 70, 30]);
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
+
+    // An input event and navigation key in the same task commit the live draft.
+    await page.keyboard.press('Enter');
+    await expect(editor).toHaveAttribute('data-duration-row', ids[1]);
+    await page.evaluate(() => {
+      const input = document.querySelector('[data-schedule-duration-editor] input') as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, '+20');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    });
+    await expect.poll(async () => durations(page, ids)).toEqual([60, 90, 30]);
+    await expect(editor).toHaveAttribute('data-duration-row', ids[0]);
+    await expect(editor.locator('input')).toBeFocused();
+    await expect.poll(() => selectedRows(page)).toEqual([ids[0]]);
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
+
+    // Boundary ArrowUp keeps the editor open with focus instead of dropping it.
+    const firstTrigger = page.locator('[data-testid="stripboard-day"] [data-schedule-duration-trigger]').first();
+    const firstRowId = await firstTrigger.evaluate(el => el.closest('[data-row-id]')?.getAttribute('data-row-id'));
+    await firstTrigger.click();
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveAttribute('data-duration-row', firstRowId!);
+    await page.keyboard.press('ArrowUp');
+    await expect(editor).toHaveAttribute('data-duration-row', firstRowId!);
+    await expect(editor.locator('input')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
   });
 
   test('stale snapshot and concurrent changes reject without partial writes; unselected row edits only itself', async ({ page }) => {

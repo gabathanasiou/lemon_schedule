@@ -1742,59 +1742,6 @@ readability), 450 (Budget Inspector narrow/touch behavior); builds on completed
 
 ---
 
-## 453. Schedule responsiveness — warning-list churn and interaction waits (`[ ]`)
-
-**Request (2026-12-17, owner):** Final Astra assessment of why the Schedule page can
-feel slow/sluggish, using the `IT'S A WONDERFUL LIFE.lemon` project from Downloads,
-with recommendations only where worth the risk. Report:
-[plans/schedule-performance-assessment.md](../plans/schedule-performance-assessment.md)
-(copy tested from `/tmp`; original untouched). **Verdict:** sluggishness is real
-in bursts — targeted optimization is worthwhile, a rewrite is not. Keep the
-current stripboard; typing/scrolling measured cheap.
-
-**Evidence:** production preview on Wonderful Life (146 scenes, 219 active rows /
-206 strip rows, 31 daybreaks, 6 rules): description edit commit 85–106 ms with
-rules vs 31–39 ms in a temporary rules-off control; returning to Schedule
-184–223 ms Chromium / 393–451 ms WebKit; drag pickup 114–116 ms Chromium /
-170–174 ms WebKit; typing 14–22 ms and scroll median 8.3 ms / p95 14.6 ms.
-With rules active one description edit changed warning references on **118 of
-206 rows** while zero warning text/data changed.
-
-**Approach / files:** Phase 1 (small/medium, moderate risk) — add one shared
-ordered warning-list equality helper to the row comparators in
-`src/components/SortableRibbon.tsx` and `StripBlock.tsx` (reference fast path,
-then compare every warning field including detail/cast/container/ordered
-`sceneIds`), or retain equal lists at the producer; pick one seam, never skip
-rule checks or stringify in render, keep real warning updates immediate. Also
-(low risk) pass the Enter-focus row ID only to its own row in
-`useScheduleKeyboard.ts`/`ScheduleTab.tsx`/`StripBlock.tsx` while keeping focus
-in comparators. Only if still objectionable after profiling on the owner's
-device: revisit Schedule mount cost (all 206 rows mounted; derive invariant
-ribbon cell positions once per immutable design via `lib/mergeGroups.ts`,
-keeping per-row values/colors/selection/font sizing and designer preview
-parity — no cached rendered elements or hidden-tab subscriptions), or drag
-pickup DOM churn (index-keyed 12-row groups replacing ~17 row nodes; keep stable
-IDs, live drop targets/guards/ghosts and commit timing). Low/unproven leads —
-repeated daybreak derivations, toolbar warning scan, presence/menu work — need
-profiles first. **Do not:** canvas rewrite, workers, disable StrictMode, hide
-warnings, alter undo/save timing, replace virtualization or bend memo/store
-invariants (`UPDATE_ROW`, batch, per-row no `useProject()`).
-
-**Verify:** controlled blur + genuine warning changes with zero
-unchanged-warning row invalidations; typical preview blur <50 ms on this host;
-≥20% median improvement on targeted gesture with no repeatable >10% p95
-regression elsewhere; no missed drops/wrong dates/lost edits. Rerun
-`e2e/digit-schedule.spec.ts`, `e2e/ribbon-text-size.spec.ts`, undo/redo/reload,
-rule changes, daybreak moves, Boneyard, cross-chunk drag/cancel, selection and
-popout focus; perf harness commands/acceptance in the report (≥20 warm samples,
-median+p95, fresh contexts). Physical iPhone/iPad Safari, peer/Drive activity
-and sustained memory remain unmeasured.
-
-**Relations:** `relates to` 452 (iOS mobile layout/perf measurement), 387
-(Schedule phone readability).
-
----
-
 ## 454. Scene Sheet — caret/edit integrity and draft safety (`[ ]`)
 
 **Request (2026-12-17, owner):** Astra review of the Scene Sheet page and the

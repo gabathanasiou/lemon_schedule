@@ -57,14 +57,22 @@ cell styling — never hardcode cell padding/font/text styles.
   `DurationKeypadSurface` (relative `+ − × ÷ %` keys, once-only commit).
 - Selection snapshots come from the provider: a selected SCENE row edits every
   selected SCENE row; notes/breaks/daybreaks never join a range; an unselected
-  row edits only itself. `planScheduleDurationEdit` (`lib/scheduleDurationEdit.ts`)
+  row edits only itself. With scene rows selected, plain Enter opens the anchor
+  scene's duration editor and snapshots every selected SCENE row, so Enter
+  commits the whole selection together. `planScheduleDurationEdit` (`lib/scheduleDurationEdit.ts`)
   uses the kit duration adapter: `+20`/`+20m`/`-15m`/`*2`/`/2`/`+10%` apply per
   scene, plain entries replace, blank clears; only minutes are stored. Enter /
   valid blur commits one atomic `UPDATE_ROW` batch (one undo entry); Escape
   cancels; stale/locked/missing targets reject atomically and highlight failures.
   An untouched prefilled editor shows no previews/cues/announcements and
   dismisses on Enter/blur/backdrop/Tab without writing; typing the anchor value
-  explicitly still replaces the selected scenes.
+  explicitly still replaces the selected scenes. Plain desktop ArrowUp / ArrowDown
+  (and Shift+Enter for down) commit a valid draft once and move to the adjacent
+  duration cell, opening its editor and moving the row selection with it; an
+  untouched cell navigates without writing, an invalid draft stays on the
+  failing row, and the first/last cell keeps its editor open instead of dropping
+  focus. Shift+Arrow, Alt+Arrow and modifier arrows stay native text selection /
+  caret movement; held-key repeat does not advance rows.
 - Mobile: `DurationKeypad` default trigger remains for other durations; its
   surface is shared, adds a visible Cancel, first-key replacement of the
   prefilled draft, once-only commits (no per-key store writes), and the

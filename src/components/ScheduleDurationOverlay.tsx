@@ -3,6 +3,7 @@ import { FormulaInput } from '@gabriel/ui-kit';
 import { useCurrentDocument, useCurrentWindow } from '../lib/popoutTarget';
 import { useTouchMode } from '../lib/useMarquee';
 import { swallowNextClick } from '../lib/swallowNextClick';
+import { isImeConfirm } from '../lib/keys';
 import {
   formatScheduleDuration,
   planScheduleDurationEdit,
@@ -12,7 +13,7 @@ import {
 import { DurationKeypadSurface } from './DurationKeypad';
 import type { ScheduleDurationSession } from './ScheduleDurationEdit';
 
-export type DurationEditMovement = 'stay' | 'tab' | 'shift-tab';
+export type DurationEditMovement = 'stay' | 'tab' | 'shift-tab' | 'prev-row' | 'next-row';
 export interface DurationCommitResult {
   ok: boolean;
   message?: string;
@@ -123,6 +124,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
   const currentWindow = useCurrentWindow();
   const isTouch = useTouchMode();
   const [draft, setDraft] = useState(session.initialRaw);
+  const draftRef = useRef(session.initialRaw);
   // Untouched fields only display their prefilled value: no previews, cues,
   // announcements or commits (a multi-selection range must never be flattened
   // just because the editor opened with the anchor's own value).
@@ -232,6 +234,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
 
   const handleDraftChange = useCallback((next: string) => {
     editedRef.current = true;
+    draftRef.current = next;
     setEdited(true);
     if (next) mathEntryRef.current = false;
     setDraft(next);
@@ -262,6 +265,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
   }, [currentWindow, focusInput, onCommit]);
 
   const handleDesktopCommit = useCallback((expression: string, info: { movement: DurationEditMovement }) => {
+    if (closingRef.current) return;
     if (!editedRef.current) {
       closingRef.current = true;
       onDismiss(info.movement);
@@ -277,6 +281,23 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
     }
     submitPlan(fresh, expression, info.movement);
   }, [currentWindow, focusInput, onDismiss, session.targets, submitPlan]);
+
+  const handleDesktopKeyDownCapture = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (isImeConfirm(event)) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+    if (arrow && event.shiftKey) return;
+    const move = arrow
+      ? (event.key === 'ArrowUp' ? 'prev-row' : 'next-row')
+      : event.key === 'Enter' && event.shiftKey
+        ? 'next-row'
+        : null;
+    if (!move) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    handleDesktopCommit(draftRef.current, { movement: move });
+  }, [handleDesktopCommit]);
 
   const handleCancel = useCallback(() => {
     closingRef.current = true;
@@ -559,6 +580,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
           className="schedule-duration-editor rounded-[2px]"
           style={editorStyle}
           onBlur={handleWrapperBlur}
+          onKeyDownCapture={handleDesktopKeyDownCapture}
         >
           <FormulaInput
             value={session.initialRaw}

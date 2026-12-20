@@ -71,9 +71,11 @@ function triggerSelector(rowId: string, field: ScheduleDurationField): string {
  */
 export function ScheduleDurationEditProvider({
   selectedRowIds,
+  onNavigateRow,
   children,
 }: {
   selectedRowIds: Set<string>;
+  onNavigateRow?: (rowId: string) => void;
   children: React.ReactNode;
 }) {
   const { state, dispatch, locked } = useProject();
@@ -147,13 +149,24 @@ export function ScheduleDurationEditProvider({
     const triggers = Array.from(doc.querySelectorAll<HTMLElement>('[data-schedule-duration-trigger]'));
     if (triggers.length === 0) return;
     const anchorIndex = anchorEl ? triggers.indexOf(anchorEl) : -1;
+    const isBackward = movement === 'shift-tab' || movement === 'prev-row';
     const nextIndex = anchorIndex < 0
-      ? (movement === 'shift-tab' ? triggers.length - 1 : 0)
-      : anchorIndex + (movement === 'shift-tab' ? -1 : 1);
+      ? (isBackward ? triggers.length - 1 : 0)
+      : anchorIndex + (isBackward ? -1 : 1);
     const next = triggers[nextIndex];
-    if (!next) return;
-    requestAnimationFrame(() => { next.focus(); });
-  }, [currentDocument]);
+    const isRowMove = movement === 'prev-row' || movement === 'next-row';
+    const target = next ?? (isRowMove ? anchorEl : null);
+    if (!target) return;
+    if (next && isRowMove) {
+      const rowId = next.closest('[data-row-id]')?.getAttribute('data-row-id');
+      if (rowId) onNavigateRow?.(rowId);
+    }
+    queueMicrotask(() => {
+      if (!target.isConnected) return;
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      target.focus();
+    });
+  }, [currentDocument, onNavigateRow]);
 
   const commit = useCallback((
     current: ScheduleDurationSession,
