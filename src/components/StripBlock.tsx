@@ -330,7 +330,7 @@ export const StripBlock: React.FC<{ dayInt: number, rows: ScheduleRow[], selecte
                         sceneViolations={mergedSceneViolationMap.get(r.sceneId || '')}
                         sectionViolations={sectionViolationMap.get(r.id)}
                         nextSectionViolations={nextSectionViolationMap.get(r.id)}
-                        focusedRowId={focusedRowId}
+                        focusedRowId={focusedRowId === r.id ? focusedRowId : null}
                         onDoubleClick={onRowDoubleClick}
                         onRowNavigate={onRowNavigate}
                         ribbon={ribbon}
