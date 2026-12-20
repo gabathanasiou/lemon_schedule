@@ -5,6 +5,9 @@ import type { Project, ReportBlock, ReportDesign } from '../../types';
 import { REPORT_BLOCK_TYPES, countCallSheetZones, findDesignCallSheetZone } from '../reportBlocks';
 import { getDefaultReportDesigns } from '../reportTemplates';
 import { getReportFieldMap, type ReportFieldDef } from '../reportFields';
+import { parseToken, parseCellRefKey, TOKEN_RE } from '../reportTokens';
+import { parseLookupKey } from '../reportLookup';
+import { parseSummaryToken, SUMMARY_TOKEN_PREFIX } from '../reportSummary';
 import { projectDepartments } from '../dayCrew';
 import { projectDepartmentItems } from '../reportData';
 import { dayHeading, displayTime, findDay, snapshotSchedule } from './project';
@@ -39,6 +42,29 @@ export function validateReportDesign(project: Project, design: ReportDesign): Re
     if (!usedFields.includes(field)) usedFields.push(field);
     if (!fields[field] && !unknownFields.includes(field)) unknownFields.push(field);
   };
+  // Text, URLs and free-table cells may carry `{{field}}`, lookup, cellref or
+  // summary tokens. Validate the field registry keys inside them so an unknown
+  // token cannot pass the readiness checklist (the renderer would print blank).
+  const checkTokens = (text: string | undefined) => {
+    if (!text || !text.includes('{{')) return;
+    for (const match of text.matchAll(TOKEN_RE)) {
+      const raw = match[1].trim();
+      if (!raw) continue;
+      if (raw.startsWith(SUMMARY_TOKEN_PREFIX)) {
+        if (!parseSummaryToken(raw) && !unknownFields.includes(raw)) unknownFields.push(raw);
+        continue;
+      }
+      const lookup = parseLookupKey(raw);
+      if (lookup) { checkField(lookup.field); continue; }
+      const cellRef = parseCellRefKey(raw);
+      if (cellRef) {
+        if (cellRef.field) checkField(cellRef.field.split('.')[0]);
+        continue;
+      }
+      const { field } = parseToken(raw);
+      checkField(field.split('.')[0]);
+    }
+  };
   const all = [...(design.header || []), ...(design.blocks || []), ...(design.footer || [])];
   walkBlocks(all, block => {
     if (!allowedBlocks.has(block.type)) unknownBlocks.push(block.type);
@@ -47,6 +73,9 @@ export function validateReportDesign(project: Project, design: ReportDesign): Re
       for (const column of block.columns || []) checkField(column.field);
       if (block.itemFilter) checkField(block.itemFilter.field);
     }
+    checkTokens(block.text);
+    checkTokens(block.url);
+    for (const row of block.customRows || []) for (const cell of row.cells || []) checkTokens(cell);
   });
   return { usedFields, unknownFields, unknownBlocks };
 }

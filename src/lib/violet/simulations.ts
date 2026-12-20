@@ -6,7 +6,7 @@
  * presence; Review asks the session for a fresh live preview. */
 import type { Project } from '../../types';
 import { reducer, type Action } from '../../store/reducer';
-import { computeBudget } from '../budget/calc';
+import { computeBudget, flatBudgetLines } from '../budget/calc';
 import { formatMoneyExact, formatNumber } from './calculate';
 import { buildPlan, type VioletEditRequest } from './plans';
 import { dayHeading, displayTime, findDay, snapshotSchedule } from './project';
@@ -136,6 +136,16 @@ function budgetGlobalSimulation(project: Project, request: VioletEditRequest, ac
   const afterProject = applyActionIsolated(project, action);
   const afterModel = computeBudget(afterProject);
   if (!beforeModel || !afterModel) return { ok: false, message: 'This project has no budget version to simulate.' };
+  const collectErrors = (model: NonNullable<ReturnType<typeof computeBudget>>): string[] => {
+    const out = model.errors.map(error => error.message);
+    for (const [key, message] of Object.entries(model.globalErrors || {})) out.push(`${key}: ${message}`);
+    for (const line of flatBudgetLines(model)) {
+      for (const message of line.errors) out.push(`${line.line.description || 'Line'}: ${message}`);
+    }
+    return [...new Set(out)];
+  };
+  const beforeErrors = collectErrors(beforeModel);
+  const afterErrors = collectErrors(afterModel);
   const beforeGlobal = (project.budget?.globals || []).find(global => global.id === request.globalId);
   const afterGlobal = (afterProject.budget?.globals || []).find(global => global.id === request.globalId);
   const symbol = (afterGlobal?.symbol || beforeGlobal?.symbol || request.symbol).trim();
@@ -173,10 +183,8 @@ function budgetGlobalSimulation(project: Project, request: VioletEditRequest, ac
       title: `What-if simulation · budget global ${symbol}`,
       summary: `Simulated ${symbol}: ${rows[0].before} → ${rows[0].after}; net estimate ${rows[1].before} → ${rows[1].after}. Read-only — Review opens a fresh live proposal.`,
       rows,
-      warningsAdded: afterModel.errors
-        .map(error => (error as { message?: string }).message || String((error as { code?: string }).code || 'Budget formula error'))
-        .filter((message, index, all) => all.indexOf(message) === index && !beforeModel.errors.some(before => ((before as { message?: string }).message || String((before as { code?: string }).code || '')) === message)),
-      warningsResolved: [],
+      warningsAdded: afterErrors.filter(message => !beforeErrors.includes(message)),
+      warningsResolved: beforeErrors.filter(message => !afterErrors.includes(message)),
       missingEffects: [
         'Expenses, approvals and payments are not simulated.',
         'Schedule rows, Daily Reports and exports are not simulated.',
@@ -240,11 +248,7 @@ export function simulateScenario(project: Project, request: VioletEditRequest): 
         'Simulation only: the project, versions, undo history, persistence and presence are unchanged.',
         ...missingEffects,
       ],
-      details: [
-        ...rows.filter(row => row.changed).map(row => `${row.area}: ${row.before} → ${row.after}`),
-        ...(warningsAdded.length ? [`New warnings: ${warningsAdded.join('; ')}`] : []),
-        ...(warningsResolved.length ? [`Resolved warnings: ${warningsResolved.join('; ')}`] : []),
-      ],
+      details: rows.filter(row => row.changed).map(row => `${row.area}: ${row.before} → ${row.after}`),
       source: `Simulation · read-only · ${snapshotSchedule(project).versionName}`,
       reviewRequest: plan.request,
     },

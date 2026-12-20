@@ -74,6 +74,17 @@ export function buildDuplicateSchedulePlan(
   if (!targetDay) {
     return { ok: false, message: `No shoot day falls on ${formatDateKey(request.targetDate)}. I will not create a new day.` };
   }
+  // Independent snapshots captured before any clone/move work so verification
+  // can catch in-place mutation of the original versions or the rest of the
+  // project (not just compare object references to themselves).
+  const sourceSnapshot = JSON.stringify(source);
+  const versionSnapshots = project.versions.map(version => ({ id: version.id, json: JSON.stringify(version) }));
+  const restSnapshot = JSON.stringify({ ...project, versions: [], activeVersionId: '' });
+  const targetSection = snap.productionSections.find(section => section.index === targetDay.sectionIndex && !section.isPinned);
+  if (!targetSection) return { ok: false, message: `${dayHeading(targetDay)} is not an editable shoot day.` };
+  if (heldRowIds && targetSection.rows.some(row => heldRowIds.has(row.id))) {
+    return { ok: false, message: 'Someone is dragging or editing the destination day right now. Try again once they finish.' };
+  }
   const sourceById = new Map(source.rows.map(row => [row.id, row]));
   const sceneIds = [...new Set(request.sceneIds)];
   const selectedRows: ScheduleRow[] = [];
@@ -151,6 +162,7 @@ export function buildDuplicateSchedulePlan(
   const failedMove = injected('move', hooks);
   if (failedMove) return failedMove;
   const finalCopyVersion: ScheduleVersion = { ...copyVersion, rows: moved.rows };
+  const finalCopySnapshot = JSON.stringify(finalCopyVersion);
   const afterProject: Project = {
     ...project,
     versions: [...project.versions, finalCopyVersion],
@@ -205,20 +217,19 @@ export function buildDuplicateSchedulePlan(
     source: `Schedule › Versions · ${source.name}`,
     verify: after => {
       if (!after) return false;
-      if (after.versions.length !== project.versions.length + 1) return false;
+      if (after.versions.length !== versionSnapshots.length + 1) return false;
       const originalAfter = after.versions.find(version => version.id === source.id);
-      if (!originalAfter || JSON.stringify(originalAfter) !== JSON.stringify(source)) return false;
-      for (const version of project.versions) {
-        if (version.id === source.id) continue;
-        const sameAfter = after.versions.find(item => item.id === version.id);
-        if (!sameAfter || JSON.stringify(sameAfter) !== JSON.stringify(version)) return false;
+      if (!originalAfter || JSON.stringify(originalAfter) !== sourceSnapshot) return false;
+      for (const snapshot of versionSnapshots) {
+        if (snapshot.id === source.id) continue;
+        const sameAfter = after.versions.find(item => item.id === snapshot.id);
+        if (!sameAfter || JSON.stringify(sameAfter) !== snapshot.json) return false;
       }
       const copyAfter = after.versions.find(version => version.id === finalCopyVersion.id);
-      if (!copyAfter || JSON.stringify(copyAfter) !== JSON.stringify(finalCopyVersion)) return false;
+      if (!copyAfter || JSON.stringify(copyAfter) !== finalCopySnapshot) return false;
       if (after.activeVersionId !== finalCopyVersion.id) return false;
       const restAfter = { ...after, versions: [], activeVersionId: '' };
-      const restBefore = { ...project, versions: [], activeVersionId: '' };
-      if (JSON.stringify(restAfter) !== JSON.stringify(restBefore)) return false;
+      if (JSON.stringify(restAfter) !== restSnapshot) return false;
       const nextSnap = snapshotSchedule(after);
       const nextDay = findDay(nextSnap, request.targetDate);
       return !!nextDay

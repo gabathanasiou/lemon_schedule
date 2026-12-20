@@ -150,7 +150,29 @@ describe('Violet — budget, call sheet and report drafts (RM-506)', () => {
     const convertedFacts = converted.card?.kind === 'record' ? Object.fromEntries(converted.card.facts.map(fact => [fact.id, fact.value])) : {};
     expect(convertedFacts.quantity).toBe('200 Hours');
     expect(convertedFacts.total).toBe('£10,000.00');
+    expect(converted.text).toContain('200 Hours × £50.00 per Hour = £10,000.00');
+    expect(converted.text).not.toContain('4 Weeks ×');
     expect(h.dispatchCount).toBe(0);
+
+    const fxProject = makeProject();
+    const usd = fxProject.budget!.currencies.find(currency => currency.code === 'USD')!;
+    usd.rateToBase = 1.25;
+    const fxHarness = harness(fxProject);
+    for (const rate of ['500 USD/day', '500 usd/day', '500 Usd/day']) {
+      const fxReply = fxHarness.session.send(`Prepare a budget draft for SHOOT_DAYS + 2 at ${rate}`);
+      expect(fxReply.kind).toBe('answer');
+      const fxFacts = fxReply.card?.kind === 'record'
+        ? Object.fromEntries(fxReply.card.facts.map(fact => [fact.id, fact.value]))
+        : {};
+      expect(fxFacts.total).toBe('$2,000.00');
+      const fxWarnings = fxReply.card?.warnings?.join(' ') || '';
+      expect(fxWarnings).toContain('USD → GBP at 1.25');
+      expect(fxWarnings).toContain('£2,500.00');
+    }
+    const unknownCode = fxHarness.session.send('Prepare a budget draft for SHOOT_DAYS + 2 at 500 xyz/day');
+    expect(unknownCode.kind).toBe('unavailable');
+    expect(unknownCode.text).toContain('Currency XYZ is not in Library');
+    expect(fxHarness.dispatchCount).toBe(0);
   });
 
   it('checks a day call sheet against the report registry and prepares a scoped department report', () => {
@@ -191,6 +213,32 @@ describe('Violet — budget, call sheet and report drafts (RM-506)', () => {
       const registry = badCheck.result.items.find(item => item.id === 'registry');
       expect(registry?.ok).toBe(false);
       expect(registry?.detail).toContain('notAField');
+    }
+
+    const badTokenDesign: Project = {
+      ...p,
+      reportDesigns: (p.reportDesigns || []).map(design => /call\s*sheet/i.test(design.name)
+        ? {
+            ...design,
+            blocks: [
+              { id: 'bad-text', type: 'text', text: 'Hello {{bogusField}} and {{alsoNotReal}}' } as never,
+              {
+                id: 'bad-custom', type: 'table', custom: true, columns: [],
+                customRows: [{ id: 'custom-row', cells: ['{{thirdUnknown}}'] }],
+              } as never,
+              ...design.blocks,
+            ],
+          }
+        : design),
+    };
+    const badTokenCheck = prepareCallSheetChecklist(badTokenDesign, '2026-12-22');
+    expect(badTokenCheck.ok).toBe(true);
+    if (badTokenCheck.ok) {
+      const registry = badTokenCheck.result.items.find(item => item.id === 'registry');
+      expect(registry?.ok).toBe(false);
+      expect(registry?.detail).toContain('bogusField');
+      expect(registry?.detail).toContain('alsoNotReal');
+      expect(registry?.detail).toContain('thirdUnknown');
     }
 
     const draft = prepareDepartmentReportDraft(p, 'Camera');
@@ -275,6 +323,15 @@ describe('Violet — isolated what-if simulations (RM-507)', () => {
     expect(findDay(snapshotSchedule(h2.project), '2026-12-22')?.callTime).toBe('06:30');
     expect(h2.dispatchCount).toBe(1);
     expect(h2.pastLength).toBe(1);
+
+    const ruleProject = makeProject();
+    ruleProject.rules = [{ id: 'rule-date', type: 'DATE_RESTRICTION', castId: '1', dates: ['2026-12-22'] }];
+    const ruleSim = harness(ruleProject).session.send('What if we move scene 1 to Day 2?');
+    expect(ruleSim.kind).toBe('answer');
+    const warningLines = (ruleSim.details || []).filter(line => line.startsWith('New warnings:'));
+    expect(warningLines).toHaveLength(1);
+    expect(warningLines[0]).toContain('unavailable on this date');
+    expect(ruleSim.card?.warnings?.length).toBeGreaterThan(0);
   });
 
   it('uses stale source safety, read-only scopes and canonical budget-global recalculation', () => {
@@ -342,6 +399,24 @@ describe('Violet — isolated what-if simulations (RM-507)', () => {
     const missingGlobal = bh.session.send('What if the NOT_A_GLOBAL global is 20?');
     expect(missingGlobal.kind).toBe('unavailable');
     expect(missingGlobal.text).toContain('No project budget global');
+
+    const warningBudget = makeProject();
+    enableBudgetGlobal(warningBudget);
+    warningBudget.budget!.versions[0].lines[0].multiplierFormula = '1/CONTINGENCY';
+    warningBudget.budget!.globals![0].value = 0;
+    expect(computeBudget(warningBudget)!.formulaErrorCount).toBe(1);
+    const warningHarness = harness(warningBudget);
+    const resolvedSim = warningHarness.session.send('What if the CONTINGENCY global is 20?');
+    expect(resolvedSim.kind).toBe('answer');
+    const resolvedRows = resolvedSim.card?.kind === 'collection'
+      ? Object.fromEntries(resolvedSim.card.table.rows.map(row => [row.cells.area, row]))
+      : {};
+    expect(resolvedRows['Formula errors'].cells.before).toBe('1 line');
+    expect(resolvedRows['Formula errors'].cells.after).toBe('0 lines');
+    const resolvedLines = (resolvedSim.details || []).filter(line => line.startsWith('Resolved warnings:'));
+    expect(resolvedLines).toHaveLength(1);
+    expect(resolvedLines[0].length).toBeGreaterThan('Resolved warnings:'.length);
+    expect(warningHarness.dispatchCount).toBe(0);
   });
 });
 
@@ -349,6 +424,7 @@ describe('Violet — reviewed duplicate-schedule workflow (RM-508)', () => {
   it('previews all steps, publishes atomically with one undo and verifies the unchanged original', () => {
     const p = makeProject();
     const beforeJson = JSON.stringify(p);
+    const originalBefore = JSON.stringify(p.versions[0]);
     const h = harness(p);
     const preview = h.session.send('Duplicate the schedule and move scenes 1 and 2 to Day 2');
     expect(preview.kind).toBe('preview');
@@ -374,7 +450,7 @@ describe('Violet — reviewed duplicate-schedule workflow (RM-508)', () => {
     expect(h.pastLength).toBe(1);
     expect(h.project.versions).toHaveLength(2);
     const originalAfter = h.project.versions.find(version => version.id === p.versions[0].id)!;
-    expect(JSON.stringify(originalAfter)).toBe(JSON.stringify(p.versions[0]));
+    expect(JSON.stringify(originalAfter)).toBe(originalBefore);
     const copy = h.project.versions.find(version => version.id !== p.versions[0].id)!;
     expect(copy.name).toBe('v01 (copy)');
     expect(copy.id).toBe(h.project.activeVersionId);
@@ -431,6 +507,12 @@ describe('Violet — reviewed duplicate-schedule workflow (RM-508)', () => {
     expect(heldPreview.kind).toBe('unavailable');
     expect(heldPreview.details?.join(' ')).toContain('held');
     expect(held.dispatchCount).toBe(0);
+
+    const heldDestination = harness(p, { held: new Set(['r3']) });
+    const heldDestinationPreview = heldDestination.session.send('Duplicate the schedule and move scene 1 to Day 2');
+    expect(heldDestinationPreview.kind).toBe('unavailable');
+    expect(heldDestinationPreview.text).toContain('destination day');
+    expect(heldDestination.dispatchCount).toBe(0);
     for (const scope of [{ shared: true }, { readOnly: true }, { canEdit: false }]) {
       const blocked = harness(p, { scope });
       const reply = blocked.session.send('Duplicate the schedule and move scenes 1 and 2 to Day 2');
@@ -466,5 +548,22 @@ describe('Violet — reviewed duplicate-schedule workflow (RM-508)', () => {
     expect(writeFailure.project.versions).toHaveLength(1);
     expect(JSON.stringify(writeFailure.project)).toBe(original);
     expect(writeFailure.pastLength).toBe(0);
+
+    const verifyProject = makeProject();
+    const verifyBuilt = buildDuplicateSchedulePlan({
+      ...request,
+      token: 'verify-token',
+      sourceVersionId: verifyProject.versions[0].id,
+      newVersionId: 'violet-dup-verify',
+      name: 'v01 verify',
+    }, verifyProject);
+    expect('ok' in verifyBuilt && verifyBuilt.ok).toBe(true);
+    if ('ok' in verifyBuilt && verifyBuilt.ok) {
+      const plan = verifyBuilt.plan;
+      (verifyProject.versions[0].rows[1] as unknown as { order: number }).order = 99;
+      const state = { past: [], present: verifyProject, future: [], _batchDepth: 0 } as never;
+      const afterState = reducer(state, plan.action) as unknown as { present: Project };
+      expect(plan.verify(afterState.present)).toBe(false);
+    }
   });
 });

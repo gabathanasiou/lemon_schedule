@@ -80,14 +80,17 @@ function parseRate(raw: string): ParsedRate | { error: string } {
   }
   const amount = Number(match[2].replace(/,/g, ''));
   if (!Number.isFinite(amount) || amount < 0) return { error: `Rate “${raw}” has an invalid amount.` };
-  let unitText = (match[4] || '').trim();
-  let code = (match[3] || '').trim();
+  const explicitUnit = (match[4] || '').trim();
+  const code = (match[3] || '').trim();
+  let unitText = explicitUnit;
   if (!unitText && code) {
     // "500 day" without a slash: treat a unit-shaped word as the rate unit.
-    if (/^[a-z]+$/.test(code) && code !== code.toUpperCase()) unitText = code;
+    if (/^[a-z]+$/.test(code)) unitText = code;
   }
   if (!unitText) return { error: `Name the rate unit, for example £500/day or £45/hour.` };
-  const unitCode = code && code === code.toUpperCase() ? code.toUpperCase() : undefined;
+  // With an explicit `/unit` (or `per unit`), any 3-letter code is a currency
+  // code regardless of case — never silently fall back to base currency.
+  const unitCode = code && explicitUnit ? code.toUpperCase() : undefined;
   const currencyToken = match[1] || unitCode;
   return { amount, unitText, ...(currencyToken ? { currencyToken } : {}) };
 }
@@ -184,7 +187,7 @@ export function prepareBudgetDraft(project: Project, quantityRaw: string, rateRa
     ok: true,
     draft: {
       title,
-      summary: `Prepared a schedule-linked budget draft: ${formatNumber(quantity)} ${unitLabel(qtyUnit, quantity)} × ${rateText} = ${totalDisplay}; no budget line was created.`,
+      summary: `Prepared a schedule-linked budget draft: ${formatNumber(convertedQty)} ${unitLabel(rateUnit, convertedQty)} × ${rateText} = ${totalDisplay}; no budget line was created.`,
       formula: strip.formula,
       versionName: version.name,
       versionLocked: !!version.locked,
