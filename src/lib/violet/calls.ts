@@ -13,7 +13,7 @@ import { dateFromKey, formatDateKey } from './dates';
 import type { ScheduleSnapshot } from './project';
 import type { ElementReference } from './references';
 
-function clockMinutes(time: string | undefined | null): number | null {
+export function clockMinutes(time: string | undefined | null): number | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(time || '').trim());
   if (!m) return null;
   const h = Number(m[1]);
@@ -36,17 +36,15 @@ export function earliestClock(times: (string | undefined | null)[]): string | un
   return best;
 }
 
+/** Same-day clock comparison: 02:30 is earlier than 07:00 and 19:00. */
 export function isEarlierClock(candidate: string | undefined, reference: string | undefined): boolean {
   if (!candidate) return false;
   if (!reference) return true;
   const a = clockMinutes(candidate);
   const b = clockMinutes(reference);
-  // Treat early-morning wrap calls as earlier than afternoon clocks for "earliest".
   if (a == null) return false;
   if (b == null) return true;
-  const aRank = a < 4 * 60 ? a + 1440 : a;
-  const bRank = b < 4 * 60 ? b + 1440 : b;
-  return aRank < bRank;
+  return a < b;
 }
 
 export interface CallStageView {
@@ -324,15 +322,20 @@ export function turnaroundBetween(first: DayView, second: DayView): { ok: true; 
   if (days == null) return { ok: false, message: 'Both days need calendar dates to measure turnaround.' };
   if (days < 0) return { ok: false, message: 'Give the earlier day first.' };
   const wrap = clockMinutes(first.wrap);
+  const firstCall = clockMinutes(first.callTime);
   const call = clockMinutes(second.callTime);
   if (wrap == null || call == null) return { ok: false, message: 'Wrap or call time is missing or invalid.' };
-  const minutes = days * 1440 + call - wrap;
+  // A wrap earlier than its day's call crossed midnight; put it on the
+  // following calendar day before measuring elapsed time.
+  const wrapAcrossMidnight = firstCall != null && wrap < firstCall;
+  const wrapTimeline = wrapAcrossMidnight ? wrap + 1440 : wrap;
+  const minutes = days * 1440 + call - wrapTimeline;
   if (minutes < 0) return { ok: false, message: 'The wrap and call times do not form a valid turnaround on the same timeline.' };
   return {
     ok: true,
     minutes,
     label: formatDuration(minutes),
-    from: `${formatDateKey(first.date)} ${first.wrap}`,
+    from: `${formatDateKey(first.date)} ${first.wrap}${wrapAcrossMidnight ? ' (next day)' : ''}`,
     to: `${formatDateKey(second.date)} ${second.callTime}`,
   };
 }

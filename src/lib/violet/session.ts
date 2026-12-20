@@ -27,29 +27,25 @@ import { ELEMENT_CATEGORIES, getFieldItems } from '../categories';
 import {
   categoryLabel, resolveCategoryWord, resolveDayNumber, resolveElementReference,
   resolveSelectedElementReference, sceneHasElement,
-  type ElementReference, type ElementResolution,
+  type ElementReference,
 } from './references';
 import {
-  brokenLinks, crewForDepartment, daySceneCounts, departmentAssociationLinks, daysForElement, filterScenes,
+  crewForDepartment, daySceneCounts, departmentAssociationLinks, daysForElement, filterScenes,
   linksForElement, locationRevisits, rankElementsByScenes, removalImpact, resolveDepartmentName,
   scenesByNumber, scenesForDay, scenesForElement, sceneInfos, sharedScenes, type SceneInfo,
 } from './queries';
-import {
-  companyMoveBetween, crewCallRows, crewWorkload, dayLocationNames, dayTiming, earliestClock,
-  emptyShootDays, explainElementCall, isEarlierClock, longestDays, overrideRows, precallRows,
-  turnaroundBetween,
-} from './calls';
-import {
-  aboveThreshold, appearancesWithRates, castRateClassifications, formatRateValue, normalizeRateUnit,
-  parseRateThreshold, projectBaseCurrency, rateBasisLabel, rateCompareLabel,
-  type AppearanceRateRow, type RateClassification, type RateUnit,
-} from './castRates';
-import {
-  budgetFormulaIssues, compareBudgetVersions, explainLineDependencies, staleQuantityReport,
-} from './budgetExplain';
-import { compareDaysData, compareScheduleVersions } from './comparisons';
-import { productionHealthCheck, type HealthStatus } from './health';
 import { getVioletSelection, type VioletSelection } from './selection';
+import type { VioletExplainHost } from './answerHost';
+import {
+  answerCompanyMove, answerCrewCalls, answerCrewWorkload, answerDayTiming, answerElementCall,
+  answerEarliestCall, answerEmptyDays, answerLongestDays, answerOverrides, answerPrecalls,
+  answerTurnaround,
+} from './timelineAnswers';
+import {
+  answerBrokenLinks, answerBudgetDependencies, answerBudgetFormulaIssues, answerCompareBudgetVersions,
+  answerCompareDays, answerCompareScheduleVersions, answerHealthCheck, answerMissingRates,
+  answerRatesAbove, answerRatesRank, answerStaleQuantities,
+} from './reportAnswers';
 
 export interface VioletDeps {
   now: () => Date;
@@ -172,6 +168,7 @@ type ActionTarget =
   | { kind: 'pageShootDays'; offset: number }
   | { kind: 'query'; intent: DateQueryIntent; date: string; range?: string }
   | { kind: 'runQuery'; query: QuerySpec; offset?: number; replace?: boolean }
+  | { kind: 'navigate'; target: string }
   | { kind: 'openDay'; date: string }
   | { kind: 'apply'; proposalId: string }
   | { kind: 'cancel' }
@@ -620,6 +617,12 @@ export class VioletSession {
         return this.answerDateQuery(target.intent, target.date, target.range);
       case 'runQuery':
         return this.runQuery(target.query, target.offset ?? 0, target.replace ?? false);
+      case 'navigate': {
+        const place = resolvePlace(target.target);
+        if (!place) return this.unavailable(`I cannot open “${target.target}”. I only open known Lemon places.`);
+        this.deps.navigate?.(place);
+        return this.answer(`Opening ${placeLabel(place)}.`, { navigation: { kind: 'internal', place } });
+      }
       case 'openDay': {
         if (!project) return this.unavailable('Open a project to view this day.');
         const day = findDay(snapshotSchedule(project), target.date);
@@ -837,6 +840,7 @@ export class VioletSession {
     project: Project | null,
     scopeKey: string,
   ): VioletReply {
+    const explain = this.explainHost();
     switch (direct.intent) {
       case 'capabilities': {
         const canEditHere = !scope.shared && !scope.readOnly && scope.canEdit;
@@ -1008,57 +1012,59 @@ export class VioletSession {
       case 'query.departmentCrew':
         return this.runQuery({ kind: 'departmentCrew', department: direct.slots.department || '' });
       case 'query.brokenLinks':
-        return this.answerBrokenLinks();
+        return answerBrokenLinks(explain);
       case 'explain.elementCall':
-        return this.answerElementCall(direct);
+        return answerElementCall(explain, direct);
       case 'explain.dayTiming':
-        return this.answerDayTiming(direct.slots.date);
+        return answerDayTiming(explain, direct.slots.date);
       case 'explain.longestDays':
-        return this.answerLongestDays();
+        return answerLongestDays(explain);
       case 'explain.earliestCall':
-        return this.answerEarliestCall(direct.slots.date);
+        return answerEarliestCall(explain, direct.slots.date);
       case 'explain.precalls':
-        return this.answerPrecalls(direct.slots.date);
+        return answerPrecalls(explain, direct.slots.date);
       case 'explain.overrides':
-        return this.answerOverrides(direct.slots.date);
+        return answerOverrides(explain, direct.slots.date);
       case 'explain.turnaround':
-        return this.answerTurnaround(direct.slots);
+        return answerTurnaround(explain, direct.slots);
       case 'explain.companyMove':
-        return this.answerCompanyMove(direct.slots.a, direct.slots.b);
+        return answerCompanyMove(explain, direct.slots.a, direct.slots.b);
       case 'explain.crewCalls':
-        return this.answerCrewCalls(direct.slots.date || direct.slots.date2);
+        return answerCrewCalls(explain, direct.slots.date || direct.slots.date2);
       case 'explain.crewWorkload':
-        return this.answerCrewWorkload();
+        return answerCrewWorkload(explain);
       case 'explain.emptyDays':
-        return this.answerEmptyDays();
+        return answerEmptyDays(explain);
       case 'rates.above':
-        return this.answerRatesAbove(direct.slots);
+        return answerRatesAbove(explain, direct.slots);
       case 'rates.rank':
-        return this.answerRatesRank(direct.slots);
+        return answerRatesRank(explain, direct.slots);
       case 'rates.missing':
-        return this.answerMissingRates();
+        return answerMissingRates(explain);
       case 'budget.dependencies': {
         const line = direct.slots.line || direct.slots.line2 || direct.slots.line3 || direct.slots.line4 || direct.slots.line5 || '';
-        return this.answerBudgetDependencies(line);
+        return answerBudgetDependencies(explain, line);
       }
       case 'budget.formulaIssues':
-        return this.answerBudgetFormulaIssues();
+        return answerBudgetFormulaIssues(explain);
       case 'budget.staleQuantities':
-        return this.answerStaleQuantities();
+        return answerStaleQuantities(explain);
       case 'compare.days':
-        return this.answerCompareDays(direct.slots.a || direct.slots.c || '', direct.slots.b || direct.slots.d || '');
+        return answerCompareDays(explain, direct.slots.a || direct.slots.c || '', direct.slots.b || direct.slots.d || '');
       case 'compare.scheduleVersions':
-        return this.answerCompareScheduleVersions(
+        return answerCompareScheduleVersions(
+          explain,
           direct.slots.a || direct.slots.c || direct.slots.e || '',
           direct.slots.b || direct.slots.d || direct.slots.f || '',
         );
       case 'compare.budgetVersions':
-        return this.answerCompareBudgetVersions(
+        return answerCompareBudgetVersions(
+          explain,
           direct.slots.a || direct.slots.c || direct.slots.e || '',
           direct.slots.b || direct.slots.d || direct.slots.f || '',
         );
       case 'health.check':
-        return this.answerHealthCheck(direct.slots.date);
+        return answerHealthCheck(explain, direct.slots.date);
       case 'query.sharedScenes':
         return this.runQuery({ kind: 'sharedScenes', a: direct.slots.a || '', b: direct.slots.b || '' });
       case 'query.selected':
@@ -2102,1110 +2108,20 @@ export class VioletSession {
     return { reply: this.invalid('Which day? Give a day such as Day 2 or a date.') };
   }
 
-  private answerElementCall(direct: Interpretation): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to explain call times.');
-    const phrase = (direct.slots.element || '').trim();
-    let ref: ElementReference | null = null;
-    const resolved = resolveElementReference(project, phrase);
-    if (resolved.kind === 'resolved') ref = resolved.ref;
-    if (!ref) {
-      const dept = resolveDepartmentName(project, phrase);
-      if (dept.kind === 'resolved') return this.answerDepartmentCall(project, dept.name, direct.slots.date);
-      if (dept.kind === 'ambiguous') {
-        return this.unavailable(`“${phrase}” matches more than one crew department.`, { details: dept.matches });
-      }
-      const replied = this.resolveQueryElement(phrase);
-      if (this.isVioletReply(replied)) return replied;
-      ref = replied;
-    }
-    const dateResult = this.explainDate(direct.slots.date);
-    if ('reply' in dateResult) return dateResult.reply;
-    const snap = snapshotSchedule(project);
-    const day = findDay(snap, dateResult.date);
-    if (!day) return this.answerNoDay(project, dateResult.date);
-    const explanation = explainElementCall(project, day, ref);
-    if ('message' in explanation) return this.unavailable(`${dayHeading(day)}: ${explanation.message}`);
-    const steps = [
-      `Anchor: first scene call ${displayTime(explanation.anchor)}${explanation.added ? ' (added to the day; uses the day call)' : ''}`,
-      ...explanation.stages.map(stage =>
-        `${stage.label}: ${stage.time ? displayTime(stage.time) : 'Missing'}${stage.source === 'override' ? ` · override ${stage.expr || ''}` : ' · computed'}${stage.dayOffset ? (stage.dayOffset > 0 ? ' (next day)' : ' (previous day)') : ''}${stage.issue ? ` · ${stage.issue}` : ''}`),
-      `Day base call: ${displayTime(day.callTime)}`,
-    ];
-    const warnings = [
-      ...explanation.stages.filter(stage => stage.issue).map(stage => `${stage.label}: ${stage.issue}`),
-      ...explanation.stages.filter(stage => !stage.time && !stage.issue).map(stage => `${stage.label} has no resolved time.`),
-    ];
-    const notes = [
-      `Stage order: ${explanation.stageKeys.length ? explanation.stageKeys.join(' → ') : 'no stages configured for this category'}.`,
-      ...(Object.keys(explanation.overrides).length
-        ? [`Stored overrides: ${Object.entries(explanation.overrides).map(([key, value]) => `${key} = ${value}`).join('; ')}.`]
-        : ['No per-element call overrides are set on this day.']),
-      'Scheduled times only; captured actual hours come from Daily Reports and are not changed here.',
-    ];
-    let text = explanation.earliest
-      ? `${ref.label} starts at ${displayTime(explanation.earliest)} on ${dayHeading(day)}.`
-      : `${ref.label} has no resolved call stages on ${dayHeading(day)}.`;
-    if (direct.slots.time) {
-      const parsed = resolveTime(direct.slots.time);
-      if (parsed.kind === 'resolved') {
-        const matches = explanation.stages.filter(stage => stage.time === parsed.time);
-        if (matches.length) {
-          text = `${ref.label}'s ${matches.map(match => match.label).join('/')} call is ${displayTime(parsed.time)} on ${dayHeading(day)}. ${matches.map(match => match.source === 'override' ? `Override: ${match.expr || 'absolute'}.` : 'Computed from the configured stage chain.').join(' ')}`;
-        } else {
-          text = `${ref.label}'s computed call on ${dayHeading(day)} does not include ${displayTime(parsed.time)}; earliest is ${explanation.earliest ? displayTime(explanation.earliest) : 'unknown'}.`;
-          warnings.push(`No computed stage resolves to ${displayTime(parsed.time)}.`);
-        }
-      } else if (parsed.kind === 'invalid') return this.invalid(parsed.message);
-      else warnings.push('The stated time is ambiguous (AM/PM); the computed chain is shown.');
-    }
-    return this.answer(text, {
-      source: `Call Times › ${dayHeading(day)}`,
-      card: {
-        kind: 'sequence',
-        title: `${ref.label} · Call chain`,
-        steps,
-        notes,
-        ...(warnings.length ? { warnings } : {}),
-      },
-    });
-  }
-
-  private answerDepartmentCall(project: Project, department: string, rawDate?: string): VioletReply {
-    const dateResult = this.explainDate(rawDate);
-    if ('reply' in dateResult) return dateResult.reply;
-    const snap = snapshotSchedule(project);
-    const day = findDay(snap, dateResult.date);
-    if (!day) return this.answerNoDay(project, dateResult.date);
-    const row = precallRows(project, day).find(item => item.dept === department);
-    if (!row) return this.unavailable(`No ${department} department is configured on ${dayHeading(day)}.`);
-    const sourceLabel = row.dayOverride ? 'Day pre-call override' : row.expression ? 'Template pre-call' : 'Day call';
-    const facts = [
-      { id: 'day', label: 'Day', value: dayHeading(day) },
-      { id: 'dept', label: 'Department', value: department },
-      { id: 'call', label: 'Department call', value: row.time ? displayTime(row.time) : 'Missing' },
-      { id: 'dayCall', label: 'Day call', value: displayTime(day.callTime) },
-      { id: 'expr', label: 'Expression', value: row.expression || '—' },
-      { id: 'source', label: 'Source', value: sourceLabel },
-    ];
-    const card = { kind: 'record' as const, title: `${department} · Department call`, facts, ...(row.issue ? { warnings: [row.issue] } : {}) };
-    if (!row.time) {
-      return this.answer(`${department} department call on ${dayHeading(day)} could not be resolved.`, {
-        source: `Call Times › ${dayHeading(day)}`, card,
-      });
-    }
-    return this.answer(`${department} department starts at ${displayTime(row.time)} on ${dayHeading(day)}.`, {
-      source: `Call Times › ${dayHeading(day)}`, card,
-    });
-  }
-
-  private answerDayTiming(rawDate?: string): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to explain day timing.');
-    const dateResult = this.explainDate(rawDate);
-    if ('reply' in dateResult) return dateResult.reply;
-    const snap = snapshotSchedule(project);
-    const day = findDay(snap, dateResult.date);
-    if (!day) return this.answerNoDay(project, dateResult.date);
-    const timing = dayTiming(project, day);
-    const scheduledLabel = timing.scheduledLabel || 'Unknown (missing call or wrap)';
-    const actualCall = timing.actual?.call ? displayTime(timing.actual.call) : 'Missing';
-    const actualWrap = timing.actual?.wrap ? displayTime(timing.actual.wrap) : 'Missing';
-    const actualSpan = timing.actual ? (timing.actual.spanLabel || 'Unknown') : 'Not captured';
-    const actualSource = timing.actual ? `${timing.actual.status === 'confirmed' ? 'Confirmed' : 'Draft'} report rev ${timing.actual.revision}` : 'Not captured';
-    const text = `${dayHeading(day)}: scheduled ${timing.call ? displayTime(timing.call) : 'Missing call'}${timing.wrap ? `–${displayTime(timing.wrap)}` : ''}; scheduled span ${scheduledLabel}. Captured actual: ${timing.actual ? `${actualCall}–${actualWrap} (${actualSpan})` : 'not captured'}.`;
-    const warnings: string[] = [];
-    if (timing.scheduledMinutes == null) warnings.push('Scheduled call or wrap is missing; scheduled span is unknown, not zero.');
-    return this.answer(text, {
-      source: `Day Manager › ${dayHeading(day)}`,
-      card: {
-        kind: 'record',
-        title: `${dayHeading(day)} · Timing`,
-        facts: [
-          { id: 'call', label: 'Scheduled call', value: timing.call ? displayTime(timing.call) : 'Missing' },
-          { id: 'wrap', label: 'Scheduled wrap', value: timing.wrap ? displayTime(timing.wrap) : 'Missing' },
-          { id: 'span', label: 'Scheduled span', value: scheduledLabel },
-          { id: 'actualCall', label: 'Captured actual call', value: actualCall },
-          { id: 'actualWrap', label: 'Captured actual wrap', value: actualWrap },
-          { id: 'actualSpan', label: 'Captured actual span', value: actualSpan },
-          { id: 'actualSource', label: 'Actual source', value: actualSource },
-        ],
-        notes: ['Scheduled times come from the active stripboard; captured actuals come only from Daily Report entries and are never mixed.'],
-        ...(warnings.length ? { warnings } : {}),
-      },
-    });
-  }
-
-  private answerLongestDays(): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to compare day lengths.');
-    const snap = snapshotSchedule(project);
-    if (!snap.days.length) return this.unavailable('No shoot days are scheduled in the active version.');
-    const report = longestDays(snap);
-    const shown = report.rows.slice(0, 8);
-    const top = shown[0];
-    const text = top?.minutes != null
-      ? `${dayHeading(top.day)} is the longest scheduled day at ${top.label}${report.missing ? `; ${report.missing} day${report.missing === 1 ? ' has' : 's have'} missing call/wrap and are not ranked.` : '.'}`
-      : `No day has both a valid scheduled call and wrap; ${report.missing} day${report.missing === 1 ? ' is' : 's are'} missing times.`;
-    const rows = shown.map((row, index) => ({
-      id: `${row.day.sectionIndex}:${row.day.date}`,
-      cells: {
-        rank: String(index + 1),
-        day: dayHeading(row.day),
-        call: row.call ? displayTime(row.call) : 'Missing',
-        wrap: row.wrap ? displayTime(row.wrap) : 'Missing',
-        span: row.label || 'Unknown',
-      },
-    }));
-    return this.answer(text, {
-      source: `Schedule › ${snap.versionName} · Calendar ${snap.calendarVersionName}`,
-      card: {
-        kind: 'collection',
-        title: 'Longest scheduled days',
-        table: {
-          columns: [
-            { key: 'rank', label: '#', width: 40, align: 'right' },
-            { key: 'day', label: 'Shoot day', width: 210 },
-            { key: 'call', label: 'Call', width: 85, align: 'center' },
-            { key: 'wrap', label: 'Wrap', width: 85, align: 'center' },
-            { key: 'span', label: 'Scheduled span', width: 100, align: 'right' },
-          ],
-          rows, total: report.rows.length, offset: 0, empty: 'No shoot days to rank.',
-        },
-        notes: [
-          ...(report.rows.length > shown.length ? [`Showing the top ${shown.length} of ${report.rows.length} shoot days.`] : []),
-          'Ranked by scheduled call-to-wrap span only; captured actual hours are reported separately.',
-        ],
-        ...(report.missing ? { warnings: [`${report.missing} shoot day${report.missing === 1 ? '' : 's'} have missing call or wrap times; their span is unknown, not zero.`] } : {}),
-      },
-    });
-  }
-
-  private answerEarliestCall(rawDate?: string): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to find the earliest call.');
-    const dateResult = this.explainDate(rawDate);
-    if ('reply' in dateResult) return dateResult.reply;
-    const snap = snapshotSchedule(project);
-    const day = findDay(snap, dateResult.date);
-    if (!day) return this.answerNoDay(project, dateResult.date);
-    const candidates: { label: string; time: string; source: string }[] = [];
-    for (const row of crewCallRows(project, day)) {
-      if (row.noCall || !row.resolvedCall) continue;
-      candidates.push({ label: `${row.name} (${row.role})`, time: row.resolvedCall, source: `Crew call · ${row.sourceLabel}` });
-    }
-    for (const entry of day.scenes) {
-      if (entry.scene && entry.callTime) candidates.push({ label: sceneLabel(entry.scene), time: entry.callTime, source: 'Scene call' });
-    }
-    for (const entry of day.cast) {
-      const ref = resolveElementReference(project, `cast ${entry.key}`);
-      if (ref.kind !== 'resolved') continue;
-      const explanation = explainElementCall(project, day, ref.ref);
-      if (explanation.ok && explanation.earliest) {
-        candidates.push({ label: ref.ref.label, time: explanation.earliest, source: 'Element call chain' });
-      }
-    }
-    if (!candidates.length) return this.unavailable(`${dayHeading(day)} has no resolved calls.`);
-    let earliest: string | undefined;
-    for (const candidate of candidates) {
-      if (isEarlierClock(candidate.time, earliest)) earliest = candidate.time;
-    }
-    if (!earliest) return this.unavailable(`${dayHeading(day)} has no valid call times.`);
-    const tied = candidates.filter(candidate => candidate.time === earliest);
-    const sorted = [...candidates].sort((a, b) => (isEarlierClock(a.time, b.time) ? -1 : isEarlierClock(b.time, a.time) ? 1 : a.label.localeCompare(b.label)));
-    const rows = sorted.slice(0, 12).map((candidate, index) => ({
-      id: `${index}:${candidate.label}`,
-      cells: { call: displayTime(candidate.time), who: candidate.label, source: candidate.source },
-    }));
-    return this.answer(
-      `Earliest call on ${dayHeading(day)} is ${displayTime(earliest)}: ${tied.slice(0, 4).map(item => item.label).join(', ')}${tied.length > 4 ? ` and ${tied.length - 4} more` : ''}.`,
-      {
-        source: `Call Times / Day Manager › ${dayHeading(day)}`,
-        card: {
-          kind: 'collection',
-          title: `Earliest calls · ${dayHeading(day)}`,
-          table: {
-            columns: [
-              { key: 'call', label: 'Call', width: 90, align: 'center' },
-              { key: 'who', label: 'Who / what', width: 250 },
-              { key: 'source', label: 'Source', width: 150 },
-            ],
-            rows, total: sorted.length, offset: 0, empty: 'No resolved calls on this day.',
-          },
-          notes: [
-            ...(sorted.length > rows.length ? [`Showing the first ${rows.length} of ${sorted.length} call entries.`] : []),
-            'Scheduled crew, cast/element and scene calls only; actual calls from Daily Reports are separate.',
-          ],
-        },
-      },
-    );
-  }
-
-  private answerPrecalls(rawDate?: string): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to check pre-calls.');
-    const dateResult = this.explainDate(rawDate);
-    if ('reply' in dateResult) return dateResult.reply;
-    const snap = snapshotSchedule(project);
-    const day = findDay(snap, dateResult.date);
-    if (!day) return this.answerNoDay(project, dateResult.date);
-    const rows = precallRows(project, day).filter(row => row.expression || row.dayOverride || row.issue);
-    if (!rows.length) {
-      return this.answer(`No department pre-calls are set on ${dayHeading(day)}; departments use the day call ${displayTime(day.callTime)}.`, {
-        source: `Call Times › ${dayHeading(day)}`,
-      });
-    }
-    const issues = rows.filter(row => row.issue);
-    return this.answer(`${rows.length} department pre-call${rows.length === 1 ? '' : 's'} on ${dayHeading(day)}.`, {
-      source: `Call Times › ${dayHeading(day)}`,
-      card: {
-        kind: 'collection',
-        title: `Pre-calls · ${dayHeading(day)}`,
-        table: {
-          columns: [
-            { key: 'dept', label: 'Department', width: 150 },
-            { key: 'expr', label: 'Pre-call', width: 150 },
-            { key: 'time', label: 'Resolved', width: 95, align: 'center' },
-            { key: 'basis', label: 'Basis', width: 110 },
-            { key: 'issue', label: 'Issue', width: 150 },
-          ],
-          rows: rows.map(row => ({
-            id: row.dept,
-            cells: {
-              dept: row.dept,
-              expr: row.expression || '—',
-              time: row.time ? displayTime(row.time) : 'Missing',
-              basis: row.dayOverride ? 'Day override' : row.expression ? 'Template' : 'Day call',
-              issue: row.issue || '—',
-            },
-          })),
-          total: rows.length, offset: 0, empty: 'No department pre-calls are set.',
-        },
-        notes: [`Day call: ${displayTime(day.callTime)}. Pre-calls resolve against the day call and anchor department crew calls.`],
-        ...(issues.length ? { warnings: issues.map(row => `${row.dept}: ${row.issue}`) } : {}),
-      },
-    });
-  }
-
-  private answerOverrides(rawDate?: string): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to inspect call overrides.');
-    const dateResult = this.explainDate(rawDate);
-    if ('reply' in dateResult) return dateResult.reply;
-    const snap = snapshotSchedule(project);
-    const day = findDay(snap, dateResult.date);
-    if (!day) return this.answerNoDay(project, dateResult.date);
-    const rows = overrideRows(project, day);
-    if (!rows.length) {
-      return this.answer(`No call overrides are set on ${dayHeading(day)}; the default call chain applies.`, {
-        source: `Call Times › ${dayHeading(day)}`,
-      });
-    }
-    return this.answer(`${rows.length} call override${rows.length === 1 ? '' : 's'} on ${dayHeading(day)}.`, {
-      source: `Call Times › ${dayHeading(day)}`,
-      card: {
-        kind: 'collection',
-        title: `Call overrides · ${dayHeading(day)}`,
-        table: {
-          columns: [
-            { key: 'kind', label: 'Kind', width: 140 },
-            { key: 'target', label: 'Target', width: 230 },
-            { key: 'expr', label: 'Expression', width: 140 },
-          ],
-          rows: rows.map((row, index) => ({
-            id: `${index}:${row.kind}:${row.target}`,
-            cells: { kind: row.kind, target: row.target, expr: row.expression },
-          })),
-          total: rows.length, offset: 0, empty: 'No overrides on this day.',
-        },
-        notes: [`Day call: ${displayTime(day.callTime)}. Unoverridden stages keep their configured defaults.`],
-      },
-    });
-  }
-
-  private answerTurnaround(slots: Record<string, string>): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to check turnaround.');
-    const snap = snapshotSchedule(project);
-    const rawA = slots.a || slots.c || '';
-    const rawB = slots.b || slots.d || '';
-    const resolvedA = this.resolveDateRef(rawA);
-    if (resolvedA.kind !== 'resolved') return this.invalid(resolvedA.kind === 'invalid' ? resolvedA.message : 'Which day do you mean?');
-    const first = findDay(snap, resolvedA.date);
-    if (!first) return this.answerNoDay(project, resolvedA.date);
-    let second;
-    if (rawB) {
-      const resolvedB = this.resolveDateRef(rawB);
-      if (resolvedB.kind !== 'resolved') return this.invalid(resolvedB.kind === 'invalid' ? resolvedB.message : 'Which day do you mean?');
-      second = findDay(snap, resolvedB.date);
-      if (!second) return this.answerNoDay(project, resolvedB.date);
-      if (second.date === first.date) return this.unavailable('Choose two different shoot days to measure turnaround.');
-    } else {
-      const index = snap.days.findIndex(day => day.date === first.date);
-      second = snap.days[index + 1];
-      if (!second) return this.unavailable(`No shoot day follows ${dayHeading(first)} in the active schedule.`);
-    }
-    const result = turnaroundBetween(first, second);
-    if ('message' in result) return this.unavailable(result.message);
-    return this.answer(
-      `${dayHeading(first)} wraps at ${displayTime(first.wrap)} → ${dayHeading(second)} calls at ${displayTime(second.callTime)} = ${result.label} turnaround.`,
-      {
-        source: `Schedule › ${snap.versionName} · Calendar ${snap.calendarVersionName}`,
-        card: {
-          kind: 'record',
-          title: `Turnaround · ${dayHeading(first)} → ${dayHeading(second)}`,
-          facts: [
-            { id: 'from', label: 'From wrap', value: result.from },
-            { id: 'to', label: 'To call', value: result.to },
-            { id: 'turnaround', label: 'Turnaround', value: result.label },
-            { id: 'basis', label: 'Basis', value: 'Scheduled wrap and call only' },
-          ],
-          notes: ['No minimum-rest policy is evaluated here; captured actual wrap/call times are reported separately from Daily Reports.'],
-        },
-      },
-    );
-  }
-
-  private answerCompanyMove(rawA?: string, rawB?: string): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to check company moves.');
-    const snap = snapshotSchedule(project);
-    if (!snap.days.length) return this.unavailable('No shoot days are scheduled in the active version.');
-    if (rawA && rawB) {
-      const ra = this.resolveDateRef(rawA);
-      if (ra.kind !== 'resolved') return this.invalid(ra.kind === 'invalid' ? ra.message : 'Which day do you mean?');
-      const rb = this.resolveDateRef(rawB);
-      if (rb.kind !== 'resolved') return this.invalid(rb.kind === 'invalid' ? rb.message : 'Which day do you mean?');
-      const a = findDay(snap, ra.date);
-      if (!a) return this.answerNoDay(project, ra.date);
-      const b = findDay(snap, rb.date);
-      if (!b) return this.answerNoDay(project, rb.date);
-      const result = companyMoveBetween(a, b);
-      if ('message' in result) return this.unavailable(result.message);
-      return this.answer(
-        result.move
-          ? `Yes — company move from ${dayHeading(a)} (${result.from.join(', ')}) to ${dayHeading(b)} (${result.to.join(', ')}).`
-          : `No company move between ${dayHeading(a)} and ${dayHeading(b)}; both use ${result.from.join(', ')}.`,
-        {
-          source: `Day Manager › ${dayHeading(a)} / ${dayHeading(b)}`,
-          card: {
-            kind: 'record',
-            title: `Company move · ${dayHeading(a)} → ${dayHeading(b)}`,
-            facts: [
-              { id: 'fromDay', label: dayHeading(a), value: result.from.join(', ') },
-              { id: 'toDay', label: dayHeading(b), value: result.to.join(', ') },
-              { id: 'move', label: 'Company move', value: result.move ? 'Yes' : 'No' },
-            ],
-            notes: ['Based on master, key and scene locations from Day Manager. Missing locations are reported, never guessed.'],
-          },
-        },
-      );
-    }
-    const moves: { from: string; to: string; fromLoc: string; toLoc: string }[] = [];
-    const unknown: string[] = [];
-    for (let i = 0; i < snap.days.length - 1; i++) {
-      const pair = companyMoveBetween(snap.days[i], snap.days[i + 1]);
-      const label = `${dayHeading(snap.days[i])} → ${dayHeading(snap.days[i + 1])}`;
-      if (!pair.ok) unknown.push(label);
-      else if (pair.move) moves.push({ from: dayHeading(snap.days[i]), to: dayHeading(snap.days[i + 1]), fromLoc: pair.from.join(', '), toLoc: pair.to.join(', ') });
-    }
-    const text = moves.length
-      ? `${moves.length} company move${moves.length === 1 ? '' : 's'} detected across consecutive shoot days${unknown.length ? `; ${unknown.length} pair${unknown.length === 1 ? '' : 's'} could not be checked (missing locations).` : '.'}`
-      : unknown.length
-        ? `No company move can be confirmed; ${unknown.length} consecutive day pair${unknown.length === 1 ? ' has' : 's have'} missing location data.`
-        : 'No company moves between consecutive shoot days.';
-    if (!moves.length) {
-      return this.answer(text, {
-        source: `Schedule › ${snap.versionName}`,
-        card: {
-          kind: 'record', title: 'Company moves',
-          facts: [
-            { id: 'moves', label: 'Company moves', value: '0' },
-            { id: 'pairs', label: 'Consecutive pairs', value: String(Math.max(0, snap.days.length - 1)) },
-            { id: 'unknown', label: 'Pairs without location data', value: String(unknown.length) },
-          ],
-          ...(unknown.length ? { warnings: [`Missing location data: ${unknown.slice(0, 4).join('; ')}${unknown.length > 4 ? `; …and ${unknown.length - 4} more` : ''}.`] } : {}),
-        },
-      });
-    }
-    return this.answer(text, {
-      source: `Schedule › ${snap.versionName}`,
-      card: {
-        kind: 'collection',
-        title: 'Company moves',
-        table: {
-          columns: [
-            { key: 'from', label: 'From day', width: 160 },
-            { key: 'fromLoc', label: 'Locations', width: 160 },
-            { key: 'to', label: 'To day', width: 160 },
-            { key: 'toLoc', label: 'Locations', width: 160 },
-          ],
-          rows: moves.map((move, index) => ({
-            id: String(index),
-            cells: { from: move.from, fromLoc: move.fromLoc, to: move.to, toLoc: move.toLoc },
-          })),
-          total: moves.length, offset: 0, empty: 'No company moves.',
-        },
-        notes: ['Based on master, key and scene locations from Day Manager; missing location pairs are reported separately.'],
-        ...(unknown.length ? { warnings: [`Could not check: ${unknown.slice(0, 4).join('; ')}${unknown.length > 4 ? `; …and ${unknown.length - 4} more` : ''}.`] } : {}),
-      },
-    });
-  }
-
-  private answerCrewCalls(rawDate?: string): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to check crew calls.');
-    const dateResult = this.explainDate(rawDate);
-    if ('reply' in dateResult) return dateResult.reply;
-    const snap = snapshotSchedule(project);
-    const day = findDay(snap, dateResult.date);
-    if (!day) return this.answerNoDay(project, dateResult.date);
-    const rows = crewCallRows(project, day);
-    if (!rows.length) {
-      return this.answer(`No crew are assigned to ${dayHeading(day)}.`, {
-        source: `Day Manager › ${dayHeading(day)}`,
-        card: {
-          kind: 'record', title: `Crew calls · ${dayHeading(day)}`,
-          facts: [{ id: 'crew', label: 'Crew assigned', value: 'None' }, { id: 'dayCall', label: 'Day call', value: displayTime(day.callTime) }],
-          actions: this.dayActions(day.date),
-        },
-      });
-    }
-    const called = rows.filter(row => !row.noCall);
-    const noCall = rows.filter(row => row.noCall);
-    const missing = called.filter(row => !row.resolvedCall);
-    const text = `${called.length} crew call${called.length === 1 ? '' : 's'} on ${dayHeading(day)}${noCall.length ? `; ${noCall.length} deliberate no-call slot${noCall.length === 1 ? '' : 's'}` : ''}${missing.length ? `; ${missing.length} unresolved` : ''}.`;
-    return this.answer(text, {
-      source: `Day Manager › ${dayHeading(day)}`,
-      card: {
-        kind: 'collection',
-        title: `Crew calls · ${dayHeading(day)}`,
-        actions: this.dayActions(day.date),
-        table: {
-          columns: [
-            { key: 'role', label: 'Role', width: 140 },
-            { key: 'crew', label: 'Crew', width: 150 },
-            { key: 'call', label: 'Call', width: 90, align: 'center' },
-            { key: 'basis', label: 'Basis', width: 130 },
-            { key: 'note', label: 'Note / issue', width: 150 },
-          ],
-          rows: rows.map(row => ({
-            id: row.slotId,
-            cells: {
-              role: row.role,
-              crew: row.name,
-              call: row.noCall ? 'No call' : row.resolvedCall ? displayTime(row.resolvedCall) : 'Missing',
-              basis: row.sourceLabel,
-              note: row.issue || row.note || '—',
-            },
-          })),
-          total: rows.length, offset: 0, empty: 'No crew calls on this day.',
-        },
-        notes: [
-          `Day call ${displayTime(day.callTime)}; chain: day call → department pre-call → slot override.`,
-          'No-call slots are deliberate and excluded from call times; captured actual calls are separate.',
-        ],
-        ...(missing.length ? { warnings: missing.map(row => `${row.name} (${row.role}): ${row.issue || 'unresolved call'}`) } : {}),
-      },
-    });
-  }
-
-  private answerCrewWorkload(): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to check crew workload.');
-    const snap = snapshotSchedule(project);
-    const rows = crewWorkload(project, snap);
-    if (!rows.length) return this.unavailable('No crew are scheduled on shoot days in the active version.');
-    const top = rows[0].days.length;
-    const tied = rows.filter(row => row.days.length === top);
-    const text = tied.length > 1
-      ? `${tied.length} crew members are tied for the most shoot days (${top}): ${tied.map(row => row.name).join(', ')}.`
-      : `${tied[0].name} works the most shoot days (${top}).`;
-    const shown = rows.slice(0, 12);
-    const tableRows = shown.map(row => ({
-      id: row.personId,
-      cells: {
-        crew: row.name,
-        roles: row.roles.join(', '),
-        days: String(row.days.length),
-        dates: row.days.map(date => {
-          const day = snap.days.find(candidate => candidate.date === date);
-          return day ? dayHeading(day) : date;
-        }).join('; '),
-      },
-    }));
-    return this.answer(text, {
-      source: `Schedule / Crew › ${snap.versionName}`,
-      card: {
-        kind: 'collection',
-        title: 'Crew workload · shoot days',
-        table: {
-          columns: [
-            { key: 'crew', label: 'Crew', width: 140 },
-            { key: 'roles', label: 'Roles', width: 150 },
-            { key: 'days', label: 'Days', width: 55, align: 'right' },
-            { key: 'dates', label: 'Shoot days', width: 260 },
-          ],
-          rows: tableRows, total: rows.length, offset: 0, empty: 'No crew scheduled.',
-        },
-        notes: [
-          ...(rows.length > shown.length ? [`Showing the first ${shown.length} of ${rows.length} crew members.`] : []),
-          'Scheduled assigned work only (no-call slots excluded); captured actual work is reported separately.',
-        ],
-      },
-    });
-  }
-
-  private answerEmptyDays(): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to check empty shoot days.');
-    const snap = snapshotSchedule(project);
-    if (!snap.days.length) return this.unavailable('No shoot days are scheduled in the active version.');
-    const empty = emptyShootDays(snap);
-    if (!empty.length) {
-      return this.answer(`No empty shoot days — all ${snap.days.length} day${snap.days.length === 1 ? ' has' : 's have'} at least one scene.`, {
-        source: `Schedule › ${snap.versionName}`,
-      });
-    }
-    return this.answer(`${empty.length} of ${snap.days.length} shoot day${snap.days.length === 1 ? '' : 's'} have no scenes.`, {
-      source: `Schedule › ${snap.versionName}`,
-      card: {
-        kind: 'collection',
-        title: 'Empty shoot days',
-        table: {
-          columns: [
-            { key: 'day', label: 'Shoot day', width: 230 },
-            { key: 'date', label: 'Date', width: 150 },
-            { key: 'call', label: 'Call', width: 90, align: 'center' },
-          ],
-          rows: empty.map(day => ({
-            id: `${day.sectionIndex}:${day.date}`,
-            cells: { day: dayHeading(day), date: day.date, call: day.callTime ? displayTime(day.callTime) : 'Missing' },
-          })),
-          total: empty.length, offset: 0, empty: 'No empty shoot days.',
-        },
-      },
-    });
-  }
-
-  private answerRatesAbove(slots: Record<string, string>): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to compare cast rates.');
-    const snap = snapshotSchedule(project);
-    let date: string | undefined;
-    let day: ReturnType<typeof findDay>;
-    if (slots.date) {
-      const res = this.resolveDateRef(slots.date);
-      if (res.kind !== 'resolved') return this.invalid(res.kind === 'invalid' ? res.message : 'Which day do you mean?');
-      date = res.date;
-      day = findDay(snap, date);
-      if (!day) return this.answerNoDay(project, date);
-    }
-    const threshold = parseRateThreshold(slots.threshold || '', slots.unit || '', project);
-    if ('error' in threshold) return this.invalid(threshold.error);
-    const rows = appearancesWithRates(project, snap, date);
-    const scopeText = day ? `working ${dayHeading(day)}` : 'across dated appearances';
-    if (!rows.length) return this.answer(date && day ? `No cast are scheduled on ${dayHeading(day)}.` : 'No cast appearances are scheduled in the active schedule.', { source: `Cast bookings / Schedule › ${snap.versionName}` });
-    const result = aboveThreshold(rows, threshold);
-    const target = `${threshold.currency} ${formatRateValue(threshold.amount)} ${rateBasisLabel(threshold.unit)}`;
-    const excludedNotes = result.excluded.length
-      ? [`Excluded (${result.excluded.length}): ${result.excluded.slice(0, 4).map(item => `${item.row.name} — ${item.reason}`).join('; ')}${result.excluded.length > 4 ? `; …and ${result.excluded.length - 4} more` : ''}.`]
-      : [];
-    const assumed = result.matching.filter(item => item.classification.state === 'known' && item.classification.term.assumedProjectCurrency).length;
-    return this.answer(
-      `${result.matching.length} of ${rows.length} cast ${scopeText} are above ${target}. ${result.excluded.length} excluded; ${result.below.length} at or below.`,
-      {
-        source: `Cast bookings / Schedule › ${snap.versionName}`,
-        card: {
-          kind: 'collection',
-          title: `Cast above ${target}`,
-          table: {
-            columns: [
-              { key: 'cast', label: 'Cast', width: 150 },
-              { key: 'boardId', label: 'Board ID', width: 70, align: 'center' },
-              { key: 'rate', label: 'Rate', width: 190 },
-              { key: 'basis', label: 'Basis', width: 95 },
-              { key: 'appearances', label: 'Scenes', width: 65, align: 'right' },
-            ],
-            rows: result.matching.map(item => {
-              const classification = item.classification;
-              if (classification.state !== 'known') {
-                return { id: item.memberId, cells: { cast: item.name, boardId: item.boardId, rate: '—', basis: '—', appearances: String(item.appearances) } };
-              }
-              const term = classification.term;
-              return {
-                id: item.memberId,
-                cells: {
-                  cast: item.name,
-                  boardId: item.boardId,
-                  rate: rateCompareLabel(term),
-                  basis: term.source === 'structured' ? 'Structured' : 'Booking',
-                  appearances: String(item.appearances),
-                },
-              };
-            }),
-            total: result.matching.length, offset: 0, empty: `No cast are above ${target}.`,
-          },
-          notes: [
-            `Compared only ${target} rates (${threshold.currency}); mixed currencies and periods are excluded, not converted.`,
-            ...(assumed ? [`${assumed} booking rate${assumed === 1 ? '' : 's'} had no currency marker and use the project base currency.`] : []),
-            ...excludedNotes,
-            'Read-only comparison; no pay is posted and unknown/redacted rates are never guessed.',
-          ],
-        },
-      },
-    );
-  }
-
-  private answerRatesRank(slots: Record<string, string>): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to compare cast rates.');
-    const classifications = castRateClassifications(project);
-    if (!classifications.length) return this.unavailable('No cast members are defined in this project.');
-    const unit = slots.unit ? normalizeRateUnit(slots.unit) : 'unknown';
-    const direction = (slots.direction || '').toLowerCase();
-    const known = classifications.filter((item): item is Extract<RateClassification, { state: 'known' }> => item.state === 'known');
-    if (unit === 'unknown') {
-      if (direction) return this.invalid('Say which rate basis to rank — per day, per hour, flat or per week.');
-      const text = `${known.length} of ${classifications.length} cast have a known rate; ${classifications.length - known.length} are excluded as missing, redacted or unusable. No ranking is shown across mixed periods or currencies.`;
-      return this.answer(text, {
-        source: `Cast bookings › ${project.title || 'project'}`,
-        card: {
-          kind: 'collection',
-          title: 'Cast booking rates',
-          table: {
-            columns: [
-              { key: 'cast', label: 'Cast', width: 140 },
-              { key: 'boardId', label: 'Board ID', width: 65, align: 'center' },
-              { key: 'rate', label: 'Recorded rate', width: 160 },
-              { key: 'per', label: 'Per', width: 80 },
-              { key: 'status', label: 'Status', width: 180 },
-            ],
-            rows: classifications.map(item => ({
-              id: item.memberId,
-              cells: {
-                cast: item.name,
-                boardId: item.boardId,
-                rate: item.state === 'known' ? `${item.term.currency} ${formatRateValue(item.term.value)} ${rateBasisLabel(item.term.unit)}` : '—',
-                per: item.rawPer || '—',
-                status: item.state === 'known' ? `Known (${item.term.source})` : item.reason,
-              },
-            })),
-            total: classifications.length, offset: 0, empty: 'No cast rates recorded.',
-          },
-          notes: ['Add a basis (per day, per hour, flat or per week) to rank comparable rates within one currency.'],
-        },
-      });
-    }
-    if (direction && !slots.unit) return this.invalid('Say which rate basis to rank — per day, per hour, flat or per week.');
-    const currency = projectBaseCurrency(project);
-    if (!currency) return this.unavailable('No project budget currency is set, so cast rates cannot be compared on a matching currency.');
-    const matching = known.filter(item => item.term.currency === currency.code && item.term.unit === unit);
-    const excluded = classifications.filter(item => !(item.state === 'known' && item.term.currency === currency.code && item.term.unit === unit));
-    const lowest = /lowest|cheapest/.test(direction);
-    const sorted = matching.slice().sort((a, b) =>
-      (lowest ? a.term.value - b.term.value : b.term.value - a.term.value) || a.name.localeCompare(b.name));
-    const basis = rateBasisLabel(unit);
-    const top = sorted[0];
-    const tiedTop = top ? sorted.filter(item => item.term.value === top.term.value) : [];
-    const text = !top
-      ? `No cast rates are recorded in ${currency.code} ${basis}.`
-      : `${lowest ? 'Lowest' : 'Highest'} ${currency.code} rate ${basis}: ${formatRateValue(top.term.value)} — ${tiedTop.map(item => item.name).join(', ')}. ${matching.length} comparable; ${excluded.length} excluded.`;
-    return this.answer(text, {
-      source: `Cast bookings › ${project.title || 'project'}`,
-      card: {
-        kind: 'collection',
-        title: `Cast rates · ${currency.code} ${basis}`,
-        table: {
-          columns: [
-            { key: 'cast', label: 'Cast', width: 145 },
-            { key: 'boardId', label: 'Board ID', width: 65, align: 'center' },
-            { key: 'rate', label: 'Rate', width: 160 },
-            { key: 'basis', label: 'Basis', width: 90 },
-            { key: 'source', label: 'Source', width: 170 },
-          ],
-          rows: sorted.map(item => ({
-            id: item.memberId,
-            cells: {
-              cast: item.name,
-              boardId: item.boardId,
-              rate: `${item.term.currency} ${formatRateValue(item.term.value)}`,
-              basis,
-              source: `${item.term.source === 'structured' ? 'Structured' : 'Booking'}${item.term.assumedProjectCurrency ? ' (project base)' : ''}`,
-            },
-          })),
-          total: sorted.length, offset: 0, empty: `No cast rates in ${currency.code} ${basis}.`,
-        },
-        notes: [
-          `Ranked only known ${currency.code} ${basis} rates; mixed currencies, mixed periods and unknown/redacted values are excluded.`,
-          ...(excluded.length ? [`Excluded (${excluded.length}): ${excluded.slice(0, 4).map(item => `${item.name} — ${item.state === 'known' ? `${item.term.currency} ${rateBasisLabel(item.term.unit)}` : item.reason}`).join('; ')}${excluded.length > 4 ? `; …and ${excluded.length - 4} more` : ''}.`] : []),
-          'Read-only comparison; no pay is posted.',
-        ],
-      },
-    });
-  }
-
-  private answerMissingRates(): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to check cast rates.');
-    const classifications = castRateClassifications(project);
-    if (!classifications.length) return this.unavailable('No cast members are defined in this project.');
-    const missing = classifications.filter((item): item is Exclude<RateClassification, { state: 'known' }> => item.state !== 'known');
-    const text = missing.length
-      ? `${missing.length} of ${classifications.length} cast have no usable rate.`
-      : `All ${classifications.length} cast member${classifications.length === 1 ? ' has' : 's have'} a usable rate.`;
-    return this.answer(text, {
-      source: `Cast bookings › ${project.title || 'project'}`,
-      card: {
-        kind: 'collection',
-        title: 'Missing or unusable cast rates',
-        table: {
-          columns: [
-            { key: 'cast', label: 'Cast', width: 150 },
-            { key: 'boardId', label: 'Board ID', width: 65, align: 'center' },
-            { key: 'rate', label: 'Recorded rate', width: 130 },
-            { key: 'per', label: 'Per', width: 80 },
-            { key: 'reason', label: 'Reason', width: 200 },
-          ],
-          rows: missing.map(item => ({
-            id: item.memberId,
-            cells: {
-              cast: item.name,
-              boardId: item.boardId,
-              rate: item.rawRate || '—',
-              per: item.rawPer || '—',
-              reason: item.reason,
-            },
-          })),
-          total: missing.length, offset: 0, empty: 'Every cast member has a usable rate.',
-        },
-        notes: ['Missing, redacted, mixed-basis and unparseable rates are excluded from comparisons; nothing is posted.'],
-      },
-    });
-  }
-
-  private answerBrokenLinks(): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to check links.');
-    const rows = brokenLinks(project);
-    if (!rows.length) {
-      return this.answer(`No broken links — all ${(project.links || []).length} link${(project.links || []).length === 1 ? '' : 's'} resolve.`, {
-        source: `Links › ${project.title || 'project'}`,
-      });
-    }
-    return this.answer(`${rows.length} dangling link side${rows.length === 1 ? '' : 's'} found.`, {
-      source: `Links › ${project.title || 'project'}`,
-      card: {
-        kind: 'collection',
-        title: 'Broken links',
-        table: {
-          columns: [
-            { key: 'side', label: 'Side', width: 80 },
-            { key: 'kind', label: 'Kind', width: 100 },
-            { key: 'target', label: 'Missing target', width: 260 },
-          ],
-          rows: rows.map((row, index) => ({
-            id: `${row.id}:${row.side}:${index}`,
-            cells: { side: row.side === 'anchor' ? 'Anchor' : 'Linked', kind: row.kind, target: row.target },
-          })),
-          total: rows.length, offset: 0, empty: 'No broken links.',
-        },
-        notes: ['Read-only check; edit links in the Link Manager or Element View.'],
-      },
-    });
-  }
-
-  private answerBudgetDependencies(rawLine: string): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to explain budget dependencies.');
-    const result = explainLineDependencies(project, rawLine);
-    if ('message' in result) return this.unavailable(result.message, result.details ? { details: result.details } : {});
-    const formulaText = result.formulas.length
-      ? result.formulas.map(formula => `${formula.property}: ${formula.expr}`).join('; ')
-      : 'No formulas';
-    const refsText = result.refs.length
-      ? result.refs.map(ref => `${ref.label} (${ref.property}${ref.missing ? ', missing' : ''})`).join('; ')
-      : 'None';
-    const dependentsText = result.dependents.length
-      ? result.dependents.map(dep => `${dep.label} (${dep.property})`).join('; ')
-      : 'None';
-    const warnings: string[] = [];
-    if (result.errors.length) warnings.push(...result.errors);
-    if (result.excludedDependencies.length) warnings.push(`Reads excluded line(s): ${result.excludedDependencies.join(', ')}.`);
-    if (result.computed.drift) warnings.push(`Quantity drift: budget ${formatNumber(result.computed.qty)} vs schedule ${formatNumber(result.computed.scheduleQty ?? 0)}.`);
-    if (result.scheduleState) warnings.push(`Schedule review: ${result.scheduleState.state} (budget ${result.scheduleState.currentQty}, schedule ${result.scheduleState.scheduleQty})${result.scheduleState.message ? ` — ${result.scheduleState.message}` : ''}.`);
-    const total = formatMoneyExact(result.computed.totalCents, { currency: result.computed.currency, currencySymbol: result.computed.currencySymbol, decimals: 2 as const });
-    return this.answer(
-      `The ${result.label} line in ${result.versionName} uses ${result.formulas.length} formula${result.formulas.length === 1 ? '' : 's'}, references ${result.refs.length} other line${result.refs.length === 1 ? '' : 's'} and feeds ${result.dependents.length} dependent formula${result.dependents.length === 1 ? '' : 's'}.`,
-      {
-        source: `Budget › ${result.versionName}${result.accountName ? ` › ${result.accountName}` : ''}`,
-        card: {
-          kind: 'record',
-          title: `${result.label} · Formula dependencies`,
-          facts: [
-            { id: 'version', label: 'Version', value: result.versionName },
-            { id: 'formulas', label: 'Formulas', value: formulaText },
-            { id: 'references', label: 'References', value: refsText },
-            { id: 'dependents', label: 'Feeds', value: dependentsText },
-            { id: 'qty', label: 'Qty', value: formatNumber(result.computed.qty) },
-            { id: 'rate', label: 'Rate', value: formatMoneyExact(result.computed.rateCents, { currency: result.computed.currency, currencySymbol: result.computed.currencySymbol, decimals: 2 as const }) },
-            { id: 'mult', label: 'Multiplier', value: formatNumber(result.computed.multiplier) },
-            { id: 'total', label: 'Line total', value: total },
-            { id: 'status', label: 'Status', value: `${result.computed.included ? 'Included' : 'Excluded'}${result.computed.linked ? ' · schedule-linked' : ''}${result.computed.pinned ? ' · pinned' : ''}` },
-          ],
-          notes: ['Read-only dependency trace from the active budget version; no line, formula or quantity is changed.'],
-          ...(warnings.length ? { warnings } : {}),
-        },
-      },
-    );
-  }
-
-  private answerBudgetFormulaIssues(): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to check budget formulas.');
-    const report = budgetFormulaIssues(project);
-    if ('message' in report) return this.unavailable(report.message);
-    const text = report.rows.length
-      ? `${report.rows.length} budget issue${report.rows.length === 1 ? '' : 's'} in ${report.versionName}${report.totalsIncomplete ? '; totals are incomplete' : ''}.`
-      : `No budget formula issues were found in ${report.versionName}.`;
-    const shown = report.rows.slice(0, 40);
-    return this.answer(text, {
-      source: `Budget › ${report.versionName}`,
-      card: {
-        kind: 'collection',
-        title: `Budget formula issues · ${report.versionName}`,
-        table: {
-          columns: [
-            { key: 'kind', label: 'Kind', width: 125 },
-            { key: 'label', label: 'Line / global', width: 190 },
-            { key: 'detail', label: 'Detail', width: 280 },
-          ],
-          rows: shown.map(row => ({ id: row.id, cells: { kind: row.kind, label: row.label, detail: row.detail } })),
-          total: report.rows.length, offset: 0, empty: 'No budget formula issues.',
-        },
-        notes: [
-          ...report.notes,
-          ...(report.rows.length > shown.length ? [`Showing ${shown.length} of ${report.rows.length} issues.`] : []),
-          'Formula errors and unknown prices are not reported as zero; totals stay incomplete when errors exist.',
-        ],
-        ...(report.totalsIncomplete
-          ? { warnings: [`Totals are incomplete because ${report.formulaErrorCount} line${report.formulaErrorCount === 1 ? '' : 's'} carry formula errors.`] }
-          : {}),
-      },
-    });
-  }
-
-  private answerStaleQuantities(): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to check schedule quantities.');
-    const report = staleQuantityReport(project);
-    if ('message' in report) return this.unavailable(report.message);
-    const text = report.rows.length
-      ? `${report.rows.length} budget line${report.rows.length === 1 ? '' : 's'} need review against the active schedule in ${report.versionName}.`
-      : `Budget quantities are up to date in ${report.versionName}.`;
-    return this.answer(text, {
-      source: `Budget › ${report.versionName}`,
-      ...(report.pricingLabel ? { details: [`Pricing review: ${report.pricingLabel}`] } : {}),
-      card: {
-        kind: 'collection',
-        title: `Stale quantities · ${report.versionName}`,
-        table: {
-          columns: [
-            { key: 'state', label: 'State', width: 85 },
-            { key: 'line', label: 'Line', width: 200 },
-            { key: 'current', label: 'Budget qty', width: 90, align: 'right' },
-            { key: 'schedule', label: 'Schedule qty', width: 95, align: 'right' },
-            { key: 'delta', label: 'Change', width: 75, align: 'right' },
-            { key: 'note', label: 'Note', width: 150 },
-          ],
-          rows: report.rows.map(row => ({
-            id: row.id,
-            cells: {
-              state: row.state,
-              line: row.label,
-              current: formatNumber(row.currentQty),
-              schedule: formatNumber(row.scheduleQty),
-              delta: row.deltaLabel,
-              note: row.message || '—',
-            },
-          })),
-          total: report.rows.length, offset: 0, empty: 'No stale quantities.',
-        },
-        notes: [report.note, 'Read-only review from the active budget version and schedule; nothing is synced automatically.'],
-      },
-    });
-  }
-
-  private answerCompareDays(rawA: string, rawB: string): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to compare days.');
-    const ra = this.resolveDateRef(rawA);
-    if (ra.kind !== 'resolved') return this.invalid(ra.kind === 'invalid' ? ra.message : 'Which day do you mean?');
-    const rb = this.resolveDateRef(rawB);
-    if (rb.kind !== 'resolved') return this.invalid(rb.kind === 'invalid' ? rb.message : 'Which day do you mean?');
-    if (ra.date === rb.date) return this.unavailable('Choose two different shoot days to compare.');
-    const snap = snapshotSchedule(project);
-    const a = findDay(snap, ra.date);
-    if (!a) return this.answerNoDay(project, ra.date);
-    const b = findDay(snap, rb.date);
-    if (!b) return this.answerNoDay(project, rb.date);
-    const rows = compareDaysData(project, a, b);
-    return this.answer(`Compared ${dayHeading(a)} and ${dayHeading(b)} on the active calendar (${snap.calendarVersionName}).`, {
-      source: `Day Manager › ${dayHeading(a)} / ${dayHeading(b)}`,
-      card: {
-        kind: 'collection',
-        title: `${dayHeading(a)} vs ${dayHeading(b)}`,
-        table: {
-          columns: [
-            { key: 'metric', label: 'Metric', width: 120 },
-            { key: 'a', label: dayHeading(a), width: 190 },
-            { key: 'b', label: dayHeading(b), width: 190 },
-            { key: 'change', label: 'Change', width: 150 },
-          ],
-          rows: rows.map((row, index) => ({
-            id: String(index),
-            cells: { metric: row.metric, a: row.a, b: row.b, change: row.change },
-          })),
-          total: rows.length, offset: 0, empty: 'No comparison rows.',
-        },
-        notes: [
-          `Basis: active schedule version ${snap.versionName} and calendar ${snap.calendarVersionName}; day headings are stable day/date keys.`,
-          'Scheduled values are compared unless a Daily Report captured actual exists (shown separately as captured actual).',
-        ],
-      },
-    });
-  }
-
-  private answerCompareScheduleVersions(rawA: string, rawB: string): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to compare schedule versions.');
-    if (!rawA || !rawB) {
-      return this.unavailable('Name two schedule versions to compare.', { details: [`Available: ${project.versions.map(version => version.name).join('; ')}`] });
-    }
-    const result = compareScheduleVersions(project, rawA, rawB);
-    if ('message' in result) return this.unavailable(result.message, result.details ? { details: result.details } : {});
-    return this.answer(`${result.a.name} vs ${result.b.name}: ${result.note}`, {
-      source: `Schedule versions › ${result.a.name} / ${result.b.name}`,
-      card: {
-        kind: 'collection',
-        title: `Schedule versions · ${result.a.name} vs ${result.b.name}`,
-        table: {
-          columns: [
-            { key: 'day', label: 'Day', width: 190 },
-            { key: 'state', label: 'State', width: 80 },
-            { key: 'aScenes', label: `${result.a.name} scenes`, width: 75, align: 'right' },
-            { key: 'bScenes', label: `${result.b.name} scenes`, width: 75, align: 'right' },
-            { key: 'change', label: 'Change', width: 230 },
-          ],
-          rows: result.rows.map(row => ({
-            id: row.dateKey,
-            cells: {
-              day: row.dayLabel,
-              state: row.state,
-              aScenes: row.aScenes == null ? '—' : String(row.aScenes),
-              bScenes: row.bScenes == null ? '—' : String(row.bScenes),
-              change: row.change,
-            },
-          })),
-          total: result.rows.length, offset: 0, empty: 'No days to compare.',
-        },
-        notes: [
-          result.note,
-          'Unmatched dates (only in one version) are listed explicitly; both versions use the active calendar.',
-        ],
-      },
-    });
-  }
-
-  private answerCompareBudgetVersions(rawA: string, rawB: string): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to compare budget versions.');
-    if (!rawA || !rawB) {
-      const names = project.budget?.versions.map(version => version.name).join('; ') || 'none';
-      return this.unavailable('Name two budget versions to compare.', { details: [`Available: ${names}`] });
-    }
-    const result = compareBudgetVersions(project, rawA, rawB);
-    if ('message' in result) return this.unavailable(result.message, result.details ? { details: result.details } : {});
-    const fmt = (cents: number, version: typeof result.a) => formatMoneyExact(cents, {
-      currency: version.currency, currencySymbol: version.currencySymbol || undefined, decimals: 2 as const,
-    });
-    const aNet = fmt(result.a.netCents, result.a);
-    const bNet = fmt(result.b.netCents, result.b);
-    const aGross = fmt(result.a.grossCents, result.a);
-    const bGross = fmt(result.b.grossCents, result.b);
-    const warnings: string[] = [];
-    if (!result.sameCurrency) warnings.push(`Versions use different currencies (${result.a.currency} vs ${result.b.currency}); amounts are shown in each version's own currency.`);
-    if (result.a.incomplete) warnings.push(`${result.a.name} totals are incomplete (formula errors exist).`);
-    if (result.b.incomplete) warnings.push(`${result.b.name} totals are incomplete (formula errors exist).`);
-    return this.answer(
-      `${result.a.name} net ${aNet} vs ${result.b.name} net ${bNet}; ${result.rows.length} changed/unmatched line${result.rows.length === 1 ? '' : 's'}, ${result.unchanged} unchanged.`,
-      {
-        source: `Budget versions › ${result.a.name} / ${result.b.name}`,
-        details: [
-          `${result.a.name}: net ${aNet}, gross ${aGross}, ${result.a.lineCount} lines${result.a.incomplete ? ' (totals incomplete)' : ''}.`,
-          `${result.b.name}: net ${bNet}, gross ${bGross}, ${result.b.lineCount} lines${result.b.incomplete ? ' (totals incomplete)' : ''}.`,
-        ],
-        card: {
-          kind: 'collection',
-          title: `Budget versions · ${result.a.name} vs ${result.b.name}`,
-          table: {
-            columns: [
-              { key: 'line', label: 'Line', width: 170 },
-              { key: 'state', label: 'State', width: 80 },
-              { key: 'a', label: result.a.name, width: 110, align: 'right' },
-              { key: 'b', label: result.b.name, width: 110, align: 'right' },
-              { key: 'delta', label: 'Change', width: 100, align: 'right' },
-            ],
-            rows: result.rows.map(row => ({
-              id: row.lineId,
-              cells: { line: row.label, state: row.state, a: row.aDisplay, b: row.bDisplay, delta: row.deltaDisplay },
-            })),
-            total: result.rows.length, offset: 0, empty: 'No changed or unmatched lines.',
-          },
-          notes: [result.note, `${result.unchanged} line${result.unchanged === 1 ? '' : 's'} unchanged.`, 'Read-only comparison; no budget, version or quantity is changed.'],
-          ...(warnings.length ? { warnings } : {}),
-        },
-      },
-    );
-  }
-
-  private answerHealthCheck(rawDate?: string): VioletReply {
-    const { project } = this.currentScope();
-    if (!project) return this.unavailable('Open a project to run a health check.');
-    const snap = snapshotSchedule(project);
-    let date: string | undefined;
-    let day: ReturnType<typeof findDay>;
-    if (rawDate) {
-      const res = this.resolveDateRef(rawDate);
-      if (res.kind !== 'resolved') return this.invalid(res.kind === 'invalid' ? res.message : 'Which day do you mean?');
-      date = res.date;
-      day = findDay(snap, date);
-    }
-    const report = productionHealthCheck(project, snap, day, date);
-    const statusLabel: Record<HealthStatus, string> = { pass: 'Checked', issue: 'Issue', missing: 'Missing', skipped: 'Skipped' };
-    const scopeLabel = day ? dayHeading(day) : date ? formatDateKey(date) : `active schedule ${snap.versionName}`;
-    const text = report.ready
-      ? `Ready — all ${report.checks.length} checks passed for ${scopeLabel}.`
-      : `Not ready for ${scopeLabel} — ${report.issues} issue${report.issues === 1 ? '' : 's'}, ${report.missing} missing, ${report.skipped} skipped; ${report.passed} of ${report.checks.length} checks passed.`;
-    return this.answer(text, {
-      source: `Production health › ${snap.versionName} · ${snap.calendarVersionName}`,
-      card: {
-        kind: 'checklist',
-        title: `Health check · ${scopeLabel}`,
-        ...(day ? { actions: this.dayActions(day.date) } : {}),
-        items: report.checks.map(check => ({
-          id: check.id,
-          label: check.label,
-          detail: `${statusLabel[check.status]} — ${check.detail}`,
-          ok: check.status === 'pass',
-        })),
-        notes: [
-          `Checked: ${report.passed} · Issues: ${report.issues} · Missing: ${report.missing} · Skipped: ${report.skipped}.`,
-          'Evidence comes from active schedule/calendar, links, crew call chains and the active budget; read-only, zero writes.',
-        ],
-        ...(!report.ready ? { warnings: ['Checks marked Missing or Skipped leave evidence incomplete; ready is never claimed on partial checks.'] } : {}),
-      },
-    });
+  private explainHost(): VioletExplainHost {
+    return {
+      currentScope: () => this.currentScope(),
+      answer: (text, extra) => this.answer(text, extra),
+      unavailable: (text, extra) => this.unavailable(text, extra),
+      invalid: (text, extra) => this.invalid(text, extra),
+      resolveDateRef: raw => this.resolveDateRef(raw),
+      explainDate: raw => this.explainDate(raw),
+      answerNoDay: (project, date) => this.answerNoDay(project, date),
+      dayActions: date => this.dayActions(date),
+      reviewAction: (label, target) => this.issueAction(label, { kind: 'navigate', target }),
+      resolveQueryElement: phrase => this.resolveQueryElement(phrase),
+      isVioletReply: value => this.isVioletReply(value),
+    };
   }
 
   private editGate(scope: VioletScope, project: Project | null): string | null {

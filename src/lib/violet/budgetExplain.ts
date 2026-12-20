@@ -318,23 +318,24 @@ export function compareBudgetVersions(project: Project, rawA: string, rawB: stri
   const linesB = new Map(flatBudgetLines(modelB).map(line => [line.line.id, line]));
   const ids = new Set([...linesA.keys(), ...linesB.keys()]);
   const fmt = (cents: number, model: BudgetModel) => formatMoneyExact(cents, model.settings);
+  const sameCurrency = modelA.settings.currency === modelB.settings.currency;
   const rows: BudgetVersionCompareRow[] = [];
   let unchanged = 0;
   for (const id of ids) {
     const left = linesA.get(id);
     const right = linesB.get(id);
     const label = (left || right)!.line.description?.trim() || 'Untitled line';
-    if (left && right && left.baseCents === right.baseCents) {
+    if (left && right && sameCurrency && left.baseCents === right.baseCents) {
       unchanged += 1;
       continue;
     }
     if (left && right) {
-      const delta = right.baseCents - left.baseCents;
+      const delta = sameCurrency ? right.baseCents - left.baseCents : null;
       rows.push({
         lineId: id, label, state: 'changed',
         aCents: left.baseCents, bCents: right.baseCents, deltaCents: delta,
         aDisplay: fmt(left.baseCents, modelA), bDisplay: fmt(right.baseCents, modelB),
-        deltaDisplay: `${delta > 0 ? '+' : ''}${fmt(delta, modelB)}`,
+        deltaDisplay: delta == null ? '—' : `${delta > 0 ? '+' : ''}${fmt(delta, modelB)}`,
       });
     } else if (left) {
       rows.push({
@@ -351,7 +352,6 @@ export function compareBudgetVersions(project: Project, rawA: string, rawB: stri
     }
   }
   rows.sort((x, y) => Math.abs(y.deltaCents ?? y.bCents ?? y.aCents ?? 0) - Math.abs(x.deltaCents ?? x.bCents ?? x.aCents ?? 0) || x.label.localeCompare(y.label));
-  const sameCurrency = modelA.settings.currency === modelB.settings.currency;
   return {
     a: {
       id: a.version.id, name: a.version.name, netCents: modelA.totals.netTotalCents, grossCents: modelA.totals.grossTotalCents,

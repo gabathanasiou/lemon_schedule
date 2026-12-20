@@ -30,6 +30,7 @@ export type RateClassification =
 const CURRENCY_SYMBOLS: Record<string, string> = { '£': 'GBP', '$': 'USD', '€': 'EUR', '¥': 'JPY' };
 const CURRENCY_CODES = ['GBP', 'USD', 'EUR', 'JPY', 'CAD', 'AUD', 'CHF'];
 const REDACTED_RE = /\b(?:redacted|hidden|withheld|confidential|private)\b|\[[^\]]*\]|\*{2,}|—/i;
+const RANGE_RE = /\d[\d,]*(?:\.\d+)?\s*(?:-|–|—|\bto\b)\s*[£$€¥]?\s*\d[\d,]*(?:\.\d+)?/i;
 
 function projectCurrency(project: Project): { code: string; symbol?: string } | null {
   if (!project.budget) return null;
@@ -100,6 +101,9 @@ export function classifyCastRate(project: Project, member: CastMember): RateClas
     unit = member.rateUnit;
     source = 'structured';
   } else {
+    if (RANGE_RE.test(rawRate)) {
+      return { state: 'unparseable', ...base, reason: 'Booking rate is a range, not a single number.' };
+    }
     const numberMatch = /-?\d[\d,]*(?:\.\d+)?/.exec(rawRate);
     if (!numberMatch) return { state: 'unparseable', ...base, reason: 'Booking rate is not a number.' };
     value = Number(numberMatch[0].replace(/,/g, ''));
@@ -224,7 +228,15 @@ export function rateCompareLabel(term: RateTerm): string {
   return `${currency} ${formatRateValue(term.value)} ${rateBasisLabel(term.unit)}`;
 }
 
-export function aboveThreshold(rows: AppearanceRateRow[], threshold: RateThreshold): {
+/** Map a rate-query currency token (code or symbol) to its ISO code. */
+export function currencyTokenCode(raw: string | undefined): string | undefined {
+  const token = String(raw || '').trim();
+  if (!token) return undefined;
+  if (CURRENCY_SYMBOLS[token]) return CURRENCY_SYMBOLS[token];
+  return /^[a-z]{3}$/i.test(token) ? token.toUpperCase() : undefined;
+}
+
+export function aboveThreshold(rows: AppearanceRateRow[], threshold: RateThreshold, inclusive = false): {
   matching: AppearanceRateRow[];
   excluded: { row: AppearanceRateRow; reason: string }[];
   below: AppearanceRateRow[];
@@ -246,7 +258,7 @@ export function aboveThreshold(rows: AppearanceRateRow[], threshold: RateThresho
       excluded.push({ row, reason: `Rate is ${rateBasisLabel(term.unit)}, not ${rateBasisLabel(threshold.unit)}.` });
       continue;
     }
-    if (term.value > threshold.amount) matching.push(row);
+    if (inclusive ? term.value >= threshold.amount : term.value > threshold.amount) matching.push(row);
     else below.push(row);
   }
   const byValue = (a: AppearanceRateRow, b: AppearanceRateRow) =>

@@ -339,6 +339,195 @@ describe('Violet — comparisons and production health checks (RM-502)', () => {
     expect(h.dispatchCount).toBe(0);
   });
 
+  it('ranks pre-dawn calls correctly, includes non-cast element chains and handles overnight turnaround', () => {
+    const p = makeFixture();
+    p.crewTemplate = {
+      ...p.crewTemplate,
+      slots: (p.crewTemplate?.slots || []).map(slot => slot.role === 'cameraOperator' ? { ...slot, callTime: '03:00' } : slot),
+    };
+    const h = harness(p);
+    const early = h.session.send('What is the earliest call on Day 2?');
+    expect(early.kind).toBe('answer');
+    expect(early.text).toContain('3:00 AM');
+    expect(early.text).toContain('CAM TWO');
+
+    // Non-cast element chain override is also an earliest-call candidate.
+    const props = makeFixture();
+    props.productionInfo = { ...(props.productionInfo || {}), callTimes: { categoryStages: { props: ['arrive', 'onSet'] } } } as never;
+    props.breakdownElements = { ...(props.breakdownElements || {}), props: [{ id: 'GUN', name: 'GUN', boardId: '1' }] } as never;
+    props.scenes = props.scenes.map(scene => scene.id === 's1' ? { ...scene, props: 'GUN' } : scene);
+    const snap = snapshotSchedule(props);
+    const day1 = findDay(snap, '2026-12-21')!;
+    props.versions[0].rows = props.versions[0].rows.map(row => row.id === day1.daybreakRow!.id
+      ? {
+          ...row,
+          daybreakMeta: {
+            ...(row.daybreakMeta || {}),
+            elementCalls: {
+              ...((row.daybreakMeta || {}).elementCalls || {}),
+              props: { GUN: { arrive: '02:00' } },
+            },
+          },
+        } as never
+      : row);
+    const propEarly = harness(props).session.send('What is the earliest call on Day 1?');
+    expect(propEarly.kind).toBe('answer');
+    expect(propEarly.text).toContain('2:00 AM');
+
+    // Overnight Day 1 wrap (22:00 + 5h = 03:00) to Day 2 08:00 call is 5h.
+    const overnight = makeFixture();
+    overnight.versions[0].rows = overnight.versions[0].rows.map(row => {
+      if (row.id === overnight.versions[0].rows[0].id) return { ...row, daybreakCallTime: '22:00' } as never;
+      if (row.id === 'r1') return { ...row, estimatedDuration: 300 } as never;
+      if (row.id === 'db1') return { ...row, daybreakCallTime: '08:00' } as never;
+      return row;
+    });
+    const oh = harness(overnight);
+    const timing = oh.session.send('How long is Day 1?');
+    expect(timing.text).toContain('5h');
+    const turn = oh.session.send('What is the turnaround between Day 1 and Day 2?');
+    expect(turn.kind).toBe('answer');
+    expect(turn.text).toContain('= 5h turnaround');
+    expect(turn.card?.kind).toBe('record');
+    if (turn.card?.kind === 'record') expect(turn.card.facts.find(f => f.id === 'from')?.value).toContain('next day');
+    expect(h.dispatchCount + oh.dispatchCount).toBe(0);
+  });
+
+  it('detects scene reorders and day-detail changes between schedule versions', () => {
+    const p = makeFixture();
+    const rowById = new Map(p.versions[0].rows.map(row => [row.id, row]));
+    const pinned = p.versions[0].rows[0];
+    const r1 = rowById.get('r1')!;
+    const r2 = rowById.get('r2')!;
+    const db1 = rowById.get('db1')!;
+    const r3 = rowById.get('r3')!;
+    const db2 = rowById.get('db2')!;
+    const db3 = rowById.get('db3')!;
+    p.versions[0].rows = [
+      pinned,
+      { ...r1, order: 1 } as never,
+      { ...r2, order: 2 } as never,
+      { ...db1, order: 3 } as never,
+      { ...r3, order: 4 } as never,
+      { ...db2, order: 5 } as never,
+      { ...db3, order: 6 } as never,
+    ];
+    const reordered = {
+      ...p.versions[0],
+      id: 'ver-reorder',
+      name: 'v02',
+      rows: p.versions[0].rows.map(row => row.id === 'r1' ? { ...row, order: 2 } as never : row.id === 'r2' ? { ...row, order: 1 } as never : row),
+    };
+    p.versions.push(reordered);
+    const h = harness(p);
+    const reorder = h.session.send('Compare schedule versions v01 and v02');
+    expect(reorder.kind).toBe('answer');
+    expect(reorder.text).toContain('1 changed');
+    if (reorder.card?.kind === 'collection') {
+      const row = reorder.card.table.rows.find(candidate => candidate.cells.state === 'changed');
+      expect(row?.cells.change).toContain('Scene order');
+    }
+
+    const p2 = makeFixture();
+    const p2Rows = p2.versions[0].rows;
+    const day1Row = p2Rows.find(row => row.id === p2Rows[0].id)!;
+    const metaVersion = {
+      ...p2.versions[0],
+      id: 'ver-meta',
+      name: 'v02',
+      rows: p2Rows.map(row => row.id === day1Row.id
+        ? { ...row, daybreakMeta: { ...(row.daybreakMeta || {}), departmentPrecalls: { Camera: '-45m' } } } as never
+        : row),
+    };
+    p2.versions.push(metaVersion);
+    const meta = harness(p2).session.send('Compare schedule versions v01 and v02');
+    expect(meta.kind).toBe('answer');
+    if (meta.card?.kind === 'collection') {
+      const row = meta.card.table.rows.find(candidate => candidate.cells.state === 'changed');
+      expect(row?.cells.change).toContain('Day details changed');
+    }
+  });
+
+  it('treats at least inclusively and excludes rate ranges and non-comparable currencies', () => {
+    const h = harness(makeFixture());
+    const atLeast = h.session.send('Who works Day 1 at least £600/day?');
+    expect(atLeast.kind).toBe('answer');
+    expect(atLeast.text).toContain('1 of 2 cast working Day 1');
+    expect(atLeast.text).toContain('are at least GBP 600 per day');
+    if (atLeast.card?.kind === 'collection') expect(atLeast.card.table.rows.map(row => row.cells.cast)).toEqual(['MARA']);
+    const above = h.session.send('Who works Day 1 above £600/day?');
+    expect(above.kind).toBe('answer');
+    expect(above.text).toContain('0 of 2 cast working Day 1');
+
+    const range = makeFixture();
+    range.castMembers.push({ id: '7', name: 'RANGE', rate: '£500–600/day', per: 'Day' });
+    const missing = harness(range).session.send('Who is missing a rate?');
+    expect(missing.kind).toBe('answer');
+    if (missing.card?.kind === 'collection') {
+      const row = missing.card.table.rows.find(candidate => candidate.cells.cast === 'RANGE');
+      expect(row?.cells.reason).toContain('range');
+    }
+
+    const noBudget = makeFixture();
+    delete (noBudget as unknown as { budget?: unknown }).budget;
+    noBudget.castMembers = [
+      { id: '1', name: 'ALPHA', rate: '£600/day', per: 'Day' },
+      { id: '2', name: 'BETA', rate: '£700/day', per: 'Day' },
+    ];
+    const ranked = harness(noBudget).session.send('Rank cast rates per day');
+    expect(ranked.kind).toBe('answer');
+    expect(ranked.text).toContain('Highest GBP rate per day: 700 — BETA');
+    const mixed = makeFixture();
+    delete (mixed as unknown as { budget?: unknown }).budget;
+    mixed.castMembers = [
+      { id: '1', name: 'ALPHA', rate: '£600/day', per: 'Day' },
+      { id: '2', name: 'BETA', rate: '$700/day', per: 'Day' },
+    ];
+    const ambiguous = harness(mixed).session.send('Rank cast rates per day');
+    expect(ambiguous.kind).toBe('invalid');
+    expect(ambiguous.text).toContain('Say which currency');
+    const chosen = harness(mixed).session.send('Rank cast rates in GBP per day');
+    expect(chosen.kind).toBe('answer');
+    expect(chosen.text).toContain('Highest GBP rate per day: 600 — ALPHA');
+  });
+
+  it('does not show a numeric delta across budget currencies and adds review actions to health', () => {
+    const p = makeFixture();
+    const eur = makeBudgetVersion({
+      id: 'bv-eur',
+      name: 'v02',
+      settings: { currency: 'EUR', currencySymbol: '€' },
+      lines: p.budget!.versions[0].lines.map(line => line.id === 'line2' ? { ...line, rateCents: 60000 } : line),
+    });
+    p.budget!.versions.push(eur);
+    const budget = harness(p).session.send('Compare budget versions v01 and v02');
+    expect(budget.kind).toBe('answer');
+    if (budget.card?.kind === 'collection') {
+      const row = budget.card.table.rows.find(candidate => candidate.cells.line === 'Location days');
+      expect(row?.cells.delta).toBe('—');
+    }
+    expect(budget.card?.warnings?.join(' ')).toContain('different currencies');
+
+    const health = harness(makeFixture()).session.send('Check Day 1');
+    expect(health.card?.kind).toBe('checklist');
+    expect(health.card?.actions?.map(action => action.label)).toContain('Review budget');
+    const missingDay = harness(makeFixture()).session.send('Check 2026-12-25');
+    expect(missingDay.card?.kind).toBe('checklist');
+    expect(missingDay.card?.actions?.map(action => action.label)).toEqual(expect.arrayContaining(['Review schedule', 'Review breakdown']));
+
+    const grammar = harness(makeFixture());
+    const longest = grammar.session.send('What is the longest day?');
+    expect(longest.kind).toBe('answer');
+    expect(longest.text).toContain('longest scheduled day');
+    const crew = grammar.session.send('Show me crew calls for Day 2');
+    expect(crew.kind).toBe('answer');
+    expect(crew.text).toContain('crew calls on Day 2');
+    const precalls = grammar.session.send('Show me precalls for Day 2');
+    expect(precalls.kind).toBe('answer');
+    expect(precalls.card?.kind).toBe('collection');
+    expect(harness(makeFixture()).dispatchCount).toBe(0);
+  });
+
   it('runs evidence-explicit health checklists and never claims ready on partial evidence', () => {
     const h = harness(makeFixture());
     const notReady = h.session.send('Check Day 1');

@@ -101,9 +101,26 @@ function daySignature(day: DayView): string {
   return JSON.stringify({
     call: day.callTime,
     wrap: day.wrap,
-    scenes: day.scenes.filter(entry => !!entry.scene).map(entry => entry.scene!.id).sort(),
+    // Order matters: swapping scenes changes their computed call times.
+    scenes: day.scenes.map(entry => ({
+      rowId: entry.row.id,
+      order: entry.row.order,
+      sceneId: entry.scene?.id || null,
+      call: entry.callTime,
+      duration: entry.row.estimatedDuration ?? null,
+    })),
+    breaks: day.breaks.map(entry => ({ label: entry.label, time: entry.time, duration: entry.duration })),
+    notes: day.notes.map(entry => ({ text: entry.text, time: entry.time })),
+    meta: day.meta,
     warnings: (day.violations || []).map(v => v.message || v.ruleType || '').sort(),
   });
+}
+
+function sceneOrderLabel(day: DayView): string {
+  return day.scenes
+    .filter(entry => !!entry.scene)
+    .map(entry => String(entry.scene!.sceneNumber ?? entry.scene!.id))
+    .join(' → ');
 }
 
 export function compareScheduleVersions(project: Project, rawA: string, rawB: string): ScheduleVersionComparison | { ok: false; message: string; details?: string[] } {
@@ -140,10 +157,16 @@ export function compareScheduleVersions(project: Project, rawA: string, rawB: st
         if (aCall !== bCall) changes.push(`Call ${aCall || 'Missing'} → ${bCall || 'Missing'}`);
         if (dayA.wrap !== dayB.wrap) changes.push(`Wrap ${dayA.wrap || 'Missing'} → ${dayB.wrap || 'Missing'}`);
         if (aScenes !== bScenes) changes.push(`Scenes ${aScenes} → ${bScenes}`);
-        else if (daySignature(dayA) !== daySignature(dayB)) changes.push('Scenes/rules changed');
+        else if (sceneOrderLabel(dayA) !== sceneOrderLabel(dayB)) changes.push(`Scene order ${sceneOrderLabel(dayA) || '—'} → ${sceneOrderLabel(dayB) || '—'}`);
         const warningsA = dayA.violations?.length || 0;
         const warningsB = dayB.violations?.length || 0;
         if (warningsA !== warningsB) changes.push(`Conflicts ${warningsA} → ${warningsB}`);
+        else if (changes.length === 0) {
+          const metaA = JSON.stringify(dayA.meta);
+          const metaB = JSON.stringify(dayB.meta);
+          if (metaA !== metaB) changes.push('Day details changed');
+          else changes.push('Scenes/timings changed');
+        }
         rows.push({ dateKey, dayLabel: dayHeading(header), state: 'changed', aScenes, bScenes, aCall, bCall, change: changes.join('; ') || 'Changed' });
       }
     } else if (dayA) {
