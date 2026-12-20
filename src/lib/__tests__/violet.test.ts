@@ -3,7 +3,7 @@ import type { Project } from '../../types';
 import { makeBlankProject, reducer } from '../../store/reducer';
 import { createBlankScene } from '../sceneFactory';
 import { templateBudget } from '../budget/templates';
-import { makeBudgetLine } from '../budget/model';
+import { makeBudgetLine, makeBudgetMarkup } from '../budget/model';
 import { computeBudget } from '../budget/calc';
 import { buildHelpIndex, resetHelpIndexForTests, searchHelp } from '../helpSearch';
 import { interpretViolet } from '../violet/interpret';
@@ -42,6 +42,14 @@ interface HarnessOpts {
   inFlight?: boolean;
   clock?: { now: Date };
 }
+function withEstimatedIncentive(project: Project, percent = 20): Project {
+  project.budget!.markups = [makeBudgetMarkup({
+    id: 'm-incentive', name: 'Estimated rebate', kind: 'credit', calc: 'percent', percent,
+    appliesTo: { all: true }, estimatedIncentive: true, sort: 0,
+  })];
+  return project;
+}
+
 function harness(project: Project, options: HarnessOpts = {}) {
   let state = { past: [], present: project, future: [], _batchDepth: 0 } as never;
   const clock = options.clock ?? { now: NOW };
@@ -114,6 +122,10 @@ describe('interpretation and dates', () => {
     expect(interpretViolet('How do I add a line below?').intent).toBe('help.search');
     expect(interpretViolet('What does LINK_QTY mean?').slots.query).toBe('LINK_QTY');
     expect(interpretViolet("What's 15% of 25,000?").intent).toBe('calculate');
+    expect(interpretViolet('15% of 25,000')).toMatchObject({ intent: 'calculate', slots: { expression: '15% of 25,000' } });
+    expect(interpretViolet('(3 × 45) + 120')).toMatchObject({ intent: 'calculate', slots: { expression: '(3 × 45) + 120' } });
+    expect(interpretViolet('what is 15% of our gross budget?')).toMatchObject({ intent: 'budget.percent', slots: { percent: '15', basis: 'gross' } });
+    expect(interpretViolet("what's our gross budget?")).toMatchObject({ intent: 'budget.total', slots: { basis: 'gross' } });
     expect(interpretViolet("What's tomorrow's call?").intent).toBe('day.call');
     expect(interpretViolet('Set tomorrow’s day call to 07:30')).toMatchObject({ intent: 'day.setCall', slots: { date: 'tomorrow', time: '07:30' } });
     expect(interpretViolet('Move scene 12 to Monday')).toMatchObject({ intent: 'scene.move', slots: { number: '12', date: 'Monday' } });
@@ -134,6 +146,9 @@ describe('interpretation and dates', () => {
     expect(interpretViolet("What's the day call for 12/21?").intent).toBe('day.call');
     expect(interpretViolet("What's happening on 2026-12-21?").intent).toBe('brief.day');
     expect(interpretViolet('2026-12-21').intent).not.toBe('calculate');
+    expect(interpretViolet('12/21').intent).not.toBe('calculate');
+    expect(interpretViolet('12/21/2026').intent).not.toBe('calculate');
+    expect(interpretViolet('15% of the time').intent).not.toBe('calculate');
     expect(interpretViolet("What's 2 + 2?").intent).toBe('calculate');
     expect(interpretViolet("What's 1.5 hours plus 30 minutes?").intent).toBe('calculate');
     expect(interpretViolet('Yes, please').intent).toBe('confirm');
@@ -178,7 +193,12 @@ describe('calculations and formulas', () => {
     expect(contingency.ok && contingency.result.value).toBeCloseTo(1650);
     expect(calculateExpression('1 ÷ 0').ok).toBe(false);
     expect(calculateExpression('2 ^ 10').ok).toBe(false);
-    expect(calculateExpression('ROUND(10 / 3, 2)').ok).toBe(true);
+    const rounded = calculateExpression('ROUND(10 / 3, 2)');
+    expect(rounded.ok && rounded.result.value).toBeCloseTo(3.33);
+    const max = calculateExpression('MAX(1,200)');
+    expect(max.ok && max.result.value).toBe(200);
+    const grouped = calculateExpression('25,000 × 2');
+    expect(grouped.ok && grouped.result.value).toBe(50_000);
     expect(calculateExpression('not a calculation').ok).toBe(false);
     const time = calculateExpression('1.5 hours plus 30 minutes');
     expect(time.ok && time.result.value).toBe(120);
@@ -194,6 +214,38 @@ describe('calculations and formulas', () => {
     expect(share.ok && share.result.value).toBe(100_000);
     expect(share.ok && share.result.display).toBe('$1,000.00');
     expect(share.ok && share.source).toContain('Budget');
+  });
+
+  it('keeps gross and net budget bases distinct for totals and percentages', () => {
+    const project = withEstimatedIncentive(makeVioletProject(), 20);
+    const model = computeBudget(project)!;
+    expect(model.totals.grossTotalCents).toBe(1_000_000);
+    expect(model.totals.estimatedIncentiveCents).toBe(-200_000);
+    expect(model.totals.netTotalCents).toBe(800_000);
+    const gross = calculateBudgetPercent('10', project, 'gross');
+    expect(gross.ok && gross.result.value).toBe(100_000);
+    expect(gross.ok && gross.result.display).toBe('$1,000.00');
+    expect(gross.ok && gross.details.join(' ')).toContain('gross budget');
+    const net = calculateBudgetPercent('10', project, 'net');
+    expect(net.ok && net.result.value).toBe(80_000);
+
+    const h = harness(project);
+    const grossPct = h.session.send("What's 10% of our gross budget?");
+    expect(grossPct.result?.value).toBe(100_000);
+    expect(grossPct.details?.join(' ')).toContain('Gross estimate: $10,000.00');
+    const evaluatedPct = h.session.send('evaluate 10% of our gross budget');
+    expect(evaluatedPct.result?.value).toBe(100_000);
+    const grossTotal = h.session.send("What's our gross budget?");
+    expect(grossTotal.result?.value).toBe(1_000_000);
+    expect(grossTotal.text).toContain('gross budget estimate');
+    const grossTotalShort = h.session.send('show me our gross total');
+    expect(grossTotalShort.result?.value).toBe(1_000_000);
+    const netTotal = h.session.send("What's our net budget?");
+    expect(netTotal.result?.value).toBe(800_000);
+    expect(netTotal.text).toContain('net budget estimate');
+    const plainPct = h.session.send("What's 10% of our budget?");
+    expect(plainPct.result?.value).toBe(80_000);
+    expect(h.dispatchCount).toBe(0);
   });
 
   it('evaluates project formulas with canonical globals and rejects missing values', () => {
@@ -251,6 +303,9 @@ describe('VioletSession — answers', () => {
     const calc = h.session.send("What's 15% of 25,000?");
     expect(calc.result?.value).toBe(3750);
     expect(calc.details?.join(' ')).toContain('15%');
+    expect(h.session.send('15% of 25,000').result?.value).toBe(3750);
+    expect(h.session.send('(3 × 45) + 120').result?.value).toBe(255);
+    expect(h.session.send('evaluate MAX(1,200)').result?.value).toBe(200);
     const formula = h.session.send('evaluate SHOOT_DAYS * 2');
     expect(formula.result?.value).toBe(4);
     const missing = h.session.send('evaluate LINK_QTY + 1');

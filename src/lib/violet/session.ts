@@ -11,7 +11,7 @@ import { computeBudget } from '../budget/calc';
 import { formatMoney } from '../budget/format';
 import { formulaSymbols } from '../budget/formula';
 import { searchHelp, type HelpSearchHit } from '../helpSearch';
-import { calculateBudgetPercent, calculateExpression, calculateProjectFormula, formatMoneyExact, formatNumber } from './calculate';
+import { calculateBudgetPercent, calculateExpression, calculateProjectFormula, formatMoneyExact, formatNumber, type BudgetBasis } from './calculate';
 import { addDaysToKey, cleanDatePhrase, formatDateKey, localDateKey, resolveDate, resolveTime } from './dates';
 import { interpretViolet, normalizeVioletInput, stripDirectAddress } from './interpret';
 import { buildPlan, samePlan, type VioletPlan } from './plans';
@@ -333,13 +333,14 @@ export class VioletSession {
       }
       case 'calculate': {
         const expr = direct.slots.expression || '';
-        const budgetPct = /^(\d+(?:\.\d+)?)%\s+of\s+(?:our|the|my)\s+(?:total\s+|net\s+|gross\s+|grand\s+)?budget$/i.exec(expr.trim());
+        const budgetPct = /^(\d+(?:\.\d+)?)%\s+of\s+(?:our|the|my)\s+(?:(total|net|gross|grand)\s+)?budget$/i.exec(expr.trim());
+        const budgetBasis: BudgetBasis = budgetPct?.[2]?.toLowerCase() === 'gross' ? 'gross' : 'net';
         const localWords = new Set(['hour', 'hours', 'hr', 'hrs', 'h', 'minute', 'minutes', 'min', 'mins', 'm', 'plus', 'minus', 'with', 'contingency', 'of']);
         const isProjectFormula = /@[A-Za-z0-9_-]+\./.test(expr)
           || /\b(?:HOURS|CONVERT)\s*\(/i.test(expr)
           || formulaSymbols(expr).some(symbol => !localWords.has(symbol.toLowerCase()));
         const outcome = budgetPct
-          ? calculateBudgetPercent(budgetPct[1], project)
+          ? calculateBudgetPercent(budgetPct[1], project, budgetBasis)
           : isProjectFormula
             ? calculateProjectFormula(expr, project)
             : calculateExpression(expr);
@@ -349,7 +350,8 @@ export class VioletSession {
         });
       }
       case 'budget.percent': {
-        const outcome = calculateBudgetPercent(direct.slots.percent || '', project);
+        const basis: BudgetBasis = direct.slots.basis?.toLowerCase() === 'gross' ? 'gross' : 'net';
+        const outcome = calculateBudgetPercent(direct.slots.percent || '', project, basis);
         if ('message' in outcome) return this.unavailable(outcome.message);
         return this.answer(outcome.result.display, {
           details: outcome.details, source: outcome.source, result: outcome.result,
@@ -360,10 +362,14 @@ export class VioletSession {
         if (!project.budget) return this.unavailable('This project has no budget yet.');
         const model = computeBudget(project);
         if (!model) return this.unavailable('This project has no budget version to read.');
+        const basis: BudgetBasis = direct.slots.basis?.toLowerCase().startsWith('gross') ? 'gross' : 'net';
         const t = model.totals;
         const settings = model.settings;
         const net = money(t.netTotalCents, settings);
         const gross = money(t.grossTotalCents, settings);
+        const headlineValue = basis === 'gross' ? t.grossTotalCents : t.netTotalCents;
+        const headlineLabel = basis === 'gross' ? 'gross' : 'net';
+        const headline = basis === 'gross' ? gross : net;
         const details = [
           `Gross estimate: ${gross}`,
           `Estimated incentives: ${money(t.estimatedIncentiveCents, settings)}`,
@@ -371,10 +377,10 @@ export class VioletSession {
           ...(t.estimatedIncentiveCents === 0 ? [] : ['Estimated incentives are shown separately from gross.']),
           ...(model.totalsIncomplete ? ['Totals are incomplete: some formula cells have errors.'] : []),
         ];
-        return this.answer(`The net budget estimate is ${net}.`, {
+        return this.answer(`The ${headlineLabel} budget estimate is ${headline}.`, {
           details,
-          source: `Budget › ${model.version.name}${model.totalsIncomplete ? ' · incomplete totals' : ''}`,
-          result: { value: t.netTotalCents, display: net },
+          source: `Budget › ${model.version.name} · ${headlineLabel} estimate${model.totalsIncomplete ? ' (incomplete — formula errors exist)' : ''}`,
+          result: { value: headlineValue, display: headline },
         });
       }
       case 'schedule.shootDays': {

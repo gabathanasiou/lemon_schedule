@@ -22,6 +22,11 @@ export function stripDirectAddress(text: string): string {
 /** Standard-time sums such as “1.5 hours plus 30 minutes”. */
 export const TIME_CALC_RE = /^\s*[+-]?\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m)\b(?:\s*(?:plus|minus|\+|-)\s*\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m)\b)*\s*$/i;
 
+function isDateLike(text: string): boolean {
+  return /\b\d{4}-\d{1,2}-\d{1,2}\b/.test(text)
+    || /^\d{1,2}[\/-]\d{1,2}(?:[\/-]\d{2,4})?$/.test(text);
+}
+
 /**
  * True only for a fully arithmetic phrase, an explicit percent/time form or a
  * supported function call. Ordinary sentences containing dates (2026-12-21,
@@ -31,12 +36,17 @@ export function looksLikeCalculation(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
   if (TIME_CALC_RE.test(t)) return true;
-  if (/%\s+of\b/i.test(t) || /%\s+contingency\b/i.test(t)) return true;
+  if (isDateLike(t)) return false;
   if (/^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(t)) return true;
   if (!/\d/.test(t)) return false;
   const stripped = t.replace(/[£$€¥]/g, '').trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(stripped) || /^\d{1,2}[\/-]\d{1,2}$/.test(stripped)) return false;
-  const candidate = stripped.replace(/\b(?:with|plus)\b/gi, '').replace(/\bcontingency\b/gi, '').replace(/\s+/g, ' ').trim();
+  if (isDateLike(stripped)) return false;
+  const candidate = stripped
+    .replace(/\b(?:with|plus)\b/gi, ' ')
+    .replace(/\bminus\b/gi, ' ')
+    .replace(/\b(?:contingency|of)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (/[a-z]/i.test(candidate)) return false;
   return /[+\-*/×÷^()]|(?:\d\s*%)/.test(candidate);
 }
@@ -45,6 +55,7 @@ export function looksLikeCalculation(text: string): boolean {
 export function looksLikeFormulaExpression(text: string): boolean {
   const t = text.trim();
   if (looksLikeCalculation(t)) return true;
+  if (/^\d+(?:\.\d+)?%\s+of\s+(?:our|the|my)\s+(?:(?:total|net|gross|grand)\s+)?budget$/i.test(t)) return true;
   if (/^(?:\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/.test(t)) return false;
   if (/^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(t)) return true;
   if (!/[+\-*/×÷^(]/.test(t)) return false;
@@ -85,12 +96,12 @@ const RULES: Rule[] = [
   { intent: 'scene.move', re: new RegExp(`^(?:move|reschedule|put|schedule)\\s+scene\\s+#?([A-Za-z0-9.-]+)(?:\\s+(?:to|on|for)\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['number', 'date'], edit: true },
 
   // Calculations (explicit request prefix; generic “what's …” runs after date queries).
-  { intent: 'budget.percent', re: /^(?:what(?:'s| is)|how much is|calculate)?\s*(\d+(?:\.\d+)?)%\s+of\s+(?:our|the|my)\s+(?:total\s+|net\s+|gross\s+|grand\s+)?budget\??$/i, slots: ['percent'] },
+  { intent: 'budget.percent', re: /^(?:what(?:'s| is)|how much is|calculate)?\s*(\d+(?:\.\d+)?)%\s+of\s+(?:our|the|my)\s+(?:(total|net|gross|grand)\s+)?budget\??$/i, slots: ['percent', 'basis'] },
   { intent: 'calculate', re: /^(?:calculate|calc|compute|evaluate|work out)\s+(.+?)\??$/i, slots: ['expression'] },
 
   // Project questions.
-  { intent: 'budget.total', re: /^(?:what(?:'s| is|s)?|show(?: me)?|how much is)\s+(?:our|the|my)?\s*(?:total\s+|net\s+|gross\s+|grand\s+)?budget(?:\s+total)?\??$/i },
-  { intent: 'budget.total', re: /^(?:what(?:'s| is|s)?|show(?: me)?)\s+our\s+(?:total|net|grand total|gross)\??$/i },
+  { intent: 'budget.total', re: /^(?:what(?:'s| is|s)?|show(?: me)?|how much is)\s+(?:our|the|my)?\s*(?:(total|net|gross|grand)\s+)?budget(?:\s+total)?\??$/i, slots: ['basis'] },
+  { intent: 'budget.total', re: /^(?:what(?:'s| is|s)?|show(?: me)?)\s+our\s+((?:grand\s+|gross\s+)?(?:total|net|gross))\??$/i, slots: ['basis'] },
   { intent: 'schedule.shootDays', re: /^how many\s+(?:shoot|shooting|production|filming)\s+days(?:\s+(?:do|are)\s+(?:we|there)(?:\s+have)?)?\??$/i },
   { intent: 'day.call', re: new RegExp(`^(?:what(?:'s| is|s)?\\s+)?(?:the\\s+)?(?:day\\s+)?call(?:\\s+time)?\\s+(?:for\\s+|on\\s+)?(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
   { intent: 'day.call', re: new RegExp(`^(?:what(?:'s| is|s)?\\s+)?(${DATE_PATTERN})'s\\s+(?:day\\s+)?call(?:\\s+time)?\\??$`, 'i'), slots: ['date'] },
@@ -103,9 +114,10 @@ const RULES: Rule[] = [
   { intent: 'brief.day', re: /^brief me\??$/i },
 
   // Generic calculations come after date/project queries so ISO dates and
-  // numeric dates are never mistaken for subtraction/division.
+  // numeric dates are never mistaken for subtraction/division. The final
+  // catch-all is filtered through the strict arithmetic classifier below.
   { intent: 'calculate', re: /^(?:what(?:'s| is| are)|how much is)\s+(.+?)\??$/i, slots: ['expression'] },
-  { intent: 'calculate', re: /^((?:\(?[-+]?\d[\d,]*(?:\.\d+)?\)?\s*(?:[+\-*/×÷^]\s*[-+]?\d[\d,]*(?:\.\d+)?)%?\s*)+)$/ },
+  { intent: 'calculate', re: /^(.+?)\s*\??$/ },
 
   // Navigation (the resolver validates the target allow-list).
   { intent: 'navigate', re: /^(?:open|go to|take me to|show me)\s+(.+?)\??$/i, slots: ['target'] },

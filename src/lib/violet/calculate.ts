@@ -80,13 +80,40 @@ function humanizeError(code: string | undefined, message?: string): string {
   }
 }
 
+/**
+ * Remove thousands grouping outside function-call argument lists, while
+ * preserving commas inside calls: MAX(1,200) has two arguments, not 1200.
+ */
+function stripGroupingCommas(raw: string): string {
+  let out = '';
+  const parens: boolean[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '(') {
+      const before = raw.slice(0, i).trimEnd();
+      parens.push(/[A-Za-z_][A-Za-z0-9_]*$/.test(before));
+      out += ch;
+    } else if (ch === ')') {
+      parens.pop();
+      out += ch;
+    } else if (
+      ch === ',' && !parens.some(Boolean)
+      && /\d/.test(raw[i - 1] || '') && /^\d{3}(?!\d)/.test(raw.slice(i + 1))
+    ) {
+      // Thousands separator in a numeric literal — drop it.
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 function normalizeOperators(raw: string): string {
-  return raw
+  return stripGroupingCommas(raw)
     .trim()
     .replace(/[×✕]/g, '*')
     .replace(/[÷∕]/g, '/')
     .replace(/[−–]/g, '-')
-    .replace(/(\d),(?=\d{3}\b)/g, '$1')
     .replace(/\s+/g, ' ')
     .replace(/\s*([+\-*/()])\s*/g, '$1')
     .trim();
@@ -273,8 +300,14 @@ export function calculateProjectFormula(raw: string, project: Project | null): C
   };
 }
 
+export type BudgetBasis = 'net' | 'gross';
+
 /** “What's N% of our budget?” — figure from computeBudget, then one calculation. */
-export function calculateBudgetPercent(rawPercent: string, project: Project | null): CalculationOutcome {
+export function calculateBudgetPercent(
+  rawPercent: string,
+  project: Project | null,
+  basis: BudgetBasis = 'net',
+): CalculationOutcome {
   if (!project) return { ok: false, message: 'Open a project to use its budget.' };
   if (!project.budget) return { ok: false, message: 'This project has no budget yet.' };
   const percent = Number(rawPercent);
@@ -282,18 +315,19 @@ export function calculateBudgetPercent(rawPercent: string, project: Project | nu
   if (percent < 0 || percent > 1000) return { ok: false, message: 'Enter a percentage between 0 and 1000.' };
   const model = computeBudget(project);
   if (!model) return { ok: false, message: 'This project has no budget version to read.' };
-  const netCents = model.totals.netTotalCents;
-  const shareCents = roundHalfUp((netCents * percent) / 100);
+  const cents = basis === 'gross' ? model.totals.grossTotalCents : model.totals.netTotalCents;
+  const label = basis === 'gross' ? 'Gross' : 'Net';
+  const shareCents = roundHalfUp((cents * percent) / 100);
   const settings = model.settings;
   return {
     ok: true,
     result: { value: shareCents, display: formatMoneyExact(shareCents, settings) },
     details: [
-      `${formatNumber(percent)}% of net budget`,
-      `Net budget: ${formatMoneyExact(netCents, settings)}`,
-      `= ${formatNumber(percent)} ÷ 100 × ${formatMoneyExact(netCents, settings)}`,
+      `${formatNumber(percent)}% of ${basis} budget`,
+      `${label} estimate: ${formatMoneyExact(cents, settings)}`,
+      `= ${formatNumber(percent)} ÷ 100 × ${formatMoneyExact(cents, settings)}`,
     ],
-    source: `Budget › ${model.version.name} · Net estimate${model.totalsIncomplete ? ' (incomplete — formula errors exist)' : ''}`,
+    source: `Budget › ${model.version.name} · ${label} estimate${model.totalsIncomplete ? ' (incomplete — formula errors exist)' : ''}`,
     money: true,
   };
 }
