@@ -2204,3 +2204,8 @@ Shared edits remain disabled in Violet (`editGate` in `src/lib/violet/session.ts
 Verify two clients, role revocation, peer changes during preview, reconnect, rejected writes and undo ownership. Never retry an uncertain edit automatically.
 **Relations:** depends on 488; blocked by 456, 457 and 458. Include 489 when enabled.
 
+## 493. Violet — conversational replies and result cards (`[~]`)
+
+Audit the text host, make useful questions discoverable and show sourced results, choices and change previews as scannable cards. Verify on a seeded project at desktop and narrow widths, including cancellation and follow-ups.
+**Relations:** depends on 487; presents 485–489, 491 and 492. Preserve 490's shared edit block.
+
