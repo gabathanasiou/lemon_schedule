@@ -6,7 +6,7 @@ export const VIOLET_MAX_INPUT = 500;
  * Authored date phrases only. Restricting the slot stops “move scene 12 to
  * Friday and email everyone” from becoming a valid edit with a weird date.
  */
-const DATE_PATTERN = '(?:\\d{4}-\\d{2}-\\d{2}|today|tomorrow|yesterday|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|\\d{1,2}[\\/-]\\d{1,2})';
+const DATE_PATTERN = '(?:\\d{4}-\\d{2}-\\d{2}|today|tomorrow|yesterday|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|day\\s+\\d{1,3}|(?:that|this|the selected) day|\\d{1,2}[\\/-]\\d{1,2})';
 const TIME_PATTERN = '\\d{1,2}(?::\\d{2})?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?';
 
 /** Whitespace/apostrophe normalisation that preserves symbol case and offsets. */
@@ -123,6 +123,30 @@ const RULES: Rule[] = [
   { intent: 'brief.conflicts', re: new RegExp(`^(?:(?:any|what are the|show|list)(?:\\s+)?)?conflicts?(?:\\s+(?:on|for)\\s+(${DATE_PATTERN})|\\s+(this week))?\\??$`, 'i'), slots: ['date', 'range'] },
   { intent: 'brief.day', re: new RegExp(`^(?:brief me(?:\\s+(?:on|for|about))?|what(?:'s| is) happening(?:\\s+(?:on|for))?)\\s*(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
   { intent: 'brief.day', re: /^brief me\??$/i },
+  { intent: 'query.dayScenes', re: new RegExp(`^(?:what(?:'s| is)?|show(?: me)?|list)\\s+(?:the\\s+)?scenes?(?:\\s+(?:on|for|in))?\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+  { intent: 'query.dayScenes', re: new RegExp(`^(?:what(?:'s| is)?\\s+)?(?:on|happening on)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+
+  // Typed queries and canonical Board-ID/day-number references (RM-497–499/510).
+  { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?(?:(?:\s+with\s+(.+?))?\s+(?:that\s+)?(?:have|has|with)\s+no\s+(location|set)|\s+with\s+(.+?))?\??$/i, slots: ['intExt', 'dayNight', 'element', 'missing', 'elementOnly'] },
+  { intent: 'query.entityScenes', re: /^(?:what|which)\s+scenes?\s+(?:is|are|does|do)\s+(.+?)\s+(?:in|appear in|appear|work in|work on)\??$/i, slots: ['element'] },
+  { intent: 'query.entityScenes', re: /^where\s+(?:is|are|does|do)\s+(.+?)(?:\s+appear|\s+work)?\??$/i, slots: ['element'] },
+  { intent: 'query.entityDays', re: /^(?:which|what)\s+days?\s+(?:is|are|does|do)\s+(.+?)\s+(?:working|work|scheduled|appearing|appear)(?:\s+on)?\??$/i, slots: ['element'] },
+  { intent: 'query.entityDays', re: /^when\s+(?:is|are|does|do)\s+(.+?)\s+(?:working|work|scheduled|appearing|appear)\??$/i, slots: ['element'] },
+  { intent: 'query.sceneCast', re: /^who(?:'s| is| are|s)?\s+(?:in|on|cast in|appearing in)\s+scene\s+#?([A-Za-z0-9.-]+)\??$/i, slots: ['number'] },
+  { intent: 'query.sceneCast', re: /^(?:cast|who(?:'s| is)?)\s+(?:for|of)\s+scene\s+#?([A-Za-z0-9.-]+)\??$/i, slots: ['number'] },
+  { intent: 'query.links', re: /^(?:what(?:'s| is| are)?\s+)?(?:is\s+)?linked\s+to\s+(.+?)\??$/i, slots: ['element'] },
+  { intent: 'query.links', re: /^(?:what|which)\s+links?\s+(?:does|do|has|have)\s+(.+?)(?:\s+have)?\??$/i, slots: ['element'] },
+  { intent: 'query.links', re: /^why\s+is\s+(.+?)\s+here\??$/i, slots: ['element'] },
+  { intent: 'query.sharedScenes', re: /^(?:what|which)\s+scenes?\s+(?:do|does)\s+(.+?)\s+and\s+(.+?)\s+(?:share|both appear in|have in common)\??$/i, slots: ['a', 'b'] },
+  { intent: 'query.sharedScenes', re: /^where\s+do\s+(.+?)\s+and\s+(.+?)\s+both\s+appear\??$/i, slots: ['a', 'b'] },
+  { intent: 'query.selected', re: /^(?:what|which)\s+scenes?\s+(?:are|is)\s+selected\??$/i },
+  { intent: 'query.selected', re: /^(?:show|list)\s+(?:the\s+)?selected(?:\s+scenes?)?\??$/i },
+  { intent: 'query.entityInfo', re: /^(?:who|what)\s+is\s+((?:cast|props?|sets?|vehicles?|wardrobe|makeup|sfx|vfx|sound|music|stunts?|weapons?|greenery|art dept|custom)\s+.+?)\??$/i, slots: ['element'] },
+  { intent: 'query.entityInfo', re: /^(?:show|find|look up)\s+((?:cast|props?|sets?|vehicles?|wardrobe|makeup|sfx|vfx|sound|music|stunts?|weapons?|greenery|art dept|custom)\s+.+?)\??$/i, slots: ['element'] },
+  { intent: 'query.followup', re: new RegExp(`^(?:which|who)\\s+of\\s+(?:those|them|these)\\s+(?:work|works|are working|is working|are on)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+  { intent: 'query.followup', re: /^(?:show|list|what are)\s+(?:their|those cast(?:'s)?|those cast members'?)\s+scenes\??$/i },
+  { intent: 'query.followup', re: /^what about\s+(.+?)\??$/i, slots: ['subject'] },
+  { intent: 'query.followup', re: /^just\s+(cast|crew)\??$/i, slots: ['group'] },
 
   // Generic calculations come after date/project queries so ISO dates and
   // numeric dates are never mistaken for subtraction/division. The final

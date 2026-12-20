@@ -39,6 +39,7 @@ import { checkSection } from '../lib/rulesEngine';
 import { formatDateLong } from '../lib/utils';
 import { ShootViolationsModal } from './ViolationModal';
 import { useDaybreakSections } from '../lib/useDaybreakSections';
+import { clearVioletSelection, setVioletSelection } from '../lib/violet/selection';
 import AddBannerModal, { AddBannerConfig } from './AddBannerModal';
 import { ProductionDatesModal } from './calendar/ProductionDatesModal';
 import { getContainerBlock, makeEmptyContainerIds, ContainerIds, LastSelectedByContainer } from '../lib/containers';
@@ -101,6 +102,19 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
   const [activeType, setActiveType] = useState<string | null>(null);
   const [insertBeforeId, setInsertBeforeId] = useState<string | null>(null);
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const sceneIds = [...selectedRowIds]
+      .map(id => activeVersion?.rows.find(row => row.id === id))
+      .filter((row): row is NonNullable<typeof row> => row?.type === 'SCENE' && !!row.sceneId)
+      .map(row => row.sceneId as string);
+    if (sceneIds.length) {
+      const revision = `schedule:${[...sceneIds].sort().join(',')}`;
+      setVioletSelection({ sceneIds, revision });
+    } else {
+      setVioletSelection(null);
+    }
+    return () => clearVioletSelection();
+  }, [selectedRowIds, activeVersion]);
   const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
   const [activeDragIds, setActiveDragIds] = useState<Set<string>>(new Set());
   const [lastClickedId, setLastClickedId] = useState<string | null>(null);

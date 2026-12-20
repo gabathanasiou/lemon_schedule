@@ -5,3 +5,6 @@ export * from './calculate';
 export * from './project';
 export * from './plans';
 export * from './session';
+export * from './references';
+export * from './queries';
+export * from './selection';

@@ -13,7 +13,7 @@ import { formulaSymbols } from '../budget/formula';
 import { helpModalForTab, searchHelp, type HelpSearchHit } from '../helpSearch';
 import { calculateBudgetLeft, resolveBudgetLine, resolveFriendlyLineRefs } from './budgetQuery';
 import { calculateBudgetPercent, calculateExpression, calculateProjectFormula, formatMoneyExact, formatNumber, type BudgetBasis } from './calculate';
-import { addDaysToKey, cleanDatePhrase, formatDateKey, localDateKey, resolveDate, resolveTime } from './dates';
+import { addDaysToKey, cleanDatePhrase, formatDateKey, localDateKey, resolveDate, resolveTime, type DateResolution } from './dates';
 import { interpretViolet, normalizeVioletInput, RATE_CALC_RE, stripDirectAddress } from './interpret';
 import { calculateConversion, calculateRateExpression } from './rates';
 import { buildPlan, samePlan, type VioletEditRequest, type VioletPlan } from './plans';
@@ -23,6 +23,16 @@ import type {
 } from './types';
 import { sceneLabel } from '../a11yLabels';
 import { violetLabels, type CardAction, type DraftEdit, type VioletCard, type VioletTable } from './cards';
+import { getFieldItems } from '../categories';
+import {
+  categoryLabel, resolveDayNumber, resolveElementReference, sceneHasElement,
+  type ElementReference, type ElementResolution,
+} from './references';
+import {
+  daysForElement, filterScenes, linksForElement, removalImpact, scenesByNumber,
+  scenesForDay, scenesForElement, sceneInfos, sharedScenes, type SceneInfo,
+} from './queries';
+import { getVioletSelection, type VioletSelection } from './selection';
 
 export interface VioletDeps {
   now: () => Date;
@@ -34,6 +44,8 @@ export interface VioletDeps {
   getHeldRowIds?: () => ReadonlySet<string> | undefined;
   /** True while any surface has uncommitted typed text. */
   hasInFlightEdits?: () => boolean;
+  /** Canonical selection published by owning views (or injected in tests). */
+  getSelection?: () => VioletSelection | undefined;
   searchHelp?: (query: string, options?: { modal?: string; limit?: number }) => HelpSearchHit[];
 }
 
@@ -54,6 +66,10 @@ export const VIOLET_EXAMPLES = [
   'Move scene 12 to Monday',
   'Brief me on tomorrow',
   'Any conflicts this week?',
+  "What's Day 2's call?",
+  'Who is cast 1?',
+  'Which scenes with cast 1 have no location?',
+  'What is linked to cast 1?',
 ];
 
 type EditKind = 'day.setCall' | 'scene.move';
@@ -104,13 +120,42 @@ interface StoredDraft {
   cancelActionId?: string;
 }
 
+type SceneQuerySpec = {
+  kind: 'scenesFilter';
+  intExt?: string;
+  dayNight?: string;
+  element?: string;
+  missing?: string;
+};
+
+type QuerySpec =
+  | SceneQuerySpec
+  | { kind: 'entityScenes'; element: string }
+  | { kind: 'entityDays'; element: string }
+  | { kind: 'links'; element: string }
+  | { kind: 'sceneCast'; number: string }
+  | { kind: 'sharedScenes'; a: string; b: string }
+  | { kind: 'castSetScenes'; ids: string[] }
+  | { kind: 'selectedScenes' }
+  | { kind: 'dayScenes'; date: string }
+  | { kind: 'dayCrew'; date: string };
+
 type ActionTarget =
   | { kind: 'pageShootDays'; offset: number }
   | { kind: 'query'; intent: DateQueryIntent; date: string; range?: string }
+  | { kind: 'runQuery'; query: QuerySpec; offset?: number; replace?: boolean }
   | { kind: 'openDay'; date: string }
   | { kind: 'apply'; proposalId: string }
   | { kind: 'cancel' }
   | { kind: 'reviewDraft' };
+
+interface VioletContext {
+  scopeKey: string;
+  lastDayDate?: string;
+  lastQuery?: QuerySpec;
+  lastResult?: { kind: 'cast'; ids: string[] };
+  selectionRevision?: string;
+}
 
 interface StoredAction {
   scopeKey: string;
@@ -119,6 +164,7 @@ interface StoredAction {
 }
 
 const SHOOT_DAYS_PAGE = 8;
+const QUERY_PAGE = 8;
 
 function scopeKeyOf(scope: VioletScope): string {
   return scope.key || `${scope.projectId ?? 'none'}:${scope.scheduleVersionId}:${scope.calendarVersionId}:${scope.activeTab}`;
@@ -140,6 +186,7 @@ export class VioletSession {
   private pending: Pending | null = null;
   private preview: StoredPreview | null = null;
   private draft: StoredDraft | null = null;
+  private context: VioletContext | null = null;
   private serial = 0;
   private actionSerial = 0;
   private messages: VioletMessage[] = [];
@@ -165,6 +212,7 @@ export class VioletSession {
     this.pending = null;
     this.preview = null;
     this.draft = null;
+    this.context = null;
   }
 
   /** Host close / project, version or access change: discard context + transcript. */
@@ -172,6 +220,7 @@ export class VioletSession {
     this.pending = null;
     this.preview = null;
     this.draft = null;
+    this.context = null;
     this.messages = [];
     this.actions.clear();
   }
@@ -299,6 +348,73 @@ export class VioletSession {
     if (this.pending && this.pending.scopeKey !== key) this.pending = null;
     if (this.preview && this.preview.scopeKey !== key) this.preview = null;
     if (this.draft && this.draft.scopeKey !== key) this.draft = null;
+    if (this.context && this.context.scopeKey !== key) this.context = null;
+  }
+
+  private currentSelection(): VioletSelection {
+    const { key } = this.currentScope();
+    this.syncScope(key);
+    const selection = this.deps.getSelection?.() ?? getVioletSelection();
+    const revision = selection.revision
+      || [selection.sceneIds?.join(',') || '', selection.dayDate || '', selection.budgetLineIds?.join(',') || ''].join('|');
+    if (this.context && this.context.selectionRevision && this.context.selectionRevision !== revision) {
+      this.context.lastResult = undefined;
+    }
+    return selection;
+  }
+
+  private contextForScope(): VioletContext {
+    const { key } = this.currentScope();
+    this.syncScope(key);
+    if (!this.context) this.context = { scopeKey: key };
+    return this.context;
+  }
+
+  private rememberDay(date: string): void {
+    const context = this.contextForScope();
+    context.lastDayDate = date;
+  }
+
+  private rememberQuery(query: QuerySpec): void {
+    const context = this.contextForScope();
+    context.lastQuery = query;
+    if (query.kind === 'dayScenes' || query.kind === 'dayCrew') context.lastDayDate = query.date;
+  }
+
+  private rememberCastResult(ids: string[]): void {
+    const context = this.contextForScope();
+    context.lastResult = { kind: 'cast', ids };
+  }
+
+  /** Resolve authored date phrases, relative dates, selected day, last day and Day N. */
+  private resolveDateRef(raw: string): DateResolution {
+    const text = raw.trim();
+    const lower = text.toLowerCase();
+    const selection = this.currentSelection();
+    if (lower === 'this day' || lower === 'selected day' || lower === 'the selected day') {
+      if (selection.dayDate) {
+        this.rememberDay(selection.dayDate);
+        return { kind: 'resolved', date: selection.dayDate };
+      }
+      return { kind: 'invalid', message: 'No day is selected. Say a day number such as Day 2, or give a date.' };
+    }
+    if (lower === 'that day') {
+      const date = this.context?.lastDayDate;
+      if (date) return { kind: 'resolved', date };
+      return { kind: 'invalid', message: 'Which day do you mean? Say a day number such as Day 2, or give a date.' };
+    }
+    const dayNumber = /^day\s+(\d{1,3})$/i.exec(text);
+    if (dayNumber) {
+      const project = this.deps.getProject();
+      if (!project) return { kind: 'invalid', message: 'Open a project to look up a day number.' };
+      const day = resolveDayNumber(snapshotSchedule(project), Number(dayNumber[1]));
+      if (!day) return { kind: 'invalid', message: `There is no Day ${dayNumber[1]} in the active schedule.` };
+      this.rememberDay(day.date);
+      return { kind: 'resolved', date: day.date };
+    }
+    const res = resolveDate(raw, this.deps.now());
+    if (res.kind === 'resolved') this.rememberDay(res.date);
+    return res;
   }
 
   private expireContext(): boolean {
@@ -439,6 +555,8 @@ export class VioletSession {
         return this.shootDaysReply(target.offset, true);
       case 'query':
         return this.answerDateQuery(target.intent, target.date, target.range);
+      case 'runQuery':
+        return this.runQuery(target.query, target.offset ?? 0, target.replace ?? false);
       case 'openDay': {
         if (!project) return this.unavailable('Open a project to view this day.');
         const day = findDay(snapshotSchedule(project), target.date);
@@ -601,7 +719,7 @@ export class VioletSession {
     if (!pending) return false;
     if (pending.missing === 'date') {
       const cleaned = cleanDatePhrase(input);
-      return /^(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/i.test(cleaned);
+      return /^(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun|day\s+\d{1,3}|that day|this day|(?:the )?selected day|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/i.test(cleaned);
     }
     if (pending.type === 'edit' && pending.missing === 'time') {
       return /^\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?$/i.test(input);
@@ -635,7 +753,7 @@ export class VioletSession {
       return this.handleEditTime(pending, value, true);
     }
     // Query date follow-up
-    const res = resolveDate(value, this.deps.now());
+    const res = this.resolveDateRef(value);
     if (res.kind === 'ambiguous') {
       const choices = res.options.map(o => ({ id: this.nextId('choice'), label: o.label, value: o.date }));
       this.pending = { ...pending, createdAt: this.nowMs(), choices };
@@ -784,6 +902,38 @@ export class VioletSession {
       case 'brief.day':
       case 'brief.conflicts':
         return this.handleDateQuery(direct, scope, project, scopeKey);
+      case 'query.scenes': {
+        const element = direct.slots.element || direct.slots.elementOnly;
+        return this.runQuery({
+          kind: 'scenesFilter',
+          ...(direct.slots.intExt ? { intExt: direct.slots.intExt } : {}),
+          ...(direct.slots.dayNight ? { dayNight: direct.slots.dayNight } : {}),
+          ...(element ? { element } : {}),
+          ...(direct.slots.missing ? { missing: direct.slots.missing } : {}),
+        });
+      }
+      case 'query.entityScenes':
+        return this.runQuery({ kind: 'entityScenes', element: direct.slots.element || '' });
+      case 'query.entityDays':
+        return this.runQuery({ kind: 'entityDays', element: direct.slots.element || '' });
+      case 'query.entityInfo':
+        return this.answerEntityInfo(direct.slots.element || '');
+      case 'query.sceneCast':
+        return this.runQuery({ kind: 'sceneCast', number: direct.slots.number || '' });
+      case 'query.links':
+        return this.runQuery({ kind: 'links', element: direct.slots.element || '' });
+      case 'query.sharedScenes':
+        return this.runQuery({ kind: 'sharedScenes', a: direct.slots.a || '', b: direct.slots.b || '' });
+      case 'query.selected':
+        return this.runQuery({ kind: 'selectedScenes' });
+      case 'query.dayScenes': {
+        const rawDate = direct.slots.date || '';
+        const resolved = this.resolveDateRef(rawDate);
+        if (resolved.kind !== 'resolved') return this.invalid(resolved.kind === 'invalid' ? resolved.message : 'Which day do you mean?');
+        return this.runQuery({ kind: 'dayScenes', date: resolved.date });
+      }
+      case 'query.followup':
+        return this.answerFollowup(direct, project, scope);
       case 'navigate': {
         const place = resolvePlace(direct.slots.target || '');
         if (!place) {
@@ -811,7 +961,7 @@ export class VioletSession {
         };
         if (!direct.slots.date) {
           this.pending = base;
-          return this.clarify(base.question, undefined, { examples: ['Monday', '2026-12-21'] });
+          return this.clarify(base.question, undefined, { examples: ['Day 2', 'Monday', '2026-12-21'] });
         }
         return this.handleEditDate(base, direct.slots.date, false);
       }
@@ -880,6 +1030,480 @@ export class VioletSession {
     ];
   }
 
+  private isVioletReply(value: ElementReference | VioletReply): value is VioletReply {
+    return typeof value === 'object' && value !== null && 'kind' in value;
+  }
+
+  private resolveQueryElement(phrase: string): ElementReference | VioletReply {
+    const project = this.deps.getProject();
+    if (!project) return this.unavailable('Open a project to answer that question.');
+    const resolved = resolveElementReference(project, phrase);
+    if (resolved.kind === 'resolved') return resolved.ref;
+    if (resolved.kind === 'ambiguous') {
+      return this.unavailable(`“${phrase}” matches more than one element. Name a category with its Board ID.`, {
+        details: resolved.options.map(option => `${option.categoryLabel}: ${option.label}`),
+      });
+    }
+    return this.unavailable(resolved.message);
+  }
+
+  private sceneTableColumns() {
+    return [
+      { key: 'scene', label: 'Scene', width: 190 },
+      { key: 'day', label: 'Shoot day', width: 190 },
+      { key: 'intExt', label: 'I/E', width: 55, align: 'center' as const },
+      { key: 'dayNight', label: 'D/N', width: 75, align: 'center' as const },
+      { key: 'location', label: 'Location', width: 135 },
+    ];
+  }
+
+  private sceneTableRows(infos: SceneInfo[]) {
+    return infos.map(info => ({
+      id: info.scene.id,
+      cells: {
+        scene: sceneLabel(info.scene),
+        day: info.day ? dayHeading(info.day) : 'Unplaced',
+        intExt: String(info.scene.intExt || '—'),
+        dayNight: String(info.scene.dayNight || '—'),
+        location: String(info.scene.location || '—').trim() || '—',
+      },
+    }));
+  }
+
+  private sceneQueryReply(input: {
+    spec: QuerySpec;
+    offset: number;
+    title: string;
+    text: string;
+    infos: SceneInfo[];
+    source: string;
+    empty: string;
+    notes?: string[];
+    actions?: CardAction[];
+  }): VioletReply {
+    const total = input.infos.length;
+    if (!Number.isInteger(input.offset) || input.offset < 0 || input.offset % QUERY_PAGE !== 0 || (total > 0 && input.offset >= total)) {
+      return this.unavailable('That page is no longer available. Ask again.');
+    }
+    const rows = this.sceneTableRows(input.infos.slice(input.offset, input.offset + QUERY_PAGE));
+    const notes = [...(input.notes || [])];
+    const unplaced = input.infos.filter(info => !info.scheduled).length;
+    if (total > 0 && unplaced > 0) notes.push(`${unplaced} of these scene${unplaced === 1 ? ' is' : 's are'} unplaced on the stripboard.`);
+    const table: VioletTable = {
+      columns: this.sceneTableColumns(),
+      rows, total, offset: input.offset, empty: input.empty,
+      ...(input.offset > 0 ? { previous: this.issueAction(violetLabels.previous, { kind: 'runQuery', query: input.spec, offset: Math.max(0, input.offset - QUERY_PAGE), replace: true }) } : {}),
+      ...(input.offset + QUERY_PAGE < total ? { next: this.issueAction(violetLabels.next, { kind: 'runQuery', query: input.spec, offset: input.offset + QUERY_PAGE, replace: true }) } : {}),
+    };
+    return {
+      kind: 'answer', text: input.text, source: input.source,
+      card: {
+        kind: 'collection', title: input.title, table,
+        ...(notes.length ? { notes } : {}),
+        ...(input.actions?.length ? { actions: input.actions } : {}),
+      },
+    };
+  }
+
+  private runQuery(query: QuerySpec, offset = 0, replace = false): VioletReply {
+    const { project } = this.currentScope();
+    if (!project) return this.unavailable('Open a project to answer that question.');
+    const snap = snapshotSchedule(project);
+    let reply: VioletReply;
+
+    if (query.kind === 'scenesFilter') {
+      let element: ElementReference | undefined;
+      if (query.element) {
+        const resolved = this.resolveQueryElement(query.element);
+        if (this.isVioletReply(resolved)) return resolved;
+        element = resolved;
+      }
+      const missing = query.missing?.toLowerCase();
+      let infos = filterScenes(project, snap, {
+        ...(query.intExt ? { intExt: /^(?:ext|exterior)/i.test(query.intExt) ? 'EXT' : 'INT' } : {}),
+        ...(query.dayNight ? { dayNight: query.dayNight } : {}),
+        ...(element ? { withElement: element } : {}),
+        ...(missing === 'location' ? { withoutLocation: true } : {}),
+      });
+      if (missing === 'set') infos = infos.filter(info => !String(info.scene.set || '').trim());
+      const intWord = query.intExt ? (/^(?:ext|exterior)/i.test(query.intExt) ? 'exterior' : 'interior') : '';
+      const adj = [intWord, query.dayNight?.toLowerCase()].filter(Boolean).join(' ');
+      const withPart = element ? ` with ${element.label}` : '';
+      const missingPart = query.missing ? ` with no ${query.missing.toLowerCase()}` : '';
+      const text = infos.length
+        ? `${infos.length} ${adj ? `${adj} ` : ''}scene${infos.length === 1 ? '' : 's'}${withPart}${missingPart}.`
+        : `No ${adj ? `${adj} ` : ''}scenes${withPart}${missingPart} found.`;
+      reply = this.sceneQueryReply({
+        spec: query, offset,
+        title: [adj ? adj[0].toUpperCase() + adj.slice(1) : '', 'scenes'].join(' ').trim(),
+        text, infos, empty: 'No scenes match those filters.',
+        source: `Breakdown / Schedule › ${snap.versionName} · Calendar ${snap.calendarVersionName}`,
+      });
+    } else if (query.kind === 'entityScenes') {
+      const resolved = this.resolveQueryElement(query.element);
+      if (this.isVioletReply(resolved)) return resolved;
+      const infos = scenesForElement(project, snap, resolved);
+      reply = this.sceneQueryReply({
+        spec: query, offset,
+        title: `${resolved.label} · Scenes`,
+        text: infos.length
+          ? `${resolved.label} appears in ${infos.length} scene${infos.length === 1 ? '' : 's'}.`
+          : `No scene includes ${resolved.label}.`,
+        infos, empty: 'No scenes include this element.',
+        source: `Breakdown / Schedule › ${snap.versionName}`,
+      });
+    } else if (query.kind === 'entityDays') {
+      const resolved = this.resolveQueryElement(query.element);
+      if (this.isVioletReply(resolved)) return resolved;
+      const days = daysForElement(project, snap, resolved);
+      if (!Number.isInteger(offset) || offset < 0 || offset % QUERY_PAGE !== 0 || (days.length > 0 && offset >= days.length)) {
+        return this.unavailable('That page is no longer available. Ask again.');
+      }
+      const rows = days.slice(offset, offset + QUERY_PAGE).map(day => ({
+        id: `${day.sectionIndex}:${day.date}`,
+        cells: { day: dayHeading(day), call: displayTime(day.callTime), scenes: String(day.scenes.length) },
+      }));
+      const table: VioletTable = {
+        columns: [
+          { key: 'day', label: 'Shoot day', width: 260 },
+          { key: 'call', label: 'Call', width: 110, align: 'center' },
+          { key: 'scenes', label: 'Scenes', width: 80, align: 'right' },
+        ],
+        rows, total: days.length, offset, empty: 'No shoot days include this element.',
+        ...(offset > 0 ? { previous: this.issueAction(violetLabels.previous, { kind: 'runQuery', query, offset: Math.max(0, offset - QUERY_PAGE), replace: true }) } : {}),
+        ...(offset + QUERY_PAGE < days.length ? { next: this.issueAction(violetLabels.next, { kind: 'runQuery', query, offset: offset + QUERY_PAGE, replace: true }) } : {}),
+      };
+      reply = {
+        kind: 'answer',
+        text: days.length
+          ? `${resolved.label} works on ${days.length} shoot day${days.length === 1 ? '' : 's'}.`
+          : `${resolved.label} is not scheduled on any shoot day.`,
+        source: `Schedule › ${snap.versionName} · Calendar ${snap.calendarVersionName}`,
+        card: { kind: 'collection', title: `${resolved.label} · Shooting days`, table },
+      };
+    } else if (query.kind === 'sceneCast') {
+      const matches = scenesByNumber(project, query.number);
+      if (matches.length === 0) return this.unavailable(`I could not find scene ${query.number} in this project.`);
+      if (matches.length > 1) {
+        return this.unavailable(`Scene ${query.number} appears more than once. I will not guess which one.`, {
+          details: matches.map(scene => `${sceneLabel(scene)} — ${scene.description || 'no description'}`),
+        });
+      }
+      const scene = matches[0];
+      const day = snap.days.find(candidate => candidate.scenes.some(entry => entry.scene?.id === scene.id));
+      const castIds = getFieldItems('cast', scene.cast, project.customCategories);
+      const members = project.castMembers || [];
+      const rows = castIds.map(id => {
+        const member = members.find(m => String(m.id) === id);
+        return {
+          id,
+          cells: {
+            id: member ? String(member.id) : id,
+            name: member?.name || 'Unknown cast',
+            performer: member?.performer || '—',
+          },
+        };
+      });
+      const notes = [
+        ...(scene.description ? [scene.description] : []),
+        day ? `Scheduled: ${dayHeading(day)}` : 'Unplaced on the stripboard',
+      ];
+      reply = {
+        kind: 'answer',
+        text: rows.length
+          ? `${rows.length} cast member${rows.length === 1 ? '' : 's'} tagged in ${sceneLabel(scene)}.`
+          : `No cast is tagged in ${sceneLabel(scene)}.`,
+        source: `Breakdown › Scene ${scene.sceneNumber}`,
+        card: {
+          kind: 'collection', title: sceneLabel(scene),
+          table: {
+            columns: [
+              { key: 'id', label: 'Board ID', width: 70, align: 'center' },
+              { key: 'name', label: 'Cast', width: 190 },
+              { key: 'performer', label: 'Performer', width: 170 },
+            ],
+            rows, total: rows.length, offset: 0, empty: 'No cast is tagged in this scene.',
+          },
+          notes,
+        },
+      };
+    } else if (query.kind === 'links') {
+      const resolved = this.resolveQueryElement(query.element);
+      if (this.isVioletReply(resolved)) return resolved;
+      const rows = linksForElement(project, resolved);
+      const outgoing = rows.filter(row => row.direction === 'out').length;
+      const incoming = rows.filter(row => row.direction === 'in').length;
+      const dangling = rows.filter(row => row.dangling);
+      reply = {
+        kind: 'answer',
+        text: rows.length
+          ? `${resolved.label} has ${outgoing} outgoing and ${incoming} incoming link${rows.length === 1 ? '' : 's'}.`
+          : `${resolved.label} has no links.`,
+        source: `Links › ${project.title || 'project'}`,
+        card: {
+          kind: 'collection', title: `${resolved.label} · Links`,
+          table: {
+            columns: [
+              { key: 'direction', label: 'Direction', width: 85 },
+              { key: 'target', label: 'Linked record', width: 245 },
+              { key: 'kind', label: 'Kind', width: 95 },
+              { key: 'effect', label: 'Effect', width: 115 },
+            ],
+            rows: rows.map(row => ({
+              id: row.id + row.direction,
+              cells: {
+                direction: row.direction === 'out' ? 'Outgoing' : 'Incoming',
+                target: row.target,
+                kind: row.kind,
+                effect: row.propagation ? 'Propagates' : 'Association',
+              },
+            })),
+            total: rows.length, offset: 0, empty: 'No links are recorded for this element.',
+          },
+          notes: ['Only element → element links propagate into scenes. Crew, department and location links are associations.'],
+          ...(dangling.length ? { warnings: dangling.map(row => `Dangling link target: ${row.target}`) } : {}),
+        },
+      };
+    } else if (query.kind === 'sharedScenes') {
+      const first = this.resolveQueryElement(query.a);
+      if (this.isVioletReply(first)) return first;
+      const second = this.resolveQueryElement(query.b);
+      if (this.isVioletReply(second)) return second;
+      const infos = sharedScenes(project, snap, [first, second]);
+      reply = this.sceneQueryReply({
+        spec: query, offset,
+        title: `${first.label} & ${second.label} · Shared scenes`,
+        text: infos.length
+          ? `${infos.length} scene${infos.length === 1 ? '' : 's'} include both ${first.label} and ${second.label}.`
+          : `No scenes include both ${first.label} and ${second.label}.`,
+        infos, empty: 'No shared scenes found.',
+        source: `Breakdown / Schedule › ${snap.versionName}`,
+      });
+    } else if (query.kind === 'castSetScenes') {
+      const infos = sceneInfos(project, snap).filter(info => {
+        const cast = getFieldItems('cast', info.scene.cast, project.customCategories);
+        return cast.some(id => query.ids.includes(id));
+      });
+      reply = this.sceneQueryReply({
+        spec: query, offset,
+        title: 'Scenes with those cast members',
+        text: infos.length
+          ? `${infos.length} scene${infos.length === 1 ? '' : 's'} include that cast selection.`
+          : 'No scenes include that cast selection.',
+        infos, empty: 'No scenes include that cast selection.',
+        source: `Breakdown / Schedule › ${snap.versionName}`,
+      });
+    } else if (query.kind === 'selectedScenes') {
+      const selection = this.currentSelection();
+      const wanted = selection.sceneIds || [];
+      if (!wanted.length) return this.unavailable('No scenes are selected. Select scene strips or rows first.');
+      const infoById = new Map(sceneInfos(project, snap).map(info => [info.scene.id, info]));
+      const found = wanted.map(id => infoById.get(id)).filter((info): info is SceneInfo => !!info);
+      const missing = wanted.length - found.length;
+      if (!found.length) return this.unavailable('The selected scenes are no longer in the active project.');
+      reply = this.sceneQueryReply({
+        spec: query, offset,
+        title: 'Selected scenes',
+        text: `${found.length} selected scene${found.length === 1 ? '' : 's'}.`,
+        infos: found, empty: 'No scenes are selected.',
+        source: `Schedule › ${snap.versionName}`,
+        ...(missing > 0 ? { notes: [`${missing} selected scene${missing === 1 ? ' is' : 's are'} no longer in the active project.`] } : {}),
+      });
+    } else if (query.kind === 'dayScenes') {
+      const day = findDay(snap, query.date);
+      if (!day) return this.answerNoDay(project, query.date);
+      const infos = scenesForDay(project, day);
+      reply = this.sceneQueryReply({
+        spec: query, offset,
+        title: dayHeading(day),
+        text: `${dayHeading(day)} has ${infos.length} scene${infos.length === 1 ? '' : 's'} scheduled.`,
+        infos, empty: 'No scenes are scheduled for this day.',
+        source: `Schedule › ${snap.versionName} · Calendar ${snap.calendarVersionName}`,
+        actions: this.dayActions(query.date),
+      });
+      this.rememberDay(query.date);
+    } else {
+      return this.answerDateQuery('day.crew', query.date);
+    }
+    this.rememberQuery(query);
+    return replace ? this.replaceLastReply(reply) : this.reply(reply);
+  }
+
+  private castTableRows(entries: { key: string; boardId?: string; name: string; performer?: string }[]) {
+    return entries.map(entry => ({
+      id: entry.key,
+      cells: {
+        id: entry.boardId || entry.key,
+        name: entry.name,
+        performer: entry.performer || '—',
+      },
+    }));
+  }
+
+  private dayCastRows(day: ReturnType<typeof findDay>) {
+    if (!day) return [];
+    return day.cast.map(entry => ({
+      key: entry.key,
+      boardId: entry.boardId || entry.key,
+      name: entry.name,
+      performer: entry.performer,
+    }));
+  }
+
+  private castCollectionReply(input: {
+    title: string; text: string; rows: ReturnType<VioletSession['castTableRows']>;
+    empty: string; source: string; actions?: CardAction[]; notes?: string[];
+  }): VioletReply {
+    return {
+      kind: 'answer', text: input.text, source: input.source,
+      card: {
+        kind: 'collection', title: input.title,
+        table: {
+          columns: [
+            { key: 'id', label: 'Board ID', width: 70, align: 'center' },
+            { key: 'name', label: 'Cast', width: 190 },
+            { key: 'performer', label: 'Performer', width: 170 },
+          ],
+          rows: input.rows, total: input.rows.length, offset: 0, empty: input.empty,
+        },
+        ...(input.notes?.length ? { notes: input.notes } : {}),
+        ...(input.actions?.length ? { actions: input.actions } : {}),
+      },
+    };
+  }
+
+  private answerEntityInfo(phrase: string): VioletReply {
+    const resolved = this.resolveQueryElement(phrase);
+    if (this.isVioletReply(resolved)) return resolved;
+    const { project } = this.currentScope();
+    if (!project) return this.unavailable('Open a project to answer that question.');
+    const snap = snapshotSchedule(project);
+    const scenes = scenesForElement(project, snap, resolved);
+    const days = daysForElement(project, snap, resolved);
+    const links = linksForElement(project, resolved);
+    return this.answer(`${resolved.label} — ${resolved.categoryLabel}.`, {
+      source: `Breakdown / Schedule › ${snap.versionName}`,
+      card: {
+        kind: 'record', title: `${resolved.label} · ${resolved.categoryLabel}`,
+        facts: [
+          { id: 'name', label: 'Name', value: resolved.name || '—' },
+          { id: 'category', label: 'Category', value: resolved.categoryLabel },
+          { id: 'boardId', label: 'Board ID', value: resolved.boardId || 'Not numbered' },
+          { id: 'scenes', label: 'Scenes', value: String(scenes.length) },
+          { id: 'days', label: 'Shoot days', value: String(days.length) },
+          { id: 'links', label: 'Links', value: String(links.length) },
+        ],
+      },
+    });
+  }
+
+  private dayGroupReply(date: string, group: 'cast' | 'crew'): VioletReply {
+    const { project, scope } = this.currentScope();
+    if (!project) return this.unavailable('Open a project to answer that question.');
+    const snap = snapshotSchedule(project);
+    const day = findDay(snap, date);
+    if (!day) return this.answerNoDay(project, date);
+    this.rememberDay(date);
+    this.rememberQuery({ kind: 'dayCrew', date });
+    const source = `Production › Day Manager › ${dayHeading(day)} · ${project.title || 'project'}`;
+    if (group === 'cast') {
+      const entries = this.dayCastRows(day);
+      this.rememberCastResult(entries.map(entry => entry.key));
+      return this.reply(this.castCollectionReply({
+        title: `Cast · ${dayHeading(day)}`,
+        text: entries.length ? `${entries.length} cast member${entries.length === 1 ? '' : 's'} scheduled on ${dayHeading(day)}.` : `No cast are scheduled on ${dayHeading(day)}.`,
+        rows: this.castTableRows(entries),
+        empty: 'No cast are scheduled for this day.',
+        source, actions: this.dayActions(date),
+      }));
+    }
+    const roles = new Map((project.crewRoles || []).map(role => [role.key, role.label]));
+    const crew = day.crew.filter(entry => !entry.noCall);
+    const rows = crew.map(entry => ({
+      id: entry.slotId,
+      cells: {
+        role: roles.get(entry.role) || entry.dept || entry.role,
+        name: entry.person.name,
+        call: entry.resolvedCall ? displayTime(entry.resolvedCall) : '—',
+      },
+    }));
+    return {
+      kind: 'answer',
+      text: crew.length ? `${crew.length} crew member${crew.length === 1 ? '' : 's'} scheduled on ${dayHeading(day)}.` : `No crew are scheduled on ${dayHeading(day)}.`,
+      source,
+      card: {
+        kind: 'collection', title: `Crew · ${dayHeading(day)}`,
+        table: {
+          columns: [
+            { key: 'role', label: 'Role', width: 170 },
+            { key: 'name', label: 'Crew', width: 190 },
+            { key: 'call', label: 'Call', width: 100, align: 'center' },
+          ],
+          rows, total: rows.length, offset: 0, empty: 'No crew are scheduled for this day.',
+        },
+        actions: this.dayActions(date),
+      },
+    };
+  }
+
+  private answerFollowup(direct: Interpretation, project: Project | null, _scope: VioletScope): VioletReply {
+    if (!project) return this.unavailable('Open a project to answer that question.');
+    const context = this.contextForScope();
+    const dateRaw = direct.slots.date;
+    if (dateRaw) {
+      const priorIds = context.lastResult?.kind === 'cast' ? context.lastResult.ids : [];
+      if (!priorIds.length) return this.unavailable('Ask who is working first, then narrow those cast by day.');
+      const resolvedDate = this.resolveDateRef(dateRaw);
+      if (resolvedDate.kind !== 'resolved') {
+        return this.invalid(resolvedDate.kind === 'invalid' ? resolvedDate.message : 'Which day do you mean?');
+      }
+      const snap = snapshotSchedule(project);
+      const day = findDay(snap, resolvedDate.date);
+      if (!day) return this.answerNoDay(project, resolvedDate.date);
+      this.rememberDay(resolvedDate.date);
+      const dayEntries = this.dayCastRows(day).filter(entry => priorIds.includes(entry.key));
+      this.rememberCastResult(dayEntries.map(entry => entry.key));
+      this.rememberQuery({ kind: 'dayCrew', date: resolvedDate.date });
+      return this.reply(this.castCollectionReply({
+        title: `Cast · ${dayHeading(day)}`,
+        text: dayEntries.length
+          ? `${dayEntries.length} of ${priorIds.length} work${dayEntries.length === 1 ? 's' : ''} on ${dayHeading(day)}.`
+          : `None of those ${priorIds.length} cast members work on ${dayHeading(day)}.`,
+        rows: this.castTableRows(dayEntries),
+        empty: 'None of those cast members work on this day.',
+        source: `Production › Day Manager › ${dayHeading(day)} · ${project.title || 'project'}`,
+        actions: this.dayActions(resolvedDate.date),
+      }));
+    }
+    if (direct.slots.group) {
+      const last = context.lastQuery;
+      if (!last || last.kind !== 'dayCrew') return this.unavailable('Ask who is working on a day first.');
+      return this.dayGroupReply(last.date, direct.slots.group as 'cast' | 'crew');
+    }
+    if (direct.slots.subject) {
+      const subject = direct.slots.subject;
+      const last = context.lastQuery;
+      if (!last) return this.unavailable(`What should I check first? Ask about a day, scene or element before “what about ${subject}”.`);
+      if (last.kind === 'scenesFilter' && last.element) return this.runQuery({ ...last, element: subject });
+      if (last.kind === 'entityScenes' || last.kind === 'entityDays' || last.kind === 'links') {
+        return this.runQuery({ ...last, element: subject });
+      }
+      if (last.kind === 'sharedScenes') return this.runQuery({ ...last, a: subject });
+      if (last.kind === 'sceneCast') {
+        const match = /^scene\s+#?([A-Za-z0-9.-]+)$/i.exec(subject.trim());
+        if (match) return this.runQuery({ kind: 'sceneCast', number: match[1] });
+      }
+      if (last.kind === 'dayScenes' || last.kind === 'dayCrew') {
+        const resolvedDate = this.resolveDateRef(subject);
+        if (resolvedDate.kind === 'resolved') return this.runQuery({ kind: 'dayScenes', date: resolvedDate.date });
+      }
+      return this.unavailable(`I don't have a matching previous query to update with “${subject}”.`);
+    }
+    const priorIds = context.lastResult?.kind === 'cast' ? context.lastResult.ids : [];
+    if (!priorIds.length) return this.unavailable('Ask who is working first, then ask about their scenes.');
+    return this.runQuery({ kind: 'castSetScenes', ids: priorIds });
+  }
+
   private editGate(scope: VioletScope, project: Project | null): string | null {
     if (!project) return 'Open a project before asking Violet to change it.';
     if (scope.shared) return 'Violet cannot edit shared projects yet. Shared-project edits stay disabled until multiplayer safety checks ship (RM-490).';
@@ -901,7 +1525,7 @@ export class VioletSession {
       if (intent === 'brief.day') return this.answerBriefToday(project, scope);
       return this.unavailable('Which date should I use?');
     }
-    const res = resolveDate(rawDate, this.deps.now());
+    const res = this.resolveDateRef(rawDate);
     if (res.kind === 'ambiguous') {
       const choices = res.options.map(o => ({ id: this.nextId('choice'), label: o.label, value: o.date }));
       this.pending = {
@@ -922,6 +1546,7 @@ export class VioletSession {
     const snap = snapshotSchedule(project);
     const day = findDay(snap, date);
     if (!day) return this.answerNoDay(project, date);
+    this.rememberDay(date);
     if (intent === 'day.call') {
       return this.answer(`${dayHeading(day)} starts at ${displayTime(day.callTime)}.`, {
         details: [`Date: ${formatDateKey(date)}`, `Scenes scheduled: ${day.scenes.length}`],
@@ -942,6 +1567,8 @@ export class VioletSession {
     const crew = day.crew.filter(c => !c.noCall).map(c => `${c.person.name} (${roleLabels.get(c.role) || c.dept || c.role})`);
     const cast = day.cast.map(c => c.name);
     if (crew.length === 0 && cast.length === 0) {
+      this.rememberQuery({ kind: 'dayCrew', date });
+      this.rememberCastResult([]);
       return this.answer(`No crew or cast are assigned to ${dayHeading(day)}.`, {
         details: [`Date: ${formatDateKey(date)}`],
         source: `Production › Day Manager › ${dayHeading(day)}`,
@@ -967,6 +1594,8 @@ export class VioletSession {
       { id: 'crew', cells: { group: `Crew · ${crew.length}`, names: crew.length ? crew.join(', ') : 'None assigned' } },
       { id: 'cast', cells: { group: `Cast · ${cast.length}`, names: cast.length ? cast.join(', ') : 'None scheduled' } },
     ];
+    this.rememberQuery({ kind: 'dayCrew', date });
+    this.rememberCastResult(day.cast.map(entry => entry.key));
     return this.answer(`${cast.length} cast · ${crew.length} crew\n${dayHeading(day)}`, {
       details, source: `Production › Day Manager › ${dayHeading(day)} · ${project.title || 'project'}`,
       card: {
@@ -998,6 +1627,7 @@ export class VioletSession {
     const snap = snapshotSchedule(project);
     const day = findDay(snap, date);
     if (!day) return this.answerNoDay(project, date);
+    this.rememberDay(date);
     const warnings = day.violations || [];
     const text = `Brief for ${dayHeading(day)}: ${displayTime(day.callTime)} day call, ${day.scenes.length} scene${day.scenes.length === 1 ? '' : 's'}, ${day.crew.filter(c => !c.noCall).length} crew assigned${warnings.length ? `, ${warnings.length} rule warning${warnings.length === 1 ? '' : 's'}` : ', no rule warnings'}.`;
     const details: string[] = [];
@@ -1093,7 +1723,7 @@ export class VioletSession {
   // ---- Edit flow ---------------------------------------------------------
 
   private handleEditDate(base: Pending & { type: 'edit' }, rawDate: string, followUp: boolean): VioletReply {
-    const res = resolveDate(rawDate, this.deps.now());
+    const res = this.resolveDateRef(rawDate);
     if (res.kind === 'ambiguous') {
       const choices = res.options.map(o => ({ id: this.nextId('choice'), label: o.label, value: o.date }));
       this.pending = { ...base, missing: 'date', createdAt: this.nowMs(), choices, question: 'Which date did you mean?' };
@@ -1102,8 +1732,8 @@ export class VioletSession {
     if (res.kind !== 'resolved') {
       const message = res.kind === 'invalid' ? res.message : 'Which date?';
       this.pending = { ...base, createdAt: this.nowMs(), choices: undefined };
-      if (followUp) return this.clarify(`${message} ${base.question}`, undefined, { examples: ['tomorrow', 'Monday', '2026-12-21'] });
-      return this.invalid(message, { examples: ['tomorrow', 'Monday', '2026-12-21'] });
+      if (followUp) return this.clarify(`${message} ${base.question}`, undefined, { examples: ['Day 2', 'tomorrow', 'Monday', '2026-12-21'] });
+      return this.invalid(message, { examples: ['Day 2', 'tomorrow', 'Monday', '2026-12-21'] });
     }
     this.pending = null;
     const resolvedBase: Pending & { type: 'edit' } = { ...base, date: res.date, createdAt: this.nowMs() };
