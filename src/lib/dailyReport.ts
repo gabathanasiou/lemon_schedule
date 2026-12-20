@@ -170,6 +170,19 @@ export function findDailyReportForDay(project: Project, day: DailyReportDayLike)
   return (project.dailyReports || []).find(r => dailyReportMatchesDay(r, day));
 }
 
+/** True when two captured report sources point at the same plan-day identity
+ *  (schedule + calendar version, governing row/day identity, date, label,
+ *  section, and durable production-day id when both carry one). */
+export function sameDailyReportSource(saved: DailyReport['source'], live: DailyReport['source']): boolean {
+  return saved.scheduleVersionId === live.scheduleVersionId
+    && saved.calendarVersionId === live.calendarVersionId
+    && saved.governingRowId === live.governingRowId
+    && saved.sectionIndex === live.sectionIndex
+    && saved.date === live.date
+    && saved.dayLabel === live.dayLabel
+    && (!saved.productionDayId || !live.productionDayId || saved.productionDayId === live.productionDayId);
+}
+
 export interface DailyReportReportDayLike {
   governingRowId?: string;
   date: string;

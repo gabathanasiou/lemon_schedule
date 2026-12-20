@@ -24,6 +24,25 @@ import { createBlankScene } from './sceneFactory';
 import { makeBlankBudget, makeBudgetLine, makeBudgetVersion, makeExpense, makePurchaseOrder } from './budget/model';
 import { computeBudget } from './budget/calc';
 import { computeCostReport, flatCostRows } from './budget/costReport';
+import { buildBudgetSnapshot, type AgentBridgeBudget, type AgentBridgeBudgetQuery } from './bridgeBudget';
+import {
+  listDailyReportsSnapshot,
+  getDailyReportSnapshot,
+  getReportedDaysSnapshot,
+  startDailyReport,
+  regenerateDailyReport,
+  confirmDailyReport,
+  correctDailyReport,
+  type AgentBridgeDailyReportsList,
+  type AgentBridgeDailyReportSummary,
+  type AgentBridgeDailyReportView,
+  type AgentBridgeDailyReportSelector,
+  type AgentBridgeReportedDays,
+  type AgentBridgeDailyReportStore,
+} from './bridgeDailyReports';
+import { updateDay, type AgentBridgeUpdateDayParams, type AgentBridgeUpdateDayResult } from './bridgeDayManager';
+import type { ReportedScope } from './reportedDays';
+import { computeLiveDayViews } from './liveDays';
 import { deserializeProject } from './projectCodec';
 import {
   getLabState, getLabControls,
@@ -45,7 +64,7 @@ import {
   makeReportBlock as createReportBlock,
 } from './reportBlocks';
 import { getReportFieldDefs } from './reportFields';
-import { buildDayViews, type DayView } from './dayView';
+import type { DayView } from './dayView';
 import { computeDayOvertime, overtimeDayFromView } from './budget/overtime';
 import { computeViolationIndex } from './violations';
 import { computeElementDayStats } from './elementDayStats';
@@ -293,6 +312,11 @@ export interface AgentBridgeCostSummary {
     etcReason?: string;
     inBudget: boolean;
   }[];
+  /** Full flat row count before the optional `offset`/`limit` page. */
+  rowCount: number;
+  offset: number;
+  limit: number | null;
+  nextOffset: number | null;
 }
 
 export interface LemonAgentBridge {
@@ -339,7 +363,7 @@ export interface LemonAgentBridge {
   makeExpense: (partial?: Partial<Expense>) => Expense;
   makePurchaseOrder: (partial?: Partial<PurchaseOrder> & { number?: string }) => PurchaseOrder;
   /** Cost-tracking read seam (roadmap 334 phase 2) — as-of/period totals. */
-  costReportSummary: (options?: { asOf?: string; from?: string; to?: string }) => AgentBridgeCostSummary | null;
+  costReportSummary: (options?: { asOf?: string; from?: string; to?: string; offset?: number; limit?: number }) => AgentBridgeCostSummary | null;
   /** Overtime read seam (roadmap 334 phase 3): one entry per production day. */
   overtimeSummary: (options?: { versionId?: string | null; dayNumber?: number }) => {
     sectionIndex: number;
@@ -352,6 +376,9 @@ export interface LemonAgentBridge {
     costCents: number;
     noRate: string[];
   }[] | null;
+  /** Projected computed budget read (`computeBudget`): rollup sheet by default,
+   *  opt-in paginated lines/library/expenses. Null = the project has no budget. */
+  getBudget: (query?: AgentBridgeBudgetQuery | null) => AgentBridgeBudget | null;
   /** Active-version totals + counts — the agent read seam for budgeting. */
   budgetSummary: () => {
     versionId: string;
@@ -390,6 +417,25 @@ export interface LemonAgentBridge {
     byScene: { sceneId: string; violations: unknown[] }[];
   };
   getElementStats: (category: string) => { category: string; elements: AgentBridgeElementStats[] };
+  /** Daily Production Report reads (RM-361): summaries, one current revision +
+   *  canonical review, and paginated historical reported-day summaries. */
+  listDailyReports: () => AgentBridgeDailyReportsList;
+  getDailyReport: (
+    params?: AgentBridgeDailyReportSelector & { includeHistory?: boolean } | null,
+  ) => AgentBridgeDailyReportView | null;
+  getReportedDays: (
+    scope?: ReportedScope | null,
+    page?: { offset?: number; limit?: number } | null,
+  ) => AgentBridgeReportedDays;
+  /** Task-shaped Daily Report lifecycle writes (reuse createDailyReport /
+   *  reviewDailyReport; verify by read-back and throw on refusal). */
+  startDailyReport: (params?: { sectionIndex?: number; chronoDay?: number; date?: string } | null) => AgentBridgeDailyReportSummary;
+  regenerateDailyReport: (params: { reportId: string; mode: 'keep' | 'fresh' }) => AgentBridgeDailyReportSummary;
+  confirmDailyReport: (params: { reportId: string; acknowledged: boolean; confirmedAt?: string }) => AgentBridgeDailyReportSummary;
+  correctDailyReport: (params: { reportId: string; reason: string }) => AgentBridgeDailyReportSummary;
+  /** Task-shaped Day Manager write: validated per-field daybreakMeta merge +
+   *  base call time on the governing daybreak row (one undo entry). */
+  updateDay: (params: AgentBridgeUpdateDayParams | null) => AgentBridgeUpdateDayResult;
   /** Presence anchor inspector (roadmap 236): the cursor anchor that WOULD be
    *  published for a viewport point — hover a surface and audit its coverage. */
   presenceAnchorAt: (x: number, y: number) => PresenceAnchor;
@@ -496,6 +542,10 @@ function buildBridge(): LemonAgentBridge {
     '  getDay({sectionIndex|chronoDay|date}) → ONE day fully resolved: scenes + call times, cast/elements (DOOD codes), crew, locations, notes, breaks, violations, sums',
     '  getViolations(versionId?)    → rules violations across the schedule (by day + by scene)',
     '  getElementStats(category)    → per-element work/finish/total days + day-type counts (cast, props, …)',
+    '  getBudget({versionId?,detail?,categoryId?,accountId?,lineOffset?,lineLimit?,includeLibrary?,includeExpenses?,expenseOffset?,expenseLimit?}) → projected computed budget (summary rollups by default; lines/library/expenses opt-in + paginated); null = no budget',
+    '  listDailyReports()           → daily report summaries (status/revision/date/latest confirmed, no bodies)',
+    '  getDailyReport({reportId|date|chronoDay|sectionIndex, includeHistory?}) → one report current revision + canonical review (frozen for confirmed, live for drafts) + planChanged; history opt-in',
+    '  getReportedDays(scope?, {offset?,limit?}) → paginated compact historical reported-day summaries (captured/frozen data only)',
     '  historyDepth()               → { past, future } undo/redo stack depth',
     '  getCalendarVersion()         → active calendar version meta (production window + nonShootDates)',
     '  getSceneValues()             → Glide grid truth: every scene, every column value (canvas is opaque to the DOM)',
@@ -522,6 +572,11 @@ function buildBridge(): LemonAgentBridge {
     '  reorderRows({orderedRowIds}) → set the stripboard order explicitly (full permutation incl. daybreaks)',
     '  sortRows({criteria:[{key,direction?}],customOrders?}) → hierarchical scene sort (set → day/night → INT/EXT …); drops daybreaks',
     '  batch(fn)                    → wrap multiple dispatches in BATCH_START/BATCH_COMMIT (one undo entry)',
+    '  updateDay({versionId?,sectionIndex|chronoDay|date, callTime?, meta?}) → patch Day Manager fields on the governing DAYBREAK row (validated meta fields; null clears; one undo entry)',
+    '  startDailyReport({sectionIndex|chronoDay|date}) → create the draft from the live day (canonical createDailyReport + immutable baseline)',
+    '  regenerateDailyReport({reportId,mode:"keep"|"fresh"}) → rebuild a draft from the live plan (blocked on confirmed/correction drafts)',
+    '  confirmDailyReport({reportId,acknowledged:true,confirmedAt?}) → confirm a draft (review must have no blocking issues; clears undo history)',
+    '  correctDailyReport({reportId,reason}) → open revision+1 draft correction from a confirmed report (clears undo history)',
     '  undo() / redo()              → step the history stacks (NOTE: LOAD resets history)',
     '',
     'Observation:',
@@ -535,9 +590,9 @@ function buildBridge(): LemonAgentBridge {
     '  makeBudgetLine({accountId})  → BudgetLine with a fresh id',
     '  makeExpense(partial?)        → Expense with a fresh id (money in cents)',
     '  makePurchaseOrder(partial?)  → PurchaseOrder with a fresh id',
-    '  budgetSummary()              → active-version totals/link counts/errors (null = no budget)',
-    '  costReportSummary({asOf,from,to}) → budget vs actual/committed/ETC/EFC/variance rows (null = no budget)',
-    '  overtimeSummary({dayNumber?}) → per-day hours/OT hours/cost + no-rate names',
+    '  budgetSummary()              → active-version totals/link counts/errors (null = no budget; summary shape)',
+    '  costReportSummary({asOf,from,to,offset?,limit?}) → budget vs actual/committed/ETC/EFC/variance totals + paginated rows (null = no budget)',
+    '  overtimeSummary({versionId?,dayNumber?}) → per-day hours/OT hours/cost + no-rate names',
     '  makeReportBlock({type,...})  → valid ReportBlock (block types via getReportRegistry)',
     '  newId()                      → fresh uuid',
     '',
@@ -575,36 +630,9 @@ function buildBridge(): LemonAgentBridge {
     };
   };
 
-  /** Canonical day read-model pipeline — mirrors useDaybreakSections exactly
-   *  (container rows → computeRowData → buildDayViews), so the bridge, the Day
-   *  Manager and the report seams all read the same days. */
-  const computeDayViewsFor = (versionId?: string | null) => {
-    const project = api().getProject();
-    const version = project.versions.find((v) => v.id === (versionId || project.activeVersionId)) || project.versions[0];
-    if (!version) return null;
-    const calendarVersion = project.calendarVersions.find((v) => v.id === project.activeCalendarVersionId) || project.calendarVersions[0];
-    const containerRows = version.rows
-      .filter((r) => r.containerId != null && r.containerId !== -1)
-      .sort((a, b) => {
-        if ((a.containerId || 0) !== (b.containerId || 0)) return (a.containerId || 0) - (b.containerId || 0);
-        return a.order - b.order;
-      });
-    const nonShootSet = buildNonShootSet(calendarVersion?.nonShootDates);
-    const startDate = calendarVersion?.productionStart || new Date().toISOString().slice(0, 10);
-    const callTimeBase = containerRows.find((r) => r.type === 'DAYBREAK')?.daybreakCallTime || '08:00';
-    const { computedRows, sections, sectionDateMap, sectionSums } = computeRowData(
-      containerRows,
-      project.scenes,
-      startDate,
-      nonShootSet,
-      callTimeBase,
-    );
-    const productionSections = sections[0]?.isPinned
-      ? sections.filter((_, i) => !(i === 0 && sections[i].isPinned))
-      : sections;
-    const days = buildDayViews({ project, sections, productionSections, sectionDateMap, computedRows, sectionSums, calendarVersion });
-    return { project, version, calendarVersion, days, sections, productionSections };
-  };
+  /** Canonical day read-model pipeline (shared pure module — also used by the
+   *  Daily Report and Day Manager bridge ops). */
+  const computeDayViewsFor = (versionId?: string | null) => computeLiveDayViews(api().getProject(), versionId);
 
   const getDays = (versionId?: string | null) => {
     const ctx = computeDayViewsFor(versionId);
@@ -724,6 +752,12 @@ function buildBridge(): LemonAgentBridge {
     return { project, version };
   };
 
+  /** Store seam for task-shaped bridge ops (fresh read + the validated dispatch). */
+  const reportStore = (): AgentBridgeDailyReportStore => ({
+    getProject: () => api().getProject(),
+    dispatch,
+  });
+
   const scheduleOpResult = (versionId: string, rows: ScheduleRow[]): AgentBridgeScheduleOpResult => ({
     applied: true,
     versionId,
@@ -765,6 +799,22 @@ function buildBridge(): LemonAgentBridge {
         elements: [...stats.entries()].map(([key, s]) => ({ key, ...deepClone(s) })),
       };
     },
+    listDailyReports: () => deepClone(listDailyReportsSnapshot(api().getProject())),
+    getDailyReport: (params) => {
+      if (!params) return null;
+      const { includeHistory, ...selector } = params;
+      return deepClone(getDailyReportSnapshot(api().getProject(), selector, { includeHistory: includeHistory === true }));
+    },
+    getReportedDays: (scope, page) => deepClone(getReportedDaysSnapshot(api().getProject(), scope, page)),
+    startDailyReport: (params) =>
+      deepClone(startDailyReport(reportStore(), params, { newId: generateUUID, now: () => new Date().toISOString() })),
+    regenerateDailyReport: (params) =>
+      deepClone(regenerateDailyReport(reportStore(), params, { newId: generateUUID, now: () => new Date().toISOString() })),
+    confirmDailyReport: (params) =>
+      deepClone(confirmDailyReport(reportStore(), params, { newId: generateUUID, now: () => new Date().toISOString() })),
+    correctDailyReport: (params) =>
+      deepClone(correctDailyReport(reportStore(), params, { newId: generateUUID, now: () => new Date().toISOString() })),
+    updateDay: (params) => deepClone(updateDay(reportStore(), params)),
     historyDepth: () => ({ past: api().getState().past.length, future: api().getState().future.length }),
     getSceneScript,
     decodeProject: (raw: string) => deserializeProject(raw),
@@ -857,6 +907,7 @@ function buildBridge(): LemonAgentBridge {
     makeBlankBudget: (name?: string) => makeBlankBudget(name),
     makeBudgetVersion: (partial: Partial<BudgetVersion> & { name: string }) => makeBudgetVersion(partial),
     makeBudgetLine: (partial: Partial<BudgetLine> & { accountId: string }) => makeBudgetLine(partial),
+    getBudget: (query?: AgentBridgeBudgetQuery | null) => deepClone(buildBudgetSnapshot(api().getProject(), query ?? null)),
     budgetSummary: () => {
       const project = api().getProject();
       const model = computeBudget(project);
@@ -920,9 +971,15 @@ function buildBridge(): LemonAgentBridge {
     },
     makeExpense: (partial?: Partial<Expense>) => deepClone(makeExpense(partial ?? {})),
     makePurchaseOrder: (partial?: Partial<PurchaseOrder> & { number?: string }) => deepClone(makePurchaseOrder(partial ?? {})),
-    costReportSummary: (options?: { asOf?: string; from?: string; to?: string }) => {
-      const model = computeCostReport(api().getProject(), options ?? {});
+    costReportSummary: (options?: { asOf?: string; from?: string; to?: string; offset?: number; limit?: number }) => {
+      const opts = options ?? {};
+      const model = computeCostReport(api().getProject(), { asOf: opts.asOf, from: opts.from, to: opts.to });
       if (!model) return null;
+      const allRows = flatCostRows(model);
+      const offset = Number.isFinite(opts.offset) ? Math.max(0, Math.floor(opts.offset as number)) : 0;
+      const limit = Number.isFinite(opts.limit) && (opts.limit as number) > 0 ? Math.floor(opts.limit as number) : null;
+      const pageRows = limit == null ? allRows.slice(offset) : allRows.slice(offset, offset + limit);
+      const nextOffset = limit != null && offset + pageRows.length < allRows.length ? offset + pageRows.length : null;
       return deepClone<AgentBridgeCostSummary>({
         asOf: model.asOf,
         ...(model.from ? { from: model.from } : {}),
@@ -942,7 +999,7 @@ function buildBridge(): LemonAgentBridge {
           varianceCents: model.totals.varianceCents,
           percentUsed: model.totals.percentUsed,
         },
-        rows: flatCostRows(model).map(row => ({
+        rows: pageRows.map(row => ({
           key: row.key,
           kind: row.kind,
           depth: row.depth,
@@ -959,6 +1016,10 @@ function buildBridge(): LemonAgentBridge {
           ...(row.etcReason ? { etcReason: row.etcReason } : {}),
           inBudget: row.inBudget,
         })),
+        rowCount: allRows.length,
+        offset,
+        limit,
+        nextOffset,
       });
     },
     getReportRegistry: () => {

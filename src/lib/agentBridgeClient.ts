@@ -23,6 +23,10 @@ import type {
   AgentBridgeReorderRowsParams,
   AgentBridgeSortRowsParams,
 } from './debugBridge';
+import type { AgentBridgeBudgetQuery } from './bridgeBudget';
+import type { AgentBridgeDailyReportSelector } from './bridgeDailyReports';
+import type { AgentBridgeUpdateDayParams } from './bridgeDayManager';
+import type { ReportedScope } from './reportedDays';
 
 export const AGENT_BRIDGE_URL = 'ws://127.0.0.1:3939/?role=app';
 export const AGENT_BRIDGE_ENABLED_KEY = 'lemon_agent_bridge_enabled';
@@ -144,6 +148,40 @@ export function createAgentBridgeRequestHandler(
         return bridge.getViolations((params as { versionId?: string } | undefined)?.versionId ?? null);
       case 'getElementStats':
         return bridge.getElementStats((params as { category?: string } | undefined)?.category ?? '');
+      case 'getBudget':
+        return bridge.getBudget((params ?? null) as AgentBridgeBudgetQuery | null);
+      case 'costReportSummary':
+        return bridge.costReportSummary((params ?? undefined) as Parameters<LemonAgentBridge['costReportSummary']>[0]);
+      case 'overtimeSummary':
+        return bridge.overtimeSummary((params ?? undefined) as Parameters<LemonAgentBridge['overtimeSummary']>[0]);
+      case 'listDailyReports':
+        return bridge.listDailyReports();
+      case 'getDailyReport':
+        return bridge.getDailyReport((params ?? null) as (AgentBridgeDailyReportSelector & { includeHistory?: boolean }) | null);
+      case 'getReportedDays': {
+        const p = (params ?? {}) as { scope?: ReportedScope; page?: { offset?: number; limit?: number } };
+        return bridge.getReportedDays(p.scope ?? null, p.page ?? null);
+      }
+      case 'updateDay': {
+        assertWritable(bridge);
+        return bridge.updateDay((params ?? null) as AgentBridgeUpdateDayParams | null);
+      }
+      case 'startDailyReport': {
+        assertWritable(bridge);
+        return bridge.startDailyReport((params ?? null) as Parameters<LemonAgentBridge['startDailyReport']>[0]);
+      }
+      case 'regenerateDailyReport': {
+        assertWritable(bridge);
+        return bridge.regenerateDailyReport((params ?? {}) as Parameters<LemonAgentBridge['regenerateDailyReport']>[0]);
+      }
+      case 'confirmDailyReport': {
+        assertWritable(bridge);
+        return bridge.confirmDailyReport((params ?? {}) as Parameters<LemonAgentBridge['confirmDailyReport']>[0]);
+      }
+      case 'correctDailyReport': {
+        assertWritable(bridge);
+        return bridge.correctDailyReport((params ?? {}) as Parameters<LemonAgentBridge['correctDailyReport']>[0]);
+      }
       case 'auditScript':
         return bridge.auditScript();
       case 'repairScript':

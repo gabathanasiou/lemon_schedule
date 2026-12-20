@@ -358,6 +358,12 @@ const RULES: Rule[] = [
   { g: 'src/components/DoodsTab.tsx', s: REPORT },
   { g: 'src/components/map/MapPrimitives.tsx', s: ['report-sun-weather-map'] },
   { g: 'src/lib/debugBridge.ts', s: ['debug-bridge'] },
+  // agent bridge / MCP read + task-shaped write modules (RM-97)
+  { g: 'src/lib/agentBridgeClient.ts', s: ['debug-bridge'] },
+  { g: 'src/lib/bridgeBudget.ts', s: ['debug-bridge', ...BUDGET] },
+  { g: 'src/lib/bridgeDailyReports.ts', s: ['debug-bridge', 'day-manager', 'call-sheet-day', ...BUDGET] },
+  { g: 'src/lib/bridgeDayManager.ts', s: ['debug-bridge', 'day-manager', 'day-call-times', 'day-times-glide', 'call-sheet-day'] },
+  { g: 'src/lib/liveDays.ts', s: ['debug-bridge', 'day-manager'] },
   { g: 'e2e/fixtures/**', s: ['msd-import'] },
   // pointer / keyboard / modals
   { g: 'src/lib/device.ts', s: [...MODAL, ...IPAD, ...TOUCH] },

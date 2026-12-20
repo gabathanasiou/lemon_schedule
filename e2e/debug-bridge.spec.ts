@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ensureProject } from './helpers';
+import { ensureProject, openSeededProject } from './helpers';
 
 /**
  * Agentic debug bridge (window.__lemonSchedule) — proves agents can inject
@@ -345,5 +345,97 @@ test.describe('Agentic Debug Bridge', () => {
     expect(typeof result.castStats).toBe('number');
     expect(result.auditHasReport).toBe(true);
     expect(result.historyPast).toBeGreaterThan(0);
+  });
+
+  test('exposes budget, daily report and day manager bridge reads/writes', async ({ page }) => {
+    await openSeededProject(page);
+
+    const result = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const out: any = {};
+
+      // Budget reads are null without a budget, then project the canonical model.
+      out.budgetNull = b.getBudget() === null;
+      out.costNull = b.costReportSummary() === null;
+      const budget = b.makeBlankBudget('Bridge v01');
+      b.dispatch({ type: 'IMPORT_BUDGET', payload: { budget } });
+      b.dispatch({ type: 'ADD_BUDGET_CATEGORY', payload: { id: 'c1', number: '1000', name: 'ATL', group: 'atl', sort: 0 } });
+      b.dispatch({ type: 'ADD_BUDGET_ACCOUNT', payload: { id: 'a1', categoryId: 'c1', number: '1100', name: 'Cast', sort: 0 } });
+      const made = b.makeBudgetLine({ accountId: 'a1' });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: { ...made, description: 'Lead', qty: 2, unit: 'unit-day', rateCents: 50000, multiplier: 1 } });
+      const summary = b.getBudget();
+      const lines = b.getBudget({ detail: 'lines', lineLimit: 1 });
+      const cost = b.costReportSummary({ offset: 0, limit: 1 });
+      out.budget = {
+        versionName: summary.versionName,
+        lineCount: summary.lineCount,
+        hasLinesInSummary: 'lines' in summary,
+        pageTotal: lines.lines.total,
+        pageLen: lines.lines.items.length,
+        nextOffset: lines.lines.nextOffset,
+        hasNextOffset: 'nextOffset' in lines.lines,
+      };
+      out.cost = { rowCount: cost.rowCount, offset: cost.offset, limit: cost.limit, rows: cost.rows.length };
+      out.overTimeIsArray = Array.isArray(b.overtimeSummary());
+
+      // Daily report: start → read → confirm → correct, all verified by read-back.
+      const started = b.startDailyReport({ chronoDay: 1 });
+      const view = b.getDailyReport({ chronoDay: 1 });
+      const confirmed = b.confirmDailyReport({ reportId: started.id, acknowledged: true });
+      const corrected = b.correctDailyReport({ reportId: started.id, reason: 'Bridge e2e' });
+      const list = b.listDailyReports();
+      out.report = {
+        started: { id: started.id, status: started.status, revision: started.revision },
+        reviewSource: view.reviewSource,
+        hasHistory: 'history' in view.report,
+        planChanged: view.planChanged,
+        confirmed: { status: confirmed.status, latestRevision: confirmed.latestConfirmed?.revision },
+        corrected: { status: corrected.status, revision: corrected.revision, historyCount: corrected.historyCount, latestConfirmed: corrected.latestConfirmed?.revision, reason: corrected.correctionReason },
+        listCount: list.count,
+        historyAfterBoundary: b.historyDepth().past,
+      };
+
+      // Day manager write: call time + note on the governing daybreak row.
+      const upd = b.updateDay({ chronoDay: 1, callTime: '07:05', meta: { note: 'Bridge day note' } });
+      const day = b.getDay({ chronoDay: 1 });
+      out.day = {
+        changed: upd.changed,
+        callTime: upd.callTime,
+        readCall: day.callTime,
+        readNote: day.meta.note,
+        identityKept: day.meta.productionDayId === started.id,
+      };
+      return out;
+    });
+
+    expect(result.budgetNull).toBe(true);
+    expect(result.costNull).toBe(true);
+    expect(result.budget).toEqual({
+      versionName: 'Bridge v01', lineCount: 1, hasLinesInSummary: false,
+      pageTotal: 1, pageLen: 1, nextOffset: null, hasNextOffset: true,
+    });
+    expect(result.cost.rowCount).toBeGreaterThan(0);
+    expect(result.cost.rows).toBeLessThanOrEqual(1);
+    expect(result.cost.offset).toBe(0);
+    expect(result.cost.limit).toBe(1);
+    expect(result.overTimeIsArray).toBe(true);
+    expect(result.report.started.status).toBe('draft');
+    expect(result.report.started.revision).toBe(1);
+    expect(result.report.reviewSource).toBe('live');
+    expect(result.report.hasHistory).toBe(false);
+    expect(result.report.planChanged).toBe(false);
+    expect(result.report.confirmed).toEqual({ status: 'confirmed', latestRevision: 1 });
+    expect(result.report.corrected).toEqual({
+      status: 'draft', revision: 2, historyCount: 1, latestConfirmed: 1, reason: 'Bridge e2e',
+    });
+    expect(result.report.listCount).toBe(1);
+    expect(result.report.historyAfterBoundary).toBe(0);
+    expect(result.day).toEqual({
+      changed: ['callTime', 'meta.note'],
+      callTime: '07:05',
+      readCall: '07:05',
+      readNote: 'Bridge day note',
+      identityKept: true,
+    });
   });
 });

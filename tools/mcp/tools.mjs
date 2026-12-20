@@ -20,6 +20,9 @@ export const CONVENTIONS = [
   '- RETIMING is a single UPDATE_ROW through apply_actions: scene row `estimatedDuration` (minutes), break row `breakDuration`, and a day start time = the DAYBREAK row ABOVE the section (`daybreakCallTime`). A scene row is id-keyed; get its rowId + sceneId from get_schedule.',
   '- REPORTS DESIGNER: call get_report_registry once for block types/collections/field scopes, list_entities kind "reports" for ids (projects seed templates incl. a Call Sheet), and get_report_design for one full tree (inspect at most one related template). A collection table is type "table" + collection + field columns; a FREE table is type "table" with custom:true + customRows (literal rich-text rows). Put a repeated free table inside the parent repeat\'s children. Tokens: {{field}}, {{lookup.<collection>.<field>.<encoded id>}}, {{cellref.<rowId>.<colId>}} / {{cellref.rel.-1.0}}, and summary tokens (count/sum; see docs/REPORTS-TOKENS-AND-TABLES.md); arbitrary arithmetic is NOT supported. make_report_block allocates the block id only — allocate unique ids for nested columns/rows yourself. Save with apply_actions ADD_REPORT_DESIGN / UPDATE_REPORT_DESIGN. There is NO report preview/render tool: read-back proves structure only; mark rendered output unverified unless an independent observer checks the app.',
   '- DAY READS (canonical Day Manager model — never re-derive): get_days lists every production day (date, call/first call/wrap, counts, sums, violations); get_day resolves ONE day in full (scenes + call times, cast/elements with DOOD codes, crew, locations, notes, breaks, violations). get_violations = rule breaches by day/scene; get_element_stats(category) = per-element work/finish/day-type counts; audit_script/repair_script = script↔project integrity.',
+  '- DAY MANAGER WRITES: use update_day for a day’s Day Manager fields that live on the governing DAYBREAK row (`callTime` + validated `meta` patch: locationId/locationIds, note, reportToId, departmentPrecalls, departmentReportTo, weatherOverride, crewSlots, excludedCrewDepts, elementCalls, extraElements, includeBreaks, includeNotes; `null` clears a field; one undo entry; read-back verified). productionDayId is owned by Daily Report identity and callSheets/overtime are refused — use apply_actions for those or for expenses/events/calendar statuses (read get_day to verify). Expenses are project.expenses filtered by dayDate/dayNumber; never write a per-day ledger into daybreakMeta.',
+  '- BUDGET (canonical computeBudget — money is integer cents): reads are get_budget (summary categories/accounts/totals/markups/errors; opt-in `detail:"lines"` returns one bounded page filtered by categoryId/accountId; `includeLibrary` / `includeExpenses` opt-in and paginated; null = no budget), get_cost_report({asOf,from,to,offset,limit} = Budget vs Actual/Committed/ETC/EFC/Variance), get_overtime({versionId?,dayNumber?} = per-day hours/OT cost/no-rate names). Writes stay on apply_actions + get_schema (Budget*/EXPENSE/PURCHASE_ORDER actions — locked active budget version refuses content writes; do not promise rollback). Day Manager expenses are project.expenses filtered by dayDate/dayNumber.',
+  '- DAILY REPORT (RM-361; one report per production day; drafts editable, confirmed revisions frozen): read list_daily_reports (summaries), get_daily_report({reportId|date|chronoDay|sectionIndex, includeHistory?}) → current revision + canonical review (frozen confirmation.review when confirmed; live reviewDailyReport when draft) + latestConfirmed + planChanged, and get_reported_days (paginated historical summaries from captured/frozen data only). Actual/resource/pay edits stay on apply_actions + get_schema (SET_DAILY_REPORT_ACTUAL, SET_DAILY_REPORT_RESOURCE_ACTUAL, SET_PAY_SETTINGS, CAPTURE_REPORT_PAY, SET_REPORT_PAY_OVERRIDE) with expectedRevision on drafts. Task-shaped lifecycle only where payloads cannot be assembled cheaply: start_daily_report (captures the immutable baseline from the live day), regenerate_daily_report (keep|fresh), confirm_daily_report (acknowledged:true; blocking issues must be fixed first), correct_daily_report (reason required). Confirm/correct clear undo history; never recompute frozen rows; never post computed OT to Expenses; read get_daily_report before and after to verify.',
   '- Wrap related writes in one apply_actions call (atomic:true = one undo entry; it groups history, it is NOT rollback — a failing later dispatch may leave earlier ones applied). The result {applied} counts submitted actions, not per-action success: verify intended targets by read-back, and after a timeout/disconnect reconcile before retrying.',
   '- For BULK edits across many items (e.g. a description on every one of 150+ scenes), do NOT send one giant apply_actions array: the app applies each action through React, and a very large nested batch (~100+) throws "Maximum update depth exceeded". Use sequential apply_actions calls of ~20-30 actions each (fewer when element registration adds dispatches) with atomic:true — one undo entry per changed chunk; use atomic:false only when you deliberately want individual history per action. Read each item first so payloads carry real ids — never hand-craft ids.',
   '- Blocked over the bridge: LOAD (replaces the project + clears history) and EMPTY_TRASH (irreversible). Ask the user to do those in the UI.',
@@ -126,6 +129,108 @@ export const TOOL_DEFS = [
       type: 'object',
       properties: { category: { type: 'string', description: "Element category key, e.g. 'cast', 'props'." } },
       required: ['category'],
+      additionalProperties: false,
+    },
+    annotations: READ,
+  },
+  {
+    name: 'get_budget',
+    title: 'Get the project budget (computed)',
+    description:
+      'Projected read of the project budget from the canonical computeBudget model (money is integer cents; totals in the base currency, local*Cents in the line currency). Default detail:"summary" = versions, effective settings, category/account rollups, markups and totals (no line list, no library, no expenses). detail:"lines" adds one bounded page of computed lines (optional categoryId/accountId filters; lineOffset/lineLimit, default limit 100 max 500; response carries total/offset/limit/nextOffset). includeLibrary adds the shared Budget Library; includeExpenses adds one bounded page of project expenses plus purchase orders. Returns null when the project has no budget. A locked version is read-only (locked:true; content writes are refused by the reducer).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        versionId: { type: 'string', description: 'Budget version id (default: the active version). Unknown ids error.' },
+        detail: { type: 'string', enum: ['summary', 'lines'], description: 'summary (default) = rollups; lines adds one computed-line page.' },
+        categoryId: { type: 'string', description: 'Filter the lines page to one category (requires detail:"lines").' },
+        accountId: { type: 'string', description: 'Filter the lines page to one account (requires detail:"lines").' },
+        lineOffset: { type: 'integer', minimum: 0, description: 'Lines page offset (default 0).' },
+        lineLimit: { type: 'integer', minimum: 1, maximum: 500, description: 'Lines page size (default 100, max 500).' },
+        includeLibrary: { type: 'boolean', description: 'Include fringes, fringeRanges, groups, globals, units, currencies (default false).' },
+        includeExpenses: { type: 'boolean', description: 'Include one page of project expenses + purchase orders (default false).' },
+        expenseOffset: { type: 'integer', minimum: 0, description: 'Expenses page offset (default 0).' },
+        expenseLimit: { type: 'integer', minimum: 1, maximum: 200, description: 'Expenses page size (default 50, max 200).' },
+      },
+      additionalProperties: false,
+    },
+    annotations: READ,
+  },
+  {
+    name: 'get_cost_report',
+    title: 'Get the Cost Report (Budget vs Actual)',
+    description:
+      'Canonical computeCostReport read: as-of/period totals (Budget, approved overage, Actual, Actual as of, Committed, ETC, EFC, Variance, % used) plus one explicitly bounded page of flat category/account/line cost rows. `asOf` defaults in the app; `from`/`to` filter the period. Pagination fields are always present in the response: rowCount (full flat row count), offset, limit, nextOffset (null on the last page). Returns null when the project has no budget.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        asOf: { type: 'string', description: 'As-of date YYYY-MM-DD (default: today in the app).' },
+        from: { type: 'string', description: 'Period start YYYY-MM-DD.' },
+        to: { type: 'string', description: 'Period end YYYY-MM-DD.' },
+        offset: { type: 'integer', minimum: 0, description: 'Row offset (default 0).' },
+        limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Row page size (default 200, max 500).' },
+      },
+      additionalProperties: false,
+    },
+    annotations: READ,
+  },
+  {
+    name: 'get_overtime',
+    title: 'Get per-day overtime summary',
+    description:
+      'Per-production-day overtime from the ONE overtime engine (computeDayOvertime): sectionIndex, chronoDay, date, workDayNumber, dayMultiplier, hours, otHours, costCents and noRate names. Optional dayNumber narrows to one production day. Returns null without a live schedule/day context. Informational only — never post computed OT to Expenses.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        versionId: { type: 'string', description: 'Schedule version id (default: active).' },
+        dayNumber: { type: 'integer', minimum: 1, description: 'Only this 1-based production day (chronoDay).' },
+      },
+      additionalProperties: false,
+    },
+    annotations: READ,
+  },
+  {
+    name: 'list_daily_reports',
+    title: 'List daily reports (summaries)',
+    description:
+      'Every Daily Production Report record in the project as a compact summary (id, status draft|confirmed, revision, createdAt, date/dayLabel/chronoDay/sectionIndex, correctionReason, confirmedAt, latestConfirmed, historyCount, pay presence, planned counts). No baseline/actuals bodies — use get_daily_report for one report. Empty when no report has been started.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: READ,
+  },
+  {
+    name: 'get_daily_report',
+    title: 'Get one daily report + canonical review',
+    description:
+      'ONE daily report (current revision) by reportId or by the report on a live day (date | chronoDay | sectionIndex). Returns the stored report (the large `history` array is omitted unless includeHistory:true), the canonical review (frozen confirmation.review for a confirmed report, live reviewDailyReport for a draft; null with reviewSource:"missing" if a confirmed report lacks it), latestConfirmed (highest confirmed revision, even while a correction draft is open), the live day it currently resolves to, and planChanged (true when the live plan/baseline differs from the captured baseline). Null when no report matches. Read this before confirm_daily_report or correcting it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        reportId: { type: 'string', description: 'Report record id (from list_daily_reports).' },
+        date: { type: 'string', description: 'YYYY-MM-DD — the live day whose report you want.' },
+        chronoDay: { type: 'integer', minimum: 1, description: '1-based production day whose report you want.' },
+        sectionIndex: { type: 'integer', description: 'Raw section index whose report you want.' },
+        includeHistory: { type: 'boolean', description: 'Include the retained prior revisions `history` array (large; default false).' },
+      },
+      additionalProperties: false,
+    },
+    annotations: READ,
+  },
+  {
+    name: 'get_reported_days',
+    title: 'Get historical reported days (summaries)',
+    description:
+      'Paginated compact summaries of historical reported days from buildReportedDays — captured/frozen report data only, never live schedule/crew/pay data. Default selects the latest confirmed revision per day; range `from`/`to` (YYYY-MM-DD), `includeDrafts`, or an explicit `reportId` (+ optional `revision`) narrow the scope. Each row: date, label, reportId, revision, status, confirmedAt?, baseCurrency, jobs, otMinutes, otCostCents, totalCostCents, missingRates, incomplete. Response always carries total, offset, limit, nextOffset (null on the last page).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: 'Inclusive start date YYYY-MM-DD.' },
+        to: { type: 'string', description: 'Inclusive end date YYYY-MM-DD.' },
+        includeDrafts: { type: 'boolean', description: 'Include the open draft revision instead of a confirmed sibling.' },
+        reportId: { type: 'string', description: 'Explicit report record id (single-print selection).' },
+        revision: { type: 'integer', minimum: 1, description: 'Explicit revision for reportId.' },
+        offset: { type: 'integer', minimum: 0, description: 'Row offset (default 0).' },
+        limit: { type: 'integer', minimum: 1, maximum: 365, description: 'Row page size (default 100, max 365).' },
+      },
       additionalProperties: false,
     },
     annotations: READ,
@@ -346,6 +451,109 @@ export const TOOL_DEFS = [
     annotations: WRITE,
   },
   {
+    name: 'update_day',
+    title: 'Update one production day (Day Manager)',
+    description:
+      'Day Manager write for one production day’s governing DAYBREAK row: optional `callTime` ("HH:MM" base general call) and/or `meta` patch fields (locationId, locationIds, note, reportToId, departmentPrecalls, departmentReportTo, weatherOverride, crewSlots, excludedCrewDepts, elementCalls, extraElements, includeBreaks, includeNotes). `meta` merges per field; a `null` value clears that field. One undo entry when both change; verified by read-back (callTime + changed field paths). Refuses unknown fields and the reserved productionDayId / callSheets / overtime keys. Select the day with sectionIndex | chronoDay | date (read get_days first). For expenses, events and calendar statuses use apply_actions.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        versionId: { type: 'string', description: 'Schedule version id (default: active).' },
+        sectionIndex: { type: 'integer', description: 'Raw section index (from get_days).' },
+        chronoDay: { type: 'integer', minimum: 1, description: '1-based production day (from get_days).' },
+        date: { type: 'string', description: 'YYYY-MM-DD (from get_days).' },
+        callTime: { type: 'string', description: 'Governing daybreak base call time, 24h "HH:MM".' },
+        meta: {
+          type: 'object',
+          description: 'Partial DayMeta patch — fields not listed here are refused; null clears a field.',
+          properties: {
+            locationId: { type: ['string', 'null'], description: 'Master location id (project.locations).' },
+            locationIds: { type: ['array', 'null'], items: { type: 'string' }, description: 'Key location ids (ordered).' },
+            note: { type: ['string', 'null'], description: 'Day note / announcement.' },
+            reportToId: { type: ['string', 'null'], description: 'Day-wide “Report to” location id.' },
+            weatherOverride: { type: ['object', 'null'], description: 'Manual weather override (DayWeatherOverride).' },
+            crewSlots: { type: ['array', 'null'], items: { type: 'object' }, description: 'Day crew roster slots (DayCrewSlot[]).' },
+            excludedCrewDepts: { type: ['array', 'null'], items: { type: 'string' }, description: 'Departments excluded from this day.' },
+            departmentPrecalls: { type: ['object', 'null'], description: 'Dept key → call-time expression.' },
+            departmentReportTo: { type: ['object', 'null'], description: 'Dept key → “Report to” location id.' },
+            elementCalls: { type: ['object', 'null'], description: 'category → element key → ElementCallTimes.' },
+            extraElements: { type: ['object', 'null'], description: 'category → element keys added to the day (no scene).' },
+            includeBreaks: { type: ['array', 'null'], items: { type: 'string' }, description: 'Break row ids included on the call sheet.' },
+            includeNotes: { type: ['array', 'null'], items: { type: 'string' }, description: 'Note row ids included on the call sheet.' },
+          },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: WRITE,
+  },
+  {
+    name: 'start_daily_report',
+    title: 'Start a Daily Production Report',
+    description:
+      'Start a draft Daily Production Report for ONE live production day (sectionIndex | chronoDay | date). Uses the canonical createDailyReport: captures the immutable plan baseline + source/version ids and anchors the durable production-day identity. Refuses when the day already has a report (read it with get_daily_report) or the selector is unknown. Returns the read-back summary (id, status draft, revision 1, baseline counts).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sectionIndex: { type: 'integer', description: 'Raw section index (from get_days).' },
+        chronoDay: { type: 'integer', minimum: 1, description: '1-based production day.' },
+        date: { type: 'string', description: 'YYYY-MM-DD.' },
+      },
+      additionalProperties: false,
+    },
+    annotations: WRITE,
+  },
+  {
+    name: 'regenerate_daily_report',
+    title: 'Regenerate a draft daily report',
+    description:
+      'Rebuild a DRAFT daily report from the current live plan using the canonical regenerateDailyReport (mode "keep" keeps recorded actuals; "fresh" resets them). Refused for confirmed reports and correction drafts, when no matching live day exists, and when mode "keep" would make no change (unchanged plan). Returns the read-back summary. Read get_daily_report first (planChanged).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        reportId: { type: 'string', description: 'Draft report id.' },
+        mode: { type: 'string', enum: ['keep', 'fresh'], description: 'keep = retain recorded actuals; fresh = reset to the live plan.' },
+      },
+      required: ['reportId', 'mode'],
+      additionalProperties: false,
+    },
+    annotations: WRITE,
+  },
+  {
+    name: 'confirm_daily_report',
+    title: 'Confirm a draft daily report',
+    description:
+      'Confirm a DRAFT daily report: call get_daily_report first, fix every blocking issue (blocking.length must be 0), then pass acknowledged:true to accept the warnings. Freezes the canonical review + pay rows into confirmation and makes the report read-only. The reducer requires the exact current draft — the tool reads it app-side and returns a refusal if it changed concurrently. CLEARS UNDO HISTORY (a confirmation boundary; never restore a pre-confirmation state). Returns the read-back summary (status confirmed, confirmedAt).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        reportId: { type: 'string', description: 'Draft report id.' },
+        acknowledged: { type: 'boolean', description: 'Must be true — confirms you read the review and accept its warnings.' },
+        confirmedAt: { type: 'string', description: 'Exact ISO timestamp (defaults to the app clock).' },
+      },
+      required: ['reportId', 'acknowledged'],
+      additionalProperties: false,
+    },
+    annotations: WRITE,
+  },
+  {
+    name: 'correct_daily_report',
+    title: 'Open a correction draft for a confirmed report',
+    description:
+      'Correct a CONFIRMED daily report: requires a non-empty reason and creates revision + 1 as a draft; the prior confirmed revision moves to flat `history` and stays the official version until the correction is confirmed. CLEARS UNDO HISTORY (a revision boundary). Refused when the report is not confirmed. Returns the read-back summary (status draft, revision incremented, correctionReason, latestConfirmed still the prior revision).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        reportId: { type: 'string', description: 'Confirmed report id.' },
+        reason: { type: 'string', description: 'Mandatory reason for the correction.' },
+      },
+      required: ['reportId', 'reason'],
+      additionalProperties: false,
+    },
+    annotations: WRITE,
+  },
+  {
     name: 'get_report_registry',
     title: 'Reports Designer vocabulary',
     description:
@@ -486,6 +694,39 @@ function stripScript(project) {
 
 function actionError(message) {
   return new Error(`${message} — call get_schema for the full action list and payload shapes.`);
+}
+
+function reqString(value, name, { optional = false } = {}) {
+  if (value === undefined) {
+    if (optional) return undefined;
+    throw new Error(`${name} is required and must be a non-empty string.`);
+  }
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new Error(`${name} must be a non-empty string.`);
+  }
+  return value;
+}
+
+function optInt(value, name, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be an integer between ${min} and ${max}.`);
+  }
+  return value;
+}
+
+function optLimit(value, name, fallback, max) {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) {
+    throw new Error(`${name} must be an integer between 1 and ${max}.`);
+  }
+  return value;
+}
+
+function requireDaySelector(args, toolName) {
+  if (args.sectionIndex == null && args.chronoDay == null && !args.date) {
+    throw new Error(`${toolName} needs one of sectionIndex, chronoDay or date. Read get_days for valid days.`);
+  }
 }
 
 function schemaIndex(schema) {
@@ -795,6 +1036,138 @@ export async function callTool(name, rawArgs, ctx) {
         throw new Error("get_element_stats requires a category key (e.g. 'cast').");
       }
       return await ctx.callApp('getElementStats', { category: args.category });
+    }
+    case 'get_budget': {
+      requireApp(ctx);
+      const detail = args.detail ?? 'summary';
+      if (detail !== 'summary' && detail !== 'lines') {
+        throw new Error("get_budget.detail must be 'summary' or 'lines'.");
+      }
+      const query = { detail };
+      if (args.versionId !== undefined) query.versionId = reqString(args.versionId, 'versionId');
+      if (detail === 'lines') {
+        if (args.categoryId !== undefined) query.categoryId = reqString(args.categoryId, 'categoryId');
+        if (args.accountId !== undefined) query.accountId = reqString(args.accountId, 'accountId');
+        query.lineOffset = optInt(args.lineOffset, 'lineOffset', { min: 0 }) ?? 0;
+        query.lineLimit = optLimit(args.lineLimit, 'lineLimit', 100, 500);
+      } else if (args.categoryId !== undefined || args.accountId !== undefined || args.lineOffset !== undefined || args.lineLimit !== undefined) {
+        throw new Error("get_budget categoryId/accountId/lineOffset/lineLimit require detail:'lines'.");
+      }
+      if (args.includeLibrary === true) query.includeLibrary = true;
+      if (args.includeExpenses === true) {
+        query.includeExpenses = true;
+        query.expenseOffset = optInt(args.expenseOffset, 'expenseOffset', { min: 0 }) ?? 0;
+        query.expenseLimit = optLimit(args.expenseLimit, 'expenseLimit', 50, 200);
+      } else if (args.expenseOffset !== undefined || args.expenseLimit !== undefined) {
+        throw new Error('get_budget expenseOffset/expenseLimit require includeExpenses:true.');
+      }
+      return await ctx.callApp('getBudget', query);
+    }
+    case 'get_cost_report': {
+      requireApp(ctx);
+      const params = {
+        offset: optInt(args.offset, 'offset', { min: 0 }) ?? 0,
+        limit: optLimit(args.limit, 'limit', 200, 500),
+      };
+      if (args.asOf !== undefined) params.asOf = reqString(args.asOf, 'asOf');
+      if (args.from !== undefined) params.from = reqString(args.from, 'from');
+      if (args.to !== undefined) params.to = reqString(args.to, 'to');
+      return await ctx.callApp('costReportSummary', params);
+    }
+    case 'get_overtime': {
+      requireApp(ctx);
+      const params = {};
+      if (args.versionId !== undefined) params.versionId = reqString(args.versionId, 'versionId');
+      if (args.dayNumber !== undefined) params.dayNumber = optInt(args.dayNumber, 'dayNumber', { min: 1 });
+      return await ctx.callApp('overtimeSummary', params);
+    }
+    case 'list_daily_reports': {
+      requireApp(ctx);
+      return await ctx.callApp('listDailyReports');
+    }
+    case 'get_daily_report': {
+      requireApp(ctx);
+      if (!args.reportId && args.date == null && args.chronoDay == null && args.sectionIndex == null) {
+        throw new Error('get_daily_report needs one of reportId, date, chronoDay or sectionIndex. Call list_daily_reports for valid ids.');
+      }
+      const params = {};
+      if (args.reportId !== undefined) params.reportId = reqString(args.reportId, 'reportId');
+      if (args.date !== undefined) params.date = reqString(args.date, 'date');
+      if (args.chronoDay !== undefined) params.chronoDay = optInt(args.chronoDay, 'chronoDay', { min: 1 });
+      if (args.sectionIndex !== undefined) params.sectionIndex = optInt(args.sectionIndex, 'sectionIndex', { min: 0 });
+      if (args.includeHistory === true) params.includeHistory = true;
+      return await ctx.callApp('getDailyReport', params);
+    }
+    case 'get_reported_days': {
+      requireApp(ctx);
+      const scope = {};
+      if (args.from !== undefined) scope.from = reqString(args.from, 'from');
+      if (args.to !== undefined) scope.to = reqString(args.to, 'to');
+      if (args.includeDrafts === true) scope.includeDrafts = true;
+      if (args.reportId !== undefined) scope.reportId = reqString(args.reportId, 'reportId');
+      if (args.revision !== undefined) scope.revision = optInt(args.revision, 'revision', { min: 1 });
+      if (scope.revision !== undefined && scope.reportId === undefined) {
+        throw new Error('get_reported_days revision requires reportId.');
+      }
+      const page = {
+        offset: optInt(args.offset, 'offset', { min: 0 }) ?? 0,
+        limit: optLimit(args.limit, 'limit', 100, 365),
+      };
+      return await ctx.callApp('getReportedDays', { scope, page });
+    }
+    case 'update_day': {
+      requireApp(ctx);
+      requireDaySelector(args, 'update_day');
+      if (args.callTime === undefined && args.meta === undefined) {
+        throw new Error('update_day needs at least one of callTime or meta.');
+      }
+      if (args.callTime !== undefined && typeof args.callTime !== 'string') {
+        throw new Error('update_day.callTime must be a 24h "HH:MM" string.');
+      }
+      if (args.meta !== undefined && (!args.meta || typeof args.meta !== 'object' || Array.isArray(args.meta))) {
+        throw new Error('update_day.meta must be an object keyed by DayMeta field name (null clears a field).');
+      }
+      const params = {};
+      if (args.versionId !== undefined) params.versionId = reqString(args.versionId, 'versionId');
+      if (args.sectionIndex !== undefined) params.sectionIndex = optInt(args.sectionIndex, 'sectionIndex', { min: 0 });
+      if (args.chronoDay !== undefined) params.chronoDay = optInt(args.chronoDay, 'chronoDay', { min: 1 });
+      if (args.date !== undefined) params.date = reqString(args.date, 'date');
+      if (args.callTime !== undefined) params.callTime = args.callTime;
+      if (args.meta !== undefined) params.meta = args.meta;
+      return await ctx.callApp('updateDay', params);
+    }
+    case 'start_daily_report': {
+      requireApp(ctx);
+      requireDaySelector(args, 'start_daily_report');
+      const params = {};
+      if (args.sectionIndex !== undefined) params.sectionIndex = optInt(args.sectionIndex, 'sectionIndex', { min: 0 });
+      if (args.chronoDay !== undefined) params.chronoDay = optInt(args.chronoDay, 'chronoDay', { min: 1 });
+      if (args.date !== undefined) params.date = reqString(args.date, 'date');
+      return await ctx.callApp('startDailyReport', params);
+    }
+    case 'regenerate_daily_report': {
+      requireApp(ctx);
+      const reportId = reqString(args.reportId, 'reportId');
+      if (args.mode !== 'keep' && args.mode !== 'fresh') {
+        throw new Error("regenerate_daily_report requires mode 'keep' or 'fresh'.");
+      }
+      return await ctx.callApp('regenerateDailyReport', { reportId, mode: args.mode });
+    }
+    case 'confirm_daily_report': {
+      requireApp(ctx);
+      const reportId = reqString(args.reportId, 'reportId');
+      if (typeof args.acknowledged !== 'boolean') {
+        throw new Error('confirm_daily_report requires acknowledged: true after reading get_daily_report.');
+      }
+      const params = { reportId, acknowledged: args.acknowledged };
+      if (args.confirmedAt !== undefined) params.confirmedAt = reqString(args.confirmedAt, 'confirmedAt');
+      return await ctx.callApp('confirmDailyReport', params);
+    }
+    case 'correct_daily_report': {
+      requireApp(ctx);
+      const reportId = reqString(args.reportId, 'reportId');
+      const reason = reqString(args.reason, 'reason');
+      return await ctx.callApp('correctDailyReport', { reportId, reason });
     }
     case 'audit_script': {
       requireApp(ctx);
