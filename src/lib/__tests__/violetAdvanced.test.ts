@@ -172,6 +172,29 @@ describe('Violet — budget, call sheet and report drafts (RM-506)', () => {
     const unknownCode = fxHarness.session.send('Prepare a budget draft for SHOOT_DAYS + 2 at 500 xyz/day');
     expect(unknownCode.kind).toBe('unavailable');
     expect(unknownCode.text).toContain('Currency XYZ is not in Library');
+
+    const malformedGrouping = fxHarness.session.send('Prepare a budget draft for SHOOT_DAYS + 2 at £12,50/hour');
+    expect(malformedGrouping.kind).toBe('unavailable');
+    expect(malformedGrouping.text).toContain('commas only for thousands');
+
+    const conflictingCurrency = fxHarness.session.send('Prepare a budget draft for SHOOT_DAYS + 2 at £500 USD/day');
+    expect(conflictingCurrency.kind).toBe('unavailable');
+    expect(conflictingCurrency.text).toContain('conflicting currency code');
+
+    const matchingSymbolCode = fxHarness.session.send('Prepare a budget draft for SHOOT_DAYS + 2 at $500 USD/day');
+    expect(matchingSymbolCode.kind).toBe('answer');
+    const matchingFacts = matchingSymbolCode.card?.kind === 'record'
+      ? Object.fromEntries(matchingSymbolCode.card.facts.map(fact => [fact.id, fact.value]))
+      : {};
+    expect(matchingFacts.total).toBe('$2,000.00');
+    expect(matchingSymbolCode.card?.warnings?.join(' ')).toContain('£2,500.00');
+
+    const validThousands = fxHarness.session.send('Prepare a budget draft for SHOOT_DAYS + 2 at £1,000/day');
+    expect(validThousands.kind).toBe('answer');
+    const thousandFacts = validThousands.card?.kind === 'record'
+      ? Object.fromEntries(validThousands.card.facts.map(fact => [fact.id, fact.value]))
+      : {};
+    expect(thousandFacts.total).toBe('£4,000.00');
     expect(fxHarness.dispatchCount).toBe(0);
   });
 

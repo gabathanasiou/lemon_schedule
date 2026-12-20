@@ -69,14 +69,17 @@ function findCurrency(project: Project, token: string | undefined): { currency?:
 interface ParsedRate {
   amount: number;
   unitText: string;
-  currencyToken?: string;
+  currencySymbol?: string;
+  currencyCode?: string;
 }
 
 function parseRate(raw: string): ParsedRate | { error: string } {
   const text = raw.trim().replace(/[?.]+$/g, '');
-  const match = /^(?:([£$€¥])\s*)?(\d[\d,]*(?:\.\d+)?)(?:\s*([A-Za-z]{3}))?(?:\s*(?:\/|per)\s*([A-Za-z]+))?$/.exec(text);
+  // Amounts accept plain digits or correctly grouped thousands (1,250.50);
+  // malformed grouping like 12,50 is rejected rather than read as 1,250.
+  const match = /^(?:([£$€¥])\s*)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?:\s*([A-Za-z]{3}))?(?:\s*(?:\/|per)\s*([A-Za-z]+))?$/.exec(text);
   if (!match) {
-    return { error: `Rate “${raw}” must look like £500/day or 500 USD/day.` };
+    return { error: `Rate “${raw}” must look like £500/day, 500 USD/day or £1,250/day (commas only for thousands).` };
   }
   const amount = Number(match[2].replace(/,/g, ''));
   if (!Number.isFinite(amount) || amount < 0) return { error: `Rate “${raw}” has an invalid amount.` };
@@ -91,8 +94,13 @@ function parseRate(raw: string): ParsedRate | { error: string } {
   // With an explicit `/unit` (or `per unit`), any 3-letter code is a currency
   // code regardless of case — never silently fall back to base currency.
   const unitCode = code && explicitUnit ? code.toUpperCase() : undefined;
-  const currencyToken = match[1] || unitCode;
-  return { amount, unitText, ...(currencyToken ? { currencyToken } : {}) };
+  const symbol = match[1];
+  return {
+    amount,
+    unitText,
+    ...(symbol ? { currencySymbol: symbol } : {}),
+    ...(unitCode ? { currencyCode: unitCode } : {}),
+  };
 }
 
 function stripQuantityUnit(quantityRaw: string, units: readonly BudgetUnit[]): { formula: string; unit?: BudgetUnit } {
@@ -121,7 +129,21 @@ export function prepareBudgetDraft(project: Project, quantityRaw: string, rateRa
       details: [`Available units: ${units.map(u => u.plural || u.name).join(', ')}`],
     };
   }
-  const currencyCheck = findCurrency(project, parsedRate.currencyToken);
+  let currencyToken: string | undefined;
+  if (parsedRate.currencySymbol && parsedRate.currencyCode) {
+    const byCode = findCurrency(project, parsedRate.currencyCode);
+    if (byCode.error) return { ok: false, message: byCode.error };
+    if (byCode.currency && byCode.currency.symbol !== parsedRate.currencySymbol) {
+      return {
+        ok: false,
+        message: `Rate “${rateRaw}” mixes a currency symbol with a conflicting currency code; use one currency symbol or code.`,
+      };
+    }
+    currencyToken = parsedRate.currencyCode;
+  } else {
+    currencyToken = parsedRate.currencySymbol || parsedRate.currencyCode;
+  }
+  const currencyCheck = findCurrency(project, currencyToken);
   if (currencyCheck.error) return { ok: false, message: currencyCheck.error };
   const currency = currencyCheck.currency;
   const baseCode = (version.settings?.currency || project.budget.settings.currency || 'USD').toUpperCase();
