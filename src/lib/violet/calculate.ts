@@ -1,0 +1,261 @@
+/**
+ * Violet calculations (RM-492). Standalone arithmetic and project formulas use
+ * the existing budget formula engine — never eval, never a second parser.
+ */
+import type { Project } from '../../types';
+import { computeBudget, type BudgetModel } from '../budget/calc';
+import { evaluateFormula, formulaSymbols, FORMULA_FUNCTIONS, SYSTEM_GLOBAL_DEFS } from '../budget/formula';
+import { buildFormulaBook } from '../budget/formulaBook';
+import { formatMoney } from '../budget/format';
+import { roundHalfUp } from '../budget/fringes';
+import { computeScheduleQuantities, computeSystemGlobals } from '../budget/scheduleSync';
+import { activeBudgetVersion } from '../budget/model';
+import type { VioletResult } from './types';
+
+export type CalculationOutcome =
+  | {
+      ok: true;
+      result: VioletResult;
+      /** Working / substituted inputs, one per line. */
+      details: string[];
+      source: string;
+      /** True when money was formatted in the project's base currency. */
+      money?: boolean;
+    }
+  | { ok: false; message: string };
+
+export function formatNumber(value: number, maxDecimals = 10): string {
+  if (!Number.isFinite(value)) return 'undefined';
+  const safe = Math.abs(value) < 1e-12 ? 0 : value;
+  const negative = safe < 0;
+  const abs = Math.abs(safe);
+  let body: string;
+  if (abs >= 1e15) body = abs.toExponential(6).replace(/\.?0+e/, 'e');
+  else {
+    body = abs.toFixed(maxDecimals).replace(/\.?0+$/, '');
+    const [whole, frac] = body.split('.');
+    body = `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${frac !== undefined ? `.${frac}` : ''}`;
+  }
+  return negative ? `-${body}` : body;
+}
+
+export function formatMoneyExact(cents: number, settings?: Partial<BudgetModel['settings']> | null): string {
+  return formatMoney(roundHalfUp(cents), settings ? { ...settings, decimals: 2 } : { decimals: 2 }, { decimals: 2 });
+}
+
+/** Validate size and nesting before the formula engine sees the text. */
+function validateExpression(expr: string): string | null {
+  const text = expr.trim();
+  if (!text) return 'Give me an expression to calculate.';
+  if (text.length > 300) return 'That expression is too long. Keep it under 300 characters.';
+  const ops = (text.match(/[+\-*/]/g) || []).length;
+  if (ops > 40) return 'That expression has too many operations.';
+  let depth = 0;
+  for (const ch of text) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (depth < 0) return 'The brackets do not match.';
+    if (depth > 12) return 'Too many nested brackets.';
+  }
+  if (depth !== 0) return 'The brackets do not match.';
+  if (/[=[\]{}<>!@#$%^&;:?\\|`~]/.test(text.replace(/>=|<=/g, ''))) {
+    return 'I can only evaluate numbers, brackets and + − × ÷ (with ROUND, MIN, MAX, ABS, CLAMP and CEIL).';
+  }
+  const words = text.match(/[A-Za-z_][A-Za-z0-9_]*/g) || [];
+  const allowed = new Set(FORMULA_FUNCTIONS.map(f => f.key.toUpperCase()));
+  const unknown = words.find(w => !allowed.has(w.toUpperCase()));
+  if (unknown) return `I do not know “${unknown}” in a standalone calculation. Supported functions: ROUND, MIN, MAX, ABS, CLAMP, CEIL.`;
+  return null;
+}
+
+function humanizeError(code: string | undefined, message?: string): string {
+  if (message) return message;
+  switch (code) {
+    case '#DIV/0!': return 'Cannot divide by zero.';
+    case '#REF!': return 'One of the values or names does not exist.';
+    case '#CYCLE!': return 'A formula refers back to itself.';
+    case '#VALUE!': return 'Check the expression syntax and arguments.';
+    default: return 'That expression could not be calculated.';
+  }
+}
+
+function normalizeOperators(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[×✕]/g, '*')
+    .replace(/[÷∕]/g, '/')
+    .replace(/[−–]/g, '-')
+    .replace(/(\d),(?=\d{3}\b)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .replace(/\s*([+\-*/()])\s*/g, '$1')
+    .trim();
+}
+
+/**
+ * Evaluate a standalone arithmetic phrase, including “15% of 25,000” and
+ * “3 × 500 with 10% contingency”. No project access and no currency guessing.
+ */
+export function calculateExpression(raw: string): CalculationOutcome {
+  let phrase = String(raw || '').trim().replace(/^=/, '').replace(/\?+$/, '').trim();
+  // A leading currency marker is kept as a label only when it is unambiguous.
+  let currencyPrefix = '';
+  const currency = /^([£$€¥])\s*/.exec(phrase);
+  if (currency) { currencyPrefix = currency[1]; phrase = phrase.slice(currency[0].length).trim(); }
+  if (!phrase) return { ok: false, message: 'Give me an expression to calculate.' };
+
+  const working: string[] = [];
+  let expr = phrase;
+
+  const contingency = /^(.*?)\s+(?:with|plus)\s+(\d+(?:\.\d+)?)%\s+contingency$/i.exec(expr);
+  if (contingency) {
+    const base = normalizeOperators(contingency[1]);
+    const pct = Number(contingency[2]);
+    working.push(`${formatNumber(Number(contingency[2]))}% contingency: ${base || 'base'} × (1 + ${formatNumber(pct)} ÷ 100)`);
+    expr = `(${base}) * (1 + ${formatNumber(pct)} / 100)`;
+  }
+
+  const percentOf = /^([+-]?\d+(?:\.\d+)?)\s*%\s+of\s+(.+)$/i.exec(expr);
+  if (percentOf) {
+    const pct = Number(percentOf[1]);
+    const operand = normalizeOperators(percentOf[2]);
+    working.push(`${formatNumber(pct)}% of ${operand}`);
+    expr = `(${formatNumber(pct)} / 100) * (${operand})`;
+  }
+
+  expr = normalizeOperators(expr);
+  if (/^[-+]?\d+(?:\.\d+)?$/.test(expr)) {
+    // A sentence ending in a bare number is not a calculation request.
+    if (!working.length && !/[%a-z]/i.test(phrase)) return { ok: false, message: 'That looks like a single number. Include an operation, for example “25,000 × 15%”.' };
+  }
+  const problem = validateExpression(expr);
+  if (problem) return { ok: false, message: problem };
+
+  const evaluated = evaluateFormula(expr, {});
+  if (evaluated.error) return { ok: false, message: humanizeError(evaluated.error, evaluated.message) };
+  if (!Number.isFinite(evaluated.value)) return { ok: false, message: 'The result is not a finite number.' };
+
+  const display = `${currencyPrefix}${formatNumber(evaluated.value)}`;
+  const lines = [...working];
+  if (expr !== normalizeOperators(phrase)) lines.push(`= ${expr}`);
+  return {
+    ok: true,
+    result: { value: evaluated.value, display },
+    details: lines,
+    source: 'Calculation',
+  };
+}
+
+/** Resolve friendly unit names inside HOURS()/CONVERT() to canonical @id.Unit refs. */
+function normalizeProjectUnits(expr: string, project: Project): string {
+  const units = project.budget?.units || [];
+  if (units.length === 0) return expr;
+  const byName = [...units].sort((a, b) => (b.name || '').length - (a.name || '').length);
+  const canonical = (arg: string): string => {
+    const trimmed = arg.trim();
+    if (/^@[A-Za-z0-9_-]+\.Unit$/.test(trimmed)) return trimmed;
+    const unit = byName.find(u => u.name?.trim().toLowerCase() === trimmed.toLowerCase() || u.id === trimmed);
+    return unit ? `@${unit.id}.Unit` : trimmed;
+  };
+  // HOURS(unit) takes one unit; CONVERT(value, from, to) uses units for 2 and 3.
+  const withHours = expr.replace(/\bHOURS\s*\(([^()]*)\)/gi, (_m, inside: string) => `HOURS(${canonical(inside)})`);
+  return withHours.replace(/\bCONVERT\s*\(([^()]*)\)/gi, (_m, inside: string) => {
+    const parts = inside.split(',');
+    if (parts.length !== 3) return _m;
+    const [value, from, to] = parts;
+    return `CONVERT(${value.trim()}, ${canonical(from)}, ${canonical(to)})`;
+  });
+}
+
+/** Evaluate a named project formula with explicit, read-only project context. */
+export function calculateProjectFormula(raw: string, project: Project | null): CalculationOutcome {
+  const original = String(raw || '').trim().replace(/^=/, '').replace(/\?+$/, '').trim();
+  if (!project) return { ok: false, message: 'Open a project to use its formula values and globals.' };
+  if (!original) return { ok: false, message: 'Give me a formula to evaluate.' };
+  if (original.length > 300) return { ok: false, message: 'That formula is too long. Keep it under 300 characters.' };
+  if (/@[A-Za-z0-9_-]+\.(?!Unit\b)/i.test(original)) {
+    return { ok: false, message: 'Line references need a specific line. Open the Formula Book or ask about a non-reference formula.' };
+  }
+  const expr = normalizeProjectUnits(original, project);
+  const checkable = expr
+    .replace(/@[A-Za-z0-9_-]+\.Unit\b/g, '1')
+    .replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/g, 'ROUND');
+  const problem = validateExpression(checkable);
+  if (problem) return { ok: false, message: problem };
+
+  const quantities = computeScheduleQuantities(project);
+  const systemGlobals = computeSystemGlobals(project, quantities);
+  const budget = project.budget;
+  const { values: globals, errors: globalErrors } = (() => {
+    const keys = new Set([...Object.keys(systemGlobals), ...(budget?.globals || []).map(g => g.symbol)]);
+    const out: Record<string, number> = {};
+    for (const key of keys) out[key] = systemGlobals[key] ?? 0;
+    // Prefer the canonical evaluator for project globals (handles formulas).
+    const book = buildFormulaBook({ system: systemGlobals, globals: budget?.globals || [], units: budget?.units || [] });
+    const errs: Record<string, string> = {};
+    for (const entry of book) {
+      if (entry.kind === 'project' || entry.kind === 'system') {
+        if (entry.error) errs[entry.key.toUpperCase()] = entry.error;
+        if (typeof entry.value === 'number') out[entry.key.toUpperCase()] = entry.value;
+      }
+    }
+    return { values: out, errors: errs };
+  })();
+
+  const symbols = formulaSymbols(original);
+  const missing = symbols.filter(s => !(s.toUpperCase() in globals));
+  if (missing.length > 0) {
+    return { ok: false, message: `No value for ${missing.join(', ')} in this project. Check the Formula Book for available globals.` };
+  }
+  const evaluated = evaluateFormula(expr, globals, { globalErrors, units: budget?.units || [] });
+  if (evaluated.error) return { ok: false, message: humanizeError(evaluated.error, evaluated.message) };
+  if (!Number.isFinite(evaluated.value)) return { ok: false, message: 'The result is not a finite number.' };
+
+  // Substitute known symbols once, longest first, for a readable working line.
+  let substituted = expr;
+  for (const symbol of [...symbols].sort((a, b) => b.length - a.length)) {
+    const value = globals[symbol.toUpperCase()];
+    if (typeof value === 'number') substituted = substituted.replace(new RegExp(`\\b${symbol}\\b`, 'gi'), formatNumber(value));
+  }
+  const version = budget ? activeBudgetVersion(budget) : undefined;
+  const legend = symbols.map(s => `${s} = ${formatNumber(globals[s.toUpperCase()])}`);
+  const lines = [original];
+  if (expr !== original) lines.push(`Resolved: ${expr}`);
+  if (substituted !== expr) lines.push(`= ${substituted}`);
+  if (legend.length > 0) lines.push(legend.join(' · '));
+  return {
+    ok: true,
+    result: { value: evaluated.value, display: formatNumber(evaluated.value) },
+    details: lines,
+    source: version ? `Formula evaluation · Budget ${version.name} · ${project.title}` : `Formula evaluation · ${project.title || 'project'}`,
+  };
+}
+
+/** “What's N% of our budget?” — figure from computeBudget, then one calculation. */
+export function calculateBudgetPercent(rawPercent: string, project: Project | null): CalculationOutcome {
+  if (!project) return { ok: false, message: 'Open a project to use its budget.' };
+  if (!project.budget) return { ok: false, message: 'This project has no budget yet.' };
+  const percent = Number(rawPercent);
+  if (!Number.isFinite(percent)) return { ok: false, message: 'Give me a percentage to calculate.' };
+  if (percent < 0 || percent > 1000) return { ok: false, message: 'Enter a percentage between 0 and 1000.' };
+  const model = computeBudget(project);
+  if (!model) return { ok: false, message: 'This project has no budget version to read.' };
+  const netCents = model.totals.netTotalCents;
+  const shareCents = roundHalfUp((netCents * percent) / 100);
+  const settings = model.settings;
+  return {
+    ok: true,
+    result: { value: shareCents, display: formatMoneyExact(shareCents, settings) },
+    details: [
+      `${formatNumber(percent)}% of net budget`,
+      `Net budget: ${formatMoneyExact(netCents, settings)}`,
+      `= ${formatNumber(percent)} ÷ 100 × ${formatMoneyExact(netCents, settings)}`,
+    ],
+    source: `Budget › ${model.version.name} · Net estimate${model.totalsIncomplete ? ' (incomplete — formula errors exist)' : ''}`,
+    money: true,
+  };
+}
+
+/** Known formula symbol names for help suggestions and substitution checks. */
+export function knownFormulaKeys(): string[] {
+  return [...SYSTEM_GLOBAL_DEFS.filter(d => d.advertised).map(d => d.key), ...FORMULA_FUNCTIONS.map(f => f.key)];
+}

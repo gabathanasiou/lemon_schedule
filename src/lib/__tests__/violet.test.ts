@@ -1,0 +1,414 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Project } from '../../types';
+import { makeBlankProject, reducer } from '../../store/reducer';
+import { createBlankScene } from '../sceneFactory';
+import { templateBudget } from '../budget/templates';
+import { makeBudgetLine } from '../budget/model';
+import { computeBudget } from '../budget/calc';
+import { buildHelpIndex, resetHelpIndexForTests, searchHelp } from '../helpSearch';
+import { interpretViolet } from '../violet/interpret';
+import { resolveDate, resolveTime, localDateKey } from '../violet/dates';
+import { calculateBudgetPercent, calculateExpression, calculateProjectFormula } from '../violet/calculate';
+import { VioletSession, type VioletDeps } from '../violet/session';
+import { snapshotSchedule } from '../violet/project';
+import type { VioletScope } from '../violet/types';
+
+const NOW = new Date(2026, 11, 20, 12, 0, 0); // Sunday 20 December 2026, local noon
+
+function makeVioletProject(): Project {
+  const p = makeBlankProject('Violet Test');
+  p.calendarVersions[0].productionStart = '2026-12-21';
+  const s1 = createBlankScene({ id: 's1', sceneNumber: '12', set: 'COFFEE SHOP', description: 'MARA waits.' });
+  const s2 = createBlankScene({ id: 's2', sceneNumber: '4', set: 'ROOFTOP', description: 'GEORGE looks out.' });
+  p.scenes = [s1, s2];
+  p.versions[0].rows = [
+    ...p.versions[0].rows,
+    { id: 'r1', type: 'SCENE', containerId: 1, order: 1, sceneId: s1.id } as never,
+    { id: 'db2', type: 'DAYBREAK', containerId: 1, order: 2, daybreakCallTime: '07:30', daybreakLabel: 'DAYBREAK' } as never,
+    { id: 'r2', type: 'SCENE', containerId: 1, order: 3, sceneId: s2.id } as never,
+    { id: 'db3', type: 'DAYBREAK', containerId: 1, order: 4, daybreakCallTime: '08:00', daybreakLabel: 'DAYBREAK' } as never,
+  ];
+  p.budget = templateBudget('blank', { currency: 'USD', currencySymbol: '$' });
+  p.budget.categories = [{ id: 'c1', number: '1000', name: 'ATL', group: 'atl', sort: 0 }];
+  p.budget.accounts = [{ id: 'a1', categoryId: 'c1', number: '1100', name: 'Production', sort: 0 }];
+  p.budget.versions[0].lines = [makeBudgetLine({ id: 'l1', accountId: 'a1', description: 'Camera', qty: 2, rateCents: 500000, multiplier: 1, unit: 'unit-each' })];
+  p.budget.globals = [{ id: 'g1', symbol: 'CONTINGENCY', value: 1000 }];
+  return p;
+}
+
+interface HarnessOpts {
+  scope?: Partial<VioletScope>;
+  held?: Set<string>;
+  inFlight?: boolean;
+  clock?: { now: Date };
+}
+function harness(project: Project, options: HarnessOpts = {}) {
+  let state = { past: [], present: project, future: [], _batchDepth: 0 } as never;
+  const clock = options.clock ?? { now: NOW };
+  const scope: VioletScope = {
+    key: 'project-a:sched-a:cal-a:schedule',
+    projectId: project.id,
+    projectTitle: project.title,
+    scheduleVersionId: project.activeVersionId,
+    scheduleVersionName: project.versions[0].name,
+    calendarVersionId: project.activeCalendarVersionId,
+    calendarVersionName: project.calendarVersions[0].name,
+    activeTab: 'schedule',
+    now: clock.now.getTime(),
+    readOnly: false,
+    canEdit: true,
+    shared: false,
+    ...options.scope,
+  };
+  const navigate = vi.fn();
+  let dispatchCount = 0;
+  const deps: VioletDeps = {
+    now: () => clock.now,
+    getProject: () => (state as { present: Project }).present,
+    getScope: () => scope,
+    dispatch: action => {
+      dispatchCount += 1;
+      state = reducer(state as never, action) as never;
+    },
+    navigate,
+    getHeldRowIds: () => options.held,
+    hasInFlightEdits: () => !!options.inFlight,
+  };
+  const session = new VioletSession(deps);
+  return {
+    session, deps, scope, navigate, clock,
+    get project() { return (state as { present: Project }).present; },
+    get dispatchCount() { return dispatchCount; },
+    setProject(next: Project) { state = { ...(state as object), present: next } as never; },
+  };
+}
+
+describe('helpSearch — one index over live Help content', () => {
+  it('builds searchable help, dictionary and formula entries', () => {
+    resetHelpIndexForTests();
+    const index = buildHelpIndex();
+    expect(index.some(e => e.source.includes('Budget Help › Sheet') && e.title.includes('Add line below'))).toBe(true);
+    expect(index.some(e => e.kind === 'dictionary' && e.title === 'Call time')).toBe(true);
+    expect(index.some(e => e.kind === 'formula' && e.title === 'LINK_QTY')).toBe(true);
+  });
+
+  it('finds exact help answers and Formula Book definitions', () => {
+    const line = searchHelp('add line below');
+    expect(line[0].body.toLowerCase()).toContain('directly below the clicked line');
+    expect(line[0].source).toContain('Budget Help › Sheet');
+    const link = searchHelp('what does LINK_QTY mean?');
+    expect(link[0].title).toBe('LINK_QTY');
+    expect(link[0].body.toLowerCase()).toContain('schedule quantity');
+    expect(searchHelp('pin').length).toBeGreaterThan(0);
+    expect(searchHelp('zzzz-not-in-help')).toEqual([]);
+  });
+
+  it('returns exact excerpts identical to the source Help row', () => {
+    const hits = searchHelp('add line below');
+    expect(hits[0].body).toBe('Inserts a new line directly below the clicked line in its account');
+  });
+});
+
+describe('interpretation and dates', () => {
+  it('distinguishes help, calculation, project query and edits', () => {
+    expect(interpretViolet('How do I add a line below?').intent).toBe('help.search');
+    expect(interpretViolet('What does LINK_QTY mean?').slots.query).toBe('LINK_QTY');
+    expect(interpretViolet("What's 15% of 25,000?").intent).toBe('calculate');
+    expect(interpretViolet("What's tomorrow's call?").intent).toBe('day.call');
+    expect(interpretViolet('Set tomorrow’s day call to 07:30')).toMatchObject({ intent: 'day.setCall', slots: { date: 'tomorrow', time: '07:30' } });
+    expect(interpretViolet('Move scene 12 to Monday')).toMatchObject({ intent: 'scene.move', slots: { number: '12', date: 'Monday' } });
+    expect(interpretViolet('Move scene 12').slots.date).toBeUndefined();
+    expect(interpretViolet('Open Day Manager').intent).toBe('navigate');
+  });
+
+  it('never turns compound, negated or conditional requests into edits', () => {
+    expect(interpretViolet('Move scene 12 to Friday and email everyone').intent).not.toBe('scene.move');
+    expect(interpretViolet("Don't move scene 12 to Friday").intent).not.toBe('scene.move');
+    expect(interpretViolet('Should I move scene 12 to Friday?').intent).not.toBe('scene.move');
+    expect(interpretViolet('Set tomorrow\'s day call to 07:30 and delete Friday').intent).not.toBe('day.setCall');
+    expect(interpretViolet('Move scene "12" to Friday').intent).not.toBe('scene.move');
+  });
+
+  it('handles direct address without touching symbol case', () => {
+    expect(interpretViolet('Violet, what does LINK_QTY mean?')).toMatchObject({ intent: 'help.search', slots: { query: 'LINK_QTY' } });
+    expect(interpretViolet('Violet is a cast member').intent).not.toBe('help.search');
+  });
+
+  it('resolves local dates and asks about ambiguous numeric dates', () => {
+    expect(resolveDate('today', NOW)).toEqual({ kind: 'resolved', date: '2026-12-20' });
+    expect(resolveDate('tomorrow', NOW)).toEqual({ kind: 'resolved', date: '2026-12-21' });
+    expect(resolveDate('Monday', NOW)).toEqual({ kind: 'resolved', date: '2026-12-21' });
+    expect(resolveDate('2026-12-22', NOW)).toEqual({ kind: 'resolved', date: '2026-12-22' });
+    const ambiguous = resolveDate('1/2', NOW);
+    expect(ambiguous.kind).toBe('ambiguous');
+    if (ambiguous.kind === 'ambiguous') expect(ambiguous.options.map(o => o.date)).toEqual(['2026-02-01', '2026-01-02']);
+    expect(resolveDate('2026-02-31', NOW).kind).toBe('invalid');
+    expect(localDateKey(NOW)).toBe('2026-12-20');
+  });
+
+  it('resolves explicit times and asks for AM/PM on a bare hour', () => {
+    expect(resolveTime('07:30')).toEqual({ kind: 'resolved', time: '07:30' });
+    expect(resolveTime('7:30pm')).toEqual({ kind: 'resolved', time: '19:30' });
+    expect(resolveTime('12').kind).toBe('ambiguous');
+    expect(resolveTime('7').kind).toBe('ambiguous');
+    expect(resolveTime('25:00').kind).toBe('invalid');
+  });
+});
+
+describe('calculations and formulas', () => {
+  it('evaluates arithmetic with precedence and explicit percentages', () => {
+    const a = calculateExpression('(3 × 45) + 120');
+    expect(a.ok && a.result.value).toBe(255);
+    const pct = calculateExpression('15% of 25,000');
+    expect(pct.ok && pct.result.value).toBeCloseTo(3750);
+    expect(pct.ok && pct.result.display).toBe('3,750');
+    const contingency = calculateExpression('3 × 500 with 10% contingency');
+    expect(contingency.ok && contingency.result.value).toBeCloseTo(1650);
+    expect(calculateExpression('1 ÷ 0').ok).toBe(false);
+    expect(calculateExpression('2 ^ 10').ok).toBe(false);
+    expect(calculateExpression('ROUND(10 / 3, 2)').ok).toBe(true);
+    expect(calculateExpression('not a calculation').ok).toBe(false);
+  });
+
+  it('uses computeBudget for budget percentages with exact money', () => {
+    const project = makeVioletProject();
+    const model = computeBudget(project)!;
+    expect(model.totals.netTotalCents).toBe(1_000_000);
+    const share = calculateBudgetPercent('10', project);
+    expect(share.ok && share.result.value).toBe(100_000);
+    expect(share.ok && share.result.display).toBe('$1,000.00');
+    expect(share.ok && share.source).toContain('Budget');
+  });
+
+  it('evaluates project formulas with canonical globals and rejects missing values', () => {
+    const project = makeVioletProject();
+    const shot = calculateProjectFormula('SHOOT_DAYS * 2', project);
+    expect(shot.ok && shot.result.value).toBe(4);
+    expect(shot.ok && shot.details.some(line => line.includes('SHOOT_DAYS = 2'))).toBe(true);
+    const contingency = calculateProjectFormula('CONTINGENCY + 250', project);
+    expect(contingency.ok && contingency.result.value).toBe(1250);
+    const missing = calculateProjectFormula('LINK_QTY + 1', project);
+    expect(missing.ok).toBe(false);
+    expect(calculateProjectFormula('SHOOT_DAYS * 2', null).ok).toBe(false);
+    const ref = calculateProjectFormula('@l1.Qty * 2', project);
+    expect(ref.ok).toBe(false);
+  });
+});
+
+describe('VioletSession — answers', () => {
+  it('answers day call, shoot-day count, budget and Help with sources', () => {
+    const h = harness(makeVioletProject());
+    const call = h.session.send("What's tomorrow's call?");
+    expect(call.text).toContain('Monday, December 21, 2026');
+    expect(call.text).toContain('8:00 AM');
+    expect(call.source).toContain('Day Manager');
+    const days = h.session.send('How many shoot days do we have?');
+    expect(days.result?.value).toBe(2);
+    const budget = h.session.send("What's our budget?");
+    expect(budget.result?.display).toBe('$10,000.00');
+    expect(budget.details?.join(' ')).toContain('Gross estimate');
+    const pct = h.session.send("What's 15% of our budget?");
+    expect(pct.result?.display).toBe('$1,500.00');
+    const help = h.session.send('How do I add a line below?');
+    expect(help.text).toContain('directly below');
+    expect(help.source).toContain('Budget Help');
+    expect(h.dispatchCount).toBe(0);
+  });
+
+  it('answers formula/calculation questions and refuses missing context honestly', () => {
+    const h = harness(makeVioletProject());
+    const calc = h.session.send("What's 15% of 25,000?");
+    expect(calc.result?.value).toBe(3750);
+    expect(calc.details?.join(' ')).toContain('15%');
+    const formula = h.session.send('evaluate SHOOT_DAYS * 2');
+    expect(formula.result?.value).toBe(4);
+    const missing = h.session.send('evaluate LINK_QTY + 1');
+    expect(missing.kind).toBe('unavailable');
+    expect(missing.text).toContain('LINK_QTY');
+    const linkHelp = h.session.send('What does LINK_QTY mean?');
+    expect(linkHelp.source).toContain('Formula Book');
+    expect(linkHelp.text.toLowerCase()).toContain('schedule quantity');
+  });
+
+  it('answers crew, briefings, conflicts and navigation without writes', () => {
+    const h = harness(makeVioletProject());
+    const crew = h.session.send("Who's working tomorrow?");
+    expect(crew.text.toLowerCase()).toContain('crew');
+    const brief = h.session.send('Brief me on tomorrow');
+    expect(brief.text).toContain('Brief for');
+    expect(brief.text).toContain('8:00 AM');
+    const conflicts = h.session.send('Any conflicts this week?');
+    expect(conflicts.text).toContain('Week of');
+    const nav = h.session.send('Open Day Manager');
+    expect(nav.navigation?.place).toEqual({ tab: 'production', sub: 'days', mode: 'manager' });
+    expect(h.navigate).toHaveBeenCalledWith({ tab: 'production', sub: 'days', mode: 'manager' });
+    const unknownNav = h.session.send('Open the secret admin panel');
+    expect(unknownNav.kind).toBe('unavailable');
+    expect(h.dispatchCount).toBe(0);
+  });
+
+  it('works without a project for Help and maths, but explains missing project data', () => {
+    const h = harness(makeVioletProject());
+    h.setProject(null as never);
+    expect(h.session.send('What does LINK_QTY mean?').kind).toBe('answer');
+    expect(h.session.send("What's 2 + 2?").result?.value).toBe(4);
+    expect(h.session.send("What's our budget?").kind).toBe('unavailable');
+    expect(h.session.send('Move scene 12 to Monday').kind).toBe('unavailable');
+  });
+});
+
+describe('VioletSession — conversation and guarded edits', () => {
+  it('changes a day call only after preview and confirmation, then verifies', () => {
+    const h = harness(makeVioletProject());
+    const draft = h.session.send("Set Tuesday's day call to 7");
+    expect(draft.kind).toBe('clarify');
+    expect(draft.choices?.map(c => c.value)).toEqual(['07:00', '19:00']);
+    expect(h.dispatchCount).toBe(0);
+    const preview = h.session.choose(draft.choices![0].id);
+    expect(preview.kind).toBe('preview');
+    expect(preview.details?.join(' ')).toContain('7:30 AM → 7:00 AM');
+    expect(h.dispatchCount).toBe(0);
+    const done = h.session.send('yes');
+    expect(done.kind).toBe('outcome');
+    expect(done.text).toContain('7:00 AM');
+    expect(h.dispatchCount).toBe(1);
+    const snap = snapshotSchedule(h.project);
+    expect(snap.days.find(d => d.date === '2026-12-22')?.callTime).toBe('07:00');
+    // Day 2 is governed by db2; the pinned Day 1 separator is untouched.
+    const db2 = h.project.versions[0].rows.find(r => r.id === 'db2');
+    expect(db2?.daybreakCallTime).toBe('07:00');
+    expect(h.project.versions[0].rows.find(r => r.type === 'DAYBREAK' && r.pinned)?.daybreakCallTime).toBe('08:00');
+    // Single-use: another yes does not write.
+    expect(h.session.send('yes').kind).toBe('unavailable');
+    expect(h.dispatchCount).toBe(1);
+  });
+
+  it('edits Day 1 through the pinned day separator', () => {
+    const h = harness(makeVioletProject());
+    const preview = h.session.send("Set tomorrow's day call to 07:15");
+    expect(preview.kind).toBe('preview');
+    expect(h.session.send('yes').kind).toBe('outcome');
+    expect(snapshotSchedule(h.project).days.find(d => d.date === '2026-12-21')?.callTime).toBe('07:15');
+    const pinned = h.project.versions[0].rows.find(r => r.type === 'DAYBREAK' && r.pinned);
+    expect(pinned?.daybreakCallTime).toBe('07:15');
+  });
+
+  it('cancels a preview without changing the project', () => {
+    const h = harness(makeVioletProject());
+    expect(h.session.send("Set tomorrow's day call to 07:00").kind).toBe('preview');
+    const cancelled = h.session.send('no');
+    expect(cancelled.kind).toBe('outcome');
+    expect(cancelled.text).toContain('Cancelled');
+    expect(h.dispatchCount).toBe(0);
+    expect(h.session.send('yes').kind).toBe('unavailable');
+  });
+
+  it('rejects a stale preview when the project changed after it', () => {
+    const h = harness(makeVioletProject());
+    expect(h.session.send("Set tomorrow's day call to 07:00").kind).toBe('preview');
+    const changed: Project = {
+      ...h.project,
+      versions: h.project.versions.map(v => ({
+        ...v,
+        rows: v.rows.map(r => r.type === 'DAYBREAK' && r.pinned ? { ...r, daybreakCallTime: '07:45' } : r),
+      })),
+    };
+    h.setProject(changed);
+    const reply = h.session.send('yes');
+    expect(reply.kind).toBe('unavailable');
+    expect(reply.text).toContain('changed');
+    expect(h.dispatchCount).toBe(0);
+    expect(snapshotSchedule(h.project).days[0].callTime).toBe('07:45');
+  });
+
+  it('discards pending context on a scope change and expires after two minutes', () => {
+    const h = harness(makeVioletProject());
+    expect(h.session.send('Move scene 12').kind).toBe('clarify');
+    h.scope.key = 'project-a:sched-b:cal-a:schedule';
+    const expired = h.session.send('Monday');
+    expect(expired.kind).not.toBe('preview');
+    expect(h.dispatchCount).toBe(0);
+    h.session.send("Set tomorrow's day call to 06:30");
+    h.clock.now = new Date(NOW.getTime() + 2 * 60 * 1000 + 1);
+    const stale = h.session.send('yes');
+    expect(stale.kind).toBe('unavailable');
+    expect(h.dispatchCount).toBe(0);
+  });
+
+  it('keeps edits disabled for shared, read-only and in-flight states', () => {
+    const shared = harness(makeVioletProject(), { scope: { shared: true } });
+    expect(shared.session.send("Set tomorrow's day call to 07:00").kind).toBe('unavailable');
+    expect(shared.dispatchCount).toBe(0);
+    const ro = harness(makeVioletProject(), { scope: { canEdit: false } });
+    expect(ro.session.send("Set tomorrow's day call to 07:00").text).toContain('read-only');
+    const busy = harness(makeVioletProject(), { inFlight: true });
+    expect(busy.session.send("Set tomorrow's day call to 07:00").kind).toBe('unavailable');
+    // A preview made before typing begins is also refused at confirmation.
+    const h = harness(makeVioletProject());
+    let inFlight = false;
+    const deps: VioletDeps = { ...h.deps, hasInFlightEdits: () => inFlight };
+    const session = new VioletSession(deps);
+    expect(session.send("Set tomorrow's day call to 07:00").kind).toBe('preview');
+    inFlight = true;
+    expect(session.send('yes').kind).toBe('unavailable');
+    expect(session.send('yes').kind).toBe('unavailable');
+  });
+
+  it('moves a scene to an existing shoot day with preview, warnings and verification', () => {
+    const h = harness(makeVioletProject());
+    const draft = h.session.send('Move scene 12');
+    expect(draft.kind).toBe('clarify');
+    const preview = h.session.send('Tuesday');
+    expect(preview.kind).toBe('preview');
+    expect(preview.text).toContain('Scene 12. COFFEE SHOP');
+    expect(preview.text).toContain('Tuesday, December 22, 2026');
+    expect(h.dispatchCount).toBe(0);
+    const done = h.session.send('yes');
+    expect(done.kind).toBe('outcome');
+    expect(h.dispatchCount).toBe(1);
+    const snap = snapshotSchedule(h.project);
+    const target = snap.days.find(d => d.date === '2026-12-22');
+    expect(target?.scenes.some(s => s.scene.id === 's1')).toBe(true);
+    const rows = h.project.versions[0].rows.filter(r => r.type === 'SCENE' && r.sceneId === 's1');
+    expect(rows).toHaveLength(1);
+    // Day 1 still owns day metadata/call; moving a scene did not swap daybreaks.
+    expect(snap.days.find(d => d.date === '2026-12-21')?.callTime).toBe('08:00');
+  });
+
+  it('rejects same-day moves, missing days, duplicate scene numbers and held rows', () => {
+    const h = harness(makeVioletProject());
+    const same = h.session.send('Move scene 12 to tomorrow');
+    expect(same.kind).toBe('unavailable');
+    expect(same.text).toContain('already scheduled');
+    const missing = h.session.send('Move scene 12 to 2026-12-25');
+    expect(missing.kind).toBe('unavailable');
+    expect(missing.text).toContain('No existing shoot day');
+    const held = harness(makeVioletProject(), { held: new Set(['r1']) });
+    const heldMove = held.session.send('Move scene 12 to Tuesday');
+    expect(heldMove.kind).toBe('unavailable');
+    expect(held.dispatchCount).toBe(0);
+    const dupProject = makeVioletProject();
+    dupProject.scenes = [...dupProject.scenes, createBlankScene({ id: 's3', sceneNumber: '12', set: 'BACK ROOM' })];
+    const dup = harness(dupProject).session.send('Move scene 12 to Tuesday');
+    expect(dup.kind).toBe('unavailable');
+    expect(dup.text).toContain('More than one scene');
+  });
+
+  it('cancels a pending edit on a complete new question and answers the new question', () => {
+    const h = harness(makeVioletProject());
+    expect(h.session.send('Move scene 12').kind).toBe('clarify');
+    const answer = h.session.send("What's tomorrow's call?");
+    expect(answer.kind).toBe('answer');
+    expect(answer.text).toContain('8:00 AM');
+    expect(h.dispatchCount).toBe(0);
+  });
+
+  it('lets a complete new question discard a preview without applying it', () => {
+    const h = harness(makeVioletProject());
+    expect(h.session.send("Set tomorrow's day call to 07:00").kind).toBe('preview');
+    const answer = h.session.send('How many shoot days do we have?');
+    expect(answer.kind).toBe('answer');
+    expect(h.dispatchCount).toBe(0);
+    expect(h.session.send('yes').kind).toBe('unavailable');
+  });
+});

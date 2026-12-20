@@ -162,6 +162,9 @@ document, never window-mount the reading surface.
 ### Local MCP bridge (roadmap 97, stage 1)
 `tools/mcp/` exposes the open project to MCP clients (opencode / Claude Desktop / Cursor) over loopback (`127.0.0.1:3939`, stdio MCP, Origin+Host checked) — the app connects OUT when the user enables **File → Connect agent bridge** (the toggle is the consent); a second helper instance proxies to the first. Writes are refused when `readOnly` (or viewer `canEdit === false`); schemas are DERIVED (`tools/mcp/actionSchema.mjs`) — never hand-maintain one tool per action. **Local-only for now** — the ship path is a desktop app hosting the UI + MCP server (roadmap 145). Tool inventory, wire protocol, security model: `docs/API.md` — read it before changing the surface.
 
+## Violet (local assistant)
+RM-484–489 + 491–492 built: pure `src/lib/violet/` engine + `VioletModal.tsx` host. No AI/network; reuse canonical models. Edits preview → single-use confirm → live recheck → verify; shared disabled (RM-490). **Read `docs/VIOLET.md` before changing it.**
+
 ## Help & Shortcuts
 Each tab's own modal (`HelpModal.tsx`, `budget/BudgetHelpModal.tsx`, `calendar/CalendarHelpModal.tsx`) has internal section tabs; shared shell/cards/rows in `help/HelpShell.tsx`; content `help/*Help.tsx`, glossary `help/dictionaryData.ts`. Document new shortcuts in its card; keep glossary current. Rules/copy: `docs/HELP-MODALS.md`.
 

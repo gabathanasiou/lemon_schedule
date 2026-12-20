@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import HelpModal from '../../../components/HelpModal';
 import WhatsNewModal from '../../../components/WhatsNewModal';
+import VioletModal from '../../../components/VioletModal';
 import { AccountModal } from '../../../components/AccountModal';
 import { AccountSettingsModal } from '../../../components/AccountSettingsModal';
 import { PasswordRecoveryDialog, type PasswordRecoveryDialogState } from '../../../components/PasswordRecoveryDialog';
@@ -235,6 +236,9 @@ export const render: Record<Id, SurfaceRender> = {
   'password-recovery': () => <PasswordRecoveryPreview />,
   'agent-bridge-help': (ctx) => (
     <AgentBridgeHelpModal onClose={ctx.close} onConfirm={() => ctx.close()} />
+  ),
+  violet: (ctx) => (
+    <VioletModal open onClose={ctx.close} activeTab="schedule" onNavigate={() => {}} />
   ),
   'new-project': (ctx) => <NewProjectPreview ctx={ctx} />,
   'project-manager': (ctx) => <ProjectManager onClose={ctx.close} onOpenAccount={() => {}} />,

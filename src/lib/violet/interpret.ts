@@ -1,0 +1,129 @@
+import type { Interpretation, VioletIntent } from './types';
+
+export const VIOLET_MAX_INPUT = 500;
+
+/**
+ * Authored date phrases only. Restricting the slot stops “move scene 12 to
+ * Friday and email everyone” from becoming a valid edit with a weird date.
+ */
+const DATE_PATTERN = '(?:\\d{4}-\\d{2}-\\d{2}|today|tomorrow|yesterday|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|\\d{1,2}[\\/-]\\d{1,2})';
+const TIME_PATTERN = '\\d{1,2}(?::\\d{2})?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?';
+
+/** Whitespace/apostrophe normalisation that preserves symbol case and offsets. */
+export function normalizeVioletInput(raw: string): string {
+  return String(raw ?? '').replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
+}
+
+/** Remove direct address (“Violet, …”) without touching a cast name. */
+export function stripDirectAddress(text: string): string {
+  return text.replace(/^violet\s*[,:]\s*/i, '').trim();
+}
+
+export function looksLikeCalculation(text: string): boolean {
+  const t = text.trim().replace(/[£$€¥]\s?/g, '').replace(/\b(?:days?|hours?|minutes?)\b/gi, '');
+  if (/%\s+of\b/i.test(text) || /%\s+contingency\b/i.test(text)) return true;
+  if (!/\d/.test(text)) {
+    return /^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(text);
+  }
+  return /[+\-*/×÷^()]|(?:\d\s*%)/.test(t) || /^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(text);
+}
+
+function hasUnsafeEditWording(text: string): boolean {
+  return /\b(?:don't|do not|never|if|unless|should|could|would|maybe|might|possibly|perhaps)\b/i.test(text)
+    || /["]/.test(text);
+}
+
+interface Rule {
+  intent: VioletIntent;
+  re: RegExp;
+  // Capture group names in pattern order; missing optional groups are absent.
+  slots?: string[];
+  edit?: boolean;
+}
+
+const RULES: Rule[] = [
+  // Conversation controls.
+  { intent: 'cancel', re: /^(?:cancel|never ?mind|forget it|stop)\b[.!?]*$/i },
+  { intent: 'confirm', re: /^(?:yes|yeah|yep|yup|confirm|do it|go ahead|ok|okay)\b[.!?]*$/i },
+  { intent: 'deny', re: /^(?:no|nope|don't|do not|not now|keep it)\b[.!?]*$/i },
+
+  // Help phrasings take priority over edit lookalikes.
+  { intent: 'help.search', re: /^how\s+(?:do|can|would|should)\s+(?:i|you)\s+(.+?)\??$/i, slots: ['query'] },
+  { intent: 'help.search', re: /^how\s+to\s+(.+?)\??$/i, slots: ['query'] },
+  { intent: 'help.search', re: /^where\s+(?:do|can)\s+i\s+(.+?)\??$/i, slots: ['query'] },
+  { intent: 'help.search', re: /^what\s+does\s+(.+?)\s+mean\??$/i, slots: ['query'] },
+  { intent: 'help.search', re: /^(?:explain|define|tell me about)\s+(.+?)\??$/i, slots: ['query'] },
+  { intent: 'capabilities', re: /^(?:what\s+can\s+you\s+do|what\s+do\s+you\s+know|commands|help)\??$/i },
+
+  // Edits: anchored, date/time slots restricted, unsafe wording refused before matching.
+  { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(${DATE_PATTERN})'s\\s+(?:day\\s+)?call(?:\\s+time)?\\s+to\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'], edit: true },
+  { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(?:day\\s+)?call(?:\\s+time)?\\s+(?:for|on)\\s+(${DATE_PATTERN})\\s+to\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'], edit: true },
+  { intent: 'scene.move', re: new RegExp(`^(?:move|reschedule|put|schedule)\\s+scene\\s+#?([A-Za-z0-9.-]+)(?:\\s+(?:to|on|for)\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['number', 'date'], edit: true },
+
+  // Calculations.
+  { intent: 'budget.percent', re: /^(?:what(?:'s| is)|how much is|calculate)?\s*(\d+(?:\.\d+)?)%\s+of\s+(?:our|the|my)\s+(?:total\s+|net\s+|gross\s+|grand\s+)?budget\??$/i, slots: ['percent'] },
+  { intent: 'calculate', re: /^(?:calculate|calc|compute|evaluate|work out)\s+(.+?)\??$/i, slots: ['expression'] },
+  { intent: 'calculate', re: /^(?:what(?:'s| is| are)|how much is)\s+(.+?)\??$/i, slots: ['expression'] },
+  { intent: 'calculate', re: /^((?:\(?[-+]?\d[\d,]*(?:\.\d+)?\)?\s*(?:[+\-*/×÷^]\s*[-+]?\d[\d,]*(?:\.\d+)?)%?\s*)+)$/ },
+
+  // Project questions.
+  { intent: 'budget.total', re: /^(?:what(?:'s| is|s)?|show(?: me)?|how much is)\s+(?:our|the|my)?\s*(?:total\s+|net\s+|gross\s+|grand\s+)?budget(?:\s+total)?\??$/i },
+  { intent: 'budget.total', re: /^(?:what(?:'s| is|s)?|show(?: me)?)\s+our\s+(?:total|net|grand total|gross)\??$/i },
+  { intent: 'schedule.shootDays', re: /^how many\s+(?:shoot|shooting|production|filming)\s+days(?:\s+(?:do|are)\s+(?:we|there)(?:\s+have)?)?\??$/i },
+  { intent: 'day.call', re: new RegExp(`^(?:what(?:'s| is|s)?\\s+)?(?:the\\s+)?(?:day\\s+)?call(?:\\s+time)?\\s+(?:for\\s+|on\\s+)?(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+  { intent: 'day.call', re: new RegExp(`^(?:what(?:'s| is|s)?\\s+)?(${DATE_PATTERN})'s\\s+(?:day\\s+)?call(?:\\s+time)?\\??$`, 'i'), slots: ['date'] },
+  { intent: 'day.crew', re: new RegExp(`^who(?:'s| is|s)?\\s+(?:working|on)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+  { intent: 'day.crew', re: new RegExp(`^who\\s+works(?:\\s+on)?\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+
+  // Briefings.
+  { intent: 'brief.conflicts', re: new RegExp(`^(?:(?:any|what are the|show|list)(?:\\s+)?)?conflicts?(?:\\s+(?:on|for)\\s+(${DATE_PATTERN})|\\s+(this week))?\\??$`, 'i'), slots: ['date', 'range'] },
+  { intent: 'brief.day', re: new RegExp(`^(?:brief me(?:\\s+(?:on|for|about))?|what(?:'s| is) happening(?:\\s+(?:on|for))?)\\s*(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+  { intent: 'brief.day', re: /^brief me\??$/i },
+
+  // Navigation (the resolver validates the target allow-list).
+  { intent: 'navigate', re: /^(?:open|go to|take me to|show me)\s+(.+?)\??$/i, slots: ['target'] },
+];
+
+const HELP_FALLBACK = /^(?:what(?:'s| is|s)?|tell me)\s+(.+?)\??$/i;
+
+export interface InterpretOptions {
+  /** Optional strictness; edits are skipped when unsafe wording is present. */
+  allowEdits?: boolean;
+}
+
+/** Deterministic, side-effect-free interpretation of one user turn. */
+export function interpretViolet(raw: string, options: InterpretOptions = {}): Interpretation {
+  const normalized = normalizeVioletInput(raw);
+  if (!normalized) return { intent: 'unsupported', slots: {}, reason: 'empty' };
+  if (raw.length > VIOLET_MAX_INPUT) return { intent: 'unsupported', slots: {}, reason: 'too_long' };
+  const text = stripDirectAddress(normalized);
+  if (!text) return { intent: 'unsupported', slots: {}, reason: 'empty' };
+  const unsafeEdit = hasUnsafeEditWording(text);
+  const allowEdits = options.allowEdits !== false && !unsafeEdit;
+
+  for (const rule of RULES) {
+    if (rule.edit && !allowEdits) continue;
+    const match = rule.re.exec(text);
+    if (!match) continue;
+    if (rule.intent === 'calculate' && !rule.slots && !looksLikeCalculation(match[1] || match[0])) continue;
+    if (rule.intent === 'calculate' && rule.slots?.[0] === 'expression' && !looksLikeCalculation(match[1] || '')) continue;
+    const slots: Record<string, string> = {};
+    (rule.slots || []).forEach((name, i) => {
+      const value = match[i + 1];
+      if (value !== undefined) slots[name] = value.trim();
+    });
+    // The bare-expression rule has no named slots; its whole match is the expression.
+    if (rule.intent === 'calculate' && !rule.slots) slots.expression = match[1]?.trim() || match[0].trim();
+    return { intent: rule.intent, slots };
+  }
+
+  if (unsafeEdit) {
+    const maybeEdit = /^(?:set|change|update|move|reschedule|put|schedule)\b/i.test(text);
+    if (maybeEdit) return { intent: 'unsupported', slots: {}, reason: 'conditional_or_quoted' };
+  }
+
+  const fallback = HELP_FALLBACK.exec(text);
+  if (fallback) return { intent: 'help.search', slots: { query: fallback[1].trim() } };
+
+  return { intent: 'unsupported', slots: {}, reason: 'no_match' };
+}

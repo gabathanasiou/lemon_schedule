@@ -65,6 +65,7 @@ import { AGENT_BRIDGE_HELP_SUPPRESS_KEY } from './lib/agentBridgeClient';
 import { isWarningSuppressed, suppressWarningFor24h } from './lib/warnings';
 import AgentBridgeHelpModal from './components/AgentBridgeHelpModal';
 import WhatsNewModal from './components/WhatsNewModal';
+import VioletModal from './components/VioletModal';
 import { Download, Printer, Plus, ChevronDown, Undo2, Redo2, FolderOpen, FileUp, WifiOff, Cloud, CloudOff, LogOut, ExternalLink, PanelLeftOpen, PanelLeftClose, Loader2 } from 'lucide-react';
 import PopoutWindow, { PopoutPlaceholder, cascadePosition } from './components/PopoutWindow';
 import DayManagerPage from './components/production/day/DayManagerPage';
@@ -838,6 +839,7 @@ function AppContent() {
   customReportPrintRef.current = customReportPrint;
   const [showTrash, setShowTrash] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
+  const [showViolet, setShowViolet] = useState(false);
   const [showRestoreModal, setShowRestoreModal] = useState<{ entries: ProjectIndexEntry[]; projects: { id: string; data: string }[] } | null>(null);
   const driveCtx = useGoogleAuth();
   const topTabContainerRef = useRef<HTMLDivElement>(null);
@@ -1482,6 +1484,7 @@ function AppContent() {
         onPrintReport={(design) => setCustomReportPrint({ design })}
         onShowTrash={() => setShowTrash(true)}
         onShowWhatsNew={() => setShowWhatsNew(true)}
+        onOpenViolet={() => setShowViolet(true)}
         agentBridge={agentBridge}
         onToggleAgentBridge={handleToggleAgentBridge}
         driveCtx={driveCtx}
@@ -1680,6 +1683,7 @@ function AppContent() {
 
       <TrashModal open={showTrash} onClose={() => setShowTrash(false)} project={project} dispatch={dispatch} />
       {showWhatsNew && <WhatsNewModal onClose={() => setShowWhatsNew(false)} />}
+      <VioletModal open={showViolet} onClose={() => setShowViolet(false)} activeTab={activeTab} onNavigate={go} />
 
       {showRestoreModal && (
         <RestoreFolderModal

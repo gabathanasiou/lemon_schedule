@@ -143,6 +143,13 @@ const RULES: Rule[] = [
   { g: 'src/lib/projectTheme.ts', s: CHROME },
   { g: 'src/lib/useStatusBarTheme.ts', s: CHROME },
   { g: 'src/components/AppHeader.tsx', s: [...CHROME, ...TOUCH] },
+  // Violet (RM-484–492) — local assistant host + pure engine + shared Help index.
+  // Logic edits always need the unit suite; these specs cover the budget/day
+  // surfaces it reads and the header/modal chrome it sits in.
+  { g: 'src/lib/violet/**', s: [...BUDGET, 'day-manager', 'keyboard-mode', ...CHROME] },
+  { g: 'src/lib/helpSearch.ts', s: [...BUDGET, ...CHROME] },
+  { g: 'src/components/VioletModal.tsx', s: [...BUDGET, 'keyboard-mode', ...CHROME] },
+  { g: 'src/components/help/**', s: BUDGET },
   { g: 'src/components/PageToolbar.tsx', s: [...CHROME, ...TOUCH] },
   { g: 'src/components/VersionToolbar.tsx', s: CHROME },
   { g: 'src/components/UserPresenceCluster.tsx', s: CHROME },

@@ -21,6 +21,14 @@ export const meta = [
     projectless: true,
   },
   {
+    id: 'violet',
+    title: 'Violet — local assistant',
+    group: 'App & Account',
+    note: 'No-AI text assistant: project answers, Help search, calculations, previews and choices.',
+    kind: 'modal',
+    sources: ['src/components/VioletModal.tsx'],
+  },
+  {
     id: 'account',
     title: 'Account',
     group: 'App & Account',

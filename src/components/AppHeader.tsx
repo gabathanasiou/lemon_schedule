@@ -69,6 +69,8 @@ interface AppHeaderProps {
   onShowTrash: () => void;
   /** Opens the What's New viewer (File → Help → What's New). */
   onShowWhatsNew: () => void;
+  /** Opens the local, no-AI Violet assistant. */
+  onOpenViolet: () => void;
   agentBridge: { enabled: boolean; status: AgentBridgeStatus; available: boolean };
   onToggleAgentBridge: () => void;
   driveCtx: GoogleAuthContextValue;
@@ -103,7 +105,7 @@ export default function AppHeader(props: AppHeaderProps) {
     activeTab, setActiveTab, togglePopout, onTabContextMenu,
     onOpenProjectManager, onManageSharing, onImportClick, onImportNewProject, onUpdateScript, onExportCSV, onExportJSON, onExportSex,
     onPrintSchedule, onPrintDood, onPrintBreakdownSheet, onPrintReport,
-    onShowTrash, onShowWhatsNew, agentBridge, onToggleAgentBridge, driveCtx, closeProject, createProject, onOpenAccount,
+    onShowTrash, onShowWhatsNew, onOpenViolet, agentBridge, onToggleAgentBridge, driveCtx, closeProject, createProject, onOpenAccount,
     phone,
   } = props;
   const hasPhoneChrome = !!phone;
@@ -345,6 +347,16 @@ export default function AppHeader(props: AppHeaderProps) {
               </DropdownItem>
             )}
           </DropdownMenu>
+          <button
+            type="button"
+            onClick={onOpenViolet}
+            aria-label="Open Violet assistant"
+            title="Violet — local assistant (no AI)"
+            className="flex items-center gap-1.5 rounded px-2 py-1.5 font-sans font-medium cursor-pointer select-none text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-accent-header-hover)]"
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden lg:inline">Violet</span>
+          </button>
           {!hasPhoneChrome && <SaveIndicator isCloudProject={isCloud} />}
           {/* Project name (roadmap 324): a VALUE that morphs into its field —
               one control, not a span that swaps to an unrelated-looking input.

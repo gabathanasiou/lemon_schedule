@@ -1,0 +1,79 @@
+export type VioletIntent =
+  | 'help.search'
+  | 'calculate'
+  | 'budget.percent'
+  | 'budget.total'
+  | 'schedule.shootDays'
+  | 'day.call'
+  | 'day.crew'
+  | 'day.setCall'
+  | 'scene.move'
+  | 'navigate'
+  | 'brief.day'
+  | 'brief.conflicts'
+  | 'capabilities'
+  | 'cancel'
+  | 'confirm'
+  | 'deny'
+  | 'unsupported';
+
+export interface Interpretation {
+  intent: VioletIntent;
+  slots: Record<string, string>;
+  /** Why an edit/request is unavailable, or the raw phrase for display. */
+  reason?: string;
+}
+
+export interface VioletChoice {
+  id: string;
+  label: string;
+  /** Value is consumed only by the pending question that issued it. */
+  value: string;
+}
+
+export interface VioletResult {
+  value: number;
+  display: string;
+}
+
+export type VioletReplyKind = 'answer' | 'clarify' | 'preview' | 'outcome' | 'unavailable' | 'invalid';
+
+import type { AppPlace } from '../appNav';
+
+export interface VioletReply {
+  kind: VioletReplyKind;
+  text: string;
+  /** Working, substituted inputs or breakdown lines shown beneath the answer. */
+  details?: string[];
+  /** Canonical source: Help section, project view/versions or formula. */
+  source?: string;
+  choices?: VioletChoice[];
+  proposalId?: string;
+  examples?: string[];
+  result?: VioletResult;
+  navigation?: { kind: 'internal'; place: AppPlace };
+}
+
+export interface VioletMessage {
+  id: string;
+  role: 'user' | 'violet';
+  reply: VioletReply;
+}
+
+export interface VioletScope {
+  /** Changes whenever pending context must be discarded. */
+  key: string;
+  projectId: string | null;
+  projectTitle: string;
+  scheduleVersionId: string;
+  scheduleVersionName: string;
+  calendarVersionId: string;
+  calendarVersionName: string;
+  activeTab: string;
+  now: number;
+  /** True when the session must not mutate the project. */
+  readOnly: boolean;
+  canEdit: boolean;
+  shared: boolean;
+  hasProjectLock?: boolean;
+}

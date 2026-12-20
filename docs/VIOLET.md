@@ -1,0 +1,60 @@
+# Violet — Agent Manual
+
+Status: RM-484–489, 491–492 built; RM-490 shared edits remain disabled pending 456–458. Read before changing `src/lib/violet/`, `src/lib/helpSearch.ts` or `src/components/VioletModal.tsx`. Plan: [`plans/violet.md`](../plans/violet.md).
+
+## Mental model
+
+1. Violet is a local, deterministic assistant. No model, network, embeddings, agent bridge or debug bridge. Text goes through authored regex grammars, canonical project read models and the existing safe formula evaluator.
+2. Answers, Help, calculations and navigation are read-only and finish immediately. Edits only create a **preview**, then a single-use confirmation re-plans against live state and dispatches one ordinary app action.
+3. All pending questions, choices, proposals and transcript live in memory in one `VioletSession`. Nothing new is persisted in the project or localStorage.
+
+## Source of truth
+
+- **Rules**: `src/lib/violet/interpret.ts` — anchored patterns, literal captures, date/time slots restricted to authored date phrases. Help phrasings precede edits; compound/negated/conditional/compound-sentence edits never match.
+- **Dates/times**: `src/lib/violet/dates.ts` — local calendar dates, named weekdays/ISO dates, ambiguous numeric dates return labelled choices, bare hours ask AM/PM. Explicit `07:30` is 24-hour; `7:30` asks.
+- **Reads**: `src/lib/violet/project.ts` — `snapshotSchedule` mirrors `useDaybreakSections` + `buildDayViews`; day call uses `sectionCallTime`/`daybreakAbove` from `dayMeta.ts`; budget uses `computeBudget`; navigation allow-list returns `AppPlace` objects (never builds URLs).
+- **Help index**: `src/lib/helpSearch.ts` walks the live `HelpCard`/`HelpRow` element trees from Schedule, Calendar and Budget Help, plus `GLOSSARY` and `buildFormulaBook`. One index, no copy of Help text. `resetHelpIndexForTests` exists for tests only.
+- **Calculations**: `src/lib/violet/calculate.ts` uses `evaluateFormula` for standalone arithmetic, `buildFormulaBook`/`computeSystemGlobals` for project formulas and `computeBudget` + `formatMoney`/`roundHalfUp` for percentage-of-budget answers. Never `eval`. Standalone currency symbols are display-only labels; project money uses the project's base settings and `2` display decimals.
+- **Edits**: `src/lib/violet/plans.ts` — `buildPlan` returns an `Action` + summary/details/warnings + a `verify(projectAfter)` predicate. Day call edits the governing daybreak via `UPDATE_ROW` (pinned for Day 1). Scene moves reuse `moveRowBlockToSection` and dispatch `UPDATE_VERSION`.
+- **Conversation**: `src/lib/violet/session.ts` — `VioletSession.send/choose`, scope keys, two-minute expiry, single outstanding question or preview, decisions and verification. `VioletDeps` injects clock, project getter, scope, dispatch, navigation, held-row ids and in-flight-edit check.
+- **Host**: `src/components/VioletModal.tsx` (minimal text host, opened from the header’s Violet button in `AppHeader.tsx`, mounted in `App.tsx`) — uses `flushSync` around guarded dispatch so read-back is fresh; creates a scope key from project/versions/tab/access flags; resets conversation on close and scope change. `src/AppHeader.tsx` has no assistant logic.
+
+## Capabilities (open roadmap ids)
+
+| Roadmap | Request examples | Result |
+|---|---|---|
+| 484–485 | “Set tomorrow’s day call to 7”, “Move scene 12” → “Monday” | `clarify` with choices or direct `preview`; cancel/confirm; corrects pending slot; expires after 2 minutes. |
+| 486 | “How do I add a line below?”, “What does LINK_QTY mean?” | Top source excerpt from Help/Formula Book; contextual modal rank; close extra hits shown in details; no hit says so. |
+| 487 | “What’s tomorrow’s call?”, “Who’s working tomorrow?”, “How many shoot days?”, “What’s our budget?”, “Open Day Manager” | Canonical read answer with source; absent project/budget/day explained; navigation calls `go` via the allow-list. |
+| 488 | “Set Tuesday’s day call to 7”, then “yes” | Preview old → new, re-plan, recheck access/lock/in-flight edits, `UPDATE_ROW`, read-back verify. Day 1 edits the pinned governing daybreak. |
+| 489 | “Move scene 12 to Tuesday” | Existing shoot day only; append at end; duplicate scene numbers, unplaced/same-day/held rows and non-shoot dates refused; new destination rule warnings listed; unique placement verified. |
+| 491 | “Brief me on tomorrow”, “Any conflicts this week?” | Dated `DayView` briefing + rule warnings; week is Monday–Sunday around local today; scope and source shown. |
+| 492 | “15% of 25,000”, “Evaluate 3 × 500 with 10% contingency”, “15% of our budget”, “evaluate SHOOT_DAYS * 2”, project `HOURS`/`CONVERT` with friendly unit names | Substituted working + units + source; bounded expression length/operators/nesting; non-finite and evaluator errors explained; no formula/global writes. |
+| 490 | Any edit on an online/shared project or read-only/viewer state | **Disabled**. `editGate` refuses shared projects before preview and again at confirm. Do not enable without the 456–458 checks and two-client verification. |
+
+## Invariants (MUST NOT)
+
+1. Never add AI, network calls, `eval`, dynamic regex construction from project/user text, or a second action/command executor. Violet dispatches the same `Action` union the UI uses.
+2. Never let Help search or fuzzy text authorise an edit. Edits come only from anchored grammar; compound/negated/quoted requests stay read-only.
+3. Never mutate at preview time. A preview creates no undo entry, generated entity or persisted state. On confirm, the proposal is consumed before dispatch and a changed plan (or changed access/in-flight edit) must discard it.
+4. Never report an unverified write as success. Success requires `plan.verify(liveProject)` after dispatch; otherwise report unverified.
+5. Never read `daybreakMeta` or call times raw — use `dayMeta.ts` helpers/`DayView`; never read `breakdownElements.cast`; never change `daybreakCallTime` on the closing daybreak when the pinned one governs Day 1.
+6. Never enable shared edits while `scope.shared` is true; no undo command is offered because ownership of the latest undo entry is not proven.
+7. Never duplicate Help/Formula/glossary copy into a search-only list. Change the Help content or registry and index it through `helpSearch.ts`.
+8. Never add a `circular` import from a Violet lib module to `App.tsx`/React. Pure modules only; `VioletModal` is the React boundary.
+
+## Common tasks
+
+- **Add a read-only question** → add a `VioletIntent` in `types.ts`, a rule in `interpret.ts` (test near-misses), route in `session.ts`, and use a canonical read model in `project.ts`/`calculate.ts`. Add to `VIOLET_EXAMPLES` only if genuinely useful.
+- **Add an edit** → extend `VioletEditRequest` + `buildPlan` with a real `Action` and `verify`, add an anchored rule, add preview/dirty/stale/held/read-only tests first. Keep shared gate before preview.
+- **Change Help copy** → edit `src/components/help/*`; `helpSearch` walks the same JSX. Verify `violet.test.ts` excerpt expectations still match.
+- **Change calculation semantics** → change `calculate.ts` through the formula engine helpers; do not fork parser or rounding. Keep working lines transparent.
+- **Add a place** → add a fixed `AppPlace` entry in `NAV_TARGETS` (`project.ts`); never accept arbitrary URLs.
+
+## Verification
+
+- `npm run test:unit -- src/lib/__tests__/violet.test.ts` — headless transcript suite (25 cases: index, grammar, dates, maths, reads, previews, scope/expiry/access, Day 1/Day 2 call, scene move, duplicate/held/stale cases).
+- Full unit suite: `npm run test:unit` (helpSearch index tests are inside violet.test.ts).
+- `npm run lint` — TypeScript + doc/roadmap/test hygiene.
+- Smart selection maps `src/lib/violet/**`, `src/lib/helpSearch.ts`, `src/components/VioletModal.tsx`, `src/components/help/**` in `src/lib/smartTestSelection.ts`.
+- Manual/browser checks (UI text host): open header Violet button, ask a project question, calculate, open Help answer, preview an edit, cancel, confirm in local project, switch project/tab mid-question (context discards), narrow/light/dark layout. Shared/viewer projects must show edits disabled.
