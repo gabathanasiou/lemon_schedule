@@ -1,5 +1,24 @@
 import type { RuleViolation } from '../types';
 
+const RULE_VIOLATION_SCALAR_FIELDS = [
+  'ruleId',
+  'ruleType',
+  'castId',
+  'message',
+  'detail',
+  'containerId',
+  'sceneId',
+] as const;
+
+type MissingRuleViolationField = Exclude<
+  keyof RuleViolation,
+  'sceneIds' | (typeof RULE_VIOLATION_SCALAR_FIELDS)[number]
+>;
+
+// Compile-time coverage guard: a new RuleViolation field fails `tsc` here until
+// it is added to the scalar field list or compared explicitly below.
+export const RULE_VIOLATION_FIELDS_COMPLETE: MissingRuleViolationField extends never ? true : never = true;
+
 /**
  * Ordered equality for memoized warning lists (RM-453). Reuse equal results
  * across row renders; every RuleViolation field is compared so real rule
@@ -18,15 +37,9 @@ export function violationListsEqual(
     const x = a[i];
     const y = b[i];
     if (x === y) continue;
-    if (
-      x.ruleId !== y.ruleId ||
-      x.ruleType !== y.ruleType ||
-      x.castId !== y.castId ||
-      x.message !== y.message ||
-      x.detail !== y.detail ||
-      x.containerId !== y.containerId ||
-      x.sceneId !== y.sceneId
-    ) return false;
+    for (const field of RULE_VIOLATION_SCALAR_FIELDS) {
+      if (x[field] !== y[field]) return false;
+    }
     const xIds = x.sceneIds;
     const yIds = y.sceneIds;
     if (xIds === yIds) continue;
