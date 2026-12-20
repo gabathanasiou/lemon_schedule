@@ -1262,6 +1262,8 @@ only the delivered item; move enduring contracts into manuals before retiring 33
 
 **Relations:** Violet (486) consumes the pure index. Keep it usable without a mounted modal, project or MCP connection.
 
+**Landed with RM-486:** `src/lib/helpSearch.ts` now builds the shared index from live Help cards/rows, the Dictionary and Formula Book. The header search control and read-only `search_help` MCP tool still need building.
+
 **In-modal search (owner 2026-12-15):** start with one search field at the top
 of Schedule, Calendar and Budget Help. Search across each modal's sections,
 shortcuts and Dictionary. Clearing the query returns to the selected tab.
@@ -2196,57 +2198,9 @@ Verify before/after spec inventory, desktop and WebKit/iPad suites, keyboard
 search, history, theme changes, narrow layouts and real Glide/editor interactions.
 **Relations:** coordinates with 447, 469, 475 and 480. Playground only; no kit release.
 
-## 484. Violet — deterministic interpreter and transcript tests (`[ ]`)
-
-Start [Violet](../plans/violet.md) headlessly. Build `src/lib/violet/` with a typed intent catalogue, bounded English patterns, literal captures, result types and a fixture runner. No AI or network. Derive discovery from enabled commands.
-Verify Help vs query vs command, collisions, negation, typos, compound requests and unsupported input. Recognition must have zero side effects.
-**Relations:** foundation for 485–491; shares Lemon's underlying action contract with 97.
-
-## 485. Violet — resolve dates, records and follow-up questions (`[ ]`)
-
-Implement [resolution and conversation](../plans/violet.md) with an injected clock, scoped lookups, explicit choices, correction, cancel, expiry and single-use previews. Keep state in memory.
-Verify “move scene 12” → “Monday”, duplicate scene labels, VIOLET as cast, ambiguous times, midnight, scope changes and stale “yes” with fake handlers.
-**Relations:** depends on 484; feeds 486–488. Coordinate date parsing with 477.
-
-## 486. Violet — sourced Help answers (`[ ]`)
-
-Adapt 415's `searchHelp` for [Violet](../plans/violet.md). Return exact excerpts, shortcuts, sections and destinations; rank by current context and offer choices on ambiguity.
-Verify “add line below”, “LINK_QTY”, “pin”, no hits and “how do I move a scene?” without a project or bridge. No dispatches.
-**Relations:** depends on 485 and the shared index from 415; independent of the header and MCP surfaces.
-
-## 487. Violet — project questions and navigation (`[ ]`)
-
-Wire [Violet](../plans/violet.md) to Day Manager, schedule and budget read models plus allowlisted `go()` destinations. Add a minimal text host for answers, sources and choices. Defer visual design.
-Verify day counts, calls, assigned people, budget totals and navigation against active versions. Cover unavailable data, viewer access, offline use and project switches.
-**Relations:** depends on 485; integrates 486 when available and supplies project figures to 492. First read-only release includes 486.
-
-## 488. Violet — confirmed local edits and day call pilot (`[ ]`)
-
-Implement the [proposal and confirmation rules](../plans/violet.md) with ordinary app guards and dispatch. Pilot changing one local day call via the governing daybreak. Allow undo only with proven ownership of the latest entry.
-Verify Day 1 and later days, stale previews, denied access, double confirmation, intervening edits, read-back and one undo entry. Keep shared writes disabled.
-**Relations:** depends on 485 and 487; reuses the store contract behind 97 without bridge access.
-
-## 489. Violet — move a scene to an existing shoot day (`[ ]`)
-
-Use Calendar's blocked-row checks and `moveRowBlockToSection` for the [second local edit](../plans/violet.md). Preview source, destination, append position and rule warnings.
-Verify duplicate labels, held rows, empty days, non-shoot dates, cancellation, unique placement, preserved day metadata and undo.
-**Relations:** depends on 488.
-
 ## 490. Violet — shared project edit safeguards (`[ ]`)
 
-Enable [shared edits](../plans/violet.md) per capability only when permission, live state and acknowledgement can be checked end to end. Preserve read-only fallback.
+Shared edits remain disabled in Violet (`editGate` in `src/lib/violet/session.ts`) and are refused before preview and on confirmation. Enable [shared edits](../plans/violet.md) per capability only when permission, live state and acknowledgement can be checked end to end. Preserve read-only fallback.
 Verify two clients, role revocation, peer changes during preview, reconnect, rejected writes and undo ownership. Never retry an uncertain edit automatically.
 **Relations:** depends on 488; blocked by 456, 457 and 458. Include 489 when enabled.
 
-## 491. Violet — on-demand production briefings (`[ ]`)
-
-Compose [briefings](../plans/violet.md) from dated day views and existing rules for “brief me on tomorrow” and “any conflicts this week?”. Include scope and sources. No scheduled jobs or automatic changes.
-Verify empty weeks, non-shoot dates, unavailable data and warning parity with Calendar; zero project writes.
-**Relations:** depends on 487; can compose calculations from 492; independent of 488–490.
-
-## 492. Violet — calculations and formula answers (`[ ]`)
-
-Add read-only arithmetic to [Violet](../plans/violet.md): standalone expressions, explicit percentages and calculations over canonical budget or formula values. Reuse `evaluateFormula` and the budget arithmetic core, `buildFormulaBook`, project units and money formatting; extract a shared core rather than duplicate evaluation.
-Show substituted inputs, working, units, rounding and source. Never mutate formulas or globals, invent rates/overheads, or convert unknown units/currencies. Bound expression complexity and handle non-finite results and evaluator errors.
-Verify precedence, percentages, project-currency totals, `LINK_QTY`/line context, helpful missing values, unit mismatch, rounding parity and offline/viewer use. Zero writes.
-**Relations:** depends on 485, 486 and 487; extends answers without requiring 488–490. Can supply derived figures to 491.
