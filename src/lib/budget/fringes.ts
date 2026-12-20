@@ -14,19 +14,56 @@ export interface FringeApplication {
   error?: string;
 }
 
-function groupsMatch(fringe: BudgetFringe, line: BudgetLine): boolean {
-  if (!fringe.groups || fringe.groups.length === 0) return false;
+export interface FringeAssignment {
+  /** Explicitly stored on the line (`line.fringes`). */
+  direct: boolean;
+  /** Groups on the line that apply this fringe automatically. */
+  groupIds: string[];
+  /** Direct OR group-derived. */
+  applied: boolean;
+}
+
+/** How one fringe reaches one line: direct assignment and/or shared groups.
+ *  The one read model for pickers, checklists and inspectors. */
+export function fringeAssignment(fringe: BudgetFringe, line: BudgetLine): FringeAssignment {
+  const direct = (line.fringes || []).includes(fringe.id);
   const lineGroups = line.groups || [];
-  return fringe.groups.some(g => lineGroups.includes(g));
+  const groupIds = (fringe.groups || []).filter(groupId => lineGroups.includes(groupId));
+  return { direct, groupIds, applied: direct || groupIds.length > 0 };
 }
 
 /** A fringe applies when the line names it OR shares one of its groups. */
 export function fringeApplies(fringe: BudgetFringe, line: BudgetLine): boolean {
-  return (line.fringes || []).includes(fringe.id) || groupsMatch(fringe, line);
+  return fringeAssignment(fringe, line).applied;
 }
 
 export function fringesForLine(line: BudgetLine, fringes: BudgetFringe[]): BudgetFringe[] {
   return fringes.filter(f => fringeApplies(f, line));
+}
+
+/**
+ * Translate a picker/checklist selection (which shows applied fringes,
+ * including group-derived rows) into stored direct `line.fringes` ids.
+ * A group-derived fringe the line did not already name stays implicit so
+ * opening a picker and toggling another row never turns group assignments
+ * into direct ones; an existing direct membership is preserved until the
+ * user deselects it.
+ */
+export function directFringeSelection(
+  line: BudgetLine,
+  fringes: readonly BudgetFringe[],
+  selectedIds: readonly string[],
+): string[] {
+  const direct = new Set(line.fringes || []);
+  const byId = new Map(fringes.map(fringe => [fringe.id, fringe]));
+  const out: string[] = [];
+  for (const id of new Set(selectedIds)) {
+    const fringe = byId.get(id);
+    if (direct.has(id) || !fringe || fringeAssignment(fringe, line).groupIds.length === 0) {
+      out.push(id);
+    }
+  }
+  return out;
 }
 
 /** Effective pricing context passed by calc.ts (and preview parity). */

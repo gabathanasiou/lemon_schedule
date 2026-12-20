@@ -6,6 +6,7 @@ import { excludedDependencyLineNames, type BudgetModel, type ComputedBudgetLine 
 import { buildFormulaLineRefLabels, formulaDisplayExpression, formulaSymbols } from '../../lib/budget/formula';
 import { ADVERTISED_SYSTEM_GLOBAL_KEYS, computeSystemGlobalsDetailed } from '../../lib/budget/scheduleSync';
 import { combinedGroupSubtotalCents } from '../../lib/budget/groups';
+import { fringeAssignment } from '../../lib/budget/fringes';
 import { formatMoney } from '../../lib/budget/format';
 import { isSystemBudgetGlobal } from '../../lib/budget/libraryInputs';
 import { GroupColorDot } from './GroupColorDot';
@@ -79,6 +80,11 @@ export function BudgetInspectorLine({
   ), [model.version.lines, model.budget.accounts]);
   const selectedLineGroups = selectedLine?.line.groups || [];
   const selectedLineFringes = selectedLine?.line.fringes || [];
+  /** Applied fringes from the canonical computed line (direct + group-derived). */
+  const appliedFringeIds = React.useMemo(
+    () => new Set((selectedLine?.fringes || []).map(item => item.id)),
+    [selectedLine],
+  );
   const selectedGroupMatching = React.useMemo(() => {
     const result = new Set<string>();
     if (!selectedLine) return result;
@@ -113,8 +119,8 @@ export function BudgetInspectorLine({
       .sort((a, b) => Number(selectedGroupMatching.has(b.id)) - Number(selectedGroupMatching.has(a.id)))
   ), [model.groupSummaries, selectedGroupMatching]);
   const sortedFringes = React.useMemo(() => (
-    fringes.slice().sort((a, b) => Number(selectedLineFringes.includes(b.id)) - Number(selectedLineFringes.includes(a.id)))
-  ), [fringes, selectedLineFringes]);
+    fringes.slice().sort((a, b) => Number(appliedFringeIds.has(b.id)) - Number(appliedFringeIds.has(a.id)))
+  ), [fringes, appliedFringeIds]);
 
   const formulaRows = React.useMemo(() => {
     if (!selectedLine) return [] as { label: string; formula: string }[];
@@ -182,7 +188,10 @@ export function BudgetInspectorLine({
     onAssignLineGroups(selectedLineId, next);
   };
   const toggleSelectedFringe = (fringeId: string, checked: boolean) => {
-    if (!selectedLineId) return;
+    if (!selectedLineId || !selectedLine) return;
+    const fringe = fringes.find(item => item.id === fringeId);
+    // Group-derived fringes stay checked; their group owns them.
+    if (fringe && fringeAssignment(fringe, selectedLine.line).groupIds.length > 0) return;
     const next = checked
       ? [...new Set([...selectedLineFringes, fringeId])]
       : selectedLineFringes.filter(id => id !== fringeId);
@@ -358,7 +367,9 @@ export function BudgetInspectorLine({
           <div className="divide-y divide-[var(--ui-border)]" role="list" aria-label="Budget fringes">
             {sortedFringes.map(fringe => {
               const contribution = fringeContributionForLine(fringe);
-              const onLine = selectedLineFringes.includes(fringe.id);
+              const assignment = fringeAssignment(fringe, selectedLine.line);
+              const onLine = appliedFringeIds.has(fringe.id);
+              const viaGroup = assignment.groupIds.length > 0;
               return (
                 <div
                   key={fringe.id}
@@ -370,9 +381,9 @@ export function BudgetInspectorLine({
                     <Checkbox
                       variant="plain"
                       checked={onLine}
-                      disabled={readOnly}
+                      disabled={readOnly || viaGroup}
                       onChange={checked => toggleSelectedFringe(fringe.id, checked)}
-                      label={<span className="sr-only">Assign {fringe.name} to this line</span>}
+                      label={<span className="sr-only">{viaGroup ? `${fringe.name} applies automatically through group` : `${onLine ? 'Remove' : 'Assign'} ${fringe.name} ${onLine ? 'from' : 'to'} this line`}</span>}
                     />
                     <GroupColorDot color={fringe.color} />
                     <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[color:var(--ui-text-strong)]" title={fringe.name}>{fringe.name}</span>

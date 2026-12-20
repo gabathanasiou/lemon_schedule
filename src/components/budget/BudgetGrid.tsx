@@ -21,6 +21,7 @@ import { lineLinkQtyContext, scheduleSourceDescription, scheduleSourceKey } from
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { budgetQtyState } from '../../lib/budget/lineQty';
 import { isBudgetLineResetField, planBudgetLineCellReset } from '../../lib/budget/cellReset';
+import { fringeAssignment } from '../../lib/budget/fringes';
 import { budgetBandTheme } from './budgetBandTheme';
 import { buildFormulaBook } from '../../lib/budget/formulaBook';
 import { groupDotColor } from './GroupColorDot';
@@ -754,7 +755,10 @@ export function BudgetGrid({
     if (colKey !== 'fringes') return editors[colKey as keyof typeof editors];
     const row = rowMeta.get(rowIndex);
     if (!row || row.kind !== 'line') return undefined;
-    const centsById = new Map((computedByLineId.get(row.id)?.fringes || []).map(f => [f.id, f.cents]));
+    const computedLine = computedByLineId.get(row.id);
+    const line = computedLine?.line;
+    const centsById = new Map((computedLine?.fringes || []).map(f => [f.id, f.cents]));
+    const groupNameById = new Map(groups.map(g => [g.id, g.name]));
     return {
       kind: 'entity' as const,
       mode: 'multi' as const,
@@ -766,10 +770,22 @@ export function BudgetGrid({
         const def = f.calc === 'percent'
           ? `${f.percent || 0}%`
           : f.calc === 'fixedPerUnit' ? `${formatMoney(f.amountCents || 0, settings)}/unit` : formatMoney(f.amountCents || 0, settings);
-        return { id: f.id, name: f.name, detail: `${cents != null ? `+ ${formatMoney(cents, settings)}` : '—'} · ${def}` };
+        const assignment = line ? fringeAssignment(f, line) : null;
+        const viaGroups = (assignment?.groupIds || [])
+          .map(id => groupNameById.get(id))
+          .filter((name): name is string => !!name)
+          .join(', ');
+        return {
+          id: f.id,
+          name: f.name,
+          // Group-derived fringes are shown selected/locked in the picker; the
+          // group owns them, so toggling them happens by editing line Groups.
+          ...(assignment && assignment.groupIds.length > 0 ? { disabled: true } : {}),
+          detail: `${cents != null ? `+ ${formatMoney(cents, settings)}` : '—'} · ${def}${viaGroups ? ` · via ${viaGroups}` : ''}`,
+        };
       }),
     };
-  }, [rowMeta, computedByLineId, fringes, settings, editors, readOnly, formulaEntries, formulaEntriesByLinkedLine, lineRefTargets, lineRefLabels, scheduleLinkOptions, model.globals, model.globalErrors, model.version.lines, model.quantities, project]);
+  }, [rowMeta, computedByLineId, fringes, groups, settings, editors, readOnly, formulaEntries, formulaEntriesByLinkedLine, lineRefTargets, lineRefLabels, scheduleLinkOptions, model.globals, model.globalErrors, model.version.lines, model.quantities, project]);
 
   /** The (i) action + the same actions as right-click items. */
   const actionsFor = React.useCallback((row: BudgetGridRow, rowIndex: number): { label: string; run: () => void; danger?: boolean }[] => {

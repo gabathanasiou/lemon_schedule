@@ -30,6 +30,7 @@ import {
 } from '../../lib/budget/priceReview';
 import { commitBudgetLineQty, isBudgetQtyParseError, parseBudgetQtyInputResult } from '../../lib/budget/lineQty';
 import { planBudgetLineCellReset } from '../../lib/budget/cellReset';
+import { directFringeSelection } from '../../lib/budget/fringes';
 import {
   commitBudgetLineMultiplier, isBudgetMultiplierBatchError, isBudgetMultiplierParseError,
   parseBudgetMultiplierInputResult, validateBudgetMultiplierEdits,
@@ -72,7 +73,7 @@ const LINE_EDIT_FLASH_COLUMNS: Record<string, readonly string[]> = {
   description: ['item'], qty: ['qty'], qtyOverride: ['qty'], qtyFormula: ['qty'], source: ['qty'],
   rateCents: ['rate'], rateOverride: ['rate'], rateFormula: ['rate'],
   multiplier: ['x'], multiplierFormula: ['x'], unit: ['unit'], currency: ['cur'],
-  fringes: ['fringes'], groups: ['groups'], capCents: ['rate'], fxRate: ['rate'],
+  fringes: ['fringes'], groups: ['fringes', 'groups'], capCents: ['rate'], fxRate: ['rate'],
 };
 const notifyLineEdit = (id: string, columns: readonly string[]) => notifyGlideLocalChange({
   exclude: [...new Set(columns)].map(colKey => ({ rowKey: `line:${id}`, colKey })),
@@ -1205,7 +1206,13 @@ export function BudgetView({
             const code = (budget.currencies || []).find(x => x.code.toUpperCase() === c.value.trim().toUpperCase())?.code;
             if (code) patch.currency = code;
           } else if (c.colKey === 'fringes') {
-            patch.fringes = resolveNamed(c.value, fringeIdByName);
+            // The picker shows applied (incl. group-derived) fringes; only
+            // direct assignments are stored, so group-derived rows stay implicit.
+            patch.fringes = directFringeSelection(
+              current,
+              budget.fringes || [],
+              resolveNamed(c.value, fringeIdByName),
+            );
           } else if (c.colKey === 'groups') {
             patch.groups = resolveNamed(c.value, groupIdByName);
           }

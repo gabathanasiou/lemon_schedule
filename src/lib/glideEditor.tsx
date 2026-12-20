@@ -65,7 +65,7 @@ export type GlideColumnEditor =
       kind: 'entity';
       mode: 'single' | 'multi';
       displayMode?: 'id' | 'name';
-      items: { id: string; name: string; group?: string }[];
+      items: { id: string; name: string; group?: string; detail?: string; disabled?: boolean }[];
       placeholder?: string;
       uppercase?: boolean;
       keepAlphabetical?: boolean;

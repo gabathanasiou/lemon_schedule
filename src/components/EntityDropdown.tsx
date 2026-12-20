@@ -56,6 +56,9 @@ export interface EntityItem {
   /** Extra searchable text (an email in the people picker) shown as the row
    *  subtitle when it matches. */
   detail?: string;
+  /** Row is visible/selectable in the catalogue but cannot be toggled (the
+   *  host owns that membership — e.g. a group-derived budget fringe). */
+  disabled?: boolean;
 }
 
 export interface EntityDropdownProps {
@@ -244,6 +247,7 @@ export const EntityDropdown: React.FC<EntityDropdownProps> = ({
     label: item.name || item.id,
     group: item.group,
     detail: item.detail,
+    ...(item.disabled ? { disabled: true } : {}),
     /* The contract's second search field: Board ID / element id. */
     keywords: searchFields.includes('id') ? item.id : undefined,
   })), [items, keyOf, searchFields]);
@@ -331,6 +335,9 @@ export const EntityDropdown: React.FC<EntityDropdownProps> = ({
         <span className="flex-1 truncate">
           {displayMode === 'id' ? (item.name && item.name !== item.id ? item.name : '?') : (item.name || '?')}
         </span>
+        {item.detail && (
+          <span className="max-w-[55%] shrink-0 truncate text-[10px] text-[color:var(--ui-text-muted)]">{item.detail}</span>
+        )}
         {sceneCount !== null && (
           <span className="text-[10px] text-[color:var(--ui-text-muted)]">{sceneCount} scenes</span>
         )}

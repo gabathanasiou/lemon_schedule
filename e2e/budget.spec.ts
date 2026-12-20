@@ -5392,3 +5392,102 @@ test.describe('Budget sticky category and account headers (RM-472)', () => {
     await waitForGlideCellSelected(page, glideCellId(1, 20));
   });
 });
+
+/**
+ * Group-derived fringes: the budget already applies a fringe whose group is on
+ * the line; every picker/list must show it applied (checked, locked, with the
+ * group named) without persisting it as an explicit `line.fringes` choice.
+ */
+test.describe('Budget group-derived fringes', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('appears checked and locked in the sheet, line dialog and inspector', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+
+    const lineId = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const budget = p.budget;
+      const group = { id: 'grp-payroll-roles', name: 'Payroll roles', color: '#10b981' };
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'groups', value: [...(budget.groups || []), group] } });
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'fringes', value: [
+        { id: 'fr-employer-tax', name: 'Employer tax', calc: 'percent', percent: 10, groups: [group.id] },
+        { id: 'fr-per-diem', name: 'Per diem', calc: 'flat', amountCents: 5000 },
+      ] } });
+      const line = b.makeBudgetLine({
+        accountId: budget.accounts[0].id, description: 'Group fringe line',
+        unit: 'unit-each', qty: 1, rateCents: 10000, groups: [group.id],
+      });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return line.id as string;
+    });
+    const readStoredFringes = () => page.evaluate((id) => {
+      const p = (window as any).__lemonSchedule.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      return v.lines.find((l: any) => l.id === id)?.fringes || [];
+    }, lineId);
+    await expect(readStoredFringes()).resolves.toEqual([]);
+
+    // The sheet's Fringes picker shows the applied name as selected+locked even
+    // with no direct choice; Escape cancels without writing anything.
+    const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(box).toBeTruthy();
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    const fringePoint = {
+      x: box!.x + widths.slice(0, 7).reduce((sum, width) => sum + width, 0) + widths[7] / 2,
+      y: box!.y + 30 + 2 * 26 + 13,
+    };
+    await openGlideCellEditor(page, fringePoint, glideCellId(7, 2));
+    const panel = page.locator('[data-search-panel]');
+    const autoOption = panel.locator('[role="option"][data-search-item="Employer tax"]');
+    const directOption = panel.locator('[role="option"][data-search-item="Per diem"]');
+    await expect(autoOption).toHaveAttribute('aria-selected', 'true');
+    await expect(autoOption).toHaveAttribute('aria-disabled', 'true');
+    await expect(autoOption).toContainText('via Payroll roles');
+    await expect(directOption).toHaveAttribute('aria-selected', 'false');
+    await expect(directOption).not.toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    expect(await readStoredFringes()).toEqual([]);
+
+    // Line dialog → Adjustments: group-derived row is checked, named and locked.
+    await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 2 * 26 + 13);
+    await expect(page.getByRole('heading', { name: 'Line — Group fringe line' })).toBeVisible({ timeout: 5000 });
+    const modal = page.getByRole('dialog').last();
+    await modal.locator('[data-line-tab="adjustments"]').click();
+    const autoChecklist = modal.locator('[data-budget-fringe-id="fr-employer-tax"]');
+    const directChecklist = modal.locator('[data-budget-fringe-id="fr-per-diem"]');
+    await expect(autoChecklist).toHaveAttribute('aria-pressed', 'true');
+    await expect(autoChecklist).toContainText('via Payroll roles');
+    await expect(directChecklist).toHaveAttribute('aria-pressed', 'false');
+    await directChecklist.click();
+    await expect.poll(readStoredFringes).toEqual(['fr-per-diem']);
+    await autoChecklist.click();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(await readStoredFringes()).toEqual(['fr-per-diem']);
+    await expect(autoChecklist).toHaveAttribute('aria-pressed', 'true');
+    await directChecklist.click();
+    await expect.poll(readStoredFringes).toEqual([]);
+    await expect(directChecklist).toHaveAttribute('aria-pressed', 'false');
+    await modal.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Line — Group fringe line' })).toHaveCount(0);
+
+    // Inspector: same checked + disabled group row and named source.
+    await page.locator('[data-budget-inspector-toggle]').click();
+    const inspector = page.locator('[data-budget-inspector="side"]');
+    await expect(inspector).toBeVisible();
+    await page.mouse.click(box!.x + widths[0] + widths[1] / 2, box!.y + 30 + 2 * 26 + 13);
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Group fringe line');
+    const autoInspector = inspector.locator('[data-budget-inspector-fringe="fr-employer-tax"]');
+    const directInspector = inspector.locator('[data-budget-inspector-fringe="fr-per-diem"]');
+    await expect(autoInspector.getByRole('checkbox')).toBeChecked();
+    await expect(autoInspector.getByRole('checkbox')).toBeDisabled();
+    await expect(autoInspector).toContainText('via Payroll roles');
+    await expect(directInspector.getByRole('checkbox')).not.toBeChecked();
+    await expect(directInspector.getByRole('checkbox')).toBeEnabled();
+  });
+});
