@@ -42,6 +42,7 @@ Run scope: RM-497–508 and RM-510 on `feature/484-violet`, DeepSeek-only (worke
 
 ## Final wrap
 
+- Adversarial phrasing sweep (owner request): after all Violet implementation, query Violet in many varied/common ways and try to break the grammar/session; fix real regex/session gaps and report remaining unsupported or awkward phrasings back to the owner.
 - Full `npm run lint`, unit, full Playwright (record flaky retries/revision), representative seeded/blank/dark/light/narrow/reduced-motion render inspection.
 - Update `docs/VIOLET.md`, roadmap close-outs/archive, AGENTS summary within budget; bundle version bump at wrap only.
 - Commits end with `RM-<id>`; report evidence/limits; leave branch unmerged and unpushed.

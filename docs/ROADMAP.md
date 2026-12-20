@@ -2157,24 +2157,6 @@ Shared edits remain disabled in Violet (`editGate` in `src/lib/violet/session.ts
 Verify two clients, role revocation, peer changes during preview, reconnect, rejected writes and undo ownership. Never retry an uncertain edit automatically.
 **Relations:** depends on 488; blocked by 456, 457 and 458. Include 489 when enabled.
 
-## 497. Violet — scoped conversation and active selection (`[ ]`)
-
-Extend `VioletSession` with [recent subjects and result references](../plans/violet-workflows.md#conversation-and-query-model-497502). Read selected scenes, day and budget line from their owning views. Resolve “this”, “those”, “just cast” and “what about Mary?”; clarify ambiguity.
-Verify duplicate names, selection changes, expired choices, midnight, project/version/access changes and close. No persisted history or inferred write on ambiguity.
-**Relations:** depends on 485 and 494; supplies 498 and 503.
-
-## 498. Violet — composable project queries (`[ ]`)
-
-Build the [bounded query model](../plans/violet-workflows.md#conversation-and-query-model-497502) from typed subjects, relationships, filters, exclusions, missing fields, grouping, comparisons, rankings and pagination. Start with scenes, cast and dated appearances. Derive examples from enabled capabilities.
-Verify “Which exterior night scenes with George have no location?”, unsupported modifiers, duplicates, empty sets, hidden fields, bounded work and large-project performance.
-**Relations:** depends on 484, 494 and 497. Reuse 415 for Help fallback only.
-
-## 499. Violet — cast, scene, location and linked-element questions (`[ ]`)
-
-Extend 498 using `elements`, `links`, `elementLinks` and `dayViewModel`. Show actors in a scene/day, shared appearances, sets, location revisits, department associations and incoming/outgoing links. Explain propagation and show a read-only removal impact where provable.
-Verify Board IDs versus names, crew associations, cyclic and dangling links, unplaced scenes, holds, duplicate scene numbers and unknown historical causes.
-**Relations:** depends on 498; reuse 44, 308, 306 and 412.
-
 ## 500. Violet — calls, crew and schedule explanations (`[ ]`)
 
 Trace `computeElementCallChain`, crew calls, day metadata and rules into timeline cards. Answer earliest calls, overrides, precalls, workload, gaps, longest days, company moves and turnarounds when the required inputs exist.
@@ -2229,10 +2211,4 @@ Pilot one bounded plan: duplicate a schedule, move the resolved scenes on the co
 Inject failure at every step. Verify unchanged original, no orphan version, no partial effects, stale/duplicate confirmation rejection, one undo and verified read-back. No general command chains.
 **Relations:** depends on 503–504 and 507; shared execution blocked by 490.
 
-## 510. Violet — day-number and Board-ID references (`[ ]`)
-
-Let typed requests refer to production days by schedule number (“Day 1”, “Day 2”, “Day 12”) as well as dates and labels, and to cast/elements by Board ID in the active project. Use canonical `DayView` chronology and `elements.ts`/`boardIds.ts`; distinguish day numbers from scene numbers and dates, and category-scoped IDs from names/duplicate IDs.
-Ask on unknown, duplicate or ambiguous references; never guess a write target or silently fall back to a different day/entity. Resolve against active schedule/calendar versions and re-check on use.
-Verify pinned Day 1, gaps/custom labels, non-shoot dates, duplicate scene numbers vs day numbers, Board IDs across categories, renumbered/deleted entities, ambiguity prompts and no mutation on unresolved references.
-**Relations:** depends on 497–499; reuses 305, 308 and 412.
 
