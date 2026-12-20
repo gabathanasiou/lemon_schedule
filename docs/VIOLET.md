@@ -17,7 +17,7 @@ Status: RM-484–489, 491–492 built; RM-490 shared edits remain disabled pendi
 - **Calculations**: `src/lib/violet/calculate.ts` uses `evaluateFormula` for standalone arithmetic, `buildFormulaBook`/`computeSystemGlobals` for project formulas and `computeBudget` + `formatMoney`/`roundHalfUp` for percentage-of-budget answers. Never `eval`. Standalone currency symbols are display-only labels; project money uses the project's base settings and `2` display decimals.
 - **Edits**: `src/lib/violet/plans.ts` — `buildPlan` returns an `Action` + summary/details/warnings + a `verify(projectAfter)` predicate. Day call edits the governing daybreak via `UPDATE_ROW` (pinned for Day 1). Scene moves reuse `moveRowBlockToSection` and dispatch `UPDATE_VERSION`.
 - **Conversation**: `src/lib/violet/session.ts` — `VioletSession.send/choose`, scope keys, two-minute expiry, single outstanding question or preview, decisions and verification. `VioletDeps` injects clock, project getter, scope, dispatch, navigation, held-row ids and in-flight-edit check.
-- **Host**: `src/components/VioletModal.tsx` (minimal text host, opened from the header’s Violet button in `AppHeader.tsx`, mounted in `App.tsx`) — uses `flushSync` around guarded dispatch so read-back is fresh; creates a scope key from project/versions/tab/access flags; resets conversation on close and scope change. `src/AppHeader.tsx` has no assistant logic.
+- **Host**: `src/components/VioletModal.tsx` (minimal text host, opened from the header’s Violet button in `AppHeader.tsx`, mounted in `App.tsx`) — uses `flushSync` around guarded dispatch so read-back is fresh; wires held-row ids from presence; creates a scope key from project/versions/tab/access flags; resets conversation on close and project/version/access change, keeps the transcript on tab change and clears pending context. `src/AppHeader.tsx` has no assistant logic.
 
 ## Capabilities (open roadmap ids)
 
@@ -26,10 +26,10 @@ Status: RM-484–489, 491–492 built; RM-490 shared edits remain disabled pendi
 | 484–485 | “Set tomorrow’s day call to 7”, “Move scene 12” → “Monday” | `clarify` with choices or direct `preview`; cancel/confirm; corrects pending slot; expires after 2 minutes. |
 | 486 | “How do I add a line below?”, “What does LINK_QTY mean?” | Top source excerpt from Help/Formula Book; contextual modal rank; close extra hits shown in details; no hit says so. |
 | 487 | “What’s tomorrow’s call?”, “Who’s working tomorrow?”, “How many shoot days?”, “What’s our budget?”, “Open Day Manager” | Canonical read answer with source; absent project/budget/day explained; navigation calls `go` via the allow-list. |
-| 488 | “Set Tuesday’s day call to 7”, then “yes” | Preview old → new, re-plan, recheck access/lock/in-flight edits, `UPDATE_ROW`, read-back verify. Day 1 edits the pinned governing daybreak. |
+| 488 | “Set Tuesday’s day call to 7”, then “yes” | Preview old → new, re-plan, recheck access, held rows and in-flight edits, `UPDATE_ROW`, read-back verify. Day 1 edits the pinned governing daybreak and compares from its own call (fallback 08:00), never the closing daybreak. |
 | 489 | “Move scene 12 to Tuesday” | Existing shoot day only; append at end; duplicate scene numbers, unplaced/same-day/held rows and non-shoot dates refused; new destination rule warnings listed; unique placement verified. |
 | 491 | “Brief me on tomorrow”, “Any conflicts this week?” | Dated `DayView` briefing + rule warnings; week is Monday–Sunday around local today; scope and source shown. |
-| 492 | “15% of 25,000”, “Evaluate 3 × 500 with 10% contingency”, “15% of our budget”, “evaluate SHOOT_DAYS * 2”, project `HOURS`/`CONVERT` with friendly unit names | Substituted working + units + source; bounded expression length/operators/nesting; non-finite and evaluator errors explained; no formula/global writes. |
+| 492 | “15% of 25,000”, “Evaluate 3 × 500 with 10% contingency”, “15% of our budget”, “1.5 hours plus 30 minutes”, “evaluate SHOOT_DAYS * 2”, project `HOURS`/`CONVERT` with friendly unit names | Substituted working + units + source; errored/unknown globals are explained, never reported as 0; bounded expression length/operators/nesting; non-finite and evaluator errors explained; no formula/global writes. |
 | 490 | Any edit on an online/shared project or read-only/viewer state | **Disabled**. `editGate` refuses shared projects before preview and again at confirm. Do not enable without the 456–458 checks and two-client verification. |
 
 ## Invariants (MUST NOT)
@@ -53,7 +53,7 @@ Status: RM-484–489, 491–492 built; RM-490 shared edits remain disabled pendi
 
 ## Verification
 
-- `npm run test:unit -- src/lib/__tests__/violet.test.ts` — headless transcript suite (25 cases: index, grammar, dates, maths, reads, previews, scope/expiry/access, Day 1/Day 2 call, scene move, duplicate/held/stale cases).
+- `npm run test:unit -- src/lib/__tests__/violet.test.ts` — headless transcript suite (index, grammar, dates, maths, reads, previews, scope/expiry/access, Day 1/Day 2 call, scene move, duplicate/held/stale cases).
 - Full unit suite: `npm run test:unit` (helpSearch index tests are inside violet.test.ts).
 - `npm run lint` — TypeScript + doc/roadmap/test hygiene.
 - Smart selection maps `src/lib/violet/**`, `src/lib/helpSearch.ts`, `src/components/VioletModal.tsx`, `src/components/help/**` in `src/lib/smartTestSelection.ts`.

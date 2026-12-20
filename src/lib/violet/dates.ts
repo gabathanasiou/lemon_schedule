@@ -143,6 +143,9 @@ export function resolveTime(raw: string): TimeResolution {
     };
   }
   if (rawHour === 12) {
+    // With minutes, 12:MM is explicit 24-hour noon (and a choice value such
+    // as “12:00” must resolve without looping). Bare “12” still asks.
+    if (match[2] !== undefined) return { kind: 'resolved', time: `12:${pad2(minute)}` };
     const noon = `12:${pad2(minute)}`;
     const midnight = `00:${pad2(minute)}`;
     return {

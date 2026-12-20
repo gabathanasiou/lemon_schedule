@@ -6,6 +6,7 @@ import ModalFooterButton from './ModalFooterButton';
 import Button from './Button';
 import { useProject } from '../store';
 import { hasInFlightEdits } from '../lib/inFlightEdits';
+import { useHeldItems } from '../lib/supabase/presenceContext';
 import type { AppPlace, AppTabId } from '../lib/appNav';
 import { VioletSession, VIOLET_EXAMPLES, type VioletDeps, type VioletMessage, type VioletReply, type VioletScope } from '../lib/violet';
 
@@ -24,6 +25,7 @@ interface VioletThreadItem {
 }
 
 const VIOLET_HINT = 'No AI · local rules and project data · edits need confirmation';
+const CHIP_CLASS = 'rounded border border-[color:var(--ui-border)] px-2.5 py-1.5 text-left text-xs leading-4 text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-item-hover-bg)]';
 
 function replyLabel(kind: VioletReply['kind']): string | null {
   if (kind === 'preview') return 'Preview · nothing changed yet';
@@ -41,8 +43,12 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
   const activeVersion = project.versions.find(v => v.id === project.activeVersionId) || project.versions[0];
   const calendar = project.calendarVersions.find(v => v.id === project.activeCalendarVersionId) || project.calendarVersions[0];
   const isShared = !!projectList.find(p => p.id === currentProjectId)?.onlineId;
+  const hostKey = [project.id, activeVersion?.id || '', calendar?.id || '', isShared ? 'shared' : 'local', readOnly ? 'ro' : 'rw', canEdit ? 'edit' : 'view'].join(':');
+  const heldBy = useHeldItems();
+  const heldRef = useRef<ReadonlySet<string>>(new Set());
+  heldRef.current = new Set(heldBy.keys());
   const scope: VioletScope = useMemo(() => ({
-    key: [project.id, activeVersion?.id || '', calendar?.id || '', activeTab, isShared ? 'shared' : 'local', readOnly ? 'ro' : 'rw', canEdit ? 'edit' : 'view'].join(':'),
+    key: [hostKey, activeTab].join(':'),
     projectId: project.id || null,
     projectTitle: project.title || 'Untitled',
     scheduleVersionId: activeVersion?.id || '',
@@ -54,7 +60,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
     readOnly,
     canEdit,
     shared: isShared,
-  }), [project.id, project.title, activeVersion?.id, activeVersion?.name, calendar?.id, calendar?.name, activeTab, isShared, readOnly, canEdit]);
+  }), [hostKey, project.id, project.title, activeVersion?.id, activeVersion?.name, calendar?.id, calendar?.name, activeTab, isShared, readOnly, canEdit]);
 
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -77,6 +83,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
         flushSync(() => dispatchRef.current(action));
       },
       navigate: place => navigateRef.current(place),
+      getHeldRowIds: () => (heldRef.current.size > 0 ? heldRef.current : undefined),
       hasInFlightEdits: () => hasInFlightEdits(),
     };
     sessionRef.current = new VioletSession(deps);
@@ -87,6 +94,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
   const [thread, setThread] = useState<VioletThreadItem[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const lastHostKeyRef = useRef(hostKey);
   const lastScopeKeyRef = useRef(scope.key);
 
   const syncThread = useCallback(() => {
@@ -101,14 +109,24 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
 
   useEffect(() => {
     if (!open) return;
-    // Scope changes invalidate pending questions and previews before any input.
-    if (lastScopeKeyRef.current !== scope.key) {
+    // Project/version/access changes reset the conversation. A tab change only
+    // invalidates pending context: keep the transcript (navigation replies
+    // stay visible) and strip stale choices/examples from older replies.
+    if (lastHostKeyRef.current !== hostKey) {
+      lastHostKeyRef.current = hostKey;
       lastScopeKeyRef.current = scope.key;
       session.resetConversation();
       setThread([]);
+      setInput('');
+    } else if (lastScopeKeyRef.current !== scope.key) {
+      lastScopeKeyRef.current = scope.key;
+      session.clearContext();
+      setThread(previous => previous.map(item => item.reply
+        ? { ...item, reply: { ...item.reply, choices: undefined, examples: undefined } }
+        : item));
     }
     inputRef.current?.focus();
-  }, [open, scope.key, session]);
+  }, [open, hostKey, scope.key, session]);
 
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
@@ -117,10 +135,11 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
   const submitText = useCallback((raw: string) => {
     const text = raw.trim();
     if (!text) return;
-    const reply = session.send(text);
+    session.send(text);
     syncThread();
     setInput('');
-    if (reply.kind === 'outcome' || reply.kind === 'preview') inputRef.current?.focus();
+    // Keep focus in the field even when the emptied Send button becomes disabled.
+    inputRef.current?.focus();
   }, [session, syncThread]);
 
   const choose = useCallback((choiceId: string) => {
@@ -132,6 +151,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
   const onCloseModal = useCallback(() => {
     session.resetConversation();
     setThread([]);
+    setInput('');
     onClose();
   }, [onClose, session]);
 
@@ -193,6 +213,12 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
                 {reply.source && (
                   <div className="text-[11px] text-[color:var(--ui-text-faint)] break-words">Source: {reply.source}</div>
                 )}
+                {isLatest && reply.kind === 'preview' && (
+                  <div role="group" aria-label="Preview actions" className="flex flex-wrap gap-2 pt-0.5">
+                    <Button type="button" variant="primary" onClick={() => submitText('yes')}>Confirm</Button>
+                    <Button type="button" variant="outline" onClick={() => submitText('no')}>Cancel</Button>
+                  </div>
+                )}
                 {isLatest && reply.choices && reply.choices.length > 0 && (
                   <div role="group" aria-label="Answers to Violet’s question" className="flex flex-wrap gap-2 pt-0.5">
                     {reply.choices.map(choice => (
@@ -203,14 +229,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
                 {isLatest && reply.examples && reply.examples.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-0.5">
                     {reply.examples.map(example => (
-                      <button
-                        key={example}
-                        type="button"
-                        onClick={() => submitText(example)}
-                        className="rounded border border-[color:var(--ui-border)] px-2 py-1 text-left text-[11px] text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-item-hover-bg)]"
-                      >
-                        {example}
-                      </button>
+                      <button key={example} type="button" onClick={() => submitText(example)} className={CHIP_CLASS}>{example}</button>
                     ))}
                   </div>
                 )}
@@ -248,14 +267,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
           {thread.length === 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1">
               {VIOLET_EXAMPLES.slice(0, 4).map(example => (
-                <button
-                  key={example}
-                  type="button"
-                  onClick={() => submitText(example)}
-                  className="rounded border border-[color:var(--ui-border)] px-2 py-1 text-[11px] text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-item-hover-bg)]"
-                >
-                  {example}
-                </button>
+                <button key={example} type="button" onClick={() => submitText(example)} className={CHIP_CLASS}>{example}</button>
               ))}
             </div>
           )}

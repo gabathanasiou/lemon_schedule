@@ -71,6 +71,7 @@ interface AppHeaderProps {
   onShowWhatsNew: () => void;
   /** Opens the local, no-AI Violet assistant. */
   onOpenViolet: () => void;
+  violetOpen: boolean;
   agentBridge: { enabled: boolean; status: AgentBridgeStatus; available: boolean };
   onToggleAgentBridge: () => void;
   driveCtx: GoogleAuthContextValue;
@@ -105,7 +106,7 @@ export default function AppHeader(props: AppHeaderProps) {
     activeTab, setActiveTab, togglePopout, onTabContextMenu,
     onOpenProjectManager, onManageSharing, onImportClick, onImportNewProject, onUpdateScript, onExportCSV, onExportJSON, onExportSex,
     onPrintSchedule, onPrintDood, onPrintBreakdownSheet, onPrintReport,
-    onShowTrash, onShowWhatsNew, onOpenViolet, agentBridge, onToggleAgentBridge, driveCtx, closeProject, createProject, onOpenAccount,
+    onShowTrash, onShowWhatsNew, onOpenViolet, violetOpen, agentBridge, onToggleAgentBridge, driveCtx, closeProject, createProject, onOpenAccount,
     phone,
   } = props;
   const hasPhoneChrome = !!phone;
@@ -351,6 +352,8 @@ export default function AppHeader(props: AppHeaderProps) {
             type="button"
             onClick={onOpenViolet}
             aria-label="Open Violet assistant"
+            aria-haspopup="dialog"
+            aria-expanded={violetOpen}
             title="Violet — local assistant (no AI)"
             className="flex items-center gap-1.5 rounded px-2 py-1.5 font-sans font-medium cursor-pointer select-none text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-accent-header-hover)]"
           >

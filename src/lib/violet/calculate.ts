@@ -10,6 +10,7 @@ import { formatMoney } from '../budget/format';
 import { roundHalfUp } from '../budget/fringes';
 import { computeScheduleQuantities, computeSystemGlobals } from '../budget/scheduleSync';
 import { activeBudgetVersion } from '../budget/model';
+import { TIME_CALC_RE } from './interpret';
 import type { VioletResult } from './types';
 
 export type CalculationOutcome =
@@ -91,12 +92,38 @@ function normalizeOperators(raw: string): string {
     .trim();
 }
 
+/** “1.5 hours plus 30 minutes” → exact minutes, with standard 60-minute hours. */
+function calculateTimePhrase(phrase: string): CalculationOutcome {
+  const normalized = phrase.replace(/\bplus\b/gi, '+').replace(/\bminus\b/gi, '-');
+  const re = /([+-]?)\s*(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m)\b/gi;
+  let totalMinutes = 0;
+  const working: string[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(normalized))) {
+    const sign = match[1] === '-' ? -1 : 1;
+    const amount = Number(match[2]);
+    const unit = match[3].toLowerCase();
+    const minutes = unit.startsWith('h') ? amount * 60 : amount;
+    totalMinutes += sign * minutes;
+    working.push(`${sign < 0 ? '−' : ''}${formatNumber(amount)} ${unit.startsWith('h') ? (amount === 1 ? 'hour' : 'hours') : (amount === 1 ? 'minute' : 'minutes')} = ${sign < 0 ? '−' : ''}${formatNumber(minutes)} minutes`);
+  }
+  if (working.length === 0) return { ok: false, message: 'Give me a time calculation, such as “1.5 hours plus 30 minutes”.' };
+  totalMinutes = Math.round(totalMinutes * 1e9) / 1e9;
+  const hours = totalMinutes / 60;
+  const hourText = Number.isInteger(hours) ? ` (${formatNumber(hours)} hour${Math.abs(hours) === 1 ? '' : 's'})` : ` (${formatNumber(hours)} hours)`;
+  const display = `${formatNumber(totalMinutes)} minutes${hourText}`;
+  working.push(`Total: ${display}`);
+  return { ok: true, result: { value: totalMinutes, display }, details: working, source: 'Calculation' };
+}
+
 /**
- * Evaluate a standalone arithmetic phrase, including “15% of 25,000” and
- * “3 × 500 with 10% contingency”. No project access and no currency guessing.
+ * Evaluate a standalone arithmetic phrase, including “15% of 25,000”,
+ * “3 × 500 with 10% contingency” and “1.5 hours plus 30 minutes”.
+ * No project access and no currency guessing.
  */
 export function calculateExpression(raw: string): CalculationOutcome {
   let phrase = String(raw || '').trim().replace(/^=/, '').replace(/\?+$/, '').trim();
+  if (TIME_CALC_RE.test(phrase)) return calculateTimePhrase(phrase);
   // A leading currency marker is kept as a label only when it is unambiguous.
   let currencyPrefix = '';
   const currency = /^([£$€¥])\s*/.exec(phrase);
@@ -186,22 +213,38 @@ export function calculateProjectFormula(raw: string, project: Project | null): C
   const systemGlobals = computeSystemGlobals(project, quantities);
   const budget = project.budget;
   const { values: globals, errors: globalErrors } = (() => {
-    const keys = new Set([...Object.keys(systemGlobals), ...(budget?.globals || []).map(g => g.symbol)]);
+    const advertised = new Set(SYSTEM_GLOBAL_DEFS.filter(d => d.advertised).map(d => d.key.toUpperCase()));
     const out: Record<string, number> = {};
-    for (const key of keys) out[key] = systemGlobals[key] ?? 0;
-    // Prefer the canonical evaluator for project globals (handles formulas).
+    for (const [key, value] of Object.entries(systemGlobals)) {
+      const upper = key.toUpperCase();
+      if (advertised.has(upper) && typeof value === 'number' && Number.isFinite(value)) out[upper] = value;
+    }
+    // The Formula Book is the canonical evaluator for project globals. Never
+    // seed a project symbol with 0: an errored/unknown global must stay absent
+    // so it is explained instead of reported as a confident zero.
     const book = buildFormulaBook({ system: systemGlobals, globals: budget?.globals || [], units: budget?.units || [] });
     const errs: Record<string, string> = {};
     for (const entry of book) {
-      if (entry.kind === 'project' || entry.kind === 'system') {
-        if (entry.error) errs[entry.key.toUpperCase()] = entry.error;
-        if (typeof entry.value === 'number') out[entry.key.toUpperCase()] = entry.value;
+      if (entry.kind !== 'project' && entry.kind !== 'system') continue;
+      const key = entry.key.toUpperCase();
+      if (entry.error) {
+        errs[key] = entry.error;
+        delete out[key];
+      } else if (typeof entry.value === 'number' && Number.isFinite(entry.value)) {
+        out[key] = entry.value;
+      } else {
+        delete out[key];
       }
     }
     return { values: out, errors: errs };
   })();
 
   const symbols = formulaSymbols(expr);
+  const failed = symbols.filter(s => globalErrors[s.toUpperCase()]);
+  if (failed.length > 0) {
+    const first = failed[0];
+    return { ok: false, message: `${first} has a formula error (${globalErrors[first.toUpperCase()]}) and cannot be evaluated.` };
+  }
   const missing = symbols.filter(s => !(s.toUpperCase() in globals));
   if (missing.length > 0) {
     return { ok: false, message: `No value for ${missing.join(', ')} in this project. Check the Formula Book for available globals.` };

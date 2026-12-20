@@ -49,7 +49,9 @@ function planDaySetCall(
   if (heldRowIds && (heldRowIds.has(governing.id) || section?.rows.some(r => heldRowIds.has(r.id)))) {
     return { ok: false, message: 'Someone is dragging or editing this day right now. Try again once they finish.' };
   }
-  const before = day.callTime || '08:00';
+  // The governing daybreak (pinned for Day 1) owns the day's call; never
+  // borrow the closing daybreak as a fallback when the governing row is blank.
+  const before = governing.daybreakCallTime || '08:00';
   if (before === request.time) {
     return { ok: false, message: `${dayHeading(day)} already has a ${displayTime(before)} day call.` };
   }
@@ -74,7 +76,9 @@ function planDaySetCall(
         if (!after) return false;
         const next = snapshotSchedule(after);
         const nextDay = findDay(next, request.date);
-        return !!nextDay && nextDay.callTime === request.time && governingDaybreak(next, nextDay.sectionIndex)?.id === governing.id;
+        if (!nextDay || nextDay.callTime !== request.time) return false;
+        const nextGoverning = governingDaybreak(next, nextDay.sectionIndex);
+        return nextGoverning?.id === governing.id && nextGoverning.daybreakCallTime === request.time;
       },
     },
   };
@@ -159,7 +163,10 @@ function planSceneMove(
         if (rows.length !== 1 || rows[0].id !== row.id || rows[0].containerId == null || rows[0].containerId === -1) return false;
         const target = next.productionSections.find(s => s.index === targetDay.sectionIndex);
         if (!target || !target.rows.some(r => r.id === row.id)) return false;
-        return result.rows.length === nextVersion.rows.length;
+        // The committed version must equal the previewed rows exactly (order,
+        // daybreaks, day metadata) — not merely contain the moved scene.
+        if (nextVersion.rows.length !== result.rows.length) return false;
+        return nextVersion.rows.every((candidate, index) => JSON.stringify(candidate) === JSON.stringify(result.rows[index]));
       },
     },
   };

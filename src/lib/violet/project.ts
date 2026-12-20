@@ -79,7 +79,7 @@ export function nonShootOn(project: Project, date: string): { label: string } | 
   const entry = (calendar?.nonShootDates || []).find(n => n.date === date);
   if (!entry) return null;
   const def = (project.dayTypes || []).find(t => t.key === entry.status);
-  const label = def?.label || entry.status || (entry.lists?.length ? 'non-shoot event' : 'non-shoot');
+  const label = def?.label || entry.status || (Object.keys(entry.lists || {}).length > 0 ? 'non-shoot event' : 'non-shoot');
   return { label };
 }
 

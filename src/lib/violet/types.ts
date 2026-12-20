@@ -75,5 +75,4 @@ export interface VioletScope {
   readOnly: boolean;
   canEdit: boolean;
   shared: boolean;
-  hasProjectLock?: boolean;
 }

@@ -1296,7 +1296,7 @@ the entry moves into File → Help.
   File → Help submenu (alongside What's New) opening the same search. Phone/coarse
   always uses the menu path.
 
-**Verify:** unit `helpSearch.test.ts` (ranking, dictionary + help results, current-tab
+**Verify:** unit `violet.test.ts` (shared Help index ranking, dictionary + help results, current-tab
 weighting); e2e header search opens the right help tab/card and the File → Help
 fallback; manual desktop morph + narrow-viewport fallback + iPad keyboard; docs
 `docs/HELP-MODALS.md` search-index section; `npm run lint`; version bump on ship.

@@ -129,6 +129,17 @@ describe('interpretation and dates', () => {
     expect(interpretViolet('Move scene "12" to Friday').intent).not.toBe('scene.move');
   });
 
+  it('never mistakes dates or ordinary prose for arithmetic', () => {
+    expect(interpretViolet("What's the call for 2026-12-21?")).toMatchObject({ intent: 'day.call', slots: { date: '2026-12-21' } });
+    expect(interpretViolet("What's the day call for 12/21?").intent).toBe('day.call');
+    expect(interpretViolet("What's happening on 2026-12-21?").intent).toBe('brief.day');
+    expect(interpretViolet('2026-12-21').intent).not.toBe('calculate');
+    expect(interpretViolet("What's 2 + 2?").intent).toBe('calculate');
+    expect(interpretViolet("What's 1.5 hours plus 30 minutes?").intent).toBe('calculate');
+    expect(interpretViolet('Yes, please').intent).toBe('confirm');
+    expect(interpretViolet('No, thanks').intent).toBe('deny');
+  });
+
   it('handles direct address without touching symbol case', () => {
     expect(interpretViolet('Violet, what does LINK_QTY mean?')).toMatchObject({ intent: 'help.search', slots: { query: 'LINK_QTY' } });
     expect(interpretViolet('Violet is a cast member').intent).not.toBe('help.search');
@@ -149,6 +160,7 @@ describe('interpretation and dates', () => {
   it('resolves explicit times and asks for AM/PM on a bare hour', () => {
     expect(resolveTime('07:30')).toEqual({ kind: 'resolved', time: '07:30' });
     expect(resolveTime('7:30pm')).toEqual({ kind: 'resolved', time: '19:30' });
+    expect(resolveTime('12:00')).toEqual({ kind: 'resolved', time: '12:00' });
     expect(resolveTime('12').kind).toBe('ambiguous');
     expect(resolveTime('7').kind).toBe('ambiguous');
     expect(resolveTime('25:00').kind).toBe('invalid');
@@ -168,6 +180,10 @@ describe('calculations and formulas', () => {
     expect(calculateExpression('2 ^ 10').ok).toBe(false);
     expect(calculateExpression('ROUND(10 / 3, 2)').ok).toBe(true);
     expect(calculateExpression('not a calculation').ok).toBe(false);
+    const time = calculateExpression('1.5 hours plus 30 minutes');
+    expect(time.ok && time.result.value).toBe(120);
+    expect(time.ok && time.result.display).toBe('120 minutes (2 hours)');
+    expect(time.ok && time.details.some(line => line.includes('90 minutes'))).toBe(true);
   });
 
   it('uses computeBudget for budget percentages with exact money', () => {
@@ -198,6 +214,14 @@ describe('calculations and formulas', () => {
     expect(converted.ok && converted.result.value).toBe(50);
     const mismatch = calculateProjectFormula('CONVERT(5, Each, Day)', project);
     expect(mismatch.ok).toBe(false);
+    const errored = makeVioletProject();
+    errored.budget!.globals = [...errored.budget!.globals, { id: 'g2', symbol: 'BAD', formula: 'NOPE + 1' }];
+    const bad = calculateProjectFormula('BAD * 2', errored);
+    expect('message' in bad).toBe(true);
+    if ('message' in bad) {
+      expect(bad.message).toContain('BAD');
+      expect(bad.message).not.toContain('0');
+    }
   });
 });
 
@@ -218,6 +242,7 @@ describe('VioletSession — answers', () => {
     const help = h.session.send('How do I add a line below?');
     expect(help.text).toContain('directly below');
     expect(help.source).toContain('Budget Help');
+    expect(help.details?.join(' ')).toContain('Destination:');
     expect(h.dispatchCount).toBe(0);
   });
 
@@ -234,6 +259,14 @@ describe('VioletSession — answers', () => {
     const linkHelp = h.session.send('What does LINK_QTY mean?');
     expect(linkHelp.source).toContain('Formula Book');
     expect(linkHelp.text.toLowerCase()).toContain('schedule quantity');
+    const time = h.session.send("What's 1.5 hours plus 30 minutes?");
+    expect(time.result?.value).toBe(120);
+    const badProject = makeVioletProject();
+    badProject.budget!.globals = [...badProject.budget!.globals, { id: 'g2', symbol: 'BAD', formula: 'NOPE + 1' }];
+    const bad = harness(badProject).session.send('evaluate BAD * 2');
+    expect(bad.kind).toBe('unavailable');
+    expect(bad.text).toContain('BAD');
+    expect(bad.text).not.toContain('0');
   });
 
   it('answers crew, briefings, conflicts and navigation without writes', () => {
@@ -299,6 +332,18 @@ describe('VioletSession — conversation and guarded edits', () => {
     expect(pinned?.daybreakCallTime).toBe('07:15');
   });
 
+  it('uses Day 1’s own 08:00 fallback when the pinned daybreak has no call time', () => {
+    const legacy = makeVioletProject();
+    legacy.versions[0].rows = legacy.versions[0].rows.map(r =>
+      r.type === 'DAYBREAK' && r.pinned ? { ...r, daybreakCallTime: undefined } : r);
+    const h = harness(legacy);
+    const preview = h.session.send("Set tomorrow's day call to 07:00");
+    expect(preview.kind).toBe('preview');
+    expect(preview.details?.join(' ')).toContain('8:00 AM → 7:00 AM');
+    expect(h.session.send('yes').kind).toBe('outcome');
+    expect(snapshotSchedule(h.project).days.find(d => d.date === '2026-12-21')?.callTime).toBe('07:00');
+  });
+
   it('cancels a preview without changing the project', () => {
     const h = harness(makeVioletProject());
     expect(h.session.send("Set tomorrow's day call to 07:00").kind).toBe('preview');
@@ -307,6 +352,34 @@ describe('VioletSession — conversation and guarded edits', () => {
     expect(cancelled.text).toContain('Cancelled');
     expect(h.dispatchCount).toBe(0);
     expect(h.session.send('yes').kind).toBe('unavailable');
+  });
+
+  it('accepts polite confirmation and does not discard a preview on unrecognised text', () => {
+    const h = harness(makeVioletProject());
+    expect(h.session.send("Set tomorrow's day call to 07:00").kind).toBe('preview');
+    const unclear = h.session.send('hmm');
+    expect(unclear.kind).toBe('clarify');
+    expect(unclear.text).toContain('preview waiting');
+    expect(h.dispatchCount).toBe(0);
+    const done = h.session.send('Yes, please');
+    expect(done.kind).toBe('outcome');
+    expect(h.dispatchCount).toBe(1);
+    const c = harness(makeVioletProject());
+    expect(c.session.send("Set tomorrow's day call to 07:00").kind).toBe('preview');
+    expect(c.session.send('No, thanks').kind).toBe('outcome');
+    expect(c.dispatchCount).toBe(0);
+  });
+
+  it('resolves noon through the 12:00 PM choice without looping', () => {
+    const h = harness(makeVioletProject());
+    const ask = h.session.send("Set Tuesday's day call to 12");
+    expect(ask.kind).toBe('clarify');
+    const noon = ask.choices!.find(choice => choice.label === '12:00 PM')!;
+    const preview = h.session.choose(noon.id);
+    expect(preview.kind).toBe('preview');
+    expect(preview.details?.join(' ')).toContain('12:00 PM');
+    expect(h.session.send('yes').kind).toBe('outcome');
+    expect(snapshotSchedule(h.project).days.find(d => d.date === '2026-12-22')?.callTime).toBe('12:00');
   });
 
   it('rejects a stale preview when the project changed after it', () => {
@@ -358,6 +431,15 @@ describe('VioletSession — conversation and guarded edits', () => {
     inFlight = true;
     expect(session.send('yes').kind).toBe('unavailable');
     expect(session.send('yes').kind).toBe('unavailable');
+  });
+
+  it('accepts an ISO date fragment for a pending question without subtracting it', () => {
+    const h = harness(makeVioletProject());
+    expect(h.session.send('Move scene 12').kind).toBe('clarify');
+    const preview = h.session.send('2026-12-22');
+    expect(preview.kind).toBe('preview');
+    expect(preview.text).toContain('Tuesday, December 22, 2026');
+    expect(h.dispatchCount).toBe(0);
   });
 
   it('moves a scene to an existing shoot day with preview, warnings and verification', () => {

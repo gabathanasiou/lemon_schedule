@@ -1485,6 +1485,7 @@ function AppContent() {
         onShowTrash={() => setShowTrash(true)}
         onShowWhatsNew={() => setShowWhatsNew(true)}
         onOpenViolet={() => setShowViolet(true)}
+        violetOpen={showViolet}
         agentBridge={agentBridge}
         onToggleAgentBridge={handleToggleAgentBridge}
         driveCtx={driveCtx}

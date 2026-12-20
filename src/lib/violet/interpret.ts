@@ -19,13 +19,37 @@ export function stripDirectAddress(text: string): string {
   return text.replace(/^violet\s*[,:]\s*/i, '').trim();
 }
 
+/** Standard-time sums such as “1.5 hours plus 30 minutes”. */
+export const TIME_CALC_RE = /^\s*[+-]?\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m)\b(?:\s*(?:plus|minus|\+|-)\s*\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m)\b)*\s*$/i;
+
+/**
+ * True only for a fully arithmetic phrase, an explicit percent/time form or a
+ * supported function call. Ordinary sentences containing dates (2026-12-21,
+ * 12/21) or prose are never treated as calculations.
+ */
 export function looksLikeCalculation(text: string): boolean {
-  const t = text.trim().replace(/[£$€¥]\s?/g, '').replace(/\b(?:days?|hours?|minutes?)\b/gi, '');
-  if (/%\s+of\b/i.test(text) || /%\s+contingency\b/i.test(text)) return true;
-  if (!/\d/.test(text)) {
-    return /^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(text);
-  }
-  return /[+\-*/×÷^()]|(?:\d\s*%)/.test(t) || /^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(text);
+  const t = text.trim();
+  if (!t) return false;
+  if (TIME_CALC_RE.test(t)) return true;
+  if (/%\s+of\b/i.test(t) || /%\s+contingency\b/i.test(t)) return true;
+  if (/^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(t)) return true;
+  if (!/\d/.test(t)) return false;
+  const stripped = t.replace(/[£$€¥]/g, '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(stripped) || /^\d{1,2}[\/-]\d{1,2}$/.test(stripped)) return false;
+  const candidate = stripped.replace(/\b(?:with|plus)\b/gi, '').replace(/\bcontingency\b/gi, '').replace(/\s+/g, ' ').trim();
+  if (/[a-z]/i.test(candidate)) return false;
+  return /[+\-*/×÷^()]|(?:\d\s*%)/.test(candidate);
+}
+
+/** Explicit formula text (project globals, line refs, functions) with operators. */
+export function looksLikeFormulaExpression(text: string): boolean {
+  const t = text.trim();
+  if (looksLikeCalculation(t)) return true;
+  if (/^(?:\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/.test(t)) return false;
+  if (/^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(t)) return true;
+  if (!/[+\-*/×÷^(]/.test(t)) return false;
+  if (!/^[\w\s.+\-*/×÷^(),@]+$/.test(t)) return false;
+  return !/\b(?:the|for|on|call|happening|our|budget|of|who|working)\b/i.test(t);
 }
 
 function hasUnsafeEditWording(text: string): boolean {
@@ -44,8 +68,8 @@ interface Rule {
 const RULES: Rule[] = [
   // Conversation controls.
   { intent: 'cancel', re: /^(?:cancel|never ?mind|forget it|stop)\b[.!?]*$/i },
-  { intent: 'confirm', re: /^(?:yes|yeah|yep|yup|confirm|do it|go ahead|ok|okay)\b[.!?]*$/i },
-  { intent: 'deny', re: /^(?:no|nope|don't|do not|not now|keep it)\b[.!?]*$/i },
+  { intent: 'confirm', re: /^(?:yes(?:\s*,?\s*(?:please|go ahead|do it))?|yeah|yep|yup|confirm|do it|go ahead|ok|okay)[.!?]*$/i },
+  { intent: 'deny', re: /^(?:no(?:\s*,?\s*(?:thanks|thank you))?|nope|don't|do not|not now|keep it)[.!?]*$/i },
 
   // Help phrasings take priority over edit lookalikes.
   { intent: 'help.search', re: /^how\s+(?:do|can|would|should)\s+(?:i|you)\s+(.+?)\??$/i, slots: ['query'] },
@@ -60,11 +84,9 @@ const RULES: Rule[] = [
   { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(?:day\\s+)?call(?:\\s+time)?\\s+(?:for|on)\\s+(${DATE_PATTERN})\\s+to\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'], edit: true },
   { intent: 'scene.move', re: new RegExp(`^(?:move|reschedule|put|schedule)\\s+scene\\s+#?([A-Za-z0-9.-]+)(?:\\s+(?:to|on|for)\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['number', 'date'], edit: true },
 
-  // Calculations.
+  // Calculations (explicit request prefix; generic “what's …” runs after date queries).
   { intent: 'budget.percent', re: /^(?:what(?:'s| is)|how much is|calculate)?\s*(\d+(?:\.\d+)?)%\s+of\s+(?:our|the|my)\s+(?:total\s+|net\s+|gross\s+|grand\s+)?budget\??$/i, slots: ['percent'] },
   { intent: 'calculate', re: /^(?:calculate|calc|compute|evaluate|work out)\s+(.+?)\??$/i, slots: ['expression'] },
-  { intent: 'calculate', re: /^(?:what(?:'s| is| are)|how much is)\s+(.+?)\??$/i, slots: ['expression'] },
-  { intent: 'calculate', re: /^((?:\(?[-+]?\d[\d,]*(?:\.\d+)?\)?\s*(?:[+\-*/×÷^]\s*[-+]?\d[\d,]*(?:\.\d+)?)%?\s*)+)$/ },
 
   // Project questions.
   { intent: 'budget.total', re: /^(?:what(?:'s| is|s)?|show(?: me)?|how much is)\s+(?:our|the|my)?\s*(?:total\s+|net\s+|gross\s+|grand\s+)?budget(?:\s+total)?\??$/i },
@@ -79,6 +101,11 @@ const RULES: Rule[] = [
   { intent: 'brief.conflicts', re: new RegExp(`^(?:(?:any|what are the|show|list)(?:\\s+)?)?conflicts?(?:\\s+(?:on|for)\\s+(${DATE_PATTERN})|\\s+(this week))?\\??$`, 'i'), slots: ['date', 'range'] },
   { intent: 'brief.day', re: new RegExp(`^(?:brief me(?:\\s+(?:on|for|about))?|what(?:'s| is) happening(?:\\s+(?:on|for))?)\\s*(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
   { intent: 'brief.day', re: /^brief me\??$/i },
+
+  // Generic calculations come after date/project queries so ISO dates and
+  // numeric dates are never mistaken for subtraction/division.
+  { intent: 'calculate', re: /^(?:what(?:'s| is| are)|how much is)\s+(.+?)\??$/i, slots: ['expression'] },
+  { intent: 'calculate', re: /^((?:\(?[-+]?\d[\d,]*(?:\.\d+)?\)?\s*(?:[+\-*/×÷^]\s*[-+]?\d[\d,]*(?:\.\d+)?)%?\s*)+)$/ },
 
   // Navigation (the resolver validates the target allow-list).
   { intent: 'navigate', re: /^(?:open|go to|take me to|show me)\s+(.+?)\??$/i, slots: ['target'] },
@@ -106,7 +133,7 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
     const match = rule.re.exec(text);
     if (!match) continue;
     if (rule.intent === 'calculate' && !rule.slots && !looksLikeCalculation(match[1] || match[0])) continue;
-    if (rule.intent === 'calculate' && rule.slots?.[0] === 'expression' && !looksLikeCalculation(match[1] || '')) continue;
+    if (rule.intent === 'calculate' && rule.slots?.[0] === 'expression' && !looksLikeFormulaExpression(match[1] || '')) continue;
     const slots: Record<string, string> = {};
     (rule.slots || []).forEach((name, i) => {
       const value = match[i + 1];

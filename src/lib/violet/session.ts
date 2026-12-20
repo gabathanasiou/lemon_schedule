@@ -12,8 +12,8 @@ import { formatMoney } from '../budget/format';
 import { formulaSymbols } from '../budget/formula';
 import { searchHelp, type HelpSearchHit } from '../helpSearch';
 import { calculateBudgetPercent, calculateExpression, calculateProjectFormula, formatMoneyExact, formatNumber } from './calculate';
-import { addDaysToKey, formatDateKey, localDateKey, resolveDate, resolveTime } from './dates';
-import { interpretViolet, looksLikeCalculation, normalizeVioletInput, stripDirectAddress } from './interpret';
+import { addDaysToKey, cleanDatePhrase, formatDateKey, localDateKey, resolveDate, resolveTime } from './dates';
+import { interpretViolet, normalizeVioletInput, stripDirectAddress } from './interpret';
 import { buildPlan, samePlan, type VioletPlan } from './plans';
 import { dayHeading, displayTime, findDay, nonShootOn, resolvePlace, snapshotSchedule } from './project';
 import type {
@@ -122,7 +122,7 @@ export class VioletSession {
     this.preview = null;
   }
 
-  /** Host close / scope change: discard pending questions and the transcript. */
+  /** Host close / project, version or access change: discard context + transcript. */
   resetConversation(): void {
     this.pending = null;
     this.preview = null;
@@ -201,15 +201,12 @@ export class VioletSession {
         this.preview = null;
         return this.reply({ kind: 'outcome', text: 'Cancelled. Nothing changed.' });
       }
-      const askedAgain = this.tryPendingFragment(normalized);
-      if (askedAgain && (this.pending || this.preview)) return askedAgain;
-      // A complete new request discards the preview before routing.
-      this.preview = null;
-      if (direct.intent !== 'unsupported') {
-        // fall through to normal routing below
-      } else {
-        return this.unavailable('I discarded that preview. I did not recognise the new request.', { examples: VIOLET_EXAMPLES.slice(0, 3) });
+      // Unrecognised text never cancels a pending edit. Only a complete new
+      // request discards the preview before routing.
+      if (direct.intent === 'unsupported') {
+        return this.clarify('I still have a preview waiting. Reply “yes” to confirm, “no” to cancel, or ask a new question.');
       }
+      this.preview = null;
     } else if (this.pending) {
       if (direct.intent === 'cancel' || direct.intent === 'deny') {
         this.pending = null;
@@ -237,15 +234,34 @@ export class VioletSession {
   choose(choiceId: string): VioletReply {
     const { key } = this.currentScope();
     this.syncScope(key);
-    this.expireContext();
-    if (!this.pending) return this.unavailable('There is no question waiting for a choice.');
+    const expired = this.expireContext();
+    if (!this.pending) {
+      return this.unavailable(expired ? 'That question expired. Please ask again.' : 'There is no question waiting for a choice.');
+    }
     const choice = this.pending.choices?.find(c => c.id === choiceId);
     if (!choice) return this.unavailable('That choice is no longer available. Ask again.');
     return this.resolvePendingValue(choice.value);
   }
 
+  /** Pure date/time input for the pending slot, before general interpretation. */
+  private isPurePendingFragment(input: string): boolean {
+    const pending = this.pending;
+    if (!pending) return false;
+    if (pending.missing === 'date') {
+      const cleaned = cleanDatePhrase(input);
+      return /^(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/i.test(cleaned);
+    }
+    if (pending.type === 'edit' && pending.missing === 'time') {
+      return /^\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?$/i.test(input);
+    }
+    return false;
+  }
+
   private tryPendingFragment(input: string): VioletReply | null {
     if (!this.pending) return null;
+    // Resolve a bracketed date/time answer before any arithmetic rule can see
+    // it (an ISO date like 2026-12-21 must answer the question, not subtract).
+    if (this.isPurePendingFragment(input)) return this.resolvePendingValue(input);
     const direct = interpretViolet(input, { allowEdits: true });
     if (direct.intent === 'confirm' || direct.intent === 'deny' || direct.intent === 'cancel') return null;
     const choice = this.pending.choices?.find(c =>
@@ -290,9 +306,10 @@ export class VioletSession {
   ): VioletReply {
     switch (direct.intent) {
       case 'capabilities': {
+        const canEditHere = !scope.shared && !scope.readOnly && scope.canEdit;
         return this.answer('I can answer questions from the open project and Help, calculate results, open places, and propose edits for your confirmation.', {
           details: ['No AI: answers come from Lemon’s data, Help and formula engine. Edits always show a preview first.'],
-          examples: VIOLET_EXAMPLES,
+          examples: canEditHere ? VIOLET_EXAMPLES : VIOLET_EXAMPLES.filter(example => !/^(?:Set|Move)\b/i.test(example)),
         });
       }
       case 'unsupported': {
@@ -309,17 +326,21 @@ export class VioletSession {
         }
         const top = hits[0];
         const others = hits.slice(1).filter(h => h.score >= top.score - 8);
-        const details = others.length > 0
-          ? [`Also: ${others.map(h => `${h.title} — ${h.source}`).join('; ')}`]
-          : [];
-        return this.answer(`${top.title}: ${top.body}`, { source: top.source, details });
+        const details: string[] = [];
+        if (top.destination) details.push(`Destination: ${placeLabel(top.destination as AppPlace)}`);
+        if (others.length > 0) details.push(`Also: ${others.map(h => `${h.title} — ${h.source}`).join('; ')}`);
+        return this.answer(`${top.title}: ${top.body}`, { source: top.source, ...(details.length ? { details } : {}) });
       }
       case 'calculate': {
         const expr = direct.slots.expression || '';
         const budgetPct = /^(\d+(?:\.\d+)?)%\s+of\s+(?:our|the|my)\s+(?:total\s+|net\s+|gross\s+|grand\s+)?budget$/i.exec(expr.trim());
+        const localWords = new Set(['hour', 'hours', 'hr', 'hrs', 'h', 'minute', 'minutes', 'min', 'mins', 'm', 'plus', 'minus', 'with', 'contingency', 'of']);
+        const isProjectFormula = /@[A-Za-z0-9_-]+\./.test(expr)
+          || /\b(?:HOURS|CONVERT)\s*\(/i.test(expr)
+          || formulaSymbols(expr).some(symbol => !localWords.has(symbol.toLowerCase()));
         const outcome = budgetPct
           ? calculateBudgetPercent(budgetPct[1], project)
-          : formulaSymbols(expr).length > 0 || /@[A-Za-z0-9_-]+\./.test(expr)
+          : isProjectFormula
             ? calculateProjectFormula(expr, project)
             : calculateExpression(expr);
         if ('message' in outcome) return this.unavailable(outcome.message);
@@ -419,7 +440,7 @@ export class VioletSession {
   private editGate(scope: VioletScope, project: Project | null): string | null {
     if (!project) return 'Open a project before asking Violet to change it.';
     if (scope.shared) return 'Violet cannot edit shared projects yet. Shared-project edits stay disabled until multiplayer safety checks ship (RM-490).';
-    if (scope.readOnly || !scope.canEdit || scope.hasProjectLock) return 'This project is read-only, so I can only answer questions and show calculations.';
+    if (scope.readOnly || !scope.canEdit) return 'This project is read-only, so I can only answer questions and show calculations.';
     if (this.deps.hasInFlightEdits?.()) return 'An edit is still being typed in the app. Commit or cancel it first.';
     return null;
   }
@@ -597,13 +618,13 @@ export class VioletSession {
     const { scope, project, key } = this.currentScope();
     this.syncScope(key);
     const gate = this.editGate(scope, project);
-    if (gate) return this.unavailable(gate);
-    if (!project) return this.unavailable('Open a project before asking Violet to change it.');
+    if (gate) return this.unavailable(`${gate} Nothing was changed.`);
+    if (!project) return this.unavailable('Open a project before asking Violet to change it. Nothing was changed.');
     const request = pending.kind === 'day.setCall'
       ? { kind: 'day.setCall' as const, date: pending.date!, time: pending.time! }
       : { kind: 'scene.move' as const, sceneNumber: pending.sceneNumber || '', date: pending.date! };
     const planned = buildPlan(request, project, this.deps.getHeldRowIds?.());
-    if ('message' in planned) return this.unavailable(planned.message, planned.details ? { details: planned.details } : {});
+    if ('message' in planned) return this.unavailable(`${planned.message} Nothing was changed.`, planned.details ? { details: planned.details } : {});
     const preview: StoredPreview = {
       id: this.nextId('proposal'), scopeKey: key, createdAt: this.nowMs(), plan: planned.plan,
     };
