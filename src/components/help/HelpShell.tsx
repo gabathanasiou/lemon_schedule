@@ -28,9 +28,17 @@ export const HelpKbd: React.FC<{ children: React.ReactNode }> = ({ children }) =
   <kbd className={HM_KBD}>{children}</kbd>
 );
 
+function nodeText(node: React.ReactNode): string {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(nodeText).join('');
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) return nodeText(node.props.children);
+  return '';
+}
+
 /** One distinct section card — surface, border, header and separated rows. */
 export const HelpCard: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <section className="rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] overflow-hidden">
+  <section data-help-card={title} className="rounded-lg border border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] overflow-hidden">
     <h3 className={`${HM_TITLE} font-semibold text-[color:var(--ui-text-muted)] uppercase tracking-wider px-3 pt-2.5 pb-2 border-b border-[color:var(--ui-border)]`}>{title}</h3>
     <div>{children}</div>
   </section>
@@ -38,7 +46,12 @@ export const HelpCard: React.FC<{ title: string; children: React.ReactNode }> = 
 
 /** One aligned help row: fixed key column + flexible description column. */
 export const HelpRow: React.FC<{ keys: React.ReactNode; action: string }> = ({ keys, action }) => (
-  <div className={`grid ${HM_ROW_COLS} items-start gap-3 px-3 py-2 border-b border-[color:var(--ui-border)] last:border-b-0`}>
+  <div
+    data-help-row="true"
+    data-help-title={nodeText(keys).replace(/\s+/g, ' ').trim()}
+    data-help-body={action}
+    className={`grid ${HM_ROW_COLS} items-start gap-3 px-3 py-2 border-b border-[color:var(--ui-border)] last:border-b-0 data-[help-highlighted=true]:bg-[var(--ui-seg-hover)] data-[help-highlighted=true]:ring-2 data-[help-highlighted=true]:ring-inset data-[help-highlighted=true]:ring-[color:var(--ui-accent-focus)]`}
+  >
     <div className={`flex flex-wrap items-center gap-1 font-medium text-[color:var(--ui-text-strong)] ${HM_TEXT}`}>{keys}</div>
     <div className={`text-[color:var(--ui-text-muted)] ${HM_TEXT}`}>{action}</div>
   </div>
@@ -46,7 +59,7 @@ export const HelpRow: React.FC<{ keys: React.ReactNode; action: string }> = ({ k
 
 /** The one Help & Shortcuts modal shell — title, tab bar, footer, scroll + key legend. */
 export function HelpModalShell({
-  open, onClose, tabs, scrollKey, children,
+  open, onClose, tabs, scrollKey, children, modalName, search,
 }: {
   open: boolean;
   onClose: () => void;
@@ -54,6 +67,10 @@ export function HelpModalShell({
   tabs?: React.ReactNode;
   /** Changes reset the scrolling content back to the top (tab switches). */
   scrollKey?: string;
+  /** Shared search field at the top of the modal (RM-415). */
+  search?: React.ReactNode;
+  /** Owning help modal name for search-result highlighting. */
+  modalName?: string;
   children: React.ReactNode;
 }) {
   const scrollRef = React.useRef<HTMLDivElement>(null);
@@ -72,8 +89,9 @@ export function HelpModalShell({
         </ModalFooter>
       }
     >
-      {tabs && <div className={IS_COARSE ? 'px-7 pt-5 pb-2' : 'px-6 pt-4 pb-2'}>{tabs}</div>}
-      <div ref={scrollRef} className={`${HM_CONTENT} overflow-y-auto max-h-[65vh]`}>
+      {search && <div className={IS_COARSE ? 'px-7 pt-5 pb-1' : 'px-6 pt-4 pb-1'}>{search}</div>}
+      {tabs && <div className={IS_COARSE ? 'px-7 pt-3 pb-2' : 'px-6 pt-3 pb-2'}>{tabs}</div>}
+      <div ref={scrollRef} data-help-modal={modalName} className={`${HM_CONTENT} overflow-y-auto max-h-[65vh]`}>
         {children}
         <div className={`text-[10px] text-[color:var(--ui-text-faint)] pt-1 px-1`}>
           <HelpKbd>⌘</HelpKbd> = Command (Mac) / Ctrl (Win) · <HelpKbd>⌥</HelpKbd> = Option (Mac) / Alt (Win) · <HelpKbd>⇧</HelpKbd> = Shift

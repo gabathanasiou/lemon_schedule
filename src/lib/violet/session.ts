@@ -6,14 +6,16 @@
 import type { AppPlace } from '../appNav';
 import { placeLabel } from '../appNav';
 import type { Action } from '../../store/reducer';
-import type { Project } from '../../types';
+import type { BudgetLine, Project } from '../../types';
 import { computeBudget } from '../budget/calc';
 import { formatMoney } from '../budget/format';
 import { formulaSymbols } from '../budget/formula';
-import { searchHelp, type HelpSearchHit } from '../helpSearch';
+import { helpModalForTab, searchHelp, type HelpSearchHit } from '../helpSearch';
+import { calculateBudgetLeft, resolveBudgetLine, resolveFriendlyLineRefs } from './budgetQuery';
 import { calculateBudgetPercent, calculateExpression, calculateProjectFormula, formatMoneyExact, formatNumber, type BudgetBasis } from './calculate';
 import { addDaysToKey, cleanDatePhrase, formatDateKey, localDateKey, resolveDate, resolveTime } from './dates';
-import { interpretViolet, normalizeVioletInput, stripDirectAddress } from './interpret';
+import { interpretViolet, normalizeVioletInput, RATE_CALC_RE, stripDirectAddress } from './interpret';
+import { calculateConversion, calculateRateExpression } from './rates';
 import { buildPlan, samePlan, type VioletPlan } from './plans';
 import { dayHeading, displayTime, findDay, nonShootOn, resolvePlace, snapshotSchedule } from './project';
 import type {
@@ -93,12 +95,12 @@ function scopeKeyOf(scope: VioletScope): string {
   return scope.key || `${scope.projectId ?? 'none'}:${scope.scheduleVersionId}:${scope.calendarVersionId}:${scope.activeTab}`;
 }
 
-function modalForTab(tab: string): string | undefined {
-  if (tab === 'schedule') return 'Schedule';
-  if (tab === 'calendar') return 'Calendar';
-  if (tab === 'budget') return 'Budget';
-  if (tab === 'reports') return 'Reports';
-  return undefined;
+/** “evaluate LINK_QTY * 2 for Camera” → expression + line target. */
+function splitFormulaLineContext(expr: string): { expression: string; target?: string } {
+  const text = expr.trim();
+  const match = /^(.*?)\s+(?:for|on)\s+(?:the\s+)?(.+?)(?:\s+line)?\s*$/.exec(text);
+  if (!match || !match[1].trim()) return { expression: text };
+  return { expression: match[1].trim(), target: match[2].trim() };
 }
 
 function money(cents: number, settings: Parameters<typeof formatMoney>[1]): string {
@@ -318,7 +320,7 @@ export class VioletSession {
       }
       case 'help.search': {
         const query = direct.slots.query || input;
-        const hits = (this.deps.searchHelp || searchHelp)(query, { modal: modalForTab(scope.activeTab), limit: 3 });
+        const hits = (this.deps.searchHelp || searchHelp)(query, { modal: helpModalForTab(scope.activeTab), limit: 3 });
         if (hits.length === 0) {
           return this.answer(`I could not find a Help entry for “${query}”.`, {
             details: ['Try rephrasing with a term from Lemon, such as “day break”, “LINK_QTY” or “call time”.'],
@@ -332,20 +334,54 @@ export class VioletSession {
         return this.answer(`${top.title}: ${top.body}`, { source: top.source, ...(details.length ? { details } : {}) });
       }
       case 'calculate': {
-        const expr = direct.slots.expression || '';
+        const split = splitFormulaLineContext(direct.slots.expression || '');
+        let expr = split.expression;
+        if (/@[^@\n]+?\.(?:qty|rate|mult|total)\b/i.test(expr)) {
+          const rewritten = resolveFriendlyLineRefs(expr, project);
+          if ('message' in rewritten) {
+            return this.unavailable(rewritten.message, rewritten.details ? { details: rewritten.details } : {});
+          }
+          expr = rewritten.expression;
+        }
         const budgetPct = /^(\d+(?:\.\d+)?)%\s+of\s+(?:our|the|my)\s+(?:(total|net|gross|grand)\s+)?budget$/i.exec(expr.trim());
         const budgetBasis: BudgetBasis = budgetPct?.[2]?.toLowerCase() === 'gross' ? 'gross' : 'net';
+        const isRatePhrase = RATE_CALC_RE.test(expr.trim());
+        let lineContext: BudgetLine | undefined;
+        if (split.target && !budgetPct && !isRatePhrase) {
+          const lookup = resolveBudgetLine(project, split.target);
+          if ('message' in lookup) {
+            return this.unavailable(lookup.message, lookup.details ? { details: lookup.details } : {});
+          }
+          lineContext = lookup.resolved.line;
+        }
         const localWords = new Set(['hour', 'hours', 'hr', 'hrs', 'h', 'minute', 'minutes', 'min', 'mins', 'm', 'plus', 'minus', 'with', 'contingency', 'of']);
-        const isProjectFormula = /@[A-Za-z0-9_-]+\./.test(expr)
+        const isProjectFormula = !!lineContext
+          || /@[A-Za-z0-9_-]+\./.test(expr)
           || /\b(?:HOURS|CONVERT)\s*\(/i.test(expr)
           || formulaSymbols(expr).some(symbol => !localWords.has(symbol.toLowerCase()));
         const outcome = budgetPct
           ? calculateBudgetPercent(budgetPct[1], project, budgetBasis)
-          : isProjectFormula
-            ? calculateProjectFormula(expr, project)
-            : calculateExpression(expr);
+          : isRatePhrase
+            ? calculateRateExpression(expr, project)
+            : isProjectFormula
+              ? calculateProjectFormula(expr, project, { line: lineContext })
+              : calculateExpression(expr);
         if ('message' in outcome) return this.unavailable(outcome.message);
         return this.answer(outcome.result.display, {
+          details: outcome.details, source: outcome.source, result: outcome.result,
+        });
+      }
+      case 'convert': {
+        const outcome = calculateConversion(direct.slots.from || '', direct.slots.to || '', project);
+        if ('message' in outcome) return this.unavailable(outcome.message);
+        return this.answer(outcome.result.display, {
+          details: outcome.details, source: outcome.source, result: outcome.result,
+        });
+      }
+      case 'budget.left': {
+        const outcome = calculateBudgetLeft(direct.slots.target || '', project, { asOf: localDateKey(this.deps.now()) });
+        if ('message' in outcome) return this.unavailable(outcome.message, outcome.details ? { details: outcome.details } : {});
+        return this.answer(outcome.text, {
           details: outcome.details, source: outcome.source, result: outcome.result,
         });
       }

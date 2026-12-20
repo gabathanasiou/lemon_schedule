@@ -312,7 +312,7 @@ function buildBookItems(entries: FormulaBookEntry[], query: string, hasLinkQtyEn
  *  and one details pane (no card stack). Extracted so the Modals Studio can
  *  preview it without opening a budget sheet. */
 export function FormulaBookModal({
-  open, onClose, entries, readOnly, onInsert, showInsert = true, onReferenceLine,
+  open, onClose, entries, readOnly, onInsert, showInsert = true, onReferenceLine, initialQuery = '',
 }: {
   open: boolean;
   onClose: () => void;
@@ -324,6 +324,8 @@ export function FormulaBookModal({
   showInsert?: boolean;
   /** Line fields only: insert `@` at the caret and open the line picker. */
   onReferenceLine?: () => void;
+  /** Preselect a reference entry from global Help search. */
+  initialQuery?: string;
 }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<BookCategory>('all');
@@ -362,12 +364,12 @@ export function FormulaBookModal({
 
   useEffect(() => {
     if (open) {
-      setQuery('');
+      setQuery(initialQuery);
       setCategory('all');
       setSelectedId(null);
       setCopiedId(null);
     }
-  }, [open]);
+  }, [open, initialQuery]);
 
   useEffect(() => {
     if (!selectedId && visible.length > 0) setSelectedId(visible[0].id);

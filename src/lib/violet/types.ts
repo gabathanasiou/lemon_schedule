@@ -1,8 +1,10 @@
 export type VioletIntent =
   | 'help.search'
   | 'calculate'
+  | 'convert'
   | 'budget.percent'
   | 'budget.total'
+  | 'budget.left'
   | 'schedule.shootDays'
   | 'day.call'
   | 'day.crew'

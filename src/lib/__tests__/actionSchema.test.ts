@@ -152,6 +152,23 @@ describe('action schema (derived from source)', () => {
     }
   }, 20_000);
 
+  it('search_help validates and forwards query, tab and bounded limit', async () => {
+    const calls: { method: string; params: unknown }[] = [];
+    const ctx = {
+      isAppConnected: () => true,
+      callApp: async (method: string, params: unknown) => {
+        calls.push({ method, params });
+        return [{ title: 'Add line below', modal: 'Budget', tab: 'Sheet' }];
+      },
+    };
+    const result = await callTool('search_help', { query: ' add line below ', tab: 'budget' }, ctx);
+    expect(calls).toEqual([{ method: 'searchHelp', params: { query: 'add line below', tab: 'budget', limit: 5 } }]);
+    expect(result).toMatchObject({ query: 'add line below', tab: 'budget', count: 1 });
+    await expect(callTool('search_help', { query: '   ' }, ctx)).rejects.toThrow(/non-empty query/);
+    await expect(callTool('search_help', { query: 'pin', limit: 11 }, ctx)).rejects.toThrow(/1 to 10/);
+    await expect(callTool('search_help', { query: 'pin', limit: 0 }, ctx)).rejects.toThrow(/1 to 10/);
+  });
+
   it('get_schema ignores Object.prototype names in single and plural lookups', async () => {
     const ctx = { isAppConnected: () => false };
     for (const name of ['constructor', '__proto__', 'toString']) {

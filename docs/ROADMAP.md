@@ -1258,53 +1258,6 @@ light/dark and real touch where relevant. Update affected manuals, shared
 design rules and `help/*Help.tsx` + Dictionary for changed controls. Close
 only the delivered item; move enduring contracts into manuals before retiring 334.
 
-## 415. Global Help search — macOS-style help search in the header (`[ ]`, P2)
-
-**Relations:** Violet (486) consumes the pure index. Keep it usable without a mounted modal, project or MCP connection.
-
-**Landed with RM-486:** `src/lib/helpSearch.ts` now builds the shared index from live Help cards/rows, the Dictionary and Formula Book. The header search control and read-only `search_help` MCP tool still need building.
-
-**In-modal search (owner 2026-12-15):** start with one search field at the top
-of Schedule, Calendar and Budget Help. Search across each modal's sections,
-shortcuts and Dictionary. Clearing the query returns to the selected tab.
-
-**MCP access (owner 2026-12-15):** expose the same index to connected agents via
-read-only `search_help` (query, optional tab, bounded results). Return the section,
-action or term, shortcut and explanation exactly as shown in Help and Dictionary.
-Include the Formula Book reference guide. No second copy, DOM scraping or opening
-modals. Use the existing bridge consent gate (97). Verify “add line below”,
-“LINK_QTY” and “pin” match the UI, including in viewer mode, with no project writes.
-
-**Request (user 2026-12-14):** a macOS Help-style field in the top header — a button
-that morphs into a text box; typing (e.g. "schedule" while in Schedule) finds every
-matching help and dictionary entry for that context. When the header is too narrow,
-the entry moves into File → Help.
-
-**Approach:**
-- **One index, no duplicate copy:** make `help/*Help.tsx` cards/rows and
-  `help/dictionaryData.ts` structured data (row `{ keys, action }`, card title,
-  owning modal + section tab) rendered by the same `HelpCard`/`HelpRow`; feed a pure
-  `src/lib/helpSearch.ts` (`buildHelpIndex`, `searchHelp`) matching keys/action/card/
-  term (prefix + substring ranking, current tab grouped first); unit tests.
-- **Header control:** reuse the kit `SearchMenu` / `MorphActionField` recipe (no new
-  primitive) for a `Help` trigger next to File that morphs into the search field and a
-  results panel grouped Help modal → section tab → card (↑/↓, Enter, Esc; combobox/
-  listbox semantics, visible focus, result count). Picking an entry opens that tab's
-  help modal on the owning section tab and scrolls/highlights the card or row.
-- **Responsive fallback:** measure available header space (chrome spacing, tab-dock
-  measurement rules); when tight hide the inline field and add "Search Help…" to the
-  File → Help submenu (alongside What's New) opening the same search. Phone/coarse
-  always uses the menu path.
-
-**Verify:** unit `violet.test.ts` (shared Help index ranking, dictionary + help results, current-tab
-weighting); e2e header search opens the right help tab/card and the File → Help
-fallback; manual desktop morph + narrow-viewport fallback + iPad keyboard; docs
-`docs/HELP-MODALS.md` search-index section; `npm run lint`; version bump on ship.
-
-**Relations:** extends 97 (MCP); builds on 394/395 (per-tab Help & Shortcuts modals + Dictionary);
-extends 260/262 (File → Help); reuses 172/319 (`SearchMenu` / `MorphActionField`) and
-header chrome from 258.
-
 ## 447. UI kit — audit and tighten smart test selection (`[ ]`)
 
 The sibling `ui-kit` already has `scripts/smart-test.mjs` but `AGENTS.md` requires

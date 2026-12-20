@@ -32,7 +32,31 @@ export interface HelpIndexEntry {
 export interface HelpSearchOptions {
   /** Current tab's modal label ('Schedule' | 'Calendar' | 'Budget' | …). */
   modal?: string;
+  /** Restrict results to entries shown in one Help modal (including its
+   *  Dictionary tabs); the Formula Book browser is separate and excluded. */
+  scopeModal?: string;
   limit?: number;
+}
+
+/** Current tab's Help modal label for contextual ranking (or undefined). */
+export function helpModalForTab(tab: string): string | undefined {
+  if (tab === 'schedule') return 'Schedule';
+  if (tab === 'calendar') return 'Calendar';
+  if (tab === 'budget') return 'Budget';
+  if (tab === 'reports') return 'Reports';
+  return undefined;
+}
+
+/** True when an entry is shown in that Help modal's sections/Dictionary. */
+export function helpEntryVisibleInModal(entry: HelpIndexEntry, modal: string): boolean {
+  if (entry.kind === 'formula') return false;
+  if (entry.modal === modal) return true;
+  if (entry.kind !== 'dictionary') return false;
+  // Every Help modal shows the shared Reports dictionary; Calendar also shows
+  // the Schedule dictionary (see DictionaryHelp group lists).
+  if (entry.modal === 'Reports' && (modal === 'Schedule' || modal === 'Calendar' || modal === 'Budget')) return true;
+  if (entry.modal === 'Schedule' && modal === 'Calendar') return true;
+  return false;
 }
 
 export interface HelpSearchHit extends HelpIndexEntry {
@@ -210,9 +234,12 @@ export function searchHelp(query: string, options: HelpSearchOptions = {}): Help
   if (!phrase) return [];
   const terms = wordsOf(phrase).filter(t => t.length >= 2);
   if (terms.length === 0) return [];
-  const limit = Math.max(1, Math.min(options.limit ?? 5, 10));
+  const limit = Math.max(1, Math.min(options.limit ?? 5, options.scopeModal ? 30 : 10));
+  const entries = options.scopeModal
+    ? buildHelpIndex().filter(entry => helpEntryVisibleInModal(entry, options.scopeModal!))
+    : buildHelpIndex();
   const hits: HelpSearchHit[] = [];
-  for (const entry of buildHelpIndex()) {
+  for (const entry of entries) {
     let score = scoreEntry(entry, phrase, terms, options.modal);
     // Formula identifiers are exact technical terms: when someone asks for
     // one by name, the Formula Book entry should lead the glossary copy.

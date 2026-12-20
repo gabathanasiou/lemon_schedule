@@ -59,6 +59,24 @@ test.describe('Agentic Debug Bridge', () => {
     expect(result.invalidShape).toMatch(/expects an Action object/);
   });
 
+  test('searchHelp reads the shared Help index without writes or a project dependency', async ({ page }) => {
+    await bootApp(page);
+    const result = await page.evaluate(async () => {
+      const b = (window as any).__lemonSchedule;
+      const pastBefore = b.getState().past.length;
+      const addLine = await b.searchHelp({ query: 'add line below', tab: 'budget', limit: 5 });
+      const link = await b.searchHelp({ query: 'LINK_QTY' });
+      const pin = await b.searchHelp({ query: 'pin', limit: 5 });
+      return { pastBefore, pastAfter: b.getState().past.length, addLine, link, pin };
+    });
+    expect(result.pastAfter).toBe(result.pastBefore);
+    expect(result.addLine.length).toBeGreaterThan(0);
+    expect(result.addLine[0].body).toContain('directly below the clicked line');
+    expect(result.addLine[0].source).toContain('Budget Help');
+    expect(result.link.some((hit: any) => hit.title === 'LINK_QTY' && hit.kind === 'formula')).toBe(true);
+    expect(result.pin.length).toBeGreaterThan(0);
+  });
+
   test('injects data, reads it, and rewinds with undo/redo', async ({ page }) => {
     await bootApp(page);
 

@@ -17,6 +17,7 @@ import { useDialog } from '../Dialog';
 import PageToolbar from '../PageToolbar';
 import { BudgetVersionMenu } from './BudgetVersionMenu';
 import { BudgetHelpModal } from './BudgetHelpModal';
+import type { HelpOpenTarget } from '../help/HelpSearch';
 import { HelpButton } from '../help/HelpShell';
 import { BudgetEmptyState } from './BudgetEmptyState';
 import { BUDGET_LIBRARY_SECTION_STORAGE_KEY } from '../../lib/budget/librarySections';
@@ -42,14 +43,19 @@ const SUB_TABS = [
  * props-in surfaces — they never call `useProject()` per row.
  */
 export default function BudgetTab({
-  subTab, onSubTabChange, onPrintDesign,
+  subTab, onSubTabChange, onPrintDesign, helpTarget, onHelpTargetSeen,
 }: {
   subTab: BudgetSubTab;
   onSubTabChange: (tab: BudgetSubTab) => void;
   onPrintDesign?: (design: ReportDesign) => void;
+  helpTarget?: HelpOpenTarget | null;
+  onHelpTargetSeen?: () => void;
 }) {
   const { state, dispatch, readOnly, canEdit } = useProject();
   const [showHelp, setShowHelp] = React.useState(false);
+  React.useEffect(() => {
+    if (helpTarget?.modal === 'Budget') setShowHelp(true);
+  }, [helpTarget]);
   const dialog = useDialog();
   const project = state.present;
   const model = React.useMemo(() => computeBudget(project), [project]);
@@ -180,7 +186,12 @@ export default function BudgetTab({
           }}
         />
       )}
-      <BudgetHelpModal open={showHelp} onClose={() => setShowHelp(false)} />
+      <BudgetHelpModal
+        open={showHelp}
+        onClose={() => setShowHelp(false)}
+        target={helpTarget?.modal === 'Budget' ? helpTarget : null}
+        onTargetConsumed={onHelpTargetSeen}
+      />
     </ThemeScope>
   );
 }

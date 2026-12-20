@@ -11,6 +11,7 @@
 
 import React from 'react';
 import { HelpModalShell, HelpTabBar } from './help/HelpShell';
+import { HelpSearchField, HelpSearchResults, useHelpModalSearch, type HelpOpenTarget } from './help/HelpSearch';
 import { ScheduleEditingSections, ScheduleMovingSections, ScheduleSchedulingSections, ScheduleToolsSections } from './help/ScheduleHelp';
 import { DictionaryHelp } from './help/DictionaryHelp';
 
@@ -27,22 +28,42 @@ const SCHEDULE_HELP_TABS: { v: ScheduleHelpTab; l: string }[] = [
 interface HelpModalProps {
   open: boolean;
   onClose: () => void;
+  target?: HelpOpenTarget | null;
+  onTargetConsumed?: () => void;
 }
 
-export default function HelpModal({ open, onClose }: HelpModalProps) {
+export default function HelpModal({ open, onClose, target, onTargetConsumed }: HelpModalProps) {
   const [tab, setTab] = React.useState<ScheduleHelpTab>('editing');
+  const { query, setQuery, hits, highlight, setHighlight } = useHelpModalSearch({
+    open, modal: 'Schedule', target, onTargetConsumed, onTabChange: id => setTab(id as ScheduleHelpTab),
+  });
   React.useEffect(() => {
-    if (open) setTab('editing');
+    if (open && !target) {
+      setTab('editing');
+      setQuery('');
+    }
+    // Only reset when the modal opens normally; a header search target owns
+    // the initial tab for that open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  const selectHit = (hit: (typeof hits)[number]) => {
+    setTab(hit.tab.toLowerCase() as ScheduleHelpTab);
+    setQuery('');
+    setHighlight({ title: hit.title, body: hit.body, nonce: Date.now() });
+  };
 
   return (
     <HelpModalShell
       open={open}
       onClose={onClose}
-      scrollKey={tab}
-      tabs={<HelpTabBar value={tab} options={SCHEDULE_HELP_TABS} onChange={v => setTab(v as ScheduleHelpTab)} ariaLabel="Schedule help sections" />}
+      modalName="Schedule"
+      scrollKey={query.trim() ? `search:${query}` : `${tab}:${highlight?.nonce || ''}`}
+      search={<HelpSearchField query={query} onQueryChange={setQuery} resultCount={hits.length} />}
+      tabs={<HelpTabBar value={tab} options={SCHEDULE_HELP_TABS} onChange={v => { setTab(v as ScheduleHelpTab); setQuery(''); }} ariaLabel="Schedule help sections" />}
     >
-      {tab === 'editing' ? (
+      {query.trim() ? (
+        <HelpSearchResults query={query} hits={hits} onSelect={selectHit} />
+      ) : tab === 'editing' ? (
         <ScheduleEditingSections />
       ) : tab === 'moving' ? (
         <ScheduleMovingSections />

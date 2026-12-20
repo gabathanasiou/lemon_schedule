@@ -47,7 +47,8 @@ API; `e2e/debug-bridge.spec.ts` proves it.
   (connectivity/sync snapshot), `getLabState()` (the Modals Studio's active
   surface/selection, `null` outside it), `auditScript()` (project ↔
   `scriptDocument` integrity), `getProjectList()`, `pastCount()` /
-  `futureCount()`.
+  `futureCount()`, `searchHelp({query, tab?, limit?})` (shared Help / Dictionary /
+  Formula Book index, promise; read-only and usable without a project).
 - **Writes** — the SAME `Action` union the UI uses (`src/store/reducer.ts`):
   `dispatch(action)` throws on unknown types/shape errors and flushes
   synchronously (`flushSync` in provider); `undo()` / `redo()`; `batch(fn)` =
@@ -109,6 +110,7 @@ API; `e2e/debug-bridge.spec.ts` proves it.
 | `list_entities` | read | `kind`: cast · crew · locations · categories · day_types · element_categories · rules · reports. |
 | `get_versions` | read | Schedule versions + calendar versions + active ids. |
 | `get_schema` | read | Derived actions (with payload types), entity interfaces, reachable local types (unions/aliases + dependencies), compact name index (`index:true`), batch lookup (`names[]`, up to 40 with per-name suggestions/misses) and write conventions (`conventions:"none"` on follow-ups). |
+| `search_help` | read | Search the shared Help/Dictionary/Formula Book index (`query` required; optional `tab` weights, `limit` 1–10 default 5). Returns card/action/term text, shortcut, source and destination; no project or writes needed. |
 | `get_report_registry` | read | Reports-Designer vocabulary: collections, field registry, block types. |
 | `get_report_design` | read | One report design's full block tree (start from a seeded template). |
 | `make_report_block` | read | Valid blank ReportBlock (build `ADD_REPORT_DESIGN` payloads). |
@@ -171,6 +173,9 @@ the SAME functions the Schedule tab uses, so the API can't drift from the UI:
 `estimatedDuration` (minutes), a break's `breakDuration`, and a day's start time
 is the DAYBREAK row ABOVE the section (`daybreakCallTime`). Read `get_schedule`
 for row ids. `reorder_rows`/`move_row` return `{applied, versionId, rowCount, daybreaks}`.
+
+## Help search (`search_help`)
+ONE index (`helpSearch.ts`: Help cards, Dictionary, Formula Book), no project/writes; `query` required, optional `tab` boosts context, `limit` 1–10 (default 5); returns exact `title`/`body`/`shortcut` plus `modal`/`tab`/`source`/`destination`; content/registry changes flow through. Example: `{ "query": "add line below", "tab": "budget" }`.
 
 ## Reports Designer (call sheets & templates)
 
@@ -326,7 +331,7 @@ Whitelisted app methods: `getProject`, `getProjectList`, `getCurrentProjectId`,
 `redo`, `autoDaybreaks`, `deleteAllDaybreaks`, `moveRows`, `insertRow`,
 `reorderRows`, `sortRows`, `getReportRegistry`, `getReportDesign`,
 `makeReportBlock`, `getDays`, `getDay`, `getViolations`, `getElementStats`,
-`auditScript`, `repairScript`, `historyDepth`.
+`auditScript`, `repairScript`, `historyDepth`, `searchHelp`.
 
 ## Security model
 

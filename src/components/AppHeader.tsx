@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, Plus, FolderOpen, FileUp, Download, Printer, LogOut, Cloud, Trash2, X, NotebookText, Rows3, CalendarDays, Palette, Scale, Clapperboard, Wallet, FileChartColumn, CircleHelp, Sparkles, TriangleAlert, Settings, Volume2, VolumeX } from 'lucide-react';
+import { ChevronDown, Plus, FolderOpen, FileUp, Download, Printer, LogOut, Cloud, Trash2, X, NotebookText, Rows3, CalendarDays, Palette, Scale, Clapperboard, Wallet, FileChartColumn, CircleHelp, Sparkles, TriangleAlert, Settings, Volume2, VolumeX, Search } from 'lucide-react';
 import { useProject, useProjectTheme } from '../store';
 import { isGlideSoundOn, toggleGlideSound } from '../lib/glideSound';
 import { MorphActionField, useSlidingPill } from '@gabriel/ui-kit';
@@ -23,6 +23,8 @@ import { TAB_LABELS, TAB_ORDER } from '../lib/appNav';
 import { exportProjectData } from '../lib/utils';
 import type { AppTabId } from '../lib/appNav';
 import { CHROME_BAR_INSET, CHROME_CLUSTER_GAP, CHROME_CLUSTER_MARGIN, CHROME_ITEM_GAP, CHROME_TAB_GAP } from '../lib/chromeSpacing';
+import { HelpHeaderSearch } from './help/HelpSearch';
+import { helpModalForTab, type HelpSearchHit } from '../lib/helpSearch';
 import { ProjectChromeScope } from './ProjectChromeScope';
 import type { OnlineConflictDiscardReason } from '../store/onlineConflict';
 
@@ -72,6 +74,9 @@ interface AppHeaderProps {
   /** Opens the local, no-AI Violet assistant. */
   onOpenViolet: () => void;
   violetOpen: boolean;
+  /** Header Help search selection and File → Help fallback. */
+  onSearchHelpSelect: (hit: HelpSearchHit) => void;
+  onOpenHelpSearch: () => void;
   agentBridge: { enabled: boolean; status: AgentBridgeStatus; available: boolean };
   onToggleAgentBridge: () => void;
   driveCtx: GoogleAuthContextValue;
@@ -106,10 +111,15 @@ export default function AppHeader(props: AppHeaderProps) {
     activeTab, setActiveTab, togglePopout, onTabContextMenu,
     onOpenProjectManager, onManageSharing, onImportClick, onImportNewProject, onUpdateScript, onExportCSV, onExportJSON, onExportSex,
     onPrintSchedule, onPrintDood, onPrintBreakdownSheet, onPrintReport,
-    onShowTrash, onShowWhatsNew, onOpenViolet, violetOpen, agentBridge, onToggleAgentBridge, driveCtx, closeProject, createProject, onOpenAccount,
+    onShowTrash, onShowWhatsNew, onOpenViolet, violetOpen, onSearchHelpSelect, onOpenHelpSearch, agentBridge, onToggleAgentBridge, driveCtx, closeProject, createProject, onOpenAccount,
     phone,
   } = props;
   const hasPhoneChrome = !!phone;
+  const headerRef = useRef<HTMLElement>(null);
+  const leftClusterRef = useRef<HTMLDivElement>(null);
+  const rightClusterRef = useRef<HTMLDivElement>(null);
+  const searchSlotRef = useRef<HTMLDivElement>(null);
+  const [inlineHelp, setInlineHelp] = useState(!IS_COARSE && !hasPhoneChrome);
   const [showFileMenu, setShowFileMenu] = useState(false);
   const [soundOn, setSoundOn] = useState(() => isGlideSoundOn());
   // Local draft while renaming: the store (and the index meta / Drive / online
@@ -158,6 +168,35 @@ export default function AppHeader(props: AppHeaderProps) {
     requiredTabWidthRef.current = null;
     syncTabLayout();
   }, [hasPhoneChrome, syncTabLayout]);
+
+  // Header Help search needs room for the trigger, the full tab labels and the
+  // trailing cluster; otherwise File → Help → Search Help… is the fallback.
+  const SEARCH_SLOT_RESERVE = 84;
+  useLayoutEffect(() => {
+    if (IS_COARSE || hasPhoneChrome) {
+      setInlineHelp(false);
+      return;
+    }
+    const header = headerRef.current;
+    const left = leftClusterRef.current;
+    const right = rightClusterRef.current;
+    if (!header || !left || !right) return;
+    const measure = () => {
+      const slotWidth = searchSlotRef.current?.offsetWidth || 0;
+      const baseLeft = left.scrollWidth - slotWidth;
+      const tabsNeed = requiredTabWidthRef.current ?? 0;
+      const fits = baseLeft + SEARCH_SLOT_RESERVE + tabsNeed + right.scrollWidth + 40 <= header.clientWidth;
+      setInlineHelp(previous => previous === fits ? previous : fits);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(header);
+    ro.observe(left);
+    ro.observe(right);
+    if (searchSlotRef.current) ro.observe(searchSlotRef.current);
+    return () => ro.disconnect();
+  }, [hasPhoneChrome]);
 
   const currentDriveFileId = projectList.find(p => p.id === currentProjectId)?.driveFileId;
 
@@ -231,10 +270,11 @@ export default function AppHeader(props: AppHeaderProps) {
        presence pointers (z-30) and the portaled menus. */
     <ProjectChromeScope mode="dark">
     <header
+      ref={headerRef}
       data-chrome-bar="app-header"
       className={`sticky top-0 z-20 flex items-center bg-[var(--ui-accent-header-bg)] text-[color:var(--ui-text)] ${CHROME_BAR_INSET} py-2 select-none print:hidden`}
     >
-      <div className={`flex items-center ${CHROME_ITEM_GAP} shrink-0 island-inset-l`}>
+      <div ref={leftClusterRef} className={`flex items-center ${CHROME_ITEM_GAP} shrink-0 island-inset-l`}>
           <DropdownMenu
             open={showFileMenu}
             onOpenChange={setShowFileMenu}
@@ -324,6 +364,9 @@ export default function AppHeader(props: AppHeaderProps) {
               Trash...
             </DropdownItem>
             <DropdownSubmenu id="help-file" label="Help" icon={<CircleHelp className="w-3.5 h-3.5" />} width="w-56">
+              <DropdownItem onClick={() => { setShowFileMenu(false); onOpenHelpSearch(); }} icon={<Search className="w-3.5 h-3.5" />}>
+                Search Help…
+              </DropdownItem>
               <DropdownItem onClick={() => { setShowFileMenu(false); onShowWhatsNew(); }} icon={<Sparkles className="w-3.5 h-3.5" />}>
                 What's New
               </DropdownItem>
@@ -348,6 +391,11 @@ export default function AppHeader(props: AppHeaderProps) {
               </DropdownItem>
             )}
           </DropdownMenu>
+          {inlineHelp && (
+            <div ref={searchSlotRef} className="shrink-0">
+              <HelpHeaderSearch modal={helpModalForTab(activeTab)} onSelect={onSearchHelpSelect} />
+            </div>
+          )}
           <button
             type="button"
             onClick={onOpenViolet}
@@ -426,7 +474,7 @@ export default function AppHeader(props: AppHeaderProps) {
           so it keeps the same 16px of air on its left as the bar's edge rail
           gives it on the right. Phone portrait (roadmap 267): the identity
           cluster is the only survivor. */}
-      <div className="flex items-center font-mono text-xs shrink-0 ml-auto island-inset-r">
+      <div ref={rightClusterRef} className="flex items-center font-mono text-xs shrink-0 ml-auto island-inset-r">
         {!hasPhoneChrome && (
           <div className={`flex items-center ${CHROME_ITEM_GAP}`}>
             <RoomNote />

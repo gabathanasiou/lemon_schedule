@@ -412,6 +412,23 @@ export const TOOL_DEFS = [
     annotations: { idempotentHint: false },
   },
   {
+    name: 'search_help',
+    title: 'Search Help, Dictionary and Formula Book',
+    description:
+      'Search the same Help & Shortcuts cards, Dictionary glossary and Formula Book used inside the app. Read-only and works without an open project. Returns modal, section tab, title, exact description/action, shortcut, source path and destination when available. Optional tab weights that context; limit is bounded 1–10 (default 5).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'What to look up, e.g. "add line below", "LINK_QTY" or "pin".' },
+        tab: { type: 'string', enum: ['breakdown', 'schedule', 'calendar', 'design', 'rules', 'production', 'budget', 'reports'], description: 'Optional current tab for contextual ranking.' },
+        limit: { type: 'integer', minimum: 1, maximum: 10, description: 'Maximum results to return (default 5, max 10).' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    annotations: READ,
+  },
+  {
     name: 'get_bridge_status',
     title: 'Get bridge status',
     description: 'Is the app connected, which project is open, is it read-only, and the app-side sync diagnostics.',
@@ -846,6 +863,30 @@ export async function callTool(name, rawArgs, ctx) {
     case 'audit_lab_surfaces': {
       requireApp(ctx);
       return await ctx.callApp('auditLabSurfaces', args ?? {});
+    }
+    case 'search_help': {
+      requireApp(ctx);
+      if (typeof args.query !== 'string' || !args.query.trim()) {
+        throw new Error('search_help requires a non-empty query.');
+      }
+      if (args.tab !== undefined && typeof args.tab !== 'string') {
+        throw new Error('search_help tab must be a tab id such as schedule, calendar or budget.');
+      }
+      const limit = args.limit === undefined ? 5 : Number(args.limit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 10) {
+        throw new Error('search_help limit must be an integer from 1 to 10.');
+      }
+      const results = await ctx.callApp('searchHelp', {
+        query: args.query.trim(),
+        ...(args.tab ? { tab: args.tab } : {}),
+        limit,
+      });
+      return {
+        query: args.query.trim(),
+        ...(args.tab ? { tab: args.tab } : {}),
+        count: Array.isArray(results) ? results.length : 0,
+        results,
+      };
     }
     case 'get_bridge_status': {
       const connected = ctx.isAppConnected();

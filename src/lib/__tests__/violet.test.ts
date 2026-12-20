@@ -3,12 +3,14 @@ import type { Project } from '../../types';
 import { makeBlankProject, reducer } from '../../store/reducer';
 import { createBlankScene } from '../sceneFactory';
 import { templateBudget } from '../budget/templates';
-import { makeBudgetLine, makeBudgetMarkup } from '../budget/model';
+import { makeBudgetLine, makeBudgetMarkup, makeExpense } from '../budget/model';
 import { computeBudget } from '../budget/calc';
-import { buildHelpIndex, resetHelpIndexForTests, searchHelp } from '../helpSearch';
+import { buildHelpIndex, helpModalForTab, resetHelpIndexForTests, searchHelp } from '../helpSearch';
 import { interpretViolet } from '../violet/interpret';
 import { resolveDate, resolveTime, localDateKey } from '../violet/dates';
 import { calculateBudgetPercent, calculateExpression, calculateProjectFormula } from '../violet/calculate';
+import { calculateBudgetLeft } from '../violet/budgetQuery';
+import { calculateConversion, calculateRateExpression } from '../violet/rates';
 import { VioletSession, type VioletDeps } from '../violet/session';
 import { snapshotSchedule } from '../violet/project';
 import type { VioletScope } from '../violet/types';
@@ -42,6 +44,19 @@ interface HarnessOpts {
   inFlight?: boolean;
   clock?: { now: Date };
 }
+function withCostTracking(project: Project): Project {
+  project.budget!.categories.push({ id: 'c2', number: '2000', name: 'Locations', group: 'other', sort: 1 });
+  project.budget!.accounts.push({ id: 'a2', categoryId: 'c2', number: '2100', name: 'Locations', sort: 0 });
+  project.budget!.versions[0].lines.push(makeBudgetLine({
+    id: 'l2', accountId: 'a2', description: 'Location fees', qty: 2, rateCents: 200000, multiplier: 1, unit: 'unit-day', sort: 1,
+  }));
+  project.expenses = [
+    makeExpense({ id: 'e1', lineId: 'l2', accountId: 'a2', amountCents: 50000, status: 'actual', date: '2026-12-10' }),
+    makeExpense({ id: 'e2', lineId: 'l2', accountId: 'a2', amountCents: 25000, status: 'committed', date: '2026-12-15' }),
+  ];
+  return project;
+}
+
 function withEstimatedIncentive(project: Project, percent = 20): Project {
   project.budget!.markups = [makeBudgetMarkup({
     id: 'm-incentive', name: 'Estimated rebate', kind: 'credit', calc: 'percent', percent,
@@ -115,6 +130,27 @@ describe('helpSearch — one index over live Help content', () => {
     const hits = searchHelp('add line below');
     expect(hits[0].body).toBe('Inserts a new line directly below the clicked line in its account');
   });
+
+  it('scopes in-modal search and weights the current tab', () => {
+    expect(helpModalForTab('schedule')).toBe('Schedule');
+    expect(helpModalForTab('budget')).toBe('Budget');
+    expect(helpModalForTab('breakdown')).toBeUndefined();
+    const schedule = searchHelp('add line below', { scopeModal: 'Schedule' });
+    expect(schedule.length).toBeGreaterThan(0);
+    expect(schedule[0].modal).toBe('Schedule');
+    expect(schedule.every(hit => hit.kind !== 'formula')).toBe(true);
+    expect(searchHelp('add line below', { scopeModal: 'Budget' })[0].modal).toBe('Budget');
+    expect(searchHelp('Schedule version', { scopeModal: 'Calendar' }).some(hit => hit.modal === 'Schedule')).toBe(true);
+    expect(searchHelp('DOOD', { scopeModal: 'Schedule' }).some(hit => hit.title === 'DOOD')).toBe(true);
+    expect(searchHelp('LINK_QTY', { scopeModal: 'Budget' }).some(hit => hit.kind === 'formula')).toBe(false);
+    const base = searchHelp('line', { limit: 10 });
+    const weighted = searchHelp('line', { modal: 'Budget', limit: 10 });
+    const budgetHit = weighted.find(hit => hit.modal === 'Budget');
+    if (budgetHit) {
+      const plain = base.find(hit => hit.id === budgetHit.id);
+      expect(budgetHit.score).toBeGreaterThan(plain ? plain.score : 0);
+    }
+  });
 });
 
 describe('interpretation and dates', () => {
@@ -149,6 +185,10 @@ describe('interpretation and dates', () => {
     expect(interpretViolet('12/21').intent).not.toBe('calculate');
     expect(interpretViolet('12/21/2026').intent).not.toBe('calculate');
     expect(interpretViolet('15% of the time').intent).not.toBe('calculate');
+    expect(interpretViolet("What's 3 days at 8 hours × £45/hour?")).toMatchObject({ intent: 'calculate' });
+    expect(interpretViolet('How much is left on the Locations account?')).toMatchObject({ intent: 'budget.left', slots: { target: 'the Locations account' } });
+    expect(interpretViolet("What's £1,000 in EUR?")).toMatchObject({ intent: 'convert', slots: { from: '£1,000', to: 'EUR' } });
+    expect(interpretViolet('Convert 5 days to hours')).toMatchObject({ intent: 'convert', slots: { from: '5 days', to: 'hours' } });
     expect(interpretViolet("What's 2 + 2?").intent).toBe('calculate');
     expect(interpretViolet("What's 1.5 hours plus 30 minutes?").intent).toBe('calculate');
     expect(interpretViolet('Yes, please').intent).toBe('confirm');
@@ -259,7 +299,29 @@ describe('calculations and formulas', () => {
     expect(missing.ok).toBe(false);
     expect(calculateProjectFormula('SHOOT_DAYS * 2', null).ok).toBe(false);
     const ref = calculateProjectFormula('@l1.Qty * 2', project);
-    expect(ref.ok).toBe(false);
+    expect(ref.ok && ref.result.value).toBe(4);
+    expect(ref.ok && ref.details.join(' ')).toContain('Camera.Qty = 2');
+    const linkedProject = makeVioletProject();
+    linkedProject.budget!.versions[0].lines.push(makeBudgetLine({
+      id: 'l-linked', accountId: 'a1', description: 'Location days', qty: 0, rateCents: 100000, unit: 'unit-day', source: { kind: 'shootDays' },
+    }));
+    const linkedLine = linkedProject.budget!.versions[0].lines.find(l => l.id === 'l-linked')!;
+    const link = calculateProjectFormula('LINK_QTY * 2', linkedProject, { line: linkedLine });
+    expect(link.ok && link.result.value).toBe(4);
+    expect(link.ok && link.details.join(' ')).toContain('LINK_QTY = 2');
+    const noContext = calculateProjectFormula('LINK_QTY * 2', linkedProject);
+    expect(noContext.ok).toBe(false);
+    if ('message' in noContext) expect(noContext.message).toContain('LINK_QTY');
+    const brokenLink = makeVioletProject();
+    brokenLink.budget!.versions[0].lines.push(makeBudgetLine({
+      id: 'l-broken', accountId: 'a1', description: 'Broken source', qty: 0, rateCents: 100000, unit: 'unit-day', source: { kind: 'cast', castId: 'missing-cast' },
+    }));
+    const brokenLine = brokenLink.budget!.versions[0].lines.find(l => l.id === 'l-broken')!;
+    const broken = calculateProjectFormula('LINK_QTY * 2', brokenLink, { line: brokenLine });
+    expect(broken.ok).toBe(false);
+    if ('message' in broken) expect(broken.message).toContain('valid schedule source');
+    const unknownLine = calculateProjectFormula('@missing.Qty * 2', project);
+    expect(unknownLine.ok).toBe(false);
     const hours = calculateProjectFormula('HOURS(Day)', project);
     expect(hours.ok && hours.result.value).toBe(10);
     const converted = calculateProjectFormula('CONVERT(5, Day, Hour)', project);
@@ -308,6 +370,26 @@ describe('VioletSession — answers', () => {
     expect(h.session.send('evaluate MAX(1,200)').result?.value).toBe(200);
     const formula = h.session.send('evaluate SHOOT_DAYS * 2');
     expect(formula.result?.value).toBe(4);
+    const linkedProject = makeVioletProject();
+    linkedProject.budget!.versions[0].lines.push(makeBudgetLine({
+      id: 'l-linked', accountId: 'a1', description: 'Location days', qty: 0, rateCents: 100000, unit: 'unit-day', source: { kind: 'shootDays' },
+    }));
+    const lh = harness(linkedProject);
+    const linkedAnswer = lh.session.send('evaluate LINK_QTY * 2 for Location days');
+    expect(linkedAnswer.kind).toBe('answer');
+    expect(linkedAnswer.result?.value).toBe(4);
+    expect(linkedAnswer.details?.join(' ')).toContain('Context line: Location days');
+    const linkedRef = lh.session.send('evaluate @l-linked.Qty * 2');
+    expect(linkedRef.result?.value).toBe(4);
+    const friendlyRef = lh.session.send('evaluate @Location days.Qty * 2');
+    expect(friendlyRef.result?.value).toBe(4);
+    expect(friendlyRef.details?.join(' ')).toContain('Location days.Qty = 2');
+    const missingRef = lh.session.send('evaluate @Nonexistent.Qty * 2');
+    expect(missingRef.kind).toBe('unavailable');
+    expect(missingRef.text).toContain('No budget line matches');
+    const missingLine = lh.session.send('evaluate LINK_QTY * 2 for Nonexistent line');
+    expect(missingLine.kind).toBe('unavailable');
+    expect(missingLine.text).toContain('No budget line matches');
     const missing = h.session.send('evaluate LINK_QTY + 1');
     expect(missing.kind).toBe('unavailable');
     expect(missing.text).toContain('LINK_QTY');
@@ -322,6 +404,82 @@ describe('VioletSession — answers', () => {
     expect(bad.kind).toBe('unavailable');
     expect(bad.text).toContain('BAD');
     expect(bad.text).not.toContain('0');
+  });
+
+  it('answers account and line remaining balances from the Cost Report', () => {
+    const project = withCostTracking(makeVioletProject());
+    const h = harness(project);
+    const account = h.session.send('How much is left on the Locations account?');
+    expect(account.kind).toBe('answer');
+    expect(account.text).toContain('Locations account');
+    expect(account.text).toContain('$3,250.00');
+    expect(account.result?.value).toBe(325000);
+    expect(account.details?.join(' ')).toContain('Budget: $4,000.00');
+    expect(account.details?.join(' ')).toContain('Actual (as of 2026-12-20): $500.00');
+    expect(account.details?.join(' ')).toContain('Committed: $250.00');
+    expect(account.details?.join(' ')).toContain('Estimate to Complete: $3,250.00');
+    expect(account.details?.join(' ')).toContain('Estimated Final Cost (EFC): $4,000.00');
+    const line = h.session.send("What's left on the Location fees line?");
+    expect(line.result?.value).toBe(325000);
+    expect(line.text).toContain('Location fees line in Locations');
+    const production = h.session.send('How much is left on the Production account?');
+    expect(production.result?.value).toBe(1000000);
+    const missing = h.session.send('How much is left on the Nonexistent account?');
+    expect(missing.kind).toBe('unavailable');
+    expect(missing.text).toContain('No budget account matches');
+    expect(h.dispatchCount).toBe(0);
+
+    const overBudget = withCostTracking(makeVioletProject());
+    overBudget.expenses!.push(makeExpense({
+      id: 'e3', lineId: 'l2', accountId: 'a2', amountCents: 400000, status: 'actual', date: '2026-12-16',
+    }));
+    const overReply = harness(overBudget).session.send('How much is left on the Locations account?');
+    expect(overReply.text).toContain('$750.00 over');
+    expect(overReply.result?.value).toBe(-75000);
+    expect(overReply.details?.join(' ')).toContain('Actual (as of 2026-12-20): $4,500.00');
+
+    const ambiguous = withCostTracking(makeVioletProject());
+    ambiguous.budget!.versions[0].lines.push(makeBudgetLine({
+      id: 'l3', accountId: 'a2', description: 'Location parking', qty: 1, rateCents: 100000, multiplier: 1, unit: 'unit-day', sort: 2,
+    }));
+    const ambiguousReply = harness(ambiguous).session.send('How much is left on the Location line?');
+    expect(ambiguousReply.kind).toBe('unavailable');
+    expect(ambiguousReply.text).toContain('More than one budget line');
+    expect(ambiguousReply.details?.join(' ')).toContain('Location fees');
+    expect(calculateBudgetLeft('Locations account', ambiguous).ok).toBe(true);
+  });
+
+  it('evaluates unit-aware rates and conversions from Library data', () => {
+    const project = makeVioletProject();
+    const rate = calculateRateExpression('3 days at 8 hours × £45/hour', project);
+    expect(rate.ok && rate.result.value).toBe(1080);
+    expect(rate.ok && rate.result.display).toBe('£1,080');
+    expect(rate.ok && rate.details.join(' ')).toContain('3 Days × 8 Hours = 24 Hours');
+    const h = harness(project);
+    const rateReply = h.session.send("What's 3 days at 8 hours × £45/hour?");
+    expect(rateReply.kind).toBe('answer');
+    expect(rateReply.result?.value).toBe(1080);
+    const unit = calculateConversion('5 days', 'hours', project);
+    expect(unit.ok && unit.result.value).toBe(50);
+    expect(unit.ok && unit.result.display).toBe('50 Hours');
+    const unitReply = h.session.send('Convert 5 days to hours');
+    expect(unitReply.result?.value).toBe(50);
+    project.budget!.currencies = project.budget!.currencies.map(c =>
+      c.code === 'GBP' ? { ...c, rateToBase: 1.25 } : c.code === 'EUR' ? { ...c, rateToBase: 1.08 } : c);
+    const currency = calculateConversion('£1,000', 'EUR', project);
+    expect(currency.ok && currency.result.value).toBeCloseTo(1157.41);
+    expect(currency.ok && currency.result.display).toBe('€1,157.41');
+    const currencyReply = h.session.send("What's £1,000 in EUR?");
+    expect(currencyReply.kind).toBe('answer');
+    expect(currencyReply.result?.display).toBe('€1,157.41');
+    const missingRate = calculateConversion('£100', 'USD', makeVioletProject());
+    expect(missingRate.ok).toBe(false);
+    if ('message' in missingRate) expect(missingRate.message).toContain('No exchange rate for GBP');
+    const mixed = calculateConversion('5 days', 'USD', project);
+    expect(mixed.ok).toBe(false);
+    const noProject = calculateRateExpression('3 days at 8 hours × £45/hour', null);
+    expect(noProject.ok).toBe(false);
+    expect(h.dispatchCount).toBe(0);
   });
 
   it('answers crew, briefings, conflicts and navigation without writes', () => {

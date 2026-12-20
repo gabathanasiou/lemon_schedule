@@ -121,6 +121,15 @@ describe('createAgentBridgeRequestHandler', () => {
     expect(await handle('applyActions', { actions: [{ type: 'UNDO' }], atomic: false })).toEqual({ applied: 1 });
   });
 
+  it('routes searchHelp through the shared bridge method', async () => {
+    const searchHelp = vi.fn().mockResolvedValue([{ title: 'Add line below', modal: 'Budget', tab: 'Sheet' }]);
+    const { bridge } = fakeBridge({ searchHelp } as never);
+    const handle = createAgentBridgeRequestHandler(bridge);
+    const params = { query: 'add line below', tab: 'budget', limit: 3 };
+    await expect(handle('searchHelp', params)).resolves.toEqual([{ title: 'Add line below', modal: 'Budget', tab: 'Sheet' }]);
+    expect(searchHelp).toHaveBeenCalledWith(params);
+  });
+
   it('passes the scene number through getSceneScript', async () => {
     const getSceneScript = vi.fn(() => ({ sceneNumber: '23A' }) as never);
     const { bridge } = fakeBridge({ getSceneScript });

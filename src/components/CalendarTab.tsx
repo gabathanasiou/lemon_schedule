@@ -62,6 +62,7 @@ import { CustomOrderSortModal, useCustomOrderSort } from './CustomOrderSortModal
 import { useDaybreakSections, type SectionInfo } from '../lib/useDaybreakSections';
 import PageToolbar from './PageToolbar';
 import { CalendarHelpModal } from './calendar/CalendarHelpModal';
+import type { HelpOpenTarget } from './help/HelpSearch';
 import { HelpButton } from './help/HelpShell';
 import BannerColorModal from './schedule/BannerColorModal';
 import { DayCell, FillerCell } from './calendar/DayCell';
@@ -107,7 +108,9 @@ export const CalendarTab: React.FC<{
   poppedOutSubTabs?: Set<string>;
   onToggleSubPopout?: (id: string) => void;
   onCloseSubPopout?: (id: string) => void;
-}> = ({ onOpenScene, onOpenSceneInPopout, onOpenDayManager, subTab = 'calendar', onSubTabChange, poppedOutSubTabs = new Set(), onToggleSubPopout, onCloseSubPopout }) => {
+  helpTarget?: HelpOpenTarget | null;
+  onHelpTargetSeen?: () => void;
+}> = ({ onOpenScene, onOpenSceneInPopout, onOpenDayManager, subTab = 'calendar', onSubTabChange, poppedOutSubTabs = new Set(), onToggleSubPopout, onCloseSubPopout, helpTarget, onHelpTargetSeen }) => {
   const { state, dispatch, locked } = useProject();
   const viewMenuClasses = getDropdownClasses('light');
   const dialog = useDialog();
@@ -186,6 +189,9 @@ export const CalendarTab: React.FC<{
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [prodDatesOpen, setProdDatesOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  useEffect(() => {
+    if (helpTarget?.modal === 'Calendar') setShowHelp(true);
+  }, [helpTarget]);
   const [travelHoldModal, setTravelHoldModal] = useState<{ dateKey: string; status?: string; rule?: ProjectRule; tab?: 'events' | 'conflicts' | 'rules' } | null>(null);
   const [adderDate, setAdderDate] = useState<string | null>(null);
   const [eventModal, setEventModal] = useState<{ dateKey: string; statusKey: string; category: string; elementKey: string } | null>(null);
@@ -1825,7 +1831,12 @@ export const CalendarTab: React.FC<{
     </DndContext>
     </>
     )}
-    <CalendarHelpModal open={showHelp} onClose={() => setShowHelp(false)} />
+    <CalendarHelpModal
+      open={showHelp}
+      onClose={() => setShowHelp(false)}
+      target={helpTarget?.modal === 'Calendar' ? helpTarget : null}
+      onTargetConsumed={onHelpTargetSeen}
+    />
   </ThemeScope>
   );
 };

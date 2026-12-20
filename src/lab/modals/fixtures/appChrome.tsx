@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import HelpModal from '../../../components/HelpModal';
+import { HelpSearchModal } from '../../../components/help/HelpSearch';
 import WhatsNewModal from '../../../components/WhatsNewModal';
 import VioletModal from '../../../components/VioletModal';
 import { AccountModal } from '../../../components/AccountModal';
@@ -226,6 +227,7 @@ type Id = (typeof meta)[number]['id'];
 
 export const render: Record<Id, SurfaceRender> = {
   help: (ctx) => <HelpModal open onClose={ctx.close} />,
+  'help-search': (ctx) => <HelpSearchModal open onClose={ctx.close} onSelect={ctx.close} />,
   'whats-new': (ctx) => (
     <React.Suspense fallback={null}>
       <WhatsNewModal onClose={ctx.close} />

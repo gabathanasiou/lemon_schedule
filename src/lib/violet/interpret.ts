@@ -22,6 +22,9 @@ export function stripDirectAddress(text: string): string {
 /** Standard-time sums such as “1.5 hours plus 30 minutes”. */
 export const TIME_CALC_RE = /^\s*[+-]?\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m)\b(?:\s*(?:plus|minus|\+|-)\s*\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m)\b)*\s*$/i;
 
+/** Mixed production rate such as “3 days at 8 hours × £45/hour”. */
+export const RATE_CALC_RE = /^\s*(\d+(?:\.\d+)?)\s+([A-Za-z]+)\s+at\s+(\d+(?:\.\d+)?)\s+([A-Za-z]+)\s*[×x*✕]\s*(?:([£$€¥])\s*)?(\d+(?:\.\d+)?)\s*([A-Za-z]{3})?\s*\/\s*([A-Za-z]+)\s*$/i;
+
 function isDateLike(text: string): boolean {
   return /\b\d{4}-\d{1,2}-\d{1,2}\b/.test(text)
     || /^\d{1,2}[\/-]\d{1,2}(?:[\/-]\d{2,4})?$/.test(text);
@@ -35,7 +38,7 @@ function isDateLike(text: string): boolean {
 export function looksLikeCalculation(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
-  if (TIME_CALC_RE.test(t)) return true;
+  if (TIME_CALC_RE.test(t) || RATE_CALC_RE.test(t)) return true;
   if (isDateLike(t)) return false;
   if (/^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(t)) return true;
   if (!/\d/.test(t)) return false;
@@ -56,6 +59,11 @@ export function looksLikeFormulaExpression(text: string): boolean {
   const t = text.trim();
   if (looksLikeCalculation(t)) return true;
   if (/^\d+(?:\.\d+)?%\s+of\s+(?:our|the|my)\s+(?:(?:total|net|gross|grand)\s+)?budget$/i.test(t)) return true;
+  // Optional budget-line context suffix, e.g. “LINK_QTY * 2 for Camera”.
+  const lineContext = /^(.+?)\s+(?:for|on)\s+(?:the\s+)?([A-Za-z][A-Za-z0-9 &'/-]*?)(?:\s+line)?$/i.exec(t);
+  if (lineContext && !/[+\-*/×÷^()]/.test(lineContext[2])) {
+    return looksLikeFormulaExpression(lineContext[1].trim());
+  }
   if (/^(?:\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/.test(t)) return false;
   if (/^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(t)) return true;
   if (!/[+\-*/×÷^(]/.test(t)) return false;
@@ -98,8 +106,11 @@ const RULES: Rule[] = [
   // Calculations (explicit request prefix; generic “what's …” runs after date queries).
   { intent: 'budget.percent', re: /^(?:what(?:'s| is)|how much is|calculate)?\s*(\d+(?:\.\d+)?)%\s+of\s+(?:our|the|my)\s+(?:(total|net|gross|grand)\s+)?budget\??$/i, slots: ['percent', 'basis'] },
   { intent: 'calculate', re: /^(?:calculate|calc|compute|evaluate|work out)\s+(.+?)\??$/i, slots: ['expression'] },
+  { intent: 'convert', re: /^(?:convert|change)\s+(.+?)\s+(?:to|into|in)\s+(.+?)\??$/i, slots: ['from', 'to'] },
+  { intent: 'convert', re: /^(?:what(?:'s| is)|how much is)\s+((?:[£$€¥]\s*\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s+[A-Za-z]{3}))\s+(?:in|to|into)\s+([A-Za-z]{3})\??$/i, slots: ['from', 'to'] },
 
   // Project questions.
+  { intent: 'budget.left', re: /^(?:how much (?:is|do we have)?\s*(?:left|remaining)|what(?:'s| is)\s+(?:left|remaining|the (?:remaining\s+)?balance))\s+(?:on|in|for)\s+(.+?)\??$/i, slots: ['target'] },
   { intent: 'budget.total', re: /^(?:what(?:'s| is|s)?|show(?: me)?|how much is)\s+(?:our|the|my)?\s*(?:(total|net|gross|grand)\s+)?budget(?:\s+total)?\??$/i, slots: ['basis'] },
   { intent: 'budget.total', re: /^(?:what(?:'s| is|s)?|show(?: me)?)\s+our\s+((?:grand\s+|gross\s+)?(?:total|net|gross))\??$/i, slots: ['basis'] },
   { intent: 'schedule.shootDays', re: /^how many\s+(?:shoot|shooting|production|filming)\s+days(?:\s+(?:do|are)\s+(?:we|there)(?:\s+have)?)?\??$/i },

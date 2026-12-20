@@ -143,13 +143,16 @@ const RULES: Rule[] = [
   { g: 'src/lib/projectTheme.ts', s: CHROME },
   { g: 'src/lib/useStatusBarTheme.ts', s: CHROME },
   { g: 'src/components/AppHeader.tsx', s: [...CHROME, ...TOUCH] },
-  // Violet (RM-484–492) — local assistant host + pure engine + shared Help index.
+  // Violet (RM-484–492/493) — local assistant host + pure engine + shared Help index.
   // Logic edits always need the unit suite; these specs cover the budget/day
   // surfaces it reads and the header/modal chrome it sits in.
   { g: 'src/lib/violet/**', s: [...BUDGET, 'day-manager', 'keyboard-mode', ...CHROME] },
   { g: 'src/lib/helpSearch.ts', s: [...BUDGET, ...CHROME] },
   { g: 'src/components/VioletModal.tsx', s: [...BUDGET, 'keyboard-mode', ...CHROME] },
-  { g: 'src/components/help/**', s: BUDGET },
+  { g: 'src/components/help/**', s: [...BUDGET, ...CHROME] },
+  { g: 'src/components/HelpModal.tsx', s: [...CHROME, ...TOUCH] },
+  { g: 'src/components/calendar/CalendarHelpModal.tsx', s: CHROME },
+  { g: 'src/components/budget/BudgetHelpModal.tsx', s: CHROME },
   { g: 'src/components/PageToolbar.tsx', s: [...CHROME, ...TOUCH] },
   { g: 'src/components/VersionToolbar.tsx', s: CHROME },
   { g: 'src/components/UserPresenceCluster.tsx', s: CHROME },
@@ -364,7 +367,7 @@ const RULES: Rule[] = [
   { g: 'src/components/ProjectManager.tsx', s: 'ALL' },
   { g: 'src/components/DoodsTab.tsx', s: REPORT },
   { g: 'src/components/map/MapPrimitives.tsx', s: ['report-sun-weather-map'] },
-  { g: 'src/lib/debugBridge.ts', s: ['debug-bridge'] },
+  { g: 'src/lib/debugBridge.ts', s: ['debug-bridge', ...CHROME] },
   { g: 'e2e/fixtures/**', s: ['msd-import'] },
   // pointer / keyboard / modals
   { g: 'src/lib/device.ts', s: [...MODAL, ...IPAD, ...TOUCH] },

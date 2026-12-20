@@ -12,6 +12,16 @@ export const meta = [
     projectless: true,
   },
   {
+    id: 'help-search',
+    title: 'Search Help',
+    group: 'App & Account',
+    note: 'Global Help/Dictionary/Formula Book search fallback modal (File → Help → Search Help…).',
+    kind: 'modal',
+    sources: ['src/components/help/HelpSearch.tsx'],
+    projectless: true,
+    width: 'sm',
+  },
+  {
     id: 'whats-new',
     title: "What's new",
     group: 'App & Account',

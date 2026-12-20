@@ -8,6 +8,7 @@ import {
   APP_BOOT_ANCHOR,
   loadSeedProject,
   writeTempFile,
+  clickSubmenuItem,
 } from './helpers';
 
 test.describe('Seeded Project Smoke Tests', () => {
@@ -945,5 +946,74 @@ test.describe('Shared save conflicts — discard guard (roadmap 383)', () => {
     await expect.poll(() => page.evaluate(() => (window as any).__lemonSchedule.getCurrentProjectId())).toBe(second.id);
     await expect(banner).toHaveCount(0);
     expect(await page.evaluate(() => (window as any).__lemonSchedule.diagnostics().onlineConflict)).toBeNull();
+  });
+});
+
+test.describe('Global Help search (RM-415)', () => {
+  test('header SearchMenu, in-modal search and File → Help fallback share one Help index', async ({ page }) => {
+    await openSeededProject(page);
+    const header = page.locator('header');
+    const trigger = header.locator('[data-help-search-open]');
+    await expect(trigger).toBeVisible();
+    await trigger.click();
+    const input = header.locator('[data-search-input]');
+    await input.fill('add line below');
+    const panel = page.locator('[data-search-panel]');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('Budget Help');
+    await panel.getByRole('option').first().click();
+
+    await expect(page.getByText('Help & Shortcuts', { exact: true })).toBeVisible();
+    const budgetDialog = page.locator('[role="dialog"]').last();
+    await expect(budgetDialog.getByRole('tab', { name: 'Sheet', exact: true })).toHaveAttribute('aria-selected', 'true');
+    const highlighted = budgetDialog.locator('[data-help-modal="Budget"] [data-help-highlighted="true"]');
+    await expect(highlighted).toHaveCount(1);
+    await expect(highlighted).toContainText('directly below the clicked line');
+    await budgetDialog.getByRole('button', { name: 'Close' }).first().click();
+
+    await trigger.click();
+    await input.fill('LINK_QTY');
+    await expect(panel).toBeVisible();
+    await panel.getByRole('option').filter({ hasText: /LINK_QTY/ }).first().click();
+    await expect(page.getByText('Formula book', { exact: true })).toBeVisible();
+    await expect(page.locator('[data-formula-book] input').first()).toHaveValue('LINK_QTY');
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('Formula book', { exact: true })).toBeHidden();
+
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await page.getByRole('button', { name: 'Help & Shortcuts' }).click();
+    const scheduleDialog = page.locator('[role="dialog"]').last();
+    const modalInput = scheduleDialog.locator('[data-help-search-input]');
+    await modalInput.fill('Right-click START OF');
+    await expect(scheduleDialog.locator('[data-help-hit]').first()).toBeVisible();
+    await scheduleDialog.locator('[data-help-hit]').first().click();
+    await expect(scheduleDialog.getByRole('tab', { name: 'Moving', exact: true })).toHaveAttribute('aria-selected', 'true');
+    const scheduleHighlighted = scheduleDialog.locator('[data-help-modal="Schedule"] [data-help-highlighted="true"]');
+    await expect(scheduleHighlighted).toHaveCount(1);
+    await expect(scheduleHighlighted).toContainText('Day Manager');
+    await expect(modalInput).toHaveValue('');
+    await modalInput.fill('Call time');
+    await expect(scheduleDialog.locator('[data-help-hit]').first()).toBeVisible();
+    await scheduleDialog.getByRole('button', { name: 'Clear Help search' }).click();
+    await expect(modalInput).toHaveValue('');
+    await expect(scheduleDialog.getByRole('tab', { name: 'Moving', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(scheduleDialog.locator('[data-help-modal="Schedule"]')).toContainText('Mouse & Context');
+    await scheduleDialog.getByRole('button', { name: 'Close' }).first().click();
+
+    await page.setViewportSize({ width: 800, height: 800 });
+    await expect(header.locator('[data-help-search-open]')).toHaveCount(0);
+    await page.locator('[data-presence-anchor="toolbar:header:file"]').click();
+    const helpItem = page.getByRole('menuitem', { name: 'Help', exact: true });
+    const searchItem = page.getByRole('menuitem', { name: 'Search Help…', exact: true });
+    await clickSubmenuItem(page, helpItem, searchItem);
+    const searchDialog = page.locator('[role="dialog"]').last();
+    await expect(searchDialog.getByText('Search Help', { exact: true })).toBeVisible();
+    await searchDialog.locator('[data-help-search-input]').fill('add line below');
+    const hit = searchDialog.locator('[data-help-hit]').first();
+    await expect(hit).toBeVisible();
+    await hit.click();
+    await expect(page.getByText('Help & Shortcuts', { exact: true })).toBeVisible();
+    const fallbackHelpDialog = page.locator('[role="dialog"]').last();
+    await expect(fallbackHelpDialog.getByRole('tab', { name: 'Sheet', exact: true })).toHaveAttribute('aria-selected', 'true');
   });
 });

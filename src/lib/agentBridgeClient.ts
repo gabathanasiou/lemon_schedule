@@ -169,6 +169,8 @@ export function createAgentBridgeRequestHandler(
         return bridge.makeBlankScene((params as { partial?: Record<string, unknown> } | undefined)?.partial);
       case 'getReportRegistry':
         return bridge.getReportRegistry();
+      case 'searchHelp':
+        return await bridge.searchHelp((params ?? {}) as { query?: string; tab?: string; limit?: number });
       case 'getReportDesign':
         return bridge.getReportDesign((params as { reportId?: string } | undefined)?.reportId ?? '');
       case 'makeReportBlock':

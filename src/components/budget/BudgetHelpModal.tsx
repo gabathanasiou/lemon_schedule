@@ -12,6 +12,7 @@
 
 import React from 'react';
 import { HelpModalShell } from '../help/HelpShell';
+import { HelpSearchField, HelpSearchResults, useHelpModalSearch, type HelpOpenTarget } from '../help/HelpSearch';
 import {
   BudgetCostSections, BudgetFormulasSections, BudgetLibrarySections,
   BudgetSheetSections, BudgetShortcutsSections,
@@ -36,23 +37,41 @@ const HELP_ID_BASE = 'budget-help';
 interface BudgetHelpModalProps {
   open: boolean;
   onClose: () => void;
+  target?: HelpOpenTarget | null;
+  onTargetConsumed?: () => void;
 }
 
-export function BudgetHelpModal({ open, onClose }: BudgetHelpModalProps) {
+export function BudgetHelpModal({ open, onClose, target, onTargetConsumed }: BudgetHelpModalProps) {
   const [tab, setTab] = React.useState<BudgetHelpTab>('shortcuts');
+  const { query, setQuery, hits, highlight, setHighlight } = useHelpModalSearch({
+    open, modal: 'Budget', target, onTargetConsumed, onTabChange: id => setTab(id as BudgetHelpTab),
+  });
   React.useEffect(() => {
-    if (open) setTab('shortcuts');
+    if (open && !target) {
+      setTab('shortcuts');
+      setQuery('');
+    }
+    // Only reset when the modal opens normally; a header search target owns
+    // the initial tab for that open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  const selectHit = (hit: (typeof hits)[number]) => {
+    setTab(hit.tab.toLowerCase() as BudgetHelpTab);
+    setQuery('');
+    setHighlight({ title: hit.title, body: hit.body, nonce: Date.now() });
+  };
 
   return (
     <HelpModalShell
       open={open}
       onClose={onClose}
-      scrollKey={tab}
+      modalName="Budget"
+      scrollKey={query.trim() ? `search:${query}` : `${tab}:${highlight?.nonce || ''}`}
+      search={<HelpSearchField query={query} onQueryChange={setQuery} resultCount={hits.length} />}
       tabs={(
         <ModalTabs
           value={tab}
-          onChange={v => setTab(v as BudgetHelpTab)}
+          onChange={v => { setTab(v as BudgetHelpTab); setQuery(''); }}
           options={BUDGET_HELP_TABS}
           ariaLabel="Budget help sections"
           idBase={HELP_ID_BASE}
@@ -60,21 +79,25 @@ export function BudgetHelpModal({ open, onClose }: BudgetHelpModalProps) {
         />
       )}
     >
-      <ModalTabPanel idBase={HELP_ID_BASE} tab={tab} className={IS_COARSE ? 'space-y-4' : 'space-y-3'}>
-        {tab === 'shortcuts' ? (
-          <BudgetShortcutsSections />
-        ) : tab === 'sheet' ? (
-          <BudgetSheetSections />
-        ) : tab === 'formulas' ? (
-          <BudgetFormulasSections />
-        ) : tab === 'costs' ? (
-          <BudgetCostSections />
-        ) : tab === 'library' ? (
-          <BudgetLibrarySections />
-        ) : (
-          <DictionaryHelp groups={['budget', 'reports']} />
-        )}
-      </ModalTabPanel>
+      {query.trim() ? (
+        <HelpSearchResults query={query} hits={hits} onSelect={selectHit} />
+      ) : (
+        <ModalTabPanel idBase={HELP_ID_BASE} tab={tab} className={IS_COARSE ? 'space-y-4' : 'space-y-3'}>
+          {tab === 'shortcuts' ? (
+            <BudgetShortcutsSections />
+          ) : tab === 'sheet' ? (
+            <BudgetSheetSections />
+          ) : tab === 'formulas' ? (
+            <BudgetFormulasSections />
+          ) : tab === 'costs' ? (
+            <BudgetCostSections />
+          ) : tab === 'library' ? (
+            <BudgetLibrarySections />
+          ) : (
+            <DictionaryHelp groups={['budget', 'reports']} />
+          )}
+        </ModalTabPanel>
+      )}
     </HelpModalShell>
   );
 }

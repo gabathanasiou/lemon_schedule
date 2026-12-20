@@ -66,6 +66,10 @@ import { isWarningSuppressed, suppressWarningFor24h } from './lib/warnings';
 import AgentBridgeHelpModal from './components/AgentBridgeHelpModal';
 import WhatsNewModal from './components/WhatsNewModal';
 import VioletModal from './components/VioletModal';
+import { HelpSearchModal, type HelpOpenTarget } from './components/help/HelpSearch';
+import { FormulaBookModal } from './components/budget/FormulaBookModal';
+import { buildFormulaBook } from './lib/budget/formulaBook';
+import type { HelpSearchHit } from './lib/helpSearch';
 import { Download, Printer, Plus, ChevronDown, Undo2, Redo2, FolderOpen, FileUp, WifiOff, Cloud, CloudOff, LogOut, ExternalLink, PanelLeftOpen, PanelLeftClose, Loader2 } from 'lucide-react';
 import PopoutWindow, { PopoutPlaceholder, cascadePosition } from './components/PopoutWindow';
 import DayManagerPage from './components/production/day/DayManagerPage';
@@ -840,6 +844,25 @@ function AppContent() {
   const [showTrash, setShowTrash] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showViolet, setShowViolet] = useState(false);
+  const [helpTarget, setHelpTarget] = useState<HelpOpenTarget | null>(null);
+  const [showHelpSearch, setShowHelpSearch] = useState(false);
+  const [formulaReference, setFormulaReference] = useState<{ query: string; nonce: number } | null>(null);
+  const referenceFormulaEntries = useMemo(() => buildFormulaBook({ linkQty: { offer: true } }), []);
+  const openHelpHit = useCallback((hit: HelpSearchHit) => {
+    setShowHelpSearch(false);
+    if (hit.kind === 'formula') {
+      setFormulaReference({ query: hit.title, nonce: Date.now() });
+      return;
+    }
+    let modal: HelpOpenTarget['modal'];
+    if (hit.modal === 'Calendar' || hit.modal === 'Budget') modal = hit.modal;
+    else if (hit.modal === 'Reports') {
+      modal = activeTab === 'calendar' ? 'Calendar' : activeTab === 'budget' ? 'Budget' : 'Schedule';
+    } else modal = 'Schedule';
+    const targetTab: AppTabId = modal === 'Calendar' ? 'calendar' : modal === 'Budget' ? 'budget' : 'schedule';
+    if (activeTab !== targetTab) go({ tab: targetTab });
+    setHelpTarget({ modal, tab: hit.tab, title: hit.title, body: hit.body, nonce: Date.now() });
+  }, [activeTab, go]);
   const [showRestoreModal, setShowRestoreModal] = useState<{ entries: ProjectIndexEntry[]; projects: { id: string; data: string }[] } | null>(null);
   const driveCtx = useGoogleAuth();
   const topTabContainerRef = useRef<HTMLDivElement>(null);
@@ -1486,6 +1509,8 @@ function AppContent() {
         onShowWhatsNew={() => setShowWhatsNew(true)}
         onOpenViolet={() => setShowViolet(true)}
         violetOpen={showViolet}
+        onSearchHelpSelect={openHelpHit}
+        onOpenHelpSearch={() => setShowHelpSearch(true)}
         agentBridge={agentBridge}
         onToggleAgentBridge={handleToggleAgentBridge}
         driveCtx={driveCtx}
@@ -1669,7 +1694,7 @@ function AppContent() {
         {poppedOutTabs.has(view.tab) ? (
           <PopoutPlaceholder title={tabLabels[view.tab]} onBringBack={() => closePopout(view.tab)} />
         ) : (
-          view.tab === 'breakdown' ? <BreakdownTab phone={phonePortrait} subTab={view.br} onSubTabChange={goBrSubTab} savedCat={brCategory} onCategoryChange={setBrCategory} savedSheetIdx={brSheetIdx} onSheetIdxChange={setBrSheetIdx} onOpenSheet={handleOpenSheet} onOpenSchedule={handleOpenScheduleAtScene} onOpenSheetInPopout={handleOpenSheetInPopout} onOpenScheduleInPopout={handleOpenScheduleInPopout} poppedOutSubTabs={poppedOutSubTabs.breakdown || new Set()} onToggleSubPopout={(id) => toggleSubPopout('breakdown', id)} onCloseSubPopout={(id) => closeSubPopout('breakdown', id)} onUpdateScript={() => updateScriptFileRef.current?.click()} onCutScene={handleCutScene} /> : view.tab === 'schedule' ? <ScheduleTab phone={phonePortrait} onOpenScene={handleOpenScene} onOpenSceneInPopout={handleOpenSceneInPopout} onOpenDayManager={handleOpenDayManager} onPrint={() => setShowPrintDialog(true)} targetSceneId={scheduleTargetScene} onSceneTargetSeen={handleClearScheduleTarget} savedScrollTop={scheduleScrollTop} onScrollChange={setScheduleScrollTop} /> :           view.tab === 'calendar' ? <CalendarTab onOpenScene={handleOpenScene} onOpenSceneInPopout={handleOpenSceneInPopout} onOpenDayManager={handleOpenDayManager} subTab={view.calendar} onSubTabChange={goCalSubTab} poppedOutSubTabs={poppedOutSubTabs.calendar || new Set()} onToggleSubPopout={(id) => toggleSubPopout('calendar', id)} onCloseSubPopout={(id) => closeSubPopout('calendar', id)} /> :           view.tab === 'design' ? <DesignTab subTab={view.design} onSubTabChange={goDesignSubTab} onReportPrint={(design, daySectionIndex) => setCustomReportPrint({ design, daySectionIndex })} poppedOutSubTabs={poppedOutSubTabs.design || new Set()} onToggleSubPopout={(id) => toggleSubPopout('design', id)} onCloseSubPopout={(id) => closeSubPopout('design', id)} /> :           view.tab === 'budget' ? <BudgetTab subTab={view.budget} onSubTabChange={goBudgetSubTab} onPrintDesign={(design) => setCustomReportPrint({ design })} /> :           view.tab === 'reports' ? <ReportsTab subTab={view.reports} onSubTabChange={goReportsSubTab} selectedCategory={reportsCategory} onCategoryChange={setReportsCategory} onPrint={() => { setPrintDialogCategory(reportsCategory); if (view.reports === 'doods') setShowDoodDialog(true); else setShowElementBreakdownDialog(true); }} poppedOutSubTabs={poppedOutSubTabs.reports || new Set()} onToggleSubPopout={(id) => toggleSubPopout('reports', id)} onCloseSubPopout={(id) => closeSubPopout('reports', id)} /> :           view.tab === 'production' ? <ProductionTab subTab={view.production} onSubTabChange={goProdSubTab} views={mountedProdViews} onViewChange={goProdView} dayTab={dayManagerTab} onDayTabChange={(tab) => go({ tab: 'production', sub: 'days', mode: 'manager', dayTab: tab })} poppedOutSubTabs={poppedOutSubTabs.production || new Set()} onToggleSubPopout={(id) => toggleSubPopout('production', id)} onCloseSubPopout={(id) => closeSubPopout('production', id)} crewRoleTarget={prodCrewRole} onCrewRoleTargetChange={setProdCrewRole} locationTypeTarget={prodLocationType} onLocationTypeTargetChange={setProdLocationType} dayTarget={dayManagerTarget} onDayTargetSeen={() => setDayManagerTarget(null)} onOpenScene={handleOpenScene} onPrintCallSheet={(day, design, zoneBlocks) => handleReportPrint(design, dayScopeFilter(day.sectionIndex), undefined, zoneBlocks)} onPrintDailyReport={(day, design) => setCustomReportPrint({ design, daySectionIndex: day.sectionIndex })} onPopOutDay={handlePopOutDay} onOpenBudget={() => go({ tab: 'budget', sub: 'budget' })} /> : <RulesTab />
+          view.tab === 'breakdown' ? <BreakdownTab phone={phonePortrait} subTab={view.br} onSubTabChange={goBrSubTab} savedCat={brCategory} onCategoryChange={setBrCategory} savedSheetIdx={brSheetIdx} onSheetIdxChange={setBrSheetIdx} onOpenSheet={handleOpenSheet} onOpenSchedule={handleOpenScheduleAtScene} onOpenSheetInPopout={handleOpenSheetInPopout} onOpenScheduleInPopout={handleOpenScheduleInPopout} poppedOutSubTabs={poppedOutSubTabs.breakdown || new Set()} onToggleSubPopout={(id) => toggleSubPopout('breakdown', id)} onCloseSubPopout={(id) => closeSubPopout('breakdown', id)} onUpdateScript={() => updateScriptFileRef.current?.click()} onCutScene={handleCutScene} /> : view.tab === 'schedule' ? <ScheduleTab phone={phonePortrait} onOpenScene={handleOpenScene} onOpenSceneInPopout={handleOpenSceneInPopout} onOpenDayManager={handleOpenDayManager} onPrint={() => setShowPrintDialog(true)} targetSceneId={scheduleTargetScene} onSceneTargetSeen={handleClearScheduleTarget} savedScrollTop={scheduleScrollTop} onScrollChange={setScheduleScrollTop} helpTarget={helpTarget} onHelpTargetSeen={() => setHelpTarget(null)} /> :           view.tab === 'calendar' ? <CalendarTab onOpenScene={handleOpenScene} onOpenSceneInPopout={handleOpenSceneInPopout} onOpenDayManager={handleOpenDayManager} subTab={view.calendar} onSubTabChange={goCalSubTab} poppedOutSubTabs={poppedOutSubTabs.calendar || new Set()} onToggleSubPopout={(id) => toggleSubPopout('calendar', id)} onCloseSubPopout={(id) => closeSubPopout('calendar', id)} helpTarget={helpTarget} onHelpTargetSeen={() => setHelpTarget(null)} /> :           view.tab === 'design' ? <DesignTab subTab={view.design} onSubTabChange={goDesignSubTab} onReportPrint={(design, daySectionIndex) => setCustomReportPrint({ design, daySectionIndex })} poppedOutSubTabs={poppedOutSubTabs.design || new Set()} onToggleSubPopout={(id) => toggleSubPopout('design', id)} onCloseSubPopout={(id) => closeSubPopout('design', id)} /> :           view.tab === 'budget' ? <BudgetTab subTab={view.budget} onSubTabChange={goBudgetSubTab} onPrintDesign={(design) => setCustomReportPrint({ design })} helpTarget={helpTarget} onHelpTargetSeen={() => setHelpTarget(null)} /> :           view.tab === 'reports' ? <ReportsTab subTab={view.reports} onSubTabChange={goReportsSubTab} selectedCategory={reportsCategory} onCategoryChange={setReportsCategory} onPrint={() => { setPrintDialogCategory(reportsCategory); if (view.reports === 'doods') setShowDoodDialog(true); else setShowElementBreakdownDialog(true); }} poppedOutSubTabs={poppedOutSubTabs.reports || new Set()} onToggleSubPopout={(id) => toggleSubPopout('reports', id)} onCloseSubPopout={(id) => closeSubPopout('reports', id)} /> :           view.tab === 'production' ? <ProductionTab subTab={view.production} onSubTabChange={goProdSubTab} views={mountedProdViews} onViewChange={goProdView} dayTab={dayManagerTab} onDayTabChange={(tab) => go({ tab: 'production', sub: 'days', mode: 'manager', dayTab: tab })} poppedOutSubTabs={poppedOutSubTabs.production || new Set()} onToggleSubPopout={(id) => toggleSubPopout('production', id)} onCloseSubPopout={(id) => closeSubPopout('production', id)} crewRoleTarget={prodCrewRole} onCrewRoleTargetChange={setProdCrewRole} locationTypeTarget={prodLocationType} onLocationTypeTargetChange={setProdLocationType} dayTarget={dayManagerTarget} onDayTargetSeen={() => setDayManagerTarget(null)} onOpenScene={handleOpenScene} onPrintCallSheet={(day, design, zoneBlocks) => handleReportPrint(design, dayScopeFilter(day.sectionIndex), undefined, zoneBlocks)} onPrintDailyReport={(day, design) => setCustomReportPrint({ design, daySectionIndex: day.sectionIndex })} onPopOutDay={handlePopOutDay} onOpenBudget={() => go({ tab: 'budget', sub: 'budget' })} /> : <RulesTab />
         )}
       </main>
 
@@ -1685,6 +1710,18 @@ function AppContent() {
       <TrashModal open={showTrash} onClose={() => setShowTrash(false)} project={project} dispatch={dispatch} />
       {showWhatsNew && <WhatsNewModal onClose={() => setShowWhatsNew(false)} />}
       <VioletModal open={showViolet} onClose={() => setShowViolet(false)} activeTab={activeTab} onNavigate={go} />
+      <HelpSearchModal open={showHelpSearch} onClose={() => setShowHelpSearch(false)} onSelect={openHelpHit} />
+      {formulaReference && (
+        <FormulaBookModal
+          open
+          onClose={() => setFormulaReference(null)}
+          entries={referenceFormulaEntries}
+          readOnly
+          showInsert={false}
+          onInsert={() => {}}
+          initialQuery={formulaReference.query}
+        />
+      )}
 
       {showRestoreModal && (
         <RestoreFolderModal

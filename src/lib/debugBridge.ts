@@ -34,6 +34,7 @@ import type { PresenceAnchor } from './supabase/presence';
 import { probeAnchorAt } from './presenceAnchors';
 import { auditChrome, type ChromeAuditViolation } from './chromeAudit';
 import { auditScriptMap, repairScriptMap, type RepairResult, type ScriptIntegrityReport } from './scriptIntegrity';
+import type { HelpSearchHit } from './helpSearch';
 import { formatSceneHeading, normalizeSceneNumber, scriptSceneOf } from './script';
 import {
   REPORT_BLOCK_TYPES,
@@ -375,6 +376,8 @@ export interface LemonAgentBridge {
     errors: string[];
   } | null;
   getReportRegistry: () => AgentBridgeReportRegistry;
+  /** Shared Help/Dictionary/Formula Book search (RM-415). Read-only; no project needed. */
+  searchHelp: (params?: { query?: string; tab?: string; limit?: number }) => Promise<HelpSearchHit[]>;
   getReportDesign: (reportId: string) => ReportDesign | null;
   makeReportBlock: (params: Partial<ReportBlock> & { type: ReportBlock['type'] }) => ReportBlock;
   getDays: (versionId?: string | null) => {
@@ -544,6 +547,7 @@ function buildBridge(): LemonAgentBridge {
     'Reports Designer:',
     '  getReportRegistry()          → collections + field registry + block types (the builder dictionary)',
     '  getReportDesign(reportId)    → one design (blocks/header/footer); new projects seed templates incl. a Call Sheet',
+    '  searchHelp({query,tab?,limit?}) → shared Help/Dictionary/Formula Book search (no project needed; read-only)',
     '',
     'Invariants to respect: every scene needs a SCENE row (ADD_SCENE creates one); cast referenced by ID;',
     'the daybreak above a section owns its base call time. Prefer dispatches over hand-editing state.',
@@ -960,6 +964,19 @@ function buildBridge(): LemonAgentBridge {
           inBudget: row.inBudget,
         })),
       });
+    },
+    searchHelp: async (params) => {
+      const query = typeof params?.query === 'string' ? params.query.trim() : '';
+      if (!query) throw new Error('[lemon bridge] searchHelp needs a non-empty query.');
+      const tab = typeof params?.tab === 'string' ? params.tab.toLowerCase() : '';
+      const limit = typeof params?.limit === 'number' ? params.limit : undefined;
+      // Lazy import keeps the debug bridge free of the React Help components.
+      const { helpModalForTab, searchHelp } = await import('./helpSearch');
+      const modal = tab ? helpModalForTab(tab) : undefined;
+      return deepClone(searchHelp(query, {
+        ...(modal ? { modal } : {}),
+        ...(limit != null ? { limit } : {}),
+      }));
     },
     getReportRegistry: () => {
       const project = api().getProject();

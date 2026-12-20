@@ -25,6 +25,8 @@ help content into another tab's modal.
 | `src/components/calendar/CalendarHelpModal.tsx` | Calendar's own modal: tabs Strips · Events · Dictionary |
 | `src/components/help/ScheduleHelp.tsx` etc. | Per-tab content modules (cards + rows only — no modal chrome) |
 | `src/components/help/dictionaryData.ts` | ONE glossary, grouped `schedule` / `budget` / `reports`; `DictionaryHelp.tsx` renders the groups a modal asks for |
+| `src/components/help/HelpSearch.tsx` | Shared Help search UI: header `SearchMenu`, in-modal field/results, target highlight hook and File → Help fallback modal (`HelpSearchModal`) |
+| `src/lib/helpSearch.ts` | ONE index over Help rows, Dictionary and Formula Book; ranking, modal scope and tab weighting |
 | `HelpButton` (in `HelpShell.tsx`) | The `?` button (`title`/`aria-label` "Help & Shortcuts"); placed in the tab's toolbar |
 
 Modals Studio registers each help modal as its own surface (`help` in
@@ -48,6 +50,17 @@ in `surfaces/calendar.ts`) with a real fixture in `fixtures/*.tsx`.
 5. Register the modal in `src/lab/modals/surfaces/*.ts` + its fixture.
 6. Run `npm run lint` (the Modals Studio completeness test fails if a
    `<Modal>`-rendering file is unregistered) and check desktop + iPad sizing.
+7. Search coverage: `HelpModalShell` consumes the shared search field; wire
+   `useHelpModalSearch` + `HelpSearchField`/`HelpSearchResults` like the three
+   existing modals and list the modal in `src/lib/helpSearch.ts`.
+
+## Search across Help (RM-415)
+
+- **One index:** `src/lib/helpSearch.ts` (`buildHelpIndex`, `searchHelp`) walks the same `HelpCard`/`HelpRow` elements the modals render, plus `GLOSSARY` and `buildFormulaBook`. Never copy Help copy into a search-only list. `helpModalForTab` maps `schedule`/`calendar`/`budget`/`reports` for current-tab weighting; `scopeModal` restricts to one modal's sections and its visible Dictionary groups (formula entries stay in the separate Formula Book browser).
+- **In-modal search:** `HelpModalShell` hosts one shared `HelpSearchField` at the top of Schedule, Calendar and Budget Help (`help/HelpSearch.tsx`). Results replace the tab body while the query is non-empty; selecting a result switches to its owning section tab, clears the field, scrolls the matching `HelpRow` into view and briefly marks it (`data-help-highlighted`). Clearing the field restores the selected tab (the tab stays selected). Changing tabs clears the search.
+- **Header search:** `HelpHeaderSearch` is a Help trigger next to File that mounts kit `SearchMenu mode="inline"` only while active (avoiding a hidden duplicate `[data-search-input]` in the DOM; results grouped `Modal Help › tab`; combobox/listbox keyboard semantics). It queries the shared ranked index with current-tab weighting; selecting a result routes to the owning tab, opens that tab's Help modal on the result's tab and highlights the row. Formula Book results open `FormulaBookModal` as a reference (query preloaded). When the measured header cannot fit the trigger, full tab labels and trailing cluster — or on coarse pointers/phone — the inline trigger hides and **File → Help → Search Help…** opens `HelpSearchModal` using the same field/results.
+- **MCP:** read-only `search_help` (`tools/mcp/tools.mjs`) → `searchHelp` bridge/client method (`src/lib/debugBridge.ts`, `src/lib/agentBridgeClient.ts`) → the same index. Requires bridge consent, works without a project or opened modal, returns the existing card/action/term text, shortcut, source and destination; query required, optional `tab` weights, `limit` 1–10 (default 5). No DOM scraping, no project writes.
+- **Highlight markup:** `HelpRow` carries `data-help-row`/`data-help-title`/`data-help-body`; `HelpModalShell` sets `data-help-modal` on the scroll container. `useHelpModalSearch` + `useHelpHighlight` own target consumption and the 2.2s highlight cleanup.
 
 ## Modal anatomy
 

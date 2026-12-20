@@ -2,13 +2,17 @@
  * Violet calculations (RM-492). Standalone arithmetic and project formulas use
  * the existing budget formula engine — never eval, never a second parser.
  */
-import type { Project } from '../../types';
+import type { BudgetLine, Project } from '../../types';
 import { computeBudget, type BudgetModel } from '../budget/calc';
-import { evaluateFormula, formulaSymbols, FORMULA_FUNCTIONS, SYSTEM_GLOBAL_DEFS } from '../budget/formula';
+import {
+  evaluateFormula, formulaLineRefDetails, formulaSymbols, FORMULA_FUNCTIONS,
+  linePropertyKey, LINK_QTY_SYMBOL, resolveLinePropertyGraph, SYSTEM_GLOBAL_DEFS,
+  type LineRefProperty,
+} from '../budget/formula';
 import { buildFormulaBook } from '../budget/formulaBook';
 import { formatMoney } from '../budget/format';
 import { roundHalfUp } from '../budget/fringes';
-import { computeScheduleQuantities, computeSystemGlobals } from '../budget/scheduleSync';
+import { computeScheduleQuantities, computeSystemGlobals, lineBaseQtyState, lineLinkQtyContext } from '../budget/scheduleSync';
 import { activeBudgetVersion } from '../budget/model';
 import { TIME_CALC_RE } from './interpret';
 import type { VioletResult } from './types';
@@ -220,18 +224,29 @@ function normalizeProjectUnits(expr: string, project: Project): string {
   });
 }
 
+export interface ProjectFormulaOptions {
+  /** Resolved budget line for LINK_QTY context (and line-specific display). */
+  line?: BudgetLine;
+}
+
 /** Evaluate a named project formula with explicit, read-only project context. */
-export function calculateProjectFormula(raw: string, project: Project | null): CalculationOutcome {
+export function calculateProjectFormula(
+  raw: string,
+  project: Project | null,
+  options: ProjectFormulaOptions = {},
+): CalculationOutcome {
   const original = String(raw || '').trim().replace(/^=/, '').replace(/\?+$/, '').trim();
   if (!project) return { ok: false, message: 'Open a project to use its formula values and globals.' };
   if (!original) return { ok: false, message: 'Give me a formula to evaluate.' };
   if (original.length > 300) return { ok: false, message: 'That formula is too long. Keep it under 300 characters.' };
-  if (/@[A-Za-z0-9_-]+\.(?!Unit\b)/i.test(original)) {
-    return { ok: false, message: 'Line references need a specific line. Open the Formula Book or ask about a non-reference formula.' };
+  const refs = formulaLineRefDetails(original);
+  const unknownRef = refs.find(ref => !ref.property);
+  if (unknownRef) {
+    return { ok: false, message: `Unknown line property .${unknownRef.rawProperty} — use Qty, Rate, Mult or Total.` };
   }
   const expr = normalizeProjectUnits(original, project);
   const checkable = expr
-    .replace(/@[A-Za-z0-9_-]+\.Unit\b/g, '1')
+    .replace(/@[A-Za-z0-9_-]+\.[A-Za-z_][A-Za-z0-9_]*/g, '1')
     .replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/g, 'ROUND');
   const problem = validateExpression(checkable);
   if (problem) return { ok: false, message: problem };
@@ -267,36 +282,117 @@ export function calculateProjectFormula(raw: string, project: Project | null): C
   })();
 
   const symbols = formulaSymbols(expr);
-  const failed = symbols.filter(s => globalErrors[s.toUpperCase()]);
+  const globalSymbols = symbols.filter(symbol => symbol.toUpperCase() !== LINK_QTY_SYMBOL);
+  const usesLinkQty = symbols.some(symbol => symbol.toUpperCase() === LINK_QTY_SYMBOL);
+  const failed = globalSymbols.filter(s => globalErrors[s.toUpperCase()]);
   if (failed.length > 0) {
     const first = failed[0];
     return { ok: false, message: `${first} has a formula error (${globalErrors[first.toUpperCase()]}) and cannot be evaluated.` };
   }
-  const missing = symbols.filter(s => !(s.toUpperCase() in globals));
+  const missing = globalSymbols.filter(s => !(s.toUpperCase() in globals));
   if (missing.length > 0) {
     return { ok: false, message: `No value for ${missing.join(', ')} in this project. Check the Formula Book for available globals.` };
   }
-  const evaluated = evaluateFormula(expr, globals, { globalErrors, units: budget?.units || [] });
+
+  const version = budget ? activeBudgetVersion(budget) : undefined;
+  const lines = version?.lines || [];
+  const missingRef = refs.find(ref => !lines.some(line => line.id === ref.lineId));
+  if (missingRef) {
+    return { ok: false, message: `No budget line with id “${missingRef.lineId}” in the active budget version.` };
+  }
+  if (usesLinkQty && !options.line) {
+    return { ok: false, message: 'LINK_QTY is specific to one budget line. Name the line, for example “evaluate LINK_QTY * 2 for Camera”.' };
+  }
+  let contextLine: BudgetLine | undefined;
+  if (options.line) {
+    contextLine = lines.find(line => line.id === options.line!.id);
+    if (!contextLine) return { ok: false, message: 'That budget line is no longer in the active budget version.' };
+  }
+
+  let propertiesByLine: ReturnType<typeof resolveLinePropertyGraph> | undefined;
+  let linkState: ReturnType<typeof lineLinkQtyContext> | undefined;
+  const units = budget?.units || [];
+  if (refs.length > 0 || usesLinkQty) {
+    if (!version) return { ok: false, message: 'This project has no active budget version for line references.' };
+    const linkStateFor = (line: BudgetLine) => lineLinkQtyContext(project, line, quantities);
+    propertiesByLine = resolveLinePropertyGraph({
+      lines,
+      globals,
+      globalErrors,
+      linkStateFor,
+      baseQtyFor: line => lineBaseQtyState(project, line, quantities, units),
+      units,
+    });
+    if (contextLine) linkState = linkStateFor(contextLine);
+    if (usesLinkQty && (!linkState || !linkState.offer)) {
+      return {
+        ok: false,
+        message: `LINK_QTY needs a valid schedule source on ${contextLine?.description || 'that line'} (#REF!).`,
+      };
+    }
+  }
+
+  const evaluated = evaluateFormula(expr, globals, {
+    globalErrors,
+    units,
+    ...(linkState ? { linkQty: linkState } : {}),
+    ...(propertiesByLine ? {
+      resolveLineRef: (id: string, property: LineRefProperty) => {
+        const resolved = propertiesByLine!.get(id)?.[linePropertyKey(property)];
+        if (!resolved) return { error: '#REF!' };
+        if (resolved.error) return { error: resolved.error };
+        if (resolved.value == null || !Number.isFinite(resolved.value)) return { error: '#VALUE!' };
+        return { value: resolved.value };
+      },
+    } : {}),
+  });
   if (evaluated.error) return { ok: false, message: humanizeError(evaluated.error, evaluated.message) };
   if (!Number.isFinite(evaluated.value)) return { ok: false, message: 'The result is not a finite number.' };
 
-  // Substitute known symbols once, longest first, for a readable working line.
+  // Substitute known symbols/refs once for a readable working line.
   let substituted = expr;
-  for (const symbol of [...symbols].sort((a, b) => b.length - a.length)) {
+  for (const ref of refs) {
+    if (!ref.property) continue;
+    const resolved = propertiesByLine?.get(ref.lineId)?.[linePropertyKey(ref.property)];
+    if (resolved && !resolved.error && resolved.value != null) {
+      substituted = substituted.split(`@${ref.lineId}.${ref.rawProperty}`).join(formatNumber(resolved.value));
+    }
+  }
+  if (usesLinkQty && linkState?.qty != null) {
+    substituted = substituted.replace(/\bLINK_QTY\b/gi, formatNumber(linkState.qty));
+  }
+  for (const symbol of [...globalSymbols].sort((a, b) => b.length - a.length)) {
     const value = globals[symbol.toUpperCase()];
     if (typeof value === 'number') substituted = substituted.replace(new RegExp(`\\b${symbol}\\b`, 'gi'), formatNumber(value));
   }
-  const version = budget ? activeBudgetVersion(budget) : undefined;
-  const legend = symbols.map(s => `${s} = ${formatNumber(globals[s.toUpperCase()])}`);
-  const lines = [original];
-  if (expr !== original) lines.push(`Resolved: ${expr}`);
-  if (substituted !== expr) lines.push(`= ${substituted}`);
-  if (legend.length > 0) lines.push(legend.join(' · '));
+  const legend = globalSymbols.map(s => `${s} = ${formatNumber(globals[s.toUpperCase()])}`);
+  if (usesLinkQty && linkState?.qty != null) {
+    const source = linkState.sourceDescription ? ` (${linkState.sourceDescription})` : '';
+    legend.unshift(`LINK_QTY = ${formatNumber(linkState.qty)}${source}`);
+  }
+  const refDetails: string[] = [];
+  for (const ref of refs) {
+    if (!ref.property) continue;
+    const targetLine = lines.find(line => line.id === ref.lineId);
+    const label = targetLine?.description || ref.lineId;
+    const resolved = propertiesByLine?.get(ref.lineId)?.[linePropertyKey(ref.property)];
+    if (resolved && !resolved.error && resolved.value != null) {
+      refDetails.push(`${label}.${ref.property} = ${formatNumber(resolved.value)}`);
+    }
+  }
+  const linesOut = [original];
+  if (expr !== original) linesOut.push(`Resolved: ${expr}`);
+  if (contextLine) linesOut.push(`Context line: ${contextLine.description || contextLine.id}`);
+  if (refDetails.length > 0) linesOut.push(refDetails.join(' · '));
+  if (substituted !== expr) linesOut.push(`= ${substituted}`);
+  if (legend.length > 0) linesOut.push(legend.join(' · '));
   return {
     ok: true,
     result: { value: evaluated.value, display: formatNumber(evaluated.value) },
-    details: lines,
-    source: version ? `Formula evaluation · Budget ${version.name} · ${project.title}` : `Formula evaluation · ${project.title || 'project'}`,
+    details: linesOut,
+    source: version
+      ? `Formula evaluation · Budget ${version.name}${contextLine?.description ? ` · ${contextLine.description}` : ''} · ${project.title}`
+      : `Formula evaluation · ${project.title || 'project'}`,
   };
 }
 

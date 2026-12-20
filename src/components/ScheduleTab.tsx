@@ -27,6 +27,7 @@ import DropdownSubmenu from './DropdownSubmenu';
 import { CustomOrderSortModal, useCustomOrderSort } from './CustomOrderSortModal';
 import { compareByCustomOrder, getLockedTiebreakerResult } from './SortDropdown';
 import HelpModal from './HelpModal';
+import type { HelpOpenTarget } from './help/HelpSearch';
 import { FloatingTooltip } from './FloatingTooltip';
 import { useViewMode, useCellBorders, VIEW_WIDTHS, type ViewMode, type CellBorders } from '../lib/persist';
 import { IS_COARSE } from '../lib/device';
@@ -78,7 +79,7 @@ import type { ScheduleArrowKey } from './schedule/useScheduleKeyboard';
  *  function identity per render would restart the outline measure loop. */
 const rowItemResolver = itemsByAttribute('data-row-id');
 
-export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager, onPrint, targetSceneId, onSceneTargetSeen, savedScrollTop, onScrollChange, phone = false }: { onOpenScene?: (sceneId: string) => void; onOpenSceneInPopout?: (sceneId: string) => void; onOpenDayManager?: (sectionIndex: number) => void; onPrint?: () => void; targetSceneId?: string | null; onSceneTargetSeen?: () => void; savedScrollTop?: number; onScrollChange?: (top: number) => void; /** Phone-portrait chrome (roadmap 267 PoC). */ phone?: boolean }) {
+export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager, onPrint, targetSceneId, onSceneTargetSeen, savedScrollTop, onScrollChange, phone = false, helpTarget, onHelpTargetSeen }: { onOpenScene?: (sceneId: string) => void; onOpenSceneInPopout?: (sceneId: string) => void; onOpenDayManager?: (sectionIndex: number) => void; onPrint?: () => void; targetSceneId?: string | null; onSceneTargetSeen?: () => void; savedScrollTop?: number; onScrollChange?: (top: number) => void; /** Phone-portrait chrome (roadmap 267 PoC). */ phone?: boolean; helpTarget?: HelpOpenTarget | null; onHelpTargetSeen?: () => void }) {
   const { state, dispatch, locked } = useProject();
   const currentWindow = useCurrentWindow();
   const currentDocument = useCurrentDocument();
@@ -159,6 +160,9 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
   const [colorPicker, setColorPicker] = useState<{ rowId: string; bg: string; text: string; noteText: string; originalBg: string; originalText: string; originalNoteText: string } | null>(null);
   const [ribbonMenuOpen, setRibbonMenuOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  useEffect(() => {
+    if (helpTarget?.modal === 'Schedule') setShowHelp(true);
+  }, [helpTarget]);
   const [autoDaybreakOpen, setAutoDaybreakOpen] = useState(false);
   const [autoDaybreakPrompt, setAutoDaybreakPrompt] = useState<{ mode: 'duration' | 'pages' } | null>(null);
   const [autoDaybreakRaw, setAutoDaybreakRaw] = useState('');
@@ -1710,7 +1714,12 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
         castMembers={project.castMembers || []}
       />
       {prodDatesOpen && <ProductionDatesModal onClose={() => setProdDatesOpen(false)} />}
-      <HelpModal open={showHelp} onClose={() => setShowHelp(false)} />
+      <HelpModal
+        open={showHelp}
+        onClose={() => setShowHelp(false)}
+        target={helpTarget?.modal === 'Schedule' ? helpTarget : null}
+        onTargetConsumed={onHelpTargetSeen}
+      />
       <LiveStatus />
     </DndContext>
   </div>
