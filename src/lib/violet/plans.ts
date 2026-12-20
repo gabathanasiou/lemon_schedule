@@ -9,6 +9,7 @@ import { formatDuration } from '../timeUtils';
 import { rowLabel, sceneLabel as formatSceneLabel } from '../a11yLabels';
 import { validateCrewRoleDraft } from './drafts';
 import { buildDraftPlan } from './draftPlans';
+import { buildDuplicateSchedulePlan } from './duplicateSchedule';
 
 export type VioletEditRequest =
   | { kind: 'day.setCall'; date: string; time: string }
@@ -24,7 +25,18 @@ export type VioletEditRequest =
   | { kind: 'rule.add'; id: string; castId: string; date: string }
   | { kind: 'day.setLocation'; date: string; locationId: string }
   | { kind: 'day.setAnnouncement'; date: string; text: string }
-  | { kind: 'crew.assignRole'; personId: string; fromRole: string; toRole: string };
+  | { kind: 'crew.assignRole'; personId: string; fromRole: string; toRole: string }
+  | { kind: 'budget.setGlobal'; globalId: string; symbol: string; value: number }
+  | {
+      kind: 'duplicateSchedule';
+      token: string;
+      at: number;
+      sourceVersionId: string;
+      newVersionId: string;
+      name: string;
+      sceneIds: string[];
+      targetDate: string;
+    };
 
 export interface VioletPlan {
   request: VioletEditRequest;
@@ -572,6 +584,7 @@ export function buildPlan(request: VioletEditRequest, project: Project, heldRowI
   if (request.kind === 'day.addBreak') return planDayRowInsert('break', request, project, heldRowIds);
   if (request.kind === 'scene.setDuration') return planSceneDuration(request, project, heldRowIds);
   if (request.kind === 'crewRole.create') return planCrewRoleCreate(request, project);
+  if (request.kind === 'duplicateSchedule') return buildDuplicateSchedulePlan(request, project, heldRowIds);
   return buildDraftPlan(request, project, heldRowIds) ?? { ok: false, message: 'I cannot prepare that change.' };
 }
 

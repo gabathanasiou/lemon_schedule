@@ -97,6 +97,26 @@ export const VIOLET_CAPABILITIES: VioletCapabilityDef[] = [
     examples: ['Create crew role Night Gaffer in Grip & Electric'],
   },
   {
+    id: 'prepare.budgetDraft', label: 'Budget formula draft', level: 2,
+    description: 'Evaluate a schedule-linked quantity formula and unit-aware rate with canonical working; nothing is written to the budget.',
+    examples: ['Prepare a budget draft for SHOOT_DAYS + 2 at £500/day'],
+  },
+  {
+    id: 'prepare.reports', label: 'Call sheet checklist and report drafts', level: 2,
+    description: 'Check a day call sheet against the report registry or prepare a department report draft; the owning editor saves or exports.',
+    examples: ['Prepare a call sheet checklist for Day 2', 'Prepare a department report draft for Camera'],
+  },
+  {
+    id: 'read.scenarios', label: 'What-if simulations', level: 0,
+    description: 'Read-only scenarios over a frozen snapshot comparing days, calls, casts, wraps and warnings; Review requests a fresh live proposal.',
+    examples: ['What if we move scene 12 to Day 2?', 'What if Day 2 call is 07:30?'],
+  },
+  {
+    id: 'change.duplicateSchedule', label: 'Duplicate schedule with resolved moves', level: 3, requiresEdit: true,
+    description: 'Duplicate a schedule, move resolved scenes on the copy, check conflicts and publish atomically with one undo.',
+    examples: ['Duplicate the schedule and move scenes 2 and 3 to Day 2'],
+  },
+  {
     id: 'sensitive.workflow', label: 'Dedicated workflow operations', level: 4, handoffOnly: true,
     description: 'Deletion, merging, day swaps, day types, crew copying, publishing, sharing, approvals and payments stay in their owning editors.',
     examples: ['Swap Day 1 and Day 2', 'Copy crew from Day 1 to Day 2'],

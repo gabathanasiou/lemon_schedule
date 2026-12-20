@@ -143,7 +143,7 @@ export function answerCapabilities(host: ActionAnswerHost, scope: VioletScope): 
   return host.answer(text, {
     source: 'Violet capabilities',
     card: { kind: 'checklist', title: 'Capabilities and action levels', items, notes },
-    examples: enabledCapabilityExamples(scope, 16),
+    examples: enabledCapabilityExamples(scope, 20),
   });
 }
 

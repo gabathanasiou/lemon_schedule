@@ -4,12 +4,16 @@
  * read-back predicate, and refuses duplicate/no-op/stale targets. The plan
  * builders live here (rather than growing plans.ts) and are re-exported
  * through buildPlan. */
-import type { CastMember, Project } from '../../types';
+import type { BudgetGlobal, CastMember, Project } from '../../types';
 import type { Action } from '../../store/reducer';
 import { elementMatchId, loadCategoryElements, nextBoardId } from '../elements';
 import { toElementReference } from './references';
 import { draftLink } from './drafts';
 import { dateFromKey, formatDateKey } from './dates';
+import { activeBudgetVersion } from '../budget/model';
+import { computeBudget } from '../budget/calc';
+import { formatMoneyExact } from './calculate';
+import { SYSTEM_GLOBAL_KEYS } from '../budget/formula';
 import { dayHeading, findDay, governingDaybreak, snapshotSchedule } from './project';
 import { setDayMaster } from '../dayLocations';
 import type { PlanResult, VioletEditRequest, VioletPlan } from './plans';
@@ -392,6 +396,73 @@ function planCrewAssignRole(
   };
 }
 
+function planBudgetSetGlobal(
+  request: Extract<VioletEditRequest, { kind: 'budget.setGlobal' }>,
+  project: Project,
+): PlanResult {
+  if (!project.budget) return { ok: false, message: 'This project has no budget yet.' };
+  const version = activeBudgetVersion(project.budget);
+  if (!version) return { ok: false, message: 'This project has no active budget version.' };
+  if (version.locked) {
+    return { ok: false, message: `Budget version “${version.name}” is locked; unlock it in Budget before changing globals.` };
+  }
+  const symbol = request.symbol.trim().toUpperCase();
+  if (!request.globalId || !symbol) return { ok: false, message: 'Name a budget global to change.' };
+  if (SYSTEM_GLOBAL_KEYS.some(key => key.toUpperCase() === symbol)) {
+    return { ok: false, message: `${symbol} is a system global derived from the schedule; it cannot be edited here.` };
+  }
+  if (!Number.isFinite(request.value)) return { ok: false, message: 'Give a finite number for the budget global.' };
+  const globals = project.budget.globals || [];
+  const target = globals.find(global => global.id === request.globalId && !global.system);
+  if (!target) return { ok: false, message: 'That budget global no longer exists.' };
+  if ((target.value ?? 0) === request.value && !target.formula) {
+    return { ok: false, message: `${target.symbol} is already ${request.value}.` };
+  }
+  const nextGlobals: BudgetGlobal[] = globals.map(global =>
+    global.id === target.id
+      ? { ...global, value: request.value, formula: undefined }
+      : global);
+  const beforeModel = computeBudget(project);
+  const changedProject: Project = {
+    ...project,
+    budget: { ...project.budget, globals: nextGlobals },
+  };
+  const afterModel = computeBudget(changedProject);
+  const beforeNet = beforeModel ? formatMoneyExact(beforeModel.totals.netTotalCents, beforeModel.settings) : 'Unavailable';
+  const afterNet = afterModel ? formatMoneyExact(afterModel.totals.netTotalCents, afterModel.settings) : 'Unavailable';
+  return {
+    ok: true,
+    plan: {
+      request: { ...request, symbol: target.symbol, value: request.value },
+      action: { type: 'SET_BUDGET_LIBRARY', payload: { key: 'globals', value: nextGlobals } },
+      summary: `Change budget global ${target.symbol} from ${formatNumberValue(target.value ?? 0)} to ${formatNumberValue(request.value)}?`,
+      details: [
+        ...base(project),
+        `Budget version: ${version.name}`,
+        `Global: ${target.symbol} = ${formatNumberValue(target.value ?? 0)} → ${formatNumberValue(request.value)}`,
+        ...(target.formula ? [`Clears formula: ${target.formula}`] : []),
+        `Net estimate: ${beforeNet} → ${afterNet}`,
+        'Only the project global changes; schedule, lines and other globals stay unchanged.',
+      ],
+      warnings: afterModel?.totalsIncomplete ? ['Totals are incomplete because one or more budget formulas still have errors.'] : [],
+      source: 'Budget › Library › Globals',
+      verify: after => {
+        if (!after?.budget) return false;
+        const next = (after.budget.globals || []).find(global => global.id === target.id);
+        if (!next || next.formula) return false;
+        if ((next.value ?? 0) !== request.value) return false;
+        const model = computeBudget(after);
+        return !!model && model.globals[target.symbol.toUpperCase()] === request.value;
+      },
+    },
+  };
+}
+
+function formatNumberValue(value: number): string {
+  if (!Number.isFinite(value)) return String(value);
+  return String(Math.round(value * 1e6) / 1e6);
+}
+
 export function buildDraftPlan(
   request: VioletEditRequest,
   project: Project,
@@ -405,6 +476,7 @@ export function buildDraftPlan(
     case 'day.setAnnouncement': return planDayAnnouncement(request, project, heldRowIds);
     case 'cast.create': return planCastCreate(request, project);
     case 'crew.assignRole': return planCrewAssignRole(request, project);
+    case 'budget.setGlobal': return planBudgetSetGlobal(request, project);
     default: return null;
   }
 }

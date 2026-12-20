@@ -157,6 +157,35 @@ export function reviewChangesFor(plan: VioletPlan, project: Project | null): Vio
       changes: [{ id: 'role', label: 'Role', before: fromLabel, value: toLabel }],
     };
   }
+  if (request.kind === 'budget.setGlobal') {
+    const global = (project?.budget?.globals || []).find(item => item.id === request.globalId);
+    return {
+      title: `Budget global · ${global?.symbol || request.symbol}`,
+      changes: [{
+        id: 'global', label: 'Global value',
+        before: String(global?.value ?? 0),
+        value: String(request.value),
+      }],
+    };
+  }
+  if (request.kind === 'duplicateSchedule') {
+    const source = (project?.versions || []).find(version => version.id === request.sourceVersionId);
+    const labels = request.sceneIds.map(sceneId => {
+      const scene = (project?.scenes || []).find(item => item.id === sceneId);
+      return scene ? sceneLabel(scene) : sceneId;
+    });
+    const targetDay = snap ? findDay(snap, request.targetDate) : undefined;
+    const newWarnings = plan.warnings.length;
+    return {
+      title: `Duplicate schedule · ${request.name}`,
+      changes: [
+        { id: 'copy', label: '1. Duplicate version', before: source?.name || request.sourceVersionId, value: request.name },
+        { id: 'move', label: '2. Move on copy', before: '—', value: labels.join(', ') + ` → ${targetDay ? dayHeading(targetDay) : formatDateKey(request.targetDate)}` },
+        { id: 'conflicts', label: '3. Conflicts on copy', before: '—', value: newWarnings ? `${newWarnings} new rule warning${newWarnings === 1 ? '' : 's'}` : 'No new rule warnings' },
+        { id: 'publish', label: '4. Atomic publish', before: 'Current active version', value: `${request.name} active · original unchanged · one undo` },
+      ],
+    };
+  }
   if (request.kind === 'scene.move') {
     const scene = (project?.scenes || []).find(s =>
       String(s.sceneNumber ?? '').trim().toLowerCase() === request.sceneNumber.trim().toLowerCase());

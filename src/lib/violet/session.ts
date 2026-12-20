@@ -51,6 +51,10 @@ import {
   type ActionAnswerHost,
 } from './actionAnswers';
 import { reviewChangesFor } from './reviewChanges';
+import {
+  handleBudgetDraft, handleCallSheetChecklist, handleDepartmentReportDraft, handleDuplicateSchedule,
+  handleSimulation, type AdvancedAnswerHost,
+} from './advancedAnswers';
 import type { VioletExplainHost } from './answerHost';
 import {
   answerCompanyMove, answerCrewCalls, answerCrewWorkload, answerDayTiming, answerElementCall,
@@ -202,7 +206,9 @@ type ActionTarget =
   | { kind: 'runQuery'; query: QuerySpec; offset?: number; replace?: boolean }
   | { kind: 'navigate'; target: string }
   | { kind: 'openDay'; date: string }
+  | { kind: 'openCallSheet'; date: string }
   | { kind: 'openSceneSheet'; sceneId: string }
+  | { kind: 'simulateReview'; request: VioletEditRequest }
   | { kind: 'selectLastScenes' }
   | { kind: 'filterLastScenes' }
   | { kind: 'clearWorkspace'; target: 'selection' | 'filter' | 'all' }
@@ -694,6 +700,16 @@ export class VioletSession {
           navigation: { kind: 'internal', place: { tab: 'production', sub: 'days', mode: 'manager', daySection: day.sectionIndex } },
         });
       }
+      case 'openCallSheet': {
+        if (!project) return this.unavailable('Open a project to view this call sheet.');
+        const day = findDay(snapshotSchedule(project), target.date);
+        if (!day) return this.unavailable('That shoot day is no longer in the active schedule.');
+        const place: AppPlace = { tab: 'production', sub: 'days', mode: 'callsheet', daySection: day.sectionIndex };
+        this.deps.navigate?.(place);
+        return this.answer(`Opening the call sheet for ${dayHeading(day)}.`, { navigation: { kind: 'internal', place } });
+      }
+      case 'simulateReview':
+        return this.proposeEditRequest(target.request);
       case 'openSceneSheet': {
         if (!project) return this.unavailable('Open a project to view this scene.');
         const scene = (project.scenes || []).find(item => item.id === target.sceneId);
@@ -1405,6 +1421,19 @@ export class VioletSession {
         };
         return this.startFormDraft(state);
       }
+      case 'budget.draft':
+        return handleBudgetDraft(this.advancedHost(), direct.slots);
+      case 'report.callSheetChecklist':
+        return handleCallSheetChecklist(this.advancedHost(), direct.slots.date);
+      case 'report.departmentDraft':
+        return handleDepartmentReportDraft(this.advancedHost(), direct.slots.department || '');
+      case 'simulate.moveScene':
+      case 'simulate.moveSelected':
+      case 'simulate.setCall':
+      case 'simulate.budgetGlobal':
+        return handleSimulation(this.advancedHost(), direct.intent, direct.slots);
+      case 'duplicate.schedule':
+        return handleDuplicateSchedule(this.advancedHost(), direct.slots);
       case 'query.cleanup':
         return this.answerCleanup();
       case 'query.sharedScenes':
@@ -2545,6 +2574,28 @@ export class VioletSession {
     return this.startFormDraft(state);
   }
 
+  private advancedHost(): AdvancedAnswerHost {
+    return {
+      currentScope: () => this.currentScope(),
+      syncSelection: () => this.syncSelection(),
+      getLastDayDate: () => this.context?.lastDayDate,
+      resolveDateRef: raw => this.resolveDateRef(raw),
+      resolveQueryElement: phrase => this.resolveQueryElement(phrase),
+      isVioletReply: (value: unknown): value is VioletReply => this.isVioletReply(value as VioletReply | ElementReference),
+      answer: (text, extra) => this.answer(text, extra),
+      unavailable: (text, extra) => this.unavailable(text, extra),
+      invalid: (text, extra) => this.invalid(text, extra),
+      issueNavigate: (label, target) => this.issueAction(label, { kind: 'navigate', target }),
+      issueOpenCallSheet: (label, date) => this.issueAction(label, { kind: 'openCallSheet', date }),
+      issueSimulateReview: (label, request) => this.issueAction(label, { kind: 'simulateReview', request }),
+      editGate: (scope, project) => this.editGate(scope, project),
+      proposeEditRequest: request => this.proposeEditRequest(request),
+      rememberDay: date => this.rememberDay(date),
+      nextRequestToken: prefix => this.nextId(prefix),
+      nowMs: () => this.nowMs(),
+    };
+  }
+
   private actionHost(): ActionAnswerHost {
     return {
       currentScope: () => this.currentScope(),
@@ -2610,7 +2661,7 @@ export class VioletSession {
       dayActions: date => this.dayActions(date),
       reviewAction: (label, target) => this.issueAction(label, { kind: 'navigate', target }),
       resolveQueryElement: phrase => this.resolveQueryElement(phrase),
-      isVioletReply: value => this.isVioletReply(value),
+      isVioletReply: (value: unknown): value is VioletReply => this.isVioletReply(value as VioletReply | ElementReference),
     };
   }
 
@@ -3004,6 +3055,8 @@ export class VioletSession {
       case 'day.setLocation': done = `Done. Master location updated for ${formatDateKey(req.date)}.`; break;
       case 'day.setAnnouncement': done = `Done. Day announcement updated for ${formatDateKey(req.date)}.`; break;
       case 'crew.assignRole': done = 'Done. Role assignment updated.'; break;
+      case 'budget.setGlobal': done = `Done. Budget global ${req.symbol} is now ${req.value}.`; break;
+      case 'duplicateSchedule': done = `Done. ${req.name} was created with ${req.sceneIds.length} scene${req.sceneIds.length === 1 ? '' : 's'} moved; the original version is unchanged.`; break;
     }
     return this.reply({
       kind: 'outcome', text: done, details: ['Verified in the open project.'], source: fresh.plan.source,
