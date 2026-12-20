@@ -2157,24 +2157,6 @@ Shared edits remain disabled in Violet (`editGate` in `src/lib/violet/session.ts
 Verify two clients, role revocation, peer changes during preview, reconnect, rejected writes and undo ownership. Never retry an uncertain edit automatically.
 **Relations:** depends on 488; blocked by 456, 457 and 458. Include 489 when enabled.
 
-## 503. Violet — open, select, highlight and filter results (`[ ]`)
-
-Introduce the [action levels](../plans/violet-workflows.md#actions-and-scenarios-503508) and capability registry. Turn results into allowlisted `go` destinations, temporary filters and scoped selections. Pilot “select those scenes” and “open that day”. Provide Clear and report hidden matches.
-Verify exact selected keys after tab mount, pop-outs, mixed containers, stale membership and in-flight edits. No project writes or implicit version switches.
-**Relations:** depends on 487, 497 and 498; reuse 176.
-
-## 504. Violet — reviewed scheduling and Day Manager actions (`[ ]`)
-
-Extend `plans.ts` one local operation at a time. Start with selected scene moves; cover day swaps, breaks, notes, durations, calls, crew copying, location and announcement drafts. Route schedule shifts, day types and other unsupported writes to their owning editor.
-Verify before/after dates, calls, conflicts, held rows, locks, linked effects, stale plans, one undo and live read-back. Multi-record writes require atomicity.
-**Relations:** depends on 488–489, 496, 500 and 503; shared writes blocked by 490.
-
-## 505. Violet — breakdown, booking, links, rules and cleanup drafts (`[ ]`)
-
-Prepare editable forms for cast/crew creation, booking terms, role assignments, scene elements, links and availability rules. Start with a crew role draft and a linked-element review. Offer duplicate and unused-element checks. Existing workflows own destructive merges and removals.
-Verify no creation during drafting, duplicate identities, propagation warnings, unavailable fields, validation, cancellation and exact target handoff. Enable local writes only with individual guards and verification.
-**Relations:** depends on 496, 499, 501 and 503; reuse 308 and 330. Preserve 490.
-
 ## 506. Violet — budget formulas, call sheets and report drafts (`[ ]`)
 
 Prepare a schedule-linked quantity and rate with evaluated working, then a day call sheet checklist and a department report draft using the existing formula engine, report registry and designer. Offer budget line, expense, version and export handoffs only where supported.
