@@ -2218,7 +2218,7 @@ Verify “add line below”, “LINK_QTY”, “pin”, no hits and “how do I 
 
 Wire [Violet](../plans/violet.md) to Day Manager, schedule and budget read models plus allowlisted `go()` destinations. Add a minimal text host for answers, sources and choices. Defer visual design.
 Verify day counts, calls, assigned people, budget totals and navigation against active versions. Cover unavailable data, viewer access, offline use and project switches.
-**Relations:** depends on 485; integrates 486 when available. First read-only release combines both.
+**Relations:** depends on 485; integrates 486 when available and supplies project figures to 492. First read-only release includes 486.
 
 ## 488. Violet — confirmed local edits and day call pilot (`[ ]`)
 
@@ -2242,4 +2242,11 @@ Verify two clients, role revocation, peer changes during preview, reconnect, rej
 
 Compose [briefings](../plans/violet.md) from dated day views and existing rules for “brief me on tomorrow” and “any conflicts this week?”. Include scope and sources. No scheduled jobs or automatic changes.
 Verify empty weeks, non-shoot dates, unavailable data and warning parity with Calendar; zero project writes.
-**Relations:** depends on 487; independent of 488–490.
+**Relations:** depends on 487; can compose calculations from 492; independent of 488–490.
+
+## 492. Violet — calculations and formula answers (`[ ]`)
+
+Add read-only arithmetic to [Violet](../plans/violet.md): standalone expressions, explicit percentages and calculations over canonical budget or formula values. Reuse `evaluateFormula` and the budget arithmetic core, `buildFormulaBook`, project units and money formatting; extract a shared core rather than duplicate evaluation.
+Show substituted inputs, working, units, rounding and source. Never mutate formulas or globals, invent rates/overheads, or convert unknown units/currencies. Bound expression complexity and handle non-finite results and evaluator errors.
+Verify precedence, percentages, project-currency totals, `LINK_QTY`/line context, helpful missing values, unit mismatch, rounding parity and offline/viewer use. Zero writes.
+**Relations:** depends on 485, 486 and 487; extends answers without requiring 488–490. Can supply derived figures to 491.

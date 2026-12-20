@@ -1,12 +1,12 @@
 # Violet — a local, rule-based assistant for Lemon
 
-Status: proposed architecture and delivery plan, RM-484–491. Read before implementing Violet. No runtime changes yet.
+Status: proposed architecture and delivery plan, RM-484–492. Read before implementing Violet. No runtime changes yet.
 
 ## What should work first
 
-Give Violet the same project a production coordinator is looking at. Ask “What's tomorrow's call?”, “How do I change it?” and “Set tomorrow's day call to 07:30”. These are three different requests: read a fact, find instructions, propose an edit. Getting that distinction right is the first release criterion.
+Give Violet the same project a production coordinator is looking at. Ask “What's tomorrow's call?”, “How do I change it?”, “What's 15% of our budget?” and “Set tomorrow's day call to 07:30”. These are four different requests: read a fact, find instructions, calculate a result, propose an edit. Getting that distinction right is the first release criterion.
 
-- English text in, structured result out. Local rules, exact project facts and authored Help copy. No model, embeddings, training, remote interpreter, agent connection or new service.
+- English text in, structured result out. Local rules, exact project facts, authored Help copy and arithmetic using Lemon's existing evaluators. No model, embeddings, training, remote interpreter, agent connection or new service.
 - Build and test the conversation in a headless runner first. A small host can later render the same replies and offer choices. Visual design, voice, avatars and persistent chat history are outside this plan.
 - Start with schedule questions and Help. Enable navigation separately. Pilot one reversible edit in local projects, then a scene move. Keep shared projects read-only **for Violet** until the collaboration checks below pass.
 - No general scripting, automatic chains, background changes, publishing, messaging, deletion, sharing or money edits. An unsupported request should leave the user with a useful example or a relevant Help link.
@@ -44,6 +44,7 @@ Illustrative contract; narrow each intent's arguments by ID in TypeScript:
 ```ts
 type Request =
   | { id: 'help.search'; query: string }
+  | { id: 'calculate'; expression: ArithmeticInput }
   | { id: 'day.call'; date: string }
   | { id: 'day.setCall'; date: string; time: string }
   | { id: 'scene.move'; sceneNumber: string; date: string }
@@ -85,6 +86,22 @@ Example catalogue grammar: `day.call` accepts “what's {date}'s call?” and �
 
 Help must work without an open project. RM-415 owns extraction and indexing; a fixture can exercise the adapter until it lands. The MCP tool and header UI can ship independently. Keep feature availability checks ahead of lookup, including suggestions. Do not load all domain models on startup or scan the project on each keystroke.
 
+## Calculations and formulas (486, 492)
+
+Violet answers sums, percentages and formula questions, and uses arithmetic while answering other questions. A reader must be able to see what was calculated, from which inputs and whether the figure is exact, rounded or an estimate. Calculation is read-only: “what would 10% contingency add?” shows a result; defining a project global, typing a budget formula into a cell or changing money stays in the existing budget UI.
+
+| Ask | Resolve to | Required presentation |
+|---|---|---|
+| “What's 15% of 25,000?” / “(3 × 45) + 120” | Explicit arithmetic and operator precedence. `% of` means a fraction of the stated base. “Add 15%” needs a base if none is live. | The expression with substituted values, result and rounding. Bare numbers have no assumed currency. |
+| “What's 10% of our budget?” / “How much is left on the location account?” | Arithmetic over figures read through `computeBudget` (`src/lib/budget/calc.ts:390`) or an account/line read model. Use the project's currency and existing money formatter. | Name the budget version and scope. Keep budget spending, committed costs and estimates distinct and show the component figures. |
+| “Evaluate 3 × 500 with 10% contingency” / a project formula containing `SHOOT_DAYS`, `LINK_QTY` or a line reference | The existing expression evaluator (`evaluateFormula`, `src/lib/budget/formula.ts:412`) with a restricted, explicit context: advertised system globals (`src/lib/budget/formula.ts:63`), loaded project globals or a uniquely named budget line. Resolve `LINK_QTY` only for a resolved line, using its canonical state. | Show the substituted formula, units and current values. Use `buildFormulaBook` (`src/lib/budget/formulaBook.ts:124`) for definitions and available values. A missing symbol or context is an explanation, not zero. |
+| “What is `LINK_QTY`?” / “What does CONVERT do?” | Formula Book definitions via the RM-415 index (`searchFormulaBook`, `src/lib/budget/formulaBook.ts:282`). | Exact definition and example, followed by an evaluated example only if its inputs exist. Never confuse an example value with project data. |
+| “What's 3 days at 8 hours × £45/hour?” / “1.5 hours plus 30 minutes” | The same supported operators, functions and project unit definitions. Use `FORMULA_UNIT_FUNCTIONS` (`src/lib/budget/formula.ts:45`) where unit references apply. | Carry units through the working and result. Convert only with defined compatible units; refuse mixed or unknown units and currencies rather than guessing. |
+
+**One evaluator, no second arithmetic engine.** `evaluateFormula` already provides a safe tokenizer/parser, functions and error codes without `eval`; the budget rules define when rounding occurs (`roundHalfUp`, `src/lib/budget/fringes.ts:5`). First probe whether its existing syntax covers explicit percentages and arbitrary standalone expressions. If not, extract its pure arithmetic core and reusable functions, then call that shared core from both budget and Violet; never fork the parser or edit persisted budget formulas. Use project format/rounding helpers and round money once at the defined boundary. Show necessary preview rounding separately from the full displayed working. Do not use floating point artifacts as an answer.
+
+**Refuse rather than improvise.** Accept only expressions and authored calculation phrases, never assignments, variable definitions, date arithmetic guesses, code, cell addresses or formula writes. Bound input length, nesting, operator count and magnitude; reject non-finite results, invalid roots/factorials or exponents, divide-by-zero with the evaluator's honest error, and unknown identifiers. Currency conversion additionally needs a valid project rate; unit conversion needs the project's unit definitions. Do not invent overhead, tax, overtime, crew rates, availability or working days: calculation is not an interpretation of production policy. Financial totals remain estimates from the canonical model, not a new costing or payroll engine. No math library is needed initially; any arithmetic extracted from the budget formula module must preserve its existing tests and error semantics.
+
 ## Follow-ups and safe execution (485, 488–490)
 
 `idle → collecting(slot) | choosing(candidate) → preview → committing → idle`. Reads can finish directly. “Cancel” discards pending state. Corrections replace the slot and invalidate the old preview. “That day” may refer to the last explicit, unique day in scope; ask again if unclear. Expire a pending turn after two minutes of inactivity. Reset on host close, sign-out, project or active version change, or access loss. Discard context-dependent references on navigation away.
@@ -119,8 +136,8 @@ Counterexample: another window changes the call to 07:45 before “Yes”. Disca
 ## Delivery and verification
 
 - **484 → 485:** run transcripts with fixed clock, fake lookups and a dispatch spy. Compare intent, captured values, reply kind, source and effects. Check catalogue collisions and missing examples. Include long malformed input, unknown commands, typos, negation, ambiguous dates, duplicate names, cancellation and stale choices.
-- **486 and 487:** independent after 485. Compare Help excerpts to the shared index and project answers to the same models the screens consume. Verify viewer and offline behaviour with the agent bridge disabled. First usable release: answers, Help and guarded navigation through a minimal text host.
+- **486, 487 and 492:** independent after 485, with 492's project figures built on 487's read adapters. Compare Help excerpts to the shared index and project answers to the same models the screens consume. Verify viewer and offline behaviour with the agent bridge disabled. Calculation fixtures cover precedence, percentages, missing context, division by zero, non-finite results, rounding, mismatched units and substituted formula values. First usable release: answers, calculations, Help and guarded navigation through a minimal text host.
 - **488 → 489:** enable local edits individually. Require zero dispatches for every negative fixture, exactly one for each confirmed pilot edit, verified read-back, and an unchanged project after supported undo. Exercise stale previews and interrupted commits. Keep a read-only fallback switch.
-- **490:** separately gate shared edits. **491:** optional on-demand briefings compose existing queries and rule violations. No background scheduler. Label the date range and link to each source; omit unavailable facts. A briefing cannot propose or execute edits.
+- **490:** separately gate shared edits. **491:** optional on-demand briefings compose existing queries, calculations (492) and rule violations. No background scheduler. Label the date range and link to each source; omit unavailable facts. A briefing cannot propose or execute edits.
 - For each implementation: run `npm run lint`, `npm run test:unit` and the repo's behavioural verification per [TESTING](../docs/TESTING.md). Register new behavioural specs in smart selection. Cover silent data errors with seed-independent tests. Manually compare the displayed date, source and preview with Day Manager; confirm Cancel leaves the project untouched.
 - To add a capability: specify example and counterexample transcripts, identify the canonical reader or guarded operation, declare required scope and permissions, implement the smallest handler, then expose it through catalogue discovery. Keep unavailable commands out of suggestions. Roll back by disabling the entry and invalidating pending proposals; no data migration.
