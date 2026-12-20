@@ -1221,3 +1221,55 @@ test.describe('Schedule duration editing touch keypad (roadmap 479)', () => {
     await expect.poll(durations).toEqual([45, 70, 30]);
   });
 });
+
+test.describe('Schedule warning-list equality integration (RM-453)', () => {
+  test('warning content updates immediately while flag count stays constant', async ({ page }) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+    const target = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const row = v.rows
+        .filter((r: any) => r.type === 'SCENE' && r.containerId === 1 && r.sceneId)
+        .sort((a: any, c: any) => a.order - c.order)
+        .find((r: any) => {
+          const scene = p.scenes.find((s: any) => s.id === r.sceneId);
+          return !!scene && String(scene.cast || '').split(',').some((x: string) => x.trim());
+        });
+      if (!row) return null;
+      const scene = p.scenes.find((s: any) => s.id === row.sceneId);
+      const castId = String(scene.cast).split(',').map((x: string) => x.trim()).filter(Boolean)[0];
+      b.dispatch({ type: 'UPDATE_ROW', payload: { versionId: v.id, rowId: row.id, updates: { estimatedDuration: 45 } } });
+      b.dispatch({ type: 'ADD_RULE', payload: { id: 'rm453-warning-content', type: 'MAX_HOURS', castId, maxHours: 0.001 } });
+      return { rowId: row.id as string, castId };
+    });
+    expect(target).toBeTruthy();
+
+    const sceneFlags = page.locator('[data-testid="scene-violation-flag"]');
+    const targetFlag = page.locator(`[data-testid="stripboard-day"] [data-row-id="${target!.rowId}"] [data-testid="scene-violation-flag"]`).first();
+    await expect(targetFlag).toBeVisible({ timeout: 5000 });
+    const flagCount = await sceneFlags.count();
+    expect(flagCount).toBeGreaterThan(0);
+
+    await targetFlag.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Can only work 0.001h');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await page.evaluate((t) => {
+      (window as any).__lemonSchedule.dispatch({
+        type: 'UPDATE_RULE',
+        payload: { id: 'rm453-warning-content', type: 'MAX_HOURS', castId: t.castId, maxHours: 0.002 },
+      });
+    }, target);
+
+    // Same flag count, changed warning detail: comparison must not stop at length/count.
+    await expect.poll(() => sceneFlags.count()).toBe(flagCount);
+    await targetFlag.click();
+    await expect(dialog).toContainText('Can only work 0.002h');
+    await expect(dialog).not.toContainText('Can only work 0.001h');
+  });
+});

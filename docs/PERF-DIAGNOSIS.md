@@ -353,3 +353,31 @@ npx playwright test --config=playwright.perf.config.ts      # dev server :3001
 npx playwright test --config=playwright.perf-prod.config.ts # prod preview :4173
 ```
 
+## Schedule description blur (RM-453)
+
+`e2e/perf-diagnosis.spec.ts` (`@perf schedule blur`) is the repeatable benchmark for the stripboard
+warning-list equality fast path (`SortableRibbon.tsx` memo comparators,
+`violationEquality.ts`). It replaces the description through real Edit-mode
+input, times 20 warm `blur()` → commit → two-frame paint samples, observes long
+tasks only during those samples, and verifies the warning flag count and final
+persisted description. Warm-up is logged separately; output is one
+`[schedule-blur] result {...}` JSON line with median, p95, min/max and long
+tasks.
+
+```bash
+npm run build
+LEMON_SEED_PATH=/tmp/wonderful-life-assessment.lemon \
+  SCHEDULE_BLUR_BUDGET_MS=50 \
+  npx playwright test --config=playwright.perf-prod.config.ts --grep "schedule blur"
+```
+
+`SCHEDULE_BLUR_BUDGET_MS` is optional; set it to make the median a pass/fail
+budget. The companion integration test in `e2e/digit-schedule.spec.ts`
+("warning content updates immediately while flag count stays constant") checks
+that equal-length warning-list content changes still invalidate the row and
+update the violation modal even when the flag count does not change. Compare
+runs on the same hardware, seed and build mode; the 2026-12-20 Wonderful Life
+results (median 71.4 → 29.5 ms, p95 79.3 → 34.3 ms, long tasks 26 → 0) and
+temporary comparator-instrumentation counts are recorded in
+`docs/ROADMAP-ARCHIVE.md` item 453.
+
