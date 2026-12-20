@@ -20,10 +20,19 @@ export interface ScheduleSnapshot {
   sectionSums: Map<number, SectionSums>;
 }
 
+export interface ScheduleSnapshotOptions {
+  versionId?: string;
+  calendarVersionId?: string;
+}
+
 /** Pure equivalent of useDaybreakSections + buildDayViews for one request. */
-export function snapshotSchedule(project: Project): ScheduleSnapshot {
-  const version = project.versions.find(v => v.id === project.activeVersionId) || project.versions[0];
-  const calendar = project.calendarVersions.find(v => v.id === project.activeCalendarVersionId) || project.calendarVersions[0];
+export function snapshotSchedule(project: Project, options: ScheduleSnapshotOptions = {}): ScheduleSnapshot {
+  const version = (options.versionId ? project.versions.find(v => v.id === options.versionId) : undefined)
+    || project.versions.find(v => v.id === project.activeVersionId)
+    || project.versions[0];
+  const calendar = (options.calendarVersionId ? project.calendarVersions.find(v => v.id === options.calendarVersionId) : undefined)
+    || project.calendarVersions.find(v => v.id === project.activeCalendarVersionId)
+    || project.calendarVersions[0];
   const containerRows = (version?.rows || [])
     .filter(r => r.containerId != null && r.containerId !== -1)
     .sort((a, b) => (Number(a.containerId || 0) - Number(b.containerId || 0)) || a.order - b.order);

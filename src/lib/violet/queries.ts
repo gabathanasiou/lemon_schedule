@@ -160,6 +160,29 @@ export function removalImpact(project: Project, ref: ElementReference): { incomi
   return { incoming: all.filter(row => row.direction === 'in'), outgoing: all.filter(row => row.direction === 'out') };
 }
 
+export interface BrokenLinkRow {
+  id: string;
+  side: 'anchor' | 'linked';
+  target: string;
+  kind: string;
+}
+
+/** Project links whose element/crew/location side no longer resolves. */
+export function brokenLinks(project: Project): BrokenLinkRow[] {
+  const rows: BrokenLinkRow[] = [];
+  for (const link of project.links || []) {
+    for (const side of ['anchor', 'linked'] as const) {
+      const kind = side === 'anchor' ? link.anchorKind : link.linkedKind;
+      const category = side === 'anchor' ? link.anchorCategory : link.linkedCategory;
+      const value = side === 'anchor' ? link.anchorValue : link.linkedValue;
+      const target = linkTargetLabel(project, link, side);
+      if (!target.dangling) continue;
+      rows.push({ id: link.id, side, target: target.label, kind: kind || category || 'link' });
+    }
+  }
+  return rows;
+}
+
 export interface LocationRevisit {
   location: string;
   dates: string[];
