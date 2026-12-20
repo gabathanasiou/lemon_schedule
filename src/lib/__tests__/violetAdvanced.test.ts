@@ -567,3 +567,41 @@ describe('Violet — reviewed duplicate-schedule workflow (RM-508)', () => {
     }
   });
 });
+
+describe('Violet — final phrasing sweep regressions', () => {
+  it('handles day-call, exclusion, shared-scene, polite and malformed-link phrasings', () => {
+    const h = harness(makeProject());
+    const day1 = h.session.send('What is Day 1 call?');
+    expect(day1.kind).toBe('answer');
+    expect(day1.text).toContain('Day 1');
+    const day2 = h.session.send('Day 2 call');
+    expect(day2.kind).toBe('answer');
+    expect(day2.text).toContain('Day 2');
+    const excluded = h.session.send('Which scenes are without GEORGE?');
+    expect(excluded.kind).toBe('answer');
+    expect(excluded.text).toContain('without');
+    const shared = h.session.send('Where do MARA and GEORGE both appear?');
+    expect(shared.kind).toBe('answer');
+    expect(shared.text).toContain('MARA');
+    expect(shared.text).toContain('GEORGE');
+    expect(h.session.send('Add a 30-minute break to Day 2').kind).toBe('preview');
+    expect(h.session.send('Set Day 2 call to 06:45').kind).toBe('preview');
+    expect(h.session.send('Please move scene 1 to Day 2').kind).toBe('preview');
+    expect(h.session.send('Could you show me cast rates?').kind).toBe('answer');
+
+    const crewProject = makeProject();
+    crewProject.crewRoles = [
+      { key: 'gaffer', label: 'Gaffer' },
+      { key: 'cameraOperator', label: 'Camera Operator' },
+    ] as never;
+    crewProject.crew = { gaffer: [{ id: 'p1', name: 'ALEX' }] } as never;
+    expect(harness(crewProject).session.send('Move ALEX to Camera Operator').kind).toBe('preview');
+
+    const malformed = makeProject();
+    malformed.links = [{
+      id: 'broken', anchorKind: 'element', anchorCategory: 'props',
+      linkedKind: 'element', linkedCategory: 'sets',
+    }] as never;
+    expect(harness(malformed).session.send('Find duplicate elements').kind).toBe('answer');
+  });
+});

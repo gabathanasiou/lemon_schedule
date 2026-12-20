@@ -103,12 +103,12 @@ const RULES: Rule[] = [
   { intent: 'capabilities', re: /^(?:what\s+can\s+you\s+do|what\s+do\s+you\s+know|commands|help)\??$/i },
 
   // Edits: anchored, date/time slots restricted, unsafe wording refused before matching.
-  { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(${DATE_PATTERN})'s\\s+(?:day\\s+)?call(?:\\s+time)?\\s+to\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'], edit: true },
+  { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(${DATE_PATTERN})(?:'s)?\\s+(?:day\\s+)?call(?:\\s+time)?\\s+to\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'], edit: true },
   { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(?:day\\s+)?call(?:\\s+time)?\\s+(?:for|on)\\s+(${DATE_PATTERN})\\s+to\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'], edit: true },
   { intent: 'scene.move', re: new RegExp(`^(?:move|reschedule|put|schedule)\\s+scene\\s+#?([A-Za-z0-9.-]+)(?:\\s+(?:to|on|for)\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['number', 'date'], edit: true },
   { intent: 'scene.moveSelected', re: new RegExp(`^(?:move|reschedule|put|schedule)\\s+(?:the\\s+)?(?:selected|those|these|them)\\s*(?:scenes?|strips?)?\\s+(?:to|on|for)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'], edit: true },
   { intent: 'day.addNote', re: new RegExp(`^(?:add|put|write)\\s+(?:a\\s+)?note\\s+(?:to|on|for)\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying|that\\s+says)\\s+|\\s+)(.+?)\\??$`, 'i'), slots: ['date', 'text'], edit: true },
-  { intent: 'day.addBreak', re: new RegExp(`^add\\s+(?:a\\s+)?(?:(\\d{1,3})\\s*(?:min(?:ute)?s?|m)\\s+)?(?:(lunch|meal)\\s+)?break(?:\\s+(?:of|for))?\\s*(?:(\\d{1,3})\\s*(?:min(?:ute)?s?|m))?\\s+(?:to|on|for)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['minutes', 'label', 'minutes2', 'date'], edit: true },
+  { intent: 'day.addBreak', re: new RegExp(`^add\\s+(?:a\\s+)?(?:(\\d{1,3})\\s*-?\\s*(?:min(?:ute)?s?|m)\\s+)?(?:(lunch|meal)\\s+)?break(?:\\s+(?:of|for))?\\s*(?:(\\d{1,3})\\s*-?\\s*(?:min(?:ute)?s?|m))?\\s+(?:to|on|for)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['minutes', 'label', 'minutes2', 'date'], edit: true },
   { intent: 'scene.setDuration', re: /^(?:set|change|update)\s+scene\s+#?([A-Za-z0-9.-]+)\s+(?:duration|length)\s+to\s+(\d{1,4})\s*(?:min(?:ute)?s?|m)\??$/i, slots: ['number', 'minutes'], edit: true },
   { intent: 'handoff.editor', re: new RegExp(`^swap\\s+(${DATE_PATTERN})\\s+(?:and|with)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['a', 'b'] },
   { intent: 'handoff.editor', re: new RegExp(`^(?:mark|set)\\s+(${DATE_PATTERN})\\s+(?:as\\s+)?(hold|travel|holiday|day\\s*off)\\??$`, 'i'), slots: ['date', 'type'] },
@@ -127,7 +127,7 @@ const RULES: Rule[] = [
   { intent: 'budget.total', re: /^(?:what(?:'s| is|s)?|show(?: me)?)\s+our\s+((?:grand\s+|gross\s+)?(?:total|net|gross))\??$/i, slots: ['basis'] },
   { intent: 'schedule.shootDays', re: /^how many\s+(?:shoot|shooting|production|filming)\s+days(?:\s+(?:do|are)\s+(?:we|there)(?:\s+have)?)?\??$/i },
   { intent: 'day.call', re: new RegExp(`^(?:what(?:'s| is|s)?\\s+)?(?:the\\s+)?(?:day\\s+)?call(?:\\s+time)?\\s+(?:for\\s+|on\\s+)?(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
-  { intent: 'day.call', re: new RegExp(`^(?:what(?:'s| is|s)?\\s+)?(${DATE_PATTERN})'s\\s+(?:day\\s+)?call(?:\\s+time)?\\??$`, 'i'), slots: ['date'] },
+  { intent: 'day.call', re: new RegExp(`^(?:what(?:'s| is|s)?\\s+)?(?:the\\s+)?(${DATE_PATTERN})(?:'s)?\\s+(?:day\\s+)?call(?:\\s+time)?\\??$`, 'i'), slots: ['date'] },
   { intent: 'day.crew', re: new RegExp(`^who(?:'s| is|s)?\\s+(?:working|on)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
   { intent: 'day.crew', re: new RegExp(`^who\\s+works(?:\\s+on)?\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
 
@@ -139,12 +139,12 @@ const RULES: Rule[] = [
   { intent: 'query.dayScenes', re: new RegExp(`^(?:what(?:'s| is)?\\s+)?(?:on|happening on)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
 
   // Typed queries and canonical Board-ID/day-number references (RM-497–499/510).
-  { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?\s+(?:(?:with|that\s+have)\s+(.+?)\s+)?(?:without|excluding|exclude|but not)\s+(.+?)(?:\s+and\s+(?:with\s+)?no\s+(location|set))?\??$/i, slots: ['intExt', 'dayNight', 'element', 'exclude', 'missing'] },
+  { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?\s+(?:(?:with|that\s+have)\s+(.+?)\s+)?(?:(?:that|which)\s+)?(?:are\s+)?(?:without|excluding|exclude|but not)\s+(.+?)(?:\s+and\s+(?:with\s+)?no\s+(location|set))?\??$/i, slots: ['intExt', 'dayNight', 'element', 'exclude', 'missing'] },
   { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?(?:(?:\s+with\s+(.+?))?\s+(?:that\s+)?(?:have|has|with)\s+no\s+(location|set)|\s+with\s+(.+?)(?:\s+and\s+(?:have\s+)?no\s+(location|set))?|\s+(?:without(?:\s+a|\s+any)?|no)\s+(location|set))?\??$/i, slots: ['intExt', 'dayNight', 'element', 'missing', 'elementOnly', 'missingAnd', 'missingOnly'] },
   { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?\s+(?:that\s+)?(?:do not|don['’]?t|does not|doesn['’]?t|lack|lacks)\s+(?:have\s+)?(?:a\s+|any\s+)?(location|set)\??$/i, slots: ['intExt', 'dayNight', 'missing'] },
   { intent: 'query.entityScenes', re: /^(?:what|which)\s+scenes?\s+(?:is|are|does|do)\s+(.+?)\s+(?:in|appear in|appear|work in|work on)\??$/i, slots: ['element'] },
   { intent: 'query.entityScenes', re: /^(?:what|which)\s+scenes?\s+(?:feature|features|include|includes|have|has|star|stars)\s+(.+?)\??$/i, slots: ['element'] },
-  { intent: 'query.entityScenes', re: /^where\s+(?:is|are|does|do)\s+(?!(?:the|our|my|a|an|this|that)\b)(.+?)(?:\s+appear|\s+work)?\??$/i, slots: ['element'] },
+  { intent: 'query.entityScenes', re: /^where\s+(?:is|are|does|do)\s+(?!(?:the|our|my|a|an|this|that)\b)(?!.*\bboth\b)(.+?)(?:\s+appear|\s+work)?\??$/i, slots: ['element'] },
   { intent: 'query.entityDays', re: /^(?:which|what)\s+days?\s+(?:is|are|does|do)\s+(.+?)\s+(?:working|work|scheduled|appearing|appear)(?:\s+on)?\??$/i, slots: ['element'] },
   { intent: 'query.entityDays', re: /^when\s+(?:is|are|does|do)\s+(.+?)\s+(?:working|work|scheduled|appearing|appear)\??$/i, slots: ['element'] },
   { intent: 'query.entityDayCount', re: /^how many\s+(?:shoot\s+|production\s+)?days?\s+(?:is|are|does|do)\s+(.+?)\s+(?:working|work|scheduled|appearing|appear|in|on)(?:\s+(?:on|in))?\??$/i, slots: ['element'] },
@@ -192,7 +192,7 @@ const RULES: Rule[] = [
   { intent: 'draft.cast', re: /^(?:create|add|prepare|draft)\s+(?:a\s+)?(?:new\s+)?cast(?:\s+(?:member|draft))?\s+(?:called\s+|named\s+|for\s+)?(.+?)(?:\s+(?:at|with)\s+(.+?))?\??$/i, slots: ['name', 'terms'] },
   { intent: 'draft.crewAssignment', re: /^(?:assign|move)\s+(?:crew\s+)?(.+?)\s+(?:to|as)\s+(?:the\s+)?role\s+(.+?)\??$/i, slots: ['person', 'role'] },
   { intent: 'draft.crewAssignment', re: /^(?:prepare|draft)\s+(?:a\s+)?role\s+assignment\s+for\s+(.+?)\s+(?:to|as)\s+(.+?)\??$/i, slots: ['person', 'role'] },
-  { intent: 'draft.crewAssignment', re: /^(?:assign|move)\s+(?:crew\s+)?(.+?)\s+as\s+(.+?)\??$/i, slots: ['person', 'role'] },
+  { intent: 'draft.crewAssignment', re: /^(?:assign|move)\s+(?:crew\s+)?(.+?)\s+(?:to|as)\s+(?:the\s+)?(.+?)\??$/i, slots: ['person', 'role'] },
   { intent: 'draft.sceneElements', re: /^(?:prepare|draft)\s+scene\s+#?([A-Za-z0-9.-]+)\s+([A-Za-z][A-Za-z &/-]*?)\s*(?:draft\s*)?[:=]\s*(.*?)\??$/i, slots: ['number', 'category', 'value'] },
   // RM-506 budget formulas, call sheets and report drafts.
   { intent: 'budget.draft', re: /^(?:prepare|draft|create)\s+(?:a\s+)?budget\s+(?:line\s+)?draft(?:\s+for)?\s+(.+?)\s+at\s+(.+?)\??$/i, slots: ['quantity', 'rate'] },
@@ -239,7 +239,7 @@ const RULES: Rule[] = [
   { intent: 'explain.emptyDays', re: /^(?:which|what)\s+(?:shoot\s+|production\s+)?days?\s+(?:are\s+empty|have\s+no\s+scenes?)\??$/i },
   { intent: 'rates.above', re: new RegExp(`^who(?:'s| is| are)?\\s+(?:(?:works?|working)\\s+)?(?:on\\s+)?(${DATE_PATTERN})\\s+(?:earns?|makes?|is|are|gets?|paid)?\\s*(above|over|more\\s+than|at\\s+least)\\s+([£$€¥]?\\s*[\\d,]+(?:\\.\\d+)?)\\s*(?:a|per|\\/)?\\s*(day|hour|flat|week)\\??$`, 'i'), slots: ['date', 'comparison', 'threshold', 'unit'] },
   { intent: 'rates.above', re: /^(?:who|which\s+cast(?:\s+members?)?)\s+(?:earns?|makes?|is\s+paid|are\s+paid|gets?)\s+(above|over|more\s+than|at\s+least)\s+([£$€¥]?\s*[\d,]+(?:\.\d+)?)\s*(?:a|per|\/)?\s*(day|hour|flat|week)\??$/i, slots: ['comparison', 'threshold', 'unit'] },
-  { intent: 'rates.rank', re: /^(?:show|list|rank|compare|what\s+are)\s+(?:the\s+)?(?:cast\s+)?(?:booking\s+)?rates?(?:\s+(?:in|for)\s+([A-Za-z]{3}|[£$€¥]))?(?:\s+(?:by|per)\s+(day|hour|flat|week))?(?:\s+in\s+([A-Za-z]{3}|[£$€¥]))?\??$/i, slots: ['currency', 'unit', 'currency2'] },
+  { intent: 'rates.rank', re: /^(?:(?:show|list)(?:\s+me)?|rank|compare|what\s+are)\s+(?:the\s+)?(?:cast\s+)?(?:booking\s+)?rates?(?:\s+(?:in|for)\s+([A-Za-z]{3}|[£$€¥]))?(?:\s+(?:by|per)\s+(day|hour|flat|week))?(?:\s+in\s+([A-Za-z]{3}|[£$€¥]))?\??$/i, slots: ['currency', 'unit', 'currency2'] },
   { intent: 'rates.rank', re: /^who\s+has\s+the\s+(highest|lowest|most\s+expensive|cheapest)\s+(?:cast\s+)?rate(?:\s+(?:per|a)\s+(day|hour|flat|week))?(?:\s+in\s+([A-Za-z]{3}|[£$€¥]))?\??$/i, slots: ['direction', 'unit', 'currency'] },
   { intent: 'rates.missing', re: /^(?:(?:which\s+cast(?:\s+members?)?|who)\s+(?:have|has|is|are)\s+(?:no|missing|without)\s+(?:a\s+)?rate|(?:show|list)\s+(?:cast\s+)?missing\s+rates?)\??$/i },
   { intent: 'budget.dependencies', re: /^(?:what\s+does\s+(.+?)\s+depend\s+on|what\s+depends\s+on\s+(.+?)|(?:explain|show)\s+(?:the\s+)?(?:formula|dependencies)(?:\s+for)?\s+(.+?)|why\s+is\s+(.+?)\s+(?:wrong|broken|failing|not\s+working)|what(?:'s| is)\s+the\s+formula\s+(?:for|on)\s+(.+?))\??$/i, slots: ['line', 'line2', 'line3', 'line4', 'line5'] },
@@ -283,7 +283,14 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
   const normalized = normalizeVioletInput(raw);
   if (!normalized) return { intent: 'unsupported', slots: {}, reason: 'empty' };
   if (raw.length > VIOLET_MAX_INPUT) return { intent: 'unsupported', slots: {}, reason: 'too_long' };
-  const text = stripDirectAddress(normalized);
+  let text = stripDirectAddress(normalized);
+  for (let i = 0; i < 2; i += 1) {
+    const polite = text
+      .replace(/^(?:(?:please|pls|kindly)\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?)/i, '')
+      .trim();
+    if (polite === text) break;
+    text = polite;
+  }
   if (!text) return { intent: 'unsupported', slots: {}, reason: 'empty' };
   const unsafeEdit = hasUnsafeEditWording(text);
   const allowEdits = options.allowEdits !== false && !unsafeEdit;

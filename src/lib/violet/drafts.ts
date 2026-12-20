@@ -299,7 +299,8 @@ export function duplicateIdentities(project: Project): DuplicateIdentityRow[] {
 
 export function unusedElements(project: Project): UnusedElementRow[] {
   const referenced = new Map<string, Set<string>>();
-  const addRef = (category: string, value: string) => {
+  const addRef = (category: string, value: unknown) => {
+    if (typeof value !== 'string') return;
     const key = category === 'cast' ? value.trim() : value.trim().toLowerCase();
     if (!key) return;
     const set = referenced.get(category) || new Set<string>();
