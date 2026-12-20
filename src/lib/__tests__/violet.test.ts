@@ -192,6 +192,12 @@ describe('calculations and formulas', () => {
     expect(calculateProjectFormula('SHOOT_DAYS * 2', null).ok).toBe(false);
     const ref = calculateProjectFormula('@l1.Qty * 2', project);
     expect(ref.ok).toBe(false);
+    const hours = calculateProjectFormula('HOURS(Day)', project);
+    expect(hours.ok && hours.result.value).toBe(10);
+    const converted = calculateProjectFormula('CONVERT(5, Day, Hour)', project);
+    expect(converted.ok && converted.result.value).toBe(50);
+    const mismatch = calculateProjectFormula('CONVERT(5, Each, Day)', project);
+    expect(mismatch.ok).toBe(false);
   });
 });
 

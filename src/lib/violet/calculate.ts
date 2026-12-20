@@ -201,7 +201,7 @@ export function calculateProjectFormula(raw: string, project: Project | null): C
     return { values: out, errors: errs };
   })();
 
-  const symbols = formulaSymbols(original);
+  const symbols = formulaSymbols(expr);
   const missing = symbols.filter(s => !(s.toUpperCase() in globals));
   if (missing.length > 0) {
     return { ok: false, message: `No value for ${missing.join(', ')} in this project. Check the Formula Book for available globals.` };
