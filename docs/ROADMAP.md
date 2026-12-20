@@ -2156,23 +2156,3 @@ search, history, theme changes, narrow layouts and real Glide/editor interaction
 Shared edits remain disabled in Violet (`editGate` in `src/lib/violet/session.ts`) and are refused before preview and on confirmation. Enable [shared edits](../plans/violet.md) per capability only when permission, live state and acknowledgement can be checked end to end. Preserve read-only fallback.
 Verify two clients, role revocation, peer changes during preview, reconnect, rejected writes and undo ownership. Never retry an uncertain edit automatically.
 **Relations:** depends on 488; blocked by 456, 457 and 458. Include 489 when enabled.
-
-## 506. Violet — budget formulas, call sheets and report drafts (`[ ]`)
-
-Prepare a schedule-linked quantity and rate with evaluated working, then a day call sheet checklist and a department report draft using the existing formula engine, report registry and designer. Offer budget line, expense, version and export handoffs only where supported.
-Verify `SHOOT_DAYS + 2` at £500/day, missing dependencies, locked versions, correct report scope and no mutation on preview. Leave approval, payment, publishing, export and sending in dedicated workflows.
-**Relations:** depends on 496, 501–503; reuse 212, 334 and 509. Preserve 490.
-
-## 507. Violet — isolated what-if simulations (`[ ]`)
-
-Extend the [move preview](../plans/violet-workflows.md#actions-and-scenarios-503508) into a read-only scenario. Compare both days, cast, calls, wraps and warnings. Add call-time and budget-global scenarios only with canonical recalculation. Label missing effects. Review creates a fresh live proposal.
-Verify no changes to project, versions, history, persistence or presence; compare predictions to the same operation on a disposable fixture. Test stale source data.
-**Relations:** depends on 489, 500–502 and 504. Simulation grants no additional edit rights.
-
-## 508. Violet — reviewed duplicate-schedule workflow (`[ ]`)
-
-Pilot one bounded plan: duplicate a schedule, move the resolved scenes on the copy, then check conflicts. Show all steps and effects before confirmation. Require one atomic local publication or proven rollback; otherwise keep the workflow simulation-only.
-Inject failure at every step. Verify unchanged original, no orphan version, no partial effects, stale/duplicate confirmation rejection, one undo and verified read-back. No general command chains.
-**Relations:** depends on 503–504 and 507; shared execution blocked by 490.
-
-
