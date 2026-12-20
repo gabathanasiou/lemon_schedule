@@ -41,6 +41,7 @@ export interface VioletResult {
 export type VioletReplyKind = 'answer' | 'clarify' | 'preview' | 'outcome' | 'unavailable' | 'invalid';
 
 import type { AppPlace } from '../appNav';
+import type { VioletCard } from './cards';
 
 export interface VioletReply {
   kind: VioletReplyKind;
@@ -54,6 +55,8 @@ export interface VioletReply {
   examples?: string[];
   result?: VioletResult;
   navigation?: { kind: 'internal'; place: AppPlace };
+  /** Structured presentation derived from the same facts as `text`. */
+  card?: VioletCard;
 }
 
 export interface VioletMessage {

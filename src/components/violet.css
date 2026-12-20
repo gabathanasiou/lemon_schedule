@@ -1,0 +1,52 @@
+/* The kit modal shell must not become a programmatic scroll container when
+   focus moves inside Violet — scrolling it would hide the header/close bar. */
+.ui-modal:has(.violet-thread) { overflow: clip; }
+.violet-thread {
+  --iris: #9960ef;
+  --wash: color-mix(in srgb, var(--iris) 12%, transparent);
+  --edge: color-mix(in srgb, var(--iris) 34%, var(--ui-border));
+  overflow-wrap: anywhere;
+  color: var(--ui-text-strong);
+}
+.violet-thread summary { cursor: pointer; padding-block: 4px }
+.violet-thread input:focus { outline: 2px solid var(--iris); outline-offset: 2px }
+.violet-chip {
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 9px;
+  border: 1px solid var(--edge);
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+.violet-chip:focus-visible { outline: 2px solid var(--iris); outline-offset: 2px }
+.violet-chip:hover:not(:disabled), .violet-question { background: var(--wash) }
+.violet-chip:disabled { color: var(--ui-text-muted); cursor: default }
+.violet-card {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 12px;
+  background: linear-gradient(135deg, var(--wash), transparent 75%);
+}
+.violet-row:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+  padding-block: 5px;
+}
+.violet-answer > div:first-child svg { filter: drop-shadow(0 0 5px #ab75ef55) }
+@keyframes violet-arrive { from { opacity: 0; transform: translateY(4px) } }
+@keyframes violet-glance { 45% { transform: translateX(1.5px) } }
+@media (prefers-reduced-motion: no-preference) {
+  .violet-answer[data-motion="on"] .violet-beat { animation: violet-arrive 140ms ease-out 60ms backwards }
+  .violet-answer[data-motion="on"] .violet-beat:nth-child(2) { animation-delay: 120ms }
+  .violet-answer[data-motion="on"] .violet-beat:nth-child(3) { animation-delay: 180ms }
+  .violet-answer[data-motion="on"] .violet-beat:nth-child(n+4) { animation-delay: 240ms }
+  .violet-answer[data-motion="on"] > div:first-child svg g { animation: violet-glance 340ms ease-out }
+}

@@ -2157,24 +2157,6 @@ Shared edits remain disabled in Violet (`editGate` in `src/lib/violet/session.ts
 Verify two clients, role revocation, peer changes during preview, reconnect, rejected writes and undo ownership. Never retry an uncertain edit automatically.
 **Relations:** depends on 488; blocked by 456, 457 and 458. Include 489 when enabled.
 
-## 494. Violet — structured replies and card actions (`[ ]`)
-
-Follow the [reply contract](../plans/violet-workflows.md#reply-contract-494) in `src/lib/violet/`. Compose text, typed blocks, sources, completeness and scoped actions from the same facts. Pilot shoot days → dated brief → crew, calculation and local change review. Preserve plain-text transcripts.
-Verify all 30 seeded days are reachable by paging; test zero/one/many, selected-choice history, stale cards, expired controls and clarification during preview.
-**Relations:** depends on 485–489; presents 491, 492 and 509. Shared edits remain blocked by 490.
-
-## 495. Violet — portrait, animated answers and working panel (`[ ]`)
-
-Apply [experience and answer motion](../plans/violet-workflows.md#experience) to `VioletModal` and the header. Original SVG portrait, subtle violet focus and halo, concise answers, contextual starters, accessible cards and reachable composer. Start with the kit modal; add a minimisable desktop panel after testing background selection and focus.
-Verify headline first, sentence/row reveals under 400 ms, instant skip, no replay or duplicate announcements, full warnings before actions, touch, keyboard, both themes and reduced motion.
-**Relations:** depends on 494; coordinates with 452, 497 and 503.
-
-## 496. Violet — compact Glide results and editable drafts (`[ ]`)
-
-Use [Glide in cards](../plans/violet-workflows.md#glide-in-cards-496) for multi-field work. Pilot a read-only shoot-day table and editable proposal inputs using shared cells. One active `InlineGlideTable`, semantic fallback, stable row keys and field validation. Rebuild review after every edit.
-Verify paste, fill, clear, blur, Escape, touch keypad and stale-row rejection; no project or undo changes before confirmation, no clipboard leakage to a background grid.
-**Relations:** depends on 494–495; reuse 155, 361 and coordinate with 466.
-
 ## 497. Violet — scoped conversation and active selection (`[ ]`)
 
 Extend `VioletSession` with [recent subjects and result references](../plans/violet-workflows.md#conversation-and-query-model-497502). Read selected scenes, day and budget line from their owning views. Resolve “this”, “those”, “just cast” and “what about Mary?”; clarify ambiguity.

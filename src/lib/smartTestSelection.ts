@@ -148,7 +148,8 @@ const RULES: Rule[] = [
   // surfaces it reads and the header/modal chrome it sits in.
   { g: 'src/lib/violet/**', s: [...BUDGET, 'day-manager', 'keyboard-mode', ...CHROME] },
   { g: 'src/lib/helpSearch.ts', s: [...BUDGET, ...CHROME] },
-  { g: 'src/components/VioletModal.tsx', s: [...BUDGET, 'keyboard-mode', ...CHROME] },
+  { g: 'src/components/Violet*.tsx', s: [...BUDGET, 'keyboard-mode', ...CHROME] },
+  { g: 'src/components/violet.css', s: [...BUDGET, 'keyboard-mode', ...CHROME] },
   { g: 'src/components/help/**', s: [...BUDGET, ...CHROME] },
   { g: 'src/components/HelpModal.tsx', s: [...CHROME, ...TOUCH] },
   { g: 'src/components/calendar/CalendarHelpModal.tsx', s: CHROME },

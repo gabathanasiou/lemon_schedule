@@ -235,6 +235,9 @@ export interface InlineGlideTableProps {
   /** Fires with the hovered row index (null when leaving the rows) — lets the
    *  host drive a cross-surface highlight (Call Sheet scene strips). */
   onRowHover?: (rowIndex: number | null) => void;
+  /** Fires when a cell overlay editor opens/closes (hosts can register
+   *  in-flight dirty state while typed cell text has not committed yet). */
+  onEditingChange?: (editing: boolean) => void;
   /** Optional inline dropdown editors per column key. */
   editors?: Record<string, GlideColumnEditor>;
   /** Optional per-(row,column) editor — wins over `editors`. Use when the
@@ -424,6 +427,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   onRowHover,
   onBeginRangeBatch,
   onEndRangeBatch,
+  onEditingChange,
   editors,
   getEditor,
   getFormula,
@@ -825,6 +829,12 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // A cell editor is a LOCAL overlay: peers draw a thicker selection border and
   // hide this user's pointer while it is open.
   const [cellEditing, setCellEditing] = useState(false);
+  const editingChangeRef = useRef(onEditingChange);
+  editingChangeRef.current = onEditingChange;
+  useEffect(() => {
+    editingChangeRef.current?.(cellEditing);
+  }, [cellEditing]);
+  useEffect(() => () => { editingChangeRef.current?.(false); }, []);
   // A different day/table is a different logical grid — adopt its cached
   // selection instead of carrying the old one across. Render-phase sync so
   // the peer-selection publisher never sees the old grid's cell under the new

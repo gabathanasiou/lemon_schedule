@@ -1,3 +1,4 @@
+import VioletPortrait from './VioletPortrait';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, Plus, FolderOpen, FileUp, Download, Printer, LogOut, Cloud, Trash2, X, NotebookText, Rows3, CalendarDays, Palette, Scale, Clapperboard, Wallet, FileChartColumn, CircleHelp, Sparkles, TriangleAlert, Settings, Volume2, VolumeX, Search } from 'lucide-react';
 import { useProject, useProjectTheme } from '../store';
@@ -402,10 +403,10 @@ export default function AppHeader(props: AppHeaderProps) {
             aria-label="Open Violet assistant"
             aria-haspopup="dialog"
             aria-expanded={violetOpen}
-            title="Violet — local assistant (no AI)"
+            title="Ask Violet"
             className="flex items-center gap-1.5 rounded px-2 py-1.5 font-sans font-medium cursor-pointer select-none text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-accent-header-hover)]"
           >
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <VioletPortrait size={20} />
             <span className="hidden lg:inline">Violet</span>
           </button>
           {!hasPhoneChrome && <SaveIndicator isCloudProject={isCloud} />}
