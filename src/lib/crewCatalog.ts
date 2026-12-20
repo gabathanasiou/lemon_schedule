@@ -170,6 +170,11 @@ export function crewRoleGroup(role: CrewRole): string {
 /** The department picker options when adding a custom role. */
 export const CREW_DEPARTMENT_NAMES: string[] = CREW_DEPARTMENTS.map(d => d.name);
 
+/** Stable lowercase role key from a display label (empty when nothing usable). */
+export function slugifyCrewRoleLabel(label: string): string {
+  return label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
 /** Reorders roles to the official catalog (built-ins per department order,
  *  customs appended in stored order). */
 export function reorderCrewRoles(roles: CrewRole[]): CrewRole[] {

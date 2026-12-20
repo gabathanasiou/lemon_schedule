@@ -9,6 +9,7 @@ export interface CardAction {
 export const violetLabels = {
   brief: 'Brief me', people: 'Cast & crew', scenes: 'Show scenes', day: 'Open day',
   schedule: 'Open schedule', call: 'Change call', review: 'Review change',
+  selectScenes: 'Select scenes', filterSchedule: 'Filter schedule', clear: 'Clear',
   apply: 'Apply change', cancel: 'Cancel', retry: 'Review again', previous: 'Previous',
   next: 'Next', expired: 'This preview expired. Review again.', draft: 'Draft',
   preview: 'Preview · No changes yet', applied: 'Applied', cancelled: 'Cancelled',

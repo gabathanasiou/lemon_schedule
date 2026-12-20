@@ -106,6 +106,14 @@ const RULES: Rule[] = [
   { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(${DATE_PATTERN})'s\\s+(?:day\\s+)?call(?:\\s+time)?\\s+to\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'], edit: true },
   { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(?:day\\s+)?call(?:\\s+time)?\\s+(?:for|on)\\s+(${DATE_PATTERN})\\s+to\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'], edit: true },
   { intent: 'scene.move', re: new RegExp(`^(?:move|reschedule|put|schedule)\\s+scene\\s+#?([A-Za-z0-9.-]+)(?:\\s+(?:to|on|for)\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['number', 'date'], edit: true },
+  { intent: 'scene.moveSelected', re: new RegExp(`^(?:move|reschedule|put|schedule)\\s+(?:the\\s+)?(?:selected|those|these|them)\\s*(?:scenes?|strips?)?\\s+(?:to|on|for)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'], edit: true },
+  { intent: 'day.addNote', re: new RegExp(`^(?:add|put|write)\\s+(?:a\\s+)?note\\s+(?:to|on|for)\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying|that\\s+says)\\s+|\\s+)(.+?)\\??$`, 'i'), slots: ['date', 'text'], edit: true },
+  { intent: 'day.addBreak', re: new RegExp(`^add\\s+(?:a\\s+)?(?:(\\d{1,3})\\s*(?:min(?:ute)?s?|m)\\s+)?(?:(lunch|meal)\\s+)?break(?:\\s+(?:of|for))?\\s*(?:(\\d{1,3})\\s*(?:min(?:ute)?s?|m))?\\s+(?:to|on|for)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['minutes', 'label', 'minutes2', 'date'], edit: true },
+  { intent: 'scene.setDuration', re: /^(?:set|change|update)\s+scene\s+#?([A-Za-z0-9.-]+)\s+(?:duration|length)\s+to\s+(\d{1,4})\s*(?:min(?:ute)?s?|m)\??$/i, slots: ['number', 'minutes'], edit: true },
+  { intent: 'handoff.editor', re: new RegExp(`^swap\\s+(${DATE_PATTERN})\\s+(?:and|with)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['a', 'b'] },
+  { intent: 'handoff.editor', re: new RegExp(`^(?:mark|set)\\s+(${DATE_PATTERN})\\s+(?:as\\s+)?(hold|travel|holiday|day\\s*off)\\??$`, 'i'), slots: ['date', 'type'] },
+  { intent: 'handoff.editor', re: new RegExp(`^copy\\s+(?:the\\s+)?crew\\s+from\\s+(${DATE_PATTERN})\\s+(?:to|onto)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['a', 'b'] },
+  { intent: 'handoff.editor', re: new RegExp(`^shift\\s+(${DATE_PATTERN})\\s+to\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['a', 'b'] },
 
   // Calculations (explicit request prefix; generic “what's …” runs after date queries).
   { intent: 'budget.percent', re: /^(?:what(?:'s| is)|how much is|calculate)?\s*(\d+(?:\.\d+)?)%\s+of\s+(?:our|the|my)\s+(?:(total|net|gross|grand)\s+)?budget\??$/i, slots: ['percent', 'basis'] },
@@ -167,6 +175,21 @@ const RULES: Rule[] = [
   { intent: 'query.sharedScenes', re: /^where\s+do\s+(.+?)\s+and\s+(.+?)\s+both\s+appear\??$/i, slots: ['a', 'b'] },
   { intent: 'query.selected', re: /^(?:what|which)\s+scenes?\s+(?:are|is)\s+selected\??$/i },
   { intent: 'query.selected', re: /^(?:show(?:\s+me)?|list)\s+(?:the\s+)?selected(?:\s+scenes?)?\??$/i },
+  // Workspace view operations (RM-503): temporary selection, filter and clear.
+  { intent: 'workspace.selectScenes', re: /^(?:select|highlight|choose)\s+(?:(?:all\s+(?:of\s+)?)?(?:those|these|the|the\s+matching|matching)\s+)?(?:scenes?|strips?|them|results?)\??$/i },
+  { intent: 'workspace.filterScenes', re: /^(?:filter|narrow|show\s+only)\s+(?:the\s+)?(?:schedule|stripboard|view)?\s*(?:to|by|for)?\s*(?:those|these|the\s+selected|selected|the\s+matching|matching)\s+(?:scenes?|results?|matches?)(?:\s+only)?\??$/i },
+  { intent: 'workspace.clear', re: /^clear(?:\s+(?:the\s+)?(selection|filter|schedule\s+filter|workspace|all))?\??$/i, slots: ['target'] },
+  { intent: 'workspace.openDay', re: new RegExp(`^open\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+  // Drafts, handoffs and cleanup checks (RM-505).
+  { intent: 'draft.crewRole', re: /^(?:create|add|prepare|draft)\s+(?:a\s+)?(?:new\s+)?crew\s+role\s+(?:called\s+|named\s+|for\s+)?(.+?)(?:\s+(?:in|under)\s+(.+?))?\??$/i, slots: ['name', 'department'] },
+  { intent: 'draft.linkReview', re: /^(?:review|check)\s+(?:the\s+)?links?\s+(?:for|of)\s+(.+?)\??$/i, slots: ['element'] },
+  { intent: 'draft.link', re: /^(?:prepare|draft|add)\s+(?:a\s+)?link\s+(?:from\s+)?(.+?)\s+(?:to|→|->)\s+(.+?)\??$/i, slots: ['a', 'b'] },
+  { intent: 'draft.link', re: /^link\s+(.+?)\s+(?:to|with)\s+(.+?)\??$/i, slots: ['a', 'b'] },
+  { intent: 'draft.booking', re: /^(?:prepare|draft)\s+booking\s+terms\s+for\s+(.+?)(?:\s+(?:at|with)\s+(.+?))?\??$/i, slots: ['element', 'terms'] },
+  { intent: 'draft.rule', re: /^(?:prepare|draft|add)\s+(?:an?\s+)?availability\s+rule\s+for\s+(.+?)(?:\s+(?:on|for)\s+(.+?))?\??$/i, slots: ['element', 'date'] },
+  { intent: 'draft.dayLocation', re: new RegExp(`^(?:prepare|draft)\\s+(?:a\\s+)?(?:day\\s+)?location(?:\\s+draft)?\\s+for\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying\\s+)?)(.+?)\\??$`, 'i'), slots: ['date', 'text'] },
+  { intent: 'draft.announcement', re: new RegExp(`^(?:prepare|draft)\\s+(?:an?\\s+)?announcement(?:\\s+draft)?\\s+for\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying\\s+)?)(.+?)\\??$`, 'i'), slots: ['date', 'text'] },
+  { intent: 'query.cleanup', re: /^(?:(?:find|check|show|list)\s+(?:duplicate\s+(?:element\s+)?(?:identities|names|elements?|cast)|duplicate\s+identities)|(?:find|check|show|list)\s+(?:unused\s+(?:breakdown\s+)?elements?)|(?:cleanup|clean-up)\s+(?:check|elements?))\??$/i },
   { intent: 'query.locationRevisits', re: /^(?:(?:which|what)\s+locations?\s+(?:are\s+)?(?:used|appear|revisited|recur)(?:\s+(?:on|across|in)\s+(?:more than one|multiple|several|two or more)\s+(?:shoot\s+)?days?)?|(?:location\s+revisits?|revisited\s+locations?))\??$/i },
   { intent: 'query.departmentCrew', re: /^(?:who(?:'s| is| are)?\s+(?:working\s+)?in|who\s+works\s+in|which\s+crew\s+(?:are|is)?\s*(?:in|working\s+in))\s+(?:the\s+)?(.+?)(?:\s+(?:department|dept))?\??$/i, slots: ['department'] },
   // RM-500/501/502 explanations, rates, comparisons and health.

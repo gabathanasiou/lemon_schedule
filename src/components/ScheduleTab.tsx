@@ -40,6 +40,11 @@ import { formatDateLong } from '../lib/utils';
 import { ShootViolationsModal } from './ViolationModal';
 import { useDaybreakSections } from '../lib/useDaybreakSections';
 import { clearVioletSelection, setVioletSelection } from '../lib/violet/selection';
+import {
+  acknowledgeVioletSceneSelection, clearVioletSceneFilter, countSceneRowsForFilter, getVioletWorkspaceSnapshot,
+  selectSceneRows, subscribeVioletWorkspace,
+} from '../lib/violet/workspace';
+import { hasInFlightEdits } from '../lib/inFlightEdits';
 import AddBannerModal, { AddBannerConfig } from './AddBannerModal';
 import { ProductionDatesModal } from './calendar/ProductionDatesModal';
 import { getContainerBlock, makeEmptyContainerIds, ContainerIds, LastSelectedByContainer } from '../lib/containers';
@@ -102,6 +107,14 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
   const [activeType, setActiveType] = useState<string | null>(null);
   const [insertBeforeId, setInsertBeforeId] = useState<string | null>(null);
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
+  const [violetWorkspace, setVioletWorkspace] = useState(() => getVioletWorkspaceSnapshot());
+  useEffect(() => subscribeVioletWorkspace(() => setVioletWorkspace(getVioletWorkspaceSnapshot())), []);
+  const violetFilter = violetWorkspace.filter
+    && activeVersion
+    && violetWorkspace.filter.projectId === project.id
+    && violetWorkspace.filter.versionId === activeVersion.id
+    ? violetWorkspace.filter
+    : null;
   useEffect(() => {
     const sceneIds = [...selectedRowIds]
       .map(id => activeVersion?.rows.find(row => row.id === id))
@@ -341,6 +354,30 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
   // colour and refuse every MOVE/REMOVE path. Claim edges only — the value
   // never changes on cursor traffic.
   const heldBy = useHeldItems();
+  const appliedVioletRequestRef = useRef<string | null>(null);
+  useEffect(() => {
+    const request = violetWorkspace.pendingSelection;
+    if (!request || !activeVersion) return;
+    if (request.projectId !== project.id || request.versionId !== activeVersion.id) return;
+    if (appliedVioletRequestRef.current === request.id) return;
+    appliedVioletRequestRef.current = request.id;
+    if (hasInFlightEdits()) {
+      acknowledgeVioletSceneSelection(request.id, [], [{
+        reason: 'An edit is still being typed',
+        sceneIds: request.sceneIds,
+        labels: request.sceneIds,
+      }]);
+      return;
+    }
+    const held = new Set(heldBy ? [...heldBy.keys()] : []);
+    const planned = selectSceneRows(activeVersion.rows, project.scenes, request.clear ? [] : request.sceneIds, {
+      heldRowIds: held,
+      filterSceneIds: violetFilter?.sceneIds ?? null,
+    });
+    setSelectedRowIds(new Set(planned.rowIds));
+    if (planned.rowIds.length) setLastClickedId(planned.rowIds[planned.rowIds.length - 1]);
+    acknowledgeVioletSceneSelection(request.id, planned.sceneIds, planned.hidden);
+  }, [violetWorkspace.pendingSelection?.id, project.id, project.scenes, activeVersion, heldBy, violetFilter?.sceneIds]);
   const presenceScroll = usePresenceScrollSurface({
     surface: 'schedule',
     container: scheduleScrollRef,
@@ -611,7 +648,7 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
 
   const isMarqueeActive = useMarqueeActive();
 
-  const dragDisabled = ctrlOrCmdHeld || textEditingEnabled || marqueeMode !== 'off' || isMarqueeActive || locked;
+  const dragDisabled = ctrlOrCmdHeld || textEditingEnabled || marqueeMode !== 'off' || isMarqueeActive || locked || !!violetFilter;
   const sensors = useAppDragSensors(dragDisabled, 5);
 
   if (!activeVersion) return <div>No active version</div>;
@@ -626,7 +663,12 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
   const currentRibbonName = activeRibbonDesign.name;
 
   const scheduledRows = useMemo(() => {
-    const grouped = activeVersion.rows.filter(r => !activeDragIds.has(r.id) && r.containerId !== -1).reduce((acc, row) => {
+    const filterSet = violetFilter ? new Set(violetFilter.sceneIds) : null;
+    const grouped = activeVersion.rows.filter(r => {
+      if (activeDragIds.has(r.id) || r.containerId === -1) return false;
+      if (filterSet && r.type === 'SCENE' && !(r.sceneId && filterSet.has(r.sceneId))) return false;
+      return true;
+    }).reduce((acc, row) => {
       if (row.containerId !== null) {
         if (!acc[row.containerId]) acc[row.containerId] = [];
         acc[row.containerId].push(row);
@@ -637,11 +679,16 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
       dayRows.sort((a, b) => a.order - b.order);
     });
     return grouped;
-  }, [activeVersion.rows, activeDragIds]);
+  }, [activeVersion.rows, activeDragIds, violetFilter]);
 
-  const boneyardRows = useMemo(() =>
-    activeVersion.rows.filter(r => r.containerId === null && r.type !== 'DAYBREAK' && !activeDragIds.has(r.id)).sort((a, b) => a.order - b.order),
-  [activeVersion.rows, activeDragIds]);
+  const boneyardRows = useMemo(() => {
+    const filterSet = violetFilter ? new Set(violetFilter.sceneIds) : null;
+    return activeVersion.rows.filter(r => {
+      if (r.containerId !== null || r.type === 'DAYBREAK' || activeDragIds.has(r.id)) return false;
+      if (filterSet && r.type === 'SCENE' && !(r.sceneId && filterSet.has(r.sceneId))) return false;
+      return true;
+    }).sort((a, b) => a.order - b.order);
+  }, [activeVersion.rows, activeDragIds, violetFilter]);
 
   const existingDays = useMemo(() => {
     const ids = Array.from(new Set<number>(
@@ -1579,6 +1626,28 @@ export function ScheduleTab({ onOpenScene, onOpenSceneInPopout, onOpenDayManager
           }}
         >
           <div style={{ width: shownViewWidth ? `${shownViewWidth}px` : '100%', margin: '0 auto' }}>
+                {violetFilter && (() => {
+                  const counts = countSceneRowsForFilter(activeVersion.rows, violetFilter.sceneIds);
+                  return (
+                    <div
+                      role="status"
+                      className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+                      style={{ borderColor: 'var(--ui-border)', background: 'var(--ui-card-band)', color: 'var(--ui-text-strong)' }}
+                    >
+                      <span>
+                        Violet filter · {violetFilter.label} · {counts.shown} of {counts.total} scene rows shown{counts.hidden ? ` · ${counts.hidden} hidden` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => clearVioletSceneFilter()}
+                        className="min-h-11 rounded-md px-3 text-xs font-medium underline"
+                        style={{ color: 'var(--ui-text-strong)' }}
+                      >
+                        Clear filter
+                      </button>
+                    </div>
+                  );
+                })()}
                 {existingDays.map((dayInt, i) => {
                   const inWindow = i >= renderWindow.start && i <= renderWindow.end;
                   const cached = measuredHeights[dayInt];

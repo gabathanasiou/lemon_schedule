@@ -1,4 +1,5 @@
 import { Project, CrewRole, CrewPerson } from '../types';
+import { slugifyCrewRoleLabel } from './crewCatalog';
 import { generateUUID } from './utils';
 import { planGridPaste, PasteEdit, PasteColumn, PasteRange } from './glidePaste';
 import type { Item } from '@glideapps/glide-data-grid';
@@ -25,7 +26,7 @@ export function buildCrewRows(crewRoles: CrewRole[], crew: Record<string, CrewPe
 }
 
 export function slugifyRoleLabel(label: string): string {
-  return label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '') || generateUUID().slice(0, 8);
+  return slugifyCrewRoleLabel(label) || generateUUID().slice(0, 8);
 }
 
 /**

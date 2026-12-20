@@ -22,6 +22,7 @@ import type {
   Interpretation, VioletChoice, VioletMessage, VioletReply, VioletScope,
 } from './types';
 import { sceneLabel } from '../a11yLabels';
+import { formatDuration } from '../timeUtils';
 import { violetLabels, type CardAction, type DraftEdit, type VioletCard, type VioletTable } from './cards';
 import { ELEMENT_CATEGORIES, getFieldItems } from '../categories';
 import {
@@ -35,6 +36,16 @@ import {
   scenesByNumber, scenesForDay, scenesForElement, sceneInfos, sharedScenes, type SceneInfo,
 } from './queries';
 import { getVioletSelection, type VioletSelection } from './selection';
+import { capabilitiesForScope, enabledCapabilityExamples, VIOLET_LEVEL_LABELS } from './capabilities';
+import {
+  draftBookingTerms, draftCrewRole, draftLink, draftLinkedReview, draftRule, duplicateIdentities, unusedElements,
+  validateCrewRoleDraft, type VioletDraftView,
+} from './drafts';
+import {
+  acknowledgeVioletSceneSelection, clearVioletSceneFilter, countSceneRowsForFilter, getVioletWorkspaceSnapshot,
+  requestVioletSceneSelection, selectSceneRows, setVioletSceneFilter, summarizeHiddenScenes,
+  type VioletHiddenScenes,
+} from './workspace';
 import type { VioletExplainHost } from './answerHost';
 import {
   answerCompanyMove, answerCrewCalls, answerCrewWorkload, answerDayTiming, answerElementCall,
@@ -170,6 +181,9 @@ type ActionTarget =
   | { kind: 'runQuery'; query: QuerySpec; offset?: number; replace?: boolean }
   | { kind: 'navigate'; target: string }
   | { kind: 'openDay'; date: string }
+  | { kind: 'selectLastScenes' }
+  | { kind: 'filterLastScenes' }
+  | { kind: 'clearWorkspace'; target: 'selection' | 'filter' | 'all' }
   | { kind: 'apply'; proposalId: string }
   | { kind: 'cancel' }
   | { kind: 'reviewDraft' };
@@ -179,6 +193,7 @@ interface VioletContext {
   lastDayDate?: string;
   lastQuery?: QuerySpec;
   lastResult?: { kind: 'cast'; ids: string[] };
+  lastSceneResult?: { ids: string[]; label: string };
   selectionRevision?: string;
 }
 
@@ -421,10 +436,20 @@ export class VioletSession {
     context.lastDayDate = date;
   }
 
+  private static readonly SCENE_LIST_KINDS = new Set<QuerySpec['kind']>([
+    'scenesFilter', 'entityScenes', 'sharedScenes', 'castSetScenes', 'selectedScenes', 'dayScenes',
+  ]);
+
   private rememberQuery(query: QuerySpec): void {
     const context = this.contextForScope();
     context.lastQuery = query;
+    if (!VioletSession.SCENE_LIST_KINDS.has(query.kind)) context.lastSceneResult = undefined;
     if (query.kind === 'dayScenes' || query.kind === 'dayCrew' || query.kind === 'dayCall') context.lastDayDate = query.date;
+  }
+
+  private rememberSceneResult(ids: string[], label: string): void {
+    const context = this.contextForScope();
+    context.lastSceneResult = { ids: [...new Set(ids)], label };
   }
 
   private rememberCastResult(ids: string[]): void {
@@ -623,6 +648,12 @@ export class VioletSession {
         this.deps.navigate?.(place);
         return this.answer(`Opening ${placeLabel(place)}.`, { navigation: { kind: 'internal', place } });
       }
+      case 'selectLastScenes':
+        return this.selectLastScenes();
+      case 'filterLastScenes':
+        return this.filterLastScenes();
+      case 'clearWorkspace':
+        return this.clearWorkspace(target.target);
       case 'openDay': {
         if (!project) return this.unavailable('Open a project to view this day.');
         const day = findDay(snapshotSchedule(project), target.date);
@@ -842,13 +873,8 @@ export class VioletSession {
   ): VioletReply {
     const explain = this.explainHost();
     switch (direct.intent) {
-      case 'capabilities': {
-        const canEditHere = !scope.shared && !scope.readOnly && scope.canEdit;
-        return this.answer('Ask about this project, run a calculation or search Help. You’ll review any edits first.', {
-          details: ['No AI: answers come from Lemon’s data, Help and formula engine. Edits always show a preview first.'],
-          examples: canEditHere ? VIOLET_EXAMPLES : VIOLET_EXAMPLES.filter(example => !/^(?:Set|Move)\b/i.test(example)),
-        });
-      }
+      case 'capabilities':
+        return this.answerCapabilities(scope);
       case 'unsupported': {
         if (direct.reason === 'too_long') return this.invalid('That request is too long. Keep Violet requests under 500 characters.');
         return this.unavailable('I didn’t catch that. Try one of these questions.', { examples: VIOLET_EXAMPLES.slice(0, 4) });
@@ -1065,6 +1091,82 @@ export class VioletSession {
         );
       case 'health.check':
         return answerHealthCheck(explain, direct.slots.date);
+      case 'workspace.selectScenes':
+        return this.selectLastScenes();
+      case 'workspace.filterScenes':
+        return this.filterLastScenes();
+      case 'workspace.clear': {
+        const raw = (direct.slots.target || 'all').toLowerCase();
+        const target = raw === 'selection' ? 'selection' : raw === 'filter' || raw === 'schedule filter' ? 'filter' : 'all';
+        return this.clearWorkspace(target);
+      }
+      case 'workspace.openDay':
+        return this.openDayByDate(direct.slots.date);
+      case 'draft.crewRole': {
+        if (!project) return this.unavailable('Open a project to prepare a crew role draft.');
+        const checked = validateCrewRoleDraft(project, direct.slots.name || '', direct.slots.department);
+        if ('message' in checked) return this.unavailable(`${checked.message} Nothing was changed.`, checked.details ? { details: checked.details } : {});
+        const draft = draftCrewRole(project, direct.slots.name || '', direct.slots.department);
+        if ('message' in draft) return this.unavailable(`${draft.message} Nothing was changed.`, draft.details ? { details: draft.details } : {});
+        const gate = this.editGate(scope, project);
+        if (gate) {
+          if (scope.shared || scope.readOnly || !scope.canEdit) {
+            return this.answerDraftHandoff(draft.draft, [`${gate} Nothing was created.`]);
+          }
+          return this.unavailable(`${gate} Nothing was changed.`);
+        }
+        return this.proposeEditRequest({
+          kind: 'crewRole.create',
+          label: checked.label,
+          ...(checked.department ? { department: checked.department } : {}),
+        });
+      }
+      case 'draft.linkReview': {
+        if (!project) return this.unavailable('Open a project to review links.');
+        const resolved = this.resolveQueryElement(direct.slots.element || '');
+        if (this.isVioletReply(resolved)) return resolved;
+        const draft = draftLinkedReview(project, resolved);
+        if ('message' in draft) return this.unavailable(draft.message, draft.details ? { details: draft.details } : {});
+        return this.answerDraftHandoff(draft.draft);
+      }
+      case 'draft.link': {
+        if (!project) return this.unavailable('Open a project to prepare a link draft.');
+        const anchor = this.resolveQueryElement(direct.slots.a || '');
+        if (this.isVioletReply(anchor)) return anchor;
+        const linked = this.resolveQueryElement(direct.slots.b || '');
+        if (this.isVioletReply(linked)) return linked;
+        const draft = draftLink(project, anchor, linked);
+        if ('message' in draft) return this.unavailable(draft.message, draft.details ? { details: draft.details } : {});
+        return this.answerDraftHandoff(draft.draft);
+      }
+      case 'draft.booking': {
+        if (!project) return this.unavailable('Open a project to prepare booking terms.');
+        const resolved = this.resolveQueryElement(direct.slots.element || '');
+        if (this.isVioletReply(resolved)) return resolved;
+        const draft = draftBookingTerms(project, resolved, direct.slots.terms);
+        if ('message' in draft) return this.unavailable(draft.message, draft.details ? { details: draft.details } : {});
+        return this.answerDraftHandoff(draft.draft);
+      }
+      case 'draft.rule': {
+        if (!project) return this.unavailable('Open a project to prepare an availability rule.');
+        const resolved = this.resolveQueryElement(direct.slots.element || '');
+        if (this.isVioletReply(resolved)) return resolved;
+        let date: string | undefined;
+        if (direct.slots.date) {
+          const res = this.resolveDateRef(direct.slots.date);
+          if (res.kind !== 'resolved') return this.invalid(res.kind === 'invalid' ? res.message : 'Which date should the availability rule use?');
+          date = res.date;
+        }
+        const draft = draftRule(project, resolved, date);
+        if ('message' in draft) return this.unavailable(draft.message, draft.details ? { details: draft.details } : {});
+        return this.answerDraftHandoff(draft.draft);
+      }
+      case 'draft.dayLocation':
+        return this.answerDayDetailDraft('location', direct.slots.date || '', direct.slots.text || '');
+      case 'draft.announcement':
+        return this.answerDayDetailDraft('announcement', direct.slots.date || '', direct.slots.text || '');
+      case 'query.cleanup':
+        return this.answerCleanup();
       case 'query.sharedScenes':
         return this.runQuery({ kind: 'sharedScenes', a: direct.slots.a || '', b: direct.slots.b || '' });
       case 'query.selected':
@@ -1107,6 +1209,73 @@ export class VioletSession {
           return this.clarify(base.question, undefined, { examples: ['Day 2', 'Monday', '2026-12-21'] });
         }
         return this.handleEditDate(base, direct.slots.date, false);
+      }
+      case 'scene.moveSelected': {
+        const gate = this.editGate(scope, project);
+        if (gate) return this.unavailable(`${gate} Nothing was changed.`);
+        const selection = this.syncSelection();
+        const sceneIds = selection.sceneIds || [];
+        if (!sceneIds.length) return this.unavailable('No scenes are selected. Select scene strips first, then ask to move them.');
+        const res = this.resolveDateRef(direct.slots.date || '');
+        if (res.kind !== 'resolved') return this.invalid(res.kind === 'invalid' ? res.message : 'Which day should the selected scenes move to?');
+        return this.proposeEditRequest({ kind: 'scene.moveSelected', sceneIds, date: res.date });
+      }
+      case 'day.addNote': {
+        const gate = this.editGate(scope, project);
+        if (gate) return this.unavailable(`${gate} Nothing was changed.`);
+        const res = this.resolveDateRef(direct.slots.date || '');
+        if (res.kind !== 'resolved') return this.invalid(res.kind === 'invalid' ? res.message : 'Which day should get the note?');
+        const text = (direct.slots.text || '').trim();
+        if (!text) return this.invalid('Say what the note should say.');
+        return this.proposeEditRequest({ kind: 'day.addNote', date: res.date, text });
+      }
+      case 'day.addBreak': {
+        const gate = this.editGate(scope, project);
+        if (gate) return this.unavailable(`${gate} Nothing was changed.`);
+        const res = this.resolveDateRef(direct.slots.date || '');
+        if (res.kind !== 'resolved') return this.invalid(res.kind === 'invalid' ? res.message : 'Which day should get the break?');
+        const rawMinutes = direct.slots.minutes || direct.slots.minutes2 || '';
+        const minutes = Number(rawMinutes);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 480) {
+          return this.invalid('Give a break duration between 1 and 480 minutes.');
+        }
+        const label = (direct.slots.label || 'BREAK').trim();
+        return this.proposeEditRequest({ kind: 'day.addBreak', date: res.date, minutes, label });
+      }
+      case 'scene.setDuration': {
+        const gate = this.editGate(scope, project);
+        if (gate) return this.unavailable(`${gate} Nothing was changed.`);
+        const minutes = Number(direct.slots.minutes || '');
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+          return this.invalid('Give a scene duration between 1 and 1440 minutes.');
+        }
+        return this.proposeEditRequest({ kind: 'scene.setDuration', sceneNumber: direct.slots.number || '', minutes });
+      }
+      case 'handoff.editor': {
+        const isCopy = /^copy\b/i.test(input);
+        const isSwap = /^swap\b/i.test(input);
+        const isShift = /^shift\b/i.test(input);
+        const isType = !!direct.slots.type;
+        const what = isType
+          ? `day type “${direct.slots.type}”`
+          : isSwap ? 'day swap' : isCopy ? 'crew copy' : isShift ? 'schedule shift' : 'day change';
+        const owner = isCopy ? 'day manager' : 'calendar';
+        const ownerLabel = isCopy ? 'Day Manager' : 'Calendar';
+        return this.unavailable(`I cannot apply a ${what} directly. Nothing was changed; use ${ownerLabel}.`, {
+          details: [
+            'Day swaps, shifts and day types stay in Calendar; crew copying and day details stay in Day Manager.',
+            'Violet only routes this request to its owning editor workflow.',
+          ],
+          card: {
+            kind: 'record',
+            title: 'Not changed · open owning editor',
+            facts: [
+              { id: 'requested', label: 'Requested', value: what },
+              { id: 'editor', label: 'Owning editor', value: ownerLabel },
+            ],
+            actions: [this.issueAction(`Open ${ownerLabel}`, { kind: 'navigate', target: owner })],
+          },
+        });
       }
       default:
         return this.unavailable('I cannot help with that yet.', { examples: VIOLET_EXAMPLES.slice(0, 3) });
@@ -1283,6 +1452,14 @@ export class VioletSession {
     const notes = [...(input.notes || [])];
     const unplaced = input.infos.filter(info => !info.scheduled).length;
     if (total > 0 && unplaced > 0) notes.push(`${unplaced} of these scene${unplaced === 1 ? ' is' : 's are'} unplaced on the stripboard.`);
+    this.rememberSceneResult(input.infos.map(info => info.scene.id), input.title);
+    const actions: CardAction[] = [...(input.actions || [])];
+    if (total > 0) {
+      actions.push(
+        this.issueAction(violetLabels.selectScenes, { kind: 'selectLastScenes' }),
+        this.issueAction(violetLabels.filterSchedule, { kind: 'filterLastScenes' }),
+      );
+    }
     const table: VioletTable = {
       columns: this.sceneTableColumns(),
       rows, total, offset: input.offset, empty: input.empty,
@@ -1294,7 +1471,7 @@ export class VioletSession {
       card: {
         kind: 'collection', title: input.title, table,
         ...(notes.length ? { notes } : {}),
-        ...(input.actions?.length ? { actions: input.actions } : {}),
+        ...(actions.length ? { actions } : {}),
       },
     };
   }
@@ -2108,6 +2285,337 @@ export class VioletSession {
     return { reply: this.invalid('Which day? Give a day such as Day 2 or a date.') };
   }
 
+  private answerDraftHandoff(draft: VioletDraftView, extraWarnings: string[] = []): VioletReply {
+    const { scope } = this.currentScope();
+    const warnings = [
+      ...extraWarnings,
+      ...draft.warnings,
+      ...(scope.shared && scope.canEdit ? ['Shared-project edits stay disabled (RM-490); the owning editor will enforce its own guard.'] : []),
+    ];
+    const actions: CardAction[] = draft.handoff
+      ? [this.issueAction(draft.handoff.label, { kind: 'navigate', target: draft.handoff.target })]
+      : [];
+    return this.answer(draft.summary, {
+      source: `Draft › ${draft.title}`,
+      card: {
+        kind: 'record',
+        title: draft.title,
+        facts: draft.fields.map(field => ({ id: field.id, label: field.label, value: field.value })),
+        notes: ['In-memory draft only; nothing has been created, saved or posted.'],
+        ...(warnings.length ? { warnings } : {}),
+        ...(actions.length ? { actions } : {}),
+      },
+    });
+  }
+
+  private answerDayDetailDraft(kind: 'location' | 'announcement', rawDate: string, rawText: string): VioletReply {
+    const { project } = this.currentScope();
+    if (!project) return this.unavailable('Open a project to prepare this day draft.');
+    const res = this.resolveDateRef(rawDate);
+    if (res.kind !== 'resolved') return this.invalid(res.kind === 'invalid' ? res.message : 'Which day should this draft use?');
+    const snap = snapshotSchedule(project);
+    const day = findDay(snap, res.date);
+    if (!day) return this.answerNoDay(project, res.date);
+    const text = rawText.trim();
+    if (!text) return this.invalid('Say what the draft should contain.');
+    if (text.length > 200) return this.invalid('Keep day draft text under 200 characters.');
+    const label = kind === 'location' ? 'Location draft' : 'Announcement draft';
+    const facts = [
+      { id: 'day', label: 'Shoot day', value: dayHeading(day) },
+      { id: kind, label: kind === 'location' ? 'Proposed location' : 'Announcement', value: text },
+      { id: 'effect', label: 'Effect', value: 'Draft only — nothing saved' },
+    ];
+    return this.answer(`Prepared a ${kind} draft for ${dayHeading(day)}; nothing was saved.`, {
+      source: `Draft › ${label} · ${dayHeading(day)}`,
+      card: {
+        kind: 'record',
+        title: `${label} · ${dayHeading(day)}`,
+        facts,
+        notes: ['In-memory draft only; nothing has been changed.'],
+        warnings: [
+          kind === 'location'
+            ? 'Day locations are saved in Day Manager (Day Details); the owning editor validates them.'
+            : 'Announcements are saved in Day Manager (Breaks & Notes); the owning editor owns publishing.',
+        ],
+        actions: [this.issueAction('Open Day Manager', { kind: 'navigate', target: 'day manager' })],
+      },
+    });
+  }
+
+  private answerCleanup(): VioletReply {
+    const { project } = this.currentScope();
+    if (!project) return this.unavailable('Open a project to check duplicates and unused elements.');
+    const duplicates = duplicateIdentities(project);
+    const unused = unusedElements(project);
+    const rows = [
+      ...duplicates.map(row => ({
+        id: row.id,
+        cells: {
+          kind: `Duplicate ${row.kind.toLowerCase()}`,
+          category: row.categoryLabel,
+          target: row.value,
+          detail: row.members,
+        },
+      })),
+      ...unused.map(row => ({
+        id: row.id,
+        cells: {
+          kind: 'Unused element',
+          category: row.categoryLabel,
+          target: row.label,
+          detail: `Board ID ${row.boardId} · no scene, day or link reference`,
+        },
+      })),
+    ];
+    const text = rows.length
+      ? `${duplicates.length} duplicate identit${duplicates.length === 1 ? 'y' : 'ies'} and ${unused.length} unused element${unused.length === 1 ? '' : 's'} found.`
+      : 'No duplicate identities or unused elements were found.';
+    return this.answer(text, {
+      source: `Breakdown › Cleanup check › ${project.title || 'project'}`,
+      details: [
+        `${duplicates.length} duplicate identit${duplicates.length === 1 ? 'y' : 'ies'}; ${unused.length} unused element${unused.length === 1 ? '' : 's'}.`,
+        'Read-only check: merges and removals stay in the Element Manager with its own confirmation.',
+      ],
+      card: {
+        kind: 'collection',
+        title: 'Duplicate and unused element check',
+        table: {
+          columns: [
+            { key: 'kind', label: 'Check', width: 150 },
+            { key: 'category', label: 'Category', width: 120 },
+            { key: 'target', label: 'Element / identity', width: 210 },
+            { key: 'detail', label: 'Details', width: 280 },
+          ],
+          rows, total: rows.length, offset: 0, empty: 'No duplicate identities or unused elements were found.',
+        },
+        notes: ['Read-only check; destructive merges and removals are owned by the Element Manager workflow.'],
+        actions: [this.issueAction('Open Element Manager', { kind: 'navigate', target: 'element manager' })],
+      },
+    });
+  }
+
+  private answerCapabilities(scope: VioletScope): VioletReply {
+    const entries = capabilitiesForScope(scope);
+    const canEditHere = !scope.shared && !scope.readOnly && scope.canEdit;
+    const text = canEditHere
+      ? 'I answer from the open project, open allowed views, prepare drafts and preview guarded local changes. Every action has an explicit level.'
+      : scope.shared
+        ? 'I can answer, open allowed views and prepare handoffs. Shared-project edits stay disabled until the multiplayer safety checks ship.'
+        : 'I can answer, open allowed views and prepare handoffs. Direct edits stay disabled on this read-only project.';
+    const items = entries.map(entry => {
+      const cap = entry.capability;
+      const status = entry.enabled
+        ? ''
+        : cap.handoffOnly ? 'Handled by its owning editor. ' : `Unavailable: ${entry.reason || 'disabled'} `;
+      return {
+        id: cap.id,
+        label: `${VIOLET_LEVEL_LABELS[cap.level]} — ${cap.label}`,
+        detail: `${status}${cap.description} Example: ${cap.examples[0]}`,
+        ok: entry.enabled || !!cap.handoffOnly,
+      };
+    });
+    const notes = [
+      'Level 0 reads never change data; level 1 changes only the current view; level 2 prepares a draft or handoff; level 3 previews and verifies one local change; level 4 stays in its dedicated workflow.',
+      ...(scope.shared ? ['Shared-project edits remain blocked by RM-490.'] : []),
+      ...(!scope.shared && (scope.readOnly || !scope.canEdit) ? ['This project is read-only or view-only; edit actions are hidden/disabled.'] : []),
+    ];
+    return this.answer(text, {
+      source: 'Violet capabilities',
+      card: { kind: 'checklist', title: 'Capabilities and action levels', items, notes },
+      examples: enabledCapabilityExamples(scope, 8),
+    });
+  }
+
+  private selectLastScenes(): VioletReply {
+    const { project, scope } = this.currentScope();
+    if (!project) return this.unavailable('Open a project to select scenes.');
+    const last = this.context?.lastSceneResult;
+    if (!last || last.ids.length === 0) {
+      return this.unavailable('Ask for scenes first (for example “Show their scenes” or “Which scenes is cast 1 in?”), then say “Select those scenes”.');
+    }
+    const snap = snapshotSchedule(project);
+    if (!snap.versionId) return this.unavailable('This project has no active schedule version.');
+    if (this.deps.hasInFlightEdits?.()) {
+      return this.unavailable('An edit is still being typed in the app. Commit or cancel it first. Nothing was selected.');
+    }
+    const workspace = getVioletWorkspaceSnapshot();
+    const activeFilter = workspace.filter
+      && workspace.filter.projectId === project.id && workspace.filter.versionId === snap.versionId
+      ? workspace.filter.sceneIds
+      : null;
+    const planned = selectSceneRows(snap.rows, project.scenes, last.ids, {
+      heldRowIds: this.deps.getHeldRowIds?.(),
+      filterSceneIds: activeFilter,
+    });
+    const hiddenNotes = summarizeHiddenScenes(planned.hidden);
+    if (planned.sceneIds.length === 0) {
+      return this.unavailable('None of those scenes can be selected in the active Schedule view. Nothing was selected.', {
+        details: hiddenNotes.length ? hiddenNotes : ['No matching stripboard rows were found.'],
+      });
+    }
+    requestVioletSceneSelection({
+      projectId: project.id,
+      versionId: snap.versionId,
+      sceneIds: planned.sceneIds,
+      label: last.label,
+    });
+    if (scope.activeTab !== 'schedule') this.deps.navigate?.({ tab: 'schedule' });
+    const hiddenCount = planned.hidden.reduce((sum, bucket) => sum + bucket.sceneIds.length, 0);
+    const shownLabels = planned.sceneIds
+      .map(id => project.scenes.find(scene => scene.id === id))
+      .filter((scene): scene is NonNullable<typeof scene> => !!scene)
+      .map(scene => sceneLabel(scene));
+    const text = hiddenCount
+      ? `Selecting ${planned.sceneIds.length} of ${planned.sceneIds.length + hiddenCount} matching scene${planned.sceneIds.length + hiddenCount === 1 ? '' : 's'} on ${snap.versionName}; ${hiddenCount} hidden.`
+      : `Selecting ${planned.sceneIds.length} scene${planned.sceneIds.length === 1 ? '' : 's'} on ${snap.versionName}.`;
+    const items = [
+      {
+        id: 'selected',
+        label: `Selected ${planned.sceneIds.length} scene${planned.sceneIds.length === 1 ? '' : 's'}`,
+        detail: shownLabels.slice(0, 5).join('; ') + (shownLabels.length > 5 ? `; …and ${shownLabels.length - 5} more` : ''),
+        ok: true,
+      },
+      ...planned.hidden.map((bucket, index) => ({
+        id: `hidden-${index}`,
+        label: `${bucket.reason} (${bucket.sceneIds.length})`,
+        detail: bucket.labels.slice(0, 5).join('; '),
+        ok: false,
+      })),
+    ];
+    return this.answer(text, {
+      source: `Schedule › ${snap.versionName} · temporary view selection`,
+      card: {
+        kind: 'checklist',
+        title: 'Scene selection request',
+        items,
+        notes: [
+          'Temporary view selection only; no project data or version changed.',
+          'The Schedule view re-checks these keys when it mounts; changed rows are omitted and reported.',
+        ],
+        actions: [this.issueAction('Clear selection', { kind: 'clearWorkspace', target: 'selection' })],
+      },
+      ...(hiddenNotes.length ? { details: hiddenNotes } : {}),
+    });
+  }
+
+  private filterLastScenes(): VioletReply {
+    const { project, scope } = this.currentScope();
+    if (!project) return this.unavailable('Open a project to filter scenes.');
+    const selection = this.syncSelection();
+    const last = this.context?.lastSceneResult;
+    const source = last && last.ids.length
+      ? { ids: last.ids, label: last.label }
+      : selection.sceneIds?.length
+        ? { ids: selection.sceneIds, label: 'selected scenes' }
+        : null;
+    if (!source) {
+      return this.unavailable('Ask for scenes or select scene strips first, then say “Filter schedule to those scenes”.');
+    }
+    const snap = snapshotSchedule(project);
+    if (!snap.versionId) return this.unavailable('This project has no active schedule version.');
+    const existing = new Set(project.scenes.map(scene => scene.id));
+    const valid = source.ids.filter(id => existing.has(id));
+    const stale = source.ids.length - valid.length;
+    if (!valid.length) {
+      return this.unavailable('None of those scenes are still in the active project. Nothing was changed.');
+    }
+    setVioletSceneFilter({
+      projectId: project.id,
+      versionId: snap.versionId,
+      label: source.label,
+      sceneIds: valid,
+    });
+    if (scope.activeTab !== 'schedule') this.deps.navigate?.({ tab: 'schedule' });
+    const counts = countSceneRowsForFilter(snap.rows, valid);
+    const hidden = counts.hidden;
+    const text = hidden
+      ? `Filtered ${snap.versionName} to ${counts.shown} of ${counts.total} scene rows; ${hidden} hidden.`
+      : `Filtered ${snap.versionName} to ${counts.shown} scene row${counts.shown === 1 ? '' : 's'}.`;
+    return this.answer(text, {
+      source: `Schedule › ${snap.versionName} · temporary view filter`,
+      details: [
+        ...(stale ? [`${stale} matching scene${stale === 1 ? ' is' : 's are'} no longer in the active project.`] : []),
+        'Temporary filter only; project rows and versions are unchanged.',
+      ],
+      card: {
+        kind: 'checklist',
+        title: 'Temporary schedule filter',
+        items: [
+          { id: 'shown', label: `${counts.shown} shown`, detail: valid.length ? `${valid.length} matching scene${valid.length === 1 ? '' : 's'} requested` : '', ok: true },
+          { id: 'hidden', label: `${hidden} hidden`, detail: `${counts.total} scene rows in ${snap.versionName}`, ok: hidden === 0 },
+          ...(stale ? [{ id: 'stale', label: `${stale} no longer in project`, detail: 'Removed matches were left out.', ok: false }] : []),
+        ],
+        notes: ['Clear the filter from the Schedule banner or say “Clear filter”.'],
+        actions: [this.issueAction('Clear filter', { kind: 'clearWorkspace', target: 'filter' })],
+      },
+    });
+  }
+
+  private clearWorkspace(target: 'selection' | 'filter' | 'all'): VioletReply {
+    const { project } = this.currentScope();
+    const selection = this.syncSelection();
+    const workspace = getVioletWorkspaceSnapshot();
+    const cleared: string[] = [];
+    if (target === 'filter' || target === 'all') {
+      if (workspace.filter) {
+        clearVioletSceneFilter();
+        cleared.push('filter');
+      }
+    }
+    if (target === 'selection' || target === 'all') {
+      const hasSelectionRequest = !!workspace.pendingSelection;
+      const hasSelection = !!(selection.sceneIds && selection.sceneIds.length);
+      if (project && (hasSelection || hasSelectionRequest)) {
+        const snap = snapshotSchedule(project);
+        if (snap.versionId) {
+          requestVioletSceneSelection({
+            projectId: project.id,
+            versionId: snap.versionId,
+            sceneIds: [],
+            clear: true,
+            label: 'Clear selection',
+          });
+          cleared.push('selection');
+        }
+      }
+    }
+    if (!cleared.length) {
+      return this.answer('No Violet selection or filter is active. Nothing was changed.', { source: 'Workspace view' });
+    }
+    const what = cleared.length === 2 ? 'selection and filter' : cleared[0];
+    return this.answer(`Cleared the ${what}. No project data was changed.`, {
+      source: 'Workspace view',
+      details: ['View-only change; no project rows, versions or history were touched.'],
+    });
+  }
+
+  private openDayByDate(rawDate?: string): VioletReply {
+    const { project } = this.currentScope();
+    if (!project) return this.unavailable('Open a project to open a day.');
+    const res = this.resolveDateRef(rawDate || 'that day');
+    if (res.kind !== 'resolved') return this.invalid(res.kind === 'invalid' ? res.message : 'Which day do you mean?');
+    const snap = snapshotSchedule(project);
+    const day = findDay(snap, res.date);
+    if (!day) return this.answerNoDay(project, res.date);
+    this.rememberDay(day.date);
+    const place: AppPlace = { tab: 'production', sub: 'days', mode: 'manager', daySection: day.sectionIndex };
+    this.deps.navigate?.(place);
+    return this.answer(`Opening ${dayHeading(day)}.`, {
+      source: `Production › Day Manager › ${dayHeading(day)}`,
+      navigation: { kind: 'internal', place },
+      card: {
+        kind: 'record',
+        title: dayHeading(day),
+        facts: [
+          { id: 'date', label: 'Date', value: formatDateKey(day.date) },
+          { id: 'call', label: 'Day call', value: displayTime(day.callTime) },
+          { id: 'scenes', label: 'Scenes', value: String(day.scenes.length) },
+        ],
+        actions: this.dayActions(day.date),
+      },
+    });
+  }
+
   private explainHost(): VioletExplainHost {
     return {
       currentScope: () => this.currentScope(),
@@ -2382,15 +2890,12 @@ export class VioletSession {
     return this.propose({ ...base, time: res.time, rawTime: undefined });
   }
 
-  private propose(pending: Pending & { type: 'edit' }): VioletReply {
+  private proposeEditRequest(request: VioletEditRequest): VioletReply {
     const { scope, project, key } = this.currentScope();
     this.syncScope(key);
     const gate = this.editGate(scope, project);
     if (gate) return this.unavailable(`${gate} Nothing was changed.`);
     if (!project) return this.unavailable('Open a project before asking Violet to change it. Nothing was changed.');
-    const request = pending.kind === 'day.setCall'
-      ? { kind: 'day.setCall' as const, date: pending.date!, time: pending.time! }
-      : { kind: 'scene.move' as const, sceneNumber: pending.sceneNumber || '', date: pending.date! };
     const planned = buildPlan(request, project, this.deps.getHeldRowIds?.());
     if ('message' in planned) return this.unavailable(`${planned.message} Nothing was changed.`, planned.details ? { details: planned.details } : {});
     const preview: StoredPreview = {
@@ -2400,6 +2905,13 @@ export class VioletSession {
     this.pending = null;
     this.draft = null;
     return this.reply(this.previewReply(preview));
+  }
+
+  private propose(pending: Pending & { type: 'edit' }): VioletReply {
+    const request: VioletEditRequest = pending.kind === 'day.setCall'
+      ? { kind: 'day.setCall', date: pending.date!, time: pending.time! }
+      : { kind: 'scene.move', sceneNumber: pending.sceneNumber || '', date: pending.date! };
+    return this.proposeEditRequest(request);
   }
 
   private reviewChanges(plan: VioletPlan, project: Project | null): { title: string; changes: { id: string; label: string; before: string; value: string }[] } {
@@ -2413,6 +2925,64 @@ export class VioletSession {
           id: 'call', label: 'Day call',
           before: displayTime(day?.callTime || '08:00'),
           value: displayTime(request.time),
+        }],
+      };
+    }
+    if (request.kind === 'crewRole.create') {
+      return {
+        title: `New crew role · ${request.label}`,
+        changes: [
+          { id: 'role', label: 'Crew role', before: '—', value: request.label },
+          { id: 'department', label: 'Department', before: '—', value: request.department || 'Other' },
+        ],
+      };
+    }
+    if (request.kind === 'scene.moveSelected') {
+      const sceneById = new Map((project?.scenes || []).map(scene => [scene.id, scene]));
+      const targetDay = snap ? findDay(snap, request.date) : undefined;
+      return {
+        title: `${request.sceneIds.length} selected scene${request.sceneIds.length === 1 ? '' : 's'}`,
+        changes: request.sceneIds.map(sceneId => {
+          const scene = sceneById.get(sceneId);
+          const sourceDay = snap?.days.find(day => day.scenes.some(entry => entry.scene.id === sceneId));
+          return {
+            id: `scene:${sceneId}`,
+            label: scene ? sceneLabel(scene) : sceneId,
+            before: sourceDay ? dayHeading(sourceDay) : 'Boneyard',
+            value: targetDay ? `${dayHeading(targetDay)} · end` : formatDateKey(request.date),
+          };
+        }),
+      };
+    }
+    if (request.kind === 'day.addNote') {
+      const day = snap ? findDay(snap, request.date) : undefined;
+      return {
+        title: day ? dayHeading(day) : formatDateKey(request.date),
+        changes: [{ id: 'note', label: 'Note', before: '—', value: request.text }],
+      };
+    }
+    if (request.kind === 'day.addBreak') {
+      const day = snap ? findDay(snap, request.date) : undefined;
+      return {
+        title: day ? dayHeading(day) : formatDateKey(request.date),
+        changes: [{
+          id: 'break', label: 'Break',
+          before: '—',
+          value: `${(request.label || 'BREAK').toUpperCase()} · ${formatDuration(request.minutes)}`,
+        }],
+      };
+    }
+    if (request.kind === 'scene.setDuration') {
+      const scene = (project?.scenes || []).find(s =>
+        String(s.sceneNumber ?? '').trim().toLowerCase() === request.sceneNumber.trim().toLowerCase());
+      const version = project?.versions.find(v => v.id === project.activeVersionId) || project?.versions[0];
+      const row = scene ? version?.rows.find(r => r.type === 'SCENE' && r.sceneId === scene.id) : undefined;
+      return {
+        title: scene ? sceneLabel(scene) : `Scene ${request.sceneNumber}`,
+        changes: [{
+          id: 'duration', label: 'Duration',
+          before: row?.estimatedDuration ? formatDuration(row.estimatedDuration) : 'Missing',
+          value: formatDuration(request.minutes),
         }],
       };
     }
@@ -2524,7 +3094,17 @@ export class VioletSession {
     const req = fresh.plan.request;
     const done = req.kind === 'day.setCall'
       ? `Done. ${formatDateKey(req.date)} now has a ${displayTime(req.time)} day call.`
-      : `Done. Scene ${req.sceneNumber} is now scheduled on ${formatDateKey(req.date)}.`;
+      : req.kind === 'scene.move'
+        ? `Done. Scene ${req.sceneNumber} is now scheduled on ${formatDateKey(req.date)}.`
+        : req.kind === 'scene.moveSelected'
+          ? `Done. ${req.sceneIds.length} selected scene${req.sceneIds.length === 1 ? '' : 's'} moved to ${formatDateKey(req.date)}.`
+          : req.kind === 'day.addNote'
+            ? `Done. Added the note to ${formatDateKey(req.date)}.`
+            : req.kind === 'day.addBreak'
+              ? `Done. Added a ${formatDuration(req.minutes)} break to ${formatDateKey(req.date)}.`
+              : req.kind === 'scene.setDuration'
+                ? `Done. Scene ${req.sceneNumber} duration is now ${formatDuration(req.minutes)}.`
+                : `Done. Crew role “${req.label}” was created.`;
     return this.reply({
       kind: 'outcome', text: done, details: ['Verified in the open project.'], source: fresh.plan.source,
       card: {
