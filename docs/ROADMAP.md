@@ -2157,24 +2157,6 @@ Shared edits remain disabled in Violet (`editGate` in `src/lib/violet/session.ts
 Verify two clients, role revocation, peer changes during preview, reconnect, rejected writes and undo ownership. Never retry an uncertain edit automatically.
 **Relations:** depends on 488; blocked by 456, 457 and 458. Include 489 when enabled.
 
-## 500. Violet — calls, crew and schedule explanations (`[ ]`)
-
-Trace `computeElementCallChain`, crew calls, day metadata and rules into timeline cards. Answer earliest calls, overrides, precalls, workload, gaps, longest days, company moves and turnarounds when the required inputs exist.
-Verify pinned Day 1, overnight work, no-call slots, missing durations, non-shoot dates and distinct calendar versions against Day Manager. Separate scheduled and actual hours.
-**Relations:** depends on 498–499; extends 491 and reuses 99.
-
-## 501. Violet — comparable rates, costs and formula dependencies (`[ ]`)
-
-Join permitted booking terms to dated appearances. Rank comparable rates, identify missing terms and explain budget dependencies, stale quantities and formula errors using the current budget and cost models. Show units, basis and excluded records.
-Verify “Who works Friday above £500/day?”, mixed currencies/periods, unknown rates, redacted fields, captured terms, incomplete totals and zero versus unknown. No automatic pay posting.
-**Relations:** depends on 509 and 499; reuse 334 and 361.
-
-## 502. Violet — comparisons and production health checks (`[ ]`)
-
-Compare days, schedule versions and budget versions using stable keys and explicit bases. Add on-demand checklists for tomorrow, breakdown completeness, broken links, crew calls, conflicts and budget issues. Include checked, missing and skipped evidence with review links.
-Verify unmatched rows, calendar changes, no shoot, partial evidence and no false “ready” claim. Test read-only operation with zero dispatches.
-**Relations:** depends on 499–501; coordinates with 474. No background jobs.
-
 ## 503. Violet — open, select, highlight and filter results (`[ ]`)
 
 Introduce the [action levels](../plans/violet-workflows.md#actions-and-scenarios-503508) and capability registry. Turn results into allowlisted `go` destinations, temporary filters and scoped selections. Pilot “select those scenes” and “open that day”. Provide Clear and report hidden matches.
