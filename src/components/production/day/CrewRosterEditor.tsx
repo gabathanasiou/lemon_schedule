@@ -522,7 +522,7 @@ const DeptTable: React.FC<DeptTableProps> = ({
                 readOnly={readOnly}
                 placeholder="-"
                 boxed
-                hideOverrideDot={!customPrecall}
+                overrideColor={customPrecall ? cellColors.override : undefined}
                 className="w-36"
               />
             </span>

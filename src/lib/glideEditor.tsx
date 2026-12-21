@@ -523,7 +523,6 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               resolveExpression={cfg.resolveExpression}
               placeholder={cfg.placeholder}
               ariaLabel={cfg.ariaLabel}
-              hideOverrideDot
               align={cfg.align === 'left' ? 'left' : 'center'}
               className="w-full"
               inlineOpenedByKey={openedByKey}

@@ -160,7 +160,6 @@ const DayDetailsSection: React.FC<DaySectionProps> = ({
           resolvedTime={weatherDraft[field] || (entry?.[field] || '')}
           onChange={raw => commitWeatherTime(field, raw)}
           readOnly={readOnly}
-          hideOverrideDot
           theme="light"
           ariaLabel={field === 'sunrise' ? 'Sunrise' : 'Sunset'}
           className="w-24"
@@ -218,7 +217,6 @@ const DayDetailsSection: React.FC<DaySectionProps> = ({
             value={day.daybreakRow?.daybreakCallTime || '08:00'}
             onChange={v => patchRow({ daybreakCallTime: v })}
             readOnly={readOnly}
-            hideOverrideDot
             align="left"
             ariaLabel="General call"
             className="mt-1 font-semibold"

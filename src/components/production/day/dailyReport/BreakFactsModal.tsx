@@ -319,7 +319,6 @@ const ClockField: React.FC<{
         align="left"
         className="w-full"
         onReset={!readOnly ? () => onChange('') : undefined}
-        hideOverrideDot
       />
     </div>
   );

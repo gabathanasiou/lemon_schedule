@@ -102,12 +102,15 @@ the issue appears in place (never midnight). `crewSlots` copy their slot
 - **TimeField** (Day Details general call, department precalls, template
   precalls, crew calls, standalone time forms): thin shell over the shared kit
   `FormulaInput` + `FormulaBrowserDialog`. Displays the resolved clock at rest
-  with a quiet `ƒ` when the stored value is a live/relative expression and a
-  `+1d`/`-1d` badge (title Next/Previous day) when crossing midnight. Focus
+  and a `+1d`/`-1d` badge (title Next/Previous day) when crossing midnight;
+  there is no `ƒ` formula cue, no field book button and no override dot. Focus
   swaps to Budget-style `@` tokens (`@Crew call`, `@Camera`); typing `@` or a
   plain label fragment (`cam`, `crew`) opens the grouped suggestion list,
-  F1/Book opens the reference browser, and the preview popover shows
-  `→ clock [±offset]` or the issue message (including the offending path).
+  F1 opens the reference browser, and the preview popover shows
+  `→ clock [±offset]` or the issue message (including the offending path). A
+  day-overridden crew pre-call renders its value text (and empty `-`
+  placeholder) in the amber override colour (`dayTimesCellColors(mode).override`,
+  passed as `overrideColor`).
   Invalid drafts reject and leave the last valid value. Glide call cells open
   as a normal plain cell editor; typing `=` opens the blue formula box (`=`
   prefix), a leading operator opens the amber math box with the cell's current
@@ -127,7 +130,8 @@ the issue appears in place (never midnight). `crewSlots` copy their slot
   normal day call: blank prunes the day override when the template has no
   pre-call, or stores an explicit none (`''`) when the template does, so the
   day never re-inherits the template pre-call. The Crew pre-call field shows
-  `-` when a department has no pre-call (at rest and while editing); every day
+  `-` when a department has no pre-call (at rest and while editing); a day
+  override of the template paints the value amber. Every day
   read (`deptPrecallExpr`, `dayCallContext`, `dayDepartments`, grids, reports)
   resolves `''` as the day call and `hasDeptPrecallOverride` distinguishes an
   explicit none from no day entry.

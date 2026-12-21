@@ -484,7 +484,6 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
       (await readDay(page)).crewGroups.find((g: any) => g.dept === 'Camera')?.deptCall,
     ).toBe('06:30');
     await expect(camera).toHaveValue('06:30');
-    await expect(fieldOf(camera).locator('[data-call-formula-cue]')).toHaveCount(1);
 
     // Pickup stage of the first cast row references Camera's call − 20m.
     const castIds = await day1CastIds(page);
@@ -635,7 +634,6 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
     const camera = page.getByLabel('Camera pre-call');
     await camera.scrollIntoViewIfNeeded();
     await expect(camera).toHaveValue('23:45');
-    await expect(fieldOf(camera).locator('[data-call-formula-cue]')).toHaveCount(1);
     const offset = fieldOf(camera).locator('[data-call-day-offset]');
     await expect(offset).toHaveText('-1d');
     await expect(offset).toHaveAttribute('title', 'Previous day');
@@ -840,14 +838,15 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
     await expect(camera).toHaveValue('06:30');
     expect(await stored()).toBe('@day - 30m');
 
-    // Book button opens the browser without blurring; first Escape closes the
-    // dialog only, second Escape cancels the field edit.
+    // No book button chrome on the field; F1 still opens the browser without
+    // blurring, and the first Escape closes only the dialog.
     await camera.click();
     await expect(camera).toHaveValue('@Crew call - 30m');
+    await expect(fieldOf(camera).locator('[data-formula-book]')).toHaveCount(0);
     await expect.poll(() => camera.evaluate((el: any) => el.selectionStart === 0 && el.selectionEnd === el.value.length)).toBe(true);
     await page.keyboard.press('ArrowRight');
     await expect.poll(() => camera.evaluate((el: any) => el.selectionStart === el.value.length && el.selectionEnd === el.value.length)).toBe(true);
-    await fieldOf(camera).locator('[data-formula-book]').click();
+    await page.keyboard.press('F1');
     await expect(browser).toBeVisible({ timeout: 4000 });
     await page.keyboard.press('Escape');
     await expect(browser).toBeHidden({ timeout: 4000 });

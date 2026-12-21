@@ -4,10 +4,7 @@ import { BookOpen, RotateCcw } from 'lucide-react';
 import {
   FormulaBrowserDialog,
   FormulaInput,
-  IS_COARSE,
-  coarsePx,
   inputCls,
-  useCoarseScale,
   useKitTheme,
   type FormulaPreview,
   type FormulaInputHandle,
@@ -75,9 +72,9 @@ export interface TimeFieldProps {
   autoFocus?: boolean;
   /** Explicit chrome overrides; omitted = the ambient modal/page mode. */
   theme?: 'light' | 'dark';
-  /** Hide the amber "overridden" dot. For fields where a non-empty value is
-   *  the configured default rather than an override (e.g. call-stage leads). */
-  hideOverrideDot?: boolean;
+  /** Tint the value text (and empty placeholder) when the host marks this
+   *  field as a local override — replaces the old override dot. */
+  overrideColor?: string;
   /** Accessible name for the input / touch trigger. */
   ariaLabel?: string;
   /** Horizontal alignment of the value. Default center (the inline forms);
@@ -142,24 +139,6 @@ function DayOffsetBadge({ rest }: { rest: CallFieldRestState }) {
       {rest.dayOffsetText}
     </span>
   );
-}
-
-function FormulaCueBadge({ rest }: { rest: CallFieldRestState }) {
-  if (!rest.formulaCue) return null;
-  return (
-    <span
-      data-call-formula-cue
-      aria-label="Live call expression"
-      title="Live call expression"
-      className="shrink-0 text-[10px] italic text-[color:var(--ui-text-faint)]"
-    >
-      ƒ
-    </span>
-  );
-}
-
-function OverrideDot() {
-  return <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" title="Overridden" />;
 }
 
 function StoredIssue({ message, id }: { message: string; id?: string }) {
@@ -231,7 +210,7 @@ export const TimeField: React.FC<TimeFieldProps> = (props) => {
     anchorTime,
     resolvedDayOffset,
     resolvedIssue,
-    hideOverrideDot,
+    overrideColor,
     onReset,
     notifyGlide = true,
   } = props;
@@ -257,10 +236,12 @@ export const TimeField: React.FC<TimeFieldProps> = (props) => {
 
   if (readOnly) {
     return (
-      <span className={`inline-flex items-center gap-1 text-xs tabular-nums ${dark ? 'text-zinc-200' : 'text-zinc-800'} ${className}`}>
+      <span
+        className={`inline-flex items-center gap-1 text-xs tabular-nums ${dark ? 'text-zinc-200' : 'text-zinc-800'} ${className}`}
+        style={overrideColor ? { color: overrideColor } : undefined}
+      >
         <span>{rest.display || '—'}</span>
         <DayOffsetBadge rest={rest} />
-        <FormulaCueBadge rest={rest} />
       </span>
     );
   }
@@ -273,7 +254,6 @@ export const TimeField: React.FC<TimeFieldProps> = (props) => {
         rest={rest}
         dark={dark}
         armGlideNotify={armGlideNotify}
-        hideOverrideDot={hideOverrideDot}
         onReset={onReset}
         resolvedIssue={resolvedIssue}
       />
@@ -296,7 +276,6 @@ export const TimeField: React.FC<TimeFieldProps> = (props) => {
       rest={rest}
       refOptions={refOptions}
       armGlideNotify={armGlideNotify}
-      hideOverrideDot={hideOverrideDot}
       onReset={onReset}
       resolvedIssue={resolvedIssue}
       className={className}
@@ -322,7 +301,6 @@ function PlainTimeField({
   className = '',
   onReset,
   autoFocus,
-  hideOverrideDot,
   ariaLabel,
   align = 'center',
   boxed = false,
@@ -361,7 +339,6 @@ function PlainTimeField({
   const resetBtn = onReset && hasOverride ? (
     <ResetButton onClick={() => { armGlideNotify(); setError(null); onReset(); }} />
   ) : null;
-  const overrideDot = hasOverride && !hideOverrideDot ? <OverrideDot /> : null;
   const storedError = error || resolvedIssue?.message || null;
   const activeError = focused ? null : storedError;
 
@@ -377,7 +354,6 @@ function PlainTimeField({
         >
           <span className="truncate">{rest.display || <span className="text-zinc-400">{placeholder}</span>}</span>
           <DayOffsetBadge rest={rest} />
-          <FormulaCueBadge rest={rest} />
         </button>
         {resetBtn}
         {keypadOpen && (
@@ -459,9 +435,7 @@ function PlainTimeField({
         className={inputClass}
       />
       <DayOffsetBadge rest={rest} />
-      <FormulaCueBadge rest={rest} />
       {storedError && !focused ? <StoredIssue message={storedError} id={errorId} /> : null}
-      {overrideDot}
       {resetBtn}
     </div>
   );
@@ -508,7 +482,7 @@ function ExpressionTimeField({
   className = '',
   onReset,
   autoFocus,
-  hideOverrideDot,
+  overrideColor,
   ariaLabel,
   align = 'center',
   boxed = false,
@@ -558,8 +532,6 @@ function ExpressionTimeField({
   const editTextRef = useRef(rest.editText);
   editTextRef.current = rest.editText;
   const focusSelectionRef = useRef<'all' | 'end'>('all');
-  const coarseScale = useCoarseScale();
-  const bookReserve = IS_COARSE && coarseScale > 0 ? coarsePx(28, 36, coarseScale) + 8 : 28;
   const [inlineDraft, setInlineDraft] = useState(() => startTrigger?.draft ?? rest.editText);
   const inlineDraftRef = useRef(inlineDraft);
   inlineDraftRef.current = inlineDraft;
@@ -865,7 +837,32 @@ function ExpressionTimeField({
     movementRef.current = 'blur';
   };
 
+  const openBrowser = () => {
+    if (!focusedRef.current) {
+      openedRestRef.current = true;
+      focusedRef.current = true;
+      focusSelectionRef.current = 'end';
+      setFocused(true);
+      setRejectedError(null);
+      const text = rest.editText;
+      draftRef.current = text;
+    } else {
+      openedRestRef.current = false;
+    }
+    insertedInBrowserRef.current = false;
+    browserOpenRef.current = true;
+    setBrowserOpen(true);
+  };
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (event.key === 'F1') {
+      // The reference browser stays available from the keyboard; the field
+      // itself carries no book button chrome.
+      event.preventDefault();
+      event.stopPropagation();
+      openBrowser();
+      return;
+    }
     if (
       inline
       && formulaKind === 'formula'
@@ -884,23 +881,6 @@ function ExpressionTimeField({
     } else if (event.key === 'Tab' || event.key === 'Escape') {
       movementRef.current = 'blur';
     }
-  };
-
-  const openBrowser = () => {
-    if (!focusedRef.current) {
-      openedRestRef.current = true;
-      focusedRef.current = true;
-      focusSelectionRef.current = 'end';
-      setFocused(true);
-      setRejectedError(null);
-      const text = rest.editText;
-      draftRef.current = text;
-    } else {
-      openedRestRef.current = false;
-    }
-    insertedInBrowserRef.current = false;
-    browserOpenRef.current = true;
-    setBrowserOpen(true);
   };
 
   const closeBrowser = () => {
@@ -933,14 +913,16 @@ function ExpressionTimeField({
   const resetBtn = onReset && rest.hasOverride ? (
     <ResetButton onClick={() => { armGlideNotify(); setRejectedError(null); onReset(); }} />
   ) : null;
-  const overrideDot = rest.hasOverride && !hideOverrideDot ? <OverrideDot /> : null;
   const storedError = rejectedError ?? resolvedIssue?.message ?? null;
   const visibleStoredError = focused ? rejectedError : storedError;
+  const overrideStyle: React.CSSProperties = overrideColor && !rejectedError
+    ? ({ color: overrideColor, '--ui-text-faint': overrideColor, '--ui-text-muted': overrideColor } as React.CSSProperties)
+    : {};
 
   const textAlignStyle: React.CSSProperties = {
     textAlign: align === 'left' ? 'left' : 'center',
     ...(bareField ? { paddingTop: 2, paddingBottom: 2 } : {}),
-    ...(align === 'center' ? { paddingLeft: bookReserve } : {}),
+    ...overrideStyle,
   };
   const fieldClass = bareField
     ? `w-full min-w-0 rounded-[var(--ui-radius-input)] focus-within:bg-[var(--ui-input-focus-bg)] focus-within:ring-1 focus-within:ring-[color:var(--ui-input-focus-border)]${inline ? '' : ' hover:bg-[var(--ui-input-hover-bg)]'}`
@@ -978,7 +960,6 @@ function ExpressionTimeField({
       onCommit={commit}
       onDraftChange={handleDraftChange}
       onCancel={onCancel}
-      onOpenBrowser={openBrowser}
       browserOpen={browserOpen}
       suggestions={suggestions}
       preview={activePreview}
@@ -992,7 +973,7 @@ function ExpressionTimeField({
       bare={bareField}
       leading={formulaLeading}
       inputClassName={inline ? TIME_INLINE_INPUT_CLASS : undefined}
-      inputStyle={inline ? TIME_INLINE_INPUT_STYLE : textAlignStyle}
+      inputStyle={inline ? { ...TIME_INLINE_INPUT_STYLE, ...overrideStyle } : textAlignStyle}
       readOnly={false}
       ariaLabel={ariaLabel}
       placeholder={inline ? (placeholder === '—' ? undefined : placeholder) : rest.display || placeholder}
@@ -1096,9 +1077,7 @@ function ExpressionTimeField({
     >
       {formulaInput}
       <DayOffsetBadge rest={rest} />
-      <FormulaCueBadge rest={rest} />
       {visibleStoredError ? <StoredIssue message={visibleStoredError} /> : null}
-      {overrideDot}
       {resetBtn}
       {browserDialog}
     </div>

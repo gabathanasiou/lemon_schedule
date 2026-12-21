@@ -109,7 +109,6 @@ const StageRow: React.FC<StageRowProps> = ({ stage, index, count, readOnly, onCh
             readOnly={readOnly}
             placeholder="-1h"
             className="w-full"
-            hideOverrideDot
           />
         )}
       </td>
