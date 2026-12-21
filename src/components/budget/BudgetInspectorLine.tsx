@@ -12,7 +12,6 @@ import { isSystemBudgetGlobal } from '../../lib/budget/libraryInputs';
 import { globalDisplayValue } from './BudgetLibrarySections';
 
 export interface BudgetInspectorLineProps {
-  assignmentsOnly?: boolean;
   project: Project;
   model: BudgetModel;
   readOnly: boolean;
@@ -33,7 +32,7 @@ export interface BudgetInspectorLineProps {
  * Draft/modal identity stays in the inspector shell.
  */
 export function BudgetInspectorLine({
-  assignmentsOnly, project, model, readOnly, selectedLine, onSetLibraryFringes, onInspectGlobal,
+  project, model, readOnly, selectedLine, onSetLibraryFringes, onInspectGlobal,
   onSetLibraryGroups, onAssignLineGroups, onAssignLineFringes, onEditGroup, onEditFringe,
 }: BudgetInspectorLineProps) {
   const settings = model.settings;
@@ -44,21 +43,21 @@ export function BudgetInspectorLine({
     [project, model.quantities],
   );
   const selectedLineId = selectedLine?.line.id;
-  const selectedDependencyNames = !assignmentsOnly && selectedLine ? excludedDependencyLineNames(model, selectedLine) : [];
+  const selectedDependencyNames = selectedLine ? excludedDependencyLineNames(model, selectedLine) : [];
   const selectedLineGroups = selectedLine?.line.groups || [];
   const selectedLineFringes = selectedLine?.line.fringes || [];
-  const selectedCombinedSubtotal = !assignmentsOnly && selectedLineGroups.length > 0
+  const selectedCombinedSubtotal = selectedLineGroups.length > 0
     ? combinedGroupSubtotalCents(model, selectedLineGroups).subtotalCents
     : 0;
   const formulaRows = React.useMemo(() => {
-    if (assignmentsOnly || !selectedLine) return [] as { label: string; formula: string }[];
+    if (!selectedLine) return [] as { label: string; formula: string }[];
     const line = selectedLine.line;
     const rows: { label: string; formula: string }[] = [];
     if (line.qtyFormula) rows.push({ label: 'Qty', formula: line.qtyFormula });
     if (line.rateFormula) rows.push({ label: 'Rate', formula: line.rateFormula });
     if (line.multiplierFormula) rows.push({ label: 'Mult', formula: line.multiplierFormula });
     return rows;
-  }, [assignmentsOnly, selectedLine]);
+  }, [selectedLine]);
 
   const hasReferences = formulaRows.some(row => row.formula.includes('@'));
   const lineRefLabels = React.useMemo(() => {
@@ -145,7 +144,7 @@ export function BudgetInspectorLine({
 
   return (
     <>
-      {!assignmentsOnly && <div className="space-y-1.5" data-budget-inspector-selected-line>
+      <div className="space-y-1.5" data-budget-inspector-selected-line>
         <div className="flex items-baseline justify-between gap-2">
           <span className="min-w-0 flex-1 break-words text-sm font-semibold text-[color:var(--ui-text-strong)]">
             {selectedLine.line.description || 'Untitled line'}
@@ -216,7 +215,7 @@ export function BudgetInspectorLine({
             Uses excluded totals from {selectedDependencyNames.join(', ')}. Those values stay effective while excluded.
           </div>
         )}
-      </div>}
+      </div>
 
       <InspectorAssignments model={model} readOnly={readOnly} line={selectedLine} kind="groups"
           onSet={onSetLibraryGroups} onToggle={toggleSelectedGroup} onEdit={onEditGroup} />

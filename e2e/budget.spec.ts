@@ -1025,7 +1025,7 @@ test.describe('Budget', () => {
       const lineInfoX = box!.x + widths[0] + widths[1] - 12;
       await page.mouse.click(lineInfoX, box!.y + 30 + 2 * 26 + 13);
       await expect(page.getByRole('heading', { name: 'Line — Set operations day rate' })).toBeVisible({ timeout: 5000 });
-      return page.locator('[data-budget-line-panel]');
+      return page.getByRole('dialog').last();
     };
 
     // The sheet and the modal both display the effective 30, not stored qty 1.
@@ -1120,11 +1120,11 @@ test.describe('Budget', () => {
     await expect(multiplierField).toHaveValue(priorMultiplier);
     await expect(modal.locator('p[role="alert"]')).toContainText('Enter a plain multiplier');
     await expect(modal.locator('[data-budget-line-errors]')).toContainText('Multiplier: Enter a plain multiplier');
-    await modal.getByText(/^Adjustments/).click();
-    await expect(modal.getByText('General !')).toHaveCount(1);
+    await modal.locator('[data-line-tab="adjustments"]').click();
+    await expect(modal.locator('[data-line-tab="general"] [data-modal-tab-badge="error"]')).toHaveCount(1);
     await expect(modal.locator('[data-budget-line-errors]')).toContainText('Multiplier: Enter a plain multiplier');
     expect((await readState()).baseCents).toBe(1600000);
-    await modal.getByText(/^General/).click();
+    await modal.locator('[data-line-tab="general"]').click();
     await expect(modal.getByRole('spinbutton', { name: 'Multiplier' })).toHaveAttribute('aria-invalid', 'true');
     await expect(modal.locator('p[role="alert"]')).toContainText('Enter a plain multiplier');
     await modal.getByRole('spinbutton', { name: 'Multiplier' }).fill(priorMultiplier);
@@ -1333,7 +1333,7 @@ test.describe('Budget formula suggestions', () => {
     const lineInfoX = box!.x + widths[0] + widths[1] - 12;
     await page.mouse.click(lineInfoX, box!.y + 30 + 2 * 26 + 13);
     await expect(page.getByRole('heading', { name: 'Line — Formula proof' })).toBeVisible({ timeout: 5000 });
-    const modal = page.locator('[data-budget-line-panel]');
+    const modal = page.getByRole('dialog').last();
     await expect(modal.locator('[data-line-tab="formulas"]')).toHaveCount(0);
     await modal.getByRole('button', { name: 'Add Qty formula' }).click();
     return { lineId, modal };
@@ -2039,7 +2039,7 @@ test.describe('Budget Library globals and schedule values', () => {
       const widths = await renderedWidths(page, '[data-budget-grid]');
       await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 2 * 26 + 13);
       await expect(page.getByRole('heading', { name: 'Line — Camera package' })).toBeVisible({ timeout: 5000 });
-      const dialog = page.locator('[data-budget-line-panel]');
+      const dialog = page.getByRole('dialog').last();
       // Existing formula fields show directly on General (no Formulas tab).
       await expect(dialog.locator('[data-line-tab="formulas"]')).toHaveCount(0);
       await expect(dialog.getByRole('button', { name: 'Add Qty formula' })).toHaveCount(0);
@@ -2935,7 +2935,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const widths = await renderedWidths(page, '[data-budget-grid]');
     await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 3 * 26 + 13);
     await expect(page.getByRole('heading', { name: 'Line — Camera' })).toBeVisible({ timeout: 5000 });
-    const modal = page.locator('[data-budget-line-panel]');
+    const modal = page.getByRole('dialog').last();
     await modal.getByRole('button', { name: 'Add Rate formula' }).click();
     const rateField = modal.getByRole('combobox', { name: 'Rate formula' });
     await expect(rateField).toBeVisible();
@@ -2988,7 +2988,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const widths = await renderedWidths(page, '[data-budget-grid]');
     await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 3 * 26 + 13);
     await expect(page.getByRole('heading', { name: 'Line — Camera' })).toBeVisible({ timeout: 5000 });
-    const modal = page.locator('[data-budget-line-panel]');
+    const modal = page.getByRole('dialog').last();
     await modal.getByRole('button', { name: 'Add Rate formula' }).click();
     const rateField = modal.getByRole('combobox', { name: 'Rate formula' });
     await expect(rateField).toBeVisible();
@@ -3486,7 +3486,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
       box!.y + 30 + 3 * 26 + 13,
     );
     await expect(page.getByRole('heading', { name: 'Line — Camera operator' })).toBeVisible({ timeout: 5000 });
-    const modal = page.locator('[data-budget-line-panel]');
+    const modal = page.getByRole('dialog').last();
     await expect(modal.locator('[data-line-tab="formulas"]')).toHaveCount(0);
     const panel = suggestions(page);
 
@@ -3772,8 +3772,8 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
       await page.mouse.click(point.x, point.y);
       await waitForGlideCellSelected(page, glideCellId(2, 2));
       await expect(page.getByRole('heading', { name: 'Line — Set operations day rate' })).toBeVisible({ timeout: 5000 });
-      const modal = page.locator('[data-budget-line-panel]');
-      await expect(modal.getByText('General', { exact: true })).toBeVisible();
+      const modal = page.getByRole('dialog').last();
+      await expect(modal.locator('[data-line-tab="general"]')).toHaveAttribute('aria-selected', 'true');
       await expect(modal.locator('[data-line-tab="schedule"], [data-line-tab="formulas"]')).toHaveCount(0);
       return modal;
     };
@@ -3894,8 +3894,8 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     const widths = await renderedWidths(page, '[data-budget-grid]');
     await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 2 * 26 + 13);
     await expect(page.getByRole('heading', { name: 'Line — Picker line' })).toBeVisible({ timeout: 5000 });
-    const modal = page.locator('[data-budget-line-panel]');
-    await expect(modal.getByText('General', { exact: true })).toBeVisible();
+    const modal = page.getByRole('dialog').last();
+    await expect(modal.locator('[data-line-tab="general"]')).toHaveAttribute('aria-selected', 'true');
     await expect(modal.locator('[data-line-tab="schedule"], [data-line-tab="formulas"]')).toHaveCount(0);
     const schedule = modal.locator('[data-budget-line-schedule]');
     await expect(schedule).toBeVisible();
@@ -4783,6 +4783,51 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await expect.poll(async () => page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.globals || []).some((x: any) => x.symbol === 'EXTRA_DAYS'))).toBe(false);
   });
 
+  test('outside click clears the selection while inspector clicks keep the selected line (RM-464)', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const account = p.budget.accounts.find((a: any) => a.name.includes('Cast')) ?? p.budget.accounts[0];
+      b.dispatch({
+        type: 'ADD_BUDGET_LINE',
+        payload: b.makeBudgetLine({ accountId: account.id, description: 'Outside test line', qty: 1, rateCents: 1000, unit: 'unit-each' }),
+      });
+    });
+    const grid = page.locator('[data-budget-grid]');
+    await expect.poll(async () => page.evaluate(() => {
+      const cells = [...document.querySelectorAll('[data-budget-grid] [role="gridcell"]')];
+      return cells.some(cell => (cell.textContent || '').includes('Outside test line'));
+    })).toBe(true);
+    const row = await page.evaluate(() => {
+      const cell = [...document.querySelectorAll('[data-budget-grid] [role="gridcell"]')]
+        .find(el => (el.textContent || '').includes('Outside test line'));
+      return cell ? Number(cell.id.split('-').pop()) : -1;
+    });
+    expect(row).toBeGreaterThanOrEqual(0);
+    const box = (await grid.locator('.dvn-scroller').first().boundingBox())!;
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    const lineX = box.x + widths[0] + widths[1] / 2;
+    const lineY = box.y + 30 + row * 26 + 13;
+    await page.mouse.click(lineX, lineY);
+    await waitForGlideCellSelected(page, glideCellId(1, row));
+    await page.locator('[data-budget-inspector-toggle]').click();
+    const inspector = page.locator('[data-budget-inspector="side"]');
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Outside test line');
+    const inspectorBox = (await inspector.boundingBox())!;
+    await page.mouse.click(inspectorBox.x + inspectorBox.width / 2, inspectorBox.y + inspectorBox.height - 60);
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Outside test line');
+    await waitForGlideCellSelected(page, glideCellId(1, row));
+
+    await page.mouse.click(700, 80);
+    await expect.poll(() => page.locator('[data-budget-grid] [role="gridcell"][aria-selected="true"]').count()).toBe(0);
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).toHaveCount(0);
+  });
+
   test('inspector formats converted/excluded currency, resolves references, clears globals safely and rejects invalid edits (RM-450)', async ({ page }) => {
     await page.goto('/lemon_schedule/');
     await ensureProject(page);
@@ -5302,6 +5347,9 @@ test.describe('Budget sticky category and account headers (RM-472)', () => {
     await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0');
     await scroller.evaluate(el => { el.scrollTop = 170; el.dispatchEvent(new Event('scroll')); });
     await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0,1');
+    // RM-526/RM-464: the scroll shadow sits below the pinned sticky band, not
+    // directly under the table header (30px header + two 26px sticky rows).
+    await expect.poll(async () => grid.locator('#shadow-y').evaluate(el => parseFloat((el as HTMLElement).style.top))).toBe(82);
     const beforeTop = await scroller.evaluate(el => (el as HTMLElement).scrollTop);
     // A pinned row is the real category/account row, not a duplicated copy:
     // its info lane still opens the account editor and the click does not move
@@ -5390,14 +5438,22 @@ test.describe('Budget group-derived fringes', () => {
     // Line dialog → Adjustments: group-derived row is checked, named and locked.
     await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 2 * 26 + 13);
     await expect(page.getByRole('heading', { name: 'Line — Group fringe line' })).toBeVisible({ timeout: 5000 });
-    const modal = page.locator('[data-budget-line-panel]');
-    await modal.getByText(/^Adjustments/).click();
-    await inspectorCell(page, 'fringes', 'Per diem', 0);
+    const modal = page.getByRole('dialog').last();
+    await modal.locator('[data-line-tab="adjustments"]').click();
+    const autoChecklist = modal.locator('[data-budget-fringe-id="fr-employer-tax"]');
+    const directChecklist = modal.locator('[data-budget-fringe-id="fr-per-diem"]');
+    await expect(autoChecklist).toHaveAttribute('aria-pressed', 'true');
+    await expect(autoChecklist).toContainText('via Payroll roles');
+    await expect(directChecklist).toHaveAttribute('aria-pressed', 'false');
+    await directChecklist.click();
     await expect.poll(readStoredFringes).toEqual(['fr-per-diem']);
-    await inspectorCell(page, 'fringes', 'Employer tax', 0);
+    await autoChecklist.click();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     expect(await readStoredFringes()).toEqual(['fr-per-diem']);
-    await inspectorCell(page, 'fringes', 'Per diem', 0);
+    await expect(autoChecklist).toHaveAttribute('aria-pressed', 'true');
+    await directChecklist.click();
     await expect.poll(readStoredFringes).toEqual([]);
+    await expect(directChecklist).toHaveAttribute('aria-pressed', 'false');
     await modal.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Line — Group fringe line' })).toHaveCount(0);
 

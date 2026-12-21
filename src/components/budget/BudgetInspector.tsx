@@ -1,4 +1,3 @@
-import { BudgetLinePanel } from './BudgetLinePanel';
 import React from 'react';
 import { BookOpen, X } from 'lucide-react';
 import { Seg, useKitTheme } from '@gabriel/ui-kit';
@@ -22,7 +21,6 @@ const INSPECTOR_LIBRARY_SECTIONS: BudgetLibrarySectionId[] = ['general', 'overti
 
 export interface BudgetInspectorProps {
   open: boolean;
-  editor?: Omit<React.ComponentProps<typeof BudgetLinePanel>, 'adjustments' | 'project' | 'model' | 'readOnly'>;
   project: Project;
   model: BudgetModel;
   readOnly: boolean;
@@ -55,7 +53,7 @@ function resolveInitialTab(): InspectorTab {
  * the same canonical budget model — never a second calculation or editor.
  */
 function InspectorContent({
-  editor, project, model, readOnly, selectedLine, tab, onTabChange, onOpenLibrary, onClose,
+  project, model, readOnly, selectedLine, tab, onTabChange, onOpenLibrary, onClose,
   onSetGroupExcluded, onSetLibraryGroups, onSetLibraryFringes, onAssignLineGroups, onAssignLineFringes,
   onCommitGlobalEdit, focusGlobal, onFocusGlobalHandled, onInspectGlobal,
 }: Omit<BudgetInspectorProps, 'open'> & {
@@ -74,7 +72,6 @@ function InspectorContent({
   const [libraryOpen, setLibraryOpen] = React.useState(false);
   const lineContent = (
         <BudgetInspectorLine
-          assignmentsOnly={!!editor}
           project={project}
           model={model}
           readOnly={readOnly}
@@ -93,9 +90,6 @@ function InspectorContent({
       className="flex min-h-0 flex-1 flex-col"
       data-budget-inspector-content
     >
-      {editor ? (
-        <BudgetLinePanel {...editor} model={model} project={project} readOnly={readOnly} adjustments={lineContent} />
-      ) : <>
       <div
         className={`shrink-0 px-3 flex items-center gap-2 border-b border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] py-2`}
       >
@@ -173,7 +167,6 @@ function InspectorContent({
       )}
       </div>
 
-      </>}
       <BudgetDefinitionEditor
         target={editingDefinition}
         fringes={fringes}

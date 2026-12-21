@@ -362,7 +362,7 @@
           "file": "dist/esm/data-editor/data-editor.js",
           "contains": [
             "/* fork: selectable cells + merged-span navigation (roadmap 463)",
-            "/* fork: inert cell — pointer admission leaves selection alone (RM-463)"
+            "/* fork: inert cell \u2014 pointer admission leaves selection alone (RM-463)"
           ]
         },
         {
@@ -490,17 +490,19 @@
     },
     {
       "id": 17,
-      "title": "Round selection outlines and action hover backgrounds (app-local, RM-526)",
+      "title": "Rounded selection outlines, full-cell action hover/focus and sticky scroll shadow (app-local, RM-464/RM-526)",
       "files": [
         "dist/esm/internal/data-grid/render/data-grid-render.cells.js",
         "dist/esm/internal/data-grid/render/data-grid-render.js",
-        "dist/esm/internal/data-grid/render/data-grid.render.rings.js"
+        "dist/esm/internal/data-grid/render/data-grid.render.rings.js",
+        "dist/esm/internal/data-grid/data-grid.js"
       ],
       "markers": [
         {
           "file": "dist/esm/internal/data-grid/render/data-grid-render.cells.js",
           "contains": [
-            "// fork: round the painted action surface, preserving the full hit target."
+            "// fork: round the painted action surface, preserving the full hit target.",
+            "// fork: action focus lights the control like hover (RM-464)."
           ]
         },
         {
@@ -514,6 +516,12 @@
           "contains": [
             "// fork: follow the rounded bottom corners of an inline grid."
           ]
+        },
+        {
+          "file": "dist/esm/internal/data-grid/data-grid.js",
+          "contains": [
+            "/* fork: sticky ancestor band carries the scroll shadow below the lowest still-visible pinned row (RM-526). */"
+          ]
         }
       ]
     }
@@ -521,7 +529,7 @@
   "fileCount": 194,
   "files": {
     "LICENSE": "2b170413ac49c921a3aa773706367d11d149ddd6b9d536ce460f2860da0d7636",
-    "README.md": "083022f6164e17406e78a14487299df461e2feea56a09291a80a1a443f37ecc6",
+    "README.md": "390b60cf1941bcc6614af38ee1657e26d3f5a1f441870c026d9a15734c5a9c7a",
     "UPSTREAM-README.md": "9c63cf5ae2242ddb8c3e91d982db0335dcbe46a3f827a08cfe8702273f65befb",
     "dist/dts/cells/boolean-cell.d.ts": "458fa164dfbe0df4709718e10d784e1a6a9f7472a64902f8c92ea34aba46738e",
     "dist/dts/cells/bubble-cell.d.ts": "e49b8fe26eb88fb5973f886ca78733aabae6571e4561e790d38f716db907751b",
@@ -685,12 +693,12 @@
     "dist/esm/internal/data-grid/color-parser.js": "17de3af724fd54fe95a11b2b20ce0487e85ec4d91e9866ca86854df9badd0c1e",
     "dist/esm/internal/data-grid/data-grid-sprites.js": "3694fe2124572f50849e1b1fbf77c5a8cc9796936a2c01280352ece3f006d815",
     "dist/esm/internal/data-grid/data-grid-types.js": "fa8eeebac5571116960a5a9d805ae01b0652f046f7283820e881826d2085f2e2",
-    "dist/esm/internal/data-grid/data-grid.js": "b3c1a1f094d1e185166db525752232c73e2d1822416c74a35b491c82e669c4b8",
+    "dist/esm/internal/data-grid/data-grid.js": "b83ee2ca27317fc13f731fe4fb31ea41cdadd003dd7ce4c087aa47351237835d",
     "dist/esm/internal/data-grid/event-args.js": "95f30c89bc7dc7d6758014af8d6769d6e2db5b868b82f1ee27cd7a130aa22a1e",
     "dist/esm/internal/data-grid/image-window-loader-interface.js": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
     "dist/esm/internal/data-grid/render/data-grid-lib.js": "e4512b580f503014e34f685a05ea8e70b946fd26d0380d3f288b1290fba682ee",
     "dist/esm/internal/data-grid/render/data-grid-render.blit.js": "70d1dc7ad332049abba97ba52c1d56e8f1cc461619addfe367923146228c0ba7",
-    "dist/esm/internal/data-grid/render/data-grid-render.cells.js": "f559286a10c999e670624259fc00a19895c452a53fbdf47191137afee225e55f",
+    "dist/esm/internal/data-grid/render/data-grid-render.cells.js": "108b2edd825bc260b2d8f220cc904620ee69761c7ae34856837d1f5397ebec4e",
     "dist/esm/internal/data-grid/render/data-grid-render.header.js": "b6185897494b0e0c27242b09b60dea22841fd6dbe8f680e5a6ba2d56118b0980",
     "dist/esm/internal/data-grid/render/data-grid-render.js": "ca215b26e2581aed84cfda2d8d11dbd0bfadead1825f60e1b0f5bca857b7ba85",
     "dist/esm/internal/data-grid/render/data-grid-render.lines.js": "a4308ef7eda3a49ec5a038ad4d61689fb4b2d914d3d7456e176f0d0ae9b5b59a",

@@ -2,7 +2,8 @@ import React from 'react';
 import { Copy, MoreHorizontal, Trash2 } from 'lucide-react';
 import type { BudgetLine, BudgetLineSource, Project } from '../../types';
 import { excludedDependencyLineNames, flatBudgetLines, type BudgetModel, type ComputedBudgetLine } from '../../lib/budget/calc';
-import Button from '../Button';
+import Modal, { ModalFooter } from '../Modal';
+import ModalFooterButton from '../ModalFooterButton';
 import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
 import { formatMoney } from '../../lib/budget/format';
@@ -18,11 +19,11 @@ import { LineEditor } from './lineModal/LineEditor';
  *  All writes commit on blur/pick; no Save button, no per-keystroke
  *  persistence. The context header (account, active overrides, errors), total,
  *  secondary actions menu and Done stay persistent across tabs. */
-export function BudgetLinePanel({
-  adjustments, onClose, line, model, project, readOnly, initialTab = 'general',
+export function BudgetLineModal({
+  open, onClose, line, model, project, readOnly, initialTab = 'general',
   onUpdate, onDelete, onDuplicate, onLink, onUnlink, onPin, onUnpin,
 }: {
-  adjustments: React.ReactNode;
+  open: boolean;
   onClose: () => void;
   line: BudgetLine;
   model: BudgetModel;
@@ -54,7 +55,7 @@ export function BudgetLinePanel({
 
   React.useEffect(() => {
     setFieldErrors([]);
-  }, [line.id]);
+  }, [line.id, open]);
 
   const setFieldValidation = React.useCallback((field: LineFieldKey, error: string | null) => {
     setFieldErrors(prev => {
@@ -92,45 +93,13 @@ export function BudgetLinePanel({
     : '';
 
   return (
-    <section data-budget-line-panel className="flex min-h-0 flex-1 flex-col" onKeyDown={event => {
-      if (event.key !== 'Escape' || !event.currentTarget.contains(event.target as Node)) return;
-      // FormulaField prevents the native Escape default after reverting. Open suggestions stop propagation.
-      if (!event.defaultPrevented || (event.target as Element).closest('[data-formula-field]')) onClose();
-    }}>
-      <h2 className="shrink-0 truncate px-4 pt-3 text-sm font-semibold text-[color:var(--ui-text-strong)]">Line — {line.description || 'Untitled'}</h2>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-custom">
-        <LineContextHeader category={category} account={account} errors={displayErrors} />
-        {excludedNote && (
-          <div className="mx-5 mt-2 rounded border border-[color:var(--ui-border)] bg-[var(--ui-card-band)] px-2.5 py-1.5 text-[11px] leading-snug text-[color:var(--ui-text-muted)]" data-budget-line-excluded>
-            {excludedNote}
-          </div>
-        )}
-        {dependencyNames.length > 0 && (
-          <div className="mx-5 mt-2 rounded border border-[color:var(--ui-warning-border)] bg-[var(--ui-warning-bg)] px-2.5 py-1.5 text-[11px] leading-snug text-[color:var(--ui-warning-text)]" data-budget-line-dependency>
-            Uses excluded totals from {dependencyNames.join(', ')}. Those values stay effective while the referenced line is excluded.
-          </div>
-        )}
-        <LineEditor
-          adjustments={adjustments}
-          key={`${line.id}:${initialTab}`}
-          line={line}
-          computed={computed}
-          model={model}
-          project={project}
-          editable={editable}
-          qtyState={qtyState}
-          badges={badges}
-          initialTab={initialTab}
-          fieldErrors={fieldErrors}
-          onFieldValidationChange={setFieldValidation}
-          onUpdate={onUpdate}
-          onLink={onLink}
-          onUnlink={onUnlink}
-          onPin={onPin}
-          onUnpin={onUnpin}
-        />
-      </div>
-      <div className="flex shrink-0 items-center gap-3 border-t border-[var(--ui-border)] px-3 py-2">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={`Line — ${line.description || 'Untitled'}`}
+      width="max-w-2xl"
+      footer={
+        <ModalFooter>
           <div className="mr-auto">
             <DropdownMenu
               open={moreOpen}
@@ -138,15 +107,15 @@ export function BudgetLinePanel({
               width="w-44"
               theme="light"
               trigger={
-                <Button
-                  variant="subtle"
+                <ModalFooterButton
+                  variant="ghost"
                   disabled={!editable}
                   aria-haspopup="menu"
                   aria-label="More line actions"
                   title="More actions"
                 >
                   <MoreHorizontal className="w-3.5 h-3.5" /> More
-                </Button>
+                </ModalFooterButton>
               }
             >
               <DropdownItem onClick={() => { setMoreOpen(false); onDuplicate(); }}>
@@ -164,8 +133,41 @@ export function BudgetLinePanel({
           <div className="text-xs font-semibold text-[color:var(--ui-text-strong)]" data-budget-line-total>
             {computed ? formatMoney(computed.localTotalCents, { ...model.settings, currencySymbol: computed.currencySymbol }) : ''}
           </div>
-          <Button variant="outline" onClick={onClose}>Done</Button>
+          <ModalFooterButton onClick={onClose}>Done</ModalFooterButton>
+        </ModalFooter>
+      }
+    >
+      <div className="flex min-h-0 flex-col">
+        <LineContextHeader category={category} account={account} errors={displayErrors} />
+        {excludedNote && (
+          <div className="mx-5 mt-2 rounded border border-[color:var(--ui-border)] bg-[var(--ui-card-band)] px-2.5 py-1.5 text-[11px] leading-snug text-[color:var(--ui-text-muted)]" data-budget-line-excluded>
+            {excludedNote}
+          </div>
+        )}
+        {dependencyNames.length > 0 && (
+          <div className="mx-5 mt-2 rounded border border-[color:var(--ui-warning-border)] bg-[var(--ui-warning-bg)] px-2.5 py-1.5 text-[11px] leading-snug text-[color:var(--ui-warning-text)]" data-budget-line-dependency>
+            Uses excluded totals from {dependencyNames.join(', ')}. Those values stay effective while the referenced line is excluded.
+          </div>
+        )}
+        <LineEditor
+          key={line.id}
+          line={line}
+          computed={computed}
+          model={model}
+          project={project}
+          editable={editable}
+          qtyState={qtyState}
+          badges={badges}
+          initialTab={initialTab}
+          fieldErrors={fieldErrors}
+          onFieldValidationChange={setFieldValidation}
+          onUpdate={onUpdate}
+          onLink={onLink}
+          onUnlink={onUnlink}
+          onPin={onPin}
+          onUnpin={onUnpin}
+        />
       </div>
-    </section>
+    </Modal>
   );
 }

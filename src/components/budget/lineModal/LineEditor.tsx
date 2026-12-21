@@ -13,8 +13,9 @@ import {
   computeSystemGlobalsDetailed, lineLinkQtyContext,
   scheduleSourceDescription, scheduleSourceIssue, scheduleSourceKey,
 } from '../../../lib/budget/scheduleSync';
-import { Seg } from '@gabriel/ui-kit';
+import { ModalTabPanel, ModalTabs, type ModalTabOption } from '../../ModalTabs';
 import { LineGeneralPanel } from './LineGeneralPanel';
+import { LineAdjustmentsPanel } from './LineAdjustmentsPanel';
 
 export type LineEditorTab = 'general' | 'adjustments';
 
@@ -29,10 +30,9 @@ export interface LineDialogCallbacks {
 /** The tabbed editor body. Keyed by line.id from the modal, so switching lines
  *  while the dialog is open remounts local tab/menu/draft state cleanly. */
 export function LineEditor({
-  adjustments, line, computed, model, project, editable, qtyState, badges, initialTab = 'general', fieldErrors = [], onFieldValidationChange,
+  line, computed, model, project, editable, qtyState, badges, initialTab = 'general', fieldErrors = [], onFieldValidationChange,
   onUpdate, onLink, onUnlink, onPin, onUnpin,
 }: {
-  adjustments: React.ReactNode;
   line: BudgetLine;
   computed?: ComputedBudgetLine;
   model: BudgetModel;
@@ -48,6 +48,7 @@ export function LineEditor({
 } & LineDialogCallbacks) {
   const [tab, setTab] = React.useState<LineEditorTab>(initialTab === 'adjustments' ? 'adjustments' : 'general');
   const initialGeneralFocus = initialTab === 'schedule' || initialTab === 'formulas' ? initialTab : null;
+  const idBase = React.useId();
   const currentLinkId = scheduleSourceKey(line.source);
   const currentLinkLabel = line.source
     ? scheduleSourceDescription(project, line.source)
@@ -125,18 +126,28 @@ export function LineEditor({
     setTab(next);
   };
 
-  const errors = badges.general.length;
-  const count = badges.adjustments.find(badge => badge.count)?.count;
+  const options: ModalTabOption<LineEditorTab>[] = [
+    { id: 'general', label: 'General', badges: badges.general, dataProps: { 'data-line-tab': 'general' } },
+    { id: 'adjustments', label: 'Adjustments', badges: badges.adjustments, dataProps: { 'data-line-tab': 'adjustments' } },
+  ];
+
   return (
     <>
-      <div className="shrink-0 px-3 pt-3">
-        <Seg stretch value={tab} ariaLabel="Line sections" onChange={value => selectTab(value as LineEditorTab)}
-          options={[
-            { v: 'general', l: errors ? 'General !' : 'General' },
-            { v: 'adjustments', l: count ? `Adjustments (${count})` : 'Adjustments' },
-          ]} />
+      <div className="px-5 pt-3">
+        <ModalTabs
+          value={tab}
+          onChange={selectTab}
+          options={options}
+          ariaLabel="Line sections"
+          idBase={idBase}
+          mountedPanels={[tab]}
+        />
       </div>
-      <div className="space-y-3 px-3 py-4">
+      <ModalTabPanel
+        idBase={idBase}
+        tab={tab}
+        className="max-h-[min(56vh,520px)] overflow-y-auto scrollbar-custom px-5 py-4"
+      >
         {tab === 'general' && (
           <LineGeneralPanel
             line={line}
@@ -165,8 +176,16 @@ export function LineEditor({
             onMultiplierValidationChange={error => onFieldValidationChange?.('multiplier', error)}
           />
         )}
-        {tab === 'adjustments' && adjustments}
-      </div>
+        {tab === 'adjustments' && (
+          <LineAdjustmentsPanel
+            line={line}
+            computed={computed}
+            model={model}
+            editable={editable}
+            onUpdate={onUpdate}
+          />
+        )}
+      </ModalTabPanel>
     </>
   );
 }

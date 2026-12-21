@@ -86,7 +86,7 @@ export function BudgetSheetSections() {
       <HelpCard title="Sheet controls">
         <HelpRow keys={<>Summary bar</>} action="Net estimate with gross and estimated incentives when a credit is an estimated incentive; otherwise Grand total and group shares" />
         <HelpRow keys={<>Show breakdown</>} action="Shows base costs, fringes, ordinary adjustments, gross, estimated incentives, net, group shares and scope notes" />
-        <HelpRow keys={<>Inspector</>} action="Line shows the selected line. Tick groups and fringes to apply them. Version controls inclusion. Globals edits shared values. The line info icon opens General and Adjustments in the same dock." />
+        <HelpRow keys={<>Inspector</>} action="Line shows the selected line. Tick groups and fringes to apply them. Version controls inclusion. Globals edits shared values. The line info icon opens the Line details dialog with General and Adjustments tabs." />
         <HelpRow keys={<>Excluded lines</>} action="Excluded rows stay visible and muted with an Excluded status and a ⊘ total glyph; the row tooltip and Line details show the estimate, £0 included, reason and any recorded spend. Cost Report keeps actuals legible." />
         <HelpRow keys={<>Add or remove items</>} action="Add creates a row ready to rename. On Line, new groups and fringes are also ticked for that line. Untick to unassign. Right-click to edit or delete the shared item." />
         <HelpRow keys={<>Shared globals</>} action="Add or edit a number or =formula in Inspector → Globals or Library → Globals. Changes affect every budget version." />

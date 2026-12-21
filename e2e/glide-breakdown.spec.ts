@@ -1325,6 +1325,30 @@ test.describe('Glide Breakdown R4 guards', () => {
     expect(await pastCount(page)).toBe(pastBefore + 1);
   });
 
+  test('outside click clears the selected cell while a toolbar control keeps it (RM-464)', async ({ page }) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Glide Breakdown' }).click();
+    const grid = page.locator('[data-presence-grid="breakdown-glide"]');
+    await expect(grid).toBeVisible({ timeout: 5000 });
+    const scroller = grid.locator('.dvn-scroller').first();
+    const box = (await scroller.boundingBox())!;
+    // Row marker 50px, then Scene # column: click the first scene cell.
+    await page.mouse.click(box.x + 50 + 30, box.y + 36 + 17);
+    await waitForGlideCellSelected(page, glideCellId(1, 0));
+    // The status bar is outside the grid: a primary click clears the selection.
+    await page.locator('[data-glide-status-bar]').click({ position: { x: 8, y: 8 } });
+    await expect.poll(() => page.locator('[data-presence-grid="breakdown-glide"] [role="gridcell"][aria-selected="true"]').count()).toBe(0);
+    // A toolbar control is not an outside click: selection stays while the menu opens.
+    await page.mouse.click(box.x + 50 + 30, box.y + 36 + 17);
+    await waitForGlideCellSelected(page, glideCellId(1, 0));
+    await page.getByRole('button', { name: /^View/ }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expect(page.locator('[data-presence-grid="breakdown-glide"] [role="gridcell"][aria-selected="true"]')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await waitForGlideCellSelected(page, glideCellId(1, 0));
+  });
+
   test('multi-cell guarded Paste shows ONE confirm; cancel keeps cells, confirm replaces/cascades in one undo', async ({ page }) => {
     const { other } = await setupLinkedRows(page);
     const g = await gridCastGeo(page);

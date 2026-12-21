@@ -1371,6 +1371,17 @@ const DataGrid = (p, forwardedRef) => {
     const opacityX = freezeColumns === 0 || !fixedShadowX ? 0 : cellXOffset > freezeColumns ? 1 : clamp(-translateX / 100, 0, 1);
     const absoluteOffsetY = -cellYOffset * 32 + translateY;
     const opacityY = !fixedShadowY ? 0 : clamp(-absoluteOffsetY / 100, 0, 1);
+    /* fork: sticky ancestor band carries the scroll shadow below the lowest still-visible pinned row (RM-526). */
+    const stickyBand = theme?.glideStickyRows;
+    const stickyBandTop = totalHeaderHeight;
+    const stickyBandBottom = stickyBand?.rows?.length
+        ? stickyBand.rows.reduce((bottom, pinned) => {
+            const clipTop = Math.max(stickyBandTop, pinned.clipTop ?? stickyBandTop, pinned.y);
+            const clipBottom = Math.min(stickyBandTop + stickyBand.height, pinned.y + pinned.height);
+            return clipBottom > clipTop ? Math.max(bottom, clipBottom) : bottom;
+        }, stickyBandTop)
+        : stickyBandTop;
+    const shadowTop = stickyBandBottom;
     const stickyShadow = React.useMemo(() => {
         if (!opacityX && !opacityY) {
             return null;
@@ -1388,10 +1399,10 @@ const DataGrid = (p, forwardedRef) => {
         };
         const styleY = {
             position: "absolute",
-            top: totalHeaderHeight,
+            top: shadowTop,
             left: 0,
             width: width,
-            height: height,
+            height: Math.max(0, height - shadowTop),
             opacity: opacityY,
             pointerEvents: "none",
             transition: !smoothScrollY ? "opacity 0.2s" : undefined,
@@ -1400,7 +1411,7 @@ const DataGrid = (p, forwardedRef) => {
         return (React.createElement(React.Fragment, null,
             opacityX > 0 && React.createElement("div", { id: "shadow-x", style: styleX }),
             opacityY > 0 && React.createElement("div", { id: "shadow-y", style: styleY })));
-    }, [opacityX, opacityY, stickyX, width, smoothScrollX, totalHeaderHeight, height, smoothScrollY]);
+    }, [opacityX, opacityY, stickyX, width, smoothScrollX, totalHeaderHeight, height, smoothScrollY, shadowTop]);
     const overlayStyle = React.useMemo(() => ({
         position: "absolute",
         top: 0,

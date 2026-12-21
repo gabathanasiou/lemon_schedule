@@ -5,10 +5,9 @@ import { BudgetGlobalModal } from '../../../components/budget/BudgetGlobalModal'
 import { BudgetGroupModal } from '../../../components/budget/BudgetGroupModal';
 import { BudgetMarkupModal } from '../../../components/budget/BudgetMarkupModal';
 import { FixedFeeConversionModal } from '../../../components/budget/FixedFeeConversionModal';
+import { BudgetInspector } from '../../../components/budget/BudgetInspector';
 import { planFixedFeeConversion } from '../../../lib/budget/fixedFee';
-import Modal from '../../../components/Modal';
-import { InspectorAssignments } from '../../../components/budget/InspectorAssignments';
-import { BudgetLinePanel } from '../../../components/budget/BudgetLinePanel';
+import { BudgetLineModal } from '../../../components/budget/BudgetLineModal';
 import { BudgetNodeModal } from '../../../components/budget/BudgetNodeModal';
 import { BudgetTrashModal } from '../../../components/budget/BudgetTrashModal';
 import { ExpenseModal } from '../../../components/budget/ExpenseModal';
@@ -170,10 +169,8 @@ function useLineScenario(ctx: FixtureContext, partial: Partial<BudgetLine>, opti
 
 function LineModalPreview({ ctx, demo, readOnly = false }: { ctx: FixtureContext; demo: BudgetDemo; readOnly?: boolean }) {
   return (
-    <Modal open onClose={ctx.close} title="Line inspector preview" width="max-w-sm">
-    <BudgetLinePanel
-      adjustments={<InspectorAssignments model={demo.model} line={demo.model.categories[0]?.accounts[0]?.lines[0]}
-        kind="fringes" readOnly={readOnly} onSet={() => {}} onEdit={() => {}} onToggle={() => {}} />}
+    <BudgetLineModal
+      open
       onClose={ctx.close}
       line={demo.line}
       model={demo.model}
@@ -187,7 +184,6 @@ function LineModalPreview({ ctx, demo, readOnly = false }: { ctx: FixtureContext
       onPin={() => {}}
       onUnpin={() => {}}
     />
-    </Modal>
   );
 }
 
@@ -492,7 +488,29 @@ function FixedFeeConversionFixture({ ctx }: { ctx: FixtureContext }) {
   );
 }
 
+function BudgetInspectorFixture({ ctx }: { ctx: FixtureContext }) {
+  const demo = useBudgetDemo(ctx);
+  return (
+    <BudgetInspector
+      open
+      project={demo.project}
+      model={demo.model}
+      readOnly={false}
+      selectedLine={demo.model.categories[0]?.accounts[0]?.lines[0] ?? null}
+      onClose={ctx.close}
+      onOpenLibrary={() => ctx.close()}
+      onSetGroupExcluded={() => {}}
+      onSetLibraryGroups={() => {}}
+      onSetLibraryFringes={() => {}}
+      onAssignLineGroups={() => {}}
+      onAssignLineFringes={() => {}}
+      onCommitGlobalEdit={() => null}
+    />
+  );
+}
+
 export const render: Record<Id, SurfaceRender> = {
+  'budget-inspector': ctx => <BudgetInspectorFixture ctx={ctx} />,
   'budget-fixed-fee': ctx => <FixedFeeConversionFixture ctx={ctx} />,
   'budget-line': ctx => <BudgetLineFixture ctx={ctx} />,
   'budget-line-unlinked': ctx => <BudgetLineUnlinkedFixture ctx={ctx} />,

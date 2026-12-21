@@ -1,13 +1,13 @@
 import type { ModalSurfaceMeta } from '../types';
 
 const LINE_SOURCES = [
-  'src/components/budget/BudgetLinePanel.tsx',
+  'src/components/budget/BudgetLineModal.tsx',
   'src/components/budget/lineModal/LineEditor.tsx',
   'src/components/budget/lineModal/LineContextHeader.tsx',
   'src/components/budget/lineModal/LineGeneralPanel.tsx',
   'src/components/budget/lineModal/LineFormulaValueField.tsx',
   'src/components/budget/lineModal/LineSchedulePanel.tsx',
-  'src/components/budget/InspectorAssignments.tsx',
+  'src/components/budget/lineModal/LineAdjustmentsPanel.tsx',
   'src/components/budget/lineModal/LineFormulasPanel.tsx',
   'src/components/budget/lineModal/lineModalShared.tsx',
   'src/components/ModalTabs.tsx',
@@ -140,6 +140,14 @@ export const meta = [
     note: 'Shared markup editor (roadmap 410) — opened from the Budget sheet and Library → Markups.',
     kind: 'modal',
     sources: ['src/components/budget/BudgetMarkupModal.tsx'],
+  },
+  {
+    id: 'budget-inspector',
+    title: 'Budget inspector',
+    group: 'Budget',
+    note: 'RM-446 optional Groups & Fringes inspector (same content as collapsible side panel; narrow overlay shown here).',
+    kind: 'modal',
+    sources: ['src/components/budget/BudgetInspector.tsx'],
   },
   {
     id: 'budget-fixed-fee',

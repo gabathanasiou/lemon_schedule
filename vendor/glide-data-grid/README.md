@@ -412,8 +412,10 @@ changes and refresh `FORK-MANIFEST.json` hashes instead of running `--sync`.
    `cell.flashDuration` into `drawLastUpdateUnderlay`. Lemon's `useGlideFlash`
    supplies the per-cell duration; kit owns patches 1–15.
 
-17. **App-local rounded corners (RM-526)** — `theme.glideCorners` comes from
+17. **App-local rounded corners, action hover and sticky shadow (RM-526/RM-464)** — `theme.glideCorners` comes from
    `useGlideFill` in Lemon. `data-grid.render.rings.js` follows the bottom
    corners of the clipping container. Keep `data-grid-render.js`’s hover
    repaint or the cell background erases the arc. `data-grid-render.cells.js`
-   clips full-lane glyph backgrounds without narrowing the hit target.
+   clips full-lane glyph backgrounds without narrowing the hit target, lights
+   focused action cells like hover, and repaints full action cells. `data-grid.js`
+   places the vertical scroll shadow below the pinned sticky band.

@@ -56,6 +56,7 @@ import { BudgetDefinitionEditor, type BudgetDefinitionKind, type BudgetDefinitio
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { BudgetInspector } from './BudgetInspector';
+import { BudgetLineModal } from './BudgetLineModal';
 import { useInspectorPresence } from '../inspector/InspectorPresence';
 import { BudgetCreateModal, type BudgetCreateRequest } from './BudgetEntityForms';
 import { FixedFeeConversionModal } from './FixedFeeConversionModal';
@@ -135,8 +136,7 @@ export function BudgetView({
   const measuredWorkspace = workspaceWidth > 0
     ? workspaceWidth
     : (typeof window !== 'undefined' ? window.innerWidth : 1280);
-  const dockOpen = inspectorOpen || !!editingLineId;
-  const inspectorPresence = useInspectorPresence(dockOpen);
+  const inspectorPresence = useInspectorPresence(inspectorOpen);
   const inspectorReserve = mode === 'budget' && inspectorPresence.mounted ? 380 : 0;
   const availableSheetWidth = Math.max(0, measuredWorkspace - inspectorReserve);
   const narrowCategoryPicker = inspectorReserve > 0 || availableSheetWidth < 860;
@@ -1445,9 +1445,9 @@ export function BudgetView({
             <span ref={inspectorToggleWrapRef} className="contents">
               <Button
                 theme="light"
-                variant={dockOpen ? 'outline' : 'subtle'}
-                onClick={() => { closeLinePanel(); setInspectorOpenPersisted(!dockOpen); }}
-                aria-pressed={dockOpen}
+                variant={inspectorOpen ? 'outline' : 'subtle'}
+                onClick={() => setInspectorOpenPersisted(!inspectorOpen)}
+                aria-pressed={inspectorOpen}
                 aria-controls="budget-inspector"
                 title="Line, version and Library inspector"
                 data-budget-inspector-toggle
@@ -1602,23 +1602,11 @@ export function BudgetView({
         </div>
         {mode === 'budget' && (
           <BudgetInspector
-            open={dockOpen}
-            editor={editingLine ? {
-              line: editingLine,
-              initialTab: editingLineTab,
-              onClose: closeLinePanel,
-              onUpdate: updates => updateLine(editingLine.id, updates),
-              onDelete: () => { void confirmDeleteLine(editingLine.id); closeLinePanel(); },
-              onDuplicate: () => { duplicateLine(editingLine.id); closeLinePanel(); },
-              onLink: source => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'LINK_BUDGET_LINE', payload: { lineId: editingLine.id, source } }); },
-              onUnlink: () => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: editingLine.id, keepQty: linesById.get(editingLine.id)?.qty } }); },
-              onPin: qty => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: editingLine.id, qty } }); },
-              onUnpin: () => unpinLine(editingLine.id),
-            } : undefined}
+            open={inspectorOpen}
             project={project}
             model={model}
             readOnly={readOnly}
-            selectedLine={editingLine ? linesById.get(editingLine.id) : selectedLine}
+            selectedLine={selectedLine}
             onClose={closeInspector}
             onOpenLibrary={(section) => onOpenLibrary?.(section)}
             onSetGroupExcluded={(groupId, excluded) => {
@@ -1727,6 +1715,25 @@ export function BudgetView({
             });
           }}
           onDelete={() => { void confirmDeleteMarkup(editingMarkup.id); setEditingMarkupId(null); }}
+        />
+      )}
+
+      {editingLine && (
+        <BudgetLineModal
+          open
+          onClose={closeLinePanel}
+          line={editingLine}
+          model={model}
+          project={project}
+          readOnly={readOnly}
+          initialTab={editingLineTab}
+          onUpdate={(updates) => updateLine(editingLine.id, updates)}
+          onDelete={() => { void confirmDeleteLine(editingLine.id); closeLinePanel(); }}
+          onDuplicate={() => { duplicateLine(editingLine.id); closeLinePanel(); }}
+          onLink={(source) => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'LINK_BUDGET_LINE', payload: { lineId: editingLine.id, source } }); }}
+          onUnlink={() => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: editingLine.id, keepQty: linesById.get(editingLine.id)?.qty } }); }}
+          onPin={(qty) => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: editingLine.id, qty } }); }}
+          onUnpin={() => unpinLine(editingLine.id)}
         />
       )}
 

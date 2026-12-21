@@ -72,6 +72,7 @@ import { anchoredKeysFor } from '../lib/elementLinks';
 import { registerPresenceGridScope, type PresenceGridScope } from '../lib/presenceResolvers';
 import { usePresenceScrollSurface } from '../lib/supabase/usePresenceScrollSurface';
 import { useGlidePeerSelection } from '../lib/useGlidePeerSelection';
+import { useGlideOutsideDeselect } from '../lib/useGlideOutsideDeselect';
 import { GlidePeerSelectionTags } from './GlidePeerSelectionTags';
 import { effectiveGridRange, reconcileGlideSelection, resolveKeyIndex } from '../lib/glideSelection';
 import { useSceneNumberCollisionGuard } from './SceneNumberCollisionGuard';
@@ -805,6 +806,21 @@ export function GlideBreakdownTab({
   allBreakdownLabelsRef.current = allBreakdownLabels;
   const gridSelectionRef = useRef(gridSelection);
   gridSelectionRef.current = gridSelection;
+  const clearSelectionFromOutside = useCallback(() => {
+    const sel = gridSelectionRef.current;
+    if (!sel.current && sel.rows.length === 0 && sel.columns.length === 0) return;
+    const empty = { columns: CompactSelection.empty(), rows: CompactSelection.empty() };
+    gridSelectionRef.current = empty;
+    setGridSelection(empty);
+    setContextMenu(null);
+    setHeaderMenu(null);
+  }, []);
+  useGlideOutsideDeselect({
+    rootRef: gridContainerRef,
+    document: currentDocument,
+    overlayOpen: cellEditing || !!contextMenu || !!headerMenu,
+    onClear: clearSelectionFromOutside,
+  });
   // Roadmap 401 — reconcile the local selection by stable scene/column key
   // when rows or columns change (reorder, scene delete, project category
   // visibility): surviving keys move; missing/deleted/hidden clears (never a

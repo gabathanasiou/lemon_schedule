@@ -257,31 +257,33 @@ export function drawCells(ctx, effectiveColumns, allColumns, height, totalHeader
                     }
                 }
             }
+            const isLastColumn = c.sourceIndex === allColumns.length - 1;
+            const isLastRow = row === rows - 1;
+            // fork: full-lane action cells repaint their whole cell so a full-cell hover fill clears cleanly (RM-464).
+            const actionFull = glideRole === "action" && cell.data?.lane === "full";
             let didDamageClip = false;
             if (damage !== undefined) {
                 // we want to clip each cell individually rather than form a super clip region. The reason for
                 // this is passing too many clip regions to the GPU at once can cause a performance hit. This
                 // allows us to damage a large number of cells at once without issue.
-                const top = drawY + 1;
+                const top = actionFull ? drawY : drawY + 1;
                 const bottom = isSticky
-                    ? top + rh - 1
-                    : Math.min(top + rh - 1, height - freezeTrailingRowsHeight);
+                    ? top + (actionFull ? rh : rh - 1)
+                    : Math.min(top + (actionFull ? rh : rh - 1), height - freezeTrailingRowsHeight);
                 const h = bottom - top;
                 // however, not clipping at all is even better. We want to clip if we are the left most col
                 // or overlapping the bottom clip area.
-                if (h !== rh - 1 || cellX + 1 <= clipX) {
+                if (h !== (actionFull ? rh : rh - 1) || cellX + (actionFull ? 0 : 1) <= clipX) {
                     didDamageClip = true;
                     ctx.save();
                     ctx.beginPath();
-                    ctx.rect(cellX + 1, top, cellWidth - 1, h);
+                    ctx.rect(actionFull ? cellX : cellX + 1, top, actionFull ? cellWidth : cellWidth - 1, h);
                     ctx.clip();
                 }
                 // we also need to make sure to wipe the contents. Since the fill can do that lets repurpose
                 // that call to avoid an extra draw call.
                 fill = fill === undefined ? theme.bgCell : blend(fill, theme.bgCell);
             }
-            const isLastColumn = c.sourceIndex === allColumns.length - 1;
-            const isLastRow = row === rows - 1;
             if (fill !== undefined) {
                 ctx.fillStyle = fill;
                 if (prepResult !== undefined) {
@@ -290,7 +292,12 @@ export function drawCells(ctx, effectiveColumns, allColumns, height, totalHeader
                 if (damage !== undefined) {
                     // this accounts for the fill handle outline being drawn inset on these cells. We do this
                     // because technically the bottom right corner of the outline are on other cells.
-                    ctx.fillRect(cellX + 1, drawY + 1, cellWidth - (isLastColumn ? 2 : 1), rh - (isLastRow ? 2 : 1));
+                    if (actionFull) {
+                        ctx.fillRect(cellX, drawY, cellWidth, rh);
+                    }
+                    else {
+                        ctx.fillRect(cellX + 1, drawY + 1, cellWidth - (isLastColumn ? 2 : 1), rh - (isLastRow ? 2 : 1));
+                    }
                 }
                 else {
                     ctx.fillRect(cellX, drawY, cellWidth, rh);
@@ -316,19 +323,23 @@ export function drawCells(ctx, effectiveColumns, allColumns, height, totalHeader
                 /* fork: hoverMode 'none' paints no decorative hover fill in
                    custom/built-in renderers; focus, clicks and touch are kept. */
                 const hoverAmount = outerTheme.glideHoverMode === "none" || selectableInert ? 0 : (hoverValue?.hoverAmount ?? 0);
+                // fork: action focus lights the control like hover (RM-464).
+                const focusedAction = actionFull && isFocused && drawFocus
+                    && selection.current?.cell?.[0] === c.sourceIndex
+                    && selection.current?.cell?.[1] === row;
                 // fork: round the painted action surface, preserving the full hit target.
-                const clipAction = glideRole === "action" && cell.data?.lane === "full" && ctx.roundRect;
+                const clipAction = actionFull && ctx.roundRect;
                 if (clipAction) {
                     const bottom = drawY + rh >= height - 1;
                     const left = bottom && cellX <= 1 ? outerTheme.glideCorners?.left : 0;
                     const right = bottom && isLastColumn ? outerTheme.glideCorners?.right : 0;
                     ctx.save();
                     ctx.beginPath();
-                    ctx.roundRect(cellX + 1, drawY + 1, cellWidth - 2, rh - 2,
-                        [4, 4, Math.max(4, right ?? 0), Math.max(4, left ?? 0)]);
+                    ctx.roundRect(cellX, drawY, cellWidth, rh,
+                        [0, 0, right ?? 0, left ?? 0]);
                     ctx.clip();
                 }
-                prepResult = drawCell(ctx, cell, c.sourceIndex, row, isLastColumn, isLastRow, cellX, drawY, cellWidth, rh, accentCount > 0, theme, fill ?? theme.bgCell, imageLoader, spriteManager, hoverAmount, hoverInfo, hyperWrapping, frameTime, drawCellCallback, prepResult, enqueue, renderStateProvider, getCellRenderer, overrideCursor);
+                prepResult = drawCell(ctx, cell, c.sourceIndex, row, isLastColumn, isLastRow, cellX, drawY, cellWidth, rh, accentCount > 0 || focusedAction, theme, fill ?? theme.bgCell, imageLoader, spriteManager, hoverAmount, hoverInfo, hyperWrapping, frameTime, drawCellCallback, prepResult, enqueue, renderStateProvider, getCellRenderer, overrideCursor);
                 if (clipAction) ctx.restore();
             }
             if (didDamageClip) {

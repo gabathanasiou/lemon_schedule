@@ -12,9 +12,10 @@ export function LineContextHeader({
   errors: string[];
 }) {
   return (
-    <div className="px-4 pt-1 pb-1 space-y-2" data-budget-line-context>
+    <div className="border-b border-[color:var(--ui-border)] px-5 pt-4 pb-3 space-y-2" data-budget-line-context>
       <div className="min-w-0">
-        <div className="text-[11px] text-[color:var(--ui-text-muted)] truncate">
+        <div className="text-[10px] uppercase tracking-wide text-[color:var(--ui-text-faint)]">Account</div>
+        <div className="text-xs font-semibold text-[color:var(--ui-text-strong)] truncate">
           {category ? `${category.number} ${category.name}` : 'No category'}
           <span className="mx-1.5 text-[color:var(--ui-text-faint)]">›</span>
           {account ? `${account.number} ${account.name}` : 'No account'}

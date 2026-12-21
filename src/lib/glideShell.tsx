@@ -35,6 +35,7 @@ import { useGlideFill } from './glideFill';
 import { useGlideFlash } from './useGlideFlash';
 import { isImeConfirm } from './keys';
 import { useGlidePeerSelection } from './useGlidePeerSelection';
+import { useGlideOutsideDeselect } from './useGlideOutsideDeselect';
 import { usePresenceScrollSurface } from './supabase/usePresenceScrollSurface';
 import { GlidePeerSelectionTags } from '../components/GlidePeerSelectionTags';
 import { registerPresenceGridScope, type PresenceGridScope } from './presenceResolvers';
@@ -1234,6 +1235,20 @@ export const GlideGridShell: React.FC<{
   }, [currentDocument]);
 
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; row: number; col?: number } | null>(null);
+  const clearSelectionFromOutside = useCallback(() => {
+    const sel = gridSelectionRef.current;
+    if (!sel.current && sel.rows.length === 0 && sel.columns.length === 0) return;
+    const empty = { columns: CompactSelection.empty(), rows: CompactSelection.empty() };
+    gridSelectionRef.current = empty;
+    setGridSelection(empty);
+    setContextMenu(null);
+  }, []);
+  useGlideOutsideDeselect({
+    rootRef: gridSizeRef,
+    document: currentDocument,
+    overlayOpen: cellEditing || !!contextMenu,
+    onClear: clearSelectionFromOutside,
+  });
   const [sortMenu, setSortMenu] = useState<{ x: number; y: number; colKey: string; label: string } | null>(null);
   const [columnManagerOpen, setColumnManagerOpen] = useState(false);
 
