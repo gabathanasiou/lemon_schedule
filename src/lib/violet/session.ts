@@ -239,6 +239,8 @@ interface VioletContext {
   lastReadQuery?: VioletReadQuery;
   lastResult?: { kind: 'cast'; ids: string[] };
   lastSceneResult?: { ids: string[]; label: string };
+  /** Latest reply that owns a live paged table (survives boundary messages). */
+  lastPagerMessageId?: string;
   selectionRevision?: string;
 }
 
@@ -616,9 +618,12 @@ export class VioletSession {
   }
 
   private reply(reply: VioletReply): VioletReply {
-    this.messages = [...this.messages.slice(-39), {
-      id: this.nextId('msg'), role: 'violet', reply,
-    }];
+    const id = this.nextId('msg');
+    this.messages = [...this.messages.slice(-39), { id, role: 'violet', reply }];
+    const card = reply.card;
+    const table = card && 'table' in card ? card.table : undefined;
+    const context = this.context ?? this.contextForScope();
+    if (table && (table.previous || table.next)) context.lastPagerMessageId = id;
     return reply;
   }
 
@@ -665,7 +670,8 @@ export class VioletSession {
     // pending question; tell the user the pending state is still waiting.
     const informational = direct.intent === 'social.greeting' || direct.intent === 'social.thanks'
       || direct.intent === 'social.identity' || direct.intent === 'social.frustration'
-      || direct.intent === 'capabilities' || direct.intent === 'help.search';
+      || direct.intent === 'capabilities' || direct.intent === 'help.search'
+      || direct.intent === 'paging.next' || direct.intent === 'paging.previous';
     if (informational && (this.draft || this.preview || this.pending)) {
       const reply = this.route(direct, normalized, scope, project, key);
       const waiting = this.preview
@@ -1224,6 +1230,9 @@ export class VioletSession {
       'workspace.clear', 'workspace.filterScenes', 'workspace.selectScenes',
     ]);
     if (CLEAR_CONTEXT_INTENTS.has(direct.intent)) this.clearReadContext();
+    if (direct.intent !== 'paging.next' && direct.intent !== 'paging.previous' && this.context) {
+      this.context.lastPagerMessageId = undefined;
+    }
     const explain = this.explainHost();
     switch (direct.intent) {
       case 'capabilities': {
@@ -1651,6 +1660,9 @@ export class VioletSession {
       }
       case 'query.followup':
         return this.answerFollowup(direct, project, scope);
+      case 'paging.next':
+      case 'paging.previous':
+        return this.answerPaging(direct.intent === 'paging.next' ? 'next' : 'previous', direct.slots.target, project, scope);
       case 'workflow.recovery':
         return this.answerWorkflowRecovery(direct, project, scope);
       case 'navigate': {
@@ -2898,6 +2910,203 @@ export class VioletSession {
         actions: this.dayActions(date),
       },
     });
+  }
+
+  /** Locate the latest Violet reply before the current user turn. */
+  private latestVioletReply(): VioletReply | undefined {
+    for (let i = this.messages.length - 1; i >= 0; i -= 1) {
+      if (this.messages[i].role === 'violet') return this.messages[i].reply;
+    }
+    return undefined;
+  }
+
+  /** Whether the last structured read was scoped to a day (so generic next /
+   *  previous can advance that day even when a one-page table has no pager). */
+  private lastReadHadDayScope(project: Project): boolean {
+    const context = this.context;
+    if (!context) return false;
+    const lastRead = context.lastReadQuery;
+    if (lastRead) {
+      if (lastRead.kind === 'daySummary' || lastRead.kind === 'dayAttr' || lastRead.kind === 'dayElements') return true;
+      if ((lastRead.kind === 'roleLookup' || lastRead.kind === 'departmentRoster') && lastRead.dateRef) return true;
+      return false;
+    }
+    const last = context.lastQuery;
+    if (last && (last.kind === 'dayCall' || last.kind === 'dayCrew' || last.kind === 'dayScenes')) return true;
+    return false;
+  }
+
+  /** Execute the live paging action on the latest paged card without side
+   *  effects; callers decide whether a boundary falls through to day stepping. */
+  private stepPage(direction: 'next' | 'previous', _explicitPage: boolean, _project: Project):
+    | { ok: true; reply: VioletReply }
+    | { ok: false; reason: 'no-table' | 'first' | 'last' | 'stale' } {
+    const context = this.context;
+    const pointerId = context?.lastPagerMessageId;
+    const pointerMessage = pointerId ? this.messages.find(message => message.id === pointerId) : undefined;
+    const reply = pointerMessage?.role === 'violet' ? pointerMessage.reply : this.latestVioletReply();
+    const card = reply?.card;
+    const table = card && 'table' in card ? card.table : undefined;
+    if (!table) return { ok: false, reason: 'no-table' };
+    const action = direction === 'next' ? table.next : table.previous;
+    if (!action || action.disabledReason) {
+      return { ok: false, reason: direction === 'next' ? 'last' : 'first' };
+    }
+    const stored = this.actions.get(action.id);
+    const { key } = this.currentScope();
+    if (!stored || stored.scopeKey !== key) return { ok: false, reason: 'stale' };
+    if (stored.target.kind === 'pageShootDays') {
+      return { ok: true, reply: this.shootDaysReply(stored.target.offset, true) };
+    }
+    if (stored.target.kind === 'runQuery') {
+      return { ok: true, reply: this.runQuery(stored.target.query, stored.target.offset ?? 0, stored.target.replace ?? false) };
+    }
+    return { ok: false, reason: 'stale' };
+  }
+
+  /** Step through shoot days, preserving the last day-scoped question. */
+  private stepDay(direction: 'next' | 'previous', project: Project): VioletReply | null {
+    if (this.context) this.context.lastPagerMessageId = undefined;
+    const context = this.contextForScope();
+    let currentDate = context.lastDayDate;
+    const lastRead = context.lastReadQuery;
+    if (!currentDate && lastRead && 'dateRef' in lastRead && typeof lastRead.dateRef === 'string') {
+      const resolved = this.resolveDateRef(lastRead.dateRef, { remember: false });
+      if (resolved.kind === 'resolved') currentDate = resolved.date;
+    }
+    const last = context.lastQuery;
+    if (!currentDate && last && (last.kind === 'dayCall' || last.kind === 'dayCrew' || last.kind === 'dayScenes')) {
+      currentDate = last.date;
+    }
+    if (!currentDate) return null;
+    const snap = snapshotSchedule(project);
+    const index = snap.days.findIndex(day => day.date === currentDate);
+    if (index < 0) return null;
+    const targetIndex = index + (direction === 'next' ? 1 : -1);
+    if (targetIndex < 0) return this.unavailable('That is the first shoot day in the active schedule.');
+    if (targetIndex >= snap.days.length) return this.unavailable('That is the last shoot day in the active schedule.');
+    const nextDate = snap.days[targetIndex].date;
+    const key = this.currentScope().key;
+    if (lastRead) {
+      if (lastRead.kind === 'daySummary' || lastRead.kind === 'dayAttr' || lastRead.kind === 'dayElements') {
+        const nextQuery = { ...lastRead, dateRef: nextDate } as VioletReadQuery;
+        return this.finishReadResult(nextQuery, this.runReadQuery(project, nextQuery), key);
+      }
+      if ((lastRead.kind === 'roleLookup' || lastRead.kind === 'departmentRoster') && lastRead.dateRef) {
+        const nextQuery = { ...lastRead, dateRef: nextDate } as VioletReadQuery;
+        return this.finishReadResult(nextQuery, this.runReadQuery(project, nextQuery), key);
+      }
+    }
+    if (last?.kind === 'dayCall') return this.answerDateQuery('day.call', nextDate);
+    if (last?.kind === 'dayCrew') return this.answerDateQuery('day.crew', nextDate);
+    if (last?.kind === 'dayScenes') return this.runQuery({ kind: 'dayScenes', date: nextDate });
+    const nextQuery: VioletReadQuery = { kind: 'daySummary', dateRef: nextDate };
+    return this.finishReadResult(nextQuery, this.runReadQuery(project, nextQuery), key);
+  }
+
+  /** Step through scene records in stripboard order. */
+  private stepScene(direction: 'next' | 'previous', project: Project): VioletReply | null {
+    if (this.context) this.context.lastPagerMessageId = undefined;
+    const lastRead = this.context?.lastReadQuery;
+    if (!lastRead || lastRead.kind !== 'sceneRecord') return null;
+    const byNumber = scenesByNumber(project, lastRead.number);
+    const byId = (project.scenes || []).filter(scene => scene.id === lastRead.number);
+    const matches = byNumber.length ? byNumber : byId;
+    if (matches.length !== 1) return this.unavailable('That scene reference is ambiguous. Ask for a scene by number first.');
+    const currentId = matches[0].id;
+    const snap = snapshotSchedule(project);
+    const ordered: string[] = [];
+    for (const row of snap.computedRows) {
+      if (row.type === 'SCENE' && row.sceneId && !ordered.includes(row.sceneId)) ordered.push(row.sceneId);
+    }
+    for (const scene of project.scenes || []) {
+      if (!ordered.includes(scene.id)) ordered.push(scene.id);
+    }
+    const index = ordered.indexOf(currentId);
+    if (index < 0) return null;
+    const targetIndex = index + (direction === 'next' ? 1 : -1);
+    if (targetIndex < 0) return this.unavailable('That is the first scene in the project.');
+    if (targetIndex >= ordered.length) return this.unavailable('That is the last scene in the project.');
+    const nextScene = (project.scenes || []).find(scene => scene.id === ordered[targetIndex]);
+    if (!nextScene) return this.unavailable('That scene is no longer in the project.');
+    const number = String(nextScene.sceneNumber || '').trim();
+    const token = number && scenesByNumber(project, number).length === 1 ? number : nextScene.id;
+    const nextQuery: VioletReadQuery = { ...lastRead, number: token };
+    return this.finishReadResult(nextQuery, this.runReadQuery(project, nextQuery), this.currentScope().key);
+  }
+
+  /** Step through cast records in roster order. */
+  private stepCast(direction: 'next' | 'previous', project: Project): VioletReply | null {
+    if (this.context) this.context.lastPagerMessageId = undefined;
+    const lastRead = this.context?.lastReadQuery;
+    if (!lastRead || lastRead.kind !== 'castRecord') return null;
+    const members = project.castMembers || [];
+    const index = members.findIndex(member => String(member.id) === String(lastRead.id));
+    if (index < 0) return null;
+    const targetIndex = index + (direction === 'next' ? 1 : -1);
+    if (targetIndex < 0) return this.unavailable('That is the first cast member.');
+    if (targetIndex >= members.length) return this.unavailable('That is the last cast member.');
+    const nextQuery: VioletReadQuery = { ...lastRead, id: String(members[targetIndex].id) };
+    return this.finishReadResult(nextQuery, this.runReadQuery(project, nextQuery), this.currentScope().key);
+  }
+
+  private answerPaging(
+    direction: 'next' | 'previous',
+    rawTarget: string | undefined,
+    project: Project | null,
+    _scope: VioletScope,
+  ): VioletReply {
+    if (!project) return this.unavailable('Open a project to step through results.');
+    const raw = (rawTarget || '').toLowerCase();
+    const target = raw === 'items' || raw === 'entry' ? 'item' : raw;
+    const wantsPage = target === 'page' || target === 'item';
+    const wantsDay = target === 'day';
+    const wantsScene = target === 'scene';
+    const wantsCast = target === 'cast';
+    const boundaryText = (reason: 'first' | 'last') =>
+      reason === 'last' ? 'You’re already on the last page.' : 'You’re already on the first page.';
+
+    if (wantsPage) {
+      const page = this.stepPage(direction, true, project);
+      if (!('reason' in page)) return page.reply;
+      if (page.reason === 'stale') return this.unavailable('That page is no longer available. Ask again.');
+      if (page.reason === 'first' || page.reason === 'last') return this.unavailable(boundaryText(page.reason));
+      return this.unavailable('There is no paged list yet. Ask for scenes or shoot days first.');
+    }
+    if (wantsDay) {
+      return this.stepDay(direction, project)
+        ?? this.unavailable('Ask about a day first — for example “Day 2” — then say next or previous.');
+    }
+    if (wantsScene) {
+      return this.stepScene(direction, project)
+        ?? this.unavailable('Ask about a scene first — for example “scene 12” — then say next or previous.');
+    }
+    if (wantsCast) {
+      return this.stepCast(direction, project)
+        ?? this.unavailable('Ask about a cast member first — for example “cast 1” — then say next or previous.');
+    }
+
+    // Bare “next” / “previous”: page the latest paged card when it has that
+    // direction; a one-page day-scoped list instead advances the day; otherwise
+    // follow the last record subject, then days.
+    const page = this.stepPage(direction, false, project);
+    if (!('reason' in page)) return page.reply;
+    if (page.reason === 'stale') return this.unavailable('That page is no longer available. Ask again.');
+    if ((page.reason === 'first' || page.reason === 'last') && !this.lastReadHadDayScope(project)) {
+      return this.unavailable(boundaryText(page.reason));
+    }
+    const lastRead = this.context?.lastReadQuery;
+    if (lastRead?.kind === 'sceneRecord') {
+      const scene = this.stepScene(direction, project);
+      if (scene) return scene;
+    }
+    if (lastRead?.kind === 'castRecord') {
+      const cast = this.stepCast(direction, project);
+      if (cast) return cast;
+    }
+    const day = this.stepDay(direction, project);
+    if (day) return day;
+    return this.unavailable('There is nothing to step through yet. Ask about a day or a list first.');
   }
 
   private answerWorkflowRecovery(direct: Interpretation, project: Project | null, scope: VioletScope): VioletReply {

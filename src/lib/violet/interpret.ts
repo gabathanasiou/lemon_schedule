@@ -148,6 +148,11 @@ const RULES: Rule[] = [
   // Conversation controls.
   { intent: 'cancel', re: /^(?:cancel|never ?mind|forget it|stop)\b[.!?]*$/i },
   { intent: 'deny', re: /^(?:no(?:\s*,?\s*(?:thanks|thank you))?|nope|don't|do not|not now|keep it)[.!?]*$/i },
+  // Typed paging / day / scene stepping (read-only; explicit nouns only so
+  // “next Monday” still resolves as a date).
+  { intent: 'paging.next', re: /^(?:next|show(?:\s+me)?\s+next|more)(?:\s+(page|day|scene|cast|item|items|entry))?\??$/i, slots: ['target'] },
+  { intent: 'paging.previous', re: /^(?:prev(?:ious)?|show(?:\s+me)?\s+prev(?:ious)?)(?:\s+(page|day|scene|cast|item|items|entry))?\??$/i, slots: ['target'] },
+  { intent: 'paging.previous', re: /^(?:back(?:\s+(?:(?:a|the)\s+)?(page|day|scene|cast|item|items|entry))?)\??$/i, slots: ['target'] },
 
   // Project-specific explanation phrasings take priority over Help fallback.
   { intent: 'explain.elementCall', re: new RegExp(`^explain\\s+(?:the\\s+)?call\\s+chain\\s+(?:for\\s+)?(.+?)(?:\\s+(?:on|for)\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['element', 'date'] },
