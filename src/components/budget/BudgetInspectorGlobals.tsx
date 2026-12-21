@@ -246,6 +246,7 @@ function GlobalsRow({
             readOnly={!canEdit}
             ariaLabel={`Value for ${global.symbol}`}
             placeholder={GLOBAL_VALUE_PLACEHOLDER}
+            preserveEntryPrefix
             units={units}
             preview={preview}
           />

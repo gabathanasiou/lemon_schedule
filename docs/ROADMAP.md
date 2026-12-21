@@ -2057,6 +2057,7 @@ check mixed units, large selections, cancellation and duplicate spans.
 Follow [469](../plans/glide-editing.md) from FormulaField, FormulaBookModal and
 relativeExpression. Preserve Lemon's evaluator and financial rules. Verify a
 generic fixture plus Budget relative edits, references, precision and error parity.
+**Progress (2026-12-21):** kit 0.2.44–0.2.46 ships the promoted formula shell (popover preview + theming, wrap/bare/leading, keyboard/selection hooks, book-variant browser, preserveEntryPrefix); Budget FormulaField and FormulaBookModal are adapters over it and Budget e2e parity passes. Remaining: relative/absolute math parity coverage, chip UI (433) and final kit/docs reconciliation.
 **Relations:** depends on 476; extends 419/427/430/437/438; chip UI stays in 433.
 
 ## 470. Glide — intelligent series fill and paste preview (`[ ]`)
@@ -2136,6 +2137,7 @@ Reuse datePickerModel and Lemon time helpers. Support typed Math: `=` then `+`
 then `2h 5m` moves 08:00 to 10:05 in one edit. Separate calendar shifts, elapsed
 minutes and live Call Times offsets. Verify locale formatting, leap days, DST,
 overnight carry, duration totals over 24h, linked stages and bulk undo.
+**Progress (2026-12-21):** standalone clock/duration fields and Glide call cells use the shared kit field: normal plain edit vs `=` formula / leading-operator math (amber ghost, current-clock relative result) / `==` green replace mode; call references use Budget-style `@Crew call`/`@Camera` tokens with fragment autocomplete and theme-matched popover; template crew-slot calls validate structurally (`validateTemplateSlotCallDraft`); stripboard duration overlay shares mode colours/ghost and content-sized box. Remaining: date arithmetic/clock adapters parity and locale/duration-total coverage.
 **Relations:** part of 475; reuses 476 interaction; integrates with 468/470/471
 and existing 99. Call-stage policy stays in Lemon.
 

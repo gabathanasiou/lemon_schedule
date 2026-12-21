@@ -1355,7 +1355,7 @@ test.describe('Budget formula suggestions', () => {
   test('line formulas commit numbers and canonical expressions unchanged', async ({ page }) => {
     const { lineId } = await openLineFormulas(page);
     const read = () => readLineFormula(page, lineId);
-    const qtyInput = page.getByRole('textbox', { name: 'Qty formula' });
+    const qtyInput = page.getByRole('combobox', { name: 'Qty formula' });
 
     // The P0 regression: typing a bare number must NOT consume Enter into an
     // invisible suggestion append ("2 SHOOT_DAYS") — it commits "2" as written.
@@ -1393,7 +1393,7 @@ test.describe('Budget formula suggestions', () => {
   test('suggestions are visible and selectable; Escape preserves the committed value', async ({ page }) => {
     const { lineId } = await openLineFormulas(page);
     const read = () => readLineFormula(page, lineId);
-    const qtyInput = page.getByRole('textbox', { name: 'Qty formula' });
+    const qtyInput = page.getByRole('combobox', { name: 'Qty formula' });
     const panel = page.getByRole('listbox', { name: 'Formula suggestions' });
 
     // Keyboard: "SH" → SHOOT_DAYS is the prefix suggestion, chosen by arrow + Enter.
@@ -1485,7 +1485,7 @@ test.describe('Budget formula suggestions', () => {
     await expect(panel.getByText('SHOOT_DAYS', { exact: true })).toBeVisible();
     await formulaInput.pressSequentially('oot_days * 2');
     await expect(panel).toHaveCount(0);
-    await expect(page.locator('[data-formula-popover] [data-budget-formula-result]')).toHaveText('2');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('2');
     await formulaInput.press('Enter');
     await expect.poll(async () => page.evaluate(() => {
       const p = (window as any).__lemonSchedule.getProject();
@@ -1505,7 +1505,7 @@ test.describe('Budget formula suggestions', () => {
   test('a complete symbol commits with one Enter — no suggestion panel', async ({ page }) => {
     const { lineId } = await openLineFormulas(page);
     const read = () => readLineFormula(page, lineId);
-    const qtyInput = page.getByRole('textbox', { name: 'Qty formula' });
+    const qtyInput = page.getByRole('combobox', { name: 'Qty formula' });
 
     // The full identifier is already present, so no panel should intercept the
     // first Enter; it commits the complete symbol.
@@ -1631,7 +1631,7 @@ test.describe('Budget Library globals and schedule values', () => {
     await expect(formulaInput).toBeFocused();
     await expect(formulaInput).toHaveValue('');
     await formulaInput.pressSequentially('SHOOT_DAYS + 2');
-    await expect(page.locator('[data-formula-popover] [data-budget-formula-result]')).toHaveText('3');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('3');
     await formulaInput.press('Enter');
     await expect.poll(async () => (await readBudgetState(page)).globals[0]?.formula).toBe('SHOOT_DAYS + 2');
     await expect(root.locator('#glide-cell-2-0')).toContainText('3');
@@ -1945,8 +1945,8 @@ test.describe('Budget Library globals and schedule values', () => {
     const formulaInput = page.locator('[data-formula-field] input[data-formula-inline]');
     await expect(formulaInput).toBeFocused();
     await formulaInput.pressSequentially('PREP_DAYS + 1');
-    await expect(page.locator('[data-formula-popover] [data-budget-formula-result]')).toHaveText('1');
-    await expect(page.locator('[data-formula-popover] [data-budget-formula-detail]')).toContainText('Calendar dates are not set');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('1');
+    await expect(page.locator('[data-formula-popover] [data-formula-detail]')).toContainText('Calendar dates are not set');
     await formulaInput.press('Enter');
     await expect.poll(async () => (await readBudgetState(page)).globals[0]?.formula).toBe('PREP_DAYS + 1');
     await expect(root.locator('#glide-cell-2-0')).toContainText('1');
@@ -1983,8 +1983,8 @@ test.describe('Budget Library globals and schedule values', () => {
     // With dates set, the existing formula's inline preview shows the measured result.
     const formulaEditor = await openGlobalsCell(page, 2, 0);
     await expect(formulaEditor).toHaveValue('PREP_DAYS + 1');
-    await expect(page.locator('[data-formula-popover] [data-budget-formula-result]')).toHaveText('15');
-    await expect(page.locator('[data-formula-popover] [data-budget-formula-detail]')).toContainText('PREP_DAYS = 14');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('15');
+    await expect(page.locator('[data-formula-popover] [data-formula-detail]')).toContainText('PREP_DAYS = 14');
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-formula-field] input[data-formula-inline]')).toHaveCount(0);
   });
@@ -2221,7 +2221,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
 
   const inlineInput = (page: Page) => page.locator('[data-formula-field] input[data-formula-inline]');
   // The field's popover portals to <body> (same shared panel as the modal hosts).
-  const preview = (page: Page) => page.locator('[data-formula-popover] [data-budget-formula-preview]');
+  const preview = (page: Page) => page.locator('[data-formula-popover] [data-formula-preview]');
   const suggestions = (page: Page) => page.getByRole('listbox', { name: 'Formula suggestions' });
   /** Cancel must hide the preview immediately — an unmount morph clone keeps
    *  the `data-formula-popover` attribute, so this catches a lingering clone. */
@@ -2337,8 +2337,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(input).toHaveValue('SHOOT_DAYS');
     expect((await readLine(page, lineId)).qtyFormula).toBeNull();
     await input.pressSequentially(' * 2');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('2');
-    await expect(preview(page).locator('[data-budget-formula-detail]')).toContainText('SHOOT_DAYS = 1');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('2');
+    await expect(preview(page).locator('[data-formula-detail]')).toContainText('SHOOT_DAYS = 1');
 
     // Tab commits once, stores the expression without `=`, and keeps the backing qty.
     await input.press('Tab');
@@ -2444,11 +2444,11 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     // cents scaling or cents wording. Escape cancels cleanly.
     let input = await startFormula(page, 4);
     await input.fill('500');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}500.00`);
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}500.00`);
     await input.fill('SHOOT_DAYS * 100');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}100.00`);
-    await expect(preview(page).locator('[data-budget-formula-detail]')).toContainText('SHOOT_DAYS = 1');
-    await expect(preview(page).locator('[data-budget-formula-detail]')).not.toContainText(/cent/i);
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}100.00`);
+    await expect(preview(page).locator('[data-formula-detail]')).toContainText('SHOOT_DAYS = 1');
+    await expect(preview(page).locator('[data-formula-detail]')).not.toContainText(/cent/i);
     await input.press('Escape');
     await expect(inlineInput(page)).toHaveCount(0);
     await expectFormulaPreviewGoneNow(page);
@@ -2458,8 +2458,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     // number (no stored formula), writing the numeric result to the line.
     input = await startFormula(page, 4);
     await input.fill('0');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}0.00`);
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveAttribute('data-budget-formula-error', '');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}0.00`);
+    await expect(preview(page)).toHaveAttribute('data-formula-error', 'false');
     await input.press('Enter');
     await expect.poll(async () => (await readLine(page, lineId)).rateCents).toBe(0);
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2474,7 +2474,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const beforeInvalid = await readLine(page, lineId);
     input = await startFormula(page, 2);
     await input.fill('NOPE');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('#REF!');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('#REF!');
     await input.press('Enter');
     await expect(inlineInput(page)).toBeFocused();
     await expect(inlineInput(page)).toHaveValue('NOPE');
@@ -2499,7 +2499,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await page.keyboard.press('=');
     await expect(inlineInput(page)).toHaveValue('');
     await inlineInput(page).fill('NOPE * 2');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('#REF!');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('#REF!');
     const away = await cellPoint(page, 1);
     await page.mouse.click(away.x, away.y);
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2516,7 +2516,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     // X formula: preview, commit, clear; the stored multiplier stays 1.
     input = await startFormula(page, 5);
     await input.fill('SHOOT_DAYS + 0.1');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('1.1');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('1.1');
     await input.press('Enter');
     await expect.poll(async () => (await readLine(page, lineId)).multiplierFormula).toBe('SHOOT_DAYS + 0.1');
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2563,7 +2563,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     expect(await readLine(page, lineId)).toMatchObject({ source: { kind: 'shootDays' }, qtyOverride: null, storedQty: 1, qty: 1 });
     input = await startFormula(page, 2);
     await input.fill('shoot_days * 4');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('4');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('4');
     await input.press('Enter');
     await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBe('SHOOT_DAYS * 4');
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2734,8 +2734,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
 
     // Append arithmetic; preview shows the evaluated result + referenced line qty.
     await input.pressSequentially(' + 2');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('22');
-    await expect(preview(page).locator('[data-budget-formula-detail]')).toContainText('Director of Photography: 20');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('22');
+    await expect(preview(page).locator('[data-formula-detail]')).toContainText('Director of Photography: 20');
     await input.press('Enter');
     await expect.poll(async () => (await readLine(page, cameraId)).qtyFormula).toBe(`@${dpId}.Qty + 2`);
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2749,7 +2749,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const existing = inlineInput(page);
     await expect(existing).toHaveValue('@Director of Photography.Qty + 2');
     await existing.fill('@Nope.Qty');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveAttribute('data-budget-formula-error', /.+/);
+    await expect(preview(page)).toHaveAttribute('data-formula-error', 'true');
     await existing.press('Enter');
     await expect(existing).toBeFocused();
     await expect(existing).toHaveValue('@Nope.Qty');
@@ -2812,7 +2812,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(rateProperty).toBeVisible();
     await rateProperty.click();
     await expect(rateInput).toHaveValue('@Director of Photography.Rate');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}200.00`);
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}200.00`);
     await rateInput.press('Enter');
     await expect.poll(async () => (await readLine(page, cameraId)).rateFormula).toBe(`@${dpId}.Rate`);
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2898,7 +2898,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     // Valid commit of a trailing complete typed token (no delimiter yet):
     // preview resolves it, and Enter stores the canonical line id.
     await input.fill('@director of photography.qty + 2');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('22');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('22');
     await input.press('Enter');
     await expect.poll(async () => (await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Qty + 2`);
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2923,7 +2923,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(reopened).toHaveValue('@Camera.Qty + ');
     // Unknown typed labels stay errors; they never silently bind or commit.
     await reopened.fill('@Nope.qty');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveAttribute('data-budget-formula-error', /.+/);
+    await expect(preview(page)).toHaveAttribute('data-formula-error', 'true');
     await reopened.press('Enter');
     await expect(reopened).toBeFocused();
     expect((await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Qty + 2`);
@@ -2941,14 +2941,14 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(page.getByRole('heading', { name: 'Line — Camera' })).toBeVisible({ timeout: 5000 });
     const modal = page.getByRole('dialog').last();
     await modal.getByRole('button', { name: 'Add Rate formula' }).click();
-    const rateField = modal.getByRole('textbox', { name: 'Rate formula' });
+    const rateField = modal.getByRole('combobox', { name: 'Rate formula' });
     await expect(rateField).toBeVisible();
     await rateField.click();
     await rateField.fill('@director of photography.rate + 1');
     const rateFieldWrap = rateField.locator('xpath=ancestor::*[@data-formula-field]');
-    await expect(rateFieldWrap.locator('[data-formula-highlights]')).toHaveAttribute('aria-hidden', 'true');
+    await expect(rateFieldWrap.locator('[data-formula-decorations]')).toHaveAttribute('aria-hidden', 'true');
     await expect(rateFieldWrap.locator('[data-formula-reference]')).toHaveCount(1);
-    await expect(rateFieldWrap.locator('[data-formula-highlights]')).toContainText('@Director of Photography.Rate');
+    await expect(rateFieldWrap.locator('[data-formula-decorations]')).toContainText('@Director of Photography.Rate');
     await rateField.press('Enter');
     await expect.poll(async () => (await readLine(page, camId)).rateFormula).toBe(`@${dpId}.Rate + 1`);
     await modal.getByRole('button', { name: 'Done', exact: true }).click();
@@ -2980,7 +2980,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     expect(await selectionOf(input)).toEqual([inlineCaret, inlineCaret]);
     await page.keyboard.type('*3');
     await expect(input).toHaveValue('@Director of Photography.Qty *3+2');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('62');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('62');
     await input.press('Enter');
     await expect.poll(async () => (await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Qty *3+2`);
 
@@ -2994,7 +2994,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(page.getByRole('heading', { name: 'Line — Camera' })).toBeVisible({ timeout: 5000 });
     const modal = page.getByRole('dialog').last();
     await modal.getByRole('button', { name: 'Add Rate formula' }).click();
-    const rateField = modal.getByRole('textbox', { name: 'Rate formula' });
+    const rateField = modal.getByRole('combobox', { name: 'Rate formula' });
     await expect(rateField).toBeVisible();
     await rateField.fill('+1');
     await rateField.evaluate((el) => { const field = el as HTMLInputElement; field.focus(); field.setSelectionRange(0, 0); });
@@ -3045,17 +3045,17 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
       const input = inlineInput(page);
       await expect(input).toBeVisible();
       await expect(input).toHaveAttribute('aria-label', 'Qty formula');
-      await expect(page.getByRole('textbox', { name: 'Qty formula' })).toHaveCount(1);
+      await expect(page.getByRole('combobox', { name: 'Qty formula' })).toHaveCount(1);
 
       // Typing the delimiter after a complete reference canonicalises the
       // display token in the native input; the paint mirror stays aria-hidden.
       await input.fill('@director of photography.qty ');
       await expect(input).toHaveValue('@Director of Photography.Qty ');
       const field = page.locator('[data-formula-field]');
-      await expect(field.locator('[data-formula-highlights]')).toHaveAttribute('aria-hidden', 'true');
+      await expect(field.locator('[data-formula-decorations]')).toHaveAttribute('aria-hidden', 'true');
       await expect(field.locator('[data-formula-reference]')).toHaveCount(1);
       await input.fill('@director of photography.qty + 2');
-      await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('22');
+      await expect(preview(page).locator('[data-formula-result]')).toHaveText('22');
       await input.press('Enter');
       await expect(inlineInput(page)).toHaveCount(0);
       await expect.poll(async () => (await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Qty + 2`);
@@ -3381,8 +3381,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await propertyOptions.nth(1).click();
     await expect(rateInput).toHaveValue('@Director of Photography.Rate');
     await rateInput.pressSequentially(' * 1.5');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}750.00`);
-    await expect(preview(page).locator('[data-budget-formula-detail]')).toContainText('Director of Photography.Rate: 500');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}750.00`);
+    await expect(preview(page).locator('[data-formula-detail]')).toContainText('Director of Photography.Rate: 500');
     await rateInput.press('Enter');
     await expect.poll(async () => (await readSheetLines(page, [dpId, camId, pctId, parityId])).map(l => l.rateFormula))
       .toEqual([null, `@${dpId}.Rate * 1.5`, null, null]);
@@ -3417,8 +3417,9 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await selectCell(page, 4, 3);
     await page.keyboard.press('Enter');
     await rateInput.fill('@Director of Photography.Bogus');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('#REF!');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveAttribute('data-budget-formula-error', /Unknown line property/);
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('#REF!');
+    await expect(preview(page)).toHaveAttribute('data-formula-error', 'true');
+    await expect(preview(page)).toContainText(/Unknown line property/);
     await rateInput.press('Enter');
     await expect(rateInput).toBeFocused();
     await expect(rateInput).toHaveValue('@Director of Photography.Bogus');
@@ -3440,7 +3441,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(panel.getByRole('option')).toHaveCount(4);
     await panel.getByRole('option', { name: /^Mult/ }).click();
     await expect(multInput).toHaveValue('@Director of Photography.Mult');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('1.5');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('1.5');
     await multInput.press('Enter');
     await expect.poll(async () => (await readSheetLines(page, [dpId, camId, pctId, parityId]))[1].multiplierFormula)
       .toBe(`@${dpId}.Mult`);
@@ -3462,7 +3463,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(parityInput).toHaveValue('@Custom percent fee.');
     await panel.getByRole('option', { name: /^Total/ }).click();
     await expect(parityInput).toHaveValue('@Custom percent fee.Total');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('5');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('5');
     await parityInput.press('Enter');
     await expect.poll(async () => (await readSheetLines(page, [dpId, camId, pctId, parityId]))[3].qtyFormula)
       .toBe(`@${pctId}.Total`);
@@ -3494,7 +3495,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const panel = suggestions(page);
 
     await modal.getByRole('button', { name: 'Add Rate formula' }).click();
-    const rateField = modal.getByRole('textbox', { name: 'Rate formula' });
+    const rateField = modal.getByRole('combobox', { name: 'Rate formula' });
     await rateField.click();
     await rateField.fill('@Director');
     await expect(panel).toBeVisible();
@@ -3507,7 +3508,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect.poll(async () => (await readLine(page, camId)).rateFormula).toBe(`@${dpId}.Rate`);
 
     await modal.getByRole('button', { name: 'Add X formula' }).click();
-    const multField = modal.getByRole('textbox', { name: 'X formula' });
+    const multField = modal.getByRole('combobox', { name: 'X formula' });
     await multField.click();
     await multField.fill('@Director');
     await expect(panel).toBeVisible();
@@ -3543,7 +3544,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(input).toBeFocused();
     await expect(input).toHaveValue('');
     await input.pressSequentially('shoot_days * 2');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('2');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('2');
     await input.press('Enter');
     await expect.poll(async () => (await readSheetLines(page, ids)).map(l => l.qtyFormula))
       .toEqual(['SHOOT_DAYS * 2', 'SHOOT_DAYS * 2', 'SHOOT_DAYS * 2']);
@@ -3579,7 +3580,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(input).toBeFocused();
     await expect(input).toHaveValue('');
     await input.pressSequentially('SHOOT_DAYS * 100');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}100.00`);
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}100.00`);
     await input.press('Enter');
     await expect.poll(async () => (await readSheetLines(page, ids)).map(l => l.rateFormula)).toEqual(['SHOOT_DAYS * 100', null]);
     const after = await readSheetLines(page, ids);
@@ -3608,7 +3609,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(input).toBeFocused();
     await expect(input).toHaveValue('');
     await input.pressSequentially('LINK_QTY + 1');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('2');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('2');
     await input.press('Enter');
     const alert = page.getByRole('alert');
     await expect(alert).toHaveCount(1);
@@ -3855,7 +3856,7 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     await expect(qtyCell).toHaveAttribute('data-glide-role', 'calculated');
     modal = await openLineFromQtyIcon();
     await expect(modal.locator('[data-line-tab="schedule"], [data-line-tab="formulas"]')).toHaveCount(0);
-    await expect(modal.getByRole('textbox', { name: 'Qty formula' })).toHaveValue('SHOOT_DAYS * 2');
+    await expect(modal.getByRole('combobox', { name: 'Qty formula' })).toHaveValue('SHOOT_DAYS * 2');
     await closeModal();
     expect(await readLine()).toMatchObject({ qty: 10, qtyFormula: 'SHOOT_DAYS * 2', qtyOverride: null });
   });
@@ -4776,7 +4777,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await expect(resultTrigger).toBeFocused();
     // Result-first row activates ONE editor on demand; Enter commits once.
     await resultTrigger.click();
-    const valueField = inspector.getByRole('textbox', { name: 'Value for EXTRA_DAYS' });
+    const valueField = inspector.getByRole('combobox', { name: 'Value for EXTRA_DAYS' });
     await expect(valueField).toBeVisible();
     await expect(valueField).toBeFocused();
     await valueField.fill('7');
@@ -4859,7 +4860,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await expect(feeTrigger).toContainText('12');
     await expect(inspector.locator('[data-budget-inspector-global]').filter({ hasText: 'CAM_FEE' })).toContainText('= CAMERAS * 6');
     await feeTrigger.click();
-    let valueInput = inspector.getByRole('textbox', { name: 'Value for CAM_FEE' });
+    let valueInput = inspector.getByRole('combobox', { name: 'Value for CAM_FEE' });
     await expect(valueInput).toHaveValue('=CAMERAS * 6');
     await valueInput.fill('');
     await valueInput.blur();
@@ -4877,7 +4878,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     const camTrigger = inspector.locator('[data-budget-inspector-global-result]').filter({ hasText: 'CAMERAS' });
     const pastBefore = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
     await camTrigger.click();
-    valueInput = inspector.getByRole('textbox', { name: 'Value for CAMERAS' });
+    valueInput = inspector.getByRole('combobox', { name: 'Value for CAMERAS' });
     await valueInput.fill('');
     await valueInput.blur();
     await expect(camTrigger).toContainText('2');
@@ -4885,11 +4886,11 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
 
     // A rejected draft stays labelled unsaved with its text; Revert restores.
     await camTrigger.click();
-    valueInput = inspector.getByRole('textbox', { name: 'Value for CAMERAS' });
+    valueInput = inspector.getByRole('combobox', { name: 'Value for CAMERAS' });
     await valueInput.fill('=NOT_A_GLOBAL + 1');
     await valueInput.blur();
     await expect(inspector.locator('[data-budget-inspector-global-editor]')).toContainText('Not saved.');
-    await expect(inspector.getByRole('textbox', { name: 'Value for CAMERAS' })).toHaveValue('=NOT_A_GLOBAL + 1');
+    await expect(inspector.getByRole('combobox', { name: 'Value for CAMERAS' })).toHaveValue('=NOT_A_GLOBAL + 1');
     await expect(camTrigger).toContainText('2');
     await inspector.getByRole('button', { name: 'Revert' }).click();
     await expect(inspector.locator('[data-budget-inspector-global-editor]')).toHaveCount(0);
