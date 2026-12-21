@@ -335,6 +335,7 @@ const RULES: Rule[] = [
   { g: 'src/lib/dayViewModel.ts', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-grid-blocks'] },
   { g: 'src/lib/dayCrew.ts', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-grid-blocks', 'call-sheet-day'] },
   { g: 'src/lib/callTimes.ts', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-collections', 'report-grid-blocks', 'call-sheet-day'] },
+  { g: 'src/lib/callTimeFieldAdapter.ts', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-grid-blocks', 'call-sheet-day'] },
   { g: 'src/components/TimeField.tsx', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-grid-blocks', 'call-sheet-day'] },
   { g: 'src/components/DurationField.tsx', s: ['day-manager'] },
   // import / export
