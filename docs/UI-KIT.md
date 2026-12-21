@@ -151,7 +151,9 @@ Before building any of these by hand again, check the kit first:
 
 ## Making changes / improvements
 
-The kit is the single source of truth. If you improve a component there:
+The kit is the single source of truth. **Promoting shared components into the
+kit is standing pre-approved — no permission ask** (kit change, release/tag,
+pin bump). If you improve a component there:
 
 1. Edit in `~/Documents/Software Apps/ui-kit`
 2. `npm run build` (runs vite + strict `tsc` typecheck — catches what this repo's vite-only build misses)
