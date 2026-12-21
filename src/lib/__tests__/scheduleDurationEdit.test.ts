@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  durationPlanPreview,
   formatScheduleDuration,
   isScheduleDurationMath,
+  planDurationFieldEdit,
   planScheduleDurationEdit,
   scheduleDurationCommitError,
+  shortErrorLabel,
   staleDurationTargetReason,
   type ScheduleDurationTarget,
 } from '../scheduleDurationEdit';
@@ -106,6 +109,77 @@ describe('planScheduleDurationEdit — rejection is atomic', () => {
     const plan = planScheduleDurationEdit([{ key: 'a', value: 10 }], '-150%');
     expect(plan.ok).toBe(false);
     expect(plan.error?.code).toBe('negative-duration');
+  });
+});
+
+describe('planDurationFieldEdit — single-target fields', () => {
+  it('clears blank input to zero', () => {
+    const plan = planDurationFieldEdit(45, '   ');
+    expect(plan).toMatchObject({ ok: true, status: 'valid', mode: 'clear' });
+    expect(plan.updates).toEqual({ value: 0 });
+    expect(plan.changes).toEqual({ value: 0 });
+  });
+
+  it('replaces with a plain duration', () => {
+    for (const raw of ['90', '1h 30m', '1h30', '90m']) {
+      const plan = planDurationFieldEdit(45, raw);
+      expect(plan.ok, raw).toBe(true);
+      expect(plan.mode, raw).toBe('absolute');
+      expect(plan.updates, raw).toEqual({ value: 90 });
+      expect(plan.changes, raw).toEqual({ value: 90 });
+      expect(plan.targets, raw).toEqual([{ key: 'value', base: 45, value: 90 }]);
+    }
+  });
+
+  it('applies relative math to the current value', () => {
+    expect(planDurationFieldEdit(45, '+20')).toMatchObject({
+      ok: true,
+      mode: 'math',
+      updates: { value: 65 },
+      changes: { value: 65 },
+    });
+    expect(planDurationFieldEdit(70, '-15m').updates).toEqual({ value: 55 });
+    expect(planDurationFieldEdit(45, '*2').updates).toEqual({ value: 90 });
+    // 45 / 2 = 22.5 → nearest whole minute 23 (kit duration precision).
+    expect(planDurationFieldEdit(45, '/2').updates).toEqual({ value: 23 });
+    expect(planDurationFieldEdit(45, '+10%').updates).toEqual({ value: 50 });
+    expect(planDurationFieldEdit(45, '-10%').updates).toEqual({ value: 41 });
+  });
+
+  it('reports no changes entry when the value is unchanged', () => {
+    const plan = planDurationFieldEdit(45, '45m');
+    expect(plan.ok).toBe(true);
+    expect(plan.updates).toEqual({ value: 45 });
+    expect(plan.changes).toEqual({});
+    expect(durationPlanPreview(plan)).toBe('45m');
+  });
+
+  it('rejects invalid, negative and zero-divisor entries without updates', () => {
+    const invalid = planDurationFieldEdit(45, 'abc');
+    expect(invalid).toMatchObject({ ok: false, status: 'invalid', updates: {}, changes: {} });
+    expect(shortErrorLabel(invalid)).toBe('Invalid');
+
+    const negative = planDurationFieldEdit(10, '-20m');
+    expect(negative).toMatchObject({ ok: false, status: 'invalid', updates: {}, changes: {} });
+    expect(negative.error?.code).toBe('negative-duration');
+    expect(shortErrorLabel(negative)).toBe('Negative');
+    expect(shortErrorLabel(planDurationFieldEdit(10, '-150%'))).toBe('Negative');
+
+    const zeroDivisor = planDurationFieldEdit(45, '/0');
+    expect(zeroDivisor).toMatchObject({ ok: false, status: 'invalid', updates: {}, changes: {} });
+    expect(zeroDivisor.error?.code).toBe('zero-divisor');
+    expect(shortErrorLabel(zeroDivisor)).toBe('÷ 0');
+
+    const incomplete = planDurationFieldEdit(45, '+');
+    expect(incomplete).toMatchObject({ ok: false, status: 'incomplete', updates: {} });
+    expect(shortErrorLabel(incomplete)).toBe('…');
+  });
+
+  it('formats preview text for plans', () => {
+    expect(durationPlanPreview(planDurationFieldEdit(45, '+20'))).toBe('1h 5m');
+    expect(durationPlanPreview(planDurationFieldEdit(45, ''))).toBe('0m');
+    expect(durationPlanPreview(planDurationFieldEdit(45, '+'))).toBe('…');
+    expect(durationPlanPreview(planDurationFieldEdit(10, '-20m'))).toBe('Negative');
   });
 });
 

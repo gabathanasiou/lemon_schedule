@@ -113,6 +113,9 @@ function decodeTokenId(value: string): string | null {
 
 export const DAY_CALL_TOKEN = '@day';
 
+/** Standard message for a call draft that is not a recognizable expression. */
+export const INVALID_CALL_DRAFT_MESSAGE = 'Enter a time like 7:30, an offset like -30m, or a call reference.';
+
 export function deptCallToken(dept: string): string {
   return `@dept:${encodeTokenId(dept.trim())}`;
 }
@@ -153,6 +156,35 @@ function parseRefToken(token: string): CallTimeRef | null {
   if (!match) return null;
   const dept = decodeTokenId(match[1]);
   return dept ? { kind: 'dept', dept } : null;
+}
+
+export interface CallRefTokenMatch {
+  start: number;
+  end: number;
+  token: string;
+  ref: CallTimeRef;
+}
+
+/** Every raw canonical call-reference token (`@day`, `@dept:…`) in `text`,
+ *  in source order. Shares the resolver's token regex + parser. */
+export function findCallRefTokens(text: string | undefined | null): CallRefTokenMatch[] {
+  const source = String(text ?? '');
+  const out: CallRefTokenMatch[] = [];
+  // Fresh regex instance so shared REF_TOKEN_RE.lastIndex never leaks.
+  const re = new RegExp(REF_TOKEN_RE.source, 'g');
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(source)) !== null) {
+    const ref = parseRefToken(match[0]);
+    if (ref) {
+      out.push({
+        start: match.index,
+        end: match.index + match[0].length,
+        token: match[0],
+        ref,
+      });
+    }
+  }
+  return out;
 }
 
 export function containsCallRef(raw: string | undefined | null): boolean {
@@ -720,6 +752,58 @@ export function resolveCallTimePreview(
   options: ResolveCallTimeOptions,
 ): ResolvedCallTimeExpression {
   return resolveCallTimeExpression(raw, options);
+}
+
+export interface ResolveCallDraftOptions {
+  /** Anchor for relative expressions (default resolver only). */
+  anchor?: string;
+  /** Call graph context (default resolver only). */
+  context?: CallRefContext;
+  /** Host graph-aware resolver (department precall graph, stage chain…).
+   *  Defaults to `resolveCallTimeExpression(raw, { anchor, context })`. */
+  resolve?: (raw: string) => ResolvedCallTimeExpression;
+  /** Exact trimmed drafts treated as empty (e.g. crew-slot `-`). */
+  emptyValues?: readonly string[];
+  /** Message when a valid candidate resolves without a clock or issue. */
+  missingMessage?: string;
+}
+
+/**
+ * Shared draft-validation path for call-time expression fields and Glide
+ * call cells: trims, treats blanks (and explicit empty tokens) as empty,
+ * rejects syntactically invalid drafts with the standard message, resolves
+ * through the host graph resolver (or the default resolver with anchor /
+ * context), and turns a no-time result into a missing-source error. Never
+ * invents midnight; invalid drafts return `status: 'error'`.
+ */
+export function resolveCallDraft(
+  raw: string | undefined | null,
+  options: ResolveCallDraftOptions = {},
+): ResolvedCallTimeExpression {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return { status: 'empty' };
+  if (options.emptyValues?.includes(trimmed)) return { status: 'empty' };
+  if (!isValidTimeExpression(trimmed)) {
+    return {
+      status: 'error',
+      issue: { code: 'invalid-expression', message: INVALID_CALL_DRAFT_MESSAGE },
+    };
+  }
+  const resolved = options.resolve
+    ? options.resolve(trimmed)
+    : resolveCallTimeExpression(trimmed, {
+        ...(options.anchor !== undefined ? { anchor: options.anchor } : {}),
+        ...(options.context ? { context: options.context } : {}),
+      });
+  if (resolved.status === 'error') return resolved;
+  if (resolved.status === 'clock' && resolved.time) return resolved;
+  return {
+    status: 'error',
+    issue: {
+      code: 'missing-source',
+      message: options.missingMessage ?? 'The call time has no valid source.',
+    },
+  };
 }
 
 /**
