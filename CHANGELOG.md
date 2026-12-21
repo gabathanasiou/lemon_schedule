@@ -2,6 +2,50 @@
 
 What's new in Lemon Schedule — one section per day, newest first: **Features**, **Bug fixes** and **Changes**, in plain language.
 
+## 2026-12-21 — Violet reads, points and calculates
+
+**Features**
+- **Violet** — answers everyday questions about days, scenes, cast, crew, elements, locations and the budget, with pickable references and paged result cards.
+- **Violet** — type `@` to pick a day, scene, cast member, prop or other record from grouped suggestions, then add a field such as call time or page count; chosen references re-check before you send.
+- **Violet** — formula questions complete budget lines, properties, globals and functions, and refuse missing or out-of-date references instead of guessing.
+- **Violet** — follow-ups keep the current subject (“and the next day?”, “which props”, “without…”), while dates, times and near-miss workflow requests get clear answers or guidance.
+- **Violet** — questions never confirm an edit by accident; truthful previews, drafts and confirmations remain the only way anything changes.
+- **Budget** — formula fields and the Formula Book share one searchable browser; grid pickers open right beside the cell, stay on screen, show fringe and group choices clearly and display formula results properly in dark mode.
+- **Schedule** — call fields are simpler to read and edit, and inherited crew pre-calls can be cleared back to none.
+
+**Changes**
+- **Violet** — answer cards, explanation and comparison replies, rate and currency answers, budget drafts, report drafts, what-if previews and a reviewed schedule-duplication flow are all available from the same assistant window.
+
+## 2026-12-20 — Violet moves in
+
+**Features**
+- **Violet** — a local assistant opens from the header: ask about calls, scenes, cast, crew, links, conflicts, turnaround, day timings or the budget, and get sourced cards, calculations and Help answers.
+- **Violet** — conversations remember the last subject and selection, so follow-ups like “Just crew”, “Which of those work Day 2?”, “Show their scenes” and “What about Mary?” keep working.
+- **Violet** — guarded previews cover day-call changes, moving a scene or the selected scenes, notes, breaks and scene durations; each preview shows the change and needs confirmation before one undoable edit.
+- **Violet** — editable drafts cover booking terms, links, availability rules, day locations, announcements, cast, crew roles, scene elements, budget formulas, call-sheet checklists and department report drafts.
+- **Violet** — what-if simulations show a read-only preview of moving scenes, changing a call or a budget global, and duplicate-schedule can copy the schedule and move scenes in one reviewed step.
+- **Violet** — workspace actions can select, filter and open days from answers, while shared and read-only projects keep edits safely off.
+- **Help** — global Help search now sits in the header and File → Help, sharing one index of Help cards, Dictionary terms and Formula Book entries.
+- **Agents** — the agent bridge now exposes budget, daily-report and day-manager reads and tools.
+- **Budget** — shared fringe and group edits from the sheet pickers show their effect on lines and apply group-derived fringes correctly.
+
+**Bug fixes**
+- **Violet** — confirmations and refusals are stricter: questions never apply an edit, cancellations disarm previews, and malformed money, rate or conflict wording is refused instead of guessed.
+- **Violet** — missing, duplicate and ambiguous IDs or dates ask for a choice; redacted rates stay hidden and formula answers show teams' own unit names.
+- **Schedule** — Cmd/Ctrl-click selection toggling and duration keyboard navigation work again.
+
+## 2026-12-18 — Formulas get friendlier and reports connect
+
+**Features**
+- **Budget** — formula cells can be copied and pasted as expressions, globals can be copied as expressions, typed references become editable line tokens, and the line/version inspector is easier to navigate.
+- **Reports Designer** — linked attribute tokens join visually and move by keyboard, spaces at token boundaries are marked while editing, and the Formula Book is reachable from formula fields.
+- **Schedule** — duration changes show previews, call-time fields accept live expressions, and invalid template pre-call text is rejected.
+- **Glide** — pinned headers, sticky Budget bands and sideways guidance stay steady while scrolling, and disabled picker rows no longer catch stray actions.
+
+**Bug fixes**
+- **Budget** — the formula caret stays visible after edits and sticky headers no longer overflow awkwardly.
+- **Reports Designer** — the caret stays visible between linked tokens and selected token pills fit their content cleanly.
+
 ## 2026-12-15 — Daily reports, formulas and tidier tables
 
 **Features**
