@@ -2109,10 +2109,10 @@ test.describe('Budget Library globals and schedule values', () => {
   });
 });
 
-test.describe('Budget Library inline draft creation (RM-334 UI)', () => {
+test.describe('Budget Library inline creation (RM-334 UI)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('fringe and currency drafts never persist incomplete rows and Escape/Discard removes them', async ({ page }) => {
+  test('fringes add immediately and currencies require a valid code', async ({ page }) => {
     await page.goto('/lemon_schedule/');
     await ensureProject(page);
     await page.locator(budgetTab).click();
@@ -2120,33 +2120,29 @@ test.describe('Budget Library inline draft creation (RM-334 UI)', () => {
     await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
     await page.locator(librarySubTab).click();
 
-    const draftBar = page.locator('[data-budget-library-draft-bar]');
+
     await page.locator('[data-library-section="fringes"]').click();
     await expect(page.locator('[data-budget-library-table="fringes"]')).toBeVisible();
     const fringeCount = () => page.evaluate(() => (window as any).__lemonSchedule.getProject().budget.fringes?.length ?? 0);
     const beforeFringes = await fringeCount();
     await page.locator('[data-budget-library-add]').click();
-    await expect(draftBar).toBeVisible();
-    await expect(page.locator('[data-budget-draft-hint]')).toContainText(/Choose a calculation/);
-    expect(await fringeCount()).toBe(beforeFringes);
-    // Clicking away never saves an incomplete fringe draft; Escape discards it.
-    await page.locator('[data-budget-library-table="fringes"] [data-budget-library-section-header]').click();
-    expect(await fringeCount()).toBe(beforeFringes);
+    await expect.poll(fringeCount).toBe(beforeFringes + 1);
     await page.keyboard.press('Escape');
-    await expect(draftBar).toHaveCount(0);
-    expect(await fringeCount()).toBe(beforeFringes);
+    expect(await fringeCount()).toBe(beforeFringes + 1);
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(fringeCount).toBe(beforeFringes);
 
     await page.locator('[data-library-section="currencies"]').click();
     await expect(page.locator('[data-budget-library-table="currencies"]')).toBeVisible();
     const currencyCount = () => page.evaluate(() => (window as any).__lemonSchedule.getProject().budget.currencies.length);
     const beforeCurrencies = await currencyCount();
     await page.locator('[data-budget-library-add]').click();
-    await expect(draftBar).toBeVisible();
-    await expect(page.locator('[data-budget-draft-hint]')).toContainText(/3-letter currency code/);
+    await page.getByLabel('Currency code').press('Escape');
     expect(await currencyCount()).toBe(beforeCurrencies);
-    await page.locator('[data-budget-draft-discard]').click();
-    await expect(draftBar).toHaveCount(0);
-    expect(await currencyCount()).toBe(beforeCurrencies);
+    await page.locator('[data-budget-library-add]').click();
+    await page.getByLabel('Currency code').fill('xpf');
+    await page.getByLabel('Currency code').press('Enter');
+    await expect.poll(currencyCount).toBe(beforeCurrencies + 1);
   });
 });
 
@@ -4617,10 +4613,36 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
   });
 });
 
+async function inspectorGlobal(page: Page, symbol: string) {
+  return page.evaluate(key => (window as any).__lemonSchedule.getProject().budget.globals.find((g: any) => g.symbol === key), symbol);
+}
+
+async function inspectorCell(page: Page, kind: string, name: string | number, col: number, action: 'tick' | 'edit' | 'info' | 'menu' = 'tick') {
+  const selector = `[data-budget-inspector] [data-budget-library-table="${kind}"]`;
+  const root = page.locator(selector);
+  const scroller = root.locator('.dvn-scroller').first();
+  await scroller.scrollIntoViewIfNeeded();
+  const row = typeof name === 'number' ? name : await page.evaluate(({ kind, name }) => {
+    const budget = (window as any).__lemonSchedule.getProject().budget;
+    const entries = budget[kind].filter((item: any) => kind !== 'globals' || !item.system);
+    return entries.findIndex((item: any) => (item.symbol || item.name) === name);
+  }, { kind, name });
+  expect(row).toBeGreaterThanOrEqual(0);
+  const widths = await renderedWidths(page, selector);
+  const box = (await scroller.boundingBox())!;
+  const x = box.x + widths.slice(0, col).reduce((a, b) => a + b, 0) + (action === 'info' ? widths[col] - 12 : widths[col] / 2);
+  const y = box.y + 28 + row * 26 + 13;
+  await page.mouse.move(x, y);
+  if (action === 'menu') await page.mouse.click(x, y, { button: 'right' });
+  else if (action === 'edit') await page.mouse.dblclick(x, y);
+  else await page.mouse.click(x, y);
+  return page.locator('#portal input, #portal textarea').first();
+}
+
 test.describe('Budget inspector, explicit creation and estimated credits (RM-446, RM-334 E)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('inspector toggles version inclusion, creates fringes explicitly, and gross/credits/net reconcile', async ({ page }) => {
+  test('inspector toggles version inclusion, adds and deletes assigned fringes, and gross/credits/net reconcile', async ({ page }) => {
     await page.goto('/lemon_schedule/');
     await ensureProject(page);
     await page.locator(budgetTab).click();
@@ -4678,8 +4700,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await page.locator('[data-budget-inspector-toggle]').click();
     const inspector = page.locator('[data-budget-inspector="side"]');
     await expect(inspector).toBeVisible();
-    // Categories rail yields to the inspector (collapsed compact strip).
-    await expect(page.locator('[data-budget-category-rail][data-collapsed="true"]')).toBeVisible();
+
 
     // Select the eligible line in the sheet (row 2, category/account rows above).
     const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
@@ -4690,9 +4711,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('6,000');
 
     // Assign Optional only to the selected line (Line tab), then exclude Optional in Version.
-    const lineGroupRow = inspector.locator('[data-budget-inspector-line-group="g-optional"]');
-    await expect(lineGroupRow).toBeVisible();
-    await lineGroupRow.getByRole('checkbox', { name: 'Assign Optional to this line' }).click({ force: true });
+    await inspectorCell(page, 'groups', 0, 0);
     await expect.poll(async () => page.evaluate((id) => {
       const b = (window as any).__lemonSchedule;
       const p = b.getProject();
@@ -4700,13 +4719,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
       return v.lines.find((l: any) => l.id === id)?.groups || [];
     }, seeded.eligibleId)).toEqual(['g-rebate', 'g-optional']);
     await inspector.getByText('Version', { exact: true }).click();
-    const optionalRow = inspector.locator('[data-budget-inspector-group="g-optional"]');
-    const rebateRow = inspector.locator('[data-budget-inspector-group="g-rebate"]');
-    await expect(optionalRow).toBeVisible();
-    await expect(rebateRow).toContainText('6,000');
-    await optionalRow.getByRole('checkbox').click({ force: true });
-    await expect.poll(async () => optionalRow.getAttribute('data-excluded')).toBe('1');
-    // Excluding the only eligible line leaves €4,000 gross, €0 eligible credit and €4,000 net.
+    await inspectorCell(page, 'groups', 'Optional', 0);
     await expect.poll(async () => page.evaluate(() => (window as any).__lemonSchedule.budgetSummary().totals.netTotalCents)).toBe(400000);
     await expect.poll(async () => page.evaluate(() => (window as any).__lemonSchedule.budgetSummary().totals.estimatedIncentiveCents)).toBe(0);
     const excludedLines = await page.evaluate(() => (window as any).__lemonSchedule.budgetSummary().lines);
@@ -4722,78 +4735,155 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
       return v.lines.find((l: any) => l.id === id)?.groups || [];
     }, seeded.eligibleId)).toEqual(['g-rebate']);
 
-    // RM-446: new fringe requires explicit calculation and value (no silent 0%).
+    // Creation and direct assignment form one undo entry. Escape leaves the real row.
     await inspector.getByText('Line', { exact: true }).click();
+    const editor = page.locator('#portal input, #portal textarea').first();
     await inspector.getByRole('button', { name: 'New fringe' }).click();
-    const modal = page.getByRole('dialog').last();
-    await expect(modal.getByRole('heading', { name: 'New fringe' })).toBeVisible();
-    await modal.getByRole('button', { name: 'Create fringe' }).click();
-    await expect(modal.locator('[data-budget-form-errors]')).toContainText(/Choose how this fringe is calculated/);
-    await modal.getByRole('button', { name: 'New fringe calculation' }).click();
-    await page.getByText('Percent', { exact: true }).last().click();
-    await modal.getByRole('button', { name: 'Create fringe' }).click();
-    await expect(modal.locator('[data-budget-form-errors]')).toContainText(/Enter a percentage/);
-    await modal.getByLabel('New fringe value').fill('12.5');
-    await modal.getByRole('button', { name: 'Create fringe' }).click();
-    await expect.poll(async () => page.evaluate(() => {
-      const p = (window as any).__lemonSchedule.getProject();
-      const f = (p.budget.fringes || []).find((item: any) => item.name.startsWith('New Fringe'));
-      return f ? { calc: f.calc, percent: f.percent } : null;
-    })).toEqual({ calc: 'percent', percent: 12.5 });
-
-    // New group is inline (no modal): Escape discards, Enter creates in one undo.
-    await inspector.getByText('Version', { exact: true }).click();
-    const groupsBefore = await page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.groups || []).length);
-    await inspector.getByRole('button', { name: 'New group' }).click();
-    const quickGroup = inspector.locator('[data-budget-group-quick-create]');
-    await expect(quickGroup).toBeVisible();
-    await quickGroup.getByLabel('New group name').fill('Discard me');
-    await quickGroup.getByLabel('New group name').press('Escape');
-    await expect(quickGroup).toHaveCount(0);
-    await expect.poll(async () => page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.groups || []).length)).toBe(groupsBefore);
-
-    await inspector.getByRole('button', { name: 'New group' }).click();
-    const quickGroupAgain = inspector.locator('[data-budget-group-quick-create]');
-    await quickGroupAgain.getByLabel('New group name').fill('Camera tests');
-    await quickGroupAgain.getByLabel('New group name').press('Enter');
-    await expect.poll(async () => page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.groups || []).some((g: any) => g.name === 'Camera tests'))).toBe(true);
+    await expect(editor).toHaveValue(/New Fringe/);
+    await editor.press('Escape');
+    const assigned = () => page.evaluate(id => {
+      const budget = (window as any).__lemonSchedule.getProject().budget;
+      const line = budget.versions.find((v: any) => v.id === budget.activeVersionId).lines.find((l: any) => l.id === id);
+      const fringe = budget.fringes.find((f: any) => f.name === 'New Fringe');
+      return fringe && { assigned: line.fringes.includes(fringe.id), percent: fringe.percent };
+    }, seeded.eligibleId);
+    await expect.poll(assigned).toEqual({ assigned: true, percent: 0 });
+    await inspectorCell(page, 'fringes', 'New Fringe', 1, 'menu');
+    await page.getByText('Delete New Fringe', { exact: true }).click();
+    await page.getByRole('dialog').last().getByRole('button', { name: /Confirm|Delete|OK/i }).last().click();
+    await expect.poll(assigned).toBeUndefined();
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
-    await expect.poll(async () => page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.groups || []).some((g: any) => g.name === 'Camera tests'))).toBe(false);
+    await expect.poll(assigned).toEqual({ assigned: true, percent: 0 });
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(assigned).toBeUndefined();
 
-    // Inspector Globals is a peer destination: add and edit in place (RM-450).
+    await inspector.getByText('Version', { exact: true }).click();
+    await inspector.getByRole('button', { name: 'New group' }).click();
+    await expect(editor).toHaveValue(/New Group/);
+    await editor.fill('Camera tests');
+    await editor.press('Enter');
+    await expect.poll(() => page.evaluate(() => (window as any).__lemonSchedule.getProject().budget.groups.at(-1).name)).toBe('Camera tests');
+
     await inspector.getByText('Globals', { exact: true }).click();
-    await expect(inspector.locator('[data-budget-inspector-globals-scope]')).toContainText('Shared across all budget versions');
     await inspector.getByRole('button', { name: 'Add global' }).click();
-    const quickGlobal = inspector.locator('[data-budget-global-quick-create]');
-    await quickGlobal.getByLabel('New global symbol').fill('EXTRA_DAYS');
-    await quickGlobal.getByLabel('New global value').fill('3');
-    await quickGlobal.getByLabel('New global value').press('Enter');
-    await expect.poll(async () => page.evaluate(() => {
-      const g = ((window as any).__lemonSchedule.getProject().budget.globals || []).find((x: any) => x.symbol === 'EXTRA_DAYS');
-      return g ? { symbol: g.symbol, value: g.value } : null;
-    })).toEqual({ symbol: 'EXTRA_DAYS', value: 3 });
-    const resultTrigger = inspector.locator('[data-budget-inspector-global-result]').filter({ hasText: 'EXTRA_DAYS' });
-    await expect(resultTrigger).toContainText('3');
-    await expect(resultTrigger).toBeFocused();
-    // Result-first row activates ONE editor on demand; Enter commits once.
-    await resultTrigger.click();
-    const valueField = inspector.getByRole('combobox', { name: 'Value for EXTRA_DAYS' });
-    await expect(valueField).toBeVisible();
-    await expect(valueField).toBeFocused();
+    await expect(editor).toBeVisible();
+    await editor.fill('EXTRA_DAYS');
+    await editor.press('Enter');
+    await expect.poll(() => inspectorGlobal(page, 'EXTRA_DAYS')).toMatchObject({ value: 0 });
+    const valueField = await inspectorCell(page, 'globals', 'EXTRA_DAYS', 1, 'edit');
     await valueField.fill('7');
     await valueField.press('Enter');
     await expect.poll(async () => page.evaluate(() => {
       const g = ((window as any).__lemonSchedule.getProject().budget.globals || []).find((x: any) => x.symbol === 'EXTRA_DAYS');
       return g?.value ?? null;
     })).toBe(7);
-    await expect(resultTrigger).toContainText('7');
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
-    await expect(resultTrigger).toContainText('3');
+    await expect.poll(() => inspectorGlobal(page, 'EXTRA_DAYS')).toMatchObject({ value: 0 });
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     await expect.poll(async () => page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.globals || []).some((x: any) => x.symbol === 'EXTRA_DAYS'))).toBe(false);
   });
 
-  test('inspector formats converted/excluded currency, resolves references, clears globals safely and keeps rejected drafts (RM-450)', async ({ page }) => {
+  test('Fringes picker keeps the first typed letter, highlights the first match and commits on the next Enter (RM-464)', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    const lineId = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const account = p.budget.accounts.find((a: any) => a.name.includes('Cast')) ?? p.budget.accounts[0];
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'fringes', value: [
+        { id: 'fr-per', name: 'Per diem', calc: 'flat', amountCents: 5000 },
+        { id: 'fr-emp', name: 'Employer tax', calc: 'percent', percent: 10 },
+      ] } });
+      const line = b.makeBudgetLine({ accountId: account.id, description: 'Picker line', qty: 1, rateCents: 1000, unit: 'unit-each' });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return line.id as string;
+    });
+    await expect.poll(async () => page.evaluate(() => {
+      const cell = [...document.querySelectorAll('[data-budget-grid] [role="gridcell"]')]
+        .find(el => (el.textContent || '').includes('Picker line'));
+      return cell ? Number(cell.id.split('-').pop()) : -1;
+    })).toBeGreaterThanOrEqual(0);
+    const row = await page.evaluate(() => {
+      const cell = [...document.querySelectorAll('[data-budget-grid] [role="gridcell"]')]
+        .find(el => (el.textContent || '').includes('Picker line'));
+      return cell ? Number(cell.id.split('-').pop()) : -1;
+    });
+    const grid = page.locator('[data-budget-grid] .dvn-scroller').first();
+    const box = (await grid.boundingBox())!;
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    const x = box.x + widths.slice(0, 7).reduce((sum, width) => sum + width, 0) + widths[7] / 2;
+    const y = box.y + 30 + row * 26 + 13;
+    await page.mouse.click(x, y);
+    await waitForGlideCellSelected(page, glideCellId(7, row));
+    await page.keyboard.press('P');
+    const input = page.locator('#portal input').first();
+    await expect(input).toHaveValue('P');
+    await page.keyboard.type('er', { delay: 30 });
+    await expect(input).toHaveValue('Per');
+    await expect(page.locator('[data-search-panel] .ui-item-highlighted')).toContainText('Per diem');
+    // First Enter toggles the item and clears the keyboard highlight; the next
+    // Enter commits the draft instead of deselecting the same row again.
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-search-panel]')).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-search-panel]')).toHaveCount(0);
+    await expect.poll(async () => page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      return v.lines.find((l: any) => l.id === id)?.fringes || [];
+    }, lineId)).toEqual(['fr-per']);
+  });
+
+  test('outside click clears the selection while inspector clicks keep the selected line (RM-464)', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const account = p.budget.accounts.find((a: any) => a.name.includes('Cast')) ?? p.budget.accounts[0];
+      b.dispatch({
+        type: 'ADD_BUDGET_LINE',
+        payload: b.makeBudgetLine({ accountId: account.id, description: 'Outside test line', qty: 1, rateCents: 1000, unit: 'unit-each' }),
+      });
+    });
+    const grid = page.locator('[data-budget-grid]');
+    await expect.poll(async () => page.evaluate(() => {
+      const cells = [...document.querySelectorAll('[data-budget-grid] [role="gridcell"]')];
+      return cells.some(cell => (cell.textContent || '').includes('Outside test line'));
+    })).toBe(true);
+    const row = await page.evaluate(() => {
+      const cell = [...document.querySelectorAll('[data-budget-grid] [role="gridcell"]')]
+        .find(el => (el.textContent || '').includes('Outside test line'));
+      return cell ? Number(cell.id.split('-').pop()) : -1;
+    });
+    expect(row).toBeGreaterThanOrEqual(0);
+    const box = (await grid.locator('.dvn-scroller').first().boundingBox())!;
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    const lineX = box.x + widths[0] + widths[1] / 2;
+    const lineY = box.y + 30 + row * 26 + 13;
+    await page.mouse.click(lineX, lineY);
+    await waitForGlideCellSelected(page, glideCellId(1, row));
+    await page.locator('[data-budget-inspector-toggle]').click();
+    const inspector = page.locator('[data-budget-inspector="side"]');
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Outside test line');
+    const inspectorBox = (await inspector.boundingBox())!;
+    await page.mouse.click(inspectorBox.x + inspectorBox.width / 2, inspectorBox.y + inspectorBox.height - 60);
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Outside test line');
+    await waitForGlideCellSelected(page, glideCellId(1, row));
+
+    await page.mouse.click(700, 80);
+    await expect.poll(() => page.locator('[data-budget-grid] [role="gridcell"][aria-selected="true"]').count()).toBe(0);
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).toHaveCount(0);
+  });
+
+  test('inspector formats converted/excluded currency, resolves references, clears globals safely and rejects invalid edits (RM-450)', async ({ page }) => {
     await page.goto('/lemon_schedule/');
     await ensureProject(page);
     await page.locator(budgetTab).click();
@@ -4856,58 +4946,36 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await expect(scheduleRow.locator('[data-system-global-value]')).toHaveText('Dates not set');
 
     // Clearing an existing formula restores its backing number (12), one undo.
-    const feeTrigger = inspector.locator('[data-budget-inspector-global-result]').filter({ hasText: 'CAM_FEE' });
-    await expect(feeTrigger).toContainText('12');
-    await expect(inspector.locator('[data-budget-inspector-global]').filter({ hasText: 'CAM_FEE' })).toContainText('= CAMERAS * 6');
-    await feeTrigger.click();
-    let valueInput = inspector.getByRole('combobox', { name: 'Value for CAM_FEE' });
-    await expect(valueInput).toHaveValue('=CAMERAS * 6');
-    await valueInput.fill('');
-    await valueInput.blur();
-    await expect(inspector.locator('[data-budget-inspector-global-editor]')).toHaveCount(0);
-    await expect(feeTrigger).toContainText('12');
+    const fee = await inspectorCell(page, 'globals', 'CAM_FEE', 1, 'edit');
+    await expect(fee).toHaveValue(/CAMERAS.*6/);
+    await fee.fill('');
+    await fee.press('Enter');
     await expect.poll(async () => page.evaluate(() => {
       const g = ((window as any).__lemonSchedule.getProject().budget.globals || []).find((x: any) => x.symbol === 'CAM_FEE');
       return g ? { formula: g.formula ?? null, value: g.value ?? null } : null;
     })).toEqual({ formula: null, value: 12 });
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
-    await expect(feeTrigger).toContainText('12');
-    await expect(inspector.locator('[data-budget-inspector-global]').filter({ hasText: 'CAM_FEE' })).toContainText('= CAMERAS * 6');
-
-    // Clearing a plain value restores the prior number and writes nothing.
-    const camTrigger = inspector.locator('[data-budget-inspector-global-result]').filter({ hasText: 'CAMERAS' });
+    await expect.poll(() => inspectorGlobal(page, 'CAM_FEE')).toMatchObject({ formula: 'CAMERAS * 6' });
     const pastBefore = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
-    await camTrigger.click();
-    valueInput = inspector.getByRole('combobox', { name: 'Value for CAMERAS' });
-    await valueInput.fill('');
-    await valueInput.blur();
-    await expect(camTrigger).toContainText('2');
+    const cam = await inspectorCell(page, 'globals', 'CAMERAS', 1, 'edit');
+    await cam.fill('=NOT_A_GLOBAL + 1');
+    await cam.press('Enter');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('#REF!');
+    await expect(cam).toHaveValue(/NOT_A_GLOBAL/);
+    await cam.press('Escape');
+    expect(await inspectorGlobal(page, 'CAMERAS')).toMatchObject({ value: 2 });
     expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(pastBefore);
-
-    // A rejected draft stays labelled unsaved with its text; Revert restores.
-    await camTrigger.click();
-    valueInput = inspector.getByRole('combobox', { name: 'Value for CAMERAS' });
-    await valueInput.fill('=NOT_A_GLOBAL + 1');
-    await valueInput.blur();
-    await expect(inspector.locator('[data-budget-inspector-global-editor]')).toContainText('Not saved.');
-    await expect(inspector.getByRole('combobox', { name: 'Value for CAMERAS' })).toHaveValue('=NOT_A_GLOBAL + 1');
-    await expect(camTrigger).toContainText('2');
-    await inspector.getByRole('button', { name: 'Revert' }).click();
-    await expect(inspector.locator('[data-budget-inspector-global-editor]')).toHaveCount(0);
-    await expect(camTrigger).toContainText('2');
 
     // Excluded-line zip uses budget settings, never a hardcoded currency glyph.
     await inspector.getByText('Version', { exact: true }).click();
-    const firstGroup = inspector.locator('[data-budget-inspector-group]').first();
-    await firstGroup.getByRole('checkbox').click({ force: true });
-    await expect(firstGroup).toHaveAttribute('data-excluded', '1');
+    await inspectorCell(page, 'groups', 0, 0);
     await inspector.getByText('Line', { exact: true }).click();
     await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Estimate €80');
     await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('€0 included');
     await expect(inspector.locator('[data-budget-inspector-selected-line]')).not.toContainText('£');
   });
 
-  test('inspector Globals enforces explicit creation, detail overlay and locked read-only state (RM-450)', async ({ page }) => {
+  test('inspector Globals validates inline creation, detail overlay and locked read-only state (RM-450)', async ({ page }) => {
     await page.goto('/lemon_schedule/');
     await ensureProject(page);
     await page.locator(budgetTab).click();
@@ -4918,67 +4986,34 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await expect(inspector).toBeVisible();
     await inspector.getByText('Globals', { exact: true }).click();
 
-    // Creation: Enter moves Symbol → Value; a blank Value is rejected; unit
-    // collisions and reserved system names reject without writing; Cancel
-    // resets both drafts and returns focus to Add global.
-    const addButton = inspector.getByRole('button', { name: 'Add global' });
-    await addButton.click();
-    const quick = inspector.locator('[data-budget-global-quick-create]');
-    const symbolInput = quick.getByLabel('New global symbol');
-    const valueInput = quick.getByLabel('New global value');
-    await expect(symbolInput).toBeFocused();
-    await symbolInput.fill('CAMERAS');
-    await symbolInput.press('Enter');
-    await expect(valueInput).toBeFocused();
-    await valueInput.press('Enter');
-    await expect(quick.locator('[data-budget-global-quick-error]')).toContainText('Enter a value. Use 0 for zero.');
-    expect(await page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.globals || []).some((g: any) => g.symbol === 'CAMERAS'))).toBe(false);
-
+    await inspector.getByRole('button', { name: 'Add global' }).click();
+    const symbolInput = page.locator('#portal input, #portal textarea').first();
+    await expect(symbolInput).toBeVisible();
+    const generated = await symbolInput.inputValue();
     await symbolInput.fill('DAY');
     await symbolInput.press('Enter');
-    await valueInput.fill('1');
-    await valueInput.press('Enter');
-    await expect(quick.locator('[data-budget-global-quick-error]')).toContainText('A unit already uses “Day”.');
+    await expect(page.locator('[data-budget-feedback="error"]')).toContainText('A unit already uses');
+    await inspectorCell(page, 'globals', generated, 0, 'edit');
     await symbolInput.fill('SHOOT_DAYS');
-    await valueInput.fill('1');
-    await valueInput.press('Enter');
-    await expect(quick.locator('[data-budget-global-quick-error]')).toContainText('reserved for a system value');
-
-    await symbolInput.fill('GHOST');
-    await valueInput.fill('9');
-    await quick.getByRole('button', { name: 'Cancel new global' }).click();
-    await expect(quick).toHaveCount(0);
-    await expect(addButton).toBeFocused();
-    expect(await page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.globals || []).some((g: any) => g.symbol === 'GHOST'))).toBe(false);
-
-    // Explicit zero is accepted; focus lands on the new row's value trigger;
-    // one undo removes the creation.
-    await addButton.click();
-    await quick.getByLabel('New global symbol').fill('ZERO_FLAG');
-    await quick.getByLabel('New global value').fill('0');
-    await quick.getByLabel('New global value').press('Enter');
-    const zeroTrigger = inspector.locator('[data-budget-inspector-global-result]').filter({ hasText: 'ZERO_FLAG' });
-    await expect(zeroTrigger).toContainText('0');
-    await expect(zeroTrigger).toBeFocused();
+    await symbolInput.press('Enter');
+    await expect(page.locator('[data-budget-feedback="error"]')).toContainText(/reserved/i);
+    await expect.poll(() => inspectorGlobal(page, generated)).toMatchObject({ value: 0 });
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
-    await expect(zeroTrigger).toHaveCount(0);
-
+    await expect.poll(() => inspectorGlobal(page, generated)).toBeUndefined();
     // Detail (i) opens the shared editor without Delete; Done returns focus.
     await page.evaluate(() => {
       const b = (window as any).__lemonSchedule;
       const p = b.getProject();
       b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'globals', value: [...(p.budget.globals || []), { id: 'g-cam', symbol: 'CAMERAS', value: 2, createdAt: Date.now() }] } });
     });
-    const camRow = inspector.locator('[data-budget-inspector-global]').filter({ hasText: 'CAMERAS' });
-    const infoButton = inspector.getByRole('button', { name: 'Open details for CAMERAS' });
-    await infoButton.click();
+    await inspectorCell(page, 'globals', 'CAMERAS', 0, 'info');
     let dialog = page.getByRole('dialog').last();
     await expect(dialog.getByRole('heading', { name: 'Global — CAMERAS' })).toBeVisible();
     await expect(dialog.getByText('Delete', { exact: true })).toHaveCount(0);
     await expect(dialog).toContainText('Not used by any budget formula yet.');
     await dialog.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(infoButton).toBeFocused();
+
 
     // Locked version: explicit reason, creation absent, edit lanes inert, but
     // values/info/usage stay readable and the detail closes without writes.
@@ -4990,17 +5025,15 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     });
     await expect(inspector.locator('[data-budget-inspector-edit-denied]')).toContainText('Version locked');
     await expect(inspector.getByRole('button', { name: 'Add global' })).toHaveCount(0);
-    const lockedTrigger = inspector.locator('[data-budget-inspector-global-result]').filter({ hasText: 'CAMERAS' });
-    await expect(lockedTrigger).toHaveAttribute('aria-disabled', 'true');
-    await lockedTrigger.click({ force: true });
-    await expect(inspector.locator('[data-budget-inspector-global-editor]')).toHaveCount(0);
-    await infoButton.click();
+    await inspectorCell(page, 'globals', 'CAMERAS', 1, 'edit');
+    await expect(page.locator('#portal input, #portal textarea')).toHaveCount(0);
+    await inspectorCell(page, 'globals', 'CAMERAS', 0, 'info');
     dialog = page.getByRole('dialog').last();
     await expect(dialog.getByRole('heading', { name: 'Global — CAMERAS' })).toBeVisible();
     await expect(dialog.getByText('Delete', { exact: true })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(camRow).toContainText('2');
+    expect(await inspectorGlobal(page, 'CAMERAS')).toMatchObject({ value: 2 });
   });
 
   test('sheet picker unknown fringe confirms explicitly, creates + attaches in one undo, and Cancel writes nothing', async ({ page }) => {
@@ -5369,6 +5402,9 @@ test.describe('Budget sticky category and account headers (RM-472)', () => {
     await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0');
     await scroller.evaluate(el => { el.scrollTop = 170; el.dispatchEvent(new Event('scroll')); });
     await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0,1');
+    // RM-526/RM-464: the scroll shadow sits below the pinned sticky band, not
+    // directly under the table header (30px header + two 26px sticky rows).
+    await expect.poll(async () => grid.locator('#shadow-y').evaluate(el => parseFloat((el as HTMLElement).style.top))).toBe(82);
     const beforeTop = await scroller.evaluate(el => (el as HTMLElement).scrollTop);
     // A pinned row is the real category/account row, not a duplicated copy:
     // its info lane still opens the account editor and the click does not move
@@ -5480,15 +5516,13 @@ test.describe('Budget group-derived fringes', () => {
     await page.locator('[data-budget-inspector-toggle]').click();
     const inspector = page.locator('[data-budget-inspector="side"]');
     await expect(inspector).toBeVisible();
-    await page.mouse.click(box!.x + widths[0] + widths[1] / 2, box!.y + 30 + 2 * 26 + 13);
+    const newBox = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    await page.mouse.click(newBox!.x + widths[0] + widths[1] / 2, newBox!.y + 30 + 2 * 26 + 13);
     await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Group fringe line');
-    const autoInspector = inspector.locator('[data-budget-inspector-fringe="fr-employer-tax"]');
-    const directInspector = inspector.locator('[data-budget-inspector-fringe="fr-per-diem"]');
-    await expect(autoInspector.getByRole('checkbox')).toBeChecked();
-    await expect(autoInspector.getByRole('checkbox')).toBeDisabled();
-    await expect(autoInspector).toContainText('via Payroll roles');
-    await expect(directInspector.getByRole('checkbox')).not.toBeChecked();
-    await expect(directInspector.getByRole('checkbox')).toBeEnabled();
+    await inspectorCell(page, 'fringes', 'Employer tax', 0);
+    expect(await readStoredFringes()).toEqual([]);
+    await inspectorCell(page, 'fringes', 'Per diem', 0);
+    await expect.poll(readStoredFringes).toEqual(['fr-per-diem']);
   });
 });
 

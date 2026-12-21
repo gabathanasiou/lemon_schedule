@@ -1970,13 +1970,6 @@ record any deferred scope. Keep the child IDs stable as they archive.
 **Relations:** owns 463–474 and 476–477. Budget 334 is a reference consumer. Dropdown fixes
 462 ship independently. No dependency on or approval of RM-56.
 
-## 464. Glide — outside deselection, selection memory and rounded focus (`[ ]`)
-
-Follow [464](../plans/glide-architecture.md) in InlineGlideTable and fork rings.
-Clear on outside click, preserve owned portals and view restoration, follow shell
-corners. Verify Units → %, switch grids, return to tab and drag out.
-**Relations:** extends 400/402; coordinate restored targets with 463.
-
 ## 465. Glide fork — expandable React detail panels and measured row heights (`[ ]`)
 
 Implement [465](../plans/glide-architecture.md) in fork geometry and DOM layer.

@@ -140,6 +140,15 @@ html[data-phone-device] #root {
   z-index: 10001 !important;
 }
 
+/* Glide cell pickers (RM-464): denser option rows than page menus. */
+@media (pointer: fine) {
+  .glide-picker-open [data-search-panel] [role="option"] {
+    padding-top: 5px !important;
+    padding-bottom: 5px !important;
+    line-height: 17px !important;
+  }
+}
+
 /* Let the kit's measured edit slot sit between the fringe name and the
    right-aligned figures. Keep inherited amounts readable on locked rows. */
 [data-search-item] > span:has(> [data-fringe-name]) {

@@ -1,5 +1,6 @@
+import { markupMarksUpLabel } from './markupScope';
 import type {
-  BudgetCurrency, BudgetFringe, BudgetGlobal, BudgetGroup, BudgetLine, BudgetUnit,
+  BudgetCurrency, BudgetFringe, BudgetGlobal, BudgetGroup, BudgetLine, BudgetMarkup, BudgetUnit,
 } from '../../types';
 import { isMoneyParseError, parseMoneyInput } from './format';
 import {
@@ -8,7 +9,7 @@ import {
   LINK_QTY_SYMBOL, normalizeFormulaExpression, SYSTEM_GLOBAL_KEYS,
 } from './formula';
 import {
-  FRINGE_CALC_OPTIONS, FRINGE_POSTING_OPTIONS, UNIT_TYPE_OPTIONS,
+  FRINGE_CALC_OPTIONS, FRINGE_POSTING_OPTIONS, MARKUP_KIND_OPTIONS, UNIT_TYPE_OPTIONS,
 } from './libraryCatalog';
 import { unitNameCollision } from './units';
 
@@ -615,4 +616,59 @@ export function commitBudgetCurrencyEdits(
   }
 
   return failures.length > 0 ? fail(failures) : ok(next);
+}
+
+export const markupBases = (['both', 'base', 'fringes'] as const).map(marksUp => ({ marksUp, label: markupMarksUpLabel({ marksUp }) }));
+export const incentiveLabel = 'Estimated incentive';
+
+/** Grid order is sort order; persist by id in the original Library order. */
+export function commitBudgetMarkupEdits(markups: readonly BudgetMarkup[], edits: readonly LibraryCellEdit[]): LibraryCommitResult<BudgetMarkup[]> {
+  const next = markups.map(item => ({ ...item }));
+  const sorted = [...next].sort((a, b) => a.sort - b.sort);
+  const failures: string[] = [];
+  for (const edit of edits) {
+    const item = sorted[edit.row];
+    if (!item) continue;
+    const value = edit.value.trim();
+    switch (edit.colKey) {
+      case 'name':
+        if (value) item.name = value;
+        else failures.push('Enter an adjustment name.');
+        break;
+      case 'treatment': {
+        const incentive = value === incentiveLabel;
+        const kind = incentive ? 'credit' : MARKUP_KIND_OPTIONS.find(opt => opt.l === value)?.v;
+        if (!kind) failures.push('Choose a treatment.');
+        else {
+          item.kind = kind as BudgetMarkup['kind'];
+          item.estimatedIncentive = incentive || undefined;
+        }
+        break;
+      }
+      case 'calc':
+        if (value === 'Percent' || value === 'Flat') item.calc = value === 'Percent' ? 'percent' : 'flat';
+        else failures.push('Choose Percent or Flat.');
+        break;
+      case 'rate': {
+        if (item.calc === 'percent') {
+          const percent = parseDecimalEdit(value.replace(/%$/, ''), 'Rate', item.name, failures, {});
+          if (percent != null) {
+            if (Math.abs(percent) > 1_000_000) failures.push('Percentage exceeds the allowed range.');
+            else item.percent = percent;
+          }
+        } else {
+          const cents = parseMoneyEdit(value, 'Amount', item.name, failures, 'required');
+          if (cents != null) item.amountCents = cents;
+        }
+        break;
+      }
+      case 'basis': {
+        const basis = markupBases.find(opt => opt.label === value);
+        if (basis) item.marksUp = basis.marksUp;
+        else failures.push('Choose a basis.');
+        break;
+      }
+    }
+  }
+  return failures.length ? fail(failures) : ok(next);
 }

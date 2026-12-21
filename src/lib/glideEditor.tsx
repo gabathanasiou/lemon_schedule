@@ -229,6 +229,10 @@ export function resolveTextEnterCommit<T>(
   };
 }
 
+/** Count open Glide overlay editors per portal host so the denser cell-picker
+ *  CSS stays active while any Glide picker is mounted (RM-464). */
+const pickerHostCounts = new WeakMap<HTMLElement, number>();
+
 export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) {
   interface EditorBox {
     /** null = Glide's stock TextCellEntry, aligned to `align` (item 223). */
@@ -306,6 +310,22 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           }
         }
         const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField, storedValue, baseDisplay } = sessionRef.current;
+        // Mark the portal host while this Glide cell editor is open so its
+        // spawned dropdown rows are a little shorter than page menus.
+        useEffect(() => {
+          const host = portal ?? (typeof document !== 'undefined' ? document.body : null);
+          if (!host) return;
+          pickerHostCounts.set(host, (pickerHostCounts.get(host) ?? 0) + 1);
+          host.classList.add('glide-picker-open');
+          return () => {
+            const next = (pickerHostCounts.get(host) ?? 1) - 1;
+            if (next <= 0) {
+              pickerHostCounts.delete(host);
+              host.classList.remove('glide-picker-open');
+            }
+            else pickerHostCounts.set(host, next);
+          };
+        }, [portal]);
         const isTouch = useTouchMode();
         // RM437: forward the live formula preview only while this editor
         // session is mounted, and guarantee a null clear when it closes even
@@ -747,7 +767,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           );
         }
         const pickerValueKind = (cfg.resolveBy ?? (cfg.displayMode === 'id' ? 'id' : 'name')) === 'id' ? 'id' as const : undefined;
-        return <EntityDropdown panelWidth={cfg.panelWidth} value={cfg.seedValue ?? currentVal} initialQuery={initialValue} resolveEditing={cfg.resolveEditing} resolveBy={cfg.resolveBy} allowFreeText={cfg.allowFreeText} editRecord={cfg.editRecord} onEditPendingChange={cfg.onEditPendingChange} onChange={newVal => handleChange(newVal, pickerValueKind)} onExit={handleClose} onTabExit={handleTabClose} onEscape={handleEscape} items={cfg.items} mode={cfg.mode} displayMode={cfg.displayMode} skipComma={skipLeadingComma} selectAllOnOpen={selectOnOpen} portalTarget={portal} defaultOpen autoFocus placeholder={cfg.placeholder} uppercase={cfg.uppercase} keepAlphabetical={cfg.keepAlphabetical} sortItems={cfg.sortItems} searchFields={cfg.searchFields} renderItem={cfg.renderItem} anchoredKeys={cfg.anchoredKeys} onCreateItem={cfg.onCreateItem} browse={cfg.browse} autoGrow style={align && align !== 'left' ? { textAlign: align } : undefined} />;
+        return <EntityDropdown panelWidth={cfg.panelWidth} value={openedByKey ? currentVal : (cfg.seedValue ?? currentVal)} initialQuery={initialValue} resolveEditing={cfg.resolveEditing} resolveBy={cfg.resolveBy} allowFreeText={cfg.allowFreeText} editRecord={cfg.editRecord} onEditPendingChange={cfg.onEditPendingChange} onChange={newVal => handleChange(newVal, pickerValueKind)} onExit={handleClose} onTabExit={handleTabClose} onEscape={handleEscape} items={cfg.items} mode={cfg.mode} displayMode={cfg.displayMode} skipComma={skipLeadingComma} selectAllOnOpen={selectOnOpen} portalTarget={portal} defaultOpen autoFocus placeholder={cfg.placeholder} uppercase={cfg.uppercase} keepAlphabetical={cfg.keepAlphabetical} sortItems={cfg.sortItems} searchFields={cfg.searchFields} renderItem={cfg.renderItem} anchoredKeys={cfg.anchoredKeys} onCreateItem={cfg.onCreateItem} browse={cfg.browse} autoGrow style={align && align !== 'left' ? { textAlign: align } : undefined} />;
       };
       components.set(colKey, Editor);
     }

@@ -35,6 +35,7 @@ import { useGlideFill } from './glideFill';
 import { useGlideFlash } from './useGlideFlash';
 import { isImeConfirm } from './keys';
 import { useGlidePeerSelection } from './useGlidePeerSelection';
+import { useGlideOutsideDeselect } from './useGlideOutsideDeselect';
 import { usePresenceScrollSurface } from './supabase/usePresenceScrollSurface';
 import { GlidePeerSelectionTags } from '../components/GlidePeerSelectionTags';
 import { registerPresenceGridScope, type PresenceGridScope } from './presenceResolvers';
@@ -357,7 +358,7 @@ export const GlideGridShell: React.FC<{
   // glide sizes to its CONTENT when width/height are omitted — a sparse grid
   // would shrink instead of filling the container. Measure the wrapper and
   // hand the size back to the DataEditor explicitly.
-  const { ref: gridSizeRef, width: gridWidth, height: gridHeight } = useGlideFill<HTMLDivElement>();
+  const { ref: gridSizeRef, width: gridWidth, height: gridHeight, corners } = useGlideFill<HTMLDivElement>();
 
   const [columnWidths, setColumnWidth, resetColumnWidths, setAllColumnWidths] = useGlideColumnWidths(`lemon_schedule_glide_${config.widthStorageKey}_cols_${project.id}`);
   const [fontSize, setFontSizeBase] = useSpreadsheetFontSize(IS_COARSE ? 12.5 : undefined);
@@ -1234,6 +1235,20 @@ export const GlideGridShell: React.FC<{
   }, [currentDocument]);
 
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; row: number; col?: number } | null>(null);
+  const clearSelectionFromOutside = useCallback(() => {
+    const sel = gridSelectionRef.current;
+    if (!sel.current && sel.rows.length === 0 && sel.columns.length === 0) return;
+    const empty = { columns: CompactSelection.empty(), rows: CompactSelection.empty() };
+    gridSelectionRef.current = empty;
+    setGridSelection(empty);
+    setContextMenu(null);
+  }, []);
+  useGlideOutsideDeselect({
+    rootRef: gridSizeRef,
+    document: currentDocument,
+    overlayOpen: cellEditing || !!contextMenu,
+    onClear: clearSelectionFromOutside,
+  });
   const [sortMenu, setSortMenu] = useState<{ x: number; y: number; colKey: string; label: string } | null>(null);
   const [columnManagerOpen, setColumnManagerOpen] = useState(false);
 
@@ -1604,7 +1619,7 @@ export const GlideGridShell: React.FC<{
             visibleRegionRef.current = { x: range.x, y: range.y };
             presenceScroll.notify();
           }}
-          theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode)}
+          theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode, corners)}
           getRowThemeOverride={getRowThemeOverride}
           rowHeight={Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT)}
           headerHeight={headerH}

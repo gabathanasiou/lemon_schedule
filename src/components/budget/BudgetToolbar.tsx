@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Check, ChevronDown, CircleAlert, Download, FileUp, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, CircleAlert, Download, FileUp, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
 import type { ReportDesign } from '../../types';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import Button from '../Button';
@@ -45,7 +45,7 @@ function BudgetAddMenu({
           aria-label="Add"
           title="Add a category, account, markup or several lines"
           disabled={readOnly}
-          className="!rounded-l-none !px-1.5"
+          className="!rounded-l-none !border-l-0 !px-1.5"
         >
           <ChevronDown className="w-3 h-3" />
         </Button>
@@ -136,13 +136,12 @@ export function BudgetToolbar({
 
   return (
     <>
-      <div className="inline-flex items-center" data-budget-add-split>
+      <div className="inline-flex items-stretch" data-budget-add-split>
         <Button
-          variant="primary"
+          variant="outline"
           theme="light"
           onClick={onAddLine}
           disabled={readOnly}
-          title="Add a line to the budget sheet"
           className="!rounded-r-none"
         >
           <Plus className="w-3.5 h-3.5" /> Add line
@@ -208,7 +207,6 @@ export function BudgetToolbar({
           label="More"
           actions={fileActions}
           width="w-44"
-          title="Import and export the budget"
         />
       </div>
     </>

@@ -1155,6 +1155,7 @@ export function BudgetGrid({
         columnSpecs={responsive.specs}
         configurableColumns
         viewMenuPortalTarget={viewMenuPortalTarget}
+        selectionKeepSelector="[data-budget-inspector='side']"
         rows={rows}
         getCellContent={getCellContent}
         cellLabels={cellLabels}

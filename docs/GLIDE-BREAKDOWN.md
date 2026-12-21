@@ -53,6 +53,8 @@ ONE model drives paint, keyboard, writes and fill across every wrapper (full col
 
 ## `InlineGlideTable` (`src/components/InlineGlideTable.tsx`)
 
+App-wide design default for displaying and editing lists (RM-526; `DESIGN-LANGUAGE.md` §Inline tables). The three DataEditor hosts pass `useGlideFill().corners` through `applyGlideHoverMode`. Fork patch 17 rounds selection outlines and full-cell action hover fills, including trash; focused action cells light like hover; the vertical scroll shadow sits below the lowest still-visible pinned row (following push-out). Keep canvas damage repaint in sync.
+
 - **Sibling grids (RM-361):** selections persist across cards; only the last pointer/focus target owns keyboard copy/cut/paste and intercepted native paste. Never broadcast edits to every grid with a cached selection.
 - Shared compact grid for Day Manager (Call Times + Crew) and embedded tables: `columnSizing` `fit` (default — scale widths to card), `natural` (designed widths + scroll) or `fill` (Budget/Cost — page width when fits; narrow falls back to natural + scroll). `columnWidths` + `onColumnWidthsChange` persist dragged boundaries (`useGlideColumnWidths`; first drag freezes the WHOLE rendered map). Content height, no scrollbars unless `heightMode="fill"`; semantic role paints (caller bands win); hover defaults `cell`; each edit/paste/fill/clear commits ONCE via `onCommit`; exposes `data-column-widths`. Same repaint gotcha — full-grid `updateCells` effect on `rows`/`COLUMNS`; reuse, never fork.
 - `rowTooltip`/`onRowHover` drive the Call Sheet editor hover tooltip + ribbon strip highlight (`SceneHighlightContext`, `reports/sceneHighlight.tsx`); tooltip follows cursor, dismisses on `pointerleave`.

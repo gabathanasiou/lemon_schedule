@@ -493,7 +493,6 @@ function BudgetInspectorFixture({ ctx }: { ctx: FixtureContext }) {
   return (
     <BudgetInspector
       open
-      narrow
       project={demo.project}
       model={demo.model}
       readOnly={false}
@@ -505,7 +504,6 @@ function BudgetInspectorFixture({ ctx }: { ctx: FixtureContext }) {
       onSetLibraryFringes={() => {}}
       onAssignLineGroups={() => {}}
       onAssignLineFringes={() => {}}
-      onCreateGlobal={() => {}}
       onCommitGlobalEdit={() => null}
     />
   );

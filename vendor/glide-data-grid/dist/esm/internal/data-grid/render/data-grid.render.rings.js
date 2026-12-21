@@ -42,6 +42,11 @@ export function drawHighlightRings(ctx, width, height, cellXOffset, cellYOffset,
             return {
                 color: h.color,
                 style,
+                // fork: follow the rounded bottom corners of an inline grid.
+                leftCorner: hugged && theme.glideCorners && hugged.x >= 0 && hugged.y + hugged.height <= height + 1
+                    ? Math.max(0, theme.glideCorners.left - Math.max(hugged.x, height - hugged.y - hugged.height)) : 0,
+                rightCorner: hugged && theme.glideCorners && hugged.x + hugged.width <= width + 1 && hugged.y + hugged.height <= height + 1
+                    ? Math.max(0, theme.glideCorners.right - Math.max(width - hugged.x - hugged.width, height - hugged.y - hugged.height)) : 0,
                 clip: arg.clip,
                 rect: hugged === undefined || (offsetX === 0 && offsetY === 0)
                     ? hugged
@@ -77,7 +82,15 @@ export function drawHighlightRings(ctx, width, height, cellXOffset, cellYOffset,
                             ? blend(blend(s.color, theme.borderColor), theme.bgCell)
                             : withAlpha(s.color, 1);
                     ctx.closePath();
-                    ctx.strokeRect(s.rect.x + 0.5, s.rect.y + 0.5, s.rect.width - 1, s.rect.height - 1);
+                    if ((s.leftCorner || s.rightCorner) && ctx.roundRect) {
+                        ctx.beginPath();
+                        ctx.roundRect(s.rect.x + 0.5, s.rect.y + 0.5, s.rect.width - 1, s.rect.height - 1,
+                            [0, 0, s.rightCorner, s.leftCorner]);
+                        ctx.stroke();
+                    }
+                    else {
+                        ctx.strokeRect(s.rect.x + 0.5, s.rect.y + 0.5, s.rect.width - 1, s.rect.height - 1);
+                    }
                     if (needsClip) {
                         ctx.restore();
                         dashed = wasDashed;

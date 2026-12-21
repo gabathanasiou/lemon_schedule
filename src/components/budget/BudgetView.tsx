@@ -8,7 +8,7 @@ import { applyRelativeOperator, parseAbsoluteDraft, parseRelativeDraft, replaceC
 import { evaluateFormula, normalizeFormulaExpression } from '../../lib/budget/formula';
 import type { BudgetModel } from '../../lib/budget/calc';
 import { flatBudgetLines } from '../../lib/budget/calc';
-import { duplicateBudgetLine, isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetFringe, makeBudgetGroup, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
+import { duplicateBudgetLine, isoToday, makeBudgetAccount, makeBudgetCategory, makeBudgetLine, makeDefaultBudgetMarkup } from '../../lib/budget/model';
 import { commitBudgetGlobalEdits, isLibraryCommitError } from '../../lib/budget/libraryInputs';
 import { planBudgetGlobalRename } from '../../lib/budget/libraryReferences';
 import { formatPercent, isMoneyInputBatchError, parseMoneyInputs } from '../../lib/budget/format';
@@ -52,11 +52,11 @@ import { CategoryRail, type CategoryRailItem } from './CategoryRail';
 import { CostReportView } from './CostReportView';
 import { CostReportToolbar, type CostPeriodState } from './CostReportToolbar';
 import { clearBudgetCollapse, collapsedAccountIds, collapsedCategoryIds } from './sheetCollapse';
-import { BudgetLineModal } from './BudgetLineModal';
 import { BudgetDefinitionEditor, type BudgetDefinitionKind, type BudgetDefinitionTarget } from './BudgetDefinitionEditor';
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { BudgetMarkupModal } from './BudgetMarkupModal';
 import { BudgetInspector } from './BudgetInspector';
+import { BudgetLineModal } from './BudgetLineModal';
 import { useInspectorPresence } from '../inspector/InspectorPresence';
 import { BudgetCreateModal, type BudgetCreateRequest } from './BudgetEntityForms';
 import { FixedFeeConversionModal } from './FixedFeeConversionModal';
@@ -107,11 +107,11 @@ export function BudgetView({
   const [focusCategoryId, setFocusCategoryId] = React.useState<string | null>(null);
   const [editingLineId, setEditingLineId] = React.useState<string | null>(null);
   const [editingLineTab, setEditingLineTab] = React.useState<LineDialogTab>('general');
-  const closeLineModal = React.useCallback(() => {
+  const closeLinePanel = React.useCallback(() => {
     setEditingLineId(null);
     setEditingLineTab('general');
   }, []);
-  const openLineModal = React.useCallback((line: BudgetLine, tab: LineDialogTab = 'general') => {
+  const openLinePanel = React.useCallback((line: BudgetLine, tab: LineDialogTab = 'general') => {
     setEditingLineTab(tab);
     setEditingLineId(line.id);
   }, []);
@@ -136,11 +136,10 @@ export function BudgetView({
   const measuredWorkspace = workspaceWidth > 0
     ? workspaceWidth
     : (typeof window !== 'undefined' ? window.innerWidth : 1280);
-  const inspectorNarrow = measuredWorkspace < 1024;
   const inspectorPresence = useInspectorPresence(inspectorOpen);
-  const inspectorReserve = inspectorPresence.mounted && !inspectorNarrow ? 300 : 0;
+  const inspectorReserve = mode === 'budget' && inspectorPresence.mounted ? 380 : 0;
   const availableSheetWidth = Math.max(0, measuredWorkspace - inspectorReserve);
-  const narrowCategoryPicker = measuredWorkspace > 0 && availableSheetWidth < 860;
+  const narrowCategoryPicker = inspectorReserve > 0 || availableSheetWidth < 860;
 
   const [selectedRowKey, setSelectedRowKey] = React.useState<string | null>(null);
   const [pendingCreate, setPendingCreate] = React.useState<{ commits: BudgetGridCommit[]; request: BudgetCreateRequest } | null>(null);
@@ -388,6 +387,9 @@ export function BudgetView({
     return () => clearVioletSelection('budget');
   }, [selectedLine?.line.id]);
   const editingLine = editingLineId ? linesById.get(editingLineId)?.line : undefined;
+  React.useEffect(() => {
+    if (editingLineId && !editingLine) closeLinePanel();
+  }, [editingLine, editingLineId, closeLinePanel]);
   const editingCategory = editingNode?.kind === 'category' ? budget.categories.find(c => c.id === editingNode.id) : undefined;
   const editingAccount = editingNode?.kind === 'account' ? budget.accounts.find(a => a.id === editingNode.id) : undefined;
   const editingMarkup = editingMarkupId ? (budget.markups || []).find(m => m.id === editingMarkupId) : undefined;
@@ -1446,7 +1448,7 @@ export function BudgetView({
                 variant={inspectorOpen ? 'outline' : 'subtle'}
                 onClick={() => setInspectorOpenPersisted(!inspectorOpen)}
                 aria-pressed={inspectorOpen}
-                aria-controls={inspectorNarrow ? undefined : 'budget-inspector'}
+                aria-controls="budget-inspector"
                 title="Line, version and Library inspector"
                 data-budget-inspector-toggle
               >
@@ -1492,7 +1494,7 @@ export function BudgetView({
         filter={filterScope}
       />
 
-      <div ref={workspaceRef} className="flex-1 flex min-h-0">
+      <div ref={workspaceRef} className="@container/budget-workspace flex-1 flex min-h-0 overflow-hidden">
         {!narrowCategoryPicker && (
           <CategoryRail
             items={railItems}
@@ -1505,11 +1507,11 @@ export function BudgetView({
             onMenu={mode === 'budget' ? (e, categoryId) => setRailMenu({ x: e.clientX, y: e.clientY, categoryId }) : undefined}
             workspaceWidth={availableSheetWidth}
             sheetFullWidth={(mode === 'cost' ? COST_SHEET_WIDTH : BUDGET_SHEET_WIDTH) + GLIDE_SCROLL_GUTTER}
-            inspectorOpen={inspectorPresence.mounted && !inspectorNarrow}
+            inspectorOpen={false}
           />
         )}
 
-        <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        <div className={`flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden ${inspectorReserve && measuredWorkspace < 560 ? 'hidden' : ''}`}>
           {narrowCategoryPicker && (
             <div className="flex shrink-0 items-center gap-2 border-b border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-2 py-1.5" data-budget-category-picker>
               <span className="shrink-0 text-[10px] font-medium text-[color:var(--ui-text-muted)]">Category</span>
@@ -1561,7 +1563,7 @@ export function BudgetView({
               viewEpoch={railEpoch}
               onFilterCounts={updateFilterCounts}
               onCommit={commitEdits}
-              onOpenLine={openLineModal}
+              onOpenLine={openLinePanel}
               onUnpinLine={unpinLine}
               onUnlinkLine={unlinkLineKeepQty}
               onOpenNode={(kind, id) => setEditingNode({ kind, id })}
@@ -1601,7 +1603,6 @@ export function BudgetView({
         {mode === 'budget' && (
           <BudgetInspector
             open={inspectorOpen}
-            narrow={inspectorNarrow}
             project={project}
             model={model}
             readOnly={readOnly}
@@ -1632,11 +1633,6 @@ export function BudgetView({
               if (readOnly) return;
               notifyLineEdit(lineId, ['fringes']);
               dispatch({ type: 'UPDATE_BUDGET_LINE', payload: { id: lineId, updates: { fringes } } });
-            }}
-            onCreateGlobal={(global) => {
-              if (readOnly) return;
-              notifyGlideLocalChange();
-              dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'globals', value: [...(budget.globals || []), global] } });
             }}
             onCommitGlobalEdit={(globalId, edit) => {
               if (readOnly) return 'This budget is read-only.';
@@ -1725,15 +1721,15 @@ export function BudgetView({
       {editingLine && (
         <BudgetLineModal
           open
-          onClose={closeLineModal}
+          onClose={closeLinePanel}
           line={editingLine}
           model={model}
           project={project}
           readOnly={readOnly}
           initialTab={editingLineTab}
           onUpdate={(updates) => updateLine(editingLine.id, updates)}
-          onDelete={() => { void confirmDeleteLine(editingLine.id); closeLineModal(); }}
-          onDuplicate={() => { duplicateLine(editingLine.id); closeLineModal(); }}
+          onDelete={() => { void confirmDeleteLine(editingLine.id); closeLinePanel(); }}
+          onDuplicate={() => { duplicateLine(editingLine.id); closeLinePanel(); }}
           onLink={(source) => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'LINK_BUDGET_LINE', payload: { lineId: editingLine.id, source } }); }}
           onUnlink={() => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'UNLINK_BUDGET_LINE', payload: { lineId: editingLine.id, keepQty: linesById.get(editingLine.id)?.qty } }); }}
           onPin={(qty) => { notifyLineEdit(editingLine.id, ['qty']); dispatch({ type: 'PIN_BUDGET_LINE', payload: { lineId: editingLine.id, qty } }); }}

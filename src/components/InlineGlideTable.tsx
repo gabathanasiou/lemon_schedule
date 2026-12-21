@@ -62,6 +62,7 @@ import { isInlineArithmeticText } from '../lib/relativeExpression';
 import type { BudgetLineSource } from '../types';
 import { usePortalTarget, useCurrentDocument, useCurrentWindow } from '../lib/popoutTarget';
 import { useGlidePeerSelection } from '../lib/useGlidePeerSelection';
+import { useGlideOutsideDeselect } from '../lib/useGlideOutsideDeselect';
 import { snapshotGlideRows } from '../lib/glideFlash';
 import { useGlideFlash } from '../lib/useGlideFlash';
 import { usePresenceScrollSurface } from '../lib/supabase/usePresenceScrollSurface';
@@ -337,6 +338,9 @@ export interface InlineGlideTableProps {
    *  view key, then presenceScope, then dataAttr). Lets a grid keep per-section
    *  selection memory when the View menu is disabled (viewKey={false}). */
   selectionKey?: string;
+  /** Optional selector for a host surface that should keep this grid's
+   *  selection when clicked (e.g. the Budget inspector dock). */
+  selectionKeepSelector?: string;
   /** Explicit column specs for the manager (groups/identity/locked/etc.);
    *  derived from `columns` when omitted. */
   columnSpecs?: readonly GlideColumnSpec[];
@@ -451,6 +455,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   configurableColumns = false,
   viewMenuPortalTarget,
   selectionKey: explicitSelectionKey,
+  selectionKeepSelector,
   columnSpecs: columnSpecsProp,
   onResetColumnWidths,
   copyFilter,
@@ -560,7 +565,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // The grid fills the card: measure the wrapper and distribute the columns so
   // the table never scrolls sideways. The second column absorbs the rounding
   // remainder, so the widths always sum to exactly the available width.
-  const { ref: gridSizeRef, width: gridWidth } = useGlideFill<HTMLDivElement>();
+  const { ref: gridSizeRef, width: gridWidth, corners } = useGlideFill<HTMLDivElement>();
   const rightGutter = heightMode === 'fill' ? GLIDE_SCROLL_GUTTER : 0;
 
   const [fontSize] = useSpreadsheetFontSize(IS_COARSE ? 12.5 : undefined);
@@ -1237,7 +1242,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // rows on hover change.
   const gridMode = useKitTheme()?.mode ?? 'light';
   const effectiveHoverMode = normalizeGlideHoverMode(hoverMode);
-  const gridTheme = applyGlideHoverMode(createTheme(fontSize), effectiveHoverMode);
+  const gridTheme = applyGlideHoverMode(createTheme(fontSize), effectiveHoverMode, corners);
   gridThemeRef.current = gridTheme;
   const EDITABLE_HOVER_BG = gridMode === 'dark' ? '#1f1f22' : '#fbfbfc';
   const READONLY_BG = gridMode === 'dark' ? '#1c1c1f' : '#f4f4f5';
@@ -2269,6 +2274,25 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     cacheSelection(sel);
     emitViewChange();
   }, [cacheSelection, emitViewChange]);
+  const clearSelectionFromOutside = useCallback(() => {
+    const sel = gridSelectionRef.current;
+    if (!sel.current && sel.rows.length === 0 && sel.columns.length === 0) return;
+    hideTooltip();
+    clearGlyphTooltip();
+    setContextMenu(null);
+    setActionChooser(null);
+    onGridSelectionChange(EMPTY_SELECTION);
+  }, [clearGlyphTooltip, hideTooltip, onGridSelectionChange]);
+  const isSelectionOwnedTarget = useCallback((target: Element) => (
+    !!selectionKeepSelector && !!target.closest(selectionKeepSelector)
+  ), [selectionKeepSelector]);
+  useGlideOutsideDeselect({
+    rootRef: wrapperRef,
+    document: currentDocument,
+    isOwnedTarget: isSelectionOwnedTarget,
+    overlayOpen: cellEditing || !!contextMenu || !!actionChooser,
+    onClear: clearSelectionFromOutside,
+  });
 
   /** Keyboard context-menu anchor: viewport coords from Glide's cell bounds. */
   const openCellContextMenuAt = useCallback((cell: Item) => {

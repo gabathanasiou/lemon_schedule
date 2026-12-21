@@ -1,20 +1,16 @@
 import React from 'react';
 import { BookOpen, X } from 'lucide-react';
-import { useKitTheme } from '@gabriel/ui-kit';
-import type { BudgetFringe, BudgetGlobal, BudgetGroup, Project } from '../../types';
+import { Seg, useKitTheme } from '@gabriel/ui-kit';
+import type { BudgetFringe, BudgetGroup, Project } from '../../types';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
-import { registerInFlightEdits } from '../../lib/inFlightEdits';
-import { uniqueGeneratedName } from '../../lib/budget/libraryInputs';
 import { BUDGET_LIBRARY_SECTIONS, type BudgetLibrarySectionId } from '../../lib/budget/librarySections';
 import DropdownItem from '../DropdownItem';
 import DropdownMenu from '../DropdownMenu';
-import Modal from '../Modal';
-import { InspectorSeg, InspectorSurfaceContext } from '../inspector';
+import { InspectorSurfaceContext } from '../inspector';
 import { BudgetInspectorGlobals } from './BudgetInspectorGlobals';
 import { BudgetInspectorLine } from './BudgetInspectorLine';
 import { BudgetInspectorVersion } from './BudgetInspectorVersion';
 import { DockedInspectorPresence } from '../inspector/InspectorPresence';
-import { BudgetCreateModal, type BudgetCreateRequest } from './BudgetEntityForms';
 import { BudgetDefinitionEditor, type BudgetDefinitionTarget } from './BudgetDefinitionEditor';
 import type { BudgetGlobalEdit } from './BudgetGlobalModal';
 
@@ -25,7 +21,6 @@ const INSPECTOR_LIBRARY_SECTIONS: BudgetLibrarySectionId[] = ['general', 'overti
 
 export interface BudgetInspectorProps {
   open: boolean;
-  narrow: boolean;
   project: Project;
   model: BudgetModel;
   readOnly: boolean;
@@ -37,7 +32,6 @@ export interface BudgetInspectorProps {
   onSetLibraryFringes: (fringes: BudgetFringe[]) => void;
   onAssignLineGroups: (lineId: string, groups: string[]) => void;
   onAssignLineFringes: (lineId: string, fringes: string[]) => void;
-  onCreateGlobal: (global: BudgetGlobal) => void;
   onCommitGlobalEdit: (globalId: string, edit: BudgetGlobalEdit) => string | null;
 }
 
@@ -53,15 +47,15 @@ function resolveInitialTab(): InspectorTab {
 
 /**
  * Budget Inspector shell (RM-450): mode/tab routing, sticky destination header,
- * Library routing, shared modal/draft ownership and narrow overlay vs docked
+ * Library routing, shared definition editing and docked
  * presence. The Line/Version/Globals bodies are focused props-in components
  * (BudgetInspectorLine / BudgetInspectorVersion / BudgetInspectorGlobals) over
  * the same canonical budget model — never a second calculation or editor.
  */
 function InspectorContent({
-  project, model, readOnly, selectedLine, tab, onTabChange, onOpenLibrary, onClose, narrow,
+  project, model, readOnly, selectedLine, tab, onTabChange, onOpenLibrary, onClose,
   onSetGroupExcluded, onSetLibraryGroups, onSetLibraryFringes, onAssignLineGroups, onAssignLineFringes,
-  onCreateGlobal, onCommitGlobalEdit, focusGlobal, onFocusGlobalHandled, onInspectGlobal,
+  onCommitGlobalEdit, focusGlobal, onFocusGlobalHandled, onInspectGlobal,
 }: Omit<BudgetInspectorProps, 'open'> & {
   tab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
@@ -74,33 +68,37 @@ function InspectorContent({
   const groups = model.budget.groups || [];
   const fringes = model.budget.fringes || [];
   const units = model.budget.units || [];
-  const selectedLineId = selectedLine?.line.id;
-  const [pendingCreate, setPendingCreate] = React.useState<BudgetCreateRequest | null>(null);
   const [editingDefinition, setEditingDefinition] = React.useState<BudgetDefinitionTarget | null>(null);
-  const [quickGroupLineOpen, setQuickGroupLineOpen] = React.useState(false);
-  const [quickGroupVersionOpen, setQuickGroupVersionOpen] = React.useState(false);
   const [libraryOpen, setLibraryOpen] = React.useState(false);
-  const quickDirtyRef = React.useRef(false);
-  quickDirtyRef.current = quickGroupLineOpen || quickGroupVersionOpen;
-  React.useEffect(() => registerInFlightEdits(() => quickDirtyRef.current), []);
-  React.useEffect(() => {
-    setQuickGroupLineOpen(false);
-  }, [selectedLineId]);
-
+  const lineContent = (
+        <BudgetInspectorLine
+          project={project}
+          model={model}
+          readOnly={readOnly}
+          selectedLine={selectedLine}
+          onSetLibraryFringes={onSetLibraryFringes}
+          onInspectGlobal={onInspectGlobal}
+          onSetLibraryGroups={onSetLibraryGroups}
+          onAssignLineGroups={onAssignLineGroups}
+          onAssignLineFringes={onAssignLineFringes}
+          onEditGroup={id => setEditingDefinition({ kind: 'group', id })}
+          onEditFringe={id => setEditingDefinition({ kind: 'fringe', id })}
+        />
+  );
   return (
     <div
-      className={narrow ? 'flex min-h-0 flex-col' : 'flex min-h-0 flex-1 flex-col'}
+      className="flex min-h-0 flex-1 flex-col"
       data-budget-inspector-content
     >
       <div
-        className={`${narrow ? 'sticky top-0 z-10 px-4' : 'shrink-0 px-3'} flex items-center gap-2 border-b border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] py-2`}
+        className={`shrink-0 px-3 flex items-center gap-2 border-b border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] py-2`}
       >
-        <InspectorSeg
-          label="Inspector view"
+        <div className="min-w-0 flex-1"><Seg stretch
+          ariaLabel="Inspector view"
           value={tab}
           options={[{ v: 'line', l: 'Line' }, { v: 'version', l: 'Version' }, { v: 'globals', l: 'Globals' }]}
           onChange={value => onTabChange(value as InspectorTab)}
-        />
+        /></div>
         <DropdownMenu
           open={libraryOpen}
           onOpenChange={setLibraryOpen}
@@ -132,7 +130,6 @@ function InspectorContent({
           <button
             type="button"
             aria-label="Close inspector"
-            title="Collapse inspector"
             onClick={onClose}
             className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)] pointer-coarse:h-11 pointer-coarse:w-11"
           >
@@ -141,39 +138,18 @@ function InspectorContent({
         )}
       </div>
 
-      <div className={narrow ? 'flex flex-col gap-3 px-4 py-3' : 'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto scrollbar-custom px-3 pb-3'}>
-      {tab === 'line' && (
-        <BudgetInspectorLine
-          project={project}
-          model={model}
-          readOnly={readOnly}
-          selectedLine={selectedLine}
-          narrow={narrow}
-          onClose={onClose}
-          onInspectGlobal={onInspectGlobal}
-          onSetLibraryGroups={onSetLibraryGroups}
-          onAssignLineGroups={onAssignLineGroups}
-          onAssignLineFringes={onAssignLineFringes}
-          onEditGroup={id => setEditingDefinition({ kind: 'group', id })}
-          onEditFringe={id => setEditingDefinition({ kind: 'fringe', id })}
-          onStartNewFringe={() => setPendingCreate({
-            groupNames: [],
-            fringeNames: [uniqueGeneratedName('New Fringe', fringes.map(fringe => fringe.name))],
-          })}
-          quickGroupOpen={quickGroupLineOpen}
-          onQuickGroupOpenChange={setQuickGroupLineOpen}
-        />
-      )}
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto scrollbar-custom p-3 [&>section]:shrink-0">
+      {tab === 'line' && lineContent}
 
       {tab === 'version' && (
         <BudgetInspectorVersion
           project={project}
           model={model}
           readOnly={readOnly}
+          onEditFringe={id => setEditingDefinition({ kind: 'fringe', id })}
+          onSetLibraryFringes={onSetLibraryFringes}
           onSetGroupExcluded={onSetGroupExcluded}
           onSetLibraryGroups={onSetLibraryGroups}
-          quickGroupOpen={quickGroupVersionOpen}
-          onQuickGroupOpenChange={setQuickGroupVersionOpen}
           onEditGroup={id => setEditingDefinition({ kind: 'group', id })}
         />
       )}
@@ -186,34 +162,18 @@ function InspectorContent({
           focusRequest={focusGlobal}
           onFocusHandled={onFocusGlobalHandled}
           onOpenLibrary={section => onOpenLibrary(section)}
-          onCreateGlobal={onCreateGlobal}
           onCommitGlobalEdit={onCommitGlobalEdit}
         />
       )}
       </div>
 
-      <BudgetCreateModal
-        open={!!pendingCreate}
-        request={pendingCreate}
-        groups={groups}
-        fringes={fringes}
-        units={units}
-        settingsPosting={settings.fringePosting}
-        readOnly={readOnly}
-        onCancel={() => setPendingCreate(null)}
-        onConfirm={({ groups: createdGroups, fringes: createdFringes }) => {
-          setPendingCreate(null);
-          if (createdGroups.length > 0) onSetLibraryGroups([...groups, ...createdGroups]);
-          if (createdFringes.length > 0) onSetLibraryFringes([...fringes, ...createdFringes]);
-        }}
-      />
       <BudgetDefinitionEditor
         target={editingDefinition}
         fringes={fringes}
         groups={groups}
         units={units}
         settingsPosting={settings.fringePosting}
-        readOnly={readOnly}
+        readOnly={readOnly || !!model.version.locked}
         onClose={() => setEditingDefinition(null)}
         onSaveFringe={(id, patch) => {
           onSetLibraryFringes(fringes.map(fringe => (fringe.id === id ? { ...fringe, ...patch, id: fringe.id } : fringe)));
@@ -228,12 +188,8 @@ function InspectorContent({
   );
 }
 
-/** Optional sheet-side inspector. Desktop = collapsible/animated right panel;
- *  narrow = the same content in the shared modal overlay. Line is selection-
- *  focused; Version owns inclusion and adjustments; Globals is the peer
- *  shared-value destination (formula inputs every version uses). */
 export function BudgetInspector(props: BudgetInspectorProps) {
-  const { open, narrow, onClose } = props;
+  const { open } = props;
   const [tab, setTab] = React.useState<InspectorTab>(resolveInitialTab);
   const [focusGlobal, setFocusGlobal] = React.useState<InspectorGlobalFocus | null>(null);
   React.useEffect(() => {
@@ -250,44 +206,18 @@ export function BudgetInspector(props: BudgetInspectorProps) {
     setFocusGlobal({ symbol, nonce: Date.now() });
     changeTab('globals');
   };
-  const content = (withClose: boolean) => (
-    <InspectorSurfaceContext.Provider value="panel">
-      <InspectorContent
-        {...props}
-        tab={tab}
-        onTabChange={changeTab}
-        onClose={withClose ? onClose : undefined}
-        focusGlobal={focusGlobal}
-        onFocusGlobalHandled={() => setFocusGlobal(null)}
-        onInspectGlobal={inspectGlobal}
-      />
-    </InspectorSurfaceContext.Provider>
-  );
-  if (narrow) {
-    return (
-      <Modal
-        open={open}
-        onClose={onClose}
-        title="Budget inspector"
-        width="max-w-md"
-        footer={null}
-        fit="visible-if-needed"
-      >
-        <div data-budget-inspector="overlay">
-          {content(false)}
-        </div>
-      </Modal>
-    );
-  }
   return (
     <DockedInspectorPresence
       open={open}
       id="budget-inspector"
       ariaLabel="Budget inspector"
       dataAttrs={{ 'data-budget-inspector': 'side' }}
-      className="w-[300px] shrink-0 border-l border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] flex flex-col min-h-0"
+      className="w-[380px] @max-[560px]/budget-workspace:w-full shrink-0 border-l border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] flex flex-col min-h-0"
     >
-      {content(true)}
+      <InspectorSurfaceContext.Provider value="panel">
+        <InspectorContent {...props} tab={tab} onTabChange={changeTab} focusGlobal={focusGlobal}
+          onFocusGlobalHandled={() => setFocusGlobal(null)} onInspectGlobal={inspectGlobal} />
+      </InspectorSurfaceContext.Provider>
     </DockedInspectorPresence>
   );
 }

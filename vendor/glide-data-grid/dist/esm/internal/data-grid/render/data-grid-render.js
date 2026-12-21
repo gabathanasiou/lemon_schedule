@@ -286,6 +286,17 @@ export function drawGrid(arg, lastArg) {
         ]);
         const doDamage = (ctx) => {
             drawCells(ctx, effectiveCols, mappedColumns, height, totalHeaderHeight, translateX, translateY, cellYOffset, rows, getRowHeight, getCellContent, getGroupDetails, getRowThemeOverride, disabledRows, isFocused, drawFocus, freezeTrailingRows, hasAppendRow, drawRegions, damage, selection, prelightCells, highlightRegions, imageLoader, spriteManager, hoverValues, hoverInfo, drawCellCallback, hyperWrapping, theme, enqueue, renderStateProvider, getCellRenderer, overrideCursor, minimumCellWidth);
+            // fork: hover repaints the interior pixels of rounded selection corners.
+            if ((theme.glideCorners?.left || theme.glideCorners?.right) && highlightRegions?.length) {
+                ctx.save();
+                ctx.beginPath();
+                const size = Math.max(theme.glideCorners.left, theme.glideCorners.right) + 2;
+                ctx.rect(0, height - size, size, size);
+                ctx.rect(width - size, height - size, size, size);
+                ctx.clip();
+                drawHighlightRings(ctx, width, height, cellXOffset, cellYOffset, translateX, translateY, mappedColumns, freezeColumns, headerHeight, groupHeaderHeight, rowHeight, freezeTrailingRows, rows, highlightRegions, theme);
+                ctx.restore();
+            }
             const selectionCurrent = selection.current;
             if ((fillHandle !== false && fillHandle !== undefined) &&
                 drawFocus &&

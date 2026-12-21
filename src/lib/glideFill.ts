@@ -4,6 +4,28 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
  * scrollbar and keep two clear pixels beyond the last cell. */
 export const GLIDE_SCROLL_GUTTER = 12;
 
+/** Only round the selection where an overflow clip actually meets the canvas.
+ * Measure with the container, never during hover or canvas paint. */
+function clippedCorners(el: HTMLElement, rect: DOMRect) {
+  let left = 0;
+  let right = 0;
+  for (let parent: HTMLElement | null = el; parent; parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    if (style.overflowY === 'visible') continue;
+    const bl = parseFloat(style.borderBottomLeftRadius);
+    const br = parseFloat(style.borderBottomRightRadius);
+    if (!bl && !br) continue;
+    const bounds = parent.getBoundingClientRect();
+    const bottom = bounds.bottom - rect.bottom;
+    if (bottom < -1 || bottom > Math.max(bl, br)) continue;
+    const x = rect.left - bounds.left;
+    const end = bounds.right - rect.right;
+    if (x >= -1) left = Math.max(left, bl - Math.max(x, bottom));
+    if (end >= -1) right = Math.max(right, br - Math.max(end, bottom));
+  }
+  return { left, right };
+}
+
 /**
  * Measures a glide grid's container so the DataEditor can be given explicit
  * `width`/`height`. glide-data-grid sizes itself to its CONTENT (the summed
@@ -18,15 +40,17 @@ export const GLIDE_SCROLL_GUTTER = 12;
 export function useGlideFill<T extends HTMLElement>(existingRef?: RefObject<T | null>) {
   const ownRef = useRef<T>(null);
   const ref = existingRef ?? ownRef;
-  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [size, setSize] = useState({ width: 0, height: 0, corners: { left: 0, right: 0 } });
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const update = () => {
       const r = el.getBoundingClientRect();
+      const corners = clippedCorners(el, r);
       setSize(prev =>
-        prev.width === r.width && prev.height === r.height ? prev : { width: r.width, height: r.height },
+        prev.width === r.width && prev.height === r.height && prev.corners.left === corners.left && prev.corners.right === corners.right
+          ? prev : { width: r.width, height: r.height, corners },
       );
     };
     update();
@@ -37,6 +61,7 @@ export function useGlideFill<T extends HTMLElement>(existingRef?: RefObject<T | 
 
   return {
     ref,
+    corners: size.corners,
     /** `undefined` until the first measure (pass straight through to DataEditor). */
     width: size.width || undefined,
     height: size.height || undefined,
