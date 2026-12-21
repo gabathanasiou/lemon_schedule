@@ -27,7 +27,8 @@ describe('Violet — schema-backed query foundation and terse reads (RM-517)', (
     const scenePageCount = findScopedField(ctx, 'scenes', 'page count');
     expect(scenePageCount?.id).toBe('scenes:pageCount');
     expect(findScopedFieldByDef(ctx, 'scenes', 'pageCount')?.scope).toBe('scenes');
-    expect(findScopedFieldByDef(ctx, 'document', 'pageCount')?.scope).toBe('document');
+    expect(findScopedFieldByDef(ctx, 'document', 'pageCount')).toBeNull();
+    expect(findScopedFieldByDef(ctx, 'cast', 'castRateCents')).toBeNull();
 
     // Default-deny: contact/pay/private/document fields are not offered.
     expect(ctx.fieldByScopedId.get('cast:castPhone') && isFieldDisclosed(ctx.fieldByScopedId.get('cast:castPhone')!)).toBe(false);

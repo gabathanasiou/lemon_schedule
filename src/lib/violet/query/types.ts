@@ -39,5 +39,11 @@ export type VioletReadQuery =
   | { kind: 'groupCount'; subject: 'scenes' | 'days'; element: string; groupBy: 'day' }
   | { kind: 'compareDays'; aRef: string; bRef: string }
   | { kind: 'compareEntities'; a: string; b: string; category?: string }
+  | { kind: 'crewRecord'; token: string }
+  | { kind: 'locationRecord'; token: string }
+  | { kind: 'budgetLineRecord'; token: string }
+  | { kind: 'budgetAccountRecord'; token: string }
+  | { kind: 'budgetGlobalRecord'; symbol: string }
+  | { kind: 'fieldRecord'; scopedId: string }
   | { kind: 'clarify'; message: string; choices?: string[] }
   | { kind: 'recovery'; message: string };

@@ -37,7 +37,8 @@ import {
 } from './queries';
 import { getVioletSelection, type VioletSelection } from './selection';
 import { buildVioletQueryContext } from './query/context';
-import { executeReadQuery } from './query/execute';
+import { executeReadQuery, type ReadClarificationField, type ReadExecutionResult } from './query/execute';
+import type { VioletReadQuery } from './query/types';
 import {
   draftCrewRole, draftLinkedReview, draftLink, validateCrewRoleDraft, type VioletDraftView,
 } from './drafts';
@@ -132,6 +133,15 @@ type Pending =
       date?: string;
       range?: string;
       missing: 'date';
+      question: string;
+      choices?: VioletChoice[];
+    }
+  | {
+      type: 'read';
+      scopeKey: string;
+      createdAt: number;
+      query: VioletReadQuery;
+      field: ReadClarificationField;
       question: string;
       choices?: VioletChoice[];
     };
@@ -646,7 +656,7 @@ export class VioletSession {
       id: this.nextId('msg'), role: 'user', reply: { kind: 'answer', text: normalized },
     }];
 
-    const direct = interpretViolet(normalized, { allowEdits: true });
+    const direct = interpretViolet(normalized, { allowEdits: true, project });
 
     // Informational/social turns never discard an armed preview, draft or
     // pending question; tell the user the pending state is still waiting.
@@ -1135,6 +1145,7 @@ export class VioletSession {
   private isPurePendingFragment(input: string): boolean {
     const pending = this.pending;
     if (!pending) return false;
+    if (pending.type === 'read') return false;
     if (pending.missing === 'date') {
       const cleaned = cleanDatePhrase(input);
       return /^(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun|day\s+\d{1,3}|that day|this day|(?:the )?selected day|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/i.test(cleaned);
@@ -1150,7 +1161,7 @@ export class VioletSession {
     // Resolve a bracketed date/time answer before any arithmetic rule can see
     // it (an ISO date like 2026-12-21 must answer the question, not subtract).
     if (this.isPurePendingFragment(input)) return this.resolvePendingValue(input);
-    const direct = interpretViolet(input, { allowEdits: true });
+    const direct = interpretViolet(input, { allowEdits: true, project: this.currentScope().project });
     if (direct.intent === 'confirm' || direct.intent === 'deny' || direct.intent === 'cancel') return null;
     const choice = this.pending.choices?.find(c =>
       c.id.toLowerCase() === input.toLowerCase()
@@ -1164,6 +1175,14 @@ export class VioletSession {
   private resolvePendingValue(value: string): VioletReply {
     const pending = this.pending;
     if (!pending) return this.unavailable('That question expired. Please ask again.');
+    if (pending.type === 'read') {
+      const { project, key } = this.currentScope();
+      if (!project) return this.unavailable('Open a project to answer that question.');
+      const patched = VioletSession.patchReadQuery(pending.query, pending.field, value);
+      this.pending = null;
+      const result = this.runReadQuery(project, patched);
+      return this.finishReadResult(patched, result, key);
+    }
     if (pending.type === 'edit') {
       if (pending.missing === 'date') {
         return this.handleEditDate(pending, value, true);
@@ -1428,23 +1447,7 @@ export class VioletSession {
       case 'query.read': {
         if (!direct.readQuery) return this.unavailable('I could not understand that read request. Try a day, scene, cast or crew question.');
         if (!project) return this.unavailable('Open a project to answer that question.');
-        const queryCtx = buildVioletQueryContext(project);
-        const result = executeReadQuery(queryCtx, direct.readQuery, {
-          now: this.deps.now(),
-          resolveDate: raw => this.resolveDateRef(raw, { remember: false }),
-        });
-        if (result.dayDate) this.rememberDay(result.dayDate);
-        if (result.sceneResult) this.rememberSceneResult(result.sceneResult.ids, result.sceneResult.label);
-        else if (this.context) this.context.lastSceneResult = { ids: [], label: '' };
-        if (result.castIds) this.rememberCastResult(result.castIds);
-        else this.clearCastResult();
-        const reply = result.reply;
-        if (result.dayDate && reply.card && reply.card.kind !== 'review' && reply.card.kind !== 'value' && reply.card.kind !== 'checklist') {
-          const existing = reply.card.actions || [];
-          const dayActions = this.dayActions(result.dayDate).filter(action => !existing.some(item => item.label === action.label));
-          if (dayActions.length) reply.card.actions = [...existing, ...dayActions];
-        }
-        return this.reply(reply);
+        return this.finishReadResult(direct.readQuery, this.runReadQuery(project, direct.readQuery), scopeKey);
       }
       case 'query.brokenLinks':
         return answerBrokenLinks(explain);
@@ -1816,6 +1819,53 @@ export class VioletSession {
       card: { kind: 'collection', title: 'Shoot days', table, ...(notes.length ? { notes } : {}) },
     };
     return replace ? this.replaceLastReply(reply) : this.reply(reply);
+  }
+
+  private runReadQuery(project: Project, query: VioletReadQuery): ReadExecutionResult {
+    const queryCtx = buildVioletQueryContext(project);
+    return executeReadQuery(queryCtx, query, {
+      now: this.deps.now(),
+      resolveDate: raw => this.resolveDateRef(raw, { remember: false }),
+    });
+  }
+
+  private static patchReadQuery(query: VioletReadQuery, field: ReadClarificationField, value: string): VioletReadQuery {
+    if (field === 'castCallDate' && query.kind === 'castRecord') return { ...query, dateRef: value };
+    if (field === 'filter.dayRef' && 'filter' in query) {
+      return { ...query, filter: { ...(query.filter || {}), dayRef: value } } as VioletReadQuery;
+    }
+    if (field === 'dateRef' && 'dateRef' in query) return { ...query, dateRef: value } as VioletReadQuery;
+    if (field === 'fromRef' && query.kind === 'turnaround') return { ...query, fromRef: value };
+    if (field === 'toRef' && query.kind === 'turnaround') return { ...query, toRef: value };
+    if (field === 'aRef' && query.kind === 'compareDays') return { ...query, aRef: value };
+    if (field === 'bRef' && query.kind === 'compareDays') return { ...query, bRef: value };
+    return query;
+  }
+
+  private finishReadResult(query: VioletReadQuery, result: ReadExecutionResult, scopeKey: string): VioletReply {
+    if (result.dayDate) this.rememberDay(result.dayDate);
+    if (result.sceneResult) this.rememberSceneResult(result.sceneResult.ids, result.sceneResult.label);
+    else if (this.context) this.context.lastSceneResult = { ids: [], label: '' };
+    if (result.castIds) this.rememberCastResult(result.castIds);
+    else this.clearCastResult();
+    const reply = result.reply;
+    if (result.clarification && result.clarification.options.length && reply.kind === 'clarify') {
+      const choices = result.clarification.options.map(option => ({
+        id: this.nextId('choice'), label: option.label, value: option.value,
+      }));
+      this.pending = {
+        type: 'read', scopeKey, createdAt: this.nowMs(), query,
+        field: result.clarification.field, question: reply.text, choices,
+      };
+      return this.reply({ ...reply, choices });
+    }
+    const dayScoped = query.kind === 'daySummary' || query.kind === 'dayAttr' || query.kind === 'dayElements';
+    if (dayScoped && result.dayDate && reply.card && reply.card.kind !== 'review' && reply.card.kind !== 'value' && reply.card.kind !== 'checklist') {
+      const existing = reply.card.actions || [];
+      const dayActions = this.dayActions(result.dayDate).filter(action => !existing.some(item => item.label === action.label));
+      if (dayActions.length) reply.card.actions = [...existing, ...dayActions];
+    }
+    return this.reply(reply);
   }
 
   private dayActions(date: string): CardAction[] {
@@ -2343,9 +2393,30 @@ export class VioletSession {
       const department = resolution.name;
       const day = query.date ? findDay(snap, query.date) : undefined;
       if (query.date && !day) return this.answerNoDay(project, query.date);
-      const scheduledIds = day ? new Set(day.crew.map(entry => entry.person.id)) : null;
-      const allCrew = crewForDepartment(project, department);
-      const crew = scheduledIds ? allCrew.filter(entry => scheduledIds.has(entry.personId)) : allCrew;
+      const roleLabels = new Map((project.crewRoles || []).map(role => [role.key, role.label || role.key]));
+      let crew;
+      if (day) {
+        const seen = new Set<string>();
+        crew = [];
+        for (const slot of day.crew) {
+          if (slot.noCall) continue;
+          const slotDept = resolveDepartmentName(project, slot.dept || '');
+          const deptMatch = String(slot.dept || '').trim().toLowerCase() === department.trim().toLowerCase()
+            || (slotDept.kind === 'resolved' && slotDept.name === department);
+          if (!deptMatch || seen.has(slot.person.id)) continue;
+          seen.add(slot.person.id);
+          crew.push({
+            personId: slot.person.id,
+            name: slot.person.name,
+            roleKey: slot.role,
+            role: roleLabels.get(slot.role) || slot.dept || slot.role,
+            ...(slot.person.email ? { email: slot.person.email } : {}),
+            ...(slot.person.phone ? { phone: slot.person.phone } : {}),
+          });
+        }
+      } else {
+        crew = crewForDepartment(project, department);
+      }
       const associations = departmentAssociationLinks(project, department);
       const rows = crew.map(entry => ({
         id: entry.personId,
@@ -2405,8 +2476,17 @@ export class VioletSession {
       }
       const day = query.date ? findDay(snap, query.date) : undefined;
       if (query.date && !day) return this.answerNoDay(project, query.date);
-      const scheduledIds = day ? new Set(day.crew.map(entry => entry.person.id)) : null;
-      const people = (project.crew?.[role.key] || []).filter(person => !scheduledIds || scheduledIds.has(person.id));
+      let people: { name: string }[] = [];
+      if (day) {
+        const seen = new Set<string>();
+        for (const slot of day.crew) {
+          if (slot.noCall || slot.role !== role.key || seen.has(slot.person.id)) continue;
+          seen.add(slot.person.id);
+          people.push({ name: slot.person.name });
+        }
+      } else {
+        people = (project.crew?.[role.key] || []).map(person => ({ name: person.name }));
+      }
       const names = people.map(person => person.name).join(', ');
       const scopeText = day ? ` on ${dayHeading(day)}` : '';
       const facts = [

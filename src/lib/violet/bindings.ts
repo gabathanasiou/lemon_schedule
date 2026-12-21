@@ -8,6 +8,13 @@ import { loadCategoryElements, elementMatchId } from '../elements';
 import { findDay, snapshotSchedule } from './project';
 import { departmentOrder } from '../dayCrew';
 import { activeBudgetVersion } from '../budget/model';
+import { getReportFieldDefs } from '../reportFields';
+import { isFieldDisclosed } from './query/disclosure';
+
+const SYNTHETIC_DISCLOSED_FIELDS = new Set([
+  'scenes:location', 'scenes:castCount',
+  'days:hours', 'days:hoursText', 'days:location', 'days:conflicts', 'days:dateLabel',
+]);
 
 export type SubjectRefKind =
   | 'day' | 'scene' | 'element' | 'crew' | 'role' | 'department'
@@ -91,7 +98,27 @@ export function validateSubjectRef(project: Project | null, scopeKey: string, re
     return resolution ? { ok: true, label: ref.label } : { ok: false, reason: 'That crew department no longer exists.' };
   }
   if (ref.kind === 'field') {
-    return ref.id.trim() ? { ok: true, label: ref.label } : { ok: false, reason: 'That field is not available.' };
+    const scoped = ref.id.trim();
+    const split = /^([^:]+):(.+)$/.exec(scoped);
+    if (!split) {
+      const defs = getReportFieldDefs(project).filter(field => field.key === scoped);
+      const synthetic = [...SYNTHETIC_DISCLOSED_FIELDS].filter(id => id.endsWith(`:${scoped}`));
+      if (defs.length === 1 && synthetic.length === 0) {
+        if (!isFieldDisclosed(defs[0])) return { ok: false, reason: 'That field is not available for reads.' };
+        return { ok: true, label: ref.label || defs[0].label };
+      }
+      if (defs.length === 0 && synthetic.length === 1) return { ok: true, label: ref.label || scoped };
+      return { ok: false, reason: 'Use a scope-qualified field reference such as scenes.pageCount.' };
+    }
+    const [, scope, key] = split;
+    if ((ref.extra?.scope && ref.extra.scope !== scope) || (ref.extra?.key && ref.extra.key !== key)) {
+      return { ok: false, reason: 'That field reference is no longer valid. Choose it again.' };
+    }
+    if (SYNTHETIC_DISCLOSED_FIELDS.has(scoped)) return { ok: true, label: ref.label || key };
+    const def = getReportFieldDefs(project).find(field => field.scope === scope && field.key === key);
+    if (!def) return { ok: false, reason: 'That field is no longer in this project.' };
+    if (!isFieldDisclosed(def)) return { ok: false, reason: 'That field is not available for reads.' };
+    return { ok: true, label: ref.label || def.label };
   }
   return { ok: false, reason: 'Unsupported subject reference.' };
 }

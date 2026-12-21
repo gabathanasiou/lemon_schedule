@@ -57,6 +57,43 @@ describe('Violet — headless mention catalog, search and typed query bindings (
     expect(resolveBoundMention(sceneBinding, stale, 'scope-a')).toMatchObject({ ok: false });
   });
 
+  it('round-trips every catalog namespace, qualifies field tokens uniquely and rejects forged or denied field bindings', () => {
+    const project = makeCorpusProject();
+    const ctx = buildVioletQueryContext(project);
+    const catalog = buildMentionCatalog(ctx);
+    const fields = fieldMentionSuggestions(ctx);
+    const fieldTokens = fields.map(field => field.token);
+    expect(new Set(fieldTokens).size).toBe(fieldTokens.length);
+    expect(fields.every(field => /^@field:[^\s]+\.[^\s]+$/.test(field.token))).toBe(true);
+    const h = createCorpusHarness(project);
+    const seen = new Set<string>();
+    for (const item of catalog) {
+      if (seen.has(item.namespace)) continue;
+      seen.add(item.namespace);
+      const reply = h.session.send(item.token);
+      expect(reply.kind, `${item.namespace}:${item.token}`).toBe('answer');
+    }
+    for (const namespace of ['crew', 'location', 'line', 'account', 'global']) {
+      expect(seen.has(namespace as any), namespace).toBe(true);
+    }
+    const field = fields.find(entry => entry.id === 'scenes:pageCount')!;
+    const fieldReply = h.session.send(field.token);
+    expect(fieldReply.kind).toBe('answer');
+    expect(fieldReply.text).toContain('scenes:pageCount');
+
+    const fieldBinding = suggestionToBinding(field, project, 'scope-a');
+    expect(resolveBoundMention(fieldBinding, project, 'scope-a')).toMatchObject({ ok: true });
+    const forged = { ...fieldBinding, id: 'cast:castRateCents', label: 'Rate (numeric)', extra: { scope: 'cast', key: 'castRateCents' } };
+    expect(resolveBoundMention(forged, project, 'scope-a')).toMatchObject({ ok: false });
+    const hidden = { ...fieldBinding, id: 'days:dayNoteList', label: 'Note List', extra: { scope: 'days', key: 'dayNoteList' } };
+    expect(resolveBoundMention(hidden, project, 'scope-a')).toMatchObject({ ok: false });
+    const nonsense = { ...fieldBinding, id: 'nonsense:bogus', label: 'Bogus', extra: { scope: 'nonsense', key: 'bogus' } };
+    expect(resolveBoundMention(nonsense, project, 'scope-a')).toMatchObject({ ok: false });
+    const mismatched = { ...fieldBinding, extra: { scope: 'days', key: 'pageCount' } };
+    expect(resolveBoundMention(mismatched, project, 'scope-a')).toMatchObject({ ok: false });
+    expect(h.dispatchCount).toBe(0);
+  });
+
   it('accepts typed mention forms in plain-text read queries equivalently', () => {
     const h = createCorpusHarness(makeCorpusProject());
     for (const [mention, plain] of [

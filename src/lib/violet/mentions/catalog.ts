@@ -212,7 +212,7 @@ export function fieldMentionSuggestions(ctx: VioletQueryContext): MentionSuggest
         kind: 'field',
         id: field.id,
         label: field.label,
-        token: `@field:${field.label}`,
+        token: `@field:${field.scope}.${field.key}`,
         group: `Fields · ${field.group} (${field.scope})`,
         detail: field.scope,
         extra: { scope: field.scope, key: field.key },

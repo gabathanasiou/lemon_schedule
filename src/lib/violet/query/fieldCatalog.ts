@@ -78,7 +78,7 @@ const SYNTHETIC_FIELDS: ScopedField[] = [
     (ctx, item: ReportSceneInfo) => getFieldItems('cast', item.scene.cast, ctx.project.customCategories).length),
   synthetic('days', 'hours', 'Hours', 'Shooting Span',
     (_ctx, item: ReportDayInfo) => String(item.shootMin ?? ''),
-    (_ctx, item: ReportDayInfo) => item.shootMin ?? null),
+    (_ctx, item: ReportDayInfo) => finiteOrNull(item.shootMin)),
   synthetic('days', 'hoursText', 'On-duty Span', 'Shooting Span',
     (_ctx, item: ReportDayInfo) => formatDuration(item.shootMin || 0)),
   synthetic('days', 'location', 'Location', 'Location',
@@ -97,9 +97,20 @@ for (const field of SYNTHETIC_FIELDS) {
   SYNTHETIC_BY_SCOPE.set(field.scope, list);
 }
 
-function addScope(list: ScopedField[], ctx: VioletQueryContext, scope: string): void {
+function budgetFieldAppliesToSubject(def: ReportFieldDef, subject: VioletSubject): boolean {
+  if (subject === 'budget') {
+    return !def.budgetKinds || !!def.budgetDocument;
+  }
+  if (subject === 'budgetLines') {
+    return !!def.budgetKinds?.includes('line');
+  }
+  return true;
+}
+
+function addScope(list: ScopedField[], ctx: VioletQueryContext, scope: string, subject?: VioletSubject): void {
   for (const def of ctx.fieldsByScope.get(scope) || []) {
     if (!isFieldDisclosed(def)) continue;
+    if (scope === 'budget' && subject && !budgetFieldAppliesToSubject(def, subject)) continue;
     list.push(fromDef(def));
   }
   for (const field of SYNTHETIC_BY_SCOPE.get(scope) || []) {
@@ -140,7 +151,7 @@ export function fieldsForSubject(ctx: VioletQueryContext, subject: VioletSubject
       break;
     case 'budget':
     case 'budgetLines':
-      addScope(list, ctx, 'budget');
+      addScope(list, ctx, 'budget', subject);
       break;
     case 'production':
       addScope(list, ctx, 'production');
@@ -151,24 +162,27 @@ export function fieldsForSubject(ctx: VioletQueryContext, subject: VioletSubject
 }
 
 const FIELD_SYNONYMS: Record<string, string[]> = {
-  pages: ['pageCount', 'smartPages'],
-  'page count': ['pageCount'],
-  pagecount: ['pageCount'],
-  duration: ['shootTime', 'estimatedDuration'],
-  length: ['shootTime'],
+  pages: ['pageCount', 'dayTotalPages', 'totalPages', 'smartPages'],
+  'page count': ['pageCount', 'dayTotalPages', 'totalPages'],
+  pagecount: ['pageCount', 'dayTotalPages', 'totalPages'],
+  totalpages: ['totalPages', 'dayTotalPages', 'pageCount'],
+  'total pages': ['totalPages', 'dayTotalPages', 'pageCount'],
+  duration: ['shootTime', 'durationMin', 'estimatedDuration', 'hours', 'hoursText'],
+  length: ['shootTime', 'durationMin', 'hours'],
+  hours: ['hours', 'shootTime', 'shootMin'],
+  span: ['hoursText', 'hours', 'shootTime'],
   location: ['location', 'locationName'],
   'call time': ['dayCallTime', 'callTime'],
   call: ['dayCallTime', 'callTime'],
   wrap: ['dayEnd', 'endTime'],
   end: ['dayEnd'],
   finish: ['dayEnd'],
-  hours: ['hours', 'shootTime'],
-  span: ['hoursText', 'shootTime'],
-  conflicts: ['conflicts', 'dayWarnings', 'smartViolations'],
+  conflicts: ['conflicts', 'dayWarnings', 'smartViolationCount'],
   warnings: ['conflicts', 'dayWarnings', 'smartViolationCount'],
   scenes: ['daySceneCount', 'sceneCount', 'smartSceneCount'],
   'scene count': ['daySceneCount', 'sceneCount', 'smartSceneCount'],
-  cast: ['cast', 'castCount'],
+  cast: ['castCount', 'cast'],
+  'cast count': ['castCount', 'cast'],
   props: ['props'],
   day: ['day', 'chronoDay', 'dayNumber'],
   date: ['date', 'dayDate'],
@@ -177,9 +191,18 @@ const FIELD_SYNONYMS: Record<string, string[]> = {
   artiste: ['castPerformer'],
   workdays: ['totalWorkDays'],
   'work days': ['totalWorkDays'],
+  shootdays: ['shootDayCount'],
+  'shoot days': ['shootDayCount'],
   unscheduled: ['unscheduledSceneCount'],
-  totalpages: ['totalPages'],
-  'total pages': ['totalPages'],
+  total: ['budgetLineTotal'],
+  'line total': ['budgetLineTotal'],
+  net: ['budgetNet', 'budgetLineTotal'],
+  qty: ['budgetQty'],
+  quantity: ['budgetQty'],
+  rate: ['budgetRate'],
+  multiplier: ['budgetMultiplier'],
+  grand: ['budgetGrandTotal'],
+  'grand total': ['budgetGrandTotal'],
 };
 
 function normalizeToken(value: string): string {
@@ -191,10 +214,11 @@ export function findScopedField(ctx: VioletQueryContext, subject: VioletSubject,
   const q = normalizeToken(phrase);
   if (!q) return null;
   const fields = fieldsForSubject(ctx, subject, category);
-  const synonyms = FIELD_SYNONYMS[q] || [];
-  for (const key of synonyms) {
-    const hit = fields.find(field => field.key.toLowerCase() === key.toLowerCase());
-    if (hit) return hit;
+  // Scan fields (own subject scopes precede smart) so a subject's canonical
+  // field wins over a synthetic smart duplicate.
+  const synonyms = FIELD_SYNONYMS[q] || [q];
+  for (const field of fields) {
+    if (synonyms.some(key => field.key.toLowerCase() === key.toLowerCase())) return field;
   }
   const exactKey = fields.find(field => field.key.toLowerCase() === q || field.id.toLowerCase() === q);
   if (exactKey) return exactKey;
@@ -211,10 +235,11 @@ export function findScopedField(ctx: VioletQueryContext, subject: VioletSubject,
   return loose.length === 1 ? loose[0] : null;
 }
 
-/** Direct registry lookup by scope+key (collision-safe, e.g. scenes:pageCount). */
+/** Direct registry lookup by scope+key (collision-safe, e.g. scenes:pageCount).
+ * Disclosure is enforced on every lookup. */
 export function findScopedFieldByDef(ctx: VioletQueryContext, scope: string, key: string): ScopedField | null {
   const def = ctx.fieldByScopedId.get(scopedFieldId(scope, key));
-  if (def) return fromDef(def);
+  if (def) return isFieldDisclosed(def) ? fromDef(def) : null;
   const syntheticField = (SYNTHETIC_BY_SCOPE.get(scope) || []).find(field => field.key === key);
   return syntheticField || null;
 }
@@ -222,26 +247,58 @@ export function findScopedFieldByDef(ctx: VioletQueryContext, scope: string, key
 function minutesFromTime(time: string): number | null {
   const match = /^(\d{1,2}):(\d{2})/.exec(String(time || '').trim());
   if (!match) return null;
-  return Number(match[1]) * 60 + Number(match[2]);
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
 }
 
-/** Typed numeric value for aggregates — never parses formatted strings. */
+function finiteOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const numeric = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function scenePages(info: ReportSceneInfo): number | null {
+  return finiteOrNull(info?.scene?.pageCountDecimal);
+}
+
+function elementMetric(ctx: ReportCtx, item: any, key: 'sceneCount' | 'totalPages' | 'shootTime'): number | null {
+  if (key === 'sceneCount') {
+    if (item?.projectSceneCount != null) return finiteOrNull(item.projectSceneCount);
+    return finiteOrNull(item?.sceneCount);
+  }
+  if (key === 'totalPages') {
+    if (item?.projectTotalPages != null) return finiteOrNull(item.projectTotalPages);
+    return finiteOrNull(item?.totalPages);
+  }
+  if (Array.isArray(item?.sceneIds)) {
+    let total = 0;
+    let known = 0;
+    for (const si of ctx.sceneInfos) {
+      if (!item.sceneIds.includes(si.scene.id)) continue;
+      const value = finiteOrNull(si.durationMin);
+      if (value != null) { total += value; known += 1; }
+    }
+    return known > 0 || item.sceneIds.length === 0 ? total : null;
+  }
+  return null;
+}
+
+/** Typed numeric value for aggregates — never parses formatted strings and
+ * returns null for missing/unknown values (never coerces to zero). */
 export function fieldNumeric(ctx: ReportCtx, def: ReportFieldDef, item: any, aux?: any): number | null {
   try {
     if (def.getNumeric) {
       const value = def.getNumeric(ctx, item, aux);
-      return typeof value === 'number' && Number.isFinite(value) ? value : null;
+      return finiteOrNull(value);
     }
     const scope = def.scope;
     const key = def.key;
     if (scope === 'scenes') {
       const sceneInfo = item as ReportSceneInfo;
       if (!sceneInfo?.scene) return null;
-      if (key === 'pageCount') {
-        const value = Number(sceneInfo.scene.pageCountDecimal);
-        return Number.isFinite(value) ? value : 0;
-      }
-      if (key === 'shootTime') return Number.isFinite(sceneInfo.durationMin) ? sceneInfo.durationMin : 0;
+      if (key === 'pageCount') return scenePages(sceneInfo);
+      if (key === 'shootTime') return finiteOrNull(sceneInfo.durationMin);
       if (key === 'cast') return getFieldItems('cast', sceneInfo.scene.cast, ctx.project.customCategories).length;
       if (key === 'day') return sceneInfo.chronoDay || null;
       return null;
@@ -249,50 +306,94 @@ export function fieldNumeric(ctx: ReportCtx, def: ReportFieldDef, item: any, aux
     if (scope === 'days') {
       const day = item as ReportDayInfo;
       if (!day?.section) return null;
-      if (key === 'daySceneCount') return day.sceneCount;
-      if (key === 'dayTotalPages') return day.totalPages;
-      if (key === 'shootTime') return day.shootMin;
-      if (key === 'breakTime') return day.breakMin;
-      if (key === 'smartSceneCount') return day.sceneCount;
-      if (key === 'smartPages') return day.totalPages;
-      if (key === 'dayNumber') return day.chronoDay;
+      if (key === 'daySceneCount' || key === 'smartSceneCount') return finiteOrNull(day.sceneCount);
+      if (key === 'dayTotalPages' || key === 'smartPages') return finiteOrNull(day.totalPages);
+      if (key === 'shootTime') return finiteOrNull(day.shootMin);
+      if (key === 'breakTime') return finiteOrNull(day.breakMin);
+      if (key === 'dayNumber') return finiteOrNull(day.chronoDay);
       if (key === 'dayCallTime') return minutesFromTime(day.callTime);
       if (key === 'dayEnd') return minutesFromTime(day.endTime);
       return null;
     }
     if (scope === 'elements' || scope === 'cast') {
-      if (key === 'sceneCount' || key === 'smartSceneCount') return Number(item.sceneCount) || 0;
-      if (key === 'unscheduledSceneCount') return Number(item.unscheduledSceneCount) || 0;
-      if (key === 'totalPages' || key === 'smartPages') return Number(item.totalPages) || 0;
-      if (key === 'totalWorkDays' || key === 'workDays') return Number(item.workDays) || 0;
-      if (key === 'totalHoldDays') return Number(item.holdDays) || 0;
-      if (key === 'totalTravelDays') return Number(item.travelDays) || 0;
-      if (key === 'shootDayCount') return Number(item.shootDayCount) || 0;
+      if (key === 'sceneCount' || key === 'smartSceneCount') return elementMetric(ctx, item, 'sceneCount');
+      if (key === 'unscheduledSceneCount') return finiteOrNull(item?.unscheduledSceneCount);
+      if (key === 'totalPages' || key === 'smartPages') return elementMetric(ctx, item, 'totalPages');
+      if (key === 'totalWorkDays' || key === 'workDays') return finiteOrNull(item?.workDays);
+      if (key === 'totalHoldDays') return finiteOrNull(item?.holdDays);
+      if (key === 'totalTravelDays') return finiteOrNull(item?.travelDays);
+      if (key === 'shootDayCount') return finiteOrNull(item?.shootDayCount);
       if (key === 'elementBoardId' || key === 'id') {
-        const value = Number(item.boardId ?? item.id);
+        const value = Number(item?.boardId ?? item?.id);
         return Number.isFinite(value) ? value : null;
       }
       return null;
     }
+    if (scope === 'smart') {
+      if (key === 'shootTime') {
+        if (item?.scene) return finiteOrNull(item.durationMin);
+        if (item?.section) return finiteOrNull(item.shootMin);
+        if (item?.projectSceneCount != null || item?.sceneIds) return elementMetric(ctx, item, 'shootTime');
+        return finiteOrNull(ctx.totals.shootMin);
+      }
+      if (key === 'breakTime') {
+        if (item?.section) return finiteOrNull(item.breakMin);
+        return finiteOrNull(ctx.totals.breakMin);
+      }
+      if (key === 'smartPages') {
+        if (item?.scene) return scenePages(item);
+        if (item?.section) return finiteOrNull(item.totalPages);
+        if (item?.projectTotalPages != null) return finiteOrNull(item.projectTotalPages);
+        if (item?.totalPages != null) return finiteOrNull(item.totalPages);
+        return finiteOrNull(ctx.totals.pages);
+      }
+      if (key === 'smartSceneCount') {
+        if (item?.scene) return 1;
+        if (item?.section) return finiteOrNull(item.sceneCount);
+        if (item?.projectSceneCount != null) return finiteOrNull(item.projectSceneCount);
+        if (item?.sceneCount != null) return finiteOrNull(item.sceneCount);
+        return finiteOrNull(ctx.totals.scenes);
+      }
+      if (key === 'breakTime' || key === 'smartViolationCount') {
+        if (key === 'smartViolationCount') {
+          if (item?.scene) return (ctx.sceneViolations.get(item.scene.id) || []).length;
+          if (item?.section) return (ctx.sectionViolations.get(item.section.index) || []).length;
+        }
+      }
+      return null;
+    }
     if (scope === 'budget') {
-      if (key === 'budgetQty') return Number(item.qty ?? item.line?.qty);
-      if (key === 'budgetMultiplier') return Number(item.multiplier ?? item.line?.multiplier);
-      if (key === 'budgetRate') return Number(item.rateCents ?? item.line?.rateCents);
-      if (key === 'budgetLineTotal') return Number(item.totalCents ?? 0);
-      if (key === 'budgetLineTotalBase') return Number(item.baseCents ?? 0);
-      if (key === 'budgetGrandTotal') return ctx.budget ? ctx.budget.totals.grandTotalCents : null;
-      if (key === 'budgetNet') return ctx.budget ? (ctx.budget.totals.netTotalCents ?? ctx.budget.totals.grandTotalCents) : null;
-      if (key === 'budgetGrossTotal') return ctx.budget ? ctx.budget.totals.grossTotalCents : null;
-      if (key === 'budgetBaseTotal') return ctx.budget ? ctx.budget.totals.baseCents : null;
-      if (key === 'budgetCostPerShootDay') return ctx.budget && ctx.totals.shootDays > 0 ? Math.round(ctx.budget.totals.grandTotalCents / ctx.totals.shootDays) : null;
+      if (item?.included === false && /^budget(?:Line|Qty|Rate|Multiplier)/.test(key)) return null;
+      if (key === 'budgetQty') return finiteOrNull(item?.qty ?? item?.line?.qty);
+      if (key === 'budgetMultiplier') return finiteOrNull(item?.multiplier ?? item?.line?.multiplier);
+      if (key === 'budgetRate') return finiteOrNull(item?.rateCents ?? item?.line?.rateCents);
+      if (key === 'budgetLineTotal') return finiteOrNull(item?.totalCents);
+      if (key === 'budgetLineTotalBase') return finiteOrNull(item?.baseCents);
+      if (key === 'budgetFringeTotal') return finiteOrNull(item?.fringeCents);
+      if (!ctx.budget) return null;
+      if (key === 'budgetGrandTotal') return finiteOrNull(ctx.budget.totals.grandTotalCents);
+      if (key === 'budgetNet') return finiteOrNull(ctx.budget.totals.netTotalCents ?? ctx.budget.totals.grandTotalCents);
+      if (key === 'budgetGrossTotal') return finiteOrNull(ctx.budget.totals.grossTotalCents);
+      if (key === 'budgetBaseTotal') return finiteOrNull(ctx.budget.totals.baseCents);
+      if (key === 'budgetAtl') return finiteOrNull(ctx.budget.totals.byGroup.atl);
+      if (key === 'budgetBtl') return finiteOrNull(ctx.budget.totals.byGroup.btl);
+      if (key === 'budgetPost') return finiteOrNull(ctx.budget.totals.byGroup.post);
+      if (key === 'budgetContingency') return finiteOrNull(ctx.budget.totals.ordinaryAdjustmentCents ?? ctx.budget.totals.markupCents);
+      if (key === 'budgetEstimatedIncentives') return finiteOrNull(ctx.budget.totals.estimatedIncentiveCents);
+      if (key === 'budgetCostPerShootDay') return ctx.totals.shootDays > 0 ? Math.round(ctx.budget.totals.grandTotalCents / ctx.totals.shootDays) : null;
+      if (key === 'budgetPercentOfGrand') {
+        const grand = ctx.budget.totals.grandTotalCents || 0;
+        if (!item || item.totalCents == null) return null;
+        return grand === 0 ? 0 : (Number(item.totalCents) / grand) * 100;
+      }
       return null;
     }
     if (scope === 'production') {
-      if (key === 'totalShootDays') return ctx.totals.shootDays;
-      if (key === 'totalScenes') return ctx.totals.scenes;
-      if (key === 'schedulePages') return ctx.totals.pages;
-      if (key === 'totalShootTime') return ctx.totals.shootMin;
-      if (key === 'totalBreakTime') return ctx.totals.breakMin;
+      if (key === 'totalShootDays') return finiteOrNull(ctx.totals.shootDays);
+      if (key === 'totalScenes') return finiteOrNull(ctx.totals.scenes);
+      if (key === 'schedulePages') return finiteOrNull(ctx.totals.pages);
+      if (key === 'totalShootTime') return finiteOrNull(ctx.totals.shootMin);
+      if (key === 'totalBreakTime') return finiteOrNull(ctx.totals.breakMin);
       return null;
     }
     return null;
@@ -301,8 +402,10 @@ export function fieldNumeric(ctx: ReportCtx, def: ReportFieldDef, item: any, aux
   }
 }
 
-/** Human display for a scoped synthetic field, using registry definitions. */
+/** Human display for a scoped synthetic field, using registry definitions.
+ * Denied registry fields never display through this helper. */
 export function displayScopedField(field: ScopedField, ctx: VioletQueryContext, item: any, aux?: any): string {
+  if (field.def && !isFieldDisclosed(field.def)) return '';
   return field.getDisplay(ctx, item, aux);
 }
 

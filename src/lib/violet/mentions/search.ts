@@ -56,6 +56,7 @@ export function searchMentions(raw: string, options: MentionSearchOptions = {}):
   const catalog = namespace === 'field'
     ? fieldMentionSuggestions(ctx)
     : [...buildMentionCatalog(ctx), ...(namespace ? [] : fieldMentionSuggestions(ctx))];
+  // (Field suggestions are always scope-qualified in their typed token.)
   const matches = catalog.filter(item => {
     if (namespace && item.namespace !== namespace) return false;
     if (namespace === 'cast' && item.namespace !== 'cast') return false;

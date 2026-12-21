@@ -5,6 +5,7 @@ import {
 import { looksLikeWriteRequest, parseConversationControl, type ControlKind } from './language/controls';
 import { detectSocial } from './language/social';
 import { interpretEllipticalRead } from './language/ellipticalReads';
+import type { Project } from '../../types';
 
 export { VIOLET_MAX_INPUT, normalizeVioletInput, stripDirectAddress };
 
@@ -324,7 +325,19 @@ const HELP_FALLBACK = /^(?:what(?:'s| is| are|s)?|tell me)\s+(.+?)\??$/i;
 export interface InterpretOptions {
   /** Optional strictness; edits are skipped when unsafe wording is present. */
   allowEdits?: boolean;
+  /** Live project for role-shorthand validation (never used for writes). */
+  project?: Project | null;
 }
+
+const ELLIPTICAL_PREFERRED_INTENTS = new Set([
+  'query.entityInfo',
+  'query.entityScenes',
+  'query.sceneCount',
+  'query.compareScenes',
+  'query.rankElements',
+  'query.scenes',
+  'query.crewRole',
+]);
 
 function controlResult(kind: ControlKind): Interpretation {
   if (kind === 'question') return { intent: 'unsupported', slots: {}, reason: 'control_question' };
@@ -384,6 +397,16 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
     if (assignment) return { intent: 'draft.sceneElements', slots: assignment };
   }
 
+  const roleLabels = options.project
+    ? [...new Set([...(options.project.crewRoles || []).flatMap(role => [role.label, role.key])])]
+    : undefined;
+  const readOptions = roleLabels?.length
+    ? { roles: roleLabels }
+    : roleLabels
+      ? { roles: [''] }
+      : {};
+  const ellipticalCandidate = interpretEllipticalRead(readText, readOptions);
+
   for (const rule of RULES) {
     const isWrite = !!rule.edit || !!rule.write;
     if (isWrite && options.allowEdits === false) continue;
@@ -397,6 +420,11 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
     for (const candidate of candidates) {
       const match = rule.re.exec(candidate);
       if (!match) continue;
+      if (ellipticalCandidate && !isWrite) {
+        if (ELLIPTICAL_PREFERRED_INTENTS.has(rule.intent)) continue;
+        if (rule.intent === 'help.search' && /^tell\s+me\s+about\b/i.test(candidate)) continue;
+        if (rule.intent === 'navigate' && /^show\s+me\b/i.test(candidate)) continue;
+      }
       if (rule.intent === 'calculate' && !rule.slots && !looksLikeCalculation(match[1] || match[0])) continue;
       if (rule.intent === 'calculate' && rule.slots?.[0] === 'expression' && !looksLikeFormulaExpression(match[1] || '')) continue;
       const slots: Record<string, string> = {};
@@ -404,7 +432,7 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
         const value = match[i + 1];
         if (value !== undefined) slots[name] = value.trim();
       });
-      if (rule.intent === 'query.sceneCount' && /\b(?:have|has|with|without|missing|no\s+(?:location|set)|on\s+day|in\s+day)\b/i.test(slots.element || '')) continue;
+      if (rule.intent === 'query.sceneCount' && (ellipticalCandidate || /\b(?:have|has|with|without|missing|no\s+(?:location|set)|on\s+day|in\s+day)\b/i.test(slots.element || ''))) continue;
       if (rule.intent === 'draft.cast') {
         const name = slots.name || '';
         if (/\b(?:to|on|in|into|for)\s+(?:the\s+)?(?:set\s+of\s+)?(?:scene|day)\b/i.test(name)) continue;
@@ -427,7 +455,7 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
     return { intent: 'unsupported', slots: {}, reason: 'conditional_or_quoted' };
   }
 
-  const elliptical = interpretEllipticalRead(readText);
+  const elliptical = ellipticalCandidate ?? interpretEllipticalRead(readText, readOptions);
   if (elliptical) return { intent: 'query.read', slots: {}, readQuery: elliptical };
 
   const fallback = HELP_FALLBACK.exec(readText);

@@ -14,6 +14,7 @@ import {
   turnaroundBetween,
 } from './calls';
 import type { VioletExplainHost } from './answerHost';
+import { describeTurnaround } from './turnaround';
 
 export function answerElementCall(host: VioletExplainHost, direct: Interpretation): VioletReply {
     const { project } = host.currentScope();
@@ -371,35 +372,12 @@ export function answerTurnaround(host: VioletExplainHost, slots: Record<string, 
     host.rememberDay?.(second.date);
     const result = turnaroundBetween(first, second);
     if ('message' in result) return host.unavailable(result.message);
-    const firstIndex = snap.days.findIndex(day => day.date === first.date);
-    const secondIndex = snap.days.findIndex(day => day.date === second.date);
-    const intervening = secondIndex > firstIndex + 1
-      ? snap.days.slice(firstIndex + 1, secondIndex).map(day => dayHeading(day))
-      : [];
-    const restNote = intervening.length
-      ? `Intervening shoot day${intervening.length === 1 ? '' : 's'}: ${intervening.join(', ')} — this elapsed interval is not uninterrupted rest.`
-      : 'No intervening shoot days fall between these endpoints.';
-    return host.answer(
-      `${dayHeading(first)} wraps at ${displayTime(first.wrap)} → ${dayHeading(second)} calls at ${displayTime(second.callTime)} = ${result.label} turnaround.${intervening.length ? ` Intervening shoot day${intervening.length === 1 ? '' : 's'}: ${intervening.join(', ')} (not uninterrupted rest).` : ''}`,
-      {
-        source: `Schedule › ${snap.versionName} · Calendar ${snap.calendarVersionName}`,
-        card: {
-          kind: 'record',
-          title: `Turnaround · ${dayHeading(first)} → ${dayHeading(second)}`,
-          facts: [
-            { id: 'from', label: 'From wrap', value: result.from },
-            { id: 'to', label: 'To call', value: result.to },
-            { id: 'turnaround', label: 'Turnaround', value: result.label },
-            { id: 'basis', label: 'Basis', value: 'Scheduled wrap and call only' },
-            ...(intervening.length ? [{ id: 'intervening', label: 'Intervening shoot days', value: intervening.join(', ') }] : []),
-          ],
-          notes: [
-            'No minimum-rest policy is evaluated here; captured actual wrap/call times are reported separately from Daily Reports.',
-            restNote,
-          ],
-        },
-      },
-    );
+    const view = describeTurnaround(snap, first, second, result);
+    return host.answer(view.text, {
+      details: view.details,
+      source: `Schedule › ${snap.versionName} · Calendar ${snap.calendarVersionName}`,
+      card: view.card,
+    });
   }
 
 export function answerCompanyMove(host: VioletExplainHost, rawA?: string, rawB?: string): VioletReply {
