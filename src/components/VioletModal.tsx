@@ -1,12 +1,11 @@
 import VioletAnswer from './VioletAnswer';
+import VioletComposer from './violet/VioletComposer';
 import { snapshotSchedule } from '../lib/violet/project';
 import { formatDateKey, localDateKey } from '../lib/violet/dates';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { inputCls } from '@gabriel/ui-kit';
 import Modal from './Modal';
 import VioletPortrait from './VioletPortrait';
-import Button from './Button';
 import { useProject } from '../store';
 import { hasInFlightEdits } from '../lib/inFlightEdits';
 import { subscribeVioletWorkspace } from '../lib/violet/workspace';
@@ -155,6 +154,12 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
     syncThread();
   }, [session, syncThread]);
 
+  const handleComposerChange = useCallback((next: string) => {
+    const answer = logRef.current?.querySelector<HTMLElement>('[data-motion="on"]');
+    if (answer) answer.dataset.motion = 'off';
+    setInput(next);
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     const consume = () => {
@@ -235,38 +240,19 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
               run={runAction} send={submitText} edit={edits => editCard(item.id, edits)} />;
           })}
         </div>
-        <form
-          className="border-t border-[color:var(--ui-border)] px-5 py-3 space-y-2"
-          onSubmit={event => { event.preventDefault(); submitText(input, true); }}
-        >
-          <label htmlFor="violet-input" className="sr-only">Ask Violet</label>
-          <div className="flex items-center gap-2">
-            <input
-              ref={inputRef}
-              id="violet-input"
-              value={input}
-              onChange={event => {
-                const answer = logRef.current?.querySelector<HTMLElement>('[data-motion="on"]');
-                if (answer) answer.dataset.motion = 'off';
-                setInput(event.target.value);
-              }}
-              maxLength={500}
-              className={`${inputCls('md')} min-w-0 flex-1`}
-              placeholder="Ask Violet…"
-              autoComplete="off"
-              spellCheck={false}
-              aria-describedby="violet-input-hint"
-            />
-            <Button type="submit" variant="primary" disabled={!input.trim()}>Send</Button>
-          </div>
-          <div id="violet-input-hint" className="text-[11px] text-[color:var(--ui-text-faint)]">
-            {isShared
-              ? 'Edits are disabled in shared projects.'
-              : readOnly || !canEdit
-                ? 'This project is read-only.'
-                : 'You’ll review changes before confirming.'}
-          </div>
-        </form>
+        <VioletComposer
+          project={project}
+          scopeKey={scope.key}
+          value={input}
+          onChange={handleComposerChange}
+          onSubmit={text => submitText(text, true)}
+          inputRef={inputRef}
+          hint={isShared
+            ? 'Edits are disabled in shared projects.'
+            : readOnly || !canEdit
+              ? 'This project is read-only.'
+              : 'You’ll review changes before confirming.'}
+        />
       </div>
     </Modal>
   );

@@ -115,6 +115,8 @@ function stripGroupingCommas(raw: string): string {
 function normalizeOperators(raw: string): string {
   return stripGroupingCommas(raw)
     .trim()
+    .replace(/\btimes\b/gi, '*')
+    .replace(/\b(?:divided\s+by|over)\b/gi, '/')
     .replace(/[×✕]/g, '*')
     .replace(/[÷∕]/g, '/')
     .replace(/[−–]/g, '-')

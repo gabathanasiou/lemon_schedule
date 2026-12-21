@@ -70,9 +70,24 @@ export function resolveDate(raw: string, now: Date): DateResolution {
   if (phrase === 'today' || phrase === 'tonight') return { kind: 'resolved', date: today };
   if (phrase === 'tomorrow' || phrase === 'tomorow') return { kind: 'resolved', date: addDaysToKey(today, 1) };
   if (phrase === 'yesterday') return { kind: 'resolved', date: addDaysToKey(today, -1) };
+  if (/^(?:the\s+)?day\s+after\s+tomorrow$/.test(phrase)) return { kind: 'resolved', date: addDaysToKey(today, 2) };
+  if (/^(?:the\s+)?day\s+before\s+yesterday$/.test(phrase)) return { kind: 'resolved', date: addDaysToKey(today, -2) };
 
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(phrase);
   if (iso) return dateFromKey(phrase) ? { kind: 'resolved', date: phrase } : { kind: 'invalid', message: 'That date does not exist.' };
+
+  const relativeWeekday = /^(next|last|this)\s+([a-z]+)$/.exec(phrase);
+  if (relativeWeekday) {
+    const weekday = WEEKDAYS.find(w => w.name === relativeWeekday[2]);
+    if (weekday) {
+      const current = now.getDay();
+      const forward = (weekday.day - current + 7) % 7;
+      if (relativeWeekday[1] === 'this') return { kind: 'resolved', date: addDaysToKey(today, forward) };
+      if (relativeWeekday[1] === 'next') return { kind: 'resolved', date: addDaysToKey(today, forward === 0 ? 7 : forward) };
+      const backward = (current - weekday.day + 7) % 7 || 7;
+      return { kind: 'resolved', date: addDaysToKey(today, -backward) };
+    }
+  }
 
   const weekday = WEEKDAYS.find(w => w.name === phrase);
   if (weekday) {
@@ -116,8 +131,40 @@ function timeLabel(time: string): string {
 
 /** Resolve a clock time. A bare “7” asks 07:00 or 19:00 rather than guessing. */
 export function resolveTime(raw: string): TimeResolution {
-  const text = raw.trim().replace(/\?+$/, '').replace(/\s+/g, ' ').toLowerCase();
+  let text = raw.trim().replace(/\?+$/, '').replace(/^at\s+/i, '').replace(/\s+/g, ' ').toLowerCase();
   if (!text) return { kind: 'invalid', message: 'Which time? Try 07:30 or 7:30 PM.' };
+  if (text === 'noon' || text === 'midday') return { kind: 'resolved', time: '12:00' };
+  if (text === 'midnight') return { kind: 'resolved', time: '00:00' };
+  const partOfDay = /^(\d{1,2})(?::(\d{2}))?(?:\s*o'?clock)?\s+in\s+the\s+(morning|afternoon|evening)$/.exec(text)
+    ?? /^(\d{1,2})(?::(\d{2}))?(?:\s*o'?clock)?\s+at\s+night$/.exec(text);
+  if (partOfDay) {
+    const rawHour = Number(partOfDay[1]);
+    const minute = Number(partOfDay[2] ?? 0);
+    if (rawHour < 1 || rawHour > 12 || minute > 59) return { kind: 'invalid', message: 'Give a time such as 7:30 AM or 19:30.' };
+    const morning = partOfDay[3] === 'morning';
+    const h = morning ? (rawHour === 12 ? 0 : rawHour) : (rawHour === 12 ? 12 : rawHour + 12);
+    return { kind: 'resolved', time: `${pad2(h)}:${pad2(minute)}` };
+  }
+  const halfQuarter = /^(half|quarter)\s+(past|to)\s+(\d{1,2})(?:\s*(am|pm|a\.m\.|p\.m\.))?$/.exec(text);
+  if (halfQuarter) {
+    const rawHour = Number(halfQuarter[3]);
+    if (rawHour < 1 || rawHour > 12) return { kind: 'invalid', message: 'Give an hour from 1 to 12 for half/quarter past or to.' };
+    const offset = halfQuarter[1] === 'half' ? 30 : 15;
+    const hour = halfQuarter[2] === 'to' ? (rawHour === 1 ? 12 : rawHour - 1) : rawHour;
+    const minute = halfQuarter[2] === 'to' ? 60 - offset : offset;
+    const mer = halfQuarter[4]?.replace(/\./g, '');
+    if (mer) {
+      const h = mer === 'am' ? (hour === 12 ? 0 : hour) : (hour === 12 ? 12 : hour + 12);
+      return { kind: 'resolved', time: `${pad2(h)}:${pad2(minute)}` };
+    }
+    if (hour >= 1 && hour <= 11) {
+      const am = `${pad2(hour)}:${pad2(minute)}`;
+      const pm = `${pad2(hour + 12)}:${pad2(minute)}`;
+      return { kind: 'ambiguous', options: [{ time: am, label: timeLabel(am) }, { time: pm, label: timeLabel(pm) }] };
+    }
+    return { kind: 'resolved', time: `${pad2(hour % 24)}:${pad2(minute)}` };
+  }
+  text = text.replace(/\s*o'?clock$/, '');
   const match = /^(\d{1,2})(?::?(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?$/.exec(text);
   if (!match) return { kind: 'invalid', message: 'I can read times like 07:30, 7:30 PM or 19:30.' };
   const rawHour = Number(match[1]);

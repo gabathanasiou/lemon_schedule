@@ -35,14 +35,21 @@ export function buildMentionCatalog(input: Project | VioletQueryContext): Mentio
       extra: { dayNumber: String(day.chronoDay), date: day.date },
     });
   }
+  const numberCounts = new Map<string, number>();
+  for (const scene of project.scenes || []) {
+    const number = String(scene.sceneNumber || '').trim();
+    if (number) numberCounts.set(number, (numberCounts.get(number) || 0) + 1);
+  }
   for (const scene of project.scenes || []) {
     const label = `Scene ${scene.sceneNumber || '?'}. ${scene.set || scene.description || scene.intExt || 'Untitled'}`;
+    const number = String(scene.sceneNumber || '').trim();
+    const duplicateNumber = !!number && (numberCounts.get(number) || 0) > 1;
     out.push({
       namespace: 'scene',
       kind: 'scene',
       id: scene.id,
       label,
-      token: `@scene:${scene.sceneNumber || scene.id}`,
+      token: `@scene:${duplicateNumber || !number ? scene.id : number}`,
       group: 'Scenes',
       detail: [scene.intExt, scene.dayNight, scene.location].filter(Boolean).join(' · '),
       extra: { sceneNumber: String(scene.sceneNumber || '') },

@@ -6,6 +6,7 @@ import { looksLikeWriteRequest, parseConversationControl, type ControlKind } fro
 import { detectSocial } from './language/social';
 import { interpretEllipticalRead } from './language/ellipticalReads';
 import type { Project } from '../../types';
+import { LINK_QTY_SYMBOL, SYSTEM_GLOBAL_KEYS } from '../budget/formula';
 
 export { VIOLET_MAX_INPUT, normalizeVioletInput, stripDirectAddress };
 
@@ -13,8 +14,8 @@ export { VIOLET_MAX_INPUT, normalizeVioletInput, stripDirectAddress };
  * Authored date phrases only. Restricting the slot stops “move scene 12 to
  * Friday and email everyone” from becoming a valid edit with a weird date.
  */
-const DATE_PATTERN = '(?:\\d{4}-\\d{2}-\\d{2}|today|tomorrow|yesterday|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|day\\s+\\d{1,3}|(?:that|this|the selected) day|\\d{1,2}[\\/-]\\d{1,2})';
-const TIME_PATTERN = '\\d{1,2}(?::\\d{2})?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?';
+const DATE_PATTERN = '(?:\\d{4}-\\d{2}-\\d{2}|today|tomorrow|yesterday|(?:the\\s+)?day\\s+(?:after\\s+tomorrow|before\\s+yesterday)|(?:next|last|this)\\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|day\\s+\\d{1,3}|(?:that|this|the selected) day|\\d{1,2}[\\/-]\\d{1,2})';
+const TIME_PATTERN = '(?:noon|midnight|(?:half|quarter)\\s+(?:past|to)\\s+\\d{1,2}(?:\\s*(?:a\\.?m\\.?|p\\.?m\\.?))?|\\d{1,2}(?::\\d{2})?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?(?:\\s+in\\s+the\\s+(?:morning|afternoon|evening)|\\s+at\\s+night)?)';
 const CATEGORY_WORD_PATTERN = '(?:cast|props?|sets?|vehicles?|wardrobe|makeup(?:\\s*(?:&|and)\\s*hair)?|hair|sfx|vfx|sound|music|stunts?|weapons?|greenery|art\\s+dept|art\\s+department|background\\s+actors?|extras?|animals?|wranglers?|custom)';
 
 /** Standard-time sums such as “1.5 hours plus 30 minutes”. */
@@ -34,7 +35,7 @@ function isDateLike(text: string): boolean {
  * 12/21) or prose are never treated as calculations.
  */
 export function looksLikeCalculation(text: string): boolean {
-  const t = text.trim();
+  const t = text.trim().replace(/^=\s*/, '').replace(/\btimes\b/gi, '*').replace(/\b(?:divided\s+by|over)\b/gi, '/');
   if (!t) return false;
   if (TIME_CALC_RE.test(t) || RATE_CALC_RE.test(t)) return true;
   if (isDateLike(t)) return false;
@@ -53,18 +54,27 @@ export function looksLikeCalculation(text: string): boolean {
 }
 
 /** Explicit formula text (project globals, line refs, functions) with operators. */
-export function looksLikeFormulaExpression(text: string): boolean {
-  const t = text.trim();
+export function looksLikeFormulaExpression(text: string, project?: Project | null): boolean {
+  const t = text.trim().replace(/^=\s*/, '').trim();
+  if (!t) return false;
   if (looksLikeCalculation(t)) return true;
   if (/^\d+(?:\.\d+)?%\s+of\s+(?:our|the|my)\s+(?:(?:total|net|gross|grand)\s+)?budget$/i.test(t)) return true;
   // Optional budget-line context suffix, e.g. “LINK_QTY * 2 for Camera”.
   const lineContext = /^(.+?)\s+(?:for|on)\s+(?:the\s+)?([A-Za-z][A-Za-z0-9 &'/-]*?)(?:\s+line)?$/i.exec(t);
   if (lineContext && !/[+\-*/×÷^()]/.test(lineContext[2])) {
-    return looksLikeFormulaExpression(lineContext[1].trim());
+    return looksLikeFormulaExpression(lineContext[1].trim(), project);
   }
   if (/^(?:\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/.test(t)) return false;
   if (/^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(t)) return true;
-  if (!/[+\-*/×÷^(]/.test(t)) return false;
+  // Single project/system/context global: project globals take precedence over Help.
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(t)) {
+    const upper = t.toUpperCase();
+    if (upper === LINK_QTY_SYMBOL.toUpperCase() || SYSTEM_GLOBAL_KEYS.includes(upper)) return true;
+    return !!project?.budget?.globals?.some(global => !global.system && String(global.symbol || '').toUpperCase() === upper);
+  }
+  // Single formula line reference (canonical id or friendly label) evaluates directly.
+  if (/^@(?:[A-Za-z0-9_-]+|[^@\n]+?)\.(?:Qty|Rate|Mult|Total)$/i.test(t)) return true;
+  if (!/[+\-*/×÷^(]/.test(t) && !/\b(?:times|divided\s+by|over)\b/i.test(t)) return false;
   if (!/^[\w\s.+\-*/×÷^(),@]+$/.test(t)) return false;
   return !/\b(?:the|for|on|call|happening|our|budget|of|who|working)\b/i.test(t);
 }
@@ -288,7 +298,9 @@ const RULES: Rule[] = [
   { intent: 'rates.rank', re: /^who\s+has\s+the\s+(highest|lowest|most\s+expensive|cheapest)\s+(?:cast\s+)?rate(?:\s+(?:per|a)\s+(day|hour|flat|week))?(?:\s+in\s+([A-Za-z]{3}|[£$€¥]))?\??$/i, slots: ['direction', 'unit', 'currency'] },
   { intent: 'rates.missing', re: /^(?:(?:which\s+cast(?:\s+members?)?|who)\s+(?:have|has|is|are)\s+(?:no|missing|without)\s+(?:a\s+)?rate|(?:show|list)\s+(?:cast\s+)?missing\s+rates?)\??$/i },
   { intent: 'budget.dependencies', re: /^(?:what\s+does\s+(.+?)\s+depend\s+on|what\s+depends\s+on\s+(.+?)|(?:explain|show)\s+(?:the\s+)?(?:formula|dependencies)(?:\s+for)?\s+(.+?)|why\s+is\s+(.+?)\s+(?:wrong|broken|failing|not\s+working)|what(?:'s| is)\s+the\s+formula\s+(?:for|on)\s+(.+?))\??$/i, slots: ['line', 'line2', 'line3', 'line4', 'line5'] },
-  { intent: 'budget.formulaIssues', re: /^(?:(?:show|list|what\s+are)\s+(?:the\s+)?(?:budget\s+)?formula\s+(?:errors|issues|problems)|which\s+(?:budget\s+)?lines?\s+have\s+(?:formula\s+)?errors?|are\s+(?:the\s+)?budget\s+formulas?\s+(?:broken|ok|valid)|which\s+budget\s+globals?\s+(?:have\s+errors?|are\s+broken))\??$/i },
+  { intent: 'budget.formulaIssues', re: /^(?:which|what)\s+(?:budget\s+)?(globals?|lines?)\s+(?:have|has)\s+(?:formula\s+)?(?:errors?|issues?|problems?)\??$/i, slots: ['scope'] },
+  { intent: 'budget.formulaIssues', re: /^(?:which|what)\s+(?:budget\s+)?(globals?|lines?)\s+(?:are|is)\s+(?:broken|invalid|failing)\??$/i, slots: ['scope'] },
+  { intent: 'budget.formulaIssues', re: /^(?:(?:show|list|what\s+are)\s+(?:the\s+)?(?:budget\s+)?formula\s+(?:errors|issues|problems)|are\s+(?:the\s+)?budget\s+formulas?\s+(?:broken|ok|valid))\??$/i },
   { intent: 'budget.staleQuantities', re: /^(?:(?:which|what)\s+(?:budget\s+)?lines?\s+(?:have\s+)?stale\s+quantit(?:y|ies)|(?:show|list|what\s+are)\s+(?:the\s+)?stale\s+(?:schedule\s+)?quantit(?:y|ies)|which\s+schedule\s+quantit(?:y|ies)\s+are\s+stale|are\s+(?:the\s+)?budget\s+quantit(?:y|ies)\s+(?:stale|up\s+to\s+date|fresh))\??$/i },
   { intent: 'query.brokenLinks', re: /^(?:(?:which|what)\s+links?\s+are\s+(?:broken|dangling)|(?:show|list|find)\s+(?:the\s+)?(?:broken|dangling)\s+links?|any\s+(?:broken|dangling)\s+links?)\??$/i },
   { intent: 'compare.days', re: new RegExp(`^(?:compare\\s+(${DATE_PATTERN})\\s+(?:and|with|to|vs\\.?)\\s+(${DATE_PATTERN})|how\\s+does\\s+(${DATE_PATTERN})\\s+compare\\s+(?:to|with)\\s+(${DATE_PATTERN}))\\??$`, 'i'), slots: ['a', 'b', 'c', 'd'] },
@@ -308,7 +320,16 @@ const RULES: Rule[] = [
   { intent: 'query.followup', re: new RegExp(`^(?:which|who)\\s+of\\s+(?:those|them|these)\\s+(?:work|works|are working|is working|are on)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
   { intent: 'query.followup', re: /^(?:show|list|what are)\s+(?:their|those cast(?:'s)?|those cast members'?)\s+scenes\??$/i },
   { intent: 'query.followup', re: /^what about\s+(.+?)\??$/i, slots: ['subject'] },
+  { intent: 'query.followup', re: /^(?:and|also)\s+(.+?)\??$/i, slots: ['subject'] },
   { intent: 'query.followup', re: /^just\s+(cast|crew)\??$/i, slots: ['group'] },
+
+  // RM-520: approved financial aliases and workflow near-miss recovery.
+  { intent: 'budget.total', re: /^(?:(?:what(?:'s| is|s)?|show(?: me)?|how much is)\s+(?:our|the|my)?\s*(bottom\s+line|net|gross|grand\s+total|total|overall)(?:\s+(?:budget|total|estimate))?|(?:bottom\s+line|net|gross|grand\s+total)(?:\s+(?:budget|total|estimate))?)\??$/i, slots: ['basis'] },
+  { intent: 'workflow.recovery', re: /^(?:and\s+)?(?:without|excluding|except|but\s+not|not)\s+(.+?)\??$/i, slots: ['exclude'] },
+  { intent: 'workflow.recovery', re: /^(?:move|reschedule|put|schedule)\s+scene\s+#?([A-Za-z0-9.-]+)\s+(?:to|on|for)\s*\??$/i, slots: ['scene'] },
+  { intent: 'workflow.recovery', re: /^(?:move|reschedule|put|schedule)\s+scenes\s+.+\s+(?:to|on|onto)\s+.+$/i },
+  { intent: 'workflow.recovery', re: /^what\s+if\s+(.+?)\??$/i, slots: ['attempt'] },
+  { intent: 'workflow.recovery', re: /^(?:briefing|brief)\s+(cast|crew)\??$/i, slots: ['group'] },
 
   // Generic calculations come after date/project queries so ISO dates and
   // numeric dates are never mistaken for subtraction/division. The final
@@ -426,7 +447,7 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
         if (rule.intent === 'navigate' && /^show\s+me\b/i.test(candidate)) continue;
       }
       if (rule.intent === 'calculate' && !rule.slots && !looksLikeCalculation(match[1] || match[0])) continue;
-      if (rule.intent === 'calculate' && rule.slots?.[0] === 'expression' && !looksLikeFormulaExpression(match[1] || '')) continue;
+      if (rule.intent === 'calculate' && rule.slots?.[0] === 'expression' && !looksLikeFormulaExpression(match[1] || '', options.project)) continue;
       const slots: Record<string, string> = {};
       (rule.slots || []).forEach((name, i) => {
         const value = match[i + 1];

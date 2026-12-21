@@ -309,14 +309,19 @@ export function answerBudgetDependencies(host: VioletExplainHost, rawLine: strin
     );
   }
 
-export function answerBudgetFormulaIssues(host: VioletExplainHost): VioletReply {
+export function answerBudgetFormulaIssues(host: VioletExplainHost, scope?: string): VioletReply {
     const { project } = host.currentScope();
     if (!project) return host.unavailable('Open a project to check budget formulas.');
-    const report = budgetFormulaIssues(project);
+    const report = budgetFormulaIssues(project, scope);
     if ('message' in report) return host.unavailable(report.message);
+    const scopedLabel = scope === 'globals' || /global/i.test(String(scope || '')) ? 'budget global' : scope === 'lines' || /line/i.test(String(scope || '')) ? 'budget line' : 'budget';
     const text = report.rows.length
-      ? `${report.rows.length} budget issue${report.rows.length === 1 ? '' : 's'} in ${report.versionName}${report.totalsIncomplete ? '; totals are incomplete' : ''}.`
-      : `No budget formula issues were found in ${report.versionName}.`;
+      ? `${report.rows.length} ${scopedLabel} issue${report.rows.length === 1 ? '' : 's'} in ${report.versionName}${report.totalsIncomplete ? '; totals are incomplete' : ''}.`
+      : scope === 'globals' || /global/i.test(String(scope || ''))
+        ? `No budget global formula issues were found in ${report.versionName}.`
+        : scope === 'lines' || /line/i.test(String(scope || ''))
+          ? `No budget line formula issues were found in ${report.versionName}.`
+          : `No budget formula issues were found in ${report.versionName}.`;
     const shown = report.rows.slice(0, 40);
     return host.answer(text, {
       source: `Budget › ${report.versionName}`,
@@ -349,17 +354,26 @@ export function answerStaleQuantities(host: VioletExplainHost): VioletReply {
     if (!project) return host.unavailable('Open a project to check schedule quantities.');
     const report = staleQuantityReport(project);
     if ('message' in report) return host.unavailable(report.message);
+    const existingText = `Existing linked lines need review against the active schedule in ${report.versionName}: ${report.existingCount}.`;
+    const potentialText = report.potentialCount
+      ? ` Potential new schedule lines not in the budget yet: ${report.potentialCount}.`
+      : '';
     const text = report.rows.length
-      ? `${report.rows.length} budget line${report.rows.length === 1 ? '' : 's'} need review against the active schedule in ${report.versionName}.`
+      ? `${existingText}${potentialText}`
       : `Budget quantities are up to date in ${report.versionName}.`;
     return host.answer(text, {
       source: `Budget › ${report.versionName}`,
-      ...(report.pricingLabel ? { details: [`Pricing review: ${report.pricingLabel}`] } : {}),
+      details: [
+        ...(report.pricingLabel ? [`Pricing review: ${report.pricingLabel}`] : []),
+        `Existing linked lines needing review: ${report.existingCount}`,
+        `Potential new schedule lines not in the budget: ${report.potentialCount}`,
+      ],
       card: {
         kind: 'collection',
         title: `Stale quantities · ${report.versionName}`,
         table: {
           columns: [
+            { key: 'kind', label: 'Accounting', width: 95 },
             { key: 'state', label: 'State', width: 85 },
             { key: 'line', label: 'Line', width: 200 },
             { key: 'current', label: 'Budget qty', width: 90, align: 'right' },
@@ -370,6 +384,7 @@ export function answerStaleQuantities(host: VioletExplainHost): VioletReply {
           rows: report.rows.map(row => ({
             id: row.id,
             cells: {
+              kind: row.kind,
               state: row.state,
               line: row.label,
               current: formatNumber(row.currentQty),
@@ -380,7 +395,11 @@ export function answerStaleQuantities(host: VioletExplainHost): VioletReply {
           })),
           total: report.rows.length, offset: 0, empty: 'No stale quantities.',
         },
-        notes: [report.note, 'Read-only review from the active budget version and schedule; nothing is synced automatically.'],
+        notes: [
+          report.note,
+          `Existing lines needing review: ${report.existingCount}; potential new lines not yet in the budget: ${report.potentialCount}.`,
+          'Read-only review from the active budget version and schedule; nothing is synced automatically.',
+        ],
       },
     });
   }

@@ -3,8 +3,9 @@
  * Returns typed, read-only VioletReadQuery values only. It can never build an
  * edit request, authorize a workflow or act as a confirmation. */
 import type { CastAttr, DayAttr, ReadFilter, SceneAttr, VioletReadQuery } from '../query/types';
+import { fieldPhraseForToken } from '../mentions/fieldPhrases';
 
-const DATE_REF = '(?:day\\s+\\d{1,3}|today|tomorrow|yesterday|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[\\/-]\\d{1,2})';
+const DATE_REF = '(?:day\\s+\\d{1,3}|(?:the\\s+)?day\\s+(?:after\\s+tomorrow|before\\s+yesterday)|(?:next|last|this)\\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|today|tomorrow|yesterday|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[\\/-]\\d{1,2})';
 const CATEGORY_TOKEN = '(?:cast(?:\\s+members?)?|props?|sets?|vehicles?|wardrobe|makeup(?:\\s*(?:&|and)\\s*hair)?|hair|sfx|vfx|sound|music|stunts?(?:\\s*(?:&|and)\\s*(?:special\\s+)?effects?)?|weapons?(?:\\s*(?:&|and)\\s*armou?ry)?|greenery|background\\s+actors?|extras?|animals?(?:\\s*(?:&|and)\\s*wranglers?)?|wranglers?|art\\s+dept|art\\s+department|custom)';
 const CATEGORY_PREFIX_RE = new RegExp(`^(${CATEGORY_TOKEN})\\s+`, 'i');
 
@@ -116,15 +117,28 @@ function parseSceneFilters(textTail: string): ReadFilter | null {
   return filter;
 }
 
+function expandSubjectToken(full: string, namespace: string, lead: string, id: string, key: string | undefined): string {
+  if (!key) return `${lead} ${id}`;
+  const phrase = fieldPhraseForToken(namespace, key);
+  if (!phrase) return full;
+  return `${lead} ${id} ${phrase}`;
+}
+
 /** Expand typed mention tokens to their plain-text read equivalents. Read-only. */
 function expandMentionTokens(raw: string): string {
   return raw
-    .replace(/@day:(\d{1,3})/gi, 'day $1')
-    .replace(/@scene:([^\s,]+)/gi, 'scene $1')
-    .replace(/@cast:([^\s,]+)/gi, 'cast $1')
-    .replace(/@prop:([^\s,]+)/gi, 'prop $1')
-    .replace(/@set:([^\s,]+)/gi, 'set $1')
-    .replace(/@element:([^\s,]+)/gi, 'element $1')
+    .replace(/@day:(\d{1,3})(?:\.([A-Za-z][A-Za-z0-9_]*))?/gi,
+      (full, id, key) => expandSubjectToken(full, 'day', 'day', id, key))
+    .replace(/@scene:([^\s,]+?)(?:\.([A-Za-z][A-Za-z0-9_]*))?(?=$|[\s?!,)])/gi,
+      (full, id, key) => expandSubjectToken(full, 'scene', 'scene', id, key))
+    .replace(/@cast:([^\s,]+?)(?:\.([A-Za-z][A-Za-z0-9_]*))?(?=$|[\s?!,)])/gi,
+      (full, id, key) => expandSubjectToken(full, 'cast', 'cast', id, key))
+    .replace(/@prop:([^\s,]+?)(?:\.([A-Za-z][A-Za-z0-9_]*))?(?=$|[\s?!,)])/gi,
+      (full, id, key) => expandSubjectToken(full, 'prop', 'prop', id, key))
+    .replace(/@set:([^\s,]+?)(?:\.([A-Za-z][A-Za-z0-9_]*))?(?=$|[\s?!,)])/gi,
+      (full, id, key) => expandSubjectToken(full, 'set', 'set', id, key))
+    .replace(/@element:([^\s,]+?)(?:\.([A-Za-z][A-Za-z0-9_]*))?(?=$|[\s?!,)])/gi,
+      (full, id, key) => expandSubjectToken(full, 'element', 'element', id, key))
     .replace(/@crew:(.+?)(?=$|,\s*@)/gi, 'crew $1')
     .replace(/@location:(.+?)(?=$|,\s*@)/gi, 'location $1')
     .replace(/@line:(.+?)(?=$|,\s*@)/gi, 'budget line $1')
@@ -254,10 +268,12 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
 
     const countScenesTail = /^how many (?:scenes?)(?:\s+(.*))?$/i.exec(core);
     if (countScenesTail) {
-      const tail = (countScenesTail[1] || '').trim();
-      if (!tail || /^(?:are there|do we have|total|in (?:the )?project|in total|altogether|on the stripboard|in the schedule)$/i.test(tail)) {
+      const rawTail = (countScenesTail[1] || '').trim();
+      if (!rawTail || /^(?:are there|do we have|total|in (?:the )?project|in total|altogether|on the stripboard|in the schedule)$/i.test(rawTail)) {
         return { kind: 'count', subject: 'scenes' };
       }
+      const tail = rawTail.replace(/\b(?:are there|do we have|in total|altogether|in (?:the )?project)\b/gi, '').replace(/\s+/g, ' ').trim();
+      if (!tail) return { kind: 'count', subject: 'scenes' };
       const filter = parseSceneFilters(tail);
       if (filter) return { kind: 'count', subject: 'scenes', filter };
       return null;

@@ -9,7 +9,7 @@ import type { Action } from '../../store/reducer';
 import type { BudgetLine, Project } from '../../types';
 import { computeBudget } from '../budget/calc';
 import { formatMoney } from '../budget/format';
-import { formulaSymbols } from '../budget/formula';
+import { formulaSymbols, LINK_QTY_SYMBOL, SYSTEM_GLOBAL_KEYS } from '../budget/formula';
 import { helpModalForTab, searchHelp, type HelpSearchHit } from '../helpSearch';
 import { calculateBudgetLeft, resolveBudgetLine, resolveFriendlyLineRefs } from './budgetQuery';
 import { calculateBudgetPercent, calculateExpression, calculateProjectFormula, formatMoneyExact, formatNumber, type BudgetBasis } from './calculate';
@@ -235,6 +235,7 @@ interface VioletContext {
   scopeKey: string;
   lastDayDate?: string;
   lastQuery?: QuerySpec;
+  lastReadQuery?: VioletReadQuery;
   lastResult?: { kind: 'cast'; ids: string[] };
   lastSceneResult?: { ids: string[]; label: string };
   selectionRevision?: string;
@@ -530,6 +531,7 @@ export class VioletSession {
   private rememberQuery(query: QuerySpec): void {
     const context = this.contextForScope();
     context.lastQuery = query;
+    context.lastReadQuery = undefined;
     if (!VioletSession.SCENE_LIST_KINDS.has(query.kind)) context.lastSceneResult = undefined;
     if (query.kind === 'dayScenes' || query.kind === 'dayCrew' || query.kind === 'dayCall') context.lastDayDate = query.date;
   }
@@ -1299,11 +1301,16 @@ export class VioletSession {
           }
           lineContext = lookup.resolved.line;
         }
-        const localWords = new Set(['hour', 'hours', 'hr', 'hrs', 'h', 'minute', 'minutes', 'min', 'mins', 'm', 'plus', 'minus', 'with', 'contingency', 'of']);
+        const localWords = new Set(['hour', 'hours', 'hr', 'hrs', 'h', 'minute', 'minutes', 'min', 'mins', 'm', 'plus', 'minus', 'with', 'contingency', 'of', 'times', 'divided', 'by', 'over']);
+        const projectGlobalKeys = new Set([
+          ...SYSTEM_GLOBAL_KEYS.map(key => key.toUpperCase()),
+          LINK_QTY_SYMBOL.toUpperCase(),
+          ...((project?.budget?.globals || []).filter(global => !global.system).map(global => String(global.symbol || '').toUpperCase())),
+        ]);
         const isProjectFormula = !!lineContext
           || /@[A-Za-z0-9_-]+\./.test(expr)
           || /\b(?:HOURS|CONVERT)\s*\(/i.test(expr)
-          || formulaSymbols(expr).some(symbol => !localWords.has(symbol.toLowerCase()));
+          || formulaSymbols(expr).some(symbol => projectGlobalKeys.has(symbol.toUpperCase()) || !localWords.has(symbol.toLowerCase()));
         const outcome = budgetPct
           ? calculateBudgetPercent(budgetPct[1], project, budgetBasis)
           : isRatePhrase
@@ -1484,7 +1491,7 @@ export class VioletSession {
         return answerBudgetDependencies(explain, line);
       }
       case 'budget.formulaIssues':
-        return answerBudgetFormulaIssues(explain);
+        return answerBudgetFormulaIssues(explain, direct.slots.scope);
       case 'budget.staleQuantities':
         return answerStaleQuantities(explain);
       case 'compare.days':
@@ -1633,6 +1640,8 @@ export class VioletSession {
       }
       case 'query.followup':
         return this.answerFollowup(direct, project, scope);
+      case 'workflow.recovery':
+        return this.answerWorkflowRecovery(direct, project, scope);
       case 'navigate': {
         const place = resolvePlace(direct.slots.target || '');
         if (!place) {
@@ -1695,7 +1704,7 @@ export class VioletSession {
         const rawMinutes = firstMinutes || secondMinutes || '';
         const minutes = Number(rawMinutes);
         if (!Number.isInteger(minutes) || minutes < 1 || minutes > 480) {
-          return this.invalid('Give a break duration between 1 and 480 minutes.');
+          return this.invalid('Which break duration? Give a break duration between 1 and 480 minutes — for example “Add a 30 minute break to Day 2”. Nothing was changed.');
         }
         const label = (direct.slots.label || 'BREAK').trim();
         return this.proposeEditRequest({ kind: 'day.addBreak', date: res.date, minutes, label });
@@ -1844,6 +1853,10 @@ export class VioletSession {
 
   private finishReadResult(query: VioletReadQuery, result: ReadExecutionResult, scopeKey: string): VioletReply {
     if (result.dayDate) this.rememberDay(result.dayDate);
+    if (result.reply.kind === 'answer' && !result.clarification) {
+      const context = this.contextForScope();
+      context.lastReadQuery = query;
+    }
     if (result.sceneResult) this.rememberSceneResult(result.sceneResult.ids, result.sceneResult.label);
     else if (this.context) this.context.lastSceneResult = { ids: [], label: '' };
     if (result.castIds) this.rememberCastResult(result.castIds);
@@ -2874,10 +2887,113 @@ export class VioletSession {
     });
   }
 
+  private answerWorkflowRecovery(direct: Interpretation, project: Project | null, scope: VioletScope): VioletReply {
+    if (direct.slots.group) {
+      return this.answerFollowup({ ...direct, intent: 'query.followup', slots: { group: direct.slots.group } }, project, scope);
+    }
+    if (direct.slots.exclude) {
+      return this.answerFollowup({ ...direct, intent: 'query.followup', slots: { subject: `without ${direct.slots.exclude}` } }, project, scope);
+    }
+    if (direct.slots.scene) {
+      return this.invalid(`Which shoot day should scene ${direct.slots.scene} move to? Say “Move scene ${direct.slots.scene} to Day 2”. Nothing was changed.`, {
+        examples: ['Move scene 12 to Day 2'],
+      });
+    }
+    if (direct.slots.attempt !== undefined || direct.slots.attempt === '') {
+      const attempt = (direct.slots.attempt || '').trim();
+      if (/\b(?:move|reschedule|put|schedule)\b.*\bday\b/i.test(attempt)) {
+        return this.unavailable('What-if simulations can move a scene, change a day call or change a budget global — they do not simulate moving whole days. For a real day change use Calendar or Day Manager. Nothing was changed.');
+      }
+      if (/\b(?:delete|remove|create|add|rename|swap|copy|shift|mark)\b/i.test(attempt)) {
+        return this.unavailable('What-if scenarios only simulate moving scenes, changing a day call or changing a budget global. Say “What if we move scene 2 to Day 2?” or “What if Day 2 call is 07:30?”. Nothing was changed.', {
+          examples: ['What if we move scene 2 to Day 2?', 'What if Day 2 call is 07:30?', 'What if the CONTINGENCY global is 20?'],
+        });
+      }
+      return this.unavailable('I can simulate moving a scene or selected scenes, changing a day call, or changing a project budget global. Nothing was changed.', {
+        examples: ['What if we move scene 2 to Day 2?', 'What if Day 2 call is 07:30?', 'What if the CONTINGENCY global is 20?'],
+      });
+    }
+    return this.unavailable('Violet only moves one scene or the selected scenes. Select scene strips and say “Move selected scenes to Day 2”, or name one scene. Nothing was changed.');
+  }
+
+  private lastReadDateRef(query: VioletReadQuery): string | undefined {
+    if ('dateRef' in query && query.dateRef) return query.dateRef;
+    if ('filter' in query && query.filter?.dayDate) return query.filter.dayDate;
+    if ('filter' in query && query.filter?.dayRef) return query.filter.dayRef;
+    return undefined;
+  }
+
+  private continueReadQuery(last: VioletReadQuery, rawSubject: string): VioletReadQuery | null {
+    const subject = rawSubject.trim().replace(/[?!.]+$/g, '').replace(/^the\s+/i, '').trim();
+    if (!subject) return null;
+    const dateRef = this.lastReadDateRef(last);
+    const group = subject.toLowerCase();
+    if (dateRef && /^(?:cast|crew|scenes)$/.test(group)) {
+      return { kind: 'dayAttr', dateRef, attr: group as 'cast' | 'crew' | 'scenes' };
+    }
+    if (dateRef && /^(?:props?|sets?|elements?|vehicles?|wardrobe|makeup|sfx|vfx|sound|music|stunts?|weapons?|greenery|art\s+dept|art\s+department)$/.test(subject)) {
+      return { kind: 'dayElements', dateRef, category: subject };
+    }
+    if (last.kind === 'daySummary' || last.kind === 'dayAttr') {
+      if (subject) return { ...last, dateRef: subject };
+    }
+    if (last.kind === 'dayElements') {
+      // A bare date keeps the category; a category keeps the day.
+      if (/^(?:day\s+\d+|today|tomorrow|yesterday|next\s+|last\s+|this\s+|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})/i.test(subject)) {
+        return { ...last, dateRef: subject };
+      }
+      return { ...last, category: subject };
+    }
+    const sceneMatch = /^scene\s+#?([A-Za-z0-9.-]+)$/i.exec(subject);
+    if (sceneMatch && last.kind === 'sceneRecord') return { ...last, number: sceneMatch[1] };
+    const castMatch = /^cast\s+#?(\d{1,4})$/i.exec(subject);
+    if (castMatch && last.kind === 'castRecord') return { ...last, id: castMatch[1] };
+    const elementMatch = /^(cast(?:\s+members?)?|props?|sets?|vehicles?|wardrobe|makeup|sfx|vfx|sound|music|stunts?|weapons?|greenery|art\s+dept|art\s+department|custom)\s+(.+)$/i.exec(subject);
+    if (elementMatch && last.kind === 'elementRecord') return { ...last, category: elementMatch[1], token: elementMatch[2] };
+    if (last.kind === 'roleLookup') return { kind: 'roleLookup', role: subject, ...(last.dateRef ? { dateRef: last.dateRef } : {}) };
+    if (last.kind === 'departmentRoster') {
+      const cleaned = subject.replace(/\s+(?:department|dept)$/i, '').trim();
+      return { kind: 'departmentRoster', department: cleaned, ...(last.dateRef ? { dateRef: last.dateRef } : {}) };
+    }
+    if (last.kind === 'daySummary' || last.kind === 'dayAttr') return { ...last, dateRef: subject };
+    if (last.kind === 'count' || last.kind === 'aggregate' || last.kind === 'ordinal') {
+      if (/^(?:day\s+\d+|today|tomorrow|yesterday|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/i.test(subject)) {
+        return { ...last, filter: { ...(last.filter || {}), dayRef: subject } } as VioletReadQuery;
+      }
+    }
+    return null;
+  }
+
   private answerFollowup(direct: Interpretation, project: Project | null, _scope: VioletScope): VioletReply {
     if (!project) return this.unavailable('Open a project to answer that question.');
     const context = this.contextForScope();
     const dateRaw = direct.slots.date;
+    const rawSubject = direct.slots.subject;
+    if (rawSubject) {
+      const exclusion = /^(?:without|excluding|except|but\s+not|not)\s+(.+)$/i.exec(rawSubject.trim());
+      if (exclusion) {
+        const exclude = exclusion[1].trim();
+        const lastRead = context.lastReadQuery;
+        if (lastRead && (lastRead.kind === 'count' || lastRead.kind === 'aggregate' || lastRead.kind === 'ordinal')) {
+          const next = { ...lastRead, filter: { ...((lastRead as any).filter || {}), excludeElement: exclude } } as VioletReadQuery;
+          return this.finishReadResult(next, this.runReadQuery(project, next), this.currentScope().key);
+        }
+        if (context.lastQuery?.kind === 'scenesFilter') {
+          return this.runQuery({ ...context.lastQuery, exclude });
+        }
+        return this.unavailable(`What should I exclude “${exclude}” from? Ask a scene or budget question first.`);
+      }
+      const lastRead = context.lastReadQuery;
+      if (lastRead) {
+        const continued = this.continueReadQuery(lastRead, rawSubject);
+        if (continued) {
+          if (continued.kind === 'dayElements' && !/^(?:day\s+\d+|today|tomorrow|yesterday|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/i.test(continued.dateRef)) {
+            return this.unavailable(`Which shoot day should I check for ${continued.category}? Say “which ${continued.category} are on Day 2?”.`);
+          }
+          return this.finishReadResult(continued, this.runReadQuery(project, continued), this.currentScope().key);
+        }
+      }
+    }
     if (dateRaw) {
       const priorIds = context.lastResult?.kind === 'cast' ? context.lastResult.ids : [];
       if (!priorIds.length) return this.unavailable('Ask who is working first, then narrow those cast by day.');
@@ -2914,8 +3030,10 @@ export class VioletSession {
     }
     if (direct.slots.group) {
       const last = context.lastQuery;
-      if (!last || last.kind !== 'dayCrew') return this.unavailable('Ask who is working on a day first.');
-      return this.dayGroupReply(last.date, (direct.slots.group || '').toLowerCase() as 'cast' | 'crew');
+      const date = last?.kind === 'dayCrew' ? last.date : context.lastDayDate;
+      if (!date) return this.unavailable('Ask who is working on a day first.');
+      if (!last || last.kind !== 'dayCrew') this.rememberQuery({ kind: 'dayCrew', date });
+      return this.dayGroupReply(date, (direct.slots.group || '').toLowerCase() as 'cast' | 'crew');
     }
     if (direct.slots.subject) {
       const subject = direct.slots.subject;
@@ -2942,6 +3060,20 @@ export class VioletSession {
           if (last.kind === 'dayCall') return this.answerDateQuery('day.call', resolvedDate.date);
           if (last.kind === 'dayCrew') return this.answerDateQuery('day.crew', resolvedDate.date);
           return this.runQuery({ kind: 'dayScenes', date: resolvedDate.date });
+        }
+        const subjectText = subject.trim().replace(/[?!.]+$/g, '');
+        const group = subjectText.toLowerCase().replace(/^the\s+/, '');
+        if (/^(?:cast|crew|scenes)$/.test(group)) {
+          const next: VioletReadQuery = { kind: 'dayAttr', dateRef: last.date, attr: group as 'cast' | 'crew' | 'scenes' };
+          return this.finishReadResult(next, this.runReadQuery(project, next), this.currentScope().key);
+        }
+        if (/^(?:props?|sets?|vehicles?|wardrobe|makeup|sfx|vfx|sound|music|stunts?|weapons?|greenery|art\s+dept|art\s+department|elements?)$/.test(group)) {
+          const next: VioletReadQuery = { kind: 'dayElements', dateRef: last.date, category: group };
+          return this.finishReadResult(next, this.runReadQuery(project, next), this.currentScope().key);
+        }
+        if (last.kind === 'dayCall' || last.kind === 'dayCrew') {
+          const next: VioletReadQuery = { kind: 'roleLookup', role: subjectText.replace(/^the\s+/i, ''), dateRef: last.date };
+          return this.finishReadResult(next, this.runReadQuery(project, next), this.currentScope().key);
         }
       }
       if (last.kind === 'departmentCrew') {
@@ -3239,6 +3371,8 @@ export class VioletSession {
     if (warnings.length > 6) warningList.push(`…and ${warnings.length - 6} more rule warnings.`);
     for (const w of warnings.slice(0, 6)) details.push(`Warning: ${w.message}`);
     if (warnings.length > 6) details.push(`…and ${warnings.length - 6} more rule warnings.`);
+    this.rememberQuery({ kind: 'dayCrew', date });
+    this.rememberCastResult(day.cast.map(entry => entry.key));
     return this.answer(text, {
       details,
       source: `Production › Day Manager › ${dayHeading(day)} · Schedule ${snap.versionName} · Calendar ${snap.calendarVersionName}`,

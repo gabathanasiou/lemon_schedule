@@ -176,7 +176,7 @@ export interface BudgetIssueReport {
   settings: BudgetModel['settings'];
 }
 
-export function budgetFormulaIssues(project: Project): BudgetIssueReport | { ok: false; message: string } {
+export function budgetFormulaIssues(project: Project, scope?: string): BudgetIssueReport | { ok: false; message: string } {
   if (!project.budget) return { ok: false, message: 'This project has no budget yet.' };
   const model = computeBudget(project);
   if (!model) return { ok: false, message: 'This project has no budget version to read.' };
@@ -227,12 +227,17 @@ export function budgetFormulaIssues(project: Project): BudgetIssueReport | { ok:
   if (model.totalsIncomplete) notes.push(`Totals are incomplete: ${model.formulaErrorCount} line${model.formulaErrorCount === 1 ? '' : 's'} carry formula errors.`);
   if (model.excludedReferenceDependencies?.length) notes.push(`${model.excludedReferenceDependencies.length} included formula${model.excludedReferenceDependencies.length === 1 ? '' : 's'} read excluded lines.`);
   if (review?.pricing.reviewCount) notes.push(review.pricing.label);
+  const scoped = scope === 'globals' || /global/i.test(String(scope || ''))
+    ? rows.filter(row => row.kind === 'Global error')
+    : scope === 'lines' || /line/i.test(String(scope || ''))
+      ? rows.filter(row => row.kind !== 'Global error')
+      : rows;
   return {
     ok: true,
     versionName: model.version.name,
     totalsIncomplete: model.totalsIncomplete,
     formulaErrorCount: model.formulaErrorCount,
-    rows,
+    rows: scoped,
     notes,
     settings: model.settings,
   };
@@ -243,13 +248,14 @@ export interface StaleQuantityRow {
   lineId?: string;
   label: string;
   state: string;
+  kind: 'Existing' | 'Potential';
   currentQty: number;
   scheduleQty: number;
   deltaLabel: string;
   message?: string;
 }
 
-export function staleQuantityReport(project: Project): { ok: true; versionName: string; rows: StaleQuantityRow[]; pricingLabel: string; note: string } | { ok: false; message: string } {
+export function staleQuantityReport(project: Project): { ok: true; versionName: string; rows: StaleQuantityRow[]; existingCount: number; potentialCount: number; pricingLabel: string; note: string } | { ok: false; message: string } {
   if (!project.budget) return { ok: false, message: 'This project has no budget yet.' };
   const version = activeBudgetVersion(project.budget);
   if (!version) return { ok: false, message: 'This project has no budget version to read.' };
@@ -266,21 +272,26 @@ export function staleQuantityReport(project: Project): { ok: true; versionName: 
         ...(row.lineId ? { lineId: row.lineId } : {}),
         label: row.label || 'Untitled line',
         state: row.state,
+        kind: row.id.startsWith('add:') || !row.lineId ? 'Potential' as const : 'Existing' as const,
         currentQty: row.currentQty,
         scheduleQty: row.scheduleQty,
         deltaLabel: delta === 0 ? 'No change' : `${delta > 0 ? '+' : ''}${delta}`,
         ...(row.message ? { message: row.message } : {}),
       };
     });
+  const existingCount = rows.filter(row => row.kind === 'Existing').length;
+  const potentialCount = rows.filter(row => row.kind === 'Potential').length;
   const review = computeBudgetReviewStatus(project, version.id, { model, diff });
   return {
     ok: true,
     versionName: version.name,
     rows,
+    existingCount,
+    potentialCount,
     pricingLabel: review?.pricing.label || '',
     note: review?.schedule.upToDate
       ? 'Budget quantities match the active schedule.'
-      : `${review?.schedule.staleLinkCount || rows.length} linked line${(review?.schedule.staleLinkCount || rows.length) === 1 ? '' : 's'} need review against the active schedule.`,
+      : `${review?.schedule.staleLinkCount || existingCount} linked line${(review?.schedule.staleLinkCount || existingCount) === 1 ? '' : 's'} need review against the active schedule.`,
   };
 }
 

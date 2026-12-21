@@ -85,6 +85,7 @@ export type VioletIntent =
   | 'query.crewRole'
   | 'query.castPerformer'
   | 'query.read'
+  | 'workflow.recovery'
   | 'social.greeting'
   | 'social.thanks'
   | 'social.identity'

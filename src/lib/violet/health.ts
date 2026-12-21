@@ -168,7 +168,7 @@ function budgetCheck(project: Project): HealthCheck {
     details.push(`${issues.rows.length} issue${issues.rows.length === 1 ? '' : 's'}: ${summarize(issues.rows.map(row => `${row.label} (${row.detail})`))}`);
   }
   if (!('message' in stale) && stale.rows.length) {
-    details.push(`${stale.rows.length} schedule quantit${stale.rows.length === 1 ? 'y' : 'ies'} need review.`);
+    details.push(`${stale.existingCount} existing linked line${stale.existingCount === 1 ? '' : 's'} need review${stale.potentialCount ? `; ${stale.potentialCount} potential new schedule line${stale.potentialCount === 1 ? '' : 's'} not in the budget` : ''}.`);
   }
   if (details.length) {
     return { id: 'budget', label: 'Budget issues', status: 'issue', detail: details.join(' ') };
