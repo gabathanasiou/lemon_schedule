@@ -2157,42 +2157,6 @@ Shared edits remain disabled in Violet (`editGate` in `src/lib/violet/session.ts
 Verify two clients, role revocation, peer changes during preview, reconnect, rejected writes and undo ownership. Never retry an uncertain edit automatically.
 **Relations:** depends on 488; blocked by 456, 457 and 458. Include 489 when enabled.
 
-## 517. Violet — schema-backed query foundation and elliptical reads (`[ ]`)
-
-Implement [usability plan](../plans/violet-usability.md) P6. Build
-`query/{types,context,fieldCatalog,disclosure,execute}` over the Reports field/
-collection registry (`getReportFieldDefs`/`getReportFieldMap`/`searchReportFields`/
-`reportFieldValueByKey`, `buildReportCtx`/`resolveCollectionItems`/
-`reportSceneInfoFor`) with scope-qualified field identity (`pageCount` collision),
-typed values/aggregates, missing/unknown handling and Boneyard-aware placement.
-Add `language/ellipticalReads.ts` (read-query types only) and the headless mention
-catalogue/binding model; support terse forms like `day 1`, `day 2 call/cast/crew/
-scenes/location/wrap/conflicts`, `scene 12`, `cast 5 scenes`, `turnaround day 2`
-and `turnaround day 2 to 5`, with ambiguity questions and zero write inference.
-**Relations:** depends on 513, 514, 515; supplies 518–520 and 522–523.
-
-## 518. Violet — broad everyday reads, roles and typed mentions (`[ ]`)
-
-Implement [usability plan](../plans/violet-usability.md) P7. Route by subject type
-first (day/scene/element/cast/crew role/department/location/budget line/formula);
-support natural WHO/WHAT/WHERE/WHEN variants, roles (`who is the director?`,
-`who is the camera operator?`), performer/roster lookups, scheduled vs captured
-timings, master/scene locations, day-scoped crew/cast/art questions and
-subject-attribute permutations. Integrate typed `@` mention bindings into read
-queries; keep plain text equivalent.
-**Relations:** depends on 516, 517; uses 515 disclosure rules; feeds 519–520/522.
-
-## 519. Violet — aggregates, ordinals, filters and comparisons (`[ ]`)
-
-Implement [usability plan](../plans/violet-usability.md) P8. Support canonical
-counts (project/day/scene/cast/crew scoped), ordinal reads (`1st/first/last
-scene`, `day one`), compound filters/intersections (missing location + set,
-element exclusions, unsupported modifiers refused), rankings/comparisons with
-alias coverage and grouping (`how many scenes does Mary have per day?`), endpoint
-inheritance (`turnaround day 2 to 5`, `compare cast 1 and 2`), ties/zero/unknown/
-incomplete evidence and Boneyard-aware totals.
-**Relations:** depends on 517, 518; extends 498; keeps reads read-only.
-
 ## 520. Violet — conversation, calculation and workflow recovery (`[ ]`)
 
 Implement [usability plan](../plans/violet-usability.md) P9. Improve follow-ups

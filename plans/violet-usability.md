@@ -1,6 +1,6 @@
 # Violet — usability, grammar and schema-backed queries (RM-511–523)
 
-Status: architecture and phased plan from the Astra medium adversarial stress test (2,145 turns / 50 findings) plus its terse-query and `@`-mention addendum. **RM-511–519 delivered**: language/controls/money/session/domain foundation (RM-511–516), schema-backed query engine, terse/elliptical reads and aggregates (RM-517–519; see [docs/VIOLET.md](../docs/VIOLET.md)); RM-520–523 remain planned. Baseline `feature/484-violet`; see [plans/violet-workflows.md](violet-workflows.md) for RM-494–508.
+Status: architecture and phased plan from the Astra medium adversarial stress test (2,145 turns / 50 findings) plus its terse-query and `@`-mention addendum. **RM-511–519 delivered and adversarially verified**: language/controls/money/session/domain foundation (RM-511–516), schema-backed query engine, terse/elliptical reads, typed mentions and aggregates (RM-517–519; Batch 2 blockers/high/medium review findings repaired; see [docs/VIOLET.md](../docs/VIOLET.md)); RM-520–523 remain planned. Baseline `feature/484-violet`; see [plans/violet-workflows.md](violet-workflows.md) for RM-494–508.
 
 ## Problem
 
