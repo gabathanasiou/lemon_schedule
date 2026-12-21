@@ -1930,10 +1930,10 @@ test.describe('Budget Library globals and schedule values', () => {
     await page.getByRole('button', { name: 'Formula book' }).click();
     const book = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Formula book' }) });
     await expect(book).toBeVisible();
-    await expect(book.locator('[data-formula-book-row="system:PREP_DAYS"]')).toBeVisible();
+    await expect(book.locator('[data-formula-browser-row="system:PREP_DAYS"]')).toBeVisible();
     await expect(book).toContainText('Dates not set');
-    await book.locator('[data-formula-book-row="system:PREP_DAYS"]').click();
-    await expect(book.locator('[data-formula-book-details]')).toContainText('value is 0');
+    await book.locator('[data-formula-browser-row="system:PREP_DAYS"]').click();
+    await expect(book.locator('[data-formula-browser-details]')).toContainText('value is 0');
     await page.keyboard.press('Escape');
     await expect(book).toHaveCount(0);
 
@@ -2049,7 +2049,7 @@ test.describe('Budget Library globals and schedule values', () => {
     await modal.getByRole('button', { name: /Formula book for Qty formula/ }).click();
     let lineBook = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Formula book' }) });
     await expect(lineBook).toBeVisible();
-    await expect(lineBook.locator('[data-formula-book-row="context:LINK_QTY"]')).toBeVisible();
+    await expect(lineBook.locator('[data-formula-browser-row="context:LINK_QTY"]')).toBeVisible();
     await expect(lineBook).toContainText('SHOOT_DAYS');
     await expect(lineBook).toContainText('RENTAL_DAYS');
     await page.keyboard.press('Escape');
@@ -2071,7 +2071,7 @@ test.describe('Budget Library globals and schedule values', () => {
     await modal.getByRole('button', { name: /Formula book for Qty formula/ }).click();
     lineBook = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Formula book' }) });
     await expect(lineBook).toBeVisible();
-    await expect(lineBook.locator('[data-formula-book-row="context:LINK_QTY"]')).toHaveCount(0);
+    await expect(lineBook.locator('[data-formula-browser-row="context:LINK_QTY"]')).toHaveCount(0);
     await expect(lineBook.getByText(/LINK_QTY/)).toHaveCount(0);
     await expect(lineBook).toContainText('SHOOT_DAYS');
     await expect(lineBook).toContainText('RENTAL_DAYS');
