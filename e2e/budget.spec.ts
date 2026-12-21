@@ -4783,6 +4783,61 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await expect.poll(async () => page.evaluate(() => ((window as any).__lemonSchedule.getProject().budget.globals || []).some((x: any) => x.symbol === 'EXTRA_DAYS'))).toBe(false);
   });
 
+  test('Fringes picker keeps the first typed letter, highlights the first match and commits on the next Enter (RM-464)', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    const lineId = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const account = p.budget.accounts.find((a: any) => a.name.includes('Cast')) ?? p.budget.accounts[0];
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'fringes', value: [
+        { id: 'fr-per', name: 'Per diem', calc: 'flat', amountCents: 5000 },
+        { id: 'fr-emp', name: 'Employer tax', calc: 'percent', percent: 10 },
+      ] } });
+      const line = b.makeBudgetLine({ accountId: account.id, description: 'Picker line', qty: 1, rateCents: 1000, unit: 'unit-each' });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return line.id as string;
+    });
+    await expect.poll(async () => page.evaluate(() => {
+      const cell = [...document.querySelectorAll('[data-budget-grid] [role="gridcell"]')]
+        .find(el => (el.textContent || '').includes('Picker line'));
+      return cell ? Number(cell.id.split('-').pop()) : -1;
+    })).toBeGreaterThanOrEqual(0);
+    const row = await page.evaluate(() => {
+      const cell = [...document.querySelectorAll('[data-budget-grid] [role="gridcell"]')]
+        .find(el => (el.textContent || '').includes('Picker line'));
+      return cell ? Number(cell.id.split('-').pop()) : -1;
+    });
+    const grid = page.locator('[data-budget-grid] .dvn-scroller').first();
+    const box = (await grid.boundingBox())!;
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    const x = box.x + widths.slice(0, 7).reduce((sum, width) => sum + width, 0) + widths[7] / 2;
+    const y = box.y + 30 + row * 26 + 13;
+    await page.mouse.click(x, y);
+    await waitForGlideCellSelected(page, glideCellId(7, row));
+    await page.keyboard.press('P');
+    const input = page.locator('#portal input').first();
+    await expect(input).toHaveValue('P');
+    await page.keyboard.type('er', { delay: 30 });
+    await expect(input).toHaveValue('Per');
+    await expect(page.locator('[data-search-panel] .ui-item-highlighted')).toContainText('Per diem');
+    // First Enter toggles the item and clears the keyboard highlight; the next
+    // Enter commits the draft instead of deselecting the same row again.
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-search-panel]')).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-search-panel]')).toHaveCount(0);
+    await expect.poll(async () => page.evaluate((id) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      return v.lines.find((l: any) => l.id === id)?.fringes || [];
+    }, lineId)).toEqual(['fr-per']);
+  });
+
   test('outside click clears the selection while inspector clicks keep the selected line (RM-464)', async ({ page }) => {
     await page.goto('/lemon_schedule/');
     await ensureProject(page);
