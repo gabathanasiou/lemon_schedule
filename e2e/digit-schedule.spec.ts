@@ -815,7 +815,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     await expect(input).toBeFocused();
     await page.keyboard.type('+20');
     await expect(input).toHaveValue('+20');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('1h 5m');
     await expect(page.locator(`[data-duration-cue-row="${ids[1]}"]`)).toHaveText('1h 30m');
     await expect(page.locator(`[data-duration-cue-row="${ids[2]}"]`)).toHaveCount(0);
 
@@ -833,22 +833,22 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     // Percentage adjustment previews own minutes, then Escape cancels with no write.
     await openEditor(page, ids[0]);
     await page.keyboard.type('+10%');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('50m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('50m');
     await expect(page.locator(`[data-duration-cue-row="${ids[1]}"]`)).toHaveText('1h 17m');
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
     await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
-    await expect(page.locator('[data-duration-active-preview]')).toHaveCount(0);
+    await expect(page.locator('[data-formula-popover]')).toHaveCount(0);
     expect(await durations(page, ids)).toEqual([45, 70, 30]);
 
     // A negative result rejects atomically and highlights the failing cells in place.
     await openEditor(page, ids[0]);
     await page.keyboard.type('-100m');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('Negative');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('Negative');
     await expect(page.locator(`[data-duration-cue-row="${ids[1]}"][data-duration-cue-error]`)).toHaveCount(1);
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-schedule-duration-editor]')).toBeVisible();
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('Not saved');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('Not saved');
     expect(await durations(page, ids)).toEqual([45, 70, 30]);
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
@@ -866,7 +866,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
 
     const input = await openEditor(page, ids[0]);
     await expect(input).toHaveValue('45m');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveCount(0);
+    await expect(page.locator('[data-formula-popover]')).toHaveCount(0);
     await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
@@ -877,7 +877,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     const again = await openEditor(page, ids[0]);
     await page.keyboard.type('45m');
     await expect(again).toHaveValue('45m');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('45m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('45m');
     await expect(page.locator(`[data-duration-cue-row="${ids[1]}"]`)).toHaveText('45m');
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
@@ -933,7 +933,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     await page.keyboard.press('ArrowDown');
     await expect(editor).toBeVisible();
     await expect(editor).toHaveAttribute('data-duration-row', ids[1]);
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('Not saved');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('Not saved');
     await expect.poll(() => selectedRows(page)).toEqual([ids[1]]);
     expect(await durations(page, ids)).toEqual([60, 70, 30]);
     await page.keyboard.press('Escape');
@@ -977,7 +977,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     await expect.poll(async () => selectedRows(page)).toEqual([ids[0]]);
     const input = await openEditor(page, ids[0]);
     await page.keyboard.type('+20');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('1h 5m');
     await expect(input).toHaveValue('+20');
 
     // Simulate a peer/save change after the session snapshot.
@@ -989,7 +989,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     }, ids[0]);
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-schedule-duration-editor]')).toBeVisible();
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('Not saved');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('Not saved');
     expect(await durations(page, ids)).toEqual([50, 70, 30]);
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
@@ -999,7 +999,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     const secondInput = await openEditor(page, ids[1]);
     await page.keyboard.type('+20');
     await expect(secondInput).toHaveValue('+20');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 30m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('1h 30m');
     await expect(page.locator(`[data-duration-cue-row="${ids[0]}"]`)).toHaveCount(0);
     await expect(page.locator(`[data-duration-cue-row="${ids[2]}"]`)).toHaveCount(0);
     await page.keyboard.press('Enter');
@@ -1038,7 +1038,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
 
     const input = await openEditor(page, ids[0]);
     await page.keyboard.type('+20');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('1h 5m');
     await expect(page.locator('[data-duration-cue]')).toHaveCount(2);
     await expect(page.locator('[data-duration-offscreen]')).toHaveCount(0);
 
@@ -1050,7 +1050,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     });
     await expect(page.locator('[data-duration-offscreen]')).toHaveText('+3 offscreen');
     await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('1h 5m');
     await expect(page.locator('[data-schedule-duration-editor]')).toBeVisible();
 
     // Scrolling back restores per-cell cues and clears the badge.

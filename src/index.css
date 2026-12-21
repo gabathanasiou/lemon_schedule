@@ -1084,36 +1084,6 @@ html [data-mode="light"].ui-modal .text-zinc-400 { color: #52525b !important; }
 input.duration-cell-trigger { width: 100%; cursor: text; }
 div.duration-cell-trigger { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.schedule-duration-editor .schedule-duration-formula {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-}
-.schedule-duration-editor .schedule-duration-formula > div:first-child {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: stretch;
-}
-.schedule-duration-editor .schedule-duration-formula input {
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  padding: 0 4px !important;
-  margin: 0 !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  color: inherit !important;
-  font: inherit !important;
-  line-height: inherit !important;
-  letter-spacing: inherit;
-  text-align: inherit;
-}
-.schedule-duration-editor .schedule-duration-formula input:focus-visible { outline: none; }
-
 .schedule-duration-cue {
   background: color-mix(in srgb, var(--ui-accent-500, #2563eb) 14%, var(--ui-panel-bg, #fff));
   color: var(--ui-text-strong, #18181b);
