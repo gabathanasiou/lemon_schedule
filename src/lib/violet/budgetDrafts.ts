@@ -9,7 +9,7 @@ import { formatMoney } from '../budget/format';
 import { roundHalfUp } from '../budget/fringes';
 import { convertUnitQuantity } from '../budget/unitConversion';
 import { calculateProjectFormula, formatNumber } from './calculate';
-import { parseRateText } from './money';
+import { parseRateText, parseStrictAmount } from './money';
 
 export interface BudgetDraftView {
   title: string;
@@ -69,6 +69,7 @@ function findCurrency(project: Project, token: string | undefined): { currency?:
 
 interface ParsedRate {
   amount: number;
+  cents: number;
   unitText: string;
   currencySymbol?: string;
   currencyCode?: string;
@@ -82,6 +83,7 @@ function parseRate(raw: string): ParsedRate | { error: string } {
   }
   return {
     amount: parsed.amount,
+    cents: parsed.cents,
     unitText: parsed.unitText,
     ...(parsed.symbol ? { currencySymbol: parsed.symbol } : {}),
     ...(parsed.code ? { currencyCode: parsed.code } : {}),
@@ -151,6 +153,96 @@ function inferQuantityUnit(formula: string, units: readonly BudgetUnit[]): Quant
   return undefined;
 }
 
+type DimensionalQuantity =
+  | { ok: true; value: number; unit: BudgetUnit; rewritten: string; detailLines: string[] }
+  | { ok: false; message: string };
+
+/** Unit words that can appear as literals inside a dimensional quantity. */
+function unitLiteralChoices(units: readonly BudgetUnit[]): { word: string; unit: BudgetUnit }[] {
+  const out: { word: string; unit: BudgetUnit }[] = [];
+  for (const unit of units) {
+    for (const word of [unit.plural, unit.name, unit.id]) {
+      const clean = String(word || '').trim();
+      if (clean && /^[A-Za-z][A-Za-z0-9_-]*$/.test(clean)) out.push({ word: clean, unit });
+    }
+  }
+  return out.sort((a, b) => b.word.length - a.word.length);
+}
+
+function unitFactor(from: BudgetUnit, to: BudgetUnit, units: readonly BudgetUnit[]): { ok: true; factor: number } | { ok: false; message: string } {
+  if (from.id === to.id) return { ok: true, factor: 1 };
+  const converted = convertUnitQuantity(1, from.id, to.id, units);
+  if (!converted.ok || converted.value == null) {
+    return { ok: false, message: converted.error || `Cannot convert ${from.name} to ${to.name}.` };
+  }
+  return { ok: true, factor: converted.value };
+}
+
+function dimensionUnitForSymbol(symbol: string, units: readonly BudgetUnit[]): BudgetUnit | undefined {
+  const upper = symbol.toUpperCase();
+  if (upper === 'SHOOT_DAYS' || upper === 'PREP_DAYS') return unitByIdentity(units, 'day');
+  if (upper === 'PREP_WEEKS' || upper === 'POST_WEEKS' || upper === 'TOTAL_WEEKS') return unitByIdentity(units, 'week');
+  return undefined;
+}
+
+/**
+ * Evaluate additive/mixed dimensional quantities such as
+ * “SHOOT_DAYS + 2 weeks” into the rate's time unit instead of flattening the
+ * expression into a dimensionless number. Only plain numeric expressions with
+ * explicit unit literals follow this path; complex formula functions use the
+ * canonical evaluator.
+ */
+function evaluateDimensionalQuantity(
+  rawQuantity: string,
+  project: Project,
+  units: readonly BudgetUnit[],
+  rateUnit: BudgetUnit,
+): DimensionalQuantity | null {
+  const text = rawQuantity.trim();
+  if (!text) return null;
+  if (/\b(?:CONVERT|HOURS)\s*\(/i.test(text)) return null;
+  const choices = unitLiteralChoices(units);
+  if (!choices.length) return null;
+  const escaped = choices.map(choice => choice.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const literalRe = new RegExp(`(\\d[\\d,]*(?:\\.\\d+)?)\\s*(${escaped})\\b`, 'gi');
+  const matches = [...text.matchAll(literalRe)];
+  if (matches.length === 0) return null;
+  const detailLines: string[] = [];
+  let rewritten = text;
+  // Replace from right to left so indices stay valid.
+  for (const match of [...matches].reverse()) {
+    const amountText = match[1];
+    const amount = parseStrictAmount(amountText);
+    if ('error' in amount) return { ok: false, message: amount.error };
+    const unitChoice = choices.find(choice => choice.word.toLowerCase() === match[2].toLowerCase());
+    if (!unitChoice) return { ok: false, message: `Unknown unit “${match[2]}”.` };
+    const factor = unitFactor(unitChoice.unit, rateUnit, units);
+    if ('message' in factor) return { ok: false, message: factor.message };
+    const replacement = `(${amountText.replace(/,/g, '')}*${formatNumber(factor.factor)})`;
+    const start = match.index ?? 0;
+    rewritten = `${rewritten.slice(0, start)}${replacement}${rewritten.slice(start + match[0].length)}`;
+    detailLines.push(`${amountText} ${unitChoice.unit.name}${amount.amount === 1 ? '' : 's'} = ${formatNumber(amount.amount * factor.factor)} ${unitLabel(rateUnit, amount.amount * factor.factor)}`);
+  }
+  // Time system globals carry a dimension; convert their value into rateUnit.
+  for (const symbol of ['SHOOT_DAYS', 'PREP_DAYS', 'PREP_WEEKS', 'POST_WEEKS', 'TOTAL_WEEKS']) {
+    if (!new RegExp(`\\b${symbol}\\b`, 'i').test(rewritten)) continue;
+    const dim = dimensionUnitForSymbol(symbol, units);
+    if (!dim) return { ok: false, message: `Add the matching time unit in Library → Units to use ${symbol}.` };
+    const factor = unitFactor(dim, rateUnit, units);
+    if ('message' in factor) return { ok: false, message: factor.message };
+    rewritten = rewritten.replace(new RegExp(`\\b${symbol}\\b`, 'gi'), `(${symbol}*${formatNumber(factor.factor)})`);
+  }
+  const evaluated = calculateProjectFormula(rewritten, project);
+  if ('message' in evaluated) return { ok: false, message: evaluated.message };
+  return {
+    ok: true,
+    value: evaluated.result.value,
+    unit: rateUnit,
+    rewritten,
+    detailLines,
+  };
+}
+
 /** Prepare one schedule-linked budget draft from authored text; never writes. */
 export function prepareBudgetDraft(project: Project, quantityRaw: string, rateRaw: string): BudgetDraftResult {
   if (!project.budget) return { ok: false, message: 'This project has no budget yet.' };
@@ -188,30 +280,51 @@ export function prepareBudgetDraft(project: Project, quantityRaw: string, rateRa
   const effectiveCurrency = currency || (project.budget.currencies || []).find(c => c.code.toUpperCase() === baseCode);
   const strip = stripQuantityUnit(quantityRaw, units);
   if (!strip.formula) return { ok: false, message: 'Give a quantity formula, such as SHOOT_DAYS + 2.' };
+  const dimensional = evaluateDimensionalQuantity(quantityRaw, project, units, rateUnit);
+  if (dimensional && 'message' in dimensional) {
+    return { ok: false, message: `Quantity formula could not be evaluated: ${dimensional.message}` };
+  }
+  let quantity = 0;
+  let convertedQty = 0;
   let qtyUnit: BudgetUnit;
-  if (strip.unit) qtyUnit = strip.unit;
-  else {
-    const inferred = inferQuantityUnit(strip.formula, units);
-    if (inferred && 'error' in inferred) return { ok: false, message: inferred.error };
-    qtyUnit = (inferred as BudgetUnit | undefined) || rateUnit;
-  }
-  const evaluated = calculateProjectFormula(strip.formula, project);
-  if ('message' in evaluated) {
-    return { ok: false, message: `Quantity formula could not be evaluated: ${evaluated.message}` };
-  }
-  const quantity = evaluated.result.value;
-  if (!Number.isFinite(quantity)) return { ok: false, message: 'The quantity result is not a finite number.' };
-  if (quantity < 0) return { ok: false, message: 'The quantity result cannot be negative.' };
-  let convertedQty = quantity;
   let conversionLine: string | null = null;
-  if (qtyUnit.id !== rateUnit.id) {
-    const converted = convertUnitQuantity(quantity, qtyUnit.id, rateUnit.id, units);
-    if (!converted.ok || converted.value == null) {
-      return { ok: false, message: converted.error || `Cannot convert ${unitLabel(qtyUnit, quantity)} into ${unitLabel(rateUnit, 1)}.` };
+  const workingPrefix: string[] = [];
+  let formulaForDisplay = strip.formula;
+  let quantityDetails: string[] = [];
+  if (dimensional && !('message' in dimensional)) {
+    qtyUnit = dimensional.unit;
+    quantity = dimensional.value;
+    convertedQty = dimensional.value;
+    formulaForDisplay = quantityRaw.trim();
+    workingPrefix.push(`${quantityRaw.trim()} (in ${unitLabel(rateUnit, 1)}): ${dimensional.rewritten}`);
+    quantityDetails = [...dimensional.detailLines, `= ${formatNumber(convertedQty)} ${unitLabel(rateUnit, convertedQty)}`];
+  } else {
+    if (strip.unit) qtyUnit = strip.unit;
+    else {
+      const inferred = inferQuantityUnit(strip.formula, units);
+      if (inferred && 'error' in inferred) return { ok: false, message: inferred.error };
+      qtyUnit = (inferred as BudgetUnit | undefined) || rateUnit;
     }
-    convertedQty = converted.value;
-    conversionLine = `Converted: ${formatNumber(quantity)} ${unitLabel(qtyUnit, quantity)} = ${formatNumber(convertedQty)} ${unitLabel(rateUnit, convertedQty)}`;
+    const evaluated = calculateProjectFormula(strip.formula, project);
+    if ('message' in evaluated) {
+      return { ok: false, message: `Quantity formula could not be evaluated: ${evaluated.message}` };
+    }
+    quantity = evaluated.result.value;
+    quantityDetails = evaluated.details;
+    if (!Number.isFinite(quantity)) return { ok: false, message: 'The quantity result is not a finite number.' };
+    if (quantity < 0) return { ok: false, message: 'The quantity result cannot be negative.' };
+    convertedQty = quantity;
+    if (qtyUnit.id !== rateUnit.id) {
+      const converted = convertUnitQuantity(quantity, qtyUnit.id, rateUnit.id, units);
+      if (!converted.ok || converted.value == null) {
+        return { ok: false, message: converted.error || `Cannot convert ${unitLabel(qtyUnit, quantity)} into ${unitLabel(rateUnit, 1)}.` };
+      }
+      convertedQty = converted.value;
+      conversionLine = `Converted: ${formatNumber(quantity)} ${unitLabel(qtyUnit, quantity)} = ${formatNumber(convertedQty)} ${unitLabel(rateUnit, convertedQty)}`;
+    }
   }
+  if (!Number.isFinite(convertedQty)) return { ok: false, message: 'The quantity result is not a finite number.' };
+  if (convertedQty < 0) return { ok: false, message: 'The quantity result cannot be negative.' };
   const settingsCurrency = effectiveCurrency?.code || baseCode;
   const settingsSymbol = effectiveCurrency?.symbol || (settingsCurrency === baseCode ? (version.settings?.currencySymbol || project.budget.settings.currencySymbol) : undefined) || settingsCurrency;
   const moneySettings = {
@@ -222,7 +335,7 @@ export function prepareBudgetDraft(project: Project, quantityRaw: string, rateRa
   };
   // Money is integer cents everywhere: round the authored rate once and use
   // the same cent value in the total and the displayed working.
-  const rateCents = roundHalfUp(parsedRate.amount * 100);
+  const rateCents = parsedRate.cents;
   const totalCents = roundHalfUp(convertedQty * rateCents);
   const rateDisplay = formatMoney(rateCents, moneySettings, { decimals: 2 });
   const totalDisplay = formatMoney(totalCents, moneySettings, { decimals: 2 });
@@ -245,19 +358,20 @@ export function prepareBudgetDraft(project: Project, quantityRaw: string, rateRa
     warnings.push(`No currency was given; the rate is shown in the project base currency ${baseCode}.`);
   }
   const working = [
-    ...evaluated.details,
+    ...(workingPrefix.length ? workingPrefix : quantityDetails),
+    ...(dimensional ? quantityDetails.slice(-1) : []),
     `Quantity: ${qtyText}`,
     ...(conversionLine ? [conversionLine] : []),
     `Rate: ${rateText}`,
     `= ${formatNumber(convertedQty)} ${qtyLabel} × ${rateDisplay} = ${totalDisplay}`,
   ];
-  const title = `Budget line draft · ${strip.formula} · ${rateText}`;
+  const title = `Budget line draft · ${formulaForDisplay} · ${rateText}`;
   return {
     ok: true,
     draft: {
       title,
       summary: `Prepared a schedule-linked budget draft: ${formatNumber(convertedQty)} ${unitLabel(rateUnit, convertedQty)} × ${rateText} = ${totalDisplay}; no budget line was created.`,
-      formula: strip.formula,
+      formula: formulaForDisplay,
       versionName: version.name,
       versionLocked: !!version.locked,
       quantity,
@@ -266,7 +380,7 @@ export function prepareBudgetDraft(project: Project, quantityRaw: string, rateRa
       totalText: totalDisplay,
       working,
       facts: [
-        { id: 'formula', label: 'Quantity formula', value: `${strip.formula} = ${formatNumber(quantity)}` },
+        { id: 'formula', label: 'Quantity formula', value: `${formulaForDisplay} = ${formatNumber(quantity)}` },
         { id: 'quantity', label: 'Quantity', value: qtyText },
         { id: 'rate', label: 'Rate', value: rateText },
         { id: 'total', label: 'Draft total', value: totalDisplay },

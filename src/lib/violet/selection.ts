@@ -20,6 +20,7 @@ export interface VioletSelection {
 }
 
 const sources = new Map<string, VioletSelection>();
+let selectionChangeSeq = 0;
 
 /** Publish or clear this source's contribution. `null` clears that source. */
 export function setVioletSelection(
@@ -27,16 +28,21 @@ export function setVioletSelection(
   source = 'default',
 ): void {
   if (!selection) {
-    sources.delete(source);
+    if (sources.delete(source)) selectionChangeSeq += 1;
     return;
   }
   sources.set(source, { ...selection });
+  selectionChangeSeq += 1;
 }
 
 /** Clear one source (default: every source). */
 export function clearVioletSelection(source?: string): void {
-  if (source) sources.delete(source);
-  else sources.clear();
+  if (source) {
+    if (sources.delete(source)) selectionChangeSeq += 1;
+  } else if (sources.size > 0) {
+    sources.clear();
+    selectionChangeSeq += 1;
+  }
 }
 
 /** Merged canonical selection from every mounted owner. */
@@ -56,6 +62,8 @@ export function getVioletSelection(): VioletSelection {
     merged.daySection ?? '',
     [...(merged.budgetLineIds || [])].sort().join(','),
     merged.element ? `${merged.element.category}:${merged.element.key}` : '',
+    // Monotonic bridge change counter: A→B→A still changes the revision.
+    `r${selectionChangeSeq}`,
   ].join('|');
   return { ...merged, revision };
 }

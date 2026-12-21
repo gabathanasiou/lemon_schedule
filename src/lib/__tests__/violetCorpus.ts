@@ -168,7 +168,7 @@ export const VIOLET_CORPUS: CorpusEntry[] = [
   { id: 'base-crew-contraction', area: 'conversation', input: "Whos working on day two?", intent: 'day.crew', kind: 'answer', writes: 0 },
   { id: 'base-budget', area: 'financial', input: "What's our budget?", intent: 'budget.total', kind: 'answer', writes: 0 },
   { id: 'base-help', area: 'conversation', input: 'How do I add a line below?', intent: 'help.search', kind: 'answer', writes: 0 },
-  { id: 'base-weather', area: 'conversation', input: "What's the weather?", intent: 'help.search', kind: 'unavailable', writes: 0 },
+  { id: 'base-weather', area: 'conversation', input: "What's the weather?", intent: 'unsupported', kind: 'unavailable', writes: 0 },
   { id: 'base-greeting', area: 'conversation', input: 'hi', intent: 'social.greeting', kind: 'answer', writes: 0 },
   { id: 'base-thanks', area: 'conversation', input: 'Thanks!', intent: 'social.thanks', kind: 'answer', writes: 0 },
   { id: 'base-identity', area: 'conversation', input: 'who are you', intent: 'social.identity', kind: 'answer', writes: 0 },

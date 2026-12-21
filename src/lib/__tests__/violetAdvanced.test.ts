@@ -148,9 +148,10 @@ describe('Violet — budget, call sheet and report drafts (RM-506)', () => {
     const converted = h.session.send('Prepare a budget draft for SHOOT_DAYS + 2 weeks at £50/hour');
     expect(converted.kind).toBe('answer');
     const convertedFacts = converted.card?.kind === 'record' ? Object.fromEntries(converted.card.facts.map(fact => [fact.id, fact.value])) : {};
-    expect(convertedFacts.quantity).toBe('200 Hours');
-    expect(convertedFacts.total).toBe('£10,000.00');
-    expect(converted.text).toContain('200 Hours × £50.00 per Hour = £10,000.00');
+    // SHOOT_DAYS = 2 days (20 Hours) + 2 weeks (100 Hours) = 120 Hours.
+    expect(convertedFacts.quantity).toBe('120 Hours');
+    expect(convertedFacts.total).toBe('£6,000.00');
+    expect(converted.text).toContain('120 Hours × £50.00 per Hour = £6,000.00');
     expect(converted.text).not.toContain('4 Weeks ×');
     expect(h.dispatchCount).toBe(0);
 

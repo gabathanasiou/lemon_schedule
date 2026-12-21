@@ -395,6 +395,7 @@ export function answerCompareDays(host: VioletExplainHost, rawA: string, rawB: s
     if (ra.kind !== 'resolved') return host.invalid(ra.kind === 'invalid' ? ra.message : 'Which day do you mean?');
     const rb = host.resolveDateRef(rawB, { remember: false, ...(thatDay ? { thatDay } : {}) });
     if (rb.kind !== 'resolved') return host.invalid(rb.kind === 'invalid' ? rb.message : 'Which day do you mean?');
+    host.rememberDay?.(rb.date);
     if (ra.date === rb.date) return host.unavailable('Choose two different shoot days to compare.');
     const snap = snapshotSchedule(project);
     const a = findDay(snap, ra.date);

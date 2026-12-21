@@ -109,6 +109,7 @@ const RULES: Rule[] = [
   { g: 'scripts/**', s: [] },
   { g: 'src/lib/smartTestSelection.ts', s: [] },
   // unit tests (vitest) don't affect the e2e selection
+  { g: 'src/lib/__tests__/violetCorpus.ts', s: [] },
   { g: 'src/**/*.test.ts', s: [] },
   // core / shared — full suite
   { g: 'src/store/**', s: 'ALL' },

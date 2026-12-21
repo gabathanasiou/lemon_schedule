@@ -9,7 +9,7 @@ import type { Action } from '../../store/reducer';
 import { elementMatchId, loadCategoryElements, nextBoardId } from '../elements';
 import { toElementReference } from './references';
 import { draftLink } from './drafts';
-import { validateRateFields } from './money';
+import { isRedactedRate, validateRateFields } from './money';
 import { dateFromKey, formatDateKey } from './dates';
 import { activeBudgetVersion } from '../budget/model';
 import { computeBudget } from '../budget/calc';
@@ -67,15 +67,20 @@ function planBookingTerms(
     return { ok: false, message: 'Booking terms already match the recorded values.' };
   }
   const label = `${member.id}. ${member.name || 'Cast'}`;
+  const redacted = isRedactedRate(member.rate, member.per);
+  const { rateCents: _oldRateCents, rateUnit: _oldRateUnit, ...memberWithoutStructured } = member;
   const action: Action = {
     type: 'UPDATE_CAST_MEMBER',
-    payload: { ...member, rate: rate || undefined, per: per || undefined } as CastMember,
+    // Booking edits replace the free-text terms; clear any stale structured
+    // rate basis so answers cannot keep reading the old numeric rate.
+    payload: { ...memberWithoutStructured, rateCents: undefined, rateUnit: undefined, rate: rate || undefined, per: per || undefined } as CastMember,
   };
   const details = [
     ...base(project),
     `Cast: ${label}`,
-    `Rate: ${member.rate || 'Unset'} → ${rate || 'Unset'}`,
-    `Per: ${member.per || 'Unset'} → ${per || 'Unset'}`,
+    `Rate: ${redacted ? 'Redacted' : member.rate || 'Unset'} → ${rate || 'Unset'}`,
+    `Per: ${redacted ? 'Redacted' : member.per || 'Unset'} → ${per || 'Unset'}`,
+    ...(member.rateCents != null || member.rateUnit ? ['Clears the stale structured numeric pay basis; the new booking terms are authoritative.'] : []),
     'Only the booking rate and per fields change; pay rates and daily reports stay separate.',
   ];
   return {
@@ -90,7 +95,8 @@ function planBookingTerms(
       verify: after => {
         if (!after) return false;
         const updated = (after.castMembers || []).find(item => String(item.id) === String(request.castId));
-        return !!updated && (updated.rate || '') === rate && (updated.per || '') === per;
+        return !!updated && (updated.rate || '') === rate && (updated.per || '') === per
+          && updated.rateCents == null && updated.rateUnit == null;
       },
     },
   };

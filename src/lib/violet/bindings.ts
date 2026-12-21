@@ -4,8 +4,10 @@
  * typed mention bindings built in RM-517/522. A ref is only usable in the
  * project/scope that captured it and while its live target still exists. */
 import type { Project } from '../../types';
-import { loadCategoryElements, elementMatchId, boardIdOf } from '../elements';
+import { loadCategoryElements, elementMatchId } from '../elements';
 import { findDay, snapshotSchedule } from './project';
+import { departmentOrder } from '../dayCrew';
+import { activeBudgetVersion } from '../budget/model';
 
 export type SubjectRefKind =
   | 'day' | 'scene' | 'element' | 'crew' | 'role' | 'department'
@@ -52,8 +54,7 @@ export function validateSubjectRef(project: Project | null, scopeKey: string, re
   if (ref.kind === 'element') {
     const category = ref.category || 'cast';
     const elements = loadCategoryElements(project, category);
-    const found = elements.some(element => String(category === 'cast' ? element.id : elementMatchId(element, category)) === String(ref.id)
-      || String(boardIdOf(element, category)) === String(ref.id));
+    const found = elements.some(element => String(category === 'cast' ? element.id : elementMatchId(element, category)) === String(ref.id));
     return found ? { ok: true, label: ref.label } : { ok: false, reason: 'That element is no longer in the project.' };
   }
   if (ref.kind === 'crew') {
@@ -69,13 +70,28 @@ export function validateSubjectRef(project: Project | null, scopeKey: string, re
     return found ? { ok: true, label: ref.label } : { ok: false, reason: 'That location is no longer in the project.' };
   }
   if (ref.kind === 'budgetLine') {
-    const version = project.budget?.versions.find(candidate => candidate.id === (ref.extra?.versionId || project.budget?.activeVersionId));
-    const found = (version?.lines || []).some(line => line.id === ref.id);
+    const version = project.budget ? activeBudgetVersion(project.budget) : undefined;
+    if (!version) return { ok: false, reason: 'That budget version is no longer active. Choose the line again.' };
+    if (ref.extra?.versionId && ref.extra.versionId !== version.id) {
+      return { ok: false, reason: 'That budget line belongs to another budget version. Choose it again.' };
+    }
+    const found = (version.lines || []).some(line => line.id === ref.id);
     return found ? { ok: true, label: ref.label } : { ok: false, reason: 'That budget line is no longer in the active budget version.' };
+  }
+  if (ref.kind === 'budgetAccount') {
+    const found = (project.budget?.accounts || []).some(account => account.id === ref.id);
+    return found ? { ok: true, label: ref.label } : { ok: false, reason: 'That budget account no longer exists.' };
   }
   if (ref.kind === 'global') {
     const found = (project.budget?.globals || []).some(global => global.id === ref.id || global.symbol === ref.id);
     return found ? { ok: true, label: ref.label } : { ok: false, reason: 'That budget global no longer exists.' };
   }
-  return { ok: true, label: ref.label };
+  if (ref.kind === 'department') {
+    const resolution = departmentOrder(project).some(name => name.toLowerCase() === ref.id.toLowerCase());
+    return resolution ? { ok: true, label: ref.label } : { ok: false, reason: 'That crew department no longer exists.' };
+  }
+  if (ref.kind === 'field') {
+    return ref.id.trim() ? { ok: true, label: ref.label } : { ok: false, reason: 'That field is not available.' };
+  }
+  return { ok: false, reason: 'Unsupported subject reference.' };
 }

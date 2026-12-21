@@ -10,7 +10,7 @@ import { roundHalfUp } from '../budget/fringes';
 import { convertUnitQuantity, unitHoursError } from '../budget/unitConversion';
 import { formatNumber, type CalculationOutcome } from './calculate';
 import { RATE_CALC_RE } from './interpret';
-import { isKnownCurrencyCode, parseStrictAmount } from './money';
+import { isKnownCurrencyCode, parseRateText, parseStrictAmount } from './money';
 
 function findUnit(units: readonly BudgetUnit[], raw: string): BudgetUnit | undefined {
   const q = raw.trim().toLowerCase();
@@ -91,9 +91,26 @@ export function calculateRateExpression(raw: string, project: Project | null): C
   if ('message' in built) return { ok: false, message: built.message };
   const { model } = built;
   const units = model.budget.units || [];
-  const countA = Number(match[1]);
-  const countB = Number(match[3]);
-  const rate = Number(match[6]);
+  const parsedA = parseStrictAmount(match[1]);
+  const parsedB = parseStrictAmount(match[3]);
+  if ('error' in parsedA) return { ok: false, message: parsedA.error };
+  if ('error' in parsedB) return { ok: false, message: parsedB.error };
+  const countA = parsedA.amount;
+  const countB = parsedB.amount;
+  const rawRateAmount = match[6];
+  const rawSymbol = match[5];
+  const rawCode = match[7];
+  const rawUnit = match[8];
+  const projectSymbols = (model.budget.currencies || []).map(currency => currency.symbol || '').filter(Boolean);
+  const rateText = `${rawSymbol || ''}${rawRateAmount}${rawCode ? ` ${rawCode}` : ''}/${rawUnit}`;
+  const parsedRate = parseRateText(rateText, undefined, { symbols: projectSymbols });
+  if ('message' in parsedRate) {
+    if (parsedRate.reason === 'conflict' && rawSymbol && rawCode) {
+      return { ok: false, message: `Rate mixes a conflicting currency symbol (${rawSymbol}) and code (${rawCode.toUpperCase()}); use one currency symbol or code.` };
+    }
+    return { ok: false, message: parsedRate.message };
+  }
+  const rate = parsedRate.amount;
   if (![countA, countB, rate].every(Number.isFinite)) return { ok: false, message: 'That rate calculation contains an invalid number.' };
   const unitA = findUnit(units, match[2]);
   const unitB = findUnit(units, match[4]);
@@ -197,18 +214,13 @@ function parseQuantity(raw: string, model: BudgetModel): ParsedQuantity | { mess
       const token = trailing[2];
       const currency = findCurrencyByToken(model, token);
       if (currency && 'currency' in currency) return { kind: 'currency', amount: amount.amount, currency: currency.currency };
-      if (/^[A-Z]{3}$/.test(token)) {
-        // Explicit uppercase currency code that is not in Library → Currencies.
-        if (isKnownCurrencyCode(token) || token.length === 3) {
-          return { message: `Unknown currency ${token}. Add it in Library → Currencies or use the project base currency.` };
-        }
-      }
-      if (currency && 'message' in currency && /^[A-Za-z]{3}$/.test(token)) {
-        // A 3-letter token that looks like a currency code but is unknown may
-        // still name a unit (for example “Day”); fall through to units.
-      }
       const unit = findUnit(units, token);
       if (unit) return { kind: 'unit', amount: amount.amount, unit };
+      if (/^[A-Z]{3}$/.test(token)) {
+        // Explicit uppercase currency code that is not in Library → Currencies
+        // and does not name a Library unit.
+        return { message: `Unknown currency ${token}. Add it in Library → Currencies or use the project base currency.` };
+      }
       return { message: `Unknown unit or currency “${token}”. Use Library → Units or Currencies.` };
     }
   }

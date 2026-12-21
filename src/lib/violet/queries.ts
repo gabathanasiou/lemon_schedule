@@ -131,9 +131,9 @@ function linkTargetLabel(project: Project, link: Link, side: 'anchor' | 'linked'
   }
   if (kind === 'crew') return { label: `${crewNameById(project, value)} (Crew)`, dangling: !Object.values(project.crew || {}).some(list => Array.isArray(list) && list.some(p => String(p?.id) === value)) };
   if (kind === 'department') {
-    const wanted = String(value || '').trim().toLowerCase();
-    const known = departmentOrder(project).some(name => name.trim().toLowerCase() === wanted);
-    return { label: `${value || 'Unknown'} (Department)`, dangling: !wanted || !known };
+    const wanted = String(value || '').trim();
+    const resolution = resolveDepartmentName(project, wanted);
+    return { label: `${wanted || 'Unknown'} (Department)`, dangling: resolution.kind !== 'resolved' };
   }
   const loc = (project.locations || []).find(l => l.id === value);
   return { label: `${loc?.name || value} (Location)`, dangling: !loc };
@@ -232,10 +232,10 @@ export function resolveDepartmentName(project: Project, phrase: string): Departm
   const departments = departmentOrder(project);
   const exact = departments.filter(name => normalizeDepartment(name) === cleaned);
   if (exact.length === 1) return { kind: 'resolved', name: exact[0] };
-  const partial = departments.filter(name => {
-    const n = normalizeDepartment(name);
-    return n.includes(cleaned) || cleaned.includes(n);
-  });
+  // Word-prefix only (never arbitrary substring: “cast” must not match “Casting”).
+  const partial = cleaned.length >= 3
+    ? departments.filter(name => normalizeDepartment(name).split(/\s+/).some(word => word.startsWith(cleaned) || (cleaned.length >= 4 && normalizeDepartment(name).startsWith(`${cleaned} `))))
+    : [];
   if (partial.length === 1) return { kind: 'resolved', name: partial[0] };
   if (partial.length > 1) return { kind: 'ambiguous', matches: partial };
   return { kind: 'not_found' };

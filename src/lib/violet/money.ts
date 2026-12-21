@@ -17,6 +17,13 @@ export function isKnownCurrencyCode(code: string): boolean {
   return (KNOWN_CURRENCY_CODES as readonly string[]).includes(code.toUpperCase());
 }
 
+const REDACTED_RATE_RE = /\b(?:redacted|hidden|withheld|confidential|private)\b|\[[^\]]*\]|\*{2,}|—/i;
+
+/** True when a stored cast rate/per display pair is redacted or hidden. */
+export function isRedactedRate(rawRate: unknown, rawPer: unknown): boolean {
+  return REDACTED_RATE_RE.test(String(rawRate ?? '')) || REDACTED_RATE_RE.test(String(rawPer ?? ''));
+}
+
 /** Strict positive-or-zero amount: digits or correctly grouped thousands. */
 export function parseStrictAmount(raw: string): { ok: true; amount: number } | { ok: false; error: string; code: 'grouping' | 'amount' } {
   const text = String(raw ?? '').trim();
@@ -27,6 +34,26 @@ export function parseStrictAmount(raw: string): { ok: true; amount: number } | {
   }
   if (/,/.test(text)) return { ok: false, code: 'grouping', error: 'Use commas only for thousands, for example 1,250.50.' };
   return { ok: false, code: 'amount', error: `“${raw}” is not a valid number.` };
+}
+
+/** Decimal-string cents rounding (half up) — no binary float drift. */
+export function parseStrictCents(raw: string): { ok: true; cents: number } | { ok: false; error: string; code: 'grouping' | 'amount' } {
+  const text = String(raw ?? '').trim();
+  const parsed = parseStrictAmount(text);
+  if ('error' in parsed) return parsed;
+  const [wholePart, fracPart = ''] = text.replace(/,/g, '').split('.');
+  const whole = Number(wholePart);
+  const frac2 = Number((fracPart + '00').slice(0, 2));
+  let cents = whole * 100 + frac2;
+  const third = fracPart[2];
+  if (third && third >= '5') cents += 1;
+  if (!Number.isFinite(cents)) return { ok: false, code: 'amount', error: `“${raw}” is not a valid number.` };
+  return { ok: true, cents };
+}
+
+export function parseRateSymbols(extraSymbols: readonly string[] = []): string[] {
+  const all = new Set<string>([...Object.keys(CURRENCY_SYMBOLS), ...extraSymbols.map(symbol => symbol.trim()).filter(Boolean)]);
+  return [...all].sort((a, b) => b.length - a.length);
 }
 
 const UNIT_ALIASES: Record<string, string> = {
@@ -50,7 +77,7 @@ export function normalizePeriodWord(raw: string): string {
 
 export type RateTextFailure =
   | { ok: false; reason: 'grouping' | 'malformed' | 'range' | 'negative' | 'multiple' | 'missing-unit' | 'conflict' | 'contradictory-unit'; message: string }
-  | { ok: true; amount: number; symbol?: string; code?: string; unitText?: string; explicitUnit: boolean };
+  | { ok: true; amount: number; cents: number; symbol?: string; code?: string; unitText?: string; explicitUnit: boolean };
 
 const RATE_UNIT_WORD = /^[A-Za-z][A-Za-z0-9_-]*$/;
 
@@ -59,7 +86,7 @@ const RATE_UNIT_WORD = /^[A-Za-z][A-Za-z0-9_-]*$/;
  * “£600” + per “Day”, or “ZAR 8000/day”. Unknown explicit codes are returned
  * (never silently replaced by the base currency) so callers can validate them.
  */
-export function parseRateText(rawRate: string, rawPer?: string): RateTextFailure {
+export function parseRateText(rawRate: string, rawPer?: string, options: { symbols?: readonly string[] } = {}): RateTextFailure {
   const original = String(rawRate ?? '');
   let text = original.trim().replace(/[?.]+$/g, '').trim();
   const perInput = String(rawPer ?? '').trim();
@@ -69,13 +96,31 @@ export function parseRateText(rawRate: string, rawPer?: string): RateTextFailure
   }
   if (/^\s*[-−]\s*\d/.test(text)) return { ok: false, reason: 'negative', message: 'Negative rates are not valid.' };
 
-  // Currency symbols: reject repeated/conflicting symbols.
-  const symbols = [...text.matchAll(/[£$€¥]/g)].map(match => match[0]);
-  if (symbols.length > 1) {
+  // Currency symbols: known + project Library symbols (longest first). An
+  // alphanumeric symbol must stand alone before/after a number, never inside a
+  // word or currency code.
+  const symbolTokens = parseRateSymbols(options.symbols);
+  const symbolMatches: { symbol: string; index: number; length: number }[] = [];
+  if (symbolTokens.length) {
+    const pattern = new RegExp(symbolTokens.map(token => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(text))) {
+      const symbol = match[0];
+      const before = text[match.index - 1] || '';
+      const after = text[match.index + symbol.length] || '';
+      const alnum = /[A-Za-z]/.test(symbol);
+      if (alnum && (/[A-Za-z]/.test(before) || /[A-Za-z]/.test(after))) continue;
+      symbolMatches.push({ symbol, index: match.index, length: symbol.length });
+    }
+  }
+  if (symbolMatches.length > 1) {
     return { ok: false, reason: 'conflict', message: 'Rate mixes more than one currency symbol.' };
   }
-  const symbol = symbols[0];
-  if (symbol) text = text.replace(symbol, ' ').trim();
+  const symbol = symbolMatches[0]?.symbol;
+  if (symbolMatches.length === 1) {
+    const hit = symbolMatches[0];
+    text = `${text.slice(0, hit.index)} ${text.slice(hit.index + hit.length)}`.replace(/\s+/g, ' ').trim();
+  }
 
   // Pull the one numeric amount out; any second number is a malformed rate.
   const numericTokens = text.match(/\d[\d,]*(?:\.\d+)?/g) || [];
@@ -122,10 +167,17 @@ export function parseRateText(rawRate: string, rawPer?: string): RateTextFailure
   const restTokens = text.split(/[\s,]+/).map(token => token.trim()).filter(Boolean);
   const codes: string[] = [];
   for (const token of restTokens) {
+    const lower = token.toLowerCase();
+    // Period words (flat/daily/weekly/hourly/session/…) are units, never
+    // currency codes; check them before the 3-letter code path.
+    if (!explicitUnit && PERIOD_WORDS.has(lower)) {
+      unitText = token;
+      explicitUnit = true;
+      continue;
+    }
     if (!/^[A-Za-z]{3}$/.test(token)) {
       return { ok: false, reason: 'malformed', message: `Rate “${original}” must look like £500/day, 500 USD/day or £1,250/day (commas only for thousands).` };
     }
-    const lower = token.toLowerCase();
     const isKnownCode = isKnownCurrencyCode(token);
     const isUpperCode = /^[A-Z]{3}$/.test(token);
     if (isKnownCode || isUpperCode) {
@@ -138,6 +190,7 @@ export function parseRateText(rawRate: string, rawPer?: string): RateTextFailure
       codes.push(token.toUpperCase());
       continue;
     }
+    // Remaining lowercase 3-letter words may be legacy periods (day/hour/wk).
     if (PERIOD_WORDS.has(lower)) {
       unitText = token;
       explicitUnit = true;
@@ -174,15 +227,18 @@ export function parseRateText(rawRate: string, rawPer?: string): RateTextFailure
       }
     }
   }
+  const centsParsed = parseStrictCents(amountToken);
+  const cents = 'cents' in centsParsed ? centsParsed.cents : amountCheck.amount * 100;
   if (!unitText) {
     // A bare rate with no period is accepted only as a stored booking value
     // when parseRateText is used for classification with a separate Per; the
     // budget caller checks explicitUnit itself.
-    return { ok: true, amount: amountCheck.amount, ...(symbol ? { symbol } : {}), ...(code ? { code } : {}), explicitUnit: false };
+    return { ok: true, amount: amountCheck.amount, cents, ...(symbol ? { symbol } : {}), ...(code ? { code } : {}), explicitUnit: false };
   }
   return {
     ok: true,
     amount: amountCheck.amount,
+    cents,
     ...(symbol ? { symbol } : {}),
     ...(code ? { code } : {}),
     unitText,

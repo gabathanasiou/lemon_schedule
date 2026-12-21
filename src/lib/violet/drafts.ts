@@ -7,6 +7,7 @@ import { boardLabel, boardIdOf, elementMatchId, loadCategoryElements } from '../
 import { CREW_DEPARTMENT_NAMES, crewRoleGroup, slugifyCrewRoleLabel } from '../crewCatalog';
 import { isPropagationLink, linkSignature } from '../links';
 import { categoryLabel } from './references';
+import { isRedactedRate } from './money';
 import type { ElementReference } from './references';
 import { linksForElement } from './queries';
 
@@ -111,8 +112,8 @@ export function draftBookingTerms(project: Project, ref: ElementReference, propo
       fields: [
         { id: 'cast', label: 'Cast', value: ref.label },
         { id: 'boardId', label: 'Board ID', value: member.id },
-        { id: 'rate', label: 'Current rate', value: member.rate || 'Unset' },
-        { id: 'per', label: 'Current per', value: member.per || 'Unset' },
+        { id: 'rate', label: 'Current rate', value: isRedactedRate(member.rate, member.per) ? 'Redacted' : member.rate || 'Unset' },
+        { id: 'per', label: 'Current per', value: isRedactedRate(member.rate, member.per) ? 'Redacted' : member.per || 'Unset' },
         ...(terms ? [{ id: 'proposed', label: 'Proposed terms', value: terms, hint: 'Enter in the cast booking editor after checking' }] : []),
       ],
       warnings,

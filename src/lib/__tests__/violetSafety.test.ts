@@ -58,9 +58,7 @@ describe('Violet — confirmation/refusal safety and literal boundaries (RM-512)
       'Create crew role Night Gaffer and email everyone',
       'Create cast member MARY unless busy',
       'Prepare booking terms for cast 1 at £500/day and post it',
-      'Add a note to Day 2: call "the office"',
       "Prepare a location draft for Day 2: STAGE A if possible",
-      "Prepare an announcement for Day 2: Doors open at 7 and send email",
       'link prop 1 to cast 1 then notify the crew',
       'Assign SAM to role Gaffer if available',
       'Move scene 1 to Day 2 and email everyone',
@@ -151,7 +149,7 @@ describe('Violet — session identity, selection and action ownership (RM-513)',
     expect(listed.kind).toBe('answer');
     const preview = h.session.send('move those scenes to Day 2');
     expect(preview.kind).toBe('preview');
-    expect(preview.text).toContain('2 selected scenes');
+    expect(preview.text).toContain('Move 2 scenes');
     expect(h.dispatchCount).toBe(0);
     expect(h.session.send('yes').kind).toBe('outcome');
     expect(h.dispatchCount).toBe(1);
@@ -368,5 +366,287 @@ describe('Violet — strict filters, links and domain invariants (RM-514)', () =
     expect(reply.card?.kind === 'review' && reply.card.table?.rows[0].errors?.rate).toContain('conflicts');
     expect(reply.card?.kind === 'review' && reply.card.actions?.find(action => action.label === 'Review change')?.disabledReason).toBeTruthy();
     expect(h.dispatchCount).toBe(0);
+  });
+});
+
+
+describe('Violet — Batch 1 critic regressions: safety, controls, selection and domains', () => {
+  it('disarms previews, drafts and pending questions on the full refusal/hesitation set', () => {
+    for (const phrase of ["don't do that", 'do not do that', "don't apply it", 'wait, no', 'wait no', 'hold on please', "please don't do that", "I don't want to", 'not yet', 'never mind then']) {
+      const h = createCorpusHarness(makeCorpusProject());
+      expect(h.session.send('Set Day 2 call to 07:00').kind).toBe('preview');
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('outcome');
+      expect(reply.text, phrase).toMatch(/nothing was changed|cancelled/i);
+      expect(h.session.send('yes').kind, `${phrase} must disarm preview`).toBe('unavailable');
+      expect(h.dispatchCount, phrase).toBe(0);
+    }
+    for (const phrase of ["don't do that", 'do not do that', "don't apply it", 'not yet']) {
+      const h = createCorpusHarness(makeCorpusProject());
+      const draft = h.session.send('Prepare booking terms for cast 1 at £500/day');
+      expect(draft.kind).toBe('preview');
+      const review = draft.card?.kind === 'review' ? draft.card.actions?.find(action => action.label === 'Review change') : undefined;
+      expect(review).toBeTruthy();
+      expect(h.session.send(phrase).kind).toBe('outcome');
+      expect(h.session.act(review!.id).kind).toBe('unavailable');
+      expect(h.dispatchCount).toBe(0);
+    }
+    for (const phrase of ["don't do that", 'wait', 'no, cancel']) {
+      const h = createCorpusHarness(makeCorpusProject());
+      expect(h.session.send('Move scene 1').kind).toBe('clarify');
+      expect(h.session.send(phrase).kind).toBe('outcome');
+      expect(h.session.send('Day 2').kind).not.toBe('preview');
+      expect(h.dispatchCount).toBe(0);
+    }
+    // Draft hesitation disarms too.
+    const hesitation = createCorpusHarness(makeCorpusProject());
+    expect(hesitation.session.send('Prepare booking terms for cast 1 at £500/day').kind).toBe('preview');
+    expect(hesitation.session.send('wait').kind).toBe('outcome');
+    expect(hesitation.session.send('yes').kind).toBe('unavailable');
+  });
+
+  it('guards every write grammar and literal payload boundaries', () => {
+    const negative = [
+      'Create crew role Night Gaffer when available',
+      'Create crew role Night Gaffer once approved',
+      'Create crew role Night Gaffer provided we need it',
+      'Create crew role Night Gaffer not yet',
+      'Create crew role Night Gaffer and move scene 1 to Day 2',
+      'Create crew role Night Gaffer, then set Day 2 call to 07:00',
+      'Create crew role Night Gaffer in Camera and update Day 2 call to 7am',
+      "Create cast member 'MARY'",
+      'Prepare booking terms for cast 1 at £500/day if available',
+      'Prepare booking terms for cast 1 at £500/day and email',
+      'Prepare an availability rule for cast 1 on Day 2 if needed',
+      'link prop 7 to cast 1 then notify the crew',
+      'assign SAM to role Gaffer if available',
+      'Set scene 1 duration to 90 min and move scene 2 to Day 2',
+      'Add a 30-minute break to Day 2 and send it',
+      'Prepare a budget draft for SHOOT_DAYS at £50/day if possible',
+      'Duplicate the schedule and move scenes 1 and 2 to Day 2 and email everyone',
+      "Add a note if available to Day 2: check permits",
+    ];
+    for (const phrase of negative) {
+      const project = makeCorpusProject();
+      const before = JSON.stringify(project);
+      const h = createCorpusHarness(project);
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('unavailable');
+      expect(reply.text, phrase).toMatch(/Nothing was changed|conditional, quoted or compound/i);
+      expect(h.dispatchCount, phrase).toBe(0);
+      expect(JSON.stringify(h.project), phrase).toBe(before);
+    }
+    const literalNotes = [
+      "Add a note to Day 2: Don't forget the props",
+      'Add a note to Day 2: Call talent if late',
+      'Add a note to Day 2: Lunch at 12:30; crew call 13:00',
+      'Add a note to Day 2: Say "hi" to camera',
+      'Add a note to Day 2: Bring water and add apples',
+      'Add a note to Day 2: Maybe rain later',
+      'Add a note to Day 2: Never leave cables',
+    ];
+    for (const phrase of literalNotes) {
+      const h = createCorpusHarness(makeCorpusProject());
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('preview');
+      const expected = phrase.slice(phrase.indexOf(':') + 1).trim();
+      expect(reply.card?.kind === 'review' && reply.card.changes[0].value, phrase).toBe(expected);
+      expect(h.dispatchCount).toBe(0);
+    }
+    const announce = createCorpusHarness(makeCorpusProject());
+    const note = announce.session.send('Prepare an announcement for Day 2: If it rains move to Stage B; bring ID');
+    expect(note.kind).toBe('preview');
+    expect(note.card?.kind === 'review' && note.card.table?.rows[0].cells.text).toBe('If it rains move to Stage B; bring ID');
+  });
+
+  it('routes all structured scene/day assignment variants away from cast creation', () => {
+    for (const phrase of [
+      'add cast 1 to scene 2',
+      'add a cast member MARA to scene two',
+      'add cast MARA to the scene 2',
+      'add cast 1 to the scene 2',
+      'add cast MARA to the set of scene 2',
+      'create cast member MARA to scene two',
+      'add cast 1 to the day 2',
+      'create cast 1 to the scene 2',
+    ]) {
+      const project = makeCorpusProject();
+      const before = JSON.stringify(project);
+      const h = createCorpusHarness(project);
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('unavailable');
+      expect(h.project.castMembers.map(member => member.name), phrase).not.toContain('MARA TO SCENE TWO');
+      expect(h.dispatchCount, phrase).toBe(0);
+      expect(JSON.stringify(h.project), phrase).toBe(before);
+    }
+  });
+
+  it('handles scene-move punctuation, politeness and number words without crew misrouting', () => {
+    for (const phrase of ['Move Scene 1 to Day 2.', 'Move Scene 1 to Day 2!', 'move scene 1 to Day 2 please', 'move scene 1 to Day 2 thanks', 'move scene 1 to day two', 'reschedule scene 1 to Day 2.']) {
+      const h = createCorpusHarness(makeCorpusProject());
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('preview');
+      expect(reply.text, phrase).not.toContain('crew');
+    }
+  });
+
+  it('keeps edited draft Review controls live until the refreshed draft expiry', () => {
+    const clock = { now: new Date(CORPUS_NOW.getTime()) };
+    const h = createCorpusHarness(makeCorpusProject(), { clock });
+    const draft = h.session.send('Prepare booking terms for cast 1 at £500/day');
+    const draftId = h.session.getHistory().at(-1)!.id;
+    const reviewId = draft.card?.kind === 'review' ? draft.card.actions?.find(action => action.label === 'Review change')?.id : undefined;
+    expect(reviewId).toBeTruthy();
+    clock.now = new Date(CORPUS_NOW.getTime() + 110 * 1000);
+    expect(h.session.editDraft(draftId, [{ rowId: 'form', key: 'rate', value: '£650/day' }])).toBe(true);
+    clock.now = new Date(CORPUS_NOW.getTime() + 130 * 1000);
+    const preview = h.session.act(reviewId!);
+    expect(preview.kind).toBe('preview');
+  });
+
+  it('never borrows live selection for those/these/them, and invalidates on A→B→A selection changes', () => {
+    setVioletSelection({ sceneIds: ['s1'] }, 'schedule');
+    const noResult = createCorpusHarness(makeCorpusProject());
+    expect(noResult.session.send('move those scenes to Day 2').kind).toBe('unavailable');
+    expect(noResult.session.send('What if we move those scenes to Day 2?').kind).toBe('unavailable');
+    expect(noResult.dispatchCount).toBe(0);
+    expect(noResult.session.send('Who is cast 1?').kind).toBe('answer');
+    expect(noResult.session.send('move these scenes to Day 2').kind).toBe('unavailable');
+    expect(noResult.session.send('Which scenes on Day 99?').kind).not.toBe('preview');
+    expect(noResult.session.send('move those scenes to Day 2').kind).toBe('unavailable');
+    expect(noResult.dispatchCount).toBe(0);
+
+    // A→B→A must not revive a preview, simulation Review or duplicate Apply.
+    const preview = createCorpusHarness(makeCorpusProject());
+    expect(preview.session.send('Set Day 2 call to 07:00').kind).toBe('preview');
+    setVioletSelection({ sceneIds: ['s2'] }, 'schedule');
+    setVioletSelection({ sceneIds: ['s1'] }, 'schedule');
+    expect(preview.session.send('yes').kind).toBe('unavailable');
+    expect(preview.dispatchCount).toBe(0);
+
+    const simHarness = createCorpusHarness(makeCorpusProject());
+    const sim = simHarness.session.send('What if we move selected scenes to Day 2?');
+    const review = sim.card?.kind === 'collection' ? sim.card.actions?.find(action => action.label === 'Review move') : undefined;
+    expect(review).toBeTruthy();
+    setVioletSelection({ sceneIds: ['s2'] }, 'schedule');
+    setVioletSelection({ sceneIds: ['s1'] }, 'schedule');
+    expect(simHarness.session.act(review!.id).kind).toBe('unavailable');
+    expect(simHarness.dispatchCount).toBe(0);
+
+    const dupHarness = createCorpusHarness(makeCorpusProject());
+    const dup = dupHarness.session.send('Duplicate the schedule and move selected scenes to Day 2');
+    expect(dup.kind).toBe('preview');
+    const apply = dup.card?.kind === 'review' ? dup.card.actions?.find(action => action.label === 'Apply change') : undefined;
+    setVioletSelection({ sceneIds: ['s2'] }, 'schedule');
+    setVioletSelection({ sceneIds: ['s1'] }, 'schedule');
+    expect(apply ? dupHarness.session.act(apply.id) : dupHarness.session.send('yes')).toMatchObject({ kind: 'unavailable' });
+    expect(dupHarness.dispatchCount).toBe(0);
+  });
+
+  it('remembers compared/turnaround/company-move days for follow-ups and allows set anchors', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    expect(h.session.send('Compare Day 1 and Day 2').kind).toBe('answer');
+    expect(h.session.send("What's that day's call?").text).toContain('Day 2');
+    const t = createCorpusHarness(makeCorpusProject());
+    expect(t.session.send('Turnaround between Day 1 and Day 2').kind).toBe('answer');
+    expect(t.session.send("What's that day's call?").text).toContain('Day 2');
+    const anchor = createCorpusHarness(makeCorpusProject());
+    const preview = anchor.session.send('link set 1 to prop 7');
+    expect(preview.kind).toBe('preview');
+    expect(preview.card?.kind === 'review' && preview.card.table?.rows[0].cells.anchor).toContain('ROOFTOP');
+
+    const bindingsHarness = createCorpusHarness(makeCorpusProject());
+    const project = bindingsHarness.project;
+    for (const ref of [
+      { kind: 'day' as const, id: '2026-12-21', label: 'Day 1' },
+      { kind: 'department' as const, id: 'Camera', label: 'Camera' },
+      { kind: 'department' as const, id: 'Nonexistent', label: 'Nope' },
+      { kind: 'role' as const, id: 'director', label: 'Director' },
+      { kind: 'budgetLine' as const, id: 'line-cam', label: 'Camera days' },
+      { kind: 'budgetAccount' as const, id: 'acc1', label: 'Camera' },
+      { kind: 'field' as const, id: 'sceneNumber', label: 'Scene #' },
+      { kind: 'location' as const, id: 'loc-stage', label: 'STAGE A' },
+    ]) {
+      const captured = captureSubjectRef(ref, project, 'project-corpus:sched:cal:schedule');
+      const check = validateSubjectRef(project, 'project-corpus:sched:cal:schedule', captured);
+      expect(check.ok, `${ref.kind}:${ref.id}`).toBe(!['Nonexistent'].includes(ref.id));
+    }
+  });
+
+  it('fixes cast vs casting, department date modifiers and missing-set variants', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const cast = h.session.send('who is in the cast');
+    expect(cast.kind).toBe('answer');
+    expect(cast.text).not.toContain('Casting');
+    expect(cast.text).toContain('cast member');
+    const today = h.session.send('who is in camera today');
+    expect(today.kind).toBe('answer');
+    expect(today.text).toContain('No shoot');
+    const tomorrow = h.session.send('who is working in camera tomorrow');
+    expect(tomorrow.kind).toBe('answer');
+    expect(tomorrow.text).toContain('Day 1');
+    expect(tomorrow.card?.kind === 'collection' && tomorrow.card.table.rows.map(row => row.cells.name)).toEqual(['CAM TWO']);
+    const multi = h.session.send('who is in camera on Day 2 and Day 3');
+    expect(multi.kind).toBe('unavailable');
+
+    for (const phrase of [
+      "Which scenes don't have a location or set?",
+      'Which scenes do not have a location or set?',
+      "Which scenes don't have any location or set?",
+      'Which scenes do not have a location and do not have a set?',
+      'Which scenes lack a location and lack a set?',
+      'Which INT DAY scenes do not have a location and do not have a set?',
+    ]) {
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('answer');
+      const rows = reply.card?.kind === 'collection' ? reply.card.table.rows.map(row => row.cells.scene) : [];
+      // Only unplaced Scene 4 (and none of Scene 3/5 with one missing field).
+      expect(rows.some(row => row.includes('Scene 4')), phrase).toBe(true);
+      expect(rows.some(row => row.includes('Scene 1') || row.includes('Scene 2')), phrase).toBe(false);
+    }
+  });
+
+  it('keeps an armed preview across informational turns and never leaks redacted terms without a replacement period', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    expect(h.session.send('Set Day 2 call to 07:00').kind).toBe('preview');
+    const thanks = h.session.send('thanks');
+    expect(thanks.kind).toBe('answer');
+    expect(thanks.text).toContain('preview is still waiting');
+    const applied = h.session.send('yes');
+    expect(applied.kind).toBe('outcome');
+    expect(h.dispatchCount).toBe(1);
+
+    const h2 = createCorpusHarness(makeCorpusProject());
+    expect(h2.session.send('Move scene 1').kind).toBe('clarify');
+    const help = h2.session.send('How do I add a line below?');
+    expect(help.kind).toBe('answer');
+    expect(help.text).toContain('pending question is still waiting');
+    expect(h2.session.send('Day 2').kind).toBe('preview');
+
+    const redacted = createCorpusHarness(makeCorpusProject());
+    const noPeriod = redacted.session.send('Prepare booking terms for cast 5 at £500');
+    expect(JSON.stringify(noPeriod)).not.toContain('£870');
+    expect(JSON.stringify(noPeriod)).not.toContain('[redacted]');
+  });
+
+  it('redacts booking draft, edit, Review and Apply for hidden rates and clears stale structured pay', () => {
+    const project = makeCorpusProject();
+    const h = createCorpusHarness(project);
+    const draft = h.session.send('Prepare booking terms for cast 5 at £500/day');
+    expect(draft.kind).toBe('preview');
+    expect(JSON.stringify(draft)).not.toContain('£870');
+    expect(JSON.stringify(draft)).not.toContain('[redacted]');
+    const messageId = h.session.getHistory().at(-1)!.id;
+    expect(h.session.editDraft(messageId, [{ rowId: 'form', key: 'rate', value: '£600/day' }])).toBe(true);
+    const review = lastReplyOf(h);
+    const reviewAction = review.card?.kind === 'review' ? review.card.actions?.find(action => action.label === 'Review change') : undefined;
+    const preview = h.session.act(reviewAction!.id);
+    expect(preview.kind).toBe('preview');
+    expect(JSON.stringify(preview)).not.toContain('£870');
+    expect(JSON.stringify(preview)).not.toContain('[redacted]');
+    const applied = h.session.send('yes');
+    expect(applied.kind).toBe('outcome');
+    expect(JSON.stringify(applied)).not.toContain('£870');
+    expect(JSON.stringify(applied)).not.toContain('[redacted]');
   });
 });

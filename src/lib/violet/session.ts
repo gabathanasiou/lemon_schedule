@@ -270,6 +270,8 @@ export class VioletSession {
   private pendingSelectionRequestId: string | null = null;
   private lastWorkspaceAckKey: string | null = null;
   private readonly sessionTag = `s${++violetSessionSerial}`;
+  private selectionEpoch = 0;
+  private lastSelectionObserved: { scopeKey: string; revision: string } | null = null;
 
   constructor(private deps: VioletDeps) {}
 
@@ -336,9 +338,7 @@ export class VioletSession {
     const id = `act-${this.sessionTag}-${this.actionSerial}`;
     const { key } = this.currentScope();
     const now = this.nowMs();
-    const expiresAt = target.kind === 'simulateReview' || target.kind === 'apply' || target.kind === 'reviewDraft'
-      ? now + PENDING_TTL_MS
-      : undefined;
+    const expiresAt = target.kind === 'simulateReview' ? now + PENDING_TTL_MS : undefined;
     this.actions.set(id, { scopeKey: key, createdAt: now, ...(expiresAt ? { expiresAt } : {}), target });
     if (this.actions.size > 400) {
       const first = this.actions.keys().next().value;
@@ -374,7 +374,8 @@ export class VioletSession {
   }
 
   private currentSelectionRevision(): string {
-    return this.selectionRevisionOf(this.readSelection());
+    const selection = this.syncSelection();
+    return `${this.selectionEpoch}:${this.selectionRevisionOf(selection)}`;
   }
 
   private isChoiceLive(id: string): boolean {
@@ -477,6 +478,15 @@ export class VioletSession {
   private syncSelection(): VioletSelection {
     const selection = this.readSelection();
     const revision = this.selectionRevisionOf(selection);
+    const { key } = this.currentScope();
+    if (!this.lastSelectionObserved || this.lastSelectionObserved.scopeKey !== key) {
+      this.selectionEpoch += 1;
+      this.lastSelectionObserved = { scopeKey: key, revision };
+    } else if (this.lastSelectionObserved.revision !== revision) {
+      // Monotonic: A→B→A must not revive a stale preview/action.
+      this.selectionEpoch += 1;
+      this.lastSelectionObserved.revision = revision;
+    }
     if (this.context) {
       if (this.context.selectionRevision !== undefined && this.context.selectionRevision !== revision) {
         this.context.lastResult = undefined;
@@ -525,8 +535,7 @@ export class VioletSession {
     }
     if (/\b(?:those|these|them)\b/.test(text)) {
       const last = this.context?.lastSceneResult;
-      if (last) return last.ids.length ? [...last.ids] : [];
-      return this.syncSelection().sceneIds || [];
+      return last && last.ids.length ? [...last.ids] : [];
     }
     return this.syncSelection().sceneIds || [];
   }
@@ -636,6 +645,22 @@ export class VioletSession {
     }];
 
     const direct = interpretViolet(normalized, { allowEdits: true });
+
+    // Informational/social turns never discard an armed preview, draft or
+    // pending question; tell the user the pending state is still waiting.
+    const informational = direct.intent === 'social.greeting' || direct.intent === 'social.thanks'
+      || direct.intent === 'social.identity' || direct.intent === 'social.frustration'
+      || direct.intent === 'capabilities' || direct.intent === 'help.search';
+    if (informational && (this.draft || this.preview || this.pending)) {
+      const reply = this.route(direct, normalized, scope, project, key);
+      const waiting = this.preview
+        ? ' Your preview is still waiting — reply “yes” to confirm, “no” to cancel.'
+        : this.draft
+          ? ' Your draft is still waiting — use Review when ready.'
+          : ' Your pending question is still waiting.';
+      reply.text = `${reply.text}${waiting}`;
+      return reply;
+    }
 
     // An active review draft still requires its own Review action. Typing
     // "yes" explains that; cancel discards it; a new complete request
@@ -1167,8 +1192,20 @@ export class VioletSession {
   ): VioletReply {
     const explain = this.explainHost();
     switch (direct.intent) {
-      case 'capabilities':
+      case 'capabilities': {
+        if (/^(?:where\s+am\s+i|what\s+is\s+this|what\s+is\s+lemon(?:\s+schedule)?)\b/i.test(input.trim())) {
+          const visibility = scope.shared ? 'shared project' : scope.readOnly || !scope.canEdit ? 'read-only project' : 'local project';
+          return this.answer(`You’re in ${project?.title || 'Lemon Schedule'} on the ${scope.activeTab} tab (${visibility}).`, {
+            details: [
+              `Schedule version: ${scope.scheduleVersionName}`,
+              `Calendar version: ${scope.calendarVersionName}`,
+              'Ask about a day, scene, cast, crew, schedule or budget, or say “What can you do?” for capabilities.',
+            ],
+            examples: VIOLET_EXAMPLES.slice(0, 4),
+          });
+        }
         return this.answerCapabilities(scope);
+      }
       case 'social.greeting':
         return this.answer('Hi — I’m Violet, Lemon’s schedule assistant. Ask about a day, scene, cast, crew, schedule or budget, or ask for a guarded edit preview.', {
           examples: VIOLET_EXAMPLES.slice(0, 4),
@@ -1186,15 +1223,27 @@ export class VioletSession {
         if (direct.reason === 'conditional_or_quoted') {
           return this.unavailable('I can’t prepare conditional, quoted or compound changes. Nothing was changed.');
         }
+        if (direct.reason === 'out_of_scope') {
+          return this.unavailable('I can’t help with that outside the open project. Ask about a day, scene, cast, crew, schedule or budget.', {
+            examples: VIOLET_EXAMPLES.slice(0, 4),
+          });
+        }
         return this.unavailable('I didn’t catch that. Try one of these questions.', { examples: VIOLET_EXAMPLES.slice(0, 4) });
       }
       case 'help.search': {
-        const query = direct.slots.query || input;
-        const hits = (this.deps.searchHelp || searchHelp)(query, { modal: helpModalForTab(scope.activeTab), limit: 3 });
-        if (direct.reason === 'help_fallback' && (hits.length === 0 || !this.isConfidentHelpHit(query, hits[0]))) {
-          return this.unavailable(`I don’t know “${query}” in Lemon Help. Ask about a day, scene, cast, crew, schedule or budget.`, {
-            examples: VIOLET_EXAMPLES.slice(0, 4),
-          });
+        const rawQuery = direct.slots.query || input;
+        const query = direct.reason === 'help_fallback' ? this.cleanHelpFallbackQuery(rawQuery) : rawQuery;
+        let hits = (this.deps.searchHelp || searchHelp)(query, { modal: helpModalForTab(scope.activeTab), limit: direct.reason === 'help_fallback' ? 5 : 3 });
+        if (direct.reason === 'help_fallback') {
+          const confident = hits.find(hit => this.isConfidentHelpHit(query, hit));
+          if (!confident) {
+            return this.unavailable(`I don’t know “${rawQuery}” in Lemon Help. Ask about a day, scene, cast, crew, schedule or budget.`, {
+              examples: VIOLET_EXAMPLES.slice(0, 4),
+            });
+          }
+          // Prefer the confident dictionary/glossary/Help entry over an
+          // incidental body-word hit.
+          hits = [confident, ...hits.filter(hit => hit !== confident)];
         }
         if (hits.length === 0) {
           return this.answer(`I could not find a Help entry for “${query}”.`, {
@@ -1354,8 +1403,9 @@ export class VioletSession {
         return this.runQuery({ kind: 'locationRevisits' });
       case 'query.departmentCrew': {
         let date: string | undefined;
-        if (direct.slots.date) {
-          const resolved = this.resolveDateRef(direct.slots.date);
+        const rawDate = direct.slots.date || direct.slots.date2;
+        if (rawDate) {
+          const resolved = this.resolveDateRef(rawDate);
           if (resolved.kind !== 'resolved') return this.invalid(resolved.kind === 'invalid' ? resolved.message : 'Which day do you mean?');
           date = resolved.date;
         }
@@ -1363,8 +1413,9 @@ export class VioletSession {
       }
       case 'query.crewRole': {
         let date: string | undefined;
-        if (direct.slots.date) {
-          const resolved = this.resolveDateRef(direct.slots.date);
+        const rawDate = direct.slots.date || direct.slots.date2;
+        if (rawDate) {
+          const resolved = this.resolveDateRef(rawDate);
           if (resolved.kind !== 'resolved') return this.invalid(resolved.kind === 'invalid' ? resolved.message : 'Which day do you mean?');
           date = resolved.date;
         }
@@ -1519,6 +1570,9 @@ export class VioletSession {
         return this.startFormDraft(startCrewAssignmentDraft(project, direct.slots.person || '', direct.slots.role || ''));
       case 'draft.sceneElements': {
         if (!project) return this.unavailable('Open a project to prepare a scene elements draft.');
+        if (direct.slots.kind === 'day') {
+          return this.unavailable('Violet cannot assign elements to a day here; use Day Manager or Scene Sheet. Nothing was changed.');
+        }
         const category = resolveCategoryWord(project, direct.slots.category || '') || (direct.slots.category || '').trim();
         const state: FormDraftState = {
           kind: 'sceneElements', context: {},
@@ -1660,13 +1714,33 @@ export class VioletSession {
     }
   }
 
-  private isConfidentHelpHit(query: string, top: { title: string; score: number }): boolean {
+  private cleanHelpFallbackQuery(query: string): string {
+    return query.trim().replace(/^(?:the|a|an)\s+/i, '').replace(/[?!.]+$/g, '').trim();
+  }
+
+  private isConfidentHelpHit(query: string, top: { title: string; body?: string; score: number }): boolean {
     const phrase = query.trim().toLowerCase().replace(/[?!.]+$/g, '');
-    const title = top.title.trim().toLowerCase();
     if (!phrase) return false;
-    if (title === phrase) return true;
-    if (phrase.length >= 3 && (title.includes(phrase) || phrase.includes(title))) return true;
-    return top.score >= 24;
+    // Reject general-knowledge / weather / clock questions outright.
+    if (/^(?:time|date|day)\s+is\s+it$|\b(?:weather|forecast|capital\s+of|meaning\s+of\s+life|cryptocurrency)\b/i.test(phrase)) return false;
+    const STOP = new Set(['the', 'a', 'an', 'of', 'is', 'are', 'was', 'were', 'to', 'in', 'on', 'for', 'and', 'or', 'what', 'how', 'why', 'when', 'where', 'who', 'which', 'my', 'our', 'your', 'it', 'this', 'that', 'do', 'does', 'did', 'can', 'with', 'at', 'by', 'from', 'as', 'be', 'i', 'we', 'you', 'me', 'about']);
+    const terms = phrase.split(/[^a-z0-9_]+/).filter(term => term.length >= 2 && !STOP.has(term));
+    if (!terms.length) return false;
+    const title = top.title.trim().toLowerCase().replace(/[’]/g, "'");
+    const titleWords = title.split(/[^a-z0-9_]+/).filter(Boolean);
+    const stem = (word: string) => word.replace(/(?:ies)$/, 'y').replace(/(?:es|s)$/, '');
+    const termInTitle = (term: string) => {
+      const t = stem(term);
+      return titleWords.some(word => word === term || stem(word) === t || (term.length >= 4 && word.startsWith(term)));
+    };
+    if (title === phrase || title.replace(/s$/, '') === phrase.replace(/s$/, '')) return true;
+    if (terms.every(termInTitle)) return true;
+    if (phrase.length >= 4 && title.includes(phrase)) return true;
+    // A full phrase match in the body supports glossary entries whose title is
+    // an acronym (e.g. “DOOD” for “day out of days”).
+    const body = String(top.body || '').toLowerCase().replace(/[’]/g, "'");
+    if (phrase.length >= 5 && body.includes(phrase)) return true;
+    return false;
   }
 
   private shootDaysReply(offset: number, replace: boolean): VioletReply {
@@ -2207,6 +2281,33 @@ export class VioletSession {
         notes: ['Counts scheduled scene locations across distinct shoot days.'],
       });
     } else if (query.kind === 'departmentCrew') {
+      if (/^(?:the\s+)?cast$/i.test(query.department.trim())) {
+        const roster = project.castMembers || [];
+        const rows = roster.map(member => ({
+          id: String(member.id),
+          cells: { id: String(member.id), name: member.name || '—', performer: member.performer || '—' },
+        }));
+        reply = {
+          kind: 'answer',
+          text: roster.length ? `${roster.length} cast member${roster.length === 1 ? '' : 's'} on the roster.` : 'No cast members are on the roster.',
+          source: `Breakdown › Cast › ${project.title || 'project'}`,
+          card: {
+            kind: 'collection',
+            title: 'Cast roster',
+            table: {
+              columns: [
+                { key: 'id', label: 'Board ID', width: 70, align: 'center' },
+                { key: 'name', label: 'Cast', width: 190 },
+                { key: 'performer', label: 'Performer', width: 170 },
+              ],
+              rows, total: rows.length, offset: 0, empty: 'No cast members are on the roster.',
+            },
+            notes: ['“Cast” is the element category; “Casting” is the crew department.'],
+          },
+        };
+        this.rememberQuery(query);
+        return replace ? this.replaceLastReply(reply) : this.reply(reply);
+      }
       const resolution = resolveDepartmentName(project, query.department);
       if (resolution.kind === 'ambiguous') {
         return this.unavailable(`“${query.department}” matches more than one crew department.`, {
@@ -2261,12 +2362,20 @@ export class VioletSession {
       });
     } else if (query.kind === 'crewRole') {
       const phrase = query.role.trim().replace(/^the\s+/i, '');
-      const role = (project.crewRoles || []).find(candidate =>
-        candidate.label.trim().toLowerCase() === phrase.toLowerCase()
-        || candidate.key.toLowerCase() === phrase.toLowerCase())
-        || (project.crewRoles || []).find(candidate =>
-          candidate.label.trim().toLowerCase().includes(phrase.toLowerCase())
-          || candidate.key.toLowerCase().includes(phrase.toLowerCase().replace(/[^a-z0-9]/g, '')));
+      const lowerPhrase = phrase.toLowerCase();
+      const compactPhrase = lowerPhrase.replace(/[^a-z0-9]/g, '');
+      if (!compactPhrase) {
+        const available = (project.crewRoles || []).slice(0, 8).map(item => item.label);
+        return this.unavailable('Name a crew role to look up.', available.length ? { details: [`Known roles: ${available.join(', ')}.`] } : {});
+      }
+      const exactRoles = (project.crewRoles || []).filter(candidate =>
+        candidate.label.trim().toLowerCase() === lowerPhrase
+        || candidate.key.toLowerCase() === lowerPhrase
+        || candidate.key.toLowerCase() === compactPhrase);
+      if (exactRoles.length > 1) {
+        return this.unavailable(`“${query.role}” matches more than one crew role.`, { details: exactRoles.map(item => item.label) });
+      }
+      const role = exactRoles[0];
       if (!role) {
         const available = (project.crewRoles || []).slice(0, 8).map(item => item.label);
         return this.unavailable(`No crew role matches “${query.role}”.`, available.length ? { details: [`Known roles: ${available.join(', ')}.`] } : {});
@@ -2296,6 +2405,11 @@ export class VioletSession {
       if (this.isVioletReply(resolved)) {
         const performerMatches = (project.castMembers || []).filter(member =>
           String(member.performer || '').trim().toLowerCase() === phrase.toLowerCase());
+        if (performerMatches.length > 1) {
+          return this.unavailable(`“${phrase}” matches more than one cast member.`, {
+            details: performerMatches.map(member => `${member.id}. ${member.name}`),
+          });
+        }
         if (performerMatches.length === 1) {
           const member = performerMatches[0];
           reply = {
@@ -2313,10 +2427,10 @@ export class VioletSession {
           this.rememberQuery(query);
           return replace ? this.replaceLastReply(reply) : this.reply(reply);
         }
-        return resolved;
+        return this.unavailable(`No cast member or performer matches “${phrase}”.`);
       }
       if (resolved.category !== 'cast') {
-        return this.unavailable(`Performer details apply to cast members; ${resolved.label} is a ${resolved.categoryLabel}.`);
+        return this.unavailable(`Performer details apply to cast members; ${resolved.label} is not a cast member (${resolved.categoryLabel}).`);
       }
       const member = (project.castMembers || []).find(item => String(item.id) === String(resolved.key));
       if (!member) return this.unavailable(`${resolved.label} is no longer in the cast roster.`);
@@ -2870,6 +2984,7 @@ export class VioletSession {
       unavailable: (text, extra) => this.unavailable(text, extra),
       invalid: (text, extra) => this.invalid(text, extra),
       resolveDateRef: (raw, options) => this.resolveDateRef(raw, options),
+      rememberDay: date => this.rememberDay(date),
       getLastDayDate: () => this.context?.lastDayDate,
       explainDate: raw => this.explainDate(raw),
       answerNoDay: (project, date) => this.answerNoDay(project, date),

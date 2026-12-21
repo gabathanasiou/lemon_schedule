@@ -103,3 +103,120 @@ describe('Violet — everyday conversational entry and immediate phrasing wins (
     expect(h.dispatchCount).toBe(0);
   });
 });
+
+
+describe('Violet — Batch 1 critic grammar and recovery regressions', () => {
+  it('calibrates Help/dictionary fallback: definitions work, general knowledge does not', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const fringes = h.session.send('what are fringes?');
+    expect(fringes.kind).toBe('answer');
+    expect(fringes.text.toLowerCase()).toContain('fringe');
+    for (const term of ['banner', 'break', 'wrap']) {
+      const reply = h.session.send(`What's a ${term}?`);
+      expect(reply.kind, term).toBe('answer');
+      expect(reply.text.toLowerCase(), term).toContain(term.slice(0, 4));
+    }
+    for (const phrase of ['What is the capital of France?', 'What is the meaning of life', 'What if we move prop 7 to Day 2?', 'What time is it?', 'What is the first scene?']) {
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('unavailable');
+      expect(reply.text, phrase).not.toMatch(/Right-click End of Day|Rename global|TOTAL_WEEKS|Call time: When a day starts/);
+    }
+    const dood = h.session.send('What is a day out of days?');
+    expect(dood.kind).toBe('answer');
+    expect(dood.text).toContain('Day Out of Days');
+    const sceneCast = h.session.send('What cast is in scene 2?');
+    expect(sceneCast.kind).toBe('answer');
+    const lock = h.session.send('what is a lock');
+    expect(lock.kind).toBe('answer');
+    expect(lock.text.toLowerCase()).toContain('locks a budget version');
+    const day = h.session.send('What are the call times for day 2');
+    // The general help fallback must not answer a day-specific question with a glossary entry; day.call handles natural forms.
+    expect(day.kind).toBe('answer');
+  });
+
+  it('normalizes greeting/thanks wrappers, show/tell read wrappers and compounds', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    for (const phrase of ['Hi, who is working on Day 2?', 'Hey Violet, what is Day 2 call?', 'Thanks, who is working on Day 2?', 'hi violet what\'s day 2 call', 'show me day 2 call', 'tell me day 2 call', 'can you tell me the call for day 2']) {
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('answer');
+      expect(reply.text, phrase).toMatch(/Day 2/);
+    }
+    expect(h.session.send('What is day 2s call').text).toContain('Day 2');
+    expect(h.session.send('what is a day break').kind).toBe('answer');
+  });
+
+  it('answers role/date and performer variants, rejects ambiguous roles and performers', () => {
+    const project = makeCorpusProject();
+    project.castMembers.push({ id: '7', name: 'TWIN', performer: 'Ada One' });
+    project.crewRoles.push({ key: 'cameraAssistant', label: 'Camera Assistant' } as never);
+    const h = createCorpusHarness(project);
+    const roleDay = h.session.send('who is the director on Day 2?');
+    expect(roleDay.kind).toBe('answer');
+    expect(roleDay.text).toContain('DIRECTOR ONE');
+    const roleTomorrow = h.session.send('who is the director tomorrow?');
+    expect(roleTomorrow.kind).toBe('answer');
+    const gaffer = h.session.send('Who is the gaffer on Day 2?');
+    expect(gaffer.kind).toBe('answer');
+    expect(gaffer.text).toContain('GAFF THREE');
+    const ambiguous = h.session.send('who is the camera?');
+    expect(ambiguous.kind).toBe('unavailable');
+    expect(h.session.send('who is ?').kind).toBe('unavailable');
+    expect(h.session.send('who is -').kind).toBe('unavailable');
+
+    const performerAmbiguous = h.session.send('who plays Ada One?');
+    expect(performerAmbiguous.kind).toBe('unavailable');
+    expect(performerAmbiguous.text).toContain('more than one');
+    expect(performerAmbiguous.details?.join(' ')).toContain('MARA');
+    expect(performerAmbiguous.details?.join(' ')).toContain('TWIN');
+    expect(h.session.send("Who's playing MARA?").kind).toBe('answer');
+    const reverse = h.session.send('Who is played by Ada One?');
+    expect(reverse.kind).toBe('unavailable'); // ambiguous now
+    const nonCast = h.session.send('who plays prop 7');
+    expect(nonCast.kind).toBe('unavailable');
+    expect(nonCast.text).not.toContain('is a Props');
+    expect(h.session.send('Who acts in scene 1?').kind).toBe('answer');
+    expect(h.session.send('Who features in scene 1?').kind).toBe('answer');
+    expect(h.session.send('What cast is in scene 1?').kind).toBe('answer');
+  });
+
+  it('routes ordinary WHO roster variants and follow-ups without role-catchall errors', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    for (const phrase of [
+      'Who is working on Day 2?',
+      'Which cast members work on Day 2?',
+      'Which crew works on Day 2?',
+      'Who is assigned to Day 2?',
+      'Who does work on Day 2?',
+      'Who are the crew on Day 2?',
+      "Who's on set on Day 2?",
+    ]) {
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('answer');
+      expect(reply.text, phrase).toContain('Day 2');
+      expect(reply.text, phrase).not.toContain('No crew role matches');
+    }
+    expect(h.session.send('Who is working on Day 2?').kind).toBe('answer');
+    const followup = h.session.send('who of those work Day 2');
+    expect(followup.kind).toBe('answer');
+    expect(followup.text).not.toContain('No crew role matches');
+    const won = h.session.send('Who won the game?');
+    expect(won.text).not.toContain('No crew role matches');
+    const zero = h.session.send('who is working on day zero');
+    expect(zero.kind).toBe('invalid');
+    expect(zero.text).toContain('Day 0');
+  });
+
+  it('handles orientation, frustration variants, ordinal edge cases and set anchor wording', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const where = h.session.send('where am I?');
+    expect(where.kind).toBe('answer');
+    expect(where.text).toContain('Violet Corpus');
+    expect(where.text).toContain('schedule');
+    for (const phrase of ["I'm frustrated", "I don't understand", "that's wrong", "it's broken", "this doesn't work"]) {
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('clarify');
+    }
+    const ordinal = h.session.send('who is working on the twenty-first day');
+    expect(ordinal.text).not.toContain('twenty-day 1');
+  });
+});

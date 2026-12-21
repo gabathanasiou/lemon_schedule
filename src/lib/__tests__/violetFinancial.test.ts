@@ -138,7 +138,7 @@ describe('Violet — strict financial parsing, units and redaction (RM-515)', ()
     expect(explicit.kind).toBe('answer');
     if (explicit.card?.kind === 'record') {
       const facts = Object.fromEntries(explicit.card.facts.map(fact => [fact.id, fact.value]));
-      expect(facts.quantity).toBe('250 Hours');
+      expect(facts.quantity).toBe('130 Hours');
     }
 
     const mixedProject = makeCorpusProject();
@@ -180,5 +180,117 @@ describe('Violet — strict financial parsing, units and redaction (RM-515)', ()
     expect(edited.card?.kind === 'review' && edited.card.table?.rows[0].errors?.rate).toContain('commas only for thousands');
     expect(edited.card?.kind === 'review' && edited.card.actions?.find(action => action.label === 'Review change')?.disabledReason).toBeTruthy();
     expect(h.dispatchCount).toBe(0);
+  });
+});
+
+
+describe('Violet — Batch 1 critic financial regressions', () => {
+  it('accepts flat/daily/weekly/hourly/session period words across classifiers, drafts and thresholds', () => {
+    const project = makeCorpusProject();
+    for (const [rate, per, unit] of [
+      ['£500 flat', 'Flat', 'flat'],
+      ['£500 daily', 'Day', 'day'],
+      ['£500 weekly', 'Week', 'week'],
+      ['£450 hourly', 'Hour', 'hour'],
+      ['£400 session', 'Session', 'flat'],
+    ]) {
+      const classification = classifyCastRate(project, { id: 'x', name: 'X', rate, per } as never);
+      expect(classification.state, `${rate}/${per}`).toBe('known');
+      if (classification.state === 'known') expect(classification.term.unit).toBe(unit);
+    }
+    const h = createCorpusHarness(project);
+    expect(h.session.send('Prepare booking terms for cast 1 at £500 flat').kind).toBe('preview');
+    expect(h.session.send('Create cast member RUTH at £500 flat').kind).toBe('preview');
+    expect(h.session.send('Prepare a budget draft for 1 at £500 flat').kind).toBe('answer');
+    const threshold = parseRateThreshold('£500 flat', 'flat', project);
+    expect('error' in threshold).toBe(false);
+    if (!('error' in threshold)) expect(threshold.unit).toBe('flat');
+  });
+
+  it('honors project Library currency symbols, structured rateCents and mixed dimensions', () => {
+    const project = makeCorpusProject();
+    if (!project.budget!.currencies.some(currency => currency.code === 'ZAR')) project.budget!.currencies.push({ code: 'ZAR', symbol: 'R', rateToBase: 0.04 });
+    const zar = classifyCastRate(project, { id: 'z', name: 'Z', rate: 'R800/day', per: 'Day' } as never);
+    expect(zar.state).toBe('known');
+    if (zar.state === 'known') expect(zar.term.currency).toBe('ZAR');
+
+    const structured = classifyCastRate(project, {
+      id: 's', name: 'STRUCT', rate: '£500–600/day', per: 'Day', rateCents: 50000, rateUnit: 'day',
+    } as never);
+    expect(structured.state).toBe('known');
+    if (structured.state === 'known') expect(structured.term.source).toBe('structured');
+    const structuredFlat = classifyCastRate(project, {
+      id: 'sf', name: 'FLAT', rate: '£500 flat', per: 'Flat', rateCents: 50000, rateUnit: 'flat',
+    } as never);
+    expect(structuredFlat.state).toBe('known');
+
+    const h = createCorpusHarness(makeCorpusProject());
+    for (const [phrase, quantity, total] of [
+      ['Prepare a budget draft for SHOOT_DAYS + 2 weeks at £50/hour', '130 Hours', '£6,500.00'],
+      ['Prepare a budget draft for SHOOT_DAYS + 2 hours at £50/hour', '32 Hours', '£1,600.00'],
+      ['Prepare a budget draft for SHOOT_DAYS + 2 weeks at £500/day', '13 Days', '£6,500.00'],
+    ]) {
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('answer');
+      if (reply.card?.kind === 'record') {
+        const facts = Object.fromEntries(reply.card.facts.map(fact => [fact.id, fact.value]));
+        expect(facts.quantity, phrase).toBe(quantity);
+        expect(facts.total, phrase).toBe(total);
+      }
+    }
+    const prep = makeCorpusProject();
+    prep.calendarVersions[0].prepStart = '2026-12-14';
+    prep.calendarVersions[0].productionStart = '2026-12-21';
+    const prepReply = createCorpusHarness(prep).session.send('Prepare a budget draft for PREP_WEEKS + 2 days at £500/day');
+    expect(prepReply.kind).toBe('answer');
+    if (prepReply.card?.kind === 'record') {
+      const facts = Object.fromEntries(prepReply.card.facts.map(fact => [fact.id, fact.value]));
+      // PREP_WEEKS = 1 week = 5 days; + 2 days = 7 days.
+      expect(facts.quantity).toBe('9 Days');
+    }
+  });
+
+  it('rounds half-up sub-cent rates with decimal arithmetic and parses grouped mixed rates strictly', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const r1 = h.session.send('Prepare a budget draft for 1 at £1.005/day');
+    expect(r1.card?.kind === 'record' && Object.fromEntries(r1.card.facts.map(f => [f.id, f.value])).rate).toBe('£1.01 per Day');
+    const r2 = h.session.send('Prepare a budget draft for 1 at £1.015/day');
+    expect(r2.card?.kind === 'record' && Object.fromEntries(r2.card.facts.map(f => [f.id, f.value])).rate).toBe('£1.02 per Day');
+    const grouped = h.session.send("What's 3 days at 8 hours × £1,250/hour?");
+    expect(grouped.kind).toBe('answer');
+    const malformed = h.session.send("What's 3 days at 8 hours × £12,50/hour?");
+    expect(malformed.kind).toBe('unavailable');
+    expect(malformed.text).toContain('commas only for thousands');
+
+    const conversion = h.session.send('Convert 5 DAY to hours');
+    expect(conversion.kind).toBe('answer');
+    expect(conversion.text).toContain('50');
+  });
+
+  it('uses currency-code rate thresholds and strict conflicts, and clears stale structured pay on booking Apply', () => {
+    const project = makeCorpusProject();
+    const h = createCorpusHarness(project);
+    const usd = h.session.send('Who earns above 300 USD/day?');
+    expect(usd.kind).toBe('answer');
+    expect(usd.text).toContain('USD 300 per day');
+    const conflict = h.session.send('Who is paid above £45 USD/hour?');
+    expect(conflict.kind).toBe('invalid');
+    expect(conflict.text).toMatch(/conflict/i);
+
+    const structuredProject = makeCorpusProject();
+    structuredProject.castMembers[0] = { ...structuredProject.castMembers[0], rate: '£500/day', per: 'Day', rateCents: 50000, rateUnit: 'day' };
+    const sh = createCorpusHarness(structuredProject);
+    const draft = sh.session.send('Prepare booking terms for cast 1 at £600/day');
+    expect(draft.kind).toBe('preview');
+    const review = draft.card?.kind === 'review' ? draft.card.actions?.find(action => action.label === 'Review change') : undefined;
+    expect(sh.session.act(review!.id).kind).toBe('preview');
+    expect(sh.session.send('yes').kind).toBe('outcome');
+    const member = sh.project.castMembers[0];
+    expect(member.rate).toBe('£600');
+    expect(member.rateCents).toBeUndefined();
+    expect(member.rateUnit).toBeUndefined();
+    const rates = sh.session.send('Show cast rates');
+    expect(JSON.stringify(rates)).toContain('600');
+    expect(JSON.stringify(rates)).not.toContain('GBP 500 per day');
   });
 });

@@ -5,7 +5,7 @@ import type { CastMember, Project } from '../../types';
 import type { DayView } from '../dayViewModel';
 import { activeBudgetVersion } from '../budget/model';
 import {
-  CURRENCY_SYMBOLS, KNOWN_CURRENCY_CODES, parseRateText, strictRateUnit,
+  CURRENCY_SYMBOLS, KNOWN_CURRENCY_CODES, isRedactedRate, parseRateText, strictRateUnit,
 } from './money';
 import type { ScheduleSnapshot } from './project';
 
@@ -29,8 +29,6 @@ export interface RateTerm {
 export type RateClassification =
   | { state: 'known'; memberId: string; name: string; boardId: string; rawRate: string; rawPer: string; term: RateTerm }
   | { state: 'missing' | 'redacted' | 'unparseable' | 'unknown-currency' | 'unknown-unit'; memberId: string; name: string; boardId: string; rawRate: string; rawPer: string; reason: string };
-
-const REDACTED_RE = /\b(?:redacted|hidden|withheld|confidential|private)\b|\[[^\]]*\]|\*{2,}|—/i;
 
 function projectCurrency(project: Project): { code: string; symbol?: string } | null {
   if (!project.budget) return null;
@@ -73,7 +71,9 @@ function resolveRateCurrency(
     // Prefer a unique project-library currency for this symbol; otherwise the
     // standard symbol mapping.
     const matches = (project.budget?.currencies || []).filter(currency => (currency.symbol || '') === parsed.symbol);
-    if (matches.length === 1) return { code: matches[0].code.toUpperCase(), assumed: false, explicit: true };
+    const matchCodes = [...new Set(matches.map(currency => currency.code.toUpperCase()))];
+    if (matchCodes.length === 1) return { code: matchCodes[0], assumed: false, explicit: true };
+    if (matchCodes.length > 1) return { error: `Currency symbol ${parsed.symbol} matches more than one currency — use the 3-letter code.` };
     const mapped = CURRENCY_SYMBOLS[parsed.symbol];
     if (mapped) return { code: mapped, assumed: false, explicit: true };
     return { error: `Unknown currency symbol ${parsed.symbol}.` };
@@ -98,7 +98,7 @@ function normalizeUnit(raw: string): RateUnit {
 export function classifyCastRate(project: Project, member: CastMember): RateClassification {
   const rawRate = String(member.rate ?? '').trim();
   const rawPer = String(member.per ?? '').trim();
-  if (REDACTED_RE.test(rawRate) || REDACTED_RE.test(rawPer)) {
+  if (isRedactedRate(rawRate, rawPer)) {
     // Redacted records expose neither raw field anywhere in answers.
     return {
       state: 'redacted', memberId: member.id, name: member.name, boardId: member.id,
@@ -110,12 +110,20 @@ export function classifyCastRate(project: Project, member: CastMember): RateClas
     return { state: 'missing', ...base, reason: 'No booking rate is recorded.' };
   }
   const structured = member.rateCents != null && Number.isFinite(member.rateCents) && !!member.rateUnit;
+  const projectSymbols = (project.budget?.currencies || [])
+    .map(currency => currency.symbol || '')
+    .filter(Boolean);
   let parsed: ReturnType<typeof parseRateText> | null = null;
   if (rawRate || rawPer) {
     if (rawRate) {
-      parsed = parseRateText(rawRate, rawPer);
-      if ('message' in parsed) {
-        return { state: 'unparseable', ...base, reason: parsed.message };
+      const textParse = parseRateText(rawRate, rawPer, { symbols: projectSymbols });
+      if ('message' in textParse) {
+        // A structured numeric rate is authoritative; tolerate a legacy/display
+        // text string that is a range, old label or otherwise non-authoritative.
+        if (!structured) return { state: 'unparseable', ...base, reason: textParse.message };
+        parsed = null;
+      } else {
+        parsed = textParse;
       }
     } else if (rawPer && strictRateUnit(rawPer) === 'unknown') {
       if (!structured) return { state: 'unparseable', ...base, reason: 'Booking rate is not a number.' };

@@ -1,5 +1,6 @@
 /** Human-readable before/after change rows for one Violet review plan. */
 import type { Project } from '../../types';
+import { isRedactedRate } from './money';
 import { sceneLabel } from '../a11yLabels';
 import { formatDuration } from '../timeUtils';
 import { formatDateKey } from './dates';
@@ -89,8 +90,8 @@ export function reviewChangesFor(plan: VioletPlan, project: Project | null): Vio
     return {
       title: `Booking terms · ${member ? `${member.id}. ${member.name || ''}`.trim() : `cast ${request.castId}`}`,
       changes: [
-        { id: 'rate', label: 'Rate', before: member?.rate || 'Unset', value: request.rate || 'Unset' },
-        { id: 'per', label: 'Per', before: member?.per || 'Unset', value: request.per || 'Unset' },
+        { id: 'rate', label: 'Rate', before: member && isRedactedRate(member.rate, member.per) ? 'Redacted' : member?.rate || 'Unset', value: request.rate || 'Unset' },
+        { id: 'per', label: 'Per', before: member && isRedactedRate(member.rate, member.per) ? 'Redacted' : member?.per || 'Unset', value: request.per || 'Unset' },
       ],
     };
   }

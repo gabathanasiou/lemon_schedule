@@ -368,6 +368,7 @@ export function answerTurnaround(host: VioletExplainHost, slots: Record<string, 
       second = snap.days[index + 1];
       if (!second) return host.unavailable(`No shoot day follows ${dayHeading(first)} in the active schedule.`);
     }
+    host.rememberDay?.(second.date);
     const result = turnaroundBetween(first, second);
     if ('message' in result) return host.unavailable(result.message);
     return host.answer(
@@ -405,6 +406,7 @@ export function answerCompanyMove(host: VioletExplainHost, rawA?: string, rawB?:
       if (!a) return host.answerNoDay(project, ra.date);
       const b = findDay(snap, rb.date);
       if (!b) return host.answerNoDay(project, rb.date);
+      host.rememberDay?.(b.date);
       const result = companyMoveBetween(a, b);
       if ('message' in result) return host.unavailable(result.message);
       return host.answer(

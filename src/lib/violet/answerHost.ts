@@ -12,6 +12,7 @@ export interface VioletExplainHost {
   invalid(text: string, extra?: Partial<VioletReply>): VioletReply;
   resolveDateRef(raw: string, options?: { remember?: boolean; thatDay?: string }): DateResolution;
   getLastDayDate?(): string | undefined;
+  rememberDay?(date: string): void;
   explainDate(raw?: string): { date: string } | { reply: VioletReply };
   answerNoDay(project: Project, date: string): VioletReply;
   dayActions(date: string): CardAction[];

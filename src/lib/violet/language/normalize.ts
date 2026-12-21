@@ -77,7 +77,7 @@ function numberWordValue(raw: string): number | null {
     else current += value;
   }
   total += current;
-  return total > 0 ? total : null;
+  return total;
 }
 
 const NUMBER_WORD_PATTERN = '(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)';
@@ -91,7 +91,7 @@ export function expandReadNumbers(text: string): string {
     return value != null ? `${noun}${space}${value}` : match;
   });
   // “2nd day”, “first day”, “the second day”.
-  out = out.replace(/\b(?:the\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|ninth|9th|tenth|10th|eleventh|11th|twelfth|12th)\s+day\b/gi, (match, ordinal: string) => {
+  out = out.replace(/(?<![\w-])(?:the\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|ninth|9th|tenth|10th|eleventh|11th|twelfth|12th)\s+day\b/gi, (match, ordinal: string) => {
     const value = ORDINAL_DAY[ordinal.toLowerCase()];
     return value != null ? `day ${value}` : match;
   });
@@ -104,6 +104,15 @@ export function unwrapReadWrappers(text: string): string {
   let out = text.trim();
   // Trailing politeness is request framing, not part of the question.
   out = out.replace(/[\s,]+(?:please|pls|kindly|thanks|thank\s+you)[.!?]*$/i, '').trim();
+  // Greeting / thanks conversation openers: “Hi, who is working…”, “Thanks, …”.
+  for (let i = 0; i < 2; i += 1) {
+    const next = out.replace(
+      /^(?:(?:hi|hello|hey|hiya|greetings|good\s+(?:morning|afternoon|evening))(?:\s+violet)?|(?:thanks|thank\s+you|cheers)(?:\s+violet)?)[\s,!]+/i,
+      '',
+    ).trim();
+    if (next === out) break;
+    out = next;
+  }
   // “I want to know …” / “I'd like to know …”
   out = out.replace(/^(?:i\s+(?:want|would\s+like|'?d\s+like)\s+to\s+know|i\s+was\s+wondering|i'm\s+wondering)\s+/i, '').trim();
   // “tell me …” when followed by an interrogative/command (not “tell me about X”).
@@ -118,6 +127,9 @@ export function readerText(text: string): string {
   let out = expandContractions(stripDirectAddress(text));
   out = unwrapReadWrappers(out);
   out = expandReadNumbers(out);
+  // Common closed compounds and missing-apostrophe possessives in read asks.
+  out = out.replace(/\bdaybreak\b/gi, 'day break');
+  out = out.replace(/\bday\s+(\d{1,3})s\b/gi, (_match, n: string) => `day ${n}'s`);
   // Allow trailing full stops / exclamation marks; keep a question mark.
   out = out.replace(/[.!;,]+$/g, '').replace(/\?+$/g, '?').trim();
   return out;

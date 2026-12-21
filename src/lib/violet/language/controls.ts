@@ -17,11 +17,11 @@ const QUESTION_PATTERNS: RegExp[] = [
 
 const CONFIRM_RE = /^(?:(?:yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed)(?:[\s,]*(?:please|go\s+ahead|do\s+it|apply(?:\s+it)?|proceed|confirm))?|do\s+it|go\s+ahead|apply(?:\s+it)?|proceed)(?:[\s,]*(?:please|thanks|thank\s+you))?[.!]*$/i;
 
-const DENY_RE = /^(?:(?:no|nope|nah)(?:[\s,]*(?:thanks|thank\s+you|please|thanks\s+anyway|cancel|stop|don'?t|do\s+not(?:\s+do\s+it)?|wait))*|(?:don'?t|do\s+not)(?:\s+(?:do\s+it|apply|go\s+ahead|proceed|change\s+(?:it|that)))?|not\s+now|keep\s+it|(?:actually\s*,?\s*)?no\b(?:[\s,].*)?)[.!]*$/i;
+const DENY_RE = /^(?:please\s+)?(?:(?:no|nope|nah)(?:[\s,]*(?:thanks|thank\s+you|please|thanks\s+anyway|cancel|stop|don'?t|do\s+not(?:\s+do\s+(?:it|that))?|wait))*|(?:don'?t|do\s+not)(?:\s+(?:do\s+(?:it|that)|apply(?:\s+it)?|go\s+ahead|proceed|change\s+(?:it|that)))?|(?:i\s+)?(?:don'?t|do\s+not)\s+want\s+to|not\s+now|not\s+yet|keep\s+it|wait[\s,]+no|no[\s,]+wait|(?:actually\s*,?\s*)?no\b(?:[\s,].*)?)[.!]*$/i;
 
-const CANCEL_RE = /^(?:(?:cancel|stop|abort|discard|scrap|scratch)(?:\s+(?:it|that|please|now))*|never\s*[- ]?mind|forget\s+(?:it|that)|leave\s+it|no\s+cancel|cancel\s+please)[.!]*$/i;
+const CANCEL_RE = /^(?:please\s+)?(?:(?:cancel|stop|abort|discard|scrap|scratch)(?:\s+(?:it|that|please|now|this))*|never\s*[- ]?mind(?:\s+then)?|forget\s+(?:it|that)|leave\s+it|no\s+cancel|cancel\s+please)[.!]*$/i;
 
-const HESITATE_RE = /^(?:wait(?:\s+(?:a\s+)?(?:minute|second|sec|moment))?|hold\s+on(?:\s+(?:a\s+)?(?:minute|second|sec|moment))?|one\s+moment|(?:give\s+me\s+)?(?:a\s+)?(?:second|sec|moment)|let\s+me\s+think|wait\s+please)[.!?]*$/i;
+const HESITATE_RE = /^(?:please\s+)?(?:wait(?:\s+(?:a\s+)?(?:minute|second|sec|moment))?(?:[\s,]+please)?|hold\s+on(?:\s+(?:a\s+)?(?:minute|second|sec|moment))?(?:[\s,]+please)?|one\s+moment|(?:give\s+me\s+)?(?:a\s+)?(?:second|sec|moment)|let\s+me\s+think|wait\s+please)[.!?]*$/i;
 
 /** Parse a whole-message conversational control, or null when it is a request. */
 export function parseConversationControl(raw: string): ControlKind | null {

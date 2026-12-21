@@ -259,7 +259,7 @@ function planSelectedMove(
     selected.push({ sceneId, row, sourceDay });
   }
   if (problems.length) {
-    return { ok: false, message: 'The selected scenes cannot all be moved, so nothing would change.', details: problems };
+    return { ok: false, message: 'Those scenes cannot all be moved, so nothing would change.', details: problems };
   }
   if (heldRowIds && targetSection.rows.some(row => heldRowIds.has(row.id))) {
     return { ok: false, message: 'Someone is dragging or editing the destination day right now. Try again once they finish.' };
@@ -310,7 +310,7 @@ function planSelectedMove(
     plan: {
       request: { ...request, sceneIds: ordered.map(item => item.sceneId) },
       action: { type: 'UPDATE_VERSION', payload: { id: version.id, rows: result.rows } },
-      summary: `Move ${selected.length} selected scene${selected.length === 1 ? '' : 's'} from ${sources.join(', ')} to the end of ${dayHeading(targetDay)}?`,
+      summary: `Move ${selected.length} scene${selected.length === 1 ? '' : 's'} from ${sources.join(', ')} to the end of ${dayHeading(targetDay)}?`,
       details: [
         ...baseDetails(project, snap),
         `Scenes: ${labels.join(', ')}`,

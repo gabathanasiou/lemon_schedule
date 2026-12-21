@@ -12,7 +12,7 @@ import { sceneLabel } from '../a11yLabels';
 import { resolveCategoryWord, resolveElementReference, categoryLabel, type ElementReference } from './references';
 import { draftLink } from './drafts';
 import { formatDateKey } from './dates';
-import { validateRateFields } from './money';
+import { isRedactedRate, validateRateFields } from './money';
 import { dayHeading, findDay, snapshotSchedule } from './project';
 import type { VioletEditRequest } from './plans';
 
@@ -72,6 +72,14 @@ export function splitTerms(terms?: string): { rate: string; per: string } {
       per: match[2].charAt(0).toUpperCase() + match[2].slice(1).toLowerCase(),
     };
   }
+  const period = /^(.*?)\s+(?:(?:a|per)\s+)?(day|daily|days|week|weekly|hour|hourly|hrs?|flat|fitting|session)\s*$/i.exec(raw);
+  if (period && period[1].trim()) {
+    const word = period[2].toLowerCase();
+    const label = word === 'daily' ? 'Day' : word === 'weekly' ? 'Week' : word === 'hourly' ? 'Hour'
+      : word === 'days' ? 'Day' : word === 'hrs' || word === 'hr' ? 'Hour'
+        : word === 'fitting' || word === 'session' ? 'Flat' : word.charAt(0).toUpperCase() + word.slice(1);
+    return { rate: period[1].trim(), per: label };
+  }
   return { rate: raw, per: '' };
 }
 
@@ -122,9 +130,10 @@ export function startBookingDraft(project: Project, castId: string, proposedTerm
   const member = (project.castMembers || []).find(m => String(m.id) === String(castId));
   if (!member) return null;
   const proposed = splitTerms(proposedTerms);
+  const redacted = isRedactedRate(member.rate, member.per);
   const values = {
-    rate: proposed.rate || member.rate || '',
-    per: proposed.per || member.per || '',
+    rate: proposed.rate || (redacted ? '' : member.rate || ''),
+    per: proposed.per || (redacted ? '' : member.per || ''),
   };
   return {
     kind: 'booking',
@@ -242,9 +251,10 @@ function inspectBooking(project: Project, state: FormDraftState): FormDraftInspe
     { key: 'rate', label: 'Rate', width: 150, value: rate, editable: true },
     { key: 'per', label: 'Per', width: 110, value: per || 'Unset', editable: true },
   ];
+  const redacted = !!member && isRedactedRate(member.rate, member.per);
   const changes = member ? [
-    { id: 'rate', label: 'Rate', before: member.rate || 'Unset', value: rate || 'Unset' },
-    { id: 'per', label: 'Per', before: member.per || 'Unset', value: per || 'Unset' },
+    { id: 'rate', label: 'Rate', before: redacted ? 'Redacted' : member.rate || 'Unset', value: rate || 'Unset' },
+    { id: 'per', label: 'Per', before: redacted ? 'Redacted' : member.per || 'Unset', value: per || 'Unset' },
   ] : [];
   const base = {
     title,
@@ -259,8 +269,12 @@ function inspectBooking(project: Project, state: FormDraftState): FormDraftInspe
   if (rate.length > MAX_RATE) errors.rate = `Keep the rate under ${MAX_RATE} characters.`;
   if (per.length > MAX_PER) errors.per = `Keep the per field under ${MAX_PER} characters.`;
   if (!errors.rate && !errors.per) {
-    const rateCheck = validateRateFields(rate, per);
-    if ('message' in rateCheck) errors.rate = rateCheck.message;
+    if (redacted && !rate && !per) {
+      errors.rate = 'Current booking terms are redacted; enter replacement rate terms.';
+    } else {
+      const rateCheck = validateRateFields(rate, per);
+      if ('message' in rateCheck) errors.rate = rateCheck.message;
+    }
   }
   if (Object.keys(errors).length) return errorResult(base, errors);
   return {
