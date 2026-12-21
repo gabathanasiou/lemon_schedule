@@ -6,6 +6,7 @@ import { resolveCategoryWord, resolveElementReference, sceneHasElement, type Ele
 import { ELEMENT_CATEGORIES } from '../../categories';
 import type { VioletQueryContext } from './context';
 import type { ReadFilter } from './types';
+import { sceneTypeEquals } from '../sceneTypes';
 
 export type SubjectKey = 'scenes' | 'days' | 'cast' | 'elements' | 'crew' | 'departments' | 'locations' | 'budgetLines' | 'budget' | 'production';
 
@@ -170,8 +171,8 @@ export function filterSceneInfos(ctx: VioletQueryContext, infos: ReportSceneInfo
   if (filter.excludeElement) excludeRef = resolveElementReference(ctx.project, filter.excludeElement);
   return infos.filter(info => {
     const scene = info.scene;
-    if (filter.intExt && String(scene.intExt || '').toUpperCase() !== filter.intExt) return false;
-    if (filter.dayNight && String(scene.dayNight || '').toUpperCase() !== filter.dayNight.toUpperCase()) return false;
+    if (filter.intExt && !sceneTypeEquals(scene.intExt, filter.intExt, 'intExt')) return false;
+    if (filter.dayNight && !sceneTypeEquals(scene.dayNight, filter.dayNight, 'dayNight')) return false;
     if (filter.dayDate && (!info.date || info.date !== filter.dayDate)) return false;
     if (filter.missingLocation && String(scene.location || '').trim() !== '') return false;
     if (filter.missingSet && String(scene.set || '').trim() !== '') return false;

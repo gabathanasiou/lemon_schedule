@@ -81,6 +81,7 @@ export type VioletIntent =
   | 'duplicate.schedule'
   | 'query.cleanup'
   | 'query.followup'
+  | 'query.sceneTypes'
   | 'paging.next'
   | 'paging.previous'
   | 'capabilities'

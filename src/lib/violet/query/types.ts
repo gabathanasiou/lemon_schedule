@@ -3,12 +3,12 @@
 
 export type DayAttr = 'call' | 'scenes' | 'crew' | 'cast' | 'roster' | 'location' | 'wrap' | 'hours' | 'conflicts' | 'budget' | 'date' | 'pages';
 
-export type SceneAttr = 'location' | 'set' | 'pages' | 'cast' | 'props' | 'description' | 'day' | 'date' | 'call' | 'duration';
+export type SceneAttr = 'location' | 'set' | 'pages' | 'cast' | 'props' | 'description' | 'day' | 'date' | 'call' | 'duration' | 'intExt' | 'dayNight' | 'type';
 
 export type CastAttr = 'scenes' | 'days' | 'rate' | 'performer' | 'call';
 
 export interface ReadFilter {
-  intExt?: 'INT' | 'EXT';
+  intExt?: string;
   dayNight?: string;
   dayDate?: string;
   /** Authored date reference (day N/today/…) resolved by the executor. */

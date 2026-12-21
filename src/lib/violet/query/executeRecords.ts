@@ -115,6 +115,13 @@ export function sceneAttrResult(ctx: VioletQueryContext, sceneId: string, attr: 
     date: { key: 'date', label: 'Date', value: day ? formatDateKey(day.date) : 'Unplaced (Boneyard)', prose: v => `${label} — date: ${v}.` },
     call: { key: 'call', label: 'Call time', value: day && info.callTime ? displayTime(info.callTime) : 'Not scheduled', prose: v => `${label} — call: ${v}.` },
     duration: { key: 'duration', label: 'Duration', value: info.durationMin ? formatDuration(info.durationMin) : 'Not set', prose: v => `${label} — duration: ${v}.` },
+    intExt: { key: 'intExt', label: 'I/E', value: String(info.scene.intExt || '').trim() || '—', prose: v => `${label} — I/E: ${v}.` },
+    dayNight: { key: 'dayNight', label: 'Day/Night', value: String(info.scene.dayNight || '').trim() || '—', prose: v => `${label} — day/night: ${v}.` },
+    type: {
+      key: 'type', label: 'Scene type',
+      value: [String(info.scene.intExt || '').trim(), String(info.scene.dayNight || '').trim()].filter(Boolean).join(' ') || '—',
+      prose: v => `${label} is ${v}.`,
+    },
   };
   const hit = map[attr];
   if (!hit) return { reply: invalid(`Unsupported scene attribute “${attr}”.`) };

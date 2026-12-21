@@ -4,13 +4,14 @@
  * edit request, authorize a workflow or act as a confirmation. */
 import type { CastAttr, DayAttr, ReadFilter, SceneAttr, VioletReadQuery } from '../query/types';
 import { fieldPhraseForToken } from '../mentions/fieldPhrases';
+import { extractSceneTypeWords, type SceneTypeCatalog } from '../sceneTypes';
 
 const DATE_REF = '(?:day\\s+\\d{1,3}|(?:the\\s+)?day\\s+(?:after\\s+tomorrow|before\\s+yesterday)|(?:next|last|this)\\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|today|tomorrow|yesterday|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[\\/-]\\d{1,2})';
 const CATEGORY_TOKEN = '(?:cast(?:\\s+members?)?|props?|sets?|vehicles?|wardrobe|makeup(?:\\s*(?:&|and)\\s*hair)?|hair|sfx|vfx|sound|music|stunts?(?:\\s*(?:&|and)\\s*(?:special\\s+)?effects?)?|weapons?(?:\\s*(?:&|and)\\s*armou?ry)?|greenery|background\\s+actors?|extras?|animals?(?:\\s*(?:&|and)\\s*wranglers?)?|wranglers?|art\\s+dept|art\\s+department|custom)';
 const CATEGORY_PREFIX_RE = new RegExp(`^(${CATEGORY_TOKEN})\\s+`, 'i');
 
 const DAY_ATTR_TOKEN = '(?:call(?:\\s+time)?|scenes?|crew(?:\\s+members?)?|cast(?:\\s+members?)?|locations?|wrap(?:\\s+time)?|hours?|span|duration|conflicts?|warnings?|budget|roster|pages?|page\\s+count|date)';
-const SCENE_ATTR_TOKEN = '(?:location|set|pages?|page\\s+count|cast(?:\\s+members?)?|props?|description|day|date|call(?:\\s+time)?|duration|length)';
+const SCENE_ATTR_TOKEN = '(?:int\\s*/?\\s*ext|i\\s*/\\s*e|ie|day\\s*/?\\s*night|d\\s*/\\s*n|dn|scene\\s+type|type|location|set|pages?|page\\s+count|cast(?:\\s+members?)?|props?|description|day|date|call(?:\\s+time)?|duration|length)';
 
 const ORDINAL_WORDS: Record<string, 'first' | 'last' | number> = {
   first: 'first', '1st': 'first', second: 2, '2nd': 2, third: 3, '3rd': 3,
@@ -37,6 +38,9 @@ function attrDay(word: string): DayAttr | null {
 
 function attrScene(word: string): SceneAttr | null {
   const w = word.toLowerCase().replace(/[?.!]+$/g, '').trim();
+  if (/^(?:int\s*\/?\s*ext|i\s*\/\s*e|ie)$/.test(w)) return 'intExt';
+  if (/^(?:day\s*\/?\s*night|d\s*\/\s*n|dn)$/.test(w)) return 'dayNight';
+  if (/^(?:scene\s+)?type$/.test(w)) return 'type';
   if (/^location$/.test(w)) return 'location';
   if (/^set$/.test(w)) return 'set';
   if (/^(?:pages?|page\s+count)$/.test(w)) return 'pages';
@@ -61,7 +65,7 @@ function stripReadQuestion(text: string): string {
   return out.replace(/[?!.]+$/g, '').replace(/\s+/g, ' ').trim();
 }
 
-function parseSceneFilters(textTail: string): ReadFilter | null {
+export function parseSceneFilters(textTail: string, sceneTypes?: SceneTypeCatalog): ReadFilter | null {
   const tail = textTail.trim();
   if (!tail) return {};
   const filter: ReadFilter = {};
@@ -79,18 +83,10 @@ function parseSceneFilters(textTail: string): ReadFilter | null {
     filter.scheduled = true;
     remainder = remainder.replace(/\b(?:scheduled|on the stripboard)\b/gi, ' ');
   }
-  const intExt = /\b(interior|int|exterior|ext)\b/i.exec(remainder);
-  if (intExt) {
-    filter.intExt = /^ext/i.test(intExt[1]) ? 'EXT' : 'INT';
-    remainder = remainder.replace(intExt[0], ' ');
-  }
-  const dayNight = /\b(day|night|morning|evening)\b/i.exec(remainder);
-  if (dayNight && !/^day$/.test(remainder.trim().toLowerCase())) {
-    if (filter.intExt || /\b(?:shoot|scenes?|set|night|morning|evening)\b/i.test(remainder)) {
-      filter.dayNight = dayNight[1].toLowerCase();
-      remainder = remainder.replace(new RegExp(`\\b${dayNight[1]}\\b`, 'i'), ' ');
-    }
-  }
+  const types = extractSceneTypeWords(remainder, sceneTypes);
+  if (types.intExt) filter.intExt = types.intExt;
+  if (types.dayNight) filter.dayNight = types.dayNight;
+  remainder = types.remainder;
   if (/\b(?:no|without|missing|lacking)\s+(?:a\s+|any\s+)?location\b/i.test(remainder)) {
     filter.missingLocation = true;
     remainder = remainder.replace(/\b(?:no|without|missing|lacking)\s+(?:a\s+|any\s+)?location\b/gi, ' ');
@@ -185,6 +181,8 @@ export interface EllipticalReadOptions {
   categories?: string[];
   /** Project custom category definitions for category-qualified mentions. */
   customCategories?: { key: string; label: string }[];
+  /** Live Colors-tab scene-type options (intExt/dayNight) for filters/counts. */
+  sceneTypes?: SceneTypeCatalog;
 }
 
 const BUILTIN_CATEGORY_WORDS: Record<string, string> = {
@@ -241,7 +239,7 @@ function fieldHint(word: string): string {
   return 'scenes';
 }
 
-function aggregateScope(scopeTail: string): { subject: string; filter?: ReadFilter } | 'ambiguous' | 'reject' {
+function aggregateScope(scopeTail: string, sceneTypes?: SceneTypeCatalog): { subject: string; filter?: ReadFilter } | 'ambiguous' | 'reject' {
   const tail = scopeTail.trim().replace(/[?!.]+$/g, '');
   if (!tail) return 'reject';
   const dayOnly = new RegExp(`^(?:the\\s+)?(${DATE_REF})$`, 'i').exec(tail);
@@ -252,15 +250,20 @@ function aggregateScope(scopeTail: string): { subject: string; filter?: ReadFilt
   if (/^(?:the\s+)?cast$/i.test(tail)) return 'ambiguous';
   const sceneTail = /^(?:the\s+)?(?:scenes?|stripboard|schedule)\s+(.+)$/i.exec(tail);
   if (sceneTail) {
-    const filter = parseSceneFilters(sceneTail[1]);
+    const filter = parseSceneFilters(sceneTail[1], sceneTypes);
     if (filter && Object.keys(filter).length > 0) return { subject: 'scenes', filter };
     return 'reject';
+  }
+  const trailingScenes = /^(.+?)\s+scenes?$/i.exec(tail);
+  if (trailingScenes) {
+    const filter = parseSceneFilters(trailingScenes[1], sceneTypes);
+    if (filter && Object.keys(filter).length > 0) return { subject: 'scenes', filter };
   }
   const elementPhrase = new RegExp(`^(${CATEGORY_TOKEN})\\s+(.+)$`, 'i').exec(tail);
   if (elementPhrase) {
     return { subject: 'scenes', filter: { element: `${elementPhrase[1]} ${elementPhrase[2]}`.trim() } };
   }
-  const filter = parseSceneFilters(tail);
+  const filter = parseSceneFilters(tail, sceneTypes);
   if (filter && Object.keys(filter).length > 0) return { subject: 'scenes', filter };
   return 'reject';
 }
@@ -328,6 +331,12 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
       };
     }
 
+    const countTypedScenes = /^how many\s+(.+?)\s+scenes?(?:\s+(.*))?$/i.exec(core);
+    if (countTypedScenes) {
+      const filter = parseSceneFilters([countTypedScenes[1].trim(), (countTypedScenes[2] || '').trim()].filter(Boolean).join(' '), options.sceneTypes);
+      if (filter && (filter.intExt || filter.dayNight)) return { kind: 'count', subject: 'scenes', filter };
+    }
+
     const countScenesTail = /^how many (?:scenes?)(?:\s+(.*))?$/i.exec(core);
     if (countScenesTail) {
       const rawTail = (countScenesTail[1] || '').trim();
@@ -336,7 +345,7 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
       }
       const tail = rawTail.replace(/\b(?:are there|do we have|in total|altogether|in (?:the )?project)\b/gi, '').replace(/\s+/g, ' ').trim();
       if (!tail) return { kind: 'count', subject: 'scenes' };
-      const filter = parseSceneFilters(tail);
+      const filter = parseSceneFilters(tail, options.sceneTypes);
       if (filter) return { kind: 'count', subject: 'scenes', filter };
       return null;
     }
@@ -369,7 +378,7 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
     if (totalAttr) {
       const op = /^(?:average|avg|mean)$/i.test(totalAttr[1]) ? 'avg' : /^(?:minimum|min)$/i.test(totalAttr[1]) ? 'min' : /^(?:maximum|max)$/i.test(totalAttr[1]) ? 'max' : 'sum';
       const field = fieldHint(totalAttr[2]);
-      const scope = aggregateScope(totalAttr[3]);
+      const scope = aggregateScope(totalAttr[3], options.sceneTypes);
       if (scope === 'reject' || scope === 'ambiguous') {
         return { kind: 'clarify', message: `I can’t compute that ${totalAttr[1].toLowerCase()} ${totalAttr[2].toLowerCase()} across “${totalAttr[3].trim()}”. Name a shoot day, scenes filter, or existing element (for example “total pages on Day 1”). Nothing was changed.` };
       }

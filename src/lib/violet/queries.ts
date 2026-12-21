@@ -8,6 +8,7 @@ import { crewRoleGroup } from '../crewCatalog';
 import { departmentOrder } from '../dayCrew';
 import type { ScheduleSnapshot } from './project';
 import { categoryLabel, sceneHasElement, toElementReference, type ElementReference } from './references';
+import { sceneTypeEquals, type SceneTypeKind } from './sceneTypes';
 
 export interface SceneInfo {
   scene: Scene;
@@ -19,6 +20,9 @@ export interface SceneInfo {
 export interface SceneFilter {
   intExt?: string;
   dayNight?: string;
+  dayDate?: string;
+  scheduled?: boolean;
+  unplaced?: boolean;
   withElement?: ElementReference;
   excludeElement?: ElementReference;
   withoutLocation?: boolean;
@@ -47,8 +51,11 @@ export function sceneInfos(project: Project, snapshot: ScheduleSnapshot): SceneI
 export function filterScenes(project: Project, snapshot: ScheduleSnapshot, filter: SceneFilter): SceneInfo[] {
   return sceneInfos(project, snapshot).filter(info => {
     const scene = info.scene;
-    if (filter.intExt && String(scene.intExt || '').toUpperCase() !== filter.intExt.toUpperCase()) return false;
-    if (filter.dayNight && String(scene.dayNight || '').toUpperCase() !== filter.dayNight.toUpperCase()) return false;
+    if (filter.intExt && !sceneTypeEquals(scene.intExt, filter.intExt, 'intExt' as SceneTypeKind)) return false;
+    if (filter.dayNight && !sceneTypeEquals(scene.dayNight, filter.dayNight, 'dayNight' as SceneTypeKind)) return false;
+    if (filter.dayDate && info.day?.date !== filter.dayDate) return false;
+    if (filter.scheduled && !info.scheduled) return false;
+    if (filter.unplaced && info.scheduled) return false;
     if (filter.withoutLocation && String(scene.location || '').trim() !== '') return false;
     if (filter.withoutSet && String(scene.set || '').trim() !== '') return false;
     if (filter.withElement && !sceneHasElement(project, scene, filter.withElement)) return false;

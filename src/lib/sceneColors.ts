@@ -2,16 +2,8 @@ import React from 'react';
 import { Scene, SceneColorEntry, SceneColorPalette, ColorRule, CustomCategoryDef } from '../types';
 import { isMultiValue } from './categories';
 
-export const INT_EXT_OPTIONS: string[] = ['INT', 'EXT', 'INT/EXT'];
-export const DAY_NIGHT_OPTIONS: string[] = ['DAY', 'NIGHT', 'MORNING', 'EVENING'];
-
-export function getIntExtOptions(palette?: SceneColorPalette): string[] {
-  return palette?.intExtOptions || INT_EXT_OPTIONS;
-}
-
-export function getDayNightOptions(palette?: SceneColorPalette): string[] {
-  return palette?.dayNightOptions || DAY_NIGHT_OPTIONS;
-}
+import { INT_EXT_OPTIONS, DAY_NIGHT_OPTIONS } from './sceneTypeOptions';
+export { INT_EXT_OPTIONS, DAY_NIGHT_OPTIONS, getIntExtOptions, getDayNightOptions } from './sceneTypeOptions';
 
 function parseHexColor(hex: string): [number, number, number] | null {
   const h = hex.replace('#', '');

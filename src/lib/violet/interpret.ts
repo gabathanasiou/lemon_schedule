@@ -4,7 +4,8 @@ import {
 } from './language/normalize';
 import { looksLikeWriteRequest, parseConversationControl, type ControlKind } from './language/controls';
 import { detectSocial } from './language/social';
-import { interpretEllipticalRead } from './language/ellipticalReads';
+import { interpretEllipticalRead, parseSceneFilters } from './language/ellipticalReads';
+import { sceneTypeCatalog, type SceneTypeCatalog } from './sceneTypes';
 import { resolveCategoryWord } from './references';
 import type { Project } from '../../types';
 import { LINK_QTY_SYMBOL, SYSTEM_GLOBAL_KEYS } from '../budget/formula';
@@ -205,6 +206,8 @@ const RULES: Rule[] = [
   { intent: 'query.dayScenes', re: new RegExp(`^(?:what(?:'s| is)?|show(?: me)?|list)\\s+(?:the\\s+)?scenes?(?:\\s+(?:are|is))?(?:\\s+(?:on|for|in))?\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
   { intent: 'query.dayScenes', re: new RegExp(`^(?:what(?:'s| is)?\\s+)?(?:on|happening on)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
 
+  // Colors-tab scene type vocabulary and options.
+  { intent: 'query.sceneTypes', re: /^(?:(?:which|what|show(?:\s+me)?|list)(?:\s+are|\s+is)?(?:\s+the)?\s+scene\s+types?|scene\s+types?)(?:\s+(?:are\s+there|are\s+available|do\s+we\s+have|exist|in\s+(?:this\s+)?project))?\??$/i },
   // Common terse follow-ups keep the current subject: “which scenes/days”.
   { intent: 'query.followup', re: /^(?:which|what|show(?:\s+me)?|list)\s+(scenes?|days?)\??$/i, slots: ['group'] },
   // “Day 1” → “which props / which crew / which cast?” keeps the day subject.
@@ -392,6 +395,46 @@ function controlResult(kind: ControlKind): Interpretation {
 }
 
 /** Deterministic, side-effect-free interpretation of one user turn. */
+/** Dynamic "which <scene type> scenes" fallback for Colors-tab values that
+ *  the fixed everyday rules cannot know about (custom I/E or D/N options). */
+function interpretSceneTypeListing(
+  readText: string,
+  project: Project | null,
+  sceneTypes: SceneTypeCatalog | undefined,
+): Interpretation | null {
+  if (!project || !sceneTypes) return null;
+  const text = readText.trim();
+  if (!text || !/\bscenes?\b/i.test(text)) return null;
+  let filter: ReturnType<typeof parseSceneFilters> = null;
+  const leading = /^(?:which|what|show(?:\s+me)?|list)\s+(.+?)\s+scenes?(?:\s+(.+?))?\??$/i.exec(text);
+  if (leading && !/^scenes?$/i.test(leading[1].trim())) {
+    filter = parseSceneFilters([leading[1].trim(), (leading[2] || '').trim()].filter(Boolean).join(' '), sceneTypes);
+  }
+  if (!filter) {
+    const reversed = /^(?:which|what|show(?:\s+me)?|list)\s+scenes?\s+(?:that\s+)?(?:are|is|have|with)?\s*(.+?)\??$/i.exec(text);
+    if (reversed) filter = parseSceneFilters(reversed[1].trim(), sceneTypes);
+  }
+  if (!filter) {
+    const terse = /^(.+?)\s+scenes?\??$/i.exec(text);
+    if (terse) filter = parseSceneFilters(terse[1].trim(), sceneTypes);
+  }
+  if (!filter || (!filter.intExt && !filter.dayNight)) return null;
+  const slots: Record<string, string> = {};
+  if (filter.intExt) slots.intExt = filter.intExt;
+  if (filter.dayNight) slots.dayNight = filter.dayNight;
+  if (filter.element) slots.element = filter.element;
+  if (filter.excludeElement) slots.exclude = filter.excludeElement;
+  const missing: string[] = [];
+  if (filter.missingLocation) missing.push('location');
+  if (filter.missingSet) missing.push('set');
+  if (missing[0]) slots.missing = missing[0];
+  if (missing[1]) slots.missing2 = missing[1];
+  if (filter.dayRef) slots.dayRef = filter.dayRef;
+  if (filter.scheduled) slots.scheduled = 'true';
+  if (filter.unplaced) slots.unplaced = 'true';
+  return { intent: 'query.scenes', slots };
+}
+
 export function interpretViolet(raw: string, options: InterpretOptions = {}): Interpretation {
   const normalized = normalizeVioletInput(raw);
   if (!normalized) return { intent: 'unsupported', slots: {}, reason: 'empty' };
@@ -453,8 +496,13 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
     ...(options.project?.customCategories?.length
       ? { customCategories: options.project.customCategories.map(item => ({ key: item.key, label: item.label })) }
       : {}),
+    ...(options.project ? { sceneTypes: sceneTypeCatalog(options.project) } : {}),
   };
   const ellipticalCandidate = interpretEllipticalRead(readText, readOptions);
+  if (!unsafeEdit) {
+    const dynamicSceneQuery = interpretSceneTypeListing(readText, options.project ?? null, readOptions.sceneTypes);
+    if (dynamicSceneQuery) return dynamicSceneQuery;
+  }
 
   for (const rule of RULES) {
     const isWrite = !!rule.edit || !!rule.write;

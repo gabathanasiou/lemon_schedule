@@ -12,6 +12,8 @@ const FIELD_PHRASES: Record<string, string> = {
   'scene:day': 'day',
   'scene:date': 'date',
   'scene:callTime': 'call',
+  'scene:intExt': 'int/ext',
+  'scene:dayNight': 'day/night',
   // Days
   'day:dayCallTime': 'call',
   'day:callTime': 'call',

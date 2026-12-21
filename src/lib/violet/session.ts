@@ -38,6 +38,7 @@ import {
 import { getVioletSelection, type VioletSelection } from './selection';
 import { buildVioletQueryContext } from './query/context';
 import { executeReadQuery, type ReadClarificationField, type ReadExecutionResult } from './query/execute';
+import { sceneTypeCatalog, sceneTypeDisplay, sceneTypeEquals, resolveSceneTypeOption } from './sceneTypes';
 import type { VioletReadQuery } from './query/types';
 import { continueDaySubject, continueReadQuery, lastReadDateRef } from './readFollowups';
 import {
@@ -187,6 +188,9 @@ type SceneQuerySpec = {
   kind: 'scenesFilter';
   intExt?: string;
   dayNight?: string;
+  dayDate?: string;
+  scheduled?: boolean;
+  unplaced?: boolean;
   element?: string;
   exclude?: string;
   missing?: string[];
@@ -1401,6 +1405,8 @@ export class VioletSession {
       }
       case 'schedule.shootDays':
         return this.shootDaysReply(0, false);
+      case 'query.sceneTypes':
+        return this.answerSceneTypes(project);
       case 'day.call':
       case 'day.crew':
       case 'brief.day':
@@ -1412,10 +1418,21 @@ export class VioletSession {
           direct.slots.missing, direct.slots.missing2, direct.slots.missingAnd, direct.slots.missingOnly,
         ].filter((value): value is string => !!value).map(value => value.toLowerCase());
         const uniqueMissing = [...new Set(missing)];
+        let dayDate: string | undefined;
+        if (direct.slots.dayRef) {
+          const resolved = this.resolveDateRef(direct.slots.dayRef);
+          if (resolved.kind !== 'resolved') {
+            return this.invalid(resolved.kind === 'invalid' ? resolved.message : 'Which day do you mean?');
+          }
+          dayDate = resolved.date;
+        }
         return this.runQuery({
           kind: 'scenesFilter',
           ...(direct.slots.intExt ? { intExt: direct.slots.intExt } : {}),
           ...(direct.slots.dayNight ? { dayNight: direct.slots.dayNight } : {}),
+          ...(dayDate ? { dayDate } : {}),
+          ...(direct.slots.scheduled ? { scheduled: true } : {}),
+          ...(direct.slots.unplaced ? { unplaced: true } : {}),
           ...(element ? { element } : {}),
           ...(direct.slots.exclude ? { exclude: direct.slots.exclude } : {}),
           ...(uniqueMissing.length ? { missing: uniqueMissing } : {}),
@@ -2115,16 +2132,21 @@ export class VioletSession {
         ...(query.missing || []).map(value => value.toLowerCase()),
         ...(excludeMissing ? [excludeMissing] : []),
       ]);
+      const intExtValue = query.intExt ? (resolveSceneTypeOption(project, query.intExt, 'intExt') ?? query.intExt) : undefined;
+      const dayNightValue = query.dayNight ? (resolveSceneTypeOption(project, query.dayNight, 'dayNight') ?? query.dayNight) : undefined;
       const infos = filterScenes(project, snap, {
-        ...(query.intExt ? { intExt: /^(?:ext|exterior)/i.test(query.intExt) ? 'EXT' : 'INT' } : {}),
-        ...(query.dayNight ? { dayNight: query.dayNight } : {}),
+        ...(intExtValue ? { intExt: intExtValue } : {}),
+        ...(dayNightValue ? { dayNight: dayNightValue } : {}),
+        ...(query.dayDate ? { dayDate: query.dayDate } : {}),
+        ...(query.scheduled ? { scheduled: true } : {}),
+        ...(query.unplaced ? { unplaced: true } : {}),
         ...(element ? { withElement: element } : {}),
         ...(exclude ? { excludeElement: exclude } : {}),
         ...(missingList.has('location') ? { withoutLocation: true } : {}),
         ...(missingList.has('set') ? { withoutSet: true } : {}),
       });
-      const intWord = query.intExt ? (/^(?:ext|exterior)/i.test(query.intExt) ? 'exterior' : 'interior') : '';
-      const adj = [intWord, query.dayNight?.toLowerCase()].filter(Boolean).join(' ');
+      const intWord = intExtValue ? sceneTypeDisplay(intExtValue, 'intExt') : '';
+      const adj = [intWord, dayNightValue ? sceneTypeDisplay(dayNightValue, 'dayNight') : ''].filter(Boolean).join(' ');
       const withPart = element ? ` with ${element.label}` : '';
       const excludePart = exclude ? ` without ${exclude.label}` : '';
       const missingWords = [...missingList].filter(word => word === 'location' || word === 'set');
@@ -2908,6 +2930,50 @@ export class VioletSession {
           rows, total: rows.length, offset: 0, empty: 'No crew are scheduled for this day.',
         },
         actions: this.dayActions(date),
+      },
+    });
+  }
+
+  /** List the live Colors-tab scene type options with scene usage counts. */
+  private answerSceneTypes(project: Project | null): VioletReply {
+    if (!project) return this.unavailable('Open a project to list its scene types.');
+    const catalog = sceneTypeCatalog(project);
+    const scenes = project.scenes || [];
+    const rows = [
+      ...catalog.intExt.map(value => ({
+        id: `intExt:${value}`,
+        cells: {
+          kind: 'I/E',
+          type: value,
+          scenes: String(scenes.filter(scene => sceneTypeEquals(scene.intExt, value, 'intExt')).length),
+        },
+      })),
+      ...catalog.dayNight.map(value => ({
+        id: `dayNight:${value}`,
+        cells: {
+          kind: 'Day/Night',
+          type: value,
+          scenes: String(scenes.filter(scene => sceneTypeEquals(scene.dayNight, value, 'dayNight')).length),
+        },
+      })),
+    ];
+    return this.answer(`Scene types — I/E: ${catalog.intExt.join(', ')} · Day/Night: ${catalog.dayNight.join(', ')}.`, {
+      source: `Design › Colors › Scene Strip Colors · ${project.title || 'project'}`,
+      card: {
+        kind: 'collection',
+        title: 'Scene types',
+        table: {
+          columns: [
+            { key: 'kind', label: 'Kind', width: 100 },
+            { key: 'type', label: 'Type', width: 180 },
+            { key: 'scenes', label: 'Scenes', width: 80, align: 'right' },
+          ],
+          rows,
+          total: rows.length,
+          offset: 0,
+          empty: 'No scene types are configured.',
+        },
+        notes: ['From Design → Colors → Scene Strip Colors.'],
       },
     });
   }

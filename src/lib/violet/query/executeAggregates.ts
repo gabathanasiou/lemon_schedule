@@ -16,6 +16,7 @@ import {
   resolveItems, subjectCategory, validateSceneFilter,
 } from './aggregate';
 import { findScopedField } from './fieldCatalog';
+import { sceneTypeDisplay } from '../sceneTypes';
 import {
   answer, categoryCardIcon, categoryCountNoun, dayNoShoot, filterErrorResult, formatAggregateValue, fromRefError,
   hasActiveFilter, invalid, ordinalSuffix, plural, resolveRefDate, unavailable,
@@ -82,8 +83,8 @@ export function executeCount(
       filter?.missingLocation ? 'missing location' : '',
       filter?.missingSet ? 'missing set' : '',
       filter?.dayDate ? `on ${formatDateKey(filter.dayDate)}` : '',
-      filter?.intExt || '',
-      filter?.dayNight ? filter.dayNight.toLowerCase() : '',
+      sceneTypeDisplay(filter?.intExt, 'intExt'),
+      sceneTypeDisplay(filter?.dayNight, 'dayNight'),
       filter?.scheduled ? 'scheduled' : '',
       filter?.unplaced ? 'unplaced / Boneyard' : '',
     ].filter(Boolean).join(', ');
