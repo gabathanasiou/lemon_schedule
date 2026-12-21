@@ -4,10 +4,10 @@ import { useKitTheme } from '@gabriel/ui-kit';
 import type { GridCell } from '@glideapps/glide-data-grid';
 import type { DayView } from '../../../lib/dayView';
 import type { DayMeta, Project } from '../../../types';
-import { dayCallContext, dayDepartments, resolveDepartmentDraft, setDeptPrecall } from '../../../lib/dayCrew';
+import { dayCallContext, dayDepartments, hasDeptPrecallOverride, resolveDepartmentDraft, setDeptPrecall } from '../../../lib/dayCrew';
 import { callRefOptions } from '../../../lib/callTimes';
 import { createDayTimesTheme } from '../../../lib/glideTheme';
-import { isSeededNoop, multiActionFieldCell, sourceStatusTheme, textCell } from '../../../lib/glideCells';
+import { multiActionFieldCell, sourceStatusTheme, textCell } from '../../../lib/glideCells';
 import type { GlideColumnEditor } from '../../../lib/glideEditor';
 import InlineGlideTable, { type InlineGlideColumn, type InlineGlideEdit } from '../../InlineGlideTable';
 import { ContextMenuItem } from '../../ContextMenu';
@@ -74,7 +74,7 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
           resolved: d.deptCall,
           resolvedOffset: d.deptCallDayOffset ? String(d.deptCallDayOffset) : '',
           resolvedIssue: d.deptCallIssue?.message || '',
-          overridden: day.meta.departmentPrecalls?.[d.dept] ? 'true' : '',
+          overridden: hasDeptPrecallOverride(day.meta, d.dept) ? 'true' : '',
         }))
       : [{ key: 'row' }],
     [vertical, departments, day.meta.departmentPrecalls],
@@ -151,7 +151,7 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
     return callCell(
       d.precall,
       d.deptCall,
-      !!day.meta.departmentPrecalls?.[d.dept],
+      hasDeptPrecallOverride(day.meta, d.dept),
       d.deptCallDayOffset || 0,
       d.deptCallIssue?.message || '',
     );
@@ -160,19 +160,28 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
   const onCommit = useCallback((edits: InlineGlideEdit[]) => {
     let meta: DayMeta = day.meta;
     let changed = false;
+    const templatePrecalls = project.crewTemplate?.departmentPrecalls;
     for (const edit of edits) {
       const dept = vertical ? rows[edit.row]?.dept : edit.colKey;
       const d = dept ? departments.find(x => x.dept === dept) : undefined;
       if (!d) continue;
-      const prior = meta.departmentPrecalls?.[d.dept] ?? '';
+      const hasDay = hasDeptPrecallOverride(meta, d.dept);
+      const prior = hasDay ? (meta.departmentPrecalls?.[d.dept] ?? '') : '';
+      const template = (templatePrecalls?.[d.dept] ?? '').trim();
+      const v = edit.value.trim();
       // Enter/blur on a seeded cell (the template pre-call or the resolved
-      // time) must never pin a spurious override.
-      if (isSeededNoop(prior, d.precall || d.deptCall, edit.value)) continue;
-      meta = { ...meta, ...setDeptPrecall(meta, d.dept, edit.value) };
+      // time) must never pin a spurious override; clearing an inherited
+      // template pre-call IS a real change (stores explicit none).
+      if (v === '') {
+        if ((hasDay && prior === '') || (!hasDay && !template)) continue;
+      } else if (v === (prior || d.precall || d.deptCall).trim()) {
+        continue;
+      }
+      meta = { ...meta, ...setDeptPrecall(meta, d.dept, edit.value, templatePrecalls) };
       changed = true;
     }
     if (changed) patchMeta({ departmentPrecalls: meta.departmentPrecalls });
-  }, [day.meta, vertical, rows, departments, patchMeta]);
+  }, [day.meta, vertical, rows, departments, patchMeta, project.crewTemplate?.departmentPrecalls]);
 
   return (
     <InlineGlideTable
@@ -214,7 +223,7 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
         }
         const d = departments.find(x => x.dept === colKey);
         if (!d) return null;
-        return d.deptCallIssue?.message || sourceStatusLabel(!!day.meta.departmentPrecalls?.[d.dept]);
+        return d.deptCallIssue?.message || sourceStatusLabel(hasDeptPrecallOverride(day.meta, d.dept));
       }}
     />
   );

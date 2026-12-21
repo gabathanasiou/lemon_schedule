@@ -215,6 +215,19 @@ test.describe('Report grid blocks (items 111/112/159)', () => {
     await expect.poll(dayPrecall, { timeout: 5000 }).toBe('-45m');
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     await expect.poll(dayPrecall, { timeout: 5000 }).toBeNull();
+
+    // Clearing the template-inherited pre-call stores an explicit none (`''`)
+    // so the department falls back to the day call instead of re-inheriting.
+    await page.mouse.dblclick(x, y);
+    const clearInput = page.locator('#portal input, #portal textarea').first();
+    await expect(clearInput).toBeAttached({ timeout: 4000 });
+    await clearInput.click();
+    await clearInput.fill('');
+    await expect(clearInput).toHaveValue('', { timeout: 4000 });
+    await clearInput.press('Enter');
+    await expect.poll(dayPrecall, { timeout: 5000 }).toBe('');
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(dayPrecall, { timeout: 5000 }).toBeNull();
   });
 
   test('Call Times block exposes a Table gap control (item 116)', async ({ page }) => {

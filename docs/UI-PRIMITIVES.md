@@ -80,7 +80,9 @@ hit. When they disagree, DESIGN-LANGUAGE wins; update both in the same commit as
     department / 170 all-crew / 220 in Day Details) so an empty one never collapses to a dash-sized
     chip. The Day Details card carries the same main **Report to** selection (primary + pin) above
     the weather row. A department **pre-call** that differs from the template likewise carries the
-    tooltip and its amber override dot (inherited pre-calls show neither). Other location triggers
+    tooltip and its amber override dot (inherited pre-calls show neither); clearing it stores an
+    explicit none when the template defines one, so the day falls back to the normal call time and
+    the field shows `-`. Other location triggers
     are text-first: no pin icon, normal weight, the closed label is the
     main place only (`shortLocationLabel` — no street number/city/postcode) and ellipsizes at the
     button width; the panel keeps the full record. A picker holding a value opens on it (its

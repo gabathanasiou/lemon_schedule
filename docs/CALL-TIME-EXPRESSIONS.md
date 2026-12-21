@@ -123,6 +123,14 @@ the issue appears in place (never midnight). `crewSlots` copy their slot
   `validateTemplateSlotCallDraft` the same way (so relative defaults like `+2h`
   commit and display structurally). Both reject invalid candidates and keep the
   previous value.
+  Clearing a day-level department pre-call returns the department to the
+  normal day call: blank prunes the day override when the template has no
+  pre-call, or stores an explicit none (`''`) when the template does, so the
+  day never re-inherits the template pre-call. The Crew pre-call field shows
+  `-` when a department has no pre-call (at rest and while editing); every day
+  read (`deptPrecallExpr`, `dayCallContext`, `dayDepartments`, grids, reports)
+  resolves `''` as the day call and `hasDeptPrecallOverride` distinguishes an
+  explicit none from no day entry.
 - **Glide `kind: 'callTime'`**: `DayTimesGlide` late-stage element call cells,
   `PrecallsGlide` department cells and `CrewRosterEditor` call cells share the
   same TimeField + token picker and commit through the same store paths; cells

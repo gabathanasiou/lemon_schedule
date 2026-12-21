@@ -4,6 +4,7 @@ import {
   dayDepartments,
   deptReportToId,
   groupSlotsByDept,
+  hasDeptPrecallOverride,
   reportToIdForDay,
   resolveSlotCall,
   resolveSlotReportToId,
@@ -136,6 +137,29 @@ describe('dayDepartments + setDeptPrecall (item 159)', () => {
     expect(setDeptPrecall({}, 'Camera', '-30m')).toEqual({ departmentPrecalls: { Camera: '-30m' } });
     expect(setDeptPrecall({ departmentPrecalls: { Camera: '-30m' } }, 'Camera', '')).toEqual({ departmentPrecalls: undefined });
     expect(setDeptPrecall({ departmentPrecalls: { Camera: '-30m', Sound: '-1h' } }, 'Camera', '')).toEqual({ departmentPrecalls: { Sound: '-1h' } });
+  });
+
+  it('clearing a template-inherited pre-call stores an explicit none for the day', () => {
+    const template = { Camera: '-30m' };
+    expect(setDeptPrecall({}, 'Camera', '', template)).toEqual({ departmentPrecalls: { Camera: '' } });
+    expect(hasDeptPrecallOverride({ departmentPrecalls: { Camera: '' } }, 'Camera')).toBe(true);
+    expect(hasDeptPrecallOverride({}, 'Camera')).toBe(false);
+
+    // Effective pre-call is none and the department falls back to the day call.
+    const project = proj({ crewTemplate: { departmentPrecalls: template } });
+    const meta: DayMeta = { departmentPrecalls: { Camera: '' } };
+    const depts = dayDepartments(project, meta, '08:00');
+    const camera = depts.find(d => d.dept === 'Camera')!;
+    expect(camera.precall).toBe('');
+    expect(camera.deptCall).toBe('08:00');
+    const groups = groupSlotsByDept(project, meta, buildDefaultSlots(project), '08:00');
+    expect(groups.find(g => g.dept === 'Camera')?.precall).toBe('');
+    expect(groups.find(g => g.dept === 'Camera')?.deptCall).toBe('08:00');
+
+    // Clearing the other way (no template) prunes the key; re-entering a value
+    // replaces the explicit none.
+    expect(setDeptPrecall(meta, 'Camera', '-1h', template)).toEqual({ departmentPrecalls: { Camera: '-1h' } });
+    expect(setDeptPrecall({ departmentPrecalls: { Camera: '' } }, 'Camera', '')).toEqual({ departmentPrecalls: undefined });
   });
 });
 

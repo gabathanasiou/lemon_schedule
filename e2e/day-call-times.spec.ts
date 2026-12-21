@@ -269,7 +269,6 @@ test.describe('Day call times + crew (roadmap 99)', () => {
   });
 
   test('crew template call override accepts typing (roadmap 155)', async ({ page }) => {
-    page.on('console', m => { if (m.text().startsWith('DBG')) console.log('PAGE:', m.text()); });
     await openDayManager(page);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Call Times' }).click();
@@ -348,6 +347,60 @@ test.describe('Day call times + crew (roadmap 99)', () => {
       const p = (window as any).__lemonSchedule.getProject();
       return (p.crewTemplate?.slots || []).some((s: any) => s.callTime === '07:30');
     }), { timeout: 5000 }).toBe(true);
+  });
+
+  test('clearing a crew pre-call returns the department to the day call, even with a template pre-call', async ({ page }) => {
+    await openDayManager(page, project => {
+      const v = project.versions.find((x: any) => x.id === project.activeVersionId);
+      const gov = v.rows.find((r: any) => r.type === 'DAYBREAK' && r.pinned);
+      gov.daybreakCallTime = '08:00';
+      gov.daybreakMeta = { ...(gov.daybreakMeta || {}), departmentPrecalls: { Production: '-30m' } };
+      project.crewTemplate = { ...(project.crewTemplate || {}), departmentPrecalls: { Camera: '-2h' } };
+    });
+    const dayMetaPrecalls = () => page.evaluate(() => {
+      const b: any = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const gov = v.rows.find((r: any) => r.type === 'DAYBREAK' && r.pinned);
+      return gov?.daybreakMeta?.departmentPrecalls || {};
+    });
+    const deptCall = (dept: string) => page.evaluate(async (name) => {
+      const day = await (window as any).__lemonSchedule.getDay({ chronoDay: 1 });
+      return day.crewGroups.find((g: any) => g.dept === name)?.deptCall;
+    }, dept);
+
+    // Template-inherited pre-call shows the resolved clock; clearing stores an
+    // explicit none so the department falls back to the normal day call.
+    const camera = page.getByLabel('Camera pre-call');
+    await camera.scrollIntoViewIfNeeded();
+    await expect(camera).toHaveValue('06:00');
+    await camera.click();
+    await expect(camera).toHaveValue('-2h');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Enter');
+    await expect.poll(dayMetaPrecalls).toEqual({ Production: '-30m', Camera: '' });
+    await expect(camera).toHaveValue('');
+    await expect(camera).toHaveAttribute('placeholder', '-');
+    await expect.poll(() => deptCall('Camera')).toBe('08:00');
+
+    // A plain day override (no template pre-call) still prunes its key.
+    const production = page.getByLabel('Production pre-call');
+    await expect(production).toHaveValue('07:30');
+    await production.click();
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Enter');
+    await expect.poll(dayMetaPrecalls).toEqual({ Camera: '' });
+    await expect(production).toHaveValue('');
+    await expect(production).toHaveAttribute('placeholder', '-');
+    await expect.poll(() => deptCall('Production')).toBe('08:00');
+
+    // Typing a pre-call again replaces the explicit none.
+    await camera.click();
+    await camera.fill('-1h');
+    await page.keyboard.press('Enter');
+    await expect.poll(dayMetaPrecalls).toEqual({ Camera: '-1h' });
+    await expect(camera).toHaveValue('07:00');
+    await expect.poll(() => deptCall('Camera')).toBe('07:00');
   });
 });
 

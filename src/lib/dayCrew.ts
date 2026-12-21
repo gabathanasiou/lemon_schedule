@@ -462,13 +462,29 @@ export function dayDepartments(project: Project, meta: DayMeta, dayCall: string)
   });
 }
 
-/** Day-patch for one department's pre-call: '' clears the DAY override (the
- *  template pre-call then applies again). One write path for the Day Manager
- *  Crew section and the precalls/crew grids. */
-export function setDeptPrecall(meta: DayMeta, dept: string, expr: string): Partial<DayMeta> {
+/** True when the day stores its own pre-call entry (including an explicit
+ *  none, stored as `''` to clear an inherited template pre-call). */
+export function hasDeptPrecallOverride(meta: DayMeta, dept: string): boolean {
+  const day = meta.departmentPrecalls;
+  return !!day && Object.prototype.hasOwnProperty.call(day, dept);
+}
+
+/** Day-patch for one department's pre-call. A non-blank value stores the day
+ *  override; blank clears it — when the project template defines a pre-call
+ *  for this department, blank stores an explicit none (`''`) so the day falls
+ *  back to the normal call time instead of re-inheriting the template. One
+ *  write path for the Day Manager Crew section and the precalls/crew grids. */
+export function setDeptPrecall(
+  meta: DayMeta,
+  dept: string,
+  expr: string,
+  templatePrecalls?: Readonly<Record<string, string | undefined>>,
+): Partial<DayMeta> {
   const next = { ...(meta.departmentPrecalls || {}) };
   const value = expr.trim();
-  if (value) next[dept] = value; else delete next[dept];
+  if (value) next[dept] = value;
+  else if ((templatePrecalls?.[dept] ?? '').trim()) next[dept] = '';
+  else delete next[dept];
   return { departmentPrecalls: Object.keys(next).length ? next : undefined };
 }
 

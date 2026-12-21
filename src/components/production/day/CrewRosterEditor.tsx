@@ -160,6 +160,7 @@ const DeptTable: React.FC<DeptTableProps> = ({
   const crewRoles = project.crewRoles || [];
   /* A pre-call that differs from the project template is a local override. */
   const customPrecall = precall !== templatePrecall;
+  const hasPrecall = precall.trim().length > 0;
   const gridMode = useKitTheme()?.mode ?? 'light';
   const dark = gridMode === 'dark';
   const cellColors = useMemo(() => dayTimesCellColors(gridMode), [gridMode]);
@@ -511,9 +512,9 @@ const DeptTable: React.FC<DeptTableProps> = ({
               <TimeField
                 value={precall}
                 onChange={v => onDeptPrecallChange(dept, v)}
-                resolvedTime={dayCall && precallResolved && !precallResolved.issue ? precallResolved.time : ''}
-                resolvedDayOffset={dayCall ? precallResolved?.dayOffset : undefined}
-                resolvedIssue={dayCall ? precallResolved?.issue : undefined}
+                resolvedTime={dayCall && hasPrecall && precallResolved && !precallResolved.issue ? precallResolved.time : ''}
+                resolvedDayOffset={dayCall && hasPrecall ? precallResolved?.dayOffset : undefined}
+                resolvedIssue={dayCall && hasPrecall ? precallResolved?.issue : undefined}
                 callRefs={refOptions}
                 expressionContext={dayCall ? callContext : undefined}
                 resolveExpression={resolvePrecallDraft}
