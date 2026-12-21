@@ -13,12 +13,13 @@ import {
   type FormulaLinePickerTarget,
 } from '../../budget/formulaLinePicker';
 import {
-  buildFormulaBook, formulaBookKindLabel, formulaFragmentAt, insertFormulaText, searchFormulaBook,
-  type FormulaBookEntry, type FormulaBookKind,
+  buildFormulaBook, caretInsideUnitArgument, formulaBookKindLabel, formulaFragmentAt, formulaUnitInsertText, insertFormulaText,
+  searchFormulaBook, type FormulaBookEntry, type FormulaBookKind,
 } from '../../budget/formulaBook';
 import { formulaRefRanges, type FormulaRefRange } from '../../budget/formulaRefEditing';
 import { computeScheduleQuantities, computeSystemGlobals } from '../../budget/scheduleSync';
 import { activeBudgetVersion } from '../../budget/model';
+import { isCanonicalBudgetLineId } from '../budgetQuery';
 
 export interface FormulaCompletionContext {
   targets: FormulaLinePickerTarget[];
@@ -103,15 +104,33 @@ export function splitFormulaText(text: string): FormulaTextParts {
   return { expression: source, bodyStart: 0 };
 }
 
-/** Explicit formula expression (leading `=`, evaluate/calculate command,
- * existing `@line.Property` syntax) or the manual Formula mode. */
+function looksFormulaLike(expression: string): boolean {
+  const t = expression.trim();
+  if (!t) return false;
+  if (/^[=@(]/.test(t) || /^\d/.test(t)) return true;
+  if (/^[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(t)) return true;
+  if (/^[A-Z][A-Z0-9_]*\b/.test(t)) return true;
+  if (/^[A-Za-z_][A-Za-z0-9_]*(?:\s*[+\-*/×÷^]\s*|\s+(?:times|plus|minus|divided\s+by|over)\s+).+/.test(t)) return true;
+  return false;
+}
+
+/** Explicit formula expression (leading `=`, evaluate/calculate command with
+ * formula-like body, standalone `@line.Property` expression) or manual mode. */
 export function isFormulaComposerText(text: string, formulaMode = false): boolean {
   if (formulaMode) return true;
-  const trimmed = String(text ?? '').trimStart();
+  const trimmed = String(text ?? '').trim();
   if (!trimmed) return false;
   if (trimmed.startsWith('=')) return true;
-  if (/^(?:evaluate|calculate|calc|compute|work out)\b/i.test(trimmed)) return true;
-  return /@[^@\n]+\.(?:Qty|Rate|Mult|Total)\b/i.test(trimmed);
+  const raw = String(text ?? '');
+  const command = /^(?:evaluate|calculate|calc|compute|work out)\b\s*(.*)$/i.exec(trimmed);
+  if (command) {
+    if (!command[1].trim()) return /\s$/.test(raw);
+    return looksFormulaLike(command[1]);
+  }
+  if (/\?$/.test(trimmed)) return false;
+  const body = trimmed.replace(/[?!.]+$/g, '').trim();
+  if (/\b(?:what|which|who|when|where|why|how|show|tell|list|is|are|does|do|can|please|with|without|has|have|that|whether|find|give|read|check|compare|between)\b/i.test(body)) return false;
+  return /@[^@\n]+\.(?:Qty|Rate|Mult|Total)\b/i.test(body);
 }
 
 function baseOwnersFor(
@@ -124,6 +143,8 @@ function baseOwnersFor(
   for (const target of ctx.targets) {
     const base = formulaLineRefBaseToken(target.id, ctx.targets, ctx.labels, bindings);
     if (!(base in owners)) owners[base] = target.id;
+    const canonical = `@${target.id}`;
+    if (!(canonical in owners)) owners[canonical] = target.id;
   }
   // Unique plain `@<label>` bases for manually typed references.
   for (const target of ctx.targets) {
@@ -165,13 +186,28 @@ function itemForBook(entry: FormulaBookEntry, group: string): FormulaMenuItem {
       : `= ${entry.value}`;
   return {
     id: `${entry.kind}:${entry.key}:${entry.lineId || ''}`,
-    label: isLine ? entry.label : entry.key + (entry.kind === 'function' ? '(' : ''),
+    label: isLine || entry.kind === 'unit' ? entry.label : entry.key + (entry.kind === 'function' ? '(' : ''),
     ...(detail ? { detail } : {}),
     group,
     kind: isLine ? 'line' : 'book',
     entry,
     ...(isLine && entry.lineId ? { lineId: entry.lineId } : {}),
   };
+}
+
+function lineItems(entries: FormulaBookEntry[]): FormulaMenuItem[] {
+  const counts = new Map<string, number>();
+  for (const entry of entries) {
+    const key = entry.label.trim().toLowerCase();
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return entries.slice(0, 40).map(entry => {
+    const item = itemForBook(entry, lineGroupLabel(entry));
+    if ((counts.get(entry.label.trim().toLowerCase()) || 0) > 1 && entry.lineId) {
+      item.label = `${item.label} (${entry.lineId})`;
+    }
+    return item;
+  });
 }
 
 function compactBook(entries: FormulaBookEntry[], query: string): FormulaMenuItem[] {
@@ -182,10 +218,18 @@ function compactBook(entries: FormulaBookEntry[], query: string): FormulaMenuIte
         ...entries.filter(entry => !(entry.key.toLowerCase().startsWith(lower) || entry.label.toLowerCase().startsWith(lower))),
       ]
     : entries;
-  return ordered.slice(0, 40).map(entry => itemForBook(
+  const items = ordered.slice(0, 40).map(entry => itemForBook(
     entry,
     entry.kind === 'line' ? lineGroupLabel(entry) : formulaBookKindLabel(entry.kind),
   ));
+  const lineLabels = new Map<string, number>();
+  for (const item of items) if (item.kind === 'line') lineLabels.set(item.label.toLowerCase(), (lineLabels.get(item.label.toLowerCase()) || 0) + 1);
+  for (const item of items) {
+    if (item.kind === 'line' && item.lineId && (lineLabels.get(item.label.toLowerCase()) || 0) > 1) {
+      item.label = `${item.label} (${item.lineId})`;
+    }
+  }
+  return items;
 }
 
 function groupsFor(items: FormulaMenuItem[]): FormulaMenuGroup[] {
@@ -246,7 +290,7 @@ export function buildFormulaMenuModel(args: {
   if (lineQuery) {
     const entries = formulaLineRefSuggestions(context.targets, context.labels, lineQuery.query, { bindings });
     if (!entries.length) return null;
-    const items = entries.slice(0, 40).map(entry => itemForBook(entry, lineGroupLabel(entry)));
+    const items = lineItems(entries);
     return {
       key: `line:${lineQuery.start}:${lineQuery.end}:${lineQuery.query}`,
       mode: 'line',
@@ -259,12 +303,18 @@ export function buildFormulaMenuModel(args: {
 
   const fragment = formulaFragmentAt(source, pos);
   const body = parts.expression.trim();
-  const browseAll = body === '';
+  const beforeCaret = source.slice(0, pos);
+  const inUnitArg = caretInsideUnitArgument(beforeCaret);
+  // Units are only valid as time units with positive hours; outside a unit
+  // argument choosing one inserts the required HOURS(...) wrapper.
+  const eligibleBook = context.book.filter(entry =>
+    entry.kind !== 'unit' || (entry.unitType === 'time' && entry.unitHoursValid === true));
+  const entries = inUnitArg ? eligibleBook.filter(entry => entry.kind === 'unit') : eligibleBook;
+  const browseAll = body === '' || (inUnitArg && !fragment.fragment);
   if (!browseAll && !fragment.fragment) return null;
-  const entries = context.book;
   const bookMatches = browseAll ? entries.slice(0, 40) : searchFormulaBook(entries, fragment.fragment);
   if (!browseAll && bookMatches.some(entry => entry.insert === fragment.fragment)) return null;
-  const lineMatches = !browseAll && fragment.fragment
+  const lineMatches = !browseAll && !inUnitArg && fragment.fragment
     ? formulaLineRefSuggestions(context.targets, context.labels, fragment.fragment, { bindings }).slice(0, 20)
     : [];
   const combined = [...bookMatches, ...lineMatches];
@@ -323,7 +373,12 @@ export function applyFormulaMenuItem(args: {
   }
   if (item.kind === 'book' && item.entry) {
     const entry = item.entry;
-    if (entry.kind === 'unit' && entry.unitType !== 'time') return { text, caret, bindings, pendingBase };
+    if (entry.kind === 'unit') {
+      const insertText = formulaUnitInsertText(text, caret, entry);
+      if (insertText === null) return { text, caret, bindings, pendingBase };
+      const inserted = insertFormulaText(text, caret, insertText);
+      return { text: inserted.next, caret: inserted.caret, bindings, pendingBase: null };
+    }
     const inserted = insertFormulaText(text, caret, entry.insert);
     return { text: inserted.next, caret: inserted.caret, bindings, pendingBase: null };
   }
@@ -345,6 +400,24 @@ export function serializeFormulaComposerText(args: {
   const parts = splitFormulaText(args.text);
   const expression = parts.expression.trim().replace(/^=\s*/, '').trim();
   if (!expression || expression === '=') return { ok: false, error: 'Give me a formula expression to evaluate.' };
+  for (const [token, lineId] of Object.entries(args.bindings)) {
+    if (!args.context.knownLineIds.has(lineId)) {
+      return { ok: false, error: `Line reference “${token}” no longer exists in the active budget version — choose the line again.` };
+    }
+  }
+  if (args.pendingBase && !args.context.knownLineIds.has(args.pendingBase.lineId)) {
+    return { ok: false, error: `Line reference “${args.pendingBase.base}” no longer exists in the active budget version — choose the line again.` };
+  }
+  // A missing canonical/id-shaped reference must never fall through to a
+  // surviving line whose description happens to equal the dead id.
+  const rawRefRe = /@([A-Za-z0-9_-]+)\.(?:Qty|Rate|Mult|Total)\b/gi;
+  let rawMatch: RegExpExecArray | null;
+  while ((rawMatch = rawRefRe.exec(expression))) {
+    const id = rawMatch[1];
+    if (isCanonicalBudgetLineId(id) && !args.context.knownLineIds.has(id)) {
+      return { ok: false, error: `Budget line reference “${id}” is not in the active budget version — choose the line again.` };
+    }
+  }
   const typed = resolveTypedFormulaLineRefs(
     expression,
     args.bindings,
@@ -366,25 +439,32 @@ export function serializeFormulaComposerText(args: {
     return { ok: false, error };
   }
   const canonical = serialized.expression;
+  const missingIds = new Set<string>();
+  const refRe = /@([A-Za-z0-9_-]+)\.(?:Qty|Rate|Mult|Total)\b/gi;
+  let match: RegExpExecArray | null;
+  while ((match = refRe.exec(canonical))) {
+    if (!args.context.knownLineIds.has(match[1])) missingIds.add(match[1]);
+  }
+  if (missingIds.size) {
+    return { ok: false, error: `Budget line reference “${[...missingIds][0]}” is not in the active budget version — choose the line again.` };
+  }
   const prefix = parts.leadingEquals ? 'evaluate' : parts.command || 'evaluate';
   return { ok: true, text: `${prefix} ${canonical}`, canonical };
 }
 
-/** Formula preview/validation text for the composer hint (no session write). */
-export function formulaComposerStatus(args: {
-  text: string;
-  bindings: FormulaBindings;
-  pendingBase?: PendingFormulaBase | null;
-  context: FormulaCompletionContext;
-}): { canonical?: string; error?: string } {
-  if (!args.text.trim()) return {};
-  const result = serializeFormulaComposerText(args);
-  if (!result.ok) {
-    // Partial expressions while typing (e.g. trailing operator) are not errors yet.
-    if (/[@]/.test(args.text) || /[+\-*/×÷^(]$/.test(args.text.trim())) return { error: 'error' in result ? result.error : 'Unresolved formula reference.' };
-    return {};
+/** Drop formula bindings whose exact token is no longer present in the draft. */
+export function reconcileFormulaBindings(
+  text: string,
+  bindings: FormulaBindings,
+  pendingBase: PendingFormulaBase | null = null,
+): { bindings: Record<string, string>; pendingBase: PendingFormulaBase | null } {
+  const source = String(text ?? '');
+  const next: Record<string, string> = {};
+  for (const [token, lineId] of Object.entries(bindings)) {
+    if (source.includes(token)) next[token] = lineId;
   }
-  return { canonical: result.canonical };
+  const keepPending = pendingBase && source.includes(`${pendingBase.base}.`) ? pendingBase : null;
+  return { bindings: next, pendingBase: keepPending };
 }
 
 export { canonicalLineRefProperty };

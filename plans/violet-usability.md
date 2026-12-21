@@ -1,6 +1,6 @@
 # Violet — usability, grammar and schema-backed queries (RM-511–523)
 
-Status: architecture and phased plan from the Astra medium adversarial stress test (2,145 turns / 50 findings) plus its terse-query and `@`-mention addendum. **RM-511–519 delivered and adversarially verified**: language/controls/money/session/domain foundation (RM-511–516), schema-backed query engine, terse/elliptical reads, typed mentions and aggregates (RM-517–519; Batch 2 blockers/high/medium review findings repaired; see [docs/VIOLET.md](../docs/VIOLET.md)); RM-520–523 remain planned. Baseline `feature/484-violet`; see [plans/violet-workflows.md](violet-workflows.md) for RM-494–508.
+Status: architecture and phased plan from the Astra medium adversarial stress test (2,145 turns / 50 findings) plus its terse-query and `@`-mention addendum. **RM-511–523 delivered and adversarially verified**: language/controls/money/session/domain foundation (RM-511–516), schema-backed query engine, terse/elliptical reads, typed mentions and aggregates (RM-517–519), conversation/workflow recovery, token-chip `@` mentions and formula reference editing (RM-520, RM-522, RM-523), and the integrated release verification (RM-521); Batch 3 blockers/high/medium review findings repaired; see [docs/VIOLET.md](../docs/VIOLET.md). Baseline `feature/484-violet`; see [plans/violet-workflows.md](violet-workflows.md) for RM-494–508.
 
 ## Problem
 
@@ -190,14 +190,18 @@ justifies it.
   display label after confirmation or execute arbitrary report-token syntax.
 - Extract composer to `src/components/violet/VioletComposer.tsx`,
   `VioletMentionMenu.tsx`, `useVioletMentions.ts`; new lib modules under
-  `src/lib/violet/mentions/` (`types`, `catalog`, `search`, `bindings`, `editing`,
-  `formulaAdapter`). Start with the controlled input + readable bound ranges +
-  inline kit `SearchMenu` (FormulaField pattern), chips later; avoid full rich-text
-  editor or single-value `AutocompleteDropdown`. Requirements: arrows/Enter/Tab
-  accept without submitting, Escape closes menu before modal, Backspace/Delete
-  unbind safely, manual edit invalidates binding, touch inserts once and retains
-  focus, paste treated as text, screen-reader announcements, IME suppression,
-  accessible `@` button and bounded suggestions.
+  `src/lib/violet/mentions/` (`types`, `catalog`, `search`, `editing`,
+  `formulaAdapter`, `richTokens`). **Delivered shape:** mention mode renders the
+  shared kit `RichTextEditor` Token extension (same chips as Reports Designer) for
+  selected mentions and linked `.` attribute chips, while the grouped
+  `@`/`.` autocomplete stays on the inline kit `SearchMenu` (category/custom
+  icons, balanced results, counts, ARIA combobox sync). Formula mode switches
+  automatically to the plain formula input using the canonical formula book and
+  atomic reference editing. Requirements: arrows/Enter/Tab accept without
+  submitting, Escape closes menu before modal, Backspace/Delete unbinds safely,
+  manual edit invalidates binding, touch inserts once and retains focus, paste
+  treated as text, screen-reader announcements, IME suppression, bounded
+  suggestions. No separate `@` or `fx` buttons; inline typing is the entry path.
 
 ## Phased roadmap (proposed RM-511–523)
 

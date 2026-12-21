@@ -39,6 +39,7 @@ import { getVioletSelection, type VioletSelection } from './selection';
 import { buildVioletQueryContext } from './query/context';
 import { executeReadQuery, type ReadClarificationField, type ReadExecutionResult } from './query/execute';
 import type { VioletReadQuery } from './query/types';
+import { continueDaySubject, continueReadQuery, lastReadDateRef } from './readFollowups';
 import {
   draftCrewRole, draftLinkedReview, draftLink, validateCrewRoleDraft, type VioletDraftView,
 } from './drafts';
@@ -1213,6 +1214,16 @@ export class VioletSession {
     project: Project | null,
     scopeKey: string,
   ): VioletReply {
+    const CLEAR_CONTEXT_INTENTS = new Set<Interpretation['intent']>([
+      'calculate', 'convert', 'budget.percent', 'budget.total', 'budget.left', 'budget.draft',
+      'day.setCall', 'scene.move', 'scene.moveSelected', 'day.addNote', 'day.addBreak', 'scene.setDuration',
+      'handoff.editor', 'draft.crewRole', 'draft.booking', 'draft.linkReview', 'draft.link', 'draft.rule',
+      'draft.dayLocation', 'draft.announcement', 'draft.cast', 'draft.crewAssignment', 'draft.sceneElements',
+      'report.callSheetChecklist', 'report.departmentDraft', 'simulate.moveScene', 'simulate.moveSelected',
+      'simulate.setCall', 'simulate.budgetGlobal', 'duplicate.schedule', 'navigate', 'help.search', 'capabilities',
+      'workspace.openDay', 'workspace.clear', 'workspace.filterScenes', 'workspace.selectScenes',
+    ]);
+    if (CLEAR_CONTEXT_INTENTS.has(direct.intent)) this.clearReadContext();
     const explain = this.explainHost();
     switch (direct.intent) {
       case 'capabilities': {
@@ -1856,6 +1867,8 @@ export class VioletSession {
     if (result.reply.kind === 'answer' && !result.clarification) {
       const context = this.contextForScope();
       context.lastReadQuery = query;
+      // One coherent continuation context: structured reads replace legacy.
+      context.lastQuery = undefined;
     }
     if (result.sceneResult) this.rememberSceneResult(result.sceneResult.ids, result.sceneResult.label);
     else if (this.context) this.context.lastSceneResult = { ids: [], label: '' };
@@ -2916,50 +2929,42 @@ export class VioletSession {
     return this.unavailable('Violet only moves one scene or the selected scenes. Select scene strips and say “Move selected scenes to Day 2”, or name one scene. Nothing was changed.');
   }
 
-  private lastReadDateRef(query: VioletReadQuery): string | undefined {
-    if ('dateRef' in query && query.dateRef) return query.dateRef;
-    if ('filter' in query && query.filter?.dayDate) return query.filter.dayDate;
-    if ('filter' in query && query.filter?.dayRef) return query.filter.dayRef;
-    return undefined;
+  private clearReadContext(): void {
+    if (!this.context) return;
+    this.context.lastReadQuery = undefined;
+    this.context.lastQuery = undefined;
+    this.context.lastDayDate = undefined;
+    this.context.lastResult = undefined;
   }
 
-  private continueReadQuery(last: VioletReadQuery, rawSubject: string): VioletReadQuery | null {
-    const subject = rawSubject.trim().replace(/[?!.]+$/g, '').replace(/^the\s+/i, '').trim();
-    if (!subject) return null;
-    const dateRef = this.lastReadDateRef(last);
-    const group = subject.toLowerCase();
-    if (dateRef && /^(?:cast|crew|scenes)$/.test(group)) {
-      return { kind: 'dayAttr', dateRef, attr: group as 'cast' | 'crew' | 'scenes' };
-    }
-    if (dateRef && /^(?:props?|sets?|elements?|vehicles?|wardrobe|makeup|sfx|vfx|sound|music|stunts?|weapons?|greenery|art\s+dept|art\s+department)$/.test(subject)) {
-      return { kind: 'dayElements', dateRef, category: subject };
-    }
-    if (last.kind === 'daySummary' || last.kind === 'dayAttr') {
-      if (subject) return { ...last, dateRef: subject };
-    }
-    if (last.kind === 'dayElements') {
-      // A bare date keeps the category; a category keeps the day.
-      if (/^(?:day\s+\d+|today|tomorrow|yesterday|next\s+|last\s+|this\s+|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})/i.test(subject)) {
-        return { ...last, dateRef: subject };
+  private answerSubjectScenesOrDays(
+    group: 'scenes' | 'days',
+    project: Project,
+    context: VioletContext,
+  ): VioletReply | null {
+    const key = this.currentScope().key;
+    const lastRead = context.lastReadQuery;
+    if (lastRead) {
+      if (lastRead.kind === 'elementRecord' || lastRead.kind === 'castRecord') {
+        const next: VioletReadQuery = { ...lastRead, attr: group };
+        return this.finishReadResult(next, this.runReadQuery(project, next), key);
       }
-      return { ...last, category: subject };
-    }
-    const sceneMatch = /^scene\s+#?([A-Za-z0-9.-]+)$/i.exec(subject);
-    if (sceneMatch && last.kind === 'sceneRecord') return { ...last, number: sceneMatch[1] };
-    const castMatch = /^cast\s+#?(\d{1,4})$/i.exec(subject);
-    if (castMatch && last.kind === 'castRecord') return { ...last, id: castMatch[1] };
-    const elementMatch = /^(cast(?:\s+members?)?|props?|sets?|vehicles?|wardrobe|makeup|sfx|vfx|sound|music|stunts?|weapons?|greenery|art\s+dept|art\s+department|custom)\s+(.+)$/i.exec(subject);
-    if (elementMatch && last.kind === 'elementRecord') return { ...last, category: elementMatch[1], token: elementMatch[2] };
-    if (last.kind === 'roleLookup') return { kind: 'roleLookup', role: subject, ...(last.dateRef ? { dateRef: last.dateRef } : {}) };
-    if (last.kind === 'departmentRoster') {
-      const cleaned = subject.replace(/\s+(?:department|dept)$/i, '').trim();
-      return { kind: 'departmentRoster', department: cleaned, ...(last.dateRef ? { dateRef: last.dateRef } : {}) };
-    }
-    if (last.kind === 'daySummary' || last.kind === 'dayAttr') return { ...last, dateRef: subject };
-    if (last.kind === 'count' || last.kind === 'aggregate' || last.kind === 'ordinal') {
-      if (/^(?:day\s+\d+|today|tomorrow|yesterday|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/i.test(subject)) {
-        return { ...last, filter: { ...(last.filter || {}), dayRef: subject } } as VioletReadQuery;
+      if (lastRead.kind === 'sceneRecord' && group === 'days') {
+        const next: VioletReadQuery = { ...lastRead, attr: 'day' };
+        return this.finishReadResult(next, this.runReadQuery(project, next), key);
       }
+      const dateRef = lastReadDateRef(lastRead);
+      if (group === 'scenes' && dateRef && (lastRead.kind === 'daySummary' || lastRead.kind === 'dayAttr' || lastRead.kind === 'dayElements' || lastRead.kind === 'roleLookup' || lastRead.kind === 'departmentRoster')) {
+        const next: VioletReadQuery = { kind: 'dayAttr', dateRef, attr: 'scenes' };
+        return this.finishReadResult(next, this.runReadQuery(project, next), key);
+      }
+    }
+    const last = context.lastQuery;
+    if (last && 'element' in last && typeof last.element === 'string' && last.element.trim()) {
+      return this.runQuery({ kind: group === 'scenes' ? 'entityScenes' : 'entityDays', element: last.element });
+    }
+    if (group === 'scenes' && context.lastResult?.kind === 'cast' && context.lastResult.ids.length) {
+      return this.runQuery({ kind: 'castSetScenes', ids: context.lastResult.ids });
     }
     return null;
   }
@@ -2974,7 +2979,10 @@ export class VioletSession {
       if (exclusion) {
         const exclude = exclusion[1].trim();
         const lastRead = context.lastReadQuery;
-        if (lastRead && (lastRead.kind === 'count' || lastRead.kind === 'aggregate' || lastRead.kind === 'ordinal')) {
+        if (lastRead && (lastRead.kind === 'count' || lastRead.kind === 'aggregate' || lastRead.kind === 'ordinal' || lastRead.kind === 'most')) {
+          if (lastRead.kind === 'most' && lastRead.subject !== 'scenes') {
+            return this.unavailable(`I can’t exclude “${exclude}” from that ranking. Ask a scene question first.`);
+          }
           const next = { ...lastRead, filter: { ...((lastRead as any).filter || {}), excludeElement: exclude } } as VioletReadQuery;
           return this.finishReadResult(next, this.runReadQuery(project, next), this.currentScope().key);
         }
@@ -2985,11 +2993,8 @@ export class VioletSession {
       }
       const lastRead = context.lastReadQuery;
       if (lastRead) {
-        const continued = this.continueReadQuery(lastRead, rawSubject);
+        const continued = continueReadQuery(lastRead, rawSubject, project);
         if (continued) {
-          if (continued.kind === 'dayElements' && !/^(?:day\s+\d+|today|tomorrow|yesterday|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/i.test(continued.dateRef)) {
-            return this.unavailable(`Which shoot day should I check for ${continued.category}? Say “which ${continued.category} are on Day 2?”.`);
-          }
           return this.finishReadResult(continued, this.runReadQuery(project, continued), this.currentScope().key);
         }
       }
@@ -3029,11 +3034,19 @@ export class VioletSession {
       }));
     }
     if (direct.slots.group) {
+      const rawGroup = (direct.slots.group || '').toLowerCase();
+      const group = /^day/.test(rawGroup) ? 'days' : /^scene/.test(rawGroup) ? 'scenes' : rawGroup;
+      if (group === 'scenes' || group === 'days') {
+        const subjectReply = this.answerSubjectScenesOrDays(group, project, context);
+        if (subjectReply) return subjectReply;
+        if (group === 'scenes') return this.runQuery({ kind: 'scenesFilter' });
+        return this.shootDaysReply(0, false);
+      }
       const last = context.lastQuery;
-      const date = last?.kind === 'dayCrew' ? last.date : context.lastDayDate;
+      const date = context.lastDayDate ?? (last?.kind === 'dayCrew' ? last.date : undefined);
       if (!date) return this.unavailable('Ask who is working on a day first.');
       if (!last || last.kind !== 'dayCrew') this.rememberQuery({ kind: 'dayCrew', date });
-      return this.dayGroupReply(date, (direct.slots.group || '').toLowerCase() as 'cast' | 'crew');
+      return this.dayGroupReply(date, group as 'cast' | 'crew');
     }
     if (direct.slots.subject) {
       const subject = direct.slots.subject;
@@ -3062,19 +3075,8 @@ export class VioletSession {
           return this.runQuery({ kind: 'dayScenes', date: resolvedDate.date });
         }
         const subjectText = subject.trim().replace(/[?!.]+$/g, '');
-        const group = subjectText.toLowerCase().replace(/^the\s+/, '');
-        if (/^(?:cast|crew|scenes)$/.test(group)) {
-          const next: VioletReadQuery = { kind: 'dayAttr', dateRef: last.date, attr: group as 'cast' | 'crew' | 'scenes' };
-          return this.finishReadResult(next, this.runReadQuery(project, next), this.currentScope().key);
-        }
-        if (/^(?:props?|sets?|vehicles?|wardrobe|makeup|sfx|vfx|sound|music|stunts?|weapons?|greenery|art\s+dept|art\s+department|elements?)$/.test(group)) {
-          const next: VioletReadQuery = { kind: 'dayElements', dateRef: last.date, category: group };
-          return this.finishReadResult(next, this.runReadQuery(project, next), this.currentScope().key);
-        }
-        if (last.kind === 'dayCall' || last.kind === 'dayCrew') {
-          const next: VioletReadQuery = { kind: 'roleLookup', role: subjectText.replace(/^the\s+/i, ''), dateRef: last.date };
-          return this.finishReadResult(next, this.runReadQuery(project, next), this.currentScope().key);
-        }
+        const next = continueDaySubject(last.date, subjectText, project);
+        if (next) return this.finishReadResult(next, this.runReadQuery(project, next), this.currentScope().key);
       }
       if (last.kind === 'departmentCrew') {
         const resolvedDept = resolveDepartmentName(project, subject);
@@ -3516,6 +3518,7 @@ export class VioletSession {
   }
 
   private previewReply(preview: StoredPreview): VioletReply {
+    this.clearReadContext();
     const { project } = this.currentScope();
     const plan = preview.plan;
     const request = plan.request;

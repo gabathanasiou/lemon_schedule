@@ -311,3 +311,51 @@ export function insertFormulaText(text: string, caret: number, insert: string): 
   const next = text.slice(0, start) + insert + text.slice(caret);
   return { next, caret: start + insert.length };
 }
+
+/** Which unit-taking function argument the caret sits in, if any. */
+export function unitArgumentContext(text: string): { fn: 'HOURS' | 'CONVERT'; commas: number } | null {
+  let depth = 0;
+  let openIndex = -1;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const ch = text[i];
+    if (ch === ')') depth++;
+    else if (ch === '(') {
+      if (depth === 0) { openIndex = i; break; }
+      depth--;
+    }
+  }
+  if (openIndex < 0) return null;
+  const nameMatch = /([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(text.slice(0, openIndex));
+  const fn = nameMatch?.[1]?.toUpperCase();
+  const argText = text.slice(openIndex + 1);
+  let commas = 0;
+  let nested = 0;
+  for (const ch of argText) {
+    if (ch === '(') nested++;
+    else if (ch === ')') nested--;
+    else if (ch === ',' && nested === 0) commas++;
+  }
+  if (fn === 'HOURS' && commas === 0) return { fn, commas };
+  if (fn === 'CONVERT' && (commas === 1 || commas === 2)) return { fn, commas };
+  return null;
+}
+
+/** True when the caret sits inside a unit argument (HOURS(unit) or
+ *  CONVERT(qty, from, to)) — the only positions where a bare unit name is a
+ *  valid formula token. Anywhere else a time unit must be wrapped in HOURS(). */
+export function caretInsideUnitArgument(text: string): boolean {
+  return unitArgumentContext(text) !== null;
+}
+
+/** Insertion text for a unit entry: bare inside a unit argument (closing a
+ *  HOURS call when needed), wrapped as HOURS(Unit) anywhere else. Null when
+ *  the unit is not a valid time unit with positive hours. */
+export function formulaUnitInsertText(text: string, caret: number, entry: FormulaBookEntry): string | null {
+  if (entry.kind !== 'unit' || entry.unitType !== 'time' || entry.unitHoursValid !== true) return null;
+  const before = text.slice(0, Math.max(0, Math.min(caret, text.length)));
+  const ctx = unitArgumentContext(before);
+  if (!ctx) return `HOURS(${entry.label})`;
+  const after = text.slice(caret);
+  if (ctx.fn === 'HOURS' && !/^\s*\)/.test(after)) return `${entry.insert})`;
+  return entry.insert;
+}

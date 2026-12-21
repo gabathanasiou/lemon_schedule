@@ -141,8 +141,13 @@ export function resolveTime(raw: string): TimeResolution {
     const rawHour = Number(partOfDay[1]);
     const minute = Number(partOfDay[2] ?? 0);
     if (rawHour < 1 || rawHour > 12 || minute > 59) return { kind: 'invalid', message: 'Give a time such as 7:30 AM or 19:30.' };
-    const morning = partOfDay[3] === 'morning';
-    const h = morning ? (rawHour === 12 ? 0 : rawHour) : (rawHour === 12 ? 12 : rawHour + 12);
+    const period = partOfDay[3] || 'night';
+    const morning = period === 'morning';
+    const noon = period === 'afternoon';
+    // 12 at night / 12 in the evening is midnight (00:00); 12 in the afternoon is noon.
+    const h = morning || (!noon && rawHour === 12)
+      ? (rawHour === 12 ? 0 : rawHour)
+      : (rawHour === 12 ? 12 : rawHour + 12);
     return { kind: 'resolved', time: `${pad2(h)}:${pad2(minute)}` };
   }
   const halfQuarter = /^(half|quarter)\s+(past|to)\s+(\d{1,2})(?:\s*(am|pm|a\.m\.|p\.m\.))?$/.exec(text);
@@ -150,19 +155,29 @@ export function resolveTime(raw: string): TimeResolution {
     const rawHour = Number(halfQuarter[3]);
     if (rawHour < 1 || rawHour > 12) return { kind: 'invalid', message: 'Give an hour from 1 to 12 for half/quarter past or to.' };
     const offset = halfQuarter[1] === 'half' ? 30 : 15;
-    const hour = halfQuarter[2] === 'to' ? (rawHour === 1 ? 12 : rawHour - 1) : rawHour;
-    const minute = halfQuarter[2] === 'to' ? 60 - offset : offset;
+    const isTo = halfQuarter[2] === 'to';
+    const fromBase = (baseHour: number): { time: string; minutes: number } => {
+      let minutes = baseHour * 60 + (isTo ? -offset : offset);
+      minutes = ((minutes % 1440) + 1440) % 1440;
+      return { time: `${pad2(Math.floor(minutes / 60))}:${pad2(minutes % 60)}`, minutes };
+    };
     const mer = halfQuarter[4]?.replace(/\./g, '');
     if (mer) {
-      const h = mer === 'am' ? (hour === 12 ? 0 : hour) : (hour === 12 ? 12 : hour + 12);
-      return { kind: 'resolved', time: `${pad2(h)}:${pad2(minute)}` };
+      const rawBase = mer === 'am' ? (rawHour === 12 ? 0 : rawHour) : (rawHour === 12 ? 12 : rawHour + 12);
+      return { kind: 'resolved', time: fromBase(rawBase).time };
     }
-    if (hour >= 1 && hour <= 11) {
-      const am = `${pad2(hour)}:${pad2(minute)}`;
-      const pm = `${pad2(hour + 12)}:${pad2(minute)}`;
-      return { kind: 'ambiguous', options: [{ time: am, label: timeLabel(am) }, { time: pm, label: timeLabel(pm) }] };
-    }
-    return { kind: 'resolved', time: `${pad2(hour % 24)}:${pad2(minute)}` };
+    // Any 12-hour half/quarter expression without AM/PM asks (including 12).
+    const amBase = rawHour === 12 ? 0 : rawHour;
+    const pmBase = rawHour === 12 ? 12 : rawHour + 12;
+    const am = fromBase(amBase);
+    const pm = fromBase(pmBase);
+    return {
+      kind: 'ambiguous',
+      options: [
+        { time: am.time, label: timeLabel(am.time) },
+        { time: pm.time, label: timeLabel(pm.time) },
+      ],
+    };
   }
   text = text.replace(/\s*o'?clock$/, '');
   const match = /^(\d{1,2})(?::?(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?$/.exec(text);

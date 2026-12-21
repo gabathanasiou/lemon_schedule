@@ -17,7 +17,7 @@ import {
 } from './aggregate';
 import { findScopedField } from './fieldCatalog';
 import {
-  answer, categoryCountNoun, dayNoShoot, filterErrorResult, formatAggregateValue, fromRefError,
+  answer, categoryCardIcon, categoryCountNoun, dayNoShoot, filterErrorResult, formatAggregateValue, fromRefError,
   hasActiveFilter, invalid, ordinalSuffix, plural, resolveRefDate, unavailable,
   type ReadExecuteOptions, type ReadExecutionResult,
 } from './executeShared';
@@ -251,6 +251,7 @@ export function executeCount(
       result: { value: count, display: String(count) },
       card: {
         kind: 'value', title: `${label} count`, display: String(count),
+        icon: categoryCardIcon(ctx.project, canonical === 'Elements' ? undefined : canonical),
         steps: items.slice(0, 12).map((item: any) => `${item.boardId ? `${item.boardId}. ` : ''}${item.name}`),
         ...(count > 12 ? { notes: [`Showing the first 12 of ${count} elements.`] } : {}),
       },
@@ -428,6 +429,12 @@ export function executeMost(ctx: VioletQueryContext, query: Extract<VioletReadQu
   }
   let items = resolveItems(ctx, query.subject);
   if (!items) return { reply: unavailable(`No collection matches “${query.subject}”.`) };
+  if (query.filter) {
+    if (key !== 'scenes') return { reply: unavailable(`I can’t apply that filter to a ${query.subject} ranking.`) };
+    const refError = validateSceneFilter(ctx, query.filter);
+    if (refError) return filterErrorResult(refError);
+    items = filterSceneInfos(ctx, items, query.filter);
+  }
   let excludedBudgetLines = 0;
   if (key === 'budgetLines') {
     const all = items;

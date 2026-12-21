@@ -42,12 +42,22 @@ export interface MentionSearchOptions {
   limit?: number;
   project?: Project;
   ctx?: VioletQueryContext;
+  /** Spread results round-robin across groups so one long group (e.g. 30
+   *  shoot days) never crowds every other category out of the menu. */
+  balanced?: boolean;
+  /** Optional cap of rows per group (applied before balancing). */
+  perGroup?: number;
+}
+
+export interface MentionSearchResult {
+  items: MentionSuggestion[];
+  counts: Record<string, number>;
 }
 
 /** Deterministic bounded search over project mentions (fields included). */
-export function searchMentions(raw: string, options: MentionSearchOptions = {}): MentionSuggestion[] {
+export function searchMentionsWithCounts(raw: string, options: MentionSearchOptions = {}): MentionSearchResult {
   const project = options.project || options.ctx?.project;
-  if (!project) return [];
+  if (!project) return { items: [], counts: {} };
   const ctx = options.ctx || buildVioletQueryContext(project);
   const parsed = parseMentionQuery(raw);
   const namespace = options.namespace || parsed.namespace;
@@ -70,7 +80,36 @@ export function searchMentions(raw: string, options: MentionSearchOptions = {}):
     const score = label === needle ? 0 : label.startsWith(needle) ? 1 : 2;
     return { item, score, group: groupOrder.get(item.group)!, index };
   }).sort((a, b) => a.score - b.score || a.group - b.group || a.index - b.index);
-  return ordered.slice(0, limit).map(entry => entry.item);
+  const counts: Record<string, number> = {};
+  for (const entry of ordered) counts[entry.item.group] = (counts[entry.item.group] || 0) + 1;
+  if (!options.balanced) return { items: ordered.slice(0, limit).map(entry => entry.item), counts };
+  const buckets = new Map<string, MentionSuggestion[]>();
+  for (const entry of ordered) {
+    const key = entry.item.group;
+    const bucket = buckets.get(key) || [];
+    if (options.perGroup === undefined || bucket.length < options.perGroup) bucket.push(entry.item);
+    buckets.set(key, bucket);
+  }
+  const orderedBuckets = [...buckets.values()];
+  const items: MentionSuggestion[] = [];
+  let cursor = 0;
+  while (items.length < limit) {
+    let added = false;
+    for (const bucket of orderedBuckets) {
+      if (cursor < bucket.length) {
+        items.push(bucket[cursor]);
+        added = true;
+        if (items.length >= limit) break;
+      }
+    }
+    if (!added) break;
+    cursor += 1;
+  }
+  return { items, counts };
+}
+
+export function searchMentions(raw: string, options: MentionSearchOptions = {}): MentionSuggestion[] {
+  return searchMentionsWithCounts(raw, options).items;
 }
 
 export function suggestionToBinding(suggestion: MentionSuggestion, project: Project, scopeKey: string): VioletSubjectRef {

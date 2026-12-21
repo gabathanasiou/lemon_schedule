@@ -5,6 +5,7 @@ import {
 import { looksLikeWriteRequest, parseConversationControl, type ControlKind } from './language/controls';
 import { detectSocial } from './language/social';
 import { interpretEllipticalRead } from './language/ellipticalReads';
+import { resolveCategoryWord } from './references';
 import type { Project } from '../../types';
 import { LINK_QTY_SYMBOL, SYSTEM_GLOBAL_KEYS } from '../budget/formula';
 
@@ -35,9 +36,14 @@ function isDateLike(text: string): boolean {
  * 12/21) or prose are never treated as calculations.
  */
 export function looksLikeCalculation(text: string): boolean {
-  const t = text.trim().replace(/^=\s*/, '').replace(/\btimes\b/gi, '*').replace(/\b(?:divided\s+by|over)\b/gi, '/');
+  let t = text.trim().replace(/^=\s*/, '');
   if (!t) return false;
   if (TIME_CALC_RE.test(t) || RATE_CALC_RE.test(t)) return true;
+  t = t
+    .replace(/\bplus\b/gi, '+')
+    .replace(/\bminus\b/gi, '-')
+    .replace(/\btimes\b/gi, '*')
+    .replace(/\b(?:divided\s+by|over)\b/gi, '/');
   if (isDateLike(t)) return false;
   if (/^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(t)) return true;
   if (!/\d/.test(t)) return false;
@@ -62,19 +68,27 @@ export function looksLikeFormulaExpression(text: string, project?: Project | nul
   // Optional budget-line context suffix, e.g. “LINK_QTY * 2 for Camera”.
   const lineContext = /^(.+?)\s+(?:for|on)\s+(?:the\s+)?([A-Za-z][A-Za-z0-9 &'/-]*?)(?:\s+line)?$/i.exec(t);
   if (lineContext && !/[+\-*/×÷^()]/.test(lineContext[2])) {
+    if (lineContext[1].trim().toUpperCase() === LINK_QTY_SYMBOL.toUpperCase()) return true;
     return looksLikeFormulaExpression(lineContext[1].trim(), project);
   }
   if (/^(?:\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/.test(t)) return false;
   if (/^(?:round|min|max|abs|ceil|clamp|hours|convert)\s*\(/i.test(t)) return true;
-  // Single project/system/context global: project globals take precedence over Help.
+  // Single project/system global: project globals take precedence over Help.
   if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(t)) {
     const upper = t.toUpperCase();
-    if (upper === LINK_QTY_SYMBOL.toUpperCase() || SYSTEM_GLOBAL_KEYS.includes(upper)) return true;
+    if (upper === LINK_QTY_SYMBOL.toUpperCase()) return false;
+    if (SYSTEM_GLOBAL_KEYS.includes(upper)) return true;
     return !!project?.budget?.globals?.some(global => !global.system && String(global.symbol || '').toUpperCase() === upper);
   }
   // Single formula line reference (canonical id or friendly label) evaluates directly.
   if (/^@(?:[A-Za-z0-9_-]+|[^@\n]+?)\.(?:Qty|Rate|Mult|Total)$/i.test(t)) return true;
-  if (!/[+\-*/×÷^(]/.test(t) && !/\b(?:times|divided\s+by|over)\b/i.test(t)) return false;
+  const hasWordOperator = /\b(?:times|plus|minus|divided\s+by|over)\b/i.test(t);
+  if (!/[+\-*/×÷^(]/.test(t) && !hasWordOperator) return false;
+  if (hasWordOperator && !/[+\-*/×÷^(]/.test(t)) {
+    const knownGlobal = SYSTEM_GLOBAL_KEYS.some(key => new RegExp(`\\b${key}\\b`, 'i').test(t))
+      || !!project?.budget?.globals?.some(global => !global.system && new RegExp(`\\b${String(global.symbol || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(t));
+    if (!/[\d@]/.test(t) && !knownGlobal) return false;
+  }
   if (!/^[\w\s.+\-*/×÷^(),@]+$/.test(t)) return false;
   return !/\b(?:the|for|on|call|happening|our|budget|of|who|working)\b/i.test(t);
 }
@@ -187,6 +201,10 @@ const RULES: Rule[] = [
   { intent: 'query.dayScenes', re: new RegExp(`^(?:what(?:'s| is)?|show(?: me)?|list)\\s+(?:the\\s+)?scenes?(?:\\s+(?:are|is))?(?:\\s+(?:on|for|in))?\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
   { intent: 'query.dayScenes', re: new RegExp(`^(?:what(?:'s| is)?\\s+)?(?:on|happening on)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
 
+  // Common terse follow-ups keep the current subject: “which scenes/days”.
+  { intent: 'query.followup', re: /^(?:which|what|show(?:\s+me)?|list)\s+(scenes?|days?)\??$/i, slots: ['group'] },
+  // “Day 1” → “which props / which crew / which cast?” keeps the day subject.
+  { intent: 'query.followup', re: /^(?:which|what|show(?:\s+me)?|list)\s+((?:cast(?:\s+members?)?|crew(?:\s+members?)?|props?|sets?|vehicles?|wardrobe|makeup(?:\s*(?:&|and)\s*hair)?|hair|sfx|vfx|sound|music|stunts?|weapons?|greenery|art\s+dept|art\s+department|background\s+actors?|extras?|animals?(?:\s*(?:&|and)\s*wranglers?)?|wranglers?|elements?))\??$/i, slots: ['subject'] },
   // Typed queries and canonical Board-ID/day-number references (RM-497–499/510).
   { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?\s+(?:that\s+)?(?:(?:have|has|with)\s+)?no\s+(location|set)\s+and\s+(?:also\s+)?(?:no|without(?:\s+a|\s+any)?)\s+(location|set)\??$/i, slots: ['intExt', 'dayNight', 'missing', 'missing2'] },
   { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?\s+(?:that\s+)?(?:do not|don['’]?t|does not|doesn['’]?t|lack|lacks)\s+(?:have\s+)?(?:a\s+|any\s+)?(location|set)\s+(?:and|or)\s+(?:do not|don['’]?t|does not|doesn['’]?t|lack|lacks)?\s*(?:have\s+)?(?:a\s+|any\s+)?(location|set)\??$/i, slots: ['intExt', 'dayNight', 'missing', 'missing2'] },
@@ -322,12 +340,13 @@ const RULES: Rule[] = [
   { intent: 'query.followup', re: /^what about\s+(.+?)\??$/i, slots: ['subject'] },
   { intent: 'query.followup', re: /^(?:and|also)\s+(.+?)\??$/i, slots: ['subject'] },
   { intent: 'query.followup', re: /^just\s+(cast|crew)\??$/i, slots: ['group'] },
+  { intent: 'query.followup', re: /^(?:which|what|show(?:\s+me)?|list)\s+(.+?)\??$/i, slots: ['subject'] },
 
   // RM-520: approved financial aliases and workflow near-miss recovery.
   { intent: 'budget.total', re: /^(?:(?:what(?:'s| is|s)?|show(?: me)?|how much is)\s+(?:our|the|my)?\s*(bottom\s+line|net|gross|grand\s+total|total|overall)(?:\s+(?:budget|total|estimate))?|(?:bottom\s+line|net|gross|grand\s+total)(?:\s+(?:budget|total|estimate))?)\??$/i, slots: ['basis'] },
   { intent: 'workflow.recovery', re: /^(?:and\s+)?(?:without|excluding|except|but\s+not|not)\s+(.+?)\??$/i, slots: ['exclude'] },
   { intent: 'workflow.recovery', re: /^(?:move|reschedule|put|schedule)\s+scene\s+#?([A-Za-z0-9.-]+)\s+(?:to|on|for)\s*\??$/i, slots: ['scene'] },
-  { intent: 'workflow.recovery', re: /^(?:move|reschedule|put|schedule)\s+scenes\s+.+\s+(?:to|on|onto)\s+.+$/i },
+  { intent: 'workflow.recovery', re: /^(?:move|reschedule|put|schedule)\s+scenes(?:\s+.*?)?\s+(?:to|on|onto)\s+.+$/i },
   { intent: 'workflow.recovery', re: /^what\s+if\s+(.+?)\??$/i, slots: ['attempt'] },
   { intent: 'workflow.recovery', re: /^(?:briefing|brief)\s+(cast|crew)\??$/i, slots: ['group'] },
 
@@ -421,11 +440,16 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
   const roleLabels = options.project
     ? [...new Set([...(options.project.crewRoles || []).flatMap(role => [role.label, role.key])])]
     : undefined;
-  const readOptions = roleLabels?.length
-    ? { roles: roleLabels }
-    : roleLabels
-      ? { roles: [''] }
-      : {};
+  const customCategories = options.project
+    ? [...new Set((options.project.customCategories || []).flatMap(category => [category.label, category.key, category.key]))]
+    : [];
+  const readOptions = {
+    ...(roleLabels?.length ? { roles: roleLabels } : roleLabels ? { roles: [''] } : {}),
+    ...(customCategories.length ? { categories: customCategories } : {}),
+    ...(options.project?.customCategories?.length
+      ? { customCategories: options.project.customCategories.map(item => ({ key: item.key, label: item.label })) }
+      : {}),
+  };
   const ellipticalCandidate = interpretEllipticalRead(readText, readOptions);
 
   for (const rule of RULES) {
@@ -454,6 +478,23 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
         if (value !== undefined) slots[name] = value.trim();
       });
       if (rule.intent === 'query.sceneCount' && (ellipticalCandidate || /\b(?:have|has|with|without|missing|no\s+(?:location|set)|on\s+day|in\s+day)\b/i.test(slots.element || ''))) continue;
+      if (rule.intent === 'query.followup' && /^(?:and|also|what\s+about)\b/i.test(match[0]) && /^(?:move|reschedule|put|schedule|set|change|update|add|delete|remove|create|prepare|draft|link|assign|what|why|how|when|where|who|weather|the\s+weather|it\b|if\b|and\b|or\b|also\b)/i.test(slots.subject || '')) continue;
+      if (rule.intent === 'query.followup' && /^(?:which|what|show|list)\b/i.test(match[0]) && !/^(?:and|also|what\s+about)\b/i.test(match[0]) && rule.slots?.length === 1 && rule.slots[0] === 'subject') {
+        const subject = (slots.subject || '').trim();
+        const groupWord = /^(?:cast|crew|scenes?|days?|elements?)$/i.test(subject);
+        const categoryWord = options.project ? !!resolveCategoryWord(options.project, subject) : false;
+        if (!groupWord && !categoryWord) continue;
+      }
+      if (rule.intent === 'workflow.recovery' && rule.slots?.[0] === 'exclude' && /^(?:not\s+(?:sure|certain|really|now|today|quite)|no\s+idea)\b/i.test(text.trim())) continue;
+      if (rule.intent === 'budget.total' && options.project) {
+        const core = readText.replace(/^(?:what(?:'s| is| are|s)?|how\s+much\s+is|show(?:\s+me)?)\s+/i, '').replace(/[?.!]+$/g, '').trim();
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(core)) {
+          const upper = core.toUpperCase();
+          const isGlobal = SYSTEM_GLOBAL_KEYS.includes(upper)
+            || !!options.project.budget?.globals?.some(global => !global.system && String(global.symbol || '').toUpperCase() === upper);
+          if (isGlobal) continue;
+        }
+      }
       if (rule.intent === 'draft.cast') {
         const name = slots.name || '';
         if (/\b(?:to|on|in|into|for)\s+(?:the\s+)?(?:set\s+of\s+)?(?:scene|day)\b/i.test(name)) continue;

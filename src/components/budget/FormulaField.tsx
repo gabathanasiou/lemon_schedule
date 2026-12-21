@@ -12,7 +12,7 @@ import { useCurrentDocument } from '../../lib/popoutTarget';
 import { isImeConfirm } from '../../lib/keys';
 import { useEscapeCapture } from '../../lib/dropdown';
 import {
-  formulaFragmentAt, insertFormulaText, searchFormulaBook, formulaBookKindLabel,
+  caretInsideUnitArgument, formulaFragmentAt, formulaUnitInsertText, insertFormulaText, searchFormulaBook, formulaBookKindLabel,
   type FormulaBookEntry, type FormulaBookKind,
 } from '../../lib/budget/formulaBook';
 import { formatFormulaNumber, type FormulaPreview } from '../../lib/budget/formulaEntry';
@@ -91,36 +91,6 @@ interface InlineCellBox {
   height: number;
   viewportWidth: number;
   viewportHeight: number;
-}
-
-/** True when the caret sits inside a unit argument (HOURS(unit) or
- *  CONVERT(qty, from, to)) — the only positions where a bare unit name is a
- *  valid formula token. Anywhere else a time unit must be wrapped in HOURS(). */
-function caretInsideUnitArgument(text: string): boolean {
-  let depth = 0;
-  let openIndex = -1;
-  for (let i = text.length - 1; i >= 0; i--) {
-    const ch = text[i];
-    if (ch === ')') depth++;
-    else if (ch === '(') {
-      if (depth === 0) { openIndex = i; break; }
-      depth--;
-    }
-  }
-  if (openIndex < 0) return false;
-  const nameMatch = /([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(text.slice(0, openIndex));
-  const fn = nameMatch?.[1]?.toUpperCase();
-  const argText = text.slice(openIndex + 1);
-  let commas = 0;
-  let nested = 0;
-  for (const ch of argText) {
-    if (ch === '(') nested++;
-    else if (ch === ')') nested--;
-    else if (ch === ',' && nested === 0) commas++;
-  }
-  if (fn === 'HOURS') return commas === 0;
-  if (fn === 'CONVERT') return commas === 1 || commas === 2;
-  return false;
 }
 
 function sameBindings(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
@@ -976,11 +946,9 @@ export function FormulaField({
       // Typed eligibility from the registry: only time units with positive
       // hours can be inserted; bare only inside HOURS()/CONVERT() unit args,
       // otherwise wrap as HOURS(Unit).
-      if (entry.unitType !== 'time' || entry.unitHoursValid !== true) return false;
-      const before = draft.slice(0, Math.max(0, Math.min(caret, draft.length)));
-      if (!caretInsideUnitArgument(before)) {
-        insertText = `HOURS(${entry.label})`;
-      }
+      const unitText = formulaUnitInsertText(draft, caret, entry);
+      if (unitText === null) return false;
+      insertText = unitText;
     }
     setPendingBase(null);
     const { next, caret: after } = insertFormulaText(draft, caret, insertText);

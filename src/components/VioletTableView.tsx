@@ -54,10 +54,11 @@ export default function VioletTableView({ table, active, run, edit }: {
       }} />}
     <ul className="divide-y divide-[color:var(--ui-border)]">
       {rows.map(row => <li key={row.id} className="violet-row violet-beat">
-        {!showGrid && <dl className="flex flex-1 flex-wrap gap-x-4 gap-y-1 items-center">
-          {columns.map((c, i) => <div key={c.key} className={i ? 'min-w-0' : 'flex-1 min-w-24'}>
-            <dt className="text-[11px] text-[color:var(--ui-text-muted)]">{c.label}</dt>
-            <dd className="tabular-nums font-medium" style={i === 0 ? row.strip : undefined}>
+        {!showGrid && <dl className="flex flex-1 flex-wrap gap-x-4 gap-y-1 items-start">
+          {columns.map((c, i) => <div key={c.key} className="min-w-0 text-left"
+            style={{ flex: `${Math.max(60, c.width ?? 120)} 1 0%` }}>
+            <dt className="truncate text-[11px] text-[color:var(--ui-text-muted)]">{c.label}</dt>
+            <dd className="tabular-nums font-medium break-words" style={i === 0 ? row.strip : undefined}>
               {writable.has(c.key) ? (() => {
                 const cellKey = `${row.id}:${c.key}`;
                 return <input key={row.cells[c.key]} className={`${inputCls('sm')} w-28 max-w-full`}

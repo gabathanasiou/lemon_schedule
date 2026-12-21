@@ -15,7 +15,7 @@ import type { VioletReadQuery } from './types';
 import type { VioletQueryContext } from './context';
 import { findScopedFieldByDef } from './fieldCatalog';
 import {
-  answer, castRows, clarifyResult, contentNames, dayNoShoot, fromRefError, invalid, plural, resolveRefDate,
+  answer, castRows, categoryCardIcon, clarifyResult, contentNames, dayNoShoot, fromRefError, invalid, plural, resolveRefDate,
   sceneTable, unavailable, type ReadExecuteOptions, type ReadExecutionResult,
 } from './executeShared';
 
@@ -158,7 +158,7 @@ export function executeCast(
       reply: answer(`${label} — ${member.performer ? `played by ${member.performer}; ` : ''}rate ${rateRaw}; ${plural(scenes.length, 'scene')} (${unplaced} unplaced) across ${plural(days.length, 'shoot day')}.`, {
         source: `Breakdown › Cast › ${ctx.project.title || 'project'}`,
         card: {
-          kind: 'record', title: `${label} · Cast`,
+          kind: 'record', title: `${label} · Cast`, icon: categoryCardIcon(ctx.project, 'cast'),
           facts: [
             { id: 'boardId', label: 'Board ID', value: String(member.id) },
             { id: 'name', label: 'Cast', value: member.name || '—' },
@@ -180,7 +180,7 @@ export function executeCast(
       reply: answer(infos.length ? `${label} appears in ${plural(infos.length, 'scene')}${unplaced ? ` (${unplaced} unplaced in the Boneyard)` : ''}.` : `No scene includes ${label}.`, {
         source: `Breakdown / Schedule › ${ctx.snap.versionName}`,
         card: {
-          kind: 'collection', title: `${label} · Scenes`,
+          kind: 'collection', title: `${label} · Scenes`, icon: categoryCardIcon(ctx.project, 'cast'),
           table: { ...sceneTable(infos), total: infos.length, offset: 0, empty: 'No scenes include this cast member.' },
           notes: unplaced ? [`${unplaced} of these scene${unplaced === 1 ? ' is' : 's are'} unplaced on the stripboard.`] : [],
         },
@@ -198,7 +198,7 @@ export function executeCast(
       reply: answer(days.length ? `${label} works on ${plural(days.length, 'shoot day')}.` : `${label} is not scheduled on any shoot day.`, {
         source: `Schedule › ${ctx.snap.versionName} · Calendar ${ctx.snap.calendarVersionName}`,
         card: {
-          kind: 'collection', title: `${label} · Shooting days`,
+          kind: 'collection', title: `${label} · Shooting days`, icon: categoryCardIcon(ctx.project, 'cast'),
           table: {
             columns: [{ key: 'day', label: 'Shoot day', width: 260 }, { key: 'call', label: 'Call', width: 110, align: 'center' }, { key: 'scenes', label: 'Scenes', width: 80, align: 'right' }],
             rows, total: days.length, offset: 0, empty: 'No shoot days include this cast member.',
@@ -213,7 +213,7 @@ export function executeCast(
     return {
       reply: answer(performer ? `${label} is played by ${performer}.` : `No performer is recorded for ${label}.`, {
         source: 'Breakdown › Cast',
-        card: { kind: 'record', title: `${label} · Performer`, facts: [{ id: 'cast', label: 'Cast', value: label }, { id: 'performer', label: 'Performer', value: performer || 'Not recorded' }] },
+        card: { kind: 'record', title: `${label} · Performer`, icon: categoryCardIcon(ctx.project, 'cast'), facts: [{ id: 'cast', label: 'Cast', value: label }, { id: 'performer', label: 'Performer', value: performer || 'Not recorded' }] },
       }),
       castIds: [String(member.id)],
     };
@@ -225,7 +225,7 @@ export function executeCast(
         reply: answer(`${label}: ${rateCompareLabel(classification.term)}${classification.term.assumedProjectCurrency ? ' (assumed project base currency)' : ''}.`, {
           source: `Cast bookings › ${ctx.project.title || 'project'}`,
           card: {
-            kind: 'record', title: `${label} · Rate`,
+            kind: 'record', title: `${label} · Rate`, icon: categoryCardIcon(ctx.project, 'cast'),
             facts: [
               { id: 'rate', label: 'Rate', value: `${classification.term.currency} ${formatRateValue(classification.term.value)}` },
               { id: 'basis', label: 'Basis', value: rateBasisLabel(classification.term.unit) },
@@ -240,7 +240,7 @@ export function executeCast(
     return {
       reply: answer(classification.state === 'redacted' ? `${label}: booking rate is redacted or hidden.` : `${label}: ${classification.reason}`, {
         source: `Cast bookings › ${ctx.project.title || 'project'}`,
-        card: { kind: 'record', title: `${label} · Rate`, facts: [{ id: 'rate', label: 'Rate', value: classification.state === 'missing' ? 'Not recorded' : 'Unavailable' }, { id: 'reason', label: 'Reason', value: classification.reason }] },
+        card: { kind: 'record', title: `${label} · Rate`, icon: categoryCardIcon(ctx.project, 'cast'), facts: [{ id: 'rate', label: 'Rate', value: classification.state === 'missing' ? 'Not recorded' : 'Unavailable' }, { id: 'reason', label: 'Reason', value: classification.reason }] },
       }),
       castIds: [String(member.id)],
     };
@@ -266,7 +266,7 @@ export function executeCast(
       details: steps,
       source: `Call Times › ${dayHeading(resolved.day)}`,
       card: {
-        kind: 'record', title: `${label} · Call · ${dayHeading(resolved.day)}`,
+        kind: 'record', title: `${label} · Call · ${dayHeading(resolved.day)}`, icon: categoryCardIcon(ctx.project, 'cast'),
         facts: [
           { id: 'cast', label: 'Cast', value: label },
           { id: 'day', label: 'Day', value: dayHeading(resolved.day) },
@@ -294,7 +294,7 @@ export function executeElement(ctx: VioletQueryContext, query: Extract<VioletRea
     return {
       reply: answer(infos.length ? `${ref.label} appears in ${plural(infos.length, 'scene')}${unplaced ? ` (${unplaced} unplaced)` : ''}.` : `No scene includes ${ref.label}.`, {
         source: `Breakdown / Schedule › ${ctx.snap.versionName}`,
-        card: { kind: 'collection', title: `${ref.label} · Scenes`, table: { ...sceneTable(infos), total: infos.length, offset: 0, empty: 'No scenes include this element.' }, ...(unplaced ? { notes: [`${unplaced} unplaced on the stripboard.`] } : {}) },
+        card: { kind: 'collection', title: `${ref.label} · Scenes`, icon: categoryCardIcon(ctx.project, ref.category), table: { ...sceneTable(infos), total: infos.length, offset: 0, empty: 'No scenes include this element.' }, ...(unplaced ? { notes: [`${unplaced} unplaced on the stripboard.`] } : {}) },
       }),
       sceneResult: { ids: infos.map(info => info.scene.id), label: `${ref.label} · Scenes` },
     };
@@ -304,7 +304,7 @@ export function executeElement(ctx: VioletQueryContext, query: Extract<VioletRea
     return {
       reply: answer(days.length ? `${ref.label} works on ${plural(days.length, 'shoot day')}.` : `${ref.label} is not scheduled on any shoot day.`, {
         source: `Schedule › ${ctx.snap.versionName}`,
-        card: { kind: 'collection', title: `${ref.label} · Shooting days`, table: { columns: [{ key: 'day', label: 'Shoot day', width: 260 }, { key: 'call', label: 'Call', width: 110, align: 'center' }, { key: 'scenes', label: 'Scenes', width: 80, align: 'right' }], rows, total: rows.length, offset: 0, empty: 'No shoot days include this element.' } },
+        card: { kind: 'collection', title: `${ref.label} · Shooting days`, icon: categoryCardIcon(ctx.project, ref.category), table: { columns: [{ key: 'day', label: 'Shoot day', width: 260 }, { key: 'call', label: 'Call', width: 110, align: 'center' }, { key: 'scenes', label: 'Scenes', width: 80, align: 'right' }], rows, total: rows.length, offset: 0, empty: 'No shoot days include this element.' } },
       }),
     };
   }
@@ -313,7 +313,7 @@ export function executeElement(ctx: VioletQueryContext, query: Extract<VioletRea
     return {
       reply: answer(links.length ? `${ref.label} has ${links.filter(row => row.direction === 'out').length} outgoing and ${links.filter(row => row.direction === 'in').length} incoming link${links.length === 1 ? '' : 's'}.` : `${ref.label} has no links.`, {
         source: `Links › ${ctx.project.title || 'project'}`,
-        card: { kind: 'collection', title: `${ref.label} · Links`, table: { columns: [{ key: 'direction', label: 'Direction', width: 85 }, { key: 'target', label: 'Linked record', width: 245 }, { key: 'kind', label: 'Kind', width: 95 }, { key: 'effect', label: 'Effect', width: 115 }], rows, total: rows.length, offset: 0, empty: 'No links are recorded for this element.' }, notes: ['Only element → element links propagate into scenes.'], ...(links.some(row => row.dangling) ? { warnings: links.filter(row => row.dangling).map(row => `Dangling link target: ${row.target}`) } : {}) },
+        card: { kind: 'collection', title: `${ref.label} · Links`, icon: categoryCardIcon(ctx.project, ref.category), table: { columns: [{ key: 'direction', label: 'Direction', width: 85 }, { key: 'target', label: 'Linked record', width: 245 }, { key: 'kind', label: 'Kind', width: 95 }, { key: 'effect', label: 'Effect', width: 115 }], rows, total: rows.length, offset: 0, empty: 'No links are recorded for this element.' }, notes: ['Only element → element links propagate into scenes.'], ...(links.some(row => row.dangling) ? { warnings: links.filter(row => row.dangling).map(row => `Dangling link target: ${row.target}`) } : {}) },
       }),
     };
   }
@@ -322,7 +322,7 @@ export function executeElement(ctx: VioletQueryContext, query: Extract<VioletRea
     reply: answer(`${ref.label} — ${ref.categoryLabel}; ${plural(infos.length, 'scene')} (${unplaced} unplaced) across ${plural(days.length, 'shoot day')}; ${plural(links.length, 'link')}.`, {
       source: `Breakdown / Schedule › ${ctx.snap.versionName}`,
       card: {
-        kind: 'record', title: `${ref.label} · ${ref.categoryLabel}`,
+        kind: 'record', title: `${ref.label} · ${ref.categoryLabel}`, icon: categoryCardIcon(ctx.project, ref.category),
         facts: [
           { id: 'name', label: 'Name', value: ref.name || '—' },
           { id: 'category', label: 'Category', value: ref.categoryLabel },
@@ -640,7 +640,13 @@ export function resolveSceneForRecord(ctx: VioletQueryContext, token: string): {
     return { error: { reply: unavailable(`More than one scene is numbered ${token}. I will not guess which one.`, { details: matches.map(scene => `${sceneLabel(scene)} — ${scene.description || 'no description'}`) }) } };
   }
   let scene = matches[0];
-  if (!scene) scene = (ctx.project.scenes || []).find(candidate => candidate.id === token);
+  if (!scene) {
+    const byId = (ctx.project.scenes || []).filter(candidate => candidate.id === token);
+    if (byId.length > 1) {
+      return { error: { reply: unavailable(`More than one scene has id ${token}. I will not guess which one.`, { details: byId.map(item => `${sceneLabel(item)} — ${item.description || 'no description'}`) }) } };
+    }
+    scene = byId[0];
+  }
   if (!scene) return { error: { reply: unavailable(`I could not find scene ${token} in this project.`) } };
   return { scene };
 }

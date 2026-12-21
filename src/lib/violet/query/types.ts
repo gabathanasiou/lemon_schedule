@@ -1,7 +1,7 @@
 /** Typed read queries for Violet's schema-backed language layer (RM-517–519).
  * Read-only by construction: nothing here can construct an edit request. */
 
-export type DayAttr = 'call' | 'scenes' | 'crew' | 'cast' | 'roster' | 'location' | 'wrap' | 'hours' | 'conflicts' | 'budget';
+export type DayAttr = 'call' | 'scenes' | 'crew' | 'cast' | 'roster' | 'location' | 'wrap' | 'hours' | 'conflicts' | 'budget' | 'date' | 'pages';
 
 export type SceneAttr = 'location' | 'set' | 'pages' | 'cast' | 'props' | 'description' | 'day' | 'date' | 'call' | 'duration';
 
@@ -32,10 +32,11 @@ export type VioletReadQuery =
   | { kind: 'departmentRoster'; department: string; dateRef?: string }
   | { kind: 'budgetSummary' }
   | { kind: 'dayElements'; dateRef: string; category: string }
+  | { kind: 'categorySummary'; category: string }
   | { kind: 'count'; subject: string; category?: string; filter?: ReadFilter }
   | { kind: 'aggregate'; subject: string; op: 'sum' | 'min' | 'max' | 'avg'; field: string; filter?: ReadFilter }
   | { kind: 'ordinal'; subject: 'scene'; which: 'first' | 'last' | number; filter?: ReadFilter }
-  | { kind: 'most'; subject: string; field: string; order: 'most' | 'fewest' }
+  | { kind: 'most'; subject: string; field: string; order: 'most' | 'fewest'; filter?: ReadFilter }
   | { kind: 'groupCount'; subject: 'scenes' | 'days'; element: string; groupBy: 'day' }
   | { kind: 'compareDays'; aRef: string; bRef: string }
   | { kind: 'compareEntities'; a: string; b: string; category?: string }

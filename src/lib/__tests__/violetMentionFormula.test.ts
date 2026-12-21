@@ -5,6 +5,8 @@ import { createCorpusHarness, makeCorpusProject } from './violetCorpus';
 import { buildVioletQueryContext } from '../violet/query/context';
 import { buildMentionCatalog } from '../violet/mentions/catalog';
 import { applyMentionSuggestion } from '../violet/mentions/editing';
+import { reconcileFormulaBindings } from '../violet/mentions/formulaAdapter';
+import { resolveFriendlyLineRefs } from '../violet/budgetQuery';
 import {
   applyFormulaMenuItem, buildFormulaCompletionContext, buildFormulaMenuModel, formulaRangesFor,
   isFormulaComposerText, serializeFormulaComposerText, splitFormulaText, type PendingFormulaBase,
@@ -146,5 +148,81 @@ describe('Violet — formula mode autocomplete and reference editing (RM-523)', 
     const pending: PendingFormulaBase = { base: '@Camera days', lineId: 'line-cam' };
     expect(pending.lineId).toBe('line-cam');
     expect(h.dispatchCount).toBe(0);
+  });
+
+  it('completes canonical @lineId properties, validates stale bindings and blocks deleted canonical ids', () => {
+    const project = makeCorpusProject();
+    const ctx = buildFormulaCompletionContext(project);
+    const propertyMenu = buildFormulaMenuModel({ text: 'evaluate @line-cam.', caret: 19, context: ctx, bindings: {}, pendingBase: null });
+    expect(propertyMenu?.mode).toBe('property');
+    expect(propertyMenu?.items.map(item => item.label)).toEqual(['Qty', 'Rate', 'Mult', 'Total']);
+    const rateItem = propertyMenu!.items.find(item => item.label === 'Rate')!;
+    const applied = applyFormulaMenuItem({ text: 'evaluate @line-cam.', caret: 19, bindings: {}, context: ctx, item: rateItem });
+    expect(applied.text).toBe('evaluate @line-cam.Rate');
+    expect(applied.bindings['@line-cam.Rate']).toBe('line-cam');
+    expect(serializeFormulaComposerText({ text: applied.text, bindings: applied.bindings, context: ctx }))
+      .toMatchObject({ ok: true, canonical: '@line-cam.Rate' });
+
+    // A surviving line whose description equals the deleted id must not be
+    // resolved from a canonical @line-cam.Property reference.
+    const survivor = {
+      ...project.budget!.versions[0].lines[0],
+      id: 'line-other',
+      description: 'line-cam',
+    };
+    const after = {
+      ...project,
+      budget: {
+        ...project.budget!,
+        versions: project.budget!.versions.map((version, index) => index === 0
+          ? { ...version, lines: [survivor] }
+          : version),
+      },
+    };
+    const staleCtx = buildFormulaCompletionContext(after);
+    const staleBinding = serializeFormulaComposerText({
+      text: 'evaluate @Camera days.Qty * 2',
+      bindings: { '@Camera days.Qty': 'line-cam' },
+      context: staleCtx,
+    });
+    expect(staleBinding.ok).toBe(false);
+    const canonicalDeleted = serializeFormulaComposerText({ text: 'evaluate @line-cam.Qty * 2', bindings: {}, context: staleCtx });
+    expect(canonicalDeleted.ok).toBe(false);
+    if (!canonicalDeleted.ok) expect(canonicalDeleted.error).toContain('line-cam');
+    expect(resolveFriendlyLineRefs('@line-cam.Qty * 2', after).ok).toBe(false);
+    expect(resolveFriendlyLineRefs('@Camera days.Qty * 2', project)).toMatchObject({ ok: true, expression: '@line-cam.Qty * 2' });
+    expect(reconcileFormulaBindings('evaluate 3 + 3', { '@Camera days.Qty': 'line-cam' }, { base: '@Camera days', lineId: 'line-cam' }))
+      .toEqual({ bindings: {}, pendingBase: null });
+  });
+
+  it('offers only valid time units, wraps HOURS outside unit arguments and rejects prose containing formula-like refs', () => {
+    const project = makeCorpusProject();
+    project.budget!.units = [
+      { id: 'unit-day', name: 'Day', plural: 'Days', type: 'time', hours: 8 },
+      { id: 'unit-hour', name: 'Hour', plural: 'Hours', type: 'time', hours: 1 },
+      { id: 'unit-each', name: 'Each', plural: 'Each', type: 'flat' },
+    ] as never;
+    const ctx = buildFormulaCompletionContext(project);
+    const unitArg = 'evaluate HOURS(';
+    const inside = buildFormulaMenuModel({ text: unitArg, caret: unitArg.length, context: ctx });
+    expect(inside?.mode).toBe('book');
+    const insideLabels = inside!.items.map(item => item.label);
+    expect(insideLabels).toContain('Day');
+    expect(insideLabels).toContain('Hour');
+    expect(insideLabels).not.toContain('Each');
+    const dayItem = inside!.items.find(item => item.label === 'Day')!;
+    const insideApplied = applyFormulaMenuItem({ text: unitArg, caret: unitArg.length, bindings: {}, context: ctx, item: dayItem });
+    expect(insideApplied.text).toBe('evaluate HOURS(Day)');
+
+    const prefix = 'evaluate Da';
+    const outside = buildFormulaMenuModel({ text: prefix, caret: prefix.length, context: ctx });
+    expect(outside?.items.some(item => item.label === 'Day')).toBe(true);
+    expect(outside?.items.some(item => item.label === 'Each')).toBe(false);
+    const outsideDay = outside!.items.find(item => item.label === 'Day')!;
+    expect(applyFormulaMenuItem({ text: prefix, caret: prefix.length, bindings: {}, context: ctx, item: outsideDay }).text)
+      .toBe('evaluate HOURS(Day)');
+
+    expect(isFormulaComposerText('scenes with @prop:1.costume?')).toBe(false);
+    expect(isFormulaComposerText('show me @Camera days.Qty for Day 1')).toBe(false);
   });
 });

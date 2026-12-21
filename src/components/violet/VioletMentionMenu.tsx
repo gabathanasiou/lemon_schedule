@@ -19,7 +19,7 @@ export default function VioletMentionMenu({ open, view, anchorRef, menuRef, onSe
   const browseAll = view.mode === 'property';
   return (
     <SearchMenu
-      key={`${view.key}:${view.query}`}
+      key={view.mode}
       ref={menuRef}
       mode="inline"
       hideTrigger
@@ -32,17 +32,17 @@ export default function VioletMentionMenu({ open, view, anchorRef, menuRef, onSe
       browseExpanded={!browseAll}
       expandableGroups={false}
       groupExpandMode="multiple"
-      highlightOnOpen
+      highlightOnOpen={view.mode !== 'field' || !view.queryEmpty}
       query={view.query}
       panelWidth="min(440px, calc(100vw - 24px))"
       maxMenuHeight={280}
       onSelect={item => onSelect(item.id)}
-      onOpenChange={next => { if (!next) onClose(); }}
       onClose={onClose}
       renderItem={item => {
         const detail = view.items.find(candidate => candidate.id === item.id)?.detail;
         return (
-          <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            {item.icon && <span className="shrink-0 opacity-80">{item.icon}</span>}
             <span className="min-w-0 flex-1 truncate" title={item.label}>{item.label}</span>
             {detail && (
               <span className="shrink-0 max-w-[48%] truncate text-xs opacity-70" title={detail}>{detail}</span>

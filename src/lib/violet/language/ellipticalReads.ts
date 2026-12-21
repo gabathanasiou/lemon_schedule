@@ -9,7 +9,7 @@ const DATE_REF = '(?:day\\s+\\d{1,3}|(?:the\\s+)?day\\s+(?:after\\s+tomorrow|bef
 const CATEGORY_TOKEN = '(?:cast(?:\\s+members?)?|props?|sets?|vehicles?|wardrobe|makeup(?:\\s*(?:&|and)\\s*hair)?|hair|sfx|vfx|sound|music|stunts?(?:\\s*(?:&|and)\\s*(?:special\\s+)?effects?)?|weapons?(?:\\s*(?:&|and)\\s*armou?ry)?|greenery|background\\s+actors?|extras?|animals?(?:\\s*(?:&|and)\\s*wranglers?)?|wranglers?|art\\s+dept|art\\s+department|custom)';
 const CATEGORY_PREFIX_RE = new RegExp(`^(${CATEGORY_TOKEN})\\s+`, 'i');
 
-const DAY_ATTR_TOKEN = '(?:call(?:\\s+time)?|scenes?|crew(?:\\s+members?)?|cast(?:\\s+members?)?|locations?|wrap(?:\\s+time)?|hours?|span|duration|conflicts?|warnings?|budget|roster)';
+const DAY_ATTR_TOKEN = '(?:call(?:\\s+time)?|scenes?|crew(?:\\s+members?)?|cast(?:\\s+members?)?|locations?|wrap(?:\\s+time)?|hours?|span|duration|conflicts?|warnings?|budget|roster|pages?|page\\s+count|date)';
 const SCENE_ATTR_TOKEN = '(?:location|set|pages?|page\\s+count|cast(?:\\s+members?)?|props?|description|day|date|call(?:\\s+time)?|duration|length)';
 
 const ORDINAL_WORDS: Record<string, 'first' | 'last' | number> = {
@@ -30,6 +30,8 @@ function attrDay(word: string): DayAttr | null {
   if (/^(?:conflicts?|warnings?)$/.test(w)) return 'conflicts';
   if (/^budget$/.test(w)) return 'budget';
   if (/^roster$/.test(w)) return 'roster';
+  if (/^(?:pages?|page\s+count)$/.test(w)) return 'pages';
+  if (/^date$/.test(w)) return 'date';
   return null;
 }
 
@@ -124,6 +126,25 @@ function expandSubjectToken(full: string, namespace: string, lead: string, id: s
   return `${lead} ${id} ${phrase}`;
 }
 
+const ELEMENT_CATEGORY_PHRASES: Record<string, { phrase: string; namespace: string; lead: string }> = {
+  cast: { phrase: 'cast', namespace: 'cast', lead: 'cast' },
+  props: { phrase: 'prop', namespace: 'prop', lead: 'prop' },
+  set: { phrase: 'set', namespace: 'set', lead: 'set' },
+  vehicles: { phrase: 'vehicles', namespace: 'element', lead: 'vehicles' },
+  wardrobe: { phrase: 'wardrobe', namespace: 'element', lead: 'wardrobe' },
+  makeup: { phrase: 'makeup', namespace: 'element', lead: 'makeup' },
+  sfx: { phrase: 'sfx', namespace: 'element', lead: 'sfx' },
+  vfx: { phrase: 'vfx', namespace: 'element', lead: 'vfx' },
+  sound: { phrase: 'sound', namespace: 'element', lead: 'sound' },
+  music: { phrase: 'music', namespace: 'element', lead: 'music' },
+  stunts: { phrase: 'stunts', namespace: 'element', lead: 'stunts' },
+  weapons: { phrase: 'weapons', namespace: 'element', lead: 'weapons' },
+  greenery: { phrase: 'greenery', namespace: 'element', lead: 'greenery' },
+  artDept: { phrase: 'art dept', namespace: 'element', lead: 'art dept' },
+  backgroundActors: { phrase: 'background actors', namespace: 'element', lead: 'background actors' },
+  animalsAndWranglers: { phrase: 'animals & wranglers', namespace: 'element', lead: 'animals & wranglers' },
+};
+
 /** Expand typed mention tokens to their plain-text read equivalents. Read-only. */
 function expandMentionTokens(raw: string): string {
   return raw
@@ -137,6 +158,14 @@ function expandMentionTokens(raw: string): string {
       (full, id, key) => expandSubjectToken(full, 'prop', 'prop', id, key))
     .replace(/@set:([^\s,]+?)(?:\.([A-Za-z][A-Za-z0-9_]*))?(?=$|[\s?!,)])/gi,
       (full, id, key) => expandSubjectToken(full, 'set', 'set', id, key))
+    .replace(/@element:([A-Za-z0-9_-]+):([^\s,]+?)(?:\.([A-Za-z][A-Za-z0-9_]*))?(?=$|[\s?!,)])/gi,
+      (full, category, id, key) => {
+        const known = ELEMENT_CATEGORY_PHRASES[category] || ELEMENT_CATEGORY_PHRASES[
+          Object.keys(ELEMENT_CATEGORY_PHRASES).find(item => item.toLowerCase() === category.toLowerCase()) || ''
+        ];
+        if (known) return expandSubjectToken(full, known.namespace, known.lead, id, key);
+        return expandSubjectToken(full, 'element', category, id, key);
+      })
     .replace(/@element:([^\s,]+?)(?:\.([A-Za-z][A-Za-z0-9_]*))?(?=$|[\s?!,)])/gi,
       (full, id, key) => expandSubjectToken(full, 'element', 'element', id, key))
     .replace(/@crew:(.+?)(?=$|,\s*@)/gi, 'crew $1')
@@ -152,6 +181,39 @@ function expandMentionTokens(raw: string): string {
 export interface EllipticalReadOptions {
   /** Known role labels/keys for bare-role shorthand validation. */
   roles?: string[];
+  /** Project custom category labels/keys for bare category reads. */
+  categories?: string[];
+  /** Project custom category definitions for category-qualified mentions. */
+  customCategories?: { key: string; label: string }[];
+}
+
+const BUILTIN_CATEGORY_WORDS: Record<string, string> = {
+  cast: 'cast', casts: 'cast', actor: 'cast', actors: 'cast',
+  prop: 'props', props: 'props',
+  set: 'set', sets: 'set',
+  vehicle: 'vehicles', vehicles: 'vehicles',
+  wardrobe: 'wardrobe',
+  makeup: 'makeup', hair: 'makeup', 'makeup & hair': 'makeup', 'makeup and hair': 'makeup',
+  sfx: 'sfx', vfx: 'vfx', sound: 'sound',
+  music: 'music', playback: 'music', 'music / playback': 'music', 'music/playback': 'music',
+  stunt: 'stunts', stunts: 'stunts',
+  weapon: 'weapons', weapons: 'weapons', armoury: 'weapons', armory: 'weapons', 'weapons / armoury': 'weapons',
+  greenery: 'greenery',
+  'art dept': 'artDept', 'art department': 'artDept',
+  'background actors': 'backgroundActors', extras: 'backgroundActors', extra: 'backgroundActors',
+  animal: 'animalsAndWranglers', animals: 'animalsAndWranglers', wrangler: 'animalsAndWranglers', wranglers: 'animalsAndWranglers',
+  'animals & wranglers': 'animalsAndWranglers', 'animals and wranglers': 'animalsAndWranglers',
+};
+
+function bareCategoryAt(core: string, options: EllipticalReadOptions): string | null {
+  const cleaned = core.trim().toLowerCase().replace(/^the\s+/, '');
+  if (BUILTIN_CATEGORY_WORDS[cleaned]) return BUILTIN_CATEGORY_WORDS[cleaned];
+  if (options.categories) {
+    const normalized = cleaned.replace(/\s+/g, ' ');
+    const match = options.categories.find(label => label.trim().toLowerCase().replace(/\s+/g, ' ') === normalized);
+    if (match) return match;
+  }
+  return null;
 }
 
 const COMMON_ROLE_WORDS = new Set([
@@ -435,6 +497,25 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
 
   // ---- Generic element record (prop 7, props GUN, …) ----
   if (!/\b(?:most|fewest|least)\b/i.test(core)) {
+    const customList = (options.customCategories || []).filter(item => item.key && item.label);
+    if (customList.length) {
+      const alternatives = [...customList]
+        .flatMap(item => [item.label, item.key])
+        .filter(Boolean)
+        .sort((a, b) => b.length - a.length)
+        .map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+      const customMatch = new RegExp(`^(${alternatives.join('|')})\\s+(.+?)(?:\\s+(scenes?|days?|links?|info))?$`, 'i').exec(core);
+      if (customMatch) {
+        const found = customList.find(item =>
+          item.label.toLowerCase() === customMatch[1].toLowerCase()
+          || item.key.toLowerCase() === customMatch[1].toLowerCase());
+        if (found) {
+          const rawAttr = customMatch[3]?.toLowerCase() || '';
+          const attr = !rawAttr ? undefined : /^scene/.test(rawAttr) ? 'scenes' : /^day/.test(rawAttr) ? 'days' : /^link/.test(rawAttr) ? 'links' : 'info';
+          return { kind: 'elementRecord', category: found.key, token: customMatch[2].trim(), ...(attr ? { attr } : {}) };
+        }
+      }
+    }
     const named = /^elements?\s+(.+?)(?:\s+(scenes?|days?|links?|info))?$/i.exec(core);
     if (named) {
       const rawAttr = named[2]?.toLowerCase() || '';
@@ -498,6 +579,12 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
     if (crew) return { kind: 'crewRecord', token: crew[1].trim() };
     const field = /^field\s+([A-Za-z]+[.:][^\s]+)$/i.exec(core);
     if (field) return { kind: 'fieldRecord', scopedId: field[1].replace('.', ':') };
+  }
+
+  // ---- Bare category summary (custom categories use their configured label/icon) ----
+  {
+    const category = bareCategoryAt(core, options);
+    if (category) return { kind: 'categorySummary', category };
   }
 
   // ---- Bare role lookup (known roles only; optional date suffix) ----

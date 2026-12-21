@@ -8,7 +8,7 @@ import { canonicalSubjectKey, fieldSubjectKey, subjectCategory } from './aggrega
 import {
   clarifyResult, fromRefError, type ReadExecuteOptions, type ReadExecutionResult,
 } from './executeShared';
-import { executeBudgetSummary, executeDay, executeDayElements } from './executeDays';
+import { executeBudgetSummary, executeCategorySummary, executeDay, executeDayElements } from './executeDays';
 import {
   departmentResult, executeBudgetAccountRecord, executeBudgetGlobalRecord, executeBudgetLineRecord,
   executeCast, executeCrewRecord, executeElement, executeFieldRecord, executeLocationRecord,
@@ -39,6 +39,8 @@ export function executeReadQuery(
       return executeDay(ctx, query, options);
     case 'dayElements':
       return executeDayElements(ctx, query, options);
+    case 'categorySummary':
+      return executeCategorySummary(ctx, query);
     case 'turnaround':
       return executeTurnaround(ctx, query, options);
     case 'sceneRecord':
@@ -87,7 +89,9 @@ export function executeReadQuery(
 }
 
 export function executeReadQueryMeta(ctx: VioletQueryContext, query: VioletReadQuery): { fields: ScopedField[] } {
-  const subject = query.kind === 'daySummary' || query.kind === 'dayAttr' || query.kind === 'dayElements'
+  const subject = query.kind === 'categorySummary'
+    ? 'elements'
+    : query.kind === 'daySummary' || query.kind === 'dayAttr' || query.kind === 'dayElements'
     ? 'days'
     : query.kind === 'castRecord' ? 'cast'
       : query.kind === 'sceneRecord' || query.kind === 'ordinal' ? 'scenes'

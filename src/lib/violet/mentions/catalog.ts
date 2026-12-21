@@ -18,6 +18,19 @@ function elementNamespace(category: string): MentionNamespace {
   return 'element';
 }
 
+function duplicateValues(values: string[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const value of values) {
+    const key = value.trim().toLowerCase();
+    if (key) counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([key]) => key));
+}
+
+function uniqueTokenValue(preferred: string, id: string, duplicates: Set<string>): string {
+  return duplicates.has(preferred.trim().toLowerCase()) ? id : preferred;
+}
+
 export function buildMentionCatalog(input: Project | VioletQueryContext): MentionSuggestion[] {
   const ctx: VioletQueryContext = 'reportCtx' in input ? input : buildVioletQueryContext(input);
   const project = ctx.project;
@@ -63,23 +76,29 @@ export function buildMentionCatalog(input: Project | VioletQueryContext): Mentio
   for (const category of categories) {
     if (seenCategories.has(category) || category === 'set') continue;
     seenCategories.add(category);
-    for (const element of loadCategoryElements(project, category)) {
+    const elements = loadCategoryElements(project, category);
+    const duplicateBoardIds = duplicateValues(elements.map(element => boardIdOf(element, category)));
+    for (const element of elements) {
       const name = String(element.name ?? element.id ?? '');
       const boardId = boardIdOf(element, category);
       const id = String(elementMatchId(element, category));
+      const ns = elementNamespace(category);
+      const tokenValue = uniqueTokenValue(boardId || id, boardId || id, duplicateBoardIds);
       out.push({
-        namespace: elementNamespace(category),
+        namespace: ns,
         kind: 'element',
         id,
         label: boardLabel(boardId, name),
-        token: `@${elementNamespace(category)}:${boardId || id}`,
+        token: ns === 'element' ? `@element:${category}:${tokenValue}` : `@${ns}:${tokenValue}`,
         group: categoryLabel(project, category),
         category,
         detail: categoryLabel(project, category),
       });
     }
   }
-  for (const element of loadCategoryElements(project, 'set')) {
+  const setElements = loadCategoryElements(project, 'set');
+  const duplicateSetBoards = duplicateValues(setElements.map(element => boardIdOf(element, 'set')));
+  for (const element of setElements) {
     const name = String(element.name ?? element.id ?? '');
     const boardId = boardIdOf(element, 'set');
     const id = String(elementMatchId(element, 'set'));
@@ -88,36 +107,42 @@ export function buildMentionCatalog(input: Project | VioletQueryContext): Mentio
       kind: 'element',
       id,
       label: boardLabel(boardId, name),
-      token: `@set:${boardId || id}`,
+      token: `@set:${uniqueTokenValue(boardId || id, boardId || id, duplicateSetBoards)}`,
       group: 'Sets',
       category: 'set',
       detail: 'Set',
     });
   }
   const peopleSeen = new Set<string>();
+  const allPeople: { roleKey: string; person: { id: string; name: string; roleLabel?: string } }[] = [];
   for (const [roleKey, people] of Object.entries(project.crew || {})) {
     const role = (project.crewRoles || []).find(item => item.key === roleKey);
     for (const person of Array.isArray(people) ? people : []) {
       if (peopleSeen.has(person.id)) continue;
       peopleSeen.add(person.id);
-      out.push({
-        namespace: 'crew',
-        kind: 'crew',
-        id: person.id,
-        label: person.name,
-        token: `@crew:${person.name}`,
-        group: 'Crew',
-        detail: role?.label || roleKey,
-      });
+      allPeople.push({ roleKey, person: { ...person, roleLabel: role?.label || roleKey } });
     }
   }
+  const duplicateCrewNames = duplicateValues(allPeople.map(entry => String(entry.person.name || '')));
+  for (const { roleKey, person } of allPeople) {
+    out.push({
+      namespace: 'crew',
+      kind: 'crew',
+      id: person.id,
+      label: person.name,
+      token: `@crew:${uniqueTokenValue(String(person.name || person.id), person.id, duplicateCrewNames)}`,
+      group: 'Crew',
+      detail: person.roleLabel || roleKey,
+    });
+  }
+  const duplicateRoleLabels = duplicateValues((project.crewRoles || []).map(role => role.label));
   for (const role of project.crewRoles || []) {
     out.push({
       namespace: 'role',
       kind: 'role',
       id: role.key,
       label: role.label,
-      token: `@role:${role.label}`,
+      token: `@role:${uniqueTokenValue(role.label, role.key, duplicateRoleLabels)}`,
       group: 'Roles',
       detail: role.department || '',
     });
@@ -134,13 +159,15 @@ export function buildMentionCatalog(input: Project | VioletQueryContext): Mentio
       detail: 'Crew department',
     });
   }
+  const duplicateLocationNames = duplicateValues((project.locations || []).map(location => String(location.name || location.id)));
   for (const location of project.locations || []) {
+    const preferred = String(location.name || location.id);
     out.push({
       namespace: 'location',
       kind: 'location',
       id: location.id,
       label: location.name || location.id,
-      token: `@location:${location.name || location.id}`,
+      token: `@location:${uniqueTokenValue(preferred, location.id, duplicateLocationNames)}`,
       group: 'Locations',
       detail: location.type || '',
     });
@@ -148,36 +175,42 @@ export function buildMentionCatalog(input: Project | VioletQueryContext): Mentio
   if (project.budget) {
     const version = activeBudgetVersion(project.budget);
     if (version) {
+      const duplicateLineLabels = duplicateValues((version.lines || []).map(line => String(line.description || line.id)));
       for (const line of version.lines || []) {
+        const preferred = String(line.description || line.id);
         out.push({
           namespace: 'line',
           kind: 'budgetLine',
           id: line.id,
           label: line.description || line.id,
-          token: `@line:${line.description || line.id}`,
+          token: `@line:${uniqueTokenValue(preferred, line.id, duplicateLineLabels)}`,
           group: 'Budget lines',
           detail: version.name,
           extra: { versionId: version.id },
         });
       }
+      const duplicateAccountNames = duplicateValues((project.budget.accounts || []).map(account => String(account.name || account.id)));
       for (const account of project.budget.accounts || []) {
+        const preferred = String(account.name || account.id);
         out.push({
           namespace: 'account',
           kind: 'budgetAccount',
           id: account.id,
           label: `${account.number || ''} ${account.name}`.trim(),
-          token: `@account:${account.name}`,
+          token: `@account:${uniqueTokenValue(preferred, account.id, duplicateAccountNames)}`,
           group: 'Budget accounts',
           detail: version.name,
         });
       }
+      const duplicateGlobals = duplicateValues((project.budget.globals || []).map(global => String(global.symbol || global.id)));
       for (const global of project.budget.globals || []) {
+        const preferred = String(global.symbol || global.id);
         out.push({
           namespace: 'global',
           kind: 'global',
           id: global.id,
           label: global.symbol,
-          token: `@global:${global.symbol}`,
+          token: `@global:${uniqueTokenValue(preferred, global.id, duplicateGlobals)}`,
           group: 'Budget globals',
           detail: global.system ? 'System global' : 'Project global',
         });
@@ -194,7 +227,11 @@ export function fieldsForMentionSubject(ctx: VioletQueryContext, kind: string, c
     case 'day': scoped = fieldsForSubject(ctx, 'days'); break;
     case 'scene': scoped = fieldsForSubject(ctx, 'scenes'); break;
     case 'cast': scoped = fieldsForSubject(ctx, 'cast'); break;
-    case 'element': scoped = fieldsForSubject(ctx, 'elements', category); break;
+    case 'element':
+      scoped = category === 'cast'
+        ? fieldsForSubject(ctx, 'cast')
+        : fieldsForSubject(ctx, 'elements', category);
+      break;
     case 'crew': scoped = fieldsForSubject(ctx, 'crew'); break;
     case 'department': scoped = fieldsForSubject(ctx, 'departments'); break;
     case 'location': scoped = fieldsForSubject(ctx, 'locations'); break;

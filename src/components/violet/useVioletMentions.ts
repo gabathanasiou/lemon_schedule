@@ -1,21 +1,21 @@
 /** Composer mention/formula controller (RM-522/523): controlled input,
  * session-bound mention tokens, inline `@`/`.` suggestions and formula-mode
  * autocomplete over the shared formula registry. Read-only until Send. */
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { createElement, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Project } from '../../types';
 import type { SearchMenuHandle, SearchMenuItem } from '@gabriel/ui-kit';
 import { buildVioletQueryContext } from '../../lib/violet/query/context';
 import { fieldsForMentionSubject } from '../../lib/violet/mentions/catalog';
-import { searchMentions } from '../../lib/violet/mentions/search';
+import { searchMentionsWithCounts } from '../../lib/violet/mentions/search';
 import {
   activeMentionAt, applyFieldSuggestion, applyMentionSuggestion, approvedFieldSuggestions,
   arrowMentionSelection, editMention, fieldCompletionAt, isLiteralPayloadAt, mentionRanges,
   mentionValidationMessage, reconcileMentionBindings, validateMentionBindings,
 } from '../../lib/violet/mentions/editing';
-import { isFormulaComposerText } from '../../lib/violet/mentions/formulaAdapter';
 import {
   applyFormulaMenuItem, buildFormulaCompletionContext, buildFormulaMenuModel, formulaBaseOwners,
-  formulaRangesFor, serializeFormulaComposerText, type FormulaMenuItem, type PendingFormulaBase,
+  formulaRangesFor, isFormulaComposerText, reconcileFormulaBindings, serializeFormulaComposerText,
+  type FormulaMenuItem, type PendingFormulaBase,
 } from '../../lib/violet/mentions/formulaAdapter';
 import type { MentionFieldSuggestion, MentionSuggestion } from '../../lib/violet/mentions/types';
 import type { VioletSubjectRef } from '../../lib/violet/bindings';
@@ -23,13 +23,15 @@ import {
   formulaRefArrowSelection, formulaRefBackspace, formulaRefDelete, formulaRefForSelection,
 } from '../../lib/budget/formulaRefEditing';
 import { isImeConfirm } from '../../lib/keys';
+import { CAT_ICONS, getCustomIcon } from '../../lib/categories';
+import { CalendarDays, Clapperboard, Hash, MapPin, Receipt, UserRound, Users, Wrench } from 'lucide-react';
 import { useEscapeCapture } from '../../lib/dropdown';
 
 export interface VioletComposerMenuView {
   key: string;
   mode: 'mention' | 'field' | 'book' | 'line' | 'property';
   items: SearchMenuItem[];
-  groups: { key: string; label: string; count?: number }[];
+  groups: { key: string; label: string; count?: number; icon?: ReactNode }[];
   query: string;
   queryEmpty: boolean;
 }
@@ -49,9 +51,44 @@ type MenuPayload =
   | { kind: 'field'; field: MentionFieldSuggestion; range: { start: number; end: number } }
   | { kind: 'formula'; item: FormulaMenuItem };
 
+const LISTBOX_ID = 'violet-mention-listbox';
+
 function selectionOf(input: HTMLInputElement | null): { start: number; end: number } {
   if (!input) return { start: 0, end: 0 };
   return { start: input.selectionStart ?? input.value.length, end: input.selectionEnd ?? input.value.length };
+}
+
+function iconNode(Icon: React.ElementType): ReactNode {
+  return createElement(Icon, { className: 'w-3.5 h-3.5 shrink-0', 'aria-hidden': true });
+}
+
+function categoryIconNode(project: Project, category: string | undefined): ReactNode {
+  if (!category) return iconNode(Hash);
+  const custom = (project.customCategories || []).find(item => item.key === category);
+  if (custom) return iconNode(getCustomIcon(custom.icon || 'Tag'));
+  const Icon = CAT_ICONS[category] || getCustomIcon('Tag');
+  return iconNode(Icon);
+}
+
+function suggestionIcon(project: Project, suggestion: { namespace: string; category?: string }): ReactNode {
+  if (suggestion.category) return categoryIconNode(project, suggestion.category);
+  switch (suggestion.namespace) {
+    case 'day': return iconNode(CalendarDays);
+    case 'scene': return iconNode(Clapperboard);
+    case 'cast': return iconNode(UserRound);
+    case 'crew': return iconNode(Users);
+    case 'role': return iconNode(Wrench);
+    case 'dept': return iconNode(Users);
+    case 'location': return iconNode(MapPin);
+    case 'line':
+    case 'account':
+    case 'global': return iconNode(Receipt);
+    case 'field': return iconNode(Hash);
+    case 'prop':
+    case 'set':
+    case 'element': return categoryIconNode(project, suggestion.namespace === 'prop' ? 'props' : suggestion.namespace === 'set' ? 'set' : undefined);
+    default: return iconNode(Hash);
+  }
 }
 
 export function useVioletMentions(args: UseVioletMentionsArgs) {
@@ -65,7 +102,11 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [suppressedValue, setSuppressedValue] = useState<string | null>(null);
   const [literalPicker, setLiteralPicker] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [listboxId, setListboxId] = useState<string | undefined>(undefined);
+  const [activeDescendantId, setActiveDescendantId] = useState<string | undefined>(undefined);
   const pasteRef = useRef(false);
+  const skipCloseRef = useRef(false);
   const menuRef = useRef<SearchMenuHandle | null>(null);
 
   const queryCtx = useMemo(() => buildVioletQueryContext(project), [project]);
@@ -80,6 +121,7 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
     setDismissedAt(null);
     setSuppressedValue(null);
     setLiteralPicker(false);
+    setComposing(false);
   }, [scopeKey]);
 
   useEffect(() => {
@@ -95,8 +137,8 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
     }
   }, [value]);
 
-  const formulaContext = isFormulaComposerText(value, false);
   const literalHere = isLiteralPayloadAt(value, caret) && !literalPicker;
+  const formulaContext = !literalHere && isFormulaComposerText(value, false);
   const fieldQuery = !formulaContext && !literalHere ? fieldCompletionAt(value, caret, mentionBindings) : null;
   const mentionQuery = !formulaContext && !literalHere && !fieldQuery ? activeMentionAt(value, caret) : null;
 
@@ -111,31 +153,36 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
       const all = fieldsForMentionSubject(queryCtx, fieldQuery.binding.kind, fieldQuery.binding.category);
       const suggestions = approvedFieldSuggestions(all, fieldQuery.binding, fieldQuery.query);
       if (!suggestions.length) return null;
-      const groups = [{ key: fieldQuery.binding.label, label: fieldQuery.binding.label, count: suggestions.length }];
+      const fieldIcon = iconNode(Hash);
+      const groups = [{ key: fieldQuery.binding.label, label: fieldQuery.binding.label, count: suggestions.length, icon: fieldIcon }];
       const payload = new Map<string, MenuPayload>();
       const items: SearchMenuItem[] = suggestions.map((field, index) => {
         const id = `field:${field.scopedId}:${index}`;
         payload.set(id, { kind: 'field', field, range: { start: fieldQuery.start, end: fieldQuery.end } });
         return {
           id, label: field.label, detail: `${field.scope}:${field.key}`, group: fieldQuery.binding.label,
+          icon: fieldIcon,
           keywords: `${field.key} ${field.scopedId} ${field.label}`,
         };
       });
       return {
-        view: { key: `field:${fieldQuery.baseToken}:${fieldQuery.start}:${fieldQuery.query}`, mode: 'field' as const, items, groups, query: fieldQuery.query, queryEmpty: fieldQuery.query === '' },
+        view: { key: `field:${fieldQuery.baseToken}:${fieldQuery.start}`, mode: 'field' as const, items, groups, query: fieldQuery.query, queryEmpty: fieldQuery.query === '' },
         payload,
       };
     }
     if (mentionQuery) {
-      const matches = searchMentions(`@${mentionQuery.raw}`, { ctx: queryCtx, namespace: mentionQuery.namespace, limit: 24 });
+      const { items: matches, counts } = searchMentionsWithCounts(`@${mentionQuery.raw}`, {
+        ctx: queryCtx, namespace: mentionQuery.namespace, limit: 24, balanced: true, perGroup: 6,
+      });
       if (!matches.length) return null;
-      const groupsMap = new Map<string, { key: string; label: string; count: number }>();
+      const groupsMap = new Map<string, { key: string; label: string; count: number; icon?: ReactNode }>();
       const payload = new Map<string, MenuPayload>();
       const items: SearchMenuItem[] = matches.map((suggestion, index) => {
         const group = suggestion.group || 'Records';
-        const groupEntry = groupsMap.get(group);
-        if (groupEntry) groupEntry.count += 1;
-        else groupsMap.set(group, { key: group, label: group, count: 1 });
+        const icon = suggestionIcon(project, suggestion);
+        if (!groupsMap.has(group)) {
+          groupsMap.set(group, { key: group, label: group, count: counts[group] || 1, icon });
+        }
         const id = `mention:${suggestion.namespace}:${suggestion.kind}:${suggestion.id}:${index}`;
         payload.set(id, { kind: 'mention', suggestion, range: { start: mentionQuery.start, end: mentionQuery.end } });
         return {
@@ -143,12 +190,13 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
           label: suggestion.label,
           ...(suggestion.detail ? { detail: suggestion.detail } : {}),
           group,
+          icon,
           keywords: `${suggestion.token} ${suggestion.namespace} ${suggestion.id} ${suggestion.label} ${suggestion.detail || ''}`,
         };
       });
       return {
         view: {
-          key: `mention:${mentionQuery.start}:${mentionQuery.end}:${mentionQuery.raw}`,
+          key: `mention:${mentionQuery.start}:${mentionQuery.end}`,
           mode: 'mention' as const, items, groups: [...groupsMap.values()],
           query: mentionQuery.query, queryEmpty: mentionQuery.query === '',
         },
@@ -156,7 +204,7 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
       };
     }
     return null;
-  }, [formulaContext, queryCtx, mentionQuery, fieldQuery]);
+  }, [formulaContext, queryCtx, mentionQuery, fieldQuery, project]);
 
   const formulaView = useMemo(() => {
     if (!formulaModel) return null;
@@ -183,18 +231,47 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
   const activeMenuPayload = formulaContext ? formulaView?.payload : mentionModel?.payload;
   const activeMenuView = formulaContext ? formulaView?.view : mentionModel?.view;
   const menuSuppressed = Boolean(activeMenuView && (dismissedAt === caret || suppressedValue === value));
-  const menuOpen = Boolean(!disabled && activeMenuView && !menuSuppressed);
+  const menuOpen = Boolean(!disabled && !composing && activeMenuView && !menuSuppressed);
   const menuView: VioletComposerMenuView | null = activeMenuView || null;
 
+  const syncAria = useCallback(() => {
+    if (!menuOpen) {
+      setListboxId(undefined);
+      setActiveDescendantId(undefined);
+      return;
+    }
+    const panel = document.querySelector('[data-search-panel]');
+    const listbox = panel?.querySelector('[role="listbox"]') as HTMLElement | null;
+    if (listbox) listbox.id = LISTBOX_ID;
+    const active = panel?.querySelector('.ui-item-highlighted[role="option"]') as HTMLElement | null;
+    setListboxId(listbox ? LISTBOX_ID : undefined);
+    setActiveDescendantId(active?.id || undefined);
+  }, [menuOpen]);
+
   useEffect(() => {
-    if (!menuOpen || !menuView) return;
+    if (!menuOpen) {
+      syncAria();
+      return;
+    }
+    syncAria();
+    let second = 0;
     const frame = requestAnimationFrame(() => {
-      if (menuView.queryEmpty) menuRef.current?.moveHighlight(1);
-      else menuRef.current?.moveHighlight(1);
+      const hasActiveOption = !!document.querySelector('[data-search-panel] .ui-item-highlighted[role="option"]');
+      if (menuView?.queryEmpty && menuView.mode !== 'field' && !hasActiveOption) {
+        menuRef.current?.moveHighlight(1);
+        second = requestAnimationFrame(() => syncAria());
+      } else {
+        syncAria();
+      }
     });
-    setStatus(`${menuView.items.length} suggestion${menuView.items.length === 1 ? '' : 's'} available.`);
-    return () => cancelAnimationFrame(frame);
-  }, [menuOpen, menuView?.key, menuView]);
+    if (menuView) {
+      setStatus(`${menuView.items.length} suggestion${menuView.items.length === 1 ? '' : 's'} available.`);
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      if (second) cancelAnimationFrame(second);
+    };
+  }, [menuOpen, menuView?.mode, menuView?.queryEmpty, menuView?.items.length, syncAria]);
 
   useEffect(() => {
     if (!inputRef.current) return;
@@ -244,6 +321,8 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
   const selectMenuItem = useCallback((id: string) => {
     const payload = activeMenuPayload?.get(id);
     if (!payload) return;
+    skipCloseRef.current = true;
+    requestAnimationFrame(() => { skipCloseRef.current = false; });
     setDismissedAt(null);
     setSuppressedValue(null);
     setStatus('');
@@ -272,8 +351,11 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
   }, [activeMenuPayload, value, project, scopeKey, mentionBindings, caret, formulaBindings, pendingBase, formulaCtx, applyExternalValue]);
 
   const closeMenu = useCallback(() => {
+    if (skipCloseRef.current) {
+      skipCloseRef.current = false;
+      return;
+    }
     setDismissedAt(caret);
-    menuRef.current?.close();
   }, [caret]);
 
   useEscapeCapture(menuOpen, closeMenu);
@@ -293,16 +375,39 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
     else setSuppressedValue(null);
     const reconciled = reconcileMentionBindings(raw, mentionBindings);
     if (Object.keys(reconciled).length !== Object.keys(mentionBindings).length) setMentionBindings(reconciled);
-    if (pendingBase && !raw.includes(`${pendingBase.base}`)) setPendingBase(null);
-  }, [onChange, mentionBindings, pendingBase]);
+    const reconciledFormula = reconcileFormulaBindings(raw, formulaBindings, pendingBase);
+    if (Object.keys(reconciledFormula.bindings).length !== Object.keys(formulaBindings).length) {
+      setFormulaBindings(reconciledFormula.bindings);
+    }
+    if (reconciledFormula.pendingBase !== pendingBase) setPendingBase(reconciledFormula.pendingBase);
+  }, [onChange, mentionBindings, formulaBindings, pendingBase]);
 
   const handlePaste = useCallback(() => {
     pasteRef.current = true;
   }, []);
 
+  const handleCompositionStart = useCallback(() => {
+    setComposing(true);
+  }, []);
+
+  const handleCompositionEnd = useCallback((event: React.CompositionEvent<HTMLInputElement>) => {
+    setComposing(false);
+    const el = event.currentTarget;
+    setCaret(el.selectionStart ?? el.value.length);
+  }, []);
+
   const submit = useCallback(() => {
     const trimmed = value.trim();
     if (!trimmed || disabled) return;
+    if (literalHere) {
+      setError('');
+      setStatus('');
+      setMentionBindings({});
+      setFormulaBindings({});
+      setPendingBase(null);
+      onSubmit(trimmed);
+      return;
+    }
     if (formulaContext) {
       const result = serializeFormulaComposerText({
         text: value, bindings: formulaBindings, pendingBase, context: formulaCtx,
@@ -315,7 +420,7 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
       }
       setError('');
       setStatus('');
-        setFormulaBindings({});
+      setFormulaBindings({});
       setPendingBase(null);
       onSubmit(result.text);
       return;
@@ -333,7 +438,7 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
     setStatus('');
     setMentionBindings({});
     onSubmit(trimmed);
-  }, [value, disabled, formulaContext, formulaBindings, pendingBase, formulaCtx, mentionBindings, project, scopeKey, caret, focusAt, onSubmit]);
+  }, [value, disabled, literalHere, formulaContext, formulaBindings, pendingBase, formulaCtx, mentionBindings, project, scopeKey, caret, focusAt, onSubmit]);
 
   const applyCaretSelection = useCallback((start: number, end: number, direction: 'forward' | 'backward' | 'none' = 'none') => {
     const el = inputRef.current;
@@ -374,6 +479,9 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
           setPendingBase({ base: hit.base, lineId: hit.lineId });
           clearFormulaBase(hit.base);
         }
+        const reconciled = reconcileFormulaBindings(edit.draft, formulaBindings, pendingBase);
+        setFormulaBindings(reconciled.bindings);
+        setPendingBase(hit ? { base: hit.base, lineId: hit.lineId } : reconciled.pendingBase);
         setDismissedAt(null);
         onChange(edit.draft);
         applyCaretSelection(edit.selection.start, edit.selection.end);
@@ -387,6 +495,9 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
         event.stopPropagation();
         const hit = ranges.find(range => range.start === sel.start);
         if (hit) clearFormulaBase(hit.base);
+        const reconciled = reconcileFormulaBindings(edit.draft, formulaBindings, pendingBase);
+        setFormulaBindings(reconciled.bindings);
+        setPendingBase(reconciled.pendingBase);
         setDismissedAt(null);
         onChange(edit.draft);
         applyCaretSelection(edit.selection.start, edit.selection.end);
@@ -407,19 +518,23 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
   }, [formulaContext, value, formulaCtx, formulaBindings, pendingBase, applyCaretSelection, clearFormulaBase, onChange]);
 
   const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (isImeConfirm(event) || event.nativeEvent.isComposing) return;
+    if (isImeConfirm(event) || event.nativeEvent.isComposing || composing) return;
     if (menuOpen) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         event.stopPropagation();
         menuRef.current?.moveHighlight(event.key === 'ArrowDown' ? 1 : -1);
+        requestAnimationFrame(() => syncAria());
         return;
       }
       if (((event.key === 'Enter') || event.key === 'Tab') && !event.shiftKey) {
-        event.preventDefault();
-        event.stopPropagation();
-        menuRef.current?.activateHighlighted();
-        return;
+        const activated = menuRef.current?.activateHighlighted();
+        if (activated) {
+          event.preventDefault();
+          event.stopPropagation();
+          requestAnimationFrame(() => syncAria());
+          return;
+        }
       }
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -432,7 +547,6 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
     if (!formulaContext) {
       const el = event.currentTarget;
       const sel = selectionOf(el);
-      const ranges = mentionRanges(value, mentionBindings).filter(range => range.bound);
       if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !event.altKey && !event.ctrlKey && !event.metaKey) {
         const next = arrowMentionSelection(value, sel.start, sel.end, event.key, event.shiftKey, mentionBindings);
         if (next) {
@@ -455,15 +569,12 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
           return;
         }
       }
-      void ranges;
+      void mentionRanges;
     } else if (event.key === 'Escape' && error) {
       setError('');
       setStatus('');
     }
-  }, [menuOpen, closeMenu, handleFormulaKeyDown, formulaContext, value, mentionBindings, applyCaretSelection, onChange, error]);
-
-  const mentionRangesForCaret = mentionQuery || fieldQuery ? undefined : mentionRanges(value, mentionBindings);
-  void mentionRangesForCaret;
+  }, [composing, menuOpen, closeMenu, syncAria, handleFormulaKeyDown, formulaContext, value, mentionBindings, applyCaretSelection, onChange, error]);
 
   return {
     menuRef,
@@ -474,11 +585,15 @@ export function useVioletMentions(args: UseVioletMentionsArgs) {
     handleKeyDown,
     handleChange,
     handlePaste,
+    handleCompositionStart,
+    handleCompositionEnd,
     error,
     status,
     submit,
     mentionBindings,
     formulaContext,
     caret,
+    listboxId,
+    activeDescendantId,
   };
 }

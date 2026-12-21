@@ -50,7 +50,7 @@ export function approvedFieldKey(kind: string, category: string | undefined, fie
   const ns = kind === 'day' ? 'day'
     : kind === 'scene' ? 'scene'
       : kind === 'cast' ? 'cast'
-        : kind === 'element' ? (category === 'props' ? 'prop' : category === 'set' ? 'set' : 'element')
+        : kind === 'element' ? (category === 'props' ? 'prop' : category === 'set' ? 'set' : category === 'cast' ? 'cast' : 'element')
           : null;
   if (!ns) return null;
   return FIELD_PHRASES[`${ns}:${fieldKey}`] ? fieldKey : null;
@@ -61,7 +61,7 @@ export function approvedFieldKeysForKind(kind: string, category?: string): strin
   const ns = kind === 'day' ? 'day'
     : kind === 'scene' ? 'scene'
       : kind === 'cast' ? 'cast'
-        : kind === 'element' ? (category === 'props' ? 'prop' : category === 'set' ? 'set' : 'element')
+        : kind === 'element' ? (category === 'props' ? 'prop' : category === 'set' ? 'set' : category === 'cast' ? 'cast' : 'element')
           : null;
   if (!ns) return [];
   const prefix = `${ns}:`;
@@ -75,6 +75,7 @@ export function mentionTokenNamespace(kind: string, category?: string): MentionT
   if (kind === 'element') {
     if (category === 'props') return 'prop';
     if (category === 'set') return 'set';
+    if (category === 'cast') return 'cast';
     return 'element';
   }
   return null;

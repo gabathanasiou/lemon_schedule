@@ -242,3 +242,11 @@ export function categoryCountNoun(label: string): string {
   const lower = label.toLowerCase();
   return /s$/.test(lower) ? lower : `${lower} items`;
 }
+
+/** Icon token for a card: built-in category key or custom category icon name. */
+export function categoryCardIcon(project: Project, category: string | undefined): string | undefined {
+  if (!category) return undefined;
+  const custom = (project.customCategories || []).find(item => item.key === category);
+  if (custom) return custom.icon || 'Tag';
+  return category;
+}

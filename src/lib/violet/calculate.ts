@@ -115,6 +115,8 @@ function stripGroupingCommas(raw: string): string {
 function normalizeOperators(raw: string): string {
   return stripGroupingCommas(raw)
     .trim()
+    .replace(/\bplus\b/gi, '+')
+    .replace(/\bminus\b/gi, '-')
     .replace(/\btimes\b/gi, '*')
     .replace(/\b(?:divided\s+by|over)\b/gi, '/')
     .replace(/[×✕]/g, '*')
@@ -246,7 +248,11 @@ export function calculateProjectFormula(
   if (unknownRef) {
     return { ok: false, message: `Unknown line property .${unknownRef.rawProperty} — use Qty, Rate, Mult or Total.` };
   }
-  const expr = normalizeProjectUnits(original, project);
+  const expr = normalizeProjectUnits(original, project)
+    .replace(/\bplus\b/gi, '+')
+    .replace(/\bminus\b/gi, '-')
+    .replace(/\btimes\b/gi, '*')
+    .replace(/\b(?:divided\s+by)\b/gi, '/');
   const checkable = expr
     .replace(/@[A-Za-z0-9_-]+\.[A-Za-z_][A-Za-z0-9_]*/g, '1')
     .replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/g, 'ROUND');

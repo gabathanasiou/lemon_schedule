@@ -3,7 +3,7 @@ import { clearVioletSelection } from '../violet/selection';
 import { resetVioletWorkspace } from '../violet/workspace';
 import { buildVioletQueryContext } from '../violet/query/context';
 import { buildMentionCatalog, fieldMentionSuggestions, fieldsForMentionSubject } from '../violet/mentions/catalog';
-import { parseMentionQuery, resolveBoundMention, searchMentions, suggestionToBinding } from '../violet/mentions/search';
+import { parseMentionQuery, resolveBoundMention, searchMentions, searchMentionsWithCounts, suggestionToBinding } from '../violet/mentions/search';
 import { createCorpusHarness, makeCorpusProject } from './violetCorpus';
 
 afterEach(() => {
@@ -108,5 +108,14 @@ describe('Violet — headless mention catalog, search and typed query bindings (
       expect(a.text, mention).toBe(b.text);
       expect(h.dispatchCount).toBe(0);
     }
+  });
+  it('balances bare @ results across groups instead of letting one long group crowd out categories', () => {
+    const project = makeCorpusProject();
+    const ctx = buildVioletQueryContext(project);
+    const balanced = searchMentionsWithCounts('@', { ctx, limit: 10, balanced: true, perGroup: 2 });
+    const groups = new Set(balanced.items.map(item => item.group));
+    expect(groups.size).toBeGreaterThan(3);
+    expect(balanced.items.filter(item => item.namespace === 'day').length).toBeLessThanOrEqual(2);
+    expect(balanced.counts.Days).toBeGreaterThanOrEqual(3);
   });
 });

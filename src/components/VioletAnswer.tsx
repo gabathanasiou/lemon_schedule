@@ -2,6 +2,7 @@ import { ArrowRight, Check, TriangleAlert } from 'lucide-react';
 import type { VioletReply } from '../lib/violet';
 import type { DraftEdit } from '../lib/violet/cards';
 import type { VioletCard } from '../lib/violet/cards';
+import { CAT_ICONS, getCustomIcon } from '../lib/categories';
 import Button from './Button';
 import VioletPortrait from './VioletPortrait';
 import VioletTableView, { CardButton } from './VioletTableView';
@@ -19,9 +20,13 @@ function Lines({ lines }: { lines: string[] }) {
 }
 
 function Card({ card, ...controls }: Controls & { card: VioletCard }) {
+  const CardIcon = card.icon ? (CAT_ICONS[card.icon] || getCustomIcon(card.icon)) : null;
   return <section aria-label={card.title} className="violet-card space-y-2 text-xs leading-5">
     <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-      <h3 className="font-semibold text-sm">{card.title}</h3>
+      <div className="flex min-w-0 items-center gap-1.5">
+        {CardIcon && <CardIcon className="w-4 h-4 shrink-0" aria-hidden />}
+        <h3 className="font-semibold text-sm">{card.title}</h3>
+      </div>
       {card.kind === 'review' && <span>{card.status}</span>}
     </div>
     {card.kind === 'value' && <>

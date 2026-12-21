@@ -1,15 +1,16 @@
 /** Day, day-element and budget-summary reads (RM-517–519). */
 import { computeBudget } from '../../budget/calc';
 import { formatMoneyExact } from '../calculate';
+import { formatPageCount } from '../../utils';
 import { resolveCategoryWord } from '../references';
 import { sceneLabel } from '../../a11yLabels';
 import { dayHeading, displayTime } from '../project';
 import { formatDateKey } from '../dates';
 import type { VioletReadQuery } from './types';
 import type { VioletQueryContext } from './context';
-import { canonicalCategory } from './aggregate';
+import { canonicalCategory, resolveItems } from './aggregate';
 import {
-  answer, castRows, categoryCountNoun, dayNoShoot, dayTimingSummary, fromRefError,
+  answer, castRows, categoryCardIcon, categoryCountNoun, dayNoShoot, dayTimingSummary, fromRefError,
   invalid, plural, resolveRefDate, sceneInfosForDay as daySceneInfos, sceneTable, unavailable, type ReadExecuteOptions,
   type ReadExecutionResult,
 } from './executeShared';
@@ -64,6 +65,30 @@ export function executeDay(
     };
   }
 
+  if (attr === 'date') {
+    return {
+      reply: answer(`${dayHeading(day)} is ${formatDateKey(day.date)}.`, {
+        source: `Production › Day Manager › ${dayHeading(day)}`,
+        card: { kind: 'record', title: `${dayHeading(day)} · Date`, facts: [{ id: 'date', label: 'Date', value: formatDateKey(day.date) }] },
+      }),
+      dayDate: day.date,
+    };
+  }
+  if (attr === 'pages') {
+    const pages = day.scenes.reduce((sum: number, entry: any) => {
+      const raw = entry.scene?.pageCountDecimal;
+      const value = raw == null || raw === '' ? NaN : Number(raw);
+      return sum + (Number.isFinite(value) ? value : 0);
+    }, 0);
+    const display = formatPageCount(pages);
+    return {
+      reply: answer(`${dayHeading(day)} has ${display} page${pages === 1 ? '' : 's'} scheduled.`, {
+        source: `Schedule › ${ctx.snap.versionName} · ${dayHeading(day)}`,
+        card: { kind: 'record', title: `${dayHeading(day)} · Pages`, facts: [{ id: 'pages', label: 'Total pages', value: display }] },
+      }),
+      dayDate: day.date,
+    };
+  }
   if (attr === 'call') {
     return {
       reply: answer(`${dayHeading(day)} starts at ${displayTime(day.callTime)}.`, {
@@ -299,6 +324,7 @@ export function executeDayElements(
       source: `Production › Day Manager › ${dayHeading(day)} · ${ctx.snap.versionName}`,
       card: {
         kind: 'collection', title: `${label} · ${dayHeading(day)}`,
+        ...(category !== 'element' ? { icon: categoryCardIcon(ctx.project, category) } : {}),
         table: {
           columns: [
             { key: 'category', label: 'Category', width: 95 },
@@ -351,6 +377,49 @@ export function executeBudgetSummary(ctx: VioletQueryContext): ReadExecutionResu
       card: {
         kind: 'value', title: 'Net estimate', display: net, steps: details,
         ...(model.totalsIncomplete ? { warnings: ['Totals are incomplete: some formula cells have errors.'] } : {}),
+      },
+    }),
+  };
+}
+
+export function executeCategorySummary(
+  ctx: VioletQueryContext,
+  query: Extract<VioletReadQuery, { kind: 'categorySummary' }>,
+): ReadExecutionResult {
+  const resolved = resolveCategoryWord(ctx.project, query.category) || query.category;
+  const category = resolved === 'cast' ? 'cast' : resolved;
+  const items = resolveItems(ctx, category) || [];
+  if (!items.length && !resolveCategoryWord(ctx.project, query.category)) {
+    return { reply: unavailable(`I don’t recognise “${query.category}” as an element category.`) };
+  }
+  const label = categoryLabelText(ctx, category);
+  const noun = /^cast$/i.test(category) ? 'cast member' : categoryCountNoun(label) === label.toLowerCase() && !/s$/i.test(label) ? `${label} element` : categoryCountNoun(label);
+  const nounPlural = noun === 'cast member' ? 'cast members' : (/s$/.test(noun) ? noun : `${noun}s`);
+  const rows = items.map((item: any) => ({
+    id: String(item.id),
+    cells: {
+      id: item.boardId || item.id,
+      name: item.name || item.id,
+      ...(item.details?.performer ? { performer: item.details.performer } : {}),
+    },
+  }));
+  const columns = [
+    { key: 'id', label: 'Board ID', width: 75, align: 'center' as const },
+    { key: 'name', label: label, width: 230 },
+    ...(items.some((item: any) => item.details?.performer) ? [{ key: 'performer', label: 'Performer', width: 170 }] : []),
+  ];
+  return {
+    reply: answer(`${label} — ${items.length} ${items.length === 1 ? noun : nounPlural} in the project.`, {
+      source: `Breakdown › ${label} › ${ctx.project.title || 'project'}`,
+      result: { value: items.length, display: String(items.length) },
+      card: {
+        kind: 'collection', title: `${label} · Category`,
+        icon: categoryCardIcon(ctx.project, category),
+        table: {
+          columns,
+          rows, total: rows.length, offset: 0, empty: `No ${label} elements are in the project.`,
+        },
+        notes: [`Category: ${label}. Custom category icons are used in @ mention suggestions.`],
       },
     }),
   };

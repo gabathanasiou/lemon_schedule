@@ -257,6 +257,10 @@ export function calculateBudgetLeft(
 }
 
 /** Rewrite human-readable `@Camera.Qty` refs to canonical `@lineId.Qty`. */
+export function isCanonicalBudgetLineId(name: string): boolean {
+  return /^line(?:[-_\d].*)?$/i.test(name) || /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(name);
+}
+
 export function resolveFriendlyLineRefs(
   expression: string,
   project: Project | null,
@@ -268,6 +272,12 @@ export function resolveFriendlyLineRefs(
     if (failure) return full;
     const name = rawName.trim();
     if (lines.some(line => line.id === name)) return full;
+    // A canonical/id-shaped reference must never fall back to a same-named
+    // description: deleted IDs stay unresolved.
+    if (isCanonicalBudgetLineId(name)) {
+      failure = { message: `No budget line with id “${name}” in the active budget version.` };
+      return full;
+    }
     const lookup = resolveBudgetLine(project, name);
     if ('message' in lookup) {
       failure = { message: lookup.message, ...(lookup.details ? { details: lookup.details } : {}) };

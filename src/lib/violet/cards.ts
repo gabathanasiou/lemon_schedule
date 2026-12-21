@@ -45,6 +45,9 @@ export interface VioletTable {
 type Fact = { id: string; label: string; value: string };
 export type VioletCard = {
   title: string;
+  /** Optional category icon token: a built-in CAT_ICONS key or a custom
+   * category icon name (`getCustomIcon`). Resolved by the host UI only. */
+  icon?: string;
   /** Always-visible supporting lines (scene/cast lists, truncation notes). */
   notes?: string[];
   warnings?: string[];

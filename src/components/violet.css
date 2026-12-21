@@ -50,3 +50,23 @@
   .violet-answer[data-motion="on"] .violet-beat:nth-child(n+4) { animation-delay: 240ms }
   .violet-answer[data-motion="on"] > div:first-child svg g { animation: violet-glance 340ms ease-out }
 }
+
+/* Composer uses the kit RichTextEditor token surface; keep it compact like the
+   chat input and stretch the Send button to the same height. */
+.violet-composer-row > button {
+  align-self: stretch;
+  height: auto;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.violet-composer-editor { min-width: 0; }
+.violet-composer-editor .richtext-editor .tiptap {
+  min-height: 40px;
+  max-height: 160px;
+  padding: 8px 12px;
+  font-size: 14px;
+  line-height: 22px;
+}
+.violet-composer-editor .richtext-editor .tiptap p { margin: 0; }

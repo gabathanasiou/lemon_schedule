@@ -55,8 +55,9 @@ export function validateSubjectRef(project: Project | null, scopeKey: string, re
     return day ? { ok: true, label: ref.label || `Day ${day.chronoDay}` } : { ok: false, reason: 'That shoot day is no longer in the active schedule.' };
   }
   if (ref.kind === 'scene') {
-    const scene = (project.scenes || []).find(candidate => candidate.id === ref.id);
-    return scene ? { ok: true, label: ref.label } : { ok: false, reason: 'That scene is no longer in the project.' };
+    const matches = (project.scenes || []).filter(candidate => candidate.id === ref.id);
+    if (matches.length > 1) return { ok: false, reason: 'That scene id is ambiguous. Choose it again.' };
+    return matches.length === 1 ? { ok: true, label: ref.label } : { ok: false, reason: 'That scene is no longer in the project.' };
   }
   if (ref.kind === 'element') {
     const category = ref.category || 'cast';

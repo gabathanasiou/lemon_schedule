@@ -84,7 +84,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
   const [input, setInput] = useState('');
   const [thread, setThread] = useState<VioletThreadItem[]>([]);
   const [announcement, setAnnouncement] = useState({ seq: 0, text: '' });
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const lastHostKeyRef = useRef(hostKey);
   const lastScopeKeyRef = useRef(scope.key);

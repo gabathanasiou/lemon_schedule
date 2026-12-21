@@ -22,6 +22,17 @@ describe('Violet — RM-520 conversation recovery, aliases and formula/global ro
     expect(resolveTime('7 in the evening')).toEqual({ kind: 'resolved', time: '19:00' });
     expect(resolveTime('half past 7')).toMatchObject({ kind: 'ambiguous' });
     expect(resolveTime('quarter to 8 PM')).toEqual({ kind: 'resolved', time: '19:45' });
+    expect(resolveTime('12 in the evening')).toEqual({ kind: 'resolved', time: '00:00' });
+    expect(resolveTime('12 at night')).toEqual({ kind: 'resolved', time: '00:00' });
+    expect(resolveTime('12 in the morning')).toEqual({ kind: 'resolved', time: '00:00' });
+    expect(resolveTime('12 in the afternoon')).toEqual({ kind: 'resolved', time: '12:00' });
+    expect(resolveTime('half past 12 PM')).toEqual({ kind: 'resolved', time: '12:30' });
+    expect(resolveTime('quarter to 12 PM')).toEqual({ kind: 'resolved', time: '11:45' });
+    expect(resolveTime('half past 12 AM')).toEqual({ kind: 'resolved', time: '00:30' });
+    expect(resolveTime('quarter to 12 AM')).toEqual({ kind: 'resolved', time: '23:45' });
+    expect(resolveTime('12:00')).toEqual({ kind: 'resolved', time: '12:00' });
+    expect(resolveTime('12')).toMatchObject({ kind: 'ambiguous' });
+    expect(resolveDate('next Sunday', now)).toEqual({ kind: 'resolved', date: '2026-12-27' });
 
     const h = createCorpusHarness(makeCorpusProject());
     const tomorrow = h.session.send('what is the day after tomorrow?');
@@ -77,6 +88,8 @@ describe('Violet — RM-520 conversation recovery, aliases and formula/global ro
     expect(h.session.send('evaluate = 3 + 4').text).toContain('7');
     expect(h.session.send('What is DOOD?').text).toContain('Day Out of Days');
     expect(h.session.send('what is gross total?').text).toContain('gross budget estimate');
+    expect(h.session.send('What is LINK_QTY?').text).toContain('LINK_QTY');
+    expect(h.session.send('what is over').kind).not.toBe('preview');
     expect(h.session.send('what is the bottom line?').text).toContain('net budget estimate');
     expect(calculateExpression('= 2 + 3 × 4').ok).toBe(true);
     expect(calculateProjectFormula('CONTINGENCY * 2', project).ok).toBe(true);
@@ -138,5 +151,45 @@ describe('Violet — RM-520 conversation recovery, aliases and formula/global ro
     expect(breakMissing.text).toContain('30 minute break');
     expect(h.dispatchCount).toBe(0);
     expect(JSON.stringify(h.project)).toBe(before);
+  });
+
+  it('supports day-field completion round trips, plus/minus words, global names and strict continuations', () => {
+    const project = makeCorpusProject();
+    project.budget!.globals.push({ id: 'g-total', symbol: 'TOTAL', value: 123 } as never);
+    const h = createCorpusHarness(project);
+    const dayDate = h.session.send('@day:2.dayDate');
+    expect(dayDate.kind).toBe('answer');
+    expect(dayDate.text).toContain('December 22, 2026');
+    const dayPages = h.session.send('@day:2.dayTotalPages');
+    expect(dayPages.kind).toBe('answer');
+    expect(dayPages.text).toMatch(/page/i);
+    const total = h.session.send('What is TOTAL?');
+    expect(total.kind).toBe('answer');
+    expect(total.text).toContain('123');
+    expect(h.session.send('what is gross total?').text).toContain('gross budget estimate');
+    expect(h.session.send('what is 5 plus 3?').text).toContain('8');
+    expect(h.session.send('what is 10 minus 4?').text).toContain('6');
+    expect(calculateExpression('= 2 plus 3 minus 1').ok).toBe(true);
+
+    // A calculation clears the previous read subject.
+    expect(h.session.send('Day 1').kind).toBe('answer');
+    expect(h.session.send('what is 2 plus 2?').text).toContain('4');
+    expect(h.session.send('and the cast?').text).not.toContain('1 cast member');
+    expect(h.session.send('just cast').kind).toBe('unavailable');
+    expect(h.session.send('Day 1').kind).toBe('answer');
+    expect(h.session.send('2 + 2').text).toContain('4');
+    expect(h.session.send('which props').kind).toBe('unavailable');
+    // Broad continuations never treat a write or weather phrase as a subject.
+    const h2 = createCorpusHarness(makeCorpusProject());
+    expect(h2.session.send('Day 1').kind).toBe('answer');
+    const weather = h2.session.send('and the weather?');
+    expect(weather.kind).not.toBe('preview');
+    expect(weather.text).not.toContain('8:00 AM');
+    const unsure = h2.session.send('not sure');
+    expect(unsure.text.toLowerCase()).not.toContain('exclude');
+    const bareMove = h2.session.send('move scenes to Day 2');
+    expect(bareMove.kind).toBe('unavailable');
+    expect(bareMove.text).toContain('selected scenes');
+    expect(h2.dispatchCount + h.dispatchCount).toBe(0);
   });
 });
