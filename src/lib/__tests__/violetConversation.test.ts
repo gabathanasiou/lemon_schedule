@@ -116,11 +116,14 @@ describe('Violet — Batch 1 critic grammar and recovery regressions', () => {
       expect(reply.kind, term).toBe('answer');
       expect(reply.text.toLowerCase(), term).toContain(term.slice(0, 4));
     }
-    for (const phrase of ['What is the capital of France?', 'What is the meaning of life', 'What if we move prop 7 to Day 2?', 'What time is it?', 'What is the first scene?']) {
+    for (const phrase of ['What is the capital of France?', 'What is the meaning of life', 'What if we move prop 7 to Day 2?', 'What time is it?']) {
       const reply = h.session.send(phrase);
       expect(reply.kind, phrase).toBe('unavailable');
       expect(reply.text, phrase).not.toMatch(/Right-click End of Day|Rename global|TOTAL_WEEKS|Call time: When a day starts/);
     }
+    const firstScene = h.session.send('What is the first scene?');
+    expect(firstScene.kind).toBe('answer');
+    expect(firstScene.text).toContain('first scheduled scene');
     const dood = h.session.send('What is a day out of days?');
     expect(dood.kind).toBe('answer');
     expect(dood.text).toContain('Day Out of Days');
