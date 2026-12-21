@@ -1,3 +1,4 @@
+import { BudgetGridHint } from './BudgetGridHint';
 import React from 'react';
 import type { GridCell } from '@glideapps/glide-data-grid';
 import { kitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
@@ -423,11 +424,12 @@ export function ExpensesGrid({
             rowActions={rowActions}
             rowMenuItems={rowMenuItems}
             editors={editors}
-            rowTooltip={(_row, rowIndex) => {
+            rowTooltip={(_row, rowIndex, key) => {
+              if (key !== 'account') return null;
               const row = rows[rowIndex];
               if (!row) return null;
               return (
-                <div className="space-y-0.5 text-[11px]">
+                <BudgetGridHint>
                   <div>
                     <span className="font-semibold">{row.allocationBadge}</span> — {row.allocationDetail}
                   </div>
@@ -436,8 +438,7 @@ export function ExpensesGrid({
                       {row.allocationWarning} The Cost Report posts it to {row.account}.
                     </div>
                   )}
-                  <div>Purchase order: <span className="font-semibold">{row.po}</span></div>
-                </div>
+                </BudgetGridHint>
               );
             }}
             emptyLabel={emptyLabel}

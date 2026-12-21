@@ -1,7 +1,6 @@
 import React from 'react';
 import { isImeConfirm } from '../../lib/keys';
-import { registerInFlightEdits } from '../../lib/inFlightEdits';
-import { Check, Layers, Palette, Percent, X } from 'lucide-react';
+import { Layers, Palette, Percent } from 'lucide-react';
 import { inputCls } from '@gabriel/ui-kit';
 import type { BudgetFringe, BudgetGroup, BudgetUnit } from '../../types';
 import Modal, { ModalFooter } from '../Modal';
@@ -84,79 +83,6 @@ export function GroupDraftFields({
   );
 }
 
-const GROUP_ACCENTS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#14b8a6'];
-
-/** Inline, modal-free group creation shared by the Inspector, Library and
- *  sheet flows: autofocus name, Enter/✓ creates with a default accent colour,
- *  Escape/Cancel writes nothing. Colour/notes stay in the separate Edit modal.
- *  No placeholder entity is written before confirmation. */
-export function GroupQuickCreateRow({
-  groups, readOnly, onCreate, onCancel, ariaLabel = 'New group name', idPrefix = 'New',
-}: {
-  groups: readonly BudgetGroup[];
-  readOnly?: boolean;
-  onCreate: (group: BudgetGroup) => void;
-  onCancel: () => void;
-  ariaLabel?: string;
-  idPrefix?: string;
-}) {
-  const [name, setName] = React.useState('');
-  const [error, setError] = React.useState<string | null>(null);
-  const dirtyRef = React.useRef(false);
-  dirtyRef.current = name.trim() !== '';
-  React.useEffect(() => registerInFlightEdits(() => dirtyRef.current), []);
-  const submit = () => {
-    if (readOnly) return;
-    const result = validateGroupDraft({ name, color: '', notes: '' }, groups);
-    if (!result.ok || !result.value) {
-      setError(result.errors?.[0] || 'Enter a group name.');
-      return;
-    }
-    setError(null);
-    const color = GROUP_ACCENTS[groups.length % GROUP_ACCENTS.length];
-    onCreate(makeBudgetGroup({ ...result.value, color }));
-  };
-  return (
-    <div className="space-y-1" data-budget-group-quick-create>
-      <div className="flex items-center gap-1.5">
-        <input
-          className={`${inputCls('md')} min-w-0 flex-1`}
-          value={name}
-          onChange={event => { setName(event.target.value); setError(null); }}
-          placeholder="Group name"
-          aria-label={ariaLabel}
-          aria-invalid={!!error}
-          disabled={readOnly}
-          autoFocus
-          onKeyDown={event => {
-            if (event.key === 'Enter' && !isImeConfirm(event)) { event.preventDefault(); submit(); }
-            else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); }
-          }}
-        />
-        <button
-          type="button"
-          aria-label="Create group"
-          title="Create group (Enter)"
-          disabled={readOnly}
-          onClick={submit}
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[color:var(--ui-border)] text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-card-hover)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-accent-focus)]"
-        >
-          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label="Cancel new group"
-          title="Cancel (Esc)"
-          onClick={onCancel}
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-accent-focus)]"
-        >
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-      </div>
-      {error && <p className="text-[10px] text-rose-600" role="alert" data-budget-group-quick-error>{error}</p>}
-    </div>
-  );
-}
 
 const CALC_WITH_PLACEHOLDER = [
   { v: '', l: 'Choose calculation…' },

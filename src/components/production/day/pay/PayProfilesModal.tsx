@@ -116,6 +116,8 @@ export function PayProfilesModal({
       open
       onClose={onClose}
       title="Overtime profiles"
+      accent="zinc"
+      surface="neutral"
       icon={<Clock className="h-3.5 w-3.5" />}
       width="max-w-3xl"
       footer={
@@ -126,7 +128,7 @@ export function PayProfilesModal({
     >
       <div className="space-y-3 px-5 py-4" data-pay-profiles-modal>
         <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
-          Terms for future captures only — confirmed reports keep their snapshot. Retire referenced profiles instead of deleting them.
+          Changes apply to future reports. Confirmed pay stays unchanged.
         </p>
         <div className="flex min-w-0 flex-col gap-4 sm:flex-row">
           <ProfileList

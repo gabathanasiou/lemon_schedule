@@ -166,8 +166,8 @@ export function LineGeneralPanel({
         <BudgetInput value={line.description} onCommit={v => onUpdate({ description: v })} readOnly={!editable} />
       </LineField>
 
-      <div ref={formulaRowRef} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className={qtyFormulaNote ? 'min-w-0 sm:col-span-3' : 'min-w-0'}>
+      <div ref={formulaRowRef} className="grid grid-cols-1 gap-2">
+        <div className="min-w-0">
           <LineField
             label={qtyHint ? <span className="inline-flex items-center gap-1">Qty <LineInfoHint label="About Qty" content={qtyHint} /></span> : 'Qty'}
           >
@@ -201,7 +201,7 @@ export function LineGeneralPanel({
             />
           </LineField>
         </div>
-        <div className={rateFormulaNote ? 'min-w-0 sm:col-span-3' : 'min-w-0'}>
+        <div className="min-w-0">
           <LineField
             label={rateHint ? <span className="inline-flex items-center gap-1">Rate <LineInfoHint label="About Rate" content={rateHint} /></span> : 'Rate'}
           >
@@ -250,7 +250,7 @@ export function LineGeneralPanel({
             />
           </LineField>
         </div>
-        <div className={multiplierFormulaNote ? 'min-w-0 sm:col-span-3' : 'min-w-0'}>
+        <div className="min-w-0">
           <LineField
             label={multHint ? <span className="inline-flex items-center gap-1">Multiplier <LineInfoHint label="About Multiplier" content={multHint} /></span> : 'Multiplier'}
           >
@@ -335,7 +335,7 @@ export function LineGeneralPanel({
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-2">
         <LineField label="Unit">
           <DropdownMenu
             open={unitOpen}

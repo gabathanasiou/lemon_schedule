@@ -86,10 +86,10 @@ export function BudgetSheetSections() {
       <HelpCard title="Sheet controls">
         <HelpRow keys={<>Summary bar</>} action="Net estimate with gross and estimated incentives when a credit is an estimated incentive; otherwise Grand total and group shares" />
         <HelpRow keys={<>Show breakdown</>} action="Shows base costs, fringes, ordinary adjustments, gross, estimated incentives, net, group shares and scope notes" />
-        <HelpRow keys={<>Inspector</>} action="Optional side panel: Line shows the selected line, formula globals, Groups and Fringes with that line’s own cost; Version shows section/group inclusion, Shared globals and adjustments. Library opens any shared section. Categories collapses while it is open; narrow screens open Version when no line is selected." />
+        <HelpRow keys={<>Inspector</>} action="Line shows the selected line. Tick groups and fringes to apply them. Version controls inclusion. Globals edits shared values. The line info icon opens General and Adjustments in the same dock." />
         <HelpRow keys={<>Excluded lines</>} action="Excluded rows stay visible and muted with an Excluded status and a ⊘ total glyph; the row tooltip and Line details show the estimate, £0 included, reason and any recorded spend. Cost Report keeps actuals legible." />
-        <HelpRow keys={<>New group</>} action="In Library use + Group: type a name, then Add group. In Inspector → New group: type a name and press Enter (Line also assigns it to the selected line). Colour and notes stay in Edit." />
-        <HelpRow keys={<>Shared globals</>} action="Add or edit a number or =formula in Inspector → Version → Shared globals or Library → Globals. Changes affect every budget version." />
+        <HelpRow keys={<>Add or remove items</>} action="Add creates a row ready to rename. On Line, new groups and fringes are also ticked for that line. Untick to unassign. Right-click to edit or delete the shared item." />
+        <HelpRow keys={<>Shared globals</>} action="Add or edit a number or =formula in Inspector → Globals or Library → Globals. Changes affect every budget version." />
         <HelpRow keys={<>Add line</>} action="Adds a line near the selected row and focuses Description" />
         <HelpRow keys={<>Add menu</>} action="New category, new account, multiple lines or new markup" />
         <HelpRow keys={<>Add line below</>} action="Inserts a new line directly below the clicked line in its account" />
@@ -313,9 +313,9 @@ export function BudgetLibrarySections() {
         <HelpRow keys={<>Currencies</>} action="Enter a unique 3-letter code and how much one unit is worth in the base currency; the base rate is fixed at 1 and missing rates stay explicit." />
         <HelpRow keys={<>Sync rates</>} action="Fetches daily ECB rates; hand-edited rates win" />
         <HelpRow keys={<>Markups</>} action="Adjustment ledger: treatment, rate, scope, basis and signed Effect. Estimated incentives appear below gross; open a row to edit details." />
-        <HelpRow keys={<>Add a row</>} action="+ Fringe, + Group, + Unit and + Currency add a draft row in the table. Fill required cells, then Add — Escape discards without saving." />
+        <HelpRow keys={<>Add a row</>} action="Use + to add a row and name it. New fringes and adjustments start at 0%. For currencies, enter a unique three-letter code. Undo removes the addition." />
         <HelpRow keys={<>Delete</>} action="Trailing trash (or right-click) confirms first and clears active-version references in one undo" />
-        <HelpRow keys={<>Edit details (i)</>} action="Hover or select the Name cell in Library to open its editor (read-only fields still open for inspection). In the Inspector, hover/focus a Groups/Fringes or Included row to reveal (i) — always visible on touch; disabled when read-only or the version is locked." />
+        <HelpRow keys={<>Edit details (i)</>} action="Edit cells directly. Select the name and use (i) for advanced details, including markup scope. A tick inherited through a group changes when the group changes." />
         <HelpRow keys={<>Protected delete</>} action="Blocked if another version, locked version, shared group or fallback unit needs it" />
         <HelpRow keys={<>Validation</>} action="Bad numbers, symbols or cutoffs are rejected; prior values stay" />
         <HelpRow keys={<>View bar</>} action="Each table keeps its own personal columns, order, freeze and presets" />
@@ -336,7 +336,7 @@ export function BudgetLibrarySections() {
         <HelpRow keys={<>Clear formula</>} action="A number removes the formula; clearing it restores the stored number" />
         <HelpRow keys={<>Limits</>} action="Use schedule values, other Project values and functions only" />
         <HelpRow keys={<>Reserved names</>} action="Names save uppercase and cannot repeat or use reserved words" />
-        <HelpRow keys={<>Add global</>} action="Adds a project global row ready to name; Inspector → Version → Shared globals edits the same values" />
+        <HelpRow keys={<>Add global</>} action="Adds a project global row ready to name; Inspector → Globals edits the same values" />
         <HelpRow keys={<>Starter globals…</>} action="Pick optional assumptions, edit values; existing symbols are skipped; one undo removes them" />
         <HelpRow keys={<>Rename global</>} action="Updates every formula using it; blocked if a locked version uses it" />
         <HelpRow keys={<>Delete global</>} action="Blocked while any line or global formula uses it; shows where" />

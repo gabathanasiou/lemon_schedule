@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type {
   BudgetCurrency, BudgetFringe, BudgetGlobal, BudgetGroup, BudgetUnit,
 } from '../../types';
+import { makeDefaultBudgetMarkup } from '../budget/model';
 import { FORMULA_FUNCTIONS } from '../budget/formula';
 import { SYSTEM_GLOBAL_KEYS } from '../budget/scheduleSync';
 import {
   commitBudgetCurrencyEdits,
+  commitBudgetMarkupEdits,
   commitBudgetFringeEdits,
   commitBudgetGlobalEdits,
   commitBudgetGroupEdits,
@@ -354,4 +356,21 @@ describe('currency commits (roadmap 424)', () => {
       expect(currencies[1].rateToBase).toBe(1.25);
     }
   });
+});
+
+it('applies markup batches in displayed order, stores cents and rejects partial writes', () => {
+  const rows = [makeDefaultBudgetMarkup(5), makeDefaultBudgetMarkup(1)];
+  const edits = [
+    { row: 0, colKey: 'calc', value: 'Flat' },
+    { row: 0, colKey: 'rate', value: '10.25' },
+    { row: 1, colKey: 'treatment', value: 'Estimated incentive' },
+    { row: 1, colKey: 'rate', value: '2.5%' },
+    { row: 1, colKey: 'basis', value: 'Base cost only' },
+  ];
+  expect(commitBudgetMarkupEdits(rows, edits)).toMatchObject({ ok: true, value: [
+    { id: rows[0].id, kind: 'credit', estimatedIncentive: true, percent: 2.5, marksUp: 'base' },
+    { id: rows[1].id, calc: 'flat', amountCents: 1025 },
+  ] });
+  expect(commitBudgetMarkupEdits(rows, [...edits, { row: 0, colKey: 'rate', value: 'oops' }]).ok).toBe(false);
+  expect(rows[1].calc).toBe('percent');
 });

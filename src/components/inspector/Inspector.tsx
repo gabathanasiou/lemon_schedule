@@ -44,6 +44,8 @@ const compactOf = (cls: string) => (cls.includes('h-7') ? cls.replace('h-7', 'h-
 // ---- levels -------------------------------------------------------------------
 
 export interface InspectorSectionProps {
+  flat?: boolean;
+  action?: React.ReactNode;
   label: string;
   children: React.ReactNode;
   className?: string;
@@ -59,7 +61,7 @@ export const INSPECTOR_BAR_BAND_CLS =
 
 /** A section: a raised card with an eyebrow + hairline rule and rows. The bar
  *  keeps the same card but lays its label + controls inline. */
-export const InspectorSection: React.FC<InspectorSectionProps> = ({ label, children, className = '' }) => {
+export const InspectorSection: React.FC<InspectorSectionProps> = ({ label, children, flat, action, className = '' }) => {
   const surface = useInspectorSurface();
   if (surface === 'bar') {
     return (
@@ -79,12 +81,19 @@ export const InspectorSection: React.FC<InspectorSectionProps> = ({ label, child
   }
   return (
     <section
-      className={`${SECTION_STACK} rounded-[var(--ui-radius-btn)] border border-[var(--ui-border)] bg-[var(--ui-card-band)] p-3 ${className}`}
+      className={flat ? `flex min-w-0 flex-col gap-1.5 ${className}` : `${SECTION_STACK} rounded-[var(--ui-radius-btn)] border border-[var(--ui-border)] bg-[var(--ui-card-band)] p-3 ${className}`}
       aria-label={label}
     >
-      <div className="[--ui-label:var(--ui-text)]">
-        <SectionHeader>{label}</SectionHeader>
-      </div>
+      {flat ? (
+        <div className="flex min-h-6 items-center justify-between gap-2">
+          <h3 className="truncate text-xs font-semibold text-[color:var(--ui-text-strong)]">{label}</h3>
+          {action}
+        </div>
+      ) : (
+        <div className="[--ui-label:var(--ui-text)]">
+          <SectionHeader>{label}</SectionHeader>
+        </div>
+      )}
       <div className={ROW_STACK}>{children}</div>
     </section>
   );

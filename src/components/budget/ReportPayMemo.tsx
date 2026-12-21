@@ -215,8 +215,8 @@ export function ReportPayMemo({ model }: { model: ReportPayMemoModel }) {
         <span className="text-[10px] font-semibold uppercase tracking-wide text-[color:var(--ui-text-faint)]">
           {label}
         </span>
-        <span className="rounded border border-[color:var(--ui-border)] px-1.5 py-0.5 text-[10px] font-medium text-[color:var(--ui-text-muted)]">
-          Informational · not in cost totals
+        <span className="text-[10px] font-medium text-[color:var(--ui-text-muted)]">
+          Excluded from cost totals
         </span>
         {open && model.incomplete && (
           <span data-report-pay-memo-incomplete>
@@ -225,14 +225,14 @@ export function ReportPayMemo({ model }: { model: ReportPayMemoModel }) {
         )}
         <button
           type="button"
-          onClick={() => setOpen(value => !value)}
+          onClick={() => { setOpen(value => !value); setDraftsOpen(false); }}
           aria-expanded={open}
           aria-controls={panelId}
           className="ml-auto inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-[color:var(--ui-text-muted)] hover:bg-[var(--ui-item-hover-bg)] hover:text-[color:var(--ui-text-strong)]"
           data-report-pay-memo-toggle
         >
           {open ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
-          {open ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+          {open ? 'Hide' : 'Show'}
         </button>
       </div>
 
@@ -245,31 +245,23 @@ export function ReportPayMemo({ model }: { model: ReportPayMemoModel }) {
           data-report-pay-memo-panel
         >
           <p className="text-[10px] text-[color:var(--ui-text-faint)]" data-report-pay-memo-scope>
-            As of {model.asOf || '—'} · Period: {period} · Base currency: {model.baseCurrency}
+            {model.asOf || '—'} · {period} · {model.baseCurrency}
           </p>
 
           <section className="space-y-1.5" aria-label="Confirmed overtime memo" data-report-pay-confirmed>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-[11px] font-semibold text-[color:var(--ui-text-strong)]">
-                Confirmed OT memo
+                Confirmed
               </h3>
-              <span className="rounded border border-[color:var(--ui-border)] px-1.5 py-0.5 text-[10px] text-[color:var(--ui-text-muted)]">
-                Latest confirmed per day · frozen rows only
-              </span>
               {model.confirmed.incomplete && <IncompleteBadge label="Confirmed OT memo is incomplete" />}
               <span className="ml-auto text-[10px] text-[color:var(--ui-text-faint)]">
                 {model.confirmed.totals.reportCount} report{model.confirmed.totals.reportCount === 1 ? '' : 's'}
               </span>
             </div>
-            <p className="text-[11px] text-[color:var(--ui-text-muted)]">
-              Frozen confirmation snapshots for the latest confirmed revision of each report in scope — current
-              correction edits never change them. Excluded from Actual, Committed, ETC, EFC and variance; never
-              posted to Expenses.
-            </p>
             <SectionBody
               section={model.confirmed}
               model={model}
-              emptyLabel="No confirmed reports in this scope."
+              emptyLabel="No confirmed reports."
               idPrefix="report-pay-confirmed"
             />
           </section>
@@ -283,9 +275,6 @@ export function ReportPayMemo({ model }: { model: ReportPayMemoModel }) {
               <h3 className="text-[11px] font-semibold text-[color:var(--ui-text-strong)]">
                 Draft estimates
               </h3>
-              <span className="rounded border border-[color:var(--ui-border)] px-1.5 py-0.5 text-[10px] text-[color:var(--ui-text-muted)]">
-                Not confirmed · shown separately
-              </span>
               {draftsOpen && model.drafts.incomplete && <IncompleteBadge label="Draft estimates are incomplete" />}
               <button
                 type="button"
@@ -296,7 +285,7 @@ export function ReportPayMemo({ model }: { model: ReportPayMemoModel }) {
                 data-report-pay-drafts-toggle
               >
                 {draftsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
-                {draftsOpen ? 'Hide draft estimates' : 'Show draft estimates'}
+                {draftsOpen ? 'Hide' : 'Show'}
               </button>
             </div>
             {draftsOpen && (
@@ -307,10 +296,6 @@ export function ReportPayMemo({ model }: { model: ReportPayMemoModel }) {
                 className="space-y-1.5"
                 data-report-pay-drafts-panel
               >
-                <p className="text-[11px] text-[color:var(--ui-text-muted)]">
-                  Draft estimates from saved draft Daily Reports, including correction drafts. Never added to
-                  confirmed figures or any Cost Report total. Confirming a report freezes a new snapshot.
-                </p>
                 <SectionBody
                   section={model.drafts}
                   model={model}
