@@ -82,9 +82,16 @@ export type VioletIntent =
   | 'query.cleanup'
   | 'query.followup'
   | 'capabilities'
+  | 'query.crewRole'
+  | 'query.castPerformer'
+  | 'social.greeting'
+  | 'social.thanks'
+  | 'social.identity'
+  | 'social.frustration'
   | 'cancel'
   | 'confirm'
   | 'deny'
+  | 'hesitate'
   | 'unsupported';
 
 export interface Interpretation {

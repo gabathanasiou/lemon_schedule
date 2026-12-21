@@ -1,0 +1,81 @@
+/** Scope-bound subject references (RM-513).
+ *
+ * One canonical identity model for selection/follow-up subjects and for the
+ * typed mention bindings built in RM-517/522. A ref is only usable in the
+ * project/scope that captured it and while its live target still exists. */
+import type { Project } from '../../types';
+import { loadCategoryElements, elementMatchId, boardIdOf } from '../elements';
+import { findDay, snapshotSchedule } from './project';
+
+export type SubjectRefKind =
+  | 'day' | 'scene' | 'element' | 'crew' | 'role' | 'department'
+  | 'location' | 'budgetLine' | 'budgetAccount' | 'global' | 'field';
+
+export interface VioletSubjectRef {
+  kind: SubjectRefKind;
+  /** Stable target identity (scene id, day date, cast Board ID, role key, etc.). */
+  id: string;
+  label: string;
+  projectId: string;
+  scopeKey: string;
+  category?: string;
+  /** Optional extra identity (day section, budget version id, field scope/key). */
+  extra?: Record<string, string>;
+}
+
+export function captureSubjectRef(
+  ref: Omit<VioletSubjectRef, 'projectId' | 'scopeKey'>,
+  project: Project,
+  scopeKey: string,
+): VioletSubjectRef {
+  return { ...ref, projectId: project.id || '', scopeKey };
+}
+
+export type SubjectRefCheck =
+  | { ok: true; label: string }
+  | { ok: false; reason: string };
+
+/** Revalidate a bound reference against the live project and current scope. */
+export function validateSubjectRef(project: Project | null, scopeKey: string, ref: VioletSubjectRef): SubjectRefCheck {
+  if (!project) return { ok: false, reason: 'Open a project to use that reference.' };
+  if (ref.scopeKey !== scopeKey || ref.projectId !== (project.id || '')) {
+    return { ok: false, reason: 'That reference belongs to another project or view. Choose it again.' };
+  }
+  if (ref.kind === 'day') {
+    const day = findDay(snapshotSchedule(project), ref.id);
+    return day ? { ok: true, label: ref.label || `Day ${day.chronoDay}` } : { ok: false, reason: 'That shoot day is no longer in the active schedule.' };
+  }
+  if (ref.kind === 'scene') {
+    const scene = (project.scenes || []).find(candidate => candidate.id === ref.id);
+    return scene ? { ok: true, label: ref.label } : { ok: false, reason: 'That scene is no longer in the project.' };
+  }
+  if (ref.kind === 'element') {
+    const category = ref.category || 'cast';
+    const elements = loadCategoryElements(project, category);
+    const found = elements.some(element => String(category === 'cast' ? element.id : elementMatchId(element, category)) === String(ref.id)
+      || String(boardIdOf(element, category)) === String(ref.id));
+    return found ? { ok: true, label: ref.label } : { ok: false, reason: 'That element is no longer in the project.' };
+  }
+  if (ref.kind === 'crew') {
+    const found = Object.values(project.crew || {}).some(list => Array.isArray(list) && list.some(person => person.id === ref.id));
+    return found ? { ok: true, label: ref.label } : { ok: false, reason: 'That crew person is no longer in the roster.' };
+  }
+  if (ref.kind === 'role') {
+    const found = (project.crewRoles || []).some(role => role.key === ref.id);
+    return found ? { ok: true, label: ref.label } : { ok: false, reason: 'That crew role no longer exists.' };
+  }
+  if (ref.kind === 'location') {
+    const found = (project.locations || []).some(location => location.id === ref.id);
+    return found ? { ok: true, label: ref.label } : { ok: false, reason: 'That location is no longer in the project.' };
+  }
+  if (ref.kind === 'budgetLine') {
+    const version = project.budget?.versions.find(candidate => candidate.id === (ref.extra?.versionId || project.budget?.activeVersionId));
+    const found = (version?.lines || []).some(line => line.id === ref.id);
+    return found ? { ok: true, label: ref.label } : { ok: false, reason: 'That budget line is no longer in the active budget version.' };
+  }
+  if (ref.kind === 'global') {
+    const found = (project.budget?.globals || []).some(global => global.id === ref.id || global.symbol === ref.id);
+    return found ? { ok: true, label: ref.label } : { ok: false, reason: 'That budget global no longer exists.' };
+  }
+  return { ok: true, label: ref.label };
+}

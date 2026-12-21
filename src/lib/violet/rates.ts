@@ -10,6 +10,7 @@ import { roundHalfUp } from '../budget/fringes';
 import { convertUnitQuantity, unitHoursError } from '../budget/unitConversion';
 import { formatNumber, type CalculationOutcome } from './calculate';
 import { RATE_CALC_RE } from './interpret';
+import { isKnownCurrencyCode, parseStrictAmount } from './money';
 
 function findUnit(units: readonly BudgetUnit[], raw: string): BudgetUnit | undefined {
   const q = raw.trim().toLowerCase();
@@ -115,9 +116,28 @@ export function calculateRateExpression(raw: string, project: Project | null): C
   let currency: BudgetCurrency | undefined;
   const symbol = match[5];
   const code = match[7];
-  if (symbol || code) {
+  if (symbol && code) {
+    const bySymbol = findCurrencyByToken(model, symbol);
+    const byCode = findCurrencyByToken(model, code);
+    if (bySymbol && 'message' in bySymbol) return { ok: false, message: bySymbol.message };
+    if (byCode && 'message' in byCode) return { ok: false, message: byCode.message };
+    if (!bySymbol || !('currency' in bySymbol) || !byCode || !('currency' in byCode)) {
+      return { ok: false, message: `Unknown currency in that rate${code ? `: ${code.toUpperCase()}` : ''}.` };
+    }
+    if (bySymbol.currency.code.toUpperCase() !== byCode.currency.code.toUpperCase()) {
+      return { ok: false, message: `Rate mixes a conflicting currency symbol (${symbol}) and code (${code.toUpperCase()}); use one currency symbol or code.` };
+    }
+    currency = byCode.currency;
+  } else if (symbol || code) {
     const found = findCurrencyByToken(model, symbol || code);
-    if (!found) return { ok: false, message: 'Unknown currency in that rate.' };
+    if (!found) {
+      return {
+        ok: false,
+        message: code
+          ? `Unknown currency code ${code.toUpperCase()} in that rate.`
+          : 'Unknown currency in that rate.',
+      };
+    }
     if ('message' in found) return { ok: false, message: found.message };
     currency = found.currency;
   }
@@ -149,11 +169,12 @@ interface ParsedQuantity {
   unit?: BudgetUnit;
 }
 
-function parseAmount(text: string): number | null {
-  const raw = text.replace(/,/g, '');
-  if (!/^\d+(?:\.\d+)?$/.test(raw)) return null;
-  const value = Number(raw);
-  return Number.isFinite(value) ? value : null;
+function amountError(raw: string): string {
+  const parsed = parseStrictAmount(raw);
+  if ('code' in parsed && parsed.code === 'grouping') {
+    return `“${raw.trim()}” is not a valid amount: use commas only for thousands, for example 1,250.50.`;
+  }
+  return `“${raw}” is not a valid amount.`;
 }
 
 function parseQuantity(raw: string, model: BudgetModel): ParsedQuantity | { message: string } {
@@ -161,39 +182,51 @@ function parseQuantity(raw: string, model: BudgetModel): ParsedQuantity | { mess
   const units = model.budget.units || [];
   const currencySymbol = /^([£$€¥])\s*(.+)$/.exec(text);
   if (currencySymbol) {
-    const amount = parseAmount(currencySymbol[2]);
-    if (amount == null) return { message: `“${raw}” is not a valid amount.` };
+    const amount = parseStrictAmount(currencySymbol[2]);
+    if ('error' in amount) return { message: amountError(currencySymbol[2]) };
     const found = findCurrencyByToken(model, currencySymbol[1]);
     if (!found) return { message: `Unknown currency symbol ${currencySymbol[1]}.` };
     if ('message' in found) return found;
-    return { kind: 'currency', amount, currency: found.currency };
+    return { kind: 'currency', amount: amount.amount, currency: found.currency };
   }
   const trailing = /^(.+?)\s+([A-Za-z]+)$/.exec(text);
   if (trailing) {
-    const amount = parseAmount(trailing[1]);
-    if (amount != null) {
+    const amount = parseStrictAmount(trailing[1]);
+    if ('code' in amount && amount.code === 'grouping') return { message: amountError(trailing[1]) };
+    if (!('error' in amount)) {
       const token = trailing[2];
       const currency = findCurrencyByToken(model, token);
-      if (currency && 'currency' in currency) return { kind: 'currency', amount, currency: currency.currency };
+      if (currency && 'currency' in currency) return { kind: 'currency', amount: amount.amount, currency: currency.currency };
+      if (/^[A-Z]{3}$/.test(token)) {
+        // Explicit uppercase currency code that is not in Library → Currencies.
+        if (isKnownCurrencyCode(token) || token.length === 3) {
+          return { message: `Unknown currency ${token}. Add it in Library → Currencies or use the project base currency.` };
+        }
+      }
       if (currency && 'message' in currency && /^[A-Za-z]{3}$/.test(token)) {
         // A 3-letter token that looks like a currency code but is unknown may
         // still name a unit (for example “Day”); fall through to units.
       }
       const unit = findUnit(units, token);
-      if (unit) return { kind: 'unit', amount, unit };
+      if (unit) return { kind: 'unit', amount: amount.amount, unit };
       return { message: `Unknown unit or currency “${token}”. Use Library → Units or Currencies.` };
     }
   }
   const leadingCode = /^([A-Za-z]{3})\s+(.+)$/.exec(text);
   if (leadingCode) {
-    const amount = parseAmount(leadingCode[2]);
-    if (amount != null) {
+    const amount = parseStrictAmount(leadingCode[2]);
+    if ('code' in amount && amount.code === 'grouping') return { message: amountError(leadingCode[2]) };
+    if (!('error' in amount)) {
       const currency = findCurrencyByToken(model, leadingCode[1]);
-      if (currency && 'currency' in currency) return { kind: 'currency', amount, currency: currency.currency };
+      if (currency && 'currency' in currency) return { kind: 'currency', amount: amount.amount, currency: currency.currency };
+      if (/^[A-Z]{3}$/.test(leadingCode[1]) || isKnownCurrencyCode(leadingCode[1])) {
+        return { message: `Unknown currency ${leadingCode[1].toUpperCase()}. Add it in Library → Currencies or use the project base currency.` };
+      }
     }
   }
-  const bare = parseAmount(text);
-  if (bare != null) return { kind: 'number', amount: bare };
+  const bare = parseStrictAmount(text);
+  if ('code' in bare && bare.code === 'grouping') return { message: amountError(text) };
+  if (!('error' in bare)) return { kind: 'number', amount: bare.amount };
   return { message: `I could not read “${raw}” as an amount. Try “100 USD” or “5 days”.` };
 }
 

@@ -4,6 +4,9 @@
 import type { CastMember, Project } from '../../types';
 import type { DayView } from '../dayViewModel';
 import { activeBudgetVersion } from '../budget/model';
+import {
+  CURRENCY_SYMBOLS, KNOWN_CURRENCY_CODES, parseRateText, strictRateUnit,
+} from './money';
 import type { ScheduleSnapshot } from './project';
 
 export type RateUnit = 'day' | 'hour' | 'flat' | 'week' | 'unknown';
@@ -27,10 +30,7 @@ export type RateClassification =
   | { state: 'known'; memberId: string; name: string; boardId: string; rawRate: string; rawPer: string; term: RateTerm }
   | { state: 'missing' | 'redacted' | 'unparseable' | 'unknown-currency' | 'unknown-unit'; memberId: string; name: string; boardId: string; rawRate: string; rawPer: string; reason: string };
 
-const CURRENCY_SYMBOLS: Record<string, string> = { '£': 'GBP', '$': 'USD', '€': 'EUR', '¥': 'JPY' };
-const CURRENCY_CODES = ['GBP', 'USD', 'EUR', 'JPY', 'CAD', 'AUD', 'CHF'];
 const REDACTED_RE = /\b(?:redacted|hidden|withheld|confidential|private)\b|\[[^\]]*\]|\*{2,}|—/i;
-const RANGE_RE = /\d[\d,]*(?:\.\d+)?\s*(?:-|–|—|\bto\b)\s*[£$€¥]?\s*\d[\d,]*(?:\.\d+)?/i;
 
 function projectCurrency(project: Project): { code: string; symbol?: string } | null {
   if (!project.budget) return null;
@@ -40,18 +40,47 @@ function projectCurrency(project: Project): { code: string; symbol?: string } | 
   return settings.currency ? { code: settings.currency, ...(settings.currencySymbol ? { symbol: settings.currencySymbol } : {}) } : null;
 }
 
-function detectCurrency(raw: string, project: Project): { code: string; assumed: boolean; explicit: boolean } {
-  const codeMatch = CURRENCY_CODES.find(code => new RegExp(`\\b${code}\\b`, 'i').test(raw));
-  if (codeMatch) return { code: codeMatch, assumed: false, explicit: true };
-  for (const [symbol, code] of Object.entries(CURRENCY_SYMBOLS)) {
-    if (raw.includes(symbol)) return { code, assumed: false, explicit: true };
+function projectCurrencyCodes(project: Project): Set<string> {
+  const codes = new Set<string>(KNOWN_CURRENCY_CODES);
+  for (const currency of project.budget?.currencies || []) {
+    if (currency.code) codes.add(currency.code.toUpperCase());
+  }
+  return codes;
+}
+
+interface ResolvedRateCurrency { code: string; assumed: boolean; explicit: boolean }
+
+function resolveRateCurrency(
+  project: Project,
+  parsed: { symbol?: string; code?: string },
+): ResolvedRateCurrency | { error: string } {
+  const allowed = projectCurrencyCodes(project);
+  if (parsed.symbol && parsed.code) {
+    const code = parsed.code.toUpperCase();
+    const mapped = CURRENCY_SYMBOLS[parsed.symbol];
+    const projectMatch = (project.budget?.currencies || []).find(currency => currency.code.toUpperCase() === code);
+    const symbolMatchesCode = mapped === code || (projectMatch?.symbol || '') === parsed.symbol;
+    if (!symbolMatchesCode) return { error: `Rate mixes a currency symbol with a conflicting currency code (${parsed.symbol} / ${code}).` };
+    if (!allowed.has(code)) return { error: `Currency ${code} is not recognised.` };
+    return { code, assumed: false, explicit: true };
+  }
+  if (parsed.code) {
+    const code = parsed.code.toUpperCase();
+    if (!allowed.has(code)) return { error: `Currency ${code} is not recognised.` };
+    return { code, assumed: false, explicit: true };
+  }
+  if (parsed.symbol) {
+    // Prefer a unique project-library currency for this symbol; otherwise the
+    // standard symbol mapping.
+    const matches = (project.budget?.currencies || []).filter(currency => (currency.symbol || '') === parsed.symbol);
+    if (matches.length === 1) return { code: matches[0].code.toUpperCase(), assumed: false, explicit: true };
+    const mapped = CURRENCY_SYMBOLS[parsed.symbol];
+    if (mapped) return { code: mapped, assumed: false, explicit: true };
+    return { error: `Unknown currency symbol ${parsed.symbol}.` };
   }
   const base = projectCurrency(project);
-  if (base) {
-    if (raw.includes(base.symbol || '')) return { code: base.code, assumed: true, explicit: false };
-    return { code: base.code, assumed: true, explicit: false };
-  }
-  return { code: '', assumed: false, explicit: false };
+  if (base) return { code: base.code.toUpperCase(), assumed: true, explicit: false };
+  return { error: 'Rate currency is unknown.' };
 }
 
 export function projectBaseCurrency(project: Project): { code: string; symbol?: string } | null {
@@ -63,55 +92,64 @@ export function normalizeRateUnit(raw: string): RateUnit {
 }
 
 function normalizeUnit(raw: string): RateUnit {
-  const text = raw.trim().toLowerCase().replace(/^per\s+/, '').replace(/^a\s+/, '').replace(/^\/\s*/, '');
-  if (!text) return 'unknown';
-  if (/^(?:day|daily|days)$/.test(text)) return 'day';
-  if (/^(?:hour|hourly|hr|hrs)$/.test(text)) return 'hour';
-  if (/^(?:flat|fitting|one[-\s]?off|session)$/.test(text)) return 'flat';
-  if (/^(?:week|weekly|wk)$/.test(text)) return 'week';
-  return 'unknown';
-}
-
-function parseBookingUnit(rawRate: string, rawPer: string): { unit: RateUnit; text: string } {
-  const fromPer = normalizeUnit(rawPer);
-  if (fromPer !== 'unknown') return { unit: fromPer, text: rawPer };
-  const suffix = /\/([A-Za-z]+)\s*$/.exec(rawRate.trim());
-  if (suffix) return { unit: normalizeUnit(suffix[1]), text: suffix[1] };
-  const per = /\b(?:per|a)\s+(day|hour|week|flat|fitting)\b/i.exec(rawRate);
-  if (per) return { unit: normalizeUnit(per[1]), text: per[1] };
-  return { unit: 'unknown', text: rawPer };
+  return strictRateUnit(raw);
 }
 
 export function classifyCastRate(project: Project, member: CastMember): RateClassification {
   const rawRate = String(member.rate ?? '').trim();
   const rawPer = String(member.per ?? '').trim();
-  const base = { memberId: member.id, name: member.name, boardId: member.id, rawRate, rawPer };
   if (REDACTED_RE.test(rawRate) || REDACTED_RE.test(rawPer)) {
-    return { state: 'redacted', ...base, reason: 'Booking rate is redacted or hidden.' };
+    // Redacted records expose neither raw field anywhere in answers.
+    return {
+      state: 'redacted', memberId: member.id, name: member.name, boardId: member.id,
+      rawRate: '', rawPer: '', reason: 'Booking rate is redacted or hidden.',
+    };
   }
+  const base = { memberId: member.id, name: member.name, boardId: member.id, rawRate, rawPer };
   if (!rawRate && !rawPer && member.rateCents == null) {
     return { state: 'missing', ...base, reason: 'No booking rate is recorded.' };
   }
-  const currencyInfo = detectCurrency(`${rawRate} ${rawPer}`, project);
-  let value: number | null = null;
-  let source: RateTerm['source'] = 'booking';
-  let unit: RateUnit = 'unknown';
-  if (member.rateCents != null && Number.isFinite(member.rateCents) && member.rateUnit) {
-    value = member.rateCents / 100;
-    unit = member.rateUnit;
+  const structured = member.rateCents != null && Number.isFinite(member.rateCents) && !!member.rateUnit;
+  let parsed: ReturnType<typeof parseRateText> | null = null;
+  if (rawRate || rawPer) {
+    if (rawRate) {
+      parsed = parseRateText(rawRate, rawPer);
+      if ('message' in parsed) {
+        return { state: 'unparseable', ...base, reason: parsed.message };
+      }
+    } else if (rawPer && strictRateUnit(rawPer) === 'unknown') {
+      if (!structured) return { state: 'unparseable', ...base, reason: 'Booking rate is not a number.' };
+    }
+  }
+  let value: number;
+  let unit: RateUnit;
+  let source: RateTerm['source'];
+  if (structured) {
+    value = (member.rateCents as number) / 100;
+    unit = normalizeUnit(String(member.rateUnit));
     source = 'structured';
   } else {
-    if (RANGE_RE.test(rawRate)) {
-      return { state: 'unparseable', ...base, reason: 'Booking rate is a range, not a single number.' };
+    if (!parsed || 'message' in parsed) {
+      return { state: 'unparseable', ...base, reason: 'Booking rate is not a number.' };
     }
-    const numberMatch = /-?\d[\d,]*(?:\.\d+)?/.exec(rawRate);
-    if (!numberMatch) return { state: 'unparseable', ...base, reason: 'Booking rate is not a number.' };
-    value = Number(numberMatch[0].replace(/,/g, ''));
+    value = parsed.amount;
     if (!Number.isFinite(value)) return { state: 'unparseable', ...base, reason: 'Booking rate is not a finite number.' };
     if (value < 0) return { state: 'unparseable', ...base, reason: 'Negative rates are not comparable.' };
-    unit = parseBookingUnit(rawRate, rawPer).unit;
+    unit = normalizeUnit(parsed.unitText || rawPer);
+    source = 'booking';
   }
-  if (!currencyInfo.code) {
+  const parsedOk = parsed && !('message' in parsed) ? parsed : null;
+  const currencyInfo = parsedOk
+    ? resolveRateCurrency(project, { ...(parsedOk.symbol ? { symbol: parsedOk.symbol } : {}), ...(parsedOk.code ? { code: parsedOk.code } : {}) })
+    : resolveRateCurrency(project, {});
+  if ('error' in currencyInfo) {
+    const unknownCodeOnly = !parsedOk || (!parsedOk.symbol && !!parsedOk.code);
+    if (unknownCodeOnly && parsedOk && parsedOk.code && !projectCurrencyCodes(project).has(parsedOk.code.toUpperCase())) {
+      return { state: 'unknown-currency', ...base, reason: `Currency ${parsedOk.code.toUpperCase()} is not recognised.` };
+    }
+    if (parsedOk && parsedOk.symbol && parsedOk.code) {
+      return { state: 'unparseable', ...base, reason: currencyInfo.error };
+    }
     return { state: 'unknown-currency', ...base, reason: 'Rate currency is unknown.' };
   }
   if (unit === 'unknown') {
@@ -212,15 +250,20 @@ export interface RateThreshold {
 
 export function parseRateThreshold(rawThreshold: string, rawUnit: string, project: Project): RateThreshold | { error: string } {
   const text = String(rawThreshold || '').trim();
-  const match = /([£$€¥])?\s*([\d,]+(?:\.\d+)?)/.exec(text);
-  if (!match) return { error: `I could not read “${text}” as a rate amount.` };
-  const amount = Number(match[2].replace(/,/g, ''));
-  if (!Number.isFinite(amount)) return { error: 'That rate threshold is not a finite number.' };
-  const unit = normalizeUnit(rawUnit);
+  const parsed = parseRateText(text, rawUnit);
+  if ('message' in parsed) return { error: parsed.message };
+  const unit = normalizeUnit(parsed.unitText || rawUnit);
   if (unit === 'unknown') return { error: 'Say which rate period — per day, per hour, flat or per week.' };
-  const currency = match[1] ? CURRENCY_SYMBOLS[match[1]] : projectCurrency(project)?.code;
-  if (!currency) return { error: 'That rate has no currency and the project budget has no base currency.' };
-  return { amount, currency, unit };
+  const currencyInfo = resolveRateCurrency(project, {
+    ...(parsed.symbol ? { symbol: parsed.symbol } : {}),
+    ...(parsed.code ? { code: parsed.code } : {}),
+  });
+  if ('error' in currencyInfo) {
+    return { error: currencyInfo.error === 'Rate currency is unknown.'
+      ? 'That rate has no currency and the project budget has no base currency.'
+      : currencyInfo.error };
+  }
+  return { amount: parsed.amount, currency: currencyInfo.code, unit };
 }
 
 export function rateCompareLabel(term: RateTerm): string {

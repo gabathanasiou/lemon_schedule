@@ -9,6 +9,7 @@ import { formatMoney } from '../budget/format';
 import { roundHalfUp } from '../budget/fringes';
 import { convertUnitQuantity } from '../budget/unitConversion';
 import { calculateProjectFormula, formatNumber } from './calculate';
+import { parseRateText } from './money';
 
 export interface BudgetDraftView {
   title: string;
@@ -74,32 +75,16 @@ interface ParsedRate {
 }
 
 function parseRate(raw: string): ParsedRate | { error: string } {
-  const text = raw.trim().replace(/[?.]+$/g, '');
-  // Amounts accept plain digits or correctly grouped thousands (1,250.50);
-  // malformed grouping like 12,50 is rejected rather than read as 1,250.
-  const match = /^(?:([£$€¥])\s*)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?:\s*([A-Za-z]{3}))?(?:\s*(?:\/|per)\s*([A-Za-z]+))?$/.exec(text);
-  if (!match) {
-    return { error: `Rate “${raw}” must look like £500/day, 500 USD/day or £1,250/day (commas only for thousands).` };
+  const parsed = parseRateText(raw);
+  if ('message' in parsed) return { error: parsed.message };
+  if (!parsed.explicitUnit || !parsed.unitText) {
+    return { error: 'Name the rate unit, for example £500/day or £45/hour.' };
   }
-  const amount = Number(match[2].replace(/,/g, ''));
-  if (!Number.isFinite(amount) || amount < 0) return { error: `Rate “${raw}” has an invalid amount.` };
-  const explicitUnit = (match[4] || '').trim();
-  const code = (match[3] || '').trim();
-  let unitText = explicitUnit;
-  if (!unitText && code) {
-    // "500 day" without a slash: treat a unit-shaped word as the rate unit.
-    if (/^[a-z]+$/.test(code)) unitText = code;
-  }
-  if (!unitText) return { error: `Name the rate unit, for example £500/day or £45/hour.` };
-  // With an explicit `/unit` (or `per unit`), any 3-letter code is a currency
-  // code regardless of case — never silently fall back to base currency.
-  const unitCode = code && explicitUnit ? code.toUpperCase() : undefined;
-  const symbol = match[1];
   return {
-    amount,
-    unitText,
-    ...(symbol ? { currencySymbol: symbol } : {}),
-    ...(unitCode ? { currencyCode: unitCode } : {}),
+    amount: parsed.amount,
+    unitText: parsed.unitText,
+    ...(parsed.symbol ? { currencySymbol: parsed.symbol } : {}),
+    ...(parsed.code ? { currencyCode: parsed.code } : {}),
   };
 }
 
@@ -111,6 +96,59 @@ function stripQuantityUnit(quantityRaw: string, units: readonly BudgetUnit[]): {
     if (unit) return { formula: trailing[1].trim(), unit };
   }
   return { formula: text };
+}
+
+type QuantityDimension = BudgetUnit | { error: string } | undefined;
+
+function unitByIdentity(units: readonly BudgetUnit[], raw: string): BudgetUnit | undefined {
+  const trimmed = raw.trim();
+  const ref = /^@([A-Za-z0-9_-]+)\.Unit$/i.exec(trimmed);
+  if (ref) return units.find(unit => unit.id === ref[1]);
+  return findUnit(units, trimmed);
+}
+
+/**
+ * Infer the quantity dimension from an authored formula without guessing:
+ * only unambiguous time system globals and whole-expression CONVERT/HOURS
+ * calls carry a known dimension.
+ */
+function inferQuantityUnit(formula: string, units: readonly BudgetUnit[]): QuantityDimension {
+  const text = formula.trim();
+  if (!text) return undefined;
+  const wholeConvert = /^CONVERT\s*\(([^()]*)\)$/i.exec(text);
+  if (wholeConvert) {
+    const args = wholeConvert[1].split(',');
+    if (args.length !== 3) return { error: 'CONVERT takes a value and two time units.' };
+    const target = unitByIdentity(units, args[2]);
+    if (!target) return { error: `Unknown target unit “${args[2].trim()}” in CONVERT.` };
+    return target;
+  }
+  const wholeHours = /^HOURS\s*\(([^()]*)\)$/i.exec(text);
+  if (wholeHours) {
+    const hour = unitByIdentity(units, 'hour') || units.find(unit => unit.type === 'time' && unit.hours === 1);
+    if (!hour) return { error: 'Add an Hour unit in Library → Units to use HOURS().' };
+    return hour;
+  }
+  if (/\b(?:CONVERT|HOURS)\s*\(/i.test(text)) {
+    return { error: 'Give the quantity an explicit unit when combining CONVERT/HOURS with other terms.' };
+  }
+  const daySymbols = new Set((text.match(/\b(?:SHOOT_DAYS|PREP_DAYS)\b/gi) || []).map(sym => sym.toUpperCase()));
+  const weekSymbols = new Set((text.match(/\b(?:PREP_WEEKS|POST_WEEKS|TOTAL_WEEKS)\b/gi) || []).map(sym => sym.toUpperCase()));
+  const dimensions = Number(daySymbols.size > 0) + Number(weekSymbols.size > 0);
+  if (dimensions > 1) {
+    return { error: 'The quantity mixes day-based and week-based globals; give one explicit unit or simplify the formula.' };
+  }
+  if (daySymbols.size > 0) {
+    const day = unitByIdentity(units, 'day');
+    if (!day) return { error: 'Add a Day unit in Library → Units to use schedule day globals.' };
+    return day;
+  }
+  if (weekSymbols.size > 0) {
+    const week = unitByIdentity(units, 'week');
+    if (!week) return { error: 'Add a Week unit in Library → Units to use week globals.' };
+    return week;
+  }
+  return undefined;
 }
 
 /** Prepare one schedule-linked budget draft from authored text; never writes. */
@@ -150,7 +188,13 @@ export function prepareBudgetDraft(project: Project, quantityRaw: string, rateRa
   const effectiveCurrency = currency || (project.budget.currencies || []).find(c => c.code.toUpperCase() === baseCode);
   const strip = stripQuantityUnit(quantityRaw, units);
   if (!strip.formula) return { ok: false, message: 'Give a quantity formula, such as SHOOT_DAYS + 2.' };
-  const qtyUnit = strip.unit || rateUnit;
+  let qtyUnit: BudgetUnit;
+  if (strip.unit) qtyUnit = strip.unit;
+  else {
+    const inferred = inferQuantityUnit(strip.formula, units);
+    if (inferred && 'error' in inferred) return { ok: false, message: inferred.error };
+    qtyUnit = (inferred as BudgetUnit | undefined) || rateUnit;
+  }
   const evaluated = calculateProjectFormula(strip.formula, project);
   if ('message' in evaluated) {
     return { ok: false, message: `Quantity formula could not be evaluated: ${evaluated.message}` };
@@ -176,8 +220,11 @@ export function prepareBudgetDraft(project: Project, quantityRaw: string, rateRa
     currency: settingsCurrency,
     currencySymbol: settingsSymbol,
   };
-  const totalCents = roundHalfUp(convertedQty * parsedRate.amount * 100);
-  const rateDisplay = formatMoney(roundHalfUp(parsedRate.amount * 100), moneySettings, { decimals: 2 });
+  // Money is integer cents everywhere: round the authored rate once and use
+  // the same cent value in the total and the displayed working.
+  const rateCents = roundHalfUp(parsedRate.amount * 100);
+  const totalCents = roundHalfUp(convertedQty * rateCents);
+  const rateDisplay = formatMoney(rateCents, moneySettings, { decimals: 2 });
   const totalDisplay = formatMoney(totalCents, moneySettings, { decimals: 2 });
   const qtyLabel = unitLabel(rateUnit, convertedQty);
   const qtyText = `${formatNumber(convertedQty)} ${qtyLabel}`;

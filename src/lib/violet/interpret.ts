@@ -1,6 +1,11 @@
 import type { Interpretation, VioletIntent } from './types';
+import {
+  VIOLET_MAX_INPUT, expandContractions, normalizeVioletInput, readerText, stripDirectAddress,
+} from './language/normalize';
+import { looksLikeWriteRequest, parseConversationControl, type ControlKind } from './language/controls';
+import { detectSocial } from './language/social';
 
-export const VIOLET_MAX_INPUT = 500;
+export { VIOLET_MAX_INPUT, normalizeVioletInput, stripDirectAddress };
 
 /**
  * Authored date phrases only. Restricting the slot stops “move scene 12 to
@@ -8,16 +13,7 @@ export const VIOLET_MAX_INPUT = 500;
  */
 const DATE_PATTERN = '(?:\\d{4}-\\d{2}-\\d{2}|today|tomorrow|yesterday|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|day\\s+\\d{1,3}|(?:that|this|the selected) day|\\d{1,2}[\\/-]\\d{1,2})';
 const TIME_PATTERN = '\\d{1,2}(?::\\d{2})?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?';
-
-/** Whitespace/apostrophe normalisation that preserves symbol case and offsets. */
-export function normalizeVioletInput(raw: string): string {
-  return String(raw ?? '').replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
-}
-
-/** Remove direct address (“Violet, …”) without touching a cast name. */
-export function stripDirectAddress(text: string): string {
-  return text.replace(/^violet\s*[,:]\s*/i, '').trim();
-}
+const CATEGORY_WORD_PATTERN = '(?:cast|props?|sets?|vehicles?|wardrobe|makeup(?:\\s*(?:&|and)\\s*hair)?|hair|sfx|vfx|sound|music|stunts?|weapons?|greenery|art\\s+dept|art\\s+department|background\\s+actors?|extras?|animals?|wranglers?|custom)';
 
 /** Standard-time sums such as “1.5 hours plus 30 minutes”. */
 export const TIME_CALC_RE = /^\s*[+-]?\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m)\b(?:\s*(?:plus|minus|\+|-)\s*\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m)\b)*\s*$/i;
@@ -73,7 +69,9 @@ export function looksLikeFormulaExpression(text: string): boolean {
 
 function hasUnsafeEditWording(text: string): boolean {
   return /\b(?:don't|do not|never|if|unless|should|could|would|maybe|might|possibly|perhaps)\b/i.test(text)
-    || /["]/.test(text);
+    || /["]/.test(text)
+    || /;\s*\S/.test(text)
+    || /\b(?:and|then)\s+(?:also\s+)?(?:email|e-?mail|notify|send|post|delete|remove|cancel|share|upload|publish|export|print|text|message|call|invite|assign|create|add)\b/i.test(text);
 }
 
 interface Rule {
@@ -82,6 +80,10 @@ interface Rule {
   // Capture group names in pattern order; missing optional groups are absent.
   slots?: string[];
   edit?: boolean;
+  /** Write-capable draft/workflow grammar: guarded by unsafe-wording checks. */
+  write?: boolean;
+  /** Literal payload slot that must never be case/word-normalized. */
+  literal?: boolean;
 }
 
 const RULES: Rule[] = [
@@ -100,14 +102,15 @@ const RULES: Rule[] = [
   { intent: 'help.search', re: /^where\s+(?:do|can)\s+i\s+(.+?)\??$/i, slots: ['query'] },
   { intent: 'help.search', re: /^what\s+does\s+(.+?)\s+mean\??$/i, slots: ['query'] },
   { intent: 'help.search', re: /^(?:explain|define|tell me about)\s+(.+?)\??$/i, slots: ['query'] },
-  { intent: 'capabilities', re: /^(?:what\s+can\s+you\s+do|what\s+do\s+you\s+know|commands|help)\??$/i },
+  { intent: 'capabilities', re: /^(?:what\s+can\s+(?:you\s+do|i\s+ask(?:\s+you)?|you\s+help\s+with)|what\s+do\s+you\s+(?:do|know)|how\s+can\s+you\s+help(?:\s+me)?|commands|help)\??$/i },
 
   // Edits: anchored, date/time slots restricted, unsafe wording refused before matching.
   { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(${DATE_PATTERN})(?:'s)?\\s+(?:day\\s+)?call(?:\\s+time)?\\s+to\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'], edit: true },
   { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(?:day\\s+)?call(?:\\s+time)?\\s+(?:for|on)\\s+(${DATE_PATTERN})\\s+to\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'], edit: true },
   { intent: 'scene.move', re: new RegExp(`^(?:move|reschedule|put|schedule)\\s+scene\\s+#?([A-Za-z0-9.-]+)(?:\\s+(?:to|on|for)\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['number', 'date'], edit: true },
-  { intent: 'scene.moveSelected', re: new RegExp(`^(?:move|reschedule|put|schedule)\\s+(?:the\\s+)?(?:selected|those|these|them)\\s*(?:scenes?|strips?)?\\s+(?:to|on|for)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'], edit: true },
-  { intent: 'day.addNote', re: new RegExp(`^(?:add|put|write)\\s+(?:a\\s+)?note\\s+(?:to|on|for)\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying|that\\s+says)\\s+|\\s+)(.+?)\\??$`, 'i'), slots: ['date', 'text'], edit: true },
+  { intent: 'scene.moveSelected', re: new RegExp(`^(?:move|reschedule|put|schedule)\\s+(?:the\\s+)?((?:selected|those|these|them)(?:\\s+(?:scenes?|strips?))?)\\s+(?:to|on|for)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['ref', 'date'], edit: true },
+  { intent: 'day.addNote', re: new RegExp(`^(?:add|put|write)\\s+(?:a\\s+)?note\\s+(?:to|on|for)\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying|that\\s+says)\\s+|\\s+)(.+)$`, 'i'), slots: ['date', 'text'], edit: true, literal: true },
+  { intent: 'day.addBreak', re: new RegExp(`^add\\s+(?:a\\s+)?(\\d{1,3})\\s*-?\\s*(?:min(?:ute)?s?|m)\\s+(\\d{1,3})\\s*-?\\s*(?:min(?:ute)?s?|m)\\s+break\\s+(?:to|on|for)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['minutes', 'minutes2', 'date'], edit: true },
   { intent: 'day.addBreak', re: new RegExp(`^add\\s+(?:a\\s+)?(?:(\\d{1,3})\\s*-?\\s*(?:min(?:ute)?s?|m)\\s+)?(?:(lunch|meal)\\s+)?break(?:\\s+(?:of|for))?\\s*(?:(\\d{1,3})\\s*-?\\s*(?:min(?:ute)?s?|m))?\\s+(?:to|on|for)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['minutes', 'label', 'minutes2', 'date'], edit: true },
   { intent: 'scene.setDuration', re: /^(?:set|change|update)\s+scene\s+#?([A-Za-z0-9.-]+)\s+(?:duration|length)\s+to\s+(\d{1,4})\s*(?:min(?:ute)?s?|m)\??$/i, slots: ['number', 'minutes'], edit: true },
   { intent: 'handoff.editor', re: new RegExp(`^swap\\s+(${DATE_PATTERN})\\s+(?:and|with)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['a', 'b'] },
@@ -126,10 +129,11 @@ const RULES: Rule[] = [
   { intent: 'budget.total', re: /^(?:what(?:'s| is|s)?|show(?: me)?|how much is)\s+(?:our|the|my)?\s*(?:(total|net|gross|grand)\s+)?budget(?:\s+total)?\??$/i, slots: ['basis'] },
   { intent: 'budget.total', re: /^(?:what(?:'s| is|s)?|show(?: me)?)\s+our\s+((?:grand\s+|gross\s+)?(?:total|net|gross))\??$/i, slots: ['basis'] },
   { intent: 'schedule.shootDays', re: /^how many\s+(?:shoot|shooting|production|filming)\s+days(?:\s+(?:do|are)\s+(?:we|there)(?:\s+have)?)?\??$/i },
-  { intent: 'day.call', re: new RegExp(`^(?:what(?:'s| is|s)?\\s+)?(?:the\\s+)?(?:day\\s+)?call(?:\\s+time)?\\s+(?:for\\s+|on\\s+)?(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
-  { intent: 'day.call', re: new RegExp(`^(?:what(?:'s| is|s)?\\s+)?(?:the\\s+)?(${DATE_PATTERN})(?:'s)?\\s+(?:day\\s+)?call(?:\\s+time)?\\??$`, 'i'), slots: ['date'] },
-  { intent: 'day.crew', re: new RegExp(`^who(?:'s| is|s)?\\s+(?:working|on)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
-  { intent: 'day.crew', re: new RegExp(`^who\\s+works(?:\\s+on)?\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+  { intent: 'day.call', re: new RegExp(`^(?:what(?:'s| is|s)?\\s+)?(?:the\\s+)?(?:day\\s+)?call(?:\\s+time)?\\s+(?:for\\s+|on\\s+)?(${DATE_PATTERN})(?:\\s+is)?\\??$`, 'i'), slots: ['date'] },
+  { intent: 'day.call', re: new RegExp(`^(?:what(?:'s| is|s)?\\s+)?(?:the\\s+)?(${DATE_PATTERN})(?:'s)?\\s+(?:day\\s+)?call(?:\\s+time)?(?:\\s+is)?\\??$`, 'i'), slots: ['date'] },
+  { intent: 'day.crew', re: new RegExp(`^who(?:'s| is| are| was| were|s)?\\s+(?:working|works?|scheduled|assigned|on)\\s+(?:on|for|in)?\\s*(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+  { intent: 'day.crew', re: new RegExp(`^which\\s+(?:cast|crew|people|staff)(?:\\s+(?:members?|are|is))?\\s+(?:are\\s+|is\\s+)?(?:working|on)\\s+(?:on|for)?\\s*(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+  { intent: 'day.crew', re: new RegExp(`^who(?:'s| is| are)?\\s+on\\s+(?:the\\s+)?set(?:\\s+(?:on|for))?\\s*(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
 
   // Briefings.
   { intent: 'brief.conflicts', re: new RegExp(`^(?:(?:any|what are the|show|list)(?:\\s+)?)?conflicts?(?:\\s+(?:on|for)\\s+(${DATE_PATTERN})|\\s+(this week))?\\??$`, 'i'), slots: ['date', 'range'] },
@@ -139,6 +143,8 @@ const RULES: Rule[] = [
   { intent: 'query.dayScenes', re: new RegExp(`^(?:what(?:'s| is)?\\s+)?(?:on|happening on)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
 
   // Typed queries and canonical Board-ID/day-number references (RM-497–499/510).
+  { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?\s+(?:that\s+)?(?:(?:have|has|with)\s+)?no\s+(location|set)\s+and\s+(?:also\s+)?(?:no|without(?:\s+a|\s+any)?)\s+(location|set)\??$/i, slots: ['intExt', 'dayNight', 'missing', 'missing2'] },
+  { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?\s+(?:that\s+)?(?:do not|don['’]?t|does not|doesn['’]?t|lack|lacks)\s+(?:have\s+)?(?:a\s+|any\s+)?(?:location|set)\s+(?:and|or)\s+(?:do not|don['’]?t|does not|doesn['’]?t|lack|lacks)?\s*(?:have\s+)?(?:a\s+|any\s+)?(?:location|set)\??$/i, slots: ['intExt', 'dayNight', 'missing', 'missing2'] },
   { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?\s+(?:(?:with|that\s+have)\s+(.+?)\s+)?(?:(?:that|which)\s+)?(?:are\s+)?(?:without|excluding|exclude|but not)\s+(.+?)(?:\s+and\s+(?:with\s+)?no\s+(location|set))?\??$/i, slots: ['intExt', 'dayNight', 'element', 'exclude', 'missing'] },
   { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?(?:(?:\s+with\s+(.+?))?\s+(?:that\s+)?(?:have|has|with)\s+no\s+(location|set)|\s+with\s+(.+?)(?:\s+and\s+(?:have\s+)?no\s+(location|set))?|\s+(?:without(?:\s+a|\s+any)?|no)\s+(location|set))?\??$/i, slots: ['intExt', 'dayNight', 'element', 'missing', 'elementOnly', 'missingAnd', 'missingOnly'] },
   { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?\s+(?:that\s+)?(?:do not|don['’]?t|does not|doesn['’]?t|lack|lacks)\s+(?:have\s+)?(?:a\s+|any\s+)?(location|set)\??$/i, slots: ['intExt', 'dayNight', 'missing'] },
@@ -162,7 +168,7 @@ const RULES: Rule[] = [
   { intent: 'query.rankElements', re: /^who\s+(?:has|have|appears?\s+in)\s+the\s+(most|fewest|least)\s+scenes\??$/i, slots: ['order'] },
   { intent: 'query.rankElements', re: /^which\s+cast(?:\s+members?)?\s+(?:(?:is|are|appear|appears)\s+)?(?:in\s+)?the\s+(most|fewest|least)\s+scenes\??$/i, slots: ['order'] },
   { intent: 'query.rankElements', re: /^which\s+(.+?)\s+(?:(?:is|are|appear|appears|has|have)\s+)?(?:in\s+)?the\s+(most|fewest|least)\s+scenes\??$/i, slots: ['category', 'order'] },
-  { intent: 'query.sceneCast', re: /^who(?:'s| is| are|s)?\s+(?:in|on|cast in|appearing in)\s+scene\s+#?([A-Za-z0-9.-]+)\??$/i, slots: ['number'] },
+  { intent: 'query.sceneCast', re: /^(?:who(?:'s| is| are| was| were|s)?\s+(?:in|on|cast in|appearing in|appears in|appear in|featured in|stars in|acting in)|which\s+(?:cast(?:\s+members?)?|characters?|actors?|people)\s+(?:are|is|appear|appears|featured)?\s*(?:in|on|cast in))\s+scene\s+#?([A-Za-z0-9.-]+)\??$/i, slots: ['number'] },
   { intent: 'query.sceneCast', re: /^(?:cast|who(?:'s| is)?)\s+(?:for|of)\s+scene\s+#?([A-Za-z0-9.-]+)\??$/i, slots: ['number'] },
   { intent: 'query.links', re: /^(?:what(?:'s| is| are)?\s+)?(?:is\s+)?linked\s+to\s+(.+?)\??$/i, slots: ['element'] },
   { intent: 'query.links', re: /^(?:what|which)\s+(?:is|are)\s+(.+?)\s+linked\s+to\??$/i, slots: ['element'] },
@@ -171,6 +177,7 @@ const RULES: Rule[] = [
   { intent: 'query.links', re: /^why\s+is\s+(.+?)\s+here\??$/i, slots: ['element'] },
   { intent: 'query.removalImpact', re: /^(?:what\s+(?:happens|would\s+happen)\s+if\s+(?:i\s+|we\s+)?(?:remove|delete|removed|deleted)|what\s+is\s+the\s+(?:removal|deletion)\s+impact(?:\s+of)?|impact\s+of\s+(?:removing|deleting)|what\s+breaks\s+if\s+(?:i\s+|we\s+)?(?:remove|delete|removed|deleted))\s+(?:(?:removing|deleting)\s+)?(.+?)\??$/i, slots: ['element'] },
   { intent: 'query.removalImpact', re: /^(?:what\s+(?:happens|would\s+happen)\s+if|what\s+breaks\s+if|what\s+if)\s+(.+?)\s+(?:is|are|was|were|gets?)\s+(?:removed|deleted)\??$/i, slots: ['element'] },
+  { intent: 'query.removalImpact', re: /^(?:delete|remove)\s+(.+?)\??$/i, slots: ['element'] },
   { intent: 'query.sharedScenes', re: /^(?:what|which)\s+scenes?\s+(?:do|does)\s+(.+?)\s+and\s+(.+?)\s+(?:share|both appear in|have in common)\??$/i, slots: ['a', 'b'] },
   { intent: 'query.sharedScenes', re: /^where\s+do\s+(.+?)\s+and\s+(.+?)\s+both\s+appear\??$/i, slots: ['a', 'b'] },
   { intent: 'query.selected', re: /^(?:what|which)\s+scenes?\s+(?:are|is)\s+selected\??$/i },
@@ -181,22 +188,23 @@ const RULES: Rule[] = [
   { intent: 'workspace.clear', re: /^clear(?:\s+(?:the\s+)?(selection|filter|schedule\s+filter|workspace|all))?\??$/i, slots: ['target'] },
   { intent: 'workspace.openDay', re: new RegExp(`^open\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
   // Drafts, handoffs and cleanup checks (RM-505).
-  { intent: 'draft.crewRole', re: /^(?:create|add|prepare|draft)\s+(?:a\s+)?(?:new\s+)?crew\s+role\s+(?:called\s+|named\s+|for\s+)?(.+?)(?:\s+(?:in|under)\s+(.+?))?\??$/i, slots: ['name', 'department'] },
+  { intent: 'draft.sceneElements', re: new RegExp(`^(?:add|put|assign)\\s+(${CATEGORY_WORD_PATTERN})\\s+(.+?)\\s+(?:to|on|into|in)\\s+scene\\s+#?([A-Za-z0-9.-]+)\\??$`, 'i'), slots: ['category', 'value', 'number'], write: true },
+  { intent: 'draft.crewRole', re: /^(?:create|add|prepare|draft)\s+(?:a\s+)?(?:new\s+)?crew\s+role\s+(?:called\s+|named\s+|for\s+)?(.+?)(?:\s+(?:in|under)\s+(.+?))?\??$/i, slots: ['name', 'department'], write: true },
   { intent: 'draft.linkReview', re: /^(?:review|check)\s+(?:the\s+)?links?\s+(?:for|of)\s+(.+?)\??$/i, slots: ['element'] },
-  { intent: 'draft.link', re: /^(?:prepare|draft|add)\s+(?:a\s+)?link\s+(?:from\s+)?(.+?)\s+(?:to|→|->)\s+(.+?)\??$/i, slots: ['a', 'b'] },
-  { intent: 'draft.link', re: /^link\s+(.+?)\s+(?:to|with)\s+(.+?)\??$/i, slots: ['a', 'b'] },
-  { intent: 'draft.booking', re: /^(?:prepare|draft)\s+booking\s+terms\s+for\s+(.+?)(?:\s+(?:at|with)\s+(.+?))?\??$/i, slots: ['element', 'terms'] },
-  { intent: 'draft.rule', re: /^(?:prepare|draft|add)\s+(?:an?\s+)?availability\s+rule\s+for\s+(.+?)(?:\s+(?:on|for)\s+(.+?))?\??$/i, slots: ['element', 'date'] },
-  { intent: 'draft.dayLocation', re: new RegExp(`^(?:prepare|draft)\\s+(?:a\\s+)?(?:day\\s+)?location(?:\\s+draft)?\\s+for\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying\\s+)?)(.+?)\\??$`, 'i'), slots: ['date', 'text'] },
-  { intent: 'draft.announcement', re: new RegExp(`^(?:prepare|draft)\\s+(?:an?\\s+)?announcement(?:\\s+draft)?\\s+for\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying\\s+)?)(.+?)\\??$`, 'i'), slots: ['date', 'text'] },
-  { intent: 'draft.cast', re: /^(?:create|add|prepare|draft)\s+(?:a\s+)?(?:new\s+)?cast(?:\s+(?:member|draft))?\s+(?:called\s+|named\s+|for\s+)?(.+?)(?:\s+(?:at|with)\s+(.+?))?\??$/i, slots: ['name', 'terms'] },
-  { intent: 'draft.crewAssignment', re: /^(?:assign|move)\s+(?:crew\s+)?(.+?)\s+(?:to|as)\s+(?:the\s+)?role\s+(.+?)\??$/i, slots: ['person', 'role'] },
-  { intent: 'draft.crewAssignment', re: /^(?:prepare|draft)\s+(?:a\s+)?role\s+assignment\s+for\s+(.+?)\s+(?:to|as)\s+(.+?)\??$/i, slots: ['person', 'role'] },
-  { intent: 'draft.crewAssignment', re: /^(?:assign|move)\s+(?:crew\s+)?(.+?)\s+(?:to|as)\s+(?:the\s+)?(.+?)\??$/i, slots: ['person', 'role'] },
-  { intent: 'draft.sceneElements', re: /^(?:prepare|draft)\s+scene\s+#?([A-Za-z0-9.-]+)\s+([A-Za-z][A-Za-z &/-]*?)\s*(?:draft\s*)?[:=]\s*(.*?)\??$/i, slots: ['number', 'category', 'value'] },
+  { intent: 'draft.link', re: /^(?:prepare|draft|add)\s+(?:a\s+)?link\s+(?:from\s+)?(.+?)\s+(?:to|→|->)\s+(.+?)\??$/i, slots: ['a', 'b'], write: true },
+  { intent: 'draft.link', re: /^link\s+(.+?)\s+(?:to|with)\s+(.+?)\??$/i, slots: ['a', 'b'], write: true },
+  { intent: 'draft.booking', re: /^(?:prepare|draft)\s+booking\s+terms\s+for\s+(.+?)(?:\s+(?:at|with)\s+(.+?))?\??$/i, slots: ['element', 'terms'], write: true },
+  { intent: 'draft.rule', re: /^(?:prepare|draft|add)\s+(?:an?\s+)?availability\s+rule\s+for\s+(.+?)(?:\s+(?:on|for)\s+(.+?))?\??$/i, slots: ['element', 'date'], write: true },
+  { intent: 'draft.dayLocation', re: new RegExp(`^(?:prepare|draft)\\s+(?:a\\s+)?(?:day\\s+)?location(?:\\s+draft)?\\s+for\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying\\s+)?)(.+)$`, 'i'), slots: ['date', 'text'], write: true, literal: true },
+  { intent: 'draft.announcement', re: new RegExp(`^(?:prepare|draft)\\s+(?:an?\\s+)?announcement(?:\\s+draft)?\\s+for\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying\\s+)?)(.+)$`, 'i'), slots: ['date', 'text'], write: true, literal: true },
+  { intent: 'draft.cast', re: /^(?:create|add|prepare|draft)\s+(?:a\s+)?(?:new\s+)?cast(?:\s+(?:member|draft))?\s+(?:called\s+|named\s+|for\s+)?(.+?)(?:\s+(?:at|with)\s+(.+?))?\??$/i, slots: ['name', 'terms'], write: true },
+  { intent: 'draft.crewAssignment', re: /^(?:assign|move)\s+(?:crew\s+)?(.+?)\s+(?:to|as)\s+(?:the\s+)?role\s+(.+?)\??$/i, slots: ['person', 'role'], write: true },
+  { intent: 'draft.crewAssignment', re: /^(?:prepare|draft)\s+(?:a\s+)?role\s+assignment\s+for\s+(.+?)\s+(?:to|as)\s+(.+?)\??$/i, slots: ['person', 'role'], write: true },
+  { intent: 'draft.crewAssignment', re: /^(?:assign|move)\s+(?:crew\s+)?(.+?)\s+(?:to|as)\s+(?:the\s+)?(.+?)\??$/i, slots: ['person', 'role'], write: true },
+  { intent: 'draft.sceneElements', re: /^(?:prepare|draft)\s+scene\s+#?([A-Za-z0-9.-]+)\s+([A-Za-z][A-Za-z &/-]*?)\s*(?:draft\s*)?[:=]\s*(.*?)\??$/i, slots: ['number', 'category', 'value'], write: true },
   // RM-506 budget formulas, call sheets and report drafts.
-  { intent: 'budget.draft', re: /^(?:prepare|draft|create)\s+(?:a\s+)?budget\s+(?:line\s+)?draft(?:\s+for)?\s+(.+?)\s+at\s+(.+?)\??$/i, slots: ['quantity', 'rate'] },
-  { intent: 'budget.draft', re: /^(?:prepare|draft|create)\s+(?:a\s+)?budget\s+line(?:\s+draft)?(?:\s+for)?\s+(.+?)\s+at\s+(.+?)\??$/i, slots: ['quantity', 'rate'] },
+  { intent: 'budget.draft', re: /^(?:prepare|draft|create)\s+(?:a\s+)?budget\s+(?:line\s+)?draft(?:\s+for)?\s+(.+?)\s+at\s+(.+?)\??$/i, slots: ['quantity', 'rate'], write: true },
+  { intent: 'budget.draft', re: /^(?:prepare|draft|create)\s+(?:a\s+)?budget\s+line(?:\s+draft)?(?:\s+for)?\s+(.+?)\s+at\s+(.+?)\??$/i, slots: ['quantity', 'rate'], write: true },
   { intent: 'budget.draft', re: /^what\s+would\s+(.+?)\s+at\s+(.+?)\s+cost\??$/i, slots: ['quantity', 'rate'] },
   { intent: 'report.callSheetChecklist', re: new RegExp(`^(?:prepare|draft|check|review|run)\\s+(?:the\\s+|a\\s+)?(?:day\\s+)?call\\s*sheet\\s+checklist(?:\\s+for)?(?:\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['date'] },
   { intent: 'report.callSheetChecklist', re: new RegExp(`^(?:check|review)\\s+(?:the\\s+)?(?:day\\s+)?call\\s*sheet(?:\\s+for)?(?:\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['date'] },
@@ -204,7 +212,7 @@ const RULES: Rule[] = [
   { intent: 'report.departmentDraft', re: /^(?:prepare|draft|create)\s+(?:a\s+)?department\s+report(?:\s+draft)?(?:\s+for)?\s+(.+?)\??$/i, slots: ['department'] },
   // RM-507 isolated what-if scenarios (read-only).
   { intent: 'simulate.moveScene', re: new RegExp(`^what\\s+if\\s+(?:we\\s+|i\\s+)?(?:move|moved|moves|moving|reschedule|put|schedule)\\s+scene\\s+#?([A-Za-z0-9.-]+)(?:\\s+(?:to|on|for))\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['number', 'date'] },
-  { intent: 'simulate.moveSelected', re: new RegExp(`^what\\s+if\\s+(?:we\\s+|i\\s+)?(?:move|moved|moves|moving|reschedule|put|schedule)\\s+(?:the\\s+)?(?:selected|those|these|them)\\s*(?:scenes?|strips?)?\\s+(?:to|on|for)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+  { intent: 'simulate.moveSelected', re: new RegExp(`^what\\s+if\\s+(?:we\\s+|i\\s+)?(?:move|moved|moves|moving|reschedule|put|schedule)\\s+(?:the\\s+)?((?:selected|those|these|them)(?:\\s+(?:scenes?|strips?))?)\\s+(?:to|on|for)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['ref', 'date'] },
   { intent: 'simulate.setCall', re: new RegExp(`^what\\s+if\\s+(?:we\\s+|i\\s+)?(?:set|change|start)\\s+(?:the\\s+)?(${DATE_PATTERN})(?:'s)?\\s+(?:day\\s+)?(?:call|start)(?:\\s+time)?\\s+(?:to|at)\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'] },
   { intent: 'simulate.setCall', re: new RegExp(`^what\\s+if\\s+(?:the\\s+)?(${DATE_PATTERN})\\s+(?:day\\s+)?call\\s+(?:is|was|were|starts?|started)\\s+(?:at\\s+)?(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'] },
   { intent: 'simulate.setCall', re: new RegExp(`^what\\s+if\\s+(?:the\\s+)?(${DATE_PATTERN})\\s+(?:started|starts|began|begins)\\s+(?:at\\s+)?(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'] },
@@ -212,11 +220,11 @@ const RULES: Rule[] = [
   { intent: 'simulate.budgetGlobal', re: /^what\s+if\s+(?:the\s+)?(?:budget\s+)?global\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:is|was|were|to|=)\s+(-?\d+(?:\.\d+)?%?)\??$/i, slots: ['symbol', 'value'] },
   { intent: 'simulate.budgetGlobal', re: /^what\s+if\s+(?:the\s+)?([A-Za-z_][A-Za-z0-9_]*)\s+(?:budget\s+)?global\s+(?:is|was|were|to)\s+(-?\d+(?:\.\d+)?%?)\??$/i, slots: ['symbol', 'value'] },
   // RM-508 bounded duplicate-schedule workflow.
-  { intent: 'duplicate.schedule', re: new RegExp(`^duplicate\\s+(?:the\\s+)?schedule\\s+(?:and\\s+|then\\s+)?move\\s+(.+?)\\s+(?:to|on|onto)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['scenes', 'date'] },
-  { intent: 'duplicate.schedule', re: new RegExp(`^duplicate\\s+(?:the\\s+)?schedule\\s*,?\\s*moving\\s+(.+?)\\s+(?:to|on|onto)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['scenes', 'date'] },
+  { intent: 'duplicate.schedule', re: new RegExp(`^duplicate\\s+(?:the\\s+)?schedule\\s+(?:and\\s+|then\\s+)?move\\s+(.+?)\\s+(?:to|on|onto)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['scenes', 'date'], write: true },
+  { intent: 'duplicate.schedule', re: new RegExp(`^duplicate\\s+(?:the\\s+)?schedule\\s*,?\\s*moving\\s+(.+?)\\s+(?:to|on|onto)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['scenes', 'date'], write: true },
   { intent: 'query.cleanup', re: /^(?:(?:find|check|show|list)\s+(?:duplicate\s+(?:element\s+)?(?:identities|names|elements?|cast)|duplicate\s+identities)|(?:find|check|show|list)\s+(?:unused\s+(?:breakdown\s+)?elements?)|(?:cleanup|clean-up)\s+(?:check|elements?))\??$/i },
   { intent: 'query.locationRevisits', re: /^(?:(?:which|what)\s+locations?\s+(?:are\s+)?(?:used|appear|revisited|recur)(?:\s+(?:on|across|in)\s+(?:more than one|multiple|several|two or more)\s+(?:shoot\s+)?days?)?|(?:location\s+revisits?|revisited\s+locations?))\??$/i },
-  { intent: 'query.departmentCrew', re: /^(?:who(?:'s| is| are)?\s+(?:working\s+)?in|who\s+works\s+in|which\s+crew\s+(?:are|is)?\s*(?:in|working\s+in))\s+(?:the\s+)?(.+?)(?:\s+(?:department|dept))?\??$/i, slots: ['department'] },
+  { intent: 'query.departmentCrew', re: new RegExp(`^(?:who(?:'s| is| are)?\\s+(?:working\\s+)?in|who\\s+works\\s+in|which\\s+crew\\s+(?:are|is)?\\s*(?:in|working\\s+in))\\s+(?:the\\s+)?(.+?)(?:\\s+(?:department|dept))?(?:\\s+(?:on|for)\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['department', 'date'] },
   // RM-500/501/502 explanations, rates, comparisons and health.
   { intent: 'explain.earliestCall', re: new RegExp(`^(?:what(?:'s| is)|who\\s+has)\\s+the\\s+(?:earliest|first)\\s+call(?:\\s+(?:on|for)\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['date'] },
   { intent: 'explain.elementCall', re: new RegExp(`^why\\s+is\\s+(.+?)(?:'s|’s)?\\s+call(?:\\s+at)?(?:\\s+(\\d{1,2}(?::\\d{2})?\\s*(?:a\\.?m\\.?|p\\.?m\\.?)?))?(?:\\s+(?:on|for)\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['element', 'time', 'date'] },
@@ -256,6 +264,9 @@ const RULES: Rule[] = [
   { intent: 'query.entityInfo', re: /^(?:who|what)\s+is\s+((?:cast(?:\s+members?)?|props?|sets?|background\s+actors?|extras?|stunts?|vehicles?|wardrobe|makeup(?:\s*(?:&|and)\s*hair)?|hair|sfx|vfx|sound|music|animals?(?:\s*(?:&|and)\s*wranglers?)?|wranglers?|weapons?|greenery|art\s+dept|art\s+department|stunts?\s*(?:&|and)\s*(?:special\s+)?effects?|custom)\s+.+?)\??$/i, slots: ['element'] },
   { intent: 'query.entityInfo', re: /^(?:show|find|look up)\s+((?:cast(?:\s+members?)?|props?|sets?|vehicles?|wardrobe|makeup|sfx|vfx|sound|music|stunts?|weapons?|greenery|art\s+dept|custom)\s+.+?)\??$/i, slots: ['element'] },
   { intent: 'query.entityInfo', re: /^(?:who|what)\s+is\s+(?!day\s+\d)([A-Za-z][A-Za-z&/' ]*\s+\d{1,4})\??$/i, slots: ['element'] },
+  { intent: 'query.castPerformer', re: /^who\s+(?:plays|performs|voices)\s+(.+?)\??$/i, slots: ['element'] },
+  { intent: 'query.castPerformer', re: /^who\s+is\s+(.+?)\s+played\s+by\??$/i, slots: ['element'] },
+  { intent: 'query.crewRole', re: /^who(?:'s| is| are)?\s+(?:the\s+)?(.+?)(?:\s+(?:on|for)\s+(${DATE_PATTERN}))?\??$/i, slots: ['role', 'date'] },
   { intent: 'query.followup', re: new RegExp(`^(?:which|who)\\s+of\\s+(?:those|them|these)\\s+(?:work|works|are working|is working|are on)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
   { intent: 'query.followup', re: /^(?:show|list|what are)\s+(?:their|those cast(?:'s)?|those cast members'?)\s+scenes\??$/i },
   { intent: 'query.followup', re: /^what about\s+(.+?)\??$/i, slots: ['subject'] },
@@ -278,12 +289,28 @@ export interface InterpretOptions {
   allowEdits?: boolean;
 }
 
+function controlResult(kind: ControlKind): Interpretation {
+  if (kind === 'question') return { intent: 'unsupported', slots: {}, reason: 'control_question' };
+  if (kind === 'confirm') return { intent: 'confirm', slots: {} };
+  if (kind === 'deny') return { intent: 'deny', slots: {} };
+  if (kind === 'cancel') return { intent: 'cancel', slots: {} };
+  return { intent: 'hesitate', slots: {} };
+}
+
 /** Deterministic, side-effect-free interpretation of one user turn. */
 export function interpretViolet(raw: string, options: InterpretOptions = {}): Interpretation {
   const normalized = normalizeVioletInput(raw);
   if (!normalized) return { intent: 'unsupported', slots: {}, reason: 'empty' };
   if (raw.length > VIOLET_MAX_INPUT) return { intent: 'unsupported', slots: {}, reason: 'too_long' };
-  let text = stripDirectAddress(normalized);
+  const baseText = stripDirectAddress(normalized);
+  if (!baseText) return { intent: 'unsupported', slots: {}, reason: 'empty' };
+
+  // Controls are parsed before any politeness stripping: “can you confirm?”
+  // must never become the bare “confirm” imperative.
+  const earlyControl = parseConversationControl(baseText);
+  if (earlyControl) return controlResult(earlyControl);
+
+  let text = baseText;
   for (let i = 0; i < 2; i += 1) {
     const polite = text
       .replace(/^(?:(?:please|pls|kindly)\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?)/i, '')
@@ -292,12 +319,27 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
     text = polite;
   }
   if (!text) return { intent: 'unsupported', slots: {}, reason: 'empty' };
-  const unsafeEdit = hasUnsafeEditWording(text);
+  const afterPoliteControl = parseConversationControl(text);
+  if (afterPoliteControl) return controlResult(afterPoliteControl);
+
+  const social = detectSocial(text);
+  if (social === 'capabilities') return { intent: 'capabilities', slots: {} };
+  if (social === 'greeting') return { intent: 'social.greeting', slots: {} };
+  if (social === 'thanks') return { intent: 'social.thanks', slots: {} };
+  if (social === 'identity') return { intent: 'social.identity', slots: {} };
+  if (social === 'frustration') return { intent: 'social.frustration', slots: {} };
+
+  const readText = readerText(text);
+  const unsafeEdit = hasUnsafeEditWording(expandContractions(text));
   const allowEdits = options.allowEdits !== false && !unsafeEdit;
 
   for (const rule of RULES) {
-    if (rule.edit && !allowEdits) continue;
-    const match = rule.re.exec(text);
+    const isWrite = !!rule.edit || !!rule.write;
+    if (isWrite && !allowEdits) continue;
+    // Literal/write rules use the lightly normalized text; read rules use the
+    // contraction/wrapper/number-expanded read candidate.
+    const candidate = isWrite ? text : readText;
+    const match = rule.re.exec(candidate);
     if (!match) continue;
     if (rule.intent === 'calculate' && !rule.slots && !looksLikeCalculation(match[1] || match[0])) continue;
     if (rule.intent === 'calculate' && rule.slots?.[0] === 'expression' && !looksLikeFormulaExpression(match[1] || '')) continue;
@@ -306,18 +348,22 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
       const value = match[i + 1];
       if (value !== undefined) slots[name] = value.trim();
     });
+    if (rule.intent === 'draft.cast') {
+      const name = slots.name || '';
+      if (/^\d+\s+(?:to|on|in|into|for)\s+(?:scene|day)\b/i.test(name)
+        || /\b(?:to|on|into|in)\s+(?:scene|day)\s+#?\d/i.test(name)) continue;
+    }
     // The bare-expression rule has no named slots; its whole match is the expression.
     if (rule.intent === 'calculate' && !rule.slots) slots.expression = match[1]?.trim() || match[0].trim();
     return { intent: rule.intent, slots };
   }
 
-  if (unsafeEdit) {
-    const maybeEdit = /^(?:set|change|update|move|reschedule|put|schedule)\b/i.test(text);
-    if (maybeEdit) return { intent: 'unsupported', slots: {}, reason: 'conditional_or_quoted' };
+  if (unsafeEdit && looksLikeWriteRequest(expandContractions(text))) {
+    return { intent: 'unsupported', slots: {}, reason: 'conditional_or_quoted' };
   }
 
-  const fallback = HELP_FALLBACK.exec(text);
-  if (fallback) return { intent: 'help.search', slots: { query: fallback[1].trim() } };
+  const fallback = HELP_FALLBACK.exec(readText);
+  if (fallback) return { intent: 'help.search', slots: { query: fallback[1].trim() }, reason: 'help_fallback' };
 
   return { intent: 'unsupported', slots: {}, reason: 'no_match' };
 }
