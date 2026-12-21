@@ -4,6 +4,7 @@ import {
 } from './language/normalize';
 import { looksLikeWriteRequest, parseConversationControl, type ControlKind } from './language/controls';
 import { detectSocial } from './language/social';
+import { interpretEllipticalRead } from './language/ellipticalReads';
 
 export { VIOLET_MAX_INPUT, normalizeVioletInput, stripDirectAddress };
 
@@ -183,7 +184,7 @@ const RULES: Rule[] = [
   { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?(?:(?:\s+with\s+(.+?))?\s+(?:that\s+)?(?:have|has|with)\s+no\s+(location|set)|\s+with\s+(.+?)(?:\s+and\s+(?:have\s+)?no\s+(location|set))?|\s+(?:without(?:\s+a|\s+any)?|no)\s+(location|set))?\??$/i, slots: ['intExt', 'dayNight', 'element', 'missing', 'elementOnly', 'missingAnd', 'missingOnly'] },
   { intent: 'query.scenes', re: /^(?:which|what|show(?: me)?|list)\s+(?:(interior|int|exterior|ext)\s+)?(?:(day|night|morning|evening)\s+)?scenes?\s+(?:that\s+)?(?:do not|don['’]?t|does not|doesn['’]?t|lack|lacks)\s+(?:have\s+)?(?:a\s+|any\s+)?(location|set)\??$/i, slots: ['intExt', 'dayNight', 'missing'] },
   { intent: 'query.entityScenes', re: /^(?:what|which)\s+scenes?\s+(?:is|are|does|do)\s+(.+?)\s+(?:in|appear in|appear|work in|work on)\??$/i, slots: ['element'] },
-  { intent: 'query.entityScenes', re: /^(?:what|which)\s+scenes?\s+(?:feature|features|include|includes|have|has|star|stars)\s+(.+?)\??$/i, slots: ['element'] },
+  { intent: 'query.entityScenes', re: /^(?:what|which)\s+scenes?\s+(?:feature|features|include|includes|have|has|star|stars)\s+(?!the\s+(?:most|fewest|least)\b)(.+?)\??$/i, slots: ['element'] },
   { intent: 'query.entityScenes', re: /^where\s+(?:is|are|does|do)\s+(?!(?:the|our|my|a|an|this|that)\b)(?!.*\bboth\b)(.+?)(?:\s+appear|\s+work)?\??$/i, slots: ['element'] },
   { intent: 'query.entityDays', re: /^(?:which|what)\s+days?\s+(?:is|are|does|do)\s+(.+?)\s+(?:working|work|scheduled|appearing|appear)(?:\s+on)?\??$/i, slots: ['element'] },
   { intent: 'query.entityDays', re: /^when\s+(?:is|are|does|do)\s+(.+?)\s+(?:working|work|scheduled|appearing|appear)\??$/i, slots: ['element'] },
@@ -403,6 +404,7 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
         const value = match[i + 1];
         if (value !== undefined) slots[name] = value.trim();
       });
+      if (rule.intent === 'query.sceneCount' && /\b(?:have|has|with|without|missing|no\s+(?:location|set)|on\s+day|in\s+day)\b/i.test(slots.element || '')) continue;
       if (rule.intent === 'draft.cast') {
         const name = slots.name || '';
         if (/\b(?:to|on|in|into|for)\s+(?:the\s+)?(?:set\s+of\s+)?(?:scene|day)\b/i.test(name)) continue;
@@ -424,6 +426,9 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
   if (unsafeEdit && looksLikeWriteRequest(expandContractions(text))) {
     return { intent: 'unsupported', slots: {}, reason: 'conditional_or_quoted' };
   }
+
+  const elliptical = interpretEllipticalRead(readText);
+  if (elliptical) return { intent: 'query.read', slots: {}, readQuery: elliptical };
 
   const fallback = HELP_FALLBACK.exec(readText);
   if (fallback) return { intent: 'help.search', slots: { query: fallback[1].trim() }, reason: 'help_fallback' };

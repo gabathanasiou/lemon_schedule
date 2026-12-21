@@ -36,6 +36,8 @@ import {
   scenesByNumber, scenesForDay, scenesForElement, sceneInfos, sharedScenes, type SceneInfo,
 } from './queries';
 import { getVioletSelection, type VioletSelection } from './selection';
+import { buildVioletQueryContext } from './query/context';
+import { executeReadQuery } from './query/execute';
 import {
   draftCrewRole, draftLinkedReview, draftLink, validateCrewRoleDraft, type VioletDraftView,
 } from './drafts';
@@ -1423,6 +1425,27 @@ export class VioletSession {
       }
       case 'query.castPerformer':
         return this.runQuery({ kind: 'castPerformer', element: direct.slots.element || '' });
+      case 'query.read': {
+        if (!direct.readQuery) return this.unavailable('I could not understand that read request. Try a day, scene, cast or crew question.');
+        if (!project) return this.unavailable('Open a project to answer that question.');
+        const queryCtx = buildVioletQueryContext(project);
+        const result = executeReadQuery(queryCtx, direct.readQuery, {
+          now: this.deps.now(),
+          resolveDate: raw => this.resolveDateRef(raw, { remember: false }),
+        });
+        if (result.dayDate) this.rememberDay(result.dayDate);
+        if (result.sceneResult) this.rememberSceneResult(result.sceneResult.ids, result.sceneResult.label);
+        else if (this.context) this.context.lastSceneResult = { ids: [], label: '' };
+        if (result.castIds) this.rememberCastResult(result.castIds);
+        else this.clearCastResult();
+        const reply = result.reply;
+        if (result.dayDate && reply.card && reply.card.kind !== 'review' && reply.card.kind !== 'value' && reply.card.kind !== 'checklist') {
+          const existing = reply.card.actions || [];
+          const dayActions = this.dayActions(result.dayDate).filter(action => !existing.some(item => item.label === action.label));
+          if (dayActions.length) reply.card.actions = [...existing, ...dayActions];
+        }
+        return this.reply(reply);
+      }
       case 'query.brokenLinks':
         return answerBrokenLinks(explain);
       case 'explain.elementCall':

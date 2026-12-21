@@ -84,6 +84,7 @@ export type VioletIntent =
   | 'capabilities'
   | 'query.crewRole'
   | 'query.castPerformer'
+  | 'query.read'
   | 'social.greeting'
   | 'social.thanks'
   | 'social.identity'
@@ -99,6 +100,8 @@ export interface Interpretation {
   slots: Record<string, string>;
   /** Why an edit/request is unavailable, or the raw phrase for display. */
   reason?: string;
+  /** Typed read query for terse/elliptical reads (read-only). */
+  readQuery?: VioletReadQuery;
 }
 
 export interface VioletChoice {
@@ -116,6 +119,7 @@ export interface VioletResult {
 export type VioletReplyKind = 'answer' | 'clarify' | 'preview' | 'outcome' | 'unavailable' | 'invalid';
 
 import type { AppPlace } from '../appNav';
+import type { VioletReadQuery } from './query/types';
 import type { VioletCard } from './cards';
 
 export interface VioletReply {
