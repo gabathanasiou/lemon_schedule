@@ -1,9 +1,10 @@
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
-import { Checklist, type PickerItem } from '@gabriel/ui-kit';
+import { Checklist, type ChecklistItem } from '@gabriel/ui-kit';
 import type { BudgetLine } from '../../../types';
 import type { BudgetModel, ComputedBudgetLine } from '../../../lib/budget/calc';
 import { formatMoney } from '../../../lib/budget/format';
+import { fringeAssignment, fringesForLine } from '../../../lib/budget/fringes';
 import Button from '../../Button';
 import DropdownMenu from '../../DropdownMenu';
 import DropdownItem from '../../DropdownItem';
@@ -25,25 +26,39 @@ export function LineAdjustmentsPanel({
   const selectedFringes = line.fringes || [];
   const selectedGroups = line.groups || [];
   const lineSettings = lineCurrencySettings(model, computed);
+  const groupNameById = new Map(groups.map(group => [group.id, group.name]));
 
-  const fringeItems: PickerItem[] = fringes.map(fringe => {
+  const fringeItems: ChecklistItem[] = fringes.map(fringe => {
     const contribution = computed?.fringes.find(item => item.id === fringe.id)?.cents;
     const definition = fringe.calc === 'percent'
       ? `${fringe.percent || 0}%`
       : formatMoney(fringe.amountCents || 0, model.settings);
+    const assignment = fringeAssignment(fringe, line);
+    const viaGroups = assignment.groupIds
+      .map(id => groupNameById.get(id))
+      .filter((name): name is string => !!name)
+      .join(', ');
+    const viaNote = assignment.groupIds.length > 0 ? ` · via ${viaGroups || 'group'}` : '';
     return {
       id: fringe.id,
-      label: fringe.name,
+      label: assignment.groupIds.length > 0
+        ? <span title={`Applied automatically through group ${viaGroups || 'group'} — edit this line’s Groups to change it.`}>{fringe.name}</span>
+        : fringe.name,
       // Canonical computeBudget contribution for THIS line (roadmap 338).
       secondary: contribution != null
-        ? `+ ${formatMoney(contribution, model.settings)} · ${definition}`
-        : `${definition} · —`,
+        ? `+ ${formatMoney(contribution, model.settings)} · ${definition}${viaNote}`
+        : `${definition} · —${viaNote}`,
+      dataProps: {
+        'data-budget-fringe-id': fringe.id,
+        ...(assignment.groupIds.length > 0 ? { 'data-budget-fringe-auto': viaGroups || 'group' } : {}),
+      },
     };
   });
   const groupItems = groups.map(group => ({ id: group.id, label: group.name, color: group.color }));
   const selectedGroupItems = groupItems.filter(group => selectedGroups.includes(group.id));
-  const appliedFringes = computed?.fringes ?? [];
-  const hasGroupDerivedFringe = appliedFringes.some(item => !selectedFringes.includes(item.id));
+  const appliedFringes = fringesForLine(line, fringes);
+  const appliedFringeIds = appliedFringes.map(fringe => fringe.id);
+  const hasGroupDerivedFringe = appliedFringes.some(fringe => !selectedFringes.includes(fringe.id));
 
   if (fringes.length === 0 && groups.length === 0) {
     return (
@@ -79,11 +94,15 @@ export function LineAdjustmentsPanel({
           <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]">Fringes</h3>
           <Checklist
             items={fringeItems}
-            selected={selectedFringes}
+            selected={appliedFringeIds}
             disabled={!editable}
             onToggle={(id) => {
+              const fringeId = String(id);
+              const fringe = fringes.find(item => item.id === fringeId);
+              // Group-derived fringes stay checked; their group owns them.
+              if (!fringe || fringeAssignment(fringe, line).groupIds.length > 0) return;
               const set = new Set(selectedFringes);
-              if (set.has(String(id))) set.delete(String(id)); else set.add(String(id));
+              if (set.has(fringeId)) set.delete(fringeId); else set.add(fringeId);
               onUpdate({ fringes: [...set] });
             }}
             maxHeight={160}

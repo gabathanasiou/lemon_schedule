@@ -1,7 +1,9 @@
 import React from 'react';
 import type { DataEditorProps, GridCell } from '@glideapps/glide-data-grid';
 import { kitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
-import { glideColumnStoreKey } from '@gabriel/ui-kit';
+import { glideColumnStoreKey, type RecordEdit, type RecordEditOutcome } from '@gabriel/ui-kit';
+import type { EntityItem } from '../EntityDropdown';
+import type { BudgetDefinitionKind } from './BudgetDefinitionEditor';
 import { InlineGlideTable, type InlineGlideCellAnchor, type InlineGlideColumn, type InlineGlideEdit } from '../InlineGlideTable';
 import { textCell, disclosureGlyphCell, multiActionFieldCell } from '../../lib/glideCells';
 import { notifyGlideLocalChange } from '../../lib/glideFlash';
@@ -21,6 +23,8 @@ import { lineLinkQtyContext, scheduleSourceDescription, scheduleSourceKey } from
 import type { LineDialogTab } from '../../lib/budget/lineDialog';
 import { budgetQtyState } from '../../lib/budget/lineQty';
 import { isBudgetLineResetField, planBudgetLineCellReset } from '../../lib/budget/cellReset';
+import { fringeAssignment } from '../../lib/budget/fringes';
+import { budgetGroupRollup } from '../../lib/budget/model';
 import { budgetBandTheme } from './budgetBandTheme';
 import { buildFormulaBook } from '../../lib/budget/formulaBook';
 import { groupDotColor } from './GroupColorDot';
@@ -64,6 +68,9 @@ export interface BudgetGridCommit {
   /** Deliberate single-cell Delete/Backspace/Clear (roadmap 442): the view
    *  applies the canonical reset patch instead of parsing `value`. */
   reset?: boolean;
+  /** Picker commit in the stable-id key space (known ids + raw create text);
+   *  pasted/typed names omit it. */
+  valueKind?: 'id';
 }
 
 const EDITABLE = new Set(['item', 'qty', 'unit', 'rate', 'x', 'cur', 'fringes', 'groups']);
@@ -125,7 +132,7 @@ export function BudgetGrid({
   model, project, readOnly, focusCategoryId, filter, reviewStatus, onFilterCounts, viewEpoch = 0, projectId,
   onCommit, onUnpinLine, onUnlinkLine, onOpenLine, onOpenNode, onAddAccount, onQuickAddLine, onQuickAddAccountLine, onQuickAddLineBelow, onQuickAddLastLine,
   onBulkAddLines, onDuplicateLine,
-  onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup,
+  onDeleteCategory, onDeleteAccount, onDeleteLine, onDeleteMarkup, onOpenMarkup, onEditDefinition,
   viewRestore, onViewChange, onRestoreCell, onRegisterCellAnchor, onBeginRangeBatch, onEndRangeBatch, viewMenuPortalTarget,
 }: {
   model: BudgetModel;
@@ -172,6 +179,9 @@ export function BudgetGrid({
   onDeleteMarkup: (id: string) => void;
   /** Opens the shared markup editor (roadmap 410). */
   onOpenMarkup: (id: string) => void;
+  /** Opens the shared fringe/group definition editor from a sheet picker row
+   *  (roadmap 449) without selecting/closing the cell picker. */
+  onEditDefinition?: (kind: BudgetDefinitionKind, id: string) => Promise<RecordEditOutcome>;
   viewRestore?: GlideViewRestore | null;
   onViewChange?: (state: GlideViewState) => void;
   viewMenuPortalTarget?: HTMLElement | null;
@@ -311,6 +321,7 @@ export function BudgetGrid({
       if (edit.formula !== undefined) commit.formula = edit.formula;
       if (edit.scheduleLink !== undefined) commit.scheduleLink = edit.scheduleLink;
       if (edit.reset) commit.reset = true;
+      if (edit.valueKind) commit.valueKind = edit.valueKind;
       commits.push(commit);
     }
     if (commits.length > 0) onCommit(commits);
@@ -748,28 +759,72 @@ export function BudgetGrid({
         },
       };
     }
-    // The per-row hook exists for the fringe contribution detail. Everything
-    // else must fall back to the shared column editors (unit/currency/groups) —
-    // returning undefined here would make Glide open its stock text editor.
-    if (colKey !== 'fringes') return editors[colKey as keyof typeof editors];
+    if (colKey !== 'fringes' && colKey !== 'groups') return editors[colKey as keyof typeof editors];
     const row = rowMeta.get(rowIndex);
-    if (!row || row.kind !== 'line') return undefined;
-    const centsById = new Map((computedByLineId.get(row.id)?.fringes || []).map(f => [f.id, f.cents]));
+    if (!row || row.kind !== 'line') {
+      return colKey === 'fringes' ? undefined : editors.groups;
+    }
+    const computedLine = computedByLineId.get(row.id);
+    const line = computedLine?.line;
+    // Picker-launched shared definition edit (roadmap 449): only id-keyed
+    // pickers expose it; multi-cell ranges, locked surfaces, disabled rows and
+    // rollup groups opt out.
+    const definitionEditRecord = (kind: BudgetDefinitionKind): RecordEdit<EntityItem> | undefined => {
+      if (!onEditDefinition || readOnly || multiSelected) return undefined;
+      return (item: EntityItem) => {
+        if (item.disabled) return undefined;
+        if (kind === 'group' && budgetGroupRollup(item.id) !== null) return undefined;
+        return {
+          label: `Edit shared ${kind}: ${item.name}`,
+          open: () => onEditDefinition(kind, item.id),
+        };
+      };
+    };
+    if (colKey === 'groups') {
+      return {
+        kind: 'entity' as const,
+        mode: 'multi' as const,
+        displayMode: 'name' as const,
+        resolveBy: 'id' as const,
+        seedValue: (line?.groups || []).join(', '),
+        allowFreeText: true,
+        placeholder: 'Groups',
+        editRecord: definitionEditRecord('group'),
+        items: groups.map(g => ({ id: g.id, name: g.name })),
+      };
+    }
+    const centsById = new Map((computedLine?.fringes || []).map(f => [f.id, f.cents]));
+    const groupNameById = new Map(groups.map(g => [g.id, g.name]));
     return {
       kind: 'entity' as const,
       mode: 'multi' as const,
       displayMode: 'name' as const,
+      resolveBy: 'id' as const,
+      seedValue: (computedLine?.fringes || []).map(f => f.id).join(', '),
       allowFreeText: true,
       placeholder: 'Fringes',
+      editRecord: definitionEditRecord('fringe'),
       items: fringes.map(f => {
         const cents = centsById.get(f.id);
         const def = f.calc === 'percent'
           ? `${f.percent || 0}%`
           : f.calc === 'fixedPerUnit' ? `${formatMoney(f.amountCents || 0, settings)}/unit` : formatMoney(f.amountCents || 0, settings);
-        return { id: f.id, name: f.name, detail: `${cents != null ? `+ ${formatMoney(cents, settings)}` : '—'} · ${def}` };
+        const assignment = line ? fringeAssignment(f, line) : null;
+        const viaGroups = (assignment?.groupIds || [])
+          .map(id => groupNameById.get(id))
+          .filter((name): name is string => !!name)
+          .join(', ');
+        return {
+          id: f.id,
+          name: f.name,
+          // Group-derived fringes are shown selected/locked in the picker; the
+          // group owns them, so toggling them happens by editing line Groups.
+          ...(assignment && assignment.groupIds.length > 0 ? { disabled: true } : {}),
+          detail: `${cents != null ? `+ ${formatMoney(cents, settings)}` : '—'} · ${def}${viaGroups ? ` · via ${viaGroups}` : ''}`,
+        };
       }),
     };
-  }, [rowMeta, computedByLineId, fringes, settings, editors, readOnly, formulaEntries, formulaEntriesByLinkedLine, lineRefTargets, lineRefLabels, scheduleLinkOptions, model.globals, model.globalErrors, model.version.lines, model.quantities, project]);
+  }, [rowMeta, computedByLineId, fringes, groups, settings, editors, readOnly, onEditDefinition, formulaEntries, formulaEntriesByLinkedLine, lineRefTargets, lineRefLabels, scheduleLinkOptions, model.globals, model.globalErrors, model.version.lines, model.quantities, project]);
 
   /** The (i) action + the same actions as right-click items. */
   const actionsFor = React.useCallback((row: BudgetGridRow, rowIndex: number): { label: string; run: () => void; danger?: boolean }[] => {

@@ -19,6 +19,7 @@ export function BudgetShortcutsSections() {
         <HelpRow keys={<><HelpKbd>Enter</HelpKbd> (editor)</>} action="Save the edit and close the field" />
         <HelpRow keys={<><HelpKbd>Tab</HelpKbd> (editor)</>} action="Save the edit and move to the next cell" />
         <HelpRow keys={<><HelpKbd>Esc</HelpKbd></>} action="Cancel the edit; close a suggestion list or book first" />
+        <HelpRow keys={<><HelpKbd>⌥</HelpKbd> / <HelpKbd>Alt</HelpKbd> + <HelpKbd>Enter</HelpKbd> / <HelpKbd>F2</HelpKbd> (picker)</>} action="Edit the highlighted shared fringe or group without selecting it" />
         <HelpRow keys={<><HelpKbd>Enter</HelpKbd> / <HelpKbd>Space</HelpKbd></>} action="Open details on a heading or locked cell" />
         <HelpRow keys={<>Double-click</>} action="Edit a cell or open details on a heading" />
         <HelpRow keys={<><HelpKbd>⌘/Ctrl</HelpKbd> + <HelpKbd>C / X / V</HelpKbd></>} action="Copy, cut or paste cells; paste fills the selection" />
@@ -66,6 +67,7 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Currency</>} action="Line currency for Rate and Total; band totals convert to base" />
         <HelpRow keys={<>Total</>} action="Calculated line total in its currency, including fringes" />
         <HelpRow keys={<>Fringes</>} action="Percent, per-unit or flat costs added on top of the line; a per-unit fringe can charge on its own time unit" />
+        <HelpRow keys={<>Fringe / group info lane</>} action="In the Fringes or Groups cell picker, hover a row (or use Alt+Enter / F2) to edit that shared definition without changing the line selection. Cancel keeps the picker draft; rollup groups are not editable from the picker." />
         <HelpRow keys={<>Fixed fee</>} action="Flat / Allow deal charged once; Qty and Mult stay 1. Legacy Flat/Allow lines keep their saved multiplication" />
         <HelpRow keys={<>Converted linked Qty</>} action="Explicitly converts schedule days into a time unit (days × source hours ÷ target hours); never inferred" />
         <HelpRow keys={<>Groups</>} action="Tags that add group fringes and collect lines in reports; include or exclude them per version" />

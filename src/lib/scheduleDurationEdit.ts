@@ -192,6 +192,39 @@ export function planScheduleDurationEdit(
   };
 }
 
+/**
+ * Single-target planner for standalone duration fields (`DurationField`).
+ * Thin wrapper over `planScheduleDurationEdit` (same adapter, grammar, rounding
+ * and plan shape) keyed `'value'` so callers read `plan.updates.value`.
+ */
+export function planDurationFieldEdit(value: number, raw: string): ScheduleDurationPlan {
+  return planScheduleDurationEdit([{ key: 'value', value }], raw);
+}
+
+/** Compact label for an invalid or incomplete plan (overlay cues, keypad). */
+export function shortErrorLabel(plan: ScheduleDurationPlan): string {
+  if (plan.status === 'incomplete') return '…';
+  const code = plan.error?.code;
+  if (code === 'negative-duration') return 'Negative';
+  if (code === 'zero-divisor') return '÷ 0';
+  return 'Invalid';
+}
+
+/**
+ * Preview text for a plan: formatted minutes when valid (pass `value` to pick
+ * a multi-target anchor's result), otherwise the short error label.
+ */
+export function durationPlanPreview(plan: ScheduleDurationPlan, value?: number): string {
+  if (!plan.ok) return shortErrorLabel(plan);
+  const resolved =
+    value ??
+    plan.updates.value ??
+    Object.values(plan.changes)[0] ??
+    Object.values(plan.updates)[0] ??
+    0;
+  return formatScheduleDuration(resolved);
+}
+
 /** Display text for an elapsed-minutes value (kit h-m; 0 → `0m`). */
 export function formatScheduleDuration(minutes: number): string {
   return formatDuration(Number.isFinite(minutes) ? Math.max(0, Math.round(minutes)) : 0);

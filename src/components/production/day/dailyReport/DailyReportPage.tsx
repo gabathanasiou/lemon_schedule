@@ -7,6 +7,7 @@ import type { Action } from '../../../../store/reducer';
 import type { DayView } from '../../../../lib/dayView';
 import {
   buildDailyReportBaseline, createDailyReport, dailyReportPlanSignature, findDailyReportForDay,
+  sameDailyReportSource as sameReportSource,
 } from '../../../../lib/dailyReport';
 import { productionDayId } from '../../../../lib/dailyReportIdentity';
 import { reportedPayRows } from '../../../../lib/dailyReportRevisions';
@@ -34,16 +35,6 @@ import { PayProfilesModal } from '../pay/PayProfilesModal';
 import { PayAgreementsModal } from '../pay/PayAgreementsModal';
 import ReportPaySection from '../pay/ReportPaySection';
 import { PayAssignmentModal } from '../pay/PayAssignmentModal';
-
-function sameReportSource(saved: DailyReport['source'], live: DailyReport['source']): boolean {
-  return saved.scheduleVersionId === live.scheduleVersionId
-    && saved.calendarVersionId === live.calendarVersionId
-    && saved.governingRowId === live.governingRowId
-    && saved.sectionIndex === live.sectionIndex
-    && saved.date === live.date
-    && saved.dayLabel === live.dayLabel
-    && (!saved.productionDayId || !live.productionDayId || saved.productionDayId === live.productionDayId);
-}
 
 export interface DailyReportPageProps {
   day?: DayView | null;

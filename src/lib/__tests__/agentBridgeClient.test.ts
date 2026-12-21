@@ -159,6 +159,76 @@ describe('createAgentBridgeRequestHandler', () => {
   });
 });
 
+describe('createAgentBridgeRequestHandler — budget / daily report / day manager', () => {
+  it('routes the new read methods without requiring edit permission', async () => {
+    const getBudget = vi.fn((q: unknown) => ({ query: q }) as never);
+    const costReportSummary = vi.fn((q: unknown) => ({ cost: q }) as never);
+    const overtimeSummary = vi.fn((q: unknown) => ({ ot: q }) as never);
+    const listDailyReports = vi.fn(() => ({ reports: [] }) as never);
+    const getDailyReport = vi.fn((q: unknown) => ({ view: q }) as never);
+    const getReportedDays = vi.fn((scope: unknown, page: unknown) => ({ scope, page }) as never);
+    const { bridge } = fakeBridge({
+      diagnostics: () => ({ readOnly: true, canEdit: false }) as never,
+      getBudget,
+      costReportSummary,
+      overtimeSummary,
+      listDailyReports,
+      getDailyReport,
+      getReportedDays,
+    });
+    const handle = createAgentBridgeRequestHandler(bridge);
+    await expect(handle('getBudget', { detail: 'lines', lineLimit: 10 })).resolves.toEqual({ query: { detail: 'lines', lineLimit: 10 } });
+    expect(getBudget).toHaveBeenCalledWith({ detail: 'lines', lineLimit: 10 });
+    await expect(handle('costReportSummary', { asOf: '2026-09-01', offset: 0, limit: 200 })).resolves.toEqual({ cost: { asOf: '2026-09-01', offset: 0, limit: 200 } });
+    await expect(handle('overtimeSummary', { dayNumber: 2 })).resolves.toEqual({ ot: { dayNumber: 2 } });
+    await expect(handle('listDailyReports')).resolves.toEqual({ reports: [] });
+    await expect(handle('getDailyReport', { reportId: 'r1', includeHistory: true })).resolves.toEqual({ view: { reportId: 'r1', includeHistory: true } });
+    await expect(handle('getReportedDays', { scope: { from: '2026-09-01' }, page: { limit: 10 } }))
+      .resolves.toEqual({ scope: { from: '2026-09-01' }, page: { limit: 10 } });
+    expect(getReportedDays).toHaveBeenCalledWith({ from: '2026-09-01' }, { limit: 10 });
+  });
+
+  it('refuses the new task-shaped writes on read-only and view-only projects', async () => {
+    for (const diagnostics of [{ readOnly: true }, { readOnly: false, canEdit: false }]) {
+      const updateDay = vi.fn();
+      const startDailyReport = vi.fn();
+      const regenerateDailyReport = vi.fn();
+      const confirmDailyReport = vi.fn();
+      const correctDailyReport = vi.fn();
+      const { bridge } = fakeBridge({
+        diagnostics: () => diagnostics as never,
+        updateDay,
+        startDailyReport,
+        regenerateDailyReport,
+        confirmDailyReport,
+        correctDailyReport,
+      });
+      const handle = createAgentBridgeRequestHandler(bridge);
+      await expect(handle('updateDay', { chronoDay: 1, callTime: '08:00' })).rejects.toThrow(/read-only|view-only/);
+      await expect(handle('startDailyReport', { chronoDay: 1 })).rejects.toThrow(/read-only|view-only/);
+      await expect(handle('regenerateDailyReport', { reportId: 'r1', mode: 'keep' })).rejects.toThrow(/read-only|view-only/);
+      await expect(handle('confirmDailyReport', { reportId: 'r1', acknowledged: true })).rejects.toThrow(/read-only|view-only/);
+      await expect(handle('correctDailyReport', { reportId: 'r1', reason: 'fix' })).rejects.toThrow(/read-only|view-only/);
+      expect(updateDay).not.toHaveBeenCalled();
+      expect(startDailyReport).not.toHaveBeenCalled();
+      expect(regenerateDailyReport).not.toHaveBeenCalled();
+      expect(confirmDailyReport).not.toHaveBeenCalled();
+      expect(correctDailyReport).not.toHaveBeenCalled();
+    }
+  });
+
+  it('routes the new task-shaped writes when editable', async () => {
+    const startDailyReport = vi.fn((p: unknown) => ({ started: p }) as never);
+    const confirmDailyReport = vi.fn((p: unknown) => ({ confirmed: p }) as never);
+    const updateDay = vi.fn((p: unknown) => ({ day: p }) as never);
+    const { bridge } = fakeBridge({ startDailyReport, confirmDailyReport, updateDay });
+    const handle = createAgentBridgeRequestHandler(bridge);
+    await expect(handle('startDailyReport', { chronoDay: 1 })).resolves.toEqual({ started: { chronoDay: 1 } });
+    await expect(handle('confirmDailyReport', { reportId: 'r1', acknowledged: true })).resolves.toEqual({ confirmed: { reportId: 'r1', acknowledged: true } });
+    await expect(handle('updateDay', { chronoDay: 1, meta: { note: 'x' } })).resolves.toEqual({ day: { chronoDay: 1, meta: { note: 'x' } } });
+  });
+});
+
 describe('createAgentBridgeProtocol', () => {
   it('answers requests, ignores junk, reports handler errors', async () => {
     const sent: unknown[] = [];

@@ -208,6 +208,7 @@ export function BudgetGlobalModal({
                 readOnly={readOnly || isSystem}
                 ariaLabel={`Value for ${global.symbol}`}
                 placeholder={GLOBAL_VALUE_PLACEHOLDER}
+                preserveEntryPrefix
                 units={units}
                 preview={preview}
               />

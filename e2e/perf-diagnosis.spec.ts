@@ -1,4 +1,4 @@
-import { test, Page, CDPSession } from '@playwright/test';
+import { test, expect, Page, CDPSession } from '@playwright/test';
 import { loadSeedProject, seedProjectScript, openSeededProject } from './helpers';
 import { buildPerfScript } from './perfScriptFixture';
 
@@ -776,4 +776,99 @@ test('@perf script tab: open + interactions with a full screenplay (roadmap 163)
   console.log(`open wall: ${openWall}ms`);
   console.log(`after open: ${fmt(afterOpenMem)}`);
   console.log(`end: ${fmt(endMem)}`);
+});
+
+test('@perf schedule blur: description commit latency and equality stability (RM-453)', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.addInitScript(() => {
+    try { localStorage.setItem('LEMON_AGENT', '1'); } catch { /* ignore */ }
+  });
+  await openSeededProject(page);
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+
+  const flags = () => page.evaluate(() =>
+    document.querySelectorAll('[data-testid="scene-violation-flag"], [data-testid="section-violation-flag"]').length);
+  const flagsBefore = await flags();
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const descCell = page.locator('[data-testid="stripboard-day"] [data-ribbon-field="description"]').first();
+  await descCell.scrollIntoViewIfNeeded();
+  await descCell.click();
+  const input = descCell.locator('input, textarea').first();
+  await expect(input).toBeVisible();
+  await input.click();
+  await expect(input).toBeFocused();
+  const rowId = await descCell.evaluate(el => el.closest('[data-row-id]')?.getAttribute('data-row-id'));
+  expect(rowId).toBeTruthy();
+
+  const measureBlur = async (value: string) => {
+    await input.fill(value);
+    return page.evaluate(() => new Promise<number>(resolve => {
+      const el = document.querySelector('[data-testid="stripboard-day"] [data-ribbon-field="description"] input, [data-testid="stripboard-day"] [data-ribbon-field="description"] textarea') as HTMLElement;
+      const start = performance.now();
+      el.blur();
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start)));
+    }));
+  };
+
+  const warmup = await measureBlur('RM-453 warmup');
+  console.log(`[schedule-blur] warmup ${warmup.toFixed(1)}ms`);
+
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__scheduleBlurLongTasks = [];
+    try {
+      w.__scheduleBlurObserver = new PerformanceObserver(list => {
+        for (const entry of list.getEntries()) w.__scheduleBlurLongTasks.push(Math.round(entry.duration));
+      });
+      w.__scheduleBlurObserver.observe({ entryTypes: ['longtask'] });
+    } catch { /* unsupported engine: longTasks stays empty */ }
+  });
+
+  const samples: number[] = [];
+  let lastValue = '';
+  for (let i = 0; i < 20; i++) {
+    lastValue = i % 2 === 0 ? 'RM-453 benchmark A' : 'RM-453 benchmark B';
+    samples.push(await measureBlur(lastValue));
+  }
+
+  const flagsAfter = await flags();
+  const longTasks: number[] = await page.evaluate(() => {
+    const w = window as any;
+    w.__scheduleBlurObserver?.disconnect?.();
+    return w.__scheduleBlurLongTasks || [];
+  });
+  const persisted = await page.evaluate((id) => {
+    const b = (window as any).__lemonSchedule;
+    const p = b.getProject();
+    const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+    const row = v.rows.find((r: any) => r.id === id);
+    return p.scenes.find((s: any) => s.id === row?.sceneId)?.description;
+  }, rowId);
+
+  const round = (n: number) => Math.round(n * 10) / 10;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const median = sorted.length % 2
+    ? sorted[(sorted.length - 1) / 2]
+    : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+  const p95Index = Math.min(sorted.length - 1, Math.ceil(0.95 * sorted.length) - 1);
+  const result = {
+    n: samples.length,
+    median: round(median),
+    p95: round(sorted[p95Index]),
+    min: round(sorted[0]),
+    max: round(sorted[sorted.length - 1]),
+    flagsBefore,
+    flagsAfter,
+    longTasks,
+    desc: lastValue,
+  };
+  console.log('[schedule-blur] result ' + JSON.stringify(result));
+
+  expect(samples).toHaveLength(20);
+  expect(flagsAfter).toBe(flagsBefore);
+  expect(persisted).toBe(lastValue);
+  const budget = Number(process.env.SCHEDULE_BLUR_BUDGET_MS || 0);
+  if (budget > 0) expect(result.median).toBeLessThan(budget);
 });

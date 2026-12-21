@@ -13,6 +13,10 @@ Before building any of these by hand again, check the kit first:
 - Touch/pointer detection, touch-first variants → `device.ts` + `useTouchMode()`
 - Popups above the keyboard / menu positioning → `useDropdownPosition` (below)
 
+**v0.2.46–v0.2.48 (21 Dec 2026):** `FormulaInput` adds `preserveEntryPrefix` (hosts that display `=formula` vs numbers keep the leading `=` through display/commit); closing the host browser clears the dismissed-suggestion latch and forces a suggestion re-render (fixed state + ref race). **v0.2.45 (21 Dec 2026):** formula preview/suggestion portals inherit the ambient theme axes (light popover/suggestions in light scopes, `--ui-danger-text` errors), preview popover clears the input box (gap 10), and suggestion menus follow the ambient kit mode. Kit unit tests pass; app pin bumped.
+
+**v0.2.44 (21 Dec 2026):** shared formula-field parity (kit `745ca79` + `924d8f3`, tag `v0.2.44`, RM-469). `FormulaInput` adds `previewPlacement='popover'|'below'` (kit positioner + overlay morph, viewport-clamped), `wrap`/`maxLines` auto-grow textarea, `bare` inline-grid core, `leading` slot, `inputStyle`, `menuMaxHeight`, `renderSuggestion`, host `onKeyDown`/`onSelectionChange`/`onEditingDraftChange` hooks, `clearDecorationsOnBlur`, extended imperative handle (selection, `setDraft`, `focusAt`, `dismissSuggestions`, highlight/activate) and full suggestion result options. `FormulaBrowserDialog` adds `variant="book"` (category rail/select with counts, summaries, keyboard listbox, details pane, Insert/Copy/`Insert @`, host actions, `showInsert=false` copy mode). No budget grammar/evaluator moved into the kit. Kit docs: `docs/GLIDE-EDITING.md`; playground `glide-editing` specs pass. App pin bumped; Budget `FormulaField`, Day Manager `TimeField` call-time expressions and duration fields adopt the shared shell.
+
 **v0.2.43 (18 Dec 2026):** sticky-header bounds fix (kit `65a8a41`, tag `v0.2.43`, RM-472). Fork patch 15 reports keyboard and imperative `getBounds` for a partially clipped pinned row as its visible slice and excludes fully hidden pins from pinned lookup so they fall back to the body row (no phantom rectangle over another header); pointer events keep full-row local coordinates for cell renderers, and horizontal reveal still works. Kit docs: `docs/GLIDE-EDITING.md` / `docs/GLIDE-API.md`; playground sticky spec covers partial/fully clipped rows + horizontal reveal on desktop + iPad; app pin bumped and vendor patch 16 preserved.
 
 **v0.2.42 (18 Dec 2026):** smooth sticky push-out (kit `dd87a5c`, tag `v0.2.42`, RM-472). Fork patch 15 adds `getStickyRowPush(pinnedRow, topRow, totalRows)` and `GlideSheet` exposes `stickyRowPush`: mid-row smooth scrolling clamps each pinned row's bottom to its arriving sibling's body top, clips lower pinned rows under earlier ones, and limits hit/focus/pointer bounds to the visible slice so gaps reach the arriving body row; the playground sticky fixture now scrolls smoothly and checks click-through geometry (desktop + iPad). Kit docs: `docs/GLIDE-EDITING.md` / `docs/GLIDE-API.md`; app pin bumped in `package.json`/`package-lock.json` and vendor patch 15 kept in parity.
@@ -151,7 +155,9 @@ Before building any of these by hand again, check the kit first:
 
 ## Making changes / improvements
 
-The kit is the single source of truth. If you improve a component there:
+The kit is the single source of truth. **Promoting shared components into the
+kit is standing pre-approved — no permission ask** (kit change, release/tag,
+pin bump). If you improve a component there:
 
 1. Edit in `~/Documents/Software Apps/ui-kit`
 2. `npm run build` (runs vite + strict `tsc` typecheck — catches what this repo's vite-only build misses)

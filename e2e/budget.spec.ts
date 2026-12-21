@@ -1355,7 +1355,7 @@ test.describe('Budget formula suggestions', () => {
   test('line formulas commit numbers and canonical expressions unchanged', async ({ page }) => {
     const { lineId } = await openLineFormulas(page);
     const read = () => readLineFormula(page, lineId);
-    const qtyInput = page.getByRole('textbox', { name: 'Qty formula' });
+    const qtyInput = page.getByRole('combobox', { name: 'Qty formula' });
 
     // The P0 regression: typing a bare number must NOT consume Enter into an
     // invisible suggestion append ("2 SHOOT_DAYS") — it commits "2" as written.
@@ -1393,7 +1393,7 @@ test.describe('Budget formula suggestions', () => {
   test('suggestions are visible and selectable; Escape preserves the committed value', async ({ page }) => {
     const { lineId } = await openLineFormulas(page);
     const read = () => readLineFormula(page, lineId);
-    const qtyInput = page.getByRole('textbox', { name: 'Qty formula' });
+    const qtyInput = page.getByRole('combobox', { name: 'Qty formula' });
     const panel = page.getByRole('listbox', { name: 'Formula suggestions' });
 
     // Keyboard: "SH" → SHOOT_DAYS is the prefix suggestion, chosen by arrow + Enter.
@@ -1485,7 +1485,7 @@ test.describe('Budget formula suggestions', () => {
     await expect(panel.getByText('SHOOT_DAYS', { exact: true })).toBeVisible();
     await formulaInput.pressSequentially('oot_days * 2');
     await expect(panel).toHaveCount(0);
-    await expect(page.locator('[data-formula-popover] [data-budget-formula-result]')).toHaveText('2');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('2');
     await formulaInput.press('Enter');
     await expect.poll(async () => page.evaluate(() => {
       const p = (window as any).__lemonSchedule.getProject();
@@ -1505,7 +1505,7 @@ test.describe('Budget formula suggestions', () => {
   test('a complete symbol commits with one Enter — no suggestion panel', async ({ page }) => {
     const { lineId } = await openLineFormulas(page);
     const read = () => readLineFormula(page, lineId);
-    const qtyInput = page.getByRole('textbox', { name: 'Qty formula' });
+    const qtyInput = page.getByRole('combobox', { name: 'Qty formula' });
 
     // The full identifier is already present, so no panel should intercept the
     // first Enter; it commits the complete symbol.
@@ -1631,7 +1631,7 @@ test.describe('Budget Library globals and schedule values', () => {
     await expect(formulaInput).toBeFocused();
     await expect(formulaInput).toHaveValue('');
     await formulaInput.pressSequentially('SHOOT_DAYS + 2');
-    await expect(page.locator('[data-formula-popover] [data-budget-formula-result]')).toHaveText('3');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('3');
     await formulaInput.press('Enter');
     await expect.poll(async () => (await readBudgetState(page)).globals[0]?.formula).toBe('SHOOT_DAYS + 2');
     await expect(root.locator('#glide-cell-2-0')).toContainText('3');
@@ -1930,10 +1930,10 @@ test.describe('Budget Library globals and schedule values', () => {
     await page.getByRole('button', { name: 'Formula book' }).click();
     const book = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Formula book' }) });
     await expect(book).toBeVisible();
-    await expect(book.locator('[data-formula-book-row="system:PREP_DAYS"]')).toBeVisible();
+    await expect(book.locator('[data-formula-browser-row="system:PREP_DAYS"]')).toBeVisible();
     await expect(book).toContainText('Dates not set');
-    await book.locator('[data-formula-book-row="system:PREP_DAYS"]').click();
-    await expect(book.locator('[data-formula-book-details]')).toContainText('value is 0');
+    await book.locator('[data-formula-browser-row="system:PREP_DAYS"]').click();
+    await expect(book.locator('[data-formula-browser-details]')).toContainText('value is 0');
     await page.keyboard.press('Escape');
     await expect(book).toHaveCount(0);
 
@@ -1945,8 +1945,8 @@ test.describe('Budget Library globals and schedule values', () => {
     const formulaInput = page.locator('[data-formula-field] input[data-formula-inline]');
     await expect(formulaInput).toBeFocused();
     await formulaInput.pressSequentially('PREP_DAYS + 1');
-    await expect(page.locator('[data-formula-popover] [data-budget-formula-result]')).toHaveText('1');
-    await expect(page.locator('[data-formula-popover] [data-budget-formula-detail]')).toContainText('Calendar dates are not set');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('1');
+    await expect(page.locator('[data-formula-popover] [data-formula-detail]')).toContainText('Calendar dates are not set');
     await formulaInput.press('Enter');
     await expect.poll(async () => (await readBudgetState(page)).globals[0]?.formula).toBe('PREP_DAYS + 1');
     await expect(root.locator('#glide-cell-2-0')).toContainText('1');
@@ -1983,8 +1983,8 @@ test.describe('Budget Library globals and schedule values', () => {
     // With dates set, the existing formula's inline preview shows the measured result.
     const formulaEditor = await openGlobalsCell(page, 2, 0);
     await expect(formulaEditor).toHaveValue('PREP_DAYS + 1');
-    await expect(page.locator('[data-formula-popover] [data-budget-formula-result]')).toHaveText('15');
-    await expect(page.locator('[data-formula-popover] [data-budget-formula-detail]')).toContainText('PREP_DAYS = 14');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('15');
+    await expect(page.locator('[data-formula-popover] [data-formula-detail]')).toContainText('PREP_DAYS = 14');
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-formula-field] input[data-formula-inline]')).toHaveCount(0);
   });
@@ -2049,7 +2049,7 @@ test.describe('Budget Library globals and schedule values', () => {
     await modal.getByRole('button', { name: /Formula book for Qty formula/ }).click();
     let lineBook = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Formula book' }) });
     await expect(lineBook).toBeVisible();
-    await expect(lineBook.locator('[data-formula-book-row="context:LINK_QTY"]')).toBeVisible();
+    await expect(lineBook.locator('[data-formula-browser-row="context:LINK_QTY"]')).toBeVisible();
     await expect(lineBook).toContainText('SHOOT_DAYS');
     await expect(lineBook).toContainText('RENTAL_DAYS');
     await page.keyboard.press('Escape');
@@ -2071,7 +2071,7 @@ test.describe('Budget Library globals and schedule values', () => {
     await modal.getByRole('button', { name: /Formula book for Qty formula/ }).click();
     lineBook = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Formula book' }) });
     await expect(lineBook).toBeVisible();
-    await expect(lineBook.locator('[data-formula-book-row="context:LINK_QTY"]')).toHaveCount(0);
+    await expect(lineBook.locator('[data-formula-browser-row="context:LINK_QTY"]')).toHaveCount(0);
     await expect(lineBook.getByText(/LINK_QTY/)).toHaveCount(0);
     await expect(lineBook).toContainText('SHOOT_DAYS');
     await expect(lineBook).toContainText('RENTAL_DAYS');
@@ -2221,7 +2221,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
 
   const inlineInput = (page: Page) => page.locator('[data-formula-field] input[data-formula-inline]');
   // The field's popover portals to <body> (same shared panel as the modal hosts).
-  const preview = (page: Page) => page.locator('[data-formula-popover] [data-budget-formula-preview]');
+  const preview = (page: Page) => page.locator('[data-formula-popover] [data-formula-preview]');
   const suggestions = (page: Page) => page.getByRole('listbox', { name: 'Formula suggestions' });
   /** Cancel must hide the preview immediately — an unmount morph clone keeps
    *  the `data-formula-popover` attribute, so this catches a lingering clone. */
@@ -2337,8 +2337,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(input).toHaveValue('SHOOT_DAYS');
     expect((await readLine(page, lineId)).qtyFormula).toBeNull();
     await input.pressSequentially(' * 2');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('2');
-    await expect(preview(page).locator('[data-budget-formula-detail]')).toContainText('SHOOT_DAYS = 1');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('2');
+    await expect(preview(page).locator('[data-formula-detail]')).toContainText('SHOOT_DAYS = 1');
 
     // Tab commits once, stores the expression without `=`, and keeps the backing qty.
     await input.press('Tab');
@@ -2444,11 +2444,11 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     // cents scaling or cents wording. Escape cancels cleanly.
     let input = await startFormula(page, 4);
     await input.fill('500');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}500.00`);
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}500.00`);
     await input.fill('SHOOT_DAYS * 100');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}100.00`);
-    await expect(preview(page).locator('[data-budget-formula-detail]')).toContainText('SHOOT_DAYS = 1');
-    await expect(preview(page).locator('[data-budget-formula-detail]')).not.toContainText(/cent/i);
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}100.00`);
+    await expect(preview(page).locator('[data-formula-detail]')).toContainText('SHOOT_DAYS = 1');
+    await expect(preview(page).locator('[data-formula-detail]')).not.toContainText(/cent/i);
     await input.press('Escape');
     await expect(inlineInput(page)).toHaveCount(0);
     await expectFormulaPreviewGoneNow(page);
@@ -2458,8 +2458,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     // number (no stored formula), writing the numeric result to the line.
     input = await startFormula(page, 4);
     await input.fill('0');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}0.00`);
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveAttribute('data-budget-formula-error', '');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}0.00`);
+    await expect(preview(page)).toHaveAttribute('data-formula-error', 'false');
     await input.press('Enter');
     await expect.poll(async () => (await readLine(page, lineId)).rateCents).toBe(0);
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2474,7 +2474,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const beforeInvalid = await readLine(page, lineId);
     input = await startFormula(page, 2);
     await input.fill('NOPE');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('#REF!');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('#REF!');
     await input.press('Enter');
     await expect(inlineInput(page)).toBeFocused();
     await expect(inlineInput(page)).toHaveValue('NOPE');
@@ -2499,7 +2499,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await page.keyboard.press('=');
     await expect(inlineInput(page)).toHaveValue('');
     await inlineInput(page).fill('NOPE * 2');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('#REF!');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('#REF!');
     const away = await cellPoint(page, 1);
     await page.mouse.click(away.x, away.y);
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2516,7 +2516,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     // X formula: preview, commit, clear; the stored multiplier stays 1.
     input = await startFormula(page, 5);
     await input.fill('SHOOT_DAYS + 0.1');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('1.1');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('1.1');
     await input.press('Enter');
     await expect.poll(async () => (await readLine(page, lineId)).multiplierFormula).toBe('SHOOT_DAYS + 0.1');
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2563,7 +2563,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     expect(await readLine(page, lineId)).toMatchObject({ source: { kind: 'shootDays' }, qtyOverride: null, storedQty: 1, qty: 1 });
     input = await startFormula(page, 2);
     await input.fill('shoot_days * 4');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('4');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('4');
     await input.press('Enter');
     await expect.poll(async () => (await readLine(page, lineId)).qtyFormula).toBe('SHOOT_DAYS * 4');
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2734,8 +2734,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
 
     // Append arithmetic; preview shows the evaluated result + referenced line qty.
     await input.pressSequentially(' + 2');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('22');
-    await expect(preview(page).locator('[data-budget-formula-detail]')).toContainText('Director of Photography: 20');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('22');
+    await expect(preview(page).locator('[data-formula-detail]')).toContainText('Director of Photography: 20');
     await input.press('Enter');
     await expect.poll(async () => (await readLine(page, cameraId)).qtyFormula).toBe(`@${dpId}.Qty + 2`);
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2749,7 +2749,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const existing = inlineInput(page);
     await expect(existing).toHaveValue('@Director of Photography.Qty + 2');
     await existing.fill('@Nope.Qty');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveAttribute('data-budget-formula-error', /.+/);
+    await expect(preview(page)).toHaveAttribute('data-formula-error', 'true');
     await existing.press('Enter');
     await expect(existing).toBeFocused();
     await expect(existing).toHaveValue('@Nope.Qty');
@@ -2812,7 +2812,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(rateProperty).toBeVisible();
     await rateProperty.click();
     await expect(rateInput).toHaveValue('@Director of Photography.Rate');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}200.00`);
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}200.00`);
     await rateInput.press('Enter');
     await expect.poll(async () => (await readLine(page, cameraId)).rateFormula).toBe(`@${dpId}.Rate`);
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2898,7 +2898,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     // Valid commit of a trailing complete typed token (no delimiter yet):
     // preview resolves it, and Enter stores the canonical line id.
     await input.fill('@director of photography.qty + 2');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('22');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('22');
     await input.press('Enter');
     await expect.poll(async () => (await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Qty + 2`);
     await expect(inlineInput(page)).toHaveCount(0);
@@ -2923,7 +2923,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(reopened).toHaveValue('@Camera.Qty + ');
     // Unknown typed labels stay errors; they never silently bind or commit.
     await reopened.fill('@Nope.qty');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveAttribute('data-budget-formula-error', /.+/);
+    await expect(preview(page)).toHaveAttribute('data-formula-error', 'true');
     await reopened.press('Enter');
     await expect(reopened).toBeFocused();
     expect((await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Qty + 2`);
@@ -2941,14 +2941,14 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(page.getByRole('heading', { name: 'Line — Camera' })).toBeVisible({ timeout: 5000 });
     const modal = page.getByRole('dialog').last();
     await modal.getByRole('button', { name: 'Add Rate formula' }).click();
-    const rateField = modal.getByRole('textbox', { name: 'Rate formula' });
+    const rateField = modal.getByRole('combobox', { name: 'Rate formula' });
     await expect(rateField).toBeVisible();
     await rateField.click();
     await rateField.fill('@director of photography.rate + 1');
     const rateFieldWrap = rateField.locator('xpath=ancestor::*[@data-formula-field]');
-    await expect(rateFieldWrap.locator('[data-formula-highlights]')).toHaveAttribute('aria-hidden', 'true');
+    await expect(rateFieldWrap.locator('[data-formula-decorations]')).toHaveAttribute('aria-hidden', 'true');
     await expect(rateFieldWrap.locator('[data-formula-reference]')).toHaveCount(1);
-    await expect(rateFieldWrap.locator('[data-formula-highlights]')).toContainText('@Director of Photography.Rate');
+    await expect(rateFieldWrap.locator('[data-formula-decorations]')).toContainText('@Director of Photography.Rate');
     await rateField.press('Enter');
     await expect.poll(async () => (await readLine(page, camId)).rateFormula).toBe(`@${dpId}.Rate + 1`);
     await modal.getByRole('button', { name: 'Done', exact: true }).click();
@@ -2980,7 +2980,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     expect(await selectionOf(input)).toEqual([inlineCaret, inlineCaret]);
     await page.keyboard.type('*3');
     await expect(input).toHaveValue('@Director of Photography.Qty *3+2');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('62');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('62');
     await input.press('Enter');
     await expect.poll(async () => (await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Qty *3+2`);
 
@@ -2994,7 +2994,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(page.getByRole('heading', { name: 'Line — Camera' })).toBeVisible({ timeout: 5000 });
     const modal = page.getByRole('dialog').last();
     await modal.getByRole('button', { name: 'Add Rate formula' }).click();
-    const rateField = modal.getByRole('textbox', { name: 'Rate formula' });
+    const rateField = modal.getByRole('combobox', { name: 'Rate formula' });
     await expect(rateField).toBeVisible();
     await rateField.fill('+1');
     await rateField.evaluate((el) => { const field = el as HTMLInputElement; field.focus(); field.setSelectionRange(0, 0); });
@@ -3045,17 +3045,17 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
       const input = inlineInput(page);
       await expect(input).toBeVisible();
       await expect(input).toHaveAttribute('aria-label', 'Qty formula');
-      await expect(page.getByRole('textbox', { name: 'Qty formula' })).toHaveCount(1);
+      await expect(page.getByRole('combobox', { name: 'Qty formula' })).toHaveCount(1);
 
       // Typing the delimiter after a complete reference canonicalises the
       // display token in the native input; the paint mirror stays aria-hidden.
       await input.fill('@director of photography.qty ');
       await expect(input).toHaveValue('@Director of Photography.Qty ');
       const field = page.locator('[data-formula-field]');
-      await expect(field.locator('[data-formula-highlights]')).toHaveAttribute('aria-hidden', 'true');
+      await expect(field.locator('[data-formula-decorations]')).toHaveAttribute('aria-hidden', 'true');
       await expect(field.locator('[data-formula-reference]')).toHaveCount(1);
       await input.fill('@director of photography.qty + 2');
-      await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('22');
+      await expect(preview(page).locator('[data-formula-result]')).toHaveText('22');
       await input.press('Enter');
       await expect(inlineInput(page)).toHaveCount(0);
       await expect.poll(async () => (await readLine(page, camId)).qtyFormula).toBe(`@${dpId}.Qty + 2`);
@@ -3381,8 +3381,8 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await propertyOptions.nth(1).click();
     await expect(rateInput).toHaveValue('@Director of Photography.Rate');
     await rateInput.pressSequentially(' * 1.5');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}750.00`);
-    await expect(preview(page).locator('[data-budget-formula-detail]')).toContainText('Director of Photography.Rate: 500');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}750.00`);
+    await expect(preview(page).locator('[data-formula-detail]')).toContainText('Director of Photography.Rate: 500');
     await rateInput.press('Enter');
     await expect.poll(async () => (await readSheetLines(page, [dpId, camId, pctId, parityId])).map(l => l.rateFormula))
       .toEqual([null, `@${dpId}.Rate * 1.5`, null, null]);
@@ -3417,8 +3417,9 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await selectCell(page, 4, 3);
     await page.keyboard.press('Enter');
     await rateInput.fill('@Director of Photography.Bogus');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('#REF!');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveAttribute('data-budget-formula-error', /Unknown line property/);
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('#REF!');
+    await expect(preview(page)).toHaveAttribute('data-formula-error', 'true');
+    await expect(preview(page)).toContainText(/Unknown line property/);
     await rateInput.press('Enter');
     await expect(rateInput).toBeFocused();
     await expect(rateInput).toHaveValue('@Director of Photography.Bogus');
@@ -3440,7 +3441,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(panel.getByRole('option')).toHaveCount(4);
     await panel.getByRole('option', { name: /^Mult/ }).click();
     await expect(multInput).toHaveValue('@Director of Photography.Mult');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('1.5');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('1.5');
     await multInput.press('Enter');
     await expect.poll(async () => (await readSheetLines(page, [dpId, camId, pctId, parityId]))[1].multiplierFormula)
       .toBe(`@${dpId}.Mult`);
@@ -3462,7 +3463,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(parityInput).toHaveValue('@Custom percent fee.');
     await panel.getByRole('option', { name: /^Total/ }).click();
     await expect(parityInput).toHaveValue('@Custom percent fee.Total');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('5');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('5');
     await parityInput.press('Enter');
     await expect.poll(async () => (await readSheetLines(page, [dpId, camId, pctId, parityId]))[3].qtyFormula)
       .toBe(`@${pctId}.Total`);
@@ -3494,7 +3495,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const panel = suggestions(page);
 
     await modal.getByRole('button', { name: 'Add Rate formula' }).click();
-    const rateField = modal.getByRole('textbox', { name: 'Rate formula' });
+    const rateField = modal.getByRole('combobox', { name: 'Rate formula' });
     await rateField.click();
     await rateField.fill('@Director');
     await expect(panel).toBeVisible();
@@ -3507,7 +3508,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect.poll(async () => (await readLine(page, camId)).rateFormula).toBe(`@${dpId}.Rate`);
 
     await modal.getByRole('button', { name: 'Add X formula' }).click();
-    const multField = modal.getByRole('textbox', { name: 'X formula' });
+    const multField = modal.getByRole('combobox', { name: 'X formula' });
     await multField.click();
     await multField.fill('@Director');
     await expect(panel).toBeVisible();
@@ -3543,7 +3544,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(input).toBeFocused();
     await expect(input).toHaveValue('');
     await input.pressSequentially('shoot_days * 2');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('2');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('2');
     await input.press('Enter');
     await expect.poll(async () => (await readSheetLines(page, ids)).map(l => l.qtyFormula))
       .toEqual(['SHOOT_DAYS * 2', 'SHOOT_DAYS * 2', 'SHOOT_DAYS * 2']);
@@ -3579,7 +3580,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(input).toBeFocused();
     await expect(input).toHaveValue('');
     await input.pressSequentially('SHOOT_DAYS * 100');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText(`${symbol}100.00`);
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText(`${symbol}100.00`);
     await input.press('Enter');
     await expect.poll(async () => (await readSheetLines(page, ids)).map(l => l.rateFormula)).toEqual(['SHOOT_DAYS * 100', null]);
     const after = await readSheetLines(page, ids);
@@ -3608,7 +3609,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(input).toBeFocused();
     await expect(input).toHaveValue('');
     await input.pressSequentially('LINK_QTY + 1');
-    await expect(preview(page).locator('[data-budget-formula-result]')).toHaveText('2');
+    await expect(preview(page).locator('[data-formula-result]')).toHaveText('2');
     await input.press('Enter');
     const alert = page.getByRole('alert');
     await expect(alert).toHaveCount(1);
@@ -3855,7 +3856,7 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     await expect(qtyCell).toHaveAttribute('data-glide-role', 'calculated');
     modal = await openLineFromQtyIcon();
     await expect(modal.locator('[data-line-tab="schedule"], [data-line-tab="formulas"]')).toHaveCount(0);
-    await expect(modal.getByRole('textbox', { name: 'Qty formula' })).toHaveValue('SHOOT_DAYS * 2');
+    await expect(modal.getByRole('combobox', { name: 'Qty formula' })).toHaveValue('SHOOT_DAYS * 2');
     await closeModal();
     expect(await readLine()).toMatchObject({ qty: 10, qtyFormula: 'SHOOT_DAYS * 2', qtyOverride: null });
   });
@@ -4776,7 +4777,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await expect(resultTrigger).toBeFocused();
     // Result-first row activates ONE editor on demand; Enter commits once.
     await resultTrigger.click();
-    const valueField = inspector.getByRole('textbox', { name: 'Value for EXTRA_DAYS' });
+    const valueField = inspector.getByRole('combobox', { name: 'Value for EXTRA_DAYS' });
     await expect(valueField).toBeVisible();
     await expect(valueField).toBeFocused();
     await valueField.fill('7');
@@ -4859,7 +4860,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await expect(feeTrigger).toContainText('12');
     await expect(inspector.locator('[data-budget-inspector-global]').filter({ hasText: 'CAM_FEE' })).toContainText('= CAMERAS * 6');
     await feeTrigger.click();
-    let valueInput = inspector.getByRole('textbox', { name: 'Value for CAM_FEE' });
+    let valueInput = inspector.getByRole('combobox', { name: 'Value for CAM_FEE' });
     await expect(valueInput).toHaveValue('=CAMERAS * 6');
     await valueInput.fill('');
     await valueInput.blur();
@@ -4877,7 +4878,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     const camTrigger = inspector.locator('[data-budget-inspector-global-result]').filter({ hasText: 'CAMERAS' });
     const pastBefore = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
     await camTrigger.click();
-    valueInput = inspector.getByRole('textbox', { name: 'Value for CAMERAS' });
+    valueInput = inspector.getByRole('combobox', { name: 'Value for CAMERAS' });
     await valueInput.fill('');
     await valueInput.blur();
     await expect(camTrigger).toContainText('2');
@@ -4885,11 +4886,11 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
 
     // A rejected draft stays labelled unsaved with its text; Revert restores.
     await camTrigger.click();
-    valueInput = inspector.getByRole('textbox', { name: 'Value for CAMERAS' });
+    valueInput = inspector.getByRole('combobox', { name: 'Value for CAMERAS' });
     await valueInput.fill('=NOT_A_GLOBAL + 1');
     await valueInput.blur();
     await expect(inspector.locator('[data-budget-inspector-global-editor]')).toContainText('Not saved.');
-    await expect(inspector.getByRole('textbox', { name: 'Value for CAMERAS' })).toHaveValue('=NOT_A_GLOBAL + 1');
+    await expect(inspector.getByRole('combobox', { name: 'Value for CAMERAS' })).toHaveValue('=NOT_A_GLOBAL + 1');
     await expect(camTrigger).toContainText('2');
     await inspector.getByRole('button', { name: 'Revert' }).click();
     await expect(inspector.locator('[data-budget-inspector-global-editor]')).toHaveCount(0);
@@ -5390,5 +5391,336 @@ test.describe('Budget sticky category and account headers (RM-472)', () => {
     const hitPoint = { x: box.x + widths[0] + widths[1] / 2, y: box.y + 75 };
     await page.mouse.click(hitPoint.x, hitPoint.y);
     await waitForGlideCellSelected(page, glideCellId(1, 20));
+  });
+});
+
+/**
+ * Group-derived fringes: the budget already applies a fringe whose group is on
+ * the line; every picker/list must show it applied (checked, locked, with the
+ * group named) without persisting it as an explicit `line.fringes` choice.
+ */
+test.describe('Budget group-derived fringes', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('appears checked and locked in the sheet, line dialog and inspector', async ({ page }) => {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+
+    const lineId = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const budget = p.budget;
+      const group = { id: 'grp-payroll-roles', name: 'Payroll roles', color: '#10b981' };
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'groups', value: [...(budget.groups || []), group] } });
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'fringes', value: [
+        { id: 'fr-employer-tax', name: 'Employer tax', calc: 'percent', percent: 10, groups: [group.id] },
+        { id: 'fr-per-diem', name: 'Per diem', calc: 'flat', amountCents: 5000 },
+      ] } });
+      const line = b.makeBudgetLine({
+        accountId: budget.accounts[0].id, description: 'Group fringe line',
+        unit: 'unit-each', qty: 1, rateCents: 10000, groups: [group.id],
+      });
+      b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return line.id as string;
+    });
+    const readStoredFringes = () => page.evaluate((id) => {
+      const p = (window as any).__lemonSchedule.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      return v.lines.find((l: any) => l.id === id)?.fringes || [];
+    }, lineId);
+    await expect(readStoredFringes()).resolves.toEqual([]);
+
+    // The sheet's Fringes picker shows the applied name as selected+locked even
+    // with no direct choice; Escape cancels without writing anything.
+    const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(box).toBeTruthy();
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    const fringePoint = {
+      x: box!.x + widths.slice(0, 7).reduce((sum, width) => sum + width, 0) + widths[7] / 2,
+      y: box!.y + 30 + 2 * 26 + 13,
+    };
+    await openGlideCellEditor(page, fringePoint, glideCellId(7, 2));
+    const panel = page.locator('[data-search-panel]');
+    const autoOption = panel.locator('[role="option"][data-search-item="fr-employer-tax"]');
+    const directOption = panel.locator('[role="option"][data-search-item="fr-per-diem"]');
+    await expect(autoOption).toHaveAttribute('aria-selected', 'true');
+    await expect(autoOption).toHaveAttribute('aria-disabled', 'true');
+    await expect(autoOption).toContainText('via Payroll roles');
+    await expect(directOption).toHaveAttribute('aria-selected', 'false');
+    await expect(directOption).not.toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    expect(await readStoredFringes()).toEqual([]);
+
+    // Line dialog → Adjustments: group-derived row is checked, named and locked.
+    await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 2 * 26 + 13);
+    await expect(page.getByRole('heading', { name: 'Line — Group fringe line' })).toBeVisible({ timeout: 5000 });
+    const modal = page.getByRole('dialog').last();
+    await modal.locator('[data-line-tab="adjustments"]').click();
+    const autoChecklist = modal.locator('[data-budget-fringe-id="fr-employer-tax"]');
+    const directChecklist = modal.locator('[data-budget-fringe-id="fr-per-diem"]');
+    await expect(autoChecklist).toHaveAttribute('aria-pressed', 'true');
+    await expect(autoChecklist).toContainText('via Payroll roles');
+    await expect(directChecklist).toHaveAttribute('aria-pressed', 'false');
+    await directChecklist.click();
+    await expect.poll(readStoredFringes).toEqual(['fr-per-diem']);
+    await autoChecklist.click();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(await readStoredFringes()).toEqual(['fr-per-diem']);
+    await expect(autoChecklist).toHaveAttribute('aria-pressed', 'true');
+    await directChecklist.click();
+    await expect.poll(readStoredFringes).toEqual([]);
+    await expect(directChecklist).toHaveAttribute('aria-pressed', 'false');
+    await modal.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Line — Group fringe line' })).toHaveCount(0);
+
+    // Inspector: same checked + disabled group row and named source.
+    await page.locator('[data-budget-inspector-toggle]').click();
+    const inspector = page.locator('[data-budget-inspector="side"]');
+    await expect(inspector).toBeVisible();
+    await page.mouse.click(box!.x + widths[0] + widths[1] / 2, box!.y + 30 + 2 * 26 + 13);
+    await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Group fringe line');
+    const autoInspector = inspector.locator('[data-budget-inspector-fringe="fr-employer-tax"]');
+    const directInspector = inspector.locator('[data-budget-inspector-fringe="fr-per-diem"]');
+    await expect(autoInspector.getByRole('checkbox')).toBeChecked();
+    await expect(autoInspector.getByRole('checkbox')).toBeDisabled();
+    await expect(autoInspector).toContainText('via Payroll roles');
+    await expect(directInspector.getByRole('checkbox')).not.toBeChecked();
+    await expect(directInspector.getByRole('checkbox')).toBeEnabled();
+  });
+});
+
+/**
+ * RM-449 app wiring: the Budget sheet Fringes and Groups pickers expose the
+ * kit `editRecord` lane. Opening the shared definition editor suspends the
+ * picker (draft preserved), carries stable IDs end to end (rename never
+ * re-creates/duplicates a record or adds an assignment), edits land as their
+ * own undo step, and Escape/cancel never corrupts the underlying cell edit.
+ */
+test.describe('Budget definition editing from sheet pickers (RM-449)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  async function openSeededFeature(page: Page) {
+    await page.goto('/lemon_schedule/');
+    await ensureProject(page);
+    await page.locator(budgetTab).click();
+    await page.getByRole('button', { name: /Feature/ }).click();
+    await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
+    return page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const budget = p.budget;
+      const group = { id: 'grp-crew-tags', name: 'Crew tags', color: '#0ea5e9' };
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'groups', value: [...(budget.groups || []), group] } });
+      b.dispatch({ type: 'SET_BUDGET_LIBRARY', payload: { key: 'fringes', value: [
+        { id: 'fr-health', name: 'Health', calc: 'percent', percent: 10 },
+        { id: 'fr-pension', name: 'Pension', calc: 'percent', percent: 5 },
+      ] } });
+      const account = budget.accounts[0];
+      const covered = b.makeBudgetLine({
+        accountId: account.id, description: 'Covered crew', unit: 'unit-each',
+        qty: 1, rateCents: 10000, groups: ['grp-crew-tags'], sort: 0,
+      });
+      const other = b.makeBudgetLine({
+        accountId: account.id, description: 'Unrelated line', unit: 'unit-each',
+        qty: 1, rateCents: 20000, sort: 1,
+      });
+      for (const line of [covered, other]) b.dispatch({ type: 'ADD_BUDGET_LINE', payload: line });
+      return { coveredId: covered.id as string, otherId: other.id as string };
+    });
+  }
+
+  async function readBudget(page: Page, ids: { coveredId: string; otherId: string }) {
+    return page.evaluate(({ coveredId, otherId }) => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.budget.versions.find((x: any) => x.id === p.budget.activeVersionId);
+      const snap = b.getBudget({ detail: 'lines', lineLimit: 500 });
+      const coveredStored = v.lines.find((l: any) => l.id === coveredId);
+      const coveredComputed = snap.lines.items.find((l: any) => l.id === coveredId);
+      const otherComputed = snap.lines.items.find((l: any) => l.id === otherId);
+      return {
+        past: b.pastCount() as number,
+        covered: {
+          fringes: coveredStored?.fringes || [],
+          groups: coveredStored?.groups || [],
+        },
+        other: {
+          fringes: otherComputed?.fringes || [],
+          totalCents: otherComputed?.totalCents,
+        },
+        computed: {
+          coveredFringes: coveredComputed?.fringes || [],
+          coveredLocalFringeCents: coveredComputed?.localFringeCents,
+          coveredTotalCents: coveredComputed?.totalCents,
+        },
+        fringes: (p.budget.fringes || []).map((f: any) => ({ id: f.id, name: f.name, percent: f.percent })),
+        groups: (p.budget.groups || []).map((g: any) => ({ id: g.id, name: g.name })),
+      };
+    }, ids);
+  }
+
+  async function colRowPoint(page: Page, col: number, row: number) {
+    const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
+    expect(box).toBeTruthy();
+    const widths = await renderedWidths(page, '[data-budget-grid]');
+    return {
+      x: box!.x + widths.slice(0, col).reduce((sum, width) => sum + width, 0) + widths[col] / 2,
+      y: box!.y + 30 + row * 26 + 13,
+    };
+  }
+
+  test('edits shared fringes by stable ID while preserving the picker draft and undo steps', async ({ page }) => {
+    const ids = await openSeededFeature(page);
+    const before = await readBudget(page, ids);
+    const panel = page.locator('[data-search-panel]');
+    const editor = await openGlideCellEditor(page, await colRowPoint(page, 7, 2), glideCellId(7, 2));
+    expect(editor).toBeTruthy();
+    const health = panel.locator('[role="option"][data-search-item="fr-health"]');
+    const pension = panel.locator('[role="option"][data-search-item="fr-pension"]');
+    await expect(health).toHaveAttribute('aria-selected', 'false');
+    await expect(pension).toHaveAttribute('aria-selected', 'false');
+
+    // Toggle A in the draft, then edit the unchecked B from its hover lane.
+    await health.click();
+    await expect(health).toHaveAttribute('aria-selected', 'true');
+    await pension.hover();
+    await expect(panel.locator('[data-search-edit="fr-pension"]')).toBeVisible();
+    await panel.locator('[data-search-edit="fr-pension"]').click();
+    let modal = page.locator('[role="dialog"]').last();
+    await expect(modal.getByRole('heading', { name: 'Fringe — Pension' })).toBeVisible();
+    expect(await readBudget(page, ids)).toEqual(before);
+    // Rename + recalculate the shared definition; neither selects B nor writes a line.
+    await modal.getByLabel('Edit fringe name').fill('Retirement');
+    await modal.getByLabel('Edit fringe value').fill('15');
+    await modal.getByRole('button', { name: 'Save fringe' }).last().click();
+    await expect(modal).toHaveCount(0);
+    await expect.poll(async () => {
+      const state = await readBudget(page, ids);
+      return {
+        fringe: state.fringes.find(f => f.id === 'fr-pension'),
+        coveredFringes: state.covered.fringes,
+        past: state.past - before.past,
+      };
+    }).toEqual({
+      fringe: { id: 'fr-pension', name: 'Retirement', percent: 15 },
+      coveredFringes: [],
+      past: 1,
+    });
+    // The picker stays open with the draft intact and the renamed row by ID.
+    await expect(health).toHaveAttribute('aria-selected', 'true');
+    await expect(pension).toHaveAttribute('aria-selected', 'false');
+    await expect(pension).toContainText('Retirement');
+    await pension.hover();
+    await expect(panel.locator('[data-search-edit="fr-pension"]')).toBeVisible();
+
+    // Cancel a second editor: the draft survives and the saved definition stays.
+    await panel.locator('[data-search-edit="fr-pension"]').click();
+    modal = page.locator('[role="dialog"]').last();
+    await expect(modal.getByRole('heading', { name: 'Fringe — Retirement' })).toBeVisible();
+    await modal.getByLabel('Edit fringe name').fill('Discarded name');
+    await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    await expect(health).toHaveAttribute('aria-selected', 'true');
+    await expect(pension).toHaveAttribute('aria-selected', 'false');
+    const afterCancel = await readBudget(page, ids);
+    expect(afterCancel.fringes.find(f => f.id === 'fr-pension')).toEqual({ id: 'fr-pension', name: 'Retirement', percent: 15 });
+    expect(afterCancel.covered.fringes).toEqual([]);
+    expect(afterCancel.past).toBe(before.past + 1);
+
+    // Tab commits the preserved draft (A only) as its own line edit.
+    await page.keyboard.press('Tab');
+    await expect.poll(async () => (await readBudget(page, ids)).covered.fringes).toEqual(['fr-health']);
+    const committed = await readBudget(page, ids);
+    expect(committed.computed.coveredFringes.map((f: any) => ({ id: f.id, name: f.name, cents: f.cents })))
+      .toEqual([{ id: 'fr-health', name: 'Health', cents: 1000 }]);
+    expect(committed.computed.coveredLocalFringeCents).toBe(1000);
+    expect(committed.past).toBe(before.past + 2);
+    expect(committed.other.fringes).toEqual([]);
+    expect(committed.other.totalCents).toBe(before.other.totalCents);
+
+    // Undo steps are independent: the line assignment undoes without the library edit.
+    await page.evaluate(() => (window as any).__lemonSchedule.undo());
+    await expect.poll(async () => {
+      const state = await readBudget(page, ids);
+      return { fringes: state.covered.fringes, pension: state.fringes.find(f => f.id === 'fr-pension') };
+    }).toEqual({
+      fringes: [],
+      pension: { id: 'fr-pension', name: 'Retirement', percent: 15 },
+    });
+
+    // Escape closes the picker without committing a saved-definition edit or draft.
+    await openGlideCellEditor(page, await colRowPoint(page, 7, 2), glideCellId(7, 2));
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    const escaped = await readBudget(page, ids);
+    expect(escaped.covered.fringes).toEqual([]);
+    expect(escaped.fringes.find(f => f.id === 'fr-pension')).toEqual({ id: 'fr-pension', name: 'Retirement', percent: 15 });
+  });
+
+  test('edits custom groups from the Groups picker, excludes rollups, and keeps stable membership', async ({ page }) => {
+    const ids = await openSeededFeature(page);
+    const before = await readBudget(page, ids);
+    const panel = page.locator('[data-search-panel]');
+    await openGlideCellEditor(page, await colRowPoint(page, 8, 2), glideCellId(8, 2));
+    const custom = panel.locator('[role="option"][data-search-item="grp-crew-tags"]');
+    await expect(custom).toHaveAttribute('aria-selected', 'true');
+    // Built-in rollup groups are not editable from a picker.
+    await custom.hover();
+    await expect(panel.locator('[data-search-edit="grp-crew-tags"]')).toBeVisible();
+    await expect(panel.locator('[data-search-edit="grp-atl"]')).toHaveCount(0);
+    // Toggle off in the draft, edit the definition and cancel: draft stays off.
+    await custom.click();
+    await expect(custom).toHaveAttribute('aria-selected', 'false');
+    await custom.hover();
+    await expect(panel.locator('[data-search-edit="grp-crew-tags"]')).toBeVisible();
+    await panel.locator('[data-search-edit="grp-crew-tags"]').click();
+    let modal = page.locator('[role="dialog"]').last();
+    await expect(modal.getByRole('heading', { name: 'Group — Crew tags' })).toBeVisible();
+    await modal.getByLabel('Edit group name').fill('Crew labels');
+    await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    await expect(custom).toHaveAttribute('aria-selected', 'false');
+    expect((await readBudget(page, ids)).groups.find(g => g.id === 'grp-crew-tags')).toEqual({ id: 'grp-crew-tags', name: 'Crew tags' });
+
+    // Save a rename by ID: membership/cell IDs stay, the line is not rewritten.
+    await custom.hover();
+    await panel.locator('[data-search-edit="grp-crew-tags"]').click();
+    modal = page.locator('[role="dialog"]').last();
+    await modal.getByLabel('Edit group name').fill('Crew labels');
+    await modal.getByRole('button', { name: 'Save group' }).last().click();
+    await expect(modal).toHaveCount(0);
+    await expect.poll(async () => {
+      const state = await readBudget(page, ids);
+      return {
+        group: state.groups.find(g => g.id === 'grp-crew-tags'),
+        lineGroups: state.covered.groups,
+        past: state.past - before.past,
+      };
+    }).toEqual({
+      group: { id: 'grp-crew-tags', name: 'Crew labels' },
+      lineGroups: ['grp-crew-tags'],
+      past: 1,
+    });
+    await expect(custom).toContainText('Crew labels');
+    await expect(custom).toHaveAttribute('aria-selected', 'false');
+    // Dismissing the picker cancels the toggled-off draft; stored membership stays.
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    const after = await readBudget(page, ids);
+    expect(after.covered.groups).toEqual(['grp-crew-tags']);
+    expect(after.groups.find(g => g.id === 'grp-crew-tags')).toEqual({ id: 'grp-crew-tags', name: 'Crew labels' });
+
+    // Reopen, deselect by stable ID and Tab: the line loses only that group.
+    await openGlideCellEditor(page, await colRowPoint(page, 8, 2), glideCellId(8, 2));
+    await expect(custom).toHaveAttribute('aria-selected', 'true');
+    await custom.click();
+    await expect(custom).toHaveAttribute('aria-selected', 'false');
+    await page.keyboard.press('Tab');
+    await expect.poll(async () => (await readBudget(page, ids)).covered.groups).toEqual([]);
+    expect((await readBudget(page, ids)).groups.find(g => g.id === 'grp-crew-tags')).toEqual({ id: 'grp-crew-tags', name: 'Crew labels' });
   });
 });

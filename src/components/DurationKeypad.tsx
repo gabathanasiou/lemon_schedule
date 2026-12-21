@@ -6,7 +6,7 @@ import { isImeConfirm } from '../lib/keys';
 import { swallowNextClick } from '../lib/swallowNextClick';
 import {
   formatScheduleDuration,
-  planScheduleDurationEdit,
+  planDurationFieldEdit,
   scheduleDurationCommitError,
 } from '../lib/scheduleDurationEdit';
 
@@ -291,7 +291,7 @@ export default function DurationKeypad({
   const displayText = display ?? formatScheduleDuration(value || 0);
   const triggerLabel = ariaLabel || (sceneNumber ? `Scene ${sceneNumber} — Duration` : 'Duration');
   const plan = useMemo(
-    () => planScheduleDurationEdit([{ key: 'value', value: value || 0 }], draft),
+    () => planDurationFieldEdit(value || 0, draft),
     [value, draft],
   );
 
@@ -392,7 +392,7 @@ export default function DurationKeypad({
   }, [currentWindow]);
 
   const handleCommit = useCallback(() => {
-    const fresh = planScheduleDurationEdit([{ key: 'value', value: value || 0 }], draftRef.current);
+    const fresh = planDurationFieldEdit(value || 0, draftRef.current);
     if (!fresh.ok) {
       setCommitError(scheduleDurationCommitError(fresh) || 'Enter a duration.');
       return;

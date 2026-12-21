@@ -109,6 +109,9 @@ export function useMarquee(
 
     let startX = 0, startY = 0;
     let active = false;
+    let dragActive = false;
+    let downX = 0;
+    let downY = 0;
     let hadMovement = false;
     let mouseY = 0;
     let autoScrollRaf: number | null = null;
@@ -195,12 +198,14 @@ export function useMarquee(
       const rect = container.getBoundingClientRect();
       startX = e.clientX - rect.left + container.scrollLeft;
       startY = e.clientY - rect.top + container.scrollTop;
+      downX = e.clientX;
+      downY = e.clientY;
       active = true;
+      dragActive = false;
       hadMovement = false;
-      currentDocument.body.style.userSelect = 'none';
-      currentDocument.body.style.webkitUserSelect = 'none';
-      setMarqueeBox({ left: startX, top: startY, width: 0, height: 0 });
-      setRowsDisabled(true);
+      // Don't disable row pointer-events (or paint a box) until the pointer
+      // actually drags: a Cmd/Ctrl-click on a row must still land its click
+      // on that row to toggle selection, not on the background container.
       e.preventDefault();
     };
 
@@ -219,6 +224,14 @@ export function useMarquee(
         return;
       }
       if (!active) return;
+      if (!dragActive) {
+        // A few pixels of jitter during a click is not a marquee drag.
+        if (Math.abs(e.clientX - downX) <= 4 && Math.abs(e.clientY - downY) <= 4) return;
+        dragActive = true;
+        currentDocument.body.style.userSelect = 'none';
+        currentDocument.body.style.webkitUserSelect = 'none';
+        setRowsDisabled(true);
+      }
       e.preventDefault();
       mouseY = e.clientY;
       const crect = container.getBoundingClientRect();
@@ -265,6 +278,7 @@ export function useMarquee(
       }
       stopAutoScroll();
       active = false;
+      dragActive = false;
       currentDocument.body.style.userSelect = '';
       currentDocument.body.style.webkitUserSelect = '';
       setMarqueeBox(null);

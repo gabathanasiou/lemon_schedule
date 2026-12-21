@@ -805,10 +805,17 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     await stripRow(page, ids[1]).click({ modifiers: ['Shift'] });
     await expect.poll(async () => selectedRows(page)).toEqual([ids[0], ids[1]]);
 
-    const input = await openEditor(page, ids[0]);
+    // Plain Enter opens the duration editor on the anchor while every selected
+    // scene is snapshotted for the commit.
+    await page.keyboard.press('Enter');
+    const editor = page.locator('[data-schedule-duration-editor]');
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveAttribute('data-duration-row', ids[0]);
+    const input = editor.locator('input');
+    await expect(input).toBeFocused();
     await page.keyboard.type('+20');
     await expect(input).toHaveValue('+20');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('1h 5m');
     await expect(page.locator(`[data-duration-cue-row="${ids[1]}"]`)).toHaveText('1h 30m');
     await expect(page.locator(`[data-duration-cue-row="${ids[2]}"]`)).toHaveCount(0);
 
@@ -826,22 +833,22 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     // Percentage adjustment previews own minutes, then Escape cancels with no write.
     await openEditor(page, ids[0]);
     await page.keyboard.type('+10%');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('50m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('50m');
     await expect(page.locator(`[data-duration-cue-row="${ids[1]}"]`)).toHaveText('1h 17m');
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
     await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
-    await expect(page.locator('[data-duration-active-preview]')).toHaveCount(0);
+    await expect(page.locator('[data-formula-popover]')).toHaveCount(0);
     expect(await durations(page, ids)).toEqual([45, 70, 30]);
 
     // A negative result rejects atomically and highlights the failing cells in place.
     await openEditor(page, ids[0]);
     await page.keyboard.type('-100m');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('Negative');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('Negative');
     await expect(page.locator(`[data-duration-cue-row="${ids[1]}"][data-duration-cue-error]`)).toHaveCount(1);
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-schedule-duration-editor]')).toBeVisible();
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('Not saved');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('Not saved');
     expect(await durations(page, ids)).toEqual([45, 70, 30]);
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
@@ -859,7 +866,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
 
     const input = await openEditor(page, ids[0]);
     await expect(input).toHaveValue('45m');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveCount(0);
+    await expect(page.locator('[data-formula-popover]')).toHaveCount(0);
     await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
@@ -870,7 +877,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     const again = await openEditor(page, ids[0]);
     await page.keyboard.type('45m');
     await expect(again).toHaveValue('45m');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('45m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('45m');
     await expect(page.locator(`[data-duration-cue-row="${ids[1]}"]`)).toHaveText('45m');
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-schedule-duration-editor]')).toHaveCount(0);
@@ -878,6 +885,88 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past + 1);
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     await expect.poll(async () => durations(page, ids)).toEqual([45, 70, 30]);
+  });
+
+  test('ArrowUp/ArrowDown and Shift+Enter commit and move between row duration editors with selection following', async ({ page }) => {
+    await openSchedule(page);
+    const ids = await seedThreeScenes(page);
+    await stripRow(page, ids[0]).click();
+    await expect.poll(async () => selectedRows(page)).toEqual([ids[0]]);
+    await page.keyboard.press('Enter');
+    const editor = page.locator('[data-schedule-duration-editor]');
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveAttribute('data-duration-row', ids[0]);
+    const input = editor.locator('input');
+    await expect(input).toBeFocused();
+
+    await page.keyboard.type('+5');
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => durations(page, ids)).toEqual([50, 70, 30]);
+    await expect(editor).toHaveAttribute('data-duration-row', ids[1]);
+    await expect(editor.locator('input')).toBeFocused();
+    await expect(editor.locator('input')).toHaveValue('1h 10m');
+    await expect.poll(() => selectedRows(page)).toEqual([ids[1]]);
+
+    // Moving through an untouched cell navigates without writing or previewing.
+    await page.keyboard.press('ArrowUp');
+    await expect(editor).toHaveAttribute('data-duration-row', ids[0]);
+    await expect(editor.locator('input')).toHaveValue('50m');
+    await expect.poll(() => selectedRows(page)).toEqual([ids[0]]);
+    expect(await durations(page, ids)).toEqual([50, 70, 30]);
+
+    // Shift+Arrow stays native text selection and never commits or navigates.
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(editor).toHaveAttribute('data-duration-row', ids[0]);
+    await expect.poll(() => selectedRows(page)).toEqual([ids[0]]);
+    expect(await durations(page, ids)).toEqual([50, 70, 30]);
+
+    await editor.locator('input').evaluate((el: HTMLInputElement) => el.select());
+    await page.keyboard.type('+10m');
+    await page.keyboard.press('Shift+Enter');
+    await expect.poll(async () => durations(page, ids)).toEqual([60, 70, 30]);
+    await expect(editor).toHaveAttribute('data-duration-row', ids[1]);
+    await expect(editor.locator('input')).toBeFocused();
+    await expect.poll(() => selectedRows(page)).toEqual([ids[1]]);
+
+    // An invalid draft keeps the editor on the failing row and writes nothing.
+    await page.keyboard.type('-100m');
+    await page.keyboard.press('ArrowDown');
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveAttribute('data-duration-row', ids[1]);
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('Not saved');
+    await expect.poll(() => selectedRows(page)).toEqual([ids[1]]);
+    expect(await durations(page, ids)).toEqual([60, 70, 30]);
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
+
+    // An input event and navigation key in the same task commit the live draft.
+    await page.keyboard.press('Enter');
+    await expect(editor).toHaveAttribute('data-duration-row', ids[1]);
+    await page.evaluate(() => {
+      const input = document.querySelector('[data-schedule-duration-editor] input') as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, '+20');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    });
+    await expect.poll(async () => durations(page, ids)).toEqual([60, 90, 30]);
+    await expect(editor).toHaveAttribute('data-duration-row', ids[0]);
+    await expect(editor.locator('input')).toBeFocused();
+    await expect.poll(() => selectedRows(page)).toEqual([ids[0]]);
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
+
+    // Boundary ArrowUp keeps the editor open with focus instead of dropping it.
+    const firstTrigger = page.locator('[data-testid="stripboard-day"] [data-schedule-duration-trigger]').first();
+    const firstRowId = await firstTrigger.evaluate(el => el.closest('[data-row-id]')?.getAttribute('data-row-id'));
+    await firstTrigger.click();
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveAttribute('data-duration-row', firstRowId!);
+    await page.keyboard.press('ArrowUp');
+    await expect(editor).toHaveAttribute('data-duration-row', firstRowId!);
+    await expect(editor.locator('input')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
   });
 
   test('stale snapshot and concurrent changes reject without partial writes; unselected row edits only itself', async ({ page }) => {
@@ -888,7 +977,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     await expect.poll(async () => selectedRows(page)).toEqual([ids[0]]);
     const input = await openEditor(page, ids[0]);
     await page.keyboard.type('+20');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('1h 5m');
     await expect(input).toHaveValue('+20');
 
     // Simulate a peer/save change after the session snapshot.
@@ -900,7 +989,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     }, ids[0]);
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-schedule-duration-editor]')).toBeVisible();
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('Not saved');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('Not saved');
     expect(await durations(page, ids)).toEqual([50, 70, 30]);
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
@@ -910,7 +999,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     const secondInput = await openEditor(page, ids[1]);
     await page.keyboard.type('+20');
     await expect(secondInput).toHaveValue('+20');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 30m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('1h 30m');
     await expect(page.locator(`[data-duration-cue-row="${ids[0]}"]`)).toHaveCount(0);
     await expect(page.locator(`[data-duration-cue-row="${ids[2]}"]`)).toHaveCount(0);
     await page.keyboard.press('Enter');
@@ -949,7 +1038,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
 
     const input = await openEditor(page, ids[0]);
     await page.keyboard.type('+20');
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('1h 5m');
     await expect(page.locator('[data-duration-cue]')).toHaveCount(2);
     await expect(page.locator('[data-duration-offscreen]')).toHaveCount(0);
 
@@ -961,7 +1050,7 @@ test.describe('Schedule duration editing (roadmap 479)', () => {
     });
     await expect(page.locator('[data-duration-offscreen]')).toHaveText('+3 offscreen');
     await expect(page.locator('[data-duration-cue]')).toHaveCount(0);
-    await expect(page.locator('[data-duration-active-preview]')).toHaveText('1h 5m');
+    await expect(page.locator('[data-formula-popover] [data-formula-result]')).toHaveText('1h 5m');
     await expect(page.locator('[data-schedule-duration-editor]')).toBeVisible();
 
     // Scrolling back restores per-cell cues and clears the badge.
@@ -1130,5 +1219,57 @@ test.describe('Schedule duration editing touch keypad (roadmap 479)', () => {
     expect(await page.evaluate(() => (window as any).__lemonSchedule.pastCount())).toBe(past + 1);
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     await expect.poll(durations).toEqual([45, 70, 30]);
+  });
+});
+
+test.describe('Schedule warning-list equality integration (RM-453)', () => {
+  test('warning content updates immediately while flag count stays constant', async ({ page }) => {
+    await openSeededProject(page);
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await page.getByTestId('stripboard-day').first().waitFor({ timeout: 15000 });
+    const target = await page.evaluate(() => {
+      const b = (window as any).__lemonSchedule;
+      const p = b.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const row = v.rows
+        .filter((r: any) => r.type === 'SCENE' && r.containerId === 1 && r.sceneId)
+        .sort((a: any, c: any) => a.order - c.order)
+        .find((r: any) => {
+          const scene = p.scenes.find((s: any) => s.id === r.sceneId);
+          return !!scene && String(scene.cast || '').split(',').some((x: string) => x.trim());
+        });
+      if (!row) return null;
+      const scene = p.scenes.find((s: any) => s.id === row.sceneId);
+      const castId = String(scene.cast).split(',').map((x: string) => x.trim()).filter(Boolean)[0];
+      b.dispatch({ type: 'UPDATE_ROW', payload: { versionId: v.id, rowId: row.id, updates: { estimatedDuration: 45 } } });
+      b.dispatch({ type: 'ADD_RULE', payload: { id: 'rm453-warning-content', type: 'MAX_HOURS', castId, maxHours: 0.001 } });
+      return { rowId: row.id as string, castId };
+    });
+    expect(target).toBeTruthy();
+
+    const sceneFlags = page.locator('[data-testid="scene-violation-flag"]');
+    const targetFlag = page.locator(`[data-testid="stripboard-day"] [data-row-id="${target!.rowId}"] [data-testid="scene-violation-flag"]`).first();
+    await expect(targetFlag).toBeVisible({ timeout: 5000 });
+    const flagCount = await sceneFlags.count();
+    expect(flagCount).toBeGreaterThan(0);
+
+    await targetFlag.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Can only work 0.001h');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await page.evaluate((t) => {
+      (window as any).__lemonSchedule.dispatch({
+        type: 'UPDATE_RULE',
+        payload: { id: 'rm453-warning-content', type: 'MAX_HOURS', castId: t.castId, maxHours: 0.002 },
+      });
+    }, target);
+
+    // Same flag count, changed warning detail: comparison must not stop at length/count.
+    await expect.poll(() => sceneFlags.count()).toBe(flagCount);
+    await targetFlag.click();
+    await expect(dialog).toContainText('Can only work 0.002h');
+    await expect(dialog).not.toContainText('Can only work 0.001h');
   });
 });

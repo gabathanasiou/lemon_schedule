@@ -106,7 +106,7 @@ const InteractiveGridBlock: React.FC<InteractiveGridBlockProps> = ({ block, day,
           readOnly={readOnly}
           onSlotsChange={next => patchMeta({ crewSlots: next })}
           onExcludedChange={next => patchMeta({ excludedCrewDepts: next.length ? next : undefined })}
-          onDeptPrecallChange={(dept, expr) => patchMeta(setDeptPrecall(day.meta, dept, expr))}
+          onDeptPrecallChange={(dept, expr) => patchMeta(setDeptPrecall(day.meta, dept, expr, template.departmentPrecalls))}
           reportToId={reportToIdForDay(project, day.meta)}
           deptReportTo={day.meta.departmentReportTo}
           onReportToChange={id => patchMeta({ reportToId: id || undefined })}

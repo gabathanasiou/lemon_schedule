@@ -987,3 +987,55 @@ test('calendar keyboard: fresh no-selection arrows enter visible calendar items 
     return s.boneyardRows === 0 && s.calendarRows + (s.header ? 1 : 0) === 1;
   }).toBe(true);
 });
+
+test('Cmd/Ctrl-click toggles selection in the stripboard, calendar and boneyard', async ({ page }) => {
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+  await openSeededProject(page);
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await page.waitForSelector('[data-row-id]', { timeout: 10000 });
+  const selected = () => page.evaluate(() =>
+    Array.from(document.querySelectorAll('[data-row-id]'))
+      .filter(el => el.classList.contains('z-10'))
+      .map(el => el.getAttribute('data-row-id') || '')
+      .sort(),
+  );
+
+  // Stripboard: plain select, mod-click adds a second, mod-click removes it.
+  const stripRows = page.locator('[data-marquee-container]:not([data-boneyard-scroll]) [data-row-id]');
+  const stripA = stripRows.nth(1);
+  const stripB = stripRows.nth(2);
+  const stripAId = await stripA.getAttribute('data-row-id') || '';
+  const stripBId = await stripB.getAttribute('data-row-id') || '';
+  await stripA.click();
+  await expect.poll(selected).toEqual([stripAId]);
+  await stripB.click({ modifiers: [mod] });
+  await expect.poll(selected).toEqual([stripAId, stripBId].sort());
+  await stripB.click({ modifiers: [mod] });
+  await expect.poll(selected).toEqual([stripAId]);
+  await stripA.click({ modifiers: [mod] });
+  await expect.poll(selected).toEqual([]);
+
+  // Boneyard uses the same modifier toggle.
+  const boneRows = page.locator('[data-boneyard-scroll] [data-row-id]');
+  const boneAId = await boneRows.nth(0).getAttribute('data-row-id') || '';
+  const boneBId = await boneRows.nth(1).getAttribute('data-row-id') || '';
+  await boneRows.nth(0).click();
+  await expect.poll(selected).toEqual([boneAId]);
+  await boneRows.nth(1).click({ modifiers: [mod] });
+  await expect.poll(selected).toEqual([boneAId, boneBId].sort());
+  await boneRows.nth(1).click({ modifiers: [mod] });
+  await expect.poll(selected).toEqual([boneAId]);
+
+  // Calendar cards follow the same rule.
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click();
+  await page.waitForSelector('[data-cal-grid] [data-row-id]', { timeout: 10000 });
+  const calRows = page.locator('[data-cal-grid] [data-row-id]');
+  const calAId = await calRows.nth(0).getAttribute('data-row-id') || '';
+  const calBId = await calRows.nth(1).getAttribute('data-row-id') || '';
+  await calRows.nth(0).click();
+  await expect.poll(selected).toEqual([calAId]);
+  await calRows.nth(1).click({ modifiers: [mod] });
+  await expect.poll(selected).toEqual([calAId, calBId].sort());
+  await calRows.nth(1).click({ modifiers: [mod] });
+  await expect.poll(selected).toEqual([calAId]);
+});

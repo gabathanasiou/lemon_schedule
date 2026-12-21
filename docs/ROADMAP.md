@@ -192,6 +192,31 @@ read-only computes exposed so agents see what the UI sees — `get_days` /
 plus `audit_script` / `repair_script` whitelisted and undo depth in
 `get_bridge_status`. Project lifecycle / import-export remain out (the bridge
 binds to the open project).
+
+**Progress (stage 2d — budget, daily report & day manager, shipped)**: MCP
+surface for the three production areas, following the RM-445 good practices
+(apply_actions stays the mutation boundary; reads project in-app with explicit
+pagination; task-shaped writes only where payloads cannot be assembled
+cheaply; actionable refusals + read-back). **Budget reads:** `get_budget`
+(projected `computeBudget`: summary rollups by default, opt-in paginated
+`detail:"lines"` with category/account filters, `includeLibrary`,
+`includeExpenses`), `get_cost_report` (paginated `costReportSummary` +
+`rowCount`/`nextOffset`), `get_overtime` (`overtimeSummary`); budget writes
+stay on `apply_actions`. **Daily Report:** reads `list_daily_reports`,
+`get_daily_report` (current revision + canonical frozen/live review +
+`latestConfirmed` + `planChanged`; history opt-in), `get_reported_days`
+(paginated compact `buildReportedDays`); task-shaped writes
+`start_daily_report` (canonical `createDailyReport`), `regenerate_daily_report`,
+`confirm_daily_report` (acknowledged + zero blocking; clears undo),
+`correct_daily_report` (reason required; clears undo); actual/pay edits stay on
+`apply_actions`. **Day Manager write:** `update_day` (validated `daybreakMeta`
+patch + base call time on the governing DAYBREAK row via `patchDayMeta`, `null`
+clears, one undo entry, read-back verified; identity/callSheets/overtime
+refused). Shared pure day pipeline in `lib/liveDays.ts`; `lib/bridgeBudget.ts`,
+`lib/bridgeDailyReports.ts`, `lib/bridgeDayManager.ts`; whitelisted in
+`agentBridgeClient.ts` (writes assertWritable app-side). Unit coverage in
+`bridgeBudget`/`bridgeDailyReports`/`bridgeDayManager`/`mcpToolsBudgetReportDay`/
+`agentBridgeClient` tests; generated schema snapshot unchanged.
 Stage 1 is **local-only for now**: the app offers the toggle only when it runs on
 loopback (`isAgentBridgeAvailable`), the helper allowlists no hosted origin, and
 the npm package under `tools/mcp/` is prepared but unpublished. Shipping the
@@ -1548,25 +1573,6 @@ a three-digit scene with suffix, larger text and access to the last note.
 
 ---
 
-## 449. UI kit — hover actions in dropdowns, item selects and multi-selects (`[ ]`)
-
-**Progress (2026-12-17):** Astra architecting report saved at [plans/ui-kit-dropdown-hover-actions-449.md](../plans/ui-kit-dropdown-hover-actions-449.md) (decision matrix, 3 wireframes, interaction contract, app-vs-kit boundaries, verification plan). **P0 app-only shipped:** Inspector Groups/Fringes (Line) and Sections/Groups (Version) now use a hover/focus-revealed neutral (i) lane beside the name (always visible on coarse pointers) opening the existing shared editors — replaces the old trailing pencil; quick-create/exclusion/contribution behavior unchanged. **Kit P1 built (not yet wired):** branch `feature/449-dropdown-hover-actions` in the new ui-kit worktree (`…/worktree/2bd0d6/449-dropdown-hover-actions`, commit `e627bf2`) adds opt-in `RecordEdit<T>` on `SearchMenu`/`PickerField`: lane outside the listbox, fine-hover/keyboard reveal + persistent coarse lanes, Alt+Enter/F2/Escape/Tab, synchronous suspension of blur/close/commit, focus restore, latest-label rebase by stable ID preserving live queries, coarse tap/ghost guard, playground fixture + tests, docs + dist. Kit lint 0; unit 237 passed; targeted Playwright green; full kit suite has a pre-existing `glide-native-cells.spec.ts:102` failure reproduced on base main. **Independent review round 1 (Astra Low, 2026-12-17):** report [plans/rm445-rm449-independent-review.md](../plans/rm445-rm449-independent-review.md) — verdict hold kit release/app wiring; Inspector gates sound. Kit follow-up commit `70d43fb` fixes duplicate-label query typing dropping a key, `skipComma` later-only duplicate cancel adding the first id, Alt+Enter fallthrough on no-editor rows, max hover vs explicit `disabledIds` lanes, expandable `SearchMenu` focus return, auto-appended custom `renderItem` slot, plus rejection fixtures; docs/cap 180/dist updated. App `BudgetHelp` scopes Inspector disable wording. Wiring gates: guard host suspend synchronously in `open()` and settle every exit incl. teardown; carry IDs through `EntityDropdown`/`glideEditor`; reconcile missing/renamed before name creation; strengthen coarse tests. **Kit released (owner approved 2026-12-17):** v0.2.30 `ce5a77a` (main+tag pushed to origin github:gabathanasiou/ui-kit; package is private so tag is the publish path). Fresh Astra round-2 verification then found residual issues ([plans/rm445-rm449-fixes-verification.md](../plans/rm445-rm449-fixes-verification.md)) — fixed in kit `8185c6a` and released as **v0.2.31** `0bb6f7a` (main+tag pushed): segment-wise multi-text reconciliation preserves duplicate IDs across typed comma/backspace/earlier edits; typed commits enforce max/disabledIds while preserving selected keys; explicit `item.disabled` is inert for Enter/select-all with `aria-disabled`; `skipComma` delimiter+pick keeps the later duplicate; tests/hygiene cap 184/docs/dist. Kit full suite 363 passed / 24 skipped / 2 failed (same pre-existing `glide-native-cells.spec.ts:102`). **App pin bumped to v0.2.31 (`e6754f59`)**; install resolves `0bb6f7a`; lint 0; unit 2442 passed. **Astra Budget Inspector UI/motion/Globals design review** at [plans/budget-inspector-ui-design.md](../plans/budget-inspector-ui-design.md) (promote Globals tab; fix currency/clear/zero correctness first; motion contract; phased delivery — not yet implemented). **Next (unblocked):** wire Budget sheet Fringes then Groups through `EntityDropdown`/`glideEditor`/`BudgetGrid`/`BudgetView` modal host + rename guard + corruption E2E (gates: synchronous host suspend through open()/teardown; stable IDs end-to-end; reconcile before name creation); extract `BudgetDefinitionEditor` + line-panel sibling edit; update adoption docs/Help. No universal dropdown action; never trash in a picker.
-
-**Owner request (2026-12-16):** Assess the UI kit's dropdowns, item selects,
-multi-selects and entity dropdowns for inline row action buttons. Example: in a
-multi-select (e.g. the Budget Fringes picker), hovering a row reveals a button
-that opens that item's edit modal — the same discoverable affordance used by
-Glide cell actions. Have Astra review the primitives and real usage across the
-app, decide where hover actions make sense (and where they would clutter or
-fight selection/removal), suggest other valuable placements, and update the
-design/primitive docs with the outcome. Keep resting rows clean; actions must
-stay keyboard/touch reachable, must not trigger selection and must respect
-read-only/locked gates.
-
-**Relations:** follows 335/440/446; UI-kit primitives owned in the sibling kit repo.
-
----
-
 ## 451. Budget OT — implementation correctness and design pass (`[ ]`)
 
 **Request (2026-12-17, owner):** Astra review and design the OT implementation
@@ -1696,59 +1702,6 @@ viewport meta default.
 **Relations:** `relates to` 270 (iPhone Capacitor shell), 387 (phone call-time
 readability), 450 (Budget Inspector narrow/touch behavior); builds on completed
 265/267/271/272/273 viewport work.
-
----
-
-## 453. Schedule responsiveness — warning-list churn and interaction waits (`[ ]`)
-
-**Request (2026-12-17, owner):** Final Astra assessment of why the Schedule page can
-feel slow/sluggish, using the `IT'S A WONDERFUL LIFE.lemon` project from Downloads,
-with recommendations only where worth the risk. Report:
-[plans/schedule-performance-assessment.md](../plans/schedule-performance-assessment.md)
-(copy tested from `/tmp`; original untouched). **Verdict:** sluggishness is real
-in bursts — targeted optimization is worthwhile, a rewrite is not. Keep the
-current stripboard; typing/scrolling measured cheap.
-
-**Evidence:** production preview on Wonderful Life (146 scenes, 219 active rows /
-206 strip rows, 31 daybreaks, 6 rules): description edit commit 85–106 ms with
-rules vs 31–39 ms in a temporary rules-off control; returning to Schedule
-184–223 ms Chromium / 393–451 ms WebKit; drag pickup 114–116 ms Chromium /
-170–174 ms WebKit; typing 14–22 ms and scroll median 8.3 ms / p95 14.6 ms.
-With rules active one description edit changed warning references on **118 of
-206 rows** while zero warning text/data changed.
-
-**Approach / files:** Phase 1 (small/medium, moderate risk) — add one shared
-ordered warning-list equality helper to the row comparators in
-`src/components/SortableRibbon.tsx` and `StripBlock.tsx` (reference fast path,
-then compare every warning field including detail/cast/container/ordered
-`sceneIds`), or retain equal lists at the producer; pick one seam, never skip
-rule checks or stringify in render, keep real warning updates immediate. Also
-(low risk) pass the Enter-focus row ID only to its own row in
-`useScheduleKeyboard.ts`/`ScheduleTab.tsx`/`StripBlock.tsx` while keeping focus
-in comparators. Only if still objectionable after profiling on the owner's
-device: revisit Schedule mount cost (all 206 rows mounted; derive invariant
-ribbon cell positions once per immutable design via `lib/mergeGroups.ts`,
-keeping per-row values/colors/selection/font sizing and designer preview
-parity — no cached rendered elements or hidden-tab subscriptions), or drag
-pickup DOM churn (index-keyed 12-row groups replacing ~17 row nodes; keep stable
-IDs, live drop targets/guards/ghosts and commit timing). Low/unproven leads —
-repeated daybreak derivations, toolbar warning scan, presence/menu work — need
-profiles first. **Do not:** canvas rewrite, workers, disable StrictMode, hide
-warnings, alter undo/save timing, replace virtualization or bend memo/store
-invariants (`UPDATE_ROW`, batch, per-row no `useProject()`).
-
-**Verify:** controlled blur + genuine warning changes with zero
-unchanged-warning row invalidations; typical preview blur <50 ms on this host;
-≥20% median improvement on targeted gesture with no repeatable >10% p95
-regression elsewhere; no missed drops/wrong dates/lost edits. Rerun
-`e2e/digit-schedule.spec.ts`, `e2e/ribbon-text-size.spec.ts`, undo/redo/reload,
-rule changes, daybreak moves, Boneyard, cross-chunk drag/cancel, selection and
-popout focus; perf harness commands/acceptance in the report (≥20 warm samples,
-median+p95, fresh contexts). Physical iPhone/iPad Safari, peer/Drive activity
-and sustained memory remain unmeasured.
-
-**Relations:** `relates to` 452 (iOS mobile layout/perf measurement), 387
-(Schedule phone readability).
 
 ---
 
@@ -2059,6 +2012,7 @@ check mixed units, large selections, cancellation and duplicate spans.
 Follow [469](../plans/glide-editing.md) from FormulaField, FormulaBookModal and
 relativeExpression. Preserve Lemon's evaluator and financial rules. Verify a
 generic fixture plus Budget relative edits, references, precision and error parity.
+**Progress (2026-12-21):** kit 0.2.44–0.2.46 ships the promoted formula shell (popover preview + theming, wrap/bare/leading, keyboard/selection hooks, book-variant browser, preserveEntryPrefix); Budget FormulaField and FormulaBookModal are adapters over it and Budget e2e parity passes. Remaining: relative/absolute math parity coverage, chip UI (433) and final kit/docs reconciliation.
 **Relations:** depends on 476; extends 419/427/430/437/438; chip UI stays in 433.
 
 ## 470. Glide — intelligent series fill and paste preview (`[ ]`)
@@ -2138,6 +2092,7 @@ Reuse datePickerModel and Lemon time helpers. Support typed Math: `=` then `+`
 then `2h 5m` moves 08:00 to 10:05 in one edit. Separate calendar shifts, elapsed
 minutes and live Call Times offsets. Verify locale formatting, leap days, DST,
 overnight carry, duration totals over 24h, linked stages and bulk undo.
+**Progress (2026-12-21):** standalone clock/duration fields and Glide call cells use the shared kit field: normal plain edit vs `=` formula / leading-operator math (amber ghost, current-clock relative result) / `==` green replace mode; call references use Budget-style `@Crew call`/`@Camera` tokens with fragment autocomplete and theme-matched popover; template crew-slot calls validate structurally (`validateTemplateSlotCallDraft`); stripboard duration overlay shares mode colours/ghost and content-sized box. Remaining: date arithmetic/clock adapters parity and locale/duration-total coverage.
 **Relations:** part of 475; reuses 476 interaction; integrates with 468/470/471
 and existing 99. Call-stage policy stays in Lemon.
 

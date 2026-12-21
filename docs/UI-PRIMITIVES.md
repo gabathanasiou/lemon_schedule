@@ -79,8 +79,11 @@ hit. When they disagree, DESIGN-LANGUAGE wins; update both in the same commit as
     custom tint), and every Report-to field reserves a field-sized width (`collapsedWidth` 150
     department / 170 all-crew / 220 in Day Details) so an empty one never collapses to a dash-sized
     chip. The Day Details card carries the same main **Report to** selection (primary + pin) above
-    the weather row. A department **pre-call** that differs from the template likewise carries the
-    tooltip and its amber override dot (inherited pre-calls show neither). Other location triggers
+    the weather row. A department **pre-call** that differs from the template renders its value
+    text amber (no override dot chip; inherited pre-calls stay plain); clearing it stores an
+    explicit none when the template defines one, so the day falls back to the normal call time and
+    the field shows `-`. Call-time fields carry no book button or `ƒ` formula cue — F1 still opens
+    the reference browser. Other location triggers
     are text-first: no pin icon, normal weight, the closed label is the
     main place only (`shortLocationLabel` — no street number/city/postcode) and ellipsizes at the
     button width; the panel keeps the full record. A picker holding a value opens on it (its
@@ -357,15 +360,21 @@ hit. When they disagree, DESIGN-LANGUAGE wins; update both in the same commit as
 - **EntityDropdown**: multi mode = comma-separated value typed in the input; single mode =
   search-then-select. `items` is REQUIRED (no context fallback — pass cast/entity items explicitly).
   `displayMode` picks the value space (`id` fields vs `name`); pass **`resolveBy="id"`** when values
-  are ids but the user should see names (crew people, locations in link rows).
+  are ids but the user should see names (crew people, locations in link rows). RM-449 opt-in
+  `editRecord`/`onEditPendingChange` forward to kit `RecordEdit<T>` only for id-keyed pickers
+  (row click still selects; the info lane opens the editor without closing the picker, and `open()`
+  settles on every exit); `GlideColumnEditor` entity configs carry `resolveBy`/`editRecord` and the
+  overlay refreshes live entity configs by row/col so a renamed definition rebases its draft by ID.
+  Keep `useGlideModalShield`/modal-aware Escape when a picker-launched modal sits above a Glide cell.
   As a cell editor ALWAYS separate commit from exit: `onChange` updates the value, `onExit` leaves
   edit mode (never call both in one handler — editor unmounts and can't reopen). **Domain lists stay
   grouped**: location pickers use `locationOptions(project)` — add-new first, then the Locations DB
   grouped by location type (search `name` + `group`, never re-sort across headers); crew pickers
   group by `crewRoleGroup`/`departmentOrder`. Standalone location fields use
   `LocationSearchMenu`; never a flat location or role list.
-- `TimeField`/`DurationField` (`src/components/`): call-time expression input (absolute/relative,
-  touch keypad, live resolved value, reset) + the extracted duration recipe; `TimeField boxed`
+- `TimeField`/`DurationField` (`src/components/`): shared kit formula-field shell for call-time
+  expressions (`@Crew call`/`@Camera` tokens, fragment autocomplete, preview popover, normal/=/math/==
+  modes and touch keypad) + the shared duration planner/keypad recipe; `TimeField boxed`
   draws the kit textbox face (`inputCls('sm')` — the SearchMenu field) for chrome-level fields
   (crew pre-calls). `GroupedSelect`
   (`production/day/`): grouped single/multi-select rendered through the kit `DropdownMenu` —

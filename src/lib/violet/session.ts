@@ -1221,7 +1221,7 @@ export class VioletSession {
       'draft.dayLocation', 'draft.announcement', 'draft.cast', 'draft.crewAssignment', 'draft.sceneElements',
       'report.callSheetChecklist', 'report.departmentDraft', 'simulate.moveScene', 'simulate.moveSelected',
       'simulate.setCall', 'simulate.budgetGlobal', 'duplicate.schedule', 'navigate', 'help.search', 'capabilities',
-      'workspace.openDay', 'workspace.clear', 'workspace.filterScenes', 'workspace.selectScenes',
+      'workspace.clear', 'workspace.filterScenes', 'workspace.selectScenes',
     ]);
     if (CLEAR_CONTEXT_INTENTS.has(direct.intent)) this.clearReadContext();
     const explain = this.explainHost();

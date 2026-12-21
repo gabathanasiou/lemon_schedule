@@ -12,7 +12,7 @@
 - `/changelog` — on-demand: writes missing public `CHANGELOG.md` days from git history; never hand-edit it.
 
 ## Core Rules (read first — these override convenience)
-1. **Think in components & shared modules first.** Reuse existing primitives (`DropdownMenu`, `Modal`, `EntityDropdown`, `PageToolbar`, hooks in `src/lib/`) before writing new UI or logic. When you find yourself writing the second copy of anything (component, helper, class string, literal), extract it into a shared file and use it in both places.
+1. **Think in components & shared modules first.** Reuse existing primitives (`DropdownMenu`, `Modal`, `EntityDropdown`, `PageToolbar`, hooks in `src/lib/`) before writing new UI or logic. When you find yourself writing the second copy of anything (component, helper, class string, literal), extract it into a shared file and use it in both places. Promoting a generic component into `@gabriel/ui-kit` is always allowed — no permission ask; do the kit change, release/tag and pin bump.
 2. **No monoliths.** Split files when they grow (~700+ lines): extract presentational JSX and pure logic into focused modules, keep state/refs in the composition root, re-export through a barrel so existing imports keep working. Never grow a file toward a monolith; split proactively at the second related feature.
 3. **Narrow scope, no speculative abstractions.** Implement the smallest behavior that satisfies the request. Every new abstraction must map to a stated requirement — remove it if it doesn't. Prefer adapting into an existing pipeline over creating a parallel one.
 4. **One source of truth per concern.** Duplicated logic (e.g. the stripboard/copy-paste/context-menu flows) MUST live in one shared module (`src/lib/`, `src/components/*/`) consumed by all views. The domain models below are the canonical answers; do not re-derive them from code.
@@ -163,7 +163,7 @@ document, never window-mount the reading surface.
 `tools/mcp/` exposes the open project to MCP clients (opencode / Claude Desktop / Cursor) over loopback (`127.0.0.1:3939`, stdio MCP, Origin+Host checked) — the app connects OUT when the user enables **File → Connect agent bridge** (the toggle is the consent); a second helper instance proxies to the first. Writes are refused when `readOnly` (or viewer `canEdit === false`); schemas are DERIVED (`tools/mcp/actionSchema.mjs`) — never hand-maintain one tool per action. **Local-only for now** — the ship path is a desktop app hosting the UI + MCP server (roadmap 145). Tool inventory, wire protocol, security model: `docs/API.md` — read it before changing the surface.
 
 ## Violet (local assistant)
-RM-484–489, 491–492, 494–508, 509–523 built: `src/lib/violet/` engine + cards in `VioletModal.tsx`. No AI/network. Session-owned card ids; drafts edit locally → Review replans → Apply live id; edits preview → confirm → verify; shared off (RM-490). Composer: `docs/VIOLET-COMPOSER.md`.
+RM-484–523: `src/lib/violet/` + `VioletModal.tsx`. No AI/net. Owned ids; drafts→Review→Apply; preview→confirm→verify; shared off (RM-490). Docs: `VIOLET*.md`.
 
 ## Help & Shortcuts
 Each tab's own modal (`HelpModal.tsx`, `budget/BudgetHelpModal.tsx`, `calendar/CalendarHelpModal.tsx`) has internal tabs; shared shell/cards/rows in `help/HelpShell.tsx`; content `help/*Help.tsx`, glossary `help/dictionaryData.ts`. `lib/helpSearch.ts` is the ONE index for header/modal Help search, File → Help fallback and MCP `search_help`. Keep cards/glossary current. Rules: `docs/HELP-MODALS.md`.

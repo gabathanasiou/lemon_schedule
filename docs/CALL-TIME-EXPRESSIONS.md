@@ -30,10 +30,11 @@ department names in `departmentOrder(project)`; stage IDs remain the configured
     `[A-Za-z0-9_.~%]` escaped as `%XX`, so spaces, `&`, `/`, `-` and `+` never
     split an expression. `deptCallToken` / `callRefOptions` own the format.
 - **Readable labels never enter storage.** `formatCallExpressionDisplay`
-  renders `[Crew call]` / `[Camera · Call time]` while editing;
+  renders Budget-style `@Crew call` / `@Camera` tokens while editing;
   `serializeCallExpressionDisplay` maps them back through the current option
-  snapshot, rejecting unknown bracket labels (`unknown-token`). A leading `=`
-  entry marker is accepted in the edit buffer and stripped before storage.
+  snapshot, extended with raw canonical `@day` / `@dept:` tokens. A leading `=`
+  entry marker is accepted in the edit buffer and stripped before storage. The
+  picker keeps the friendlier `Crew call` / `Camera · Call time` row labels.
 - Legacy zero/invalid text tolerance is preserved for plain department precalls
   that fail structurally (old `garbage` values fall back to the day call), but
   structured/reference failures **never** fall back silently. `setElementCall`
@@ -99,19 +100,41 @@ the issue appears in place (never midnight). `crewSlots` copy their slot
 ## UI surfaces
 
 - **TimeField** (Day Details general call, department precalls, template
-  precalls, crew calls, standalone time forms): displays the resolved clock at
-  rest with a quiet `ƒ` when the stored value is a live/relative expression and
-  a `+1d`/`-1d` badge (title Next/Previous day) when crossing midnight. Focus
-  swaps to readable labels; typing `[` or `@` opens the shared kit
-  `SearchMenu` token picker; preview shows `→ clock [±offset]` or the issue
-  message (including the offending path) and rejecting Enter/blur leaves the
-  last valid value. `resolveExpression` lets department precalls validate a
-  candidate against the full graph; `resolveDepartmentDraft` does that check.
+  precalls, crew calls, standalone time forms): thin shell over the shared kit
+  `FormulaInput` + `FormulaBrowserDialog`. Displays the resolved clock at rest
+  and a `+1d`/`-1d` badge (title Next/Previous day) when crossing midnight;
+  there is no `ƒ` formula cue, no field book button and no override dot. Focus
+  swaps to Budget-style `@` tokens (`@Crew call`, `@Camera`); typing `@` or a
+  plain label fragment (`cam`, `crew`) opens the grouped suggestion list,
+  F1 opens the reference browser, and the preview popover shows
+  `→ clock [±offset]` or the issue message (including the offending path). A
+  day-overridden crew pre-call renders its value text (and empty `-`
+  placeholder) in the amber override colour (`dayTimesCellColors(mode).override`,
+  passed as `overrideColor`).
+  Invalid drafts reject and leave the last valid value. Glide call cells open
+  as a normal plain cell editor; typing `=` opens the blue formula box (`=`
+  prefix), a leading operator opens the amber math box with the cell's current
+  clock as ghost and the caret after the operator (adjusts the current clock and
+  stores the resulting fixed clock), and `==` opens the green absolute/replace
+  mode (base ghost →). Inline boxes size to their content and grow with text.
+  `resolveExpression` lets department precalls validate a candidate against the
+  full graph; `resolveDepartmentDraft` does that check.
   Project-template precalls use `validateTemplateDepartmentDraft` with a
   neutral placeholder clock only for structural validation (cycles, missing
   departments, two clocks, malformed text) — no shoot date is required and no
-  concrete time is stored or previewed; both the Call Times modal and the
-  template crew editor reject invalid candidates and keep the previous value.
+  concrete time is stored or previewed; template crew-slot calls use
+  `validateTemplateSlotCallDraft` the same way (so relative defaults like `+2h`
+  commit and display structurally). Both reject invalid candidates and keep the
+  previous value.
+  Clearing a day-level department pre-call returns the department to the
+  normal day call: blank prunes the day override when the template has no
+  pre-call, or stores an explicit none (`''`) when the template does, so the
+  day never re-inherits the template pre-call. The Crew pre-call field shows
+  `-` when a department has no pre-call (at rest and while editing); a day
+  override of the template paints the value amber. Every day
+  read (`deptPrecallExpr`, `dayCallContext`, `dayDepartments`, grids, reports)
+  resolves `''` as the day call and `hasDeptPrecallOverride` distinguishes an
+  explicit none from no day entry.
 - **Glide `kind: 'callTime'`**: `DayTimesGlide` late-stage element call cells,
   `PrecallsGlide` department cells and `CrewRosterEditor` call cells share the
   same TimeField + token picker and commit through the same store paths; cells

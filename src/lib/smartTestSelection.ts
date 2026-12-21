@@ -348,6 +348,7 @@ const RULES: Rule[] = [
   { g: 'src/lib/dayViewModel.ts', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-grid-blocks'] },
   { g: 'src/lib/dayCrew.ts', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-grid-blocks', 'call-sheet-day'] },
   { g: 'src/lib/callTimes.ts', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-collections', 'report-grid-blocks', 'call-sheet-day'] },
+  { g: 'src/lib/callTimeFieldAdapter.ts', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-grid-blocks', 'call-sheet-day'] },
   { g: 'src/components/TimeField.tsx', s: ['day-manager', 'day-call-times', 'day-times-glide', 'report-grid-blocks', 'call-sheet-day'] },
   { g: 'src/components/DurationField.tsx', s: ['day-manager'] },
   // import / export
@@ -371,6 +372,12 @@ const RULES: Rule[] = [
   { g: 'src/components/DoodsTab.tsx', s: REPORT },
   { g: 'src/components/map/MapPrimitives.tsx', s: ['report-sun-weather-map'] },
   { g: 'src/lib/debugBridge.ts', s: ['debug-bridge', ...CHROME] },
+  // agent bridge / MCP read + task-shaped write modules (RM-97)
+  { g: 'src/lib/agentBridgeClient.ts', s: ['debug-bridge'] },
+  { g: 'src/lib/bridgeBudget.ts', s: ['debug-bridge', ...BUDGET] },
+  { g: 'src/lib/bridgeDailyReports.ts', s: ['debug-bridge', 'day-manager', 'call-sheet-day', ...BUDGET] },
+  { g: 'src/lib/bridgeDayManager.ts', s: ['debug-bridge', 'day-manager', 'day-call-times', 'day-times-glide', 'call-sheet-day'] },
+  { g: 'src/lib/liveDays.ts', s: ['debug-bridge', 'day-manager'] },
   { g: 'e2e/fixtures/**', s: ['msd-import'] },
   // pointer / keyboard / modals
   { g: 'src/lib/device.ts', s: [...MODAL, ...IPAD, ...TOUCH] },

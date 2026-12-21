@@ -1,18 +1,22 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FormulaInput } from '@gabriel/ui-kit';
+import { FormulaInput, type FormulaPreview } from '@gabriel/ui-kit';
 import { useCurrentDocument, useCurrentWindow } from '../lib/popoutTarget';
 import { useTouchMode } from '../lib/useMarquee';
 import { swallowNextClick } from '../lib/swallowNextClick';
+import { isImeConfirm } from '../lib/keys';
 import {
+  durationPlanPreview,
   formatScheduleDuration,
   planScheduleDurationEdit,
   scheduleDurationCommitError,
+  shortErrorLabel,
   type ScheduleDurationPlan,
 } from '../lib/scheduleDurationEdit';
 import { DurationKeypadSurface } from './DurationKeypad';
+import { RelativeEquationGhost } from './RelativeEquation';
 import type { ScheduleDurationSession } from './ScheduleDurationEdit';
 
-export type DurationEditMovement = 'stay' | 'tab' | 'shift-tab';
+export type DurationEditMovement = 'stay' | 'tab' | 'shift-tab' | 'prev-row' | 'next-row';
 export interface DurationCommitResult {
   ok: boolean;
   message?: string;
@@ -77,15 +81,6 @@ function boxOf(el: Element): Box | null {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 }
 
-function shortErrorLabel(plan: ScheduleDurationPlan): string {
-  if (plan.status === 'incomplete') return '…';
-  const code = plan.error?.code;
-  if (code === 'negative-duration') return 'Negative';
-  if (code === 'zero-divisor') return '÷ 0';
-  if (code === 'date-time-unit' || code === 'unsupported-operator' || code === 'unsupported-operand') return 'Invalid';
-  return 'Invalid';
-}
-
 function measureText(
   doc: Document,
   text: string,
@@ -123,6 +118,8 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
   const currentWindow = useCurrentWindow();
   const isTouch = useTouchMode();
   const [draft, setDraft] = useState(session.initialRaw);
+  const draftRef = useRef(session.initialRaw);
+  const [inlineMode, setInlineMode] = useState<'normal' | 'formula' | 'absolute'>('normal');
   // Untouched fields only display their prefilled value: no previews, cues,
   // announcements or commits (a multi-selection range must never be flattened
   // just because the editor opened with the anchor's own value).
@@ -214,6 +211,24 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
     };
   }, [currentDocument, currentWindow, measure]);
 
+  // The kit preview popover portals to the document body at z-index 10001,
+  // below the stripboard's cue overlays (10004). Lift this editor's popover
+  // above the cues while keeping the editor (10020) and badge (10021) on top.
+  useEffect(() => {
+    if (isTouch) return;
+    const doc = currentDocument;
+    const lift = () => {
+      doc.querySelectorAll<HTMLElement>('[data-formula-popover]').forEach(el => {
+        if (el.style.zIndex !== '10005') el.style.zIndex = '10005';
+      });
+    };
+    lift();
+    if (typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(lift);
+    observer.observe(doc.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [currentDocument, isTouch]);
+
   // Open with the current value fully selected so the first typed key replaces
   // it (matching the old clear-on-type strip cells). The kit field's own
   // autoFocus runs first; this runs after it and keeps the selection.
@@ -232,6 +247,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
 
   const handleDraftChange = useCallback((next: string) => {
     editedRef.current = true;
+    draftRef.current = next;
     setEdited(true);
     if (next) mathEntryRef.current = false;
     setDraft(next);
@@ -262,6 +278,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
   }, [currentWindow, focusInput, onCommit]);
 
   const handleDesktopCommit = useCallback((expression: string, info: { movement: DurationEditMovement }) => {
+    if (closingRef.current) return;
     if (!editedRef.current) {
       closingRef.current = true;
       onDismiss(info.movement);
@@ -277,6 +294,23 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
     }
     submitPlan(fresh, expression, info.movement);
   }, [currentWindow, focusInput, onDismiss, session.targets, submitPlan]);
+
+  const handleDesktopKeyDownCapture = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (isImeConfirm(event)) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+    if (arrow && event.shiftKey) return;
+    const move = arrow
+      ? (event.key === 'ArrowUp' ? 'prev-row' : 'next-row')
+      : event.key === 'Enter' && event.shiftKey
+        ? 'next-row'
+        : null;
+    if (!move) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    handleDesktopCommit(draftRef.current, { movement: move });
+  }, [handleDesktopCommit]);
 
   const handleCancel = useCallback(() => {
     closingRef.current = true;
@@ -330,13 +364,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
   const activeValue = plan.ok
     ? plan.updates[session.anchorRowId] ?? plan.updates[changedKeys[0]] ?? session.targets.find(t => t.key === session.anchorRowId)?.value ?? 0
     : null;
-  const activePreviewText = commitError
-    ? 'Not saved'
-    : plan.ok
-      ? formatScheduleDuration(activeValue ?? 0)
-      : shortErrorLabel(plan);
   const activePreviewError = !!commitError || !plan.ok;
-  const activePreviewTitle = commitError || plan.error?.message || '';
   const liveSummary = useMemo(() => {
     if (!edited && !commitError) return '';
     if (commitError) return commitError;
@@ -355,45 +383,52 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
     if (isTouch || !metrics.anchorRect) return null;
     const { anchorRect, viewport, font } = metrics;
     const margin = 8;
-    const gap = 4;
     const padX = 4;
     const baseW = Math.max(24, Math.ceil(anchorRect.width));
     const baseH = Math.max(16, Math.ceil(anchorRect.height));
-    const draftWidth = measureText(currentDocument, draft, font) + padX * 2 + 2;
+    const baseMinutes = session.targets.find(t => t.key === session.anchorRowId)?.value ?? 0;
+    const baseText = formatScheduleDuration(baseMinutes);
+    const mathDraft = /^[+\-*/×÷]/.test(draft.trim());
+    const modeKind = mathDraft ? 'math' : inlineMode === 'absolute' ? 'absolute' : inlineMode === 'formula' ? 'formula' : 'normal';
+    const leadingText = modeKind === 'math'
+      ? baseText
+      : modeKind === 'absolute'
+        ? `${baseText} →`
+        : modeKind === 'formula'
+          ? '='
+          : '';
+    const leadingW = leadingText ? measureText(currentDocument, leadingText, font) + 4 : 0;
+    const draftWidth = measureText(currentDocument, draft, font) + leadingW + padX * 2 + 2;
     const maxInputW = Math.max(baseW, viewport.width - margin * 2);
-    let inputW = Math.min(Math.max(baseW, Math.ceil(draftWidth)), maxInputW);
-    let inputLeft = Math.max(margin, Math.min(anchorRect.left, viewport.width - margin - inputW));
-    let previewLeft: number | null = null;
-    let previewW = 0;
-    if (previewVisible) {
-      const previewWidth = Math.max(24, Math.ceil(measureText(currentDocument, activePreviewText, font) + 10));
-      previewW = Math.min(previewWidth, Math.max(24, viewport.width - margin * 2));
-      const rightSpace = viewport.width - margin - (inputLeft + inputW + gap);
-      const leftSpace = inputLeft - gap - margin;
-      if (rightSpace >= previewW) {
-        previewLeft = inputLeft + inputW + gap;
-      } else if (leftSpace >= previewW) {
-        previewLeft = inputLeft - gap - previewW;
-      } else {
-        const preferLeft = leftSpace >= rightSpace;
-        const available = preferLeft ? leftSpace : rightSpace;
-        const reserved = Math.min(previewW, Math.max(16, available));
-        inputW = Math.max(Math.min(baseW, viewport.width - margin * 2), Math.min(inputW, viewport.width - margin * 2 - gap - reserved));
-        inputLeft = Math.max(margin, Math.min(anchorRect.left, viewport.width - margin - inputW));
-        if (preferLeft) {
-          previewW = Math.min(previewW, Math.max(16, inputLeft - gap - margin));
-          previewLeft = Math.max(margin, inputLeft - gap - previewW);
-        } else {
-          previewW = Math.min(previewW, Math.max(16, viewport.width - margin - (inputLeft + inputW + gap)));
-          previewLeft = Math.min(viewport.width - margin - previewW, inputLeft + inputW + gap);
-        }
-      }
-    }
+    // Normal edit matches the cell; formula/math modes size to their content
+    // and grow as text is typed.
+    const minW = modeKind === 'normal' ? baseW : 48;
+    const inputW = Math.min(Math.max(minW, Math.ceil(draftWidth)), maxInputW);
+    const inputLeft = Math.max(margin, Math.min(anchorRect.left, viewport.width - margin - inputW));
     return {
       input: { left: inputLeft, top: anchorRect.top, width: inputW, height: baseH },
-      preview: previewLeft === null ? null : { left: previewLeft, top: anchorRect.top, width: previewW, height: baseH },
+      modeKind,
+      baseText,
+      baseMinutes,
     };
-  }, [activePreviewText, currentDocument, draft, isTouch, metrics, previewVisible]);
+  }, [currentDocument, draft, inlineMode, isTouch, metrics, session.anchorRowId, session.targets]);
+
+  const previewForDraft = (expression: string): FormulaPreview | null => {
+    if (!editedRef.current && !commitError) return null;
+    if (commitError) return { result: 'Not saved', error: commitError };
+    const freshPlan = planScheduleDurationEdit(session.targets, expression);
+    if (!freshPlan.ok) {
+      return {
+        result: shortErrorLabel(freshPlan),
+        error: scheduleDurationCommitError(freshPlan) ?? freshPlan.error?.message ?? undefined,
+      };
+    }
+    const previewValue = freshPlan.updates[session.anchorRowId]
+      ?? Object.values(freshPlan.changes)[0]
+      ?? session.targets.find(t => t.key === session.anchorRowId)?.value
+      ?? 0;
+    return { result: durationPlanPreview(freshPlan, previewValue) };
+  };
 
   const cueElements = [] as React.ReactNode[];
   if (metrics.ready && metrics.cues && metrics.anchorRect) {
@@ -448,6 +483,11 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
     }
   }
 
+  const modeRing = layout?.modeKind === 'math'
+    ? '#d97706'
+    : layout?.modeKind === 'absolute'
+      ? '#059669'
+      : 'var(--ui-accent-500, #2563eb)';
   const editorStyle = metrics.anchorRect && layout ? {
     position: 'fixed' as const,
     left: layout.input.left,
@@ -455,49 +495,26 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
     width: layout.input.width,
     height: layout.input.height,
     zIndex: 10020,
-    fontFamily: metrics.font.family,
-    fontSize: metrics.font.size,
-    fontWeight: metrics.font.weight,
-    lineHeight: metrics.font.lineHeight,
-    textAlign: metrics.font.align,
     color: 'var(--ui-text-strong)',
     background: 'var(--ui-panel-bg)',
     boxShadow: activePreviewError || commitError
       ? '0 0 0 1.5px #dc2626, 0 4px 14px rgba(0,0,0,0.12)'
-      : '0 0 0 1.5px var(--ui-accent-500, #2563eb), 0 4px 14px rgba(0,0,0,0.12)',
+      : `0 0 0 1.5px ${modeRing}, 0 4px 14px rgba(0,0,0,0.12)`,
     boxSizing: 'border-box' as const,
-    display: 'flex',
-    alignItems: 'stretch',
-  } : null;
-
-  const previewStyle = metrics.anchorRect && layout?.preview ? {
-    position: 'fixed' as const,
-    left: layout.preview.left,
-    top: layout.preview.top,
-    width: layout.preview.width,
-    height: layout.preview.height,
-    zIndex: 10020,
-    fontFamily: metrics.font.family,
-    fontSize: metrics.font.size,
-    fontWeight: 600,
-    lineHeight: metrics.font.lineHeight,
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: '0 4px',
-    boxSizing: 'border-box' as const,
-    whiteSpace: 'nowrap' as const,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    background: activePreviewError
-      ? 'color-mix(in srgb, #dc2626 12%, var(--ui-panel-bg))'
-      : 'color-mix(in srgb, var(--ui-accent-500, #2563eb) 14%, var(--ui-panel-bg))',
-    color: activePreviewError ? '#dc2626' : 'var(--ui-text-strong)',
-    boxShadow: activePreviewError
-      ? '0 0 0 1px #dc2626'
-      : '0 0 0 1px color-mix(in srgb, var(--ui-accent-500, #2563eb) 45%, transparent)',
-    borderRadius: 2,
   } : null;
+
+  const durationLeading = layout?.modeKind === 'math' ? (
+    <RelativeEquationGhost kind="left">{layout.baseText}</RelativeEquationGhost>
+  ) : layout?.modeKind === 'absolute' ? (
+    <>
+      <RelativeEquationGhost kind="left">{layout.baseText}</RelativeEquationGhost>
+      <span aria-hidden="true" className="shrink-0 select-none font-sans text-[12px] leading-[16px] text-[color:var(--ui-text-muted)]" data-formula-equation-arrow>→</span>
+    </>
+  ) : layout?.modeKind === 'formula' ? (
+    <span aria-hidden="true" data-formula-mode-prefix="formula" className="shrink-0 select-none font-sans text-[12px] leading-[16px] text-[color:var(--ui-text-muted)]">=</span>
+  ) : undefined;
 
   const offscreenBadge = offscreenCount > 0 ? (
     <div
@@ -559,36 +576,54 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
           className="schedule-duration-editor rounded-[2px]"
           style={editorStyle}
           onBlur={handleWrapperBlur}
+          onKeyDownCapture={handleDesktopKeyDownCapture}
         >
           <FormulaInput
             value={session.initialRaw}
             onCommit={handleDesktopCommit}
             onDraftChange={handleDraftChange}
             onCancel={handleCancel}
-            onEntryTrigger={() => { mathEntryRef.current = true; }}
+            onEntryTrigger={() => { mathEntryRef.current = true; setInlineMode('formula'); }}
+            onKeyDown={(event, context) => {
+              if (event.key !== '=' || context.draft !== '') return undefined;
+              if (inlineMode === 'formula') {
+                event.preventDefault();
+                event.stopPropagation();
+                setInlineMode('absolute');
+                return true;
+              }
+              if (inlineMode === 'normal') setInlineMode('formula');
+              return undefined;
+            }}
+            preview={previewForDraft}
+            previewPlacement="popover"
+            showPreview
             autoFocus
             ariaLabel={session.ariaLabel}
             commitOnTab
             containEscape
-            showPreview={false}
             blockCommitOnError={false}
-            className="schedule-duration-formula h-full w-full"
-            inputClassName="schedule-duration-editor-input"
-            panelWidth="min(320px, calc(100vw - 16px))"
+            bare
+            leading={durationLeading}
+            className="w-full min-w-0"
+            inputStyle={{
+              width: '100%',
+              height: layout?.input.height ?? 24,
+              padding: '0 4px',
+              margin: 0,
+              border: 0,
+              borderRadius: 0,
+              background: 'transparent',
+              boxShadow: 'none',
+              color: 'var(--ui-text-strong)',
+              fontFamily: metrics.font.family,
+              fontSize: metrics.font.size,
+              fontWeight: metrics.font.weight,
+              lineHeight: metrics.font.lineHeight,
+              textAlign: metrics.font.align,
+              letterSpacing: 'inherit',
+            }}
           />
-        </div>
-      )}
-      {previewStyle && (
-        <div
-          data-duration-active-preview
-          data-duration-error={activePreviewError ? 'true' : undefined}
-          role={activePreviewError || commitError ? 'alert' : 'status'}
-          title={activePreviewTitle}
-          className="tabular-nums"
-          style={previewStyle}
-          onPointerDown={(e) => e.preventDefault()}
-        >
-          {activePreviewText}
         </div>
       )}
       {offscreenBadge}

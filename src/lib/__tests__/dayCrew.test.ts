@@ -4,6 +4,7 @@ import {
   dayDepartments,
   deptReportToId,
   groupSlotsByDept,
+  hasDeptPrecallOverride,
   reportToIdForDay,
   resolveSlotCall,
   resolveSlotReportToId,
@@ -12,6 +13,7 @@ import {
   setSlotReportToId,
   slotsForDay,
   validateTemplateDepartmentDraft,
+  validateTemplateSlotCallDraft,
   addSlot,
   removeSlot,
   assignSlotPerson,
@@ -136,6 +138,29 @@ describe('dayDepartments + setDeptPrecall (item 159)', () => {
     expect(setDeptPrecall({ departmentPrecalls: { Camera: '-30m' } }, 'Camera', '')).toEqual({ departmentPrecalls: undefined });
     expect(setDeptPrecall({ departmentPrecalls: { Camera: '-30m', Sound: '-1h' } }, 'Camera', '')).toEqual({ departmentPrecalls: { Sound: '-1h' } });
   });
+
+  it('clearing a template-inherited pre-call stores an explicit none for the day', () => {
+    const template = { Camera: '-30m' };
+    expect(setDeptPrecall({}, 'Camera', '', template)).toEqual({ departmentPrecalls: { Camera: '' } });
+    expect(hasDeptPrecallOverride({ departmentPrecalls: { Camera: '' } }, 'Camera')).toBe(true);
+    expect(hasDeptPrecallOverride({}, 'Camera')).toBe(false);
+
+    // Effective pre-call is none and the department falls back to the day call.
+    const project = proj({ crewTemplate: { departmentPrecalls: template } });
+    const meta: DayMeta = { departmentPrecalls: { Camera: '' } };
+    const depts = dayDepartments(project, meta, '08:00');
+    const camera = depts.find(d => d.dept === 'Camera')!;
+    expect(camera.precall).toBe('');
+    expect(camera.deptCall).toBe('08:00');
+    const groups = groupSlotsByDept(project, meta, buildDefaultSlots(project), '08:00');
+    expect(groups.find(g => g.dept === 'Camera')?.precall).toBe('');
+    expect(groups.find(g => g.dept === 'Camera')?.deptCall).toBe('08:00');
+
+    // Clearing the other way (no template) prunes the key; re-entering a value
+    // replaces the explicit none.
+    expect(setDeptPrecall(meta, 'Camera', '-1h', template)).toEqual({ departmentPrecalls: { Camera: '-1h' } });
+    expect(setDeptPrecall({ departmentPrecalls: { Camera: '' } }, 'Camera', '')).toEqual({ departmentPrecalls: undefined });
+  });
 });
 
 describe('Report to (item 156)', () => {
@@ -255,5 +280,42 @@ describe('validateTemplateDepartmentDraft', () => {
     const bad = validateTemplateDepartmentDraft(project, {}, 'Camera', 'garbage');
     expect(bad.status).toBe('error');
     expect(bad.issue?.code).toBe('invalid-expression');
+  });
+});
+
+describe('validateTemplateSlotCallDraft', () => {
+  it('accepts relative offsets, absolute clocks and call references without a shoot day', () => {
+    const project = proj();
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '+2h')).toEqual({ status: 'clock' });
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '-30m')).toEqual({ status: 'clock' });
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '07:30')).toEqual({ status: 'clock' });
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '@day - 30m')).toEqual({ status: 'clock' });
+    expect(validateTemplateSlotCallDraft(project, { Camera: '@day - 30m' }, 'Camera', '@dept:Camera - 15m'))
+      .toEqual({ status: 'clock' });
+    // A known department with no template precall falls back to the placeholder day call.
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '@dept:Production - 15m', ['Production']))
+      .toEqual({ status: 'clock' });
+  });
+
+  it('rejects malformed expressions, missing sources and template cycles structurally', () => {
+    const project = proj();
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '')).toEqual({ status: 'empty' });
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '-')).toEqual({ status: 'empty' });
+    const bad = validateTemplateSlotCallDraft(project, {}, 'Camera', 'garbage');
+    expect(bad.status).toBe('error');
+    expect(bad.issue?.code).toBe('invalid-expression');
+
+    const missing = validateTemplateSlotCallDraft(project, {}, 'Camera', '@dept:Missing - 10m');
+    expect(missing.status).toBe('error');
+    expect(missing.issue?.message).toContain('Missing');
+
+    const cycle = validateTemplateSlotCallDraft(
+      project,
+      { Camera: '@dept:Production - 10m', Production: '@dept:Camera - 15m' },
+      'Camera',
+      '@day - 30m',
+    );
+    expect(cycle.status).toBe('error');
+    expect(cycle.issue?.code).toBe('cycle');
   });
 });

@@ -461,13 +461,10 @@ describe('live call expressions (roadmap 479)', () => {
 
     const options = callRefOptions(['Camera', dept]);
     const display = formatCallExpressionDisplay(`@dept:${deptCallToken(dept).slice(6)} - 30m`, options);
-    expect(display).toBe('[Camera & Lighting / Grip-1 · Call time] - 30m');
+    expect(display).toBe('@Camera & Lighting / Grip-1 - 30m');
     const serialized = serializeCallExpressionDisplay(display, options);
     expect(serialized).toMatchObject({ ok: true, raw: `${token} - 30m` });
-    expect(serializeCallExpressionDisplay('[Nope · Call time] - 30m', options)).toMatchObject({
-      ok: false,
-      error: { code: 'unknown-token' },
-    });
+    expect(serializeCallExpressionDisplay('@Nope - 30m', options)).toEqual({ ok: true, raw: '@Nope - 30m' });
     expect(isValidTimeExpression(serialized.raw)).toBe(true);
     expect(isCallFormulaExpression(serialized.raw)).toBe(true);
     expect(isCallFormulaExpression('08:00')).toBe(false);

@@ -29,8 +29,8 @@ const CrewSection: React.FC<DaySectionProps> = ({ day, project, patchMeta, readO
   );
   const reportToId = useMemo(() => reportToIdForDay(project, day.meta), [project, day.meta]);
   const setDeptPrecall = useCallback((dept: string, expr: string) => {
-    patchMeta(deptPrecallPatch(day.meta, dept, expr));
-  }, [day.meta, patchMeta]);
+    patchMeta(deptPrecallPatch(day.meta, dept, expr, template.departmentPrecalls));
+  }, [day.meta, patchMeta, template.departmentPrecalls]);
 
   const setDeptReportTo = useCallback((dept: string, locationId: string) => {
     patchMeta(deptReportToPatch(day.meta, dept, locationId));

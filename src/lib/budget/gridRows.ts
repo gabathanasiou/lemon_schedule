@@ -49,7 +49,7 @@ export interface BudgetGridRow extends SheetRowBase {
   x: string;
   cur: string;
   curSymbol: string;
-  /** Line: fringe names. Band: raw base-currency fringe amount (decimal). */
+  /** Line: applied fringe names (incl. group-derived). Band: raw base-currency fringe amount (decimal). */
   fringes: string;
   fringesDisplay: string;
   groups: string;
@@ -128,7 +128,6 @@ export function buildBudgetRows(
   reviewStatus?: BudgetReviewStatus | null,
 ): BudgetGridRow[] {
   const units = model.budget.units || [];
-  const fringes = model.budget.fringes || [];
   const groups = model.budget.groups || [];
   const unitName = (id: string) => units.find(u => u.id === id)?.name || '';
   const namesById = (ids: string[] | undefined, list: { id: string; name: string }[]) =>
@@ -211,7 +210,9 @@ export function buildBudgetRows(
       });
       for (const line of acc.lines) {
         const unit = unitName(line.line.unit);
-        const fringeNames = namesById(line.line.fringes, fringes);
+        // Applied fringes from the canonical engine (direct + group-derived),
+        // matching the line's fringe total and CSV/report output.
+        const fringeNames = line.fringes.map(fringe => fringe.name).join(', ');
         const groupNames = namesById(line.line.groups, groups);
         const exclusionDisplay = lineExclusion(line);
         const exclusionDetail = excludedLineDetail(line);

@@ -14,10 +14,8 @@ import { BudgetInspectorGlobals } from './BudgetInspectorGlobals';
 import { BudgetInspectorLine } from './BudgetInspectorLine';
 import { BudgetInspectorVersion } from './BudgetInspectorVersion';
 import { DockedInspectorPresence } from '../inspector/InspectorPresence';
-import {
-  BudgetCreateModal, BudgetFringeFormModal, BudgetGroupFormModal,
-  type BudgetCreateRequest,
-} from './BudgetEntityForms';
+import { BudgetCreateModal, type BudgetCreateRequest } from './BudgetEntityForms';
+import { BudgetDefinitionEditor, type BudgetDefinitionTarget } from './BudgetDefinitionEditor';
 import type { BudgetGlobalEdit } from './BudgetGlobalModal';
 
 type InspectorTab = 'line' | 'version' | 'globals';
@@ -78,8 +76,7 @@ function InspectorContent({
   const units = model.budget.units || [];
   const selectedLineId = selectedLine?.line.id;
   const [pendingCreate, setPendingCreate] = React.useState<BudgetCreateRequest | null>(null);
-  const [editingGroupId, setEditingGroupId] = React.useState<string | null>(null);
-  const [editingFringeId, setEditingFringeId] = React.useState<string | null>(null);
+  const [editingDefinition, setEditingDefinition] = React.useState<BudgetDefinitionTarget | null>(null);
   const [quickGroupLineOpen, setQuickGroupLineOpen] = React.useState(false);
   const [quickGroupVersionOpen, setQuickGroupVersionOpen] = React.useState(false);
   const [libraryOpen, setLibraryOpen] = React.useState(false);
@@ -89,8 +86,6 @@ function InspectorContent({
   React.useEffect(() => {
     setQuickGroupLineOpen(false);
   }, [selectedLineId]);
-  const editingGroup = editingGroupId ? groups.find(group => group.id === editingGroupId) : undefined;
-  const editingFringe = editingFringeId ? fringes.find(fringe => fringe.id === editingFringeId) : undefined;
 
   return (
     <div
@@ -159,8 +154,8 @@ function InspectorContent({
           onSetLibraryGroups={onSetLibraryGroups}
           onAssignLineGroups={onAssignLineGroups}
           onAssignLineFringes={onAssignLineFringes}
-          onEditGroup={setEditingGroupId}
-          onEditFringe={setEditingFringeId}
+          onEditGroup={id => setEditingDefinition({ kind: 'group', id })}
+          onEditFringe={id => setEditingDefinition({ kind: 'fringe', id })}
           onStartNewFringe={() => setPendingCreate({
             groupNames: [],
             fringeNames: [uniqueGeneratedName('New Fringe', fringes.map(fringe => fringe.name))],
@@ -179,7 +174,7 @@ function InspectorContent({
           onSetLibraryGroups={onSetLibraryGroups}
           quickGroupOpen={quickGroupVersionOpen}
           onQuickGroupOpenChange={setQuickGroupVersionOpen}
-          onEditGroup={setEditingGroupId}
+          onEditGroup={id => setEditingDefinition({ kind: 'group', id })}
         />
       )}
 
@@ -212,34 +207,23 @@ function InspectorContent({
           if (createdFringes.length > 0) onSetLibraryFringes([...fringes, ...createdFringes]);
         }}
       />
-      {editingGroup && (
-        <BudgetGroupFormModal
-          open
-          group={editingGroup}
-          groups={groups}
-          readOnly={readOnly}
-          onClose={() => setEditingGroupId(null)}
-          onSave={patch => {
-            onSetLibraryGroups(groups.map(group => (group.id === editingGroup.id ? { ...group, ...patch } : group)));
-            setEditingGroupId(null);
-          }}
-        />
-      )}
-      {editingFringe && (
-        <BudgetFringeFormModal
-          open
-          fringe={editingFringe}
-          fringes={fringes}
-          units={units}
-          settingsPosting={settings.fringePosting}
-          readOnly={readOnly}
-          onClose={() => setEditingFringeId(null)}
-          onSave={patch => {
-            onSetLibraryFringes(fringes.map(fringe => (fringe.id === editingFringe.id ? { ...fringe, ...patch, id: fringe.id } : fringe)));
-            setEditingFringeId(null);
-          }}
-        />
-      )}
+      <BudgetDefinitionEditor
+        target={editingDefinition}
+        fringes={fringes}
+        groups={groups}
+        units={units}
+        settingsPosting={settings.fringePosting}
+        readOnly={readOnly}
+        onClose={() => setEditingDefinition(null)}
+        onSaveFringe={(id, patch) => {
+          onSetLibraryFringes(fringes.map(fringe => (fringe.id === id ? { ...fringe, ...patch, id: fringe.id } : fringe)));
+          setEditingDefinition(null);
+        }}
+        onSaveGroup={(id, patch) => {
+          onSetLibraryGroups(groups.map(group => (group.id === id ? { ...group, ...patch } : group)));
+          setEditingDefinition(null);
+        }}
+      />
     </div>
   );
 }

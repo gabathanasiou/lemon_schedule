@@ -188,7 +188,7 @@ describe('Violet — formula mode autocomplete and reference editing (RM-523)', 
     expect(staleBinding.ok).toBe(false);
     const canonicalDeleted = serializeFormulaComposerText({ text: 'evaluate @line-cam.Qty * 2', bindings: {}, context: staleCtx });
     expect(canonicalDeleted.ok).toBe(false);
-    if (!canonicalDeleted.ok) expect(canonicalDeleted.error).toContain('line-cam');
+    if ('error' in canonicalDeleted) expect(canonicalDeleted.error).toContain('line-cam');
     expect(resolveFriendlyLineRefs('@line-cam.Qty * 2', after).ok).toBe(false);
     expect(resolveFriendlyLineRefs('@Camera days.Qty * 2', project)).toMatchObject({ ok: true, expression: '@line-cam.Qty * 2' });
     expect(reconcileFormulaBindings('evaluate 3 + 3', { '@Camera days.Qty': 'line-cam' }, { base: '@Camera days', lineId: 'line-cam' }))

@@ -9,6 +9,7 @@ import type { BudgetLineSource } from '../types';
 import type { FormulaBookEntry } from './budget/formulaBook';
 import type { FormulaPreview } from './budget/formulaEntry';
 import type { FormulaLineRefsContext } from './budget/formulaLinePicker';
+import type { RecordEdit } from '@gabriel/ui-kit';
 import { isKitActionFieldCell } from '@gabriel/ui-kit/glide-controls';
 import { isMultiActionFieldCell } from './glideCells';
 import TimeKeypad from '../components/TimeKeypad';
@@ -65,7 +66,7 @@ export type GlideColumnEditor =
       kind: 'entity';
       mode: 'single' | 'multi';
       displayMode?: 'id' | 'name';
-      items: { id: string; name: string; group?: string }[];
+      items: { id: string; name: string; group?: string; detail?: string; disabled?: boolean }[];
       placeholder?: string;
       uppercase?: boolean;
       keepAlphabetical?: boolean;
@@ -89,6 +90,15 @@ export type GlideColumnEditor =
       /** ID-keyed catalogue: show the item NAME in the editing text (commits
        *  still carry the id). */
       resolveEditing?: boolean;
+      /** Key space committed by the picker: `'id'` stores stable ids (or raw
+       *  typed create text) and enables kit `editRecord`; default is the
+       *  entity's display mode (cast ids / name-keyed others). */
+      resolveBy?: 'id' | 'name';
+      /** Opt-in record-editing lane (roadmap 449) forwarded to EntityDropdown;
+       *  only effective for id-valued pickers. */
+      editRecord?: RecordEdit<EntityItem>;
+      /** Host suspension callback for an open picker-launched record editor. */
+      onEditPendingChange?: (pending: boolean) => void;
       /** Strict palette (I/E, D/N): no "Add …" create row. */
       allowFreeText?: boolean;
     }
@@ -222,6 +232,10 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
   interface EditorBox {
     /** null = Glide's stock TextCellEntry, aligned to `align` (item 223). */
     cfg: GlideColumnEditor | null;
+    /** Cell coordinates — lets an open overlay refresh its live entity config
+     *  (e.g. a renamed shared definition) without remounting the session. */
+    row: number;
+    colKey: string;
     /** Column alignment — styles the stock entry / a configured text editor. */
     align?: 'left' | 'center' | 'right';
     /** Monotonic per-activation id — the same Editor component instance is
@@ -245,6 +259,8 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
      *  keep the temp cell CUSTOM while typing and seed its `value` — the host
      *  extracts the edited text via `actionFieldCellText`. */
     customField?: boolean;
+    /** The cell's painted display value before this edit (math-mode ghost). */
+    baseDisplay?: string;
     /** Stored value when the overlay opened — the baseline for edit-on-type
      *  Enter commits on the stock text entry (no onChange fires for the key
      *  that opened the editor). */
@@ -274,7 +290,21 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         // fresh snapshot.
         const sessionRef = useRef<EditorBox | null>(null);
         if (sessionRef.current === null) sessionRef.current = { ...current };
-        const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField, storedValue } = sessionRef.current;
+        /* An entity picker can outlive a shared definition edit launched from
+           one of its rows (roadmap 449): keep its catalogue/edit hooks live by
+           ID so a rename updates labels/rebases the draft in place without
+           touching the session's seed/activation state. */
+        if (sessionRef.current.cfg?.kind === 'entity') {
+          const liveOpts = getOpts();
+          const liveCfg = liveOpts
+            ? (liveOpts.getEditor?.(sessionRef.current.row, sessionRef.current.colKey)
+              ?? liveOpts.editors?.[sessionRef.current.colKey])
+            : undefined;
+          if (liveCfg?.kind === 'entity' && liveCfg !== sessionRef.current.cfg) {
+            sessionRef.current.cfg = liveCfg;
+          }
+        }
+        const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField, storedValue, baseDisplay } = sessionRef.current;
         const isTouch = useTouchMode();
         // RM437: forward the live formula preview only while this editor
         // session is mounted, and guarantee a null clear when it closes even
@@ -368,12 +398,13 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           }
           return formulaCommitCell(draft);
         };
-        const handleChange = (newVal: string) => {
+        const handleChange = (newVal: string, valueKind?: 'id') => {
           const next = {
             kind: GridCellKind.Text,
             data: newVal,
             displayData: newVal,
             allowOverlay: true,
+            ...(valueKind ? { valueKind } : {}),
           };
           // The COMMITTED value is always the plain Text cell (the host grid
           // extracts `data`); a painted custom cell only keeps the overlay's
@@ -492,9 +523,10 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               resolveExpression={cfg.resolveExpression}
               placeholder={cfg.placeholder}
               ariaLabel={cfg.ariaLabel}
-              hideOverrideDot
               align={cfg.align === 'left' ? 'left' : 'center'}
               className="w-full"
+              inlineOpenedByKey={openedByKey}
+              inlineBaseDisplay={baseDisplay}
             />
           );
         }
@@ -713,7 +745,8 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
             />
           );
         }
-        return <EntityDropdown value={cfg.seedValue ?? currentVal} initialQuery={initialValue} resolveEditing={cfg.resolveEditing} allowFreeText={cfg.allowFreeText} onChange={handleChange} onExit={handleClose} onTabExit={handleTabClose} onEscape={handleEscape} items={cfg.items} mode={cfg.mode} displayMode={cfg.displayMode} skipComma={skipLeadingComma} selectAllOnOpen={selectOnOpen} portalTarget={portal} defaultOpen autoFocus placeholder={cfg.placeholder} uppercase={cfg.uppercase} keepAlphabetical={cfg.keepAlphabetical} sortItems={cfg.sortItems} searchFields={cfg.searchFields} renderItem={cfg.renderItem} anchoredKeys={cfg.anchoredKeys} onCreateItem={cfg.onCreateItem} browse={cfg.browse} autoGrow style={align && align !== 'left' ? { textAlign: align } : undefined} />;
+        const pickerValueKind = (cfg.resolveBy ?? (cfg.displayMode === 'id' ? 'id' : 'name')) === 'id' ? 'id' as const : undefined;
+        return <EntityDropdown value={cfg.seedValue ?? currentVal} initialQuery={initialValue} resolveEditing={cfg.resolveEditing} resolveBy={cfg.resolveBy} allowFreeText={cfg.allowFreeText} editRecord={cfg.editRecord} onEditPendingChange={cfg.onEditPendingChange} onChange={newVal => handleChange(newVal, pickerValueKind)} onExit={handleClose} onTabExit={handleTabClose} onEscape={handleEscape} items={cfg.items} mode={cfg.mode} displayMode={cfg.displayMode} skipComma={skipLeadingComma} selectAllOnOpen={selectOnOpen} portalTarget={portal} defaultOpen autoFocus placeholder={cfg.placeholder} uppercase={cfg.uppercase} keepAlphabetical={cfg.keepAlphabetical} sortItems={cfg.sortItems} searchFields={cfg.searchFields} renderItem={cfg.renderItem} anchoredKeys={cfg.anchoredKeys} onCreateItem={cfg.onCreateItem} browse={cfg.browse} autoGrow style={align && align !== 'left' ? { textAlign: align } : undefined} />;
       };
       components.set(colKey, Editor);
     }
@@ -761,11 +794,15 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
         ? String((cellData.data as { value?: string }).value ?? '')
         : undefined;
     const cellText = seed ?? String(cellData.data ?? '');
-    const storedVal = String(getValue(row, colKey) ?? '');
+    // An id-keyed picker seeds the hidden stored value while the canvas paints
+    // a name — use that same key space as the close/edit-on-type baseline.
+    const storedVal = editorCfg?.kind === 'entity' && editorCfg.seedValue !== undefined
+      ? String(editorCfg.seedValue)
+      : String(getValue(row, colKey) ?? '');
     const skipComma = storedVal !== cellText;
     const selectAllOnOpen = !skipComma;
     const { Editor, box } = editorFor(colKey);
-    box.current = { cfg: editorCfg ?? null, align: colDef.align, activation: ++activationCounter, skipComma, selectAllOnOpen, portal: portalRef.current, seed, customPicker: isKitPicker, customField: isEditableField, storedValue: storedVal };
+    box.current = { cfg: editorCfg ?? null, row, colKey, align: colDef.align, activation: ++activationCounter, skipComma, selectAllOnOpen, portal: portalRef.current, seed, customPicker: isKitPicker, customField: isEditableField, storedValue: storedVal, baseDisplay: isEditableField ? String((cellData.data as { displayValue?: string }).displayValue ?? '') : undefined };
     // Plain text (and time, whose desktop arm IS the stock text entry) keeps
     // Glide's default overlay chrome (padding); entity/enum editors use the
     // SAME padded box (roadmap 347) so the popout text sits exactly where the
@@ -802,6 +839,14 @@ export function useGlideEscapeCancel(): {
     if (!win) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || !openRef.current) return;
+      // A picker-launched definition editor is a real modal above the cell:
+      // Escape belongs to that topmost modal, not the underlying cell edit.
+      const inModal = (node: EventTarget | null) => {
+        const el = node as Element | null;
+        return !!el && typeof el.closest === 'function'
+          && !!el.closest('[data-modal-stack], [role="dialog"], .ui-modal-overlay');
+      };
+      if (inModal(e.target) || inModal(doc.activeElement)) return;
       e.preventDefault();
     };
     win.addEventListener('keydown', onKey, { capture: true });

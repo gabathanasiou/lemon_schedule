@@ -18,7 +18,7 @@ import type { CallStageDef, CallTimeSettings, ElementCallTimes, Project } from '
  * across midnight); adding/subtracting two clocks is rejected. A missing
  * source or dependency cycle is reported as an issue (never midnight / never a
  * silent fallback to the day call). Human-readable display labels like
- * `[Crew call]` / `[Camera · Call time]` live only in the edit buffer and are
+ * `@Crew call` / `@Camera` display tokens live only in the edit buffer and are
  * mapped back to these stable tokens by `serializeCallExpressionDisplay`.
  */
 
@@ -113,6 +113,9 @@ function decodeTokenId(value: string): string | null {
 
 export const DAY_CALL_TOKEN = '@day';
 
+/** Standard message for a call draft that is not a recognizable expression. */
+export const INVALID_CALL_DRAFT_MESSAGE = 'Enter a time like 7:30, an offset like -30m, or a call reference.';
+
 export function deptCallToken(dept: string): string {
   return `@dept:${encodeTokenId(dept.trim())}`;
 }
@@ -127,6 +130,14 @@ export function callRefKey(ref: CallTimeRef): string {
 
 export function callRefLabel(ref: CallTimeRef): string {
   return ref.kind === 'day' ? 'Crew call' : `${ref.dept} · Call time`;
+}
+
+/** Budget-style display label inside an `@` reference token while editing:
+ *  `@Crew call` / `@Camera` (the picker keeps the friendlier
+ *  `Camera · Call time` label). Never persisted — canonical storage stays
+ *  `@day` / `@dept:<encoded>`. */
+export function callRefDisplayLabel(ref: CallTimeRef): string {
+  return ref.kind === 'day' ? 'Crew call' : ref.dept;
 }
 
 export interface CallRefOption {
@@ -155,6 +166,35 @@ function parseRefToken(token: string): CallTimeRef | null {
   return dept ? { kind: 'dept', dept } : null;
 }
 
+export interface CallRefTokenMatch {
+  start: number;
+  end: number;
+  token: string;
+  ref: CallTimeRef;
+}
+
+/** Every raw canonical call-reference token (`@day`, `@dept:…`) in `text`,
+ *  in source order. Shares the resolver's token regex + parser. */
+export function findCallRefTokens(text: string | undefined | null): CallRefTokenMatch[] {
+  const source = String(text ?? '');
+  const out: CallRefTokenMatch[] = [];
+  // Fresh regex instance so shared REF_TOKEN_RE.lastIndex never leaks.
+  const re = new RegExp(REF_TOKEN_RE.source, 'g');
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(source)) !== null) {
+    const ref = parseRefToken(match[0]);
+    if (ref) {
+      out.push({
+        start: match.index,
+        end: match.index + match[0].length,
+        token: match[0],
+        ref,
+      });
+    }
+  }
+  return out;
+}
+
 export function containsCallRef(raw: string | undefined | null): boolean {
   return REF_TOKEN_RE.test(String(raw ?? '')) && (REF_TOKEN_RE.lastIndex = 0, true);
 }
@@ -166,18 +206,82 @@ export function isStructuredCallExpression(raw: string | undefined | null): bool
   return /[+\-*/×÷]/.test(text) || /\d\s*[hm]\b/i.test(text);
 }
 
-/** Format stored canonical tokens as readable edit labels (`[Crew call]`). */
+/** Format stored canonical tokens as editable `@` reference tokens
+ *  (`@Crew call`, `@Camera`) like the Budget formula editor's `@` references. */
 export function formatCallExpressionDisplay(
   raw: string | undefined | null,
   options: readonly CallRefOption[],
 ): string {
-  const byKey = new Map(options.map(option => [callRefKey(option.ref), option.label]));
+  const known = new Set(options.map(option => callRefKey(option.ref)));
   return String(raw ?? '').replace(REF_TOKEN_RE, token => {
     const ref = parseRefToken(token);
     if (!ref) return token;
-    const label = byKey.get(callRefKey(ref)) ?? (ref.kind === 'day' ? callRefLabel(ref) : 'Unknown call');
-    return `[${label}]`;
+    if (ref.kind === 'dept' && !known.has(callRefKey(ref))) return '@Unknown call';
+    return `@${callRefDisplayLabel(ref)}`;
   });
+}
+
+export interface CallDisplayTokenMatch {
+  start: number;
+  end: number;
+  token: string;
+  ref: CallTimeRef;
+}
+
+/** Every reference token in an EDIT draft — Budget-style display labels
+ *  (`@Crew call`, `@Camera`) and raw canonical tokens (`@day`, `@dept:…`) —
+ *  resolved against the current option snapshot. Known labels match
+ *  longest-first with a boundary after the label so `@Camera` never splits a
+ *  longer department name. */
+export function findCallDisplayTokens(
+  display: string | undefined | null,
+  options: readonly CallRefOption[],
+): CallDisplayTokenMatch[] {
+  const source = String(display ?? '');
+  if (!source || !source.includes('@')) return [];
+  const labels = new Map<string, CallTimeRef>();
+  for (const option of options) {
+    const label = callRefDisplayLabel(option.ref).trim().toLowerCase();
+    if (label && !labels.has(label)) labels.set(label, option.ref);
+  }
+  if (!labels.has('crew call')) labels.set('crew call', { kind: 'day' });
+  if (!labels.has('day call')) labels.set('day call', { kind: 'day' });
+  const ordered = [...labels.entries()].sort((a, b) => b[0].length - a[0].length);
+  const out: CallDisplayTokenMatch[] = [];
+  let i = 0;
+  while (i < source.length) {
+    if (source[i] !== '@') {
+      i++;
+      continue;
+    }
+    const rest = source.slice(i);
+    const canonical = REF_TOKEN_AT_START_RE.exec(rest);
+    if (canonical) {
+      const ref = parseRefToken(canonical[0]);
+      if (ref) {
+        out.push({ start: i, end: i + canonical[0].length, token: canonical[0], ref });
+        i += canonical[0].length;
+        continue;
+      }
+    }
+    const lowerRest = rest.slice(1).toLowerCase();
+    let matched: { label: string; ref: CallTimeRef } | null = null;
+    for (const [label, ref] of ordered) {
+      if (!lowerRest.startsWith(label)) continue;
+      const after = lowerRest.charAt(label.length);
+      if (after && /[A-Za-z0-9_]/.test(after)) continue;
+      matched = { label, ref };
+      break;
+    }
+    if (matched) {
+      const len = 1 + matched.label.length;
+      out.push({ start: i, end: i + len, token: source.slice(i, i + len), ref: matched.ref });
+      i += len;
+      continue;
+    }
+    i++;
+  }
+  return out;
 }
 
 export interface CallExpressionSerializeResult {
@@ -186,32 +290,23 @@ export interface CallExpressionSerializeResult {
   error?: CallResolutionIssue;
 }
 
-/** Map readable edit labels (`[Crew call]`, `[Camera · Call time]`) back to
- *  canonical stable tokens. Unknown bracket labels reject without writing. */
+/** Map editable `@` reference tokens (`@Crew call`, `@Camera`) back to the
+ *  canonical stable tokens (`@day`, `@dept:…`). Raw canonical tokens pass
+ *  through unchanged. Display labels never reach storage. */
 export function serializeCallExpressionDisplay(
   display: string | undefined | null,
   options: readonly CallRefOption[],
 ): CallExpressionSerializeResult {
-  let error: CallResolutionIssue | undefined;
   const text = String(display ?? '');
-  const raw = text.replace(/\[([^\[\]]*)\]/g, (whole, rawLabel: string) => {
-    const label = rawLabel.trim().toLowerCase();
-    const match = options.find(option => option.label.toLowerCase() === label)
-      ?? (label === 'crew call' || label === 'day call'
-        ? { ref: { kind: 'day' } as CallTimeRef }
-        : undefined);
-    if (!match) {
-      if (!error) {
-        error = {
-          code: 'unknown-token',
-          message: `Unknown call reference “[${rawLabel}]”.`,
-        };
-      }
-      return whole;
-    }
-    return callRefToken(match.ref);
-  });
-  if (error) return { ok: false, raw, error };
+  const matches = findCallDisplayTokens(text, options);
+  if (matches.length === 0) return { ok: true, raw: text };
+  let raw = '';
+  let last = 0;
+  for (const match of matches) {
+    raw += text.slice(last, match.start) + callRefToken(match.ref);
+    last = match.end;
+  }
+  raw += text.slice(last);
   return { ok: true, raw };
 }
 
@@ -720,6 +815,58 @@ export function resolveCallTimePreview(
   options: ResolveCallTimeOptions,
 ): ResolvedCallTimeExpression {
   return resolveCallTimeExpression(raw, options);
+}
+
+export interface ResolveCallDraftOptions {
+  /** Anchor for relative expressions (default resolver only). */
+  anchor?: string;
+  /** Call graph context (default resolver only). */
+  context?: CallRefContext;
+  /** Host graph-aware resolver (department precall graph, stage chain…).
+   *  Defaults to `resolveCallTimeExpression(raw, { anchor, context })`. */
+  resolve?: (raw: string) => ResolvedCallTimeExpression;
+  /** Exact trimmed drafts treated as empty (e.g. crew-slot `-`). */
+  emptyValues?: readonly string[];
+  /** Message when a valid candidate resolves without a clock or issue. */
+  missingMessage?: string;
+}
+
+/**
+ * Shared draft-validation path for call-time expression fields and Glide
+ * call cells: trims, treats blanks (and explicit empty tokens) as empty,
+ * rejects syntactically invalid drafts with the standard message, resolves
+ * through the host graph resolver (or the default resolver with anchor /
+ * context), and turns a no-time result into a missing-source error. Never
+ * invents midnight; invalid drafts return `status: 'error'`.
+ */
+export function resolveCallDraft(
+  raw: string | undefined | null,
+  options: ResolveCallDraftOptions = {},
+): ResolvedCallTimeExpression {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return { status: 'empty' };
+  if (options.emptyValues?.includes(trimmed)) return { status: 'empty' };
+  if (!isValidTimeExpression(trimmed)) {
+    return {
+      status: 'error',
+      issue: { code: 'invalid-expression', message: INVALID_CALL_DRAFT_MESSAGE },
+    };
+  }
+  const resolved = options.resolve
+    ? options.resolve(trimmed)
+    : resolveCallTimeExpression(trimmed, {
+        ...(options.anchor !== undefined ? { anchor: options.anchor } : {}),
+        ...(options.context ? { context: options.context } : {}),
+      });
+  if (resolved.status === 'error') return resolved;
+  if (resolved.status === 'clock' && resolved.time) return resolved;
+  return {
+    status: 'error',
+    issue: {
+      code: 'missing-source',
+      message: options.missingMessage ?? 'The call time has no valid source.',
+    },
+  };
 }
 
 /**
