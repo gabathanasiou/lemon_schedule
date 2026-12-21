@@ -976,7 +976,7 @@ test.describe('Global Help search (RM-415)', () => {
     await expect(panel).toBeVisible();
     await panel.getByRole('option').filter({ hasText: /LINK_QTY/ }).first().click();
     await expect(page.getByText('Formula book', { exact: true })).toBeVisible();
-    await expect(page.locator('[data-formula-book] input').first()).toHaveValue('LINK_QTY');
+    await expect(page.locator('[data-formula-browser-variant="book"] input').first()).toHaveValue('LINK_QTY');
     await page.keyboard.press('Escape');
     await expect(page.getByText('Formula book', { exact: true })).toBeHidden();
 

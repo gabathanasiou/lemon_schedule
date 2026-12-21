@@ -27,8 +27,17 @@ const HESITATE_RE = /^(?:please\s+)?(?:wait(?:\s+(?:a\s+)?(?:minute|second|sec|m
 export function parseConversationControl(raw: string): ControlKind | null {
   const text = stripDirectAddress(String(raw ?? '').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim());
   if (!text) return null;
-  // Interrogative controls never authorize or cancel a write.
+  // Interrogative controls never authorize or cancel a write. A question mark
+  // on an otherwise-confirm/deny phrase ('yes please?', 'yes?!') is a question
+  // without turning every ordinary question into a control.
   if (QUESTION_PATTERNS.some(re => re.test(text))) return 'question';
+  const questionStripped = text.replace(/[.!?]+$/g, '').trim();
+  if (text.includes('?') && (
+    CONFIRM_RE.test(questionStripped)
+    || HESITATE_RE.test(questionStripped)
+    || CANCEL_RE.test(questionStripped)
+    || DENY_RE.test(questionStripped)
+  )) return 'question';
   const bare = text.replace(/[.!]+$/g, '').trim();
   if (CONFIRM_RE.test(bare)) return 'confirm';
   if (HESITATE_RE.test(bare)) return 'hesitate';

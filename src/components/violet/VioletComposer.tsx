@@ -187,6 +187,10 @@ function VioletRichComposer({
   const queryCtx = useMemo(() => buildVioletQueryContext(project), [project]);
   const catalog = useMemo(() => buildMentionCatalog(queryCtx), [queryCtx]);
   const catalogByToken = useMemo(() => new Map(catalog.map(item => [item.token, item])), [catalog]);
+  const isKnownChipKey = useCallback((key: string) => {
+    const field = splitFieldChipKey(key);
+    return field ? catalogByToken.has(field.base) : catalogByToken.has(key);
+  }, [catalogByToken]);
 
   const editorSurface = useCallback(
     () => (rootRef.current?.querySelector('.tiptap') as HTMLElement | null) ?? null,
@@ -231,16 +235,16 @@ function VioletRichComposer({
     const next = plainToEditorHtml(value);
     setHtml(next);
     lastReportedRef.current = value;
-    const parsed = editorHtmlToPlain(next);
+    const parsed = editorHtmlToPlain(next, isKnownChipKey);
     keysRef.current = parsed.keys;
     bindingsRef.current = {};
     setEditorState({ plain: value, caret: value.length });
     setError('');
-  }, [value]);
+  }, [isKnownChipKey, value]);
 
   const handleEditorChange = useCallback((nextHtml: string) => {
     setHtml(nextHtml);
-    const { plain, keys } = editorHtmlToPlain(nextHtml);
+    const { plain, keys } = editorHtmlToPlain(nextHtml, isKnownChipKey);
     keysRef.current = keys;
     const nextBindings: Record<string, VioletSubjectRef> = {};
     for (const [token, ref] of Object.entries(bindingsRef.current)) {
@@ -258,7 +262,7 @@ function VioletRichComposer({
     const live = editorCurrentPlain(editorSurface(), keys);
     setEditorState(live ?? { plain, caret: plain.length });
     requestAnimationFrame(() => refreshEditorState());
-  }, [catalogByToken, editorSurface, onChange, project, refreshEditorState, scopeKey]);
+  }, [catalogByToken, editorSurface, isKnownChipKey, onChange, project, refreshEditorState, scopeKey]);
 
   // ---- Custom grouped autocomplete over the flat editor text ----
   const plain = editorState.plain;

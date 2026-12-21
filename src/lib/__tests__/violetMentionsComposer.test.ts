@@ -296,5 +296,7 @@ describe('Violet — headless mention editing (RM-522)', () => {
       keys: ['@day:2', attr],
     });
     expect(plainToEditorHtml('a < b & c')).toBe('<p>a &lt; b &amp; c</p>');
+    expect(plainTextToChipKeys('{{yes}} {{apply}}').plain).toBe('{{yes}} {{apply}}');
+    expect(plainTextToChipKeys('{{yes}}', key => key === 'yes').keys).toEqual(['yes']);
   });
 });

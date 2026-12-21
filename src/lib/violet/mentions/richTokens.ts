@@ -24,7 +24,10 @@ export function chipKeyPlainText(key: string): string {
   return field ? `.${field.fieldKey}` : key;
 }
 
-export function plainTextToChipKeys(text: string): { plain: string; keys: string[] } {
+export function plainTextToChipKeys(
+  text: string,
+  isTokenKey: (key: string) => boolean = key => key.startsWith('@'),
+): { plain: string; keys: string[] } {
   const keys: string[] = [];
   let plain = '';
   const source = String(text ?? '');
@@ -33,9 +36,16 @@ export function plainTextToChipKeys(text: string): { plain: string; keys: string
       const end = source.indexOf('}}', i + 2);
       if (end > i + 2) {
         const key = source.slice(i + 2, end);
-        keys.push(key);
-        plain += chipKeyPlainText(key);
-        i = end + 2;
+        if (isTokenKey(key)) {
+          keys.push(key);
+          plain += chipKeyPlainText(key);
+          i = end + 2;
+          continue;
+        }
+        // Unknown `{{...}}` is literal user text, never a chip placeholder
+        // (prevents `{{yes}}`/`{{apply}}` turning into a confirmation command).
+        plain += '{{';
+        i += 2;
         continue;
       }
     }
@@ -46,14 +56,17 @@ export function plainTextToChipKeys(text: string): { plain: string; keys: string
 }
 
 /** Decode the editor's stored HTML (or plain text) into Violet's flat text. */
-export function editorHtmlToPlain(html: string): { plain: string; keys: string[] } {
+export function editorHtmlToPlain(
+  html: string,
+  isTokenKey?: (key: string) => boolean,
+): { plain: string; keys: string[] } {
   const source = String(html ?? '');
   if (!source) return { plain: '', keys: [] };
-  if (!source.includes('<')) return plainTextToChipKeys(source);
+  if (!source.includes('<')) return plainTextToChipKeys(source, isTokenKey);
   const div = document.createElement('div');
   div.innerHTML = source;
   const text = (div.textContent || '').replace(/\u00a0/g, ' ');
-  return plainTextToChipKeys(text);
+  return plainTextToChipKeys(text, isTokenKey);
 }
 
 export function escapeHtml(text: string): string {

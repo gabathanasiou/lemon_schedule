@@ -12,7 +12,7 @@ afterEach(() => {
 
 describe('Violet — confirmation/refusal safety and literal boundaries (RM-512)', () => {
   it('never treats interrogative controls as authorization and disarms on refusals', () => {
-    for (const question of ['can you confirm?', 'ok?', 'yes?', 'confirm?', 'should I apply?']) {
+    for (const question of ['can you confirm?', 'ok?', 'yes?', 'confirm?', 'should I apply?', 'yes please?', 'yes, go ahead?', 'yes?!']) {
       const h = createCorpusHarness(makeCorpusProject());
       expect(h.session.send('Set Day 2 call to 07:00').kind).toBe('preview');
       const asked = h.session.send(question);
@@ -21,6 +21,15 @@ describe('Violet — confirmation/refusal safety and literal boundaries (RM-512)
       expect(h.dispatchCount, question).toBe(0);
       expect(h.session.send('yes').kind, `${question} preview remained armed`).toBe('outcome');
       expect(h.dispatchCount).toBe(1);
+    }
+
+    {
+      const h = createCorpusHarness(makeCorpusProject());
+      expect(h.session.send('Set Day 2 call to 07:00').kind).toBe('preview');
+      const asked = h.session.send('can you tell me yes?');
+      expect(asked.kind).not.toBe('outcome');
+      expect(h.dispatchCount).toBe(0);
+      expect(h.session.send('no').kind).toBe('outcome');
     }
 
     for (const refusal of ['no, cancel', "don't do it", 'no please', 'cancel please', 'wait']) {
@@ -43,6 +52,16 @@ describe('Violet — confirmation/refusal safety and literal boundaries (RM-512)
     expect(unclear.text).toContain('preview waiting');
     expect(h.session.send('yes').kind).toBe('outcome');
     expect(h.dispatchCount).toBe(1);
+
+    for (const literal of ['{{yes}}', '{{apply}}']) {
+      const h = createCorpusHarness(makeCorpusProject());
+      expect(h.session.send('Set Day 2 call to 07:00').kind).toBe('preview');
+      const asked = h.session.send(literal);
+      expect(asked.kind, literal).toBe('clarify');
+      expect(h.dispatchCount, literal).toBe(0);
+      expect(h.session.send('no').kind, literal).toBe('outcome');
+      expect(h.dispatchCount, literal).toBe(0);
+    }
 
     // A review draft also disarms on denial/hesitation and never auto-applies.
     const draftHarness = createCorpusHarness(makeCorpusProject());

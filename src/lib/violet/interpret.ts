@@ -147,7 +147,6 @@ interface Rule {
 const RULES: Rule[] = [
   // Conversation controls.
   { intent: 'cancel', re: /^(?:cancel|never ?mind|forget it|stop)\b[.!?]*$/i },
-  { intent: 'confirm', re: /^(?:yes(?:\s*,?\s*(?:please|go ahead|do it))?|yeah|yep|yup|confirm|do it|go ahead|ok|okay)[.!?]*$/i },
   { intent: 'deny', re: /^(?:no(?:\s*,?\s*(?:thanks|thank you))?|nope|don't|do not|not now|keep it)[.!?]*$/i },
 
   // Project-specific explanation phrasings take priority over Help fallback.
