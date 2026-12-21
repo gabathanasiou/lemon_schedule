@@ -357,7 +357,7 @@ export const GlideGridShell: React.FC<{
   // glide sizes to its CONTENT when width/height are omitted — a sparse grid
   // would shrink instead of filling the container. Measure the wrapper and
   // hand the size back to the DataEditor explicitly.
-  const { ref: gridSizeRef, width: gridWidth, height: gridHeight } = useGlideFill<HTMLDivElement>();
+  const { ref: gridSizeRef, width: gridWidth, height: gridHeight, corners } = useGlideFill<HTMLDivElement>();
 
   const [columnWidths, setColumnWidth, resetColumnWidths, setAllColumnWidths] = useGlideColumnWidths(`lemon_schedule_glide_${config.widthStorageKey}_cols_${project.id}`);
   const [fontSize, setFontSizeBase] = useSpreadsheetFontSize(IS_COARSE ? 12.5 : undefined);
@@ -1604,7 +1604,7 @@ export const GlideGridShell: React.FC<{
             visibleRegionRef.current = { x: range.x, y: range.y };
             presenceScroll.notify();
           }}
-          theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode)}
+          theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode, corners)}
           getRowThemeOverride={getRowThemeOverride}
           rowHeight={Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT)}
           headerHeight={headerH}

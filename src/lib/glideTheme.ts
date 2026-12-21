@@ -12,8 +12,9 @@ export type { GlideHoverMode };
 
 /** Apply a grid's hover policy to its canvas theme (the vendored fork reads
  *  `glideHoverMode` to suppress decorative hover when `none`). */
-export function applyGlideHoverMode(theme: Theme, hoverMode?: GlideHoverMode | null): Theme {
-  return withGlideHoverMode(theme, normalizeGlideHoverMode(hoverMode)) as Theme;
+export function applyGlideHoverMode(theme: Theme, hoverMode?: GlideHoverMode | null, glideCorners?: { left: number; right: number }): Theme {
+  const hovered = withGlideHoverMode(theme, normalizeGlideHoverMode(hoverMode));
+  return (glideCorners ? { ...hovered, glideCorners } : hovered) as Theme;
 }
 
 export function createGlideTheme(fontSize: number, overrides?: Partial<Theme>): Theme {

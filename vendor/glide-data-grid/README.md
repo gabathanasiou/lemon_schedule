@@ -9,8 +9,8 @@ release. MIT licensed; copyright typeguard, Inc. (see `LICENSE`).
   integrity `sha512-o3hq7n5XKS1R7lXZ5vGyTG6O/11qPmu9DQyxPnqOej3UMuQDEe4bJth75pcnYueLCAoffpa8vTB2hz5Q0qZLHg==`)
 - **Authoritative baseline:** **this kit tree** (`ui-kit/vendor/glide-data-grid`).
   Lemon's `vendor/glide-data-grid` is the canonical distribution target plus
-  explicitly declared app-local patches (currently patch 16, the eased change
-  flash fade), verified by the manifests below. Never maintain independent
+  explicitly declared app-local patches (patches 16–17, change flash and
+  rounded grid corners), verified by the manifests below. Never maintain independent
   fixes in the two copies and never edit `node_modules`; `--sync` refuses a
   target carrying local patches instead of deleting them.
 - **What is here:** the published build — `dist/esm` (readable ESM; TypeScript
@@ -401,10 +401,9 @@ Vendored edits are part of our code review. Do not add `.map` files.
    `fork: sticky band hit testing maps to the pinned ancestor row (RM-472).`,
    `/* fork: a pinned sticky row is already visible; body rows`.
 
-**Target-local patch note:** this Lemon vendor tree carries **patch 16** (app-local
-eased change-flash fade) on top of kit patches 1–15. `--verify` accepts that
-declared local patch and re-checks canonical markers; `--sync` refuses this
-target (a whole-tree swap would delete patch 16). Merge canonical vendor
+**Target-local patch note:** this Lemon vendor tree carries **patches 16–17**
+on top of kit patches 1–15. `--verify` re-checks canonical markers; `--sync` refuses this
+target (a whole-tree swap would delete both patches). Merge canonical vendor
 changes and refresh `FORK-MANIFEST.json` hashes instead of running `--sync`.
 
 16. **App-local eased change-flash fade (kept on top of kit patches 13–15)** —
@@ -412,3 +411,9 @@ changes and refresh `FORK-MANIFEST.json` hashes instead of running `--sync`.
    batch-size `flashDuration` cap; `data-grid-render.cells.js` passes
    `cell.flashDuration` into `drawLastUpdateUnderlay`. Lemon's `useGlideFlash`
    supplies the per-cell duration; kit owns patches 1–15.
+
+17. **App-local rounded corners (RM-526)** — `theme.glideCorners` comes from
+   `useGlideFill` in Lemon. `data-grid.render.rings.js` follows the bottom
+   corners of the clipping container. Keep `data-grid-render.js`’s hover
+   repaint or the cell background erases the arc. `data-grid-render.cells.js`
+   clips full-lane glyph backgrounds without narrowing the hit target.

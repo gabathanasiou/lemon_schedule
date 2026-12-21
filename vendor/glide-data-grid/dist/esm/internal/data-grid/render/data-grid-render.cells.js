@@ -316,7 +316,20 @@ export function drawCells(ctx, effectiveColumns, allColumns, height, totalHeader
                 /* fork: hoverMode 'none' paints no decorative hover fill in
                    custom/built-in renderers; focus, clicks and touch are kept. */
                 const hoverAmount = outerTheme.glideHoverMode === "none" || selectableInert ? 0 : (hoverValue?.hoverAmount ?? 0);
+                // fork: round the painted action surface, preserving the full hit target.
+                const clipAction = glideRole === "action" && cell.data?.lane === "full" && ctx.roundRect;
+                if (clipAction) {
+                    const bottom = drawY + rh >= height - 1;
+                    const left = bottom && cellX <= 1 ? outerTheme.glideCorners?.left : 0;
+                    const right = bottom && isLastColumn ? outerTheme.glideCorners?.right : 0;
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.roundRect(cellX + 1, drawY + 1, cellWidth - 2, rh - 2,
+                        [4, 4, Math.max(4, right ?? 0), Math.max(4, left ?? 0)]);
+                    ctx.clip();
+                }
                 prepResult = drawCell(ctx, cell, c.sourceIndex, row, isLastColumn, isLastRow, cellX, drawY, cellWidth, rh, accentCount > 0, theme, fill ?? theme.bgCell, imageLoader, spriteManager, hoverAmount, hoverInfo, hyperWrapping, frameTime, drawCellCallback, prepResult, enqueue, renderStateProvider, getCellRenderer, overrideCursor);
+                if (clipAction) ctx.restore();
             }
             if (didDamageClip) {
                 ctx.restore();

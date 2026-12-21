@@ -560,7 +560,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // The grid fills the card: measure the wrapper and distribute the columns so
   // the table never scrolls sideways. The second column absorbs the rounding
   // remainder, so the widths always sum to exactly the available width.
-  const { ref: gridSizeRef, width: gridWidth } = useGlideFill<HTMLDivElement>();
+  const { ref: gridSizeRef, width: gridWidth, corners } = useGlideFill<HTMLDivElement>();
   const rightGutter = heightMode === 'fill' ? GLIDE_SCROLL_GUTTER : 0;
 
   const [fontSize] = useSpreadsheetFontSize(IS_COARSE ? 12.5 : undefined);
@@ -1237,7 +1237,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // rows on hover change.
   const gridMode = useKitTheme()?.mode ?? 'light';
   const effectiveHoverMode = normalizeGlideHoverMode(hoverMode);
-  const gridTheme = applyGlideHoverMode(createTheme(fontSize), effectiveHoverMode);
+  const gridTheme = applyGlideHoverMode(createTheme(fontSize), effectiveHoverMode, corners);
   gridThemeRef.current = gridTheme;
   const EDITABLE_HOVER_BG = gridMode === 'dark' ? '#1f1f22' : '#fbfbfc';
   const READONLY_BG = gridMode === 'dark' ? '#1c1c1f' : '#f4f4f5';

@@ -342,7 +342,7 @@ export function GlideBreakdownTab({
    *  pencil taps behave like finger taps. */
   const lastPointerRef = useRef<string>('touch');
   const gridContainerRef = useRef<HTMLDivElement>(null);
-  const { width: gridWidth, height: gridHeight } = useGlideFill(gridContainerRef);
+  const { width: gridWidth, height: gridHeight, corners } = useGlideFill(gridContainerRef);
   const touchDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const touchDownCellRef = useRef<{ col: number; row: number } | null>(null);
   const lastTouchTapRef = useRef<{ time: number; col: number; row: number } | null>(null);
@@ -1925,7 +1925,7 @@ export function GlideBreakdownTab({
           getCellsForSelection={true}
           gridSelection={gridSelection}
           onGridSelectionChange={setGridSelection}
-          theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode)}
+          theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode, corners)}
           rowHeight={wrapDescriptions && descriptionColumnWidth > 0 ? rowHeightFor : baseRowHeight}
           headerHeight={headerH}
           onKeyDown={onKeyDown}
