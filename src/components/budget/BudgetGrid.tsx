@@ -794,7 +794,6 @@ export function BudgetGrid({
       };
     }
     const centsById = new Map((computedLine?.fringes || []).map(f => [f.id, f.cents]));
-    const groupNameById = new Map(groups.map(g => [g.id, g.name]));
     return {
       kind: 'entity' as const,
       mode: 'multi' as const,
@@ -803,6 +802,13 @@ export function BudgetGrid({
       seedValue: (computedLine?.fringes || []).map(f => f.id).join(', '),
       allowFreeText: true,
       placeholder: 'Fringes',
+      panelWidth: 'min(400px, calc(100vw - 16px))',
+      renderItem: (item: EntityItem) => (
+        <>
+          <span data-fringe-name className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{item.name}</span>
+          <span className="order-last ml-auto max-w-[45%] shrink-0 whitespace-normal text-right text-[11px] tabular-nums [overflow-wrap:anywhere] text-[color:var(--ui-text-muted)]">{item.detail}</span>
+        </>
+      ),
       editRecord: definitionEditRecord('fringe'),
       items: fringes.map(f => {
         const cents = centsById.get(f.id);
@@ -810,17 +816,13 @@ export function BudgetGrid({
           ? `${f.percent || 0}%`
           : f.calc === 'fixedPerUnit' ? `${formatMoney(f.amountCents || 0, settings)}/unit` : formatMoney(f.amountCents || 0, settings);
         const assignment = line ? fringeAssignment(f, line) : null;
-        const viaGroups = (assignment?.groupIds || [])
-          .map(id => groupNameById.get(id))
-          .filter((name): name is string => !!name)
-          .join(', ');
         return {
           id: f.id,
           name: f.name,
           // Group-derived fringes are shown selected/locked in the picker; the
           // group owns them, so toggling them happens by editing line Groups.
           ...(assignment && assignment.groupIds.length > 0 ? { disabled: true } : {}),
-          detail: `${cents != null ? `+ ${formatMoney(cents, settings)}` : '—'} · ${def}${viaGroups ? ` · via ${viaGroups}` : ''}`,
+          detail: cents != null ? `+ ${formatMoney(cents, settings)} · ${def}` : def,
         };
       }),
     };

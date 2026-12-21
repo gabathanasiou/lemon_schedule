@@ -140,6 +140,15 @@ html[data-phone-device] #root {
   z-index: 10001 !important;
 }
 
+/* Let the kit's measured edit slot sit between the fringe name and the
+   right-aligned figures. Keep inherited amounts readable on locked rows. */
+[data-search-item] > span:has(> [data-fringe-name]) {
+  display: contents;
+}
+[data-search-item][aria-disabled="true"]:has([data-fringe-name]) {
+  opacity: 0.75;
+}
+
 /* A formula/reference browser opened from an embedded Glide cell (inside a
    modal) must sit above the in-modal grid overlay layer (z-10001). */
 .ui-modal-overlay:has(~ .ui-modal [data-formula-browser]) {

@@ -97,6 +97,7 @@ export type GlideColumnEditor =
       /** Opt-in record-editing lane (roadmap 449) forwarded to EntityDropdown;
        *  only effective for id-valued pickers. */
       editRecord?: RecordEdit<EntityItem>;
+      panelWidth?: number | string;
       /** Host suspension callback for an open picker-launched record editor. */
       onEditPendingChange?: (pending: boolean) => void;
       /** Strict palette (I/E, D/N): no "Add …" create row. */
@@ -746,7 +747,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
           );
         }
         const pickerValueKind = (cfg.resolveBy ?? (cfg.displayMode === 'id' ? 'id' : 'name')) === 'id' ? 'id' as const : undefined;
-        return <EntityDropdown value={cfg.seedValue ?? currentVal} initialQuery={initialValue} resolveEditing={cfg.resolveEditing} resolveBy={cfg.resolveBy} allowFreeText={cfg.allowFreeText} editRecord={cfg.editRecord} onEditPendingChange={cfg.onEditPendingChange} onChange={newVal => handleChange(newVal, pickerValueKind)} onExit={handleClose} onTabExit={handleTabClose} onEscape={handleEscape} items={cfg.items} mode={cfg.mode} displayMode={cfg.displayMode} skipComma={skipLeadingComma} selectAllOnOpen={selectOnOpen} portalTarget={portal} defaultOpen autoFocus placeholder={cfg.placeholder} uppercase={cfg.uppercase} keepAlphabetical={cfg.keepAlphabetical} sortItems={cfg.sortItems} searchFields={cfg.searchFields} renderItem={cfg.renderItem} anchoredKeys={cfg.anchoredKeys} onCreateItem={cfg.onCreateItem} browse={cfg.browse} autoGrow style={align && align !== 'left' ? { textAlign: align } : undefined} />;
+        return <EntityDropdown panelWidth={cfg.panelWidth} value={cfg.seedValue ?? currentVal} initialQuery={initialValue} resolveEditing={cfg.resolveEditing} resolveBy={cfg.resolveBy} allowFreeText={cfg.allowFreeText} editRecord={cfg.editRecord} onEditPendingChange={cfg.onEditPendingChange} onChange={newVal => handleChange(newVal, pickerValueKind)} onExit={handleClose} onTabExit={handleTabClose} onEscape={handleEscape} items={cfg.items} mode={cfg.mode} displayMode={cfg.displayMode} skipComma={skipLeadingComma} selectAllOnOpen={selectOnOpen} portalTarget={portal} defaultOpen autoFocus placeholder={cfg.placeholder} uppercase={cfg.uppercase} keepAlphabetical={cfg.keepAlphabetical} sortItems={cfg.sortItems} searchFields={cfg.searchFields} renderItem={cfg.renderItem} anchoredKeys={cfg.anchoredKeys} onCreateItem={cfg.onCreateItem} browse={cfg.browse} autoGrow style={align && align !== 'left' ? { textAlign: align } : undefined} />;
       };
       components.set(colKey, Editor);
     }

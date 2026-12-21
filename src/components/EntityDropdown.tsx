@@ -97,6 +97,7 @@ export interface EntityDropdownProps {
   keepAlphabetical?: boolean;
   /** Override the min-width of the dropdown panel (Tailwind class, e.g. "min-w-[250px]") */
   panelMinWidth?: string;
+  panelWidth?: number | string;
   /** Called when the dropdown is dismissed by clicking outside (handleClose). Not called on Enter/Tab commit. */
   onExit?: () => void;
   /** Called when Escape dismisses the dropdown — hosts may exit the enclosing
@@ -208,6 +209,7 @@ export const EntityDropdown: React.FC<EntityDropdownProps> = ({
   displayMode = 'name',
   keepAlphabetical = false,
   panelMinWidth,
+  panelWidth,
   onExit,
   onTabExit,
   onEscape,
@@ -450,8 +452,8 @@ export const EntityDropdown: React.FC<EntityDropdownProps> = ({
         theme={variant === 'chip' ? ambientKitMode : undefined}
         className={className}
         style={style}
-        panelWidth={panelWidthOf(panelMinWidth)}
-        panelMinWidth={panelWidthOf(panelMinWidth) ?? 200}
+        panelWidth={panelWidth ?? panelWidthOf(panelMinWidth)}
+        panelMinWidth={panelWidthOf(panelMinWidth) ?? (panelWidth == null ? 200 : 0)}
         portalTarget={portalTarget}
         autoGrow={autoGrow}
         skipComma={skipComma}

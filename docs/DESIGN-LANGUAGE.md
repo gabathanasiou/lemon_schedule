@@ -431,7 +431,7 @@ Modal property panels: `docs/MODAL-PROPERTY-PANELS.md` (pilot: Element View → 
 | Budget toolbar row filter | **Adopt** `GlideFilter` + kit `MorphSearchField` | Button → field, term survives, `shown/total`; no inline search in the toolbar. |
 | Expenses → account filter | **Adopt** kit `SearchMenu` (`expandable`, `expandableGroups`, `groupExpandMode="single"`, `leadingActions` for All/Unallocated) | A grouped catalogue: accordion categories + morph trigger, replacing an always-inline searchable `DropdownMenu`. |
 | Expenses → day filter | **Adopt** `DayPickerList` inside a light `DropdownMenu` (`allLabel`) | The shared day list (week groups) — no second day selector. |
-| BudgetGrid unit/currency/fringe/group | **Keep** in-cell `EntityDropdown` through the shared Glide editor | Cell editors are `EntityDropdown`/`PickerField` by contract, never `SearchMenu`; the fringe editor is a per-row config. |
+| BudgetGrid unit/currency/fringe/group | **Keep** in-cell `EntityDropdown` through the shared Glide editor | Fringes requests a viewport-capped 400px panel, with (i) beside the name and figures aligned right. Kit v0.2.49 shifts menus horizontally at edges and uses dark chips for successful formula previews. |
 | Budget category rail | **Keep** bespoke navigator + kit `ContextMenu` | It is a category navigator, not a record picker (same call as the Reports sidebar); right-click menu + trailing New category. |
 | ExpenseModal account/line/PO + method/status | **Keep** the shared `DropdownMenu` faces (entity pickers via `EntityDropdown`) | Short in-modal value fields; `SearchMenu` is a catalogue picker, not a modal field. |
 | ExpenseModal sections | **Keep** labelled field groups inside the Spend / Allocation / Receipt & Notes tabs (409) | Groups are not collapsible; adopting `CardSection` would add chrome with nothing to fold. New collapsible sections MUST use `CardSection`/`DaySectionCard`. |
@@ -981,7 +981,8 @@ their own commit flow and omit the prop.
 
 **Spreadsheet overlay editors** (`autoGrow`, EntityDropdown + AutocompleteDropdown): the inline
 editor grows with its content (`field-sizing: content`, `width: auto`, `w-max` wrapper) instead of
-filling the cell, capped at Glide's 400px overlay max then scrolling to the caret — so long
+filling the cell, capped at the remaining viewport space and Glide's 400px overlay max before
+Glide can reposition the editor. The native input scrolls to the caret, so long
 comma-lists (cast, breakdown categories) stay visible while typing. Skips the transparent-input +
 truncate-span overlay and the hover/focus gray fill (those belong to in-cell editing, e.g. the
 Schedule stripboard, not popout editors).
