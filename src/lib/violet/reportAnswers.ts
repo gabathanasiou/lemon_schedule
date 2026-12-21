@@ -388,9 +388,12 @@ export function answerStaleQuantities(host: VioletExplainHost): VioletReply {
 export function answerCompareDays(host: VioletExplainHost, rawA: string, rawB: string): VioletReply {
     const { project } = host.currentScope();
     if (!project) return host.unavailable('Open a project to compare days.');
-    const ra = host.resolveDateRef(rawA);
+    // Resolve both endpoints against the context as it was before this turn so
+    // “compare Day 1 and that day” keeps “that day” pointing at the prior day.
+    const thatDay = host.getLastDayDate?.();
+    const ra = host.resolveDateRef(rawA, { remember: false, ...(thatDay ? { thatDay } : {}) });
     if (ra.kind !== 'resolved') return host.invalid(ra.kind === 'invalid' ? ra.message : 'Which day do you mean?');
-    const rb = host.resolveDateRef(rawB);
+    const rb = host.resolveDateRef(rawB, { remember: false, ...(thatDay ? { thatDay } : {}) });
     if (rb.kind !== 'resolved') return host.invalid(rb.kind === 'invalid' ? rb.message : 'Which day do you mean?');
     if (ra.date === rb.date) return host.unavailable('Choose two different shoot days to compare.');
     const snap = snapshotSchedule(project);

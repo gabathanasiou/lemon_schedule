@@ -22,6 +22,7 @@ export interface SceneFilter {
   withElement?: ElementReference;
   excludeElement?: ElementReference;
   withoutLocation?: boolean;
+  withoutSet?: boolean;
 }
 
 /** All project scenes in stable order: scheduled appearances then unplaced. */
@@ -49,6 +50,7 @@ export function filterScenes(project: Project, snapshot: ScheduleSnapshot, filte
     if (filter.intExt && String(scene.intExt || '').toUpperCase() !== filter.intExt.toUpperCase()) return false;
     if (filter.dayNight && String(scene.dayNight || '').toUpperCase() !== filter.dayNight.toUpperCase()) return false;
     if (filter.withoutLocation && String(scene.location || '').trim() !== '') return false;
+    if (filter.withoutSet && String(scene.set || '').trim() !== '') return false;
     if (filter.withElement && !sceneHasElement(project, scene, filter.withElement)) return false;
     if (filter.excludeElement && sceneHasElement(project, scene, filter.excludeElement)) return false;
     return true;
@@ -128,7 +130,11 @@ function linkTargetLabel(project: Project, link: Link, side: 'anchor' | 'linked'
     return { label: `${out.label} (${categoryLabel(project, cat)})`, dangling: out.dangling };
   }
   if (kind === 'crew') return { label: `${crewNameById(project, value)} (Crew)`, dangling: !Object.values(project.crew || {}).some(list => Array.isArray(list) && list.some(p => String(p?.id) === value)) };
-  if (kind === 'department') return { label: `${value} (Department)`, dangling: false };
+  if (kind === 'department') {
+    const wanted = String(value || '').trim().toLowerCase();
+    const known = departmentOrder(project).some(name => name.trim().toLowerCase() === wanted);
+    return { label: `${value || 'Unknown'} (Department)`, dangling: !wanted || !known };
+  }
   const loc = (project.locations || []).find(l => l.id === value);
   return { label: `${loc?.name || value} (Location)`, dangling: !loc };
 }

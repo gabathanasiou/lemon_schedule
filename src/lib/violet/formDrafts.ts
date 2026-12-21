@@ -12,6 +12,7 @@ import { sceneLabel } from '../a11yLabels';
 import { resolveCategoryWord, resolveElementReference, categoryLabel, type ElementReference } from './references';
 import { draftLink } from './drafts';
 import { formatDateKey } from './dates';
+import { validateRateFields } from './money';
 import { dayHeading, findDay, snapshotSchedule } from './project';
 import type { VioletEditRequest } from './plans';
 
@@ -257,6 +258,10 @@ function inspectBooking(project: Project, state: FormDraftState): FormDraftInspe
   const errors: Record<string, string> = {};
   if (rate.length > MAX_RATE) errors.rate = `Keep the rate under ${MAX_RATE} characters.`;
   if (per.length > MAX_PER) errors.per = `Keep the per field under ${MAX_PER} characters.`;
+  if (!errors.rate && !errors.per) {
+    const rateCheck = validateRateFields(rate, per);
+    if ('message' in rateCheck) errors.rate = rateCheck.message;
+  }
   if (Object.keys(errors).length) return errorResult(base, errors);
   return {
     ...base,
@@ -469,6 +474,10 @@ function inspectCast(project: Project, state: FormDraftState): FormDraftInspecti
   }
   if (rate.length > MAX_RATE) errors.rate = `Keep the rate under ${MAX_RATE} characters.`;
   if (per.length > MAX_PER) errors.per = `Keep the per field under ${MAX_PER} characters.`;
+  if (!errors.rate && !errors.per) {
+    const rateCheck = validateRateFields(rate, per);
+    if ('message' in rateCheck) errors.rate = rateCheck.message;
+  }
   const nextId = nextBoardId((project.castMembers || []).map(m => String(m.id)));
   const base = {
     title: `New cast member · ${nameRaw || 'unnamed'}`,

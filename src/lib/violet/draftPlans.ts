@@ -9,6 +9,7 @@ import type { Action } from '../../store/reducer';
 import { elementMatchId, loadCategoryElements, nextBoardId } from '../elements';
 import { toElementReference } from './references';
 import { draftLink } from './drafts';
+import { validateRateFields } from './money';
 import { dateFromKey, formatDateKey } from './dates';
 import { activeBudgetVersion } from '../budget/model';
 import { computeBudget } from '../budget/calc';
@@ -60,6 +61,8 @@ function planBookingTerms(
   const per = request.per.trim();
   if (rate.length > 80) return { ok: false, message: 'Keep the rate under 80 characters.' };
   if (per.length > 40) return { ok: false, message: 'Keep the per field under 40 characters.' };
+  const rateCheck = validateRateFields(rate, per);
+  if ('message' in rateCheck) return { ok: false, message: rateCheck.message };
   if ((member.rate || '') === rate && (member.per || '') === per) {
     return { ok: false, message: 'Booking terms already match the recorded values.' };
   }
@@ -313,6 +316,8 @@ function planCastCreate(
   if (name.length > 80) return { ok: false, message: 'Keep cast names under 80 characters.' };
   if (rate.length > 80) return { ok: false, message: 'Keep the rate under 80 characters.' };
   if (per.length > 40) return { ok: false, message: 'Keep the per field under 40 characters.' };
+  const rateCheck = validateRateFields(rate, per);
+  if ('message' in rateCheck) return { ok: false, message: rateCheck.message };
   const existing = project.castMembers || [];
   if (existing.some(member => String(member.name || '').trim().toUpperCase() === name)) {
     return { ok: false, message: `A cast member named “${name}” already exists.` };

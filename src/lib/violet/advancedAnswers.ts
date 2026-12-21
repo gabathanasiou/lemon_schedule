@@ -18,7 +18,7 @@ export interface AdvancedAnswerHost {
   currentScope(): { scope: VioletScope; project: Project | null };
   syncSelection(): VioletSelection;
   getLastDayDate(): string | undefined;
-  resolveDateRef(raw: string): DateResolution;
+  resolveDateRef(raw: string, options?: { remember?: boolean; thatDay?: string }): DateResolution;
   resolveQueryElement(phrase: string): ElementReference | VioletReply;
   isVioletReply(value: unknown): value is VioletReply;
   answer(text: string, extra?: Partial<VioletReply>): VioletReply;
@@ -27,6 +27,7 @@ export interface AdvancedAnswerHost {
   issueNavigate(label: string, target: string): CardAction;
   issueOpenCallSheet(label: string, date: string): CardAction;
   issueSimulateReview(label: string, request: VioletEditRequest): CardAction;
+  getSceneReferenceIds(ref: string): string[];
   editGate(scope: VioletScope, project: Project | null): string | null;
   proposeEditRequest(request: VioletEditRequest): VioletReply;
   rememberDay(date: string): void;
@@ -130,12 +131,18 @@ export function handleSimulation(
   if (intent === 'simulate.moveScene') {
     const resolved = host.resolveDateRef(slots.date || '');
     if (resolved.kind !== 'resolved') return host.invalid(resolved.kind === 'invalid' ? resolved.message : 'Which day should the scene move to?');
-    request = { kind: 'scene.move', sceneNumber: slots.number || '', date: resolved.date };
+    const matches = scenesByNumber(project, slots.number || '');
+    request = {
+      kind: 'scene.move',
+      sceneNumber: matches.length === 1 ? String(matches[0].sceneNumber ?? slots.number ?? '') : (slots.number || ''),
+      ...(matches.length === 1 ? { sceneId: matches[0].id } : {}),
+      date: resolved.date,
+    };
   } else if (intent === 'simulate.moveSelected') {
     const resolved = host.resolveDateRef(slots.date || '');
-    if (resolved.kind !== 'resolved') return host.invalid(resolved.kind === 'invalid' ? resolved.message : 'Which day should the selected scenes move to?');
-    const sceneIds = host.syncSelection().sceneIds || [];
-    if (!sceneIds.length) return host.unavailable('No scenes are selected. Select scene strips first, then retry the simulation.');
+    if (resolved.kind !== 'resolved') return host.invalid(resolved.kind === 'invalid' ? resolved.message : 'Which day should those scenes move to?');
+    const sceneIds = host.getSceneReferenceIds(slots.ref || 'selected');
+    if (!sceneIds.length) return host.unavailable('No scenes are selected or listed yet. Select scene strips or ask for scenes first, then retry the simulation.');
     request = { kind: 'scene.moveSelected', sceneIds, date: resolved.date };
   } else if (intent === 'simulate.setCall') {
     const resolved = host.resolveDateRef(slots.date || '');
@@ -239,11 +246,25 @@ export function handleDuplicateSchedule(host: AdvancedAnswerHost, slots: Record<
       sceneIds = scenesForElement(project, snap, ref).map(info => info.scene.id);
       if (!sceneIds.length) return host.unavailable(`No scenes feature ${ref.label}.`);
     } else {
-      const body = raw.replace(/^scenes?\s+/i, '');
-      const tokens = body.split(/\s*(?:,|&|\band\b)\s*/i).map(token => token.replace(/^#/, '').trim()).filter(Boolean);
+      const body = raw.replace(/^scenes?\s+/i, '').trim();
+      if (!body) return host.invalid('Give scene numbers, such as scenes 2 and 3.');
+      // Reject malformed/incomplete lists instead of dropping empty segments.
+      const segments = body.split(/\s*(?:,|&|\band\b)\s*/i).map(segment => segment.trim());
+      if (segments.some(segment => !segment)) {
+        return host.invalid('That scene list is incomplete. Give scene numbers separated by commas or “and”, such as scenes 2 and 3.');
+      }
+      const tokens = segments.map(token => token.replace(/^#/, '').trim()).filter(Boolean);
       if (!tokens.length) return host.invalid('Give scene numbers, such as scenes 2 and 3.');
+      if (tokens.some(token => !/^[A-Za-z0-9.-]+$/.test(token))) {
+        return host.invalid('Each item in the scene list must be one scene number or label.');
+      }
+      const seenTokens = new Set<string>();
       const seen = new Set<string>();
       for (const token of tokens) {
+        if (/^\d+$/.test(token) && seenTokens.has(token)) {
+          return host.invalid(`Scene ${token} is listed more than once; list each scene once.`);
+        }
+        seenTokens.add(token);
         const matches = scenesByNumber(project, token);
         if (matches.length === 0) return host.invalid(`No scene is numbered ${token}.`);
         if (matches.length > 1) {

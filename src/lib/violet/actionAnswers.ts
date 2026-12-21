@@ -223,6 +223,9 @@ export function selectLastScenes(host: ActionAnswerHost): VioletReply {
 export function filterLastScenes(host: ActionAnswerHost, preferSelection = false): VioletReply {
   const { project, scope } = host.currentScope();
   if (!project) return host.unavailable('Open a project to filter scenes.');
+  if (host.hasInFlightEdits()) {
+    return host.unavailable('An edit is still being typed in the app. Commit or cancel it first. Nothing was changed.');
+  }
   const selection = host.syncSelection();
   const last = host.getLastSceneResult();
   const selected = selection.sceneIds?.length
@@ -282,6 +285,9 @@ export function filterLastScenes(host: ActionAnswerHost, preferSelection = false
 
 export function clearWorkspace(host: ActionAnswerHost, target: 'selection' | 'filter' | 'all'): VioletReply {
   const { project } = host.currentScope();
+  if (host.hasInFlightEdits()) {
+    return host.unavailable('An edit is still being typed in the app. Commit or cancel it first. Nothing was changed.');
+  }
   const selection = host.syncSelection();
   const workspace = getVioletWorkspaceSnapshot();
   const cleared: string[] = [];

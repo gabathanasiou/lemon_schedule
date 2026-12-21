@@ -165,6 +165,13 @@ export function draftLink(project: Project, anchor: ElementReference, linked: El
   if (anchor.category === linked.category && anchor.key.toLowerCase() === linked.key.toLowerCase()) {
     return { ok: false, message: 'Cannot link an element to itself.' };
   }
+  if (linked.category === 'set') {
+    return {
+      ok: false,
+      message: 'Sets can own links but cannot be a link target. Choose another element as the linked target.',
+      details: ['Link endpoints: a set may be the anchor only; target cast, props, crew, department or location records instead.'],
+    };
+  }
   const candidate = {
     id: 'draft',
     anchorKind: 'element' as const,

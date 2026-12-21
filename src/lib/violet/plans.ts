@@ -13,7 +13,7 @@ import { buildDuplicateSchedulePlan } from './duplicateSchedule';
 
 export type VioletEditRequest =
   | { kind: 'day.setCall'; date: string; time: string }
-  | { kind: 'scene.move'; sceneNumber: string; date: string }
+  | { kind: 'scene.move'; sceneNumber: string; date: string; sceneId?: string }
   | { kind: 'scene.moveSelected'; sceneIds: string[]; date: string }
   | { kind: 'day.addNote'; date: string; text: string }
   | { kind: 'day.addBreak'; date: string; minutes: number; label?: string }
@@ -122,16 +122,22 @@ function planSceneMove(
   const version = project.versions.find(v => v.id === snap.versionId);
   if (!version) return { ok: false, message: 'The active schedule version is unavailable.' };
   const wanted = request.sceneNumber.trim().toLowerCase();
-  const matches = (project.scenes || []).filter(s => String(s.sceneNumber ?? '').trim().toLowerCase() === wanted);
-  if (matches.length === 0) return { ok: false, message: `I could not find scene ${request.sceneNumber} in this project.` };
-  if (matches.length > 1) {
-    return {
-      ok: false,
-      message: `More than one scene is numbered ${request.sceneNumber}. I will not guess which one to move.`,
-      details: matches.map(s => `${formatSceneLabel(s)}: ${s.description || s.id}`),
-    };
+  let scene: Project['scenes'][number] | undefined;
+  if (request.sceneId) {
+    scene = (project.scenes || []).find(candidate => candidate.id === request.sceneId);
+    if (!scene) return { ok: false, message: `I could not find scene ${request.sceneNumber} in this project.` };
+  } else {
+    const matches = (project.scenes || []).filter(s => String(s.sceneNumber ?? '').trim().toLowerCase() === wanted);
+    if (matches.length === 0) return { ok: false, message: `I could not find scene ${request.sceneNumber} in this project.` };
+    if (matches.length > 1) {
+      return {
+        ok: false,
+        message: `More than one scene is numbered ${request.sceneNumber}. I will not guess which one to move.`,
+        details: matches.map(s => `${formatSceneLabel(s)}: ${s.description || s.id}`),
+      };
+    }
+    scene = matches[0];
   }
-  const scene = matches[0];
   const sceneRows = version.rows.filter(r => r.type === 'SCENE' && r.sceneId === scene.id);
   if (sceneRows.length !== 1) return { ok: false, message: `Scene ${scene.sceneNumber} does not have exactly one stripboard row.` };
   const row = sceneRows[0];
@@ -168,10 +174,14 @@ function planSceneMove(
   const warnings = (targetAfter?.violations || []).filter(v => !beforeWarnings.has(v.message)).map(v => `New rule warning: ${v.message}`);
   const existingWarnings = targetDay.violations?.length ? [`Existing rule warnings on the destination: ${targetDay.violations.length}`] : [];
 
+  const normalizedRequest: Extract<VioletEditRequest, { kind: 'scene.move' }> = {
+    ...request,
+    sceneNumber: String(scene.sceneNumber ?? request.sceneNumber),
+  };
   return {
     ok: true,
     plan: {
-      request,
+      request: normalizedRequest,
       action: { type: 'UPDATE_VERSION', payload: { id: version.id, rows: result.rows } },
       summary: `Move ${sceneLabel} from ${beforeLabel} to the end of ${dayHeading(targetDay)}?`,
       details: [

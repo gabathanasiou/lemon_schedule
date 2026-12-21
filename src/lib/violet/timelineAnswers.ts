@@ -350,13 +350,15 @@ export function answerTurnaround(host: VioletExplainHost, slots: Record<string, 
     const snap = snapshotSchedule(project);
     const rawA = slots.a || slots.c || '';
     const rawB = slots.b || slots.d || '';
-    const resolvedA = host.resolveDateRef(rawA);
+    const thatDay = host.getLastDayDate?.();
+    const dateOptions = { remember: false, ...(thatDay ? { thatDay } : {}) };
+    const resolvedA = host.resolveDateRef(rawA, dateOptions);
     if (resolvedA.kind !== 'resolved') return host.invalid(resolvedA.kind === 'invalid' ? resolvedA.message : 'Which day do you mean?');
     const first = findDay(snap, resolvedA.date);
     if (!first) return host.answerNoDay(project, resolvedA.date);
     let second;
     if (rawB) {
-      const resolvedB = host.resolveDateRef(rawB);
+      const resolvedB = host.resolveDateRef(rawB, dateOptions);
       if (resolvedB.kind !== 'resolved') return host.invalid(resolvedB.kind === 'invalid' ? resolvedB.message : 'Which day do you mean?');
       second = findDay(snap, resolvedB.date);
       if (!second) return host.answerNoDay(project, resolvedB.date);
@@ -393,9 +395,11 @@ export function answerCompanyMove(host: VioletExplainHost, rawA?: string, rawB?:
     const snap = snapshotSchedule(project);
     if (!snap.days.length) return host.unavailable('No shoot days are scheduled in the active version.');
     if (rawA && rawB) {
-      const ra = host.resolveDateRef(rawA);
+      const thatDay = host.getLastDayDate?.();
+      const dateOptions = { remember: false, ...(thatDay ? { thatDay } : {}) };
+      const ra = host.resolveDateRef(rawA, dateOptions);
       if (ra.kind !== 'resolved') return host.invalid(ra.kind === 'invalid' ? ra.message : 'Which day do you mean?');
-      const rb = host.resolveDateRef(rawB);
+      const rb = host.resolveDateRef(rawB, dateOptions);
       if (rb.kind !== 'resolved') return host.invalid(rb.kind === 'invalid' ? rb.message : 'Which day do you mean?');
       const a = findDay(snap, ra.date);
       if (!a) return host.answerNoDay(project, ra.date);
