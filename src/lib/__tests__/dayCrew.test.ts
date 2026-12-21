@@ -12,6 +12,7 @@ import {
   setSlotReportToId,
   slotsForDay,
   validateTemplateDepartmentDraft,
+  validateTemplateSlotCallDraft,
   addSlot,
   removeSlot,
   assignSlotPerson,
@@ -255,5 +256,42 @@ describe('validateTemplateDepartmentDraft', () => {
     const bad = validateTemplateDepartmentDraft(project, {}, 'Camera', 'garbage');
     expect(bad.status).toBe('error');
     expect(bad.issue?.code).toBe('invalid-expression');
+  });
+});
+
+describe('validateTemplateSlotCallDraft', () => {
+  it('accepts relative offsets, absolute clocks and call references without a shoot day', () => {
+    const project = proj();
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '+2h')).toEqual({ status: 'clock' });
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '-30m')).toEqual({ status: 'clock' });
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '07:30')).toEqual({ status: 'clock' });
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '@day - 30m')).toEqual({ status: 'clock' });
+    expect(validateTemplateSlotCallDraft(project, { Camera: '@day - 30m' }, 'Camera', '@dept:Camera - 15m'))
+      .toEqual({ status: 'clock' });
+    // A known department with no template precall falls back to the placeholder day call.
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '@dept:Production - 15m', ['Production']))
+      .toEqual({ status: 'clock' });
+  });
+
+  it('rejects malformed expressions, missing sources and template cycles structurally', () => {
+    const project = proj();
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '')).toEqual({ status: 'empty' });
+    expect(validateTemplateSlotCallDraft(project, {}, 'Camera', '-')).toEqual({ status: 'empty' });
+    const bad = validateTemplateSlotCallDraft(project, {}, 'Camera', 'garbage');
+    expect(bad.status).toBe('error');
+    expect(bad.issue?.code).toBe('invalid-expression');
+
+    const missing = validateTemplateSlotCallDraft(project, {}, 'Camera', '@dept:Missing - 10m');
+    expect(missing.status).toBe('error');
+    expect(missing.issue?.message).toContain('Missing');
+
+    const cycle = validateTemplateSlotCallDraft(
+      project,
+      { Camera: '@dept:Production - 10m', Production: '@dept:Camera - 15m' },
+      'Camera',
+      '@day - 30m',
+    );
+    expect(cycle.status).toBe('error');
+    expect(cycle.issue?.code).toBe('cycle');
   });
 });

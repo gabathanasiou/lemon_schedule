@@ -140,6 +140,15 @@ html[data-phone-device] #root {
   z-index: 10001 !important;
 }
 
+/* A formula/reference browser opened from an embedded Glide cell (inside a
+   modal) must sit above the in-modal grid overlay layer (z-10001). */
+.ui-modal-overlay:has(~ .ui-modal [data-formula-browser]) {
+  z-index: 10029 !important;
+}
+.ui-modal:has([data-formula-browser]) {
+  z-index: 10030 !important;
+}
+
 /* Modal overlays carry no dimming (the stack fade/morph owns hierarchy) —
    keep the ui-kit confirm/alert's overlay transparent too. */
 .ui-overlay {

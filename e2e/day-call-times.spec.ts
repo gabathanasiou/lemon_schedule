@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   ensureProject, gotoDayManager, openCallSheetEdit,
   openDayManager, expandDaySection as expand, loadSeedProject, waitForPersistedProject,
-  day1CastIds, stageCellPoint, openGlideCellEditor, callsFor, glideCellId,
+  day1CastIds, stageCellPoint, openGlideCellEditor, callsFor, glideCellId, selectGlideCell,
 } from './helpers';
 import { crewRoleGroup } from '../src/lib/crewCatalog';
 
@@ -316,6 +316,24 @@ test.describe('Day call times + crew (roadmap 99)', () => {
       return (p.crewTemplate?.slots || []).some((s: any) => s.callTime === '06:00');
     })).toBe(false);
 
+    // A relative default still commits on a blank template cell even though
+    // there is no shoot-day clock to resolve against (structural validation
+    // only, on a neutral placeholder).
+    await page.mouse.click(callX, callY);
+    const clickAt = await page.evaluate(() => Date.now());
+    await page.waitForFunction(t => Date.now() - t >= 650, clickAt, { polling: 50 });
+    await page.keyboard.type('+2h');
+    const taRelative = page.locator('[data-glide-overlay-layer] input, [data-glide-overlay-layer] textarea').first();
+    await expect(taRelative).toBeAttached({ timeout: 4000 });
+    await expect(taRelative).toHaveValue('+2h');
+    await expect(page.locator('[data-glide-overlay-layer] [data-call-inline-mode="math"]')).toBeVisible();
+    await taRelative.press('Enter');
+    await expect.poll(() => page.evaluate(() => {
+      const p = (window as any).__lemonSchedule.getProject();
+      return (p.crewTemplate?.slots || []).some((s: any) => s.callTime === '+2h');
+    }), { timeout: 5000 }).toBe(true);
+    await expect(page.locator('[data-formula-popover]')).toHaveCount(0);
+
     // Reopen (edit-on-type) and commit for real.
     await page.mouse.click(callX, callY);
     await page.keyboard.press('0');
@@ -347,6 +365,13 @@ const readMeta = (page: Page) => page.evaluate(() => {
 
 const fieldOf = (input: ReturnType<Page['getByLabel']>) =>
   input.locator('xpath=ancestor::*[@data-call-expression-field]');
+
+/** Kit `FormulaInput` live preview popover (portaled to the body, anchored to
+ *  the focused field). Errors expose the shared `data-formula-error` hook. */
+const formulaPreview = (page: Page) =>
+  page.locator('[data-formula-popover] [data-formula-preview]');
+const formulaError = (page: Page) =>
+  page.locator('[data-formula-popover] [data-formula-preview][data-formula-error="true"]');
 
 const setPinnedMeta = (page: Page, patch: Record<string, unknown>) => page.evaluate((p) => {
   const b: any = (window as any).__lemonSchedule;
@@ -388,17 +413,17 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await readDay(page)).callTime).toBe('07:00');
 
-    // Camera pre-call: insert [Crew call] through the token picker, then -30m.
+    // Camera pre-call: insert @Crew call through the token picker, then -30m.
     const camera = page.getByLabel('Camera pre-call');
     await camera.scrollIntoViewIfNeeded();
     await camera.click();
-    await camera.fill('[');
+    await camera.fill('@');
     const crewOption = page.getByRole('option', { name: 'Crew call', exact: true });
     await expect(crewOption).toBeVisible({ timeout: 4000 });
     await crewOption.click();
-    await expect(camera).toHaveValue('[Crew call] ');
+    await expect(camera).toHaveValue('@Crew call ');
     await page.keyboard.type('- 30m');
-    await expect(fieldOf(camera).locator('[data-call-preview]')).toHaveText('→ 06:30');
+    await expect(formulaPreview(page)).toHaveText('→ 06:30');
     await page.keyboard.press('Enter');
 
     await expect.poll(async () => (await readMeta(page)).departmentPrecalls?.Camera).toBe('@day - 30m');
@@ -416,14 +441,13 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
     const cell = await stageCellPoint(page, 0, 0, callTimes);
     const pickup = await openGlideCellEditor(page, cell, glideCellId(4, 0));
     await pickup.click();
-    await pickup.fill('[');
+    await pickup.fill('@');
     const cameraOption = page.getByRole('option', { name: 'Camera · Call time', exact: true });
     await expect(cameraOption).toBeVisible({ timeout: 4000 });
     await cameraOption.click();
-    await expect(pickup).toHaveValue('[Camera · Call time] ');
+    await expect(pickup).toHaveValue('@Camera ');
     await page.keyboard.type('- 20m');
-    const pickupField = fieldOf(pickup);
-    await expect(pickupField.locator('[data-call-preview]')).toHaveText('→ 06:10');
+    await expect(formulaPreview(page)).toHaveText('→ 06:10');
     await page.keyboard.press('Enter');
 
     await expect.poll(() => callsFor(page, castIds[0])).toEqual({ pickup: '@dept:Camera - 20m' });
@@ -445,12 +469,93 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
     ).toBe('07:30');
     await expect(camera).toHaveValue('07:30');
 
-    // Reopen the element stage: its stored token label is readable and the
-    // live preview reflects the moved day call.
+    // Reopen the element stage normally (Enter/double-click = plain cell edit):
+    // its stored token label is readable and no formula box/preview appears.
     const pickup2 = await openGlideCellEditor(page, cell, glideCellId(4, 0));
-    await expect(pickup2).toHaveValue('[Camera · Call time] - 20m');
-    await expect(fieldOf(pickup2).locator('[data-call-preview]')).toHaveText('→ 07:10');
+    await expect(pickup2).toHaveValue('@Camera - 20m');
+    await expect(page.locator('[data-formula-popover]')).toHaveCount(0);
     await pickup2.press('Escape');
+  });
+
+  test('call-time cells edit normally; =, == and leading operators open the coloured formula box with ghost/no preselection', async ({ page }) => {
+    await openDayManager(page, project => {
+      const v = project.versions.find((x: any) => x.id === project.activeVersionId);
+      const gov = v.rows.find((r: any) => r.type === 'DAYBREAK' && r.pinned);
+      gov.daybreakCallTime = '08:00';
+      gov.daybreakMeta = {
+        ...(gov.daybreakMeta || {}),
+        departmentPrecalls: { Camera: '@day - 30m' },
+      };
+    });
+    const castIds = await day1CastIds(page);
+    expect(castIds.length).toBeGreaterThan(0);
+    const callTimes = page.locator('[data-section="callTimes"]');
+    await configCallTimes(page, callTimes);
+    const cell = await stageCellPoint(page, 0, 0, callTimes);
+    const cellId = glideCellId(4, 0);
+
+    // Normal activation = plain cell editor (no formula box, prefix, ghost or popover).
+    const normal = await openGlideCellEditor(page, cell, cellId);
+    await expect(normal.locator('xpath=ancestor::*[@data-formula-field]')).toHaveCount(0);
+    await expect(normal.locator('xpath=ancestor::*[@data-call-inline-mode]')).toHaveCount(0);
+    await expect(page.locator('[data-formula-popover]')).toHaveCount(0);
+    await normal.press('Escape');
+    await expect(normal).toHaveCount(0);
+
+    // Typing `=` opens formula mode: blue ring, `=` prefix, empty draft.
+    await selectGlideCell(page, cell, cellId);
+    await page.keyboard.type('=');
+    const formulaBox = page.locator('[data-call-inline-mode="formula"]');
+    await expect(formulaBox).toBeVisible({ timeout: 4000 });
+    const formulaInput = formulaBox.locator('input, textarea').first();
+    await expect(formulaInput).toBeFocused();
+    await expect(formulaInput).toHaveValue('');
+    await expect(formulaBox.locator('[data-formula-mode-prefix="formula"]')).toHaveText('=');
+    await expect(formulaBox).toHaveCSS('box-shadow', /rgb\(37, 99, 235\)/);
+    // Budget-style autocomplete: typing a plain label fragment opens the
+    // reference menu without needing `@`; selecting inserts the @ token.
+    await page.keyboard.type('cam');
+    const camOption = page.getByRole('option', { name: 'Camera · Call time', exact: true });
+    await expect(camOption).toBeVisible({ timeout: 4000 });
+    await camOption.click();
+    await expect(formulaInput).toHaveValue('@Camera ');
+    await expect(formulaInput).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(formulaBox).toHaveCount(0);
+
+    // Typing a leading operator opens math mode: amber ring, base-value ghost,
+    // caret AFTER the operator (typing appends instead of replacing it), and
+    // the adjustment is relative to the cell's current displayed clock.
+    await selectGlideCell(page, cell, cellId);
+    await page.keyboard.type('+');
+    const mathBox = page.locator('[data-call-inline-mode="math"]');
+    await expect(mathBox).toBeVisible({ timeout: 4000 });
+    const mathInput = mathBox.locator('input, textarea').first();
+    await expect(mathInput).toHaveValue('+');
+    await expect(mathBox).toHaveCSS('box-shadow', /rgb\(217, 119, 6\)/);
+    const ghostText = (await mathBox.locator('[data-formula-equation-left]').textContent())?.trim() ?? '';
+    expect(ghostText).toMatch(/^\d{2}:\d{2}$/);
+    await expect.poll(() => mathInput.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd]))
+      .toEqual([1, 1]);
+    await page.keyboard.type('30m');
+    await expect(mathInput).toHaveValue('+30m');
+    const [gh, gm] = ghostText.split(':').map(Number);
+    const expectedTotal = (gh * 60 + gm + 30) % (24 * 60);
+    const expectedClock = `${String(Math.floor(expectedTotal / 60)).padStart(2, '0')}:${String(expectedTotal % 60).padStart(2, '0')}`;
+    await expect(formulaPreview(page)).toHaveText(`→ ${expectedClock}`);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => callsFor(page, castIds[0])).toEqual({ pickup: expectedClock });
+
+    // Two `=` presses (`==`) enter replace/absolute mode: green ring + base ghost →.
+    await selectGlideCell(page, cell, cellId);
+    await page.keyboard.type('==');
+    const absBox = page.locator('[data-call-inline-mode="absolute"]');
+    await expect(absBox).toBeVisible({ timeout: 4000 });
+    await expect(absBox).toHaveCSS('box-shadow', /rgb\(5, 150, 105\)/);
+    await expect(absBox.locator('[data-formula-equation-left]')).toHaveText(/^\d{2}:\d{2}$/);
+    await expect(absBox.locator('[data-formula-equation-arrow]')).toHaveText('→');
+    await page.keyboard.press('Escape');
+    await expect(absBox).toHaveCount(0);
   });
 
   test('shows cross-midnight offsets, rejects cycles/missing sources with the path, and keeps the last valid override', async ({ page }) => {
@@ -485,23 +590,23 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
     // Editing Camera to reference Production closes a cycle: preview shows the
     // offending path; Enter rejects and the last valid stored override stays.
     await camera.click();
-    await camera.fill('[');
+    await camera.fill('@');
     const productionOption = page.getByRole('option', { name: 'Production · Call time', exact: true });
     await expect(productionOption).toBeVisible({ timeout: 4000 });
     await productionOption.click();
     await page.keyboard.type('- 30m');
-    const cycleError = fieldOf(camera).locator('[data-call-preview][data-call-error="true"]');
+    const cycleError = formulaError(page);
     await expect(cycleError).toContainText('Call reference cycle: Camera → Production → Camera');
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await readMeta(page)).departmentPrecalls?.Camera).toBe('@day - 30m');
-    await expect(fieldOf(camera).locator('[data-call-preview][data-call-error="true"]')).toContainText('Camera → Production → Camera');
+    await expect(formulaError(page)).toContainText('Camera → Production → Camera');
 
     // Missing source on Production likewise rejects without replacing its override.
     const production = page.getByLabel('Production pre-call');
     await production.scrollIntoViewIfNeeded();
     await production.click();
     await production.fill('@dept:Missing - 10m');
-    await expect(fieldOf(production).locator('[data-call-preview][data-call-error="true"]'))
+    await expect(formulaError(page))
       .toContainText('Call reference source “Missing” was not found');
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await readMeta(page)).departmentPrecalls?.Production).toBe('@dept:Camera - 15m');
@@ -518,8 +623,8 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
       });
     });
     await camera.click();
-    await camera.fill('[Crew call] + 45m');
-    await expect(fieldOf(camera).locator('[data-call-preview]')).toHaveText('→ 00:30 +1d');
+    await camera.fill('@Crew call + 45m');
+    await expect(formulaPreview(page)).toHaveText('→ 00:30 +1d');
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await readMeta(page)).departmentPrecalls?.Camera).toBe('@day + 45m');
     await expect(camera).toHaveValue('00:30');
@@ -541,8 +646,6 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
 
     await modal.getByRole('button', { name: 'Department precalls' }).click();
     const camera = modal.getByLabel('Camera template pre-call', { exact: true });
-    const fieldOfTemplate = (input: ReturnType<Page['getByLabel']>) =>
-      input.locator('xpath=ancestor::*[@data-call-expression-field]');
     await expect(camera).toBeVisible();
     await camera.click();
     await camera.fill('-30m');
@@ -552,7 +655,7 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
     // Self-cycle rejects and keeps the last valid template value.
     await camera.click();
     await camera.fill('@dept:Camera');
-    await expect(fieldOfTemplate(camera).locator('[data-call-preview][data-call-error="true"]'))
+    await expect(formulaError(page))
       .toContainText('Camera → Camera');
     await page.keyboard.press('Enter');
     await expect.poll(storedPrecalls).toMatchObject({ Camera: '-30m' });
@@ -562,19 +665,19 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
     await production.scrollIntoViewIfNeeded();
     await production.click();
     await production.fill('@dept:Missing - 10m');
-    await expect(fieldOfTemplate(production).locator('[data-call-preview][data-call-error="true"]'))
+    await expect(formulaError(page))
       .toContainText('Missing');
     await page.keyboard.press('Enter');
     await expect.poll(storedPrecalls).not.toHaveProperty('Production');
 
     // A valid cross-department reference stores, then closing the loop rejects.
     await production.click();
-    await production.fill('[Camera · Call time] - 15m');
+    await production.fill('@Camera - 15m');
     await page.keyboard.press('Enter');
     await expect.poll(storedPrecalls).toMatchObject({ Camera: '-30m', Production: '@dept:Camera - 15m' });
     await camera.click();
-    await camera.fill('[Production · Call time] - 30m');
-    await expect(fieldOfTemplate(camera).locator('[data-call-preview][data-call-error="true"]'))
+    await camera.fill('@Production - 30m');
+    await expect(formulaError(page))
       .toContainText('Camera → Production → Camera');
     await page.keyboard.press('Enter');
     await expect.poll(storedPrecalls).toMatchObject({ Camera: '-30m', Production: '@dept:Camera - 15m' });
@@ -585,7 +688,7 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
     await templateCamera.scrollIntoViewIfNeeded();
     await templateCamera.click();
     await templateCamera.fill('@dept:Camera');
-    await expect(fieldOfTemplate(templateCamera).locator('[data-call-preview][data-call-error="true"]'))
+    await expect(formulaError(page))
       .toContainText('Camera → Camera');
     await page.keyboard.press('Enter');
     await expect.poll(storedPrecalls).toMatchObject({ Camera: '-30m', Production: '@dept:Camera - 15m' });
@@ -644,6 +747,62 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
     const day = await page.evaluate(() => (window as any).__lemonSchedule.getDay({ chronoDay: 1 }));
     expect(day.callTime).toBe('07:00');
     expect(day.crewGroups.find((g: any) => g.dept === 'Camera')?.deptCall).toBe('06:30');
+  });
+
+  test('reference browser inserts a readable label at the caret without committing, and Escape closes it before the edit', async ({ page }) => {
+    await openDayManager(page, project => {
+      const v = project.versions.find((x: any) => x.id === project.activeVersionId);
+      const gov = v.rows.find((r: any) => r.type === 'DAYBREAK' && r.pinned);
+      gov.daybreakCallTime = '07:00';
+      gov.daybreakMeta = { ...(gov.daybreakMeta || {}), departmentPrecalls: { Camera: '@day - 30m' } };
+    });
+    const camera = page.getByLabel('Camera pre-call');
+    await camera.scrollIntoViewIfNeeded();
+    await expect(camera).toHaveValue('06:30');
+    await camera.click();
+    await expect(camera).toHaveValue('@Crew call - 30m');
+    await expect.poll(() => camera.evaluate((el: any) => el.selectionStart === 0 && el.selectionEnd === el.value.length)).toBe(true);
+
+    // F1 opens the kit FormulaBrowserDialog; Insert puts the readable label at
+    // the caret, keeps focus, and never commits.
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => camera.evaluate((el: any) => el.selectionStart === el.value.length && el.selectionEnd === el.value.length)).toBe(true);
+    await page.keyboard.press('F1');
+    const browser = page.getByRole('dialog').filter({ hasText: 'Call references' });
+    await expect(browser).toBeVisible({ timeout: 4000 });
+    await browser.getByRole('button', { name: /Production · Call time/ }).first().click();
+    await expect(browser).toBeHidden({ timeout: 4000 });
+    await expect(camera).toBeFocused();
+    await expect(camera).toHaveValue('@Crew call - 30m@Production ');
+    const stored = () => page.evaluate(() => {
+      const p = (window as any).__lemonSchedule.getProject();
+      const v = p.versions.find((x: any) => x.id === p.activeVersionId);
+      const gov = v.rows.find((r: any) => r.type === 'DAYBREAK' && r.pinned);
+      return gov?.daybreakMeta?.departmentPrecalls?.Camera ?? null;
+    });
+    expect(await stored()).toBe('@day - 30m');
+
+    // Escape cancels the edit and restores the rest display.
+    await page.keyboard.press('Escape');
+    await expect(camera).toHaveValue('06:30');
+    expect(await stored()).toBe('@day - 30m');
+
+    // Book button opens the browser without blurring; first Escape closes the
+    // dialog only, second Escape cancels the field edit.
+    await camera.click();
+    await expect(camera).toHaveValue('@Crew call - 30m');
+    await expect.poll(() => camera.evaluate((el: any) => el.selectionStart === 0 && el.selectionEnd === el.value.length)).toBe(true);
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => camera.evaluate((el: any) => el.selectionStart === el.value.length && el.selectionEnd === el.value.length)).toBe(true);
+    await fieldOf(camera).locator('[data-formula-book]').click();
+    await expect(browser).toBeVisible({ timeout: 4000 });
+    await page.keyboard.press('Escape');
+    await expect(browser).toBeHidden({ timeout: 4000 });
+    await expect(camera).toBeFocused();
+    await expect(camera).toHaveValue('@Crew call - 30m');
+    await page.keyboard.press('Escape');
+    await expect(camera).toHaveValue('06:30');
+    expect(await stored()).toBe('@day - 30m');
   });
 
   test('copy-from-day and moved-day keep canonical live references resolving against their own day', async ({ page }) => {

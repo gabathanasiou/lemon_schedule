@@ -91,19 +91,19 @@ describe('callFieldRestDisplay / rest state', () => {
       value: '@day - 30m',
       refOptions,
       expressionEnabled: true,
-    })).toBe('[Crew call] - 30m');
+    })).toBe('@Crew call - 30m');
     expect(callFieldRestDisplay({
       value: `${cameraToken} - 10m`,
       refOptions,
       expressionEnabled: true,
-    })).toBe('[Camera · Call time] - 10m');
+    })).toBe('@Camera - 10m');
     expect(callFieldRestDisplay({
       value: '@day - 30m',
       refOptions,
       expressionEnabled: false,
     })).toBe('@day - 30m');
     expect(callFieldRestDisplay({ value: '' })).toBe('');
-    expect(callFieldEditText(`${cameraToken}`, refOptions, true)).toBe('[Camera · Call time]');
+    expect(callFieldEditText(`${cameraToken}`, refOptions, true)).toBe('@Camera');
     expect(callFieldEditText(`${cameraToken}`, refOptions, false)).toBe(cameraToken);
   });
 
@@ -112,7 +112,7 @@ describe('callFieldRestDisplay / rest state', () => {
       value: '@dept:Unknown',
       refOptions: [],
       expressionEnabled: true,
-    })).toBe('[Unknown call]');
+    })).toBe('@Unknown call');
   });
 
   it('formats midnight day-offset labels and titles', () => {
@@ -138,7 +138,7 @@ describe('callFieldRestDisplay / rest state', () => {
     });
     expect(rest).toEqual({
       display: '23:45',
-      editText: '[Crew call] - 30m',
+      editText: '@Crew call - 30m',
       hasOverride: true,
       formulaCue: true,
       dayOffset: -1,
@@ -170,15 +170,15 @@ describe('callFieldRestDisplay / rest state', () => {
 });
 
 describe('callFieldSuggestions', () => {
-  it('filters after `[` and replaces the typed bracket query with the readable label', () => {
+  it('filters after `@` and replaces the typed query with a Budget-style @ token', () => {
     const provider = callFieldSuggestions({ refOptions });
-    const draft = '[grip';
+    const draft = '@grip';
     const result = suggest(provider, draft);
     expect(result).not.toBeNull();
     expect(result!.items).toEqual([{
       id: callRefKey(gripOption.ref),
       label: 'Camera & Lighting / Grip-1 · Call time',
-      insert: '[Camera & Lighting / Grip-1 · Call time] ',
+      insert: '@Camera & Lighting / Grip-1 ',
       replaceRange: { start: 0, end: draft.length },
       group: CALL_FIELD_GROUP_KEY,
     }]);
@@ -192,7 +192,7 @@ describe('callFieldSuggestions', () => {
     const mid = suggest(provider, midDraft, 5);
     expect(mid!.items.map(item => item.id)).toEqual([callRefKey(gripOption.ref)]);
     expect(mid!.items[0].replaceRange).toEqual({ start: 0, end: 5 });
-    expect(mid!.items[0].insert).toBe('[Camera & Lighting / Grip-1 · Call time] ');
+    expect(mid!.items[0].insert).toBe('@Camera & Lighting / Grip-1 ');
   });
 
   it('filters after `@` with the same token semantics as TimeField', () => {
@@ -201,7 +201,7 @@ describe('callFieldSuggestions', () => {
     expect(result!.items).toEqual([{
       id: 'day',
       label: 'Crew call',
-      insert: '[Crew call] ',
+      insert: '@Crew call ',
       replaceRange: { start: 0, end: 5 },
       group: CALL_FIELD_GROUP_KEY,
     }]);
@@ -219,28 +219,47 @@ describe('callFieldSuggestions', () => {
     expect(suggest(provider, '@zzz')).toBeNull();
   });
 
-  it('browses all options grouped on an empty draft', () => {
+  it('does not auto-browse an empty draft (book button/F1 browses all)', () => {
     const provider = callFieldSuggestions({ refOptions });
-    const result = suggest(provider, '');
-    expect(result).not.toBeNull();
-    expect(result!.items).toHaveLength(refOptions.length);
-    expect(result!.items.map(item => item.id)).toEqual(['day', 'dept:Camera', 'dept:Camera & Lighting / Grip-1']);
-    expect(result!.items.every(item => item.group === CALL_FIELD_GROUP_KEY)).toBe(true);
-    expect(result!.items.every(item => item.replaceRange?.start === 0 && item.replaceRange?.end === 0)).toBe(true);
-    expect(result!.items[0].insert).toBe('[Crew call] ');
-    expect(result!.groups).toEqual([{ key: CALL_FIELD_GROUP_KEY, label: CALL_FIELD_GROUP_LABEL }]);
-    expect(result!.browseAll).toBe(true);
-    expect(result!.browseExpanded).toBe(true);
-    expect(result!.highlightOnOpen).toBe(false);
+    expect(suggest(provider, '')).toBeNull();
+    expect(suggest(provider, '   ')).toBeNull();
+  });
+
+  it('autocompletes plain identifier fragments without a leading @', () => {
+    const provider = callFieldSuggestions({ refOptions });
+    const cam = suggest(provider, 'cam');
+    expect(cam).not.toBeNull();
+    expect(cam!.items.map(item => item.id)).toEqual(['dept:Camera', 'dept:Camera & Lighting / Grip-1']);
+    expect(cam!.items[0]).toMatchObject({
+      label: 'Camera · Call time',
+      insert: '@Camera ',
+      replaceRange: { start: 0, end: 3 },
+    });
+    const crew = suggest(provider, 'crew');
+    expect(crew!.items).toEqual([{
+      id: 'day',
+      label: 'Crew call',
+      insert: '@Crew call ',
+      replaceRange: { start: 0, end: 4 },
+      group: CALL_FIELD_GROUP_KEY,
+    }]);
+    // Mid-expression plain fragment after an operator/space.
+    const mid = suggest(provider, '- 30m + cam');
+    expect(mid!.items[0]).toMatchObject({ id: 'dept:Camera', replaceRange: { start: 8, end: 11 } });
+    // Operand shapes never pop the menu.
+    expect(suggest(provider, '07:30')).toBeNull();
+    expect(suggest(provider, '30m')).toBeNull();
+    expect(suggest(provider, '7:30am')).toBeNull();
+    expect(suggest(provider, 'hello')).toBeNull();
   });
 
   it('is assignable to the kit FormulaSuggestionProvider shape', () => {
     const kitProvider: FormulaSuggestionProvider = callFieldSuggestions({ refOptions });
     const result = kitProvider({
-      draft: '',
-      caret: 0,
+      draft: '@',
+      caret: 1,
       fragment: { start: 0, end: 0, text: '' },
-      empty: true,
+      empty: false,
     });
     expect(result?.items.map(item => item.id)).toEqual(['day', 'dept:Camera', 'dept:Camera & Lighting / Grip-1']);
   });
@@ -251,10 +270,10 @@ describe('callFieldSuggestions', () => {
     expect(suggest(provider, '08:00')).toBeNull();
     expect(suggest(provider, '7:30 - 30m')).toBeNull();
     expect(callFieldSuggestions({ refOptions: [] })({
-      draft: '',
-      caret: 0,
+      draft: '@',
+      caret: 1,
       fragment: { start: 0, end: 0, text: '' },
-      empty: true,
+      empty: false,
     })).toBeNull();
   });
 });
@@ -271,9 +290,9 @@ describe('callFieldPreview', () => {
   it('previews resolved clocks through readable labels and canonical tokens', () => {
     const preview = callFieldPreview({ refOptions, expressionContext: dayContext });
     expect(preview('@day - 30m')).toEqual({ result: '→ 07:30' });
-    expect(preview('[Camera · Call time] - 10m')).toEqual({ result: '→ 07:20' });
-    expect(preview(`[${gripOption.label}] + 5m`)).toEqual({ result: '→ 08:20' });
-    expect(preview('=[Crew call] - 30m')).toEqual({ result: '→ 07:30' });
+    expect(preview('@Camera - 10m')).toEqual({ result: '→ 07:20' });
+    expect(preview('@Camera & Lighting / Grip-1 + 5m')).toEqual({ result: '→ 08:20' });
+    expect(preview('=@Crew call - 30m')).toEqual({ result: '→ 07:30' });
     expect(preview('7:30')).toEqual({ result: '→ 07:30' });
     expect(preview('-15m')).toEqual({ result: '→ 07:45' });
   });
@@ -310,10 +329,10 @@ describe('callFieldPreview', () => {
     expect(twoClocks!.result).toBe(twoClocks!.error);
     expect(twoClocks!.error).toContain('one clock source');
 
-    const unknownLabel = callFieldPreview({ refOptions, expressionContext: dayContext })('[Nope · Call time] - 30m');
+    const unknownLabel = callFieldPreview({ refOptions, expressionContext: dayContext })('@Nope - 30m');
     expect(unknownLabel).toEqual({
-      result: 'Unknown call reference “[Nope · Call time]”.',
-      error: 'Unknown call reference “[Nope · Call time]”.',
+      result: 'Invalid call reference near “@Nope - 30m”.',
+      error: 'Invalid call reference near “@Nope - 30m”.',
     });
   });
 
@@ -329,7 +348,7 @@ describe('callFieldPreview', () => {
           : { status: 'error', issue: { code: 'invalid-expression', message: 'Custom issue' } };
       },
     });
-    expect(preview('=[Camera · Call time] - 10m')).toEqual({ result: '→ 06:00' });
+    expect(preview('=@Camera - 10m')).toEqual({ result: '→ 06:00' });
     expect(seen).toEqual([`${cameraToken} - 10m`]);
     expect(preview('08:00')).toEqual({ result: 'Custom issue', error: 'Custom issue' });
   });
@@ -339,7 +358,7 @@ describe('callFieldPreview', () => {
       refOptions,
       resolveExpression: () => ({ status: 'clock' }),
     });
-    expect(neutral('[Crew call] - 30m')).toBeNull();
+    expect(neutral('@Crew call - 30m')).toBeNull();
 
     const relative = callFieldPreview({
       refOptions,
@@ -357,18 +376,15 @@ describe('callFieldPreview', () => {
     // errors are still surfaced from serialization.
     const noContext = callFieldPreview({ refOptions });
     expect(noContext('@day - 30m')).toBeNull();
-    expect(noContext('[Nope]')).toEqual({
-      result: 'Unknown call reference “[Nope]”.',
-      error: 'Unknown call reference “[Nope]”.',
-    });
+    expect(noContext('@Nope')).toBeNull();
   });
 });
 
 describe('callFieldDecorate', () => {
   it('decorates readable label tokens known to refOptions', () => {
-    const draft = '[Camera · Call time] - 30m';
+    const draft = '@Camera - 30m';
     const decorate = callFieldDecorate({ refOptions });
-    const token = '[Camera · Call time]';
+    const token = '@Camera';
     expect(decorate(draft)).toEqual([{
       start: 0,
       end: token.length,
@@ -379,8 +395,8 @@ describe('callFieldDecorate', () => {
       title: cameraToken,
     }]);
     // Case-insensitive label match + day aliases.
-    expect(decorate('[crew call] - 30m')[0]).toMatchObject({ id: 'day', title: '@day' });
-    expect(decorate('[Day call] - 30m')[0]).toMatchObject({ id: 'day', title: '@day' });
+    expect(decorate('@crew call - 30m')[0]).toMatchObject({ id: 'day', title: '@day' });
+    expect(decorate('@Day call - 30m')[0]).toMatchObject({ id: 'day', title: '@day' });
   });
 
   it('decorates raw @day and @dept: tokens including encoded department ids', () => {
@@ -421,13 +437,13 @@ describe('callFieldDecorate', () => {
     expect(gripToken).not.toMatch(/[ -]/);
   });
 
-  it('leaves unknown [Label] text undecorated and decorates mixed readable+raw tokens deterministically', () => {
+  it('leaves unknown @ label text undecorated and decorates mixed readable+raw tokens deterministically', () => {
     const decorate = callFieldDecorate({ refOptions });
-    expect(decorate('[Nope] - 30m')).toEqual([]);
+    expect(decorate('@Nope - 30m')).toEqual([]);
     expect(decorate('')).toEqual([]);
     expect(decorate('7:30 - 30m')).toEqual([]);
 
-    const mixed = '[Crew call] - @day';
+    const mixed = '@Crew call - @day';
     const dayStart = mixed.indexOf('@day');
     const ranges = decorate(mixed).map(decoration => ({
       start: decoration.start,
@@ -435,7 +451,7 @@ describe('callFieldDecorate', () => {
       id: decoration.id,
     }));
     expect(ranges).toEqual([
-      { start: 0, end: '[Crew call]'.length, id: 'day' },
+      { start: 0, end: '@Crew call'.length, id: 'day' },
       { start: dayStart, end: dayStart + 4, id: 'day' },
     ]);
 
@@ -463,7 +479,7 @@ describe('callFieldCatalog', () => {
       label: 'Crew call',
       category: CALL_FIELD_CATALOG_CATEGORY,
       detail: 'Day general call',
-      insert: '[Crew call] ',
+      insert: '@Crew call ',
       keywords: 'call time crew call day general call @day',
     });
     expect(entries[1]).toMatchObject({
@@ -472,12 +488,12 @@ describe('callFieldCatalog', () => {
       label: 'Camera · Call time',
       category: 'Call references',
       detail: 'Department call',
-      insert: '[Camera · Call time] ',
+      insert: '@Camera ',
     });
     expect(entries[1].keywords).toContain('Camera');
     expect(entries[1].keywords).toContain(cameraToken);
     expect(entries[2].key).toBe('dept:Camera & Lighting / Grip-1');
-    expect(entries[2].insert).toBe('[Camera & Lighting / Grip-1 · Call time] ');
+    expect(entries[2].insert).toBe('@Camera & Lighting / Grip-1 ');
     expect(entries[2].keywords).toContain(gripToken);
     expect(callFieldCatalog({ refOptions: [] })).toEqual([]);
   });
@@ -485,12 +501,12 @@ describe('callFieldCatalog', () => {
 
 describe('callFieldSerialize / callFieldCommit', () => {
   it('serializes readable labels to canonical tokens and strips `=` without storing labels', () => {
-    expect(callFieldSerialize('  [Crew call] - 30m  ', refOptions)).toEqual({ ok: true, raw: '@day - 30m' });
-    expect(callFieldSerialize('=[Camera · Call time] - 10m', refOptions)).toEqual({
+    expect(callFieldSerialize('  @Crew call - 30m  ', refOptions)).toEqual({ ok: true, raw: '@day - 30m' });
+    expect(callFieldSerialize('=@Camera - 10m', refOptions)).toEqual({
       ok: true,
       raw: `${cameraToken} - 10m`,
     });
-    const serialized = callFieldSerialize('[Camera & Lighting / Grip-1 · Call time] + 5m', refOptions);
+    const serialized = callFieldSerialize('@Camera & Lighting / Grip-1 + 5m', refOptions);
     expect(serialized).toEqual({ ok: true, raw: `${gripToken} + 5m` });
     if (serialized.ok) {
       expect(serialized.raw).not.toContain('[');
@@ -505,29 +521,24 @@ describe('callFieldSerialize / callFieldCommit', () => {
     expect(callFieldSerialize('   ', refOptions)).toEqual({ ok: true, raw: '' });
   });
 
-  it('rejects unknown bracket labels instead of storing them', () => {
-    const result = callFieldSerialize('[Nope · Call time] - 30m', refOptions);
-    expect(result).toEqual({
-      ok: false,
-      error: 'Unknown call reference “[Nope · Call time]”.',
-      issue: { code: 'unknown-token', message: 'Unknown call reference “[Nope · Call time]”.' },
-    });
-    expect(result).not.toHaveProperty('raw');
+  it('passes unknown @ labels through for engine validation instead of storing them', () => {
+    const result = callFieldSerialize('@Nope - 30m', refOptions);
+    expect(result).toEqual({ ok: true, raw: '@Nope - 30m' });
   });
 
   it('commits valid label drafts through the expression context and reports changed', () => {
     const opts = { refOptions, expressionContext: dayContext };
-    expect(callFieldCommit('  [Crew call] - 30m ', { ...opts, value: '@day - 30m' })).toEqual({
+    expect(callFieldCommit('  @Crew call - 30m ', { ...opts, value: '@day - 30m' })).toEqual({
       ok: true,
       raw: '@day - 30m',
       changed: false,
     });
-    expect(callFieldCommit('[Camera · Call time] - 10m', { ...opts, value: '@day - 30m' })).toEqual({
+    expect(callFieldCommit('@Camera - 10m', { ...opts, value: '@day - 30m' })).toEqual({
       ok: true,
       raw: `${cameraToken} - 10m`,
       changed: true,
     });
-    expect(callFieldCommit('=[Crew call] - 30m', opts)).toEqual({
+    expect(callFieldCommit('=@Crew call - 30m', opts)).toEqual({
       ok: true,
       raw: '@day - 30m',
       changed: true,
@@ -546,8 +557,8 @@ describe('callFieldSerialize / callFieldCommit', () => {
 
   it('rejects invalid drafts, unknown labels and graph errors without committing', () => {
     const opts = { refOptions, expressionContext: dayContext, value: '@day - 30m' };
-    const unknown = callFieldCommit('[Nope] - 30m', opts);
-    expect(unknown).toMatchObject({ ok: false, error: 'Unknown call reference “[Nope]”.' });
+    const unknown = callFieldCommit('@Nope - 30m', opts);
+    expect(unknown).toMatchObject({ ok: false });
     expect(unknown).not.toHaveProperty('raw');
 
     const cyclic = callFieldCommit('@dept:Camera', {
@@ -571,7 +582,7 @@ describe('callFieldSerialize / callFieldCommit', () => {
 
   it('prefers resolveExpression over the default engine and blocks host errors', () => {
     const seen: string[] = [];
-    const ok = callFieldCommit('[Crew call] - 30m', {
+    const ok = callFieldCommit('@Crew call - 30m', {
       refOptions,
       expressionContext: cyclicContext,
       resolveExpression: raw => {
@@ -625,7 +636,7 @@ describe('callFieldSerialize / callFieldCommit', () => {
       issue: { code: 'invalid-expression', message: CALL_FIELD_INVALID_MESSAGE },
     });
     // Unresolved bracket label still fails before syntax validation.
-    expect(callFieldCommit('[Nope]', { refOptions }).ok).toBe(false);
+    expect(callFieldCommit('@Nope', { refOptions }).ok).toBe(false);
   });
 
   it('keeps the plain non-expression field path on explicit expressionEnabled=false', () => {

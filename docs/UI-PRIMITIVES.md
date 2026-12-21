@@ -369,8 +369,9 @@ hit. When they disagree, DESIGN-LANGUAGE wins; update both in the same commit as
   grouped by location type (search `name` + `group`, never re-sort across headers); crew pickers
   group by `crewRoleGroup`/`departmentOrder`. Standalone location fields use
   `LocationSearchMenu`; never a flat location or role list.
-- `TimeField`/`DurationField` (`src/components/`): call-time expression input (absolute/relative,
-  touch keypad, live resolved value, reset) + the extracted duration recipe; `TimeField boxed`
+- `TimeField`/`DurationField` (`src/components/`): shared kit formula-field shell for call-time
+  expressions (`@Crew call`/`@Camera` tokens, fragment autocomplete, preview popover, normal/=/math/==
+  modes and touch keypad) + the shared duration planner/keypad recipe; `TimeField boxed`
   draws the kit textbox face (`inputCls('sm')` — the SearchMenu field) for chrome-level fields
   (crew pre-calls). `GroupedSelect`
   (`production/day/`): grouped single/multi-select rendered through the kit `DropdownMenu` —

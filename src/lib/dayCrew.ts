@@ -1,6 +1,6 @@
 import type { CrewPerson, CrewRole, DayCrewSlot, DayMeta, Project } from '../types';
 import { CREW_DEPARTMENTS, crewRoleGroup } from './crewCatalog';
-import { isValidTimeExpression, resolveCrewCall, resolveDepartmentCalls, type CallRefContext, type CallResolutionIssue, type ResolvedCallTimeExpression, type ResolvedDepartmentCall } from './callTimes';
+import { isValidTimeExpression, resolveCallTimeExpression, resolveCrewCall, resolveDepartmentCalls, type CallRefContext, type CallResolutionIssue, type ResolvedCallTimeExpression, type ResolvedDepartmentCall } from './callTimes';
 import { generateUUID } from './ids';
 
 /**
@@ -270,6 +270,60 @@ export function validateTemplateDepartmentDraft(
   // Structural validation passed. Deliberately omit the placeholder clock so
   // TimeField shows no fake time for a template that has no shoot day.
   return { status: 'clock' };
+}
+
+/**
+ * Validate one project-template crew-slot call candidate structurally when no
+ * shoot day exists (`dayCall=''`). Uses the neutral placeholder day call and
+ * the candidate template pre-call graph for syntax/call-reference/cycle
+ * checks, then returns `status:'clock'` with NO concrete time so no fake clock
+ * is previewed or stored. Invalid drafts reject and leave the previous value.
+ */
+export function validateTemplateSlotCallDraft(
+  project: Project,
+  templatePrecalls: Readonly<Record<string, string | undefined>>,
+  dept: string,
+  raw: string,
+  extraDepartments: readonly string[] = [],
+): ResolvedCallTimeExpression {
+  const text = raw.trim();
+  if (!text) return { status: 'empty' };
+  if (text === '-') return { status: 'empty' };
+  if (!isValidTimeExpression(text)) {
+    return {
+      status: 'error',
+      issue: {
+        code: 'invalid-expression',
+        message: 'Enter a time like 7:30, an offset like -30m, or a call reference.',
+      },
+    };
+  }
+  const precalls: Record<string, string> = {};
+  for (const [key, value] of Object.entries(templatePrecalls || {})) {
+    const trimmed = value?.trim();
+    if (trimmed) precalls[key] = trimmed;
+  }
+  const departments = departmentOrder(project, [...Object.keys(precalls), ...extraDepartments]);
+  const resolvedDept = resolveDepartmentCalls(precalls, TEMPLATE_VALIDATION_DAY_CALL, departments);
+  const deptEntry = dept ? resolvedDept[dept] : undefined;
+  if (deptEntry?.issue) {
+    return { status: 'error', issue: deptEntry.issue };
+  }
+  const anchor = deptEntry?.time || TEMPLATE_VALIDATION_DAY_CALL;
+  const context: CallRefContext = {
+    dayCall: TEMPLATE_VALIDATION_DAY_CALL,
+    precalls,
+    departments,
+  };
+  const resolved = resolveCallTimeExpression(text, { anchor, context });
+  if (resolved.status === 'error') return resolved;
+  if (resolved.status === 'clock' && resolved.time) return { status: 'clock' };
+  if (resolved.status === 'relative' || resolved.status === 'clock') {
+    return resolved.status === 'relative'
+      ? { status: 'error', issue: { code: 'missing-source', message: 'The call time has no valid source.' } }
+      : { status: 'clock' };
+  }
+  return { status: 'error', issue: { code: 'missing-source', message: 'The call time has no valid source.' } };
 }
 
 export interface DayCallContext extends CallRefContext {

@@ -9,6 +9,7 @@ import {
   departmentOrder,
   resolveDepartmentDraft,
   validateTemplateDepartmentDraft,
+  validateTemplateSlotCallDraft,
   type DayCallContext,
   groupSlotsByDept,
   peopleForRole,
@@ -21,7 +22,7 @@ import {
   setSlotReportToId,
 } from '../../../lib/dayCrew';
 import { crewRoleGroup } from '../../../lib/crewCatalog';
-import { callRefOptions, isValidTimeExpression, resolveCallTimeExpression, resolveCrewCall, type CallRefOption, type ResolvedCallTimeExpression } from '../../../lib/callTimes';
+import { callRefOptions, formatCallExpressionDisplay, isValidTimeExpression, resolveCallTimeExpression, resolveCrewCall, type CallRefOption, type ResolvedCallTimeExpression } from '../../../lib/callTimes';
 import { locationLabelById } from '../../../lib/locations';
 import { ADD_LOCATION_SENTINEL, locationOptions } from '../../../lib/locationOptions';
 import type { PickedLocation } from '../../../lib/places';
@@ -97,6 +98,7 @@ interface DeptTableProps {
   excluded: boolean;
   precall: string;
   templatePrecall: string;
+  templatePrecalls: Record<string, string>;
   dayCall: string;
   project: Project;
   readOnly?: boolean;
@@ -150,7 +152,7 @@ function crewCallSourceLabel(source: string | undefined): 'Custom value' | 'Depa
 }
 
 const DeptTable: React.FC<DeptTableProps> = ({
-  dept, slots, excluded, precall, templatePrecall, dayCall, project, readOnly,
+  dept, slots, excluded, precall, templatePrecall, templatePrecalls, dayCall, project, readOnly,
   allSlots, onSlotsChange, onExcludedChange, onDeptPrecallChange, excludedDepts, onCreatePerson, contacts,
   dayReportToId, deptReportToId, onDeptReportToChange, onNewLocation,
   presenceScope, callContext, refOptions, resolvePrecallDraft,
@@ -182,6 +184,8 @@ const DeptTable: React.FC<DeptTableProps> = ({
         ? resolveCallTimeExpression(slot.callTime, { anchor: deptCall, context: callContext })
         : null;
       const resolvedCall = resolveSlotCall(slot, precall, dayCall, callContext);
+      const templateMode = dayCall === '';
+      const templateDisplay = slot.callTime ? formatCallExpressionDisplay(slot.callTime, refOptions) : '';
       return {
         key: slot.id,
         slotId: slot.id,
@@ -205,18 +209,24 @@ const DeptTable: React.FC<DeptTableProps> = ({
             : 'plan',
         call: slot.callTime || '',
         precall,
-        resolved: resolvedCall,
-        resolvedOffset: slotCallRes?.status === 'clock' && slotCallRes.dayOffset ? String(slotCallRes.dayOffset) : '',
-        resolvedIssue: slotCallRes?.status === 'error' ? slotCallRes.issue?.message || 'Invalid call expression.' : '',
+        resolved: templateMode ? templateDisplay : resolvedCall,
+        resolvedOffset: !templateMode && slotCallRes?.status === 'clock' && slotCallRes.dayOffset ? String(slotCallRes.dayOffset) : '',
+        resolvedIssue: !templateMode && slotCallRes?.status === 'error' ? slotCallRes.issue?.message || 'Invalid call expression.' : '',
       };
     }),
-    [slots, precall, dayCall, crewRoles, project, deptReportToId, dayReportToId, callContext, precallResolved],
+    [slots, precall, dayCall, crewRoles, project, deptReportToId, dayReportToId, callContext, precallResolved, refOptions],
   );
 
   const resolveSlotDraft = useCallback((row: Record<string, string>, raw: string): ResolvedCallTimeExpression => {
     const trimmed = raw.trim();
     if (!trimmed) return { status: 'empty' };
     if (trimmed === '-') return { status: 'empty' };
+    if (dayCall === '') {
+      // Project-template crew roster: no shoot-day anchor exists; validate
+      // syntax/call references/cycles structurally against a neutral placeholder
+      // day call (never preview or store a clock).
+      return validateTemplateSlotCallDraft(project, templatePrecalls, dept, trimmed, callContext.departments);
+    }
     if (!isValidTimeExpression(trimmed)) {
       return {
         status: 'error',
@@ -228,7 +238,7 @@ const DeptTable: React.FC<DeptTableProps> = ({
     if (resolved.status === 'error') return resolved;
     if (resolved.status === 'clock' && resolved.time) return resolved;
     return { status: 'error', issue: { code: 'missing-source', message: 'The call time has no valid source.' } };
-  }, [precallResolved, dayCall, callContext]);
+  }, [precallResolved, dayCall, callContext, project, templatePrecalls, dept]);
 
   const getEditor = useCallback((row: number, colKey: string): GlideColumnEditor | undefined | null => {
     const r = rows[row];
@@ -743,6 +753,7 @@ export const CrewRosterEditor: React.FC<CrewRosterEditorProps> = ({
           excluded={g.excluded}
           precall={g.precall}
           templatePrecall={templatePrecalls[g.dept] || ''}
+          templatePrecalls={templatePrecalls}
           dayCall={dayCall}
           project={project}
           readOnly={readOnly}

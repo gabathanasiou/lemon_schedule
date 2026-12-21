@@ -13,6 +13,7 @@ import {
   type ScheduleDurationPlan,
 } from '../lib/scheduleDurationEdit';
 import { DurationKeypadSurface } from './DurationKeypad';
+import { RelativeEquationGhost } from './RelativeEquation';
 import type { ScheduleDurationSession } from './ScheduleDurationEdit';
 
 export type DurationEditMovement = 'stay' | 'tab' | 'shift-tab' | 'prev-row' | 'next-row';
@@ -118,6 +119,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
   const isTouch = useTouchMode();
   const [draft, setDraft] = useState(session.initialRaw);
   const draftRef = useRef(session.initialRaw);
+  const [inlineMode, setInlineMode] = useState<'normal' | 'formula' | 'absolute'>('normal');
   // Untouched fields only display their prefilled value: no previews, cues,
   // announcements or commits (a multi-selection range must never be flattened
   // just because the editor opened with the anchor's own value).
@@ -384,14 +386,32 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
     const padX = 4;
     const baseW = Math.max(24, Math.ceil(anchorRect.width));
     const baseH = Math.max(16, Math.ceil(anchorRect.height));
-    const draftWidth = measureText(currentDocument, draft, font) + padX * 2 + 2;
+    const baseMinutes = session.targets.find(t => t.key === session.anchorRowId)?.value ?? 0;
+    const baseText = formatScheduleDuration(baseMinutes);
+    const mathDraft = /^[+\-*/×÷]/.test(draft.trim());
+    const modeKind = mathDraft ? 'math' : inlineMode === 'absolute' ? 'absolute' : inlineMode === 'formula' ? 'formula' : 'normal';
+    const leadingText = modeKind === 'math'
+      ? baseText
+      : modeKind === 'absolute'
+        ? `${baseText} →`
+        : modeKind === 'formula'
+          ? '='
+          : '';
+    const leadingW = leadingText ? measureText(currentDocument, leadingText, font) + 4 : 0;
+    const draftWidth = measureText(currentDocument, draft, font) + leadingW + padX * 2 + 2;
     const maxInputW = Math.max(baseW, viewport.width - margin * 2);
-    const inputW = Math.min(Math.max(baseW, Math.ceil(draftWidth)), maxInputW);
+    // Normal edit matches the cell; formula/math modes size to their content
+    // and grow as text is typed.
+    const minW = modeKind === 'normal' ? baseW : 48;
+    const inputW = Math.min(Math.max(minW, Math.ceil(draftWidth)), maxInputW);
     const inputLeft = Math.max(margin, Math.min(anchorRect.left, viewport.width - margin - inputW));
     return {
       input: { left: inputLeft, top: anchorRect.top, width: inputW, height: baseH },
+      modeKind,
+      baseText,
+      baseMinutes,
     };
-  }, [currentDocument, draft, isTouch, metrics]);
+  }, [currentDocument, draft, inlineMode, isTouch, metrics, session.anchorRowId, session.targets]);
 
   const previewForDraft = (expression: string): FormulaPreview | null => {
     if (!editedRef.current && !commitError) return null;
@@ -463,6 +483,11 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
     }
   }
 
+  const modeRing = layout?.modeKind === 'math'
+    ? '#d97706'
+    : layout?.modeKind === 'absolute'
+      ? '#059669'
+      : 'var(--ui-accent-500, #2563eb)';
   const editorStyle = metrics.anchorRect && layout ? {
     position: 'fixed' as const,
     left: layout.input.left,
@@ -474,11 +499,22 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
     background: 'var(--ui-panel-bg)',
     boxShadow: activePreviewError || commitError
       ? '0 0 0 1.5px #dc2626, 0 4px 14px rgba(0,0,0,0.12)'
-      : '0 0 0 1.5px var(--ui-accent-500, #2563eb), 0 4px 14px rgba(0,0,0,0.12)',
+      : `0 0 0 1.5px ${modeRing}, 0 4px 14px rgba(0,0,0,0.12)`,
     boxSizing: 'border-box' as const,
     display: 'flex',
     alignItems: 'center',
   } : null;
+
+  const durationLeading = layout?.modeKind === 'math' ? (
+    <RelativeEquationGhost kind="left">{layout.baseText}</RelativeEquationGhost>
+  ) : layout?.modeKind === 'absolute' ? (
+    <>
+      <RelativeEquationGhost kind="left">{layout.baseText}</RelativeEquationGhost>
+      <span aria-hidden="true" className="shrink-0 select-none font-sans text-[12px] leading-[16px] text-[color:var(--ui-text-muted)]" data-formula-equation-arrow>→</span>
+    </>
+  ) : layout?.modeKind === 'formula' ? (
+    <span aria-hidden="true" data-formula-mode-prefix="formula" className="shrink-0 select-none font-sans text-[12px] leading-[16px] text-[color:var(--ui-text-muted)]">=</span>
+  ) : undefined;
 
   const offscreenBadge = offscreenCount > 0 ? (
     <div
@@ -547,7 +583,18 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
             onCommit={handleDesktopCommit}
             onDraftChange={handleDraftChange}
             onCancel={handleCancel}
-            onEntryTrigger={() => { mathEntryRef.current = true; }}
+            onEntryTrigger={() => { mathEntryRef.current = true; setInlineMode('formula'); }}
+            onKeyDown={(event, context) => {
+              if (event.key !== '=' || context.draft !== '') return undefined;
+              if (inlineMode === 'formula') {
+                event.preventDefault();
+                event.stopPropagation();
+                setInlineMode('absolute');
+                return true;
+              }
+              if (inlineMode === 'normal') setInlineMode('formula');
+              return undefined;
+            }}
             preview={previewForDraft}
             previewPlacement="popover"
             showPreview
@@ -557,6 +604,7 @@ export function ScheduleDurationOverlay({ session, onCommit, onCancel, onDismiss
             containEscape
             blockCommitOnError={false}
             bare
+            leading={durationLeading}
             className="w-full min-w-0"
             inputStyle={{
               width: '100%',

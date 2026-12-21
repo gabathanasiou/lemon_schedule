@@ -259,6 +259,8 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
      *  keep the temp cell CUSTOM while typing and seed its `value` — the host
      *  extracts the edited text via `actionFieldCellText`. */
     customField?: boolean;
+    /** The cell's painted display value before this edit (math-mode ghost). */
+    baseDisplay?: string;
     /** Stored value when the overlay opened — the baseline for edit-on-type
      *  Enter commits on the stock text entry (no onChange fires for the key
      *  that opened the editor). */
@@ -302,7 +304,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
             sessionRef.current.cfg = liveCfg;
           }
         }
-        const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField, storedValue } = sessionRef.current;
+        const { cfg, align, activation, skipComma, selectAllOnOpen, portal, seed, customPicker, customField, storedValue, baseDisplay } = sessionRef.current;
         const isTouch = useTouchMode();
         // RM437: forward the live formula preview only while this editor
         // session is mounted, and guarantee a null clear when it closes even
@@ -524,6 +526,8 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               hideOverrideDot
               align={cfg.align === 'left' ? 'left' : 'center'}
               className="w-full"
+              inlineOpenedByKey={openedByKey}
+              inlineBaseDisplay={baseDisplay}
             />
           );
         }
@@ -799,7 +803,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
     const skipComma = storedVal !== cellText;
     const selectAllOnOpen = !skipComma;
     const { Editor, box } = editorFor(colKey);
-    box.current = { cfg: editorCfg ?? null, row, colKey, align: colDef.align, activation: ++activationCounter, skipComma, selectAllOnOpen, portal: portalRef.current, seed, customPicker: isKitPicker, customField: isEditableField, storedValue: storedVal };
+    box.current = { cfg: editorCfg ?? null, row, colKey, align: colDef.align, activation: ++activationCounter, skipComma, selectAllOnOpen, portal: portalRef.current, seed, customPicker: isKitPicker, customField: isEditableField, storedValue: storedVal, baseDisplay: isEditableField ? String((cellData.data as { displayValue?: string }).displayValue ?? '') : undefined };
     // Plain text (and time, whose desktop arm IS the stock text entry) keeps
     // Glide's default overlay chrome (padding); entity/enum editors use the
     // SAME padded box (roadmap 347) so the popout text sits exactly where the

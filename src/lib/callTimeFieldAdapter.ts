@@ -3,12 +3,12 @@
  *
  * `TimeField` and its Glide cell wrappers become thin UI shells over the shared
  * kit `FormulaInput` / `FormulaBrowserDialog`; every call-specific rule —
- * readable `[Label]` edit buffers, the `[`/`@` suggestion provider, live
+ * Budget-style `@Label` edit tokens, the `@` suggestion provider, live
  * preview, token decorations, catalog entries, canonical serialization and
  * commit validation — lives here as pure functions over `lib/callTimes.ts`
  * (the sole engine). No React, no DOM, no new parsing grammar: tokens,
  * resolution, labels and serialization stay owned by `callTimes.ts`, and
- * readable labels are never persisted.
+ * display labels are never persisted.
  */
 import type {
   FormulaCatalogEntry,
@@ -19,10 +19,11 @@ import type {
 import {
   DAY_CALL_TOKEN,
   INVALID_CALL_DRAFT_MESSAGE,
+  callRefDisplayLabel,
   callRefKey,
   callRefLabel,
   callRefToken,
-  findCallRefTokens,
+  findCallDisplayTokens,
   formatCallExpressionDisplay,
   isCallFormulaExpression,
   isValidTimeExpression,
@@ -79,8 +80,8 @@ export type CallFieldSuggestionProvider = (
 export const CALL_FIELD_INVALID_MESSAGE = INVALID_CALL_DRAFT_MESSAGE;
 
 /** Consistent decoration identity/colors for call-reference tokens (both the
- *  readable `[Label]` form and raw `@day` / `@dept:` tokens). The UI can theme
- *  the CSS variables or target the class name in its stylesheet. */
+ *  Budget-style `@Label` form and raw `@day` / `@dept:` tokens). The UI can
+ *  theme the CSS variables or target the class name in its stylesheet. */
 export const CALL_FIELD_TOKEN_CLASS = 'call-ref-token';
 export const CALL_FIELD_TOKEN_COLOR = 'var(--ui-accent-soft-text)';
 export const CALL_FIELD_TOKEN_BACKGROUND = 'var(--ui-accent-soft-bg)';
@@ -222,18 +223,38 @@ function clampCallFieldCaret(caret: number, length: number): number {
   return Math.max(0, Math.min(Math.trunc(caret), length));
 }
 
-/** Detect a typed `[...` or `@...` token query immediately before the caret
- *  (same semantics as TimeField: `[` allows any non-bracket text, `@` allows
- *  identifier characters). Returns the range the suggestion replaces. */
+/** Detect a call-reference query immediately before the caret:
+ *  - `@...` (labels may contain spaces/punctuation; a new operator ends the
+ *    query);
+ *  - a plain identifier fragment being typed (`cam`, `crew`, …) — Budget-style
+ *    autocomplete without requiring a leading `@`; skipped when glued to a
+ *    number (`30m`, `7:30am`) or inside an existing token.
+ *  Returns the range the selected suggestion replaces. */
 function callFieldTokenQuery(draft: string, caret: number): CallFieldTokenQuery | null {
   const text = String(draft ?? '');
   const end = clampCallFieldCaret(caret, text.length);
   const before = text.slice(0, end);
-  const bracket = /\[([^\[\]]*)$/.exec(before);
-  if (bracket) return { query: bracket[1], start: end - bracket[0].length, end };
-  const at = /@([A-Za-z0-9_]*)$/.exec(before);
-  if (at) return { query: at[1], start: end - at[0].length, end };
-  return null;
+  const at = before.lastIndexOf('@');
+  if (at >= 0) {
+    const query = before.slice(at + 1);
+    if (!query.includes('@') && !query.includes('\n') && !/\s[+\-*/×÷]/.test(query)) {
+      return { query, start: at, end };
+    }
+  }
+  const fragment = /([A-Za-z_][A-Za-z0-9_]*)$/.exec(before);
+  if (!fragment) return null;
+  const start = end - fragment[1].length;
+  const prev = start > 0 ? before[start - 1] : '';
+  // `30m`, `7:30am`, `@dept:` values etc. are operands, not label queries.
+  if (prev && /[0-9A-Za-z_:.]/.test(prev)) return null;
+  return { query: fragment[1], start, end };
+}
+
+function callOptionMatchesQuery(option: CallRefOption, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const haystack = `${option.label} ${callRefDisplayLabel(option.ref)}${option.ref.kind === 'day' ? ' day general call' : ''}`.toLowerCase();
+  return q.split(/\s+/).every(part => haystack.includes(part));
 }
 
 function callFieldSuggestionResult(
@@ -244,7 +265,7 @@ function callFieldSuggestionResult(
   const items: FormulaSuggestion[] = filtered.map(option => ({
     id: callRefKey(option.ref),
     label: option.label,
-    insert: `[${option.label}] `,
+    insert: `@${callRefDisplayLabel(option.ref)} `,
     replaceRange: { start: range.start, end: range.end },
     group: CALL_FIELD_GROUP_KEY,
   }));
@@ -263,26 +284,33 @@ function callFieldSuggestionResult(
 }
 
 /**
- * Kit `FormulaSuggestionProvider` for call references. Opens after `[` or `@`
- * at the caret (filtered by label, replacing the typed token with
- * `[Label] `), and browses all options grouped on an empty draft. Returns null
- * when there is nothing to suggest.
+ * Kit `FormulaSuggestionProvider` for call references. Opens after a typed
+ * `@` or while typing a plain identifier fragment (`cam`, `crew` — Budget-style
+ * autocomplete with no `@` needed), replacing the typed range with `@Label `.
+ * An empty field does not auto-browse — the reference browser (book button/
+ * F1) browses everything.
  */
 export function callFieldSuggestions({ refOptions }: CallFieldSuggestionsOptions): CallFieldSuggestionProvider {
-  return ({ draft, caret, empty }) => {
+  return ({ draft, caret }) => {
     const options = refOptions ?? [];
     if (options.length === 0) return null;
     const text = String(draft ?? '');
     const queryInfo = callFieldTokenQuery(text, caret);
-    if (!queryInfo && !(empty || text.length === 0)) return null;
-    const q = queryInfo ? queryInfo.query.trim().toLowerCase() : '';
+    if (!queryInfo) return null;
+    const q = queryInfo.query.trim().toLowerCase();
+    // Selecting a suggestion inserts `@Label ` with a trailing space: once the
+    // typed label names an inserted token exactly, close the menu instead of
+    // re-opening it on the completed token.
+    if (queryInfo.query !== queryInfo.query.trimEnd() && q) {
+      const completed = options.some(option =>
+        option.label.toLowerCase() === q || callRefDisplayLabel(option.ref).toLowerCase() === q);
+      if (completed) return null;
+    }
     const filtered = q
-      ? options.filter(option => option.label.toLowerCase().includes(q))
+      ? options.filter(option => callOptionMatchesQuery(option, q))
       : options;
     if (filtered.length === 0) return null;
-    const range = queryInfo
-      ? { start: queryInfo.start, end: queryInfo.end }
-      : { start: 0, end: 0 };
+    const range = { start: queryInfo.start, end: queryInfo.end };
     return callFieldSuggestionResult(filtered, range, q.length > 0);
   };
 }
@@ -382,47 +410,30 @@ function callFieldDecoration(
 }
 
 /**
- * Kit `FormulaInput` decorate callback: highlights readable `[Label]` tokens
- * (only labels known to `refOptions` / the engine's day aliases) and raw
- * canonical `@day` / `@dept:` tokens in a draft. Unknown `[Label]` text gets
- * no decoration; raw tokens always decorate (resolution reports missing
- * sources separately). Ranges are deterministic, sorted by start offset.
- */
+ * Kit `FormulaInput` decorate callback: highlights editable `@Label` tokens
+ * and raw canonical `@day` / `@dept:` tokens in a draft, like Budget's
+ * reference-token colours. Unknown labels get no decoration; raw unknown
+ * department tokens still decorate with an unknown-reference title (the
+ * resolver reports the missing source separately). Ranges are sorted. */
 export function callFieldDecorate(
   { refOptions }: CallFieldDecorateOptions,
 ): (draft: string) => FormulaReferenceDecoration[] {
   const options = refOptions ?? [];
-  const labelToRef = new Map<string, CallTimeRef>();
   const keyToLabel = new Map<string, string>();
-  for (const option of options) {
-    labelToRef.set(option.label.trim().toLowerCase(), option.ref);
-    keyToLabel.set(callRefKey(option.ref), option.label);
-  }
+  for (const option of options) keyToLabel.set(callRefKey(option.ref), option.label);
   return (draft: string) => {
     const text = String(draft ?? '');
     if (!text) return [];
-    const decorations: FormulaReferenceDecoration[] = [];
-    const bracketRe = /\[([^\[\]]*)\]/g;
-    let match: RegExpExecArray | null;
-    while ((match = bracketRe.exec(text)) !== null) {
-      const label = match[1].trim().toLowerCase();
-      const ref = labelToRef.get(label)
-        ?? (label === 'crew call' || label === 'day call' ? { kind: 'day' as const } : undefined);
-      if (!ref) continue;
-      decorations.push(callFieldDecoration(
-        match.index,
-        match.index + match[0].length,
-        ref,
-        callRefToken(ref),
-      ));
-    }
-    for (const token of findCallRefTokens(text)) {
-      // Never overlap a readable-label decoration (e.g. raw token in brackets).
-      if (decorations.some(decoration => token.start < decoration.end && token.end > decoration.start)) continue;
-      const title = keyToLabel.get(callRefKey(token.ref))
-        ?? (token.ref.kind === 'day' ? callRefLabel(token.ref) : CALL_FIELD_UNKNOWN_TOKEN_TITLE);
-      decorations.push(callFieldDecoration(token.start, token.end, token.ref, title));
-    }
+    const matches = findCallDisplayTokens(text, options);
+    if (matches.length === 0) return [];
+    const decorations = matches.map(match => {
+      const isCanonical = match.token.startsWith('@day') || match.token.startsWith('@dept:');
+      const title = isCanonical
+        ? (keyToLabel.get(callRefKey(match.ref))
+          ?? (match.ref.kind === 'day' ? callRefLabel(match.ref) : CALL_FIELD_UNKNOWN_TOKEN_TITLE))
+        : callRefToken(match.ref);
+      return callFieldDecoration(match.start, match.end, match.ref, title);
+    });
     return decorations.sort((a, b) => a.start - b.start || a.end - b.end);
   };
 }
@@ -437,13 +448,14 @@ export interface CallFieldCatalogOptions {
 
 /**
  * Generic catalog entries for the shared `FormulaBrowserDialog`, grouped under
- * the call-references category. `insert` is the readable `[Label] ` edit
- * buffer form; selection flows through the same serialize/commit path.
+ * the call-references category. `insert` is the Budget-style `@Label ` edit
+ * token; selection flows through the same serialize/commit path.
  */
 export function callFieldCatalog({ refOptions }: CallFieldCatalogOptions): FormulaCatalogEntry[] {
   return (refOptions ?? []).map(option => {
     const ref = option.ref;
     const detail = ref.kind === 'day' ? 'Day general call' : 'Department call';
+    const displayLabel = callRefDisplayLabel(ref);
     const keywords = ref.kind === 'day'
       ? `call time crew call day general call ${DAY_CALL_TOKEN}`
       : `call time department call ${ref.dept} ${callRefToken(ref)}`;
@@ -453,7 +465,7 @@ export function callFieldCatalog({ refOptions }: CallFieldCatalogOptions): Formu
       label: option.label,
       category: CALL_FIELD_CATALOG_CATEGORY,
       detail,
-      insert: `[${option.label}] `,
+      insert: `@${displayLabel} `,
       keywords,
     };
   });
@@ -491,9 +503,9 @@ export type CallFieldCommitResult =
   | CallFieldFailure;
 
 /**
- * Map a readable edit draft (`[Crew call] - 30m`) to canonical stored raw
- * (`@day - 30m`): serialize known labels, reject unknown `[Label]` text, and
- * strip the leading `=` entry marker. Readable labels never reach storage.
+ * Map an editable `@`-token draft (`@Crew call - 30m`) to canonical stored raw
+ * (`@day - 30m`): serialize display tokens, raw tokens pass through, and strip
+ * the leading `=` entry marker. Display labels never reach storage.
  */
 export function callFieldSerialize(
   text: string | undefined | null,
