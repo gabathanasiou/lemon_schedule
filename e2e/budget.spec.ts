@@ -5396,8 +5396,8 @@ test.describe('Budget sticky category and account headers (RM-472)', () => {
 
 /**
  * Group-derived fringes: the budget already applies a fringe whose group is on
- * the line; every picker/list must show it applied (checked, locked, with the
- * group named) without persisting it as an explicit `line.fringes` choice.
+ * the line; every picker/list must show it applied (checked and locked)
+ * without persisting it as an explicit `line.fringes` choice.
  */
 test.describe('Budget group-derived fringes', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -5448,7 +5448,6 @@ test.describe('Budget group-derived fringes', () => {
     const directOption = panel.locator('[role="option"][data-search-item="fr-per-diem"]');
     await expect(autoOption).toHaveAttribute('aria-selected', 'true');
     await expect(autoOption).toHaveAttribute('aria-disabled', 'true');
-    await expect(autoOption).toContainText('via Payroll roles');
     await expect(directOption).toHaveAttribute('aria-selected', 'false');
     await expect(directOption).not.toHaveAttribute('aria-disabled', 'true');
     await page.keyboard.press('Escape');

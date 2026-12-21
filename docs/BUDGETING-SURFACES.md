@@ -51,7 +51,7 @@ Companions: `BUDGETING.md`, `BUDGETING-RESEARCH.md`; this file owns the screens 
 | Rate | line | Strict `parseMoneyInput` money text (currency symbols/grouping conventions accepted); commits `rateCents` (2dp display); invalid/ambiguous rejects the whole operation. Read-only when `rateFormula` or `rateOverride != null` (effective value displayed; stored formulas open inline with trailing Σ, override-only cells show a lock glyph and open Line details → General; paste/fill/clear skip via the shared `isGlideCellEditable` gate). Rate formulas use normal major money units (`=500` → £500) converted once via `rateMajorToCents`. |
 | Mult (was X) | line | Strict non-negative multiplier via `parseBudgetMultiplierInputResult` (plain `0`, `1`, `1.5`, `.5`; `/n` reciprocal shorthand e.g. `/2` → `0.5`, `*n` shorthand e.g. `*2` → `2`; rejects blank, negatives, letters, commas, internal spaces, exponents, multiple dots, signs, trailing junk and zero/non-finite divisors). Commits through `commitBudgetLineMultiplier` (refuses formula X, locked/read-only, unchanged); read-only when `multiplierFormula` (inline `=` opens its expression; trailing Σ; effective value displayed; paste/fill/clear skip). Header/View label **Mult**; description "Multiplier applied to Qty × Rate" |
 | Currency (was Cur) | line | Painted enum picker over the currency codes; displays the symbol + code (`€ EUR`) when not editing. Header/View label **Currency**; line Rate/Total use it, band totals convert to base |
-| Fringes | line | Painted entity multi-picker listing every **applied** fringe (direct + group-derived); group-derived rows are checked/disabled with a `via <group>` subtitle, and commits store only direct `line.fringes` memberships so group-derived assignments stay implicit; typed unknown names create library fringes in the SAME batch. Opt-in RM-449 edit lane on each eligible row edits the shared fringe by stable ID without toggling the draft (cell editing overlays always carry IDs) |
+| Fringes | line | Painted multi-picker lists all applied fringes. Group-derived rows stay checked and disabled; only direct memberships persist. Typed unknown names create library fringes in the SAME batch. The info button edits the shared fringe by stable ID without toggling the draft. |
 | Groups | line | Painted entity multi-picker with library dots (`glideLabelDots.ts`, `groupDotColor`) beside names even when locked; typed unknown names create library groups in the same batch. Opt-in RM-449 edit lane edits custom groups by stable ID; built-in rollups have no lane |
 | Total | calculated | The line's LOCAL total (line currency); category/account totals are base; `calculated` role + header `ƒ` cue |
 
@@ -71,11 +71,9 @@ Companions: `BUDGETING.md`, `BUDGETING-RESEARCH.md`; this file owns the screens 
   opens. No DOM picker per cell. The Fringes picker is a per-row `getEditor`
   config (roadmap 338): each item's subtitle is the canonical
   `computeBudget → computedLine.fringes[].cents` contribution plus the library
-  definition (`+ $1,200 · 10%`), `—` when not applied; group-derived fringes
-  are selected+disabled and add `· via <group>` (the group owns them), and
-  saving a picker value strips group-derived rows through `directFringeSelection`
-  so they never become explicit assignments. The line modal's Fringes checklist
-  shows the same `secondary` and applied selection. Never re-derive fringe maths.
+  definition (`+ $1,200 · 10%`), definition alone when unapplied. Keep group
+  attribution in Adjustments and Inspector only. `directFringeSelection` strips
+  group-derived rows on commit. Never re-derive fringe maths.
   **RM-449 definition editing in pickers:** the Fringes and Groups cell editors
   are id-keyed (`resolveBy="id"`, per-row `seedValue`, names as labels) and pass
   `editRecord` through `EntityDropdown` → `glideEditor`/`GlideColumnEditor` →
