@@ -494,7 +494,7 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
 
   // ---- Cast record / attributes ----
   {
-    const dayForCast = new RegExp(`^(${DATE_REF})\\s+(?:for\\s+)?cast\\s+#?(\\d{1,4})$`, 'i').exec(core);
+    const dayForCast = new RegExp(`^(${DATE_REF})\\s+(?:(?:for|of)\\s+)?cast\\s+#?(\\d{1,4})$`, 'i').exec(core);
     if (dayForCast) return { kind: 'castRecord', id: dayForCast[2], attr: 'call', dateRef: dayForCast[1] };
     const castOnDay = new RegExp(`^cast\\s+#?(\\d{1,4})\\s+(?:(?:working\\s+)?(?:on|for)\\s+)?(${DATE_REF})$`, 'i').exec(core);
     if (castOnDay) return { kind: 'castRecord', id: castOnDay[1], attr: 'call', dateRef: castOnDay[2] };

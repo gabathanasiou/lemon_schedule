@@ -94,6 +94,9 @@ describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
     const working = ask('is cast 1 working day 1').reply;
     expect(working.kind).toBe('answer');
     expect(working.text).toContain('Day 1');
+    const dayOf = ask('what is day 2 of cast 2').reply;
+    expect(dayOf.kind).toBe('answer');
+    expect(dayOf.text).toContain('Day 2');
   });
 
   it('answers first day and first scene for an element, and "how to make a report"', () => {
