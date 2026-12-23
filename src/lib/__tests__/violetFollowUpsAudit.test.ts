@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import { createCorpusHarness, makeCorpusProject } from './violetCorpus';
+import { consumeVioletHandoff } from '../violet/handoff';
+
+function projectWithFirstAd() {
+  const p = makeCorpusProject();
+  p.crewRoles = [...p.crewRoles, { key: 'firstAD', label: '1st AD', builtin: true } as never];
+  p.crew = {
+    ...p.crew,
+    firstAD: [{ id: 'sam', name: 'SAM PATEL', rateCents: 50000, rateUnit: 'day' }] as never,
+  };
+  (p.crewTemplate as unknown as { slots: unknown[] }).slots.push({ id: 'slot-first', role: 'firstAD', personId: 'sam' });
+  return p;
+}
+
+describe('Violet follow-up audit (RM-542)', () => {
+  it('understands bare and crew-prefixed role names with digits and aliases', () => {
+    const p = projectWithFirstAd();
+    for (const phrase of ['1st AD', 'first ad', '1st Assistant Director', 'crew 1st AD']) {
+      const h = createCorpusHarness(p);
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('answer');
+      expect(reply.card?.kind, phrase).toBe('record');
+      expect(reply.card?.title, phrase).toContain('1st AD');
+      expect(h.dispatchCount).toBe(0);
+    }
+    // Existing director role still resolves.
+    const d = createCorpusHarness(p);
+    expect(d.session.send('director').kind).toBe('answer');
+    expect(d.session.send('day 2').text).toContain('Day 2');
+  });
+
+  it('shows department, shoot days, rate and working-day follow-ups on crew cards', () => {
+    const h = createCorpusHarness(projectWithFirstAd());
+    const reply = h.session.send('1st AD');
+    expect(reply.kind).toBe('answer');
+    expect(reply.card?.kind).toBe('record');
+    const facts = reply.card?.kind === 'record' ? reply.card.facts : [];
+    const byLabel = Object.fromEntries(facts.map(fact => [fact.label, fact.value]));
+    expect(byLabel.Department).toBeTruthy();
+    expect(Number(byLabel['Shoot days'])).toBeGreaterThan(0);
+    expect(byLabel.Rate).toContain('500');
+    expect(byLabel.Rate).toContain('/day');
+    expect(reply.examples).toContain('Which days is SAM PATEL working?');
+
+    const days = h.session.send('Which days is SAM PATEL working?');
+    expect(days.kind).toBe('answer');
+    expect(days.card?.kind).toBe('collection');
+    expect(days.text).toContain('SAM PATEL works on');
+    const byRole = h.session.send('Which days is the 1st AD working?');
+    expect(byRole.kind).toBe('answer');
+    expect(byRole.card?.kind).toBe('collection');
+
+    const person = createCorpusHarness(projectWithFirstAd()).session.send('crew SAM PATEL');
+    expect(person.kind).toBe('answer');
+    const personFacts = person.card?.kind === 'record' ? person.card.facts.map(fact => fact.label) : [];
+    expect(personFacts).toContain('Department');
+    expect(personFacts).toContain('Rate');
+  });
+
+  it('uses the current mini-tab for fallback follow-ups', () => {
+    const project = makeCorpusProject();
+    const script = createCorpusHarness(project, { scope: { activeTab: 'breakdown', activeSubTab: 'script' } });
+    const calc = script.session.send('What is 2 + 2?');
+    expect(calc.kind).toBe('answer');
+    expect(calc.examples?.join(' ')).toMatch(/screenplay|script|scene/i);
+
+    const budget = createCorpusHarness(project, { scope: { activeTab: 'budget', activeSubTab: 'cost' } });
+    const sum = budget.session.send("What's our budget?");
+    expect(sum.examples?.join(' ')).toMatch(/budget|rate/i);
+  });
+
+  it('every common answer type gives at least one sensible follow-up chip', () => {
+    const project = projectWithFirstAd();
+    const prompts = [
+      '1st AD',
+      'director',
+      'Who is cast 1?',
+      'What’s Day 2’s call?',
+      'Who’s working Day 2?',
+      'Brief me on Day 2',
+      'What scenes is cast 1 in?',
+      'Which days is cast 1 working?',
+      'What is linked to cast 1?',
+      'What’s our budget?',
+      'Show budget formula errors',
+      'Who is missing a rate?',
+      'Rank cast rates per day',
+      'Any conflicts this week?',
+      'How many shoot days do we have?',
+      'What is scene 2?',
+      'Which scenes with cast 1?',
+      'What is the day call on Day 2?',
+      'What is 15% of our budget?',
+      'Who is working in Camera department?',
+    ];
+    for (const prompt of prompts) {
+      const h = createCorpusHarness(project);
+      const reply = h.session.send(prompt);
+      if (reply.kind !== 'answer') continue;
+      const chips = [...(reply.examples || []), ...(reply.actions || []).map(action => action.label), ...(reply.card?.actions || []).map(action => action.label)];
+      expect(chips.length, `${prompt} → ${reply.text}`).toBeGreaterThan(0);
+      // Every text chip is a real follow-up prompt (buttons are session actions).
+      for (const chip of reply.examples || []) {
+        const next = createCorpusHarness(project);
+        const follow = next.session.send(chip);
+        expect(['answer', 'clarify'], `${prompt} → chip “${chip}”`).toContain(follow.kind);
+        consumeVioletHandoff(['callTimes', 'event', 'addCrew']);
+      }
+      consumeVioletHandoff(['callTimes', 'event', 'addCrew']);
+    }
+  });
+});

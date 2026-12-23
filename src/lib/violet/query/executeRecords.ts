@@ -11,6 +11,9 @@ import { formatDateKey } from '../dates';
 import { classifyCastRate, formatRateValue, rateBasisLabel, rateCompareLabel } from '../castRates';
 import { linksForElement, scenesForElement, daysForElement, scenesByNumber, resolveDepartmentName, crewForDepartment } from '../queries';
 import { explainElementCall } from '../calls';
+import { crewDepartmentLabel, crewRateLabel, findCrewPerson, findCrewRole } from '../crewInfo';
+
+import type { CrewPerson } from '../../../types';
 import type { VioletReadQuery } from './types';
 import type { VioletQueryContext } from './context';
 import { findScopedFieldByDef } from './fieldCatalog';
@@ -488,16 +491,12 @@ export function roleResult(
   dateRef: string | undefined,
   options: ReadExecuteOptions,
 ): ReadExecutionResult {
-  const phrase = rolePhrase.trim().replace(/^the\s+/i, '').toLowerCase();
   const roles = ctx.project.crewRoles || [];
-  const compact = phrase.replace(/[^a-z0-9]/g, '');
-  const exact = roles.filter(role => role.label.trim().toLowerCase() === phrase || role.key.toLowerCase() === phrase || role.key.toLowerCase() === compact);
-  if (exact.length > 1) return { reply: unavailable(`“${rolePhrase}” matches more than one crew role.`, { details: exact.map(role => role.label) }) };
-  if (exact.length === 0) {
+  const role = findCrewRole(ctx.project, rolePhrase);
+  if (!role) {
     const available = roles.slice(0, 8).map(role => role.label);
     return { reply: unavailable(`No crew role matches “${rolePhrase}”.`, available.length ? { details: [`Known roles: ${available.join(', ')}.`] } : {}) };
   }
-  const role = exact[0];
   let day: any;
   if (dateRef) {
     const resolved = resolveRefDate(ctx, dateRef, options, 'dateRef');
@@ -506,21 +505,40 @@ export function roleResult(
     day = resolved.day;
   }
   let names: string;
+  let people: { id: string; name: string; rateCents?: number; rateUnit?: CrewPerson['rateUnit'] }[] = [];
   if (day) {
     // Canonical day slots: noCall/excluded slots are not working, and an
     // ad-hoc slot can carry a role different from the roster mapping.
     const working = day.crew.filter((entry: any) => !entry.noCall && entry.role === role.key);
     const seen = new Set<string>();
-    const people: string[] = [];
     for (const entry of working) {
       if (seen.has(entry.person.id)) continue;
       seen.add(entry.person.id);
-      people.push(entry.person.name);
+      const rosterPerson = (ctx.project.crew?.[role.key] || []).find(person => String(person.id) === String(entry.person.id));
+      people.push({
+        id: String(entry.person.id),
+        name: entry.person.name,
+        ...(rosterPerson?.rateCents != null ? { rateCents: rosterPerson.rateCents } : {}),
+        ...(rosterPerson?.rateUnit ? { rateUnit: rosterPerson.rateUnit } : {}),
+      });
     }
-    names = people.join(', ');
+    names = people.map(person => person.name).join(', ');
   } else {
-    names = (ctx.project.crew?.[role.key] || []).map(person => person.name).join(', ');
+    people = (ctx.project.crew?.[role.key] || []).map(person => ({
+      id: String(person.id), name: person.name,
+      ...(person.rateCents != null ? { rateCents: person.rateCents } : {}),
+      ...(person.rateUnit ? { rateUnit: person.rateUnit } : {}),
+    }));
+    names = people.map(person => person.name).join(', ');
   }
+  const personIds = new Set(people.map(person => person.id));
+  const shootDays = ctx.snap.days.filter(candidate =>
+    candidate.crew.some((entry: any) => !entry.noCall && (entry.role === role.key || personIds.has(String(entry.person.id))))).length;
+  const rateLabels = people.map(person => {
+    const label = crewRateLabel(ctx.project, person);
+    return label ? (people.length === 1 ? label : `${person.name} ${label}`) : null;
+  }).filter((label): label is string => !!label);
+  const department = crewDepartmentLabel(ctx.project, role);
   return {
     reply: answer(names ? `${role.label}${day ? ` on ${dayHeading(day)}` : ''}: ${names}.` : `No crew is assigned to ${role.label}${day ? ` on ${dayHeading(day)}` : ''}.`, {
       source: `Crew › ${ctx.project.title || 'project'}${day ? ` · ${dayHeading(day)}` : ''}`,
@@ -529,7 +547,10 @@ export function roleResult(
         facts: [
           { id: 'role', label: 'Role', value: role.label },
           { id: 'crew', label: 'Crew', value: names || 'None' },
+          { id: 'department', label: 'Department', value: department },
           ...(day ? [{ id: 'date', label: 'Date', value: formatDateKey(day.date) }] : []),
+          { id: 'days', label: 'Shoot days', value: String(shootDays) },
+          ...(rateLabels.length ? [{ id: 'rate', label: people.length === 1 ? 'Rate' : 'Rates', value: rateLabels.slice(0, 3).join(' · ') }] : []),
         ],
       },
     }),
@@ -632,6 +653,10 @@ export function executeCrewRecord(ctx: VioletQueryContext, token: string): ReadE
   if (matches.length > 1) return { reply: unavailable(`“${token}” matches more than one crew member.`, { details: matches.map(item => item.name) }) };
   const person = matches[0];
   const days = ctx.snap.days.filter(day => day.crew.some(entry => !entry.noCall && entry.person.id === person.id));
+  const roster = findCrewPerson(ctx.project, person.id, person.roleKey);
+  const roleDef = roster?.role || (ctx.project.crewRoles || []).find(role => role.key === person.roleKey);
+  const rate = roster?.person ? crewRateLabel(ctx.project, roster.person) : null;
+  const department = crewDepartmentLabel(ctx.project, roleDef);
   return {
     reply: answer(`${person.name} — ${person.roleLabel}; scheduled on ${plural(days.length, 'shoot day')}.`, {
       source: `Crew › ${ctx.project.title || 'project'}`,
@@ -640,10 +665,12 @@ export function executeCrewRecord(ctx: VioletQueryContext, token: string): ReadE
         facts: [
           { id: 'name', label: 'Name', value: person.name },
           { id: 'role', label: 'Role', value: person.roleLabel },
+          { id: 'department', label: 'Department', value: department },
           { id: 'days', label: 'Shoot days', value: String(days.length) },
           ...(days.length ? [{ id: 'scheduled', label: 'Scheduled days', value: days.map(day => dayHeading(day)).join(', ') }] : []),
+          ...(rate ? [{ id: 'rate', label: 'Rate', value: rate }] : []),
         ],
-        notes: ['Contact details are not exposed in schema reads.'],
+        notes: ['Contact details stay in Crew Manager.'],
       },
     }),
   };

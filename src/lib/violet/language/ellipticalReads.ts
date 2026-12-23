@@ -5,6 +5,7 @@
 import type { CastAttr, DayAttr, ReadFilter, SceneAttr, VioletReadQuery } from '../query/types';
 import { fieldPhraseForToken } from '../mentions/fieldPhrases';
 import { extractSceneTypeWords, type SceneTypeCatalog } from '../sceneTypes';
+import { roleMatchKey } from '../crewInfo';
 
 const DATE_REF = '(?:day\\s+\\d{1,3}|(?:the\\s+)?day\\s+(?:after\\s+tomorrow|before\\s+yesterday)|(?:next|last|this)\\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|today|tomorrow|yesterday|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[\\/-]\\d{1,2})';
 const CATEGORY_TOKEN = '(?:cast(?:\\s+members?)?|props?|sets?|vehicles?|wardrobe|makeup(?:\\s*(?:&|and)\\s*hair)?|hair|sfx|vfx|sound|music|stunts?(?:\\s*(?:&|and)\\s*(?:special\\s+)?effects?)?|weapons?(?:\\s*(?:&|and)\\s*armou?ry)?|greenery|background\\s+actors?|extras?|animals?(?:\\s*(?:&|and)\\s*wranglers?)?|wranglers?|art\\s+dept|art\\s+department|custom)';
@@ -226,8 +227,8 @@ function compactWord(value: string): string {
 
 function knownRoleName(name: string, options: EllipticalReadOptions): boolean {
   if (options.roles && options.roles.length) {
-    const wanted = compactWord(name);
-    return options.roles.some(role => compactWord(role) === wanted);
+    const wanted = roleMatchKey(name);
+    return !!wanted && options.roles.some(role => roleMatchKey(role) === wanted);
   }
   return COMMON_ROLE_WORDS.has(compactWord(name));
 }
@@ -658,7 +659,7 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
   if (!/^(?:what|which|how|when|where|who|tell|show|list|is|are|do|does)\b/i.test(text)) {
     const dateMatch = new RegExp(`^(.*?)\\s+(?:on|for)\\s+(${DATE_REF})$`, 'i').exec(core);
     const rawRole = (dateMatch ? dateMatch[1] : core).trim().replace(/^the\s+/i, '');
-    if (rawRole && knownRoleName(rawRole, options) && !/\d/.test(rawRole)) {
+    if (rawRole && knownRoleName(rawRole, options)) {
       const dateRef = dateMatch?.[2];
       return { kind: 'roleLookup', role: rawRole, ...(dateRef ? { dateRef } : {}) };
     }

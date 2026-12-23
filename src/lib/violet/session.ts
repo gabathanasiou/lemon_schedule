@@ -6,7 +6,7 @@
 import type { AppPlace } from '../appNav';
 import { placeLabel } from '../appNav';
 import type { Action } from '../../store/reducer';
-import type { BudgetLine, Project } from '../../types';
+import type { BudgetLine, CrewPerson, Project } from '../../types';
 import { computeBudget } from '../budget/calc';
 import { formatMoney } from '../budget/format';
 import { formulaSymbols, LINK_QTY_SYMBOL, SYSTEM_GLOBAL_KEYS } from '../budget/formula';
@@ -38,7 +38,8 @@ import {
 import { getVioletSelection, type VioletSelection } from './selection';
 import { buildVioletQueryContext } from './query/context';
 import { executeReadQuery, type ReadClarificationField, type ReadExecutionResult } from './query/execute';
-import { castFollowUps, elementFollowUps } from './query/executeRecords';
+import { castFollowUps, elementFollowUps, roleResult } from './query/executeRecords';
+import { crewDepartmentLabel, crewRateLabel, crewWorkingDays, findCrewPerson, findCrewRole, roleMatchKey } from './crewInfo';
 import { canonicalLinkEndpoints, linkEndpointPhrase, resolveLinkEndpoint, type LinkEndpoint } from './linkEndpoints';
 import { sceneTypeCatalog, sceneTypeDisplay, sceneTypeEquals, resolveSceneTypeOption } from './sceneTypes';
 import type { VioletReadQuery } from './query/types';
@@ -325,6 +326,7 @@ export class VioletSession {
   private serial = 0;
   private variantCounts = new Map<string, number>();
   private suggestionRotation = 0;
+  private followUpRotation = 0;
   private actionSerial = 0;
   private messages: VioletMessage[] = [];
   private actions = new Map<string, StoredAction>();
@@ -370,6 +372,7 @@ export class VioletSession {
     this.messages = [];
     this.variantCounts.clear();
     this.suggestionRotation = 0;
+    this.followUpRotation = 0;
     this.actions.clear();
     this.pendingSelectionRequestId = null;
     this.lastWorkspaceAckKey = null;
@@ -740,6 +743,142 @@ export class VioletSession {
     return false;
   }
 
+  /** Mini-tab/selection-aware fallback prompts (same builder as starters). */
+  private contextFollowUps(limit = 3): string[] {
+    const { project, scope } = this.currentScope();
+    if (!project) return ['What can you do?'];
+    const rotation = this.followUpRotation++;
+    const suggestions = violetSuggestions(
+      scope.activeTab, project, this.deps.now(), scope.activeSubTab, scope.activeSubMode, rotation, this.syncSelection(),
+    );
+    const useful = suggestions
+      .filter(item => !item.prefill && !matchGuidedFlow(item.request))
+      .map(item => item.request);
+    const pool = useful.length
+      ? useful
+      : suggestions.filter(item => !item.prefill).map(item => item.request);
+    return [...new Set(pool)].slice(0, limit);
+  }
+
+  private replyDayDate(reply: VioletReply): string | undefined {
+    const { project } = this.currentScope();
+    if (!project) return undefined;
+    const card = reply.card;
+    const facts = card?.kind === 'record' ? card.facts : [];
+    const snap = snapshotSchedule(project);
+    for (const fact of facts) {
+      if (!/date|day/i.test(`${fact.id} ${fact.label}`)) continue;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(fact.value) && findDay(snap, fact.value)) return fact.value;
+      const dayN = /^Day\s+(\d{1,3})/i.exec(fact.value);
+      if (dayN) {
+        const found = snap.days.find(day => day.chronoDay === Number(dayN[1]));
+        if (found) return found.date;
+      }
+    }
+    const hay = [card?.title, reply.text, ...facts.map(fact => fact.value), ...(reply.details || [])].filter(Boolean).join(' ');
+    const dayN = /\bDay\s+(\d{1,3})\b/.exec(hay);
+    if (dayN) {
+      const found = snap.days.find(day => day.chronoDay === Number(dayN[1]));
+      if (found) return found.date;
+    }
+    const iso = /\b(\d{4}-\d{2}-\d{2})\b/.exec(hay);
+    if (iso && findDay(snap, iso[1])) return iso[1];
+    const dayCard = /\b(?:day|call|wrap|schedule|crew|cast)\b/i.test(card?.title || '') && facts.length > 0;
+    return dayCard ? this.context?.lastDayDate : undefined;
+  }
+
+  /** Contextual follow-up chips for a card answer that has none. */
+  private inferredFollowUps(reply: VioletReply): string[] {
+    const card = reply.card;
+    const { project } = this.currentScope();
+    if (!card || !project) return [];
+    const dedupe = (list: string[]) => [...new Set(list.filter(Boolean))];
+    const fact = (ids: string[]) => card.kind === 'record'
+      ? card.facts.find(item => ids.includes(item.id.toLowerCase()) || ids.includes(item.label.toLowerCase()))?.value
+      : undefined;
+    const title = card.title || '';
+    const text = reply.text || '';
+    const nextDate = this.nextShootDayDate();
+
+    // Role cards: crew role, department, days and rate → person/day/department follow-ups.
+    const roleLabel = fact(['role']);
+    const crewValue = fact(['crew', 'scheduled']);
+    if (roleLabel && crewValue) {
+      const names = crewValue.split(/\s*,\s*/).map(name => name.trim())
+        .filter(name => name && !/^none$|^—$/i.test(name));
+      const dept = fact(['department'])
+        || crewDepartmentLabel(project, (project.crewRoles || []).find(role =>
+          role.label === roleLabel || roleMatchKey(role.label) === roleMatchKey(roleLabel)));
+      const chips: string[] = [];
+      if (names.length === 1) chips.push(`Which days is ${names[0]} working?`);
+      else if (names.length > 1) chips.push(`Which days is the ${roleLabel} working?`);
+      if (dept && dept !== 'Other') chips.push(`Who is working in ${dept} department?`);
+      const dateFact = fact(['date']);
+      if (dateFact && /^\d{4}-\d{2}-\d{2}$/.test(dateFact)) chips.push(...this.dayFollowUpExamples(dateFact));
+      else if (nextDate) chips.push(`Who’s working ${nextDate}?`);
+      return dedupe(chips).slice(0, 3);
+    }
+    // Crew person record.
+    const nameFact = fact(['name']);
+    if (nameFact && roleLabel && fact(['department', 'days'])) {
+      const dept = fact(['department']);
+      const chips = [`Which days is ${nameFact} working?`, `Who is the ${roleLabel}?`];
+      if (dept && dept !== 'Other') chips.push(`Who is working in ${dept} department?`);
+      return dedupe(chips).slice(0, 3);
+    }
+
+    // Day-scoped answers.
+    const dayDate = this.replyDayDate(reply);
+    if (dayDate) {
+      const day = findDay(snapshotSchedule(project), dayDate);
+      const ids = card.kind === 'record' ? new Set(card.facts.map(item => item.id)) : new Set<string>();
+      const isCall = /starts at/i.test(text) || (ids.has('call') && !ids.has('wrap') && !ids.has('scenes'));
+      const isCrew = /scheduled on|· Cast|· Crew/i.test(`${text} ${title}`) || /^(?:Cast|Crew) ·/i.test(title);
+      const isBrief = / wrap |scheduled span/i.test(text) || (ids.has('wrap') && ids.has('scenes'));
+      const chips: string[] = [];
+      if (!isBrief) chips.push(`Brief me on ${dayDate}`);
+      if (!isCrew) chips.push(`Who’s working ${dayDate}?`);
+      if (!isCall && day) chips.push(`What’s Day ${day.chronoDay}’s call?`);
+      if ((project.rules || []).length || card.warnings?.length) chips.push('Any conflicts this week?');
+      if (chips.length) return dedupe(chips).slice(0, 3);
+    }
+
+    // Rule-conflict checklists.
+    if (/conflict/i.test(title) || /rule warning/i.test(text)) {
+      return ['How do I fix a rule violation?', 'How do I mark a day off, hold or travel?', 'How do I use calendar versions?'];
+    }
+
+    // Budget cards.
+    const budgetish = /budget|net estimate|gross estimate/i.test(`${title} ${text}`)
+      || (card.kind === 'record' && /\bBudget (?:line|account|global)\b/i.test(title));
+    if (budgetish) {
+      const chips: string[] = [];
+      if (!/budget estimate|net estimate/i.test(text)) chips.push("What’s our budget?");
+      chips.push('Show budget formula errors', 'Who is missing a rate?');
+      return dedupe(chips).slice(0, 3);
+    }
+
+    // Rates / comparisons.
+    if (/\brates?\b/i.test(`${title} ${text}`)) {
+      return ['Rank cast rates per day', 'Who is missing a rate?', "What’s our budget?"];
+    }
+
+    // Scene cards.
+    const sceneMatch = /^Scene\s+#?([A-Za-z0-9.-]+)/i.exec(title);
+    if (sceneMatch) {
+      return [`Who's in scene ${sceneMatch[1]}?`, `Where is scene ${sceneMatch[1]}?`];
+    }
+
+    // Call-chain sequences and any card that mentions a day.
+    if (/call chain/i.test(title)) {
+      const fallbackDay = dayDate || this.context?.lastDayDate || nextDate;
+      return fallbackDay ? this.dayFollowUpExamples(fallbackDay).slice(0, 3) : this.contextFollowUps(3);
+    }
+
+    // Everything else respects the current tab/mini-tab and live selection.
+    return this.contextFollowUps(3);
+  }
+
   private reply(reply: VioletReply): VioletReply {
     if (reply.actions?.length) {
       reply.actions = reply.actions.filter(action => !this.actionHiddenHere(action));
@@ -748,6 +887,10 @@ export class VioletSession {
     if (reply.card?.actions?.length) {
       reply.card.actions = reply.card.actions.filter(action => !this.actionHiddenHere(action));
       if (!reply.card.actions.length) delete reply.card.actions;
+    }
+    if (reply.kind === 'answer' && reply.card && !reply.examples?.length && !reply.actions?.length && !reply.card.actions?.length) {
+      const inferred = this.inferredFollowUps(reply);
+      if (inferred.length) reply.examples = inferred;
     }
     const id = this.nextId('msg');
     this.messages = [...this.messages.slice(-39), { id, role: 'violet', reply }];
@@ -2066,6 +2209,15 @@ export class VioletSession {
 
   private runReadQuery(project: Project, query: VioletReadQuery): ReadExecutionResult {
     const queryCtx = buildVioletQueryContext(project);
+    if (query.kind === 'crewRecord') {
+      const role = findCrewRole(project, query.token);
+      if (role) {
+        return roleResult(queryCtx, role.label, undefined, {
+          now: this.deps.now(),
+          resolveDate: raw => this.resolveDateRef(raw, { remember: false }),
+        });
+      }
+    }
     return executeReadQuery(queryCtx, query, {
       now: this.deps.now(),
       resolveDate: raw => this.resolveDateRef(raw, { remember: false }),
@@ -2550,8 +2702,17 @@ export class VioletSession {
       });
     } else if (query.kind === 'entityDays') {
       const resolved = this.resolveQueryElement(query.element);
-      if (this.isVioletReply(resolved)) return resolved;
-      const days = daysForElement(project, snap, resolved);
+      let targetLabel: string;
+      let days: ReturnType<typeof daysForElement>;
+      if (this.isVioletReply(resolved)) {
+        const crew = crewWorkingDays(project, snap, query.element);
+        if (!crew) return resolved;
+        targetLabel = crew.label;
+        days = crew.days;
+      } else {
+        targetLabel = resolved.label;
+        days = daysForElement(project, snap, resolved);
+      }
       if (!Number.isInteger(offset) || offset < 0 || offset % QUERY_PAGE !== 0 || (days.length > 0 && offset >= days.length)) {
         return this.unavailable('That page is no longer available. Ask again.');
       }
@@ -2565,17 +2726,17 @@ export class VioletSession {
           { key: 'call', label: 'Call', width: 110, align: 'center' },
           { key: 'scenes', label: 'Scenes', width: 80, align: 'right' },
         ],
-        rows, total: days.length, offset, empty: 'No shoot days include this element.',
+        rows, total: days.length, offset, empty: 'No shoot days match.',
         ...(offset > 0 ? { previous: this.issueAction(violetLabels.previous, { kind: 'runQuery', query, offset: Math.max(0, offset - QUERY_PAGE), replace: true }) } : {}),
         ...(offset + QUERY_PAGE < days.length ? { next: this.issueAction(violetLabels.next, { kind: 'runQuery', query, offset: offset + QUERY_PAGE, replace: true }) } : {}),
       };
       reply = {
         kind: 'answer',
         text: days.length
-          ? `${resolved.label} works on ${days.length} shoot day${days.length === 1 ? '' : 's'}.`
-          : `${resolved.label} is not scheduled on any shoot day.`,
+          ? `${targetLabel} works on ${days.length} shoot day${days.length === 1 ? '' : 's'}.`
+          : `${targetLabel} is not scheduled on any shoot day.`,
         source: `Schedule › ${snap.versionName} · Calendar ${snap.calendarVersionName}`,
-        card: { kind: 'collection', title: `${resolved.label} · Shooting days`, table },
+        card: { kind: 'collection', title: `${targetLabel} · Shooting days`, table },
       };
     } else if (query.kind === 'sceneCount') {
       const resolved = this.resolveQueryElement(query.element);
@@ -2897,14 +3058,7 @@ export class VioletSession {
         const available = (project.crewRoles || []).slice(0, 8).map(item => item.label);
         return this.unavailable('Name a crew role to look up.', available.length ? { details: [`Known roles: ${available.join(', ')}.`] } : {});
       }
-      const exactRoles = (project.crewRoles || []).filter(candidate =>
-        candidate.label.trim().toLowerCase() === lowerPhrase
-        || candidate.key.toLowerCase() === lowerPhrase
-        || candidate.key.toLowerCase() === compactPhrase);
-      if (exactRoles.length > 1) {
-        return this.unavailable(`“${query.role}” matches more than one crew role.`, { details: exactRoles.map(item => item.label) });
-      }
-      const role = exactRoles[0];
+      const role = findCrewRole(project, phrase);
       if (!role) {
         const castMatches = (project.castMembers || []).filter(member =>
           member.name.trim().toLowerCase() === lowerPhrase
@@ -2917,23 +3071,34 @@ export class VioletSession {
       }
       const day = query.date ? findDay(snap, query.date) : undefined;
       if (query.date && !day) return this.answerNoDay(project, query.date);
-      let people: { name: string }[] = [];
+      let people: { id?: string; name: string }[] = [];
       if (day) {
         const seen = new Set<string>();
         for (const slot of day.crew) {
           if (slot.noCall || slot.role !== role.key || seen.has(slot.person.id)) continue;
           seen.add(slot.person.id);
-          people.push({ name: slot.person.name });
+          people.push({ id: String(slot.person.id), name: slot.person.name });
         }
       } else {
-        people = (project.crew?.[role.key] || []).map(person => ({ name: person.name }));
+        people = (project.crew?.[role.key] || []).map(person => ({ id: String(person.id), name: person.name }));
       }
       const names = people.map(person => person.name).join(', ');
       const scopeText = day ? ` on ${dayHeading(day)}` : '';
+      const personIds = new Set(people.map(person => person.id).filter((id): id is string => !!id));
+      const shootDays = snap.days.filter(candidate => candidate.crew.some(slot =>
+        !slot.noCall && (slot.role === role.key || personIds.has(String(slot.person.id))))).length;
+      const rates = people.map(person => {
+        const rosterPerson = person.id ? findCrewPerson(project, person.id, role.key)?.person : undefined;
+        const label = rosterPerson ? crewRateLabel(project, rosterPerson) : null;
+        return label ? (people.length === 1 ? label : `${person.name} ${label}`) : null;
+      }).filter((label): label is string => !!label);
       const facts = [
         { id: 'role', label: 'Role', value: role.label },
         { id: 'crew', label: day ? 'Scheduled' : 'Crew', value: names || 'None' },
-        ...(day ? [{ id: 'day', label: 'Date', value: formatDateKey(day.date) }] : []),
+        { id: 'department', label: 'Department', value: crewDepartmentLabel(project, role) },
+        ...(day ? [{ id: 'date', label: 'Date', value: formatDateKey(day.date) }] : []),
+        { id: 'days', label: 'Shoot days', value: String(shootDays) },
+        ...(rates.length ? [{ id: 'rate', label: people.length === 1 ? 'Rate' : 'Rates', value: rates.slice(0, 3).join(' · ') }] : []),
       ];
       reply = {
         kind: 'answer',
