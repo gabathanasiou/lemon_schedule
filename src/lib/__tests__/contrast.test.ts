@@ -14,9 +14,7 @@ describe('contrast helpers', () => {
   });
 
   it('switches low-contrast text to the readable black/white choice', () => {
-    // Seed palette INT NIGHT strip: white on #80cd80 is ~1.92:1.
     expect(ensureReadableText('#80cd80', '#ffffff')).toBe('#000000');
-    // Dark backgrounds pick white when black is unreadable.
     expect(ensureReadableText('#4949bb', '#000000')).toBe('#ffffff');
   });
 

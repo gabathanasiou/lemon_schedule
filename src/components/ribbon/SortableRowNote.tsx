@@ -6,7 +6,6 @@ import { RibbonCellText } from '../RibbonCellText';
 import { CellInput } from '../CellInput';
 import { RowRenderCtx } from './rowRenderTypes';
 import { ScheduleDurationCell } from '../ScheduleDurationCell';
-import { ensureReadableText } from '../../lib/contrast';
 
 export default function SortableRowNote({ row, ctx }: { row: ComputedRowInput; ctx: RowRenderCtx }) {
   const {
@@ -17,7 +16,6 @@ export default function SortableRowNote({ row, ctx }: { row: ComputedRowInput; c
 
   const noteStyle: React.CSSProperties = { background: row.noteColor || nb.background, color: row.noteTextColor || nb.color };
   if (isSelected && !isFaded) { noteStyle.background = sel.background; noteStyle.color = sel.color; }
-  noteStyle.color = ensureReadableText(String(noteStyle.background), String(noteStyle.color));
 
   const cellBase = (cell, span = 1) => getRibbonCellBaseStyle(cell, cellPaddingV, cellPaddingH, span, ribCellTextSize(textSize, cell));
   const captionTs = (cell) => {

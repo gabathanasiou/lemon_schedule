@@ -5,7 +5,6 @@ import { RibbonCell } from '../../types';
 import { Scene } from '../../types';
 import { CellInput } from '../CellInput';
 import { RowRenderCtx } from './rowRenderTypes';
-import { ensureReadableText } from '../../lib/contrast';
 import { sceneFieldLabel } from '../../lib/a11yLabels';
 
 export default function SortableRowScene({ row, scene, ctx }: { row: ComputedRowInput; scene: Scene | null; ctx: RowRenderCtx }) {
@@ -21,7 +20,6 @@ export default function SortableRowScene({ row, scene, ctx }: { row: ComputedRow
     rowStyle.background = sel.background;
     rowStyle.color = sel.color;
   }
-  rowStyle.color = ensureReadableText(String(rowStyle.background), String(rowStyle.color));
 
   // ── Ribbon-based rendering (non-compact) ──
   if (ribbon && ribbon.length > 0 && !isCompact) {

@@ -9,7 +9,6 @@ import { Flag } from 'lucide-react';
 import { ViolationTooltip } from '../ViolationTooltip';
 import { avatarColor } from '../../lib/avatarIdentity';
 import type { PresenceHeldItem } from '../../lib/supabase/presence';
-import { ensureReadableText } from '../../lib/contrast';
 
 export const SceneCardContent: React.FC<{ row: ScheduleRow; scene?: Scene; displayField: string; violations?: RuleViolation[]; isSelected?: boolean; selBg?: string; selColor?: string }> = ({ row, scene, displayField, violations, isSelected, selBg, selColor }) => {
   const { state } = useProject();
@@ -23,7 +22,7 @@ export const SceneCardContent: React.FC<{ row: ScheduleRow; scene?: Scene; displ
     const rawBg = row.type === 'DAYBREAK' ? df.background : row.noteColor || nb.background;
     const rawFg = row.type === 'DAYBREAK' ? df.color : row.noteTextColor || nb.color;
     const bg = isSelected && selBg ? selBg : rawBg;
-    const fg = ensureReadableText(bg, isSelected && selColor ? selColor : rawFg);
+    const fg = isSelected && selColor ? selColor : rawFg;
     return (
       <div style={{ background: bg, color: fg }} className={`${sz} font-semibold truncate border-b border-black select-none cursor-grab ${row.type === 'NOTE' ? 'italic' : ''}`}>
         {label}
@@ -41,7 +40,7 @@ export const SceneCardContent: React.FC<{ row: ScheduleRow; scene?: Scene; displ
   };
   const c = resolveSceneColor(scene.intExt || '', scene.dayNight || '', palette?.sceneColors, getFallbackStripColors(palette), scene, palette?.colorRules, state.present.customCategories);
   const bg = isSelected && selBg ? selBg : c.background;
-  const fg = ensureReadableText(bg, isSelected && selColor ? selColor : c.color);
+  const fg = isSelected && selColor ? selColor : c.color;
   const vFlag = violations && violations.length > 0 ? (
     <ViolationTooltip violations={violations}>
       <Flag className="w-2 h-2 text-red-500 fill-red-500 shrink-0" />

@@ -61,6 +61,36 @@ test.describe('Seeded Project Smoke Tests', () => {
     expect(violations).toEqual([]);
   });
 
+  test('INT/NIGHT strips render the palette white text (no contrast override)', async ({ page }) => {
+    let target = { rowId: '', sceneId: '' };
+    await openSeededProject(page, (project) => {
+      const version = project.versions.find((v: any) => v.id === project.activeVersionId) || project.versions[0];
+      const row = version.rows.find((r: any) => r.type === 'SCENE' && project.scenes.some((s: any) => s.id === r.sceneId));
+      const scene = project.scenes.find((s: any) => s.id === row.sceneId);
+      scene.intExt = 'INT';
+      scene.dayNight = 'NIGHT';
+      target = { rowId: row.id, sceneId: scene.id };
+      project.colorPalette = project.colorPalette || {};
+      project.colorPalette.colorRules = [];
+      const entries = project.colorPalette.sceneColors || [];
+      const existing = entries.find((e: any) => e.intExt.toUpperCase() === 'INT' && e.dayNight.toUpperCase() === 'NIGHT');
+      if (existing) { existing.background = '#41a31a'; existing.text = '#ffffff'; }
+      else entries.push({ intExt: 'INT', dayNight: 'NIGHT', background: '#41a31a', text: '#ffffff' });
+      project.colorPalette.sceneColors = entries;
+    });
+    await page.getByRole('button', { name: 'Schedule' }).click();
+    await expect(page.locator(`[data-row-id="${target.rowId}"]`).first()).toBeAttached({ timeout: 5000 });
+    const style = await page.evaluate((rowId) => {
+      const root = document.querySelector(`[data-row-id="${rowId}"]`);
+      if (!root) return null;
+      const nodes = [root, ...Array.from(root.querySelectorAll('*'))] as HTMLElement[];
+      const strip = nodes.find(el => getComputedStyle(el).backgroundColor === 'rgb(65, 163, 26)');
+      if (!strip) return null;
+      return { background: getComputedStyle(strip).backgroundColor, color: getComputedStyle(strip).color };
+    }, target.rowId);
+    expect(style).toEqual({ background: 'rgb(65, 163, 26)', color: 'rgb(255, 255, 255)' });
+  });
+
   test('calendar shows month cells for the project', async ({ page }) => {
     await openSeededProject(page);
 

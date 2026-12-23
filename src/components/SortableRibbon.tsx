@@ -18,7 +18,6 @@ import { useAddMode, useTouchMode } from '../lib/useMarquee';
 import { useCurrentDocument } from '../lib/popoutTarget';
 import { announce } from '../lib/a11yAnnounce';
 import { rowLabel, sceneFieldLabel } from '../lib/a11yLabels';
-import { ensureReadableText } from '../lib/contrast';
 import { EntityDropdown } from './EntityDropdown';
 import { SelectDropdown } from './SelectDropdown';
 import { createPortal } from 'react-dom';

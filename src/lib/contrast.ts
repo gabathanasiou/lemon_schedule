@@ -1,8 +1,8 @@
 /**
- * WCAG relative-luminance contrast helpers used by the Schedule and Calendar
- * strip/card renderers. Kept pure and hex/rgb based so the palette-driven
- * scene colours can be corrected at render time without touching the stored
- * project palette or the shared report/print colour resolvers.
+ * WCAG relative-luminance contrast helpers. Used by Budget formula highlight
+ * colours. Kept pure and hex/rgb based. Strip/card renderers must never
+ * override the user's chosen palette/colour-rule text colour with these —
+ * Schedule, Calendar, print and reports all render resolved colours verbatim.
  */
 
 export function parseColor(color: string | undefined | null): [number, number, number] | null {
@@ -54,3 +54,4 @@ export function ensureReadableText(background: string | undefined | null, prefer
   const white = contrastRatio('#ffffff', background) ?? 0;
   return white > black ? '#ffffff' : '#000000';
 }
+

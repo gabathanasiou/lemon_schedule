@@ -70,6 +70,8 @@ describe('resolveSceneColor', () => {
   it('uses the built-in fallbacks', () => {
     expect(resolveSceneColor('INT', 'DAY')).toEqual({ background: '#ffffff', color: '#000000' });
     expect(resolveSceneColor('EXT', 'NIGHT')).toEqual({ background: '#005c93', color: '#ffffff' });
+    // INT/NIGHT stays white on its green default (never flipped to black).
+    expect(resolveSceneColor('INT', 'NIGHT')).toEqual({ background: '#41a31a', color: '#ffffff' });
     expect(resolveSceneColor('', '')).toEqual({ background: '#ffffff', color: '#000000' });
   });
 
@@ -93,6 +95,12 @@ describe('resolveSceneColor', () => {
     };
     const p = scene({ props: 'gun', intExt: 'EXT', dayNight: 'NIGHT' });
     expect(resolveSceneColor('EXT', 'NIGHT', undefined, undefined, p, [rule as any])).toEqual({ background: '#000001', color: '#eeeeee' });
+    const whiteMatrixRule = {
+      id: 'r3', enabled: true, conditions: [{ category: 'props', elementId: 'gun' }],
+      override: { type: 'matrix', sceneColors: [{ intExt: 'INT', dayNight: 'NIGHT', background: '#41a31a', text: '#ffffff' }] },
+    };
+    const night = scene({ props: 'gun', intExt: 'INT', dayNight: 'NIGHT' });
+    expect(resolveSceneColor('INT', 'NIGHT', undefined, undefined, night, [whiteMatrixRule as any])).toEqual({ background: '#41a31a', color: '#ffffff' });
     // no matching type → falls through to the built-in fallback
     expect(resolveSceneColor('INT', 'DAY', undefined, undefined, p, [rule as any])).toEqual({ background: '#ffffff', color: '#000000' });
   });

@@ -4,7 +4,6 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { useProject } from '../../store';
 import { ScheduleRow, Scene, RuleViolation, SceneColorPalette, NonShootDate } from '../../types';
 import { getDayHeaderColors, getSelectedStripColors } from '../../lib/ribbonUtils';
-import { ensureReadableText } from '../../lib/contrast';
 import { ViolationTooltip } from '../ViolationTooltip';
 import { getTravelHoldGroups, isAllKeys, resolveElementName } from '../../lib/nonShootHelpers';
 import { getLabel, DEFAULT_CATEGORY_LABELS } from '../../lib/categories';
@@ -105,7 +104,7 @@ export const DayCell: React.FC<{
   const hdr = getDayHeaderColors(palette);
   const sel = getSelectedStripColors(palette);
   const selectedHeaderStyle = isHeaderSelected
-    ? { background: sel.background, color: ensureReadableText(sel.background, sel.color) }
+    ? { background: sel.background, color: sel.color }
     : undefined;
   const statusHeaderStyle = visual?.color ? { background: visual.color, color: dayTypeTextColor(visual.color) } : undefined;
   const headerColor = statusHeaderStyle ? ''

@@ -6,7 +6,6 @@ import { RibbonCellText } from '../RibbonCellText';
 import { CellInput } from '../CellInput';
 import { RowRenderCtx } from './rowRenderTypes';
 import { ScheduleDurationCell } from '../ScheduleDurationCell';
-import { ensureReadableText } from '../../lib/contrast';
 
 export default function SortableRowBreak({ row, ctx }: { row: ComputedRowInput; ctx: RowRenderCtx }) {
   const {
@@ -17,7 +16,6 @@ export default function SortableRowBreak({ row, ctx }: { row: ComputedRowInput; 
 
   const breakStyle: React.CSSProperties = { background: nb.background, color: nb.color };
   if (isSelected && !isFaded) { breakStyle.background = sel.background; breakStyle.color = sel.color; }
-  breakStyle.color = ensureReadableText(String(breakStyle.background), String(breakStyle.color));
 
   const cellBase = (cell, span = 1) => getRibbonCellBaseStyle(cell, cellPaddingV, cellPaddingH, span, ribCellTextSize(textSize, cell));
   const captionTs = (cell) => {
