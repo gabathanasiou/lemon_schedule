@@ -3,7 +3,9 @@
 Status: **read this before adding or editing any Help & Shortcuts modal or its
 copy.** This is the canonical decision record for help menus (agreed 2026-12-14)
 and applies to Schedule, Calendar and Budget help today; any tab that gets a `?`
-follows the same rules. Implementation lives in `src/components/help/`.
+follows the same rules. Implementation lives in `src/components/help/`. The
+task-oriented wiki layer (`src/lib/wiki/`, `docs/WIKI.md`) reuses these copy and
+glossary rules; its articles reference this one glossary.
 
 ## The decision in one line
 
