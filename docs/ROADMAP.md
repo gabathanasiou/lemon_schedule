@@ -23,23 +23,6 @@ skill, §Queries.
 
 ---
 
-## 530. Restore Glide picker motion (`[~]`)
-
-Keep editor anchoring and final width measurement independent of the kit's
-open/close animation. Verify normal and reduced motion. Relations: follows 529.
-
-## 529. Unify Glide tables around Day Manager (`[~]`)
-
-Share compact geometry, role colours, hover, focused headers and subtle grid lines across all three Glide hosts.
-Verify column selections in Daily Report, Crew and a workspace grid.
-Relations: follows 464 and 528.
-
-## 528. Daily Report and pay agreements redesign (`[~]`)
-
-Use Day Manager inline tables, one row per assignment or element, a compact
-report toolbar and readable agreements. Verify seeded drafts, history and pay
-settings in the browser and run the existing tests. Relations: follows 361.
-
 ## 56. Promote shared bespoke components into @gabriel/ui-kit (`[ ]`)
 
 DESIGN-LANGUAGE §Mental model #2: "All interaction primitives come from `@gabriel/ui-kit`… extend the
