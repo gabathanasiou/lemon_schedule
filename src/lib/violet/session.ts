@@ -799,9 +799,10 @@ export class VioletSession {
     // Guided slot answers are consumed verbatim — a bare topic that looks like a
     // help query must not steal the answer; explicit social/control turns still do.
     const guidedPending = this.pending?.type === 'guided';
+    const choicePending = !!this.pending?.choices?.length;
     const informational = !knowledgeFollowUp && (direct.intent === 'social.greeting' || direct.intent === 'social.thanks'
       || direct.intent === 'social.identity' || direct.intent === 'social.frustration'
-      || direct.intent === 'capabilities' || (direct.intent === 'help.search' && !guidedPending)
+      || direct.intent === 'capabilities' || (direct.intent === 'help.search' && !guidedPending && !choicePending)
       || direct.intent === 'paging.next' || direct.intent === 'paging.previous');
     if (informational && (this.draft || this.preview || this.pending)) {
       const reply = this.route(direct, normalized, scope, project, key);
@@ -1322,6 +1323,17 @@ export class VioletSession {
       const picked = pickKnowledgeCandidate(input, this.pending.candidateIds);
       if (picked) return this.resolvePendingValue(picked);
       return null;
+    }
+    // Loose choice matching: “OFFICER CRANE” or “15” still picks from a choice
+    // list when it names one option; multiple matches keep the question open.
+    if (this.pending.choices?.length) {
+      const needle = input.trim().toLowerCase();
+      const matches = this.pending.choices.filter(choice => {
+        const label = choice.label.toLowerCase();
+        return label.startsWith(needle) || label.replace(/^\d+\.\s*/, '') === needle;
+      });
+      if (matches.length === 1) return this.resolvePendingValue(matches[0].value);
+      if (matches.length > 1) return this.clarify(this.pending.question, this.pending.choices);
     }
     if (this.pending.type === 'guided') return this.resolvePendingValue(input);
     const direct = interpretViolet(input, { allowEdits: true, project: this.currentScope().project });
@@ -2046,6 +2058,8 @@ export class VioletSession {
 
   private static patchReadQuery(query: VioletReadQuery, field: ReadClarificationField, value: string): VioletReadQuery {
     if (field === 'castCallDate' && query.kind === 'castRecord') return { ...query, dateRef: value };
+    if (field === 'castRecordId' && query.kind === 'castRecord') return { ...query, id: value };
+    if (field === 'elementRecordToken' && query.kind === 'elementRecord') return { ...query, token: value };
     if (field === 'filter.dayRef' && 'filter' in query) {
       return { ...query, filter: { ...(query.filter || {}), dayRef: value } } as VioletReadQuery;
     }

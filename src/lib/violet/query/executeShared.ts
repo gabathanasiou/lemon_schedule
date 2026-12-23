@@ -21,7 +21,8 @@ export interface ReadExecuteOptions {
 }
 
 export type ReadClarificationField =
-  | 'dateRef' | 'fromRef' | 'toRef' | 'aRef' | 'bRef' | 'filter.dayRef' | 'castCallDate';
+  | 'dateRef' | 'fromRef' | 'toRef' | 'aRef' | 'bRef' | 'filter.dayRef' | 'castCallDate'
+  | 'elementRecordToken' | 'castRecordId';
 
 export interface ReadClarificationOption {
   label: string;

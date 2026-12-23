@@ -5,7 +5,7 @@ import { sceneLabel } from '../../a11yLabels';
 import { getFieldItems } from '../../categories';
 import { computeBudget, flatBudgetLines } from '../../budget/calc';
 import { formatMoneyExact, formatNumber } from '../calculate';
-import { resolveCategoryWord, resolveElementReference, toElementReference, type ElementReference } from '../references';
+import { categoryLabel, resolveCategoryWord, resolveElementReference, toElementReference, type ElementReference } from '../references';
 import { dayHeading, displayTime, findDay } from '../project';
 import { formatDateKey } from '../dates';
 import { classifyCastRate, formatRateValue, rateBasisLabel, rateCompareLabel } from '../castRates';
@@ -230,7 +230,11 @@ export function executeCast(
     String(candidate.name || '').trim().toLowerCase() === rawCast.toLowerCase()
     || String(candidate.performer || '').trim().toLowerCase() === rawCast.toLowerCase());
   if (!byId && byName.length > 1) {
-    return { reply: unavailable(`“${rawCast}” matches more than one cast member.`, { details: byName.map(member => `${member.id}. ${member.name}`) }) };
+    return clarifyResult(
+      `“${rawCast}” matches ${byName.length} cast members. Which one did you mean?`,
+      'castRecordId',
+      byName.map(member => ({ label: `${member.id}. ${member.name ?? 'Cast'}`, value: String(member.id) })),
+    );
   }
   const member = byId || byName[0];
   if (!member) return { reply: unavailable(`No cast member is numbered or named ${query.id}.`) };
@@ -382,7 +386,20 @@ export function executeCast(
 export function executeElement(ctx: VioletQueryContext, query: Extract<VioletReadQuery, { kind: 'elementRecord' }>): ReadExecutionResult {
   const category = resolveCategoryWord(ctx.project, query.category) || query.category;
   const resolved = resolveElementReference(ctx.project, query.token, { category });
-  if (resolved.kind === 'ambiguous') return { reply: unavailable(`“${query.token}” matches more than one ${category}.`, { details: resolved.options.map(option => option.label) }) };
+  if (resolved.kind === 'ambiguous') {
+    const seen = new Set<string>();
+    const options = resolved.options.filter(option => {
+      const sig = `${option.category}:${option.key}`;
+      if (seen.has(sig)) return false;
+      seen.add(sig);
+      return true;
+    });
+    return clarifyResult(
+      `“${query.token}” matches ${options.length} ${categoryLabel(ctx.project, category)}${options.length === 1 ? '' : 's'}. Which one did you mean?`,
+      'elementRecordToken',
+      options.map(option => ({ label: option.label, value: option.boardId || option.key })),
+    );
+  }
   if (resolved.kind === 'not_found') return { reply: unavailable(resolved.message) };
   const ref = resolved.ref;
   const infos = scenesForElement(ctx.project, ctx.snap, ref);

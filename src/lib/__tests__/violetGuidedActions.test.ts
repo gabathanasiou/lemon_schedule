@@ -205,6 +205,24 @@ describe('Violet guided action flows (RM-542)', () => {
     expect(picked.card?.title).toContain('MARA');
     expect((picked.actions || []).map(action => action.label).join(' ')).toContain('Show 2 scenes');
     expect(h2.dispatchCount).toBe(0);
+
+    // The schema-read route (“cast officer crane”) also offers clickable choices,
+    // and typing the shared name again keeps the question with the options.
+    const p3 = makeCorpusProject();
+    p3.castMembers = [...p3.castMembers, { id: '7', name: 'OFFICER CRANE' }, { id: '15', name: 'OFFICER CRANE' }];
+    const h3 = createCorpusHarness(p3);
+    const readAsk = h3.session.send('cast officer crane');
+    expect(readAsk.kind).toBe('clarify');
+    const readLabels = (readAsk.choices || []).map(choice => choice.label).join(' ');
+    expect(readLabels).toContain('15. OFFICER CRANE');
+    expect(readLabels).toContain('7. OFFICER CRANE');
+    const retyped = h3.session.send('OFFICER CRANE');
+    expect(retyped.kind).toBe('clarify');
+    expect(retyped.choices?.length).toBe(2);
+    const readPicked = h3.session.choose(retyped.choices![0].id);
+    expect(readPicked.kind).toBe('answer');
+    expect(readPicked.text).toContain('OFFICER CRANE');
+    expect(h3.dispatchCount).toBe(0);
   });
 
   it('routes short day prep requests to that day’s checklist', () => {
