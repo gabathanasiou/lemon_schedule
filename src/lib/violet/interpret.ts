@@ -283,6 +283,8 @@ const RULES: Rule[] = [
   { intent: 'budget.draft', re: /^what\s+would\s+(.+?)\s+at\s+(.+?)\s+cost\??$/i, slots: ['quantity', 'rate'] },
   { intent: 'report.callSheetChecklist', re: new RegExp(`^(?:prepare|draft|check|review|run)\\s+(?:the\\s+|a\\s+)?(?:day\\s+)?call\\s*sheet\\s+checklist(?:\\s+for)?(?:\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['date'] },
   { intent: 'report.callSheetChecklist', re: new RegExp(`^(?:check|review)\\s+(?:the\\s+)?(?:day\\s+)?call\\s*sheet(?:\\s+for)?(?:\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['date'] },
+  { intent: 'report.callSheetChecklist', re: new RegExp(`^(?:prep|prepare|plan)(?:\\s+(?:for|the))?\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'] },
+  { intent: 'report.callSheetChecklist', re: new RegExp(`^(${DATE_PATTERN})\\s+(?:prep|checklist)\\??$`, 'i'), slots: ['date'] },
   { intent: 'report.departmentDraft', re: /^(?:prepare|draft|create)\s+(?:a\s+)?(?:department\s+)?report\s+draft(?:\s+for)?\s+(.+?)\??$/i, slots: ['department'] },
   { intent: 'report.departmentDraft', re: /^(?:prepare|draft|create)\s+(?:a\s+)?department\s+report(?:\s+draft)?(?:\s+for)?\s+(.+?)\??$/i, slots: ['department'] },
   // RM-507 isolated what-if scenarios (read-only).

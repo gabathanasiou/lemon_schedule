@@ -404,12 +404,26 @@ function VioletRichComposer({
     });
   }, [editorSurface, refreshEditorState]);
 
+  const clearEditor = useCallback(() => {
+    bindingsRef.current = {};
+    keysRef.current = [];
+    lastReportedRef.current = '';
+    setEditorState({ plain: '', caret: 0 });
+    setDismissedKey(null);
+    setHtml('');
+    setEditorNonce(n => n + 1);
+  }, []);
+
   const selectMenuItem = useCallback((id: string) => {
     const item = payloadRef.current.get(id);
     if (!item) return;
     setDismissedKey(null);
     setStatus('');
     if (item.kind === 'action') {
+      // Reset the rich editor itself (not just the parent value) so the typed
+      // “/query” never lingers after picking an action.
+      clearEditor();
+      onChange('');
       onSelectAction?.(item.template);
       return;
     }
@@ -418,7 +432,7 @@ function VioletRichComposer({
       return;
     }
     applyToken(fieldChipKey(item.baseToken, item.field.key), item.range);
-  }, [applyToken, onSelectAction]);
+  }, [applyToken, clearEditor, onChange, onSelectAction]);
 
   // Keep the editor's combobox ARIA pointed at the SearchMenu listbox and
   // start with the first option lit on an empty query (after SearchMenu's own
@@ -463,15 +477,6 @@ function VioletRichComposer({
     const current = lastReportedRef.current;
     const trimmed = current.trim();
     if (!trimmed) return;
-    const clearEditor = () => {
-      bindingsRef.current = {};
-      keysRef.current = [];
-      lastReportedRef.current = '';
-      setEditorState({ plain: '', caret: 0 });
-      setDismissedKey(null);
-      setHtml('');
-      setEditorNonce(n => n + 1);
-    };
     if (isLiteralPayloadAt(current, current.length)) {
       setError('');
       clearEditor();
@@ -490,7 +495,7 @@ function VioletRichComposer({
     setStatus('');
     clearEditor();
     onSubmit(trimmed);
-  }, [disabled, onSubmit, project, scopeKey]);
+  }, [clearEditor, disabled, onSubmit, project, scopeKey]);
 
   const handleKeyDownCapture = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     if (isImeConfirm(event) || event.nativeEvent.isComposing) return;

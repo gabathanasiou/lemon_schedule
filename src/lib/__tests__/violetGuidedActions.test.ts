@@ -127,6 +127,17 @@ describe('Violet guided action flows (RM-542)', () => {
     expect(h4.dispatchCount).toBe(0);
   });
 
+  it('routes short day prep requests to that day’s checklist', () => {
+    for (const phrase of ['prep day 2', 'prepare for day 2', 'plan day 2', 'day 2 prep', 'day 2 checklist']) {
+      const h = createCorpusHarness(makeCorpusProject());
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('answer');
+      expect(reply.card?.kind, phrase).toBe('checklist');
+      expect(reply.text, phrase).toContain('Day 2');
+      expect(h.dispatchCount, phrase).toBe(0);
+    }
+  });
+
   it('runs call-sheet checklist and department report draft flows', () => {
     const h = createCorpusHarness(makeCorpusProject());
     const askSheet = h.session.send('Prepare a call sheet checklist');
