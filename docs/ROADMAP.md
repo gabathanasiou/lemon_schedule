@@ -37,6 +37,12 @@ Started: fixed trigger, manager Copy → Sort → View overflow and focus transf
 Manager pop-outs fit at 900 → 390 → 900px; touch drawers checked at 620px.
 Check fast pointer jumps to a left-opening submenu (390px Element Manager →
 ⋯ → Sort → By Name); touch and continuous mouse travel work.
+Astra design: full width `[Mini tabs] [Primary action] Filter View Reports Settings ⋯`;
+only relevant controls appear. Labels collapse before actions migrate in priority
+order; nested Filter/View/Reports use the animated single-card submenu with touch
+Back. Settings may move into `⋯` only under its proper name (e.g. “Budget
+Settings…”); active filters, warnings, version/lock stay obvious. `⋯` disappears
+when empty; no duplicate commands or second row.
 Relations: follows 264, 335, 434; feeds 535–539.
 
 ## 532. Export workspace settings destinations (`[~]`)
@@ -50,6 +56,11 @@ View, Filter, output and one-off actions separate. Verify a settings entry opens
 the intended section and does not change project data on open.
 Started: `src/lib/workspaceSettings.ts` exports Budget, Calendar and Production
 destinations. Wire remaining direct section links as the modal hosts land.
+Astra design: export every workspace's settings destinations so a future
+master Settings menu in the app header can open them from anywhere. Menu
+meanings stay consistent: Add creates, Filter narrows, View changes presentation,
+Reports prints/generates, Settings configures the workspace, `⋯` holds secondary
+actions/overflow. One settings entry per workspace; no second command list.
 Relations: follows 176; feeds 535–540.
 
 ## 533. Glide — responsive widths and blue workspace selection (`[~]`)
@@ -64,6 +75,13 @@ tables neutral, single-cell inline headers quiet and meaningful tints readable.
 Check large Budget totals, Breakdown, managers and compact inline tables.
 Started: workspace selection palette and Budget/Cost compact widths. Existing
 saved widths stay authoritative; new drags pin only the resized field.
+Astra design: Account/Description absorbs spare width; Qty/Unit/Mult/Currency
+stay compact; numeric columns reserve room for their values; Total remains fully
+visible where possible. Allow for the scrollbar and sidebar/inspector resizing,
+redistributing immediately; horizontal scrolling only when genuinely necessary.
+Full-workspace selection uses a refined blue active-cell outline, translucent
+pale-blue range and soft-blue selected header; inline tables stay neutral;
+preserve meaningful cell backgrounds underneath. Keep the compact geometry.
 Relations: follows 407, 529; feeds 535.
 
 ## 534. Picker exits — prevent jumps on Glide editor teardown (`[ ]`)
@@ -74,6 +92,10 @@ Trace actual frames on selection, Escape, outside click, Tab and immediate
 reopen. Check detached anchors, list scroll, theme and geometry on the close
 clone, including interrupted opens and reduced motion. Fix at the shared owner;
 verify ordinary dropdowns, Budget @ and Glide editors in Lemon after kit release.
+Astra design: suspected cause is Glide destroying the cell editor while its
+dropdown is still closing, so the exit loses its anchor/position and jumps;
+verify every close path frame by frame, including selecting an option, Escape,
+outside click, switching cells and immediate reopen.
 Relations: follows 530; related to 462.
 
 ## 535. Budget — one toolbar and one left sidebar (`[ ]`)
@@ -85,6 +107,13 @@ version/lock, alerts and relevant date controls available. Share a collapsible,
 resizable left panel between Categories and Inspector; switch explicitly,
 retain filters, scroll and selection, follow new lines while inspecting.
 Verify keyboard editing, narrow screens, pop-outs and Total visibility.
+Astra design: one resizable/collapsible left sidebar with an explicit top switch
+`Categories | Inspector`. Inspector shows the selected line and updates
+automatically as other lines are selected, but clicking a cell never switches the
+view away from Categories; Categories keeps its scroll position and selection.
+Toolbar: `[Budget] [Cost Report] [Expenses]  + Add line ▾  Filter  View  Reports  ⋯  ⚙`
+— the active mini tab determines its actions, secondary actions fold into `⋯`.
+Resizing the sidebar redistributes grid columns immediately.
 Relations: depends on 531, 533; follows 406, 464, 526.
 
 ## 536. Budget Settings modal replaces Library (`[~]`)
@@ -96,6 +125,11 @@ sections in one large modal. Open directly from Inspector and definition links;
 preserve drafts, nested editors, lock checks, selected line and scroll on return.
 Migrate old links, history, Help, Violet, follow and whole-window pop-outs.
 Verify old and new entry points, undo and section persistence.
+Astra design: spacious settings modal with internal section navigation and all
+existing editing capabilities (early sketch listed General/Currencies/Units/
+Globals/Fringes/Groups/Adjustments; keep the existing eight Library sections).
+Opening a fringe definition from a budget cell lands directly on that section;
+closing returns to the exact sheet, category, selection and scroll position.
 Relations: depends on 532; coordinates with 535; supersedes 406's Library tab.
 
 ## 537. Calendar — one toolbar and Day Types in Settings (`[~]`)
@@ -109,6 +143,10 @@ locks and whole-Calendar pop-outs. Migrate old links/history/follow and retire
 the standalone Day Types pop-out. Verify Back, deep links and calendar data.
 Started: single responsive bar and both Settings destinations. The dayTypes
 route opens the editor over Calendar, including on reload and Forward.
+Astra design: remove the Calendar/Day Types mini-tab strip entirely; keep
+Calendar version, date navigation, Today, Strips/Events and filter in the
+standard toolbar. Day Types becomes a Calendar Settings section (alongside
+Production Dates), preserving the editing, warnings and lock behaviour.
 Relations: depends on 531, 532; follows 66, 176.
 
 ## 538. Production — separate settings from day actions (`[~]`)
@@ -120,6 +158,11 @@ Times, Pay Agreements and Overtime Profiles under Production Settings with
 contextual shortcuts. Keep copy, pop-out, payroll, turnaround and printing
 with the relevant day/report actions. Preserve review, conflicts, day selection,
 read-only history and active view across resizing and pop-outs.
+Astra design: pages are for doing work; modals/settings are for configuration.
+Crew, Locations and Rules remain full pages; crew department/role definitions and
+location type definitions are configuration, not new top-level pages. Daily
+Report keeps payroll and turnaround as report actions, with Pay Agreements and
+Overtime Profiles in Production Settings and directly reachable from the report.
 Relations: depends on 531, 532; follows 528.
 
 ## 539. Apply toolbar conventions across the remaining workspaces (`[ ]`)
@@ -130,6 +173,11 @@ Migrate Schedule, Breakdown, Design, Reports, Crew and Locations to shared
 overflow, ordering and labels. Keep Rules a searchable page. No unnecessary
 menus on sparse pages. Audit every command at desktop, tablet and phone widths,
 including pop-outs, touch Back, keyboard access, Help and active-state cues.
+Astra design: inventory every toolbar, dropdown, settings button and More menu
+first; standardise Schedule, Breakdown and Design, keep Reports minimal and do
+not add chrome to sparse pages. Crew, Locations and Rules stay full pages; one
+menu vocabulary and ordering everywhere (Add, Filter, View, Reports, Settings,
+More), same icons/labels and overflow rules.
 Relations: depends on 531, 532; coordinates with 535, 537, 538.
 
 ## 540. App header — master Settings dropdown (`[ ]`, parked)
@@ -139,7 +187,10 @@ Relations: depends on 531, 532; coordinates with 535, 537, 538.
 When requested, expose the same workspace settings catalogue in the app header.
 Open the requested section even from another page. Verify window ownership,
 permissions, focus return and unavailable destinations. No second command list.
-Relations: depends on 532, 536, 537, 538.
+Astra design: settings are exported now specifically so this future master
+Settings dropdown can reuse them; keep destinations discoverable rather than
+adding another copy of settings inside each workspace menu.
+Relations: depends on 532, 536, 537, 538 (RM-540 stays parked until requested).
 
 ## 56. Promote shared bespoke components into @gabriel/ui-kit (`[ ]`)
 
