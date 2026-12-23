@@ -36,14 +36,14 @@ describe('place hash round-trip', () => {
       .toBe('production/days/callsheet');
   });
 
-  it('keeps Budget, Cost Report, Expenses and Library as direct peer places', () => {
+  it('keeps working pages and the legacy Budget Settings link addressable', () => {
     for (const sub of ['budget', 'cost', 'expenses', 'library']) {
       const place = { tab: 'budget' as const, sub };
       const hash = placeToHash(place);
       expect(hash).toBe(`budget/${sub}`);
       expect(parsePlaceHash(`#/${hash}`)).toEqual(place);
       expect(placeLabel(place)).toBe(({
-        budget: 'Budget', cost: 'Cost Report', expenses: 'Expenses', library: 'Library',
+        budget: 'Budget', cost: 'Cost Report', expenses: 'Expenses', library: 'Budget Settings',
       } as const)[sub as 'budget' | 'cost' | 'expenses' | 'library']);
     }
     // The bare Budget route stays the default place (Budget sheet).

@@ -1,17 +1,17 @@
 # Budgeting — surfaces manual (Budget tab, reports, later phases)
 
 Status: **phase 2 LANDED (2026-10-30, RM 334); safety/UX 396–398 + 406–411 (2026-12-14); personal Glide column views (402) + strict X (396/416); compact summary + all columns always visible (407 superseded 2026-12-15); budget formulas: floating validation, normal-money rate formulas, `LINK_QTY`, line refs (`Qty/Rate/Mult/Total`), inline Globals editing, safe global rename/delete, glyph-only tooltips**
-— Budget / Cost Report / Expenses / Library are peers, plus the Day Manager card.
+— Budget / Cost Report / Expenses, Budget Settings and the Day Manager card.
 Companions: `BUDGETING.md`, `BUDGETING-RESEARCH.md`; this file owns the screens +
 `budgetTable` — read it before changing `src/components/budget/`.
 
 ## 1. Budget tab — navigation & shell
 
-- `src/lib/appNav.ts`: Budget is an `AppTabId` between Production and Reports (⌘/Ctrl+8). **Four peer places:** Budget (`#/budget`), Cost Report (`#/budget/cost`), Expenses (`#/budget/expenses`), Library (`#/budget/library`); `SUB_TAB_LABELS.budget` covers all.
+- `src/lib/appNav.ts`: Budget is an `AppTabId` between Production and Reports (⌘/Ctrl+8). Budget (`#/budget`), Cost Report (`#/budget/cost`) and Expenses (`#/budget/expenses`) are pages. The legacy `#/budget/library` route opens Budget Settings over the last page (Budget on reload).
 - `src/components/AppHeader.tsx`: `TAB_ICONS.budget` = Wallet. `src/App.tsx` renders `<BudgetTab subTab onSubTabChange onPrintDesign>` and registers the Budget tab pop-out. All user navigation goes through `go()`; never raw `setActiveTab`. `isPhoneSupportedPlace` excludes Budget (desktop/iPad only).
 - `BudgetTab.tsx` is the composition root: one project/`computeBudget` read, version menu, empty state, JSON import (hidden input + replace confirm). It passes `readOnly` and the computed model down; `BudgetView`/`BudgetLibraryView` take the store only for `dispatch`; no row component calls `useProject()`.
-- **One toolbar, four peer tabs (406):** `PageToolbar` renders Budget | Cost Report | Expenses | Library as ONE tab strip with one active pill (`SUB_TABS`), plus `BudgetVersionMenu` + `?` **Help & Shortcuts** (`BudgetHelpModal.tsx`, `help/BudgetHelp.tsx`; visible on every sub-tab and empty state) — **no inner `Seg` switch**. `onChange` routes via `onSubTabChange` → `go()`; pop-out switches reuse the history route (if the pop-out changes sub-tab while the main window is elsewhere, shared state only via `setBudgetSubTab`; R2 #10 / 406). Light `ThemeScope`; chrome from `ProjectChromeScope`.
-- **Budget ↔ Cost Report share state:** `BudgetView` stays mounted across those modes, keeping row filter, cost as-of/period and sheet anchor (top row + selected cell via `GlideViewState`); Expenses/Library unmount it.
+- `PageToolbar` routes via `onSubTabChange` → `go()`. Inspector shortcuts pass the requested section to `BudgetLibraryView`; otherwise restore the last section. Settings and its fixed navigation inherit the project modal theme. Inline formulas use the same portal as their owning Glide editor so focus stays in the dialog.
+- **Budget ↔ Cost Report share state:** `BudgetView` stays mounted across those modes and under Settings, keeping row filter, cost as-of/period and sheet anchor (top row + selected cell via `GlideViewState`); Expenses unmounts it.
 - **Cost Report** (`CostReportGrid.tsx`): same sheet tree/`InlineGlideTable` recipe (same View bar with `item` identity + locked `disclosure` + Reset widths), compact summary bar (EFC headline + variance badge + budget/actual/% chips, expandable), inline ETC + reason, template-first Reports menu and More → Export CSV. **Expenses** (`ExpensesView.tsx`, §4b): focused ledger (`description` identity, View bar with personal columns/presets) + shared `ExpenseModal`. Neither is a second budget engine (they read `computeCostReport`).
 - **Empty state** (`BudgetEmptyState.tsx`) is the only trigger when `project.budget === undefined`, any sub-tab: Blank, Feature, From schedule (preview counts, no wizard), Import JSON; notes live links/reviewed sync and visible project state to viewers.
 

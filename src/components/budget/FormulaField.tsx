@@ -31,6 +31,7 @@ import { planFormulaCompoundRefKey } from './formulaFieldKeyPlan';
 import { FormulaFieldBookLayer, FormulaFieldLeadingChrome } from './FormulaFieldChrome';
 
 export interface FormulaFieldInline {
+  portal?: HTMLElement | null;
   /** Enter/Tab finish the cell edit (`onDraftChange` keeps the Glide overlay's
    *  temp cell in sync so click-away commits once). `changed` is false when
    *  the draft still equals the committed baseline, so the host can close
@@ -702,7 +703,7 @@ export function FormulaField({
       <div ref={overlayMarkerRef} className="hidden" aria-hidden="true" data-formula-inline-marker />
       {createPortal(
         formulaField,
-        doc?.getElementById('portal') ?? doc?.body ?? document.body,
+        inline.portal ?? doc?.getElementById('portal') ?? doc?.body ?? document.body,
       )}
     </>
   );

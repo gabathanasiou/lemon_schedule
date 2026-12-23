@@ -87,7 +87,7 @@ retain filters, scroll and selection, follow new lines while inspecting.
 Verify keyboard editing, narrow screens, pop-outs and Total visibility.
 Relations: depends on 531, 533; follows 406, 464, 526.
 
-## 536. Budget Settings modal replaces Library (`[ ]`)
+## 536. Budget Settings modal replaces Library (`[~]`)
 
 **Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
 

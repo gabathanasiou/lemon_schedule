@@ -115,7 +115,7 @@ export function BudgetInspectorGlobals({
             ) : (
               <>
                 <p>Reuse a number in several formulas. Add CAMERAS with a value of 2, then enter =CAMERAS * SHOOT_DAYS in Qty.</p>
-                <p>For starter globals, open Library → Globals.</p>
+                <p>For starter globals, open Budget Settings → Globals.</p>
               </>
             )}
             <button
@@ -123,7 +123,7 @@ export function BudgetInspectorGlobals({
               className="text-[10px] font-medium text-[color:var(--ui-text-strong)] underline"
               onClick={() => onOpenLibrary('globals')}
             >
-              Manage globals in Library
+              Manage globals in Settings
             </button>
           </div>
         ) : (
@@ -188,7 +188,7 @@ export function BudgetInspectorGlobals({
               );
             })}
             <p className="pt-1 text-[10px] leading-snug text-[color:var(--ui-text-faint)]">
-              Live from the schedule and calendar. Manage system definitions in Library → Globals.
+              Live from the schedule and calendar. Manage system definitions in Budget Settings → Globals.
             </p>
           </div>
         )}

@@ -89,7 +89,7 @@ export function BudgetSheetSections() {
         <HelpRow keys={<>Inspector</>} action="Line shows the selected line. Tick groups and fringes to apply them. Version controls inclusion. Globals edits shared values. The line info icon opens the Line details dialog with General and Adjustments tabs." />
         <HelpRow keys={<>Excluded lines</>} action="Excluded rows stay visible and muted with an Excluded status and a ⊘ total glyph; the row tooltip and Line details show the estimate, £0 included, reason and any recorded spend. Cost Report keeps actuals legible." />
         <HelpRow keys={<>Add or remove items</>} action="Add creates a row ready to rename. On Line, new groups and fringes are also ticked for that line. Untick to unassign. Right-click to edit or delete the shared item." />
-        <HelpRow keys={<>Shared globals</>} action="Add or edit a number or =formula in Inspector → Globals or Library → Globals. Changes affect every budget version." />
+        <HelpRow keys={<>Shared globals</>} action="Add or edit a number or =formula in Inspector → Globals or Settings → Globals. Changes affect every budget version." />
         <HelpRow keys={<>Add line</>} action="Adds a line near the selected row and focuses Description" />
         <HelpRow keys={<>Add menu</>} action="New category, new account, multiple lines or new markup" />
         <HelpRow keys={<>Add line below</>} action="Inserts a new line directly below the clicked line in its account" />
@@ -292,7 +292,7 @@ export function BudgetLibrarySections() {
     <>
       <HelpCard title="Sections & settings">
         <HelpRow keys={<>Sections</>} action="General, Overtime, Fringes, Groups, Globals, Units, Currencies and Markups" />
-        <HelpRow keys={<>Remembered</>} action="Library reopens on the section you used last on this device" />
+        <HelpRow keys={<>Remembered</>} action="Budget Settings reopens on the section you used last on this device" />
         <HelpRow keys={<>Shared</>} action="Definitions are shared across versions; version inclusion and calculated effects belong to each budget version" />
         <HelpRow keys={<>Settings</>} action="Base currency, decimals, negatives and fringe posting save on pick" />
         <HelpRow keys={<>Base currency</>} action="Sets the currency for totals; changing it asks first" />

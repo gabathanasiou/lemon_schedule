@@ -58,7 +58,7 @@ export const SUB_TAB_LABELS: Partial<Record<AppTabId, Record<string, string>>> =
   design: { ribbons: 'Ribbon Designer', colors: 'Colors', designer: 'Reports Designer' },
   reports: { doods: 'Day Out of Days', elementBreakdown: 'Element Breakdown' },
   production: { days: 'Day Manager', crew: 'Crew', locations: 'Locations' },
-  budget: { budget: 'Budget', cost: 'Cost Report', expenses: 'Expenses', library: 'Library' },
+  budget: { budget: 'Budget', cost: 'Cost Report', expenses: 'Expenses', library: 'Budget Settings' },
 };
 
 /** Sub-sub modes per `tab/sub` — the first entry is the default. */

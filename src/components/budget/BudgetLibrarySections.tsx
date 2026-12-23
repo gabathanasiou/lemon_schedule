@@ -201,9 +201,8 @@ export function BudgetLibraryGeneralSection({
                   open={currencyMenuOpen}
                   onOpenChange={onCurrencyMenuOpenChange}
                   width="w-44"
-                  theme="light"
                   trigger={
-                    <Button variant="outline" theme="light" className="w-full justify-between" disabled={readOnly} aria-label="Base currency">
+                    <Button variant="outline" className="w-full justify-between" disabled={readOnly} aria-label="Base currency">
                       <span className="truncate">{currencyItems.find(c => c.id === settings.currency)?.label || settings.currency}</span>
                       <ChevronDown className="w-3 h-3 shrink-0" />
                     </Button>
@@ -290,7 +289,7 @@ export function BudgetLibraryOvertimeSection({
   return (
     <section aria-labelledby="budget-library-overtime-heading" data-budget-library-overtime>
       <BudgetLibrarySectionHeader title="Overtime" headingId="budget-library-overtime-heading">
-        <Button theme="light" variant="outline" onClick={() => onEdit('crew')} data-overtime-manage>
+        <Button variant="outline" onClick={() => onEdit('crew')} data-overtime-manage>
           <Pencil className="w-3.5 h-3.5" aria-hidden="true" /> Manage profiles…
         </Button>
       </BudgetLibrarySectionHeader>

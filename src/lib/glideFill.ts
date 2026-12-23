@@ -45,17 +45,21 @@ export function useGlideFill<T extends HTMLElement>(existingRef?: RefObject<T | 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const update = () => {
-      const r = el.getBoundingClientRect();
-      const corners = clippedCorners(el, r);
+    const update = (entries?: ResizeObserverEntry[]) => {
+      // Modal transforms change the visual rect without firing ResizeObserver
+      // when the animation ends. Size the canvas in untransformed CSS pixels.
+      const box = entries?.[0]?.borderBoxSize?.[0];
+      const width = box?.inlineSize ?? el.offsetWidth;
+      const height = box?.blockSize ?? el.offsetHeight;
+      const corners = clippedCorners(el, el.getBoundingClientRect());
       setSize(prev =>
-        prev.width === r.width && prev.height === r.height && prev.corners.left === corners.left && prev.corners.right === corners.right
-          ? prev : { width: r.width, height: r.height, corners },
+        prev.width === width && prev.height === height && prev.corners.left === corners.left && prev.corners.right === corners.right
+          ? prev : { width, height, corners },
       );
     };
     update();
     const ro = new ResizeObserver(update);
-    ro.observe(el);
+    ro.observe(el, { box: 'border-box' });
     return () => ro.disconnect();
   }, [ref]);
 

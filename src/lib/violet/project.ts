@@ -110,7 +110,7 @@ const NAV_TARGETS: { names: string[]; place: AppPlace }[] = [
   { names: ['budget', 'budget sheet'], place: { tab: 'budget', sub: 'budget' } },
   { names: ['cost report'], place: { tab: 'budget', sub: 'cost' } },
   { names: ['expenses'], place: { tab: 'budget', sub: 'expenses' } },
-  { names: ['budget library', 'library'], place: { tab: 'budget', sub: 'library' } },
+  { names: ['budget settings', 'budget library', 'library'], place: { tab: 'budget', sub: 'library' } },
   { names: ['schedule', 'stripboard'], place: { tab: 'schedule' } },
   { names: ['calendar'], place: { tab: 'calendar', sub: 'calendar' } },
   { names: ['breakdown'], place: { tab: 'breakdown' } },

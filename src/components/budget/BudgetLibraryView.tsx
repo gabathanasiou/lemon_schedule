@@ -111,13 +111,18 @@ function readStoredSection(): BudgetLibrarySectionId {
 /** Budget Library + settings (roadmap 410; `docs/BUDGETING-SURFACES.md` §4).
  *  One section at a time: General, Overtime, Fringes, Groups, Globals, Units,
  *  Currencies and Markups. The chart/library are SHARED across every version. */
-export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetModel; project: Project; readOnly: boolean }) {
+export function BudgetLibraryView({ model, project, readOnly, initialSection }: {
+  model: BudgetModel; project: Project; readOnly: boolean; initialSection?: BudgetLibrarySectionId;
+}) {
   const { dispatch } = useProject();
   const dialog = useDialog();
   const budget = model.budget;
   const activeLocked = !!activeBudgetVersion(budget)?.locked;
   const settings = model.settings;
-  const [section, setSection] = React.useState<BudgetLibrarySectionId>(readStoredSection);
+  const [section, setSection] = React.useState<BudgetLibrarySectionId>(() => initialSection ?? readStoredSection());
+  React.useEffect(() => {
+    try { localStorage.setItem(BUDGET_LIBRARY_SECTION_STORAGE_KEY, section); } catch { /* optional preference */ }
+  }, [section]);
   const [editingDefinition, setEditingDefinition] = React.useState<BudgetDefinitionTarget | null>(null);
   const [editingMarkupId, setEditingMarkupId] = React.useState<string | null>(null);
   const [formulaBookOpen, setFormulaBookOpen] = React.useState(false);
@@ -151,6 +156,31 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
 
   const { globalRows, projectGlobals, systemGlobals, formulaBookEntries, getGlobalEditor, getGlobalFormula, globalRowTooltip, applyGlobalLibraryEdits } = useBudgetGlobalGrid(project, model, readOnly);
   const [addingCurrency, setAddingCurrency] = React.useState(false);
+  const settingsRef = React.useRef<HTMLDivElement>(null);
+  const currencyRef = React.useRef<HTMLInputElement>(null);
+  // Radix listens on document capture. Give the active field or validation
+  // message first refusal while leaving nested dialogs to handle their own key.
+  React.useEffect(() => {
+    const root = settingsRef.current;
+    const win = root?.ownerDocument.defaultView;
+    if (!root || !win) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (currencyRef.current && event.target === currencyRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        currencyRef.current.value = '';
+        currencyRef.current.blur();
+      } else if (isTableSection(section) && libraryErrors[section]
+        && root.ownerDocument.querySelectorAll('[role="dialog"]').length === 1) {
+        event.preventDefault();
+        event.stopPropagation();
+        clearLibraryError(section);
+      }
+    };
+    win.addEventListener('keydown', onEscape, true);
+    return () => win.removeEventListener('keydown', onEscape, true);
+  }, [libraryErrors, section]);
   const { setLibrary, addRow, confirmDelete, deleteItemFor } = useBudgetLibraryRows(budget, readOnly);
 
   const finishLibraryCommit = React.useCallback((
@@ -182,7 +212,6 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
     activeSectionRef.current = next;
     const saved = isTableSection(next) ? savedViewsRef.current[next] : undefined;
     setViewRestore(saved ? { ...saved, token: ++restoreSeqRef.current } : null);
-    try { localStorage.setItem(BUDGET_LIBRARY_SECTION_STORAGE_KEY, next); } catch { /* ignore */ }
     setSection(next);
   }, [section]);
 
@@ -589,11 +618,10 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
         return (
           <div className="space-y-4" data-budget-globals>
             <BudgetLibrarySectionHeader title="Globals">
-              <Button theme="light" variant="outline" onClick={() => setFormulaBookOpen(true)}>
+              <Button variant="outline" onClick={() => setFormulaBookOpen(true)}>
                 <BookOpen className="w-3.5 h-3.5" aria-hidden="true" /> Formula book
               </Button>
               <Button
-                theme="light"
                 variant="outline"
                 onClick={() => setStarterGlobalsOpen(true)}
                 disabled={readOnly || activeLocked}
@@ -608,7 +636,7 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
               >
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Starter globals…
               </Button>
-              <Button theme="light" variant="outline" onClick={addGlobal} disabled={readOnly || activeLocked} data-budget-add-global>
+              <Button variant="outline" onClick={addGlobal} disabled={readOnly || activeLocked} data-budget-add-global>
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Global
               </Button>
             </BudgetLibrarySectionHeader>
@@ -698,14 +726,13 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
             onDelete={deleteItemFor('currencies')}
             headerActions={<>
               {addingCurrency && !readOnly && (
-                <input autoFocus aria-label="Currency code" placeholder="EUR" maxLength={3} className={inputCls('md') + ' w-16 uppercase'}
+                <input ref={currencyRef} autoFocus aria-label="Currency code" placeholder="EUR" maxLength={3} className={inputCls('md') + ' w-16 uppercase'}
                   onBlur={event => addCurrency(event.currentTarget.value)}
                   onKeyDown={event => {
-                    if (event.key === 'Escape') event.currentTarget.value = '';
-                    if (event.key === 'Escape' || event.key === 'Enter') event.currentTarget.blur();
+                    if (event.key === 'Enter') event.currentTarget.blur();
                   }} />
               )}
-              <Button theme="light" variant="outline" onClick={() => void syncRates()} disabled={readOnly || rateSyncing}>
+              <Button variant="outline" onClick={() => void syncRates()} disabled={readOnly || rateSyncing}>
                 <RefreshCw className={`w-3.5 h-3.5 ${rateSyncing ? 'animate-spin' : ''}`} /> Sync rates
               </Button>
             </>}
@@ -751,14 +778,14 @@ export function BudgetLibraryView({ model, project, readOnly }: { model: BudgetM
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-[var(--ui-panel-bg)]" data-budget-library>
+    <div ref={settingsRef} className="flex-1 min-w-0 min-h-0 flex flex-col" data-budget-library>
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
         <BudgetLibraryNav active={section} onChange={changeSection} counts={sectionCounts} />
         <div
           role="tabpanel"
           id={`budget-library-panel-${section}`}
           aria-labelledby={`budget-library-tab-${section}`}
-          className="flex-1 min-h-0 overflow-y-auto scrollbar-custom"
+          className="flex-1 min-w-0 min-h-0 overflow-y-auto scrollbar-custom"
         >
           <div className="w-full px-4 py-4 space-y-4">
             {renderSection()}

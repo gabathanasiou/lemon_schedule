@@ -35,10 +35,10 @@ export function BudgetLibraryNav({
   };
 
   return (
-    <aside className="shrink-0 border-b border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] lg:w-[176px] lg:border-b-0 lg:border-r">
+    <aside className="shrink-0 border-b border-[color:var(--ui-border)] bg-[var(--ui-card-bg)] lg:w-[176px] lg:border-b-0 lg:border-r lg:overflow-y-auto">
       <div
         role="tablist"
-        aria-label="Library sections"
+        aria-label="Budget Settings sections"
         className="flex min-w-0 items-center gap-0.5 overflow-x-auto scrollbar-custom p-2 lg:flex-col lg:items-stretch lg:gap-0.5 lg:overflow-visible"
       >
         {NAV_GROUPS.map((group, groupIndex) => (

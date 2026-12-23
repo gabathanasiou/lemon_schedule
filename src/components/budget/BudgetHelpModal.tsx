@@ -28,7 +28,7 @@ const BUDGET_HELP_TABS: { id: BudgetHelpTab; label: string }[] = [
   { id: 'sheet', label: 'Sheet' },
   { id: 'formulas', label: 'Formulas' },
   { id: 'costs', label: 'Costs' },
-  { id: 'library', label: 'Library' },
+  { id: 'library', label: 'Settings' },
   { id: 'dictionary', label: 'Dictionary' },
 ];
 

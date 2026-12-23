@@ -637,6 +637,7 @@ export function createGlideCellEditor(getOpts: () => GlideEditorOptions | null) 
               lineRefs={cfg.lineRefs}
               units={cfg.units}
               inline={{
+                portal,
                 onCommit: (next, { changed, movement }) => {
                   if (!changed && (!next || next === cfg.formula)) {
                     onFinishedEditing(undefined, movement as any);

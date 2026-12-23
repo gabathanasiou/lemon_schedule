@@ -11,7 +11,7 @@ import { APP_URL, ensureProject, waitForPersistedProject, glideCellId, waitForGl
  */
 
 const budgetTab = '[data-presence-anchor="nav:tab:budget"]';
-const librarySubTab = '[data-presence-anchor="nav:subtab:library"]';
+const librarySubTab = '[data-presence-anchor="toolbar:budget:settings"]';
 
 /** Glide treats two pointerups <500ms apart as one gesture. */
 async function paceClick(page: Page) {
@@ -83,7 +83,8 @@ test.describe('Budget', () => {
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Overtime profiles' })).toHaveCount(0);
 
-    await page.locator('[data-presence-anchor="nav:subtab:budget"]').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-budget-library]')).toBeHidden();
     await test.step('the category rail collapses and drag-resizes (item 355)', async () => {
       const rail = page.locator('[data-budget-category-rail]');
       await expect(rail).toBeVisible();
@@ -1615,7 +1616,7 @@ test.describe('Budget Library globals and schedule values', () => {
 
     // The generated symbol editor is focused with the whole draft selected so
     // typing immediately replaces it.
-    const symbolInput = page.locator('#portal input.gdg-input');
+    const symbolInput = page.locator('[data-glide-overlay-layer] input.gdg-input');
     await expect(symbolInput).toBeFocused({ timeout: 5000 });
     const generated = await symbolInput.inputValue();
     expect(generated).toMatch(/^G\d+$/);
@@ -1767,9 +1768,7 @@ test.describe('Budget Library globals and schedule values', () => {
     // missing starter, and one undo removes just that later addition.
     await waitForPersistedProject(page, "p.budget && p.budget.globals.some(g => g.symbol === 'OT_MULT' && g.value === 1.5)");
     await page.reload();
-    await page.locator(budgetTab).click();
-    await page.locator(librarySubTab).click();
-    await page.locator('[data-library-section="globals"]').click();
+    await expect(page.locator('[data-budget-library] [data-budget-globals]')).toBeVisible();
     await expect.poll(async () => (await readBudgetState(page)).globals.map((g: any) => g.symbol))
       .toEqual(persistedSymbols);
     expect((await readBudgetState(page)).globals.find((g: any) => g.symbol === 'OT_MULT')).toMatchObject({ value: 1.5 });
@@ -1877,7 +1876,7 @@ test.describe('Budget Library globals and schedule values', () => {
     await expect(blockedDialog).toContainText(/Project global formulas:/);
     await expect(blockedDialog).toContainText(/Examples:/);
     await blockedDialog.getByRole('button', { name: 'OK', exact: true }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(1);
     expect(await readBudgetState(page)).toEqual(renamed);
     await expect(root.locator('#glide-cell-0-0')).toContainText('CAL_DAYS');
 
@@ -1890,7 +1889,7 @@ test.describe('Budget Library globals and schedule values', () => {
     await expect(confirmDialog).toContainText('Delete UNUSED?');
     await expect(confirmDialog).toContainText('Undo is available.');
     await confirmDialog.getByRole('button', { name: 'Confirm', exact: true }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(1);
     await expect.poll(async () => (await readBudgetState(page)).globals.map(g => g.symbol))
       .toEqual(['CAL_DAYS', 'RENTAL']);
     expect((await readBudgetState(page)).pastCount).toBe(beforeRename.pastCount + 2);
@@ -2038,7 +2037,8 @@ test.describe('Budget Library globals and schedule values', () => {
     await expect(hoverInfo).toContainText('Rental days');
 
     // Linked line: Formula book includes the LINK_QTY reference entry.
-    await page.locator('[data-presence-anchor="nav:subtab:budget"]').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-budget-library]')).toBeHidden();
     await expect(page.locator('[data-budget-grid]')).toBeVisible({ timeout: 5000 });
     const openLineFormulas = async () => {
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
@@ -2135,7 +2135,21 @@ test.describe('Budget Library inline creation (RM-334 UI)', () => {
     await page.locator('[data-budget-library-add]').click();
     await expect.poll(fringeCount).toBe(beforeFringes + 1);
     await page.keyboard.press('Escape');
+    await expect(page.locator('[data-budget-library]')).toBeHidden();
     expect(await fringeCount()).toBe(beforeFringes + 1);
+    await page.locator(librarySubTab).click();
+    const fringeGrid = page.locator('[data-budget-library-table="fringes"] [data-column-widths]');
+    const widthGap = () => fringeGrid.evaluate(el =>
+      el.clientWidth - el.querySelector<HTMLCanvasElement>('canvas')!.clientWidth);
+    await expect.poll(widthGap).toBe(0);
+    const bounds = (await fringeGrid.locator('.dvn-scroller').boundingBox())!;
+    const [nameWidth] = await renderedWidths(page, '[data-budget-library-table="fringes"]');
+    await page.mouse.click(bounds.x + nameWidth - 12, bounds.y + glideRowCenter(0));
+    const fringeDialog = page.locator('[role="dialog"]').nth(1);
+    await expect(fringeDialog).toBeVisible();
+    await fringeDialog.locator('[data-modal-close]').click();
+    await expect(fringeDialog).toBeHidden();
+    await expect.poll(widthGap).toBe(0);
     await page.evaluate(() => (window as any).__lemonSchedule.undo());
     await expect.poll(fringeCount).toBe(beforeFringes);
 

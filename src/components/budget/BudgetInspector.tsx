@@ -107,8 +107,8 @@ function InspectorContent({
           trigger={
             <button
               type="button"
-              aria-label="Open Library section"
-              title="Open a shared Library section"
+              aria-label="Open Budget Settings section"
+              title="Open a Budget Settings section"
               data-budget-inspector-library
               className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-[color:var(--ui-text-muted)] hover:bg-[var(--ui-card-hover)] hover:text-[color:var(--ui-text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-accent-focus)] pointer-coarse:h-11 pointer-coarse:w-11"
             >

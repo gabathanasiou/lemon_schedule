@@ -574,7 +574,7 @@ export async function openGlideCellEditor(
   else await selectGlideCell(page, point, cellId);
   await page.waitForFunction((t) => Date.now() - t >= 650, t0, { polling: 50 });
   await page.mouse.dblclick(point.x, point.y);
-  const editor = page.locator('#portal textarea, #portal input').first();
+  const editor = page.locator(':is(#portal, [data-glide-overlay-layer]) :is(textarea, input)').first();
   await expect(editor).toBeAttached({ timeout: 5000 });
   // Hand back a FOCUSED editor: Glide's canvas/a11y focus churn can steal focus
   // right after an overlay opens (glideEditor.tsx reclaims it for text editors,

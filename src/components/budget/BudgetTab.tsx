@@ -1,5 +1,7 @@
 import React from 'react';
-import { ChartColumn, Library, Receipt, Wallet } from 'lucide-react';
+import { ChartColumn, Settings, Receipt, Wallet } from 'lucide-react';
+import Button from '../Button';
+import Modal from '../Modal';
 import { ThemeScope } from '@gabriel/ui-kit';
 import type { ReportDesign } from '../../types';
 import { useProject } from '../../store';
@@ -20,21 +22,18 @@ import { BudgetHelpModal } from './BudgetHelpModal';
 import type { HelpOpenTarget } from '../help/HelpSearch';
 import { HelpButton } from '../help/HelpShell';
 import { BudgetEmptyState } from './BudgetEmptyState';
-import { BUDGET_LIBRARY_SECTION_STORAGE_KEY } from '../../lib/budget/librarySections';
+import type { BudgetLibrarySectionId } from '../../lib/budget/librarySections';
 import { BudgetView } from './BudgetView';
 import { BudgetLibraryView } from './BudgetLibraryView';
 import { ExpensesView } from './ExpensesView';
 
 export type BudgetSubTab = 'budget' | 'cost' | 'expenses' | 'library';
 
-/** Budget / Cost Report / Expenses / Library are peer places (roadmap 406):
- *  one PageToolbar tab strip with one active indicator; every change routes
- *  through `onSubTabChange` → `go()` so direct hashes/back-forward stay live. */
+/** The legacy library route opens Settings over the current working page. */
 const SUB_TABS = [
   { id: 'budget' as const, label: 'Budget', icon: <Wallet className="w-3.5 h-3.5" /> },
   { id: 'cost' as const, label: 'Cost Report', icon: <ChartColumn className="w-3.5 h-3.5" /> },
   { id: 'expenses' as const, label: 'Expenses', icon: <Receipt className="w-3.5 h-3.5" /> },
-  { id: 'library' as const, label: 'Library', icon: <Library className="w-3.5 h-3.5" /> },
 ];
 
 /**
@@ -64,6 +63,16 @@ export default function BudgetTab({
   const version = project.budget ? activeBudgetVersion(project.budget) : undefined;
   const versionLocked = !!version?.locked;
   const locked = !canWrite || versionLocked;
+  const settingsOpen = subTab === 'library';
+  const previousPage = React.useRef<Exclude<BudgetSubTab, 'library'>>('budget');
+  const [requestedSection, setRequestedSection] = React.useState<BudgetLibrarySectionId>();
+  React.useLayoutEffect(() => {
+    if (subTab !== 'library') {
+      previousPage.current = subTab;
+      setRequestedSection(undefined);
+    }
+  }, [subTab]);
+  const page = settingsOpen ? previousPage.current : subTab;
 
   const importBudgetFile = async (file: File) => {
     const text = await file.text();
@@ -140,11 +149,14 @@ export default function BudgetTab({
     <ThemeScope mode="light" surface="neutral" className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[var(--ui-panel-bg)] text-[color:var(--ui-text-strong)]">
       <PageToolbar
         tabs={SUB_TABS}
-        activeTab={subTab}
+        activeTab={page}
         onChange={(id) => onSubTabChange(id as BudgetSubTab)}
         rightContent={
           <>
             {versionMenu}
+            {model && version && <Button icon={<Settings className="size-3.5" />}
+              data-presence-anchor="toolbar:budget:settings" title="Budget Settings"
+              onClick={() => onSubTabChange('library')}>Settings</Button>}
             <HelpButton onClick={() => setShowHelp(true)} anchor="toolbar:budget:help" />
           </>
         }
@@ -169,9 +181,7 @@ export default function BudgetTab({
           onFromSchedule={() => dispatch({ type: 'IMPORT_BUDGET', payload: { budget: buildBudgetFromSchedule(project) } })}
           onImport={() => fileRef.current?.click()}
         />
-      ) : subTab === 'library' ? (
-        <BudgetLibraryView model={model} project={project} readOnly={locked} />
-      ) : subTab === 'expenses' ? (
+      ) : page === 'expenses' ? (
         <ExpensesView project={project} readOnly={!canWrite} />
       ) : (
         <BudgetView
@@ -179,12 +189,19 @@ export default function BudgetTab({
           project={project}
           readOnly={locked}
           onPrintDesign={onPrintDesign}
-          mode={subTab === 'cost' ? 'cost' : 'budget'}
+          mode={page === 'cost' ? 'cost' : 'budget'}
           onOpenLibrary={(section) => {
-            try { localStorage.setItem(BUDGET_LIBRARY_SECTION_STORAGE_KEY, section); } catch { /* ignore */ }
+            setRequestedSection(section);
             onSubTabChange('library');
           }}
         />
+      )}
+      {settingsOpen && model && version && (
+        <Modal open title="Budget Settings" width="max-w-6xl" onClose={() => onSubTabChange(page)}>
+          <div className="flex min-w-0 h-[min(76dvh,48rem)]">
+            <BudgetLibraryView model={model} project={project} readOnly={locked} initialSection={requestedSection} />
+          </div>
+        </Modal>
       )}
       <BudgetHelpModal
         open={showHelp}
