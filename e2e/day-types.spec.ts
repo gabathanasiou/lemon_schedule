@@ -73,7 +73,7 @@ test('day types: manager sub-tab CRUD, attachments, DOOD letters + counts, repor
   }
   // Work is first, and its count = the schedule's production days.
   const prodRow = sidebar.locator('button[data-sidebar-row]').filter({ hasText: WORK });
-  // The first category row (the sidebar's collapse toggle is an icon-only button).
+  // Work stays first in the fixed list.
   const prodFirst = await sidebar.locator('button').filter({ hasText: /\S/ }).first().evaluate(el => el.textContent || '');
   expect(prodFirst).toContain(WORK);
   const prodCount = await page.evaluate(() => {

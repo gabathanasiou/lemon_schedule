@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react';
-import { inputCls, SearchMenu, ThemeScope } from '@gabriel/ui-kit';
+import { inputCls, SearchMenu, ThemeScope, useKitTheme } from '@gabriel/ui-kit';
 import type { SearchMenuGroup, SearchMenuItem } from '@gabriel/ui-kit';
 import { MT_TITLE, MT_ROW, useManagerTableSizes } from '../lib/managerTable';
 import { usePaneResize } from '../lib/usePaneResize';
@@ -18,6 +18,8 @@ export interface SidebarNavRow {
 }
 
 interface SidebarNavProps {
+  /** Fixed navigation inside a dialog inherits its theme and title. */
+  modal?: boolean;
   title: string;
   rows: SidebarNavRow[];
   activeKey: string;
@@ -67,7 +69,9 @@ const SIDEBAR_MAX_W = 560;
  *
  *  With `searchItems` the box is the kit `SearchMenu` (inline mode): type to
  *  search records, or browse categories with expandable tree rows. */
-export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, addLabel, addDisabled, renderRowActions, resizable = true, width, defaultWidth, onWidthChange, wrapRows = false, searchItems, onSearchSelect, searchGroups: searchGroupsProp, searchOpenOnFocus, fluid = false, onClose, rowActionsAsSiblings = false }: SidebarNavProps) {
+export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, addLabel, addDisabled, renderRowActions, modal = false, resizable = !modal, width, defaultWidth, onWidthChange, wrapRows = false, searchItems, onSearchSelect, searchGroups: searchGroupsProp, searchOpenOnFocus, fluid = false, onClose, rowActionsAsSiblings = false }: SidebarNavProps) {
+  const ambient = useKitTheme();
+  const mode = modal ? ambient?.mode ?? 'dark' : 'light';
   const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -120,7 +124,7 @@ export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, ad
     setSearchQuery('');
   };
 
-  if (collapsed) {
+  if (!modal && collapsed) {
     return (
       <ThemeScope mode="light" surface="neutral" style={{ width: sizes.railW }} className="shrink-0 bg-[var(--ui-card-bg)] border-r border-[color:var(--ui-border)] flex flex-col items-center pt-3 island-inset-l">
         <button
@@ -136,14 +140,14 @@ export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, ad
 
   return (
     <ThemeScope
-      mode="light"
+      mode={mode}
       surface="neutral"
-      className={`relative flex min-w-0 ${fluid ? 'flex-1' : 'shrink-0'}`}
-      style={{ width: fluid ? '100%' : (resizable ? w : sizes.sidebarW), maxWidth: fluid ? 'none' : '70%' }}
+      className={`relative flex min-w-0 ${fluid ? 'flex-1' : 'shrink-0'} ${modal ? 'w-full h-2/5 @xl:h-full @xl:w-60' : ''}`}
+      style={modal ? undefined : { width: fluid ? '100%' : (resizable ? w : sizes.sidebarW), maxWidth: fluid ? 'none' : '70%' }}
     >
-      <aside className="min-w-0 flex-1 bg-[var(--ui-card-bg)] border-r border-[color:var(--ui-border)] overflow-y-auto island-inset-l">
+      <aside aria-label={title} className={`min-w-0 flex-1 bg-[var(--ui-card-bg)] border-[color:var(--ui-border)] overflow-y-auto ${modal ? 'border-b @xl:border-b-0 @xl:border-r' : 'border-r island-inset-l'}`}>
       <div className="sticky top-0 z-10 bg-[var(--ui-card-bg)] px-3 pt-3 pb-1.5">
-        <div className="flex items-center justify-between gap-2">
+        {!modal && <div className="flex items-center justify-between gap-2">
           <span style={{ fontSize: sizes.title.fontSize }} className={MT_TITLE}>{title}</span>
           <button
             onClick={() => { if (onClose) onClose(); else setCollapsed(true); }}
@@ -153,12 +157,12 @@ export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, ad
           >
             <PanelLeftClose className="w-3.5 h-3.5" />
           </button>
-        </div>
-        <div className="mt-2 mb-1">
+        </div>}
+        <div className={modal ? 'mb-1' : 'mt-2 mb-1'}>
           {searchItems ? (
             <SearchMenu
               mode="inline"
-              theme="light"
+              theme={mode}
               items={searchItems}
               groups={searchGroups}
               query={searchQuery}
@@ -195,7 +199,7 @@ export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, ad
           )}
         </div>
       </div>
-      <div className="px-3 pb-20">
+      <div className={modal ? 'px-3 pb-3' : 'px-3 pb-20'}>
         <div className="space-y-0.5">
           {filtered.map((row, i) => {
             const isActive = row.key === activeKey;
@@ -213,11 +217,11 @@ export default function SidebarNav({ title, rows, activeKey, onSelect, onAdd, ad
                   row.dimmed
                     ? 'text-[color:var(--ui-text-faint)] hover:bg-[var(--ui-card-hover)] font-medium opacity-60'
                     : isActive
-                    ? 'bg-[var(--ui-text-strong)] text-[var(--ui-panel-bg)] font-semibold'
+                    ? modal ? 'bg-[var(--ui-input-bg)] text-[color:var(--ui-text-strong)] ring-1 ring-inset ring-[var(--ui-border-strong)] font-semibold' : 'bg-[var(--ui-text-strong)] text-[var(--ui-panel-bg)] font-semibold'
                     : 'text-[color:var(--ui-text)] hover:bg-[var(--ui-row-hover-bg)] hover:text-[color:var(--ui-text-strong)] font-medium'
                 }`}
               >
-                {Icon && <Icon style={{ width: sizes.iconSm, height: sizes.iconSm }} className={`shrink-0 ${isActive ? 'text-[var(--ui-panel-bg)]' : row.dimmed ? 'text-[var(--ui-text-disabled)]' : 'text-[var(--ui-text-faint)]'}`} />}
+                {Icon && <Icon style={{ width: sizes.iconSm, height: sizes.iconSm }} className={`shrink-0 ${isActive ? (modal ? 'text-current' : 'text-[var(--ui-panel-bg)]') : row.dimmed ? 'text-[var(--ui-text-disabled)]' : 'text-[var(--ui-text-faint)]'}`} />}
                 <span className={`${wrapRows ? 'whitespace-normal break-words' : 'truncate'} flex-1 ${row.italic ? 'italic' : ''}`}>{row.label}</span>
                 {actions && !actionsAsSiblings && (
                   <span

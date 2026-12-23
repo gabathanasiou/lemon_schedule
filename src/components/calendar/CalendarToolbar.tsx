@@ -52,10 +52,10 @@ export function CalendarToolbar({ toggle, range, prev, next, today, mode, change
     <div className="@container shrink-0">
       <PageToolbar theme="light" justify="between" rightContent={
         <div ref={ref} className="flex items-center gap-1 @2xl:gap-2">
-          <CalendarVersionMenu />
           {!folded.has('mode') && <div data-fold="mode" className="contents">
             <Seg variant="track" dense value={mode} options={modes} onChange={changeMode} ariaLabel="Calendar view" />
           </div>}
+          <CalendarVersionMenu />
           <DropdownMenu open={filterOpen} onOpenChange={setFilterOpen} width="w-56" theme="light"
             trigger={<Button iconOnly aria-label="Filter" title={filtered ? 'Filter (active)' : 'Filter'}
               data-presence-anchor="toolbar:calendar:filter" className={filtered ? 'ring-1 ring-blue-500' : ''}>

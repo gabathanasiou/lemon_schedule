@@ -216,8 +216,10 @@ export const DayTypesTab: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 flex overflow-hidden bg-[var(--ui-card-band)]">
+    <div className="@container flex-1 min-w-0 overflow-hidden">
+      <div className="flex h-full flex-col @xl:flex-row">
       <SidebarNav
+        modal
         title="Day Types"
         rows={rows}
         activeKey={selectedKey}
@@ -228,16 +230,14 @@ export const DayTypesTab: React.FC = () => {
         renderRowActions={renderRowActions}
       />
 
-      <div className="flex-1 flex flex-col h-full px-4 py-4 min-w-0">
-        <div className="flex-1 overflow-hidden rounded-xl bg-[var(--ui-panel-bg)] border border-[color:var(--ui-border)] shadow-sm min-h-0 flex flex-col">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[color:var(--ui-border)] shrink-0">
             {SelectedIcon && <SelectedIcon className="w-4 h-4 text-[color:var(--ui-text-faint)]" />}
             <span className="w-3 h-3 rounded-full shrink-0 border border-[color:var(--ui-border-strong)]" style={selected?.color ? { background: selected.color } : undefined} />
-            <span className="text-sm font-semibold text-[color:var(--ui-text-strong)]">{selected?.label || 'Day Types'}</span>
-            {selected?.color && <span className="text-[10px] font-mono text-[color:var(--ui-text-faint)] uppercase">{selected.color}</span>}
+            <span className="truncate text-sm font-semibold text-[color:var(--ui-text-strong)]">{selected?.label || 'Day Types'}</span>
             <span className="text-[11px] text-[color:var(--ui-text-faint)] ml-auto">{isProductionRow ? productionDays.length : usedDates.length} {isProductionRow ? (productionDays.length === 1 ? 'production day' : 'production days') : (usedDates.length === 1 ? 'day' : 'days')}</span>
           </div>
-          <div className="flex-1 overflow-y-auto tab-scroll p-4">
+          <div className="flex-1 overflow-y-auto tab-scroll p-3">
             {isProductionRow ? (
               productionDays.length === 0 ? (
                 <div className="text-xs text-[color:var(--ui-text-faint)] py-10 text-center">

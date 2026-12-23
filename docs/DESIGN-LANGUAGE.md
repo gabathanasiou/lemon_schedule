@@ -77,6 +77,9 @@ Picker motion (530, kit v0.2.54): auto-growing Glide pickers use the same `Searc
   chrome strings — wrap the surface in `ProjectChromeScope` and use the
   `--ui-accent-*` / `--ui-tab-*` roles (roadmap 311).
 - Modals/menus are dark even when they sit on light pages.
+- **Pages moved into Settings** inherit the modal theme throughout. Keep a single
+  title, fixed section navigation and one detail pane. `SidebarNav modal` drops
+  page collapse/resize controls and stacks above details in narrow dialogs.
 - **Section containers inside dark modals must step UP a luminance level** — never
   same-as-body backgrounds (black-on-black): on the `--ui-modal-bg` body, grouped
   sections (day-type cards, violation boxes, picker panels, rule lists) use the raised
