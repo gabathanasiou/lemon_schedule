@@ -93,6 +93,10 @@ const DICTIONARY_MODALS: Record<GlossaryGroupKey, { modal: string; destination?:
   schedule: { modal: 'Schedule', destination: { tab: 'schedule' } },
   budget: { modal: 'Budget', destination: { tab: 'budget', sub: 'budget' } },
   reports: { modal: 'Reports', destination: { tab: 'reports', sub: 'doods' } },
+  production: { modal: 'App' },
+  breakdown: { modal: 'App' },
+  design: { modal: 'App' },
+  collab: { modal: 'App' },
 };
 
 /** Plain text inside a help row's key column (kbd / inline elements). */
