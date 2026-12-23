@@ -8,7 +8,7 @@ import type { BudgetGlobal, CastMember, Project } from '../../types';
 import type { Action } from '../../store/reducer';
 import { elementMatchId, loadCategoryElements, nextBoardId } from '../elements';
 import { toElementReference } from './references';
-import { draftLink } from './drafts';
+import { checkLinkDraft, findLinkEndpoint, linkDraftRequestFields } from './linkEndpoints';
 import { isRedactedRate, validateRateFields } from './money';
 import { dateFromKey, formatDateKey } from './dates';
 import { activeBudgetVersion } from '../budget/model';
@@ -118,23 +118,23 @@ function planLinkAdd(
   request: Extract<VioletEditRequest, { kind: 'link.add' }>,
   project: Project,
 ): PlanResult {
-  const anchor = findElementRef(project, request.anchorCategory, request.anchorKey);
-  if (!anchor) return { ok: false, message: 'The anchor element is no longer in the project.' };
-  const linked = findElementRef(project, request.linkedCategory, request.linkedKey);
-  if (!linked) return { ok: false, message: 'The linked element is no longer in the project.' };
-  const draft = draftLink(project, anchor, linked);
-  if ('message' in draft) return { ok: false, message: draft.message, details: draft.details };
+  const anchor = findLinkEndpoint(project, request.anchorKind, request.anchorCategory, request.anchorKey);
+  if (!anchor) return { ok: false, message: 'The anchor is no longer in the project.' };
+  const linked = findLinkEndpoint(project, request.linkedKind, request.linkedCategory, request.linkedKey);
+  if (!linked) return { ok: false, message: 'The linked record is no longer in the project.' };
+  const check = checkLinkDraft(project, anchor, linked);
+  if ('message' in check) return { ok: false, message: check.message, details: check.details };
+  const fields = linkDraftRequestFields(anchor, linked);
   const newLink = {
     id: request.id,
-    anchorKind: 'element' as const,
-    anchorCategory: anchor.category,
-    anchorValue: anchor.key,
-    linkedKind: 'element' as const,
-    linkedCategory: linked.category,
-    linkedValue: linked.key,
+    anchorKind: fields.anchorKind,
+    ...(fields.anchorCategory ? { anchorCategory: fields.anchorCategory } : {}),
+    anchorValue: fields.anchorKey,
+    linkedKind: fields.linkedKind,
+    ...(fields.linkedCategory ? { linkedCategory: fields.linkedCategory } : {}),
+    linkedValue: fields.linkedKey,
   };
   const existing = project.links || [];
-  const warnings = draft.draft.warnings.filter(warning => !/^Draft only:/i.test(warning));
   return {
     ok: true,
     plan: {
@@ -143,11 +143,12 @@ function planLinkAdd(
       summary: `Add link ${anchor.label} → ${linked.label}?`,
       details: [
         ...base(project),
-        `Anchor: ${anchor.label} (${anchor.categoryLabel})`,
-        `Linked: ${linked.label} (${linked.categoryLabel})`,
-        'Saving adds one link; scenes stay unchanged until you apply it in the Link Manager.',
+        `Anchor: ${anchor.label}`,
+        `Linked: ${linked.label}`,
+        'Saving adds one link; scene fields stay unchanged until you apply it in the Link Manager.',
+        ...(check.reversed ? ['Stored on the element side (crew/location associations attach to the element).'] : []),
       ],
-      warnings,
+      warnings: check.warnings,
       source: 'Breakdown › Element Manager › Link Manager',
       verify: after => {
         if (!after) return false;
@@ -155,8 +156,8 @@ function planLinkAdd(
         if (links.length !== existing.length + 1) return false;
         const saved = links.find(link => link.id === request.id);
         return !!saved
-          && saved.anchorKind === 'element' && saved.anchorCategory === anchor.category && saved.anchorValue === anchor.key
-          && saved.linkedKind === 'element' && saved.linkedCategory === linked.category && saved.linkedValue === linked.key;
+          && saved.anchorKind === newLink.anchorKind && saved.anchorCategory === newLink.anchorCategory && saved.anchorValue === newLink.anchorValue
+          && saved.linkedKind === newLink.linkedKind && saved.linkedCategory === newLink.linkedCategory && saved.linkedValue === newLink.linkedValue;
       },
     },
   };

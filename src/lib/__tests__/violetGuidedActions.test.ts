@@ -127,6 +127,86 @@ describe('Violet guided action flows (RM-542)', () => {
     expect(h4.dispatchCount).toBe(0);
   });
 
+  it('resolves link endpoints as they are typed, including crew and category choices', () => {
+    const project = makeCorpusProject();
+    (project.crew.gaffer as unknown as { id: string; name: string }[]).push({ id: 'c-makis', name: 'Makis Goudoumis' });
+    (project.breakdownElements as unknown as Record<string, unknown[]>).vehicles = [
+      { id: 'v-car', name: "Bailey's Car", boardId: '1' },
+    ];
+    const h = createCorpusHarness(project);
+    const askFrom = h.session.send('Prepare a link');
+    expect(askFrom.kind).toBe('clarify');
+    expect(askFrom.text).toContain('crew member');
+    // Unknown first endpoint is rejected immediately (not after the second question).
+    const bad = h.session.send('nobody at all');
+    expect(bad.kind).toBe('clarify');
+    expect(bad.text).toContain('No element, crew member, location or department matches');
+    expect(bad.text).not.toContain('should it link to');
+    // “makis” resolves to the crew person; then “vehicles” offers the category's elements.
+    const askTo = h.session.send('makis');
+    expect(askTo.kind).toBe('clarify');
+    expect(askTo.text).toContain('should it link to');
+    const askVehicle = h.session.send('vehicles');
+    expect(askVehicle.kind).toBe('clarify');
+    const car = askVehicle.choices?.find(choice => choice.label.includes("Bailey's Car"));
+    expect(car).toBeTruthy();
+    const draft = h.session.choose(car!.id);
+    expect(draft.kind).toBe('preview');
+    expect(draft.card?.kind).toBe('review');
+    expect(draft.card?.title).toContain("Bailey's Car");
+    expect(draft.card?.title).toContain('Makis Goudoumis');
+    expect(h.dispatchCount).toBe(0);
+    const review = draft.card?.actions?.find(action => action.label === 'Review change');
+    expect(review).toBeTruthy();
+    const preview = h.session.act(review!.id);
+    expect(preview.kind).toBe('preview');
+    expect(h.session.send('yes').kind).toBe('outcome');
+    expect((h.project.links || []).some(link =>
+      link.anchorKind === 'element' && link.anchorCategory === 'vehicles' && link.anchorValue === "Bailey's Car"
+      && link.linkedKind === 'crew' && link.linkedValue === 'c-makis')).toBe(true);
+    expect(h.dispatchCount).toBe(1);
+  });
+
+  it('offers follow-up actions on entity info answers and clickable ambiguous choices', () => {
+    const project = makeCorpusProject();
+    project.links = [{ id: 'l1', anchorKind: 'element', anchorCategory: 'cast', anchorValue: '1', linkedKind: 'element', linkedCategory: 'props', linkedValue: 'GUN' }];
+    const h = createCorpusHarness(project);
+    const reply = h.session.send('Who is cast MARA?');
+    expect(reply.kind).toBe('answer');
+    const labels = (reply.actions || []).map(action => action.label);
+    expect(labels).toContain('Show 2 scenes');
+    expect(labels).toContain('Show 1 shoot day');
+    expect(labels).toContain('Call on a day…');
+    expect(labels).toContain('Show 1 link');
+    const links = reply.actions!.find(action => action.label === 'Show 1 link')!;
+    const linksReply = h.session.act(links.id);
+    expect(linksReply.kind).toBe('answer');
+    expect(linksReply.card?.kind).toBe('collection');
+    expect(h.dispatchCount).toBe(0);
+    // Follow-up actions are live on their own reply only; a fresh ask expands scenes.
+    const hScenes = createCorpusHarness(project);
+    const fresh = hScenes.session.send('Who is cast MARA?');
+    const scenes = fresh.actions!.find(action => action.label === 'Show 2 scenes')!;
+    expect(hScenes.session.act(scenes.id).kind).toBe('answer');
+    expect(hScenes.dispatchCount).toBe(0);
+
+    const p2 = makeCorpusProject();
+    p2.castMembers = [...p2.castMembers, { id: '7', name: 'MARA' }];
+    const h2 = createCorpusHarness(p2);
+    const ask = h2.session.send('Who is cast MARA?');
+    expect(ask.kind).toBe('clarify');
+    const choiceLabels = (ask.choices || []).map(choice => choice.label).join(' ');
+    expect(choiceLabels).toContain('1. MARA');
+    expect(choiceLabels).toContain('7. MARA');
+    const first = ask.choices!.find(choice => choice.label.startsWith('1.'))!;
+    const picked = h2.session.choose(first.id);
+    expect(picked.kind).toBe('answer');
+    expect(picked.card?.kind).toBe('record');
+    expect(picked.card?.title).toContain('MARA');
+    expect((picked.actions || []).map(action => action.label).join(' ')).toContain('Show 2 scenes');
+    expect(h2.dispatchCount).toBe(0);
+  });
+
   it('routes short day prep requests to that day’s checklist', () => {
     for (const phrase of ['prep day 2', 'prepare for day 2', 'plan day 2', 'day 2 prep', 'day 2 checklist']) {
       const h = createCorpusHarness(makeCorpusProject());

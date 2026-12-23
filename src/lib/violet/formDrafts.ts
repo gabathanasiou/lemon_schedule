@@ -10,7 +10,7 @@ import { nextBoardId, boardLabel } from '../elements';
 import { generateUUID } from '../utils';
 import { sceneLabel } from '../a11yLabels';
 import { resolveCategoryWord, resolveElementReference, categoryLabel, type ElementReference } from './references';
-import { draftLink } from './drafts';
+import { canonicalLinkEndpoints, checkLinkDraft, linkDraftRequestFields, linkEndpointPhrase, resolveLinkEndpoint, type LinkEndpoint } from './linkEndpoints';
 import { formatDateKey } from './dates';
 import { isRedactedRate, validateRateFields } from './money';
 import { dayHeading, findDay, snapshotSchedule } from './project';
@@ -142,11 +142,11 @@ export function startBookingDraft(project: Project, castId: string, proposedTerm
   };
 }
 
-export function startLinkDraft(anchor: ElementReference, linked: ElementReference): FormDraftState {
+export function startLinkDraft(anchor: LinkEndpoint, linked: LinkEndpoint): FormDraftState {
   return {
     kind: 'link',
     context: { id: generateUUID() },
-    values: { anchor: castPhrase(anchor), linked: castPhrase(linked) },
+    values: { anchor: linkEndpointPhrase(anchor), linked: linkEndpointPhrase(linked) },
   };
 }
 
@@ -291,12 +291,14 @@ function inspectLink(project: Project, state: FormDraftState): FormDraftInspecti
     { key: 'anchor', label: 'Anchor', width: 200, value: anchorRaw, editable: true },
     { key: 'linked', label: 'Linked', width: 200, value: linkedRaw, editable: true },
   ];
-  const resolveOne = (raw: string, key: 'anchor' | 'linked', errors: Record<string, string>): ElementReference | null => {
-    if (!raw) { errors[key] = 'Give an element, such as cast 1 or prop GUN.'; return null; }
-    const res = resolveElementReference(project, raw);
-    if (res.kind === 'resolved') return res.ref;
+  const resolveOne = (raw: string, key: 'anchor' | 'linked', errors: Record<string, string>): LinkEndpoint | null => {
+    if (!raw) { errors[key] = 'Give an element, crew member, location or department.'; return null; }
+    const res = resolveLinkEndpoint(project, raw);
+    if (res.kind === 'resolved') return res.endpoint;
     if (res.kind === 'ambiguous') {
-      errors[key] = `“${raw}” matches ${res.options.length} elements: ${res.options.slice(0, 4).map(o => o.label).join(', ')}. Be more specific.`;
+      errors[key] = `“${raw}” matches ${res.options.length} records: ${res.options.slice(0, 4).map(o => o.label).join(', ')}. Be more specific.`;
+    } else if (res.kind === 'category') {
+      errors[key] = `Which ${res.label} element? Name one: ${res.elements.slice(0, 4).map(o => o.label).join(', ')}.`;
     } else {
       errors[key] = res.message;
     }
@@ -306,15 +308,23 @@ function inspectLink(project: Project, state: FormDraftState): FormDraftInspecti
   const anchor = resolveOne(anchorRaw, 'anchor', errors);
   const linked = resolveOne(linkedRaw, 'linked', errors);
   let warnings: string[] = [];
-  let absolute: { anchor: ElementReference; linked: ElementReference } | null = null;
+  let absolute: { anchor: LinkEndpoint; linked: LinkEndpoint; reversed: boolean } | null = null;
   if (anchor && linked) {
-    const draft = draftLink(project, anchor, linked);
-    if ('message' in draft) {
-      errors.linked = draft.message;
+    const canonical = canonicalLinkEndpoints(project, anchor, linked);
+    if ('message' in canonical) {
+      errors.linked = canonical.message;
     } else {
-      absolute = { anchor, linked };
-      warnings = draft.draft.warnings.filter(warning => !/^Draft only:/i.test(warning));
-      warnings.push('Saving a link updates the project link list; scene propagation remains in the Link Manager.');
+      const check = checkLinkDraft(project, canonical.anchor, canonical.linked);
+      if ('message' in check) {
+        errors.linked = check.message;
+      } else {
+        absolute = canonical;
+        warnings = [
+          ...check.warnings.filter(warning => !/^Draft only:/i.test(warning)),
+          ...(canonical.reversed ? ['Stored on the element side (crew/location associations attach to the element).'] : []),
+          'Saving a link updates the project link list; scene propagation remains in the Link Manager.',
+        ];
+      }
     }
   }
   const changes = absolute ? [{
@@ -324,7 +334,7 @@ function inspectLink(project: Project, state: FormDraftState): FormDraftInspecti
     title: `Link draft${absolute ? ` · ${absolute.anchor.label} → ${absolute.linked.label}` : ''}`,
     summary: 'Link draft; nothing has been saved.',
     columns, changes, warnings,
-    notes: ['Edit the anchor or linked element, then Review; nothing changes until Apply.'],
+    notes: ['Edit the anchor or linked element, crew member, location or department, then Review; nothing changes until Apply.'],
     handoff: { label: 'Open Element Manager', target: 'element manager' },
   };
   if (Object.keys(errors).length || !absolute) return errorResult(base, errors);
@@ -334,10 +344,7 @@ function inspectLink(project: Project, state: FormDraftState): FormDraftInspecti
     request: {
       kind: 'link.add',
       id: state.context.id,
-      anchorCategory: absolute.anchor.category,
-      anchorKey: absolute.anchor.key,
-      linkedCategory: absolute.linked.category,
-      linkedKey: absolute.linked.key,
+      ...linkDraftRequestFields(absolute.anchor, absolute.linked),
     },
   };
 }

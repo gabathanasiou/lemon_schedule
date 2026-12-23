@@ -5,7 +5,6 @@ import { sceneLabel } from '../a11yLabels';
 import { formatDuration } from '../timeUtils';
 import { formatDateKey } from './dates';
 import { dayHeading, displayTime, findDay, snapshotSchedule } from './project';
-import { resolveElementReference } from './references';
 import type { VioletPlan } from './plans';
 
 export interface VioletReviewChanges {
@@ -108,12 +107,8 @@ export function reviewChangesFor(plan: VioletPlan, project: Project | null): Vio
     };
   }
   if (request.kind === 'link.add') {
-    const labelFor = (category: string, key: string) => {
-      const res = project ? resolveElementReference(project, `${category} ${key}`) : { kind: 'not_found' as const, message: '' };
-      return res.kind === 'resolved' ? res.ref.label : key;
-    };
-    const anchorLabel = labelFor(request.anchorCategory, request.anchorKey);
-    const linkedLabel = labelFor(request.linkedCategory, request.linkedKey);
+    const anchorLabel = request.anchorLabel || request.anchorKey;
+    const linkedLabel = request.linkedLabel || request.linkedKey;
     return {
       title: `Link · ${anchorLabel} → ${linkedLabel}`,
       changes: [{ id: 'link', label: 'Link', before: '—', value: `${anchorLabel} → ${linkedLabel}` }],

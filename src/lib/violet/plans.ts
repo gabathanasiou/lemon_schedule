@@ -1,5 +1,5 @@
 /** Edit plans for Violet — every preview is recomputed from live project state. */
-import type { Project, ScheduleRow } from '../../types';
+import type { LinkKind, Project, ScheduleRow } from '../../types';
 import type { Action } from '../../store/reducer';
 import { moveRowBlockToSection } from '../spatialRowMove';
 import { insertRow } from '../scheduleOps';
@@ -21,7 +21,7 @@ export type VioletEditRequest =
   | { kind: 'crewRole.create'; label: string; department?: string }
   | { kind: 'cast.create'; name: string; rate?: string; per?: string }
   | { kind: 'cast.bookingTerms'; castId: string; rate: string; per: string }
-  | { kind: 'link.add'; id: string; anchorCategory: string; anchorKey: string; linkedCategory: string; linkedKey: string }
+  | { kind: 'link.add'; id: string; anchorKind: LinkKind; anchorCategory?: string; anchorKey: string; anchorLabel: string; linkedKind: LinkKind; linkedCategory?: string; linkedKey: string; linkedLabel: string }
   | { kind: 'rule.add'; id: string; castId: string; date: string }
   | { kind: 'day.setLocation'; date: string; locationId: string }
   | { kind: 'day.setAnnouncement'; date: string; text: string }

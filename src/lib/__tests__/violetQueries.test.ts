@@ -162,11 +162,17 @@ describe('Violet — day numbers and canonical references (RM-497, RM-510)', () 
 
     // Duplicate names require clarification rather than choosing one.
     p.castMembers = [...p.castMembers!, { id: '4', name: 'GEORGE' }];
-    const ambiguous = harness(p).session.send('What scenes is GEORGE in?');
-    expect(ambiguous.kind).toBe('unavailable');
-    expect(ambiguous.text).toContain('matches more than one element');
-    expect(ambiguous.details?.join(' ')).toContain('2. GEORGE');
-    expect(ambiguous.details?.join(' ')).toContain('4. GEORGE');
+    const ambiguousHarness = harness(p);
+    const ambiguous = ambiguousHarness.session.send('What scenes is GEORGE in?');
+    expect(ambiguous.kind).toBe('clarify');
+    expect(ambiguous.text).toContain('matches 2 elements');
+    const labels = (ambiguous.choices || []).map(choice => choice.label);
+    expect(labels.join(' ')).toContain('2. GEORGE');
+    expect(labels.join(' ')).toContain('4. GEORGE');
+    const picked = ambiguousHarness.session.choose(ambiguous.choices![0].id);
+    expect(picked.kind).toBe('answer');
+    expect(picked.card?.kind).toBe('collection');
+    expect(ambiguousHarness.dispatchCount).toBe(0);
     expect(h.dispatchCount).toBe(0);
   });
 });

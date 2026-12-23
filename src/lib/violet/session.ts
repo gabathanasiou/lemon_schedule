@@ -38,6 +38,8 @@ import {
 import { getVioletSelection, type VioletSelection } from './selection';
 import { buildVioletQueryContext } from './query/context';
 import { executeReadQuery, type ReadClarificationField, type ReadExecutionResult } from './query/execute';
+import { castFollowUps, elementFollowUps } from './query/executeRecords';
+import { canonicalLinkEndpoints, linkEndpointPhrase, resolveLinkEndpoint, type LinkEndpoint } from './linkEndpoints';
 import { sceneTypeCatalog, sceneTypeDisplay, sceneTypeEquals, resolveSceneTypeOption } from './sceneTypes';
 import type { VioletReadQuery } from './query/types';
 import { continueDaySubject, continueReadQuery, lastReadDateRef } from './readFollowups';
@@ -165,6 +167,16 @@ type Pending =
       flow: GuidedFlowId;
       stepIndex: number;
       values: Record<string, string>;
+      question: string;
+      choices?: VioletChoice[];
+    }
+  | {
+      type: 'element';
+      scopeKey: string;
+      createdAt: number;
+      input: string;
+      phrase: string;
+      options: ElementReference[];
       question: string;
       choices?: VioletChoice[];
     };
@@ -320,6 +332,9 @@ export class VioletSession {
   private readonly sessionTag = `s${++violetSessionSerial}`;
   private selectionEpoch = 0;
   private lastSelectionObserved: { scopeKey: string; revision: string } | null = null;
+  /** Input currently being routed + one chosen ambiguous element override. */
+  private routeInput: string | null = null;
+  private elementOverride: { phrase: string; ref: ElementReference } | null = null;
 
   constructor(private deps: VioletDeps) {}
 
@@ -342,6 +357,7 @@ export class VioletSession {
     this.preview = null;
     this.draft = null;
     this.context = null;
+    this.elementOverride = null;
   }
 
   /** Host close / project, version or access change: discard context + transcript. */
@@ -1281,7 +1297,7 @@ export class VioletSession {
   private isPurePendingFragment(input: string): boolean {
     const pending = this.pending;
     if (!pending) return false;
-    if (pending.type === 'read' || pending.type === 'knowledge' || pending.type === 'guided') return false;
+    if (pending.type === 'read' || pending.type === 'knowledge' || pending.type === 'guided' || pending.type === 'element') return false;
     if (pending.missing === 'date') {
       const cleaned = cleanDatePhrase(input);
       return /^(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun|day\s+\d{1,3}|that day|this day|(?:the )?selected day|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/i.test(cleaned);
@@ -1328,6 +1344,25 @@ export class VioletSession {
       if (!hit) return this.unavailable('That answer is no longer available. Ask again.');
       return this.knowledgeAnswerReply(answerKnowledgeHit(hit));
     }
+    if (pending.type === 'element') {
+      const index = Number(value);
+      const option = pending.options[index];
+      if (!Number.isInteger(index) || !option) {
+        this.pending = pending;
+        return this.clarify(pending.question, pending.choices);
+      }
+      this.pending = null;
+      if (!pending.input) return this.unavailable('That question expired. Please ask again.');
+      const { scope, project, key } = this.currentScope();
+      this.syncScope(key);
+      this.elementOverride = { phrase: pending.phrase, ref: option };
+      try {
+        const direct = interpretViolet(pending.input, { allowEdits: true, project });
+        return this.route(direct, pending.input, scope, project, key);
+      } finally {
+        this.elementOverride = null;
+      }
+    }
     if (pending.type === 'guided') {
       return this.resolveGuidedValue(pending, value);
     }
@@ -1367,6 +1402,7 @@ export class VioletSession {
     project: Project | null,
     scopeKey: string,
   ): VioletReply {
+    this.routeInput = input;
     const guidedFlow = matchGuidedFlow(input);
     if (guidedFlow) return this.startGuided(guidedFlow, scope, project, scopeKey);
     const CLEAR_CONTEXT_INTENTS = new Set<Interpretation['intent']>([
@@ -1738,11 +1774,15 @@ export class VioletSession {
       }
       case 'draft.link': {
         if (!project) return this.unavailable('Open a project to prepare a link draft.');
-        const anchor = this.resolveQueryElement(direct.slots.a || '');
-        if (this.isVioletReply(anchor)) return anchor;
-        const linked = this.resolveQueryElement(direct.slots.b || '');
-        if (this.isVioletReply(linked)) return linked;
-        const state = startLinkDraft(anchor, linked);
+        const anchorRaw = this.resolveLinkEndpointInput(direct.slots.a || '');
+        if (this.isVioletReply(anchorRaw)) return anchorRaw;
+        const linkedRaw = this.resolveLinkEndpointInput(direct.slots.b || '');
+        if (this.isVioletReply(linkedRaw)) return linkedRaw;
+        const canonical = canonicalLinkEndpoints(project, anchorRaw, linkedRaw);
+        if ('message' in canonical) {
+          return this.unavailable(`${canonical.message} Nothing was changed.`, canonical.details ? { details: canonical.details } : {});
+        }
+        const state = startLinkDraft(canonical.anchor, canonical.linked);
         const inspected = inspectFormDraft(project, state, this.formDraftOptions());
         if (Object.keys(inspected.errors).length) {
           return this.unavailable(`${Object.values(inspected.errors)[0]} Nothing was changed.`, { details: Object.values(inspected.errors) });
@@ -2055,20 +2095,43 @@ export class VioletSession {
 
   private dayActions(date: string): CardAction[] {
     return [
-      this.issueAction(violetLabels.brief, { kind: 'query', intent: 'brief.day', date }),
-      this.issueAction(violetLabels.people, { kind: 'query', intent: 'day.crew', date }),
+      { ...this.issueAction(violetLabels.brief, { kind: 'query', intent: 'brief.day', date }), prompt: `Brief me on ${date}` },
+      { ...this.issueAction(violetLabels.people, { kind: 'query', intent: 'day.crew', date }), prompt: `Who’s working ${date}?` },
       this.issueAction(violetLabels.day, { kind: 'openDay', date }),
     ];
   }
 
-  private isVioletReply(value: ElementReference | VioletReply): value is VioletReply {
-    return typeof value === 'object' && value !== null && 'kind' in value;
+  private isVioletReply(value: ElementReference | LinkEndpoint | VioletReply): value is VioletReply {
+    return typeof value === 'object' && value !== null && 'kind' in value && 'text' in value;
+  }
+
+  private resolveLinkEndpointInput(raw: string): LinkEndpoint | VioletReply {
+    const { project } = this.currentScope();
+    if (!project) return this.unavailable('Open a project to prepare a link draft.');
+    const res = resolveLinkEndpoint(project, raw);
+    if (res.kind === 'resolved') return res.endpoint;
+    if (res.kind === 'ambiguous') {
+      return this.unavailable(`“${raw}” matches more than one record. Be more specific.`, {
+        details: res.options.map(option => option.label),
+      });
+    }
+    if (res.kind === 'category') {
+      return this.unavailable(`Which ${res.label} element? Name one specifically.`, {
+        details: res.elements.slice(0, 8).map(option => option.label),
+      });
+    }
+    return this.unavailable(res.message);
   }
 
   private resolveQueryElement(phrase: string): ElementReference | VioletReply {
     const project = this.deps.getProject();
     if (!project) return this.unavailable('Open a project to answer that question.');
     const raw = phrase.trim();
+    if (this.elementOverride && raw.toLowerCase() === this.elementOverride.phrase.trim().toLowerCase()) {
+      const chosen = this.elementOverride.ref;
+      this.elementOverride = null;
+      return chosen;
+    }
     const deictic = DEICTIC_ELEMENT_RE.exec(raw);
     if (deictic) {
       const hintRaw = (deictic[1] || '').trim();
@@ -2114,9 +2177,30 @@ export class VioletSession {
     const resolved = resolveElementReference(project, phrase);
     if (resolved.kind === 'resolved') return resolved.ref;
     if (resolved.kind === 'ambiguous') {
-      return this.unavailable(`“${phrase}” matches more than one element. Name a category with its Board ID.`, {
-        details: resolved.options.map(option => `${option.categoryLabel}: ${option.label}`),
+      const seen = new Set<string>();
+      const options = resolved.options.filter(option => {
+        const sig = `${option.category}:${option.key}`;
+        if (seen.has(sig)) return false;
+        seen.add(sig);
+        return true;
       });
+      const choices = options.map((option, index) => ({
+        id: this.nextId('choice'),
+        label: option.label,
+        value: String(index),
+      }));
+      const question = `“${phrase}” matches ${options.length} elements. Which one did you mean?`;
+      this.pending = {
+        type: 'element',
+        scopeKey: this.currentScope().key,
+        createdAt: this.nowMs(),
+        input: this.routeInput || '',
+        phrase,
+        options,
+        question,
+        choices,
+      };
+      return this.clarify(question, choices);
     }
     return this.unavailable(resolved.message);
   }
@@ -3004,8 +3088,23 @@ export class VioletSession {
     this.rememberQuery({ kind: 'entityInfo', element: phrase });
     if (resolved.category === 'cast') this.rememberCastResult([resolved.key]);
     else this.clearCastResult();
+    const followUps = resolved.category === 'cast'
+      ? [
+          ...castFollowUps(resolved.key, { scenes: scenes.length, days: days.length }),
+          ...(links.length
+            ? [{
+                label: `Show ${links.length === 1 ? '1 link' : `${links.length} links`}`,
+                query: { kind: 'elementRecord' as const, category: 'cast', token: resolved.name || resolved.key, attr: 'links' as const },
+              }]
+            : []),
+        ]
+      : elementFollowUps(resolved.category, resolved.name || resolved.boardId || resolved.key, {
+          scenes: scenes.length, days: days.length, links: links.length,
+        });
+    const actions = followUps.map(item => this.issueAction(item.label, { kind: 'readQuery', query: item.query }));
     return this.answer(`${resolved.label} — ${resolved.categoryLabel}.`, {
       source: `Breakdown / Schedule › ${snap.versionName}`,
+      ...(actions.length ? { actions } : {}),
       card: {
         kind: 'record', title: `${resolved.label} · ${resolved.categoryLabel}`,
         facts: [
@@ -3939,7 +4038,26 @@ export class VioletSession {
     const value = raw.trim();
     const problem = step.validate ? step.validate(value) : (!value ? 'Give me a value.' : null);
     if (problem) return this.askGuidedStep(pending, project, problem);
-    const values = { ...pending.values, [step.key]: value };
+    let storedValue = value;
+    if (pending.flow === 'link' && (step.key === 'a' || step.key === 'b')) {
+      if (!project) return this.unavailable('Open a project before using an action.');
+      const res = resolveLinkEndpoint(project, value);
+      if (res.kind === 'category') {
+        const choices = guidedChoices(res.elements.map(element => ({ label: element.label, value: linkEndpointPhrase(element) })), prefix => this.nextId(prefix));
+        const question = `Which ${res.label.toLowerCase()} element should it link ${step.key === 'a' ? 'from' : 'to'}?`;
+        this.pending = { ...pending, createdAt: this.nowMs(), question, choices };
+        return this.clarify(question, choices);
+      }
+      if (res.kind === 'ambiguous') {
+        const choices = guidedChoices(res.options.map(option => ({ label: option.label, value: linkEndpointPhrase(option) })), prefix => this.nextId(prefix));
+        const question = `Which did you mean for the link ${step.key === 'a' ? 'start' : 'target'}?`;
+        this.pending = { ...pending, createdAt: this.nowMs(), question, choices };
+        return this.clarify(question, choices);
+      }
+      if (res.kind === 'not_found') return this.askGuidedStep(pending, project, res.message);
+      storedValue = linkEndpointPhrase(res.endpoint);
+    }
+    const values = { ...pending.values, [step.key]: storedValue };
     const nextIndex = pending.stepIndex + 1;
     this.pending = null;
     if (nextIndex >= def.steps.length) return this.finishGuided(pending.flow, values, scope, project, key);

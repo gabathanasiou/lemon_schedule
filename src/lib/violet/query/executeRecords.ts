@@ -139,7 +139,7 @@ function RowsLabel(count: number): string {
   return plural(count, 'cast member');
 }
 
-function castFollowUps(
+export function castFollowUps(
   memberId: string,
   counts: { scenes: number; days: number; links?: number },
   current?: 'scenes' | 'days' | 'call',
@@ -151,7 +151,7 @@ function castFollowUps(
   return out;
 }
 
-function elementFollowUps(
+export function elementFollowUps(
   category: string,
   token: string,
   counts: { scenes: number; days: number; links: number },

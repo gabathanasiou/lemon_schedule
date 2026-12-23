@@ -135,8 +135,8 @@ export const GUIDED_FLOWS: Record<GuidedFlowId, GuidedFlowDef> = {
     prompt: 'Prepare a link',
     match: /^(?:prepare|draft|add)\s+a\s+link$/i,
     steps: [
-      { key: 'a', question: 'Which element is the link from? (e.g. cast 1 or prop GUN)', examples: () => ['cast 1'] },
-      { key: 'b', question: 'Which element should it link to?', examples: () => ['prop GUN'] },
+      { key: 'a', question: 'Which element, crew member, location or department is the link from?', examples: () => ['cast 1', 'prop GUN'] },
+      { key: 'b', question: 'Which element, crew member, location or department should it link to?', examples: () => ['prop GUN', 'crew Makis'] },
     ],
   },
   'availability-rule': {
