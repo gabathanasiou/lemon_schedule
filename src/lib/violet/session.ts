@@ -695,8 +695,26 @@ export class VioletSession {
   private fallbackExamples(count = 4): string[] {
     const { project, scope } = this.currentScope();
     const rotation = this.suggestionRotation++;
-    return violetSuggestions(scope.activeTab, project, this.deps.now(), scope.activeSubTab, scope.activeSubMode, rotation, this.syncSelection())
-      .map(item => item.request).slice(0, count);
+    const seen = this.seenPromptKeys();
+    const selection = this.syncSelection();
+    const lists = (start: number) => violetSuggestions(
+      scope.activeTab, project, this.deps.now(), scope.activeSubTab, scope.activeSubMode, start, selection,
+    ).filter(item => !item.prefill).map(item => item.request);
+    const fresh: string[] = [];
+    const all: string[] = [];
+    for (let step = 0; step < 8 && (fresh.length < count || all.length === 0); step += 1) {
+      for (const request of lists(rotation + step)) {
+        if (!all.includes(request)) all.push(request);
+        if (!seen.has(this.promptKey(request)) && !fresh.includes(request)) fresh.push(request);
+        if (fresh.length >= count && all.length > 0) break;
+      }
+    }
+    const picked = fresh.slice(0, count);
+    for (const request of all) {
+      if (picked.length >= count) break;
+      if (!picked.includes(request)) picked.push(request);
+    }
+    return picked.slice(0, count);
   }
 
   private knowledgeAnswerReply(answer: KnowledgeAnswer): VioletReply {
@@ -910,15 +928,17 @@ export class VioletSession {
       if (inferred.length) reply.examples = inferred;
     }
     if (reply.examples?.length) {
+      const original = [...new Set(reply.examples)];
       const seen = this.seenPromptKeys();
       const unique: string[] = [];
-      for (const example of reply.examples) {
+      for (const example of original) {
         const key = this.promptKey(example);
         if (!key || seen.has(key)) continue;
         seen.add(key);
         unique.push(example);
       }
       if (unique.length) reply.examples = unique;
+      else if (reply.kind === 'unavailable' || reply.kind === 'clarify') reply.examples = original.slice(0, 3);
       else delete reply.examples;
     }
     const id = this.nextId('msg');

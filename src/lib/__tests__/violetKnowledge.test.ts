@@ -63,6 +63,20 @@ describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
     expect(third.examples || []).not.toContain(second.examples![0]);
   });
 
+  it('never leaves an empty-promise fallback row after earlier chips were shown', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const first = h.session.send('day1.sayschenecount');
+    expect(first.kind).toBe('unavailable');
+    expect(first.examples?.length).toBeGreaterThan(0);
+    const second = h.session.send('zzz qqq www');
+    expect(second.kind).toBe('unavailable');
+    expect(second.examples?.length).toBeGreaterThan(0);
+    // Even after all fallback prompts have been offered, another unknown keeps chips.
+    let latest = second;
+    for (let i = 0; i < 5; i += 1) latest = h.session.send(`unknown gibberish ${i}`);
+    expect(latest.examples?.length).toBeGreaterThan(0);
+  });
+
   it('prefers the wiki how-to over a bare Help control row unless the row is more specific', () => {
     const h = createCorpusHarness(makeCorpusProject());
     const add = h.session.send('how can i add a line');
