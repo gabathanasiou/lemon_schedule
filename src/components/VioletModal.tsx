@@ -95,7 +95,6 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
   const session = sessionRef.current;
 
   const [input, setInput] = useState('');
-  const [showAbout, setShowAbout] = useState(false);
   const [thread, setThread] = useState<VioletThreadItem[]>([]);
   const [pending, setPending] = useState(false);
   const [flightActive, setFlightActive] = useState(false);
@@ -208,8 +207,10 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
     } else if (last.matches('.violet-answer')) {
       // Bring the top of Violet's reply into view, then let the card/details
       // settle in behind the words.
-      const top = log.scrollTop + last.offsetTop - log.offsetTop;
-      log.scrollTo({ top: top - 14, behavior: violetMotionOn() ? 'smooth' : 'auto' });
+      const rect = last.getBoundingClientRect();
+      const logRect = log.getBoundingClientRect();
+      const top = log.scrollTop + rect.top - logRect.top;
+      log.scrollTo({ top: Math.max(0, top - 14), behavior: violetMotionOn() ? 'smooth' : 'auto' });
     }
   }, [thread, pending]);
 
@@ -349,7 +350,6 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
     session.resetConversation();
     setThread([]);
     setInput('');
-    setShowAbout(false);
     setAnnouncement({ seq: 0, text: '' });
   }, [open, cancelPending, session]);
 
@@ -369,35 +369,14 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
       open={open}
       onClose={onCloseModal}
       morph={false}
-      title={
-        <span className="inline-flex min-w-0 items-center gap-1.5">
-          <span className="truncate">Violet</span>
-          <button
-            type="button"
-            onClick={() => setShowAbout(open => !open)}
-            aria-label="About Violet — she is not AI"
-            aria-expanded={showAbout}
-            aria-controls="violet-about"
-            title="About Violet — she’s not AI"
-            className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[color:var(--ui-modal-muted)] text-[11px] font-semibold leading-none text-[color:var(--ui-modal-muted)] transition-colors hover:border-[color:var(--ui-modal-title)] hover:text-[color:var(--ui-modal-title)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-modal-title)]"
-          >
-            ?
-          </button>
-        </span>
-      }
-      icon={<span data-violet-modal-portrait className="inline-flex"><VioletPortrait size={20} state={pending ? 'thinking' : 'idle'} /></span>}
+      title={<span className="truncate">Violet</span>}
+      icon={<span data-violet-modal-portrait className="flex items-center"><VioletPortrait size={24} state={pending ? 'thinking' : 'idle'} /></span>}
       width="max-w-[min(35rem,calc(100dvw-1rem))]"
     >
       <div className="violet-thread flex min-h-0 flex-col" data-motion={overlayMorphOptIn() ? 'on' : 'off'}>
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {announcement.text}
         </div>
-        {showAbout && (
-          <div id="violet-about" role="note" className="violet-about">
-            <strong className="font-semibold">Violet isn’t AI.</strong>{' '}
-            She’s a built-in, deterministic assistant that runs locally in Lemon Schedule — no language model or network connection. Changes are always shown as a preview before you apply them.
-          </div>
-        )}
         <div
           ref={logRef}
           role="log"
@@ -453,11 +432,6 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
           onSubmit={text => submitText(text, true)}
           inputRef={inputRef}
           flying={flightActive}
-          hint={isShared
-            ? 'Edits are disabled in shared projects.'
-            : readOnly || !canEdit
-              ? 'This project is read-only.'
-              : undefined}
           disabled={pending}
         />
       </div>

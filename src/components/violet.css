@@ -1,72 +1,424 @@
 /* The kit modal shell must not become a programmatic scroll container when
    focus moves inside Violet — scrolling it would hide the header/close bar. */
 .ui-modal:has(.violet-thread) { overflow: clip; }
-.violet-thread {
-  --iris: #9960ef;
-  --wash: color-mix(in srgb, var(--iris) 12%, transparent);
-  --edge: color-mix(in srgb, var(--iris) 34%, var(--ui-border));
-  overflow-wrap: anywhere;
-  color: var(--ui-text-strong);
+
+/* Violet owns this dialog's chrome — independent of project accent and mode:
+   a deep iris header, white title/controls and a violet-tinted frame. */
+html .ui-modal[data-mode]:has(.violet-thread) {
+  --ui-modal-header-base: #3b1d7a;
+  --ui-modal-header-bg: #3b1d7a;
+  --ui-modal-header-border: rgba(196, 181, 253, .22);
+  --ui-modal-border: rgba(139, 92, 246, .34);
+  --ui-modal-bg: #191324;
+  --ui-modal-body-bg: #14111c;
+  --ui-modal-title: #fbf8ff;
+  --ui-modal-icon: #ede9fe;
+  --ui-modal-muted: rgba(237, 233, 254, .72);
+  --ui-modal-muted-hover: #ffffff;
+  --ui-modal-control-bg: rgba(255, 255, 255, .1);
+  --ui-modal-control-hover-bg: rgba(255, 255, 255, .18);
+  border-color: var(--ui-modal-border);
+  box-shadow: 0 30px 80px -32px rgba(76, 29, 149, .7), 0 2px 10px rgba(20, 10, 40, .35);
 }
-.violet-thread summary { cursor: pointer; padding-block: 4px }
-.violet-thread input:focus { outline: 2px solid var(--iris); outline-offset: 2px }
-.violet-chip {
-  color: inherit;
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  border-radius: 9px;
-  border: 1px solid var(--edge);
-  padding: 10px 12px;
-  font-size: 12px;
-  line-height: 18px;
-  text-align: left;
-  cursor: pointer;
-}
-.violet-chip:focus-visible { outline: 2px solid var(--iris); outline-offset: 2px }
-.violet-chip:hover:not(:disabled), .violet-question { background: var(--wash) }
-.violet-chip:disabled { color: var(--ui-text-muted); cursor: default }
-.violet-card {
-  border: 1px solid var(--edge);
-  border-radius: 12px;
-  padding: 12px;
-  background: linear-gradient(135deg, var(--wash), transparent 75%);
-}
-.violet-row:not(:empty) {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px 12px;
-  padding-block: 5px;
-}
-.violet-answer > div:first-child svg { filter: drop-shadow(0 0 5px #ab75ef55) }
-@keyframes violet-arrive { from { opacity: 0; transform: translateY(4px) } }
-@keyframes violet-glance { 45% { transform: translateX(1.5px) } }
-@media (prefers-reduced-motion: no-preference) {
-  .violet-answer[data-motion="on"] .violet-beat { animation: violet-arrive 140ms ease-out 60ms backwards }
-  .violet-answer[data-motion="on"] .violet-beat:nth-child(2) { animation-delay: 120ms }
-  .violet-answer[data-motion="on"] .violet-beat:nth-child(3) { animation-delay: 180ms }
-  .violet-answer[data-motion="on"] .violet-beat:nth-child(n+4) { animation-delay: 240ms }
-  .violet-answer[data-motion="on"] > div:first-child svg g { animation: violet-glance 340ms ease-out }
+html .ui-modal[data-mode]:has(.violet-thread) .ui-modal-header {
+  background-color: #3b1d7a;
+  border-bottom-color: var(--ui-modal-header-border);
 }
 
-/* Composer uses the kit RichTextEditor token surface; keep it compact like the
-   chat input and stretch the Send button to the same height. */
-.violet-composer-row > button {
-  align-self: stretch;
-  height: auto;
-  min-height: 40px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+/* Toolbar launcher + the portrait continuity flight (icon ↔ modal). */
+.violet-launcher { transition: opacity 140ms ease, color 140ms ease, background-color 140ms ease; }
+.violet-launcher.is-away { opacity: 0; pointer-events: none; }
+.violet-portrait-flight {
+  position: fixed; z-index: 10050; line-height: 0; pointer-events: none;
+  transform-origin: 0 0; will-change: transform;
+  filter: drop-shadow(0 10px 18px rgba(76, 29, 149, .42));
 }
-.violet-composer-editor { min-width: 0; }
+
+/* Portrait — shared between the header, typing bubble and replies. */
+.violet-portrait { overflow: visible; transform-origin: center; }
+.violet-portrait__eyes, .violet-portrait__halo { transform-box: fill-box; transform-origin: center; }
+
+/* Chat theme tokens — dark is the default, light follows the modal. */
+.violet-thread {
+  --iris: #a78bfa;
+  --iris-strong: #8b5cf6;
+  --iris-deep: #7c3aed;
+  --v-bg: #14111c;
+  --v-text: #f1ecfa;
+  --v-muted: #a79fba;
+  --v-faint: #9188a6;
+  --v-bubble: rgba(255, 255, 255, .065);
+  --v-bubble-border: rgba(255, 255, 255, .085);
+  --v-card: rgba(255, 255, 255, .045);
+  --v-card-border: rgba(255, 255, 255, .075);
+  --v-input: rgba(255, 255, 255, .07);
+  --v-chip: rgba(255, 255, 255, .06);
+  --v-chip-hover: rgba(255, 255, 255, .11);
+  --v-line: rgba(255, 255, 255, .085);
+  --v-line-strong: rgba(255, 255, 255, .14);
+  --v-user-a: #7c4dff;
+  --v-user-b: #5f35d9;
+  --v-shadow: rgba(4, 2, 12, .55);
+  --v-warn: #fbbf24;
+  --v-good: #6ee7b7;
+  position: relative;
+  color: var(--v-text);
+  color-scheme: dark;
+  overflow-wrap: anywhere;
+  background:
+    radial-gradient(90% 60% at 100% 0%, rgba(139, 92, 246, .20), transparent 60%),
+    radial-gradient(70% 50% at 0% 100%, rgba(217, 70, 239, .07), transparent 70%),
+    var(--v-bg);
+}
+html [data-mode="light"] .violet-thread {
+  --iris: #7c3aed;
+  --iris-strong: #6d28d9;
+  --iris-deep: #5b21b6;
+  --v-bg: #f7f3fc;
+  --v-text: #231a35;
+  --v-muted: #5e5475;
+  --v-faint: #746b89;
+  --v-bubble: #ffffff;
+  --v-bubble-border: rgba(72, 36, 121, .10);
+  --v-card: rgba(255, 255, 255, .72);
+  --v-card-border: rgba(72, 36, 121, .11);
+  --v-input: #ffffff;
+  --v-chip: rgba(76, 40, 130, .055);
+  --v-chip-hover: rgba(76, 40, 130, .10);
+  --v-line: rgba(56, 30, 87, .10);
+  --v-line-strong: rgba(56, 30, 87, .17);
+  --v-user-a: #6d3fe4;
+  --v-user-b: #5628cf;
+  --v-shadow: rgba(56, 30, 87, .16);
+  --v-warn: #b45309;
+  --v-good: #047857;
+  color-scheme: light;
+  background:
+    radial-gradient(90% 60% at 100% 0%, rgba(139, 92, 246, .16), transparent 60%),
+    radial-gradient(70% 50% at 0% 100%, rgba(217, 70, 239, .06), transparent 70%),
+    var(--v-bg);
+}
+
+/* The log is a fixed-height chat viewport, so message arrivals never resize
+   the modal. Children keep their height so the log scrolls instead. */
+.violet-log {
+  flex: none; display: flex; flex-direction: column; gap: 10px;
+  height: clamp(280px, 56dvh, 500px);
+  padding: 14px 14px 12px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--v-line-strong) transparent;
+}
+.violet-log > * { flex-shrink: 0; }
+.violet-log::-webkit-scrollbar { width: 8px; }
+.violet-log::-webkit-scrollbar-thumb {
+  background: var(--v-line-strong); border-radius: 99px;
+  border: 2px solid transparent; background-clip: content-box;
+}
+
+/* Welcome. */
+.violet-empty {
+  margin: auto; padding: 4px 2px; max-width: 29rem;
+  display: flex; flex-direction: column; align-items: center; gap: 9px; text-align: center;
+}
+.violet-empty-orb {
+  display: grid; place-items: center; width: 82px; height: 82px; border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--iris) 30%, transparent), transparent 70%);
+  box-shadow: inset 0 0 0 1px var(--v-line), 0 16px 36px -20px color-mix(in srgb, var(--iris-deep) 80%, transparent);
+}
+.violet-empty-orb .violet-portrait { filter: drop-shadow(0 7px 12px var(--v-shadow)); }
+.violet-empty-title { margin: 0; color: var(--v-text); font-size: 15px; line-height: 20px; font-weight: 600; letter-spacing: -.01em; }
+.violet-empty-sub { margin: 3px 0 0; color: var(--v-muted); font-size: 12px; line-height: 17px; }
+.violet-empty-sub strong { color: var(--v-text); font-weight: 600; }
+.violet-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 2px; }
+.violet-starter { max-width: 100%; text-align: left; }
+.violet-trust { margin: 2px 0 0; color: var(--v-faint); font-size: 10.5px; line-height: 14px; }
+
+/* Message bubbles. */
+.violet-question-row { display: flex; justify-content: flex-end; }
+/* Shared box metrics keep the flying ghost 1:1 with the real bubble at landing. */
+.violet-question, .violet-flight {
+  box-sizing: border-box; padding: 8px 12px; border-radius: 18px 18px 6px 18px;
+  font-size: 14px; line-height: 20px; font-weight: 400; text-align: left;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.violet-question {
+  max-width: 82%; color: #fff;
+  background: linear-gradient(135deg, var(--v-user-a), var(--v-user-b));
+  box-shadow: 0 10px 22px -14px color-mix(in srgb, var(--v-user-b) 85%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18);
+}
+.violet-answer { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 100%; }
+.violet-answer__top { display: flex; align-items: flex-start; gap: 8px; min-width: 0; max-width: 100%; }
+.violet-answer__top > .violet-portrait { margin-top: 2px; filter: drop-shadow(0 0 7px color-mix(in srgb, var(--iris) 42%, transparent)); }
+.violet-answer > :not(.violet-answer__top) { margin-left: 32px; width: calc(100% - 32px); max-width: 27rem; }
+.violet-bubble {
+  min-width: 0; max-width: min(calc(100% - 32px), 27rem);
+  padding: 8px 12px; border-radius: 6px 18px 18px 18px;
+  border: 1px solid var(--v-bubble-border); background: var(--v-bubble); color: var(--v-text);
+  font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .03), 0 12px 24px -22px var(--v-shadow);
+}
+.violet-bubble--value { display: flex; flex-direction: column; gap: 2px; padding: 9px 13px 10px; white-space: normal; }
+.violet-bubble--value .violet-kicker { margin: 0; }
+.violet-bubble .violet-word { display: inline-block; }
+.violet-kicker {
+  display: block; margin: 0 0 2px; color: var(--v-muted);
+  font-size: 10.5px; line-height: 14px; font-weight: 600; letter-spacing: .045em; text-transform: uppercase;
+}
+.violet-value {
+  margin: 0; color: var(--v-text); font-size: 24px; line-height: 1.15; font-weight: 700;
+  letter-spacing: -.02em; font-variant-numeric: tabular-nums;
+}
+
+/* Attachments, facts and compact disclosures. */
+.violet-card {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 12px; border: 1px solid var(--v-card-border); border-radius: 14px;
+  background: var(--v-card); color: var(--v-text); font-size: 12px; line-height: 18px;
+  box-shadow: 0 10px 26px -24px var(--v-shadow);
+}
+.violet-card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
+.violet-card-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.violet-card-title svg { color: var(--iris); }
+.violet-card-title h3 { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; }
+.violet-card-status {
+  padding: 2px 7px; border-radius: 999px; background: var(--v-chip); color: var(--v-muted);
+  font-size: 10px; line-height: 14px; font-weight: 600;
+}
+.violet-card > .violet-value { font-size: 22px; }
+.violet-facts, .violet-notes, .violet-rows, .violet-checklist, .violet-lines { margin: 0; padding: 0; list-style: none; }
+.violet-lines { display: flex; flex-direction: column; gap: 4px; }
+.violet-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 12px; padding: 4px 0; }
+.violet-rows > .violet-row + .violet-row, .violet-facts > .violet-row + .violet-row { border-top: 1px solid var(--v-line); }
+.violet-row dt { color: var(--v-muted); font-size: 11px; line-height: 16px; }
+.violet-row dd {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0;
+  font-weight: 500; line-height: 18px; font-variant-numeric: tabular-nums;
+}
+.violet-change svg { color: var(--v-faint); }
+.violet-before { color: var(--v-muted); }
+.violet-checklist { display: flex; flex-direction: column; gap: 2px; }
+.violet-checklist li { display: flex; align-items: flex-start; gap: 7px; padding: 3px 0; }
+.violet-checklist li > svg { flex: none; margin-top: 2px; color: var(--v-good); }
+.violet-checklist li > svg[aria-label="Warning"] { color: var(--v-warn); }
+.violet-checklist p { margin: 1px 0 0; color: var(--v-muted); font-size: 11px; line-height: 15px; }
+.violet-notes { display: flex; flex-direction: column; gap: 3px; color: var(--v-muted); }
+.violet-basis { margin: 0; color: var(--v-muted); font-size: 11px; line-height: 16px; }
+.violet-warning { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--v-warn); font-weight: 500; }
+.violet-warning svg { flex: none; margin-top: 2px; }
+
+.violet-folds { border-block: 1px solid var(--v-line); }
+.violet-fold + .violet-fold { border-top: 1px solid var(--v-line); }
+.violet-fold-toggle {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 6px 2px;
+  border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+  color: var(--v-muted); font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; text-align: left;
+}
+.violet-fold-toggle:hover { color: var(--v-text); }
+.violet-fold-toggle:focus-visible { outline: 2px solid var(--iris); outline-offset: 2px; }
+.violet-fold-chev { flex: none; color: var(--v-faint); }
+.violet-fold.is-open .violet-fold-chev { rotate: 90deg; }
+.violet-count {
+  display: inline-grid; place-items: center; min-width: 17px; height: 17px;
+  padding: 0 5px; border-radius: 999px; background: var(--v-chip); color: var(--v-muted);
+  font-size: 10px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.violet-fold-panel { display: grid; grid-template-rows: 0fr; }
+.violet-fold.is-open .violet-fold-panel { grid-template-rows: 1fr; }
+.violet-fold-clip { min-height: 0; overflow: hidden; }
+.violet-fold-body {
+  padding: 0 2px 8px 19px; color: var(--v-text); font-size: 12px; line-height: 18px;
+  opacity: 0; transform: translateY(-3px);
+}
+.violet-fold.is-open .violet-fold-body { opacity: 1; transform: none; }
+.violet-lines--number { list-style: decimal; padding-left: 17px; }
+.violet-lines--bullet { list-style: disc; padding-left: 16px; }
+.violet-lines--number li::marker { color: var(--v-faint); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.violet-lines--bullet li::marker { color: var(--v-faint); font-size: 10px; }
+
+.violet-source { margin: 0; padding-top: 1px; color: var(--v-faint); font-size: 10.5px; line-height: 14px; }
+
+/* Actions and chips. */
+.violet-actions, .violet-examples { display: flex; flex-wrap: wrap; gap: 6px; }
+.violet-chip-wrap { display: inline-flex; flex-direction: column; align-items: flex-start; }
+.violet-chip-wrap small { margin: 3px 0 0 8px; color: var(--v-muted); font-size: 10px; line-height: 13px; }
+.violet-chip {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 32px; padding: 5px 10px; border: 1px solid var(--v-line); border-radius: 999px;
+  background: var(--v-chip); color: var(--v-text); font-family: inherit;
+  font-size: 12px; font-weight: 500; line-height: 16px; text-align: left; cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.violet-chip:hover:not(:disabled) { background: var(--v-chip-hover); border-color: color-mix(in srgb, var(--iris) 42%, var(--v-line)); }
+.violet-chip:focus-visible { outline: 2px solid var(--iris); outline-offset: 2px; }
+.violet-chip:disabled { color: var(--v-faint); opacity: .6; cursor: default; }
+.violet-chip--quiet { background: transparent; }
+.violet-actions > button { min-height: 32px; padding-inline: 12px; border-radius: 999px; }
+.violet-actions > button.violet-cta { --ui-btn-primary-bg: var(--iris-deep); --ui-btn-primary-hover-bg: var(--iris-strong); }
+
+/* Collection cards. */
+.violet-table { display: flex; flex-direction: column; gap: 6px; }
+.violet-table-meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  color: var(--v-faint); font-size: 10.5px; line-height: 14px; font-variant-numeric: tabular-nums;
+}
+.violet-table-row { display: flex; flex: 1; flex-wrap: wrap; align-items: flex-start; gap: 2px 12px; margin: 0; min-width: 0; }
+.violet-table-cell { min-width: 0; text-align: left; }
+.violet-table-cell dt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--v-faint); font-size: 10px; line-height: 14px; }
+.violet-table-cell dd {
+  display: block; margin: 0; color: var(--v-text); font-size: 12px; line-height: 17px;
+  font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.violet-table-input { width: 7rem; max-width: 100%; }
+.violet-error { width: 100%; margin: 0; color: var(--v-warn); font-weight: 500; }
+.violet-table-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+
+/* Roster cards (crew/cast lists): group heading + adaptive people grid. */
+.violet-roster { display: flex; flex-direction: column; gap: 8px; }
+.violet-roster-group + .violet-roster-group { padding-top: 8px; border-top: 1px solid var(--v-line); }
+.violet-roster-title {
+  margin: 0 0 5px; color: var(--v-muted); font-size: 10.5px; line-height: 14px;
+  font-weight: 600; letter-spacing: .055em; text-transform: uppercase; font-variant-numeric: tabular-nums;
+}
+.violet-roster-list {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 3px 16px; margin: 0; padding: 0; list-style: none;
+}
+.violet-roster-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; }
+.violet-roster-name { color: var(--v-text); font-size: 12px; line-height: 17px; font-weight: 500; }
+.violet-roster-role { color: var(--v-muted); font-size: 11px; line-height: 17px; }
+.violet-roster-list.is-quiet .violet-roster-name { color: var(--v-muted); font-weight: 400; }
+.violet-roster .violet-table-nav { margin-top: 2px; }
+
+/* Fixed ghost for the typed-text → chat-bubble flight (appended to <body>).
+   Its box metrics are shared with .violet-question, so the final frame is an
+   exact match: swapping to the real bubble is invisible. */
+.violet-flight {
+  position: fixed; z-index: 10050; margin: 0; max-width: none; overflow: hidden;
+  pointer-events: none;
+}
+.violet-flight-bg {
+  position: absolute; inset: 0; border-radius: inherit; opacity: 0;
+  background: linear-gradient(135deg, var(--flight-a, #7c4dff), var(--flight-b, #5f35d9));
+  box-shadow: 0 10px 22px -14px var(--flight-b, #5f35d9), inset 0 1px 0 rgba(255, 255, 255, .18);
+}
+.violet-flight-text { position: relative; display: block; }
+
+/* Typing bubble. While the typed text is still flying, the row already holds
+   its space invisibly so nothing jumps when the ghost lands. */
+.violet-typing-row { display: flex; align-items: flex-start; gap: 8px; }
+.violet-typing-row.is-waiting { opacity: 0; }
+.violet-bubble--typing { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 11px 12px; white-space: normal; }
+.violet-typing-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--v-muted); opacity: .35; }
+.violet-typing-dot:nth-child(2) { opacity: .6; }
+.violet-typing-dot:nth-child(3) { opacity: .85; }
+
+/* Composer dock. */
+.violet-composer {
+  display: flex; flex-direction: column; gap: 4px; flex: none;
+  padding: 6px 10px 7px; border-top: 1px solid var(--v-line);
+  background: color-mix(in srgb, var(--v-bg) 82%, transparent);
+}
+.violet-composer-row {
+  display: flex; align-items: flex-end; gap: 6px; padding: 3px 3px 3px 11px;
+  border: 1px solid var(--v-line-strong); border-radius: 14px; background: var(--v-input);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .04), 0 12px 28px -22px var(--v-shadow);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.violet-composer-row:focus-within {
+  border-color: color-mix(in srgb, var(--iris-strong) 60%, var(--v-line-strong));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--iris-strong) 16%, transparent), 0 12px 28px -22px var(--v-shadow);
+}
+.violet-composer-editor { min-width: 0; flex: 1; }
 .violet-composer-editor .richtext-editor .tiptap {
-  min-height: 40px;
-  max-height: 160px;
-  padding: 8px 12px;
-  font-size: 14px;
-  line-height: 22px;
+  height: auto; min-height: 24px; max-height: 120px; padding: 4px 2px;
+  border-color: transparent; background: transparent; box-shadow: none;
+  font-size: 14px; line-height: 20px;
 }
+.violet-composer[data-flying] .richtext-editor .tiptap p.is-empty::before,
+.violet-composer[data-flying] .violet-composer-input::placeholder { opacity: 0; }
+.violet-composer-editor .richtext-editor .tiptap:hover,
+.violet-composer-editor .richtext-editor .tiptap:focus { border-color: transparent; background: transparent; }
 .violet-composer-editor .richtext-editor .tiptap p { margin: 0; }
+.violet-composer-editor .richtext-editor .tiptap p.is-empty::before { color: var(--v-faint); font-size: 14px; }
+.violet-composer-row > input.violet-composer-input {
+  flex: 1; min-width: 0; height: auto; min-height: 24px; padding: 4px 2px;
+  border-color: transparent; background: transparent; box-shadow: none;
+  font-size: 14px; line-height: 20px;
+}
+.violet-composer-row > input.violet-composer-input:hover,
+.violet-composer-row > input.violet-composer-input:focus { border-color: transparent; background: transparent; outline: none; }
+.violet-composer-row > input.violet-composer-input::placeholder { color: var(--v-faint); opacity: 1; }
+.violet-composer-row > button.violet-send {
+  align-self: flex-end; flex: none; width: 32px; height: 32px; min-height: 0; padding: 0;
+  justify-content: center; border-radius: 999px; color: #fff;
+  background: var(--iris-deep);
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--iris-deep) 80%, transparent);
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+.violet-composer-row > button.violet-send svg { width: 20px; height: 20px; flex: none; }
+.violet-composer-row > button.violet-send:hover:not(:disabled) { background: var(--iris-strong); }
+.violet-composer-row > button.violet-send:focus-visible { outline: 2px solid var(--iris); outline-offset: 2px; }
+.violet-composer-row > button.violet-send:disabled { opacity: .42; box-shadow: none; }
+.violet-composer-hint { padding-inline: 6px; color: var(--v-faint); font-size: 10.5px; line-height: 14px; }
+.violet-composer-hint:empty { display: none; }
+.violet-composer-hint.text-red-600 { color: #fca5a5; }
+html [data-mode="light"] .violet-composer-hint.text-red-600 { color: #b91c1c; }
+
+/* Coarse pointers get full 44px targets; the layout stays identical. */
+@media (pointer: coarse) {
+  .violet-chip { min-height: 44px; padding: 9px 13px; }
+  .violet-fold-toggle { min-height: 44px; }
+  .violet-actions > button { min-height: 44px; }
+  .violet-composer-row { padding-left: 14px; }
+  .violet-composer-row > button.violet-send { width: 44px; height: 44px; }
+  .violet-composer-row > button.violet-send svg { width: 20px; height: 20px; }
+  .violet-composer-editor .richtext-editor .tiptap { min-height: 44px; padding-block: 12px; }
+  .violet-composer-row > input.violet-composer-input { min-height: 44px; padding-block: 12px; }
+}
+
+/* Motion — only under no-preference, and the thread honours the modal-motion
+   opt-out. Static rules above always land on the final, visible state. */
+@keyframes violet-send { from { opacity: 0; transform: translateY(6px) scale(.96); } }
+@keyframes violet-answer-in { from { opacity: 0; transform: translateY(7px) scale(.975); } }
+@keyframes violet-word-in { from { opacity: 0; transform: translateY(.35em); } }
+@keyframes violet-rise { from { opacity: 0; transform: translateY(5px); } }
+@keyframes violet-type-in { from { opacity: 0; transform: translateY(4px) scale(.96); } }
+@keyframes violet-dot { 0%, 60%, 100% { transform: translateY(0); opacity: .35; } 30% { transform: translateY(-4px); opacity: 1; } }
+@keyframes violet-float { from { transform: translateY(0) rotate(-1.3deg) scale(1); } to { transform: translateY(-1px) rotate(1.3deg) scale(1.025); } }
+@keyframes violet-blink { 0%, 88%, 100% { transform: scaleY(1); } 92% { transform: scaleY(.12); } 95% { transform: scaleY(1); } }
+@keyframes violet-think { from { transform: translate(0, 0); } to { transform: translate(1.6px, -.6px); } }
+@keyframes violet-halo { from { transform: scale(1); } to { transform: scale(1.06); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .violet-portrait { animation: violet-float 4s ease-in-out infinite alternate; animation-delay: var(--v-phase, 0s); }
+  .violet-portrait__halo { animation: violet-halo 4s ease-in-out infinite alternate; animation-delay: var(--v-phase, 0s); }
+  .violet-portrait__eyes { animation: violet-blink 4s ease-in-out infinite; animation-delay: var(--v-phase, 0s); }
+  .violet-portrait.is-thinking { animation-duration: .8s; animation-delay: var(--v-think-phase, 0s); }
+  .violet-portrait.is-thinking .violet-portrait__eyes { animation: violet-think .8s ease-in-out infinite alternate; animation-delay: var(--v-think-phase, 0s); }
+  .violet-portrait.is-thinking .violet-portrait__halo { animation-duration: .8s; animation-delay: var(--v-think-phase, 0s); }
+  .violet-fold-chev { transition: rotate 180ms cubic-bezier(.2, .8, .2, 1); }
+  .violet-fold-panel { transition: grid-template-rows 220ms cubic-bezier(.2, .8, .2, 1); }
+  .violet-fold-body { transition: opacity 150ms ease, transform 220ms cubic-bezier(.2, .8, .2, 1); }
+  .violet-fold.is-open .violet-fold-body { transition-delay: 60ms; }
+  .violet-chip { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease; }
+  .violet-chip:active:not(:disabled) { transform: scale(.97); }
+  .violet-composer-row > button.violet-send { transition: background-color 140ms ease, transform 140ms ease, opacity 140ms ease; }
+  .violet-composer-row > button.violet-send:active:not(:disabled) { transform: scale(.94); }
+
+  .violet-thread[data-motion="on"] .violet-question { animation: violet-send 220ms cubic-bezier(.2, .8, .2, 1) both; }
+  .violet-thread[data-motion="on"] .violet-answer { animation: violet-answer-in 250ms cubic-bezier(.2, .8, .2, 1) both; }
+  .violet-thread[data-motion="on"] .violet-word { animation: violet-word-in 170ms cubic-bezier(.2, .7, .2, 1) both; }
+  .violet-thread[data-motion="on"] .violet-answer > :not(.violet-answer__top) { animation: violet-rise 220ms cubic-bezier(.2, .7, .2, 1) both; }
+  .violet-thread[data-motion="on"] .violet-answer > .violet-card { animation-delay: 170ms; }
+  .violet-thread[data-motion="on"] .violet-answer > .violet-folds { animation-delay: 220ms; }
+  .violet-thread[data-motion="on"] .violet-answer > .violet-source { animation-delay: 270ms; }
+  .violet-thread[data-motion="on"] .violet-answer > .violet-actions,
+  .violet-thread[data-motion="on"] .violet-answer > .violet-examples { animation-delay: 290ms; }
+  .violet-thread[data-motion="on"] .violet-typing-row:not(.is-waiting) { animation: violet-type-in 180ms cubic-bezier(.2, .8, .2, 1) both; }
+  .violet-thread[data-motion="on"] .violet-typing-dot { animation: violet-dot 1s ease-in-out infinite; }
+  .violet-thread[data-motion="on"] .violet-typing-dot:nth-child(2) { animation-delay: 140ms; }
+  .violet-thread[data-motion="on"] .violet-typing-dot:nth-child(3) { animation-delay: 280ms; }
+  .violet-thread[data-motion="on"] .violet-empty > * { animation: violet-rise 280ms cubic-bezier(.2, .8, .2, 1) both; }
+  .violet-thread[data-motion="on"] .violet-empty > :nth-child(2) { animation-delay: 60ms; }
+  .violet-thread[data-motion="on"] .violet-empty > :nth-child(3) { animation-delay: 120ms; }
+  .violet-thread[data-motion="on"] .violet-empty > :nth-child(4) { animation-delay: 180ms; }
+}
