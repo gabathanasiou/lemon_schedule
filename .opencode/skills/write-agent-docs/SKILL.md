@@ -184,3 +184,9 @@ a check the agent already runs:
   add/close procedure is the `manage-roadmap` skill; the same check enforces it.
 - **Prevent regrowth**: new knowledge replaces or relocates — it must never be
   appended to `AGENTS.md` without a compaction trade-off.
+- **User-visible changes align the knowledge layers**: a changed control, label,
+  shortcut, route or term is not done until its Help row, glossary definition
+  (when the meaning changed), wiki article and Violet example/alias agree with
+  the shipped UI. Project checklist: `docs/WIKI.md` §"Keeping Help, wiki and
+  Violet aligned". Never copy Help or glossary prose into Violet — all layers
+  read the shared glossary.

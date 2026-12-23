@@ -224,6 +224,33 @@ if (e2eSpecFiles.length > E2E_SPEC_CAP) {
   );
 }
 
+// --- Help/wiki alignment contract -------------------------------------------
+// User-facing knowledge lives in three layers (Help rows, glossary, wiki) and
+// Violet reads the same sources. The checklist that keeps them aligned is in
+// docs/WIKI.md; this guard keeps the checklist and its pointers from being
+// dropped, while content rules (terms, destinations, source paths) stay
+// enforced by src/lib/wiki/__tests__/wiki.test.ts.
+const WIKI_ALIGNMENT_HEADING = 'Keeping Help, wiki and Violet aligned';
+const alignmentChecks = [
+  {
+    file: 'docs/WIKI.md',
+    ok: new RegExp(`^##\\s+${WIKI_ALIGNMENT_HEADING}`, 'm').test(read('docs/WIKI.md')),
+  },
+  { file: 'AGENTS.md', ok: read('AGENTS.md').includes(WIKI_ALIGNMENT_HEADING) },
+  { file: 'docs/HELP-MODALS.md', ok: read('docs/HELP-MODALS.md').includes(WIKI_ALIGNMENT_HEADING) },
+];
+const missingAlignment = alignmentChecks.filter((c) => !c.ok).map((c) => c.file);
+console.log(
+  '\nHelp/wiki alignment checklist: %s.',
+  missingAlignment.length ? `missing or unlinked in ${missingAlignment.join(', ')}` : 'present in docs/WIKI.md and linked from AGENTS.md + docs/HELP-MODALS.md',
+);
+if (missingAlignment.length) {
+  errors.push(
+    `Help/wiki alignment checklist is missing or unlinked (${missingAlignment.join(', ')}) — keep docs/WIKI.md §"${WIKI_ALIGNMENT_HEADING}" and its pointers from AGENTS.md + docs/HELP-MODALS.md.\n` +
+      `  User-visible changes must align Help rows, glossary, wiki articles and Violet examples/aliases.`,
+  );
+}
+
 if (warnings.length) {
   console.log(`\nWarnings (non-blocking):`);
   for (const w of warnings) console.log(`  - ${w}`);
