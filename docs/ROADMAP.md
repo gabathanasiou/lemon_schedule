@@ -23,6 +23,94 @@ skill, §Queries.
 
 ---
 
+## 531. Shared toolbar overflow and fixed ellipsis (`[~]`)
+
+Use one icon-only `…` trigger. Never reveal “More” on hover, focus or open.
+Fit `PageToolbar` to its container: keep navigation, primary action, version/lock,
+active filters and warnings visible; collapse labels then move lower-priority
+commands into one trailing menu. Reuse kit submenus and Back, preserve command
+state, keyboard focus and presence anchors. No duplicates, empty More menus,
+second rows or horizontal scrolling. Verify wide → narrow → wide, touch and pop-outs.
+Relations: follows 264, 335, 434; feeds 535–539.
+
+## 532. Export workspace settings destinations (`[~]`)
+
+One typed catalogue of stable ids, workspace, label and destination, shared by
+local menus, direct section links and eventually the app header. Keep openers
+local to the correct project/window, honour locks and restore focus. Keep
+View, Filter, output and one-off actions separate. Verify a settings entry opens
+the intended section and does not change project data on open.
+Relations: follows 176; feeds 535–540.
+
+## 533. Glide — responsive widths and blue workspace selection (`[ ]`)
+
+Fit the actual viewport after scrollbar, action lanes and sidebar resizing.
+Let descriptions absorb space before scrolling; protect monetary totals and
+numeric minima, zoom, personal widths, hidden columns and Fit reset. Restore
+restrained blue ring, range and header cues in full workspaces; keep embedded
+tables neutral, single-cell inline headers quiet and meaningful tints readable.
+Check large Budget totals, Breakdown, managers and compact inline tables.
+Relations: follows 407, 529; feeds 535.
+
+## 534. Picker exits — prevent jumps on Glide editor teardown (`[ ]`)
+
+Trace actual frames on selection, Escape, outside click, Tab and immediate
+reopen. Check detached anchors, list scroll, theme and geometry on the close
+clone, including interrupted opens and reduced motion. Fix at the shared owner;
+verify ordinary dropdowns, Budget @ and Glide editors in Lemon after kit release.
+Relations: follows 530; related to 462.
+
+## 535. Budget — one toolbar and one left sidebar (`[ ]`)
+
+Move Budget, Cost Report and Expenses actions into the mini tab bar. Keep
+version/lock, alerts and relevant date controls available. Share a collapsible,
+resizable left panel between Categories and Inspector; switch explicitly,
+retain filters, scroll and selection, follow new lines while inspecting.
+Verify keyboard editing, narrow screens, pop-outs and Total visibility.
+Relations: depends on 531, 533; follows 406, 464, 526.
+
+## 536. Budget Settings modal replaces Library (`[ ]`)
+
+Keep Budget, Cost Report and Expenses as pages. Rehouse the existing Library
+sections in one large modal. Open directly from Inspector and definition links;
+preserve drafts, nested editors, lock checks, selected line and scroll on return.
+Migrate old links, history, Help, Violet, follow and whole-window pop-outs.
+Verify old and new entry points, undo and section persistence.
+Relations: depends on 532; coordinates with 535; supersedes 406's Library tab.
+
+## 537. Calendar — one toolbar and Day Types in Settings (`[ ]`)
+
+Remove the redundant Calendar/Day Types strip. Keep version, date navigation,
+Today, Strips/Events and filter state within reach. Open Day Types and Production
+Dates from Calendar Settings. Preserve day-type editing, deletion warnings,
+locks and whole-Calendar pop-outs. Migrate old links/history/follow and retire
+the standalone Day Types pop-out. Verify Back, deep links and calendar data.
+Relations: depends on 531, 532; follows 66, 176.
+
+## 538. Production — separate settings from day actions (`[ ]`)
+
+Keep Day Manager, Crew and Locations as pages. Group Production Details, Call
+Times, Pay Agreements and Overtime Profiles under Production Settings with
+contextual shortcuts. Keep copy, pop-out, payroll, turnaround and printing
+with the relevant day/report actions. Preserve review, conflicts, day selection,
+read-only history and active view across resizing and pop-outs.
+Relations: depends on 531, 532; follows 528.
+
+## 539. Apply toolbar conventions across the remaining workspaces (`[ ]`)
+
+Migrate Schedule, Breakdown, Design, Reports, Crew and Locations to shared
+overflow, ordering and labels. Keep Rules a searchable page. No unnecessary
+menus on sparse pages. Audit every command at desktop, tablet and phone widths,
+including pop-outs, touch Back, keyboard access, Help and active-state cues.
+Relations: depends on 531, 532; coordinates with 535, 537, 538.
+
+## 540. App header — master Settings dropdown (`[ ]`, parked)
+
+When requested, expose the same workspace settings catalogue in the app header.
+Open the requested section even from another page. Verify window ownership,
+permissions, focus return and unavailable destinations. No second command list.
+Relations: depends on 532, 536, 537, 538.
+
 ## 56. Promote shared bespoke components into @gabriel/ui-kit (`[ ]`)
 
 DESIGN-LANGUAGE §Mental model #2: "All interaction primitives come from `@gabriel/ui-kit`… extend the
