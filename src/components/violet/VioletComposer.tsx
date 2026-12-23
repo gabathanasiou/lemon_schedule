@@ -461,16 +461,16 @@ function VioletRichComposer({
       else el.removeAttribute('aria-activedescendant');
       return !!active;
     };
-    let tries = 0;
-    // SearchMenu can leave no option lit (group rows on an empty query, or
-    // a group-expansion refresh after an exact alias query); light the first
-    // option once rows exist so Enter always picks it.
+    let frames = 0;
+    // SearchMenu can leave no option lit (group rows on an empty query, a
+    // group-expansion refresh, or an exact field-label match whose own effect
+    // clears the highlight after paint); keep watch briefly and light the
+    // first option so Enter always picks it.
     const ensureHighlight = () => {
       const active = syncAria();
-      if (active || tries >= 6) return;
-      tries += 1;
-      menuRef.current?.moveHighlight(1);
-      second = requestAnimationFrame(ensureHighlight);
+      if (!active) menuRef.current?.moveHighlight(1);
+      frames += 1;
+      if (frames < 8) second = requestAnimationFrame(ensureHighlight);
     };
     const frame = requestAnimationFrame(ensureHighlight);
     setStatus(`${activeView.items.length} suggestion${activeView.items.length === 1 ? '' : 's'} available.`);
