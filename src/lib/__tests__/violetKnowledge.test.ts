@@ -49,13 +49,41 @@ describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
     expect(dispatchCount).toBe(0);
   });
 
-  it('shapes wiki answers as answer + numbered steps + source + destination', () => {
-    const { reply } = ask('how do I start collaborating?');
-    expect(reply.source).toContain('Wiki › Collaboration, Projects & App');
-    expect(reply.details?.some(line => line.startsWith('1. '))).toBe(true);
+  it('shapes wiki answers as answer + collapsible steps/gotchas + source + destination action + related chips', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const reply = h.session.send('how do I schedule a scene to a day?');
+    expect(reply.source).toContain('Wiki › Schedule');
+    expect(reply.sections?.map(section => section.title)).toEqual(['Steps', 'Watch out']);
+    expect(reply.sections?.[0].lines.length).toBeGreaterThan(1);
+    expect(reply.details).toBeUndefined();
     expect(reply.text).not.toContain('1. ');
-    const scheduled = ask('how do I schedule a scene to a day?').reply;
-    expect(scheduled.details?.join(' ')).toContain('Destination:');
+    const open = reply.actions?.find(action => action.label === 'Open Schedule');
+    expect(open).toBeTruthy();
+    const opened = h.session.act(open!.id);
+    expect(opened.text).toContain('Opening Schedule');
+    expect(opened.navigation?.place.tab).toBe('schedule');
+    expect(reply.examples?.length).toBeGreaterThan(0);
+    // Clicking a related question answers it in the same transcript.
+    const related = h.session.send(reply.examples![0]);
+    expect(related.kind).toBe('answer');
+    expect(related.source).toContain('Wiki');
+  });
+
+  it('answers budget-specific glossary terms instead of guessing nearby articles', () => {
+    expect(ask('what is a budget group').reply.text).toContain('Budget group');
+    expect(ask('what is a budget account').reply.text).toContain('Budget account');
+    expect(ask('what is a budget link').reply.text).toContain('Budget link');
+    expect(ask('what is an account').reply.text).toContain('sign-in identity');
+    expect(ask('what is a group').reply.kind).toBe('answer');
+  });
+
+  it('resolves a bare cast name after a crew-role miss', () => {
+    const project = makeCorpusProject();
+    project.castMembers = [{ id: '1', name: 'JOEY', performer: 'Ada One' } as never];
+    const h = createCorpusHarness(project);
+    const reply = h.session.send('who is joey');
+    expect(reply.kind).toBe('answer');
+    expect(reply.text).toContain('JOEY');
   });
 
   it('answers unknown or general-knowledge questions honestly', () => {

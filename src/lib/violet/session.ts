@@ -10,7 +10,7 @@ import type { BudgetLine, Project } from '../../types';
 import { computeBudget } from '../budget/calc';
 import { formatMoney } from '../budget/format';
 import { formulaSymbols, LINK_QTY_SYMBOL, SYSTEM_GLOBAL_KEYS } from '../budget/formula';
-import { answerKnowledgeHit, knowledgeChoiceLabel, knowledgeHitById, pickKnowledgeCandidate, resolveKnowledgeQuery } from './knowledge';
+import { answerKnowledgeHit, knowledgeChoiceLabel, knowledgeHitById, pickKnowledgeCandidate, resolveKnowledgeQuery, type KnowledgeAnswer } from './knowledge';
 import { calculateBudgetLeft, resolveBudgetLine, resolveFriendlyLineRefs } from './budgetQuery';
 import { calculateBudgetPercent, calculateExpression, calculateProjectFormula, formatMoneyExact, formatNumber, type BudgetBasis } from './calculate';
 import { addDaysToKey, cleanDatePhrase, formatDateKey, localDateKey, resolveDate, resolveTime, type DateResolution } from './dates';
@@ -232,6 +232,7 @@ type ActionTarget =
   | { kind: 'query'; intent: DateQueryIntent; date: string; range?: string }
   | { kind: 'runQuery'; query: QuerySpec; offset?: number; replace?: boolean }
   | { kind: 'navigate'; target: string }
+  | { kind: 'openPlace'; place: AppPlace }
   | { kind: 'openDay'; date: string }
   | { kind: 'openCallSheet'; date: string }
   | { kind: 'openSceneSheet'; sceneId: string }
@@ -356,6 +357,7 @@ export class VioletSession {
       for (const row of table.rows) add(row.action);
     }
     for (const action of reply.choices || []) ids.push(action.id);
+    for (const action of reply.actions || []) add(action);
     return ids;
   }
 
@@ -421,6 +423,10 @@ export class VioletSession {
     if (reply.choices) {
       reply.choices = reply.choices.filter(choice => latest && this.isChoiceLive(choice.id));
       if (!reply.choices.length) delete reply.choices;
+    }
+    if (reply.actions) {
+      reply.actions = reply.actions.filter(action => latest && this.isActionLive(action.id));
+      if (!reply.actions.length) delete reply.actions;
     }
     if (reply.proposalId && !activePreview) delete reply.proposalId;
     if (reply.kind === 'clarify' && activePreview && reply.proposalId) {
@@ -628,6 +634,21 @@ export class VioletSession {
     return expired;
   }
 
+  /** Build a knowledge answer reply with collapsible sections, destination
+   *  action and related-question chips. Read-only. */
+  private knowledgeAnswerReply(answer: KnowledgeAnswer): VioletReply {
+    const actions = answer.action
+      ? [this.issueAction(`Open ${placeLabel(answer.action)}`, { kind: 'openPlace', place: answer.action })]
+      : [];
+    return this.answer(answer.text, {
+      ...(answer.details.length ? { details: answer.details } : {}),
+      ...(answer.sections.length ? { sections: answer.sections } : {}),
+      ...(actions.length ? { actions } : {}),
+      ...(answer.related.length ? { examples: answer.related } : {}),
+      ...(answer.source ? { source: answer.source } : {}),
+    });
+  }
+
   private reply(reply: VioletReply): VioletReply {
     const id = this.nextId('msg');
     this.messages = [...this.messages.slice(-39), { id, role: 'violet', reply }];
@@ -806,6 +827,10 @@ export class VioletSession {
         if (!place) return this.unavailable(`I cannot open “${target.target}”. I only open known Lemon places.`);
         this.deps.navigate?.(place);
         return this.answer(`Opening ${placeLabel(place)}.`, { navigation: { kind: 'internal', place } });
+      }
+      case 'openPlace': {
+        this.deps.navigate?.(target.place);
+        return this.answer(`Opening ${placeLabel(target.place)}.`, { navigation: { kind: 'internal', place: target.place } });
       }
       case 'selectLastScenes':
         return this.selectLastScenes();
@@ -1212,11 +1237,7 @@ export class VioletSession {
       }
       const hit = knowledgeHitById(value);
       if (!hit) return this.unavailable('That answer is no longer available. Ask again.');
-      const answer = answerKnowledgeHit(hit);
-      return this.answer(answer.text, {
-        ...(answer.details.length ? { details: answer.details } : {}),
-        ...(answer.source ? { source: answer.source } : {}),
-      });
+      return this.knowledgeAnswerReply(answerKnowledgeHit(hit));
     }
     if (pending.type === 'read') {
       const { project, key } = this.currentScope();
@@ -1313,13 +1334,7 @@ export class VioletSession {
         const definition = /^(?:what\s+(?:is|are|does)|what's|whats|define|explain|tell\s+me\s+about)\b/i.test(trimmedInput)
           || (trimmedInput.split(/\s+/).filter(Boolean).length <= 2 && !/^(?:how|where|why|can|could|would|should|do|does|is|are|i|please)\b/i.test(trimmedInput));
         const decision = resolveKnowledgeQuery(rawQuery, { definition });
-        if (decision.kind === 'answer') {
-          const answer = decision.answer;
-          return this.answer(answer.text, {
-            ...(answer.details.length ? { details: answer.details } : {}),
-            ...(answer.source ? { source: answer.source } : {}),
-          });
-        }
+        if (decision.kind === 'answer') return this.knowledgeAnswerReply(decision.answer);
         if (decision.kind === 'clarify') {
           const choices = [
             ...decision.candidates.map(hit => ({
@@ -2542,6 +2557,12 @@ export class VioletSession {
       }
       const role = exactRoles[0];
       if (!role) {
+        const castMatches = (project.castMembers || []).filter(member =>
+          member.name.trim().toLowerCase() === lowerPhrase
+          || String(member.performer || '').trim().toLowerCase() === lowerPhrase);
+        if (castMatches.length === 1) {
+          return this.runQuery({ kind: 'entityInfo', element: `cast ${castMatches[0].name}` });
+        }
         const available = (project.crewRoles || []).slice(0, 8).map(item => item.label);
         return this.unavailable(`No crew role matches “${query.role}”.`, available.length ? { details: [`Known roles: ${available.join(', ')}.`] } : {});
       }

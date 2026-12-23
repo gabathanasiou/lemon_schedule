@@ -11,11 +11,17 @@ import {
   type HelpIndexEntry,
   type HelpSearchHit,
 } from '../helpSearch';
-import { getWikiArticle } from '../wiki/registry';
+import { getWikiArticle, WIKI_ARTICLES } from '../wiki/registry';
+import type { VioletSection } from './types';
 
 export interface KnowledgeAnswer {
   text: string;
   details: string[];
+  sections: VioletSection[];
+  /** Destination action (wiki articles) rendered as a button. */
+  action?: AppPlace;
+  /** Related wiki questions shown as clickable chips. */
+  related: string[];
   source?: string;
 }
 
@@ -33,19 +39,53 @@ export function knowledgeChoiceLabel(hit: HelpIndexEntry): string {
   return label;
 }
 
-/** Shape one entry as a Violet answer (wiki: answer + steps; others: title: body). */
+/** Related wiki how-tos: shared glossary terms for wiki answers, or the
+ *  how-to articles that use a glossary term. */
+function relatedWikiQuestions(hit: HelpIndexEntry): string[] {
+  let matches: typeof WIKI_ARTICLES = [];
+  if (hit.kind === 'wiki' && hit.wikiId) {
+    const current = getWikiArticle(hit.wikiId);
+    if (!current) return [];
+    const terms = new Set(current.terms.map(term => term.toLowerCase()));
+    matches = WIKI_ARTICLES
+      .filter(article => article.id !== current.id)
+      .map(article => ({
+        article,
+        shared: article.terms.filter(term => terms.has(term.toLowerCase())).length,
+        sameArea: article.area === current.area ? 0.5 : 0,
+      }))
+      .filter(item => item.shared > 0 || item.sameArea > 0)
+      .sort((a, b) => (b.shared + b.sameArea) - (a.shared + a.sameArea) || a.article.title.localeCompare(b.article.title))
+      .map(item => item.article);
+  } else if (hit.kind === 'dictionary') {
+    const term = hit.title.toLowerCase();
+    matches = WIKI_ARTICLES.filter(article => article.terms.some(item => item.toLowerCase() === term));
+  }
+  return matches.slice(0, 2).map(article => article.title);
+}
+
+/** Shape one entry as a Violet answer. Read-only. */
 export function answerKnowledgeHit(hit: HelpIndexEntry): KnowledgeAnswer {
+  const related = relatedWikiQuestions(hit);
   if (hit.kind === 'wiki' && hit.wikiId) {
     const article = getWikiArticle(hit.wikiId);
     if (article) {
-      const details = article.steps.map((step, i) => `${i + 1}. ${step}`);
-      if (article.destination) details.push(`Destination: ${placeLabel(article.destination as AppPlace)}`);
-      return { text: article.answer, details, source: hit.source };
+      const sections: VioletSection[] = [];
+      if (article.steps.length) sections.push({ title: 'Steps', lines: article.steps });
+      if (article.gotchas?.length) sections.push({ title: 'Watch out', lines: article.gotchas });
+      return {
+        text: article.answer,
+        details: [],
+        sections,
+        ...(article.destination ? { action: article.destination as AppPlace } : {}),
+        related,
+        source: hit.source,
+      };
     }
   }
   const details: string[] = [];
   if (hit.destination) details.push(`Destination: ${placeLabel(hit.destination as AppPlace)}`);
-  return { text: `${hit.title}: ${hit.body}`, details, source: hit.source };
+  return { text: `${hit.title}: ${hit.body}`, details, sections: [], related, source: hit.source };
 }
 
 export function knowledgeHitById(id: string): HelpIndexEntry | null {

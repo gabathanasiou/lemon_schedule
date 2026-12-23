@@ -18,10 +18,12 @@ Three separate layers, one source of truth each:
 
 Wiki content is live in **Violet's knowledge path** (`src/lib/violet/knowledge.ts`):
 how-to and definition questions answer from the one index with the article's
-answer, numbered steps, source and destination, and ambiguous matches ask
-“Do you mean…?” with clickable choices. Header Search Help, in-modal search,
-Help modals, MCP `search_help` and a wiki browser still use the default search
-kinds (no wiki) until wired later.
+answer, collapsible **Steps** and **Watch out** sections, Source, an
+**Open <destination>** button and up to two related-question chips; ambiguous
+matches ask “Do you mean…?” with clickable choices. Glossary/Help/Formula
+answers stay `title: body` with their Destination line. Header Search Help,
+in-modal search, Help modals, MCP `search_help` and a wiki browser still use
+the default search kinds (no wiki) until wired later.
 
 ## Files
 
@@ -117,8 +119,11 @@ wiki articles.
 
 Violet (`src/lib/violet/knowledge.ts` + `session.ts`):
 - `resolveKnowledgeQuery` uses `ALL_HELP_KINDS` and decides `answer | clarify | unknown`.
-- Wiki answers are `answer`, numbered `steps` in `details`, `source: Wiki › <Area>`
-  and a `Destination:` line; glossary/Help/Formula answers keep `title: body`.
+- Wiki answers are `answer`, collapsible `sections` (`Steps`, `Watch out`),
+  `source: Wiki › <Area>`, an `Open <Place>` action button and up to two related
+  wiki article chips (`examples`); glossary/Help/Formula answers keep
+  `title: body` / `Destination:` details, and a glossary term also links to the
+  how-to articles that name it. Actions live on the latest reply only.
 - Clarify replies reuse existing pending choices: click a choice, type its label
   or a keyword (`pdf`, `schedule`), or an ordinal (`1`/`first`); “Not these — let
   me rephrase” clears the question; a new question cancels it.

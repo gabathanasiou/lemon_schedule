@@ -124,13 +124,23 @@ export type VioletReplyKind = 'answer' | 'clarify' | 'preview' | 'outcome' | 'un
 
 import type { AppPlace } from '../appNav';
 import type { VioletReadQuery } from './query/types';
-import type { VioletCard } from './cards';
+import type { CardAction, VioletCard } from './cards';
+
+/** Collapsible detail group under an answer (wiki steps / gotchas). */
+export interface VioletSection {
+  title: string;
+  lines: string[];
+}
 
 export interface VioletReply {
   kind: VioletReplyKind;
   text: string;
   /** Working, substituted inputs or breakdown lines shown beneath the answer. */
   details?: string[];
+  /** Collapsible detail groups (wiki steps, gotchas). */
+  sections?: VioletSection[];
+  /** Standalone action buttons (e.g. Open Budget). */
+  actions?: CardAction[];
   /** Canonical source: Help section, project view/versions or formula. */
   source?: string;
   choices?: VioletChoice[];

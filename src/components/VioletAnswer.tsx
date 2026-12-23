@@ -67,7 +67,7 @@ export default function VioletAnswer({ reply, send, ...controls }: Controls & {
   reply: VioletReply;
   send: (text: string) => void;
 }) {
-  const { card, text, details, source, choices, examples, kind, proposalId } = reply;
+  const { card, text, details, sections, actions, source, choices, examples, kind, proposalId } = reply;
   const { active, run } = controls;
   const cardShowsValue = card?.kind === 'value' && card.display === text;
   return <article className="violet-answer space-y-2" data-motion={active && kind === 'answer' ? 'on' : 'off'}
@@ -82,6 +82,14 @@ export default function VioletAnswer({ reply, send, ...controls }: Controls & {
     </div>
     {card && <Card card={card} {...controls} />}
     {!card && !!details?.length && <div className="violet-card text-xs leading-5"><Lines lines={details} /></div>}
+    {!card && !!sections?.length && <div className="space-y-1">
+      {sections.map(section => (
+        <details className="violet-card text-xs leading-5" key={section.title}>
+          <summary>{section.title} ({section.lines.length})</summary>
+          <Lines lines={section.lines} />
+        </details>
+      ))}
+    </div>}
     {source && <details className="text-xs text-[color:var(--ui-text-muted)]">
       <summary>Source</summary>{source}
     </details>}
@@ -91,6 +99,9 @@ export default function VioletAnswer({ reply, send, ...controls }: Controls & {
     </div>}
     {active && !!choices?.length && <div className="flex flex-wrap gap-2">
       {choices.map(c => <CardButton action={c} key={c.id} run={run} />)}
+    </div>}
+    {active && !!actions?.length && <div className="flex flex-wrap gap-2">
+      {actions.map(a => <CardButton action={a} key={a.id} run={run} />)}
     </div>}
     {active && !!examples?.length && <div className="flex flex-wrap gap-2">
       {examples.map(s => <button type="button" key={s} className="violet-chip" onClick={() => send(s)}>{s}</button>)}
