@@ -29,17 +29,19 @@ export function helpResultItems(hits: HelpSearchHit[], query: string): { items: 
   const groupMap = new Map<string, SearchMenuGroup>();
   const items: SearchMenuItem[] = hits.map(hit => {
     const groupKey = `${hit.modal}::${hit.tab}`;
+    const groupLabel = hit.kind === 'wiki' ? `Wiki › ${hit.tab}` : `${hit.modal} Help › ${hit.tab}`;
+    const detail = hit.kind === 'wiki' ? (hit.summary || hit.body) : hit.body;
     const existing = groupMap.get(groupKey);
     if (existing) existing.count = (existing.count || 0) + 1;
-    else groupMap.set(groupKey, { key: groupKey, label: `${hit.modal} Help › ${hit.tab}`, count: 1 });
+    else groupMap.set(groupKey, { key: groupKey, label: groupLabel, count: 1 });
     return {
       id: hit.id,
       label: hit.title,
       group: groupKey,
-      detail: hit.body,
+      detail,
       // SearchMenu runs its own tag filter over the items it receives; keep
       // every hit produced by the shared ranked index visible.
-      keywords: `${query} ${hit.title} ${hit.body} ${hit.source}`,
+      keywords: `${query} ${hit.title} ${detail} ${hit.source}`,
     };
   });
   return { items, groups: [...groupMap.values()] };
@@ -110,7 +112,7 @@ export function HelpHeaderSearch({
           if (hit) onSelect(hit);
         }}
         emptyTitle="No Help matches"
-        emptyHint="Try a shortcut, control name or Dictionary term."
+        emptyHint="Try a shortcut, control name, Dictionary term or how-to."
         panelWidth={420}
         panelMinWidth={320}
         maxMenuHeight={420}
@@ -318,7 +320,7 @@ export function HelpSearchModal({
           </div>
         ) : (
           <p className="text-xs text-[color:var(--ui-text-muted)]">
-            Search Help cards, shortcuts, the Dictionary and the Formula Book for any tab.
+            Search Help cards, shortcuts, the Dictionary, the Formula Book and wiki how-tos for any tab.
           </p>
         )}
       </div>

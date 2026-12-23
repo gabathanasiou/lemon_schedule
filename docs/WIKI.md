@@ -25,9 +25,11 @@ answers stay `title: body`; Source shows inline (never collapsible). Page
 keywords are part of the match: every entry carries `pageTerms` for its owned
 page (`budget`/`cost`, `schedule`, `calendar`, `production`, `breakdown`,
 `design`, `rules`, `reports`) so “budget …” and “print the budget” questions
-prefer that page's entries. Header Search Help, in-modal search, Help modals,
-MCP `search_help` and a wiki browser still use the default search kinds
-(no wiki) until wired later.
+prefer that page's entries. Live Help search (header Search Help, File → Help
+Search Help, MCP `search_help`) now includes wiki entries grouped as
+`Wiki › <Area>`; selecting one opens Violet on that article's question. In-modal
+Help search stays scoped to its modal's cards/dictionary (wiki excluded);
+Help modals and a wiki browser are still unwired.
 
 ## Files
 
@@ -107,11 +109,12 @@ in `registry.ts` and extend the area floor in the test.
 
 `buildHelpIndex()` includes wiki entries as `kind: 'wiki'` (`modal: 'Wiki'`,
 `tab` = area title, `source: Wiki › <Area>`, body = full article text,
-`summary` = one-line answer, `aliases`/`terms` = high-weight phrases, `wikiId`
-for answer shaping). `searchHelp` defaults to `['help', 'dictionary', 'formula']`
-and excludes the App-only glossary groups, so header Search Help, in-modal
-search, File → Help fallback, MCP `search_help` and a wiki browser stay
-unchanged; pass `{ kinds: ['wiki'] }` or `ALL_HELP_KINDS` explicitly.
+`summary` = one-line answer, `aliases`/`terms` = high-weight phrases, `pageTerms`
+= owned-page keywords, `wikiId` for answer shaping). `searchHelp` defaults to
+`ALL_HELP_KINDS` (help + dictionary + formula + wiki; App-only glossary groups
+still excluded). `scopeModal` (in-modal search) excludes wiki. Header Search
+Help and File → Help Search Help show wiki hits as `Wiki › <Area>` with the
+one-line answer; selecting one opens Violet seeded with the article's question.
 
 `rankHelp(query, options)` is the ONE structured scorer: title/aliases/terms
 weigh high, the short summary/body weighs low, and long wiki steps are never

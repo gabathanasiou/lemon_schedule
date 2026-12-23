@@ -19,6 +19,8 @@ interface VioletModalProps {
   onClose: () => void;
   activeTab: AppTabId;
   onNavigate: (place: AppPlace) => void;
+  /** Question to send when opened from a Help search wiki result. */
+  seed?: { text: string; nonce: number } | null;
 }
 
 interface VioletThreadItem {
@@ -28,7 +30,7 @@ interface VioletThreadItem {
   reply?: VioletReply;
 }
 
-export default function VioletModal({ open, onClose, activeTab, onNavigate }: VioletModalProps) {
+export default function VioletModal({ open, onClose, activeTab, onNavigate, seed }: VioletModalProps) {
   const { state, dispatch, canEdit, readOnly, projectList, currentProjectId } = useProject();
   const project = state.present;
   const activeVersion = project.versions.find(v => v.id === project.activeVersionId) || project.versions[0];
@@ -149,6 +151,15 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
     syncThread();
     inputRef.current?.focus({ preventScroll: true });
   }, [announce, session, syncThread]);
+
+  const lastSeedNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!open || !seed || lastSeedNonceRef.current === seed.nonce) return;
+    lastSeedNonceRef.current = seed.nonce;
+    const reply = session.send(seed.text);
+    announce(reply);
+    syncThread();
+  }, [open, seed, session, announce, syncThread]);
 
   const editCard = useCallback((messageId: string, edits: DraftEdit[]) => {
     if (!session.editDraft(messageId, edits)) return;

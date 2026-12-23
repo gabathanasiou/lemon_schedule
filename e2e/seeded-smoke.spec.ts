@@ -1017,6 +1017,16 @@ test.describe('Global Help search (RM-415)', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByText('Formula book', { exact: true })).toBeHidden();
 
+    await trigger.click();
+    await input.fill('multiplayer');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('Wiki ›');
+    await panel.getByRole('option').first().click();
+    const violetDialog = page.locator('[role="dialog"]').last();
+    await expect(violetDialog).toContainText('Sign in, open the project');
+    await page.keyboard.press('Escape');
+    await expect(violetDialog).toBeHidden();
+
     await page.getByRole('button', { name: 'Schedule', exact: true }).click();
     await page.getByRole('button', { name: 'Help & Shortcuts' }).click();
     const scheduleDialog = page.locator('[role="dialog"]').last();

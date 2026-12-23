@@ -17,10 +17,9 @@ import { WIKI_ARTICLES, wikiArticleBody, wikiAreaTitle } from './wiki/registry';
 
 export type HelpIndexKind = 'help' | 'dictionary' | 'formula' | 'wiki';
 
-/** Kinds returned by default (the live Help/Help-search behaviour).
- *  Wiki entries join the same index; Violet's knowledge path asks for all kinds. */
+/** Kinds returned by default (live Help/Help-search and MCP/Violet knowledge). */
 export const ALL_HELP_KINDS: HelpIndexKind[] = ['help', 'dictionary', 'formula', 'wiki'];
-const DEFAULT_KINDS: HelpIndexKind[] = ['help', 'dictionary', 'formula'];
+const DEFAULT_KINDS: HelpIndexKind[] = ALL_HELP_KINDS;
 
 export interface HelpIndexEntry {
   id: string;

@@ -840,6 +840,7 @@ function AppContent() {
   const [showTrash, setShowTrash] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showViolet, setShowViolet] = useState(false);
+  const [violetSeed, setVioletSeed] = useState<{ text: string; nonce: number } | null>(null);
   const [helpTarget, setHelpTarget] = useState<HelpOpenTarget | null>(null);
   const [showHelpSearch, setShowHelpSearch] = useState(false);
   const [formulaReference, setFormulaReference] = useState<{ query: string; nonce: number } | null>(null);
@@ -848,6 +849,11 @@ function AppContent() {
     setShowHelpSearch(false);
     if (hit.kind === 'formula') {
       setFormulaReference({ query: hit.title, nonce: Date.now() });
+      return;
+    }
+    if (hit.kind === 'wiki') {
+      setShowViolet(true);
+      setVioletSeed({ text: hit.title, nonce: Date.now() });
       return;
     }
     let modal: HelpOpenTarget['modal'];
@@ -1706,7 +1712,7 @@ function AppContent() {
 
       <TrashModal open={showTrash} onClose={() => setShowTrash(false)} project={project} dispatch={dispatch} />
       {showWhatsNew && <WhatsNewModal onClose={() => setShowWhatsNew(false)} />}
-      <VioletModal open={showViolet} onClose={() => setShowViolet(false)} activeTab={activeTab} onNavigate={go} />
+      <VioletModal open={showViolet} onClose={() => setShowViolet(false)} activeTab={activeTab} onNavigate={go} seed={violetSeed} />
       <HelpSearchModal open={showHelpSearch} onClose={() => setShowHelpSearch(false)} onSelect={openHelpHit} />
       {formulaReference && (
         <FormulaBookModal

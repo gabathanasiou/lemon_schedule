@@ -36,11 +36,11 @@ describe('wiki content', () => {
 });
 
 describe('wiki in the shared help index', () => {
-  it('keeps wiki entries opt-in for live Help search and Violet', () => {
+  it('includes wiki entries in live Help search by default', () => {
     resetHelpIndexForTests();
     const sample = WIKI_ARTICLES[0];
     expect(sample).toBeDefined();
-    expect(searchHelp(sample.title, { limit: 10 }).some(hit => hit.kind === 'wiki')).toBe(false);
+    expect(searchHelp(sample.title, { limit: 10 }).some(hit => hit.kind === 'wiki')).toBe(true);
     expect(buildHelpIndex().some(entry => entry.kind === 'wiki')).toBe(true);
   });
 
@@ -53,15 +53,15 @@ describe('wiki in the shared help index', () => {
     expect(hits[0]?.destination).toEqual(sample.destination);
   });
 
-  it('matches aliases and keeps new App-glossary groups out of live Help search', () => {
+  it('matches aliases and still keeps App-only glossary groups out of default Help search', () => {
     resetHelpIndexForTests();
     const collab = searchHelp('multiplayer', { kinds: ['wiki'], limit: 5 });
     expect(collab[0]?.kind).toBe('wiki');
     expect(collab[0]?.source).toBe('Wiki › Collaboration, Projects & App');
     const rule = searchHelp('colour rule', { kinds: ['wiki'], limit: 5 });
     expect(rule[0]?.title.toLowerCase()).toContain('color rule');
-    // New glossary groups (modal 'App') are indexed but not returned by the
-    // default live Help search until an App Help surface is wired.
+    // New App-only glossary groups remain indexed but out of the default live
+    // Help search until an App Help surface is wired.
     expect(searchHelp('Realtime room', { limit: 10 }).some(hit => hit.modal === 'App')).toBe(false);
     expect(searchHelp('Realtime room', { kinds: ['dictionary'], limit: 10 }).some(hit => hit.modal === 'App')).toBe(true);
   });
