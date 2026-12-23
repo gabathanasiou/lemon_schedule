@@ -230,12 +230,13 @@ type SceneQuerySpec = {
   element?: string;
   exclude?: string;
   missing?: string[];
+  location?: string;
 };
 
 type QuerySpec =
   | SceneQuerySpec
   | { kind: 'entityScenes'; element: string }
-  | { kind: 'entityDays'; element: string }
+  | { kind: 'entityDays'; element?: string; location?: string }
   | { kind: 'sceneCount'; element: string }
   | { kind: 'compareScenes'; a: string; b: string }
   | { kind: 'dayCount'; element: string }
@@ -1993,11 +1994,13 @@ export class VioletSession {
           ...(element ? { element } : {}),
           ...(direct.slots.exclude ? { exclude: direct.slots.exclude } : {}),
           ...(uniqueMissing.length ? { missing: uniqueMissing } : {}),
+          ...(direct.slots.location ? { location: direct.slots.location } : {}),
         });
       }
       case 'query.entityScenes':
         return this.runQuery({ kind: 'entityScenes', element: direct.slots.element || '' });
       case 'query.entityDays':
+        if (direct.slots.location) return this.runQuery({ kind: 'entityDays', location: direct.slots.location });
         return this.runQuery({ kind: 'entityDays', element: direct.slots.element || '' });
       case 'query.sceneCount':
         return this.runQuery({ kind: 'sceneCount', element: direct.slots.element || '' });
@@ -2600,6 +2603,20 @@ export class VioletSession {
     return typeof value === 'object' && value !== null && 'kind' in value && 'text' in value;
   }
 
+  private resolveLocationQueryName(project: Project, raw: string): string | null {
+    const wanted = raw.trim().replace(/^the\s+/i, '').toLowerCase();
+    if (!wanted) return null;
+    const locations = project.locations || [];
+    const nameOf = (loc: { id?: string; name?: string }) => String(loc.name || loc.id || '');
+    const exact = locations.find(loc => String(loc.id || '').toLowerCase() === wanted || nameOf(loc).toLowerCase() === wanted);
+    if (exact) return nameOf(exact);
+    const partial = locations.filter(loc => {
+      const name = nameOf(loc).toLowerCase();
+      return name.startsWith(wanted) || name.split(/\s+/).some(word => word.startsWith(wanted));
+    });
+    return partial.length === 1 ? nameOf(partial[0]) : null;
+  }
+
   private resolveLinkEndpointInput(raw: string): LinkEndpoint | VioletReply {
     const { project } = this.currentScope();
     if (!project) return this.unavailable('Open a project to prepare a link draft.');
@@ -2873,19 +2890,31 @@ export class VioletSession {
         ...(missingList.has('location') ? { withoutLocation: true } : {}),
         ...(missingList.has('set') ? { withoutSet: true } : {}),
       });
+      const locationName = query.location ? this.resolveLocationQueryName(project, query.location) : null;
+      if (query.location && !locationName) {
+        return this.unavailable(`No location matches “${query.location}”.`, {
+          details: (project.locations || []).length
+            ? [`Known locations: ${(project.locations || []).slice(0, 8).map(loc => loc.name || loc.id).join(', ')}.`]
+            : ['No locations are set up in this project yet.'],
+        });
+      }
+      const locationInfos = locationName
+        ? infos.filter(info => String(info.scene.location || '').trim().toLowerCase() === locationName.toLowerCase())
+        : infos;
       const intWord = intExtValue ? sceneTypeDisplay(intExtValue, 'intExt') : '';
       const adj = [intWord, dayNightValue ? sceneTypeDisplay(dayNightValue, 'dayNight') : ''].filter(Boolean).join(' ');
       const withPart = element ? ` with ${element.label}` : '';
+      const locationPart = locationName ? ` at ${locationName}` : '';
       const excludePart = exclude ? ` without ${exclude.label}` : '';
       const missingWords = [...missingList].filter(word => word === 'location' || word === 'set');
       const missingPart = missingWords.length ? ` with no ${missingWords.join(' or ')}` : '';
-      const text = infos.length
-        ? `${infos.length} ${adj ? `${adj} ` : ''}scene${infos.length === 1 ? '' : 's'}${withPart}${excludePart}${missingPart}.`
-        : `No ${adj ? `${adj} ` : ''}scenes${withPart}${excludePart}${missingPart} found.`;
+      const text = locationInfos.length
+        ? `${locationInfos.length} ${adj ? `${adj} ` : ''}scene${locationInfos.length === 1 ? '' : 's'}${withPart}${locationPart}${excludePart}${missingPart}.`
+        : `No ${adj ? `${adj} ` : ''}scenes${withPart}${locationPart}${excludePart}${missingPart} found.`;
       reply = this.sceneQueryReply({
         spec: query, offset,
-        title: [adj ? adj[0].toUpperCase() + adj.slice(1) : '', 'scenes'].join(' ').trim(),
-        text, infos, empty: 'No scenes match those filters.',
+        title: locationName ? `Scenes at ${locationName}` : [adj ? adj[0].toUpperCase() + adj.slice(1) : '', 'scenes'].join(' ').trim(),
+        text, infos: locationInfos, empty: 'No scenes match those filters.',
         source: `Breakdown / Schedule › ${snap.versionName} · Calendar ${snap.calendarVersionName}`,
       });
     } else if (query.kind === 'entityScenes') {
@@ -2902,23 +2931,42 @@ export class VioletSession {
         source: `Breakdown / Schedule › ${snap.versionName}`,
       });
     } else if (query.kind === 'entityDays') {
-      // Try a crew person/role quietly before emitting any element error, so a
-      // crew name never leaves a stray “No element matches” reply above its answer.
-      const rawPhrase = query.element.trim();
-      const elementTry = resolveElementReference(project, rawPhrase);
-      const crew = elementTry.kind === 'not_found' && rawPhrase && !DEICTIC_ELEMENT_RE.test(rawPhrase)
-        ? crewWorkingDays(project, snap, rawPhrase)
-        : null;
       let targetLabel: string;
       let days: ReturnType<typeof daysForElement>;
-      if (crew) {
-        targetLabel = crew.label;
-        days = crew.days;
+      if (query.location) {
+        const locationName = this.resolveLocationQueryName(project, query.location);
+        if (!locationName) {
+          return this.unavailable(`No location matches “${query.location}”.`, {
+            details: (project.locations || []).length
+              ? [`Known locations: ${(project.locations || []).slice(0, 8).map(loc => loc.name || loc.id).join(', ')}.`]
+              : ['No locations are set up in this project yet.'],
+          });
+        }
+        const matched = sceneInfos(project, snap).filter(info =>
+          String(info.scene.location || '').trim().toLowerCase() === locationName.toLowerCase());
+        const byDate = new Map<string, ReturnType<typeof daysForElement>[number]>();
+        for (const info of matched) {
+          if (info.day && info.day.date) byDate.set(info.day.date, info.day);
+        }
+        targetLabel = locationName;
+        days = [...byDate.values()].sort((a, b) => a.sectionIndex - b.sectionIndex);
       } else {
-        const resolved = this.resolveQueryElement(query.element);
-        if (this.isVioletReply(resolved)) return resolved;
-        targetLabel = resolved.label;
-        days = daysForElement(project, snap, resolved);
+        // Try a crew person/role quietly before emitting any element error, so a
+        // crew name never leaves a stray “No element matches” reply above its answer.
+        const rawPhrase = (query.element || '').trim();
+        const elementTry = resolveElementReference(project, rawPhrase);
+        const crew = elementTry.kind === 'not_found' && rawPhrase && !DEICTIC_ELEMENT_RE.test(rawPhrase)
+          ? crewWorkingDays(project, snap, rawPhrase)
+          : null;
+        if (crew) {
+          targetLabel = crew.label;
+          days = crew.days;
+        } else {
+          const resolved = this.resolveQueryElement(query.element || '');
+          if (this.isVioletReply(resolved)) return resolved;
+          targetLabel = resolved.label;
+          days = daysForElement(project, snap, resolved);
+        }
       }
       if (!Number.isInteger(offset) || offset < 0 || offset % QUERY_PAGE !== 0 || (days.length > 0 && offset >= days.length)) {
         return this.unavailable('That page is no longer available. Ask again.');
@@ -2939,11 +2987,15 @@ export class VioletSession {
       };
       reply = {
         kind: 'answer',
-        text: days.length
-          ? `${targetLabel} works on ${days.length} shoot day${days.length === 1 ? '' : 's'}.`
-          : `${targetLabel} is not scheduled on any shoot day.`,
+        text: query.location
+          ? (days.length
+            ? `Scenes at ${targetLabel} are scheduled on ${days.length} shoot day${days.length === 1 ? '' : 's'}.`
+            : `No scenes at ${targetLabel} are scheduled on a shoot day.`)
+          : days.length
+            ? `${targetLabel} works on ${days.length} shoot day${days.length === 1 ? '' : 's'}.`
+            : `${targetLabel} is not scheduled on any shoot day.`,
         source: `Schedule › ${snap.versionName} · Calendar ${snap.calendarVersionName}`,
-        card: { kind: 'collection', title: `${targetLabel} · Shooting days`, table },
+        card: { kind: 'collection', title: `${targetLabel} · ${query.location ? 'Location days' : 'Shooting days'}`, table },
       };
     } else if (query.kind === 'sceneCount') {
       const resolved = this.resolveQueryElement(query.element);

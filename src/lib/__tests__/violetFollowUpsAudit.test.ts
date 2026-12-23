@@ -51,6 +51,34 @@ describe('Violet follow-up audit (RM-542)', () => {
     expect(h.dispatchCount).toBe(0);
   });
 
+  it('accepts terse days/scenes queries for elements, crew roles and locations', () => {
+    const p = projectWithFirstAd();
+    for (const [phrase, expected] of [
+      ['scenes with prop 7', 'scene'],
+      ['days with prop 7', 'works on'],
+      ['scenes with set 1', 'scene'],
+      ['days with set 1', 'works on'],
+      ['scenes with cast 2', 'scenes with'],
+      ['days with cast 2', 'works on'],
+      ['scenes with location STAGE A', 'at STAGE A'],
+      ['days with location STAGE A', 'Scenes at STAGE A'],
+      ['scenes at STAGE A', 'at STAGE A'],
+      ['days at STAGE A', 'Scenes at STAGE A'],
+      ['days with crew SAM PATEL', 'SAM PATEL'],
+      ['days with 1st AD', '1st AD'],
+    ] as [string, string][]) {
+      const h = createCorpusHarness(p);
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('answer');
+      expect(reply.card?.kind, phrase).toBe('collection');
+      expect(reply.text, phrase).toContain(expected);
+      expect(h.dispatchCount, phrase).toBe(0);
+    }
+    const missing = createCorpusHarness(p).session.send('days with location Nowhere');
+    expect(missing.kind).toBe('unavailable');
+    expect(missing.text).toContain('No location matches');
+  });
+
   it('answers crew working days with a single reply and no stray element error', () => {
     const h = createCorpusHarness(projectWithFirstAd());
     const reply = h.session.send('Which days is SAM PATEL working?');
