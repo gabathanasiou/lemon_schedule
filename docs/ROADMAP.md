@@ -25,6 +25,8 @@ skill, §Queries.
 
 ## 531. Shared toolbar overflow and fixed ellipsis (`[~]`)
 
+**Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
+
 Use one icon-only `…` trigger. Never reveal “More” on hover, focus or open.
 Fit `PageToolbar` to its container: keep navigation, primary action, version/lock,
 active filters and warnings visible; collapse labels then move lower-priority
@@ -38,6 +40,8 @@ Relations: follows 264, 335, 434; feeds 535–539.
 
 ## 532. Export workspace settings destinations (`[~]`)
 
+**Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
+
 One typed catalogue of stable ids, workspace, label and destination, shared by
 local menus, direct section links and eventually the app header. Keep openers
 local to the correct project/window, honour locks and restore focus. Keep
@@ -49,6 +53,8 @@ Relations: follows 176; feeds 535–540.
 
 ## 533. Glide — responsive widths and blue workspace selection (`[ ]`)
 
+**Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
+
 Fit the actual viewport after scrollbar, action lanes and sidebar resizing.
 Let descriptions absorb space before scrolling; protect monetary totals and
 numeric minima, zoom, personal widths, hidden columns and Fit reset. Restore
@@ -59,6 +65,8 @@ Relations: follows 407, 529; feeds 535.
 
 ## 534. Picker exits — prevent jumps on Glide editor teardown (`[ ]`)
 
+**Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
+
 Trace actual frames on selection, Escape, outside click, Tab and immediate
 reopen. Check detached anchors, list scroll, theme and geometry on the close
 clone, including interrupted opens and reduced motion. Fix at the shared owner;
@@ -66,6 +74,8 @@ verify ordinary dropdowns, Budget @ and Glide editors in Lemon after kit release
 Relations: follows 530; related to 462.
 
 ## 535. Budget — one toolbar and one left sidebar (`[ ]`)
+
+**Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
 
 Move Budget, Cost Report and Expenses actions into the mini tab bar. Keep
 version/lock, alerts and relevant date controls available. Share a collapsible,
@@ -76,6 +86,8 @@ Relations: depends on 531, 533; follows 406, 464, 526.
 
 ## 536. Budget Settings modal replaces Library (`[ ]`)
 
+**Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
+
 Keep Budget, Cost Report and Expenses as pages. Rehouse the existing Library
 sections in one large modal. Open directly from Inspector and definition links;
 preserve drafts, nested editors, lock checks, selected line and scroll on return.
@@ -84,6 +96,8 @@ Verify old and new entry points, undo and section persistence.
 Relations: depends on 532; coordinates with 535; supersedes 406's Library tab.
 
 ## 537. Calendar — one toolbar and Day Types in Settings (`[ ]`)
+
+**Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
 
 Remove the redundant Calendar/Day Types strip. Keep version, date navigation,
 Today, Strips/Events and filter state within reach. Open Day Types and Production
@@ -94,6 +108,8 @@ Relations: depends on 531, 532; follows 66, 176.
 
 ## 538. Production — separate settings from day actions (`[ ]`)
 
+**Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
+
 Keep Day Manager, Crew and Locations as pages. Group Production Details, Call
 Times, Pay Agreements and Overtime Profiles under Production Settings with
 contextual shortcuts. Keep copy, pop-out, payroll, turnaround and printing
@@ -103,6 +119,8 @@ Relations: depends on 531, 532; follows 528.
 
 ## 539. Apply toolbar conventions across the remaining workspaces (`[ ]`)
 
+**Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
+
 Migrate Schedule, Breakdown, Design, Reports, Crew and Locations to shared
 overflow, ordering and labels. Keep Rules a searchable page. No unnecessary
 menus on sparse pages. Audit every command at desktop, tablet and phone widths,
@@ -110,6 +128,8 @@ including pop-outs, touch Back, keyboard access, Help and active-state cues.
 Relations: depends on 531, 532; coordinates with 535, 537, 538.
 
 ## 540. App header — master Settings dropdown (`[ ]`, parked)
+
+**Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
 
 When requested, expose the same workspace settings catalogue in the app header.
 Open the requested section even from another page. Verify window ownership,
