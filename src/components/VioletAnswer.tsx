@@ -1,4 +1,5 @@
-import { ArrowRight, Check, TriangleAlert } from 'lucide-react';
+import { useId, useState } from 'react';
+import { ArrowRight, Check, ChevronRight, TriangleAlert } from 'lucide-react';
 import type { VioletReply } from '../lib/violet';
 import type { DraftEdit } from '../lib/violet/cards';
 import type { VioletCard } from '../lib/violet/cards';
@@ -6,6 +7,7 @@ import { CAT_ICONS, getCustomIcon } from '../lib/categories';
 import Button from './Button';
 import VioletPortrait from './VioletPortrait';
 import VioletTableView, { CardButton } from './VioletTableView';
+import { wordRevealDelay } from './violet/chatTiming';
 import './violet.css';
 
 interface Controls {
@@ -14,52 +16,93 @@ interface Controls {
   edit?: (edits: DraftEdit[]) => void;
 }
 
-function Lines({ lines }: { lines: string[] }) {
-  return <ol className="space-y-1">{lines.map((line, i) =>
-    <li className="violet-beat" key={i}>{line}</li>)}</ol>;
+function Lines({ lines, marker }: { lines: string[]; marker?: 'number' | 'bullet' }) {
+  return <ol className={`violet-lines${marker ? ` violet-lines--${marker}` : ''}`}>
+    {lines.map((line, i) => <li key={i}>{line}</li>)}
+  </ol>;
+}
+
+/** Prose that arrives word by word; whitespace stays plain so wrapping, copy and
+ *  selection behave exactly like the original text. */
+function WordText({ text }: { text: string }) {
+  const parts = text.split(/(\s+)/).filter(Boolean);
+  const count = parts.filter(part => /\S/.test(part)).length;
+  let word = 0;
+  return <>{parts.map((part, i) => {
+    if (!/\S/.test(part)) return part;
+    const delay = wordRevealDelay(word++, count);
+    return <span className="violet-word" key={i} style={{ animationDelay: `${delay}ms` }}>{part}</span>;
+  })}</>;
+}
+
+function Fold({ title, lines }: { title: string; lines: string[] }) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const numbered = /^steps?$/i.test(title.trim());
+  return <div className={`violet-fold${open ? ' is-open' : ''}`}>
+    <button type="button" className="violet-fold-toggle" aria-expanded={open} aria-controls={panelId}
+      onClick={() => setOpen(value => !value)}>
+      <ChevronRight className="violet-fold-chev" size={13} aria-hidden />
+      <span className="violet-fold-label">{title}</span>
+      <span className="violet-count">{lines.length}</span>
+    </button>
+    <div id={panelId} className="violet-fold-panel" aria-hidden={!open}>
+      <div className="violet-fold-clip">
+        <div className="violet-fold-body"><Lines lines={lines} marker={numbered ? 'number' : 'bullet'} /></div>
+      </div>
+    </div>
+  </div>;
+}
+
+function CardFoot({ card, active, run }: { card: VioletCard } & Pick<Controls, 'active' | 'run'>) {
+  return <>
+    {!!card.notes?.length && <ul className="violet-notes">{card.notes.map((note, i) =>
+      <li key={i}>{note}</li>)}</ul>}
+    {card.basis && <p className="violet-basis">{card.basis}</p>}
+    {card.warnings?.map((warning, i) => <p className="violet-warning" key={i}>
+      <TriangleAlert size={15} aria-label="Warning" />{warning}
+    </p>)}
+    {active && !!card.actions?.length && <div className="violet-actions">
+      {card.actions.map(a => <CardButton action={a} key={a.id} run={run} />)}
+    </div>}
+  </>;
 }
 
 function Card({ card, ...controls }: Controls & { card: VioletCard }) {
   const CardIcon = card.icon ? (CAT_ICONS[card.icon] || getCustomIcon(card.icon)) : null;
-  return <section aria-label={card.title} className="violet-card space-y-2 text-xs leading-5">
-    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-      <div className="flex min-w-0 items-center gap-1.5">
-        {CardIcon && <CardIcon className="w-4 h-4 shrink-0" aria-hidden />}
-        <h3 className="font-semibold text-sm">{card.title}</h3>
+  return <section aria-label={card.title} className="violet-card">
+    <div className="violet-card-head">
+      <div className="violet-card-title">
+        {CardIcon && <CardIcon size={14} aria-hidden />}
+        <h3>{card.title}</h3>
       </div>
-      {card.kind === 'review' && <span>{card.status}</span>}
+      {card.kind === 'review' && <span className="violet-card-status">{card.status}</span>}
     </div>
     {card.kind === 'value' && <>
-      <p className="text-2xl font-semibold tabular-nums tracking-tight">{card.display}</p>
-      {!!card.steps?.length && <details><summary>Show working</summary><Lines lines={card.steps} /></details>}
+      <p className="violet-value">{card.display}</p>
+      {!!card.steps?.length && <Fold title="Show working" lines={card.steps} />}
     </>}
     {card.kind === 'sequence' && <Lines lines={card.steps} />}
-    {card.kind === 'record' && <dl>{card.facts.map(f =>
-      <div className="violet-row violet-beat" key={f.id}>
-        <dt>{f.label}</dt><dd className="font-medium tabular-nums">{f.value}</dd>
+    {card.kind === 'record' && <dl className="violet-facts">{card.facts.map(f =>
+      <div className="violet-row" key={f.id}>
+        <dt>{f.label}</dt><dd>{f.value}</dd>
       </div>)}</dl>}
-    {card.kind === 'checklist' && <ul>{card.items.map(item =>
-      <li className="flex gap-2 py-1" key={item.id}>
-        {item.ok ? <Check size={16} aria-label="Passed" /> : <TriangleAlert size={16} aria-label="Warning" />}
+    {card.kind === 'checklist' && <ul className="violet-checklist">{card.items.map(item =>
+      <li key={item.id}>
+        {item.ok ? <Check size={15} aria-label="Passed" /> : <TriangleAlert size={15} aria-label="Warning" />}
         <div>{item.label}{item.detail && <p>{item.detail}</p>}</div>
       </li>)}</ul>}
-    {card.kind === 'review' && <dl>{card.changes.map(f =>
-      <div className="violet-row" key={f.id}><dt>{f.label}</dt>
-        <dd className="flex flex-wrap gap-2 items-center tabular-nums">
-          <span className="sr-only">From</span>{f.before}<ArrowRight size={14} aria-hidden />
+    {card.kind === 'review' && <dl className="violet-facts">{card.changes.map(f =>
+      <div className="violet-row violet-change" key={f.id}>
+        <dt>{f.label}</dt>
+        <dd>
+          <span className="sr-only">From</span><span className="violet-before">{f.before}</span>
+          <ArrowRight size={13} aria-hidden />
           <span className="sr-only">To</span><strong>{f.value}</strong>
         </dd>
       </div>)}</dl>}
     {'table' in card && card.table && <VioletTableView table={card.table} {...controls} />}
-    {!!card.notes?.length && <ul className="space-y-1">{card.notes.map((note, i) =>
-      <li key={i}>{note}</li>)}</ul>}
-    {card.basis && <p>{card.basis}</p>}
-    {card.warnings?.map((warning, i) => <p className="flex gap-2 font-medium" key={i}>
-      <TriangleAlert className="shrink-0" size={16} aria-label="Warning" />{warning}
-    </p>)}
-    {controls.active && !!card.actions?.length && <div className="flex flex-wrap gap-2">
-      {card.actions.map(a => <CardButton action={a} key={a.id} run={controls.run} />)}
-    </div>}
+    <CardFoot card={card} active={controls.active} run={controls.run} />
   </section>;
 }
 
@@ -69,39 +112,47 @@ export default function VioletAnswer({ reply, send, ...controls }: Controls & {
 }) {
   const { card, text, details, sections, actions, source, choices, examples, kind, proposalId } = reply;
   const { active, run } = controls;
-  const cardShowsValue = card?.kind === 'value' && card.display === text;
-  return <article className="violet-answer space-y-2" data-motion={active && kind === 'answer' ? 'on' : 'off'}
-    onClick={e => { e.currentTarget.dataset.motion = 'off'; }}
-    onFocusCapture={e => { e.currentTarget.dataset.motion = 'off'; }}>
-    <div className="flex items-start gap-2">
+  const valueHeadline = card?.kind === 'value' && card.display === text;
+  const folds = valueHeadline
+    ? (card.steps?.length ? [{ title: 'Show working', lines: card.steps }] : [])
+    : !card
+      ? [
+          ...(details?.length ? [{ title: 'Show working', lines: details }] : []),
+          ...(sections ?? []),
+        ]
+      : [];
+  return <article className="violet-answer">
+    <div className="violet-answer__top">
       <VioletPortrait size={24} />
-      {!cardShowsValue && <div className="min-w-0 pt-0.5 text-sm leading-5 whitespace-pre-wrap">
-        {kind === 'preview' && !card && <p className="text-xs font-semibold">Preview · No changes yet</p>}
-        {text}
-      </div>}
+      {valueHeadline ? (
+        <div className="violet-bubble violet-bubble--value">
+          <span className="violet-kicker">{card.title}</span>
+          <strong className="violet-value">{card.display}</strong>
+        </div>
+      ) : (
+        <div className="violet-bubble">
+          {kind === 'preview' && !card && <p className="violet-kicker">Preview · No changes yet</p>}
+          <WordText text={text} />
+        </div>
+      )}
     </div>
-    {card && <Card card={card} {...controls} />}
-    {!card && !!details?.length && <div className="violet-card text-xs leading-5"><Lines lines={details} /></div>}
-    {!card && !!sections?.length && <div className="space-y-1">
-      {sections.map(section => (
-        <details className="violet-card text-xs leading-5" key={section.title}>
-          <summary>{section.title} ({section.lines.length})</summary>
-          <Lines lines={section.lines} />
-        </details>
-      ))}
+    {card && !valueHeadline && <Card card={card} {...controls} />}
+    {!!folds.length && <div className="violet-folds">
+      {folds.map((fold, i) => <Fold key={`${fold.title}-${i}`} title={fold.title} lines={fold.lines} />)}
     </div>}
-    {source && <p className="text-xs text-[color:var(--ui-text-muted)]">Source: {source}</p>}
-    {active && !!proposalId && !card?.actions?.length && <div className="flex gap-2">
-      <Button type="button" variant="primary" onClick={() => send('yes')}>Apply change</Button>
-      <Button type="button" variant="outline" onClick={() => send('no')}>Cancel</Button>
-    </div>}
-    {active && !!choices?.length && <div className="flex flex-wrap gap-2">
-      {choices.map(c => <CardButton action={c} key={c.id} run={run} />)}
-    </div>}
-    {active && !!actions?.length && <div className="flex flex-wrap gap-2">
+    {valueHeadline && card && <CardFoot card={card} active={active} run={run} />}
+    {active && !!actions?.length && <div className="violet-actions">
       {actions.map(a => <CardButton action={a} key={a.id} run={run} />)}
     </div>}
-    {active && !!examples?.length && <div className="flex flex-wrap gap-2">
+    {source && <p className="violet-source">Source: {source}</p>}
+    {active && !!proposalId && !card?.actions?.length && <div className="violet-actions">
+      <Button type="button" variant="primary" className="violet-cta" onClick={() => send('yes')}>Apply change</Button>
+      <Button type="button" variant="outline" onClick={() => send('no')}>Cancel</Button>
+    </div>}
+    {active && !!choices?.length && <div className="violet-actions">
+      {choices.map(c => <CardButton action={c} key={c.id} run={run} />)}
+    </div>}
+    {active && !!examples?.length && <div className="violet-examples">
       {examples.map(s => <button type="button" key={s} className="violet-chip" onClick={() => send(s)}>{s}</button>)}
     </div>}
   </article>;

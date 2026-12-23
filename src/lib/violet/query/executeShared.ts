@@ -13,6 +13,7 @@ import type { VioletQueryContext } from './context';
 import type { ScopedField } from './fieldCatalog';
 import type { FilterRefError } from './aggregate';
 import type { SceneInfo } from '../queries';
+import type { VioletReadQuery } from './types';
 
 export interface ReadExecuteOptions {
   now?: Date;
@@ -40,6 +41,8 @@ export interface ReadExecutionResult {
   dayDate?: string;
   sceneResult?: { ids: string[]; label: string };
   castIds?: string[];
+  /** Follow-up actions for the answer (session issues button ids). */
+  followUps?: { label: string; query: VioletReadQuery }[];
 }
 
 export const s = (value: unknown): string => (value == null ? '' : String(value));

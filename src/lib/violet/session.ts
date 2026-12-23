@@ -233,6 +233,7 @@ type ActionTarget =
   | { kind: 'runQuery'; query: QuerySpec; offset?: number; replace?: boolean }
   | { kind: 'navigate'; target: string }
   | { kind: 'openPlace'; place: AppPlace }
+  | { kind: 'readQuery'; query: VioletReadQuery }
   | { kind: 'openDay'; date: string }
   | { kind: 'openCallSheet'; date: string }
   | { kind: 'openSceneSheet'; sceneId: string }
@@ -831,6 +832,10 @@ export class VioletSession {
       case 'openPlace': {
         this.deps.navigate?.(target.place);
         return this.answer(`Opening ${placeLabel(target.place)}.`, { navigation: { kind: 'internal', place: target.place } });
+      }
+      case 'readQuery': {
+        if (!project) return this.unavailable('Open a project to answer that question.');
+        return this.finishReadResult(target.query, this.runReadQuery(project, target.query), key);
       }
       case 'selectLastScenes':
         return this.selectLastScenes();
@@ -1945,6 +1950,10 @@ export class VioletSession {
       const existing = reply.card.actions || [];
       const dayActions = this.dayActions(result.dayDate).filter(action => !existing.some(item => item.label === action.label));
       if (dayActions.length) reply.card.actions = [...existing, ...dayActions];
+    }
+    if (result.followUps?.length && reply.kind === 'answer' && !result.clarification) {
+      const actions = result.followUps.map(item => this.issueAction(item.label, { kind: 'readQuery', query: item.query }));
+      reply.actions = [...(reply.actions || []), ...actions];
     }
     return this.reply(reply);
   }
