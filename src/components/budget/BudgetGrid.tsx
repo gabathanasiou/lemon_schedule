@@ -1254,8 +1254,6 @@ export function BudgetGrid({
         editors={editors}
         getEditor={getEditorCfg}
         getFormula={getCellFormula}
-        baseRowHeight={26}
-        baseHeaderHeight={30}
         presenceScope={gridPresenceScope}
         presenceRowKey={(row) => row.key}
         knownColumnKeys={responsive.knownKeys}

@@ -302,8 +302,6 @@ export function CostReportGrid({
         headerMenuItems={hasSavedWidths ? close => (
           <ContextMenuItem onClick={() => { close(); resetColumnWidths(); }}>Fit columns to width</ContextMenuItem>
         ) : undefined}
-        baseRowHeight={26}
-        baseHeaderHeight={30}
         presenceScope={budgetGridPresenceScope('cost', report.versionId)}
         presenceRowKey={row => row.key}
         knownColumnKeys={responsive.knownKeys}

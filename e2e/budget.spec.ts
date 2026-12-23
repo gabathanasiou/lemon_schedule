@@ -1,3 +1,4 @@
+import { glideMetrics, glideRowCenter, GLIDE_HEADER_HEIGHT, GLIDE_ROW_HEIGHT } from './glideGeometry';
 import { test, expect, devices, type Page } from '@playwright/test';
 import { APP_URL, ensureProject, waitForPersistedProject, glideCellId, waitForGlideCellSelected, openGlideCellEditor } from './helpers';
 
@@ -11,6 +12,12 @@ import { APP_URL, ensureProject, waitForPersistedProject, glideCellId, waitForGl
 
 const budgetTab = '[data-presence-anchor="nav:tab:budget"]';
 const librarySubTab = '[data-presence-anchor="nav:subtab:library"]';
+
+/** Glide treats two pointerups <500ms apart as one gesture. */
+async function paceClick(page: Page) {
+  const t0 = await page.evaluate(() => Date.now());
+  await page.waitForFunction((t) => Date.now() - t >= 650, t0, { polling: 50 });
+}
 
 /** Item 362 — the grid publishes its RENDERED column widths (px) so geometry
  *  steps follow the fill/resize instead of hardcoding the designed sum. */
@@ -126,7 +133,7 @@ test.describe('Budget', () => {
         return box!.x + widths[0] + 8 + textW + 4 + 12;
       };
       const lineInfoX = box!.x + widths[0] + widths[1] - 12;
-      const rowY = (row: number) => box!.y + 30 + row * 26 + 13;
+      const rowY = (row: number) => box!.y + glideRowCenter(row);
       const linesBefore = (await page.evaluate(() => (window as any).__lemonSchedule.budgetSummary())).lines;
 
       await page.mouse.click(await bandInfoX(0), rowY(0));
@@ -164,7 +171,7 @@ test.describe('Budget', () => {
     await test.step('Shift+Enter and the context menu add lines without the modal', async () => {
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
-      const rowY = (row: number) => box!.y + 30 + row * 26 + 13;
+      const rowY = (row: number) => box!.y + glideRowCenter(row);
       const before = (await page.evaluate(() => (window as any).__lemonSchedule.budgetSummary())).lines;
 
       // Focus the category row, then Shift+Enter — one line, no modal, the
@@ -193,7 +200,7 @@ test.describe('Budget', () => {
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
-      const rowY = (row: number) => box!.y + 30 + row * 26 + 13;
+      const rowY = (row: number) => box!.y + glideRowCenter(row);
       const linePoint = { x: box!.x + widths[0] + widths[1] / 2, y: rowY(2) };
       const descOf = () => page.evaluate(() => {
         const b = (window as any).__lemonSchedule;
@@ -266,7 +273,7 @@ test.describe('Budget', () => {
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
-      const rowY = (row: number) => box!.y + 30 + row * 26 + 13;
+      const rowY = (row: number) => box!.y + glideRowCenter(row);
       const formulaLineId = await page.evaluate(() => {
         const b = (window as any).__lemonSchedule;
         const account = b.getProject().budget.accounts[0];
@@ -357,7 +364,7 @@ test.describe('Budget', () => {
         // right scrollbar gutter.
         expect(widths.reduce((s, w) => s + w, 0)).toBeGreaterThanOrEqual(Math.floor(box!.width) - 12 - 2);
         const etcX = widths.slice(0, 5).reduce((s, w) => s + w, 0) + widths[5] / 2;
-        await page.mouse.click(box!.x + etcX, box!.y + 30 + 2 * 26 + 13);
+        await page.mouse.click(box!.x + etcX, box!.y + glideRowCenter(2));
         await waitForGlideCellSelected(page, glideCellId(5, 2));
         // Type-to-open (`editOnType`): the first keystroke opens the overlay
         // editor, which is more reliable than Enter before the canvas focus
@@ -414,7 +421,7 @@ test.describe('Budget', () => {
         expect(budgetBox).toBeTruthy();
         // Account 1200 is row 3 in Budget; in Cost it moves to row 4 because
         // the account's Unallocated row is inserted above it.
-        await page.mouse.click(budgetBox!.x + 100, budgetBox!.y + 30 + 3 * 26 + 13);
+        await page.mouse.click(budgetBox!.x + 100, budgetBox!.y + glideRowCenter(3));
         await waitForGlideCellSelected(page, glideCellId(1, 3));
         await page.evaluate(() => {
           const el = document.querySelector('[data-budget-grid] .dvn-scroller') as HTMLElement | null;
@@ -428,7 +435,7 @@ test.describe('Budget', () => {
         await expect.poll(async () => {
           const el = await scroller('[data-cost-report]').evaluate((node) => (node as HTMLElement).scrollTop);
           return el;
-        }).toBe(126);
+        }).toBe(100 + GLIDE_ROW_HEIGHT);
         await waitForGlideCellSelected(page, glideCellId(1, 4));
         await expect(page.locator('#glide-cell-1-4')).toContainText('1200');
 
@@ -732,7 +739,7 @@ test.describe('Budget', () => {
       const widths = await renderedWidths(page, '[data-expenses-grid]');
       return {
         x: box!.x + widths.slice(0, col).reduce((sum, width) => sum + width, 0) + widths[col] / 2,
-        y: box!.y + 30 + row * 26 + 13,
+        y: box!.y + glideRowCenter(row),
       };
     };
     const clickLedgerCell = async (row: number, col: number) => {
@@ -750,7 +757,7 @@ test.describe('Budget', () => {
       const box = await page.locator('[data-expenses-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-expenses-grid]');
-      await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + row * 26 + 13);
+      await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + glideRowCenter(row));
       await expect(page.getByRole('heading', { name: /^Expense —/ })).toBeVisible({ timeout: 5000 });
       return page.getByRole('dialog').last();
     };
@@ -1023,7 +1030,7 @@ test.describe('Budget', () => {
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
       const lineInfoX = box!.x + widths[0] + widths[1] - 12;
-      await page.mouse.click(lineInfoX, box!.y + 30 + 2 * 26 + 13);
+      await page.mouse.click(lineInfoX, box!.y + glideRowCenter(2));
       await expect(page.getByRole('heading', { name: 'Line — Set operations day rate' })).toBeVisible({ timeout: 5000 });
       return page.getByRole('dialog').last();
     };
@@ -1140,7 +1147,7 @@ test.describe('Budget', () => {
     expect(gridBox).toBeTruthy();
     const widths = await renderedWidths(page, '[data-budget-grid]');
     const qtyX = widths.slice(0, 2).reduce((s, w) => s + w, 0) + widths[2] / 2;
-    const qtyPoint = { x: gridBox!.x + qtyX, y: gridBox!.y + 30 + 2 * 26 + 13 };
+    const qtyPoint = { x: gridBox!.x + qtyX, y: gridBox!.y + glideRowCenter(2) };
     await expect(page.locator('#glide-cell-2-2')).toContainText('32');
     const commitGridQty = async (value: string) => {
       const editor = await openGlideCellEditor(page, qtyPoint, glideCellId(2, 2));
@@ -1211,14 +1218,14 @@ test.describe('Budget', () => {
     expect(lockedGridBox).toBeTruthy();
     const lockedWidths = await renderedWidths(page, '[data-budget-grid]');
     const lockedQtyX = lockedWidths.slice(0, 2).reduce((s, w) => s + w, 0) + lockedWidths[2] / 2;
-    const lockedQtyPoint = { x: lockedGridBox!.x + lockedQtyX, y: lockedGridBox!.y + 30 + 2 * 26 + 13 };
+    const lockedQtyPoint = { x: lockedGridBox!.x + lockedQtyX, y: lockedGridBox!.y + glideRowCenter(2) };
     await page.mouse.click(lockedQtyPoint.x, lockedQtyPoint.y);
     await page.keyboard.press('Enter');
     await page.keyboard.type('99');
     await page.keyboard.press('Enter');
     // Read-only info lane still opens the line modal (read-only fields).
     const lockedLineInfoX = lockedGridBox!.x + lockedWidths[0] + lockedWidths[1] - 12;
-    await page.mouse.click(lockedLineInfoX, lockedGridBox!.y + 30 + 2 * 26 + 13);
+    await page.mouse.click(lockedLineInfoX, lockedGridBox!.y + glideRowCenter(2));
     await expect(page.getByRole('heading', { name: 'Line — Set operations day rate' })).toBeVisible({ timeout: 5000 });
     await expect.poll(() => page.getByRole('spinbutton', { name: 'Quantity' }).evaluate((el) => (el as HTMLInputElement).readOnly)).toBe(true);
     await page.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1267,7 +1274,7 @@ test.describe('Budget', () => {
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
       const x = box!.x + widths.slice(0, 2).reduce((s, w) => s + w, 0) + widths[2] / 2;
-      return { x, y: box!.y + 30 + 2 * 26 + 13 };
+      return { x, y: box!.y + glideRowCenter(2) };
     };
     const pasteQtyRow = async (text: string) => {
       const point = await qtyPoint();
@@ -1331,7 +1338,7 @@ test.describe('Budget formula suggestions', () => {
     expect(box).toBeTruthy();
     const widths = await renderedWidths(page, '[data-budget-grid]');
     const lineInfoX = box!.x + widths[0] + widths[1] - 12;
-    await page.mouse.click(lineInfoX, box!.y + 30 + 2 * 26 + 13);
+    await page.mouse.click(lineInfoX, box!.y + glideRowCenter(2));
     await expect(page.getByRole('heading', { name: 'Line — Formula proof' })).toBeVisible({ timeout: 5000 });
     const modal = page.getByRole('dialog').last();
     await expect(modal.locator('[data-line-tab="formulas"]')).toHaveCount(0);
@@ -1465,7 +1472,7 @@ test.describe('Budget formula suggestions', () => {
     expect(box).toBeTruthy();
     const valuePoint = {
       x: box!.x + widths[0] + widths[1] + widths[2] / 2,
-      y: box!.y + 28 + 13,
+      y: box!.y + glideRowCenter(0),
     };
 
     // Double-click the Value cell, consume the `=` trigger into the shared
@@ -1563,7 +1570,7 @@ test.describe('Budget Library globals and schedule values', () => {
     expect(box).toBeTruthy();
     return {
       x: box!.x + widths.slice(0, col).reduce((sum, width) => sum + width, 0) + widths[col] / 2,
-      y: box!.y + 28 + row * 26 + 13,
+      y: box!.y + glideRowCenter(row),
     };
   }
 
@@ -2037,7 +2044,7 @@ test.describe('Budget Library globals and schedule values', () => {
       const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
-      await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 2 * 26 + 13);
+      await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + glideRowCenter(2));
       await expect(page.getByRole('heading', { name: 'Line — Camera package' })).toBeVisible({ timeout: 5000 });
       const dialog = page.getByRole('dialog').last();
       // Existing formula fields show directly on General (no Formulas tab).
@@ -2186,7 +2193,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const widths = await renderedWidths(page, '[data-budget-grid]');
     return {
       x: box!.x + widths.slice(0, colIndex).reduce((s, w) => s + w, 0) + widths[colIndex] / 2,
-      y: box!.y + 30 + rowIndex * 26 + 13,
+      y: box!.y + glideRowCenter(rowIndex),
     };
   }
 
@@ -2244,13 +2251,6 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     await expect(input).toBeFocused();
     await expect(input).toHaveValue('');
     return input;
-  }
-
-  /** Glide treats two pointerups <500ms apart as one gesture; wait past its
-   *  window before clicking a cell we just committed with the mouse. */
-  async function paceClick(page: Page) {
-    const t0 = await page.evaluate(() => Date.now());
-    await page.waitForFunction((t) => Date.now() - t >= 650, t0, { polling: 50 });
   }
 
   /** One production day (SHOOT_DAYS = 1) + N lines in the first account. */
@@ -2933,7 +2933,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
     expect(box).toBeTruthy();
     const widths = await renderedWidths(page, '[data-budget-grid]');
-    await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 3 * 26 + 13);
+    await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + glideRowCenter(3));
     await expect(page.getByRole('heading', { name: 'Line — Camera' })).toBeVisible({ timeout: 5000 });
     const modal = page.getByRole('dialog').last();
     await modal.getByRole('button', { name: 'Add Rate formula' }).click();
@@ -2986,7 +2986,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
     expect(box).toBeTruthy();
     const widths = await renderedWidths(page, '[data-budget-grid]');
-    await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 3 * 26 + 13);
+    await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + glideRowCenter(3));
     await expect(page.getByRole('heading', { name: 'Line — Camera' })).toBeVisible({ timeout: 5000 });
     const modal = page.getByRole('dialog').last();
     await modal.getByRole('button', { name: 'Add Rate formula' }).click();
@@ -3029,8 +3029,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
       const widths = await renderedWidths(page, '[data-budget-grid]');
       const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
       const scale = coarse ? 12.5 / 11 : 1;
-      const rowH = Math.round(26 * scale);
-      const headerH = Math.round(30 * scale);
+      const { rowH, headerH } = glideMetrics(scale);
       const point = {
         x: box!.x + widths.slice(0, 2).reduce((s, w) => s + w, 0) + widths[2] / 2,
         y: box!.y + headerH + 3 * rowH + rowH / 2,
@@ -3483,7 +3482,7 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const widths = await renderedWidths(page, '[data-budget-grid]');
     await page.mouse.click(
       box!.x + widths[0] + widths[1] - 12,
-      box!.y + 30 + 3 * 26 + 13,
+      box!.y + glideRowCenter(3),
     );
     await expect(page.getByRole('heading', { name: 'Line — Camera operator' })).toBeVisible({ timeout: 5000 });
     const modal = page.getByRole('dialog').last();
@@ -3660,11 +3659,11 @@ test.describe('Budget sheet formulas — inline overlay (RM-419)', () => {
     const widths = await renderedWidths(page, '[data-budget-grid]');
     const qtyLeft = box!.x + widths.slice(0, 2).reduce((sum, width) => sum + width, 0);
     const qtyWidth = widths[2];
-    const sourceCenter = { x: qtyLeft + qtyWidth / 2, y: box!.y + 30 + 2 * 26 + 13 };
+    const sourceCenter = { x: qtyLeft + qtyWidth / 2, y: box!.y + glideRowCenter(2) };
     await page.mouse.click(sourceCenter.x, sourceCenter.y);
     await waitForGlideCellSelected(page, glideCellId(2, 2));
-    const handle = { x: qtyLeft + qtyWidth - 3.5, y: box!.y + 30 + 3 * 26 - 3.5 };
-    const target = { x: handle.x, y: box!.y + 30 + 3 * 26 + 13 };
+    const handle = { x: qtyLeft + qtyWidth - 3.5, y: box!.y + GLIDE_HEADER_HEIGHT + 3 * GLIDE_ROW_HEIGHT - 3.5 };
+    const target = { x: handle.x, y: box!.y + glideRowCenter(3) };
     await page.mouse.move(handle.x, handle.y);
     await page.mouse.down();
     await page.mouse.move(target.x, target.y, { steps: 8 });
@@ -3765,7 +3764,7 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
       const left = box!.x + widths.slice(0, 2).reduce((sum, width) => sum + width, 0);
-      return { x: left + widths[2] - 12, y: box!.y + 30 + 2 * 26 + 13 };
+      return { x: left + widths[2] - 12, y: box!.y + glideRowCenter(2) };
     };
     const openLineFromQtyIcon = async () => {
       const point = await qtyIconPoint();
@@ -3892,7 +3891,7 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
     const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
     expect(box).toBeTruthy();
     const widths = await renderedWidths(page, '[data-budget-grid]');
-    await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 2 * 26 + 13);
+    await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + glideRowCenter(2));
     await expect(page.getByRole('heading', { name: 'Line — Picker line' })).toBeVisible({ timeout: 5000 });
     const modal = page.getByRole('dialog').last();
     await expect(modal.locator('[data-line-tab="general"]')).toHaveAttribute('aria-selected', 'true');
@@ -4051,7 +4050,7 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
     expect(box).toBeTruthy();
     const widths = await renderedWidths(page, '[data-budget-grid]');
     const left = box!.x + widths.slice(0, col).reduce((sum, width) => sum + width, 0);
-    return { x: left + widths[col] / 2, y: box!.y + 30 + row * 26 + 13, left, width: widths[col], box: box! };
+    return { x: left + widths[col] / 2, y: box!.y + glideRowCenter(row), left, width: widths[col], box: box! };
   }
 
   test('row keyboard chords: Alt+Shift+Enter duplicates, Alt+Delete confirms, Shift+F10 opens menu, repeat/locked guards, plain Delete clears', async ({ page }) => {
@@ -4377,17 +4376,17 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
       return { x: pt.x, y: pt.y - st };
     };
     // RM-472: the sticky category+account band occupies two rows, so row 4
-    // becomes the first visible body row below it at scrollTop 2*26.
-    await scrollTo(2 * 26);
+    // becomes the first visible body row below it at scrollTop two rows.
+    await scrollTo(2 * GLIDE_ROW_HEIGHT);
     const copyQty = await scrolledPoint(2, 4);
     await clickGrid(copyQty);
     await waitForGlideCellSelected(page, glideCellId(2, 4));
-    expect(await scroller.evaluate(el => el.scrollTop)).toBe(2 * 26);
+    expect(await scroller.evaluate(el => el.scrollTop)).toBe(2 * GLIDE_ROW_HEIGHT);
     await page.keyboard.press('Alt+Delete');
     await confirmDelete('Bravo (copy)');
     await expectAccount(['Alpha', 'Bravo']);
     // Row 3 becomes visible just below the pinned band, scrolling up one row.
-    await expect.poll(async () => scroller.evaluate(el => el.scrollTop)).toBe(1 * 26);
+    await expect.poll(async () => scroller.evaluate(el => el.scrollTop)).toBe(1 * GLIDE_ROW_HEIGHT);
     await waitForGlideCellSelected(page, glideCellId(2, 3));
 
     // At the top only the category heading pins (one row), so row 2 is clear.
@@ -4436,8 +4435,8 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
     const costWidths = await renderedWidths(page, '[data-cost-report]');
     expect(costWidths.length).toBe(10);
     const etcX = costBox!.x + costWidths.slice(0, 5).reduce((sum, width) => sum + width, 0) + costWidths[5] / 2;
-    const cellTop = costBox!.y + 30 + 2 * 26;
-    const cellBottom = cellTop + 26;
+    const cellTop = costBox!.y + GLIDE_HEADER_HEIGHT + 2 * GLIDE_ROW_HEIGHT;
+    const cellBottom = cellTop + GLIDE_ROW_HEIGHT;
     await page.mouse.click(etcX, cellTop + 13);
     await waitForGlideCellSelected(page, glideCellId(5, 2));
     await page.keyboard.type('bad');
@@ -4563,7 +4562,7 @@ test.describe('Budget grid shortcuts, feedback and glyph tooltips', () => {
       const left = box!.x + widths.slice(0, 2).reduce((sum, width) => sum + width, 0);
       return {
         x: left + widths[2] - 12,
-        y: box!.y + 30 + row * 26 + 13,
+        y: box!.y + glideRowCenter(row),
         bodyX: left + widths[2] / 2,
       };
     };
@@ -4631,7 +4630,7 @@ async function inspectorCell(page: Page, kind: string, name: string | number, co
   const widths = await renderedWidths(page, selector);
   const box = (await scroller.boundingBox())!;
   const x = box.x + widths.slice(0, col).reduce((a, b) => a + b, 0) + (action === 'info' ? widths[col] - 12 : widths[col] / 2);
-  const y = box.y + 28 + row * 26 + 13;
+  const y = box.y + glideRowCenter(row);
   await page.mouse.move(x, y);
   if (action === 'menu') await page.mouse.click(x, y, { button: 'right' });
   else if (action === 'edit') await page.mouse.dblclick(x, y);
@@ -4706,7 +4705,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
     expect(box).toBeTruthy();
     const widths = await renderedWidths(page, '[data-budget-grid]');
-    await page.mouse.click(box!.x + widths[0] + widths[1] / 2, box!.y + 30 + 2 * 26 + 13);
+    await page.mouse.click(box!.x + widths[0] + widths[1] / 2, box!.y + glideRowCenter(2));
     await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Eligible build');
     await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('6,000');
 
@@ -4815,7 +4814,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     const box = (await grid.boundingBox())!;
     const widths = await renderedWidths(page, '[data-budget-grid]');
     const x = box.x + widths.slice(0, 7).reduce((sum, width) => sum + width, 0) + widths[7] / 2;
-    const y = box.y + 30 + row * 26 + 13;
+    const y = box.y + glideRowCenter(row);
     await page.mouse.click(x, y);
     await waitForGlideCellSelected(page, glideCellId(7, row));
     await page.keyboard.press('P');
@@ -4867,9 +4866,10 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     const box = (await grid.locator('.dvn-scroller').first().boundingBox())!;
     const widths = await renderedWidths(page, '[data-budget-grid]');
     const lineX = box.x + widths[0] + widths[1] / 2;
-    const lineY = box.y + 30 + row * 26 + 13;
+    const lineY = box.y + glideRowCenter(row);
     await page.mouse.click(lineX, lineY);
     await waitForGlideCellSelected(page, glideCellId(1, row));
+    await paceClick(page);
     await page.locator('[data-budget-inspector-toggle]').click();
     const inspector = page.locator('[data-budget-inspector="side"]');
     await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Outside test line');
@@ -4925,7 +4925,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     const box = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
     expect(box).toBeTruthy();
     const widths = await renderedWidths(page, '[data-budget-grid]');
-    await page.mouse.click(box!.x + widths[0] + widths[1] / 2, box!.y + 30 + 2 * 26 + 13);
+    await page.mouse.click(box!.x + widths[0] + widths[1] / 2, box!.y + glideRowCenter(2));
 
     const linePanel = inspector.locator('[data-budget-inspector-selected-line]');
     await expect(linePanel).toContainText('Converted camera');
@@ -5068,7 +5068,7 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
       expect(box).toBeTruthy();
       const widths = await renderedWidths(page, '[data-budget-grid]');
       const x = box!.x + widths.slice(0, 7).reduce((sum, width) => sum + width, 0) + widths[7] / 2;
-      await page.mouse.click(x, box!.y + 30 + 2 * 26 + 13);
+      await page.mouse.click(x, box!.y + glideRowCenter(2));
       await waitForGlideCellSelected(page, glideCellId(7, 2));
       await page.evaluate(async () => { await navigator.clipboard.writeText('Paint & Prep'); });
       await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
@@ -5140,7 +5140,7 @@ test.describe('Budget multi-cell paste safety', () => {
     expect(box).toBeTruthy();
     const widths = await renderedWidths(page, '[data-budget-grid]');
     const left = box!.x + widths.slice(0, col).reduce((sum, width) => sum + width, 0);
-    return { x: left + widths[col] / 2, y: box!.y + 30 + row * 26 + 13 };
+    return { x: left + widths[col] / 2, y: box!.y + glideRowCenter(row) };
   }
 
   async function pasteAt(page: Page, col: number, row: number, text: string) {
@@ -5403,8 +5403,9 @@ test.describe('Budget sticky category and account headers (RM-472)', () => {
     await scroller.evaluate(el => { el.scrollTop = 170; el.dispatchEvent(new Event('scroll')); });
     await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0,1');
     // RM-526/RM-464: the scroll shadow sits below the pinned sticky band, not
-    // directly under the table header (30px header + two 26px sticky rows).
-    await expect.poll(async () => grid.locator('#shadow-y').evaluate(el => parseFloat((el as HTMLElement).style.top))).toBe(82);
+    // directly under the table header (header + two sticky rows).
+    await expect.poll(async () => grid.locator('#shadow-y').evaluate(el => parseFloat((el as HTMLElement).style.top)))
+      .toBe(GLIDE_HEADER_HEIGHT + 2 * GLIDE_ROW_HEIGHT);
     const beforeTop = await scroller.evaluate(el => (el as HTMLElement).scrollTop);
     // A pinned row is the real category/account row, not a duplicated copy:
     // its info lane still opens the account editor and the click does not move
@@ -5412,7 +5413,7 @@ test.describe('Budget sticky category and account headers (RM-472)', () => {
     const box = (await scroller.boundingBox())!;
     const widths = await renderedWidths(page, '[data-budget-grid]');
     const bandInfoX = box.x + widths[0] + 8 + (await canvasTextWidth(page, accountLabel)) + 4 + 12;
-    await page.mouse.click(bandInfoX, box.y + 30 + 26 + 13);
+    await page.mouse.click(bandInfoX, box.y + glideRowCenter(1));
     await expect(page.getByRole('heading', { name: /^Account —/ })).toBeVisible({ timeout: 5000 });
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(page.getByRole('heading', { name: /^Account —/ })).toHaveCount(0);
@@ -5420,11 +5421,12 @@ test.describe('Budget sticky category and account headers (RM-472)', () => {
 
     // Smooth push-out (RM-472): near the next account header, the pinned
     // account row clips under the category and the arriving body header shows
-    // through. At scrollTop 480 row 20 sits at y=70; y=75 must hit that body
-    // row, not the old pinned account row.
-    await scroller.evaluate(el => { el.scrollTop = 480; el.dispatchEvent(new Event('scroll')); });
+    // through. Position row 20 halfway through the second pinned row.
+    const arrivingTop = glideRowCenter(1);
+    const scrollTop = GLIDE_HEADER_HEIGHT + 20 * GLIDE_ROW_HEIGHT - arrivingTop;
+    await scroller.evaluate((el, top) => { el.scrollTop = top; el.dispatchEvent(new Event('scroll')); }, scrollTop);
     await expect(pinned).toHaveAttribute('data-glide-sticky-rows', '0,1');
-    const hitPoint = { x: box.x + widths[0] + widths[1] / 2, y: box.y + 75 };
+    const hitPoint = { x: box.x + widths[0] + widths[1] / 2, y: box.y + arrivingTop + 5 };
     await page.mouse.click(hitPoint.x, hitPoint.y);
     await waitForGlideCellSelected(page, glideCellId(1, 20));
   });
@@ -5476,7 +5478,7 @@ test.describe('Budget group-derived fringes', () => {
     const widths = await renderedWidths(page, '[data-budget-grid]');
     const fringePoint = {
       x: box!.x + widths.slice(0, 7).reduce((sum, width) => sum + width, 0) + widths[7] / 2,
-      y: box!.y + 30 + 2 * 26 + 13,
+      y: box!.y + glideRowCenter(2),
     };
     await openGlideCellEditor(page, fringePoint, glideCellId(7, 2));
     const panel = page.locator('[data-search-panel]');
@@ -5491,7 +5493,7 @@ test.describe('Budget group-derived fringes', () => {
     expect(await readStoredFringes()).toEqual([]);
 
     // Line dialog → Adjustments: group-derived row is checked, named and locked.
-    await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + 30 + 2 * 26 + 13);
+    await page.mouse.click(box!.x + widths[0] + widths[1] - 12, box!.y + glideRowCenter(2));
     await expect(page.getByRole('heading', { name: 'Line — Group fringe line' })).toBeVisible({ timeout: 5000 });
     const modal = page.getByRole('dialog').last();
     await modal.locator('[data-line-tab="adjustments"]').click();
@@ -5517,7 +5519,7 @@ test.describe('Budget group-derived fringes', () => {
     const inspector = page.locator('[data-budget-inspector="side"]');
     await expect(inspector).toBeVisible();
     const newBox = await page.locator('[data-budget-grid] .dvn-scroller').first().boundingBox();
-    await page.mouse.click(newBox!.x + widths[0] + widths[1] / 2, newBox!.y + 30 + 2 * 26 + 13);
+    await page.mouse.click(newBox!.x + widths[0] + widths[1] / 2, newBox!.y + glideRowCenter(2));
     await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Group fringe line');
     await inspectorCell(page, 'fringes', 'Employer tax', 0);
     expect(await readStoredFringes()).toEqual([]);
@@ -5602,7 +5604,7 @@ test.describe('Budget definition editing from sheet pickers (RM-449)', () => {
     const widths = await renderedWidths(page, '[data-budget-grid]');
     return {
       x: box!.x + widths.slice(0, col).reduce((sum, width) => sum + width, 0) + widths[col] / 2,
-      y: box!.y + 30 + row * 26 + 13,
+      y: box!.y + glideRowCenter(row),
     };
   }
 

@@ -442,8 +442,6 @@ export function ExpensesGrid({
               );
             }}
             emptyLabel={emptyLabel}
-            baseRowHeight={26}
-            baseHeaderHeight={30}
             presenceScope={presenceScope}
             configurableColumns={configurableColumns}
             presenceRowKey={row => row.key}

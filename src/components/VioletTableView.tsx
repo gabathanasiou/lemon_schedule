@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { inputCls, useKitTheme } from '@gabriel/ui-kit';
-import { createDayTimesTheme } from '../lib/glideTheme';
+import { inputCls } from '@gabriel/ui-kit';
 import { textCell } from '../lib/glideCells';
 import { registerInFlightEdits } from '../lib/inFlightEdits';
 import type { CardAction, DraftEdit, VioletTable } from '../lib/violet/cards';
@@ -21,7 +20,6 @@ export default function VioletTableView({ table, active, run, edit }: {
   edit?: (edits: DraftEdit[]) => void;
 }) {
   const [grid, setGrid] = useState(false);
-  const mode = useKitTheme()?.mode ?? 'light';
   const errorPrefix = useId();
   const dirtyRef = useRef<Set<string>>(new Set());
   useEffect(() => registerInFlightEdits(() => dirtyRef.current.size > 0), []);
@@ -40,7 +38,6 @@ export default function VioletTableView({ table, active, run, edit }: {
       </button>}
     </div>
     {showGrid && <InlineGlideTable columns={columns} rows={rows.map(row => row.cells)}
-      createTheme={size => createDayTimesTheme(size, mode)}
       columnSizing="fill" editableKeys={writable} readOnly={!writable.size}
       editors={Object.fromEntries(columns.flatMap(c => c.editor ? [[c.key, { kind: c.editor }]] : []))}
       getCellContent={(col, row) => textCell(row[col.key] ?? '', { readonly: !writable.has(col.key), align: col.align })}

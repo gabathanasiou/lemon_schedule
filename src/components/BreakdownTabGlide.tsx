@@ -27,9 +27,11 @@ import type { ImportResult } from '../lib/import';
 import { useDialog } from './Dialog';
 import { useSpreadsheetFontSize, SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll, useKeyboardMode } from '../lib/persist';
 import { IS_COARSE, useHardwareKeyboard, isTouchLike } from '../lib/device';
-import { applyGlideHoverMode, createGlideTheme, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from '../lib/glideTheme';
+import { applyGlideHoverMode, createGlideTheme, paintGlideRole, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from '../lib/glideTheme';
+import { glideMetrics } from '../lib/glideMetrics';
+import { drawGlideHeader } from '../lib/glideHeader';
 import { normalizeGlideHoverMode, resolveGlideCellRole, stampGlideCellRole } from '../lib/glideRoles';
-import { applyGlideHoverTint, GLIDE_HOVER_COLORS, useGlideHoverState } from '../lib/glideHover';
+import { useGlideHoverState } from '../lib/glideHover';
 import { usePortalTarget, useCurrentDocument } from '../lib/popoutTarget';
 import { resolvedLocationName } from '../lib/locations';
 import { BREAKDOWN_BUILTIN_PRESETS, BREAKDOWN_DEFAULT_LAYOUT, buildBreakdownCatalog } from '../lib/breakdownGlideConfig';
@@ -451,7 +453,7 @@ export function GlideBreakdownTab({
     rows: CompactSelection.empty(),
   });
   const [cellEditing, setCellEditing] = useState(false);
-  const headerH = Math.round(36 * fontSize / SS_FONT_SIZE_DEFAULT);
+  const { headerH, rowH: baseRowHeight } = glideMetrics(fontSize / SS_FONT_SIZE_DEFAULT);
   const scriptPane = useScriptPanePref('glide');
   // The pane follows the grid's active cell (first row of the selection).
   const activeRow = gridSelection.current?.cell?.[1];
@@ -1125,11 +1127,12 @@ export function GlideBreakdownTab({
     const colKey = colDef.key;
     const val = getSceneValue(scene, colKey);
     const hovered = hoverState.isHovered(col, row);
-    const hoverPalette = GLIDE_HOVER_COLORS.light;
     const gridLocked = selectLock || locked;
     // Roadmap 364: a freshly changed cell carries Glide's `lastUpdated` stamp
     // while the fade runs; the cell's own theme/flags stay untouched.
-    const withFlash = (cell: GridCell): GridCell => {
+    const finish = (source: GridCell): GridCell => {
+      const stamped = stampGlideCellRole(source, { columnEditable: !gridLocked, gridReadOnly: gridLocked });
+      const cell = paintGlideRole(stamped, stamped.glideRole, hovered);
       const stamp = flashStamp(scene.id, colKey);
       return stamp === undefined ? cell : { ...cell, lastUpdated: stamp };
     };
@@ -1143,29 +1146,13 @@ export function GlideBreakdownTab({
             return member ? `${member.id}. ${member.name || trimmed}` : trimmed;
           }).filter(Boolean).join(', ')
         : '';
-      const castCell = applyGlideHoverTint(
-        textCell(val, selectLock || locked ? { displayData: displayValue, readonly: true, allowOverlay: false } : { displayData: displayValue }),
-        hovered,
-        selectLock || locked ? hoverPalette.readonly : hoverPalette.editable,
-      );
-      return withFlash(stampGlideCellRole(castCell, {
-        columnEditable: !(selectLock || locked),
-        gridReadOnly: selectLock || locked,
-      }));
+      return finish(textCell(val, { displayData: displayValue, readonly: gridLocked, allowOverlay: !gridLocked }));
     }
     const lockedCell = selectLock || locked || (kbLocked && !isEntityCol(colKey));
     const cellOpts: Partial<{ readonly: boolean; allowOverlay: boolean; allowWrapping: boolean }> = {};
     if (lockedCell) { cellOpts.readonly = true; cellOpts.allowOverlay = false; }
     if (wrapDescriptions && colKey === 'description') cellOpts.allowWrapping = true;
-    const cell = applyGlideHoverTint(
-      textCell(val, cellOpts),
-      hovered,
-      lockedCell ? hoverPalette.readonly : hoverPalette.editable,
-    );
-    return withFlash(stampGlideCellRole(cell, {
-      columnEditable: !(selectLock || locked),
-      gridReadOnly: selectLock || locked,
-    }));
+    return finish(textCell(val, cellOpts));
   }, [COLUMNS, getSceneValue, isEntityCol, kbLocked, marqueeMode, locked, flashStamp, hoverState.isHovered, wrapDescriptions]);
 
   const dedupeCellCommit = useDedupeCellCommit();
@@ -1779,7 +1766,6 @@ export function GlideBreakdownTab({
     hiddenColumns: columnView.resolved.hiddenCount,
   }), [filterQuery, scenes.length, allScenes.length, columnView.resolved.hiddenCount]);
 
-  const baseRowHeight = Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT);
   const descriptionColumnWidth = useMemo(() => {
     const col = COLUMNS.find(c => c.key === 'description');
     return col ? Math.round(col.width * fontSize / SS_FONT_SIZE_DEFAULT) : 0;
@@ -1933,7 +1919,7 @@ export function GlideBreakdownTab({
           height={gridHeight}
           columns={glideColumns}
           rows={scenes.length}
-          overscrollY={5 * Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT)}
+          overscrollY={5 * baseRowHeight}
           trailingRowOptions={canAppendRows ? { hint: '' } : undefined}
           onRowAppended={canAppendRows ? addScene : undefined}
           getCellContent={getCellContent}
@@ -1943,6 +1929,7 @@ export function GlideBreakdownTab({
           onGridSelectionChange={setGridSelection}
           theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode, corners)}
           rowHeight={wrapDescriptions && descriptionColumnWidth > 0 ? rowHeightFor : baseRowHeight}
+          drawHeader={drawGlideHeader}
           headerHeight={headerH}
           onKeyDown={onKeyDown}
           onDelete={onDelete}
@@ -1967,8 +1954,6 @@ export function GlideBreakdownTab({
             kind: 'clickable-number',
             width: IS_COARSE ? 72 : 50,
             startIndex: 1,
-            theme: { bgCell: '#f1f2f4', textLight: '#64748b', accentLight: '#e4e4e7' },
-            headerTheme: { bgHeader: '#eceef1', bgHeaderHovered: '#e4e4e7', bgHeaderHasFocus: '#e4e4e7' },
           }}
           freezeColumns={columnView.resolved.pinnedCount}
           editOnType

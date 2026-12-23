@@ -1,45 +1,4 @@
-import type { GridCell, GridSelection, Theme } from '@glideapps/glide-data-grid';
-import { GLIDE_HOVER_COLORS } from './glideHover';
-
-/**
- * Manager Glide shell paint helpers (roadmap 434).
- *
- * The full-height manager tables share the Classic tables' row rhythm:
- * `--ui-panel-bg` (#ffffff) on even rows, `--ui-card-bg` (#fafafa) on odd
- * rows, and a neutral hover wash that stays distinct from both. Glide applies
- * `getRowThemeOverride` across every column of a row (frozen, row markers and
- * scrolling cells alike); a cell's own `themeOverride` still wins, so flash
- * and rejected-row bands keep priority and selection keeps its accent blend.
- */
-
-export const GLIDE_MANAGER_ROW_COLORS = {
-  even: '#ffffff',
-  odd: '#fafafa',
-  hoverEditable: '#f1f2f4',
-  hoverReadonly: GLIDE_HOVER_COLORS.light.readonly,
-} as const;
-
-// Constant objects (never allocated per draw) — getRowThemeOverride runs once
-// per cell, so returning a shared reference keeps the paint loop cheap.
-const EVEN_ROW_THEME: Partial<Theme> = {
-  bgCell: GLIDE_MANAGER_ROW_COLORS.even,
-  bgCellMedium: GLIDE_MANAGER_ROW_COLORS.even,
-};
-const ODD_ROW_THEME: Partial<Theme> = {
-  bgCell: GLIDE_MANAGER_ROW_COLORS.odd,
-  bgCellMedium: GLIDE_MANAGER_ROW_COLORS.odd,
-};
-
-/** Row band for a data row; the trailing add row (index >= count) stays plain. */
-export function glideManagerRowTheme(row: number, rowCount: number): Partial<Theme> | undefined {
-  if (!Number.isFinite(row) || row < 0 || row >= rowCount) return undefined;
-  return row % 2 === 1 ? ODD_ROW_THEME : EVEN_ROW_THEME;
-}
-
-/** Hover wash applied to the hovered cell (wins over the row stripe). */
-export function glideManagerHoverColor(readOnly: boolean): string {
-  return readOnly ? GLIDE_MANAGER_ROW_COLORS.hoverReadonly : GLIDE_MANAGER_ROW_COLORS.hoverEditable;
-}
+import type { GridCell, GridSelection } from '@glideapps/glide-data-grid';
 
 /**
  * Repeated per-row destructive glyphs read neutral at rest (Classic's quiet

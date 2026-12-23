@@ -1,3 +1,4 @@
+import { glideMetrics } from './glideGeometry';
 import { test, expect } from '@playwright/test';
 import { openSeededProject, nameCell, openCrewGlide, openGlideCellEditor, glideCellId, waitForGlideCellSelected, clickSubmenuItem } from './helpers';
 
@@ -37,15 +38,14 @@ test.describe('Crew Glide', () => {
     const isCoarse = () => page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
     test.skip(await isCoarse(), 'range-fill drag is a desktop (mouse) interaction');
 
-    // Name column: row marker 50 + actions → its centre (desktop font 11 → header 36, row 34).
+    // Name column: row marker 50 + actions → its centre (desktop font 11 → compact grid).
     const namePoint = async (row: number) => {
       const sr = await page.locator('.dvn-scroller').boundingBox();
       const size = await page.evaluate(() => {
         const v = parseFloat(localStorage.getItem('lemon_schedule_glide_font_size') || '');
         return Number.isFinite(v) ? v : 11;
       });
-      const headerH = Math.round((36 * size) / 11);
-      const rowH = Math.round((34 * size) / 11);
+      const { headerH, rowH } = glideMetrics(size / 11);
       const actionsW = Math.round((36 * size) / 11);
       const nameW = Math.round((200 * size) / 11);
       return { x: sr!.x + 50 + actionsW + nameW / 2, y: sr!.y + headerH + row * rowH + rowH / 2 };
@@ -121,8 +121,7 @@ test.describe('Crew Glide', () => {
         return Number.isFinite(v) ? v : null;
       });
       const size = fs ?? (coarse ? 12.5 : 11);
-      const headerH = Math.round((36 * size) / 11);
-      const rowH = Math.round((34 * size) / 11);
+      const { headerH, rowH } = glideMetrics(size / 11);
       const markerW = coarse ? 72 : 50;
       const actionsW = Math.round(((coarse ? 48 : 36) * size) / 11);
       // Visible default columns: actions, Name, Role, Phone, Email, Role Categories.
@@ -361,8 +360,7 @@ test.describe('Crew Glide', () => {
         return Number.isFinite(v) ? v : null;
       });
       const size = fs ?? (coarse ? 12.5 : 11);
-      const headerH = Math.round((36 * size) / 11);
-      const rowH = Math.round((34 * size) / 11);
+      const { headerH, rowH } = glideMetrics(size / 11);
       const markerW = coarse ? 72 : 50;
       const actionsW = Math.round(((coarse ? 48 : 36) * size) / 11);
       // Visible default columns: actions, Name, Role, Phone, Email, Role Categories.
@@ -481,8 +479,7 @@ test('Crew Glide Per is a single-select Hour/Day/Flat picker opened from its che
       return Number.isFinite(v) ? v : null;
     });
     const size = fs ?? (coarse ? 12.5 : 11);
-    const headerH = Math.round((36 * size) / 11);
-    const rowH = Math.round((34 * size) / 11);
+    const { headerH, rowH } = glideMetrics(size / 11);
     const markerW = coarse ? 72 : 50;
     const widths = [coarse ? 48 : 36, 200, 160, 130, 220, 90].map(w => Math.round((w * size) / 11));
     const right = sr!.x + markerW + widths.reduce((a, b) => a + b, 0);

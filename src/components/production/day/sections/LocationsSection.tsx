@@ -7,7 +7,6 @@ import type { ProjectLocation } from '../../../../types';
 import { linkedLocationsForDay } from '../../../../lib/dayView';
 import InlineGlideTable, { type InlineGlideColumn, type InlineGlideEdit, type InlineGlideRowAction } from '../../../InlineGlideTable';
 import { seededTextCell, textCell } from '../../../../lib/glideCells';
-import { createDayTimesTheme } from '../../../../lib/glideTheme';
 import { locationFromPick, resolvedLocationName, typeLabelOf } from '../../../../lib/locations';
 import { ADD_LOCATION_SENTINEL, locationOptions } from '../../../../lib/locationOptions';
 import { addDayLocation, dayLocationRefs, removeDayLocation, replaceDayLocation, setDayMaster } from '../../../../lib/dayLocations';
@@ -296,7 +295,6 @@ const LocationsSection: React.FC<DaySectionProps> = ({ day, project, patchMeta, 
           onCommit={onCommit}
           editableKeys={new Set(['master', 'location'])}
           readOnly={readOnly}
-          createTheme={createDayTimesTheme}
           getEditor={getEditor}
           rowActions={rowActions}
         />

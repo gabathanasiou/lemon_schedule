@@ -1,3 +1,4 @@
+import { glideMetrics, glideRowCenter, GLIDE_ROW_HEIGHT } from './glideGeometry';
 import { test, expect } from '@playwright/test';
 import {
   ensureProject, openSeededProject, glideCellId, openGlideCellEditor, waitForGlideCellSelected,
@@ -103,7 +104,7 @@ test.describe('Glide Breakdown Tab', () => {
     expect(before.length).toBeGreaterThan(1);
     const selectedRow = 1;
     const sr = (await scroller.boundingBox())!;
-    await page.mouse.click(sr.x + 50 + 30, sr.y + 36 + 34 * selectedRow + 17);
+    await page.mouse.click(sr.x + 50 + 30, sr.y + glideRowCenter(selectedRow));
     await waitForGlideCellSelected(page, glideCellId(1, selectedRow));
     await page.keyboard.press('Shift+Enter');
     await expect.poll(async () => (await sceneIds()).length).toBe(before.length + 1);
@@ -120,7 +121,7 @@ test.describe('Glide Breakdown Tab', () => {
     await expect(scroller).toBeAttached({ timeout: 5000 });
     const sr = (await scroller.boundingBox())!;
     const sceneNumberX = sr.x + 50 + 30;
-    const y0 = sr.y + 36 + 17;
+    const y0 = sr.y + glideRowCenter(0);
 
     // The old in-cell info / "Open details" lane is gone.
     await expect(page.getByText(/Open details for/)).toHaveCount(0);
@@ -171,10 +172,9 @@ test.describe('Glide Breakdown Tab', () => {
     expect(sr).not.toBeNull();
 
     // Script Day column: row marker 50 + sceneNumber 60 + pageCount 80 = 190,
-    // width 80 → centre 230. Desktop font 11 → header 36, row 34.
+    // width 80 → centre 230. Desktop font 11 → compact grid.
     const scriptDayX = sr!.x + 190 + 40;
-    const headerH = 36;
-    const rowH = 34;
+    const { headerH, rowH } = glideMetrics();
     const y0 = sr!.y + headerH + rowH / 2;
     const y2 = sr!.y + headerH + rowH * 2 + rowH / 2;
 
@@ -218,8 +218,7 @@ test.describe('Glide Breakdown Tab', () => {
     // 270 (width 80); Set 180; Location 180; D/N 90 → D/N left 710.
     const ieX = sr!.x + 270 + 40;
     const dnX = sr!.x + 710 + 45;
-    const headerH = 36;
-    const rowH = 34;
+    const { headerH, rowH } = glideMetrics();
     const y0 = sr!.y + headerH + rowH / 2;
     const lit = () => page.locator('[data-search-panel] .ui-item-highlighted').innerText();
     const sceneValue = (key: 'intExt' | 'dayNight', row = 0) => page.evaluate(
@@ -285,8 +284,7 @@ test.describe('Glide Breakdown Tab', () => {
     // Set column: row marker 50 + sceneNumber 60 + pageCount 80 + scriptDay 80
     // + intExt 80 = left 350, width 180 → centre 440.
     const setX = sr!.x + 350 + 90;
-    const headerH = 36;
-    const rowH = 34;
+    const { headerH, rowH } = glideMetrics();
     const y0 = sr!.y + headerH + rowH / 2;
     const y2 = sr!.y + headerH + rowH * 2 + rowH / 2;
 
@@ -328,8 +326,8 @@ test.describe('Glide Breakdown Tab', () => {
     const selectAndEdit = async (value: string) => {
       const sr = (await page.locator('.dvn-scroller').boundingBox())!;
       const castX = sr.x + 1100 + 60; // Cast column left 1100 (with location), centre 1160
-      const y0 = sr.y + 36 + 17;
-      const y2 = sr.y + 36 + 34 * 2 + 17;
+      const y0 = sr.y + glideRowCenter(0);
+      const y2 = sr.y + glideRowCenter(2);
       await page.mouse.move(castX, y0);
       await page.mouse.down();
       await page.mouse.move(castX, y2, { steps: 8 });
@@ -374,7 +372,7 @@ test.describe('Glide Breakdown Tab', () => {
 
     const sr = (await page.locator('.dvn-scroller').boundingBox())!;
     const castX = sr.x + 1100 + 60; // Cast column left 1100 (with location), centre 1160
-    const y0 = sr.y + 36 + 17;
+    const y0 = sr.y + glideRowCenter(0);
 
     // §E select-first open — Cast = a11y col 9, row 0 (fresh grid: no drag).
     const input = await openGlideCellEditor(page, { x: castX, y: y0 }, glideCellId(9, 0));
@@ -803,7 +801,7 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
       !!document.activeElement?.closest('[data-presence-grid="breakdown-glide"]'));
 
     // Select the first scene cell so Shift+F10 opens the contextual scene menu.
-    await page.mouse.click(sr.x + 50 + 60 + 30, sr.y + 36 + 17);
+    await page.mouse.click(sr.x + 50 + 60 + 30, sr.y + glideRowCenter(0));
     await expect.poll(gridFocused).toBe(true);
 
     // View: Escape closes the menu and hands focus to the grid, not the View trigger.
@@ -950,7 +948,7 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
     const sceneCount = () => page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes.length);
     const initial = await sceneCount();
     const pastBefore = await page.evaluate(() => (window as any).__lemonSchedule.pastCount());
-    const cell = (row: number) => ({ x: sr.x + 50 + 30, y: sr.y + 36 + 34 * row + 17 });
+    const cell = (row: number) => ({ x: sr.x + 50 + 30, y: sr.y + glideRowCenter(row) });
     const clickCell = async (row: number) => {
       const t0 = await page.evaluate(() => Date.now());
       await page.waitForFunction((t) => Date.now() - t >= 650, t0, { polling: 50 });
@@ -998,7 +996,7 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
     await page.waitForFunction((t) => Date.now() - t >= 650, dragT0, { polling: 50 });
     await page.mouse.move(p0.x, p0.y);
     await page.mouse.down();
-    await page.mouse.move(p0.x, p0.y + 34, { steps: 6 });
+    await page.mouse.move(p0.x, p0.y + GLIDE_ROW_HEIGHT, { steps: 6 });
     await page.mouse.up();
     await expect(page.locator(`#${glideCellId(1, 1)}[aria-selected="true"]`)).toBeAttached({ timeout: 5000 });
     await page.keyboard.press('Shift+F10');
@@ -1053,7 +1051,7 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
     await page.getByRole('menuitem', { name: 'Show all columns' }).click();
     await expect.poll(async () => (await visibleColumns()).includes('location')).toBe(true);
     const x = sr.x + 50 + 30;
-    const y = sr.y + 36 + 17;
+    const y = sr.y + glideRowCenter(0);
     await page.mouse.click(x, y);
     await waitForGlideCellSelected(page, glideCellId(1, 0));
     await page.keyboard.press('Delete');
@@ -1089,7 +1087,7 @@ test.describe('Glide Breakdown 413 — All view, presets, filter cue and quieter
       await expect.poll(async () => Number(await grid.getAttribute('data-glide-visible-rows'))).toBeGreaterThan(0);
       const visible = Number(await grid.getAttribute('data-glide-visible-rows'));
       if (visible < 12) {
-        await page.mouse.click(sr.x + 50 + 30, sr.y + 36 + 34 * visible + 17);
+        await page.mouse.click(sr.x + 50 + 30, sr.y + glideRowCenter(visible));
       }
     }
     await expect.poll(sceneCount).toBe(totalBefore);
@@ -1262,8 +1260,8 @@ test.describe('Glide Breakdown R4 guards', () => {
     return {
       sr,
       castX: sr.x + 1100 + 60,
-      y0: sr.y + 36 + 17,
-      y1: sr.y + 36 + 34 + 17,
+      y0: sr.y + glideRowCenter(0),
+      y1: sr.y + glideRowCenter(1),
     };
   };
 
@@ -1333,13 +1331,13 @@ test.describe('Glide Breakdown R4 guards', () => {
     const scroller = grid.locator('.dvn-scroller').first();
     const box = (await scroller.boundingBox())!;
     // Row marker 50px, then Scene # column: click the first scene cell.
-    await page.mouse.click(box.x + 50 + 30, box.y + 36 + 17);
+    await page.mouse.click(box.x + 50 + 30, box.y + glideRowCenter(0));
     await waitForGlideCellSelected(page, glideCellId(1, 0));
     // The status bar is outside the grid: a primary click clears the selection.
     await page.locator('[data-glide-status-bar]').click({ position: { x: 8, y: 8 } });
     await expect.poll(() => page.locator('[data-presence-grid="breakdown-glide"] [role="gridcell"][aria-selected="true"]').count()).toBe(0);
     // A toolbar control is not an outside click: selection stays while the menu opens.
-    await page.mouse.click(box.x + 50 + 30, box.y + 36 + 17);
+    await page.mouse.click(box.x + 50 + 30, box.y + glideRowCenter(0));
     await waitForGlideCellSelected(page, glideCellId(1, 0));
     await page.getByRole('button', { name: /^View/ }).click();
     await expect(page.getByRole('menu')).toBeVisible();

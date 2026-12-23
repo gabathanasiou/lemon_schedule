@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import type { DataEditorRef, GridCell, Item, Theme } from '@glideapps/glide-data-grid';
-import { withGlideRoleSurface } from '@gabriel/ui-kit/glide-controls';
+import type { DataEditorRef, Item } from '@glideapps/glide-data-grid';
 import {
   isGlideCellHovered,
   normalizeGlideHoverMode,
@@ -21,11 +20,6 @@ export interface GlideHoveredCell {
   col: number;
   row: number;
 }
-
-export const GLIDE_HOVER_COLORS = {
-  light: { editable: '#fbfbfc', readonly: '#e4e4e7', calculated: '#e3ebf3' },
-  dark: { editable: '#1f1f22', readonly: '#27272a', calculated: '#283646' },
-} as const;
 
 /** Cells to repaint when the hovered target changes under the policy. */
 export function glideHoverDamageCells(
@@ -50,17 +44,6 @@ export function glideHoverDamageCells(
     for (const row of rows) for (let col = 0; col < colCount; col++) add(col, row);
   }
   return [...out.values()];
-}
-
-/** Apply the hover wash to a text cell without overriding a caller's own band
- *  tint (budget/status colours keep their surface). */
-export function applyGlideHoverTint(cell: GridCell, hovered: boolean, bg: string | undefined): GridCell {
-  if (!hovered || !bg) return cell;
-  const cellTheme = (cell as { themeOverride?: Partial<Theme> }).themeOverride;
-  if (cellTheme?.bgCell) return cell;
-  // Automatic hover surface, not a deliberate tint: keep the legacy opaque
-  // selection tint (the fork washes only unmarked tints).
-  return withGlideRoleSurface(cell, bg) as GridCell;
 }
 
 export interface GlideHoverState {

@@ -1,3 +1,4 @@
+import { glideMetrics, glideRowCenter } from './glideGeometry';
 import { test, expect } from '@playwright/test';
 import {
   openSeededProject, APP_URL, openCrewGlide, openCallTimesSection,
@@ -65,8 +66,7 @@ test.describe('Glide Breakdown clipboard', () => {
       return Number.isFinite(v) ? v : null;
     });
     const size = fs ?? (coarse ? 12.5 : 11);
-    const headerH = Math.round((36 * size) / 11);
-    const rowH = Math.round((34 * size) / 11);
+    const { headerH, rowH } = glideMetrics(size / 11);
     // Column 0 is sceneNumber (60 wide); the old per-row actions column is gone.
     return { x: sr!.x, y: sr!.y, headerH, rowH, markerW: coarse ? 72 : 50, colW: Math.round((60 * size) / 11) };
   };
@@ -493,7 +493,7 @@ test.describe('Glide Breakdown clipboard', () => {
     // selection; Cmd+C must not retarget cell (0,0).
     await openCrewGlide(page);
     const shellBox = (await page.locator('.dvn-scroller').first().boundingBox())!;
-    await page.mouse.click(shellBox.x + 50 + 36 + 100, shellBox.y + 36 + 17);
+    await page.mouse.click(shellBox.x + 50 + 36 + 100, shellBox.y + glideRowCenter(0));
     await waitForGlideCellSelected(page, glideCellId(2, 0));
     await page.getByRole('button', { name: /^View/ }).first().click();
     await clickMenuItem(page, /Manage columns/);

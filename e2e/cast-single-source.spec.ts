@@ -1,3 +1,4 @@
+import { glideMetrics } from './glideGeometry';
 import { test, expect } from '@playwright/test';
 import { openSeededProject, loadSeedProject, waitForPersistedProject, importScenesViaMenu, bridgeProject, openGlideCellEditor, glideCellId } from './helpers';
 import fs from 'node:fs';
@@ -72,8 +73,7 @@ async function castGridGeo(page: import('@playwright/test').Page) {
     return Number.isFinite(v) ? v : 11;
   });
   const scale = fs / 11;
-  const headerH = Math.round(36 * scale);
-  const rowH = Math.round(34 * scale);
+  const { headerH, rowH } = glideMetrics(scale);
   const widths = [48, 68, 44, 190].map(w => Math.round(w * scale));
   const namesStart = widths[0] + widths[1] + widths[2];
   return {

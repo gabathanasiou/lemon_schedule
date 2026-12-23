@@ -6,7 +6,6 @@ import type { DayElementEntry, DayView } from '../../../lib/dayView';
 import type { DayMeta, Project } from '../../../types';
 import { callRefOptions, computeElementCallChain, describeCalculatedCallStage, describeCallStageOverride, getCallTimeSettings, isValidTimeExpression, setElementCall, type ResolvedCallTimeExpression } from '../../../lib/callTimes';
 import { dayCallContext } from '../../../lib/dayCrew';
-import { createDayTimesTheme } from '../../../lib/glideTheme';
 import { doodCellStyle, doodCellText } from '../../../lib/doodCells';
 import { getLabel } from '../../../lib/categories';
 import { isSeededNoop, multiActionFieldCell, sourceStatusTheme, textCell } from '../../../lib/glideCells';
@@ -242,7 +241,6 @@ const DayTimesGlide: React.FC<DayTimesGlideProps> = ({ day, category, patchMeta,
       getEditor={getEditor}
       editableKeys={stageKeySet}
       readOnly={readOnly}
-      createTheme={createDayTimesTheme}
       onRowHover={onHighlightScene ? (i) => {
         const e = i == null ? null : entries[i];
         onHighlightScene(e ? (day.scenes[e.firstScene - 1]?.scene?.id ?? null) : null);

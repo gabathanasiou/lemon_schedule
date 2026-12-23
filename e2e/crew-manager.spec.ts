@@ -1,3 +1,4 @@
+import { glideMetrics } from './glideGeometry';
 import { test, expect } from '@playwright/test';
 import { openSeededProject, nameCell, bridgeProject, reloadProject, openGlideCellEditor, glideCellId } from './helpers';
 
@@ -267,8 +268,7 @@ test.describe('Crew unified workspace (roadmap 405)', () => {
       const v = parseFloat(localStorage.getItem('lemon_schedule_glide_font_size') || '');
       return Number.isFinite(v) ? v : 11;
     });
-    const headerH = Math.round((36 * size) / 11);
-    const rowH = Math.round((34 * size) / 11);
+    const { headerH, rowH } = glideMetrics(size / 11);
     const markerW = 50;
     const actionsW = Math.round((36 * size) / 11);
     const nameW = Math.round((200 * size) / 11);

@@ -1,3 +1,4 @@
+import { glideMetrics } from './glideGeometry';
 import { test, expect } from '@playwright/test';
 import { openSeededProject, selectGlideCell, glideCellId } from './helpers';
 
@@ -36,8 +37,7 @@ test.describe('Glide first-edit keystrokes (roadmap 63)', () => {
     const scroller = page.locator('.dvn-scroller');
     const sr = await scroller.boundingBox();
     expect(sr).not.toBeNull();
-    const headerH = Math.round((36 * 11) / 11);
-    const rowH = Math.round((34 * 11) / 11);
+    const { headerH, rowH } = glideMetrics();
     // Set column (single-mode entity dropdown): row marker 50 + sceneNumber 60
     // + pageCount 80 + scriptDay 80 + intExt 80 = left 350, width 180 → centre 440.
     const setX = sr!.x + 350 + 90;

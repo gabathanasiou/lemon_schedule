@@ -290,8 +290,6 @@ function BudgetLibraryTableInner({
                   </>
                 );
               } : undefined}
-              baseRowHeight={26}
-              baseHeaderHeight={28}
               emptyLabel={`No ${title.toLowerCase()} yet`}
             />
           </div>

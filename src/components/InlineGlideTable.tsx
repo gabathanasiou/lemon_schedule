@@ -26,7 +26,9 @@ import {
 } from '../lib/glideColumnView';
 import { useProject } from '../store';
 import { IS_COARSE } from '../lib/device';
-import { applyGlideHoverMode, createGlideTheme, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from '../lib/glideTheme';
+import { applyGlideHoverMode, createGlideTheme, paintGlideRole, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from '../lib/glideTheme';
+import { glideMetrics } from '../lib/glideMetrics';
+import { drawGlideHeader } from '../lib/glideHeader';
 import { GlideViewMenu, remapGlideSpan, useKitTheme, type GlideColumnSpec } from '@gabriel/ui-kit';
 import {
   isGlideCellEditable,
@@ -49,7 +51,6 @@ import {
   isKitGlyphCell,
   isKitGlyphGroupCell,
   pressControlCell,
-  withGlideRoleSurface,
   wrapActionFieldActivation,
 } from '@gabriel/ui-kit/glide-controls';
 import { GLIDE_SCROLL_GUTTER, useGlideFill } from '../lib/glideFill';
@@ -185,15 +186,12 @@ export interface InlineGlideTableProps {
   /** Column keys that accept writes. */
   editableKeys: Set<string>;
   readOnly?: boolean;
-  /** Theme factory (defaults to the standard Glide theme). */
-  createTheme?: (fontSize: number) => ReturnType<typeof createGlideTheme>;
   /** Decorative hover policy: `none` | `cell` | `row` (default `cell`). Off
    *  removes only hover paint — focus, clicks, tooltips and touch still work. */
   hoverMode?: GlideHoverMode;
   /** Empty-state text when `rows` is empty. */
   emptyLabel?: string;
-  /** Base row/header heights at an 11px font (scaled with the font size). */
-  baseRowHeight?: number;
+  /** Extra room for wrapped headers, at the default zoom. */
   baseHeaderHeight?: number;
   /** Wrap header titles onto multiple lines inside their column (clipped to
    *  the cell) instead of Glide's single-line draw. Pair with a taller
@@ -367,8 +365,6 @@ export interface InlineGlideTableProps {
   flashValue?: (row: Record<string, string>, rowIndex: number, colKey: string) => string;
 }
 
-const DEFAULT_ROW_HEIGHT = 28;
-const DEFAULT_HEADER_HEIGHT = 30;
 
 /** Local selection memory per logical grid (roadmap 315): the Day Manager
  *  category tabs unmount their sections, so a Glide grid's selected cell/range
@@ -407,11 +403,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   onCommit,
   editableKeys,
   readOnly,
-  createTheme = createGlideTheme,
   hoverMode = DEFAULT_GLIDE_HOVER_MODE,
   emptyLabel,
-  baseRowHeight = DEFAULT_ROW_HEIGHT,
-  baseHeaderHeight = DEFAULT_HEADER_HEIGHT,
+  baseHeaderHeight,
   wrapHeaders,
   dataAttr,
   dataCategory,
@@ -571,8 +565,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const [fontSize] = useSpreadsheetFontSize(IS_COARSE ? 12.5 : undefined);
   // Every Glide grid shares ONE smooth-scroll pref (default on).
   const [smoothScroll] = useGlideSmoothScroll();
-  const rowH = Math.round((baseRowHeight * fontSize) / SS_FONT_SIZE_DEFAULT);
-  const headerH = Math.round((baseHeaderHeight * fontSize) / SS_FONT_SIZE_DEFAULT);
+  const { rowH, headerH } = glideMetrics(fontSize / SS_FONT_SIZE_DEFAULT, baseHeaderHeight);
 
   /** `heightMode="fill"` measures the container so Glide scrolls its own rows
    *  (the pinned-header sheet). Content mode stays exactly as tall as rows. */
@@ -654,7 +647,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
 
   const glideColumns: GridColumn[] = useMemo(
     () => COLUMNS.map(c => ({
-      title: c.label.toUpperCase(),
+      title: c.label,
       width: c.width,
       ...(c.role ? { glideRole: c.role } : {}),
     })),
@@ -1242,13 +1235,8 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // rows on hover change.
   const gridMode = useKitTheme()?.mode ?? 'light';
   const effectiveHoverMode = normalizeGlideHoverMode(hoverMode);
-  const gridTheme = applyGlideHoverMode(createTheme(fontSize), effectiveHoverMode, corners);
+  const gridTheme = applyGlideHoverMode(createGlideTheme(fontSize, gridMode), effectiveHoverMode, corners);
   gridThemeRef.current = gridTheme;
-  const EDITABLE_HOVER_BG = gridMode === 'dark' ? '#1f1f22' : '#fbfbfc';
-  const READONLY_BG = gridMode === 'dark' ? '#1c1c1f' : '#f4f4f5';
-  const READONLY_HOVER_BG = gridMode === 'dark' ? '#27272a' : '#e4e4e7';
-  const CALCULATED_BG = gridMode === 'dark' ? '#1f2a36' : '#eef3f8';
-  const CALCULATED_HOVER_BG = gridMode === 'dark' ? '#283646' : '#e3ebf3';
   const hoveredCellRef = useRef<{ col: number; row: number } | null>(null);
 
   /** Multi-action field cells only show a tooltip while the pointer is over
@@ -1449,6 +1437,13 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       ? { ...cell, themeOverride: { ...band, ...((cell as any).themeOverride || {}) } }
       : cell;
     const gridReadOnly = !!readOnlyRef.current;
+    const hoveredAt = hoveredCellRef.current;
+    const hovered = isGlideCellHovered(
+      effectiveHoverMode,
+      hoveredAt ? [hoveredAt.col, hoveredAt.row] : null,
+      col,
+      row,
+    );
     if (colDef.key === 'info') {
       const info = rowInfo?.(row);
       if (gridReadOnly || !info) return stampGlideCellRole(withBand(textCell('', { readonly: true, allowOverlay: false, selectable: false })), { columnEditable: false, gridReadOnly: true });
@@ -1469,7 +1464,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       const buttons = kitActions.map(action => ({
         icon: action.icon as 'plus' | 'trash' | 'chevron',
         label: action.title,
-        tone: action.icon === 'trash' ? ('danger' as const) : action.icon === 'chevron' || action.icon === 'info' ? ('neutral' as const) : ('accent' as const),
+        tone: action.icon === 'trash' && hovered ? ('danger' as const) : ('neutral' as const),
         onActivate: action.onClick,
       }));
       return stampGlideCellRole(withBand(buttons.length > 1
@@ -1530,13 +1525,6 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       const existing = (c as { themeOverride?: Record<string, unknown> }).themeOverride;
       return { ...timed, themeOverride: { ...existing, bgSearchResult: flashBg } } as GridCell;
     };
-    const hoveredAt = hoveredCellRef.current;
-    const hovered = isGlideCellHovered(
-      effectiveHoverMode,
-      hoveredAt ? [hoveredAt.col, hoveredAt.row] : null,
-      col,
-      row,
-    );
     const initialRole = resolveGlideCellRole(cell as any, roleCtx);
     // Picker columns (entity/enum editors) carry the kit's chevron lane so the
     // dropdown affordance is visible without opening the cell. Only editable
@@ -1579,34 +1567,9 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       ? ({ ...surface, allowOverlay: false } as GridCell)
       : surface;
     const stamped: GridCell = withGlideCellRole(overlaySafe, role);
-    const own = (stamped as any).themeOverride?.bgCell as string | undefined;
-    const hasOwnBg = !!own || !!band?.bgCell;
-    /* Automatic role/hover surfaces carry the kit marker (`glideRoleBg`):
-       selection keeps the opaque accentLight tint. Deliberate caller tints
-       (hasOwnBg) bypass this and wash under selection instead. */
-    const withBg = (bg: string): GridCell => flash(withGlideRoleSurface(stamped, bg) as GridCell);
-    if (role === 'editable') {
-      // Editable inputs stay white at rest (the grid's own bg — the "field"
-      // surface); a near-white hover repaint keeps the row responsive. A
-      // caller-tinted editable cell (the status cells, roadmap 345) keeps its
-      // tint at rest AND on hover.
-      if (hasOwnBg) return withFormulaFillMarker(flash(stamped));
-      return withFormulaFillMarker(hovered ? withBg(EDITABLE_HOVER_BG) : flash(stamped));
-    }
-    if (role === 'calculated') {
-      // Quiet persistent surface even idle/unfocused; a band/own tint wins.
-      if (hasOwnBg) return withFormulaFillMarker(flash(stamped));
-      return withFormulaFillMarker(withBg(hovered ? CALCULATED_HOVER_BG : CALCULATED_BG));
-    }
-    if (role === 'read-only') {
-      // Read-only = disabled: neutral grey at rest, a touch deeper on hover,
-      // unless the caller supplied its own band colour.
-      if (hasOwnBg) return withFormulaFillMarker(flash(stamped));
-      return withFormulaFillMarker(withBg(hovered ? READONLY_HOVER_BG : READONLY_BG));
-    }
-    // Structural / action: preserve bands, no disabled tint, no data wash.
-    return withFormulaFillMarker(flash(stamped));
-  }, [COLUMNS, originalColumnKeys, visibleColumnKeys, getCellContent, getEditor, editors, rowActions, rowInfo, selectGridCell, EDITABLE_HOVER_BG, READONLY_BG, READONLY_HOVER_BG, CALCULATED_BG, CALCULATED_HOVER_BG, flashStamp, flashTone, flashDuration, gridMode, rowKeyFor, effectiveHoverMode, editableKeys]);
+    const painted = band?.bgCell ? stamped : paintGlideRole(stamped, role, hovered, gridMode);
+    return withFormulaFillMarker(flash(painted));
+  }, [COLUMNS, originalColumnKeys, visibleColumnKeys, getCellContent, getEditor, editors, rowActions, rowInfo, selectGridCell, flashStamp, flashTone, flashDuration, gridMode, rowKeyFor, effectiveHoverMode, editableKeys]);
   getCellRef.current = getCell;
 
   // Glyph-only hover explanations (Budget formulas / pins / links): the hint
@@ -1668,65 +1631,15 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   }, [tooltipActivation, currentWindow, clearGlyphTooltip]);
 
 
-  /** Glide draws header text left-aligned only; repaint centered columns so
-   *  each title lines up with its (centered) cells. `wrapHeaders` wraps the
-   *  title into the column (word-wrapped, clipped to the cell) — the canvas
-   *  never wraps on its own. */
-  const drawHeader = useCallback((args: any, drawContent: () => void) => {
-    drawContent();
-    const { ctx, rect, column, columnIndex, theme } = args;
-    const colDef = COLUMNS[columnIndex];
-    if (!colDef) return;
-    const centered = (colDef.align ?? 'left') === 'center';
-    if (!centered && !wrapHeaders) return;
-    ctx.save();
-    ctx.fillStyle = theme.bgHeader;
-    ctx.fillRect(rect.x + 1, rect.y, rect.width - 2, rect.height);
-    if (args.isSelected || args.hasSelectedCell) {
-      ctx.fillStyle = theme.bgHeaderHasFocus;
-      ctx.fillRect(rect.x + 1, rect.y, rect.width - 2, rect.height);
-    }
-    if (args.hoverAmount > 0) {
-      ctx.globalAlpha = args.hoverAmount;
-      ctx.fillStyle = theme.bgHeaderHovered;
-      ctx.fillRect(rect.x + 1, rect.y, rect.width - 2, rect.height);
-      ctx.globalAlpha = 1;
-    }
-    ctx.fillStyle = args.isSelected || args.hasSelectedCell
-      ? theme.textDark
-      : theme.textHeader;
-    ctx.textAlign = centered ? 'center' : 'left';
-    ctx.textBaseline = 'middle';
-    ctx.beginPath();
-    ctx.rect(rect.x, rect.y, rect.width, rect.height);
-    ctx.clip();
-    const x = centered ? rect.x + rect.width / 2 : rect.x + 6;
-    if (!wrapHeaders) {
-      ctx.fillText(String(column.title), x, rect.y + rect.height / 2);
-    } else {
-      const lines: string[] = [];
-      let line = '';
-      const maxW = rect.width - 8;
-      for (const word of String(column.title).split(/\s+/)) {
-        const next = line ? `${line} ${word}` : word;
-        if (ctx.measureText(next).width <= maxW) { line = next; continue; }
-        if (line) { lines.push(line); line = ''; }
-        // A single word wider than the column hard-splits by characters —
-        // the same last resort as the static table's CSS `break-word`.
-        let chunk = '';
-        for (const ch of word) {
-          if (chunk && ctx.measureText(chunk + ch).width > maxW) { lines.push(chunk); chunk = ch; }
-          else chunk += ch;
-        }
-        line = chunk;
-      }
-      if (line) lines.push(line);
-      const lh = Math.min(14, rect.height / Math.max(1, lines.length));
-      const startY = rect.y + rect.height / 2 - ((lines.length - 1) * lh) / 2;
-      lines.forEach((l, i) => ctx.fillText(l, x, startY + i * lh));
-    }
-    ctx.restore();
-  }, [COLUMNS, wrapHeaders]);
+  const drawHeader = useCallback((args: Parameters<typeof drawGlideHeader>[0], drawContent: () => void) => {
+    const current = gridSelectionRef.current.current;
+    const single = current?.range.width === 1 && current.range.height === 1 && !current.rangeStack.length;
+    drawGlideHeader(args, drawContent, {
+      centered: COLUMNS[args.columnIndex]?.align === 'center',
+      wrapHeaders,
+      quietCell: heightMode !== 'fill' && single,
+    });
+  }, [COLUMNS, wrapHeaders, heightMode]);
 
   /** Every editor close (Enter/Tab/Escape/click-away) clears the editing flag
    *  before the shared escape/cancel seam runs. */

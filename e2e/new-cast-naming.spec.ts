@@ -1,3 +1,4 @@
+import { glideRowCenter } from './glideGeometry';
 import { test, expect } from '@playwright/test';
 import { openSeededProject, setCast } from './helpers';
 
@@ -193,7 +194,7 @@ test.describe('new cast naming modal', () => {
     // Scene # 60 + Pages 80 + Script Day 80 + I/E 80 + Set 180 + Location 180 +
     // D/N 90 + Description 300 → Cast left 1100 (marker 50 included), centre 1160.
     const castX = sr.x + 1100 + 60;
-    const addRowY = (row: number) => sr.y + 36 + 34 * row + 17;
+    const addRowY = (row: number) => sr.y + glideRowCenter(row);
 
     // Add row: type "id, NAME" → a scene is created AND the naming modal opens.
     // Tab commits the cell (the multi-value synthetic flow commits on Tab),

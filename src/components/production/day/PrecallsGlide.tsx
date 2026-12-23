@@ -6,7 +6,6 @@ import type { DayView } from '../../../lib/dayView';
 import type { DayMeta, Project } from '../../../types';
 import { dayCallContext, dayDepartments, hasDeptPrecallOverride, resolveDepartmentDraft, setDeptPrecall } from '../../../lib/dayCrew';
 import { callRefOptions } from '../../../lib/callTimes';
-import { createDayTimesTheme } from '../../../lib/glideTheme';
 import { multiActionFieldCell, sourceStatusTheme, textCell } from '../../../lib/glideCells';
 import type { GlideColumnEditor } from '../../../lib/glideEditor';
 import InlineGlideTable, { type InlineGlideColumn, type InlineGlideEdit } from '../../InlineGlideTable';
@@ -206,7 +205,6 @@ const PrecallsGlide: React.FC<PrecallsGlideProps> = ({ day, project, patchMeta, 
       emptyLabel={readOnly ? 'No precalls on this day.' : 'No precalls yet — type a call time, or switch Departments to All.'}
       wrapHeaders={!vertical}
       baseHeaderHeight={vertical ? undefined : 46}
-      createTheme={createDayTimesTheme}
       headerMenuItems={onEditCallTimesSettings ? close => (
         <ContextMenuItem
           onClick={() => { close(); onEditCallTimesSettings(); }}

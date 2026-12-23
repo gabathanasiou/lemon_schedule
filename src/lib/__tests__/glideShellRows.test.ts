@@ -3,8 +3,6 @@ import { CompactSelection, type GridSelection } from '@glideapps/glide-data-grid
 import {
   canReorderGlideShellColumn,
   deferGlidePickerOpen,
-  glideManagerHoverColor,
-  glideManagerRowTheme,
   glideRowSelected,
   glideScopedCategoryKey,
   glideSelectedRowIndices,
@@ -35,19 +33,6 @@ function selection(parts: {
 }
 
 describe('glideShellRows — row paint', () => {
-  it('stripes data rows white / subtle neutral and leaves the trailing row plain', () => {
-    expect(glideManagerRowTheme(0, 3)?.bgCell).toBe('#ffffff');
-    expect(glideManagerRowTheme(1, 3)?.bgCell).toBe('#fafafa');
-    expect(glideManagerRowTheme(2, 3)?.bgCell).toBe('#ffffff');
-    expect(glideManagerRowTheme(3, 3)).toBeUndefined();
-    expect(glideManagerRowTheme(-1, 3)).toBeUndefined();
-  });
-
-  it('keeps hover distinct from both stripe colours', () => {
-    expect(glideManagerHoverColor(false)).toBe('#f1f2f4');
-    expect(glideManagerHoverColor(true)).toBe('#e4e4e7');
-  });
-
   it('quietens destructive glyphs at rest while preserving labels and activation', () => {
     let fired = 0;
     const trash: any = {

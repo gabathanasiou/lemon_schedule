@@ -28,10 +28,11 @@ import { ADD_LOCATION_SENTINEL, locationOptions } from '../../../lib/locationOpt
 import type { PickedLocation } from '../../../lib/places';
 import InlineGlideTable, { type InlineGlideColumn, type InlineGlideEdit, type InlineGlideRowAction } from '../../InlineGlideTable';
 import { multiActionFieldCell, seededTextCell, sourceStatusTheme, textCell } from '../../../lib/glideCells';
-import { createDayTimesTheme, dayTimesCellColors } from '../../../lib/glideTheme';
+import { dayTimesCellColors } from '../../../lib/glideTheme';
 import { SearchMenu, useKitTheme } from '@gabriel/ui-kit';
 import type { SearchMenuGroup, SearchMenuItem } from '@gabriel/ui-kit';
 import TimeField from '../../TimeField';
+import { dayTableFrame, dayTableHeader } from './DayTable';
 import Checkbox from '../../Checkbox';
 import Button from '../../Button';
 import { LocationSearchMenu } from '../../location/LocationSearchMenu';
@@ -164,7 +165,6 @@ const DeptTable: React.FC<DeptTableProps> = ({
   const gridMode = useKitTheme()?.mode ?? 'light';
   const dark = gridMode === 'dark';
   const cellColors = useMemo(() => dayTimesCellColors(gridMode), [gridMode]);
-  const createTheme = useMemo(() => (fontSize: number) => createDayTimesTheme(fontSize, gridMode), [gridMode]);
   const locationItems = useMemo(() => locationOptions(project), [project]);
 
   const columns = useMemo<InlineGlideColumn[]>(
@@ -475,8 +475,8 @@ const DeptTable: React.FC<DeptTableProps> = ({
   };
 
   return (
-    <div className={`rounded-lg border border-[color:var(--ui-border)] overflow-hidden bg-[var(--ui-panel-bg)] ${excluded ? 'opacity-60' : ''}`} data-crew-dept={dept}>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 bg-[var(--ui-card-bg)] border-b border-[color:var(--ui-border)]">
+    <div className={`${dayTableFrame} ${excluded ? 'opacity-60' : ''}`} data-crew-dept={dept}>
+      <div className={dayTableHeader}>
         <Checkbox checked={!excluded} onChange={toggleExcluded} variant="plain" disabled={readOnly} />
         <span className="text-[11px] font-semibold text-[color:var(--ui-text)]">{dept}</span>
         <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -549,7 +549,6 @@ const DeptTable: React.FC<DeptTableProps> = ({
           }}
           editableKeys={new Set(['person', 'reportTo', 'call'])}
           readOnly={readOnly}
-          createTheme={createTheme}
           getEditor={getEditor}
           iconTooltip={(row, _rowIndex, colKey) => {
             if (colKey !== 'call') return null;

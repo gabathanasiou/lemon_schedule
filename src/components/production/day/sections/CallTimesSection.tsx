@@ -10,7 +10,6 @@ import DayTimesGlide from '../DayTimesGlide';
 import DayElementAddMenu from '../DayElementAddMenu';
 import InlineGlideTable, { type InlineGlideColumn } from '../../../InlineGlideTable';
 import { ContextMenuItem } from '../../../ContextMenu';
-import { createDayTimesTheme } from '../../../../lib/glideTheme';
 import { doodCellStyle, doodCellText } from '../../../../lib/doodCells';
 import { textCell } from '../../../../lib/glideCells';
 
@@ -82,7 +81,6 @@ const FallbackElementGrid: React.FC<{ entries: DayElementEntry[]; presenceScope?
       presenceScope={presenceScope}
       viewKey={false}
       selectionKey={presenceScope ?? `elements:${entries[0]?.category ?? 'unknown'}`}
-      createTheme={createDayTimesTheme}
       rowMenuItems={onRemoveExtra ? (rowIndex, close) => {
         const entry = entries[rowIndex];
         if (!entry?.added) return null;

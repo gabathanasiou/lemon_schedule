@@ -3,7 +3,7 @@ import { isSeededNoop, seededTextCell, textCell, infoGlyphCell, disclosureGlyphC
 import { STATUS_PATHS, isSourceStatusIcon, multiToneColor, multiToneWash, sourceStatusTheme as sourceStatusThemeFromGlyphs } from '../glideCellGlyphs';
 import { escapeTableCopyField } from '../tableCopy';
 import { resolveGlideCellRole, isGlideCellEditable, stampGlideCellRole, isGlideCellHovered, DEFAULT_GLIDE_HOVER_MODE } from '../glideRoles';
-import { applyGlideHoverMode, createGlideTheme, createDayTimesTheme } from '../glideTheme';
+import { applyGlideHoverMode, createGlideTheme } from '../glideTheme';
 import { glideHoverDamageCells, glideHoverResetCells } from '../glideHover';
 
 /**
@@ -174,7 +174,7 @@ describe('glideRoles / theme — shared roles, hover policy and header contrast'
   });
 
   it('keeps selected/range headers quiet and high contrast in light and dark', () => {
-    for (const theme of [createGlideTheme(12), createDayTimesTheme(12, 'light'), createDayTimesTheme(12, 'dark')]) {
+    for (const theme of [createGlideTheme(12), createGlideTheme(12, 'dark')]) {
       expect(theme.bgHeaderHasFocus).not.toBe(theme.bgHeader);
       expect(theme.bgHeaderHasFocus).not.toBe(theme.accentColor);
       expect(theme.textHeaderSelected).toBe('#ffffff');
@@ -423,7 +423,7 @@ describe('source/status icon glyphs and tones', () => {
 
   it('color-codes blue/amber/violet with readable light/dark colors and subtle washes', () => {
     const light = createGlideTheme(12);
-    const dark = createDayTimesTheme(12, 'dark');
+    const dark = createGlideTheme(12, 'dark');
     expect(multiToneColor('blue', light, false, false)).toBe('#2563eb');
     expect(multiToneColor('blue', dark, true, false)).toBe('#60a5fa');
     expect(multiToneColor('amber', light, false, false)).toBe('#b45309');

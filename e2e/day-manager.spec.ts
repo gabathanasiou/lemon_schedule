@@ -124,7 +124,7 @@ test.describe('Day Manager (roadmap 98)', () => {
     if (await crew.count()) {
       await crew.scrollIntoViewIfNeeded();
       const cbox = (await crew.boundingBox())!;
-      await page.mouse.click(cbox.x + cbox.width * 0.58, cbox.y + 72);
+      await page.mouse.click(cbox.x + cbox.width * 0.54, cbox.y + 42);
       await page.mouse.dblclick(cbox.x + cbox.width * 0.58, cbox.y + 72);
       await nextFrame();
       await expect(page.locator('#portal textarea, #portal input')).toHaveCount(0);
@@ -205,7 +205,7 @@ test.describe('Day Manager (roadmap 98)', () => {
     const crew = page.locator('[data-daily-report-dept] .dvn-scroller').first();
     await crew.scrollIntoViewIfNeeded();
     const person = (await crew.boundingBox())!;
-    const finish = await openGlideCellEditor(page, { x: person.x + person.width * 0.58, y: person.y + 72 }, glideCellId(3, 1));
+    const finish = await openGlideCellEditor(page, { x: person.x + person.width * 0.54, y: person.y + 42 }, glideCellId(3, 0));
     await expect(finish).toHaveValue('20:00');
     await finish.press('Enter');
     await expect(finish).not.toBeAttached();

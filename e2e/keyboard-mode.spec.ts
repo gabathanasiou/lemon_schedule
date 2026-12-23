@@ -1,3 +1,4 @@
+import { glideRowCenter } from './glideGeometry';
 import { test, expect, devices, type Page } from '@playwright/test';
 import { ensureProject } from './helpers';
 
@@ -26,7 +27,7 @@ async function cellCenter(page: Page, colKey: string, row = 0): Promise<{ x: num
   const idx = COL_KEYS.indexOf(colKey);
   const start = COL_WIDTHS.slice(0, idx).reduce((a, b) => a + b, 0);
   const x = (start + COL_WIDTHS[idx] / 2) * scale;
-  const y = (36 * scale) + (34 * scale) * (row + 0.5);
+  const y = glideRowCenter(row, scale);
   const canvas = page.locator('.dvn-underlay canvas').first();
   await expect(canvas).toBeAttached({ timeout: 3000 });
   const box = await canvas.boundingBox();
@@ -153,7 +154,7 @@ test.describe('Keyboard Mode (coarse pointer)', () => {
     // Row markers are a 72px gutter on coarse pointers (not font-scaled) whose
     // cells scale with the font size.
     const markerX = sr.x + 36;
-    const rowY = sr.y + Math.round(36 * scale) + Math.round(34 * scale) / 2;
+    const rowY = sr.y + glideRowCenter(0, scale);
     const count = () => page.evaluate(() => (window as any).__lemonSchedule.getProject().scenes.length);
     const before = await count();
     expect(before).toBeGreaterThan(0);

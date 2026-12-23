@@ -1,3 +1,4 @@
+import { glideMetrics, glideRowCenter } from './glideGeometry';
 import { test, expect } from '@playwright/test';
 import { openSeededProject, nameCell, openLocationsGlide, openGlideCellEditor, glideCellId, reloadProject, bridgeProject, clickSubmenuItem } from './helpers';
 
@@ -96,8 +97,7 @@ test.describe('Locations', () => {
         return Number.isFinite(v) ? v : null;
       });
       const size = fs ?? (coarse ? 12.5 : 11);
-      const headerH = Math.round((36 * size) / 11);
-      const rowH = Math.round((34 * size) / 11);
+      const { headerH, rowH } = glideMetrics(size / 11);
       const markerW = coarse ? 72 : 50;
       const actionsW = Math.round(((coarse ? 48 : 36) * size) / 11);
       const widths = [actionsW, 200, 140, 220, 140, 120, 200].map(w => Math.round((w * size) / 11));
@@ -380,8 +380,7 @@ test.describe('Locations Glide picker integration (RM-434)', () => {
         return Number.isFinite(v) ? v : null;
       });
       const size = fs ?? (coarse ? 12.5 : 11);
-      const headerH = Math.round((36 * size) / 11);
-      const rowH = Math.round((34 * size) / 11);
+      const { headerH, rowH } = glideMetrics(size / 11);
       const markerW = coarse ? 72 : 50;
       const actionsW = Math.round(((coarse ? 48 : 36) * size) / 11);
       const widths = [actionsW, 200, 140, 220, 140, 120, 200, 200].map(w => Math.round((w * size) / 11));
@@ -525,7 +524,7 @@ test.describe('Locations Glide Type picker (RM-434)', () => {
     const sr = await page.locator('.dvn-scroller').boundingBox();
     // Type column (app index 2): trailing 24px shared kitPickerCell lane on row 1.
     const x = sr!.x + 50 + 36 + 200 + 140 - 12;
-    const y = sr!.y + 36 + 34 + 17;
+    const y = sr!.y + glideRowCenter(1);
     await page.mouse.click(x, y);
   };
 

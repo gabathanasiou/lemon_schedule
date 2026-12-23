@@ -1,3 +1,4 @@
+import { glideMetrics, glideRowCenter } from './glideGeometry';
 import { test, expect, type Page } from '@playwright/test';
 import {
   openSeededProject, bridgeProject, seedLeadCast, seedTitle, seedProjectScript,
@@ -119,8 +120,7 @@ async function glideGeo(
     const v = parseFloat(localStorage.getItem('lemon_schedule_ss_font_size') || '');
     return Number.isFinite(v) ? v : 11;
   });
-  const headerH = Math.round((36 * fs) / 11);
-  const rowH = Math.round((34 * fs) / 11);
+  const { headerH, rowH } = glideMetrics(fs / 11);
   const scaled = widths.map(w => Math.round((w * fs) / 11));
   return {
     grid,
@@ -635,7 +635,7 @@ test('manager search: exact clicked hit jumps, keeps its selection highlight and
   const targetRow = Number(selectedId!.split('-').pop());
 
   // All matches flash red first; the clicked row then settles on the persistent
-  // accent selection tint (other matches return to their normal row stripes).
+  // accent selection tint (other matches return to their normal cell colours).
   await expect.poll(async () => canvasColorAtRow(page, 'cast', targetRow), { timeout: 3000 }).toBe('254,226,226');
   let otherRow = -1;
   if (other) {
@@ -645,10 +645,9 @@ test('manager search: exact clicked hit jumps, keeps its selection highlight and
       await expect.poll(async () => canvasColorAtRow(page, 'cast', otherRow), { timeout: 3000 }).toBe('254,226,226');
     }
   }
-  await expect.poll(async () => canvasColorAtRow(page, 'cast', targetRow), { timeout: 4000 }).toBe('232,240,254');
+  await expect.poll(async () => canvasColorAtRow(page, 'cast', targetRow), { timeout: 4000 }).toBe('240,242,246');
   if (otherRow >= 0) {
-    const stripe = otherRow % 2 === 0 ? '255,255,255' : '250,250,250';
-    await expect.poll(async () => canvasColorAtRow(page, 'cast', otherRow), { timeout: 4000 }).toBe(stripe);
+    await expect.poll(async () => canvasColorAtRow(page, 'cast', otherRow), { timeout: 4000 }).toBe('255,255,255');
   }
 });
 
@@ -907,14 +906,14 @@ test.describe('Element Manager Glide view (roadmap 330/434)', () => {
     await page.locator('[data-search-item="vehicles::CAR"]').click();
     await expect.poll(async () => (await selectedNameCells(page)).join('|'), { timeout: 5000 }).toContain('CAR');
     await expect.poll(async () => {
-      // BOAT (row0, even/white) is the secondary match and flashes red.
-      const px = await canvasPixel(page, 500, 36 + 0 * 34 + 17);
+      // BOAT's calculated scene count flashes red, then returns to its role colour.
+      const px = await canvasPixel(page, 500, glideRowCenter(0));
       return px ? px.slice(0, 3).join(',') : '';
     }, { timeout: 3000 }).toBe('254,226,226');
     await expect.poll(async () => {
-      const px = await canvasPixel(page, 500, 36 + 0 * 34 + 17);
+      const px = await canvasPixel(page, 500, glideRowCenter(0));
       return px ? px.slice(0, 3).join(',') : '';
-    }, { timeout: 4000 }).toBe('255,255,255');
+    }, { timeout: 4000 }).toBe('238,243,248');
 
     // Performer hit (computed/booking detail) jumps to Cast, scrolls to the late member, selects by key.
     await search.click();

@@ -1,3 +1,4 @@
+import { glideMetrics } from './glideGeometry';
 import { test, expect, type Page } from '@playwright/test';
 import {
   openSeededProject, seedLeadCast, seedElement, seedDayDates, escRegExp as esc, MONTHS,
@@ -58,8 +59,7 @@ async function openElementView(page: Page, name: string) {
     return Number.isFinite(v) ? v : 11;
   });
   const scale = fs / 11;
-  const headerH = Math.round(36 * scale);
-  const rowH = Math.round(34 * scale);
+  const { headerH, rowH } = glideMetrics(scale);
   // Fixed actions lane 48 · Board ID 68 · Lock 44 · Name 190.
   const colW = [48, 68, 44, 190].map(w => Math.round(w * scale));
   const nameX = sr.x + colW.reduce((a, b) => a + b, 0) - colW[colW.length - 1] / 2;

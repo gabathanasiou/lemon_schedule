@@ -21,9 +21,11 @@ import DropdownDivider from '../components/DropdownDivider';
 import CsvImportConfirmModal from '../components/import/CsvImportConfirmModal';
 import { useDialog } from '../components/Dialog';
 import { useSpreadsheetFontSize, SS_FONT_SIZE_DEFAULT, useGlideSmoothScroll, useKeyboardMode } from './persist';import { IS_COARSE, useHardwareKeyboard, isTouchLike } from './device';
-import { applyGlideHoverMode, createGlideTheme, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from './glideTheme';
+import { applyGlideHoverMode, createGlideTheme, paintGlideRole, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from './glideTheme';
+import { glideMetrics } from './glideMetrics';
+import { drawGlideHeader } from './glideHeader';
 import { normalizeGlideHoverMode, stampGlideCellRole } from './glideRoles';
-import { applyGlideHoverTint, useGlideHoverState } from './glideHover';
+import { useGlideHoverState } from './glideHover';
 import { usePortalTarget, useCurrentDocument } from './popoutTarget';
 import { textCell, buildCopyText, planGlideCut, planGlideClear } from './glideCells';
 import { createGlideCellEditor, type GlideColumnEditor, type GlideEditorOptions } from './glideEditor';
@@ -48,8 +50,6 @@ import DropdownSubmenu from '../components/DropdownSubmenu';
 import {
   canReorderGlideShellColumn,
   deferGlidePickerOpen,
-  glideManagerHoverColor,
-  glideManagerRowTheme,
   glideRowSelected,
   glideScopedCategoryKey,
   glideSelectedRowIndices,
@@ -527,7 +527,7 @@ export const GlideGridShell: React.FC<{
     rows: CompactSelection.empty(),
   });
   const [cellEditing, setCellEditing] = useState(false);
-  const headerH = Math.round(36 * fontSize / SS_FONT_SIZE_DEFAULT);
+  const { headerH, rowH } = glideMetrics(fontSize / SS_FONT_SIZE_DEFAULT);
   const gridRef = useRef<DataEditorRef>(null);
   /** Timestamp of the last overlay editor close. Glide's grid marks ANY
    *  pointerup followed by another within 500ms as a double-click — including
@@ -791,12 +791,6 @@ export const GlideGridShell: React.FC<{
   };
   const provideEditor = useMemo(() => createGlideCellEditor(() => editorOptsRef.current), []);
 
-  /** Classic-matched alternating rows, shared across frozen + scrolling cells. */
-  const getRowThemeOverride = useCallback(
-    (row: number) => glideManagerRowTheme(row, rowsRef.current.length),
-    [],
-  );
-
   const getCellContent = useCallback(([col, row]: Item): GridCell => {
     const colDef = COLUMNSRef.current[col];
     if (!colDef) return stampGlideCellRole(textCell('', { readonly: true, allowOverlay: false }), { columnEditable: false, gridReadOnly: true });
@@ -814,7 +808,8 @@ export const GlideGridShell: React.FC<{
     const finish = (cell: GridCell, columnEditable: boolean): GridCell => {
       const stamped = stampGlideCellRole(cell, { columnEditable, gridReadOnly: readonlyCell });
       const stamp = flashStamp(r.key, colDef.key);
-      return stamp === undefined ? stamped : { ...stamped, lastUpdated: stamp };
+      const painted = paintGlideRole(stamped, stamped.glideRole, hovered);
+      return stamp === undefined ? painted : { ...painted, lastUpdated: stamp };
     };
     const columnEditable = colDef.key !== 'actions' && colDef.kind !== 'computed' && !readonlyCell;
     const columnEditor = glideEditors[colDef.key];
@@ -926,9 +921,6 @@ export const GlideGridShell: React.FC<{
           // affordance; existing kitPicker/action-field cells are untouched.
           custom = pickerFromText(custom);
         }
-        // Hover stays visible over the row stripe; a host's own cell band
-        // (flash / rejected row) wins because applyGlideHoverTint skips it.
-        custom = applyGlideHoverTint(custom, hovered, glideManagerHoverColor(readonlyCell));
         return finish(custom, columnEditable);
       }
     }
@@ -955,13 +947,7 @@ export const GlideGridShell: React.FC<{
       allowOverlay: !readonlyCell,
       align: colDef.align,
     }));
-    const cell = applyGlideHoverTint(
-      textSurface,
-      hovered,
-      glideManagerHoverColor(readonlyCell),
-    );
-    const stamped = finish(cell, !readonlyCell && colDef.kind !== 'computed');
-    return stamped;
+    return finish(textSurface, columnEditable);
   }, [kbLocked, locked, config, dispatch, flashStamp, glideEditors, hoverState.isHovered, clearHover, project, selectGridCell, notifyLocalFlash]);
 
   // Selection repaint: row-contextual custom cells reveal/hide on the active
@@ -1605,7 +1591,7 @@ export const GlideGridShell: React.FC<{
           height={gridHeight}
           columns={glideColumns}
           rows={rows.length}
-          overscrollY={5 * Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT)}
+          overscrollY={5 * rowH}
           trailingRowOptions={{ hint: '' }}
           onRowAppended={addRow}
           getCellContent={getCellContent}
@@ -1620,8 +1606,8 @@ export const GlideGridShell: React.FC<{
             presenceScroll.notify();
           }}
           theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode, corners)}
-          getRowThemeOverride={getRowThemeOverride}
-          rowHeight={Math.round(34 * fontSize / SS_FONT_SIZE_DEFAULT)}
+          rowHeight={rowH}
+          drawHeader={drawGlideHeader}
           headerHeight={headerH}
           onDelete={handleClear}
           onPaste={handlePaste}
@@ -1637,7 +1623,7 @@ export const GlideGridShell: React.FC<{
           onHeaderContextMenu={onHeaderContextMenu}
           provideEditor={provideEditor}
           {...(showRowMarkers ? {
-            rowMarkers: { kind: 'clickable-number' as const, width: IS_COARSE ? 72 : 50, startIndex: 1, theme: { accentLight: '#e8e8ec' } },
+            rowMarkers: { kind: 'clickable-number' as const, width: IS_COARSE ? 72 : 50, startIndex: 1 },
           } : {})}
           freezeColumns={1 + (configurableColumns ? columnView.resolved.pinnedCount : 0)}
           editOnType
