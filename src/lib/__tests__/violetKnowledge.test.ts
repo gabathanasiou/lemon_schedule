@@ -49,6 +49,21 @@ describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
     expect(dispatchCount).toBe(0);
   });
 
+  it('explains how fringes/groups affect cost and picks related follow-ups', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const reply = h.session.send('How do fringes and groups affect a line’s cost?');
+    expect(reply.kind).toBe('answer');
+    expect(reply.text).toMatch(/cost adds/i);
+    expect(reply.text).toMatch(/fringe/i);
+    expect(reply.text).toMatch(/group/i);
+    expect(reply.text).toMatch(/count 0/i);
+    expect(reply.examples).toContain('How do markups and estimated incentives change the total?');
+    expect(reply.examples).not.toContain('How do I change a budget cell by a percentage?');
+    const next = h.session.send(reply.examples![0]);
+    expect(next.kind).toBe('answer');
+    expect(next.source).toContain('Wiki');
+  });
+
   it('shapes wiki answers as answer + collapsible steps/gotchas + source + destination action + related chips', () => {
     // Asked away from Schedule so the destination action is offered.
     const h = createCorpusHarness(makeCorpusProject(), { scope: { activeTab: 'calendar', activeSubTab: 'calendar' } });

@@ -69,7 +69,7 @@ export const BUDGET_WIKI: WikiArticle[] = [
     area: 'budget',
     title: 'How do fringes and groups affect a line’s cost?',
     aliases: ['fringe', 'add fringe', 'line group', 'exclude group', 'group vs section'],
-    answer: 'Add fringes on a line or through a group, then choose the sections and groups each version includes',
+    answer: 'A line’s cost adds its own plus its group’s fringes (percent, per unit or flat); excluded sections or groups count 0 in that version',
     steps: [
       'In Budget Settings → Fringes, add one: Percent, Fixed per unit or Flat, with its rate',
       'Assign fringes directly on a line, or group them: a line in a group gets its group fringes',

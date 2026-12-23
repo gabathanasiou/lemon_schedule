@@ -41,24 +41,85 @@ export function knowledgeChoiceLabel(hit: HelpIndexEntry): string {
   return label;
 }
 
-/** Related wiki how-tos: shared glossary terms for wiki answers, or the
- *  how-to articles that use a glossary term. */
+/** Words too generic to imply a real relationship between help articles. */
+const RELATED_STOP = new Set([
+  'how', 'what', 'why', 'where', 'when', 'who', 'the', 'and', 'for', 'with', 'from', 'into', 'onto',
+  'that', 'this', 'these', 'those', 'you', 'your', 'its', 'are', 'was', 'were', 'every', 'each',
+  'use', 'using', 'used', 'add', 'adds', 'added', 'open', 'opens', 'opened', 'pick', 'set', 'sets',
+  'make', 'makes', 'get', 'gets', 'see', 'sees', 'show', 'shows', 'choose', 'edit', 'edits',
+  'can', 'will', 'would', 'should', 'could', 'may', 'might', 'must', 'not', 'never', 'only', 'also',
+  'all', 'any', 'one', 'two', 'new', 'more', 'than', 'then', 'after', 'before', 'through', 'via',
+  'own', 'same', 'other', 'still', 'just', 'but', 'has', 'have', 'had', 'been', 'being', 'does',
+  'did', 'done', 'value', 'values', 'option', 'options', 'item', 'items', 'row', 'rows',
+  'click', 'tap', 'select', 'selected', 'type', 'enter', 'field', 'fields', 'button', 'menu',
+  'tab', 'panel', 'default', 'once', 'per', 'them', 'they', 'keep', 'keeps', 'stay', 'stays',
+  'count', 'counts', 'setting', 'settings', 'time', 'times', 'assign', 'assigns', 'assigned',
+  'include', 'includes', 'included', 'exclude', 'excludes', 'excluded', 'plu', 'project', 'projects',
+]);
+
+function stemToken(token: string): string {
+  if (token.length > 4 && token.endsWith('ies')) return `${token.slice(0, -3)}y`;
+  if (token.length > 3 && token.endsWith('s') && !/(?:ss|us|is|as|os)$/.test(token)) return token.slice(0, -1);
+  return token;
+}
+
+function articleTerms(article: typeof WIKI_ARTICLES[number]): Map<string, number> {
+  const terms = new Map<string, number>();
+  const add = (text: string, weight: number) => {
+    for (const raw of text.toLowerCase().split(/[^a-z0-9]+/)) {
+      if (raw.length < 3 || RELATED_STOP.has(raw)) continue;
+      const token = stemToken(raw);
+      if (token.length < 3 || RELATED_STOP.has(token)) continue;
+      terms.set(token, Math.max(terms.get(token) || 0, weight));
+    }
+  };
+  add(article.title, 4);
+  add((article.aliases || []).join(' '), 4);
+  add(article.terms.join(' '), 5);
+  add(article.answer, 2);
+  add(article.steps.join(' '), 1);
+  add((article.gotchas || []).join(' '), 1);
+  return terms;
+}
+
+/** Related wiki how-tos: weighted shared-topic matching (rare/title/term tokens
+ *  count most), never alphabetical “same area” filler. */
 function relatedWikiQuestions(hit: HelpIndexEntry): string[] {
   let matches: typeof WIKI_ARTICLES = [];
   if (hit.kind === 'wiki' && hit.wikiId) {
     const current = getWikiArticle(hit.wikiId);
-    if (!current) return [];
-    const terms = new Set(current.terms.map(term => term.toLowerCase()));
-    matches = WIKI_ARTICLES
-      .filter(article => article.id !== current.id)
-      .map(article => ({
-        article,
-        shared: article.terms.filter(term => terms.has(term.toLowerCase())).length,
-        sameArea: article.area === current.area ? 0.5 : 0,
-      }))
-      .filter(item => item.shared > 0 || item.sameArea > 0)
-      .sort((a, b) => (b.shared + b.sameArea) - (a.shared + a.sameArea) || a.article.title.localeCompare(b.article.title))
-      .map(item => item.article);
+    if (current) {
+      const docs = WIKI_ARTICLES.map(article => ({ article, tokens: articleTerms(article) }));
+      const df = new Map<string, number>();
+      for (const doc of docs) {
+        for (const token of doc.tokens.keys()) df.set(token, (df.get(token) || 0) + 1);
+      }
+      const total = docs.length || 1;
+      const currentDoc = docs.find(doc => doc.article.id === current.id);
+      if (currentDoc) {
+        matches = docs
+          .filter(doc => doc.article.id !== current.id)
+          .map(doc => {
+            let score = 0;
+            let strong = false;
+            for (const [token, weightA] of currentDoc.tokens) {
+              const weightB = doc.tokens.get(token);
+              if (!weightB) continue;
+              const count = df.get(token) || 0;
+              const idf = Math.log(1 + total / (1 + count));
+              const damp = count > total * 0.12 ? 0.4 : 1;
+              score += Math.min(weightA, weightB) * idf * damp;
+              if ((weightA >= 3 || weightB >= 3) && count <= Math.max(3, total * 0.12)) strong = true;
+            }
+            // Same-area related articles rank ahead; cross-area matches need a stronger score.
+            if (score > 0 && doc.article.area !== current.area) score *= 0.55;
+            return { article: doc.article, score, strong };
+          })
+          .filter(item => item.strong && item.score >= 4)
+          .sort((a, b) => b.score - a.score || a.article.title.localeCompare(b.article.title))
+          .map(item => item.article);
+      }
+    }
   } else if (hit.kind === 'dictionary') {
     const term = hit.title.toLowerCase();
     matches = WIKI_ARTICLES.filter(article => article.terms.some(item => item.toLowerCase() === term));
