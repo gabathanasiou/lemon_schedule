@@ -466,3 +466,4 @@ cross-reference them; never renumber.
 | 528 | Daily Report, breaks, review and agreements | `docs/DAILY-PRODUCTION-REPORT.md` §Daily sheet; `src/components/production/day/dailyReport/`, `src/lib/dailyReportWorked.ts`, `e2e/day-manager.spec.ts` |
 | 529 | Compact Glide tables | `docs/GLIDE-BREAKDOWN.md`, `src/lib/glideMetrics.ts`, `src/lib/glideTheme.ts`, `src/lib/glideHeader.ts`, `e2e/glide-breakdown.spec.ts` |
 | 530 | Glide picker motion | `docs/DESIGN-LANGUAGE.md` §The two-layer surface model; kit v0.2.54 `PickerField` and `SearchMenu`, `src/components/budget/ScheduleLinkField.tsx`, `e2e/budget.spec.ts` |
+| 541 | Wiki — how-to knowledge base and dictionary additions | `docs/WIKI.md` §Article model/§Search index; `src/lib/wiki/` (types, areas, articles, registry, render, validate, `__tests__/wiki.test.ts`, `__tests__/glossary.test.ts`); glossary `src/components/help/dictionaryData.ts`; shared index `src/lib/helpSearch.ts` (opt-in `kinds: ['wiki']`) |
