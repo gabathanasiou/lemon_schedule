@@ -414,7 +414,7 @@ export function ScheduleLinkField({
         highlightOnOpen={false}
         selectedId={hasCurrent ? currentOptionId : undefined}
         query={query}
-        panelMinWidth={320}
+        panelWidth={320}
         maxMenuHeight={320}
         onSelect={item => {
           const match = items.find(candidate => candidate.id === item.id);

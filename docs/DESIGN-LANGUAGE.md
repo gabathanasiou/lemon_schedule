@@ -61,6 +61,10 @@ Glide canvas internals, reports-designer canvas (`docs/REPORTS-DESIGNER.md`).
 
 ## The two-layer surface model
 
+Glide (529): `src/lib/glideTheme.ts` owns the light/dark palette and role surfaces across all grids. `src/lib/glideMetrics.ts` sets 28px rows and 30px uppercase headers before zoom; allow extra height for wrapping. Keep rules subtle and distinct from selection. Single cells in content-height tables leave headers idle; ranges, whole columns and full workspaces retain the header cue.
+
+Picker motion (530, kit v0.2.54): auto-growing Glide pickers use the same `SearchMenu` open/close morph as other pickers. Measure the full editor before positioning; respect reduced motion. Never delay commit or focus hand-off to animate a closing editor.
+
 | Layer | Palette | Where |
 |---|---|---|
 | Light page (token scope) | `ThemeScope mode="light" surface="neutral"`: `bg-[var(--ui-card-band)]` body; cards `bg-[var(--ui-panel-bg)] border-[color:var(--ui-border)]` (light token values match zinc-50 / white / zinc-200) | Schedule, Day Manager, managers, Calendar, Rules, Breakdown/Glide/Scene Sheet, Script tab, project-manager shell; tokenised app-wide (roadmap 310 — fixed-palette exceptions in §Theming) |
