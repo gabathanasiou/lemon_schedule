@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { GLOSSARY } from '../../components/help/dictionaryData';
+import { isAppTabId } from '../appNav';
 import { WIKI_AREAS } from './areas';
 import type { WikiArticle } from './types';
 
-const APP_TABS = new Set(['breakdown', 'schedule', 'calendar', 'design', 'rules', 'production', 'budget', 'reports']);
+const MAX_TITLE = 70;
 
 /** All glossary term names (case-insensitive lookup). */
 export function glossaryTermSet(): Set<string> {
@@ -32,6 +33,7 @@ export function validateWikiArticle(article: WikiArticle, glossary = glossaryTer
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(article.id || '')) errors.push(`${at}: id must be kebab-case`);
   if (!WIKI_AREAS.some(area => area.id === article.area)) errors.push(`${at}: unknown area ${article.area}`);
   if (!article.title?.trim()) errors.push(`${at}: title is empty`);
+  else if (article.title.length > MAX_TITLE) errors.push(`${at}: title is ${article.title.length} chars (max ${MAX_TITLE})`);
   if (article.title && !article.title.trim().endsWith('?')) errors.push(`${at}: title should be a question ending in ?`);
   checkLine('answer', article.answer || '', 140);
   if (article.aliases) {
@@ -71,7 +73,7 @@ export function validateWikiArticle(article: WikiArticle, glossary = glossaryTer
     if (!glossary.has(term.toLowerCase())) errors.push(`${at}: term not in GLOSSARY: "${term}"`);
   }
 
-  if (article.destination && !APP_TABS.has(article.destination.tab)) {
+  if (article.destination && !isAppTabId(article.destination.tab)) {
     errors.push(`${at}: invalid destination tab "${article.destination.tab}"`);
   }
 

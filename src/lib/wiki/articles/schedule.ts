@@ -91,11 +91,11 @@ export const SCHEDULE_WIKI: WikiArticle[] = [
     area: 'schedule',
     title: 'How do I sort the stripboard?',
     aliases: ['sort scenes', 'sort strips', 'sort by scene number', 'custom sort order'],
-    answer: 'Pick a Sort criterion to reorder scheduled scenes; locked criteria break ties in order',
+    answer: 'Pick a Sort criterion to reorder scheduled scenes; locked criteria sort first as fixed keys, the picked one ordering within them',
     steps: [
-      'Open Sort and pick a criterion such as Scene Number, Page Count, Duration or a category',
-      'Pick the same criterion again to reverse the direction',
-      'Click the lock beside other criteria to use them as tiebreakers, in the order you locked them',
+      'Open Sort and pick Scene Number, Page Count, Duration or any category',
+      'Pick the same criterion again to reverse the direction (INT / EXT and Day / Night reopen their value order)',
+      'Lock other criteria to pin them as fixed sort keys, in lock order; a locked row can\'t be picked',
       'Pick INT / EXT or Day / Night to drag the value order, then click Sort',
     ],
     gotchas: [
@@ -178,8 +178,8 @@ export const SCHEDULE_WIKI: WikiArticle[] = [
       'Create or edit layouts in the Design tab’s Ribbon Designer',
     ],
     gotchas: [
-      'The layout picked in View is shared with collaborators and is the default in Print',
-      'The Print dialog can choose another Ribbon Layout for that printout',
+      'The View layout is shared with collaborators and seeds the Print dialog',
+      'Print remembers its own Ribbon Layout pick on this device; Reset returns to the View pick',
     ],
     terms: ['Ribbon layout', 'Stripboard', 'Ribbon'],
     destination: { tab: 'schedule' },

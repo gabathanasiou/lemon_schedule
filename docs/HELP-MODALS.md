@@ -130,7 +130,9 @@ Write for fast scanning: the user should understand a row in under two seconds.
 - Definition: one short sentence (≤ ~110 characters), film-plain, no second
   paragraph; acronyms start with the expansion (`Estimate at Completion — …`).
 - Keep all terms in `help/dictionaryData.ts`; each modal asks for the groups it
-  needs (`schedule` / `budget` / `reports`).
+  needs (`schedule` / `budget` / `reports`). The wiki additions live in the
+  `production`, `breakdown`, `design` and `collab` groups (modal `App`, not yet
+  shown in the existing Dictionary tabs).
 - Keep glossary terms in step with the UI labels — e.g. `Classic / Glide view`,
   `Manager sidebar` and `Remembered view` cover the Crew/Locations workspaces
   (Element Manager is Glide-only); `Remove empty scenes` (formerly `Clean

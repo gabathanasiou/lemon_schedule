@@ -235,17 +235,18 @@ function scoreEntry(entry: HelpIndexEntry, phrase: string, terms: string[], moda
   const title = entry.title.toLowerCase().replace(/[’]/g, "'");
   const body = entry.body.toLowerCase().replace(/[’]/g, "'");
   const keywords = (entry.keywords || '').toLowerCase().replace(/[’]/g, "'");
-  const haystack = `${title} ${body} ${keywords}`;
   let score = 0;
   if (title === phrase) score += 120;
   if (title.includes(phrase)) score += 55 + Math.min(phrase.length, 20);
   if (body.includes(phrase)) score += 25;
+  if (keywords.includes(phrase)) score += 20;
   let matched = 0;
   for (const term of terms) {
     if (title.split(/[\s/—×-]+/).includes(term)) score += 14;
     else if (title.startsWith(term)) score += 11;
     else if (title.includes(term)) score += 8;
     else if (new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(body)) score += 4;
+    else if (new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(keywords)) score += 6;
     else if (wordsOf(body).some(word => word.startsWith(term) && term.length >= 3)) score += 2;
     else continue;
     matched++;
@@ -268,7 +269,7 @@ export function searchHelp(query: string, options: HelpSearchOptions = {}): Help
   const entries = (options.scopeModal
     ? buildHelpIndex().filter(entry => helpEntryVisibleInModal(entry, options.scopeModal!))
     : buildHelpIndex()
-  ).filter(entry => kinds.has(entry.kind));
+  ).filter(entry => kinds.has(entry.kind) && !(options.kinds === undefined && entry.modal === 'App'));
   const hits: HelpSearchHit[] = [];
   for (const entry of entries) {
     let score = scoreEntry(entry, phrase, terms, options.modal);

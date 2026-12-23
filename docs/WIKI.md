@@ -31,6 +31,7 @@ surfaces can consume it later without copying text.
 | `src/lib/wiki/validate.ts` | Rule checker used by the unit test |
 | `src/lib/wiki/render.tsx` | `WikiArticleView` — renders an article with `HelpCard`/`HelpRow` |
 | `src/lib/wiki/__tests__/wiki.test.ts` | Uniqueness, copy/term/source rules, index opt-in tests |
+| `src/lib/wiki/__tests__/glossary.test.ts` | Unique term names, no trailing full stops, new-group length cap |
 | `src/lib/helpSearch.ts` | ONE search index; wiki entries are `kind: 'wiki'` and returned only when asked |
 | `src/components/help/dictionaryData.ts` | ONE glossary (`schedule`, `budget`, `reports`, `production`, `breakdown`, `design`, `collab`) |
 
@@ -41,18 +42,17 @@ hand-build a second card/row design and never author a parallel Markdown copy.
 
 - `id` — kebab-case, unique across the wiki
 - `area` — one of `WIKI_AREAS`
-- `title` — the user's question, sentence case, ends in `?`
-- `aliases` — 0–6 short search phrasings (e.g. `multiplayer` for collaborating)
+- `title` — the user's question, sentence case, ≤70 chars, ends in `?`
+- `aliases` — 0–6 short search phrasings (≤40 chars each; e.g. `multiplayer` for collaborating)
 - `answer` — one sentence, ≤140 chars, no trailing full stop
 - `steps` — 1–6 bullets, each ≤120 chars, no trailing full stop (prefer 3–5)
-- `sections` — optional control cards, ≤2 sections and ≤6 rows total
+- `sections` — optional control cards, ≤2 sections and ≤6 rows total (section title and row label ≤24 chars, row text ≤120 chars)
 - `gotchas` — optional warnings, ≤2, each ≤120 chars
-- `terms` — 1–4 exact glossary term strings; they must exist in `GLOSSARY`
-- `destination` — optional app place `{ tab, sub?, mode? }` (`tab` is an `AppTabId`)
+- `terms` — 1–4 glossary term strings (matched case-insensitively); they must exist in `GLOSSARY`
+- `destination` — optional app place `{ tab, sub?, mode? }` (`tab` must pass `isAppTabId`)
 - `sources` — 1–3 existing repo-relative docs/code paths proving the facts
 
-Total body target is ≤~120 words (hard cap 160). The unit test enforces the
-mechanical limits, glossary membership and source-path existence.
+Total body target is ≤~120 words (word count of answer + steps + section row text + gotchas; hard cap 160, titles/labels excluded). The unit test enforces the mechanical limits, glossary membership and source-path existence; `glossary.test.ts` enforces unique term names, no trailing full stops and ≤110 chars for the new groups.
 
 ## Writing rules
 
@@ -96,9 +96,16 @@ in `registry.ts` and extend the area floor in the test.
 
 `buildHelpIndex()` includes wiki entries as `kind: 'wiki'` (`modal: 'Wiki'`,
 `tab` = area title, `source: Wiki › <Area>`, body = answer + steps + sections +
-gotchas, `keywords` = title + aliases + terms). `searchHelp` defaults to
+gotchas, `keywords` = title + aliases + terms — aliases and terms are scored, so
+`multiplayer` reaches the collaboration article). `searchHelp` defaults to
 `['help', 'dictionary', 'formula']`; pass `{ kinds: ['wiki'] }` to search the
 wiki. `helpEntryVisibleInModal` always excludes wiki entries.
+
+The glossary's four new groups (`production`, `breakdown`, `design`, `collab`)
+are indexed as dictionary entries under `modal: 'App'` and excluded from the
+default `searchHelp` result set until an App Help surface exists (an explicit
+`kinds: ['dictionary']` request still returns them). `helpEntryVisibleInModal`
+also keeps them out of the Schedule/Calendar/Budget Dictionary tabs.
 
 This means today's header Search Help, in-modal search, File → Help fallback,
 MCP `search_help` and Violet's help path are unchanged. When wiring later:
