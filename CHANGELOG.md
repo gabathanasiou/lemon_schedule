@@ -2,6 +2,27 @@
 
 What's new in Lemon Schedule — one section per day, newest first: **Features**, **Bug fixes** and **Changes**, in plain language.
 
+## 2026-12-23 — Violet learns the playbook
+
+**Features**
+- **Help** — wiki how-tos join Help search: ask how-to questions in Violet or pick a wiki result to open it there, with the answer, numbered steps, watch-outs, source and a button to the right page.
+- **Violet** — `/` opens an action menu: pick a task, answer a couple of short questions (which day, which scene, what time) and Violet prepares the usual preview or draft; guided handoffs open Call Times, Add Events, Add Crew Member, Scene Sheet and Call Sheet.
+- **Violet** — starter prompts follow the page and mini-tab, rotate on each open, and suggest related actions plus glossary definitions; follow-ups stay fresh instead of repeating and never leave an empty row.
+- **Violet** — richer answers: crew cards show department, shoot days and rate; role names like “1st AD” and “First Assistant Director” work; link drafts accept elements, crew, locations and departments; ambiguous names such as a duplicated cast member present clickable choices instead of a dead end; next and previous page through days, scenes and cast.
+- **Violet** — answers and conversations get a messaging-style polish: smoother portrait and input motion, synced portraits, reply ticks through Sound effects, clickable values and prompt buttons on cards, scene types from Colors can be queried, and a proper About dialog.
+- **Budget** — Budget Settings opens in one modal from the sheet and Inspector; line details dock beside the grid and Library rows edit in place.
+- **Calendar** — one Calendar toolbar; Day Types and Production Dates open from Calendar Settings with a fixed day-type list and matching modal theme.
+- **Day Manager** — Production Settings groups Production Details, Call Times, Pay Agreements and Overtime Profiles; Daily Report keeps day actions separate with a simpler sheet, clearer breaks and shared pay settings.
+- **Settings** — lower-priority manager actions fold into one icon-only … menu; shared settings destinations and Glide tables fit the available width with blue workspace selection.
+
+**Bug fixes**
+- **Violet** — how-to questions prefer the full wiki recipe over a bare Help control row, related wiki chips match the topic instead of appearing alphabetically, and duplicate prompts stop coming back after they have been asked.
+- **Violet** — `@` mention search accepts friendly forms like `@day 1`, includes field chips, ranks whole-word matches and Enter always picks the highlighted suggestion.
+- **Glide** — clicking an already-selected cell returns focus to the grid, selection and action hover keep rounded corners, and pickers keep their dropdown motion, typed text and first-match highlight.
+- **Budget** — the last column no longer shows a white gutter beside the scrollbar.
+- **Schedule** — strip text uses the configured colours.
+- **Calendar** — closing settings no longer flashes the backdrop.
+
 ## 2026-12-21 — Violet reads, points and calculates
 
 **Features**
