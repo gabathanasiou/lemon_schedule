@@ -902,7 +902,7 @@ test.describe('Call-time live expressions (roadmap 479)', () => {
     await page.getByRole('main').getByRole('button', { name: /Select day/ }).first().click();
     await page.getByPlaceholder('Search days…').first().fill('day 2');
     await page.getByRole('option').filter({ hasText: /^DAY 2/ }).first().click();
-    await page.getByRole('main').getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('[data-presence-anchor="toolbar:days:more"]').click();
     await page.getByRole('menuitem', { name: 'Copy from day' }).click();
     const copyModal = page.getByRole('dialog').last();
     await expect(copyModal).toBeVisible({ timeout: 5000 });

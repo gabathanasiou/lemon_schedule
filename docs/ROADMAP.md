@@ -107,7 +107,7 @@ locks and whole-Calendar pop-outs. Migrate old links/history/follow and retire
 the standalone Day Types pop-out. Verify Back, deep links and calendar data.
 Relations: depends on 531, 532; follows 66, 176.
 
-## 538. Production — separate settings from day actions (`[ ]`)
+## 538. Production — separate settings from day actions (`[~]`)
 
 **Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
 

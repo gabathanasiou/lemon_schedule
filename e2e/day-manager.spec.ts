@@ -499,11 +499,11 @@ test.describe('Day Manager (roadmap 98)', () => {
       b.dispatch({ type: 'UPDATE_ROW', payload: { versionId: v.id, rowId: gov.id, updates: { daybreakMeta: { note: 'Copy me over' } } } });
     });
 
-    // Select DAY 2 via the toolbar day dropdown, then copy from day (Settings menu).
+    // Select DAY 2 via the toolbar day dropdown, then copy from day.
     await page.getByRole('main').getByRole('button', { name: /Select day/ }).first().click();
     await page.getByPlaceholder('Search days…').first().fill('day 2');
     await page.getByRole('option', { name: /^DAY 2 / }).click();
-    await page.getByRole('main').getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('[data-presence-anchor="toolbar:days:more"]').click();
     await page.getByRole('menuitem', { name: 'Copy from day' }).click();
     await page.getByText('Breaks & Notes', { exact: true }).last().click();
     await page.getByRole('button', { name: 'Copy to this day' }).click();

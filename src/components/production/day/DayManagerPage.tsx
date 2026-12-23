@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ThemeScope, useSlidingPill, TAB_PILL } from '@gabriel/ui-kit';
-import { ArrowLeft, CalendarDays, ChevronDown, Clapperboard, Clock, CopyPlus, ExternalLink, Flag, History as HistoryIcon, Info, LayoutGrid, MapPin, Plus, Receipt, Users } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ChevronDown, Clapperboard, Clock, CopyPlus, ExternalLink, Flag, Handshake, History as HistoryIcon, Info, LayoutGrid, MapPin, Plus, Receipt, Timer, Users } from 'lucide-react';
+import { ProductionPaySettings, type PaySection } from './pay/ProductionPaySettings';
+import ToolbarMoreButton from '../../ToolbarMoreButton';
 import { settingsCommands } from '../../../lib/workspaceSettings';
 import ProductionDetailsModal from './ProductionDetailsModal';
 import CallTimesSettingsModal from './CallTimesSettingsModal';
@@ -23,7 +25,6 @@ import DayPicker from './DayPicker';
 import Button from '../../Button';
 import DropdownMenu from '../../DropdownMenu';
 import DropdownItem from '../../DropdownItem';
-import DropdownDivider from '../../DropdownDivider';
 import { DAY_SECTIONS } from './daySectionRegistry';
 import type { DaySectionActions } from './daySectionTypes';
 import { DAY_MANAGER_TAB_LABELS, isDayManagerTab, type DayManagerTab } from '../../../lib/dayTabs';
@@ -155,11 +156,33 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
   }, [onDayTabChange, setPrefs]);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [callTimesOpen, setCallTimesOpen] = useState(false);
+  const [paySection, setPaySection] = useState<PaySection | null>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const settings = settingsCommands('production', {
     details: () => setDetailsOpen(true),
     callTimes: () => setCallTimesOpen(true),
+    agreements: () => setPaySection('agreements'),
+    profiles: () => setPaySection('profiles'),
   });
+  const settingsIcons = { details: Info, callTimes: Clock, agreements: Handshake, profiles: Timer };
+  const payEditor = paySection && <ProductionPaySettings section={paySection} project={project}
+    dispatch={dispatch} locked={locked} onClose={() => setPaySection(null)} />;
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsMenu = (
+    <DropdownMenu open={settingsOpen} onOpenChange={setSettingsOpen} width="w-56" theme="light"
+      trigger={<Button title="Production settings" data-presence-anchor="toolbar:days:settings">
+        Settings <ChevronDown className="size-3" />
+      </Button>}>
+      {settings.map(command => {
+        const Icon = settingsIcons[command.id];
+        return <DropdownItem key={command.id} icon={<Icon className="size-3.5" />}
+          data-presence-anchor={`toolbar:days:${command.id === 'callTimes' ? 'call-times-settings' : command.id}`}
+          onClick={() => { setSettingsOpen(false); command.open(); }}>
+          {command.label}
+        </DropdownItem>;
+      })}
+    </DropdownMenu>
+  );
   // null = closed; object = open (optionally with role/name/slot prefilled).
   const [addCrew, setAddCrew] = useState<{ role?: string; name?: string; slotId?: string } | null>(null);
   const [expenseId, setExpenseId] = useState<string | null>(null);
@@ -355,17 +378,10 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
             >
               History{historyCount > 0 ? ` (${historyCount})` : ''}
             </Button>
-            {settings.map(command => {
-              const Icon = command.id === 'details' ? Info : Clock;
-              return (
-                <Button key={command.id} variant="outline" onClick={command.open}
-                  data-presence-anchor={`toolbar:days:${command.id === 'details' ? 'details' : 'call-times-settings'}`}>
-                  <Icon className="size-3.5" /> {command.label}
-                </Button>
-              );
-            })}
+            {settingsMenu}
           </div>
         </div>
+        {payEditor}
         {detailsOpen && <ProductionDetailsModal onClose={() => setDetailsOpen(false)} />}
         {callTimesOpen && <CallTimesSettingsModal onClose={() => setCallTimesOpen(false)} />}
         {emptyHistoryOpen && (
@@ -540,38 +556,16 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
       )}
 
       <div className="ml-auto flex items-center gap-1">
-        <DropdownMenu
-          open={settingsOpen}
-          onOpenChange={setSettingsOpen}
-          width="w-56"
-          theme="light"
-          trigger={
-            <button
-              type="button"
-              title="Production details, call-time settings, day copy and pop-out"
-              data-presence-anchor="toolbar:days:settings"
-              className="inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-card-hover)]"
-            >
-              Settings <ChevronDown className="w-3 h-3" />
-            </button>
-          }
-        >
-          {settings.map(command => {
-            const Icon = command.id === 'details' ? Info : Clock;
-            return <DropdownItem key={command.id} icon={<Icon className="size-3.5" />} onClick={() => { setSettingsOpen(false); command.open(); }}>
-              {command.label}
-            </DropdownItem>;
-          })}
-          <DropdownItem icon={<CopyPlus className="w-3.5 h-3.5" />} onClick={() => { setSettingsOpen(false); setCopyOpen(true); }}>
+        {settingsMenu}
+        <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen} width="w-48" theme="light" align="right"
+          trigger={<ToolbarMoreButton title="Day actions" data-presence-anchor="toolbar:days:more" />}>
+          <DropdownItem icon={<CopyPlus className="w-3.5 h-3.5" />} onClick={() => { setActionsOpen(false); setCopyOpen(true); }}>
             Copy from day
           </DropdownItem>
-          {!IS_COARSE && (
-            <>
-              <DropdownDivider />
-              <DropdownItem icon={<ExternalLink className="w-3.5 h-3.5" />} onClick={() => { setSettingsOpen(false); onPopOutDay?.(selected); }}>
-                Pop out
-              </DropdownItem>
-            </>
+          {!IS_COARSE && onPopOutDay && (
+            <DropdownItem icon={<ExternalLink className="w-3.5 h-3.5" />} onClick={() => { setActionsOpen(false); onPopOutDay(selected); }}>
+              Pop out
+            </DropdownItem>
           )}
         </DropdownMenu>
       </div>
@@ -664,6 +658,7 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
         />
       )}
       {copyOpen && <CopyDayModal target={selected} days={days} onClose={() => setCopyOpen(false)} />}
+      {payEditor}
       {detailsOpen && <ProductionDetailsModal onClose={() => setDetailsOpen(false)} />}
       {callTimesOpen && <CallTimesSettingsModal onClose={() => setCallTimesOpen(false)} />}
       {crewMemberModal}

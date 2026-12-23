@@ -206,7 +206,8 @@ export function ScheduleToolsSections() {
 
       <HelpCard title="Day Manager">
         <HelpRow keys={<>Call field</>} action="Type 7:30, 730 or 7:30am — or -1h / +30m offsets" />
-        <HelpRow keys={<>Copy from day</>} action="Copy ticked sections into this day (one undo step)" />
+        <HelpRow keys={<>Settings</>} action="Edit Production Details, Call Times, Pay agreements and Overtime profiles." />
+        <HelpRow keys={<>⋯ → Copy from day</>} action="Copy ticked sections into this day (one undo step). On desktop, use ⋯ → Pop out to open the day separately." />
         <HelpRow keys={<>Pop out / Print</>} action="Open in a window or print the call sheet" />
         <HelpRow keys={<>Embedded grids</>} action="Times, Precalls, Crew and Locations grids are embedded without a View bar or personal column layout" />
         <HelpRow keys={<>Expenses grid</>} action="Keeps personal columns and presets from its View bar" />

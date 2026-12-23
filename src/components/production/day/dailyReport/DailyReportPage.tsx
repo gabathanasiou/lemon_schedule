@@ -12,7 +12,6 @@ import {
 import { productionDayId } from '../../../../lib/dailyReportIdentity';
 import { reportedPayRows } from '../../../../lib/dailyReportRevisions';
 import { projectDailyReportTurnaround } from '../../../../lib/dailyReportTurnaround';
-import { starterPayProfiles } from '../../../../lib/payProfiles';
 import { formatDateShort, generateUUID } from '../../../../lib/utils';
 import { useSaveReportDesign } from '../../../reports/useSaveReportDesign';
 import { DayTable } from '../DayTable';
@@ -32,8 +31,7 @@ import DailyReportSummaryCard from './DailyReportSummaryCard';
 import DailyReportCrewSection from './DailyReportCrewSection';
 import DailyReportResourcesSection from './DailyReportResourcesSection';
 import DailyReportCast from './DailyReportCast';
-import { PayProfilesModal } from '../pay/PayProfilesModal';
-import { PayAgreementsModal } from '../pay/PayAgreementsModal';
+import { ProductionPaySettings, type PaySection } from '../pay/ProductionPaySettings';
 import { PayAssignmentModal } from '../pay/PayAssignmentModal';
 
 export interface DailyReportPageProps {
@@ -84,8 +82,7 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
   const [viewedHistory, setViewedHistory] = useState<DailyReport | null>(null);
   const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [regenerateNotice, setRegenerateNotice] = useState<string | null>(null);
-  const [payProfilesOpen, setPayProfilesOpen] = useState(false);
-  const [payAgreementsOpen, setPayAgreementsOpen] = useState(false);
+  const [paySection, setPaySection] = useState<PaySection | null>(null);
   const [payAssignmentKey, setPayAssignmentKey] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [detail, setDetail] = useState<ReportDetail | null>(null);
@@ -108,8 +105,7 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
     setViewedHistory(null);
     setRegenerateOpen(false);
     setRegenerateNotice(null);
-    setPayProfilesOpen(false);
-    setPayAgreementsOpen(false);
+    setPaySection(null);
     setPayAssignmentKey(null);
     setReviewOpen(false);
     regenerateGuardRef.current = null;
@@ -120,8 +116,7 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
   // must never leave an assignment editor or review modal open against another report.
   useEffect(() => {
     setDetail(null);
-    setPayProfilesOpen(false);
-    setPayAgreementsOpen(false);
+    setPaySection(null);
     setPayAssignmentKey(null);
     setReviewOpen(false);
   }, [report?.id, report?.revision, report?.status, isCaptured]);
@@ -277,11 +272,6 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
     setRegenerateNotice(null);
   }, [locked, liveReport, current, liveDay, isCaptured, livePlanSignature, dispatch]);
 
-  const paySettings = useMemo(
-    () => project.productionInfo?.paySettings ?? { profiles: starterPayProfiles() },
-    [project.productionInfo?.paySettings],
-  );
-
   const payRows = useMemo(() => new Map(report ? reportedPayRows(report).map(row => [row.key, row]) : []), [report]);
   const selectedPayRow = payAssignmentKey ? payRows.get(payAssignmentKey) : undefined;
 
@@ -419,8 +409,8 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
       <ReportOptions
         payroll={report ? () => setDetail('payroll') : undefined}
         rest={report && !isCaptured ? () => setDetail('rest') : undefined}
-        agreements={isCaptured ? undefined : () => setPayAgreementsOpen(true)}
-        profiles={isCaptured ? undefined : () => setPayProfilesOpen(true)}
+        agreements={isCaptured ? undefined : () => setPaySection('agreements')}
+        profiles={isCaptured ? undefined : () => setPaySection('profiles')}
       />
     </div>
   );
@@ -557,22 +547,9 @@ export const DailyReportPage: React.FC<DailyReportPageProps> = ({
           onApply={applyRegenerate}
         />
       )}
-      {payProfilesOpen && !isCaptured && (
-        <PayProfilesModal
-          settings={paySettings}
-          locked={paySettingsLocked}
-          onChange={settings => dispatch({ type: 'SET_PAY_SETTINGS', payload: settings })}
-          onClose={() => setPayProfilesOpen(false)}
-        />
-      )}
-      {payAgreementsOpen && !isCaptured && (
-        <PayAgreementsModal
-          project={project}
-          settings={paySettings}
-          locked={paySettingsLocked}
-          onChange={settings => dispatch({ type: 'SET_PAY_SETTINGS', payload: settings })}
-          onClose={() => setPayAgreementsOpen(false)}
-        />
+      {paySection && !isCaptured && (
+        <ProductionPaySettings section={paySection} project={project} dispatch={dispatch}
+          locked={paySettingsLocked} onClose={() => setPaySection(null)} />
       )}
       {payAssignmentKey && selectedPayRow && report && (
         <PayAssignmentModal
