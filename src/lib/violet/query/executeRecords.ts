@@ -143,24 +143,44 @@ export function castFollowUps(
   memberId: string,
   counts: { scenes: number; days: number; links?: number },
   current?: 'scenes' | 'days' | 'call',
-): { label: string; query: VioletReadQuery }[] {
-  const out: { label: string; query: VioletReadQuery }[] = [];
-  if (current !== 'scenes' && counts.scenes > 0) out.push({ label: `Show ${plural(counts.scenes, 'scene')}`, query: { kind: 'castRecord', id: memberId, attr: 'scenes' } });
-  if (current !== 'days' && counts.days > 0) out.push({ label: `Show ${plural(counts.days, 'shoot day')}`, query: { kind: 'castRecord', id: memberId, attr: 'days' } });
-  if (current !== 'call' && counts.days > 0) out.push({ label: 'Call on a day…', query: { kind: 'castRecord', id: memberId, attr: 'call' } });
+): { label: string; prompt: string; query: VioletReadQuery }[] {
+  const out: { label: string; prompt: string; query: VioletReadQuery }[] = [];
+  if (current !== 'scenes' && counts.scenes > 0) out.push({
+    label: `Show ${plural(counts.scenes, 'scene')}`, prompt: `What scenes is cast ${memberId} in?`,
+    query: { kind: 'castRecord', id: memberId, attr: 'scenes' },
+  });
+  if (current !== 'days' && counts.days > 0) out.push({
+    label: `Show ${plural(counts.days, 'shoot day')}`, prompt: `Which days is cast ${memberId} working?`,
+    query: { kind: 'castRecord', id: memberId, attr: 'days' },
+  });
+  if (current !== 'call' && counts.days > 0) out.push({
+    label: 'Call on a day…', prompt: `cast ${memberId} call`,
+    query: { kind: 'castRecord', id: memberId, attr: 'call' },
+  });
   return out;
 }
 
 export function elementFollowUps(
   category: string,
+  categoryLabel: string,
   token: string,
   counts: { scenes: number; days: number; links: number },
   current?: 'scenes' | 'days' | 'links',
-): { label: string; query: VioletReadQuery }[] {
-  const out: { label: string; query: VioletReadQuery }[] = [];
-  if (current !== 'scenes' && counts.scenes > 0) out.push({ label: `Show ${plural(counts.scenes, 'scene')}`, query: { kind: 'elementRecord', category, token, attr: 'scenes' } });
-  if (current !== 'days' && counts.days > 0) out.push({ label: `Show ${plural(counts.days, 'shoot day')}`, query: { kind: 'elementRecord', category, token, attr: 'days' } });
-  if (current !== 'links' && counts.links > 0) out.push({ label: `Show ${plural(counts.links, 'link')}`, query: { kind: 'elementRecord', category, token, attr: 'links' } });
+): { label: string; prompt: string; query: VioletReadQuery }[] {
+  const out: { label: string; prompt: string; query: VioletReadQuery }[] = [];
+  const ref = `${categoryLabel} ${token}`;
+  if (current !== 'scenes' && counts.scenes > 0) out.push({
+    label: `Show ${plural(counts.scenes, 'scene')}`, prompt: `What scenes is ${ref} in?`,
+    query: { kind: 'elementRecord', category, token, attr: 'scenes' },
+  });
+  if (current !== 'days' && counts.days > 0) out.push({
+    label: `Show ${plural(counts.days, 'shoot day')}`, prompt: `Which days is ${ref} working?`,
+    query: { kind: 'elementRecord', category, token, attr: 'days' },
+  });
+  if (current !== 'links' && counts.links > 0) out.push({
+    label: `Show ${plural(counts.links, 'link')}`, prompt: `What’s linked to ${ref}?`,
+    query: { kind: 'elementRecord', category, token, attr: 'links' },
+  });
   return out;
 }
 
@@ -186,7 +206,7 @@ export function executeElementDayOrdinal(
   const scenes = scenesForElement(ctx.project, ctx.snap, ref);
   const followUps = ref.category === 'cast'
     ? castFollowUps(ref.key, { scenes: scenes.length, days: days.length })
-    : elementFollowUps(ref.category, ref.name || ref.boardId || ref.key, { scenes: scenes.length, days: days.length, links: linksForElement(ctx.project, ref).length });
+    : elementFollowUps(ref.category, ref.categoryLabel, ref.name || ref.boardId || ref.key, { scenes: scenes.length, days: days.length, links: linksForElement(ctx.project, ref).length });
   let day = days[0];
   let label = 'first';
   if (query.which === 'last') {
@@ -402,42 +422,47 @@ export function executeElement(ctx: VioletQueryContext, query: Extract<VioletRea
   }
   if (resolved.kind === 'not_found') return { reply: unavailable(resolved.message) };
   const ref = resolved.ref;
+  const withElement = (result: ReadExecutionResult): ReadExecutionResult => ({
+    ...result,
+    elementRef: { category: ref.category, key: ref.key },
+    ...(ref.category === 'cast' ? { castIds: [...new Set([...(result.castIds || []), String(ref.key)])] } : {}),
+  });
   const infos = scenesForElement(ctx.project, ctx.snap, ref);
   const days = daysForElement(ctx.project, ctx.snap, ref);
   const links = linksForElement(ctx.project, ref);
   if (query.attr === 'scenes') {
     const unplaced = infos.filter(info => !info.scheduled).length;
-    return {
+    return withElement({
       reply: answer(infos.length ? `${ref.label} appears in ${plural(infos.length, 'scene')}${unplaced ? ` (${unplaced} unplaced)` : ''}.` : `No scene includes ${ref.label}.`, {
         source: `Breakdown / Schedule › ${ctx.snap.versionName}`,
         card: { kind: 'collection', title: `${ref.label} · Scenes`, icon: categoryCardIcon(ctx.project, ref.category), table: { ...sceneTable(infos), total: infos.length, offset: 0, empty: 'No scenes include this element.' }, ...(unplaced ? { notes: [`${unplaced} unplaced on the stripboard.`] } : {}) },
       }),
       sceneResult: { ids: infos.map(info => info.scene.id), label: `${ref.label} · Scenes` },
-      followUps: elementFollowUps(ref.category, ref.name || ref.boardId || ref.key, { scenes: infos.length, days: days.length, links: links.length }, 'scenes'),
-    };
+      followUps: elementFollowUps(ref.category, ref.categoryLabel, ref.name || ref.boardId || ref.key, { scenes: infos.length, days: days.length, links: links.length }, 'scenes'),
+    });
   }
   if (query.attr === 'days') {
     const rows = days.map(day => ({ id: `${day.sectionIndex}:${day.date}`, cells: { day: dayHeading(day), call: displayTime(day.callTime), scenes: String(day.scenes.length) } }));
-    return {
+    return withElement({
       reply: answer(days.length ? `${ref.label} works on ${plural(days.length, 'shoot day')}.` : `${ref.label} is not scheduled on any shoot day.`, {
         source: `Schedule › ${ctx.snap.versionName}`,
         card: { kind: 'collection', title: `${ref.label} · Shooting days`, icon: categoryCardIcon(ctx.project, ref.category), table: { columns: [{ key: 'day', label: 'Shoot day', width: 260 }, { key: 'call', label: 'Call', width: 110, align: 'center' }, { key: 'scenes', label: 'Scenes', width: 80, align: 'right' }], rows, total: rows.length, offset: 0, empty: 'No shoot days include this element.' } },
       }),
-      followUps: elementFollowUps(ref.category, ref.name || ref.boardId || ref.key, { scenes: infos.length, days: days.length, links: links.length }, 'days'),
-    };
+      followUps: elementFollowUps(ref.category, ref.categoryLabel, ref.name || ref.boardId || ref.key, { scenes: infos.length, days: days.length, links: links.length }, 'days'),
+    });
   }
   if (query.attr === 'links') {
     const rows = links.map(row => ({ id: row.id + row.direction, cells: { direction: row.direction === 'out' ? 'Outgoing' : 'Incoming', target: row.target, kind: row.kind, effect: row.propagation ? 'Propagates' : 'Association' } }));
-    return {
+    return withElement({
       reply: answer(links.length ? `${ref.label} has ${links.filter(row => row.direction === 'out').length} outgoing and ${links.filter(row => row.direction === 'in').length} incoming link${links.length === 1 ? '' : 's'}.` : `${ref.label} has no links.`, {
         source: `Links › ${ctx.project.title || 'project'}`,
         card: { kind: 'collection', title: `${ref.label} · Links`, icon: categoryCardIcon(ctx.project, ref.category), table: { columns: [{ key: 'direction', label: 'Direction', width: 85 }, { key: 'target', label: 'Linked record', width: 245 }, { key: 'kind', label: 'Kind', width: 95 }, { key: 'effect', label: 'Effect', width: 115 }], rows, total: rows.length, offset: 0, empty: 'No links are recorded for this element.' }, notes: ['Only element → element links propagate into scenes.'], ...(links.some(row => row.dangling) ? { warnings: links.filter(row => row.dangling).map(row => `Dangling link target: ${row.target}`) } : {}) },
       }),
-      followUps: elementFollowUps(ref.category, ref.name || ref.boardId || ref.key, { scenes: infos.length, days: days.length, links: links.length }, 'links'),
-    };
+      followUps: elementFollowUps(ref.category, ref.categoryLabel, ref.name || ref.boardId || ref.key, { scenes: infos.length, days: days.length, links: links.length }, 'links'),
+    });
   }
   const unplaced = infos.filter(info => !info.scheduled).length;
-  return {
+  return withElement({
     reply: answer(`${ref.label} — ${ref.categoryLabel}; ${plural(infos.length, 'scene')} (${unplaced} unplaced) across ${plural(days.length, 'shoot day')}; ${plural(links.length, 'link')}.`, {
       source: `Breakdown / Schedule › ${ctx.snap.versionName}`,
       card: {
@@ -453,8 +478,8 @@ export function executeElement(ctx: VioletQueryContext, query: Extract<VioletRea
       },
     }),
     sceneResult: { ids: infos.map(info => info.scene.id), label: ref.label },
-    followUps: elementFollowUps(ref.category, ref.name || ref.boardId || ref.key, { scenes: infos.length, days: days.length, links: links.length }),
-  };
+    followUps: elementFollowUps(ref.category, ref.categoryLabel, ref.name || ref.boardId || ref.key, { scenes: infos.length, days: days.length, links: links.length }),
+  });
 }
 
 export function roleResult(

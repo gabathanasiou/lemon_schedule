@@ -42,8 +42,11 @@ export interface ReadExecutionResult {
   dayDate?: string;
   sceneResult?: { ids: string[]; label: string };
   castIds?: string[];
-  /** Follow-up actions for the answer (session issues button ids). */
-  followUps?: { label: string; query: VioletReadQuery }[];
+  /** Canonical element resolved by this read (session remembers it for follow-ups). */
+  elementRef?: { category: string; key: string };
+  /** Follow-up actions for the answer (session issues button ids); clicking
+   *  sends `prompt` as a normal user message. */
+  followUps?: { label: string; prompt: string; query: VioletReadQuery }[];
 }
 
 export const s = (value: unknown): string => (value == null ? '' : String(value));

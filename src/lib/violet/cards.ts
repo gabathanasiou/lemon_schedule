@@ -3,6 +3,8 @@ import type { VioletReply } from './types';
 export interface CardAction {
   id: string;
   label: string;
+  /** When set, clicking the pill sends this prompt as a normal user message. */
+  prompt?: string;
   disabledReason?: string;
 }
 

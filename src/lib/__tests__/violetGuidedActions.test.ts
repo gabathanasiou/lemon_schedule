@@ -225,6 +225,63 @@ describe('Violet guided action flows (RM-542)', () => {
     expect(h3.dispatchCount).toBe(0);
   });
 
+  it('remembers the picked record for the next same-name question', () => {
+    const project = makeCorpusProject();
+    project.castMembers = [...project.castMembers, { id: '7', name: 'MARA' }];
+    const h = createCorpusHarness(project);
+    const ask = h.session.send('Who is cast MARA?');
+    expect(ask.kind).toBe('clarify');
+    const first = ask.choices!.find(choice => choice.label.startsWith('1.'))!;
+    expect(h.session.choose(first.id).kind).toBe('answer');
+    const days = h.session.send('Which days is Cast MARA working?');
+    expect(days.kind).toBe('answer');
+    expect(days.card?.kind).toBe('collection');
+    expect(h.dispatchCount).toBe(0);
+
+    // The schema-read path remembers its chosen record as well.
+    const p2 = makeCorpusProject();
+    p2.castMembers = [...p2.castMembers, { id: '7', name: 'OFFICER CRANE' }, { id: '15', name: 'OFFICER CRANE' }];
+    p2.scenes[0].cast = '1,2,15';
+    const h2 = createCorpusHarness(p2);
+    const readAsk = h2.session.send('cast officer crane');
+    expect(readAsk.kind).toBe('clarify');
+    const fifteen = readAsk.choices!.find(choice => choice.label.startsWith('15.'))!;
+    expect(h2.session.choose(fifteen.id).kind).toBe('answer');
+    const working = h2.session.send('Which days is Cast OFFICER CRANE working?');
+    expect(working.kind).toBe('answer');
+    expect(working.text).toContain('OFFICER CRANE');
+    expect(h2.dispatchCount).toBe(0);
+  });
+
+  it('adds related follow-up chips after open actions and applied changes', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const wiki = h.session.send('How do I build and edit a call sheet?');
+    const open = wiki.actions!.find(action => action.label === 'Open Call Sheet')!;
+    const opened = h.session.act(open.id);
+    expect(opened.kind).toBe('answer');
+    expect(opened.examples?.length).toBeGreaterThan(0);
+    expect(opened.examples!.some(example => example.startsWith('Brief me on '))).toBe(true);
+
+    const h2 = createCorpusHarness(makeCorpusProject());
+    const preview = h2.session.send('Set Day 2 day call to 09:15');
+    expect(preview.kind).toBe('preview');
+    const done = h2.session.send('yes');
+    expect(done.kind).toBe('outcome');
+    expect(done.examples).toContain('Brief me on 2026-12-22');
+    expect(done.examples).toContain('Who’s working 2026-12-22?');
+    // Every chip is a real, answerable follow-up.
+    for (const prompt of done.examples || []) {
+      const next = createCorpusHarness(makeCorpusProject());
+      expect(['answer', 'clarify']).toContain(next.session.send(prompt).kind);
+    }
+
+    const h3 = createCorpusHarness(makeCorpusProject());
+    const modal = h3.session.send('Open call times');
+    expect(modal.kind).toBe('answer');
+    expect(modal.examples?.length).toBeGreaterThan(0);
+    consumeVioletHandoff(['callTimes']);
+  });
+
   it('routes short day prep requests to that day’s checklist', () => {
     for (const phrase of ['prep day 2', 'prepare for day 2', 'plan day 2', 'day 2 prep', 'day 2 checklist']) {
       const h = createCorpusHarness(makeCorpusProject());

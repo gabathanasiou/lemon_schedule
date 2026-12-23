@@ -280,6 +280,7 @@ interface VioletContext {
   lastQuery?: QuerySpec;
   lastReadQuery?: VioletReadQuery;
   lastResult?: { kind: 'cast'; ids: string[] };
+  lastElement?: { category: string; key: string };
   lastSceneResult?: { ids: string[]; label: string };
   /** Latest reply that owns a live paged table (survives boundary messages). */
   lastPagerMessageId?: string;
@@ -625,6 +626,11 @@ export class VioletSession {
     context.lastResult = { kind: 'cast', ids };
   }
 
+  private rememberElement(ref: { category: string; key: string }): void {
+    const context = this.contextForScope();
+    context.lastElement = { category: ref.category, key: String(ref.key) };
+  }
+
   private clearCastResult(): void {
     if (this.context) this.context.lastResult = undefined;
   }
@@ -923,7 +929,7 @@ export class VioletSession {
         const place = resolvePlace(target.target);
         if (!place) return this.unavailable(`I cannot open “${target.target}”. I only open known Lemon places.`);
         this.deps.navigate?.(place);
-        return this.answer(`Opening ${placeLabel(place)}.`, { navigation: { kind: 'internal', place } });
+        return this.answer(`Opening ${placeLabel(place)}.`, { navigation: { kind: 'internal', place }, examples: this.followUpExamplesForPlace(place) });
       }
       case 'guided': {
         const { scope, project } = this.currentScope();
@@ -931,7 +937,7 @@ export class VioletSession {
       }
       case 'openPlace': {
         this.deps.navigate?.(target.place);
-        return this.answer(`Opening ${placeLabel(target.place)}.`, { navigation: { kind: 'internal', place: target.place } });
+        return this.answer(`Opening ${placeLabel(target.place)}.`, { navigation: { kind: 'internal', place: target.place }, examples: this.followUpExamplesForPlace(target.place) });
       }
       case 'readQuery': {
         if (!project) return this.unavailable('Open a project to answer that question.');
@@ -950,6 +956,7 @@ export class VioletSession {
         this.deps.navigate?.({ tab: 'production', sub: 'days', mode: 'manager', daySection: day.sectionIndex });
         return this.answer(`Opening ${dayHeading(day)}.`, {
           navigation: { kind: 'internal', place: { tab: 'production', sub: 'days', mode: 'manager', daySection: day.sectionIndex } },
+          examples: this.dayFollowUpExamples(day.date),
         });
       }
       case 'openCallSheet': {
@@ -958,7 +965,10 @@ export class VioletSession {
         if (!day) return this.unavailable('That shoot day is no longer in the active schedule.');
         const place: AppPlace = { tab: 'production', sub: 'days', mode: 'callsheet', daySection: day.sectionIndex };
         this.deps.navigate?.(place);
-        return this.answer(`Opening the call sheet for ${dayHeading(day)}.`, { navigation: { kind: 'internal', place } });
+        return this.answer(`Opening the call sheet for ${dayHeading(day)}.`, {
+          navigation: { kind: 'internal', place },
+          examples: this.dayFollowUpExamples(day.date),
+        });
       }
       case 'simulateReview':
         return this.proposeEditRequest(target.request);
@@ -968,7 +978,13 @@ export class VioletSession {
         if (!scene) return this.unavailable('That scene is no longer in the project.');
         const place: AppPlace = { tab: 'breakdown', sub: 'sheet', sceneId: scene.id };
         this.deps.navigate?.(place);
-        return this.answer(`Opening ${sceneLabel(scene)} in Scene Sheet.`, { navigation: { kind: 'internal', place } });
+        return this.answer(`Opening ${sceneLabel(scene)} in Scene Sheet.`, {
+          navigation: { kind: 'internal', place },
+          examples: [
+            ...(scene.sceneNumber ? [`Who's in scene ${scene.sceneNumber}?`] : []),
+            ...this.followUpExamplesForPlace({ tab: 'breakdown', sub: 'sheet' }).slice(0, 2),
+          ],
+        });
       }
       case 'apply':
         if (!this.preview || this.preview.id !== target.proposalId) {
@@ -1891,7 +1907,7 @@ export class VioletSession {
           });
         }
         this.deps.navigate?.(place);
-        return this.answer(`Opening ${placeLabel(place)}.`, { navigation: { kind: 'internal', place } });
+        return this.answer(`Opening ${placeLabel(place)}.`, { navigation: { kind: 'internal', place }, examples: this.followUpExamplesForPlace(place) });
       }
       case 'day.setCall': {
         const gate = this.editGate(scope, project);
@@ -2083,6 +2099,7 @@ export class VioletSession {
     else if (this.context) this.context.lastSceneResult = { ids: [], label: '' };
     if (result.castIds) this.rememberCastResult(result.castIds);
     else this.clearCastResult();
+    if (result.elementRef) this.rememberElement(result.elementRef);
     const reply = result.reply;
     if (result.clarification && result.clarification.options.length && reply.kind === 'clarify') {
       const choices = result.clarification.options.map(option => ({
@@ -2101,10 +2118,121 @@ export class VioletSession {
       if (dayActions.length) reply.card.actions = [...existing, ...dayActions];
     }
     if (result.followUps?.length && reply.kind === 'answer' && !result.clarification) {
-      const actions = result.followUps.map(item => this.issueAction(item.label, { kind: 'readQuery', query: item.query }));
+      const actions = result.followUps.map(item => ({
+        ...this.issueAction(item.label, { kind: 'readQuery', query: item.query }),
+        prompt: item.prompt,
+      }));
       reply.actions = [...(reply.actions || []), ...actions];
     }
     return this.reply(reply);
+  }
+
+  private nextShootDayDate(): string | undefined {
+    const { project } = this.currentScope();
+    if (!project) return undefined;
+    const days = snapshotSchedule(project).days
+      .filter(day => day.date && day.chronoDay > 0)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const today = localDateKey(this.deps.now());
+    return (days.find(day => day.date >= today) ?? days.at(-1))?.date;
+  }
+
+  private dayFollowUpExamples(date?: string): string[] {
+    const { project } = this.currentScope();
+    if (!project || !date) return [];
+    const day = findDay(snapshotSchedule(project), date);
+    return [
+      `Brief me on ${date}`,
+      `Who’s working ${date}?`,
+      day ? `What’s Day ${day.chronoDay}’s call?` : `Prepare a call sheet checklist for ${date}`,
+    ];
+  }
+
+  /** Related follow-up chips after opening a place or day. */
+  private followUpExamplesForPlace(place: AppPlace, date?: string): string[] {
+    const { project } = this.currentScope();
+    if (!project) return [];
+    const snap = snapshotSchedule(project);
+    const dayForPlace = date
+      ?? (place.daySection != null ? snap.days.find(day => day.sectionIndex === place.daySection)?.date : undefined)
+      ?? this.syncSelection().dayDate
+      ?? this.nextShootDayDate();
+    const dedupe = (list: string[]) => [...new Set(list.filter(Boolean))];
+    if (place.tab === 'production') {
+      if (place.sub === 'days') return dedupe(this.dayFollowUpExamples(dayForPlace));
+      if (place.sub === 'crew') {
+        return dedupe([
+          'How do I assign day crew and set a crew template?',
+          'Who is the director?',
+          ...(dayForPlace ? [`Who’s working ${dayForPlace}?`] : []),
+        ]).slice(0, 3);
+      }
+      if (place.sub === 'locations') {
+        return dedupe([
+          'How do I add locations and map pins?',
+          'Which locations are used on more than one day?',
+          ...(dayForPlace ? [`Brief me on ${dayForPlace}`] : []),
+        ]).slice(0, 3);
+      }
+    }
+    switch (place.tab) {
+      case 'schedule':
+        return dedupe([...this.dayFollowUpExamples(dayForPlace).slice(0, 2), 'How many shoot days do we have?']);
+      case 'calendar':
+        return dedupe(['Any conflicts this week?', ...this.dayFollowUpExamples(dayForPlace).slice(0, 2)]);
+      case 'rules':
+        return ['Any conflicts this week?', 'How do I fix a rule violation?', 'How do I mark a day off, hold or travel?'];
+      case 'budget':
+        return ["What’s our budget?", 'Show budget formula errors', 'Who is missing a rate?'];
+      case 'breakdown':
+        return ['Find unused elements', 'Find duplicate elements', 'How to add a prop'];
+      case 'design':
+        return ['How do I build a custom report?', 'How do I build and edit a call sheet?', 'How do I print or save a PDF?'];
+      case 'reports':
+        return ['How do I read DOODs and Element Breakdown?', 'How do I build a custom report?', 'How do I print or save a PDF?'];
+      default:
+        return dedupe(this.dayFollowUpExamples(dayForPlace));
+    }
+  }
+
+  /** Related follow-up chips after a guarded edit or draft is applied. */
+  private actionExamplesForRequest(request: VioletEditRequest): string[] {
+    const day = (date?: string) => this.dayFollowUpExamples(date);
+    switch (request.kind) {
+      case 'day.setCall':
+      case 'scene.move':
+      case 'day.addNote':
+      case 'day.addBreak':
+      case 'scene.moveSelected':
+      case 'day.setLocation':
+      case 'day.setAnnouncement':
+        return day(request.date);
+      case 'rule.add':
+        return [...day(request.date).slice(0, 2), 'Any conflicts this week?'];
+      case 'scene.setDuration':
+        return day(this.nextShootDayDate());
+      case 'cast.bookingTerms':
+        return [`Who is cast ${request.castId}?`, 'Who is missing a rate?', "What’s our budget?"];
+      case 'link.add': {
+        if (request.anchorKind === 'element' && request.anchorCategory) {
+          const anchor = request.anchorCategory === 'cast'
+            ? `cast ${request.anchorKey}`
+            : `${request.anchorCategory} ${request.anchorKey}`;
+          return [`What is linked to ${anchor}?`, 'Find unused elements'];
+        }
+        return ['Find unused elements', 'Find duplicate elements'];
+      }
+      case 'crewRole.create':
+        return [`Who is the ${request.label}?`, 'How do I assign day crew and set a crew template?'];
+      case 'cast.create':
+        return [`Who is cast ${request.name}?`, 'Who is missing a rate?'];
+      case 'budget.setGlobal':
+        return ["What’s our budget?", 'Show budget formula errors'];
+      case 'duplicateSchedule':
+        return ['How many shoot days do we have?', 'How do I use schedule versions?'];
+      default:
+        return day(this.nextShootDayDate());
+    }
   }
 
   private dayActions(date: string): CardAction[] {
@@ -2144,6 +2272,7 @@ export class VioletSession {
     if (this.elementOverride && raw.toLowerCase() === this.elementOverride.phrase.trim().toLowerCase()) {
       const chosen = this.elementOverride.ref;
       this.elementOverride = null;
+      this.rememberElement(chosen);
       return chosen;
     }
     const deictic = DEICTIC_ELEMENT_RE.exec(raw);
@@ -2189,7 +2318,10 @@ export class VioletSession {
       );
     }
     const resolved = resolveElementReference(project, phrase);
-    if (resolved.kind === 'resolved') return resolved.ref;
+    if (resolved.kind === 'resolved') {
+      this.rememberElement(resolved.ref);
+      return resolved.ref;
+    }
     if (resolved.kind === 'ambiguous') {
       const seen = new Set<string>();
       const options = resolved.options.filter(option => {
@@ -2198,6 +2330,21 @@ export class VioletSession {
         seen.add(sig);
         return true;
       });
+      // If the user just picked one of these records (e.g. “15. OFFICER CRANE”),
+      // reuse that choice instead of asking the same duplicate question again.
+      const context = this.context ?? this.contextForScope();
+      const remembered = context.lastElement;
+      const recentKeys = remembered && { category: remembered.category, key: remembered.key.toLowerCase() };
+      const recentCastIds = new Set((context.lastResult?.kind === 'cast' ? context.lastResult.ids : []).map(id => String(id).toLowerCase()));
+      const chosenMatches = options.filter(option => {
+        const key = String(option.key).toLowerCase();
+        return (recentKeys && option.category === recentKeys.category && key === recentKeys.key)
+          || (option.category === 'cast' && recentCastIds.has(key));
+      });
+      if (chosenMatches.length === 1) {
+        this.rememberElement(chosenMatches[0]);
+        return chosenMatches[0];
+      }
       const choices = options.map((option, index) => ({
         id: this.nextId('choice'),
         label: option.label,
@@ -3100,6 +3247,7 @@ export class VioletSession {
     const days = daysForElement(project, snap, resolved);
     const links = linksForElement(project, resolved);
     this.rememberQuery({ kind: 'entityInfo', element: phrase });
+    this.rememberElement(resolved);
     if (resolved.category === 'cast') this.rememberCastResult([resolved.key]);
     else this.clearCastResult();
     const followUps = resolved.category === 'cast'
@@ -3108,14 +3256,18 @@ export class VioletSession {
           ...(links.length
             ? [{
                 label: `Show ${links.length === 1 ? '1 link' : `${links.length} links`}`,
+                prompt: `What’s linked to cast ${resolved.key}?`,
                 query: { kind: 'elementRecord' as const, category: 'cast', token: resolved.name || resolved.key, attr: 'links' as const },
               }]
             : []),
         ]
-      : elementFollowUps(resolved.category, resolved.name || resolved.boardId || resolved.key, {
+      : elementFollowUps(resolved.category, resolved.categoryLabel, resolved.name || resolved.boardId || resolved.key, {
           scenes: scenes.length, days: days.length, links: links.length,
         });
-    const actions = followUps.map(item => this.issueAction(item.label, { kind: 'readQuery', query: item.query }));
+    const actions = followUps.map(item => ({
+      ...this.issueAction(item.label, { kind: 'readQuery', query: item.query }),
+      prompt: item.prompt,
+    }));
     return this.answer(`${resolved.label} — ${resolved.categoryLabel}.`, {
       source: `Breakdown / Schedule › ${snap.versionName}`,
       ...(actions.length ? { actions } : {}),
@@ -4137,7 +4289,13 @@ export class VioletSession {
         }
         const place: AppPlace = { tab: 'breakdown', sub: 'sheet', sceneId: matches[0].id };
         this.deps.navigate?.(place);
-        return this.answer(`Opening ${sceneLabel(matches[0])} in Scene Sheet.`, { navigation: { kind: 'internal', place } });
+        return this.answer(`Opening ${sceneLabel(matches[0])} in Scene Sheet.`, {
+          navigation: { kind: 'internal', place },
+          examples: [
+            ...(matches[0].sceneNumber ? [`Who's in scene ${matches[0].sceneNumber}?`] : []),
+            ...this.followUpExamplesForPlace({ tab: 'breakdown', sub: 'sheet' }).slice(0, 2),
+          ],
+        });
       }
       case 'open-call-sheet': {
         const res = this.resolveDateRef(values.date || '');
@@ -4146,7 +4304,10 @@ export class VioletSession {
         if (!day) return this.unavailable('That shoot day is not in the active schedule.');
         const place: AppPlace = { tab: 'production', sub: 'days', mode: 'callsheet', daySection: day.sectionIndex };
         this.deps.navigate?.(place);
-        return this.answer(`Opening the call sheet for ${dayHeading(day)}.`, { navigation: { kind: 'internal', place } });
+        return this.answer(`Opening the call sheet for ${dayHeading(day)}.`, {
+          navigation: { kind: 'internal', place },
+          examples: this.dayFollowUpExamples(day.date),
+        });
       }
       case 'add-event': {
         const res = this.resolveDateRef(values.date || '');
@@ -4156,7 +4317,10 @@ export class VioletSession {
         const place: AppPlace = { tab: 'production', sub: 'days', mode: 'manager', daySection: day.sectionIndex };
         this.deps.navigate?.(place);
         requestVioletHandoff({ kind: 'event', date: day.date });
-        return this.answer(`Opening a new event on ${dayHeading(day)} in Day Manager.`, { navigation: { kind: 'internal', place } });
+        return this.answer(`Opening a new event on ${dayHeading(day)} in Day Manager.`, {
+          navigation: { kind: 'internal', place },
+          examples: this.dayFollowUpExamples(day.date),
+        });
       }
       case 'open-call-times': {
         const selection = this.syncSelection();
@@ -4167,7 +4331,10 @@ export class VioletSession {
         };
         this.deps.navigate?.(place);
         requestVioletHandoff({ kind: 'callTimes' });
-        return this.answer('Opening call time settings in Day Manager.', { navigation: { kind: 'internal', place } });
+        return this.answer('Opening call time settings in Day Manager.', {
+          navigation: { kind: 'internal', place },
+          examples: this.dayFollowUpExamples(day?.date ?? this.nextShootDayDate()),
+        });
       }
       case 'add-crew-member': {
         const selection = this.syncSelection();
@@ -4178,7 +4345,10 @@ export class VioletSession {
         };
         this.deps.navigate?.(place);
         requestVioletHandoff({ kind: 'addCrew' });
-        return this.answer('Opening Add Crew Member in Day Manager.', { navigation: { kind: 'internal', place } });
+        return this.answer('Opening Add Crew Member in Day Manager.', {
+          navigation: { kind: 'internal', place },
+          examples: this.dayFollowUpExamples(day?.date ?? this.nextShootDayDate()),
+        });
       }
     }
   }
@@ -4325,8 +4495,10 @@ export class VioletSession {
       case 'budget.setGlobal': done = `Done. Budget global ${req.symbol} is now ${req.value}.`; break;
       case 'duplicateSchedule': done = `Done. ${req.name} was created with ${req.sceneIds.length} scene${req.sceneIds.length === 1 ? '' : 's'} moved; the original version is unchanged.`; break;
     }
+    const outcomeExamples = this.actionExamplesForRequest(fresh.plan.request);
     return this.reply({
       kind: 'outcome', text: done, details: ['Verified in the open project.'], source: fresh.plan.source,
+      ...(outcomeExamples.length ? { examples: outcomeExamples } : {}),
       card: {
         kind: 'review', title: appliedReview.title, status: violetLabels.applied,
         changes: appliedReview.changes,
