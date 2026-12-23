@@ -942,7 +942,14 @@ function AppContent() {
     }),
     [activeTab, brSubTab, calendarSubTab, designSubTab, reportsSubTab, budgetSubTab, prodSubTab],
   );
-  const view = useLaggingValue(contentView);
+  const mountedView = useLaggingValue(contentView);
+  // Settings close over an already mounted page. Remove the overlay in the
+  // same commit as the kit's fade completes, or its dim returns for a frame.
+  const closingSettings = mountedView.tab === activeTab && (
+    (activeTab === 'budget' && mountedView.budget === 'library' && budgetSubTab !== 'library')
+    || (activeTab === 'calendar' && mountedView.calendar === 'dayTypes' && calendarSubTab !== 'dayTypes')
+  );
+  const view = closingSettings ? contentView : mountedView;
   // Production holds three independent manager/glide (and days/callsheet)
   // modes — each one swaps the mounted surface, so the whole record lags.
   const mountedProdViews = useLaggingValue(prodViews);

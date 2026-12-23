@@ -298,9 +298,12 @@ test.describe('App Navigation (roadmap 176)', () => {
 
     await page.goBack();
     await expect(page).toHaveURL(/#\/calendar\/calendar$/);
+    const dayTypes = page.getByRole('dialog', { name: 'Day Types' });
+    await expect(dayTypes).toBeHidden();
     await page.goForward();
     await expect(page).toHaveURL(/#\/calendar\/dayTypes$/);
-    await expect(page.getByRole('heading', { name: 'Day Types' })).toBeVisible();
+    await expect(dayTypes).toBeVisible();
+    await expect(dayTypes.locator('[data-modal-close]')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/#\/calendar\/calendar$/);
 
