@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, MoreHorizontal } from 'lucide-react';
+import { Download } from 'lucide-react';
 import type { Project, ReportDesign } from '../../types';
 import type { CostReportModel } from '../../lib/budget/costReport';
 import { costReportFilename, downloadFile, exportCostReportCsv } from '../../lib/budget/export';
@@ -117,8 +117,6 @@ export function CostReportToolbar({
           onSaveDesign={onSaveDesign}
         />
         <BudgetMenuButton
-          icon={<MoreHorizontal className="w-3.5 h-3.5" />}
-          label="More"
           actions={[{
             label: 'Export CSV',
             icon: <Download className="w-3.5 h-3.5" />,

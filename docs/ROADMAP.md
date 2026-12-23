@@ -31,6 +31,9 @@ active filters and warnings visible; collapse labels then move lower-priority
 commands into one trailing menu. Reuse kit submenus and Back, preserve command
 state, keyboard focus and presence anchors. No duplicates, empty More menus,
 second rows or horizontal scrolling. Verify wide → narrow → wide, touch and pop-outs.
+Started: fixed trigger and manager overflow. Check fast pointer jumps across the
+gap to a left-opening submenu (390px Element Manager → ⋯ → Sort → By Name);
+touch and continuous mouse travel work. Finish shared priority and focus handling.
 Relations: follows 264, 335, 434; feeds 535–539.
 
 ## 532. Export workspace settings destinations (`[~]`)
@@ -40,6 +43,8 @@ local menus, direct section links and eventually the app header. Keep openers
 local to the correct project/window, honour locks and restore focus. Keep
 View, Filter, output and one-off actions separate. Verify a settings entry opens
 the intended section and does not change project data on open.
+Started: `src/lib/workspaceSettings.ts` exports Budget, Calendar and Production
+destinations. Wire remaining direct section links as the modal hosts land.
 Relations: follows 176; feeds 535–540.
 
 ## 533. Glide — responsive widths and blue workspace selection (`[ ]`)

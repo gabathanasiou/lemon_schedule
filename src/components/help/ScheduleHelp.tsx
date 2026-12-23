@@ -157,7 +157,7 @@ export function ScheduleToolsSections() {
       <HelpCard title="Element Manager">
         <HelpRow keys={<>Add row</>} action="The grid’s trailing add row adds an element and focuses its Name — quick typing keeps selection when the row commits; there is no top Add button" />
         <HelpRow keys={<>Glide-only grid</>} action="The Classic table and view switch are gone; the full-height grid is the Element Manager (no row-number gutter)" />
-        <HelpRow keys={<>Toolbar</>} action="Sort ▾ (local order), Copy ▾, View ▾, More ▾ — More holds Links and Auto-ID" />
+        <HelpRow keys={<>Toolbar</>} action="Sort ▾ (local order), Copy ▾, View ▾, ⋯ (Links and Auto-ID)" />
         <HelpRow keys={<>Merging duplicates</>} action="Renaming onto an existing name asks first and lists affected scenes; resolve the prompt before continuing" />
         <HelpRow keys={<>Columns</>} action="Lock, Board ID, Name, Scenes, Work Days, Total Days, Start, Finish — Lock is a narrow toggle column immediately before Board ID" />
         <HelpRow keys={<>Board ID lock</>} action="Click the Lock column: Auto-ID skips that Board ID only; the rest of the row stays editable" />
@@ -172,7 +172,7 @@ export function ScheduleToolsSections() {
       </HelpCard>
 
       <HelpCard title="Crew Manager">
-        <HelpRow keys={<>Toolbar</>} action="One toolbar in Classic and Glide: Sort ▾ · Copy ▾ · View ▾ · More ▾ · Add Member · Classic|Glide; More holds Links and Import / Export" />
+        <HelpRow keys={<>Toolbar</>} action="Add Member · Classic|Glide · Sort · Copy · View · ⋯ (Links and Import / Export). When space is tight, find Sort, Copy and View in ⋯." />
         <HelpRow keys={<>Filters</>} action="Sidebar search plus the All roles row are the filters — there is no top Filter or Info control; choosing a role filters the grid and keeps the scope when switching views" />
         <HelpRow keys={<>Remembered view</>} action="Crew reopens in the last view you used for this project on this device" />
         <HelpRow keys={<>Sort</>} action="Sort menus sort the table locally only (empty values last); they never rewrite project order" />
@@ -188,7 +188,7 @@ export function ScheduleToolsSections() {
       </HelpCard>
 
       <HelpCard title="Locations Manager">
-        <HelpRow keys={<>Toolbar</>} action="One toolbar in Classic and Glide: Sort ▾ · Copy ▾ · View ▾ · More ▾ · Add Location · Classic|Glide; More holds Import / Export" />
+        <HelpRow keys={<>Toolbar</>} action="Add Location · Classic|Glide · Sort · Copy · View · ⋯ (Import / Export). When space is tight, find Sort, Copy and View in ⋯." />
         <HelpRow keys={<>Add Location</>} action="Opens the shared Location Picker with the active type preselected: type a production name, pick an address or drag the map pin. Cancel creates nothing" />
         <HelpRow keys={<>Filters</>} action="Sidebar search plus the All types row are the filters — no top Filter or Info control; choosing a type filters the grid and keeps the scope when switching views" />
         <HelpRow keys={<>Remembered view</>} action="Locations reopens in the last view you used for this project on this device" />

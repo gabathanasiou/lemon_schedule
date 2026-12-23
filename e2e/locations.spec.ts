@@ -80,7 +80,7 @@ test.describe('Locations', () => {
 
     // ---- Glide ----
     await openLocationsGlide(page);
-    await expect(page.getByRole('button', { name: 'More ▾' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'More', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add Location', exact: true })).toBeVisible();
     // Keep the sidebar's active type filter on Unit Base in the Glide view.
     await page.locator('[data-sidebar-row="unitBase"]').click();
@@ -182,7 +182,7 @@ test.describe('Locations', () => {
     // ---- CSV export from the glide ----
     await openLocationsGlide(page);
     const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'More ▾' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     await clickSubmenuItem(
       page,
       page.getByRole('menuitem', { name: 'Import / Export' }),
@@ -651,7 +651,7 @@ test.describe('Locations unified workspace (roadmap 405)', () => {
     await expect(page).toHaveURL(/#\/production\/locations\/glide$/);
     await expect(grid).toBeVisible({ timeout: 8000 });
     // The shared manager toolbar commands stay available beside the switcher.
-    await expect(page.getByRole('button', { name: 'More ▾' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'More', exact: true })).toBeVisible();
 
     // Pop-out: shift-click the Locations sub-tab opens the same unified
     // workspace; switching beside the main window keeps both views intact.

@@ -241,10 +241,14 @@ Sheet/Days buttons.
 | Icon-only | `p-1.5 rounded-md transition-colors shrink-0 text-zinc-600 hover:text-red-400 hover:bg-zinc-800` (`LinkManagerModal.tsx:29-30`) |
 | Toolbar micro (dark) | desktop `h-7 px-2.5 text-[10px] font-medium rounded bg-zinc-800 border border-zinc-700 text-zinc-300 hover:bg-zinc-700`; touch `h-10 px-3.5 text-sm` (kit `TB_BTN`) |
 | **Merged-view switcher** (roadmap 177; Days only since 405) | kit `Seg variant="track"` (roadmap 216) — `theme` follows the toolbar (`dark` while the Call Sheet editor is open), **icon-swap** segments (`iconCollapse` + `iconWithLabel={false}`: icon at rest, text-only on hover/selected, roadmap 323) with short labels (`Manager` / `Call Sheet`) and explicit `ariaLabel` = "Manager view"/"Call Sheet view"), group/`aria-label="Day Manager view"`. Semantic pairing: segment 1 = manager (`List`), segment 2 = alternate view (`Sheet` Call Sheet). Rendered by `ProductionTab.tsx` as the RIGHTMOST toolbar element so it never moves when the view's own portaled controls change. Crew/Locations no longer use it — their toolbar toggle is the shared workspace switcher row below | `ProductionTab.tsx` |
-| **Workspace view switcher** (roadmaps 330/405/434) | kit `Seg variant="track" dense` (`WorkspaceViewSwitcher.tsx`) — labels `Classic`/`Glide`, `ariaLabel` "Classic view"/"Glide view", presence anchors `toolbar:crew:view-classic|view-glide` / `toolbar:locations:view-classic|view-glide`. Crew/Locations use ONE unified toolbar identical in Classic and Glide: `Sort ▾ · Copy ▾ · View ▾ · More ▾ · Add Member/Location · Classic\|Glide` (Links on Crew; Import/Export in More; no top Filter/Info/Edit — sidebar search + All roles/All types are the filters). Element Manager is **Glide-only** (no view switch, no top Add/Details; toolbar `Sort ▾ · Copy ▾ · View ▾ · More ▾`). Narrow managers keep the sidebar toggle + Add + switch visible and fold Sort/Copy/View + the rest under More | `components/managers/WorkspaceViewSwitcher.tsx`, `ManagerToolbarControls.tsx`, `DatabaseManagerWorkspace.tsx` |
+| **Workspace view switcher** (330/405/434/531) | kit `Seg variant="track" dense` (`WorkspaceViewSwitcher.tsx`) — labels `Classic`/`Glide`, `ariaLabel` "Classic view"/"Glide view", presence anchors `toolbar:crew:view-classic|view-glide` / `toolbar:locations:view-classic|view-glide`. Crew/Locations keep Add and the switch visible; Element Manager is Glide-only. Sort, Copy and View fold into ⋯ together when the page toolbar runs out of space. | `components/managers/WorkspaceViewSwitcher.tsx`, `ManagerToolbarControls.tsx`, `DatabaseManagerWorkspace.tsx`, `lib/useToolbarOverflow.ts` |
 | Danger ghost | `text-red-400 hover:bg-rose-950/40` (dark) / `text-rose-600 hover:bg-rose-50` (light) |
 
 ### Toolbar composition (EVERY page that shares controls)
+
+`ToolbarMoreButton` (531) is always a fixed ellipsis, including on hover, focus and open. “More” in toolbar diagrams means this icon, never a visible label or chevron. Give it an accessible name. Secondary menus use the kit submenu with Back.
+
+Workspace settings (532) live in `src/lib/workspaceSettings.ts`. Bind commands in the window that owns the editor; expose only available sections. View, filters, output and one-off actions stay outside the catalogue.
 
 One composition so controls never move when the view changes (roadmap 177). Applies to every
 page/sub-tab toolbar (Schedule, Calendar, Breakdown header controls, Production, pop-out frames):
@@ -439,7 +443,7 @@ Modal property panels: `docs/MODAL-PROPERTY-PANELS.md` (pilot: Element View → 
 
 | Surface | Decision | Why |
 |---|---|---|
-| Budget toolbar Add / Reports / More | **Adopt** primary `Add line` + contextual Add menu, template-first `Reports` menu and `More` (Import/Export) | Separate actions, never one Edit menu; Reports/More are icon-first reveal buttons (glyph at rest, label on hover/focus/open; no chevron animation — user decision 2026-11-13). Add menu holds category/account/multiple lines/markup; Reports picks a template then Print or Save as design (deterministic unique name / explicit replace). |
+| Budget toolbar Add / Reports / More | Primary `Add line` + contextual Add menu, template-first `Reports` menu and `⋯` (Import/Export) | Reports reveals its label on hover/focus/open; the ellipsis stays fixed. Add holds category/account/multiple lines/markup; Reports picks a template then Print or Save as design (deterministic unique name / explicit replace). |
 | Budget toolbar row filter | **Adopt** `GlideFilter` + kit `MorphSearchField` | Button → field, term survives, `shown/total`; no inline search in the toolbar. |
 | Expenses → account filter | **Adopt** kit `SearchMenu` (`expandable`, `expandableGroups`, `groupExpandMode="single"`, `leadingActions` for All/Unallocated) | A grouped catalogue: accordion categories + morph trigger, replacing an always-inline searchable `DropdownMenu`. |
 | Expenses → day filter | **Adopt** `DayPickerList` inside a light `DropdownMenu` (`allLabel`) | The shared day list (week groups) — no second day selector. |
@@ -678,7 +682,7 @@ and category focus (wired on Budget, Cost Report and Expenses).
 **Element Manager — Glide-only (roadmaps 330/404/434):** the Classic DOM table and Classic|Glide
 view switch are removed; one full-height `GlideGridShell` (not `InlineGlideTable`) renders the
 shared `useRowBuffer` rows, with **no left row-number gutter** (`rowMarkers: false`) and the
-right-aligned toolbar `Sort ▾ · Copy ▾ · View ▾ · More ▾` (Links + Auto-ID inside More; **no top Add,
+right-aligned toolbar `Sort ▾ · Copy ▾ · View ▾ · ⋯` (Links + Auto-ID inside More; **no top Add,
 no Details button**; the trailing add row + quick-entry follow stays and focuses the committed
 Name). Fixed synthetic leading lanes: `actions` Delete-only (48px, quiet at rest / danger on hover,
 hid read-only) and **Lock** (`idLock`, 44px) immediately before Board ID (68px) / Name (190px) —
@@ -701,7 +705,7 @@ quoted TSV; copy skips the Lock and Delete lanes. `element-manager:<category>` g
 **Crew & Locations unified workspaces (405/434):** one `DatabaseManagerWorkspace` per sub-tab
 configured by `crewWorkspaceConfig` / `locationWorkspaceConfig`, with `ClassicManagerTable` and the
 full-height `GlideGridShell` as peer renderers over the same records. Both views share ONE unified
-toolbar: `Sort ▾ · Copy ▾ · View ▾ · More ▾ · Add Member/Location · Classic|Glide` (`View` is the
+toolbar: `Add Member/Location · Classic|Glide · Sort · Copy · View · ⋯` (`View` is the
 kit View menu over the same personal column store/widths; `More` holds Crew Links + Import/Export
 CSV; no top Filter/Info/Edit — **sidebar search + All roles/All types (all locations/types) are the
 filters**; `Add` opens the shared Location Picker for Locations and adds into the active role for

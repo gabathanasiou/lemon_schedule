@@ -63,13 +63,14 @@ export function ManagerDisplayItems({
 
 /** Wide-toolbar View menu: the shared kit GlideViewMenu (columns, presets,
  *  widths) plus the Display submenu. Copy lives once in the toolbar. */
-export function ManagerViewMenu({ chrome }: { chrome: ManagerViewChrome }) {
+export function ManagerViewMenu({ chrome, testId, label = 'View' }: { chrome: ManagerViewChrome; testId?: string; label?: string }) {
   return (
     <GlideViewMenu
+      testId={testId}
       model={chrome.model}
       align="right"
       theme="light"
-      label="View"
+      label={label}
       presenceAnchor={`toolbar:${chrome.presenceScope}:view`}
       extraItems={(
         <ManagerDisplayItems

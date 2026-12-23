@@ -3,7 +3,8 @@ import { BookOpen, X } from 'lucide-react';
 import { Seg, useKitTheme } from '@gabriel/ui-kit';
 import type { BudgetFringe, BudgetGroup, Project } from '../../types';
 import type { BudgetModel, ComputedBudgetLine } from '../../lib/budget/calc';
-import { BUDGET_LIBRARY_SECTIONS, type BudgetLibrarySectionId } from '../../lib/budget/librarySections';
+import type { BudgetLibrarySectionId } from '../../lib/budget/librarySections';
+import { WORKSPACE_SETTINGS } from '../../lib/workspaceSettings';
 import DropdownItem from '../DropdownItem';
 import DropdownMenu from '../DropdownMenu';
 import { InspectorSurfaceContext } from '../inspector';
@@ -17,7 +18,6 @@ import type { BudgetGlobalEdit } from './BudgetGlobalModal';
 type InspectorTab = 'line' | 'version' | 'globals';
 export interface InspectorGlobalFocus { symbol: string; nonce: number; }
 const INSPECTOR_TAB_STORAGE_KEY = 'lemon_schedule_budget_inspector_tab';
-const INSPECTOR_LIBRARY_SECTIONS: BudgetLibrarySectionId[] = ['general', 'overtime', 'fringes', 'groups', 'globals', 'units', 'currencies', 'markups'];
 
 export interface BudgetInspectorProps {
   open: boolean;
@@ -116,13 +116,13 @@ function InspectorContent({
             </button>
           }
         >
-          {INSPECTOR_LIBRARY_SECTIONS.map(id => (
+          {WORKSPACE_SETTINGS.budget.map(({ id, label }) => (
             <DropdownItem
               key={id}
               onClick={() => { setLibraryOpen(false); onOpenLibrary(id); }}
               data-inspector-library-item={id}
             >
-              {BUDGET_LIBRARY_SECTIONS.find(section => section.id === id)?.label || id}
+              {label}
             </DropdownItem>
           ))}
         </DropdownMenu>

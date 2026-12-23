@@ -74,6 +74,7 @@ import { generateUUID } from '../lib/utils';
 import { EventAdderModal } from './calendar/EventAdderModal';
 import { EventModal } from './calendar/EventModal';
 import { ProductionDatesModal } from './calendar/ProductionDatesModal';
+import { calendarSettings } from '../lib/workspaceSettings';
 import { EventDayCell, EventCardView } from './calendar/EventDayCell';
 import { useEventsDrag } from './calendar/useEventsDrag';
 import { useEventsKeyboard } from './calendar/useEventsKeyboard';
@@ -1259,7 +1260,7 @@ export const CalendarTab: React.FC<{
     <PageToolbar
       tabs={[
         { id: 'calendar', label: 'Calendar', icon: <CalendarDays className="w-3.5 h-3.5" /> },
-        { id: 'dayTypes', label: 'Day Types', icon: <Tags className="w-3.5 h-3.5" /> },
+        { ...calendarSettings.dayTypes, icon: <Tags className="w-3.5 h-3.5" /> },
       ]}
       activeTab={subTab}
       onChange={(t) => onSubTabChange?.(t as 'calendar' | 'dayTypes')}
@@ -1362,7 +1363,7 @@ export const CalendarTab: React.FC<{
                   data-presence-anchor="toolbar:calendar:production-dates"
                 >
                   <CalendarDays className="w-3.5 h-3.5" />
-                  Production Dates
+                  {calendarSettings.productionDates.label}
                 </Button>
                 <ToolbarDivider />
                 <Seg

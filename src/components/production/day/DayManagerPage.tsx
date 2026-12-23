@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { ThemeScope, useSlidingPill, TAB_PILL } from '@gabriel/ui-kit';
 import { ArrowLeft, CalendarDays, ChevronDown, Clapperboard, Clock, CopyPlus, ExternalLink, Flag, History as HistoryIcon, Info, LayoutGrid, MapPin, Plus, Receipt, Users } from 'lucide-react';
+import { settingsCommands } from '../../../lib/workspaceSettings';
 import ProductionDetailsModal from './ProductionDetailsModal';
 import CallTimesSettingsModal from './CallTimesSettingsModal';
 import { useProject, useProjectTheme } from '../../../store';
@@ -154,6 +155,10 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
   }, [onDayTabChange, setPrefs]);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [callTimesOpen, setCallTimesOpen] = useState(false);
+  const settings = settingsCommands('production', {
+    details: () => setDetailsOpen(true),
+    callTimes: () => setCallTimesOpen(true),
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   // null = closed; object = open (optionally with role/name/slot prefilled).
   const [addCrew, setAddCrew] = useState<{ role?: string; name?: string; slotId?: string } | null>(null);
@@ -350,22 +355,15 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
             >
               History{historyCount > 0 ? ` (${historyCount})` : ''}
             </Button>
-            <button
-              type="button"
-              onClick={() => setDetailsOpen(true)}
-              data-presence-anchor="toolbar:days:details"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] text-xs font-medium text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-card-hover)] shadow-sm"
-            >
-              <Info className="w-3.5 h-3.5" /> Production Details
-            </button>
-            <button
-              type="button"
-              onClick={() => setCallTimesOpen(true)}
-              data-presence-anchor="toolbar:days:call-times-settings"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] text-xs font-medium text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-card-hover)] shadow-sm"
-            >
-              <Clock className="w-3.5 h-3.5" /> Call Times
-            </button>
+            {settings.map(command => {
+              const Icon = command.id === 'details' ? Info : Clock;
+              return (
+                <Button key={command.id} variant="outline" onClick={command.open}
+                  data-presence-anchor={`toolbar:days:${command.id === 'details' ? 'details' : 'call-times-settings'}`}>
+                  <Icon className="size-3.5" /> {command.label}
+                </Button>
+              );
+            })}
           </div>
         </div>
         {detailsOpen && <ProductionDetailsModal onClose={() => setDetailsOpen(false)} />}
@@ -558,12 +556,12 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
             </button>
           }
         >
-          <DropdownItem icon={<Info className="w-3.5 h-3.5" />} onClick={() => { setSettingsOpen(false); setDetailsOpen(true); }}>
-            Production Details
-          </DropdownItem>
-          <DropdownItem icon={<Clock className="w-3.5 h-3.5" />} onClick={() => { setSettingsOpen(false); setCallTimesOpen(true); }}>
-            Call Times
-          </DropdownItem>
+          {settings.map(command => {
+            const Icon = command.id === 'details' ? Info : Clock;
+            return <DropdownItem key={command.id} icon={<Icon className="size-3.5" />} onClick={() => { setSettingsOpen(false); command.open(); }}>
+              {command.label}
+            </DropdownItem>;
+          })}
           <DropdownItem icon={<CopyPlus className="w-3.5 h-3.5" />} onClick={() => { setSettingsOpen(false); setCopyOpen(true); }}>
             Copy from day
           </DropdownItem>

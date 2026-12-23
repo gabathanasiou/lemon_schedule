@@ -28,7 +28,7 @@ async function seedCrew(page: Page) {
 async function openCrewLinks(page: Page) {
   await page.getByRole('button', { name: 'Production' }).click();
   await page.getByRole('button', { name: 'Crew', exact: true }).click();
-  await page.getByRole('button', { name: 'More ▾' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Links', exact: true }).click();
   const modal = page.getByRole('dialog');
   await expect(modal).toContainText('Crew Links');

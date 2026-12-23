@@ -106,7 +106,7 @@ test.describe('Crew Glide', () => {
     await expect(page.getByRole('button', { name: 'Sort ▾' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy ▾' })).toBeVisible();
     await expect(page.getByRole('button', { name: /^View/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'More ▾' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'More', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Info', exact: true })).toHaveCount(0);
     await expect(page.locator('[data-glide-filter-root]')).toHaveCount(0);
@@ -228,7 +228,7 @@ test.describe('Crew Glide', () => {
     // --- Back to the glide: CSV export lives under More → Import / Export ---
     await openCrewGlide(page);
     const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'More ▾' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     await clickSubmenuItem(
       page,
       page.getByRole('menuitem', { name: 'Import / Export' }),
@@ -250,7 +250,7 @@ test.describe('Crew Glide', () => {
     const [fileChooser] = await Promise.all([
       page.waitForEvent('filechooser'),
       (async () => {
-        await page.getByRole('button', { name: 'More ▾' }).click();
+        await page.getByRole('button', { name: 'More', exact: true }).click();
         await clickSubmenuItem(
           page,
           page.getByRole('menuitem', { name: 'Import / Export' }),

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, CircleAlert, Download, FileUp, MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
+import { ChevronDown, CircleAlert, Download, FileUp, Plus, RefreshCw } from 'lucide-react';
 import type { ReportDesign } from '../../types';
 import type { BudgetReviewStatus } from '../../lib/budget/priceReview';
 import Button from '../Button';
@@ -203,8 +203,6 @@ export function BudgetToolbar({
           onSaveDesign={onSaveDesign}
         />
         <BudgetMenuButton
-          icon={<MoreHorizontal className="w-3.5 h-3.5" />}
-          label="More"
           actions={fileActions}
           width="w-44"
         />

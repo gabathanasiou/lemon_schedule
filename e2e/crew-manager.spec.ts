@@ -206,7 +206,7 @@ test.describe('Crew unified workspace (roadmap 405)', () => {
     await expect(grid).toBeVisible({ timeout: 5000 });
 
     // Linking: the shared Links action lives under More in both views (roadmap 434).
-    await page.getByRole('button', { name: 'More ▾' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'Links', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
 
@@ -215,7 +215,7 @@ test.describe('Crew unified workspace (roadmap 405)', () => {
     await expect(grid).toBeVisible({ timeout: 8000 });
     await page.getByRole('button', { name: 'Classic view' }).click();
     await expect(page.locator('table.manager-table')).toBeVisible({ timeout: 5000 });
-    await page.getByRole('button', { name: 'More ▾' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'Links', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await page.evaluate(() =>

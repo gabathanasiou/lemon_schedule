@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import {
-  ArrowUpDown, Check, ChevronDown, Copy, Download, FileUp, Link2, MoreHorizontal,
+  ArrowUpDown, Check, ChevronDown, Copy, Download, FileUp, Link2,
   PanelLeft, Plus,
 } from 'lucide-react';
 import { GlideColumnManagerDialog } from '@gabriel/ui-kit';
 import Button from '../Button';
+import ToolbarMoreButton from '../ToolbarMoreButton';
+import { useToolbarOverflow } from '../../lib/useToolbarOverflow';
 import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
 import DropdownDivider from '../DropdownDivider';
@@ -270,9 +272,7 @@ function ManagerMoreMenu({
       theme="light"
       align="right"
       trigger={(
-        <Button title="More manager actions" data-presence-anchor={`toolbar:${viewChrome.presenceScope}:more`}>
-          <MoreHorizontal className="w-3.5 h-3.5 shrink-0" /> More ▾
-        </Button>
+        <ToolbarMoreButton title="More manager actions" data-presence-anchor={`toolbar:${viewChrome.presenceScope}:more`} />
       )}
     >
       {narrow && (
@@ -350,7 +350,7 @@ export interface ManagerWorkspaceToolbarProps {
 }
 
 /** Unified Crew/Locations manager toolbar (roadmap 434), identical in Classic
- *  and Glide: Sort ▾ · Copy ▾ · View ▾ · More ▾ · Add · Classic|Glide. */
+ *  and Glide. Sort, Copy and View move into More when the bar runs out of space. */
 export function ManagerUnifiedToolbar({
   idPrefix,
   sortOptions,
@@ -370,6 +370,8 @@ export function ManagerUnifiedToolbar({
   viewChrome,
 }: ManagerWorkspaceToolbarProps) {
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const { ref, folded } = useToolbarOverflow();
+  const compact = narrow || folded;
   const addNode = add ? (
     <ManagerAddButton
       label={add.label}
@@ -383,7 +385,7 @@ export function ManagerUnifiedToolbar({
   const more = (
     <ManagerMoreMenu
       idPrefix={idPrefix}
-      narrow={narrow}
+      narrow={compact}
       sortOptions={sortOptions}
       sort={sort}
       onSort={onSort}
@@ -398,26 +400,19 @@ export function ManagerUnifiedToolbar({
   );
   return (
     <>
-      {narrow ? (
-        <div className="flex items-center gap-1">
-          <SidebarToggle open={sidebarOpen} label={sidebarTitle} onToggle={onToggleSidebar} />
-          {addNode}
-          {viewSwitcher && <ToolbarDivider />}
-          {viewSwitcher}
-          {more}
-        </div>
-      ) : (
-        <>
+      <div ref={ref} className={`flex items-center ${compact ? 'gap-1' : 'gap-2'}`}>
+        {narrow && <SidebarToggle open={sidebarOpen} label={sidebarTitle} onToggle={onToggleSidebar} />}
+        {addNode}
+        {viewSwitcher && <ToolbarDivider />}
+        {viewSwitcher}
+        {!compact && <>
+          <ToolbarDivider />
           <ManagerSortMenu options={sortOptions} active={sort} onPick={onSort} />
           <ManagerCopyMenu summary={copySummary} onCopy={onCopy} disabled={copyDisabled} />
           <ManagerViewMenu chrome={viewChrome} />
-          {more}
-          {addNode && <ToolbarDivider />}
-          {addNode}
-          {viewSwitcher && <ToolbarDivider />}
-          {viewSwitcher}
-        </>
-      )}
+        </>}
+        {more}
+      </div>
       <GlideColumnManagerDialog
         open={columnsOpen}
         onClose={() => setColumnsOpen(false)}

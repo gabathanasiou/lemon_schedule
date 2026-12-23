@@ -1,12 +1,13 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowUpDown, CheckSquare, ChevronDown, Copy, Download, FileUp, Monitor, MoreHorizontal,
+  ArrowUpDown, CheckSquare, Copy, Download, FileUp, Monitor,
   RotateCcw, Square, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import type { GlideColumnViewModel } from '@gabriel/ui-kit';
 import { GlideViewMenu } from '@gabriel/ui-kit';
 import Button from '../Button';
+import ToolbarMoreButton from '../ToolbarMoreButton';
 import DropdownMenu from '../DropdownMenu';
 import DropdownSubmenu from '../DropdownSubmenu';
 import DropdownItem from '../DropdownItem';
@@ -130,10 +131,7 @@ export function BreakdownGlideToolbar(props: BreakdownGlideToolbarProps) {
         theme="light"
         align="right"
         trigger={(
-          <Button data-presence-anchor="toolbar:glide:more" aria-label="More actions">
-            <MoreHorizontal className="w-3.5 h-3.5 shrink-0" /> More
-            <ChevronDown className="w-3 h-3 shrink-0 text-[color:var(--ui-text-faint)]" />
-          </Button>
+          <ToolbarMoreButton data-presence-anchor="toolbar:glide:more" aria-label="More actions" />
         )}
       >
         <DropdownSubmenu
