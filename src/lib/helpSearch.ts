@@ -338,6 +338,9 @@ function normalizeTokensText(text: string): string {
   return String(text || '')
     .toLowerCase()
     .replace(/[’']/g, '')
+    // How-to verbs are interchangeable (“make/create/build/start/set up a budget”).
+    .replace(/\bset[\s-]*up\b/g, 'make')
+    .replace(/\b(?:create|creates|created|creating|build|builds|built|building|start|starts|started|starting|begin|begins|began|beginning|setup)\b/g, 'make')
     .replace(/[^a-z0-9_]+/g, ' ')
     .trim();
 }

@@ -77,6 +77,22 @@ describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
     expect(latest.examples?.length).toBeGreaterThan(0);
   });
 
+  it('treats make/create/build/set up budget as the same how-to as start a budget', () => {
+    for (const phrase of [
+      'how can i make a budget',
+      'how do i create a budget',
+      'how do i build a budget',
+      'how do i set up a budget',
+    ]) {
+      const h = createCorpusHarness(makeCorpusProject());
+      const reply = h.session.send(phrase);
+      expect(reply.kind, phrase).toBe('answer');
+      expect(reply.source, phrase).toContain('Wiki');
+      expect(reply.text, phrase).toContain('Open the Budget tab');
+      expect(reply.examples?.length, phrase).toBeGreaterThan(0);
+    }
+  });
+
   it('prefers the wiki how-to over a bare Help control row unless the row is more specific', () => {
     const h = createCorpusHarness(makeCorpusProject());
     const add = h.session.send('how can i add a line');
