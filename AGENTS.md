@@ -163,7 +163,7 @@ document, never window-mount the reading surface.
 `tools/mcp/` exposes the open project to MCP clients (opencode / Claude Desktop / Cursor) over loopback (`127.0.0.1:3939`, stdio MCP, Origin+Host checked) — the app connects OUT when the user enables **File → Connect agent bridge** (the toggle is the consent); a second helper instance proxies to the first. Writes are refused when `readOnly` (or viewer `canEdit === false`); schemas are DERIVED (`tools/mcp/actionSchema.mjs`) — never hand-maintain one tool per action. **Local-only for now** — the ship path is a desktop app hosting the UI + MCP server (roadmap 145). Tool inventory, wire protocol, security model: `docs/API.md` — read it before changing the surface.
 
 ## Violet (local assistant)
-RM-484–523: `src/lib/violet/` + `VioletModal.tsx`. No AI/net. Owned ids; drafts→Review→Apply; preview→confirm→verify; shared off (RM-490). Docs: `VIOLET*.md`.
+`src/lib/violet/` + `VioletModal.tsx`; docs `VIOLET*.md`. No AI/net. Owned ids; drafts→Review→Apply; preview→confirm→verify; shared edits off (RM-490). Quiet card links + prompt buttons/follow-ups send user text; no Glide card grid; motion/sounds follow their toggles; `/` action palette + rotating starters.
 
 ## Help & Shortcuts
 Each tab's own modal (`HelpModal.tsx`, `budget/BudgetHelpModal.tsx`, `calendar/CalendarHelpModal.tsx`) has internal tabs; shared shell/cards/rows in `help/HelpShell.tsx`; content `help/*Help.tsx`, glossary `help/dictionaryData.ts`. `lib/helpSearch.ts` is the ONE index for header/modal Help search, File → Help fallback and MCP `search_help`. Keep cards/glossary current. Rules: `docs/HELP-MODALS.md`. Wiki how-tos: `docs/WIKI.md` (`src/lib/wiki/`, glossary in `dictionaryData.ts`).

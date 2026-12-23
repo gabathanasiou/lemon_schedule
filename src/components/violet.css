@@ -194,6 +194,23 @@ html [data-mode="light"] .violet-thread {
 }
 .violet-change svg { color: var(--v-faint); }
 .violet-before { color: var(--v-muted); }
+/* Quiet card links: same type and colour at rest; underline appears on hover/focus. */
+.violet-link {
+  display: inline; margin: 0; padding: 0; border: 0; border-radius: 3px; background: none;
+  color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; cursor: pointer;
+  text-decoration: none; text-underline-offset: 2px;
+}
+.violet-link:hover { text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, var(--iris) 70%, transparent); }
+.violet-link:focus-visible { outline: 2px solid var(--iris); outline-offset: 2px; text-decoration: underline; }
+/* Whole crew entry (name + role) is one link. */
+.violet-roster-entry { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; max-width: 100%; }
+.violet-roster-entry:hover .violet-roster-name,
+.violet-roster-entry:hover .violet-roster-role,
+.violet-roster-entry:focus-visible .violet-roster-name,
+.violet-roster-entry:focus-visible .violet-roster-role {
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, var(--iris) 70%, transparent);
+}
 .violet-checklist { display: flex; flex-direction: column; gap: 2px; }
 .violet-checklist li { display: flex; align-items: flex-start; gap: 7px; padding: 3px 0; }
 .violet-checklist li > svg { flex: none; margin-top: 2px; color: var(--v-good); }
@@ -249,7 +266,6 @@ html [data-mode="light"] .violet-thread {
 .violet-chip:hover:not(:disabled) { background: var(--v-chip-hover); border-color: color-mix(in srgb, var(--iris) 42%, var(--v-line)); }
 .violet-chip:focus-visible { outline: 2px solid var(--iris); outline-offset: 2px; }
 .violet-chip:disabled { color: var(--v-faint); opacity: .6; cursor: default; }
-.violet-chip--quiet { background: transparent; }
 .violet-actions > button { min-height: 32px; padding-inline: 12px; border-radius: 999px; }
 .violet-actions > button.violet-cta { --ui-btn-primary-bg: var(--iris-deep); --ui-btn-primary-hover-bg: var(--iris-strong); }
 
@@ -380,6 +396,11 @@ html [data-mode="light"] .violet-composer-hint.text-red-600 { color: #b91c1c; }
 @keyframes violet-answer-in { from { opacity: 0; transform: translateY(7px) scale(.975); } }
 @keyframes violet-word-in { from { opacity: 0; transform: translateY(.35em); } }
 @keyframes violet-rise { from { opacity: 0; transform: translateY(5px); } }
+@keyframes violet-card-in {
+  0% { opacity: 0; transform: translateY(12px) scale(.985); }
+  60% { opacity: 1; }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
 @keyframes violet-type-in { from { opacity: 0; transform: translateY(4px) scale(.96); } }
 @keyframes violet-dot { 0%, 60%, 100% { transform: translateY(0); opacity: .35; } 30% { transform: translateY(-4px); opacity: 1; } }
 @keyframes violet-float {
@@ -415,11 +436,14 @@ html [data-mode="light"] .violet-composer-hint.text-red-600 { color: #b91c1c; }
   .violet-thread[data-motion="on"] .violet-answer { animation: violet-answer-in 250ms cubic-bezier(.2, .8, .2, 1) both; }
   .violet-thread[data-motion="on"] .violet-word { animation: violet-word-in 170ms cubic-bezier(.2, .7, .2, 1) both; }
   .violet-thread[data-motion="on"] .violet-answer > :not(.violet-answer__top) { animation: violet-rise 220ms cubic-bezier(.2, .7, .2, 1) both; }
-  .violet-thread[data-motion="on"] .violet-answer > .violet-card { animation-delay: 170ms; }
-  .violet-thread[data-motion="on"] .violet-answer > .violet-folds { animation-delay: 220ms; }
-  .violet-thread[data-motion="on"] .violet-answer > .violet-source { animation-delay: 270ms; }
+  .violet-thread[data-motion="on"] .violet-answer > .violet-card {
+    animation-name: violet-card-in; animation-duration: 280ms; animation-delay: 150ms;
+    transform-origin: 0 0;
+  }
+  .violet-thread[data-motion="on"] .violet-answer > .violet-folds { animation-delay: 240ms; }
+  .violet-thread[data-motion="on"] .violet-answer > .violet-source { animation-delay: 330ms; }
   .violet-thread[data-motion="on"] .violet-answer > .violet-actions,
-  .violet-thread[data-motion="on"] .violet-answer > .violet-examples { animation-delay: 290ms; }
+  .violet-thread[data-motion="on"] .violet-answer > .violet-examples { animation-delay: 360ms; }
   .violet-thread[data-motion="on"] .violet-typing-row:not(.is-waiting) { animation: violet-type-in 180ms cubic-bezier(.2, .8, .2, 1) both; }
   .violet-thread[data-motion="on"] .violet-typing-dot { animation: violet-dot 1s ease-in-out infinite; }
   .violet-thread[data-motion="on"] .violet-typing-dot:nth-child(2) { animation-delay: 140ms; }

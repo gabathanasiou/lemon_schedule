@@ -7,6 +7,7 @@ import { CAT_ICONS, getCustomIcon } from '../lib/categories';
 import Button from './Button';
 import VioletPortrait from './VioletPortrait';
 import VioletTableView, { CardButton } from './VioletTableView';
+import { dayNumberFrom, factLinkTarget, titleLinkTarget, VioletLinkedNote, VioletLinkValue } from './violet/cardLinks';
 import { wordRevealDelay } from './violet/chatTiming';
 import './violet.css';
 
@@ -55,27 +56,47 @@ function Fold({ title, lines }: { title: string; lines: string[] }) {
   </div>;
 }
 
-function CardFoot({ card, active, run }: { card: VioletCard } & Pick<Controls, 'active' | 'run'>) {
+function CardFoot({ card, active, run, send }: { card: VioletCard } & Pick<Controls, 'active' | 'run' | 'send'>) {
   return <>
     {!!card.notes?.length && <ul className="violet-notes">{card.notes.map((note, i) =>
-      <li key={i}>{note}</li>)}</ul>}
+      <li key={i}><VioletLinkedNote text={note} send={send} /></li>)}</ul>}
     {card.basis && <p className="violet-basis">{card.basis}</p>}
     {card.warnings?.map((warning, i) => <p className="violet-warning" key={i}>
       <TriangleAlert size={15} aria-label="Warning" />{warning}
     </p>)}
     {active && !!card.actions?.length && <div className="violet-actions">
-      {card.actions.map(a => <CardButton action={a} key={a.id} run={run} />)}
+      {card.actions.map(a => <CardButton action={a} key={a.id} run={run} send={send} />)}
     </div>}
   </>;
 }
 
 function Card({ card, ...controls }: Controls & { card: VioletCard }) {
   const CardIcon = card.icon ? (CAT_ICONS[card.icon] || getCustomIcon(card.icon)) : null;
+  const recordCategory = card.kind === 'record'
+    ? card.facts.find(f => f.id.toLowerCase() === 'category' || f.label.toLowerCase() === 'category')?.value
+    : undefined;
+  const dayFact = card.kind === 'record'
+    ? card.facts.find(f => f.id.toLowerCase() === 'day' || f.id.toLowerCase() === 'shootday'
+      || f.label.toLowerCase() === 'day' || f.label.toLowerCase() === 'shoot day')
+    : undefined;
+  const cardDay = dayNumberFrom(card.title) || (dayFact ? dayNumberFrom(dayFact.value) : null) || undefined;
+  const titleParts = card.title.split(' · ');
+  const titleHead = titleParts[0];
+  const titleRest = titleParts.length > 1 ? ` · ${titleParts.slice(1).join(' · ')}` : '';
+  const titleTail = titleParts.length > 1 ? titleParts[1].trim() : '';
+  const titleCategory = recordCategory && titleTail.toLowerCase() === recordCategory.toLowerCase()
+    ? recordCategory
+    : card.icon && titleTail.toLowerCase() === card.icon.toLowerCase() ? titleTail : undefined;
+  const titleLink = titleLinkTarget(titleHead, card.icon, titleCategory);
   return <section aria-label={card.title} className="violet-card">
     <div className="violet-card-head">
       <div className="violet-card-title">
         {CardIcon && <CardIcon size={14} aria-hidden />}
-        <h3>{card.title}</h3>
+        <h3>
+          {titleLink
+            ? <VioletLinkValue value={titleHead} kind={titleLink.kind} link={titleLink} send={controls.send} />
+            : titleHead}{titleRest}
+        </h3>
       </div>
       {card.kind === 'review' && <span className="violet-card-status">{card.status}</span>}
     </div>
@@ -84,10 +105,13 @@ function Card({ card, ...controls }: Controls & { card: VioletCard }) {
       {!!card.steps?.length && <Fold title="Show working" lines={card.steps} />}
     </>}
     {card.kind === 'sequence' && <Lines lines={card.steps} />}
-    {card.kind === 'record' && <dl className="violet-facts">{card.facts.map(f =>
-      <div className="violet-row" key={f.id}>
-        <dt>{f.label}</dt><dd>{f.value}</dd>
-      </div>)}</dl>}
+    {card.kind === 'record' && <dl className="violet-facts">{card.facts.map(f => {
+      const link = factLinkTarget(f, { category: recordCategory, day: cardDay });
+      return <div className="violet-row" key={f.id}>
+        <dt>{f.label}</dt>
+        <dd><VioletLinkValue value={f.value} kind={link?.kind ?? null} link={link ?? undefined} send={controls.send} /></dd>
+      </div>;
+    })}</dl>}
     {card.kind === 'checklist' && <ul className="violet-checklist">{card.items.map(item =>
       <li key={item.id}>
         {item.ok ? <Check size={15} aria-label="Passed" /> : <TriangleAlert size={15} aria-label="Warning" />}
@@ -103,7 +127,7 @@ function Card({ card, ...controls }: Controls & { card: VioletCard }) {
         </dd>
       </div>)}</dl>}
     {'table' in card && card.table && <VioletTableView table={card.table} {...controls} />}
-    <CardFoot card={card} active={controls.active} run={controls.run} />
+    <CardFoot card={card} active={controls.active} run={controls.run} send={controls.send} />
   </section>;
 }
 
@@ -140,9 +164,9 @@ export default function VioletAnswer({ reply, ...controls }: Controls & {
     {!!folds.length && <div className="violet-folds">
       {folds.map((fold, i) => <Fold key={`${fold.title}-${i}`} title={fold.title} lines={fold.lines} />)}
     </div>}
-    {valueHeadline && card && <CardFoot card={card} active={active} run={run} />}
+    {valueHeadline && card && <CardFoot card={card} active={active} run={run} send={send} />}
     {active && !!actions?.length && <div className="violet-actions">
-      {actions.map(a => <CardButton action={a} key={a.id} run={run} />)}
+      {actions.map(a => <CardButton action={a} key={a.id} run={run} send={send} />)}
     </div>}
     {source && <p className="violet-source">Source: {source}</p>}
     {active && !!proposalId && !card?.actions?.length && <div className="violet-actions">
@@ -150,7 +174,7 @@ export default function VioletAnswer({ reply, ...controls }: Controls & {
       <Button type="button" variant="outline" onClick={() => send('no')}>Cancel</Button>
     </div>}
     {active && !!choices?.length && <div className="violet-actions">
-      {choices.map(c => <CardButton action={c} key={c.id} run={run} />)}
+      {choices.map(c => <CardButton action={c} key={c.id} run={run} send={send} />)}
     </div>}
     {active && !!examples?.length && <div className="violet-examples">
       {examples.map(s => <button type="button" key={s} className="violet-chip" onClick={() => send(s)}>{s}</button>)}

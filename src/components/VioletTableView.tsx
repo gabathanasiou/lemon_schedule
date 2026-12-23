@@ -1,9 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { inputCls } from '@gabriel/ui-kit';
-import { textCell } from '../lib/glideCells';
 import { registerInFlightEdits } from '../lib/inFlightEdits';
 import type { CardAction, DraftEdit, VioletTable } from '../lib/violet/cards';
-import { InlineGlideTable } from './InlineGlideTable';
+import { columnLinkTarget, tableCategoryHint, VioletLinkValue } from './violet/cardLinks';
 
 type RosterEntry = { name: string; role?: string };
 
@@ -31,10 +30,12 @@ function splitRoster(value: string): RosterEntry[] {
   });
 }
 
-export function CardButton({ action, run }: { action: CardAction; run: (id: string) => void }) {
+export function CardButton({ action, run, send }: {
+  action: CardAction; run: (id: string) => void; send: (text: string) => void;
+}) {
   return <span className="violet-chip-wrap">
     <button type="button" className="violet-chip" disabled={!!action.disabledReason}
-      onClick={() => run(action.id)}>{action.label}</button>
+      onClick={() => action.prompt ? send(action.prompt) : run(action.id)}>{action.label}</button>
     {action.disabledReason && <small>{action.disabledReason}</small>}
   </span>;
 }
@@ -54,7 +55,6 @@ export default function VioletTableView({ table, active, run, send, edit }: {
   send: (text: string) => void;
   edit?: (edits: DraftEdit[]) => void;
 }) {
-  const [grid, setGrid] = useState(false);
   const errorPrefix = useId();
   const dirtyRef = useRef<Set<string>>(new Set());
   useEffect(() => registerInFlightEdits(() => dirtyRef.current.size > 0), []);
@@ -66,15 +66,30 @@ export default function VioletTableView({ table, active, run, send, edit }: {
   if (roster) {
     return <div className="violet-roster">
       {rows.map(row => {
+        const group = row.cells[columns[0].key] || '';
         const value = row.cells[columns[1].key] || '';
         const quiet = !value || /^none\b/i.test(value);
+        const castGroup = /^cast\b/i.test(group);
+        const crewGroup = /^crew\b/i.test(group);
         return <section key={row.id} className="violet-roster-group">
-          <div className="violet-roster-title">{row.cells[columns[0].key]}</div>
+          <div className="violet-roster-title">{group}</div>
           <ul className={`violet-roster-list${quiet ? ' is-quiet' : ''}`}>
-            {splitRoster(value).map((entry, i) => <li key={i}>
-              <span className="violet-roster-name">{entry.name}</span>
-              {entry.role && <span className="violet-roster-role">{entry.role}</span>}
-            </li>)}
+            {splitRoster(value).map((entry, i) => {
+              const crewAsk = crewGroup && entry.role ? `Who is the ${entry.role}?` : null;
+              return <li key={i}>
+                {crewAsk ? (
+                  <button type="button" className="violet-link violet-roster-entry" onClick={() => send(crewAsk)}>
+                    <span className="violet-roster-name">{entry.name}</span>
+                    <span className="violet-roster-role">{entry.role}</span>
+                  </button>
+                ) : <>
+                  <span className="violet-roster-name">
+                    {castGroup ? <VioletLinkValue value={entry.name} kind="cast" send={send} /> : entry.name}
+                  </span>
+                  {entry.role && !crewGroup && <span className="violet-roster-role">{entry.role}</span>}
+                </>}
+              </li>;
+            })}
           </ul>
         </section>;
       })}
@@ -85,69 +100,60 @@ export default function VioletTableView({ table, active, run, send, edit }: {
     </div>;
   }
   const writable = new Set(columns.filter(c => active && edit && c.editor).map(c => c.key));
-  const showGrid = active && grid;
+  const categoryCol = columns.find(c => c.key.toLowerCase() === 'category' || c.label.toLowerCase() === 'category');
+  const categoryHint = tableCategoryHint(columns);
   const errorId = (rowId: string, key: string) =>
     `${errorPrefix}-${rowId}-${key}`.replace(/[^a-zA-Z0-9_-]/g, '-');
   return <div className="violet-table">
-    <div className="violet-table-meta">
-      <span>{offset + 1}–{offset + rows.length} of {total}</span>
-      {active && <button className="violet-chip violet-chip--quiet" type="button" onClick={() => setGrid(!grid)}>
-        {grid ? 'List view' : 'Table view'}
-      </button>}
-    </div>
-    {showGrid && <InlineGlideTable columns={columns} rows={rows.map(row => row.cells)}
-      columnSizing="fill" editableKeys={writable} readOnly={!writable.size}
-      editors={Object.fromEntries(columns.flatMap(c => c.editor ? [[c.key, { kind: c.editor }]] : []))}
-      getCellContent={(col, row) => textCell(row[col.key] ?? '', { readonly: !writable.has(col.key), align: col.align })}
-      onEditingChange={editing => {
-        if (editing) dirtyRef.current.add('grid');
-        else dirtyRef.current.delete('grid');
-      }}
-      onCommit={changes => {
-        if (!edit || changes.some(c => !rows[c.row] || !writable.has(c.colKey))) return;
-        edit(changes.map(c => ({ rowId: rows[c.row].id, key: c.colKey, value: c.value })));
-      }} />}
+    <div className="violet-table-meta"><span>{offset + 1}–{offset + rows.length} of {total}</span></div>
     <ul className="violet-rows">
-      {rows.map(row => <li key={row.id} className="violet-row">
-        {!showGrid && <dl className="violet-table-row">
-          {columns.map((c, i) => <div key={c.key} className="violet-table-cell"
-            style={{ flex: `${Math.max(60, c.width ?? 120)} 1 0%` }}>
-            <dt>{c.label}</dt>
-            <dd style={i === 0 ? row.strip : undefined}>
-              {writable.has(c.key) ? (() => {
-                const cellKey = `${row.id}:${c.key}`;
-                return <input key={row.cells[c.key]} className={`${inputCls('sm')} violet-table-input`}
-                  aria-label={`${row.cells[columns[0].key]} · ${c.label}`} aria-invalid={!!row.errors?.[c.key]}
-                  aria-describedby={row.errors?.[c.key] ? errorId(row.id, c.key) : undefined}
-                  defaultValue={row.cells[c.key]}
-                  onChange={e => {
-                    if (e.target.value !== row.cells[c.key]) dirtyRef.current.add(cellKey);
-                    else dirtyRef.current.delete(cellKey);
-                  }}
-                  onKeyDown={e => {
-                    if (!e.nativeEvent.isComposing && (e.key === 'Escape' || e.key === 'Enter')) {
-                      e.stopPropagation();
-                      if (e.key === 'Escape') {
-                        dirtyRef.current.delete(cellKey);
-                        e.currentTarget.value = row.cells[c.key] ?? '';
+      {rows.map(row => {
+        const rowCategory = (categoryCol ? row.cells[categoryCol.key] : categoryHint) || undefined;
+        return <li key={row.id} className="violet-row">
+        <dl className="violet-table-row">
+          {columns.map((c, i) => {
+            const cellValue = row.cells[c.key] || '—';
+            const link = columnLinkTarget(c, cellValue, { rowCategory, row: row.cells, columns });
+            return <div key={c.key} className="violet-table-cell"
+              style={{ flex: `${Math.max(60, c.width ?? 120)} 1 0%` }}>
+              <dt>{c.label}</dt>
+              <dd style={i === 0 ? row.strip : undefined}>
+                {writable.has(c.key) ? (() => {
+                  const cellKey = `${row.id}:${c.key}`;
+                  return <input key={row.cells[c.key]} className={`${inputCls('sm')} violet-table-input`}
+                    aria-label={`${row.cells[columns[0].key]} · ${c.label}`} aria-invalid={!!row.errors?.[c.key]}
+                    aria-describedby={row.errors?.[c.key] ? errorId(row.id, c.key) : undefined}
+                    defaultValue={row.cells[c.key]}
+                    onChange={e => {
+                      if (e.target.value !== row.cells[c.key]) dirtyRef.current.add(cellKey);
+                      else dirtyRef.current.delete(cellKey);
+                    }}
+                    onKeyDown={e => {
+                      if (!e.nativeEvent.isComposing && (e.key === 'Escape' || e.key === 'Enter')) {
+                        e.stopPropagation();
+                        if (e.key === 'Escape') {
+                          dirtyRef.current.delete(cellKey);
+                          e.currentTarget.value = row.cells[c.key] ?? '';
+                        }
+                        e.currentTarget.blur();
                       }
-                      e.currentTarget.blur();
-                    }
-                  }}
-                  onBlur={e => {
-                    dirtyRef.current.delete(cellKey);
-                    if (e.target.value !== row.cells[c.key]) edit?.([{ rowId: row.id, key: c.key, value: e.target.value }]);
-                  }} />;
-              })() : row.cells[c.key] || '—'}
-            </dd>
-          </div>)}
-        </dl>}
-        {active && row.action && <CardButton action={row.action} run={run} />}
+                    }}
+                    onBlur={e => {
+                      dirtyRef.current.delete(cellKey);
+                      if (e.target.value !== row.cells[c.key]) edit?.([{ rowId: row.id, key: c.key, value: e.target.value }]);
+                    }} />;
+                })() : <VioletLinkValue value={cellValue} kind={link?.kind ?? null} link={link ?? undefined} send={send} />}
+              </dd>
+            </div>;
+          })}
+        </dl>
+        {active && row.action && <CardButton action={row.action} run={run} send={send} />}
         {Object.entries(row.errors ?? {}).map(([key, error]) =>
           <p key={key} className="violet-error">
             {row.cells[columns[0].key]} · {error}
           </p>)}
-      </li>)}
+        </li>;
+      })}
     </ul>
     {active && (previous || next) && <div className="violet-table-nav">
       {previous ? <PagerButton action={previous} direction="previous" send={send} /> : <span />}
