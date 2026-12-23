@@ -50,7 +50,8 @@ describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
   });
 
   it('shapes wiki answers as answer + collapsible steps/gotchas + source + destination action + related chips', () => {
-    const h = createCorpusHarness(makeCorpusProject());
+    // Asked away from Schedule so the destination action is offered.
+    const h = createCorpusHarness(makeCorpusProject(), { scope: { activeTab: 'calendar', activeSubTab: 'calendar' } });
     const reply = h.session.send('how do I schedule a scene to a day?');
     expect(reply.source).toContain('Wiki › Schedule');
     expect(reply.sections?.map(section => section.title)).toEqual(['Steps', 'Watch out']);

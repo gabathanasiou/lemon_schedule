@@ -649,10 +649,10 @@ export class VioletSession {
 
   /** Build a knowledge answer reply with collapsible sections, destination
    *  action and related-question chips. Read-only. */
-  /** Page- and state-aware fallback suggestions (same builder as the modal). */
+  /** Page-, mini-tab- and state-aware fallback suggestions (same builder as the modal). */
   private fallbackExamples(count = 4): string[] {
     const { project, scope } = this.currentScope();
-    return violetSuggestions(scope.activeTab, project, this.deps.now()).map(item => item.request).slice(0, count);
+    return violetSuggestions(scope.activeTab, project, this.deps.now(), scope.activeSubTab, scope.activeSubMode).map(item => item.request).slice(0, count);
   }
 
   private knowledgeAnswerReply(answer: KnowledgeAnswer): VioletReply {
@@ -668,7 +668,38 @@ export class VioletSession {
     });
   }
 
+  /** True when the destination is the page/mini-tab the user is already on. */
+  private isCurrentPlace(place: AppPlace): boolean {
+    const { scope } = this.currentScope();
+    if (scope.activeTab !== place.tab) return false;
+    if (place.sub && scope.activeSubTab) return scope.activeSubTab === place.sub && (!place.mode || !scope.activeSubMode || scope.activeSubMode === place.mode);
+    if (place.sub && !scope.activeSubTab) return false;
+    if (place.mode && scope.activeSubMode) return scope.activeSubMode === place.mode;
+    return true;
+  }
+
+  /** Hide "Open X" buttons that would navigate to the page you are already on. */
+  private actionHiddenHere(action: CardAction): boolean {
+    if (!action.id || !/^Open\b/i.test(action.label)) return false;
+    const stored = this.actions.get(action.id);
+    if (!stored) return false;
+    if (stored.target.kind === 'openPlace') return this.isCurrentPlace(stored.target.place);
+    if (stored.target.kind === 'navigate') {
+      const place = resolvePlace(stored.target.target);
+      return place ? this.isCurrentPlace(place) : false;
+    }
+    return false;
+  }
+
   private reply(reply: VioletReply): VioletReply {
+    if (reply.actions?.length) {
+      reply.actions = reply.actions.filter(action => !this.actionHiddenHere(action));
+      if (!reply.actions.length) delete reply.actions;
+    }
+    if (reply.card?.actions?.length) {
+      reply.card.actions = reply.card.actions.filter(action => !this.actionHiddenHere(action));
+      if (!reply.card.actions.length) delete reply.card.actions;
+    }
     const id = this.nextId('msg');
     this.messages = [...this.messages.slice(-39), { id, role: 'violet', reply }];
     const card = reply.card;

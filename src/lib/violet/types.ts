@@ -168,6 +168,9 @@ export interface VioletScope {
   calendarVersionId: string;
   calendarVersionName: string;
   activeTab: string;
+  /** Active mini-tab (and sub-sub mode) for contextual starter prompts. */
+  activeSubTab?: string;
+  activeSubMode?: string;
   now: number;
   /** True when the session must not mutate the project. */
   readOnly: boolean;

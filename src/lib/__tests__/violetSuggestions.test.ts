@@ -34,6 +34,70 @@ describe('Violet suggestions — page and state aware', () => {
     }
   });
 
+  it('uses the mini-tab: Reports Designer offers blocks, free tables, repeats and call sheets', () => {
+    const project = makeCorpusProject();
+    const designer = violetSuggestions('design', project, NOW, 'designer').map(item => item.request);
+    expect(designer).toEqual([
+      'How do I build a custom report?',
+      'How do report fields, tokens and free tables work?',
+      'How do repeats, tables and scopes work?',
+      'How do I build and edit a call sheet?',
+    ]);
+    const colors = violetSuggestions('design', project, NOW, 'colors').map(item => item.request);
+    expect(colors[0]).toContain('custom colors');
+    const script = violetSuggestions('breakdown', project, NOW, 'script').map(item => item.request);
+    expect(script[0]).toContain('tag elements');
+    const dayTypes = violetSuggestions('calendar', project, NOW, 'dayTypes').map(item => item.request);
+    expect(dayTypes[0]).toContain('mark a day off');
+    expect(dayTypes).toContain('How do I use calendar versions?');
+    const callsheet = violetSuggestions('production', project, NOW, 'days', 'callsheet').map(item => item.request);
+    expect(callsheet[0]).toContain('call sheet');
+    const report = violetSuggestions('production', project, NOW, 'days', 'report').map(item => item.request);
+    expect(report[0]).toContain('Daily Report');
+    const cost = violetSuggestions('budget', project, NOW, 'cost').map(item => item.request);
+    expect(cost[0]).toContain('Cost Report');
+    const library = violetSuggestions('budget', project, NOW, 'library').map(item => item.request);
+    expect(library[0]).toContain('fringes');
+  });
+
+  it('every mini-tab suggestion gets a real answer in the corpus project', () => {
+    const project = makeCorpusProject();
+    const sections: [string, string, string | undefined][] = [
+      ['schedule', '', undefined],
+      ['calendar', 'calendar', undefined],
+      ['calendar', 'dayTypes', undefined],
+      ['breakdown', 'elements', undefined],
+      ['breakdown', 'sheet', undefined],
+      ['breakdown', 'glide', undefined],
+      ['breakdown', 'script', undefined],
+      ['design', 'colors', undefined],
+      ['design', 'ribbons', undefined],
+      ['design', 'designer', undefined],
+      ['reports', 'doods', undefined],
+      ['reports', 'elementBreakdown', undefined],
+      ['budget', 'budget', undefined],
+      ['budget', 'cost', undefined],
+      ['budget', 'expenses', undefined],
+      ['budget', 'library', undefined],
+      ['production', 'days', 'manager'],
+      ['production', 'days', 'callsheet'],
+      ['production', 'days', 'report'],
+      ['production', 'crew', 'manager'],
+      ['production', 'locations', 'manager'],
+      ['rules', '', undefined],
+    ];
+    for (const [tab, subTab, subMode] of sections) {
+      const suggestions = violetSuggestions(tab, project, NOW, subTab || undefined, subMode);
+      expect(suggestions.length, `${tab}/${subTab}/${subMode || ''}`).toBe(4);
+      for (const suggestion of suggestions) {
+        const h = createCorpusHarness(project);
+        const reply = h.session.send(suggestion.request);
+        expect(reply.kind, `${tab}/${subTab}/${subMode || ''}: ${suggestion.request}`).toBe('answer');
+        expect(h.dispatchCount).toBe(0);
+      }
+    }
+  });
+
   it('uses the same page-aware suggestions for fallback examples', () => {
     const h = createCorpusHarness(makeCorpusProject());
     const greeting = h.session.send('Hi Violet');

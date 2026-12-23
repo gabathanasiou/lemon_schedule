@@ -6,6 +6,7 @@ import Modal from './Modal';
 import VioletPortrait from './VioletPortrait';
 import { useProject } from '../store';
 import { hasInFlightEdits } from '../lib/inFlightEdits';
+import { useDialog } from './Dialog';
 import { overlayMorphOptIn } from '../lib/overlayMotion';
 import { subscribeVioletWorkspace } from '../lib/violet/workspace';
 import { useHeldItems } from '../lib/supabase/presenceContext';
@@ -23,6 +24,9 @@ interface VioletModalProps {
   onNavigate: (place: AppPlace) => void;
   /** Question to send when opened from a Help search wiki result. */
   seed?: { text: string; nonce: number } | null;
+  /** Active sub-tab (and sub-sub mode) for contextual starter prompts. */
+  subTab?: string;
+  subMode?: string;
 }
 
 interface VioletThreadItem {
@@ -41,8 +45,9 @@ interface VioletFlight {
 
 const FLIGHT_EASE = 'cubic-bezier(.2,.8,.2,1)';
 
-export default function VioletModal({ open, onClose, activeTab, onNavigate, seed }: VioletModalProps) {
+export default function VioletModal({ open, onClose, activeTab, onNavigate, seed, subTab, subMode }: VioletModalProps) {
   const { state, dispatch, canEdit, readOnly, projectList, currentProjectId } = useProject();
+  const dialog = useDialog();
   const project = state.present;
   const activeVersion = project.versions.find(v => v.id === project.activeVersionId) || project.versions[0];
   const calendar = project.calendarVersions.find(v => v.id === project.activeCalendarVersionId) || project.calendarVersions[0];
@@ -60,11 +65,13 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
     calendarVersionId: calendar?.id || '',
     calendarVersionName: calendar?.name || 'Calendar',
     activeTab,
+    ...(subTab ? { activeSubTab: subTab } : {}),
+    ...(subMode ? { activeSubMode: subMode } : {}),
     now: Date.now(),
     readOnly,
     canEdit,
     shared: isShared,
-  }), [hostKey, project.id, project.title, activeVersion?.id, activeVersion?.name, calendar?.id, calendar?.name, activeTab, isShared, readOnly, canEdit]);
+  }), [hostKey, project.id, project.title, activeVersion?.id, activeVersion?.name, calendar?.id, calendar?.name, activeTab, subTab, subMode, isShared, readOnly, canEdit]);
 
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -361,15 +368,31 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
   const lastThreadId = thread.length > 0 ? thread[thread.length - 1].id : null;
   const starters = useMemo(() => {
     if (!open || lastThreadId) return [];
-    return violetSuggestions(activeTab, project, new Date());
-  }, [open, lastThreadId, activeTab, project]);
+    return violetSuggestions(activeTab, project, new Date(), subTab, subMode);
+  }, [open, lastThreadId, activeTab, project, subTab, subMode]);
 
   return (
     <Modal
       open={open}
       onClose={onCloseModal}
       morph={false}
-      title={<span className="truncate">Violet</span>}
+      title={
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <span className="truncate">Violet</span>
+          <button
+            type="button"
+            onClick={() => void dialog.alert({
+              title: 'About Violet',
+              message: 'Violet is Lemon’s built-in assistant — deterministic, not an AI language model. She answers only from the open project and the app’s Help content, runs locally on this device, and shows changes as previews you confirm before anything is applied.',
+            })}
+            aria-label="About Violet"
+            title="About Violet"
+            className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[color:var(--ui-modal-muted)] text-[11px] font-semibold leading-none text-[color:var(--ui-modal-muted)] transition-colors hover:border-[color:var(--ui-modal-title)] hover:text-[color:var(--ui-modal-title)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-modal-title)]"
+          >
+            ?
+          </button>
+        </span>
+      }
       icon={<span data-violet-modal-portrait className="flex items-center"><VioletPortrait size={24} state={pending ? 'thinking' : 'idle'} /></span>}
       width="max-w-[min(35rem,calc(100dvw-1rem))]"
     >
@@ -398,7 +421,6 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
                   <button key={request} type="button" onClick={() => submitText(request)} className="violet-chip violet-starter">{label}</button>
                 ))}
               </div>
-              <p className="violet-trust">Runs on this device. Nothing changes without your OK.</p>
             </div>
           )}
           {thread.map(item => {

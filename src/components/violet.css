@@ -130,7 +130,6 @@ html [data-mode="light"] .violet-thread {
 .violet-empty-sub strong { color: var(--v-text); font-weight: 600; }
 .violet-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 2px; }
 .violet-starter { max-width: 100%; text-align: left; }
-.violet-trust { margin: 2px 0 0; color: var(--v-faint); font-size: 10.5px; line-height: 14px; }
 
 /* Message bubbles. */
 .violet-question-row { display: flex; justify-content: flex-end; }

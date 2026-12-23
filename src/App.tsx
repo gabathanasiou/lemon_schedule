@@ -66,6 +66,7 @@ import { isWarningSuppressed, suppressWarningFor24h } from './lib/warnings';
 import AgentBridgeHelpModal from './components/AgentBridgeHelpModal';
 import WhatsNewModal from './components/WhatsNewModal';
 import VioletModal from './components/VioletModal';
+import { flyVioletPortrait, PORTRAIT_EASE_IN, PORTRAIT_EASE_OUT, PORTRAIT_FLIGHT_MS, violetBox, violetMotionOn } from './components/violet/portraitFlight';
 import { HelpSearchModal, type HelpOpenTarget } from './components/help/HelpSearch';
 import { FormulaBookModal } from './components/budget/FormulaBookModal';
 import { buildFormulaBook } from './lib/budget/formulaBook';
@@ -840,6 +841,120 @@ function AppContent() {
   const [showTrash, setShowTrash] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showViolet, setShowViolet] = useState(false);
+  const [violetReturning, setVioletReturning] = useState(false);
+  const violetFlightSeqRef = useRef(0);
+  const violetFlightCancelRef = useRef<(() => void) | null>(null);
+  const violetClosingRef = useRef(false);
+  const cancelVioletFlight = useCallback(() => {
+    violetFlightSeqRef.current++;
+    violetFlightCancelRef.current?.();
+    violetFlightCancelRef.current = null;
+    violetClosingRef.current = false;
+  }, []);
+  /** The modal grows radially out of the toolbar portrait while the portrait
+   *  itself glides to the modal header icon; closing shrinks it back into the
+   *  same toolbar point. Both halves share one duration + easing curve. */
+  const openViolet = useCallback((origin: DOMRect | null) => {
+    cancelVioletFlight();
+    setVioletReturning(false);
+    setShowViolet(true);
+    if (!origin || origin.width <= 0 || origin.height <= 0 || !violetMotionOn()) return;
+    const from = { left: origin.left, top: origin.top, width: origin.width, height: origin.height };
+    const seq = violetFlightSeqRef.current;
+    requestAnimationFrame(() => {
+      if (seq !== violetFlightSeqRef.current) return;
+      const dialog = document.querySelector<HTMLElement>('.ui-modal:has(.violet-thread)');
+      const target = document.querySelector<SVGElement>('[data-violet-modal-portrait] .violet-portrait');
+      const to = violetBox(target);
+      if (!dialog || !target || !to) return;
+      const rect = dialog.getBoundingClientRect();
+      const overlay = dialog.previousElementSibling instanceof HTMLElement
+        && dialog.previousElementSibling.classList.contains('ui-modal-overlay') ? dialog.previousElementSibling : null;
+      target.style.visibility = 'hidden';
+      dialog.style.transformOrigin = `${from.left + from.width / 2 - rect.left}px ${from.top + from.height / 2 - rect.top}px`;
+      const grow = dialog.animate([
+        { transform: 'scale(.14)', opacity: 0 },
+        { transform: 'scale(1)', opacity: 1 },
+      ], { duration: PORTRAIT_FLIGHT_MS, easing: PORTRAIT_EASE_IN, fill: 'both' });
+      const dim = overlay?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out', fill: 'both' });
+      const finishOpen = () => {
+        grow.cancel();
+        dim?.cancel();
+        dialog.style.transformOrigin = '';
+        if (target.isConnected) target.style.visibility = '';
+        violetFlightCancelRef.current = null;
+      };
+      let ghost: (() => void) | null = null;
+      ghost = flyVioletPortrait({
+        from, to, svg: target, size: Math.max(from.width, to.width),
+        easing: PORTRAIT_EASE_IN, onLand: finishOpen,
+      });
+      violetFlightCancelRef.current = () => {
+        ghost?.();
+        grow.cancel();
+        dim?.cancel();
+        dialog.style.transformOrigin = '';
+        if (target.isConnected) target.style.visibility = '';
+      };
+    });
+  }, [cancelVioletFlight]);
+  const closeViolet = useCallback(() => {
+    if (violetClosingRef.current) return;
+    cancelVioletFlight();
+    const dialog = document.querySelector<HTMLElement>('.ui-modal:has(.violet-thread)');
+    const target = document.querySelector<SVGElement>('[data-violet-modal-portrait] .violet-portrait');
+    const launcherSvg = document.querySelector<SVGElement>('[data-violet-launcher-icon] .violet-portrait');
+    const from = violetBox(target);
+    const to = violetBox(launcherSvg);
+    if (!dialog || !target || !from || !to || !launcherSvg || !violetMotionOn()) {
+      setShowViolet(false);
+      setVioletReturning(false);
+      return;
+    }
+    violetClosingRef.current = true;
+    setVioletReturning(true);
+    dialog.style.pointerEvents = 'none';
+    target.style.visibility = 'hidden';
+    const rect = dialog.getBoundingClientRect();
+    const overlay = dialog.previousElementSibling instanceof HTMLElement
+      && dialog.previousElementSibling.classList.contains('ui-modal-overlay') ? dialog.previousElementSibling : null;
+    dialog.style.transformOrigin = `${to.left + to.width / 2 - rect.left}px ${to.top + to.height / 2 - rect.top}px`;
+    const shrink = dialog.animate([
+      { transform: 'scale(1)', opacity: 1 },
+      { transform: 'scale(.14)', opacity: 0 },
+    ], { duration: PORTRAIT_FLIGHT_MS, easing: PORTRAIT_EASE_OUT, fill: 'both' });
+    const undim = overlay?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: PORTRAIT_FLIGHT_MS, easing: PORTRAIT_EASE_OUT, fill: 'both' });
+    const finishClose = () => {
+      if (!violetClosingRef.current) return;
+      violetClosingRef.current = false;
+      violetFlightCancelRef.current = null;
+      // Leave the filled animations in place until React removes the dialog,
+      // so nothing flashes back to visible/opaque for a frame.
+      setShowViolet(false);
+      setVioletReturning(false);
+    };
+    let ghost: (() => void) | null = null;
+    ghost = flyVioletPortrait({
+      from, to, svg: launcherSvg, size: Math.max(from.width, to.width),
+      easing: PORTRAIT_EASE_OUT, onLand: finishClose,
+    });
+    violetFlightCancelRef.current = () => {
+      if (!violetClosingRef.current) return;
+      ghost?.();
+      shrink.cancel();
+      undim?.cancel();
+      dialog.style.transformOrigin = '';
+      dialog.style.pointerEvents = '';
+      setShowViolet(false);
+      setVioletReturning(false);
+    };
+  }, [cancelVioletFlight]);
+  useEffect(() => () => {
+    violetFlightSeqRef.current++;
+    violetFlightCancelRef.current?.();
+    violetFlightCancelRef.current = null;
+    violetClosingRef.current = false;
+  }, []);
   const [violetSeed, setVioletSeed] = useState<{ text: string; nonce: number } | null>(null);
   const [helpTarget, setHelpTarget] = useState<HelpOpenTarget | null>(null);
   const [showHelpSearch, setShowHelpSearch] = useState(false);
@@ -956,6 +1071,15 @@ function AppContent() {
     || (activeTab === 'calendar' && mountedView.calendar === 'dayTypes' && calendarSubTab !== 'dayTypes')
   );
   const view = closingSettings ? contentView : mountedView;
+  const activeVioletSubTab = activeTab === 'breakdown' ? brSubTab
+    : activeTab === 'calendar' ? calendarSubTab
+      : activeTab === 'design' ? designSubTab
+        : activeTab === 'reports' ? reportsSubTab
+          : activeTab === 'budget' ? budgetSubTab
+            : activeTab === 'production' ? prodSubTab : undefined;
+  const activeVioletSubMode = activeTab === 'production'
+    ? (prodSubTab === 'days' ? prodViews.days : prodSubTab === 'crew' ? prodViews.crew : prodViews.locations)
+    : undefined;
   // Production holds three independent manager/glide (and days/callsheet)
   // modes — each one swaps the mounted surface, so the whole record lags.
   const mountedProdViews = useLaggingValue(prodViews);
@@ -1516,8 +1640,9 @@ function AppContent() {
         onPrintReport={(design) => setCustomReportPrint({ design })}
         onShowTrash={() => setShowTrash(true)}
         onShowWhatsNew={() => setShowWhatsNew(true)}
-        onOpenViolet={() => setShowViolet(true)}
+        onOpenViolet={openViolet}
         violetOpen={showViolet}
+        violetAway={showViolet || violetReturning}
         onSearchHelpSelect={openHelpHit}
         onOpenHelpSearch={() => setShowHelpSearch(true)}
         agentBridge={agentBridge}
@@ -1712,7 +1837,7 @@ function AppContent() {
 
       <TrashModal open={showTrash} onClose={() => setShowTrash(false)} project={project} dispatch={dispatch} />
       {showWhatsNew && <WhatsNewModal onClose={() => setShowWhatsNew(false)} />}
-      <VioletModal open={showViolet} onClose={() => setShowViolet(false)} activeTab={activeTab} onNavigate={go} seed={violetSeed} />
+      <VioletModal open={showViolet} onClose={closeViolet} activeTab={activeTab} onNavigate={go} seed={violetSeed} subTab={activeVioletSubTab} subMode={activeVioletSubMode} />
       <HelpSearchModal open={showHelpSearch} onClose={() => setShowHelpSearch(false)} onSelect={openHelpHit} />
       {formulaReference && (
         <FormulaBookModal
