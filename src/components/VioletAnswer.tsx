@@ -13,6 +13,7 @@ import './violet.css';
 interface Controls {
   active: boolean;
   run: (id: string) => void;
+  send: (text: string) => void;
   edit?: (edits: DraftEdit[]) => void;
 }
 
@@ -106,12 +107,11 @@ function Card({ card, ...controls }: Controls & { card: VioletCard }) {
   </section>;
 }
 
-export default function VioletAnswer({ reply, send, ...controls }: Controls & {
+export default function VioletAnswer({ reply, ...controls }: Controls & {
   reply: VioletReply;
-  send: (text: string) => void;
 }) {
   const { card, text, details, sections, actions, source, choices, examples, kind, proposalId } = reply;
-  const { active, run } = controls;
+  const { active, run, send } = controls;
   const valueHeadline = card?.kind === 'value' && card.display === text;
   const folds = valueHeadline
     ? (card.steps?.length ? [{ title: 'Show working', lines: card.steps }] : [])

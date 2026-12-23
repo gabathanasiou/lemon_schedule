@@ -72,9 +72,11 @@ interface AppHeaderProps {
   onShowTrash: () => void;
   /** Opens the What's New viewer (File → Help → What's New). */
   onShowWhatsNew: () => void;
-  /** Opens the local, no-AI Violet assistant. */
-  onOpenViolet: () => void;
+  /** Opens the local, no-AI Violet assistant; the origin is the toolbar portrait for the flight. */
+  onOpenViolet: (origin: DOMRect | null) => void;
   violetOpen: boolean;
+  /** Keeps the toolbar slot empty while Violet is open or flying home. */
+  violetAway?: boolean;
   /** Header Help search selection and File → Help fallback. */
   onSearchHelpSelect: (hit: HelpSearchHit) => void;
   onOpenHelpSearch: () => void;
@@ -112,11 +114,12 @@ export default function AppHeader(props: AppHeaderProps) {
     activeTab, setActiveTab, togglePopout, onTabContextMenu,
     onOpenProjectManager, onManageSharing, onImportClick, onImportNewProject, onUpdateScript, onExportCSV, onExportJSON, onExportSex,
     onPrintSchedule, onPrintDood, onPrintBreakdownSheet, onPrintReport,
-    onShowTrash, onShowWhatsNew, onOpenViolet, violetOpen, onSearchHelpSelect, onOpenHelpSearch, agentBridge, onToggleAgentBridge, driveCtx, closeProject, createProject, onOpenAccount,
+    onShowTrash, onShowWhatsNew, onOpenViolet, violetOpen, violetAway, onSearchHelpSelect, onOpenHelpSearch, agentBridge, onToggleAgentBridge, driveCtx, closeProject, createProject, onOpenAccount,
     phone,
   } = props;
   const hasPhoneChrome = !!phone;
   const headerRef = useRef<HTMLElement>(null);
+  const violetIconRef = useRef<HTMLSpanElement>(null);
   const leftClusterRef = useRef<HTMLDivElement>(null);
   const rightClusterRef = useRef<HTMLDivElement>(null);
   const searchSlotRef = useRef<HTMLDivElement>(null);
@@ -397,18 +400,21 @@ export default function AppHeader(props: AppHeaderProps) {
               <HelpHeaderSearch modal={helpModalForTab(activeTab)} onSelect={onSearchHelpSelect} />
             </div>
           )}
-          <button
+          <Button
             type="button"
-            onClick={onOpenViolet}
+            variant="subtle"
+            theme="dark"
+            collapse
+            className={`violet-launcher${violetAway ? ' is-away' : ''}`}
+            onClick={() => onOpenViolet(violetIconRef.current?.getBoundingClientRect() ?? null)}
             aria-label="Open Violet assistant"
             aria-haspopup="dialog"
             aria-expanded={violetOpen}
             title="Ask Violet"
-            className="flex items-center gap-1.5 rounded px-2 py-1.5 font-sans font-medium cursor-pointer select-none text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text-strong)] hover:bg-[var(--ui-accent-header-hover)]"
+            icon={<span ref={violetIconRef} data-violet-launcher-icon className="inline-flex items-center"><VioletPortrait size={20} /></span>}
           >
-            <VioletPortrait size={20} />
-            <span className="hidden lg:inline">Violet</span>
-          </button>
+            Violet
+          </Button>
           {!hasPhoneChrome && <SaveIndicator isCloudProject={isCloud} />}
           {/* Project name (roadmap 324): a VALUE that morphs into its field —
               one control, not a span that swaps to an unrelated-looking input.

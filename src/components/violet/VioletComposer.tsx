@@ -10,7 +10,7 @@ import {
   RichTextEditor as KitRichTextEditor, inputCls,
   type RichTextEditorHandle, type SearchMenuHandle, type SearchMenuItem, type TokenMeta,
 } from '@gabriel/ui-kit';
-import { CalendarDays, Clapperboard, Hash, MapPin, Receipt, UserRound, Users, Wrench } from 'lucide-react';
+import { ArrowUp, CalendarDays, Clapperboard, Hash, MapPin, Receipt, UserRound, Users, Wrench } from 'lucide-react';
 import Button from '../Button';
 import type { Project } from '../../types';
 import { buildVioletQueryContext } from '../../lib/violet/query/context';
@@ -39,8 +39,10 @@ export interface VioletComposerProps {
   onChange: (value: string) => void;
   onSubmit: (text: string) => void;
   inputRef: RefObject<HTMLElement | null>;
-  hint: string;
+  hint?: string;
   disabled?: boolean;
+  /** Suppress the placeholder while the typed text is flying into the thread. */
+  flying?: boolean;
 }
 
 const LISTBOX_ID = 'violet-mention-listbox';
@@ -56,7 +58,7 @@ export default function VioletComposer(props: VioletComposerProps) {
 /** Formula mode: plain expression input with canonical line references and the
  *  shared formula book (registered as the one formula completion source). */
 function VioletFormulaComposer({
-  project, scopeKey, value, onChange, onSubmit, inputRef, hint, disabled,
+  project, scopeKey, value, onChange, onSubmit, inputRef, hint, disabled, flying,
 }: VioletComposerProps) {
   const anchorRef = useRef<HTMLDivElement>(null);
   const formulaInputRef = useRef<HTMLInputElement>(null);
@@ -71,24 +73,25 @@ function VioletFormulaComposer({
 
   useEffect(() => {
     const el = formulaInputRef.current;
-    if (!el) return;
+    if (!el || disabled) return;
     inputRef.current = el;
     el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
-  }, [inputRef]);
+  }, [disabled, inputRef]);
 
   const hintText = error
     || (formulaContext
       ? 'Formula expression — @ references lines, globals and functions; line . offers Qty/Rate/Mult/Total.'
-      : hint);
+      : hint || '');
 
   return (
     <form
-      className="border-t border-[color:var(--ui-border)] px-5 py-3 space-y-2"
+      className="violet-composer"
+      data-flying={flying ? 'true' : undefined}
       onSubmit={event => { event.preventDefault(); submit(); }}
     >
       <label htmlFor="violet-input" className="sr-only">Ask Violet</label>
-      <div ref={anchorRef} className="violet-composer-row relative flex items-stretch gap-2">
+      <div ref={anchorRef} className="violet-composer-row relative">
         <input
           ref={formulaInputRef}
           id="violet-input"
@@ -99,7 +102,7 @@ function VioletFormulaComposer({
           onCompositionStart={handleCompositionStart}
           onCompositionEnd={handleCompositionEnd}
           maxLength={500}
-          className={`${inputCls('md')} min-w-0 flex-1`}
+          className={`${inputCls('md')} violet-composer-input min-w-0 flex-1`}
           placeholder="e.g. = @Camera days.Qty * 2"
           autoComplete="off"
           spellCheck={false}
@@ -111,7 +114,10 @@ function VioletFormulaComposer({
           aria-activedescendant={menuOpen ? activeDescendantId : undefined}
           aria-describedby="violet-input-hint"
         />
-        <Button type="submit" variant="primary" disabled={disabled || !value.trim()}>Send</Button>
+        <Button type="submit" variant="primary" className="violet-send shrink-0"
+          aria-label="Send" disabled={disabled || !value.trim()}>
+          <ArrowUp size={20} strokeWidth={2.4} aria-hidden />
+        </Button>
         <VioletMentionMenu
           open={menuOpen}
           view={menuView}
@@ -121,7 +127,7 @@ function VioletFormulaComposer({
           onClose={closeMenu}
         />
       </div>
-      <div id="violet-input-hint" className={`text-[11px] ${error ? 'text-red-600' : 'text-[color:var(--ui-text-faint)]'}`}>
+      <div id="violet-input-hint" className={`violet-composer-hint ${error ? 'text-red-600' : ''}`}>
         {hintText}
       </div>
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
@@ -167,7 +173,7 @@ function suggestionIcon(project: Project, suggestion: MentionSuggestion): ReactN
 /** Mention mode: kit RichTextEditor token chips + our grouped SearchMenu
  *  autocomplete (mapped through the flat editor text). */
 function VioletRichComposer({
-  project, scopeKey, value, onChange, onSubmit, inputRef, hint, disabled,
+  project, scopeKey, value, onChange, onSubmit, inputRef, hint, disabled, flying,
 }: VioletComposerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
@@ -506,14 +512,15 @@ function VioletRichComposer({
     return { label: key, color: { text: '#52525b', bg: 'rgba(82,82,91,0.12)' } };
   }, [catalogByToken, project, queryCtx, scopeKey, tokenColor]);
 
-  const hintText = error || hint;
+  const hintText = error || hint || '';
 
   return (
     <form
-      className="border-t border-[color:var(--ui-border)] px-5 py-3 space-y-2"
+      className="violet-composer"
+      data-flying={flying ? 'true' : undefined}
       onSubmit={event => { event.preventDefault(); submit(); }}
     >
-      <div ref={rootRef} className="violet-composer-row relative flex items-stretch gap-2" onKeyDownCapture={handleKeyDownCapture}>
+      <div ref={rootRef} className="violet-composer-row relative" onKeyDownCapture={handleKeyDownCapture}>
         <div ref={anchorRef} className="violet-composer-editor min-w-0 flex-1">
           <KitRichTextEditor
             key={editorNonce}
@@ -533,7 +540,10 @@ function VioletRichComposer({
             markBoundarySpaces
           />
         </div>
-        <Button type="submit" variant="primary" className="shrink-0" disabled={disabled || !value.trim()}>Send</Button>
+        <Button type="submit" variant="primary" className="violet-send shrink-0"
+          aria-label="Send" disabled={disabled || !value.trim()}>
+          <ArrowUp size={20} strokeWidth={2.4} aria-hidden />
+        </Button>
         <VioletMentionMenu
           open={menuOpen}
           view={activeView}
@@ -543,7 +553,7 @@ function VioletRichComposer({
           onClose={closeMenu}
         />
       </div>
-      <div id="violet-input-hint" className={`text-[11px] ${error ? 'text-red-600' : 'text-[color:var(--ui-text-faint)]'}`}>
+      <div id="violet-input-hint" className={`violet-composer-hint ${error ? 'text-red-600' : ''}`}>
         {hintText}
       </div>
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
