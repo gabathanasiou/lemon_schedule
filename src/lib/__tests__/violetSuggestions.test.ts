@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createCorpusHarness, makeCorpusProject } from './violetCorpus';
 import { violetSuggestions } from '../violet/suggestions';
+import { GUIDED_FLOWS, matchGuidedFlow } from '../violet/actionTemplates';
+import { consumeVioletHandoff } from '../violet/handoff';
 
 const NOW = new Date(2026, 11, 20, 12, 0, 0);
 const TABS = ['schedule', 'calendar', 'breakdown', 'budget', 'design', 'reports', 'production', 'rules'];
@@ -98,12 +100,46 @@ describe('Violet suggestions — page and state aware', () => {
       }
       expect(windows.size, `${tab}/${subTab}/${subMode || ''} rotates`).toBeGreaterThan(1);
       for (const request of requests) {
+        const suggestion = violetSuggestions(tab, project, NOW, subTab || undefined, subMode, 0).find(item => item.request === request);
+        // Prefill actions only fill the composer; they are not sent as-is.
+        if (suggestion?.prefill || request.endsWith(' ')) continue;
         const h = createCorpusHarness(project);
         const reply = h.session.send(request);
-        expect(reply.kind, `${tab}/${subTab}/${subMode || ''}: ${request}`).toBe('answer');
+        const guided = matchGuidedFlow(request);
+        if (guided) {
+          expect(['clarify', 'answer'], `${tab}/${subTab}/${subMode || ''}: ${request}`).toContain(reply.kind);
+          if (GUIDED_FLOWS[guided].steps.length) {
+            expect(reply.kind, `${tab}/${subTab}/${subMode || ''}: ${request}`).toBe('clarify');
+            expect(reply.choices?.length || reply.examples?.length, `${tab}/${subTab}/${subMode || ''}: ${request}`).toBeGreaterThan(0);
+          }
+        } else {
+          expect(reply.kind, `${tab}/${subTab}/${subMode || ''}: ${request}`).toBe('answer');
+        }
         expect(h.dispatchCount).toBe(0);
+        consumeVioletHandoff(['callTimes', 'event', 'addCrew']);
       }
     }
+  });
+
+  it('adds contextual action chips for the live selection', () => {
+    const project = makeCorpusProject();
+    const sceneSelected = violetSuggestions('schedule', project, NOW, undefined, undefined, 0, { sceneIds: ['s1'] });
+    expect(sceneSelected[0]).toMatchObject({ label: 'Move selected scene…', request: 'Move selected scenes' });
+    expect(sceneSelected[1].request).toBe("Who's in scene 1?");
+    const h = createCorpusHarness(project);
+    const who = h.session.send(sceneSelected[1].request);
+    expect(who.kind).toBe('answer');
+    expect(h.dispatchCount).toBe(0);
+
+    const daySelected = violetSuggestions('production', project, NOW, 'days', 'manager', 0, { dayDate: '2026-12-21' });
+    expect(daySelected[0].label).toContain('Brief');
+    expect(daySelected[1].request).toBe('Prepare a call sheet checklist for 2026-12-21');
+    expect(daySelected[2]).toMatchObject({ request: 'Add a note to 2026-12-21: ', prefill: true });
+    const checklist = createCorpusHarness(project).session.send(daySelected[1].request);
+    expect(checklist.kind).toBe('answer');
+
+    const multi = violetSuggestions('schedule', project, NOW, undefined, undefined, 0, { sceneIds: ['s1', 's2'] });
+    expect(multi[0].request).toBe('Move selected scenes');
   });
 
   it('uses the same page-aware suggestions for fallback examples', () => {

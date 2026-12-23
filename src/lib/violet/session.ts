@@ -42,6 +42,8 @@ import { sceneTypeCatalog, sceneTypeDisplay, sceneTypeEquals, resolveSceneTypeOp
 import type { VioletReadQuery } from './query/types';
 import { continueDaySubject, continueReadQuery, lastReadDateRef } from './readFollowups';
 import { violetSuggestions } from './suggestions';
+import { GUIDED_FLOWS, WIKI_ACTION_HINTS, guidedChoices, matchGuidedFlow, type GuidedFlowId } from './actionTemplates';
+import { requestVioletHandoff } from './handoff';
 import { VIOLET_VARIANTS } from './variants';
 import {
   draftCrewRole, draftLinkedReview, draftLink, validateCrewRoleDraft, type VioletDraftView,
@@ -155,7 +157,19 @@ type Pending =
       question: string;
       candidateIds: string[];
       choices?: VioletChoice[];
+    }
+  | {
+      type: 'guided';
+      scopeKey: string;
+      createdAt: number;
+      flow: GuidedFlowId;
+      stepIndex: number;
+      values: Record<string, string>;
+      question: string;
+      choices?: VioletChoice[];
     };
+
+type GuidedPending = Extract<Pending, { type: 'guided' }>;
 
 interface StoredPreview {
   id: string;
@@ -234,6 +248,7 @@ type ActionTarget =
   | { kind: 'query'; intent: DateQueryIntent; date: string; range?: string }
   | { kind: 'runQuery'; query: QuerySpec; offset?: number; replace?: boolean }
   | { kind: 'navigate'; target: string }
+  | { kind: 'guided'; flow: GuidedFlowId }
   | { kind: 'openPlace'; place: AppPlace }
   | { kind: 'readQuery'; query: VioletReadQuery }
   | { kind: 'openDay'; date: string }
@@ -655,14 +670,22 @@ export class VioletSession {
   private fallbackExamples(count = 4): string[] {
     const { project, scope } = this.currentScope();
     const rotation = this.suggestionRotation++;
-    return violetSuggestions(scope.activeTab, project, this.deps.now(), scope.activeSubTab, scope.activeSubMode, rotation)
+    return violetSuggestions(scope.activeTab, project, this.deps.now(), scope.activeSubTab, scope.activeSubMode, rotation, this.syncSelection())
       .map(item => item.request).slice(0, count);
   }
 
   private knowledgeAnswerReply(answer: KnowledgeAnswer): VioletReply {
-    const actions = answer.action
+    const actions: CardAction[] = answer.action
       ? [this.issueAction(`Open ${placeLabel(answer.action)}`, { kind: 'openPlace', place: answer.action })]
       : [];
+    const hintFlow = answer.wikiId ? WIKI_ACTION_HINTS[answer.wikiId] : undefined;
+    if (hintFlow) {
+      const { scope } = this.currentScope();
+      const editFlow = !['call-sheet'].includes(hintFlow);
+      if (!editFlow || (!scope.shared && !scope.readOnly && scope.canEdit)) {
+        actions.push(this.issueAction(`Do it: ${GUIDED_FLOWS[hintFlow].prompt}`, { kind: 'guided', flow: hintFlow }));
+      }
+    }
     return this.answer(answer.text, {
       ...(answer.details.length ? { details: answer.details } : {}),
       ...(answer.sections.length ? { sections: answer.sections } : {}),
@@ -757,9 +780,12 @@ export class VioletSession {
     // A new Help/wiki question during a knowledge clarification is handled by
     // the pending-choice flow (it may rephrase the choice or start a new one).
     const knowledgeFollowUp = this.pending?.type === 'knowledge' && direct.intent === 'help.search';
+    // Guided slot answers are consumed verbatim — a bare topic that looks like a
+    // help query must not steal the answer; explicit social/control turns still do.
+    const guidedPending = this.pending?.type === 'guided';
     const informational = !knowledgeFollowUp && (direct.intent === 'social.greeting' || direct.intent === 'social.thanks'
       || direct.intent === 'social.identity' || direct.intent === 'social.frustration'
-      || direct.intent === 'capabilities' || direct.intent === 'help.search'
+      || direct.intent === 'capabilities' || (direct.intent === 'help.search' && !guidedPending)
       || direct.intent === 'paging.next' || direct.intent === 'paging.previous');
     if (informational && (this.draft || this.preview || this.pending)) {
       const reply = this.route(direct, normalized, scope, project, key);
@@ -881,6 +907,10 @@ export class VioletSession {
         if (!place) return this.unavailable(`I cannot open “${target.target}”. I only open known Lemon places.`);
         this.deps.navigate?.(place);
         return this.answer(`Opening ${placeLabel(place)}.`, { navigation: { kind: 'internal', place } });
+      }
+      case 'guided': {
+        const { scope, project } = this.currentScope();
+        return this.startGuided(target.flow, scope, project, key);
       }
       case 'openPlace': {
         this.deps.navigate?.(target.place);
@@ -1251,7 +1281,7 @@ export class VioletSession {
   private isPurePendingFragment(input: string): boolean {
     const pending = this.pending;
     if (!pending) return false;
-    if (pending.type === 'read' || pending.type === 'knowledge') return false;
+    if (pending.type === 'read' || pending.type === 'knowledge' || pending.type === 'guided') return false;
     if (pending.missing === 'date') {
       const cleaned = cleanDatePhrase(input);
       return /^(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun|day\s+\d{1,3}|that day|this day|(?:the )?selected day|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/i.test(cleaned);
@@ -1277,6 +1307,7 @@ export class VioletSession {
       if (picked) return this.resolvePendingValue(picked);
       return null;
     }
+    if (this.pending.type === 'guided') return this.resolvePendingValue(input);
     const direct = interpretViolet(input, { allowEdits: true, project: this.currentScope().project });
     if (direct.intent === 'confirm' || direct.intent === 'deny' || direct.intent === 'cancel') return null;
     if (direct.intent !== 'unsupported') return null;
@@ -1296,6 +1327,9 @@ export class VioletSession {
       const hit = knowledgeHitById(value);
       if (!hit) return this.unavailable('That answer is no longer available. Ask again.');
       return this.knowledgeAnswerReply(answerKnowledgeHit(hit));
+    }
+    if (pending.type === 'guided') {
+      return this.resolveGuidedValue(pending, value);
     }
     if (pending.type === 'read') {
       const { project, key } = this.currentScope();
@@ -1333,6 +1367,8 @@ export class VioletSession {
     project: Project | null,
     scopeKey: string,
   ): VioletReply {
+    const guidedFlow = matchGuidedFlow(input);
+    if (guidedFlow) return this.startGuided(guidedFlow, scope, project, scopeKey);
     const CLEAR_CONTEXT_INTENTS = new Set<Interpretation['intent']>([
       'calculate', 'convert', 'budget.percent', 'budget.total', 'budget.left', 'budget.draft',
       'day.setCall', 'scene.move', 'scene.moveSelected', 'day.addNote', 'day.addBreak', 'scene.setDuration',
@@ -1808,10 +1844,16 @@ export class VioletSession {
       case 'day.setCall': {
         const gate = this.editGate(scope, project);
         if (gate) return this.unavailable(gate);
-        return this.handleEditDate({
+        const base: Pending = {
           type: 'edit', kind: 'day.setCall', scopeKey, createdAt: this.nowMs(), missing: 'date',
-          rawTime: direct.slots.time, question: 'Which day should I change the call for?',
-        }, direct.slots.date || '', false);
+          ...(direct.slots.time ? { rawTime: direct.slots.time } : {}),
+          question: 'Which day should I change the call for?',
+        };
+        if (!direct.slots.date) {
+          this.pending = base;
+          return this.clarify(base.question, undefined, { examples: ['Day 2', 'tomorrow', '2026-12-21'] });
+        }
+        return this.handleEditDate(base, direct.slots.date, false);
       }
       case 'scene.move': {
         const gate = this.editGate(scope, project);
@@ -3854,11 +3896,159 @@ export class VioletSession {
     if (res.kind !== 'resolved') {
       const message = res.message || 'What time should the day call be?';
       this.pending = { ...base, missing: 'time', rawTime: undefined, createdAt: this.nowMs(), choices: undefined, question: 'What time should the day call be?' };
-      if (followUp) return this.clarify(message, undefined, { examples: ['07:30', '7:30 PM'] });
+      if (followUp || !rawTime.trim()) return this.clarify(!rawTime.trim() ? 'What time should the day call be?' : message, undefined, { examples: ['07:30', '7:30 PM'] });
       return this.invalid(message, { examples: ['07:30', '7:30 PM'] });
     }
     this.pending = null;
     return this.propose({ ...base, time: res.time, rawTime: undefined });
+  }
+
+  // ---- Guided action flows (RM-542) --------------------------------------
+
+  private startGuided(flow: GuidedFlowId, scope: VioletScope, project: Project | null, scopeKey: string): VioletReply {
+    this.clearReadContext();
+    if (!project) return this.unavailable('Open a project before using an action.');
+    const def = GUIDED_FLOWS[flow];
+    if (!def.steps.length) return this.finishGuided(flow, {}, scope, project, scopeKey);
+    return this.askGuidedStep({
+      type: 'guided', scopeKey, createdAt: this.nowMs(), flow,
+      stepIndex: 0, values: {}, question: '',
+    }, project);
+  }
+
+  private askGuidedStep(pending: GuidedPending, project: Project | null, note?: string): VioletReply {
+    const def = GUIDED_FLOWS[pending.flow];
+    const step = def.steps[pending.stepIndex];
+    if (!step) return this.finishGuided(pending.flow, pending.values, this.currentScope().scope, project, pending.scopeKey);
+    const rawQuestion = typeof step.question === 'function' ? step.question(pending.values) : step.question;
+    const choices = guidedChoices(project ? step.choices?.(project) : undefined, prefix => this.nextId(prefix));
+    const question = note ? `${note} ${rawQuestion}` : rawQuestion;
+    this.pending = { ...pending, createdAt: this.nowMs(), question, choices };
+    const examples = step.examples?.(pending.values, project);
+    return this.clarify(question, choices, examples?.length ? { examples } : {});
+  }
+
+  private resolveGuidedValue(pending: GuidedPending, raw: string): VioletReply {
+    const { scope, project, key } = this.currentScope();
+    const def = GUIDED_FLOWS[pending.flow];
+    const step = def.steps[pending.stepIndex];
+    if (!step) {
+      this.pending = null;
+      return this.finishGuided(pending.flow, pending.values, scope, project, key);
+    }
+    const value = raw.trim();
+    const problem = step.validate ? step.validate(value) : (!value ? 'Give me a value.' : null);
+    if (problem) return this.askGuidedStep(pending, project, problem);
+    const values = { ...pending.values, [step.key]: value };
+    const nextIndex = pending.stepIndex + 1;
+    this.pending = null;
+    if (nextIndex >= def.steps.length) return this.finishGuided(pending.flow, values, scope, project, key);
+    return this.askGuidedStep({ ...pending, values, stepIndex: nextIndex }, project);
+  }
+
+  private finishGuided(
+    flow: GuidedFlowId,
+    values: Record<string, string>,
+    scope: VioletScope,
+    project: Project | null,
+    scopeKey: string,
+  ): VioletReply {
+    if (!project) return this.unavailable('Open a project before using an action.');
+    this.pending = null;
+    this.clearReadContext();
+    const route = (intent: Interpretation['intent'], slots: Record<string, string>, input: string): VioletReply =>
+      this.route({ intent, slots } as Interpretation, input, scope, project, scopeKey);
+    switch (flow) {
+      case 'set-day-call':
+        return route('day.setCall', { date: values.date || '', time: values.time || '' },
+          `Set ${values.date || ''} day call to ${values.time || ''}`);
+      case 'move-scene':
+        return route('scene.move', { number: values.number || '', ...(values.date ? { date: values.date } : {}) },
+          `Move scene ${values.number || ''} to ${values.date || ''}`);
+      case 'move-selected':
+        return route('scene.moveSelected', { ref: 'selected', ...(values.date ? { date: values.date } : {}) },
+          `Move selected scenes to ${values.date || ''}`);
+      case 'add-day-note':
+        return route('day.addNote', { date: values.date || '', text: values.text || '' },
+          `Add a note to ${values.date || ''}: ${values.text || ''}`);
+      case 'add-day-break':
+        return route('day.addBreak', { date: values.date || '', minutes: values.minutes || '', label: 'BREAK' },
+          `Add a ${values.minutes || ''} minute break to ${values.date || ''}`);
+      case 'set-scene-duration':
+        return route('scene.setDuration', { number: values.number || '', minutes: values.minutes || '' },
+          `Set scene ${values.number || ''} duration to ${values.minutes || ''} minutes`);
+      case 'booking-terms':
+        return route('draft.booking', { element: values.element || '' }, `Prepare booking terms for ${values.element || ''}`);
+      case 'link':
+        return route('draft.link', { a: values.a || '', b: values.b || '' },
+          `Prepare a link from ${values.a || ''} to ${values.b || ''}`);
+      case 'availability-rule':
+        return route('draft.rule', { element: values.element || '', ...(values.date ? { date: values.date } : {}) },
+          `Prepare an availability rule for ${values.element || ''} on ${values.date || ''}`);
+      case 'crew-role':
+        return route('draft.crewRole', { name: values.name || '', department: values.department || '' },
+          `Create crew role ${values.name || ''} in ${values.department || ''}`);
+      case 'call-sheet':
+        return route('report.callSheetChecklist', { date: values.date || '' },
+          `Prepare a call sheet checklist for ${values.date || ''}`);
+      case 'department-report':
+        return route('report.departmentDraft', { department: values.department || '' },
+          `Prepare a department report draft for ${values.department || ''}`);
+      case 'open-scene-sheet': {
+        const matches = scenesByNumber(project, values.number || '');
+        if (matches.length !== 1) {
+          return matches.length > 1
+            ? this.unavailable(`Scene ${values.number} is ambiguous — use the scene sheet to pick it.`, {
+                details: matches.map(scene => sceneLabel(scene)),
+              })
+            : this.unavailable(`No scene numbered “${values.number || ''}” was found.`);
+        }
+        const place: AppPlace = { tab: 'breakdown', sub: 'sheet', sceneId: matches[0].id };
+        this.deps.navigate?.(place);
+        return this.answer(`Opening ${sceneLabel(matches[0])} in Scene Sheet.`, { navigation: { kind: 'internal', place } });
+      }
+      case 'open-call-sheet': {
+        const res = this.resolveDateRef(values.date || '');
+        if (res.kind !== 'resolved') return this.invalid(res.kind === 'invalid' ? res.message : 'Which day’s call sheet should I open?');
+        const day = findDay(snapshotSchedule(project), res.date);
+        if (!day) return this.unavailable('That shoot day is not in the active schedule.');
+        const place: AppPlace = { tab: 'production', sub: 'days', mode: 'callsheet', daySection: day.sectionIndex };
+        this.deps.navigate?.(place);
+        return this.answer(`Opening the call sheet for ${dayHeading(day)}.`, { navigation: { kind: 'internal', place } });
+      }
+      case 'add-event': {
+        const res = this.resolveDateRef(values.date || '');
+        if (res.kind !== 'resolved') return this.invalid(res.kind === 'invalid' ? res.message : 'Which day should the event go on?');
+        const day = findDay(snapshotSchedule(project), res.date);
+        if (!day) return this.unavailable('That shoot day is not in the active schedule.');
+        const place: AppPlace = { tab: 'production', sub: 'days', mode: 'manager', daySection: day.sectionIndex };
+        this.deps.navigate?.(place);
+        requestVioletHandoff({ kind: 'event', date: day.date });
+        return this.answer(`Opening a new event on ${dayHeading(day)} in Day Manager.`, { navigation: { kind: 'internal', place } });
+      }
+      case 'open-call-times': {
+        const selection = this.syncSelection();
+        const day = selection.dayDate ? findDay(snapshotSchedule(project), selection.dayDate) : undefined;
+        const place: AppPlace = {
+          tab: 'production', sub: 'days', mode: 'manager',
+          ...(day ? { daySection: day.sectionIndex } : {}),
+        };
+        this.deps.navigate?.(place);
+        requestVioletHandoff({ kind: 'callTimes' });
+        return this.answer('Opening call time settings in Day Manager.', { navigation: { kind: 'internal', place } });
+      }
+      case 'add-crew-member': {
+        const selection = this.syncSelection();
+        const day = selection.dayDate ? findDay(snapshotSchedule(project), selection.dayDate) : undefined;
+        const place: AppPlace = {
+          tab: 'production', sub: 'days', mode: 'manager',
+          ...(day ? { daySection: day.sectionIndex } : {}),
+        };
+        this.deps.navigate?.(place);
+        requestVioletHandoff({ kind: 'addCrew' });
+        return this.answer('Opening Add Crew Member in Day Manager.', { navigation: { kind: 'internal', place } });
+      }
+    }
   }
 
   private proposeEditRequest(request: VioletEditRequest): VioletReply {

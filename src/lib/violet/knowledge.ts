@@ -18,6 +18,8 @@ export interface KnowledgeAnswer {
   text: string;
   details: string[];
   sections: VioletSection[];
+  /** Article id when this answer came from a wiki how-to. */
+  wikiId?: string;
   /** Destination action (wiki articles) rendered as a button. */
   action?: AppPlace;
   /** Related wiki questions shown as clickable chips. */
@@ -77,6 +79,7 @@ export function answerKnowledgeHit(hit: HelpIndexEntry): KnowledgeAnswer {
         text: article.answer,
         details: [],
         sections,
+        wikiId: article.id,
         ...(article.destination ? { action: article.destination as AppPlace } : {}),
         related,
         source: hit.source,

@@ -1,6 +1,6 @@
 import VioletAnswer from './VioletAnswer';
 import VioletComposer from './violet/VioletComposer';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import Modal, { ModalFooter } from './Modal';
 import ModalFooterButton from './ModalFooterButton';
@@ -15,6 +15,9 @@ import type { AppPlace, AppTabId } from '../lib/appNav';
 import { violetAnnouncement, type DraftEdit } from '../lib/violet/cards';
 import { VioletSession, type VioletDeps, type VioletMessage, type VioletReply, type VioletScope } from '../lib/violet';
 import { violetSuggestions } from '../lib/violet/suggestions';
+import { getVioletSelection, subscribeVioletSelection } from '../lib/violet/selection';
+import { actionTemplatesFor, type VioletActionTemplate } from '../lib/violet/actionTemplates';
+import { capabilitiesForScope } from '../lib/violet/capabilities';
 import { QUESTION_FLIGHT_MS, typingDelay } from './violet/chatTiming';
 import { violetMotionOn } from './violet/portraitFlight';
 
@@ -407,10 +410,28 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
   useEffect(() => {
     if (open) starterRotationRef.current += 1;
   }, [open]);
+  const selection = useSyncExternalStore(subscribeVioletSelection, getVioletSelection, getVioletSelection);
   const starters = useMemo(() => {
     if (!open || lastThreadId) return [];
-    return violetSuggestions(activeTab, project, new Date(), subTab, subMode, Math.max(0, starterRotationRef.current));
-  }, [open, lastThreadId, activeTab, project, subTab, subMode]);
+    return violetSuggestions(activeTab, project, new Date(), subTab, subMode, Math.max(0, starterRotationRef.current), selection);
+  }, [open, lastThreadId, activeTab, project, subTab, subMode, selection]);
+
+  const actionTemplates = useMemo(() => {
+    const availability = new Map(capabilitiesForScope(scope).map(entry => [entry.capability.id, entry.enabled]));
+    return actionTemplatesFor(activeTab, id => availability.get(id) ?? false);
+  }, [activeTab, scope]);
+  const focusComposer = useCallback(() => {
+    requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+  }, []);
+  const runTemplate = useCallback((template: VioletActionTemplate) => {
+    setInput('');
+    if (template.prefill) {
+      setInput(template.prompt);
+      focusComposer();
+      return;
+    }
+    submitText(template.prompt);
+  }, [focusComposer, submitText]);
 
   return (
     <>
@@ -462,8 +483,20 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
                 </p>
               </div>
               <div className="violet-starters">
-                {starters.map(({ label, request }) => (
-                  <button key={request} type="button" onClick={() => submitText(request)} className="violet-chip violet-starter">{label}</button>
+                {starters.map(suggestion => (
+                  <button
+                    key={suggestion.request}
+                    type="button"
+                    onClick={() => {
+                      if (suggestion.prefill) {
+                        setInput(suggestion.request);
+                        focusComposer();
+                      } else {
+                        submitText(suggestion.request);
+                      }
+                    }}
+                    className="violet-chip violet-starter"
+                  >{suggestion.label}</button>
                 ))}
               </div>
             </div>
@@ -496,10 +529,12 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
           scopeKey={scope.key}
           value={input}
           onChange={handleComposerChange}
-          onSubmit={text => submitText(text, true)}
+          onSubmit={text => { if (!text.startsWith('/')) submitText(text, true); }}
           inputRef={inputRef}
           flying={flightActive}
           disabled={pending}
+          actionTemplates={actionTemplates}
+          onSelectAction={runTemplate}
         />
       </div>
     </Modal>

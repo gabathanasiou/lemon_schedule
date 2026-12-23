@@ -119,7 +119,11 @@ const NAV_TARGETS: { names: string[]; place: AppPlace }[] = [
   { names: ['reports', 'day out of days', 'doods'], place: { tab: 'reports', sub: 'doods' } },
   { names: ['element breakdown'], place: { tab: 'reports', sub: 'elementBreakdown' } },
   { names: ['rules', 'conflicts'], place: { tab: 'rules' } },
-  { names: ['design', 'designer'], place: { tab: 'design', sub: 'designer' } },
+  { names: ['design', 'designer', 'report designer', 'reports designer'], place: { tab: 'design', sub: 'designer' } },
+  { names: ['ribbon designer', 'ribbons'], place: { tab: 'design', sub: 'ribbons' } },
+  { names: ['schema', 'sheet', 'breakdown sheet'], place: { tab: 'breakdown', sub: 'sheet' } },
+  { names: ['colors', 'colours'], place: { tab: 'design', sub: 'colors' } },
+  { names: ['day types', 'daytypes'], place: { tab: 'calendar', sub: 'dayTypes' } },
 ];
 
 /** Fixed allow-list of destinations; never construct places from user text. */

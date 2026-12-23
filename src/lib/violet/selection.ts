@@ -21,32 +21,10 @@ export interface VioletSelection {
 
 const sources = new Map<string, VioletSelection>();
 let selectionChangeSeq = 0;
+let cachedSelection: VioletSelection = {};
+const listeners = new Set<() => void>();
 
-/** Publish or clear this source's contribution. `null` clears that source. */
-export function setVioletSelection(
-  selection: VioletSelection | null | undefined,
-  source = 'default',
-): void {
-  if (!selection) {
-    if (sources.delete(source)) selectionChangeSeq += 1;
-    return;
-  }
-  sources.set(source, { ...selection });
-  selectionChangeSeq += 1;
-}
-
-/** Clear one source (default: every source). */
-export function clearVioletSelection(source?: string): void {
-  if (source) {
-    if (sources.delete(source)) selectionChangeSeq += 1;
-  } else if (sources.size > 0) {
-    sources.clear();
-    selectionChangeSeq += 1;
-  }
-}
-
-/** Merged canonical selection from every mounted owner. */
-export function getVioletSelection(): VioletSelection {
+function snapshotSelection(): VioletSelection {
   const merged: VioletSelection = {};
   for (const part of sources.values()) {
     if (part.sceneIds !== undefined) merged.sceneIds = part.sceneIds;
@@ -66,4 +44,50 @@ export function getVioletSelection(): VioletSelection {
     `r${selectionChangeSeq}`,
   ].join('|');
   return { ...merged, revision };
+}
+
+function emitSelection(): void {
+  cachedSelection = snapshotSelection();
+  for (const listener of listeners) listener();
+}
+
+/** Publish or clear this source's contribution. `null` clears that source. */
+export function setVioletSelection(
+  selection: VioletSelection | null | undefined,
+  source = 'default',
+): void {
+  if (!selection) {
+    if (sources.delete(source)) {
+      selectionChangeSeq += 1;
+      emitSelection();
+    }
+    return;
+  }
+  sources.set(source, { ...selection });
+  selectionChangeSeq += 1;
+  emitSelection();
+}
+
+/** Clear one source (default: every source). */
+export function clearVioletSelection(source?: string): void {
+  if (source) {
+    if (sources.delete(source)) {
+      selectionChangeSeq += 1;
+      emitSelection();
+    }
+  } else if (sources.size > 0) {
+    sources.clear();
+    selectionChangeSeq += 1;
+    emitSelection();
+  }
+}
+
+/** Merged canonical selection from every mounted owner (stable snapshot). */
+export function getVioletSelection(): VioletSelection {
+  return cachedSelection;
+}
+
+export function subscribeVioletSelection(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }

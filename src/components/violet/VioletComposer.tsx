@@ -10,7 +10,7 @@ import {
   RichTextEditor as KitRichTextEditor, inputCls,
   type RichTextEditorHandle, type SearchMenuHandle, type SearchMenuItem, type TokenMeta,
 } from '@gabriel/ui-kit';
-import { ArrowUp, CalendarDays, Clapperboard, Hash, MapPin, Receipt, UserRound, Users, Wrench } from 'lucide-react';
+import { ArrowUp, CalendarDays, Clapperboard, Hash, MapPin, Receipt, Sparkles, UserRound, Users, Wrench } from 'lucide-react';
 import Button from '../Button';
 import type { Project } from '../../types';
 import { buildVioletQueryContext } from '../../lib/violet/query/context';
@@ -29,6 +29,7 @@ import type { MentionFieldSuggestion, MentionSuggestion } from '../../lib/violet
 import type { VioletSubjectRef } from '../../lib/violet/bindings';
 import { CAT_ICONS, getCustomIcon } from '../../lib/categories';
 import { isImeConfirm } from '../../lib/keys';
+import type { VioletActionTemplate } from '../../lib/violet/actionTemplates';
 import VioletMentionMenu from './VioletMentionMenu';
 import { useVioletMentions, type VioletComposerMenuView } from './useVioletMentions';
 
@@ -43,6 +44,9 @@ export interface VioletComposerProps {
   disabled?: boolean;
   /** Suppress the placeholder while the typed text is flying into the thread. */
   flying?: boolean;
+  /** Deterministic action palette (typed “/”) using the shared SearchMenu. */
+  actionTemplates?: VioletActionTemplate[];
+  onSelectAction?: (template: VioletActionTemplate) => void;
 }
 
 const LISTBOX_ID = 'violet-mention-listbox';
@@ -139,7 +143,8 @@ function VioletFormulaComposer({
 
 type RichMenuPayload =
   | { kind: 'mention'; suggestion: MentionSuggestion; range: { start: number; end: number } }
-  | { kind: 'field'; field: MentionFieldSuggestion; baseToken: string; range: { start: number; end: number } };
+  | { kind: 'field'; field: MentionFieldSuggestion; baseToken: string; range: { start: number; end: number } }
+  | { kind: 'action'; template: VioletActionTemplate };
 
 function iconNode(Icon: React.ElementType): ReactNode {
   return createElement(Icon, { className: 'w-3.5 h-3.5 shrink-0', 'aria-hidden': true });
@@ -173,7 +178,7 @@ function suggestionIcon(project: Project, suggestion: MentionSuggestion): ReactN
 /** Mention mode: kit RichTextEditor token chips + our grouped SearchMenu
  *  autocomplete (mapped through the flat editor text). */
 function VioletRichComposer({
-  project, scopeKey, value, onChange, onSubmit, inputRef, hint, disabled, flying,
+  project, scopeKey, value, onChange, onSubmit, inputRef, hint, disabled, flying, actionTemplates, onSelectAction,
 }: VioletComposerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
@@ -285,7 +290,34 @@ function VioletRichComposer({
 
   const payload = new Map<string, RichMenuPayload>();
   let menuView: VioletComposerMenuView | null = null;
-  if (fieldQuery) {
+  const slashAction = plain.startsWith('/') && !!actionTemplates?.length;
+  if (slashAction) {
+    const query = plain.slice(1);
+    const needle = query.trim().toLowerCase();
+    const matches = actionTemplates!
+      .filter(template => !needle
+        || template.label.toLowerCase().includes(needle)
+        || (template.keywords || '').toLowerCase().includes(needle))
+      .slice(0, 10);
+    const icon = iconNode(Sparkles);
+    if (matches.length) {
+      const items: SearchMenuItem[] = matches.map(template => {
+        const id = `action:${template.id}`;
+        payload.set(id, { kind: 'action', template });
+        return {
+          id, label: template.label, group: 'Actions', icon,
+          ...(template.prefill ? { detail: 'fills composer' } : {}),
+          keywords: `${template.label} ${template.keywords || ''}`,
+        };
+      });
+      menuView = {
+        key: `action:${query}`,
+        mode: 'action', items,
+        groups: [{ key: 'Actions', label: 'Actions', count: matches.length, icon }],
+        query, queryEmpty: needle === '',
+      };
+    }
+  } else if (fieldQuery) {
     const all = fieldsForMentionSubject(queryCtx, fieldQuery.binding.kind, fieldQuery.binding.category);
     const suggested = approvedFieldSuggestions(all, fieldQuery.binding, fieldQuery.query);
     const seenLabels = new Set<string>();
@@ -377,12 +409,16 @@ function VioletRichComposer({
     if (!item) return;
     setDismissedKey(null);
     setStatus('');
+    if (item.kind === 'action') {
+      onSelectAction?.(item.template);
+      return;
+    }
     if (item.kind === 'mention') {
       applyToken(item.suggestion.token, item.range);
       return;
     }
     applyToken(fieldChipKey(item.baseToken, item.field.key), item.range);
-  }, [applyToken]);
+  }, [applyToken, onSelectAction]);
 
   // Keep the editor's combobox ARIA pointed at the SearchMenu listbox and
   // start with the first option lit on an empty query (after SearchMenu's own

@@ -1,0 +1,218 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { createCorpusHarness, makeCorpusProject } from './violetCorpus';
+import { actionTemplatesFor, GUIDED_FLOWS, matchGuidedFlow } from '../violet/actionTemplates';
+import { consumeVioletHandoff, peekVioletHandoff } from '../violet/handoff';
+import { getVioletSelection, setVioletSelection, clearVioletSelection } from '../violet/selection';
+import { capabilitiesForScope } from '../violet/capabilities';
+import type { VioletChoice } from '../violet/types';
+
+afterEach(() => {
+  consumeVioletHandoff(['callTimes', 'event', 'addCrew']);
+  clearVioletSelection();
+});
+
+function pick(h: ReturnType<typeof createCorpusHarness>, choice: VioletChoice | undefined) {
+  expect(choice, 'expected a choice').toBeTruthy();
+  return h.session.choose(choice!.id);
+}
+
+describe('Violet guided action flows (RM-542)', () => {
+  it('set-day-call asks for day and time, then previews without dispatch', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const askDay = h.session.send('Set a day call time');
+    expect(askDay.kind).toBe('clarify');
+    expect(askDay.text).toContain('Which day');
+    expect(askDay.choices?.length).toBeGreaterThan(0);
+    const askTime = pick(h, askDay.choices?.[0]);
+    expect(askTime.kind).toBe('clarify');
+    expect(askTime.text).toContain('What time');
+    const preview = h.session.send('07:45');
+    expect(preview.kind).toBe('preview');
+    expect(h.dispatchCount).toBe(0);
+    expect(preview.card?.kind).toBe('review');
+  });
+
+  it('keeps asking after an invalid guided value', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const askDay = h.session.send('Add a day break');
+    expect(askDay.kind).toBe('clarify');
+    const askMinutes = pick(h, askDay.choices?.[0]);
+    expect(askMinutes.text).toContain('How long');
+    const invalid = h.session.send('0');
+    expect(invalid.kind).toBe('clarify');
+    expect(invalid.text).toContain('between 1 and 480');
+    const preview = h.session.send('30');
+    expect(preview.kind).toBe('preview');
+    expect(h.dispatchCount).toBe(0);
+  });
+
+  it('moves a scene and adds notes/durations through the existing preview plans', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const askScene = h.session.send('Move a scene');
+    expect(askScene.kind).toBe('clarify');
+    const askDay = h.session.send('1');
+    expect(askDay.kind).toBe('clarify');
+    // Pick a different day than the scene's current Day 1.
+    const preview = pick(h, askDay.choices?.[1]);
+    expect(preview.kind).toBe('preview');
+    expect(h.dispatchCount).toBe(0);
+
+    const h2 = createCorpusHarness(makeCorpusProject());
+    const askNoteDay = h2.session.send('Add a day note');
+    const askNote = pick(h2, askNoteDay.choices?.[0]);
+    expect(askNote.kind).toBe('clarify');
+    const notePreview = h2.session.send('Check permits, then move scene 2');
+    expect(notePreview.kind).toBe('preview');
+    expect(h2.dispatchCount).toBe(0);
+
+    const h3 = createCorpusHarness(makeCorpusProject());
+    const tasks: [string, string, string][] = [];
+    const askDur = h3.session.send('Set a scene duration');
+    const askDurMinutes = h3.session.send('1');
+    expect(askDur.kind).toBe('clarify');
+    expect(askDurMinutes.kind).toBe('clarify');
+    const durPreview = h3.session.send('45');
+    expect(durPreview.kind).toBe('preview');
+    expect(h3.dispatchCount).toBe(0);
+    expect(tasks).toEqual([]);
+  });
+
+  it('moves selected scenes only when a selection exists', () => {
+    const project = makeCorpusProject();
+    const selection = () => ({ sceneIds: ['s1'] });
+    const h = createCorpusHarness(project, { selection });
+    const askDay = h.session.send(GUIDED_FLOWS['move-selected'].prompt);
+    expect(askDay.kind).toBe('clarify');
+    const preview = pick(h, askDay.choices?.[1]);
+    expect(preview.kind).toBe('preview');
+    expect(h.dispatchCount).toBe(0);
+
+    setVioletSelection({ sceneIds: ['s1'] }, 'test-guided');
+    expect(getVioletSelection().sceneIds).toEqual(['s1']);
+    expect(matchGuidedFlow('Move selected scenes')).toBe('move-selected');
+  });
+
+  it('prepares booking terms, links, availability rules and crew roles as drafts (no writes)', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const askCast = h.session.send('Prepare booking terms');
+    expect(askCast.kind).toBe('clarify');
+    expect(askCast.choices?.[0].value).toBe('cast 1');
+    const draft = pick(h, askCast.choices?.[0]);
+    expect(draft.kind).toBe('preview');
+    expect(draft.card?.kind).toBe('review');
+    expect(draft.card?.actions?.map(action => action.label)).toContain('Review change');
+    expect(h.dispatchCount).toBe(0);
+
+    const h2 = createCorpusHarness(makeCorpusProject());
+    expect(h2.session.send('Prepare a link').kind).toBe('clarify');
+    expect(h2.session.send('cast 1').kind).toBe('clarify');
+    const link = h2.session.send('prop GUN');
+    expect(link.kind).toBe('preview');
+    expect(h2.dispatchCount).toBe(0);
+
+    const h3 = createCorpusHarness(makeCorpusProject());
+    const askRuleCast = h3.session.send('Prepare an availability rule');
+    expect(askRuleCast.kind).toBe('clarify');
+    const askRuleDate = pick(h3, askRuleCast.choices?.[0]);
+    expect(askRuleDate.kind).toBe('clarify');
+    const rule = pick(h3, askRuleDate.choices?.[0]);
+    expect(['preview', 'answer', 'unavailable']).toContain(rule.kind);
+    expect(h3.dispatchCount).toBe(0);
+
+    const h4 = createCorpusHarness(makeCorpusProject());
+    expect(h4.session.send('Create a crew role').kind).toBe('clarify');
+    expect(h4.session.send('Night Gaffer').kind).toBe('clarify');
+    const role = h4.session.send('Camera');
+    expect(['preview', 'answer', 'unavailable']).toContain(role.kind);
+    expect(h4.dispatchCount).toBe(0);
+  });
+
+  it('runs call-sheet checklist and department report draft flows', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const askSheet = h.session.send('Prepare a call sheet checklist');
+    const sheet = pick(h, askSheet.choices?.[0]);
+    expect(sheet.kind).toBe('answer');
+    expect(sheet.card?.kind).toBe('checklist');
+    expect(h.dispatchCount).toBe(0);
+
+    const h2 = createCorpusHarness(makeCorpusProject());
+    const askDept = h2.session.send('Prepare a department report draft');
+    expect(askDept.kind).toBe('clarify');
+    const dept = h2.session.send('Camera');
+    expect(dept.kind).toBe('answer');
+    expect(h2.dispatchCount).toBe(0);
+  });
+
+  it('opens Scene Sheet and Call Sheet at the requested target', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    expect(h.session.send('Open a scene in Scene Sheet').kind).toBe('clarify');
+    const openScene = h.session.send('1');
+    expect(openScene.kind).toBe('answer');
+    expect(h.navigateCalls.at(-1)).toEqual({ tab: 'breakdown', sub: 'sheet', sceneId: 's1' });
+
+    const h2 = createCorpusHarness(makeCorpusProject());
+    const askDay = h2.session.send('Open a call sheet');
+    const opened = pick(h2, askDay.choices?.[0]);
+    expect(opened.kind).toBe('answer');
+    expect(h2.navigateCalls.at(-1)).toMatchObject({ tab: 'production', sub: 'days', mode: 'callsheet' });
+  });
+
+  it('requests modal handoffs for call times, events and crew members', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const callTimes = h.session.send('Open call times');
+    expect(callTimes.kind).toBe('answer');
+    expect(peekVioletHandoff()).toEqual({ kind: 'callTimes' });
+    expect(h.navigateCalls.at(-1)).toMatchObject({ tab: 'production', sub: 'days', mode: 'manager' });
+    expect(consumeVioletHandoff(['callTimes'])).toEqual({ kind: 'callTimes' });
+    expect(peekVioletHandoff()).toBeNull();
+
+    const h2 = createCorpusHarness(makeCorpusProject());
+    const askEventDay = h2.session.send('Add a calendar event');
+    expect(askEventDay.kind).toBe('clarify');
+    const eventReply = pick(h2, askEventDay.choices?.[0]);
+    expect(eventReply.kind).toBe('answer');
+    expect(peekVioletHandoff()).toEqual({ kind: 'event', date: '2026-12-21' });
+    expect(consumeVioletHandoff(['event'])).toBeTruthy();
+
+    const h3 = createCorpusHarness(makeCorpusProject());
+    expect(h3.session.send('Add a crew member').kind).toBe('answer');
+    expect(peekVioletHandoff()).toEqual({ kind: 'addCrew' });
+  });
+
+  it('offers a contextual Do it action on actionable wiki answers', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const reply = h.session.send('How do I change a day’s call time?');
+    expect(reply.kind).toBe('answer');
+    const doIt = reply.actions?.find(action => action.label.startsWith('Do it:'));
+    expect(doIt).toBeTruthy();
+    const asked = h.session.act(doIt!.id);
+    expect(asked.kind).toBe('clarify');
+    expect(h.dispatchCount).toBe(0);
+  });
+
+  it('filters palette templates by capability availability and every template is reachable', () => {
+    const project = makeCorpusProject();
+    const scope = createCorpusHarness(project).scope;
+    const all = actionTemplatesFor('schedule', id => capabilitiesForScope(scope).find(entry => entry.capability.id === id)?.enabled ?? false);
+    expect(all.some(template => template.id === 'set-day-call')).toBe(true);
+    const readOnly = actionTemplatesFor('schedule', id => capabilitiesForScope({ ...scope, readOnly: true }).find(entry => entry.capability.id === id)?.enabled ?? false);
+    expect(readOnly.some(template => template.id === 'set-day-call')).toBe(false);
+    expect(readOnly.some(template => template.id === 'open-call-times')).toBe(true);
+
+    for (const template of all) {
+      const h = createCorpusHarness(project);
+      if (template.prefill) {
+        expect(template.prompt.endsWith(' ')).toBe(true);
+        continue;
+      }
+      const reply = h.session.send(template.prompt);
+      if (matchGuidedFlow(template.prompt)) {
+        expect(['clarify', 'answer']).toContain(reply.kind);
+      } else {
+        expect(reply.kind, template.prompt).toBe('answer');
+      }
+      expect(h.dispatchCount, template.prompt).toBe(0);
+      consumeVioletHandoff(['callTimes', 'event', 'addCrew']);
+    }
+  });
+});

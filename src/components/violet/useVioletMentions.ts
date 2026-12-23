@@ -29,7 +29,7 @@ import { useEscapeCapture } from '../../lib/dropdown';
 
 export interface VioletComposerMenuView {
   key: string;
-  mode: 'mention' | 'field' | 'book' | 'line' | 'property';
+  mode: 'mention' | 'field' | 'book' | 'line' | 'property' | 'action';
   items: SearchMenuItem[];
   groups: { key: string; label: string; count?: number; icon?: ReactNode }[];
   query: string;

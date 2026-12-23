@@ -9,6 +9,7 @@ import ProductionDetailsModal from './ProductionDetailsModal';
 import CallTimesSettingsModal from './CallTimesSettingsModal';
 import { useProject, useProjectTheme } from '../../../store';
 import { clearVioletSelection, setVioletSelection } from '../../../lib/violet/selection';
+import { consumeVioletHandoff, subscribeVioletHandoff } from '../../../lib/violet/handoff';
 import { useDayViews, type DayView } from '../../../lib/dayView';
 import { useFollowView } from '../../../lib/supabase/useFollowView';
 import { patchDayMeta } from '../../../lib/dayMeta';
@@ -200,6 +201,19 @@ const DayManagerPage: React.FC<DayManagerPageProps> = ({
     else setVioletSelection(null, 'day-manager');
     return () => clearVioletSelection('day-manager');
   }, [selected?.date, selected?.sectionIndex]);
+
+  // Violet modal handoffs: open the same owning modals with the requested context.
+  useEffect(() => {
+    const apply = () => {
+      const handoff = consumeVioletHandoff(['callTimes', 'event', 'addCrew']);
+      if (!handoff) return;
+      if (handoff.kind === 'callTimes') setCallTimesOpen(true);
+      else if (handoff.kind === 'event') setAdderDate(handoff.date || selected?.date || null);
+      else if (handoff.kind === 'addCrew') setAddCrew({});
+    };
+    apply();
+    return subscribeVioletHandoff(apply);
+  }, [selected?.date]);
 
   useEffect(() => {
     if (selected && prefs.selectedIndex !== selected.sectionIndex) {

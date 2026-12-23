@@ -171,6 +171,8 @@ const RULES: Rule[] = [
   // Edits: anchored, date/time slots restricted, unsafe wording refused before matching.
   { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(${DATE_PATTERN})(?:'s)?\\s+(?:day\\s+)?call(?:\\s+time)?\\s+to\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'], edit: true },
   { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(?:day\\s+)?call(?:\\s+time)?\\s+(?:for|on)\\s+(${DATE_PATTERN})\\s+to\\s+(${TIME_PATTERN})\\??$`, 'i'), slots: ['date', 'time'], edit: true },
+  { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(${DATE_PATTERN})(?:'s)?\\s+(?:day\\s+)?call(?:\\s+time)?\\??$`, 'i'), slots: ['date'], edit: true },
+  { intent: 'day.setCall', re: new RegExp(`^(?:set|change|update)\\s+(?:the\\s+)?(?:day\\s+)?call(?:\\s+time)?\\s+(?:for|on)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['date'], edit: true },
   { intent: 'scene.move', re: new RegExp(`^(?:move|reschedule|put|schedule)\\s+scene\\s+#?([A-Za-z0-9.-]+)(?:\\s+(?:to|on|for)\\s+(${DATE_PATTERN}))?\\??$`, 'i'), slots: ['number', 'date'], edit: true },
   { intent: 'scene.moveSelected', re: new RegExp(`^(?:move|reschedule|put|schedule)\\s+(?:the\\s+)?((?:selected|those|these|them)(?:\\s+(?:scenes?|strips?))?)\\s+(?:to|on|for)\\s+(${DATE_PATTERN})\\??$`, 'i'), slots: ['ref', 'date'], edit: true },
   { intent: 'day.addNote', re: new RegExp(`^(?:add|put|write)\\s+(?:a\\s+)?note\\s+(?:to|on|for)\\s+(${DATE_PATTERN})(?:\\s*[:\\-]\\s*|\\s+(?:saying|that\\s+says)\\s+|\\s+)(.+)$`, 'i'), slots: ['date', 'text'], edit: true, literal: true },

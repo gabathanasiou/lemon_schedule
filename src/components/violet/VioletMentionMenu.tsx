@@ -22,10 +22,11 @@ export default function VioletMentionMenu({ open, view, anchorRef, menuRef, onSe
       key={view.mode}
       ref={menuRef}
       mode="inline"
+      theme="dark"
       hideTrigger
       open
       anchorRef={anchorRef}
-      placeholder="Suggestions"
+      placeholder={view.mode === 'action' ? 'Actions' : 'Suggestions'}
       items={view.items}
       groups={view.groups}
       browseAll={browseAll}

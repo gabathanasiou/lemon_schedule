@@ -6,13 +6,21 @@
 import type { Project } from '../../types';
 import { snapshotSchedule } from './project';
 import { formatDateKey, localDateKey } from './dates';
+import { GUIDED_FLOWS, type GuidedFlowId } from './actionTemplates';
+import type { VioletSelection } from './selection';
 
 export interface VioletSuggestion {
   label: string;
   request: string;
+  /** Fill the composer with this request instead of sending it. */
+  prefill?: boolean;
 }
 
 const wiki = (title: string): VioletSuggestion => ({ label: title, request: title });
+const guide = (id: GuidedFlowId, label?: string): VioletSuggestion => ({
+  label: label ?? GUIDED_FLOWS[id].prompt,
+  request: GUIDED_FLOWS[id].prompt,
+});
 
 const PAGE_HOW_TO: Record<string, VioletSuggestion> = {
   schedule: wiki('How do I sort the stripboard?'),
@@ -250,6 +258,48 @@ const SECTION_SUGGESTIONS: Record<string, VioletSuggestion[]> = {
   ],
 };
 
+const TAB_ACTIONS: Record<string, VioletSuggestion[]> = {
+  schedule: [
+    guide('set-day-call', 'Change a day call time…'),
+    guide('move-scene', 'Move a scene…'),
+    guide('add-day-note', 'Add a day note…'),
+  ],
+  calendar: [
+    guide('add-event', 'Add a calendar event…'),
+    guide('set-day-call', 'Change a day call time…'),
+    guide('add-day-note', 'Add a day note…'),
+  ],
+  breakdown: [
+    guide('set-scene-duration', 'Set a scene duration…'),
+    guide('link', 'Prepare a link…'),
+    guide('booking-terms', 'Prepare booking terms…'),
+  ],
+  budget: [
+    { label: 'Budget formula draft…', request: 'Prepare a budget draft for ', prefill: true },
+    guide('set-day-call', 'Change a day call time…'),
+  ],
+  design: [
+    guide('call-sheet', 'Call sheet checklist…'),
+    guide('department-report', 'Department report draft…'),
+    guide('open-call-sheet', 'Open a call sheet…'),
+  ],
+  reports: [
+    guide('department-report', 'Department report draft…'),
+    { label: 'How do I build a custom report?', request: 'How do I build a custom report?' },
+  ],
+  production: [
+    guide('call-sheet', 'Call sheet checklist…'),
+    guide('open-call-times', 'Open call times…'),
+    guide('add-event', 'Add a calendar event…'),
+    guide('add-crew-member', 'Add a crew member…'),
+    guide('set-day-call', 'Change a day call time…'),
+  ],
+  rules: [
+    guide('availability-rule', 'Prepare an availability rule…'),
+    guide('add-day-note', 'Add a day note…'),
+  ],
+};
+
 const STATIC_BY_TAB: Record<string, VioletSuggestion[]> = {
   design: [
     wiki('How do I build a custom report?'),
@@ -276,6 +326,7 @@ export function violetSuggestions(
   subTab?: string,
   subMode?: string,
   rotation = 0,
+  selection?: VioletSelection,
 ): VioletSuggestion[] {
   const out: VioletSuggestion[] = [];
   const add = (suggestion: VioletSuggestion | undefined) => {
@@ -290,6 +341,25 @@ export function violetSuggestions(
     ? snapshotSchedule(project).days.filter(day => day.date && day.chronoDay > 0)
     : [];
   const day = days.find(item => item.date >= today) ?? days.at(-1);
+
+  // Live selection first: give the user something to do with what they picked.
+  if (selection?.sceneIds?.length && activeTab === 'schedule') {
+    const count = selection.sceneIds.length;
+    add(guide('move-selected', count === 1 ? 'Move selected scene…' : `Move ${count} selected scenes…`));
+    if (count === 1) {
+      const scene = (project?.scenes || []).find(item => item.id === selection.sceneIds![0]);
+      if (scene?.sceneNumber) {
+        add({ label: `Who’s in scene ${scene.sceneNumber}?`, request: `Who's in scene ${scene.sceneNumber}?` });
+      }
+    }
+  }
+  const selectedDay = selection?.dayDate ? days.find(item => item.date === selection.dayDate) : undefined;
+  if (selectedDay) {
+    add({ label: `Brief · ${formatDateKey(selectedDay.date)}`, request: `Brief me on ${selectedDay.date}` });
+    const n = selectedDay.chronoDay;
+    add({ label: `Call sheet checklist · Day ${n}`, request: `Prepare a call sheet checklist for ${selectedDay.date}` });
+    add({ label: `Add a note · Day ${n}`, request: `Add a note to ${selectedDay.date}: `, prefill: true });
+  }
   const daySuggestions = (): VioletSuggestion[] => {
     if (!day) return [];
     const n = day.chronoDay;
@@ -338,6 +408,8 @@ export function violetSuggestions(
     add(PAGE_HOW_TO[activeTab]);
     addAll(TAB_EXTRAS[activeTab]);
   }
+
+  addAll(TAB_ACTIONS[activeTab]);
 
   // Generic state-aware fallbacks fill the pool.
   add({ label: 'How many shoot days do we have?', request: 'How many shoot days do we have?' });
