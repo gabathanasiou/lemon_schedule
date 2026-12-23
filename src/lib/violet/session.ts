@@ -41,6 +41,7 @@ import { executeReadQuery, type ReadClarificationField, type ReadExecutionResult
 import { sceneTypeCatalog, sceneTypeDisplay, sceneTypeEquals, resolveSceneTypeOption } from './sceneTypes';
 import type { VioletReadQuery } from './query/types';
 import { continueDaySubject, continueReadQuery, lastReadDateRef } from './readFollowups';
+import { violetSuggestions } from './suggestions';
 import {
   draftCrewRole, draftLinkedReview, draftLink, validateCrewRoleDraft, type VioletDraftView,
 } from './drafts';
@@ -637,6 +638,12 @@ export class VioletSession {
 
   /** Build a knowledge answer reply with collapsible sections, destination
    *  action and related-question chips. Read-only. */
+  /** Page- and state-aware fallback suggestions (same builder as the modal). */
+  private fallbackExamples(count = 4): string[] {
+    const { project, scope } = this.currentScope();
+    return violetSuggestions(scope.activeTab, project, this.deps.now()).map(item => item.request).slice(0, count);
+  }
+
   private knowledgeAnswerReply(answer: KnowledgeAnswer): VioletReply {
     const actions = answer.action
       ? [this.issueAction(`Open ${placeLabel(answer.action)}`, { kind: 'openPlace', place: answer.action })]
@@ -1237,7 +1244,7 @@ export class VioletSession {
       this.pending = null;
       if (value === '__rephrase__') {
         return this.answer('Okay — try asking another way, or ask about a day, scene, cast, crew, schedule or budget.', {
-          examples: VIOLET_EXAMPLES.slice(0, 4),
+          examples: this.fallbackExamples(4),
         });
       }
       const hit = knowledgeHitById(value);
@@ -1304,14 +1311,14 @@ export class VioletSession {
               `Calendar version: ${scope.calendarVersionName}`,
               'Ask about a day, scene, cast, crew, schedule or budget, or say “What can you do?” for capabilities.',
             ],
-            examples: VIOLET_EXAMPLES.slice(0, 4),
+            examples: this.fallbackExamples(4),
           });
         }
         return this.answerCapabilities(scope);
       }
       case 'social.greeting':
         return this.answer('Hi — I’m Violet, Lemon’s schedule assistant. Ask about a day, scene, cast, crew, schedule or budget, or ask for a guarded edit preview.', {
-          examples: VIOLET_EXAMPLES.slice(0, 4),
+          examples: this.fallbackExamples(4),
         });
       case 'social.thanks':
         return this.answer('You’re welcome. Ask whenever you need another check or draft.');
@@ -1319,7 +1326,7 @@ export class VioletSession {
         return this.answer('I’m Violet, Lemon’s deterministic schedule assistant — not an AI model. I read the open project, prepare drafts and guarded previews, and never change data without confirmation.');
       case 'social.frustration':
         return this.clarify('I hear you — let’s reset. Tell me the day, scene, cast member or budget line you want to check, and I’ll show my source. Nothing was changed.', undefined, {
-          examples: VIOLET_EXAMPLES.slice(0, 4),
+          examples: this.fallbackExamples(4),
         });
       case 'unsupported': {
         if (direct.reason === 'too_long') return this.invalid('That request is too long. Keep Violet requests under 500 characters.');
@@ -1328,10 +1335,10 @@ export class VioletSession {
         }
         if (direct.reason === 'out_of_scope') {
           return this.unavailable('I can’t help with that outside the open project. Ask about a day, scene, cast, crew, schedule or budget.', {
-            examples: VIOLET_EXAMPLES.slice(0, 4),
+            examples: this.fallbackExamples(4),
           });
         }
-        return this.unavailable('I didn’t catch that. Try one of these questions.', { examples: VIOLET_EXAMPLES.slice(0, 4) });
+        return this.unavailable('I didn’t catch that. Try one of these questions.', { examples: this.fallbackExamples(4) });
       }
       case 'help.search': {
         const rawQuery = direct.slots.query || input;
@@ -1361,7 +1368,7 @@ export class VioletSession {
           return this.clarify(question, choices);
         }
         return this.unavailable(`I don’t know “${rawQuery.trim()}” in Lemon Help. Ask about a day, scene, cast, crew, schedule or budget.`, {
-          examples: VIOLET_EXAMPLES.slice(0, 4),
+          examples: this.fallbackExamples(4),
         });
       }
       case 'calculate': {
@@ -1845,7 +1852,7 @@ export class VioletSession {
         });
       }
       default:
-        return this.unavailable('I cannot help with that yet.', { examples: VIOLET_EXAMPLES.slice(0, 3) });
+        return this.unavailable('I cannot help with that yet.', { examples: this.fallbackExamples(3) });
     }
   }
 

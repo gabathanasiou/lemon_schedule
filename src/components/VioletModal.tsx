@@ -1,18 +1,20 @@
 import VioletAnswer from './VioletAnswer';
 import VioletComposer from './violet/VioletComposer';
-import { snapshotSchedule } from '../lib/violet/project';
-import { formatDateKey, localDateKey } from '../lib/violet/dates';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import Modal from './Modal';
 import VioletPortrait from './VioletPortrait';
 import { useProject } from '../store';
 import { hasInFlightEdits } from '../lib/inFlightEdits';
+import { overlayMorphOptIn } from '../lib/overlayMotion';
 import { subscribeVioletWorkspace } from '../lib/violet/workspace';
 import { useHeldItems } from '../lib/supabase/presenceContext';
 import type { AppPlace, AppTabId } from '../lib/appNav';
 import { violetAnnouncement, type DraftEdit } from '../lib/violet/cards';
-import { VioletSession, VIOLET_EXAMPLES, type VioletDeps, type VioletMessage, type VioletReply, type VioletScope } from '../lib/violet';
+import { VioletSession, type VioletDeps, type VioletMessage, type VioletReply, type VioletScope } from '../lib/violet';
+import { violetSuggestions } from '../lib/violet/suggestions';
+import { QUESTION_FLIGHT_MS, typingDelay } from './violet/chatTiming';
+import { violetMotionOn } from './violet/portraitFlight';
 
 interface VioletModalProps {
   open: boolean;
@@ -29,6 +31,15 @@ interface VioletThreadItem {
   text?: string;
   reply?: VioletReply;
 }
+
+interface VioletFlight {
+  start: DOMRect;
+  color: string;
+  started?: boolean;
+  cancel?: () => void;
+}
+
+const FLIGHT_EASE = 'cubic-bezier(.2,.8,.2,1)';
 
 export default function VioletModal({ open, onClose, activeTab, onNavigate, seed }: VioletModalProps) {
   const { state, dispatch, canEdit, readOnly, projectList, currentProjectId } = useProject();
@@ -86,21 +97,82 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
   const [input, setInput] = useState('');
   const [showAbout, setShowAbout] = useState(false);
   const [thread, setThread] = useState<VioletThreadItem[]>([]);
+  const [pending, setPending] = useState(false);
+  const [flightActive, setFlightActive] = useState(false);
   const [announcement, setAnnouncement] = useState({ seq: 0, text: '' });
+  const pendingRef = useRef<{ id: string; timer: number; reply: VioletReply } | null>(null);
+  const flightRef = useRef<VioletFlight | null>(null);
   const inputRef = useRef<HTMLElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const lastHostKeyRef = useRef(hostKey);
   const lastScopeKeyRef = useRef(scope.key);
 
+  /** Project the session history into the thread, leaving the withheld reply
+   *  out until its typing beat finishes. */
   const syncThread = useCallback(() => {
+    const heldId = pendingRef.current?.id;
     const history: VioletMessage[] = session.getHistory();
-    const items: VioletThreadItem[] = history.map(message => ({
-      id: message.id,
-      role: message.role,
-      ...(message.role === 'user' ? { text: message.reply.text } : { reply: message.reply }),
-    }));
+    const items: VioletThreadItem[] = history
+      .filter(message => message.id !== heldId)
+      .map(message => ({
+        id: message.id,
+        role: message.role,
+        ...(message.role === 'user' ? { text: message.reply.text } : { reply: message.reply }),
+      }));
     setThread(items);
   }, [session]);
+
+  const announce = useCallback((reply: VioletReply) => {
+    setAnnouncement(previous => ({
+      seq: previous.seq + 1,
+      text: `${violetAnnouncement(reply)}${previous.seq % 2 ? '\u200B' : ''}`,
+    }));
+  }, []);
+
+  const cancelFlight = useCallback(() => {
+    const flight = flightRef.current;
+    if (!flight) return;
+    flightRef.current = null;
+    flight.cancel?.();
+    setFlightActive(false);
+  }, []);
+
+  const cancelPending = useCallback((announceHeld = false) => {
+    cancelFlight();
+    const held = pendingRef.current;
+    if (!held) return;
+    window.clearTimeout(held.timer);
+    pendingRef.current = null;
+    setPending(false);
+    if (announceHeld) announce(held.reply);
+  }, [announce, cancelFlight]);
+
+  /** Session replies arrive synchronously; the UI holds the newest one behind a
+   *  short typing beat, then mounts + announces it. No engine changes. */
+  const presentReply = useCallback((reply: VioletReply, extraDelay = 0) => {
+    const history = session.getHistory();
+    const latest = history[history.length - 1];
+    if (!latest || latest.role !== 'violet') {
+      syncThread();
+      announce(reply);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      pendingRef.current = null;
+      setPending(false);
+      syncThread();
+      announce(reply);
+    }, typingDelay(reply) + extraDelay);
+    pendingRef.current = { id: latest.id, timer, reply };
+    setPending(true);
+    syncThread();
+  }, [announce, session, syncThread]);
+
+  useEffect(() => () => {
+    if (pendingRef.current) window.clearTimeout(pendingRef.current.timer);
+    flightRef.current?.cancel?.();
+    flightRef.current = null;
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -110,56 +182,143 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
     if (lastHostKeyRef.current !== hostKey) {
       lastHostKeyRef.current = hostKey;
       lastScopeKeyRef.current = scope.key;
+      cancelPending();
       session.resetConversation();
       setThread([]);
       setInput('');
     } else if (lastScopeKeyRef.current !== scope.key) {
       lastScopeKeyRef.current = scope.key;
+      cancelPending(true);
       session.clearContext();
       syncThread();
     }
     inputRef.current?.focus({ preventScroll: true });
-  }, [open, hostKey, scope.key, session, syncThread]);
+  }, [open, hostKey, scope.key, session, syncThread, cancelPending]);
 
-  useEffect(() => {
+  // Keep the chat moving smoothly: pin to the newest bubble/typing row, and
+  // ease Violet's answer into view (bottom if it fits, top if it's taller than
+  // the log) — no extra jump when the text flight hands over, because the
+  // typing row already reserves its space while waiting.
+  useLayoutEffect(() => {
     const log = logRef.current;
-    const answer = log?.lastElementChild;
-    if (log && answer) log.scrollTop += answer.getBoundingClientRect().top - log.getBoundingClientRect().top - 16;
-  }, [thread]);
+    const last = log?.lastElementChild as HTMLElement | null;
+    if (!log || !last) return;
+    if (last.matches('.violet-question-row, .violet-typing-row')) {
+      log.scrollTop = log.scrollHeight;
+    } else if (last.matches('.violet-answer')) {
+      // Bring the top of Violet's reply into view, then let the card/details
+      // settle in behind the words.
+      const top = log.scrollTop + last.offsetTop - log.offsetTop;
+      log.scrollTo({ top: top - 14, behavior: violetMotionOn() ? 'smooth' : 'auto' });
+    }
+  }, [thread, pending]);
 
-  const announce = useCallback((reply: VioletReply) => {
-    setAnnouncement(previous => ({
-      seq: previous.seq + 1,
-      text: `${violetAnnouncement(reply)}${previous.seq % 2 ? '\u200B' : ''}`,
-    }));
-  }, []);
+  // Typed question → bubble flight: a ghost of the exact text lifts out of the
+  // composer, moves to the real bubble's rect and blooms violet, then hands over.
+  useLayoutEffect(() => {
+    const flight = flightRef.current;
+    if (!flight || !flightActive || flight.started) return;
+    const log = logRef.current;
+    const threadEl = log?.closest('.violet-thread') as HTMLElement | null;
+    const bubbles = log?.querySelectorAll<HTMLElement>('.violet-question');
+    const bubble = bubbles?.length ? bubbles[bubbles.length - 1] : null;
+    if (!log || !threadEl || !bubble) {
+      flightRef.current = null;
+      setFlightActive(false);
+      return;
+    }
+    const ghost = document.createElement('div');
+    if (typeof ghost.animate !== 'function') {
+      flightRef.current = null;
+      setFlightActive(false);
+      return;
+    }
+    flight.started = true;
+    const end = bubble.getBoundingClientRect();
+    const start = flight.start;
+    const cs = window.getComputedStyle(threadEl);
+    ghost.className = 'violet-flight';
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.fontFamily = cs.fontFamily;
+    ghost.style.setProperty('--flight-a', cs.getPropertyValue('--v-user-a').trim());
+    ghost.style.setProperty('--flight-b', cs.getPropertyValue('--v-user-b').trim());
+    const bloom = document.createElement('span');
+    bloom.className = 'violet-flight-bg';
+    const label = document.createElement('span');
+    label.className = 'violet-flight-text';
+    label.textContent = bubble.textContent || '';
+    ghost.append(bloom, label);
+    bubble.style.visibility = 'hidden';
+    document.body.appendChild(ghost);
+    const timing: KeyframeAnimationOptions = { duration: QUESTION_FLIGHT_MS, easing: FLIGHT_EASE, fill: 'both' };
+    // The ghost shares the bubble's box metrics; only its outer rect travels.
+    // Start with its text exactly on the composer's text position, end exactly
+    // on the real bubble's border box.
+    const move = ghost.animate([
+      {
+        left: `${start.left - 9}px`, top: `${start.top - 3}px`,
+        width: `${start.width + 18}px`, height: `${start.height + 6}px`, color: flight.color,
+      },
+      {
+        left: `${end.left}px`, top: `${end.top}px`,
+        width: `${end.width}px`, height: `${end.height}px`, color: '#ffffff',
+      },
+    ], timing);
+    const fade = bloom.animate([
+      { opacity: 0, offset: 0 },
+      { opacity: 1, offset: .55 },
+      { opacity: 1, offset: 1 },
+    ], timing);
+    const land = () => {
+      if (flightRef.current !== flight) return;
+      flightRef.current = null;
+      bubble.style.visibility = '';
+      ghost.remove();
+      setFlightActive(false);
+    };
+    const flightTimer = window.setTimeout(land, QUESTION_FLIGHT_MS);
+    flight.cancel = () => {
+      window.clearTimeout(flightTimer);
+      move.cancel();
+      fade.cancel();
+      ghost.remove();
+      if (bubble.isConnected) bubble.style.visibility = '';
+    };
+  }, [flightActive, thread]);
 
   const submitText = useCallback((raw: string, clear = false) => {
     const text = raw.trim();
-    if (!text) return;
+    if (!text || pendingRef.current) return;
+    let flightMs = 0;
+    const inputEl = inputRef.current;
+    if (clear && inputEl && violetMotionOn()) {
+      const start = inputEl.getBoundingClientRect();
+      if (start.width > 0 && start.height > 0) {
+        flightRef.current = { start, color: window.getComputedStyle(inputEl).color };
+        setFlightActive(true);
+        flightMs = QUESTION_FLIGHT_MS;
+      }
+    }
     const reply = session.send(text);
-    announce(reply);
-    syncThread();
+    presentReply(reply, flightMs);
     if (clear) setInput('');
     // Keep focus in the field even when the emptied Send button becomes disabled.
     inputRef.current?.focus({ preventScroll: true });
-  }, [announce, session, syncThread]);
+  }, [presentReply, session]);
 
   const runAction = useCallback((id: string) => {
+    if (pendingRef.current) return;
     const reply = id.startsWith('act-') ? session.act(id) : session.choose(id);
-    announce(reply);
-    syncThread();
+    presentReply(reply);
     inputRef.current?.focus({ preventScroll: true });
-  }, [announce, session, syncThread]);
+  }, [presentReply, session]);
 
   const lastSeedNonceRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!open || !seed || lastSeedNonceRef.current === seed.nonce) return;
+    if (!open || !seed || lastSeedNonceRef.current === seed.nonce || pendingRef.current) return;
     lastSeedNonceRef.current = seed.nonce;
-    const reply = session.send(seed.text);
-    announce(reply);
-    syncThread();
-  }, [open, seed, session, announce, syncThread]);
+    presentReply(session.send(seed.text));
+  }, [open, seed, session, presentReply]);
 
   const editCard = useCallback((messageId: string, edits: DraftEdit[]) => {
     if (!session.editDraft(messageId, edits)) return;
@@ -167,8 +326,6 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
   }, [session, syncThread]);
 
   const handleComposerChange = useCallback((next: string) => {
-    const answer = logRef.current?.querySelector<HTMLElement>('[data-motion="on"]');
-    if (answer) answer.dataset.motion = 'off';
     setInput(next);
   }, []);
 
@@ -184,37 +341,34 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
     return subscribeVioletWorkspace(consume);
   }, [open, session, announce, syncThread]);
 
-  const onCloseModal = useCallback(() => {
+  // The shell stays mounted while App plays the radial close animation; clear
+  // the conversation only once it has actually closed.
+  useEffect(() => {
+    if (open) return;
+    cancelPending();
     session.resetConversation();
     setThread([]);
     setInput('');
     setShowAbout(false);
     setAnnouncement({ seq: 0, text: '' });
+  }, [open, cancelPending, session]);
+
+  const onCloseModal = useCallback(() => {
+    cancelPending();
     onClose();
-  }, [onClose, session]);
+  }, [cancelPending, onClose]);
 
   const lastThreadId = thread.length > 0 ? thread[thread.length - 1].id : null;
   const starters = useMemo(() => {
     if (!open || lastThreadId) return [];
-    const examples = (indices: number[]) => indices.map(i => ({
-      label: VIOLET_EXAMPLES[i], request: VIOLET_EXAMPLES[i],
-    }));
-    if (activeTab === 'budget') return examples([3, 4, 7, 8]);
-    const today = localDateKey(new Date());
-    const days = snapshotSchedule(project).days.filter(day => day.date && day.chronoDay > 0);
-    const day = days.find(d => d.date >= today) ?? days.at(-1);
-    if (!day) return examples([2, 9, 3, 5]);
-    return [
-      { label: `${day.date < today ? 'Past shoot' : 'Brief'} · ${formatDateKey(day.date)}`, request: `Brief me on ${day.date}` },
-      { label: `Who’s working on Day ${day.chronoDay}?`, request: `Who’s working ${day.date}?` },
-      ...examples([2, 3]),
-    ];
+    return violetSuggestions(activeTab, project, new Date());
   }, [open, lastThreadId, activeTab, project]);
 
   return (
     <Modal
       open={open}
       onClose={onCloseModal}
+      morph={false}
       title={
         <span className="inline-flex min-w-0 items-center gap-1.5">
           <span className="truncate">Violet</span>
@@ -231,21 +385,17 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
           </button>
         </span>
       }
-      icon={<VioletPortrait />}
-      width="max-w-[min(36rem,calc(100dvw-1rem))]"
+      icon={<span data-violet-modal-portrait className="inline-flex"><VioletPortrait size={20} state={pending ? 'thinking' : 'idle'} /></span>}
+      width="max-w-[min(35rem,calc(100dvw-1rem))]"
     >
-      <div className="violet-thread flex min-h-0 flex-col">
+      <div className="violet-thread flex min-h-0 flex-col" data-motion={overlayMorphOptIn() ? 'on' : 'off'}>
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {announcement.text}
         </div>
         {showAbout && (
-          <div
-            id="violet-about"
-            role="note"
-            className="mx-4 mt-3 rounded-lg border border-[color:var(--edge)] bg-[var(--wash)] px-3 py-2 text-xs leading-5 text-[color:var(--ui-text-strong)]"
-          >
+          <div id="violet-about" role="note" className="violet-about">
             <strong className="font-semibold">Violet isn’t AI.</strong>{' '}
-            She’s a built-in, deterministic assistant that runs locally in Lemon Schedule — no language model or network connection.
+            She’s a built-in, deterministic assistant that runs locally in Lemon Schedule — no language model or network connection. Changes are always shown as a preview before you apply them.
           </div>
         )}
         <div
@@ -253,23 +403,30 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
           role="log"
           aria-live="off"
           aria-label={`Conversation with Violet about ${scope.projectTitle}`}
-          className="max-h-[52dvh] min-h-[min(210px,36dvh)] overflow-y-auto px-5 py-4 space-y-3"
+          className="violet-log"
         >
           {thread.length === 0 && (
-            <div className="space-y-3">
-              <p className="break-words text-sm font-medium text-[color:var(--ui-text-strong)]">{scope.projectTitle}</p>
-              <div className="flex flex-wrap gap-2">
+            <div className="violet-empty">
+              <div className="violet-empty-orb" data-violet-hero-portrait><VioletPortrait size={62} /></div>
+              <div>
+                <p className="violet-empty-title">Hi — I’m Violet.</p>
+                <p className="violet-empty-sub">
+                  Ask me about <strong>{scope.projectTitle}</strong>. I answer from this project, right here.
+                </p>
+              </div>
+              <div className="violet-starters">
                 {starters.map(({ label, request }) => (
-                  <button key={request} type="button" onClick={() => submitText(request)} className="violet-chip">{label}</button>
+                  <button key={request} type="button" onClick={() => submitText(request)} className="violet-chip violet-starter">{label}</button>
                 ))}
               </div>
+              <p className="violet-trust">Runs on this device. Nothing changes without your OK.</p>
             </div>
           )}
           {thread.map(item => {
             if (item.role === 'user') {
               return (
-                <div key={item.id} className="flex justify-end">
-                  <div className="max-w-[85%] violet-question rounded-xl rounded-br-sm px-3 py-2 text-sm text-[color:var(--ui-text-strong)] whitespace-pre-wrap break-words">{item.text}</div>
+                <div key={item.id} className="violet-question-row">
+                  <div className="violet-question">{item.text}</div>
                 </div>
               );
             }
@@ -277,6 +434,16 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
             return <VioletAnswer key={item.id} reply={item.reply!} active={item.id === lastThreadId || reviewActive}
               run={runAction} send={submitText} edit={edits => editCard(item.id, edits)} />;
           })}
+          {pending && (
+            <div className={`violet-typing-row${flightActive ? ' is-waiting' : ''}`} aria-hidden="true">
+              <VioletPortrait size={24} state="thinking" />
+              <div className="violet-bubble violet-bubble--typing">
+                <span className="violet-typing-dot" />
+                <span className="violet-typing-dot" />
+                <span className="violet-typing-dot" />
+              </div>
+            </div>
+          )}
         </div>
         <VioletComposer
           project={project}
@@ -285,11 +452,13 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
           onChange={handleComposerChange}
           onSubmit={text => submitText(text, true)}
           inputRef={inputRef}
+          flying={flightActive}
           hint={isShared
             ? 'Edits are disabled in shared projects.'
             : readOnly || !canEdit
               ? 'This project is read-only.'
-              : 'You’ll review changes before confirming.'}
+              : undefined}
+          disabled={pending}
         />
       </div>
     </Modal>
