@@ -147,7 +147,19 @@ export function answerKnowledgeHit(hit: HelpIndexEntry): KnowledgeAnswer {
       };
     }
   }
-  return { text: `${hit.title}: ${hit.body}`, details: [], sections: [], related, source: hit.source };
+  const helpRelated = hit.kind === 'wiki' || hit.kind === 'dictionary'
+    ? related
+    : rankHelp(hit.title, { kinds: ['wiki'], limit: 2 }).hits
+      .filter(candidate => candidate.kind === 'wiki' && candidate.score >= 25)
+      .map(candidate => candidate.title);
+  return {
+    text: `${hit.title}: ${hit.body}`,
+    details: [],
+    sections: [],
+    ...(hit.destination ? { action: hit.destination as AppPlace } : {}),
+    related: helpRelated,
+    source: hit.source,
+  };
 }
 
 export function knowledgeHitById(id: string): HelpIndexEntry | null {
@@ -155,11 +167,23 @@ export function knowledgeHitById(id: string): HelpIndexEntry | null {
 }
 
 /** The single knowledge query decision used by Violet's help route. */
-export function resolveKnowledgeQuery(query: string, options: { definition?: boolean } = {}): KnowledgeDecision {
+export function resolveKnowledgeQuery(query: string, options: { definition?: boolean; howTo?: boolean } = {}): KnowledgeDecision {
   const ranked = rankHelp(query, { kinds: ALL_HELP_KINDS, limit: 8, definition: options.definition });
   if (!ranked.confident || ranked.hits.length === 0) return { kind: 'unknown' };
+  const howTo = options.howTo ?? /^(?:how\s+(?:do|can|would|should|could)|how\s+to|where\s+(?:do|can))\b/i.test(query.trim());
+  const top = ranked.hits[0];
+  // Open-ended how-to questions prefer a solid wiki recipe over a matching
+  // single-line Help control row (e.g. “how can I add a line” → the wiki article).
+  if (howTo && top.kind !== 'wiki') {
+    const wiki = rankHelp(query, { kinds: ['wiki'], limit: 3, definition: options.definition });
+    const bestWiki = wiki.hits[0];
+    if (wiki.confident && bestWiki && bestWiki.kind === 'wiki' && bestWiki.score >= 50) {
+      if (wiki.ambiguous) return { kind: 'clarify', candidates: wiki.candidates };
+      return { kind: 'answer', hit: bestWiki, answer: answerKnowledgeHit(bestWiki) };
+    }
+  }
   if (ranked.ambiguous) return { kind: 'clarify', candidates: ranked.candidates };
-  return { kind: 'answer', hit: ranked.hits[0], answer: answerKnowledgeHit(ranked.hits[0]) };
+  return { kind: 'answer', hit: top, answer: answerKnowledgeHit(top) };
 }
 
 /** Resolve a typed answer to a pending wiki clarification (ordinal, label or keyword). */

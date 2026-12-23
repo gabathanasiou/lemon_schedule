@@ -1663,7 +1663,8 @@ export class VioletSession {
         const trimmedInput = input.trim();
         const definition = /^(?:what\s+(?:is|are|does)|what's|whats|define|explain|tell\s+me\s+about)\b/i.test(trimmedInput)
           || (trimmedInput.split(/\s+/).filter(Boolean).length <= 2 && !/^(?:how|where|why|can|could|would|should|do|does|is|are|i|please)\b/i.test(trimmedInput));
-        const decision = resolveKnowledgeQuery(rawQuery, { definition });
+        const howTo = /^(?:how\b|where\s+(?:do|can)\b)/i.test(trimmedInput);
+        const decision = resolveKnowledgeQuery(rawQuery, { definition, howTo });
         if (decision.kind === 'answer') return this.knowledgeAnswerReply(decision.answer);
         if (decision.kind === 'clarify') {
           const choices = [

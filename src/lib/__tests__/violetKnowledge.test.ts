@@ -63,6 +63,24 @@ describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
     expect(third.examples || []).not.toContain(second.examples![0]);
   });
 
+  it('prefers the wiki how-to over a bare Help control row unless the row is more specific', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const add = h.session.send('how can i add a line');
+    expect(add.kind).toBe('answer');
+    expect(add.source).toContain('Wiki');
+    expect(add.text).toContain('Add line');
+    expect(add.sections?.some(section => section.title === 'Steps')).toBe(true);
+    expect(add.examples?.length).toBeGreaterThan(0);
+
+    const elsewhere = createCorpusHarness(makeCorpusProject(), { scope: { activeTab: 'schedule' } });
+    const below = elsewhere.session.send('How do I add a line below?');
+    expect(below.kind).toBe('answer');
+    expect(below.source).toContain('Budget Help');
+    expect(below.text).toContain('directly below');
+    expect((below.actions || []).map(action => action.label)).toContain('Open Budget');
+    expect(below.examples?.length).toBeGreaterThan(0);
+  });
+
   it('explains how fringes/groups affect cost and picks related follow-ups', () => {
     const h = createCorpusHarness(makeCorpusProject());
     const reply = h.session.send('How do fringes and groups affect a line’s cost?');
