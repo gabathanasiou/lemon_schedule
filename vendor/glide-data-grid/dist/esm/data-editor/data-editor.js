@@ -1248,6 +1248,14 @@ const DataEditorImpl = (p, forwardedRef) => {
                         focus();
                     }
                 }
+                else {
+                    /* fork: clicking the already-selected cell re-focuses the grid (RM-464). */
+                    const active = canvasRef.current?.ownerDocument?.activeElement ?? document.activeElement;
+                    if (active == null ||
+                        (scrollRef.current?.contains(active) !== true && canvasRef.current?.contains(active) !== true)) {
+                        focus();
+                    }
+                }
             }
         }
         else if (args.kind === "header") {
@@ -1330,6 +1338,8 @@ const DataEditorImpl = (p, forwardedRef) => {
         getMangledCellContent,
         onRowMoved,
         focus,
+        scrollRef,
+        canvasRef,
         rowSelectionMode,
         columnSelectionMode,
         getCellRenderer,

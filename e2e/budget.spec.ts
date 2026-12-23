@@ -4892,6 +4892,19 @@ test.describe('Budget inspector, explicit creation and estimated credits (RM-446
     await expect(inspector.locator('[data-budget-inspector-selected-line]')).toContainText('Outside test line');
     await waitForGlideCellSelected(page, glideCellId(1, row));
 
+    // Clicking the already-selected cell after the inspector took focus must
+    // return focus to the grid so typing/editing works without selecting a
+    // different cell first (RM-464).
+    const gridBoxAfter = (await grid.locator('.dvn-scroller').first().boundingBox())!;
+    const widthsAfter = await renderedWidths(page, '[data-budget-grid]');
+    await page.mouse.click(
+      gridBoxAfter.x + widthsAfter[0] + widthsAfter[1] / 2,
+      gridBoxAfter.y + glideRowCenter(row),
+    );
+    await expect.poll(() => page.evaluate(() =>
+      !!document.activeElement?.closest('[data-budget-grid]'))).toBe(true);
+    await waitForGlideCellSelected(page, glideCellId(1, row));
+
     await page.mouse.click(700, 80);
     await expect.poll(() => page.locator('[data-budget-grid] [role="gridcell"][aria-selected="true"]').count()).toBe(0);
     await expect(inspector.locator('[data-budget-inspector-selected-line]')).toHaveCount(0);

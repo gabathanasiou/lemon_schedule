@@ -401,9 +401,9 @@ Vendored edits are part of our code review. Do not add `.map` files.
    `fork: sticky band hit testing maps to the pinned ancestor row (RM-472).`,
    `/* fork: a pinned sticky row is already visible; body rows`.
 
-**Target-local patch note:** this Lemon vendor tree carries **patches 16–17**
+**Target-local patch note:** this Lemon vendor tree carries **patches 16–18**
 on top of kit patches 1–15. `--verify` re-checks canonical markers; `--sync` refuses this
-target (a whole-tree swap would delete both patches). Merge canonical vendor
+target (a whole-tree swap would delete those patches). Merge canonical vendor
 changes and refresh `FORK-MANIFEST.json` hashes instead of running `--sync`.
 
 16. **App-local eased change-flash fade (kept on top of kit patches 13–15)** —
@@ -419,3 +419,11 @@ changes and refresh `FORK-MANIFEST.json` hashes instead of running `--sync`.
    clips full-lane glyph backgrounds without narrowing the hit target, lights
    focused action cells like hover, and repaints full action cells. `data-grid.js`
    places the vertical scroll shadow below the pinned sticky band.
+
+18. **App-local focus on already-selected cell click (RM-464)** — `data-editor.js`
+   calls `focus()` when a primary cell click lands on the already-selected cell
+   while focus is outside the grid (the selection-change path already focused);
+   after an outside surface such as the Budget inspector took focus, clicking
+   the highlighted cell regains grid focus so typing/editing works without
+   selecting another cell first. A focused grid keeps its existing click path
+   so double-click activation still opens its editor cleanly.
