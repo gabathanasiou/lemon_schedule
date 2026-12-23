@@ -13,8 +13,13 @@ import { ScheduleEditingSections, ScheduleMovingSections, ScheduleSchedulingSect
 import { CalendarEventsSections, CalendarStripsSections } from '../components/help/CalendarHelp';
 import { BudgetCostSections, BudgetFormulasSections, BudgetLibrarySections, BudgetSheetSections, BudgetShortcutsSections } from '../components/help/BudgetHelp';
 import { buildFormulaBook } from './budget/formulaBook';
+import { WIKI_ARTICLES, wikiArticleBody, wikiAreaTitle, wikiArticleKeywords } from './wiki/registry';
 
-export type HelpIndexKind = 'help' | 'dictionary' | 'formula';
+export type HelpIndexKind = 'help' | 'dictionary' | 'formula' | 'wiki';
+
+/** Kinds returned by default (the live Help/Help-search/Violet behaviour).
+ *  Wiki entries join the same index but stay opt-in until wired (RM-541). */
+const DEFAULT_KINDS: HelpIndexKind[] = ['help', 'dictionary', 'formula'];
 
 export interface HelpIndexEntry {
   id: string;
@@ -22,6 +27,8 @@ export interface HelpIndexEntry {
   title: string;
   body: string;
   shortcut?: string;
+  /** Extra search-only phrasings (wiki aliases/terms) not shown in results. */
+  keywords?: string;
   modal: string;
   tab: string;
   /** Visible grouping path, e.g. Budget Help › Sheet. */
@@ -35,6 +42,9 @@ export interface HelpSearchOptions {
   /** Restrict results to entries shown in one Help modal (including its
    *  Dictionary tabs); the Formula Book browser is separate and excluded. */
   scopeModal?: string;
+  /** Limit results to these entry kinds (default: help + dictionary + formula;
+   *  pass `['wiki']` to search the wiki content layer). */
+  kinds?: HelpIndexKind[];
   limit?: number;
 }
 
@@ -49,7 +59,7 @@ export function helpModalForTab(tab: string): string | undefined {
 
 /** True when an entry is shown in that Help modal's sections/Dictionary. */
 export function helpEntryVisibleInModal(entry: HelpIndexEntry, modal: string): boolean {
-  if (entry.kind === 'formula') return false;
+  if (entry.kind === 'formula' || entry.kind === 'wiki') return false;
   if (entry.modal === modal) return true;
   if (entry.kind !== 'dictionary') return false;
   // Every Help modal shows the shared Reports dictionary; Calendar also shows
@@ -190,6 +200,20 @@ export function buildHelpIndex(): HelpIndexEntry[] {
       destination: { tab: 'budget', sub: 'budget' },
     });
   }
+  // Wiki how-tos share this ONE index (opt-in via kinds: ['wiki'] until wired).
+  for (const article of WIKI_ARTICLES) {
+    entries.push({
+      id: `wiki:${article.id}`,
+      kind: 'wiki',
+      title: article.title,
+      body: wikiArticleBody(article),
+      keywords: wikiArticleKeywords(article),
+      modal: 'Wiki',
+      tab: wikiAreaTitle(article.area),
+      source: `Wiki › ${wikiAreaTitle(article.area)}`,
+      ...(article.destination ? { destination: article.destination } : {}),
+    });
+  }
   cachedIndex.value = entries;
   return entries;
 }
@@ -206,7 +230,8 @@ function wordsOf(text: string): string[] {
 function scoreEntry(entry: HelpIndexEntry, phrase: string, terms: string[], modal?: string): number {
   const title = entry.title.toLowerCase().replace(/[’]/g, "'");
   const body = entry.body.toLowerCase().replace(/[’]/g, "'");
-  const haystack = `${title} ${body}`;
+  const keywords = (entry.keywords || '').toLowerCase().replace(/[’]/g, "'");
+  const haystack = `${title} ${body} ${keywords}`;
   let score = 0;
   if (title === phrase) score += 120;
   if (title.includes(phrase)) score += 55 + Math.min(phrase.length, 20);
@@ -235,9 +260,11 @@ export function searchHelp(query: string, options: HelpSearchOptions = {}): Help
   const terms = wordsOf(phrase).filter(t => t.length >= 2);
   if (terms.length === 0) return [];
   const limit = Math.max(1, Math.min(options.limit ?? 5, options.scopeModal ? 30 : 10));
-  const entries = options.scopeModal
+  const kinds = new Set<HelpIndexKind>(options.kinds ?? DEFAULT_KINDS);
+  const entries = (options.scopeModal
     ? buildHelpIndex().filter(entry => helpEntryVisibleInModal(entry, options.scopeModal!))
-    : buildHelpIndex();
+    : buildHelpIndex()
+  ).filter(entry => kinds.has(entry.kind));
   const hits: HelpSearchHit[] = [];
   for (const entry of entries) {
     let score = scoreEntry(entry, phrase, terms, options.modal);

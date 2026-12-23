@@ -2273,3 +2273,8 @@ search, history, theme changes, narrow layouts and real Glide/editor interaction
 Shared edits remain disabled in Violet (`editGate` in `src/lib/violet/session.ts`) and are refused before preview and on confirmation. Enable [shared edits](../plans/violet.md) per capability only when permission, live state and acknowledgement can be checked end to end. Preserve read-only fallback.
 Verify two clients, role revocation, peer changes during preview, reconnect, rejected writes and undo ownership. Never retry an uncertain edit automatically.
 **Relations:** depends on 488; blocked by 456, 457 and 458. Include 489 when enabled.
+
+## 541. Wiki — how-to knowledge base and dictionary additions (`[~]`)
+
+Build the user-facing how-to layer in `src/lib/wiki/`: typed `WikiArticle` modules for Schedule, Calendar & Production, Breakdown & Elements, Budget & Cost, Design/Reports/Rules/Print and Collaboration/Projects/App, rendered through the existing `HelpCard`/`HelpRow` primitives and indexed by the shared `helpSearch` index behind an opt-in `kinds: ['wiki']` filter (no change to live Help search, Help modals or Violet answers yet). Extend the ONE glossary in `src/components/help/dictionaryData.ts`; articles reference glossary terms and never redefine them. Keep ~45–50 short task articles (answer first, ≤6 steps, ≤2 gotchas, ≤~120 words) following `docs/HELP-MODALS.md` copy rules; leave in-flux roadmap areas out. Add `docs/WIKI.md` authoring contract and validation tests; `npm run lint` + wiki/helpSearch/Violet unit tests.
+**Relations:** follows 415, 486; relates 262; coordinate Help migrations in 531–539.
