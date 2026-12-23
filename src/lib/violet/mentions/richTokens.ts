@@ -207,7 +207,41 @@ export function editorProjectColor(project: Project, category: string | undefine
 export function domRangeForPlainOffsets(root: HTMLElement | null, keys: string[], start: number, end: number): Range | null {
   if (!root) return null;
   type Point = { node: Node; offset: number };
+  // Prefer a point inside a text node: WebKit widens a range that starts at a
+  // contenteditable=false token wrapper to include the whole chip (so typing
+  // "." after a mention replaced the mention with the attribute chip).
+  const textPoint = (target: number): Point | null => {
+    let total = 0;
+    let tokenIndex = 0;
+    let result: Point | null = null;
+    const walk = (node: Node): void => {
+      if (result) return;
+      if (node.nodeType === 3) {
+        const text = node.textContent || '';
+        if (text.length > 0 && target >= total && target <= total + text.length) {
+          result = { node, offset: target - total };
+          return;
+        }
+        total += text.length;
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const el = node as HTMLElement;
+      if (el.classList.contains('rt-token')) {
+        const key = keys[tokenIndex] || '';
+        tokenIndex += 1;
+        total += chipKeyPlainText(key).length;
+        return;
+      }
+      if (el.tagName === 'BR') return;
+      for (const child of Array.from(node.childNodes)) walk(child);
+    };
+    walk(root);
+    return result;
+  };
   const locate = (target: number): Point | null => {
+    const inText = textPoint(target);
+    if (inText) return inText;
     let total = 0;
     let tokenIndex = 0;
     let result: Point | null = null;

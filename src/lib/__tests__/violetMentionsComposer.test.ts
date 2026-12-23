@@ -4,6 +4,7 @@ import { resetVioletWorkspace } from '../violet/workspace';
 import { createCorpusHarness, makeCorpusProject } from './violetCorpus';
 import { buildVioletQueryContext } from '../violet/query/context';
 import { buildMentionCatalog, fieldMentionSuggestions, fieldsForMentionSubject } from '../violet/mentions/catalog';
+import { splitMentionDisplay } from '../violet/mentions/display';
 import { chipKeyPlainText, fieldChipKey, plainTextToChipKeys, plainToEditorHtml, splitFieldChipKey } from '../violet/mentions/richTokens';
 import {
   activeMentionAt, applyFieldSuggestion, applyMentionSuggestion, approvedFieldSuggestions,
@@ -223,6 +224,19 @@ describe('Violet — headless mention editing (RM-522)', () => {
     renamedProject.crew = { ...renamedProject.crew, cameraOperator: [{ id: 'c2', name: 'RENAMED TWO' }] } as never;
     const afterRename = validateMentionBindings(crewInserted.text, crewInserted.bindings, renamedProject, 'scope-a');
     expect(afterRename.ok).toBe(false);
+  });
+
+  it('renders submitted mention tokens as readable chips in the user bubble', () => {
+    const project = makeCorpusProject();
+    const ctx = buildVioletQueryContext(project);
+    const day = buildMentionCatalog(ctx).find(item => item.namespace === 'day')!;
+    const field = fieldsForMentionSubject(ctx, 'day').find(item => item.key === 'dayDate')!;
+    const parts = splitMentionDisplay(`check ${day.token}.${field.key} please`, project);
+    expect(parts[0]).toEqual({ kind: 'text', text: 'check ' });
+    expect(parts[1]).toMatchObject({ kind: 'chip', label: day.label });
+    expect(parts[2]).toMatchObject({ kind: 'chip', label: field.label, nested: true });
+    expect(parts[3]).toEqual({ kind: 'text', text: ' please' });
+    expect(splitMentionDisplay('Brief me on 2026-12-22', project)).toEqual([{ kind: 'text', text: 'Brief me on 2026-12-22' }]);
   });
 
   it('follows a day subject with which props/crew/cast/scenes follow-ups', () => {

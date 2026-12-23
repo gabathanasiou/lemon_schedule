@@ -6,6 +6,8 @@ import Modal, { ModalFooter } from './Modal';
 import ModalFooterButton from './ModalFooterButton';
 import VioletPortrait from './VioletPortrait';
 import { useProject } from '../store';
+import type { Project } from '../types';
+import { splitMentionDisplay } from '../lib/violet/mentions/display';
 import { hasInFlightEdits } from '../lib/inFlightEdits';
 import { overlayMorphOptIn } from '../lib/overlayMotion';
 import { playVioletCard, playVioletMessage } from '../lib/glideSound';
@@ -49,6 +51,17 @@ interface VioletFlight {
 }
 
 const FLIGHT_EASE = 'cubic-bezier(.2,.8,.2,1)';
+
+function VioletQuestionText({ text, project }: { text: string; project: Project }) {
+  const parts = useMemo(() => splitMentionDisplay(text, project), [text, project]);
+  return (
+    <>
+      {parts.map((part, index) => part.kind === 'text'
+        ? <span key={index}>{part.text}</span>
+        : <span key={index} className={`violet-question-chip${part.nested ? ' is-nested' : ''}`}>{part.label}</span>)}
+    </>
+  );
+}
 
 export default function VioletModal({ open, onClose, activeTab, onNavigate, seed, subTab, subMode }: VioletModalProps) {
   const { state, dispatch, canEdit, readOnly, projectList, currentProjectId } = useProject();
@@ -279,7 +292,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
     bloom.className = 'violet-flight-bg';
     const label = document.createElement('span');
     label.className = 'violet-flight-text';
-    label.textContent = bubble.textContent || '';
+    label.append(...Array.from(bubble.childNodes, node => node.cloneNode(true)));
     ghost.append(bloom, label);
     // The hidden bubble's own entry animation (scale/translate) would shrink
     // the measured target by ~17px on long text. Disable it first so the ghost
@@ -505,7 +518,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate, seed
             if (item.role === 'user') {
               return (
                 <div key={item.id} className="violet-question-row">
-                  <div className="violet-question">{item.text}</div>
+                  <div className="violet-question"><VioletQuestionText text={item.text || ''} project={project} /></div>
                 </div>
               );
             }
