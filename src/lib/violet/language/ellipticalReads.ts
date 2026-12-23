@@ -527,8 +527,10 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
     if (dayForCast) return { kind: 'castRecord', id: dayForCast[2].trim(), attr: 'call', dateRef: dayForCast[1] };
     const dayForNamed = new RegExp(`^(${DATE_REF})\\s+(?:for|of)\\s+(?!(?:the|a|an|week|shoot|schedule|production|calendar|budget|month|year)\\b)([A-Za-z][A-Za-z .'-]*)$`, 'i').exec(core);
     if (dayForNamed) return { kind: 'castRecord', id: dayForNamed[2].trim(), attr: 'call', dateRef: dayForNamed[1] };
-    const castOnDay = new RegExp(`^cast\\s+#?(.+?)\\s+(?:(?:working\\s+)?(?:on|for)\\s+)?(${DATE_REF})$`, 'i').exec(core);
+    const castOnDay = new RegExp(`^cast\\s+#?(.+?)\\s+(?:working\\s+)?(?:on|for)\\s+(${DATE_REF})$`, 'i').exec(core);
     if (castOnDay) return { kind: 'castRecord', id: castOnDay[1].trim(), attr: 'call', dateRef: castOnDay[2] };
+    const castIdOnDay = new RegExp(`^cast\\s+#?(\\d{1,4})\\s+(${DATE_REF})$`, 'i').exec(core);
+    if (castIdOnDay) return { kind: 'castRecord', id: castIdOnDay[1], attr: 'call', dateRef: castIdOnDay[2] };
     const isCastWorking = new RegExp(`^is\\s+cast\\s+#?(.+?)\\s+working\\s+(?:on\\s+)?(${DATE_REF})$`, 'i').exec(core);
     if (isCastWorking) return { kind: 'castRecord', id: isCastWorking[1].trim(), attr: 'call', dateRef: isCastWorking[2] };
     const castOf = new RegExp(`^(?:the\\s+)?(scenes?|days?|rate|performer|call(?:\\s+(?:on\\s+|for\\s+)?(${DATE_REF}))?)\\s+of\\s+cast\\s+#?(\\d{1,4})$`, 'i').exec(core);
