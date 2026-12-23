@@ -1,5 +1,7 @@
 # Help & Shortcuts modals — anatomy, layout and copy rules
 
+When a control, shortcut, label or definition changes, check the matching wiki article and Violet example/alias alongside this modal — checklist in `docs/WIKI.md` §Keeping Help, wiki and Violet aligned.
+
 Status: **read this before adding or editing any Help & Shortcuts modal or its
 copy.** This is the canonical decision record for help menus (agreed 2026-12-14)
 and applies to Schedule, Calendar and Budget help today; any tab that gets a `?`

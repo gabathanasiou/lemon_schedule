@@ -149,6 +149,18 @@ Still to wire later (RM-542 remainder):
 - Optionally show the new glossary groups (currently `modal: 'App'`) in a
   dedicated Help surface; Violet's knowledge path already searches them.
 
+## Keeping Help, wiki and Violet aligned
+
+Run this check whenever a user-visible feature, control, shortcut, label, route or term changes — docs are not done until these agree with the shipped app:
+
+1. **Help rows** (`src/components/help/*Help.tsx`): update the owning tab's rows so control names, shortcuts and actions match the current UI. Move a row's section tab if the surface moved.
+2. **Glossary** (`src/components/help/dictionaryData.ts`): add a term only when it is new, or update its one-line definition when the meaning changes. Never redefine it elsewhere.
+3. **Wiki articles** (`src/lib/wiki/articles/`): update `answer`/`steps`/`gotchas`/`destination`/`sources` where the flow changed; add `aliases` for the words users will now try; rename, split or retire an article when a feature moves or disappears. Never leave stale menu directions.
+4. **Violet discoverability**: when a change adds a user-facing action, term or phrasing, check action templates/prompts, starter or fallback suggestions, how-to synonym matching and definition chips so the new capability is reachable without a long prompt.
+5. **Verify**: run `src/lib/wiki/__tests__/wiki.test.ts`, `glossary.test.ts`, `helpSearch`/`violetKnowledge` tests and `npm run lint`.
+
+Do not copy Help or glossary prose into Violet — point all three layers at the same source. If the wiki article says a control exists, the Help row and the shipped UI must say the same thing.
+
 ## Verification
 
 - `npx vitest run src/lib/wiki/__tests__/wiki.test.ts src/lib/wiki/__tests__/glossary.test.ts` — content, terms, index.
