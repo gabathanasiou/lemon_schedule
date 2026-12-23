@@ -6,6 +6,10 @@ App war stories: `docs/GLIDE-BREAKDOWN.md`; unused features + storybook tour:
 `docs/GLIDE-FEATURE-CATALOGUE.md`; kit wrapper: `../ui-kit/docs/GLIDE-API.md`.
 The vendored typings win when this file disagrees.
 
+For fork patches and grid hosts, follow [Targeted reruns](TESTING.md#targeted-reruns).
+Keep the vendor README's integrity checks. Verify Lemon-specific patches in
+Lemon; the kit playground and standalone source exercise different builds.
+
 Official docs: <https://docs.grid.glideapps.com/> ·
 full index: <https://docs.grid.glideapps.com/llms.txt> ·
 storybook: <https://glideapps.github.io/glide-data-grid>

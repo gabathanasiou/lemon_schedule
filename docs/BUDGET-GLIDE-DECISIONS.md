@@ -202,8 +202,9 @@ colours, multi-row selection, keyboard focus, peer indicators and drag feedback.
 
 ## Verification and handoff
 
-1. Follow the item's checks and [Testing](TESTING.md). Run `npm run lint`;
-   logic changes require `npx playwright test` against production before close.
+1. Follow the item's checks and [Testing](TESTING.md#targeted-reruns). Run `npm run lint`
+   and production-preview Playwright for logic changes. After a simple isolated
+   follow-up fix, rerun only affected cases.
 2. Verify visual changes manually at 1440, 1024 and 768px, light/dark,
    keyboard and touch. Check pop-outs and two clients where applicable.
 3. Record observed results and remaining gaps. Update the relevant manual,

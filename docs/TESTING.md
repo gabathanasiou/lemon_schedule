@@ -121,6 +121,12 @@ or the impact is uncertain. Follow rule 7 for the initial verification of that
 work. Report what passed, what failed and what never ran. A targeted pass
 doesn't turn an interrupted or incomplete run into a full-suite pass.
 
+The same rule applies to the UI kit and custom Glide fork. Keep required
+drift checks and verify affected consumers in their own runtime. For Lemon,
+run `node scripts/glide-fork-drift.mjs --verify ../lemon_schedule` **from
+the UI kit checkout** when checking vendor parity. A targeted rerun in the
+kit cannot establish that Lemon's additional patches work.
+
 ## Harness facts
 
 - **CI runs no tests** — local gates suffice. `.github/workflows/deploy.yml` only
