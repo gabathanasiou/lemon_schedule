@@ -616,12 +616,15 @@ export async function openCallTimesSection(page: Page) {
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
   'August', 'September', 'October', 'November', 'December'];
 
-/** Opens Calendar → Production Dates (the header tab; `.first()` because the
- *  Calendar sub-tab duplicates the name) and waits for the modal heading. */
+export async function openCalendarSetting(page: Page, name: 'Day Types' | 'Production Dates') {
+  await page.locator('[data-presence-anchor="toolbar:calendar:settings"]').click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+}
+
 export async function openProdDates(page: Page) {
-  await page.getByRole('button', { name: 'Calendar' }).first().click();
-  await page.getByRole('button', { name: 'Production Dates' }).click();
-  await expect(page.getByRole('heading', { name: 'Production Dates' })).toBeVisible();
+  await page.getByRole('banner').getByRole('button', { name: 'Calendar', exact: true }).click();
+  await openCalendarSetting(page, 'Production Dates');
 }
 
 /** Types a cast value into the Scene Sheet's cast cell and commits it. */

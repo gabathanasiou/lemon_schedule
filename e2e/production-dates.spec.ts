@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openSeededProject, activeCalendar, seedDayDates, waitForOverlaySettle, MONTHS, openProdDates, dateButtonName } from './helpers';
+import { openSeededProject, activeCalendar, seedDayDates, waitForOverlaySettle, MONTHS, openProdDates, openCalendarSetting, dateButtonName } from './helpers';
 
 /** Production Dates Manager (roadmap 54, MMS-style): prep/prod/post window +
  *  weekly days-off in ONE modal — replaces the old START input + Days Off
@@ -84,7 +84,7 @@ test('production dates: window + days off modal replaces START/Days Off', async 
   const prep = `${prepY}-${pad(prepM)}-01`;
   const post = addDays(lastSection, 21);
 
-  // Old controls gone, single Production Dates button present
+  // Production Dates lives in Calendar Settings.
   await expect(page.locator('text=START')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Days Off' })).toHaveCount(0);
   await openProdDates(page);
@@ -117,7 +117,7 @@ test('production dates: window + days off modal replaces START/Days Off', async 
   await expect(page.locator(`text=${MONTHS[prepM2 - 1].toUpperCase()} ${prepY2}`).first()).toBeVisible();
 
   // Apply Days Off is idempotent: every pattern day in the window is already statused
-  await page.getByRole('button', { name: 'Production Dates' }).click();
+  await openCalendarSetting(page, 'Production Dates');
   await page.getByRole('button', { name: 'Apply Days Off' }).click();
   await expect(page.getByText(/No new days off to add/)).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).click();
@@ -184,7 +184,7 @@ test('unchecking a weekday removes only pattern-created days off (MMS-style)', a
   const WEEKDAY_LABELS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
   const dayLabel = WEEKDAY_LABELS[handMadeDow];
   const other = weekly.find(d => d !== handMadeDow)!;
-  await page.getByRole('button', { name: 'Production Dates' }).click();
+  await openCalendarSetting(page, 'Production Dates');
   await page.getByRole('button', { name: dayLabel, exact: true }).click();
   await page.getByRole('button', { name: 'Save' }).click();
 

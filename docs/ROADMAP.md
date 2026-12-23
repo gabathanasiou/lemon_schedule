@@ -52,7 +52,7 @@ Started: `src/lib/workspaceSettings.ts` exports Budget, Calendar and Production
 destinations. Wire remaining direct section links as the modal hosts land.
 Relations: follows 176; feeds 535–540.
 
-## 533. Glide — responsive widths and blue workspace selection (`[ ]`)
+## 533. Glide — responsive widths and blue workspace selection (`[~]`)
 
 **Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
 
@@ -96,7 +96,7 @@ Migrate old links, history, Help, Violet, follow and whole-window pop-outs.
 Verify old and new entry points, undo and section persistence.
 Relations: depends on 532; coordinates with 535; supersedes 406's Library tab.
 
-## 537. Calendar — one toolbar and Day Types in Settings (`[ ]`)
+## 537. Calendar — one toolbar and Day Types in Settings (`[~]`)
 
 **Astra plan:** [Workspace navigation and settings](../plans/workspace-navigation-settings.md).
 
@@ -105,6 +105,8 @@ Today, Strips/Events and filter state within reach. Open Day Types and Productio
 Dates from Calendar Settings. Preserve day-type editing, deletion warnings,
 locks and whole-Calendar pop-outs. Migrate old links/history/follow and retire
 the standalone Day Types pop-out. Verify Back, deep links and calendar data.
+Started: single responsive bar and both Settings destinations. The dayTypes
+route opens the editor over Calendar, including on reload and Forward.
 Relations: depends on 531, 532; follows 66, 176.
 
 ## 538. Production — separate settings from day actions (`[~]`)

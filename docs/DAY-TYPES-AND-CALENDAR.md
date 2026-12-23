@@ -23,7 +23,7 @@ The daybreak/section model and the date cursor live in
   (string)**, never a literal — resolve display via `getDayType`/`visualForType`/`dayTypeTextColor`.
 - One write path: `SET_DAY_TYPES` → `caseSetDayTypes` (`store/actions/reports.ts`) prunes statuses
   whose key vanished from **every calendar version** — "delete-in-use falls back to no status"
-  lives there, nowhere else. Manager UI = the Calendar tab's **Day Types sub-tab** (`DayTypesTab` —
+  lives there, nowhere else. Manager UI = **Calendar → Settings → Day Types** (`#/calendar/dayTypes` opens the modal over the calendar; `DayTypesTab` —
   ElementManager-style sidebar + `DayTypeModals`; built-ins fully locked — no edit/delete; LOAD
   normalizes built-ins to DEFAULT order and re-adds missing ones).
 - **Work** (`work`, `markable: false`) is the DEFAULT state of every shooting day — never markable
@@ -81,7 +81,7 @@ The daybreak/section model and the date cursor live in
   bridge `getRows`/`getCalendarVersion`).
 - **UI (user decision)**: no header pickers — the **schedule picker** lives in the Schedule tab
   toolbar (`ScheduleToolbar`, far right, labeled "Schedule:"), the **calendar picker** in the
-  Calendar tab's outer PageToolbar (hosts both sub-tabs; the same bar's `?` Help & Shortcuts
+  Calendar tab's single `CalendarToolbar` (Settings holds Production Dates and Day Types; Settings and Help move into ⋯ together. The `?` Help & Shortcuts
   button opens the tab's own `calendar/CalendarHelpModal.tsx` with internal Strips / Events /
   Dictionary tabs, content `help/CalendarHelp.tsx`). Both are `ItemManagerDropdown`
   (rename/duplicate/delete/create; create opens inline rename like the ribbon designer). Kit note:

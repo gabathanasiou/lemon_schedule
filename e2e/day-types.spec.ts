@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { loadSeedProject, seedProjectScript, seedLeadCast, stubPrintNetwork, openReportPrintView } from './helpers';
+import { loadSeedProject, seedProjectScript, seedLeadCast, stubPrintNetwork, openReportPrintView, openCalendarSetting } from './helpers';
 
-// Custom day types (roadmap 39) live in the Calendar tab's Day Breakdown sub-tab —
+// Custom day types (roadmap 39) live in Calendar Settings —
 // an ElementManager-style sidebar (icon + label + usage count) with edit
 // modals (name/icon/color/attachable). Days carry per-type attachment lists
 // (cast/elements like travel/hold) that render as DOOD cell letters + count
@@ -58,8 +58,8 @@ test('day types: manager sub-tab CRUD, attachments, DOOD letters + counts, repor
   expect(lastSectionDate).toBeTruthy();
 
   // ---- Day Breakdown sub-tab: built-ins with icons, fully locked (no actions) -----
-  await page.getByRole('button', { name: 'Day Types', exact: true }).click();
-  const sidebar = page.locator('aside');
+  await openCalendarSetting(page, 'Day Types');
+  const sidebar = page.getByRole('dialog').locator('aside');
   await expect(sidebar.getByText('Hold', { exact: true })).toBeVisible();
   await expect(sidebar.getByText('Travel', { exact: true })).toBeVisible();
   await expect(sidebar.getByText('Day Off', { exact: true })).toBeVisible();
@@ -102,7 +102,7 @@ test('day types: manager sub-tab CRUD, attachments, DOOD letters + counts, repor
   await expect(sidebar.getByText('Rehearsal', { exact: true })).toBeVisible();
 
   // ---- Mark a day: context menu lists the custom type (never Work)
-  await page.getByRole('main').getByRole('button', { name: 'Calendar', exact: true }).click();
+  await page.keyboard.press('Escape');
   // Expanded cells make the last month fall outside the virtual render window —
   // scroll the grid so September's real cells mount (auto-scroll can't reach a
   // month that isn't rendered yet).
@@ -142,13 +142,14 @@ test('day types: manager sub-tab CRUD, attachments, DOOD letters + counts, repor
   expect(withLists?.lists?.rehearsal?.cast?.length).toBe(1);
 
   // ---- Day Breakdown sub-tab: usage count + used-on list -------------------------
-  await page.getByRole('button', { name: 'Day Types', exact: true }).click();
+  await openCalendarSetting(page, 'Day Types');
   const rehSide = sidebar.locator('button[data-sidebar-row]').filter({ hasText: 'Rehearsal' });
   await rehSide.click();
   await expect(rehSide).toContainText('1');
   await expect(page.getByText(lastSectionDate, { exact: false }).first()).toBeVisible();
 
   // ---- DOODs tab: cell letter + header label + count column -----------------
+  await page.keyboard.press('Escape');
   await page.getByRole('banner').getByRole('button', { name: 'Reports', exact: true }).click();
   const doodTh = page.locator('thead tr').nth(2).locator('th', { hasText: 'Rehearsal' }).first();
   await expect(doodTh).toBeVisible();
@@ -173,8 +174,7 @@ test('day types: manager sub-tab CRUD, attachments, DOOD letters + counts, repor
 
   // ---- Delete the custom type → in-use status falls back to no status ------
   await page.getByRole('banner').getByRole('button', { name: 'Calendar', exact: true }).click();
-  await page.getByRole('main').getByRole('button', { name: 'Calendar', exact: true }).click();
-  await page.getByRole('button', { name: 'Day Types', exact: true }).click();
+  await openCalendarSetting(page, 'Day Types');
   const rehRow = sidebar.locator('button[data-sidebar-row]').filter({ hasText: 'Rehearsal' });
   await rehRow.locator('svg.lucide-trash-2').click();
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
@@ -194,7 +194,7 @@ test('day types: manager sub-tab CRUD, attachments, DOOD letters + counts, repor
   expect(after.dayTypes).toContain('holiday');
   expect(after.statuses).not.toContain('rehearsal');
 
-  await page.getByRole('main').getByRole('button', { name: 'Calendar', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect(page.locator(`[data-date-key="${lastSectionDate}"]`).getByText('REHEARSAL', { exact: true })).toHaveCount(0);
 });
 
@@ -207,9 +207,9 @@ test('day breakdown pane: date rows show event summaries + open the shared day m
   await expect(page.getByRole('button', { name: 'Breakdown', exact: true })).toBeVisible({ timeout: 10000 });
   const member2 = await seedLeadCast(page);
   await page.getByRole('banner').getByRole('button', { name: 'Calendar', exact: true }).click();
-  await page.getByRole('button', { name: 'Day Types', exact: true }).click();
+  await openCalendarSetting(page, 'Day Types');
 
-  const sidebar = page.locator('aside');
+  const sidebar = page.getByRole('dialog').locator('aside');
   const workLabel = await page.evaluate(() => {
     const p = (window as any).__lemonSchedule.getProject();
     return (p.dayTypes || []).find((t: any) => t.key === 'work')?.label || 'Work';
@@ -251,7 +251,8 @@ test('day breakdown pane: date rows show event summaries + open the shared day m
   await adder.getByRole('button', { name: 'Create' }).click();
   await expect(dlg.locator('[data-event-card="hold"]')).toContainText(member2.name);
   await dlg.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: 'Day Types' })).toBeVisible();
 
   // Persisted via the bridge; the pane row now shows the attachment summary
   await expect.poll(() => page.evaluate(({ d, fid }) => {

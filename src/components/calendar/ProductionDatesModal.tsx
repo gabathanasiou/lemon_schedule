@@ -18,7 +18,7 @@ const DAY_LABELS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
  *  window) — and remove ONLY the statuses the pattern itself created when a
  *  weekday is unchecked. Hand-made statuses and event cards are never touched. */
 export const ProductionDatesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const { state, dispatch } = useProject();
+  const { state, dispatch, locked } = useProject();
   const project = state.present;
   const activeVersion = project.versions.find(v => v.id === project.activeVersionId);
   const activeCalendarVersion = project.calendarVersions.find(v => v.id === project.activeCalendarVersionId);
@@ -56,7 +56,7 @@ export const ProductionDatesModal: React.FC<{ onClose: () => void }> = ({ onClos
    *  last scheduled day, post end only when later). Pure math lives in
    *  `lib/daysOffSync`; this owns the dispatch + the note copy. */
   const applyDaysOff = (): { added: number; removed: number } => {
-    if (!activeCalendarVersion) return { added: 0, removed: 0 };
+    if (locked || !activeCalendarVersion) return { added: 0, removed: 0 };
     const result = computeDaysOffSync({
       prepStart,
       productionStart: prodStart,
@@ -82,7 +82,7 @@ export const ProductionDatesModal: React.FC<{ onClose: () => void }> = ({ onClos
   };
 
   const handleSave = () => {
-    if (!activeCalendarVersion) return;
+    if (locked || !activeCalendarVersion) return;
     dispatch({ type: 'BATCH_START' });
     applyDaysOff();
     const payload: any = { id: activeCalendarVersion.id };
@@ -102,7 +102,7 @@ export const ProductionDatesModal: React.FC<{ onClose: () => void }> = ({ onClos
       footer={
         <ModalFooter>
           <ModalFooterButton variant="ghost" onClick={onClose}>Cancel</ModalFooterButton>
-          <ModalFooterButton onClick={handleSave} disabled={!saveEnabled}>Save</ModalFooterButton>
+          <ModalFooterButton onClick={handleSave} disabled={locked || !saveEnabled}>Save</ModalFooterButton>
         </ModalFooter>
       }
     >
@@ -136,6 +136,7 @@ export const ProductionDatesModal: React.FC<{ onClose: () => void }> = ({ onClos
             </span>
             <button
               onClick={applyDaysOff}
+              disabled={locked}
               className={`${CREM_LABEL} text-[color:var(--ui-text)] hover:text-[color:var(--ui-text-strong)] font-medium transition-colors`}
               title="Sync the weekly days off with the schedule (adds pattern days, removes unchecked ones)"
             >

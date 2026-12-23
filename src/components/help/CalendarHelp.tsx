@@ -46,7 +46,8 @@ export function CalendarStripsSections() {
         <HelpRow keys={<>Strips | Events</>} action="Switch calendars" />
         <HelpRow keys={<>Filter</>} action="Strips: Breaks &amp; Notes, Conflicts. Events: day and rule types" />
         <HelpRow keys={<>View</>} action="Display field and Expand Day Cells" />
-        <HelpRow keys={<>Production Dates</>} action="Set the production window" />
+        <HelpRow keys={<>Settings → Production Dates</>} action="Set the production window and weekly days off" />
+        <HelpRow keys={<>Settings → Day Types</>} action="Manage custom day types and see which dates use each type" />
         <HelpRow keys={<>Calendar picker</>} action="Create, rename, duplicate or delete calendar versions" />
       </HelpCard>
     </>

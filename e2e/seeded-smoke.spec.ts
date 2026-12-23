@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import {
   openSeededProject,
+  openCalendarSetting,
   reloadProject,
   expectChromeAligned,
   APP_URL,
@@ -292,13 +293,16 @@ test.describe('App Navigation (roadmap 176)', () => {
     // Tab + sub-tab navigation are history places.
     await page.getByRole('button', { name: 'Calendar', exact: true }).click();
     await expect(page).toHaveURL(/#\/calendar\/calendar$/);
-    await page.getByRole('button', { name: 'Day Types' }).click();
+    await openCalendarSetting(page, 'Day Types');
     await expect(page).toHaveURL(/#\/calendar\/dayTypes$/);
 
     await page.goBack();
     await expect(page).toHaveURL(/#\/calendar\/calendar$/);
     await page.goForward();
     await expect(page).toHaveURL(/#\/calendar\/dayTypes$/);
+    await expect(page.getByRole('heading', { name: 'Day Types' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/#\/calendar\/calendar$/);
 
     // Production → Days: Day Manager and the Call Sheet editor are separate places.
     await page.getByRole('button', { name: 'Production', exact: true }).click();

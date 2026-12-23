@@ -133,7 +133,12 @@ export default function PageToolbar({ tabs, activeTab, onChange, onPopout, child
     if (replayRef.current) { replayRef.current = false; return; }
     const trigger = (e.target as HTMLElement).closest('[aria-haspopup]') as HTMLElement | null;
     dragRef.current = { x: e.clientX, y: e.clientY, moved: false, pointerId: e.pointerId, trigger };
-    if (trigger) e.stopPropagation();
+    if (trigger) {
+      // The compatibility mousedown would refocus the trigger after the
+      // replay opened its menu, immediately dismissing it on touch.
+      if (trigger.matches('button[aria-haspopup="menu"]')) e.preventDefault();
+      e.stopPropagation();
+    }
   }, [isInsideToolbar]);
   const onPointerMoveCapture = React.useCallback((e: React.PointerEvent) => {
     const d = dragRef.current;

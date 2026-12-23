@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import ToolbarDivider from './ToolbarDivider';
 import { DndContext, useDraggable, DragOverlay, closestCorners, CollisionDetection } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useProject } from '../store';
@@ -7,11 +6,9 @@ import { clearVioletSelection, setVioletSelection } from '../lib/violet/selectio
 import { useAppDragSensors } from '../lib/dndSensors';
 import { ScheduleRow, Scene, RuleViolation, SceneColorPalette, NonShootDate, ProjectRule, RuleType } from '../types';
 import { resolveSceneColor, getNoteBannerColors, getFallbackStripColors } from '../lib/ribbonUtils';
-import { ChevronLeft, ChevronRight, Flag, X, Pause, Plane, Check, ChevronDown, AlignLeft, StickyNote, CalendarDays, ClipboardPaste, Coffee, Eye, ListFilter, Maximize2, Minimize2, Trash2, Plus, Tags } from 'lucide-react';
+import { Flag, X, Pause, Plane, Check, AlignLeft, StickyNote, CalendarDays, ClipboardPaste, Coffee, Maximize2, Minimize2, Trash2, Plus } from 'lucide-react';
 import { ContextMenu, ContextMenuItem, ContextMenuDivider } from './ContextMenu';
-import Button from './Button';
 import { ThemeScope } from '@gabriel/ui-kit';
-import Seg from './Seg';
 import { StripboardContextMenuContent } from './StripboardContextMenuContent';
 import { useStripboardContextMenu } from '../lib/useStripboardContextMenu';
 import { computeSectionViolationMap, rulesRelevantToDay } from '../lib/rulesEngine';
@@ -22,7 +19,6 @@ import { usePersistState } from '../lib/persist';
 import { usePresenceActions, useHeldItems } from '../lib/supabase/presenceContext';
 import { useFollowView } from '../lib/supabase/useFollowView';
 import { usePresenceScrollSurface } from '../lib/supabase/usePresenceScrollSurface';
-import { CHROME_ITEM_GAP } from '../lib/chromeSpacing';
 import { useCurrentWindow, useCurrentDocument } from '../lib/popoutTarget';
 import { RemoteDragGhostLayer } from './RemoteDragGhosts';
 import { HeldItemHint } from './HeldItemHint';
@@ -55,22 +51,18 @@ import {
 import { moveProductionDay } from '../lib/calendarDayMove';
 import { dayDragItemId, parseDayDragItemId } from '../lib/supabase/presence';
 import { getLabel, ELEMENT_CATEGORIES, CAT_ICONS, getCustomIcon } from '../lib/categories';
-import DropdownMenu from './DropdownMenu';
 import DropdownItem from './DropdownItem';
 import DropdownDivider from './DropdownDivider';
 import { compareByCustomOrder, getLockedTiebreakerResult } from './SortDropdown';
 import { CustomOrderSortModal, useCustomOrderSort } from './CustomOrderSortModal';
 import { useDaybreakSections, type SectionInfo } from '../lib/useDaybreakSections';
-import PageToolbar from './PageToolbar';
 import { CalendarHelpModal } from './calendar/CalendarHelpModal';
 import type { HelpOpenTarget } from './help/HelpSearch';
-import { HelpButton } from './help/HelpShell';
 import BannerColorModal from './schedule/BannerColorModal';
 import { DayCell, FillerCell } from './calendar/DayCell';
 import { DayEventsModal } from './calendar/DayEventsModal';
-import { useDialog } from './Dialog';
-import { ItemManagerDropdown, getDropdownClasses } from './DropdownMenu';
-import { generateUUID } from '../lib/utils';
+import { getDropdownClasses } from './DropdownMenu';
+import { CalendarToolbar } from './calendar/CalendarToolbar';
 import { EventAdderModal } from './calendar/EventAdderModal';
 import { EventModal } from './calendar/EventModal';
 import { ProductionDatesModal } from './calendar/ProductionDatesModal';
@@ -79,7 +71,7 @@ import { EventDayCell, EventCardView } from './calendar/EventDayCell';
 import { useEventsDrag } from './calendar/useEventsDrag';
 import { useEventsKeyboard } from './calendar/useEventsKeyboard';
 import { DayTypesTab } from './calendar/DayTypesTab';
-import { PopoutPlaceholder } from './PopoutWindow';
+import Modal from './Modal';
 import { getMarkableDayTypes, getAttachableDayTypes, getDayTypeVisual, typeIconComponent } from '../lib/dayTypes';
 import { getNonShootEntryMap, hasAnyLists, upsertNonShootDate } from '../lib/nonShootHelpers';
 import { computeDayEvents, countMovableEvents, removeRuleDate, withRuleDates, DEFAULT_EVENTS_FILTER } from '../lib/events';
@@ -89,7 +81,6 @@ import { useCalendarDrag } from './calendar/useCalendarDrag';
 import { SceneCardContent } from './calendar/SceneCard';
 import { BoneyardSidebar, SIDEBAR_COLLAPSED_KEY } from './calendar/BoneyardSidebar';
 import { BoneyardToggle } from './BoneyardToggle';
-import { revealMenuTrigger } from './revealMenuTrigger';
 import { DayDropState, MonthSlot, MonthTrim, DAY_CELL_HEIGHT, toDateKey, DAY_NAMES, formatFullDate, monthsInRange, buildMonthSlots, monthTitle } from './calendar/calendarUtils';
 const SCROLL_KEY = 'lemon_schedule_calendar_scroll';
 
@@ -107,21 +98,16 @@ export const CalendarTab: React.FC<{
   onOpenDayManager?: (sectionIndex: number) => void;
   subTab?: 'calendar' | 'dayTypes';
   onSubTabChange?: (t: 'calendar' | 'dayTypes') => void;
-  poppedOutSubTabs?: Set<string>;
-  onToggleSubPopout?: (id: string) => void;
-  onCloseSubPopout?: (id: string) => void;
   helpTarget?: HelpOpenTarget | null;
   onHelpTargetSeen?: () => void;
-}> = ({ onOpenScene, onOpenSceneInPopout, onOpenDayManager, subTab = 'calendar', onSubTabChange, poppedOutSubTabs = new Set(), onToggleSubPopout, onCloseSubPopout, helpTarget, onHelpTargetSeen }) => {
+}> = ({ onOpenScene, onOpenSceneInPopout, onOpenDayManager, subTab = 'calendar', onSubTabChange, helpTarget, onHelpTargetSeen }) => {
   const { state, dispatch, locked } = useProject();
   const viewMenuClasses = getDropdownClasses('light');
-  const dialog = useDialog();
   const currentWindow = useCurrentWindow();
   const currentDocument = useCurrentDocument();
   const project = state.present;
   const activeVersion = project.versions.find(v => v.id === project.activeVersionId);
   const activeCalendarVersion = project.calendarVersions.find(v => v.id === project.activeCalendarVersionId);
-  const [showCalVersionsMenu, setShowCalVersionsMenu] = useState(false);
   const { productionDays, productionSections, sectionDateMap: hookSectionDateMap, productionChronoDayMap } = useDaybreakSections();
 
   const today = new Date().toISOString().slice(0, 10);
@@ -188,7 +174,6 @@ export const CalendarTab: React.FC<{
     localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(boneyardCollapsed));
   }, [boneyardCollapsed]);
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
-  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [prodDatesOpen, setProdDatesOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   useEffect(() => {
@@ -1146,7 +1131,7 @@ export const CalendarTab: React.FC<{
     palette: state.present.colorPalette,
     onOpenScene,
     onOpenSceneInPopout,
-    enabled: viewMode === 'strips',
+    enabled: subTab === 'calendar' && !prodDatesOpen && viewMode === 'strips',
     heldBy,
     moveSelectedByArrow,
     calendarWeeks: calendarNavWeeks,
@@ -1226,7 +1211,7 @@ export const CalendarTab: React.FC<{
   }, []);
 
   useEventsKeyboard({
-    enabled: viewMode === 'events',
+    enabled: subTab === 'calendar' && !prodDatesOpen && viewMode === 'events',
     currentWindow,
     setSelectedEventKeys,
     selectedEventKeysRef,
@@ -1257,65 +1242,114 @@ export const CalendarTab: React.FC<{
         animation: cal-day-flash-b 0.9s ease-out;
       }
     `}</style>
-    <PageToolbar
-      tabs={[
-        { id: 'calendar', label: 'Calendar', icon: <CalendarDays className="w-3.5 h-3.5" /> },
-        { ...calendarSettings.dayTypes, icon: <Tags className="w-3.5 h-3.5" /> },
-      ]}
-      activeTab={subTab}
-      onChange={(t) => onSubTabChange?.(t as 'calendar' | 'dayTypes')}
-      onPopout={(id) => onToggleSubPopout?.(id)}
-      rightContent={
-        <>
-          <ItemManagerDropdown
-            open={showCalVersionsMenu}
-          onClose={(open) => setShowCalVersionsMenu(open)}
-          items={project.calendarVersions.map(v => ({ id: v.id, name: v.name }))}
-          activeId={project.activeCalendarVersionId}
-          closeOnSelect
-          onSelect={(id) => dispatch({ type: 'SET_ACTIVE_CALENDAR_VERSION', payload: id })}
-          onRename={(id, name) => dispatch({ type: 'RENAME_CALENDAR_VERSION', payload: { id, name } })}
-          onDuplicate={(id) => {
-            const v = project.calendarVersions.find(x => x.id === id);
-            if (!v) return;
-            const name = `${v.name} Copy`;
-            const newId = generateUUID();
-            dispatch({ type: 'NEW_CALENDAR_VERSION', payload: { name, cloneFromId: id, id: newId } });
-            return newId;
-          }}
-          onDelete={async (id) => {
-            const ok = await dialog.confirm({ title: 'Delete Calendar Version?', message: 'This can be restored from Trash.', danger: true, suppressKey: 'lemon_schedule_dnwa_delete_calendar_version' });
-            if (ok) dispatch({ type: 'DELETE_CALENDAR_VERSION', payload: id });
-          }}
-          onCreate={() => {
-            const name = `C${String(project.calendarVersions.length + 1).padStart(2, '0')}`;
-            const newId = generateUUID();
-            dispatch({ type: 'NEW_CALENDAR_VERSION', payload: { name, cloneFromId: null, id: newId } });
-            return newId;
-          }}
-          readOnly={false}
-          theme="light"
-          label="Calendar"
-          header="CALENDAR VERSIONS"
-          itemLabel="Calendar"
-          trigger={
-            <Button theme="light" data-presence-anchor="toolbar:calendar:versions">
-              <span className="text-xs font-semibold text-[color:var(--ui-text-muted)]">Calendar:</span>
-              <span className="text-xs font-semibold text-[color:var(--ui-text-strong)]">{activeCalendarVersion?.name || 'Select Calendar'}</span>
-              <ChevronDown className="w-3 h-3 text-[color:var(--ui-text-muted)]" />
-            </Button>
-          }
-        />
-        <HelpButton onClick={() => setShowHelp(true)} anchor="toolbar:calendar:help" />
-        </>
-      }
+    {subTab === 'dayTypes' && (
+      <Modal open title={calendarSettings.dayTypes.label} width="max-w-5xl" onClose={() => onSubTabChange?.('calendar')}>
+        <div className="flex h-[min(70dvh,42rem)] min-h-0"><DayTypesTab /></div>
+      </Modal>
+    )}
+    <CalendarToolbar
+      toggle={viewMode === 'strips' && boneyardCollapsed && <BoneyardToggle collapsed onToggle={() => setBoneyardCollapsed(false)} />}
+      range={rangeLabel}
+      prev={() => { follow.noteUserChange(); goPrevMonth(); }}
+      next={() => { follow.noteUserChange(); goNextMonth(); }}
+      today={() => { follow.noteUserChange(); goToday(); }}
+      mode={viewMode}
+      changeMode={m => { follow.noteUserChange(); updateCal({ viewMode: m as 'strips' | 'events' }); setSelectedEventKeys(new Set()); }}
+      help={() => setShowHelp(true)}
+      productionDates={() => setProdDatesOpen(true)}
+      dayTypes={() => onSubTabChange?.('dayTypes')}
+      filtered={viewMode === 'strips' ? !showBreaks || !showConflicts : eventsFilter.statuses != null || eventsFilter.rules != null}
+      viewOpen={viewMenuOpen}
+      setViewOpen={setViewMenuOpen}
+      filters={<>
+        {viewMode === 'strips' ? (
+          <>
+            <DropdownItem keepOpen onClick={() => updateCal({ showBreaks: !showBreaks })}>
+              <span className="flex items-center justify-between w-full gap-2">
+                <span className="flex items-center gap-2"><StickyNote className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" /> Breaks &amp; Notes</span>
+                {showBreaks && <Check className="w-3.5 h-3.5 shrink-0" />}
+              </span>
+            </DropdownItem>
+            <DropdownItem keepOpen onClick={() => updateCal({ showConflicts: !showConflicts })}>
+              <span className="flex items-center justify-between w-full gap-2">
+                <span className="flex items-center gap-2"><Flag className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" /> Conflicts</span>
+                {showConflicts && <Check className="w-3.5 h-3.5 shrink-0" />}
+              </span>
+            </DropdownItem>
+          </>
+        ) : (
+          <>
+          <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]">Events</div>
+          <DropdownItem keepOpen onClick={() => updateCal({ eventsFilter: { ...eventsFilter, statuses: eventsFilter.statuses == null ? [] : null } })} className="font-semibold">
+            <span className="flex items-center justify-between w-full gap-2">All Events{eventsFilter.statuses == null && <Check className="w-3.5 h-3.5 shrink-0" />}</span>
+          </DropdownItem>
+          {getMarkableDayTypes(project).map(t => {
+            const on = eventsFilter.statuses == null || eventsFilter.statuses.includes(t.key);
+            return (
+              <DropdownItem key={t.key} keepOpen onClick={() => {
+                const all = getMarkableDayTypes(project).map(x => x.key);
+                const cur = eventsFilter.statuses == null ? all : eventsFilter.statuses;
+                const next = cur.includes(t.key) ? cur.filter(k => k !== t.key) : [...cur, t.key];
+                updateCal({ eventsFilter: { ...eventsFilter, statuses: next.length === all.length ? null : next } });
+              }} icon={(() => {
+                const Icon = typeIconComponent(project.dayTypes, t.key);
+                return <Icon className="w-3.5 h-3.5" style={t.color ? { color: t.color } : undefined} />;
+              })()}>
+                <span className="flex items-center justify-between w-full gap-2">{t.label}{on && <Check className="w-3.5 h-3.5 shrink-0" />}</span>
+              </DropdownItem>
+            );
+          })}
+          <DropdownDivider />
+          <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]">Rules</div>
+          <DropdownItem keepOpen onClick={() => updateCal({ eventsFilter: { ...eventsFilter, rules: eventsFilter.rules == null ? [] : null } })} className="font-semibold">
+            <span className="flex items-center justify-between w-full gap-2">All Rule Types{eventsFilter.rules == null && <Check className="w-3.5 h-3.5 shrink-0" />}</span>
+          </DropdownItem>
+          {RULE_TYPES.map(t => {
+            const on = eventsFilter.rules == null || eventsFilter.rules.includes(t);
+            const meta = RULE_TYPE_META[t];
+            return (
+              <DropdownItem key={t} keepOpen onClick={() => {
+                const cur = eventsFilter.rules == null ? [...RULE_TYPES] : eventsFilter.rules;
+                const next = cur.includes(t) ? cur.filter(k => k !== t) : [...cur, t];
+                updateCal({ eventsFilter: { ...eventsFilter, rules: next.length === RULE_TYPES.length ? null : next } });
+              }} icon={<meta.icon className={`w-3 h-3 ${meta.chipIcon}`} />}>
+                <span className="flex items-center justify-between w-full gap-2">{meta.label}{on && <Check className="w-3.5 h-3.5 shrink-0" />}</span>
+              </DropdownItem>
+            );
+          })}
+          </>
+        )}
+      </>}
+      view={<>
+        <div className={viewMenuClasses.headerText}>Display Field</div>
+        {availableFields.map(f => {
+          const Icon = f.key === 'description' ? AlignLeft : CAT_ICONS[f.key] || getCustomIcon((project.customCategories || []).find(c => c.key === f.key)?.icon || 'Tag');
+          return (
+            <DropdownItem
+              key={f.key}
+              onClick={() => { updateCal({ displayField: f.key }); setViewMenuOpen(false); }}
+              icon={Icon ? <Icon className="w-3.5 h-3.5" /> : undefined}
+            >
+              <span className="flex items-center justify-between w-full gap-2">
+                <span className="truncate">{f.label}</span>
+                {displayField === f.key && <Check className="w-3.5 h-3.5 shrink-0" />}
+              </span>
+            </DropdownItem>
+          );
+        })}
+        {viewMode === 'strips' && (
+          <>
+          <DropdownDivider />
+          <DropdownItem keepOpen onClick={() => updateCal({ expandDays: !expandDays })}>
+            <span className="flex items-center justify-between w-full gap-2">
+              <span className="flex items-center gap-2"><Maximize2 className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" /> Expand Day Cells</span>
+              {expandDays ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Minimize2 className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" />}
+            </span>
+          </DropdownItem>
+          </>
+        )}
+      </>}
     />
-    {poppedOutSubTabs.has(subTab) ? (
-      <PopoutPlaceholder title={subTab === 'dayTypes' ? 'Day Types' : 'Calendar'} onBringBack={() => onCloseSubPopout?.(subTab)} />
-    ) : subTab === 'dayTypes' ? (
-      <DayTypesTab />
-    ) : (
-    <>
     <DndContext sensors={sensors} collisionDetection={collisionDetection} onDragStart={viewMode === 'events' ? handleEventDragStart : handleDragStart} onDragOver={viewMode === 'events' ? handleEventDragOver : handleDragOver} onDragEnd={viewMode === 'events' ? handleEventDragEnd : handleDragEnd} onDragCancel={() => {
       setActiveId(null);
       setActiveDragRow(null);
@@ -1333,7 +1367,6 @@ export const CalendarTab: React.FC<{
           setSelectedRowIds(new Set());
           setSelectedEventKeys(new Set());
           setViewMenuOpen(false);
-          setFilterMenuOpen(false);
           setContextMenuDate(null);
           setContextMenu(null);
         }}
@@ -1342,154 +1375,6 @@ export const CalendarTab: React.FC<{
           <BoneyardSidebar rows={boneyardRows} scenes={project.scenes} displayField={displayField} sceneViolationMap={sceneViolationMap} collapsed={boneyardCollapsed} onToggleCollapsed={() => setBoneyardCollapsed(v => !v)} activeDragRows={activeDragRows} insertBeforeId={insertBeforeId} activeRowId={activeId} activeDragIds={activeDragIds} heldBy={heldBy} selectedIds={selectedRowIds} onRowClick={handleRowClick} onSort={handleCalSort} onCustomSort={handleCustomSort} sortBy={calSortBy} sortDir={calSortDir} lockedCriteria={lockedCriteria} onToggleLock={handleToggleLock} sortCategories={sortCategoryEntries} intExtSortLabel={intExtSortLabel} dayNightSortLabel={dayNightSortLabel} onRowDoubleClick={handleRowDoubleClick} onRowContextMenu={handleRowContextMenu} />
         )}
         <div data-marquee-tool-only className="flex-1 flex flex-col overflow-hidden">
-          <PageToolbar theme="light" justify="between"
-            children={
-              <div className="flex items-center gap-2">
-                {viewMode === 'strips' && boneyardCollapsed && (
-                  <BoneyardToggle collapsed onToggle={() => setBoneyardCollapsed(false)} />
-                )}
-                <button onClick={() => { follow.noteUserChange(); goPrevMonth(); }} title="Previous month" aria-label="Previous month" data-presence-anchor="toolbar:calendar:prev" className="p-1 hover:bg-[var(--ui-card-band)] rounded"><ChevronLeft className="w-4 h-4" aria-hidden="true" /></button>
-                <h2 className="font-semibold text-sm whitespace-nowrap">{rangeLabel}</h2>
-                <button onClick={() => { follow.noteUserChange(); goNextMonth(); }} title="Next month" aria-label="Next month" data-presence-anchor="toolbar:calendar:next" className="p-1 hover:bg-[var(--ui-card-band)] rounded"><ChevronRight className="w-4 h-4" aria-hidden="true" /></button>
-                <button onClick={() => { follow.noteUserChange(); goToday(); }} title="Jump to today" aria-label="Jump to today" data-presence-anchor="toolbar:calendar:today" className="px-2 py-1 rounded text-[10px] font-semibold text-[color:var(--ui-text-muted)] hover:bg-[var(--ui-card-band)] transition-colors">
-                  Today
-                </button>
-              </div>
-            }
-            rightContent={
-              <div className={`flex items-center ${CHROME_ITEM_GAP}`}>
-                <Button
-                  onClick={() => setProdDatesOpen(true)}
-                  data-presence-anchor="toolbar:calendar:production-dates"
-                >
-                  <CalendarDays className="w-3.5 h-3.5" />
-                  {calendarSettings.productionDates.label}
-                </Button>
-                <ToolbarDivider />
-                <Seg
-                  variant="track"
-                  dense
-                  value={viewMode}
-                  options={[
-                    { v: 'strips', l: 'Strips', title: 'Strips view', dataProps: { 'data-presence-anchor': 'toolbar:calendar:strips' } },
-                    { v: 'events', l: 'Events', title: 'Events view', dataProps: { 'data-presence-anchor': 'toolbar:calendar:events' } },
-                  ]}
-                  onChange={m => { follow.noteUserChange(); updateCal({ viewMode: m as 'strips' | 'events' }); setSelectedEventKeys(new Set()); }}
-                  ariaLabel="Calendar view"
-                />
-                <ToolbarDivider />
-                <DropdownMenu
-                  open={filterMenuOpen}
-                  onOpenChange={setFilterMenuOpen}
-                  width="w-56"
-                  theme="light"
-                  trigger={revealMenuTrigger({
-                    icon: <ListFilter className="w-3.5 h-3.5 shrink-0" />,
-                    label: 'Filter',
-                    presenceAnchor: 'toolbar:calendar:filter',
-                  })}
-                >
-                  {viewMode === 'strips' ? (
-                    <>
-                      <DropdownItem keepOpen onClick={() => updateCal({ showBreaks: !showBreaks })}>
-                        <span className="flex items-center justify-between w-full gap-2">
-                          <span className="flex items-center gap-2"><StickyNote className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" /> Breaks &amp; Notes</span>
-                          {showBreaks && <Check className="w-3.5 h-3.5 shrink-0" />}
-                        </span>
-                      </DropdownItem>
-                      <DropdownItem keepOpen onClick={() => updateCal({ showConflicts: !showConflicts })}>
-                        <span className="flex items-center justify-between w-full gap-2">
-                          <span className="flex items-center gap-2"><Flag className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" /> Conflicts</span>
-                          {showConflicts && <Check className="w-3.5 h-3.5 shrink-0" />}
-                        </span>
-                      </DropdownItem>
-                    </>
-                  ) : (
-                    <>
-                    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]">Events</div>
-                    <DropdownItem keepOpen onClick={() => updateCal({ eventsFilter: { ...eventsFilter, statuses: eventsFilter.statuses == null ? [] : null } })} className="font-semibold">
-                      <span className="flex items-center justify-between w-full gap-2">All Events{eventsFilter.statuses == null && <Check className="w-3.5 h-3.5 shrink-0" />}</span>
-                    </DropdownItem>
-                    {getMarkableDayTypes(project).map(t => {
-                      const on = eventsFilter.statuses == null || eventsFilter.statuses.includes(t.key);
-                      return (
-                        <DropdownItem key={t.key} keepOpen onClick={() => {
-                          const all = getMarkableDayTypes(project).map(x => x.key);
-                          const cur = eventsFilter.statuses == null ? all : eventsFilter.statuses;
-                          const next = cur.includes(t.key) ? cur.filter(k => k !== t.key) : [...cur, t.key];
-                          updateCal({ eventsFilter: { ...eventsFilter, statuses: next.length === all.length ? null : next } });
-                        }} icon={(() => {
-                          const Icon = typeIconComponent(project.dayTypes, t.key);
-                          return <Icon className="w-3.5 h-3.5" style={t.color ? { color: t.color } : undefined} />;
-                        })()}>
-                          <span className="flex items-center justify-between w-full gap-2">{t.label}{on && <Check className="w-3.5 h-3.5 shrink-0" />}</span>
-                        </DropdownItem>
-                      );
-                    })}
-                    <DropdownDivider />
-                    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]">Rules</div>
-                    <DropdownItem keepOpen onClick={() => updateCal({ eventsFilter: { ...eventsFilter, rules: eventsFilter.rules == null ? [] : null } })} className="font-semibold">
-                      <span className="flex items-center justify-between w-full gap-2">All Rule Types{eventsFilter.rules == null && <Check className="w-3.5 h-3.5 shrink-0" />}</span>
-                    </DropdownItem>
-                    {RULE_TYPES.map(t => {
-                      const on = eventsFilter.rules == null || eventsFilter.rules.includes(t);
-                      const meta = RULE_TYPE_META[t];
-                      return (
-                        <DropdownItem key={t} keepOpen onClick={() => {
-                          const cur = eventsFilter.rules == null ? [...RULE_TYPES] : eventsFilter.rules;
-                          const next = cur.includes(t) ? cur.filter(k => k !== t) : [...cur, t];
-                          updateCal({ eventsFilter: { ...eventsFilter, rules: next.length === RULE_TYPES.length ? null : next } });
-                        }} icon={<meta.icon className={`w-3 h-3 ${meta.chipIcon}`} />}>
-                          <span className="flex items-center justify-between w-full gap-2">{meta.label}{on && <Check className="w-3.5 h-3.5 shrink-0" />}</span>
-                        </DropdownItem>
-                      );
-                    })}
-                    </>
-                  )}
-                </DropdownMenu>
-                <DropdownMenu
-                  open={viewMenuOpen}
-                  onOpenChange={setViewMenuOpen}
-                  width="w-56"
-                  maxMenuHeight={320}
-                  theme="light"
-                  trigger={revealMenuTrigger({
-                    icon: <Eye className="w-3.5 h-3.5 shrink-0" />,
-                    label: 'View',
-                    presenceAnchor: 'toolbar:calendar:view',
-                  })}
-                >
-                  <div className={viewMenuClasses.headerText}>Display Field</div>
-                  {availableFields.map(f => {
-                    const Icon = f.key === 'description' ? AlignLeft : CAT_ICONS[f.key] || getCustomIcon((project.customCategories || []).find(c => c.key === f.key)?.icon || 'Tag');
-                    return (
-                      <DropdownItem
-                        key={f.key}
-                        onClick={() => { updateCal({ displayField: f.key }); setViewMenuOpen(false); }}
-                        icon={Icon ? <Icon className="w-3.5 h-3.5" /> : undefined}
-                      >
-                        <span className="flex items-center justify-between w-full gap-2">
-                          <span className="truncate">{f.label}</span>
-                          {displayField === f.key && <Check className="w-3.5 h-3.5 shrink-0" />}
-                        </span>
-                      </DropdownItem>
-                    );
-                  })}
-                  {viewMode === 'strips' && (
-                    <>
-                    <DropdownDivider />
-                    <DropdownItem keepOpen onClick={() => updateCal({ expandDays: !expandDays })}>
-                      <span className="flex items-center justify-between w-full gap-2">
-                        <span className="flex items-center gap-2"><Maximize2 className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" /> Expand Day Cells</span>
-                        {expandDays ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Minimize2 className="w-3.5 h-3.5 text-[color:var(--ui-text-muted)] shrink-0" />}
-                      </span>
-                    </DropdownItem>
-                    </>
-                  )}
-                </DropdownMenu>
-              </div>
-            }
-          />
           <div ref={calendarGridRef} tabIndex={0} aria-label="Calendar days" data-marquee-container onClick={(e) => {
             if (marqueeJustEndedRef.current || (e.target as HTMLElement).closest('[data-row-id]') || (e.target as HTMLElement).closest('[data-event-key]')) return;
             setSelectedRowIds(new Set());
@@ -1841,8 +1726,6 @@ export const CalendarTab: React.FC<{
         />
       )}
     </DndContext>
-    </>
-    )}
     <CalendarHelpModal
       open={showHelp}
       onClose={() => setShowHelp(false)}
