@@ -20,6 +20,8 @@ describe('Violet — headless mention editing (RM-522)', () => {
   it('detects active @ queries by namespace, ignores emails, and recognizes literal note/announcement payloads', () => {
     expect(activeMentionAt('day 1 @da', 10)).toMatchObject({ start: 6, end: 9, raw: 'da', query: 'da' });
     expect(activeMentionAt('@', 1)).toMatchObject({ start: 0, end: 1, raw: '', query: '' });
+    expect(activeMentionAt('@day 1', 6)).toMatchObject({ namespace: 'day', query: '1' });
+    expect(activeMentionAt('@day', 4)).toMatchObject({ namespace: 'day', query: '' });
     expect(activeMentionAt('@line:Camera days', 17)).toMatchObject({ namespace: 'line', query: 'Camera days' });
     expect(activeMentionAt('@day:2', 6)).toMatchObject({ namespace: 'day', query: '2' });
     expect(activeMentionAt('mail sam@example.com', 20)).toBeNull();

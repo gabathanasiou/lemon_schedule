@@ -44,6 +44,8 @@ describe('Violet — headless mention catalog, search and typed query bindings (
     const ctx = buildVioletQueryContext(project);
     expect(parseMentionQuery('@scene:12')).toEqual({ namespace: 'scene', query: '12' });
     expect(parseMentionQuery('@prop:GUN')).toEqual({ namespace: 'prop', query: 'GUN' });
+    expect(parseMentionQuery('@day')).toEqual({ namespace: 'day', query: '' });
+    expect(parseMentionQuery('@day 1')).toEqual({ namespace: 'day', query: '1' });
     expect(searchMentions('@scene:1', { ctx }).some(item => item.namespace === 'scene' && item.label.includes('Scene 1'))).toBe(true);
     expect(searchMentions('director', { ctx, namespace: 'role' })[0]).toMatchObject({ namespace: 'role', label: 'Director' });
     expect(searchMentions('camera', { ctx, namespace: 'dept' })[0]).toMatchObject({ namespace: 'dept', id: 'Camera' });

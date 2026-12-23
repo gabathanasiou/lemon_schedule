@@ -29,6 +29,7 @@ import type { MentionFieldSuggestion, MentionSuggestion } from '../../lib/violet
 import type { VioletSubjectRef } from '../../lib/violet/bindings';
 import { CAT_ICONS, getCustomIcon } from '../../lib/categories';
 import { isImeConfirm } from '../../lib/keys';
+import { useEscapeCapture } from '../../lib/dropdown';
 import type { VioletActionTemplate } from '../../lib/violet/actionTemplates';
 import VioletMentionMenu from './VioletMentionMenu';
 import { useVioletMentions, type VioletComposerMenuView } from './useVioletMentions';
@@ -244,6 +245,34 @@ function VioletRichComposer({
     return () => document.removeEventListener('selectionchange', onSelection);
   }, [refreshEditorState]);
 
+  // Clicking a mention/attribute chip puts the caret after it instead of
+  // selecting the token atom (typing "." next should append a field, not
+  // replace the chip).
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      const surface = editorSurface();
+      const token = (event.target as HTMLElement | null)?.closest?.('.rt-token') as HTMLElement | null;
+      if (!surface || !token || !surface.contains(token)) return;
+      const wrapper = token.closest('.react-renderer.node-token') ?? token;
+      event.preventDefault();
+      event.stopPropagation();
+      surface.focus({ preventScroll: true });
+      const range = document.createRange();
+      range.setStartAfter(wrapper);
+      range.collapse(true);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+      refreshEditorState();
+    };
+    root.addEventListener('mousedown', onMouseDown, true);
+    return () => root.removeEventListener('mousedown', onMouseDown, true);
+  }, [editorSurface, refreshEditorState]);
+
   useEffect(() => {
     if (value === lastReportedRef.current) return;
     const next = plainToEditorHtml(value);
@@ -389,6 +418,7 @@ function VioletRichComposer({
   const closeMenu = useCallback(() => {
     setDismissedKey(`${editorState.plain}|${editorState.caret}`);
   }, [editorState]);
+  useEscapeCapture(menuOpen, closeMenu);
 
   const applyToken = useCallback((key: string, range: { start: number; end: number }) => {
     const root = editorSurface();
@@ -533,19 +563,13 @@ function VioletRichComposer({
         }
         return;
       }
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        closeMenu();
-        return;
-      }
     }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       event.stopPropagation();
       submit();
     }
-  }, [activeView, closeMenu, editorSurface, menuOpen, selectMenuItem, submit]);
+  }, [activeView, editorSurface, menuOpen, selectMenuItem, submit]);
 
   const tokenColor = useCallback((item: MentionSuggestion) => mentionTokenColor(item), []);
 
