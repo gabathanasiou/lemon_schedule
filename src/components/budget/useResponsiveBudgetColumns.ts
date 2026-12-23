@@ -8,8 +8,7 @@ import {
  * Budget / Cost Report sheet columns: ALWAYS the full layout, in canonical
  * order. Personal 402 column views still decide visibility/order/widths inside
  * `InlineGlideTable`, but window width never hides a column — when the sheet
- * does not fit, `InlineGlideTable` keeps the natural widths and exposes a
- * horizontal scrollbar (including the 12px scroll gutter).
+ * does not fit, `InlineGlideTable` uses compact minima before scrolling.
  */
 export interface ResponsiveBudgetColumnsState {
   columns: InlineGlideColumn[];

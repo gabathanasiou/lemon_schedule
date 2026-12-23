@@ -20,6 +20,7 @@ export function applyGlideHoverMode(theme: Theme, hoverMode?: GlideHoverMode | n
 
 type Mode = 'light' | 'dark';
 export const GLIDE_SELECTION_BG = '#f0f2f6';
+export const WORKSPACE_SELECTION_BG = '#e1edff';
 
 const surfaces = {
   light: {
@@ -42,7 +43,7 @@ export function paintGlideRole(cell: GridCell, role: GlideCellRole, hovered: boo
   return withGlideRoleSurface(cell, surfaces[mode][role][hovered ? 1 : 0]) as GridCell;
 }
 
-export function createGlideTheme(fontSize: number, mode: Mode = 'light'): Theme {
+export function createGlideTheme(fontSize: number, mode: Mode = 'light', surface: 'inline' | 'workspace' = 'inline'): Theme {
   const base = getDefaultTheme();
   return {
     ...base,
@@ -100,6 +101,9 @@ export function createGlideTheme(fontSize: number, mode: Mode = 'light'): Theme 
       drilldownBorder: '#3f3f46',
       linkColor: '#e4e4e7',
     }),
+    ...(surface === 'workspace' && (mode === 'dark'
+      ? { accentColor: '#83b7ff', accentLight: '#203857', bgHeaderHasFocus: '#274a78', textHeaderSelected: '#101827' }
+      : { accentColor: '#2563d9', accentLight: WORKSPACE_SELECTION_BG, bgHeaderHasFocus: '#cde1ff' })),
   };
 }
 

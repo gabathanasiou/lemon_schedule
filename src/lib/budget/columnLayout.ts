@@ -5,14 +5,13 @@ import type { GlideColumnSpec } from '@gabriel/ui-kit';
  * and Cost Report sheets. Lower `priority` = more essential (the kit's
  * `GlideColumnSpec.priority` hint); `CORE_PRIORITY_MAX` columns (disclosure,
  * Account/Description, Qty/Unit/Rate, Total; Budget/Actual/EFC/Variance) stay
- * visible at every width. Higher-priority columns are optional and drop off
- * from the least essential end as space tightens — before any text or width
- * below the readable compact minimum.
+ * visible at every width unless hidden by a personal view. Width alone
+ * never changes which fields are visible.
  *
  * The same definitions feed the 402 View menu column specs (groups, identity,
  * locked, priority, descriptions) and the grids' responsive selector, so the
- * two never drift. `compactWidth` is only a fallback for the core columns when
- * even they do not fit; saved user widths always win and disable compacting.
+ * two never drift. `compactWidth` limits automatic shrinking. A personal
+ * width takes precedence for that column.
  */
 export interface BudgetColumnLayout {
   key: string;
@@ -155,6 +154,7 @@ export interface BudgetColumnDef {
   key: string;
   label: string;
   width: number;
+  compactWidth: number;
   align?: 'left' | 'center' | 'right';
   role?: 'calculated';
   group: string;
@@ -168,6 +168,7 @@ export function budgetColumnDef(column: BudgetColumnLayout, width = column.width
     key: column.key,
     label: column.label,
     width,
+    compactWidth: column.compactWidth,
     align: column.align,
     role: column.role,
     group: column.group,

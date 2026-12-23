@@ -285,6 +285,8 @@ const RULES: Rule[] = [
   { g: 'src/lib/glideShell.tsx', s: [...GLIDE, ...CREW, 'locations', ...ELEM, ...CAST] },
   { g: 'src/lib/glideFilter.ts', s: [...GLIDE, ...CREW, 'locations'] },
   { g: 'src/components/GlideFilter.tsx', s: [...GLIDE, ...CREW, 'locations'] },
+  { g: 'src/lib/glideWorkspaceWidths.ts', s: BUDGET },
+  { g: 'src/lib/glideTheme.ts', s: [...GLIDE, ...BUDGET, ...CREW, ...LOC, ...ELEM] },
   { g: 'src/lib/glide*', s: GLIDE },
   // shared whole-table copy projection + menu (roadmap 403) — every Glide and
   // classic manager surface copies through it.

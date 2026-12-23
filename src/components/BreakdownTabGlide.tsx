@@ -1927,7 +1927,7 @@ export function GlideBreakdownTab({
           getCellsForSelection={true}
           gridSelection={gridSelection}
           onGridSelectionChange={setGridSelection}
-          theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode, corners)}
+          theme={applyGlideHoverMode(createGlideTheme(fontSize, 'light', 'workspace'), effectiveHoverMode, corners)}
           rowHeight={wrapDescriptions && descriptionColumnWidth > 0 ? rowHeightFor : baseRowHeight}
           drawHeader={drawGlideHeader}
           headerHeight={headerH}

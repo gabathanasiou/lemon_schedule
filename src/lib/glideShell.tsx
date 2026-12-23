@@ -1605,7 +1605,7 @@ export const GlideGridShell: React.FC<{
             visibleRegionRef.current = { x: range.x, y: range.y };
             presenceScroll.notify();
           }}
-          theme={applyGlideHoverMode(createGlideTheme(fontSize), effectiveHoverMode, corners)}
+          theme={applyGlideHoverMode(createGlideTheme(fontSize, 'light', 'workspace'), effectiveHoverMode, corners)}
           rowHeight={rowH}
           drawHeader={drawGlideHeader}
           headerHeight={headerH}

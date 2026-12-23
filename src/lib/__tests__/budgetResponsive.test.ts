@@ -4,6 +4,31 @@ import {
   budgetColumnDef, fullCopyColumnsFromLayout, glideColumnSpecsFromLayout,
 } from '../budget/columnLayout';
 import { shouldAutoCollapseRail } from '../budget/responsiveColumns';
+import { workspaceWidths } from '../glideWorkspaceWidths';
+
+describe('workspace sizing', () => {
+  for (const layout of [BUDGET_COLUMN_LAYOUT, COST_COLUMN_LAYOUT]) {
+    const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+    const min = sum(layout.map(c => c.compactWidth));
+    const preferred = sum(layout.map(c => c.width));
+    it(`fits ${layout[2].label} sheet down to its readable minimum`, () => {
+      for (let target = min - 1; target <= preferred + 1; target++) {
+        const widths = workspaceWidths(layout, target, {}, 1);
+        expect(sum(widths)).toBe(Math.max(target, min));
+        expect(widths.every((w, i) => w >= layout[i].compactWidth)).toBe(true);
+      }
+      expect(workspaceWidths(layout, preferred - 12, {}, 1)[1]).toBe(layout[1].width - 12);
+    });
+    it(`preserves saved ${layout[2].label} through zoom, hiding and reorder`, () => {
+      const visible = [layout[2], layout[1], layout[0]];
+      const saved = { [layout[2].key]: 120, [layout[3].key]: 220 };
+      const widths = workspaceWidths(visible, 800, saved, 1.25);
+      expect(widths[0]).toBe(150);
+      expect(sum(widths)).toBe(800);
+      expect(workspaceWidths(visible, 300, saved, 1.25)[0]).toBe(150);
+    });
+  }
+});
 
 /**
  * Budget / Cost sheet column layout + workspace rail threshold.

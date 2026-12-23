@@ -61,7 +61,7 @@ Glide canvas internals, reports-designer canvas (`docs/REPORTS-DESIGNER.md`).
 
 ## The two-layer surface model
 
-Glide (529): `src/lib/glideTheme.ts` owns the light/dark palette and role surfaces across all grids. `src/lib/glideMetrics.ts` sets 28px rows and 30px uppercase headers before zoom; allow extra height for wrapping. Keep rules subtle and distinct from selection. Single cells in content-height tables leave headers idle; ranges, whole columns and full workspaces retain the header cue.
+Glide (529/533): `src/lib/glideTheme.ts` owns light/dark role surfaces. Full workspaces use a blue selection ring, range and header cue. Content-height tables stay neutral and leave headers idle for single cells. `src/lib/glideMetrics.ts` sets 28px rows and 30px uppercase headers before zoom; allow extra height for wrapping. Budget and Cost Report fit the visible columns after the scrollbar gutter, using unsaved description width first and respecting compact minima. Resizing pins only the edited column.
 
 Picker motion (530, kit v0.2.54): auto-growing Glide pickers use the same `SearchMenu` open/close morph as other pickers. Measure the full editor before positioning; respect reduced motion. Never delay commit or focus hand-off to animate a closing editor.
 

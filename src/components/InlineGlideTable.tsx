@@ -27,6 +27,7 @@ import {
 import { useProject } from '../store';
 import { IS_COARSE } from '../lib/device';
 import { applyGlideHoverMode, createGlideTheme, paintGlideRole, DEFAULT_GLIDE_HOVER_MODE, type GlideHoverMode } from '../lib/glideTheme';
+import { workspaceWidths } from '../lib/glideWorkspaceWidths';
 import { glideMetrics } from '../lib/glideMetrics';
 import { drawGlideHeader } from '../lib/glideHeader';
 import { GlideViewMenu, remapGlideSpan, useKitTheme, type GlideColumnSpec } from '@gabriel/ui-kit';
@@ -110,6 +111,7 @@ export interface InlineGlideColumn {
   label: string;
   /** Preferred width — scaled to fit the card. */
   width: number;
+  compactWidth?: number;
   align?: 'left' | 'center' | 'right';
   /** Semantic column role hint — `calculated` paints the header ƒ cue. */
   role?: GlideCellRole;
@@ -595,6 +597,10 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     // size preference scales them, never the designed widths.
     const widthScale = fontSize / SS_FONT_SIZE_DEFAULT;
     const saved = columnWidths || {};
+    if (heightMode === 'fill' && columnSizing === 'fill' && gridWidth > 0) {
+      const widths = workspaceWidths(viewColumns, gridWidth - rightGutter - 1 - trailingWidth, saved, widthScale);
+      return withTrailing(viewColumns.map((c, i) => ({ ...c, width: widths[i] })));
+    }
     const hasSaved = viewColumns.some(c => saved[c.key] != null);
     if (hasSaved) {
       return withTrailing(viewColumns.map(c => ({
@@ -620,16 +626,19 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     if (hasRowInfo) out.push(INFO_COLUMN);
     if (hasRowActions) out.push(ACTIONS_COLUMN);
     return out;
-  }, [viewColumns, gridWidth, rightGutter, hasRowActions, hasRowInfo, columnSizing, columnWidths, fontSize]);
+  }, [viewColumns, gridWidth, rightGutter, hasRowActions, hasRowInfo, heightMode, columnSizing, columnWidths, fontSize]);
 
-  /** Glide's native header drag → the host persists the WHOLE map, so the
-   *  first drag freezes the current fill instead of collapsing the other
-   *  columns back to their designed widths. */
+  /** Workspace drags pin just the changed column. Embedded tables retain
+   *  their existing whole-layout resize contract. */
   const handleColumnResize = useCallback((_column: GridColumn, newSize: number, colIndex: number) => {
     if (!onColumnWidthsChange) return;
     const key = COLUMNS[colIndex]?.key;
     if (!key || key === INFO_COLUMN.key || key === ACTIONS_COLUMN.key) return;
     const widthScale = fontSize / SS_FONT_SIZE_DEFAULT;
+    if (heightMode === 'fill' && columnSizing === 'fill') {
+      onColumnWidthsChange(nextGlideColumnWidths(columnWidths, {}, key, newSize, widthScale));
+      return;
+    }
     // Freeze the visible rendered widths but keep saved widths of HIDDEN
     // columns (the legacy width map is the single source for resets/presets).
     const rendered: Record<string, number> = {};
@@ -638,7 +647,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       rendered[c.key] = c.width;
     }
     onColumnWidthsChange(nextGlideColumnWidths(columnWidths, rendered, key, newSize, widthScale));
-  }, [COLUMNS, columnWidths, onColumnWidthsChange, fontSize]);
+  }, [COLUMNS, columnWidths, onColumnWidthsChange, fontSize, heightMode, columnSizing]);
 
   const columnsWidth = COLUMNS.reduce((s, c) => s + c.width, 0);
   /** Horizontal scroll: natural sheets always, and any sheet whose saved
@@ -1235,7 +1244,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // rows on hover change.
   const gridMode = useKitTheme()?.mode ?? 'light';
   const effectiveHoverMode = normalizeGlideHoverMode(hoverMode);
-  const gridTheme = applyGlideHoverMode(createGlideTheme(fontSize, gridMode), effectiveHoverMode, corners);
+  const gridTheme = applyGlideHoverMode(createGlideTheme(fontSize, gridMode, heightMode === 'fill' ? 'workspace' : 'inline'), effectiveHoverMode, corners);
   gridThemeRef.current = gridTheme;
   const hoveredCellRef = useRef<{ col: number; row: number } | null>(null);
 

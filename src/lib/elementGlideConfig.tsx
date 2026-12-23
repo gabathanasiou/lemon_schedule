@@ -7,7 +7,7 @@ import type { GlideColumnDef, GlideRow, GlideShellCellContext, GlideShellConfig,
 import { buildCategoryPastePlan } from './glideShell';
 import { CAST_DETAIL_FIELDS } from './castDetails';
 import { textCell } from './glideCells';
-import { GLIDE_SELECTION_BG } from './glideTheme';
+import { WORKSPACE_SELECTION_BG } from './glideTheme';
 import { formatDateShort } from './utils';
 import { kitActionFieldCell, kitGlyphCell } from '@gabriel/ui-kit/glide-controls';
 import type { PasteColumn, PasteRange } from './glidePaste';
@@ -57,7 +57,7 @@ export const ELEMENT_GLIDE_WIDTHS = {
   scenes: 66,
 } as const;
 
-export const ELEMENT_GLIDE_SELECTED_BG = GLIDE_SELECTION_BG;
+export const ELEMENT_GLIDE_SELECTED_BG = WORKSPACE_SELECTION_BG;
 export const ELEMENT_GLIDE_FLASH_BG = '#fee2e2';
 
 export function elementGlideDayKey(typeKey: string): string {

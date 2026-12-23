@@ -62,6 +62,8 @@ numeric minima, zoom, personal widths, hidden columns and Fit reset. Restore
 restrained blue ring, range and header cues in full workspaces; keep embedded
 tables neutral, single-cell inline headers quiet and meaningful tints readable.
 Check large Budget totals, Breakdown, managers and compact inline tables.
+Started: workspace selection palette and Budget/Cost compact widths. Existing
+saved widths stay authoritative; new drags pin only the resized field.
 Relations: follows 407, 529; feeds 535.
 
 ## 534. Picker exits — prevent jumps on Glide editor teardown (`[ ]`)
