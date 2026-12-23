@@ -27,13 +27,22 @@ export interface ParsedMentionQuery {
   query: string;
 }
 
-/** Parse `@namespace:query` or plain `@query` while typing. */
+/** Namespace for a leading mention word (`@day`, `@day 1`, `@cast:MARA`). */
+export function mentionNamespaceAlias(word: string): MentionNamespace | undefined {
+  return NAMESPACE_ALIASES[word.trim().toLowerCase()];
+}
+
+/** Parse `@namespace:query`, `@namespace query` (friendly space form) or a
+ * lone namespace alias while typing. */
 export function parseMentionQuery(raw: string): ParsedMentionQuery {
   const text = raw.replace(/^@/, '').trim();
-  const split = /^([A-Za-z]+):(.*)$/.exec(text);
-  if (split && NAMESPACE_ALIASES[split[1].toLowerCase()]) {
-    return { namespace: NAMESPACE_ALIASES[split[1].toLowerCase()], query: split[2].trim() };
+  const split = /^([A-Za-z]+)(?::|\s+)(.*)$/.exec(text);
+  if (split) {
+    const namespace = NAMESPACE_ALIASES[split[1].toLowerCase()];
+    if (namespace) return { namespace, query: split[2].trim() };
   }
+  const alias = NAMESPACE_ALIASES[text.toLowerCase()];
+  if (alias) return { namespace: alias, query: '' };
   return { query: text };
 }
 
@@ -77,7 +86,8 @@ export function searchMentionsWithCounts(raw: string, options: MentionSearchOpti
   const ordered = matches.map((item, index) => {
     if (!groupOrder.has(item.group)) groupOrder.set(item.group, groupOrder.size);
     const label = item.label.toLowerCase();
-    const score = label === needle ? 0 : label.startsWith(needle) ? 1 : 2;
+    const wordMatch = !!needle && new RegExp(`(^|[^a-z0-9])${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[^a-z0-9])`, 'i').test(label);
+    const score = label === needle ? 0 : label.startsWith(needle) || wordMatch ? 1 : 2;
     return { item, score, group: groupOrder.get(item.group)!, index };
   }).sort((a, b) => a.score - b.score || a.group - b.group || a.index - b.index);
   const counts: Record<string, number> = {};

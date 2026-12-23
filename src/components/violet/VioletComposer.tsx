@@ -14,7 +14,7 @@ import { ArrowUp, CalendarDays, Clapperboard, Hash, MapPin, Receipt, Sparkles, U
 import Button from '../Button';
 import type { Project } from '../../types';
 import { buildVioletQueryContext } from '../../lib/violet/query/context';
-import { buildMentionCatalog, fieldsForMentionSubject } from '../../lib/violet/mentions/catalog';
+import { buildMentionCatalog, fieldMentionSuggestions, fieldsForMentionSubject } from '../../lib/violet/mentions/catalog';
 import { searchMentionsWithCounts, suggestionToBinding } from '../../lib/violet/mentions/search';
 import {
   activeMentionAt, approvedFieldSuggestions, fieldCompletionAt, isLiteralPayloadAt,
@@ -196,7 +196,10 @@ function VioletRichComposer({
   const [status, setStatus] = useState('');
 
   const queryCtx = useMemo(() => buildVioletQueryContext(project), [project]);
-  const catalog = useMemo(() => buildMentionCatalog(queryCtx), [queryCtx]);
+  const catalog = useMemo(
+    () => [...buildMentionCatalog(queryCtx), ...fieldMentionSuggestions(queryCtx)],
+    [queryCtx],
+  );
   const catalogByToken = useMemo(() => new Map(catalog.map(item => [item.token, item])), [catalog]);
   const isKnownChipKey = useCallback((key: string) => {
     const field = splitFieldChipKey(key);
@@ -458,19 +461,24 @@ function VioletRichComposer({
       else el.removeAttribute('aria-activedescendant');
       return !!active;
     };
-    const frame = requestAnimationFrame(() => {
+    let tries = 0;
+    // SearchMenu can leave no option lit (group rows on an empty query, or
+    // a group-expansion refresh after an exact alias query); light the first
+    // option once rows exist so Enter always picks it.
+    const ensureHighlight = () => {
       const active = syncAria();
-      if (activeView.queryEmpty && activeView.mode !== 'field' && !active) {
-        menuRef.current?.moveHighlight(1);
-        second = requestAnimationFrame(() => syncAria());
-      }
-    });
+      if (active || tries >= 6) return;
+      tries += 1;
+      menuRef.current?.moveHighlight(1);
+      second = requestAnimationFrame(ensureHighlight);
+    };
+    const frame = requestAnimationFrame(ensureHighlight);
     setStatus(`${activeView.items.length} suggestion${activeView.items.length === 1 ? '' : 's'} available.`);
     return () => {
       cancelAnimationFrame(frame);
       if (second) cancelAnimationFrame(second);
     };
-  }, [activeView?.key, activeView?.mode, activeView?.queryEmpty, activeView?.items.length, editorSurface, menuOpen]);
+  }, [activeView?.key, activeView?.mode, activeView?.query, activeView?.queryEmpty, activeView?.items.length, editorSurface, menuOpen]);
 
   const submit = useCallback(() => {
     if (disabled) return;
@@ -513,12 +521,17 @@ function VioletRichComposer({
         return;
       }
       if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) {
-        const activated = menuRef.current?.activateHighlighted();
-        if (activated) {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
+        // Enter/Tab with the suggestion list open always picks a suggestion —
+        // never submit the raw uncommitted `@query` text.
+        event.preventDefault();
+        event.stopPropagation();
+        const hasActive = !!document.querySelector('[data-search-panel] .ui-item-highlighted[role="option"]');
+        const activated = hasActive ? menuRef.current?.activateHighlighted() : false;
+        if (!activated) {
+          const first = activeView?.items[0];
+          if (first) selectMenuItem(first.id);
         }
+        return;
       }
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -532,7 +545,7 @@ function VioletRichComposer({
       event.stopPropagation();
       submit();
     }
-  }, [closeMenu, editorSurface, menuOpen, submit]);
+  }, [activeView, closeMenu, editorSurface, menuOpen, selectMenuItem, submit]);
 
   const tokenColor = useCallback((item: MentionSuggestion) => mentionTokenColor(item), []);
 

@@ -10,7 +10,7 @@ import { dayHeading } from '../project';
 import { departmentOrder } from '../../dayCrew';
 import { activeBudgetVersion } from '../../budget/model';
 import { approvedFieldKey, fieldPhraseForToken } from './fieldPhrases';
-import { parseMentionQuery, suggestionToBinding } from './search';
+import { mentionNamespaceAlias, parseMentionQuery, suggestionToBinding } from './search';
 import type { MentionFieldSuggestion, MentionNamespace, MentionSuggestion } from './types';
 
 export type MentionBindings = Readonly<Record<string, VioletSubjectRef>>;
@@ -61,9 +61,12 @@ export function activeMentionAt(text: string, caret: number): ActiveMentionQuery
   if (raw.includes('@') || /[\r\n]/.test(raw)) return null;
   if (!raw) return { start: at, end: pos, raw: '', query: '' };
   if (/\s$/.test(raw)) return null;
-  // Spaces are only part of an explicit `namespace:query` search (line/crew/
-  // location labels contain spaces); plain @ search closes on whitespace.
-  if (/\s/.test(raw) && !/^[a-z]+:/i.test(raw)) return null;
+  // Spaces continue an explicit `namespace:query` or friendly `@day 1` search
+  // (line/crew/location labels contain spaces); plain @ search closes on whitespace.
+  if (/\s/.test(raw)) {
+    const lead = /^([A-Za-z]+)(?::|\s)/.exec(raw);
+    if (!lead || !mentionNamespaceAlias(lead[1])) return null;
+  }
   if (!/^[A-Za-z0-9:_ .&'()/?!,;-]*$/.test(raw)) return null;
   // Trim trailing punctuation that is sentence punctuation rather than a token.
   let end = pos;
