@@ -42,6 +42,7 @@ import { sceneTypeCatalog, sceneTypeDisplay, sceneTypeEquals, resolveSceneTypeOp
 import type { VioletReadQuery } from './query/types';
 import { continueDaySubject, continueReadQuery, lastReadDateRef } from './readFollowups';
 import { violetSuggestions } from './suggestions';
+import { VIOLET_VARIANTS } from './variants';
 import {
   draftCrewRole, draftLinkedReview, draftLink, validateCrewRoleDraft, type VioletDraftView,
 } from './drafts';
@@ -294,6 +295,7 @@ export class VioletSession {
   private draft: StoredDraft | null = null;
   private context: VioletContext | null = null;
   private serial = 0;
+  private variantCounts = new Map<string, number>();
   private actionSerial = 0;
   private messages: VioletMessage[] = [];
   private actions = new Map<string, StoredAction>();
@@ -333,6 +335,7 @@ export class VioletSession {
     this.draft = null;
     this.context = null;
     this.messages = [];
+    this.variantCounts.clear();
     this.actions.clear();
     this.pendingSelectionRequestId = null;
     this.lastWorkspaceAckKey = null;
@@ -346,6 +349,14 @@ export class VioletSession {
   private nextId(prefix: string): string {
     this.serial += 1;
     return `${prefix}-${this.sessionTag}-${this.serial}`;
+  }
+
+  /** Rotate through default-reply phrasing so repeats feel natural (deterministic per session). */
+  private variant(key: string): string {
+    const options = VIOLET_VARIANTS[key] || [''];
+    const count = this.variantCounts.get(key) ?? 0;
+    this.variantCounts.set(key, count + 1);
+    return options[count % options.length];
   }
 
   private actionTargets(reply: VioletReply): string[] {
@@ -733,11 +744,11 @@ export class VioletSession {
       if (direct.intent === 'confirm') return this.unavailable(violetLabels.reviewing);
       if (direct.intent === 'hesitate') {
         this.draft = null;
-        return this.reply({ kind: 'outcome', text: 'Okay — nothing was changed.' });
+        return this.reply({ kind: 'outcome', text: this.variant('dismissed') });
       }
       if (direct.intent === 'deny' || direct.intent === 'cancel') {
         this.draft = null;
-        return this.reply({ kind: 'outcome', text: 'Cancelled. Nothing changed.' });
+        return this.reply({ kind: 'outcome', text: this.variant('cancelled') });
       }
       if (direct.intent === 'unsupported') return this.unavailable(violetLabels.reviewing);
       this.draft = null;
@@ -749,11 +760,11 @@ export class VioletSession {
       if (direct.intent === 'hesitate') {
         this.preview = null;
         this.draft = null;
-        return this.reply({ kind: 'outcome', text: 'Okay — nothing was changed.' });
+        return this.reply({ kind: 'outcome', text: this.variant('dismissed') });
       }
       if (direct.intent === 'deny' || direct.intent === 'cancel') {
         this.preview = null;
-        return this.reply({ kind: 'outcome', text: 'Cancelled. Nothing changed.' });
+        return this.reply({ kind: 'outcome', text: this.variant('cancelled') });
       }
       // Unrecognised or interrogative text never confirms or cancels a pending
       // edit. Only a complete new request discards the preview before routing.
@@ -765,11 +776,11 @@ export class VioletSession {
     } else if (this.pending) {
       if (direct.intent === 'cancel' || direct.intent === 'deny') {
         this.pending = null;
-        return this.reply({ kind: 'outcome', text: 'Cancelled. Nothing changed.' });
+        return this.reply({ kind: 'outcome', text: this.variant('cancelled') });
       }
       if (direct.intent === 'hesitate') {
         this.pending = null;
-        return this.reply({ kind: 'outcome', text: 'Okay — nothing was changed.' });
+        return this.reply({ kind: 'outcome', text: this.variant('dismissed') });
       }
       if (direct.intent === 'confirm') {
         return this.clarify(this.pending.question, this.pending.choices);
@@ -784,10 +795,10 @@ export class VioletSession {
       }
     } else if (direct.intent === 'confirm' || direct.intent === 'deny' || direct.intent === 'cancel' || direct.intent === 'hesitate') {
       if (this.draft && direct.intent === 'confirm') return this.unavailable(violetLabels.reviewing);
-      if (direct.intent === 'hesitate') return this.answer('Take your time. Nothing is waiting for confirmation.');
-      return this.unavailable(direct.intent === 'confirm' ? 'Nothing is waiting for confirmation.' : 'Nothing to cancel.');
+      if (direct.intent === 'hesitate') return this.answer(this.variant('waitingHesitate'));
+      return this.unavailable(direct.intent === 'confirm' ? this.variant('waitingConfirm') : this.variant('waitingCancel'));
     } else if (direct.intent === 'unsupported' && direct.reason === 'control_question') {
-      return this.unavailable('Nothing is waiting for confirmation.');
+      return this.unavailable(this.variant('waitingConfirm'));
     }
 
     return this.route(direct, normalized, scope, project, key);
@@ -883,10 +894,10 @@ export class VioletSession {
         }
         return this.commitPreview(target.proposalId);
       case 'cancel':
-        if (!this.preview && !this.draft) return this.unavailable('Nothing is waiting for confirmation.');
+        if (!this.preview && !this.draft) return this.unavailable(this.variant('waitingConfirm'));
         this.preview = null;
         this.draft = null;
-        return this.reply({ kind: 'outcome', text: 'Cancelled. Nothing changed.' });
+        return this.reply({ kind: 'outcome', text: this.variant('cancelled') });
       case 'reviewDraft':
         return this.reviewDraft();
     }
@@ -1243,7 +1254,7 @@ export class VioletSession {
     if (pending.type === 'knowledge') {
       this.pending = null;
       if (value === '__rephrase__') {
-        return this.answer('Okay — try asking another way, or ask about a day, scene, cast, crew, schedule or budget.', {
+        return this.answer(this.variant('rephrase'), {
           examples: this.fallbackExamples(4),
         });
       }
@@ -1317,28 +1328,28 @@ export class VioletSession {
         return this.answerCapabilities(scope);
       }
       case 'social.greeting':
-        return this.answer('Hi — I’m Violet, Lemon’s schedule assistant. Ask about a day, scene, cast, crew, schedule or budget, or ask for a guarded edit preview.', {
+        return this.answer(this.variant('greeting'), {
           examples: this.fallbackExamples(4),
         });
       case 'social.thanks':
-        return this.answer('You’re welcome. Ask whenever you need another check or draft.');
+        return this.answer(this.variant('thanks'));
       case 'social.identity':
-        return this.answer('I’m Violet, Lemon’s deterministic schedule assistant — not an AI model. I read the open project, prepare drafts and guarded previews, and never change data without confirmation.');
+        return this.answer(this.variant('identity'));
       case 'social.frustration':
-        return this.clarify('I hear you — let’s reset. Tell me the day, scene, cast member or budget line you want to check, and I’ll show my source. Nothing was changed.', undefined, {
+        return this.clarify(this.variant('frustration'), undefined, {
           examples: this.fallbackExamples(4),
         });
       case 'unsupported': {
         if (direct.reason === 'too_long') return this.invalid('That request is too long. Keep Violet requests under 500 characters.');
         if (direct.reason === 'conditional_or_quoted') {
-          return this.unavailable('I can’t prepare conditional, quoted or compound changes. Nothing was changed.');
+          return this.unavailable(this.variant('conditionalChange'));
         }
         if (direct.reason === 'out_of_scope') {
-          return this.unavailable('I can’t help with that outside the open project. Ask about a day, scene, cast, crew, schedule or budget.', {
+          return this.unavailable(this.variant('outOfScope'), {
             examples: this.fallbackExamples(4),
           });
         }
-        return this.unavailable('I didn’t catch that. Try one of these questions.', { examples: this.fallbackExamples(4) });
+        return this.unavailable(this.variant('noMatch'), { examples: this.fallbackExamples(4) });
       }
       case 'help.search': {
         const rawQuery = direct.slots.query || input;
@@ -1367,7 +1378,7 @@ export class VioletSession {
           };
           return this.clarify(question, choices);
         }
-        return this.unavailable(`I don’t know “${rawQuery.trim()}” in Lemon Help. Ask about a day, scene, cast, crew, schedule or budget.`, {
+        return this.unavailable(this.variant('unknown').replace('{q}', rawQuery.trim()), {
           examples: this.fallbackExamples(4),
         });
       }
@@ -3889,7 +3900,7 @@ export class VioletSession {
 
   private commitPreview(expectedId?: string): VioletReply {
     const preview = this.preview;
-    if (!preview) return this.unavailable('Nothing is waiting for confirmation.');
+    if (!preview) return this.unavailable(this.variant('waitingConfirm'));
     if (expectedId && preview.id !== expectedId) {
       return this.unavailable(`${violetLabels.expired} Nothing was changed.`);
     }
