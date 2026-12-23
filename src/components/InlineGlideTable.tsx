@@ -562,7 +562,13 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   // the table never scrolls sideways. The second column absorbs the rounding
   // remainder, so the widths always sum to exactly the available width.
   const { ref: gridSizeRef, width: gridWidth, corners } = useGlideFill<HTMLDivElement>();
-  const rightGutter = heightMode === 'fill' ? GLIDE_SCROLL_GUTTER : 0;
+  const workspaceGrid = heightMode === 'fill' && columnSizing === 'fill';
+  /** Workspace sheets keep a clear lane beside the last column and paint that
+   *  lane with each row's own background, so the scrollbar has padding without
+   *  leaving a blank white gutter. Other fill grids keep Glide's reserved pad. */
+  const scrollGutter = heightMode === 'fill' ? GLIDE_SCROLL_GUTTER : 0;
+  const rightGutter = heightMode === 'fill' && !workspaceGrid ? GLIDE_SCROLL_GUTTER : 0;
+  const workspaceScrollClearance = workspaceGrid ? GLIDE_SCROLL_GUTTER : 0;
 
   const [fontSize] = useSpreadsheetFontSize(IS_COARSE ? 12.5 : undefined);
   // Every Glide grid shares ONE smooth-scroll pref (default on).
@@ -598,7 +604,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     const widthScale = fontSize / SS_FONT_SIZE_DEFAULT;
     const saved = columnWidths || {};
     if (heightMode === 'fill' && columnSizing === 'fill' && gridWidth > 0) {
-      const widths = workspaceWidths(viewColumns, gridWidth - rightGutter - 1 - trailingWidth, saved, widthScale);
+      const widths = workspaceWidths(viewColumns, gridWidth - scrollGutter - 1 - trailingWidth, saved, widthScale);
       return withTrailing(viewColumns.map((c, i) => ({ ...c, width: widths[i] })));
     }
     const hasSaved = viewColumns.some(c => saved[c.key] != null);
@@ -610,7 +616,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     }
     if (columnSizing === 'natural') return withTrailing(viewColumns);
     if (!gridWidth || gridWidth <= 0 || total <= 0) return withTrailing(viewColumns);
-    const target = Math.max(120, Math.floor(gridWidth) - rightGutter - 1) - trailingWidth;
+    const target = Math.max(120, Math.floor(gridWidth) - scrollGutter - 1) - trailingWidth;
     // `fill` grows the designed sheet to the page, but never shaves columns
     // below their designed width: a narrow window keeps natural + x-scroll.
     if (columnSizing === 'fill' && target < total) return withTrailing(viewColumns);
@@ -626,7 +632,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     if (hasRowInfo) out.push(INFO_COLUMN);
     if (hasRowActions) out.push(ACTIONS_COLUMN);
     return out;
-  }, [viewColumns, gridWidth, rightGutter, hasRowActions, hasRowInfo, heightMode, columnSizing, columnWidths, fontSize]);
+  }, [viewColumns, gridWidth, scrollGutter, hasRowActions, hasRowInfo, heightMode, columnSizing, columnWidths, fontSize]);
 
   /** Workspace drags pin just the changed column. Embedded tables retain
    *  their existing whole-layout resize contract. */
@@ -652,7 +658,7 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
   const columnsWidth = COLUMNS.reduce((s, c) => s + c.width, 0);
   /** Horizontal scroll: natural sheets always, and any sheet whose saved
    *  widths (or a too-narrow window) exceed the measured container. */
-  const scrollX = columnSizing === 'natural' || (!!gridWidth && columnsWidth + rightGutter > gridWidth);
+  const scrollX = columnSizing === 'natural' || (!!gridWidth && columnsWidth + scrollGutter > gridWidth);
 
   const glideColumns: GridColumn[] = useMemo(
     () => COLUMNS.map(c => ({
@@ -781,7 +787,19 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
     onRegisterCellAnchor(cellAnchorResolver);
     return () => onRegisterCellAnchor(null);
   }, [onRegisterCellAnchor, cellAnchorResolver]);
-  const drawCell = useMemo(() => cellLabels && drawLabelDots(COLUMNS, cellLabels), [COLUMNS, cellLabels]);
+  const labelsDrawCell = useMemo(() => cellLabels && drawLabelDots(COLUMNS, cellLabels), [COLUMNS, cellLabels]);
+  const drawCell = useCallback<NonNullable<DataEditorProps['drawCell']>>((args, drawContent) => {
+    if (labelsDrawCell) labelsDrawCell(args, drawContent);
+    else drawContent();
+    if (!workspaceScrollClearance || args.col !== COLUMNS.length - 1) return;
+    // Glide paints the cell background and content inside its column. Extend
+    // only the background across the scrollbar lane so the column keeps a
+    // clean inset edge and the lane never shows as a blank white stripe.
+    const { ctx, rect, theme } = args;
+    const fill = (args as typeof args & { cellFillColor?: string }).cellFillColor ?? theme.bgCell;
+    ctx.fillStyle = fill;
+    ctx.fillRect(rect.x + rect.width, rect.y, workspaceScrollClearance + 1, rect.height);
+  }, [COLUMNS.length, labelsDrawCell, workspaceScrollClearance]);
   /** Roadmap 364 — changed-cell flash: local batch edits mark the cells they
    *  wrote; peer edits diff the visible rows. */
   const flashColKeys = useMemo(
@@ -1648,7 +1666,13 @@ export const InlineGlideTable: React.FC<InlineGlideTableProps> = ({
       wrapHeaders,
       quietCell: heightMode !== 'fill' && single,
     });
-  }, [COLUMNS, wrapHeaders, heightMode]);
+    if (workspaceScrollClearance && args.columnIndex === COLUMNS.length - 1) {
+      const { ctx, rect, theme } = args;
+      const focused = args.isSelected || args.hasSelectedCell;
+      ctx.fillStyle = focused ? theme.bgHeaderHasFocus : theme.bgHeader;
+      ctx.fillRect(rect.x + rect.width, rect.y, workspaceScrollClearance + 1, rect.height);
+    }
+  }, [COLUMNS, wrapHeaders, heightMode, workspaceScrollClearance]);
 
   /** Every editor close (Enter/Tab/Escape/click-away) clears the editing flag
    *  before the shared escape/cancel seam runs. */

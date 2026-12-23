@@ -4015,7 +4015,7 @@ test.describe('Budget quantity glyph cell (RM-421)', () => {
   });
 
   test('narrow windows keep all Budget and Cost Report columns, scroll horizontally, and show no hidden-column notice', async ({ page }) => {
-    await page.setViewportSize({ width: 900, height: 900 });
+    await page.setViewportSize({ width: 700, height: 900 });
     await page.goto('/lemon_schedule/');
     await ensureProject(page);
     await page.locator(budgetTab).click();
