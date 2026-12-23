@@ -879,6 +879,23 @@ export class VioletSession {
     return this.contextFollowUps(3);
   }
 
+  private promptKey(text: string): string {
+    return text.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').replace(/[?!.]+$/g, '').trim();
+  }
+
+  /** Prompts already asked or previously offered as chips in this conversation. */
+  private seenPromptKeys(): Set<string> {
+    const seen = new Set<string>();
+    for (const message of this.messages) {
+      if (message.role === 'user') {
+        seen.add(this.promptKey(message.reply.text));
+      } else {
+        for (const example of message.reply.examples || []) seen.add(this.promptKey(example));
+      }
+    }
+    return seen;
+  }
+
   private reply(reply: VioletReply): VioletReply {
     if (reply.actions?.length) {
       reply.actions = reply.actions.filter(action => !this.actionHiddenHere(action));
@@ -891,6 +908,18 @@ export class VioletSession {
     if (reply.kind === 'answer' && reply.card && !reply.examples?.length && !reply.actions?.length && !reply.card.actions?.length) {
       const inferred = this.inferredFollowUps(reply);
       if (inferred.length) reply.examples = inferred;
+    }
+    if (reply.examples?.length) {
+      const seen = this.seenPromptKeys();
+      const unique: string[] = [];
+      for (const example of reply.examples) {
+        const key = this.promptKey(example);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        unique.push(example);
+      }
+      if (unique.length) reply.examples = unique;
+      else delete reply.examples;
     }
     const id = this.nextId('msg');
     this.messages = [...this.messages.slice(-39), { id, role: 'violet', reply }];

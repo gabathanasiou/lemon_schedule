@@ -49,6 +49,20 @@ describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
     expect(dispatchCount).toBe(0);
   });
 
+  it('does not repeat questions already asked or chips already shown in the conversation', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const first = h.session.send('How do I write a formula or use a global on a budget line?');
+    expect(first.kind).toBe('answer');
+    const second = h.session.send('How do I link a budget line to the schedule?');
+    expect(second.kind).toBe('answer');
+    expect(second.examples || []).not.toContain('How do I write a formula or use a global on a budget line?');
+    expect(second.examples?.length).toBeGreaterThan(0);
+    // Chips dedupe words the user just asked in the next turn.
+    const third = h.session.send(second.examples![0]);
+    expect(third.kind).toBe('answer');
+    expect(third.examples || []).not.toContain(second.examples![0]);
+  });
+
   it('explains how fringes/groups affect cost and picks related follow-ups', () => {
     const h = createCorpusHarness(makeCorpusProject());
     const reply = h.session.send('How do fringes and groups affect a line’s cost?');
