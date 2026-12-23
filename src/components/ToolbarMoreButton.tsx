@@ -7,7 +7,7 @@ export default function ToolbarMoreButton({
   'aria-label': label = 'More', title = label, ...props
 }: Omit<ButtonProps, 'children' | 'icon' | 'collapse' | 'revealOnHover'>) {
   return (
-    <Button {...props} iconOnly aria-label={label} title={title}>
+    <Button {...props} data-toolbar-more="" iconOnly aria-label={label} title={title}>
       <Ellipsis aria-hidden="true" className="size-4" />
     </Button>
   );

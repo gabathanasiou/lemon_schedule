@@ -90,7 +90,8 @@ export default function PageToolbar({ tabs, activeTab, onChange, onPopout, child
     const el = scrollRef.current;
     const strip = stripRef.current;
     if (!el || !strip) return;
-    const ro = new ResizeObserver(syncTabsDock);
+    const Observer = el.ownerDocument.defaultView?.ResizeObserver ?? ResizeObserver;
+    const ro = new Observer(syncTabsDock);
     ro.observe(el);
     ro.observe(strip);
     if (childrenGroupRef.current) ro.observe(childrenGroupRef.current);

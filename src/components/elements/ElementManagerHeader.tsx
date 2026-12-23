@@ -9,7 +9,7 @@ import DropdownDivider from '../DropdownDivider';
 import Button from '../Button';
 import ToolbarMoreButton from '../ToolbarMoreButton';
 import { TableCopyDropdownItems, TableCopyMenuButton } from '../TableCopyMenu';
-import { useToolbarOverflow } from '../../lib/useToolbarOverflow';
+import { useManagerOverflow } from '../../lib/useToolbarOverflow';
 import type { ElementSortMode } from '../../lib/elementManagerData';
 import type { TableCopyScope, TableCopyInput } from '../../lib/tableCopy';
 import { copyTableToClipboard, summarizeTableCopy } from '../../lib/tableCopy';
@@ -57,7 +57,7 @@ export default function ElementManagerHeader({
 }: ElementManagerHeaderProps) {
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
-  const { ref, folded } = useToolbarOverflow();
+  const { ref, folded } = useManagerOverflow();
   const [columnsOpen, setColumnsOpen] = useState(false);
   const { columnView, columnDefs } = glideChrome;
   const viewChrome = { ...glideChrome, model: columnView };
@@ -93,7 +93,7 @@ export default function ElementManagerHeader({
   ));
   return (
     <div ref={ref} className="flex items-center justify-end gap-1">
-      {!folded && <DropdownMenu
+      {!folded.has('sort') && <div className="contents" data-fold="sort"><DropdownMenu
         open={showSortMenu}
         onOpenChange={setShowSortMenu}
         width="w-44"
@@ -107,11 +107,11 @@ export default function ElementManagerHeader({
         )}
       >
         {sortChoices}
-      </DropdownMenu>}
+      </DropdownMenu></div>}
 
-      {!folded && <TableCopyMenuButton summary={copy.summary} onCopy={copy.onCopy} />}
+      {!folded.has('copy') && <div className="contents" data-fold="copy"><TableCopyMenuButton summary={copy.summary} onCopy={copy.onCopy} /></div>}
 
-      {!folded && <ManagerViewMenu chrome={viewChrome} testId="element-view-menu" label="View columns" />}
+      {!folded.has('view') && <div className="contents" data-fold="view"><ManagerViewMenu chrome={viewChrome} testId="element-view-menu" label="View columns" /></div>}
       <GlideColumnManagerDialog open={columnsOpen} onClose={() => setColumnsOpen(false)} model={columnView} theme="light" />
 
       <DropdownMenu
@@ -124,15 +124,15 @@ export default function ElementManagerHeader({
           <ToolbarMoreButton title="More actions" data-presence-anchor="toolbar:elements:more" />
         )}
       >
-        {folded && <>
-          <DropdownSubmenu id="element-sort" label="Sort" icon={<ArrowUpDown className="size-3.5" />} width="w-44">
+        {folded.size > 0 && <>
+          {folded.has('sort') && <DropdownSubmenu id="element-sort" label="Sort" icon={<ArrowUpDown className="size-3.5" />} width="w-44">
             {sortChoices}
-          </DropdownSubmenu>
-          <DropdownSubmenu id="element-copy" label="Copy" icon={<Copy className="size-3.5" />} width="w-72">
+          </DropdownSubmenu>}
+          {folded.has('copy') && <DropdownSubmenu id="element-copy" label="Copy" icon={<Copy className="size-3.5" />} width="w-72">
             <TableCopyDropdownItems summary={copy.summary} onCopy={scope => { setShowMoreMenu(false); copy.onCopy(scope); }} />
-          </DropdownSubmenu>
-          <ManagerViewOverflowSubmenu id="element-view" chrome={viewChrome}
-            onManageColumns={() => setColumnsOpen(true)} onClose={() => setShowMoreMenu(false)} />
+          </DropdownSubmenu>}
+          {folded.has('view') && <ManagerViewOverflowSubmenu id="element-view" chrome={viewChrome}
+            onManageColumns={() => setColumnsOpen(true)} onClose={() => setShowMoreMenu(false)} />}
           <DropdownDivider />
         </>}
         <DropdownItem

@@ -33,9 +33,10 @@ active filters and warnings visible; collapse labels then move lower-priority
 commands into one trailing menu. Reuse kit submenus and Back, preserve command
 state, keyboard focus and presence anchors. No duplicates, empty More menus,
 second rows or horizontal scrolling. Verify wide → narrow → wide, touch and pop-outs.
-Started: fixed trigger and manager overflow. Check fast pointer jumps across the
-gap to a left-opening submenu (390px Element Manager → ⋯ → Sort → By Name);
-touch and continuous mouse travel work. Finish shared priority and focus handling.
+Started: fixed trigger, manager Copy → Sort → View overflow and focus transfer.
+Manager pop-outs fit at 900 → 390 → 900px; touch drawers checked at 620px.
+Check fast pointer jumps to a left-opening submenu (390px Element Manager →
+⋯ → Sort → By Name); touch and continuous mouse travel work.
 Relations: follows 264, 335, 434; feeds 535–539.
 
 ## 532. Export workspace settings destinations (`[~]`)

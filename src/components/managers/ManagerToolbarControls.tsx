@@ -6,7 +6,7 @@ import {
 import { GlideColumnManagerDialog } from '@gabriel/ui-kit';
 import Button from '../Button';
 import ToolbarMoreButton from '../ToolbarMoreButton';
-import { useToolbarOverflow } from '../../lib/useToolbarOverflow';
+import { useManagerOverflow } from '../../lib/useToolbarOverflow';
 import DropdownMenu from '../DropdownMenu';
 import DropdownItem from '../DropdownItem';
 import DropdownDivider from '../DropdownDivider';
@@ -237,7 +237,7 @@ function SidebarToggle({ open, label, onToggle }: { open: boolean; label: string
  *  without hidden horizontal scrolling. */
 function ManagerMoreMenu({
   idPrefix,
-  narrow,
+  folded,
   sortOptions,
   sort,
   onSort,
@@ -250,7 +250,7 @@ function ManagerMoreMenu({
   onManageColumns,
 }: {
   idPrefix: string;
-  narrow: boolean;
+  folded: ReturnType<typeof useManagerOverflow>['folded'];
   sortOptions: ManagerSortOption[];
   sort: ManagerGlideSort | null;
   onSort: (key: string) => void;
@@ -275,28 +275,28 @@ function ManagerMoreMenu({
         <ToolbarMoreButton title="More manager actions" data-presence-anchor={`toolbar:${viewChrome.presenceScope}:more`} />
       )}
     >
-      {narrow && (
+      {folded.size > 0 && (
         <>
-          <DropdownSubmenu id={`${idPrefix}-sort`} label="Sort" icon={<ArrowUpDown className="w-3.5 h-3.5" />} width="w-48">
+          {folded.has('sort') && <DropdownSubmenu id={`${idPrefix}-sort`} label="Sort" icon={<ArrowUpDown className="w-3.5 h-3.5" />} width="w-48">
             <SortRows
               options={sortOptions}
               active={sort}
               onPick={key => { onSort(key); setOpen(false); }}
             />
-          </DropdownSubmenu>
-          <DropdownSubmenu id={`${idPrefix}-copy`} label="Copy" icon={<Copy className="w-3.5 h-3.5" />} width="w-72">
+          </DropdownSubmenu>}
+          {folded.has('copy') && <DropdownSubmenu id={`${idPrefix}-copy`} label="Copy" icon={<Copy className="w-3.5 h-3.5" />} width="w-72">
             <TableCopyDropdownItems
               summary={copySummary}
               disabled={copyDisabled}
               onCopy={scope => { setOpen(false); onCopy(scope); }}
             />
-          </DropdownSubmenu>
-          <ManagerViewOverflowSubmenu
+          </DropdownSubmenu>}
+          {folded.has('view') && <ManagerViewOverflowSubmenu
             id={`${idPrefix}-view`}
             chrome={viewChrome}
             onManageColumns={onManageColumns}
             onClose={() => setOpen(false)}
-          />
+          />}
           <DropdownDivider />
         </>
       )}
@@ -370,8 +370,7 @@ export function ManagerUnifiedToolbar({
   viewChrome,
 }: ManagerWorkspaceToolbarProps) {
   const [columnsOpen, setColumnsOpen] = useState(false);
-  const { ref, folded } = useToolbarOverflow();
-  const compact = narrow || folded;
+  const { ref, folded } = useManagerOverflow(narrow);
   const addNode = add ? (
     <ManagerAddButton
       label={add.label}
@@ -385,7 +384,7 @@ export function ManagerUnifiedToolbar({
   const more = (
     <ManagerMoreMenu
       idPrefix={idPrefix}
-      narrow={compact}
+      folded={folded}
       sortOptions={sortOptions}
       sort={sort}
       onSort={onSort}
@@ -400,16 +399,16 @@ export function ManagerUnifiedToolbar({
   );
   return (
     <>
-      <div ref={ref} className={`flex items-center ${compact ? 'gap-1' : 'gap-2'}`}>
+      <div ref={ref} className={`flex items-center ${narrow ? 'gap-1' : 'gap-2'}`}>
         {narrow && <SidebarToggle open={sidebarOpen} label={sidebarTitle} onToggle={onToggleSidebar} />}
         {addNode}
         {viewSwitcher && <ToolbarDivider />}
         {viewSwitcher}
-        {!compact && <>
+        {!folded.has('view') && <>
           <ToolbarDivider />
-          <ManagerSortMenu options={sortOptions} active={sort} onPick={onSort} />
-          <ManagerCopyMenu summary={copySummary} onCopy={onCopy} disabled={copyDisabled} />
-          <ManagerViewMenu chrome={viewChrome} />
+          {!folded.has('sort') && <div className="contents" data-fold="sort"><ManagerSortMenu options={sortOptions} active={sort} onPick={onSort} /></div>}
+          {!folded.has('copy') && <div className="contents" data-fold="copy"><ManagerCopyMenu summary={copySummary} onCopy={onCopy} disabled={copyDisabled} /></div>}
+          <div className="contents" data-fold="view"><ManagerViewMenu chrome={viewChrome} /></div>
         </>}
         {more}
       </div>
