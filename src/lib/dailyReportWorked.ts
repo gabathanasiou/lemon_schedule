@@ -285,7 +285,7 @@ export function resolveWorkedMinutes(
 
   const statedMinutes = validMinutes(mealValue.minutes);
   let kindDuration: number | undefined;
-  if (mealValue.kind === 'missed') {
+  if (mealValue.kind === 'missed' || mealValue.kind === 'cwd') {
     kindDuration = undefined;
   } else if (mealValue.kind === 'asPlanned') {
     if (plannedMinutes === undefined) {
@@ -324,6 +324,8 @@ export function resolveWorkedMinutes(
       durationUnknownIssue: 'meal-duration-unknown',
       personal: personalMeal,
     }, shift);
+    // Validate a recorded running meal, but keep it on the clock.
+    if (mealValue.kind === 'cwd') acc.intervals.length = 0;
   }
 
   if (Array.isArray(mealValue.additionalBreaks)) {

@@ -4,7 +4,7 @@ import type { Project } from '../../../../types';
 import type { PayRate, PaySettings } from '../../../../lib/payTypes';
 import Button from '../../../Button';
 import {
-  InspectorGroupCard, InspectorRow, InspectorSection, InspectorSurfaceContext,
+  InspectorSection, InspectorSurfaceContext,
 } from '../../../inspector';
 import { AgreementProfilePicker } from './AgreementProfilePicker';
 import { AgreementLinkedRate } from './AgreementLinkedRate';
@@ -13,8 +13,6 @@ import {
   currentProfileIdOf, currentRateOf, defaultPersonalRate, linkedBudgetRateOf,
   resolvedProfileOf, type AgreementTarget,
 } from './AgreementModel';
-
-const LABEL_WIDTH = '4.5rem';
 
 /**
  * Editor for one selected department or person agreement: active-profile
@@ -48,23 +46,7 @@ export function AgreementEditor({
   return (
     <InspectorSurfaceContext.Provider value="panel">
       <div className="min-w-0 space-y-3" data-agreement-editor={target.id} data-agreement-kind={target.kind}>
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[color:var(--ui-border)] pb-2">
-          <div className="min-w-0">
-            <h3 className="truncate text-xs font-semibold text-[color:var(--ui-text-strong)]" data-agreement-target-title>
-              {target.label}
-            </h3>
-            <p className="text-[10px] text-[color:var(--ui-text-muted)]">
-              {target.detail}
-              {target.kind === 'department' ? ' agreement' : ' · individual agreement'}
-            </p>
-          </div>
-          <span
-            className="inline-flex shrink-0 items-center rounded-full border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-muted)]"
-            data-agreement-status={currentProfileId || rate ? 'agreement' : 'inherited'}
-          >
-            {currentProfileId || rate ? 'Agreement' : 'Inherited'}
-          </span>
-        </div>
+        {isIndividual && <p className="text-xs text-[color:var(--ui-text-muted)]">{target.detail}</p>}
 
         {target.stale && (
           <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px] leading-relaxed text-amber-600" data-agreement-stale>
@@ -72,9 +54,7 @@ export function AgreementEditor({
           </p>
         )}
 
-        <InspectorGroupCard label="Overtime profile">
-          <InspectorSection label={target.kind === 'department' ? 'Department agreement' : 'Individual agreement'}>
-            <InspectorRow label="Profile" labelWidth={LABEL_WIDTH} tall>
+        <InspectorSection label="Overtime profile">
               <AgreementProfilePicker
                 settings={settings}
                 currentProfileId={currentProfileId}
@@ -83,12 +63,10 @@ export function AgreementEditor({
                 onPick={profileId => onSetProfile(profileId)}
                 onClear={() => onSetProfile(null)}
               />
-            </InspectorRow>
-          </InspectorSection>
-        </InspectorGroupCard>
+        </InspectorSection>
 
         {isIndividual ? (
-          <InspectorGroupCard label="Pay rate">
+          <>
             <InspectorSection label="Linked Budget rate">
               {target.stale ? (
                 <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
@@ -148,15 +126,15 @@ export function AgreementEditor({
                     <Plus className="h-3 w-3" /> Add personal rate
                   </Button>
                   <p className="text-[10px] leading-relaxed text-[color:var(--ui-text-muted)]">
-                    No personal rate · the linked Budget rate applies. Missing both is flagged on the report, never treated as unpaid.
+                    A personal rate overrides the linked Budget rate.
                   </p>
                 </div>
               )}
             </InspectorSection>
-          </InspectorGroupCard>
+          </>
         ) : (
-          <p className="rounded-md border border-[color:var(--ui-border)] bg-[var(--ui-card-band)] px-2.5 py-2 text-[10px] leading-relaxed text-[color:var(--ui-text-muted)]" data-agreement-dept-note>
-            Applies to crew in {target.label} who have no individual profile override. Personal rates are set per person.
+          <p className="text-xs text-[color:var(--ui-text-muted)]" data-agreement-dept-note>
+            Applies to everyone in {target.label} unless they have their own profile.
           </p>
         )}
       </div>

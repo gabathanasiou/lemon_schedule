@@ -1,16 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, TriangleAlert } from 'lucide-react';
-import { useKitTheme } from '@gabriel/ui-kit';
 import type { DailyReport } from '../../../../types';
 import { compareDailyReport } from '../../../../lib/dailyReportRegeneration';
 import { formatDateShort } from '../../../../lib/utils';
-import { textCell } from '../../../../lib/glideCells';
-import { createDayTimesTheme } from '../../../../lib/glideTheme';
 import Modal, { ModalFooter } from '../../../Modal';
 import ModalFooterButton from '../../../ModalFooterButton';
 import RadioList from '../../../RadioList';
 import Checkbox from '../../../Checkbox';
-import InlineGlideTable, { type InlineGlideColumn } from '../../../InlineGlideTable';
 
 /**
  * RM-361 Wave 1 — Regenerate daily report comparison.
@@ -39,9 +35,14 @@ type RegenerationChange = ReturnType<typeof compareDailyReport>['changes'][numbe
 
 const CHANGE_GROUPS: { kind: RegenerationChange['kind']; title: string; note: string }[] = [
   {
+    kind: 'review',
+    title: 'Needs review',
+    note: 'Hours never transfer to a replacement.',
+  },
+  {
     kind: 'updated',
     title: 'Updated',
-    note: 'Planned values that changed. Recorded actuals stay as entered; a revised planned time never becomes an actual.',
+    note: 'Recorded times stay as entered.',
   },
   {
     kind: 'added',
@@ -53,46 +54,11 @@ const CHANGE_GROUPS: { kind: RegenerationChange['kind']; title: string; note: st
     title: 'Removed',
     note: 'Removed rows with recorded work stay visible as “No longer scheduled” and count once.',
   },
-  {
-    kind: 'review',
-    title: 'Needs review',
-    note: 'Check these before applying — hours are never transferred to a replacement.',
-  },
 ];
-
-const CHANGE_COLUMNS: InlineGlideColumn[] = [
-  { key: 'label', label: 'Item', width: 200, identity: true },
-  { key: 'before', label: 'Before', width: 110 },
-  { key: 'after', label: 'After', width: 110 },
-  { key: 'outcome', label: 'Proposed outcome', width: 410 },
-];
-
-const READ_ONLY_KEYS = new Set<string>();
-const noopCommit = () => {};
 
 const GROUP_PILL = 'inline-flex items-center rounded-full border border-[color:var(--ui-border)] bg-[var(--ui-panel-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[color:var(--ui-text-muted)]';
 const SOURCE_LABEL = 'text-[10px] font-semibold uppercase tracking-wider text-[color:var(--ui-text-faint)]';
 const STALE_MESSAGE = 'The plan or report changed while this comparison was open — the preview has been refreshed. Review it and confirm again.';
-
-function changeCell(col: InlineGlideColumn, row: Record<string, string>) {
-  const value = row[col.key] || '';
-  return textCell(value, {
-    readonly: true,
-    allowOverlay: false,
-    align: col.align,
-    displayData: value || '—',
-  });
-}
-
-function changeRows(changes: RegenerationChange[]): Record<string, string>[] {
-  return changes.map((change, index) => ({
-    key: `${change.kind}:${index}:${change.label}`,
-    label: change.label || '',
-    before: change.before || '',
-    after: change.after || '',
-    outcome: change.outcome || '',
-  }));
-}
 
 interface SourceFacts {
   dayLabel: string;
@@ -163,42 +129,65 @@ const SourceColumn: React.FC<{ title: string; facts: SourceFacts }> = ({ title, 
   </div>
 );
 
-const ChangeGroup: React.FC<{
-  group: { kind: RegenerationChange['kind']; title: string; note: string; rows: Record<string, string>[] };
-}> = ({ group }) => {
-  // Inside the kit Modal's ThemeScope: match the grid theme (and the
-  // InlineGlideTable read-only tint) to the modal's light/dark surface.
-  const gridMode = useKitTheme()?.mode ?? 'light';
-  const createTheme = useCallback(
-    (fontSize: number) => createDayTimesTheme(fontSize, gridMode),
-    [gridMode],
-  );
-  const longGroup = group.rows.length > 8;
+function ChangeList({ rows }: { rows: RegenerationChange[] }) {
   return (
-    <div className="space-y-1.5" data-regeneration-group={group.kind}>
-      <div className="flex flex-wrap items-baseline gap-2">
-        <h5 className="text-xs font-semibold text-[color:var(--ui-text-strong)]">{group.title}</h5>
-        <span className={GROUP_PILL}>{group.rows.length}</span>
-        <span className="text-[10px] leading-relaxed text-[color:var(--ui-text-faint)]">{group.note}</span>
-      </div>
-      <div className={longGroup ? 'flex h-[min(40vh,300px)] flex-col' : ''}>
-        <InlineGlideTable
-          dataAttr="data-daily-report-regeneration-changes"
-          columns={CHANGE_COLUMNS}
-          rows={group.rows}
-          getCellContent={changeCell}
-          editableKeys={READ_ONLY_KEYS}
-          readOnly
-          onCommit={noopCommit}
-          createTheme={createTheme}
-          heightMode={longGroup ? 'fill' : 'content'}
-          columnSizing="fill"
-          viewKey={false}
-        />
-      </div>
+    <ul className="space-y-1">
+      {rows.map(({ label, before, after }, index) => (
+        <li key={`${label}:${index}`} className="text-[color:var(--ui-text)]">
+          {label.replace(/^Day · /, '')}{' '}
+          <span className="ml-1 tabular-nums">
+            {before && <span className="text-[color:var(--ui-text-muted)]">{before}</span>}
+            {before && after && <span className="text-[color:var(--ui-text-faint)]"> → </span>}
+            {after && <strong className="font-semibold text-[color:var(--ui-text-strong)]">{after}</strong>}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ChangeGroup({ group }: { group: typeof CHANGE_GROUPS[number] & { rows: RegenerationChange[] } }) {
+  const byOutcome = new Map<string, RegenerationChange[]>();
+  const dayChanges: RegenerationChange[] = [];
+  for (const change of group.rows) {
+    if (change.kind === 'updated' && /^Day · (General call|Planned wrap|First call|Planned lunch)/.test(change.label)) {
+      dayChanges.push(change);
+      continue;
+    }
+    const rows = byOutcome.get(change.outcome);
+    if (rows) rows.push(change);
+    else byOutcome.set(change.outcome, [change]);
+  }
+  return (
+    <div data-regeneration-group={group.kind} className="space-y-2 text-xs [overflow-wrap:anywhere]">
+      <h5 className="font-semibold text-[color:var(--ui-text-strong)]">
+        {group.title} ({group.rows.length}) <span className="ml-1 font-normal text-[color:var(--ui-text-muted)]">{group.note}</span>
+      </h5>
+      {dayChanges.length > 0 && <ChangeList rows={dayChanges} />}
+      {Array.from(byOutcome, ([outcome, rows]) => {
+        const content = <>
+          <ChangeList rows={rows} />
+          <p className="mt-1 text-[11px] text-[color:var(--ui-text-muted)]">{outcome}</p>
+        </>;
+        if (rows.length < 3 || group.kind === 'review') return <div key={outcome}>{content}</div>;
+        const [first] = rows;
+        const category = first.label.split(' · ')[0];
+        const sameCategory = rows.every(row => row.label.startsWith(`${category} · `));
+        const sameTimes = first.before && first.after && rows.every(row => row.before === first.before && row.after === first.after);
+        const title = category === 'Call' ? 'Crew calls' : category.endsWith(' call') ? `${category}s` : category;
+        return (
+          <details key={outcome}>
+            <summary className="cursor-pointer py-1 text-[color:var(--ui-text-strong)]">
+              {sameCategory ? title : group.title} ({rows.length})
+              {sameTimes && <span className="ml-2 tabular-nums">{first.before} → {first.after}</span>}
+            </summary>
+            <div className="pl-4">{content}</div>
+          </details>
+        );
+      })}
     </div>
   );
-};
+}
 
 const RegenerateReportModal: React.FC<RegenerateReportModalProps> = ({
   report, current, locked, onClose, onApply,
@@ -212,7 +201,7 @@ const RegenerateReportModal: React.FC<RegenerateReportModalProps> = ({
 
   const grouped = useMemo(
     () => CHANGE_GROUPS
-      .map(group => ({ ...group, rows: changeRows(changes.filter(change => change.kind === group.kind)) }))
+      .map(group => ({ ...group, rows: changes.filter(change => change.kind === group.kind) }))
       .filter(group => group.rows.length > 0),
     [changes],
   );
@@ -443,7 +432,7 @@ const RegenerateReportModal: React.FC<RegenerateReportModalProps> = ({
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h4 className="text-xs font-semibold text-[color:var(--ui-text-strong)]">Changes preview</h4>
             <span className="text-[11px] text-[color:var(--ui-text-faint)]">
-              {changes.length} {changes.length === 1 ? 'change' : 'changes'} · opening this comparison makes no changes
+              {changes.length} {changes.length === 1 ? 'change' : 'changes'}
             </span>
           </div>
           {grouped.length === 0 ? (

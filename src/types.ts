@@ -1291,7 +1291,8 @@ export interface DayOvertime {
 // model until the migration/import wave is approved.
 
 export type DailyReportStatus = 'draft' | 'confirmed';
-export type DailyReportMealKind = 'asPlanned' | 'minutes' | 'missed';
+/** CWD = continuous working day. A running meal has no unpaid deduction. */
+export type DailyReportMealKind = 'asPlanned' | 'minutes' | 'missed' | 'cwd';
 
 /** Optional factual detail for an additional break taken in the day. */
 export interface DailyReportExtraBreak {

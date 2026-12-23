@@ -7,7 +7,7 @@ import type {
   DailyReportExtraBreak, DailyReportMealActual,
 } from '../../../../types';
 import {
-  hasDailyReportBreakDetails, normalizeDailyReportFieldValue, resolveMealValue,
+  hasDailyReportBreakDetails, normalizeDailyReportFieldValue, plannedMealMinutes, resolveMealValue,
   type DailyReportActualScope,
 } from '../../../../lib/dailyReport';
 import { removedReportCrew } from '../../../../lib/dailyReportRegeneration';
@@ -507,9 +507,9 @@ const BreakFactsModal: React.FC<BreakFactsModalProps> = ({
     onClose();
   };
 
-  const outcomeLabel = effectiveMeal ? resolveMealValue(effectiveMeal, baseline.plannedLunchMin).label : 'Not reported';
+  const outcomeLabel = effectiveMeal ? resolveMealValue(effectiveMeal, plannedMealMinutes(baseline)).label : 'Not reported';
   const inheritedLabel = inherited
-    ? resolveMealValue(inherited.meal, baseline.plannedLunchMin).label
+    ? resolveMealValue(inherited.meal, plannedMealMinutes(baseline)).label
     : '';
   const baseStatus = ownMeal
     ? inherited ? `Overrides ${inheritedSourceLabel(inherited.source)}` : 'Recorded on this row'
@@ -614,7 +614,7 @@ const BreakFactsModal: React.FC<BreakFactsModalProps> = ({
           )}
           {!effectiveMeal && (
             <p className={FIELD_HINT} data-break-facts-empty>
-              No break outcome recorded yet. Pick As planned, minutes or Missed in the Break column, then add break facts.
+              Choose a break duration, CWD, No break or Missed in the Break column first.
             </p>
           )}
         </section>

@@ -213,9 +213,13 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>Copy table</>} action="Right-click Copy (or the View bar copy on Expenses): current view or all data columns with headers and scope" />
         <HelpRow keys={<>Daily Report</>} action="Preview today's plan, open its Draft or view a confirmed report; Call Sheet stays separate" />
         <HelpRow keys={<>Start report</>} action="Freeze today's plan as the Draft baseline (one undo step)" />
-        <HelpRow keys={<>Actuals</>} action="Edit day, department, crew and cast times; clear an exception to inherit again" />
+        <HelpRow keys={<>Actuals</>} action="Enter wrap and break on the Actual row. A department can override either, then a person can override their department. Clear to inherit again." />
+        <HelpRow keys={<>Clock shortcuts</>} action="Try +30m, 18:00 − 15m or @Start + 10h in Wrap. Type @ to pick a time. The report records the resulting clock." />
+        <HelpRow keys={<>Break duration</>} action="Enter 45m, 1h 15m or +10m. Choose No break for zero minutes or Missed for a missed meal." />
+        <HelpRow keys={<>CWD</>} action="Continuous working day: a running meal stays on the clock. Additional unpaid breaks are still deducted." />
+        <HelpRow keys={<>Elements</>} action="Expand Elements for planned calls, status, actual stages and release times." />
         <HelpRow keys={<>Cast actuals</>} action="Cast start is reported or captured Arrival; finish and break inherit from the day" />
-        <HelpRow keys={<>Pay section</>} action="Time first: worked, deductions and OT; money stays hidden until Show costs" />
+        <HelpRow keys={<>Report options (…)</>} action="Open Payroll &amp; overtime, Turnaround, Pay agreements or Overtime profiles. Worked time and OT appear beside each person." />
         <HelpRow keys={<>Show costs</>} action="Adds rate, OT cost and total with sources; ordinary production prints omit money" />
         <HelpRow keys={<>Pay profiles</>} action="Crew and Cast defaults plus custom profiles: tiers, rounding, paid start, breaks" />
         <HelpRow keys={<>Agreements</>} action="Department and individual profiles plus optional personal hour / day / flat rate" />
@@ -226,7 +230,7 @@ export function ScheduleToolsSections() {
         <HelpRow keys={<>Paid start</>} action="Crew starts at slot call including precall; cast at Arrival unless reported" />
         <HelpRow keys={<>Missing facts</>} action="Missing rate, start, wrap or meal is flagged — never treated as zero or unpaid" />
         <HelpRow keys={<>Pay limits</>} action="Draft estimates only — confirm freezes a snapshot; never posts to Expenses; Budget untouched" />
-        <HelpRow keys={<>Review &amp; confirm</>} action="Shows day/date and contradictions first; missing facts are grouped by cause with counts and expandable names; warnings need explicit acknowledgement" />
+        <HelpRow keys={<>Review</>} action="Check contradictions and missing information, acknowledge warnings, then confirm the report." />
         <HelpRow keys={<>Missing facts in Pay</>} action="Each person’s issue is written beside the row without hovering; Show costs stays opt-in; Missing is unresolved, never zero" />
         <HelpRow keys={<>Pay agreements</>} action="Empty state starts with Choose department or person; department profiles and personal rates remain future-capture defaults" />
         <HelpRow keys={<>Confirm report</>} action="Freeze actuals, terms and results as Confirmed; clears local undo history" />

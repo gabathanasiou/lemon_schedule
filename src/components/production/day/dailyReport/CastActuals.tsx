@@ -1,8 +1,7 @@
 import type { DailyReport, DailyReportActualFields, DailyReportBaselineElement } from '../../../../types';
-import { clockSpanMinutes, resolveMealValue } from '../../../../lib/dailyReport';
-import { resolveReportPay } from '../../../../lib/dailyReportPay';
-import { formatDuration } from '../../../../lib/utils';
-import type { TimeRow } from './ReportTimesGrid';
+import { plannedMealMinutes, resolveMealValue } from '../../../../lib/dailyReport';
+import type { ReportPayRow } from '../../../../lib/dailyReportPay';
+import { workedCells, type TimeRow } from './ReportTimesGrid';
 
 /**
  * RM-361 Wave 3 — cast timing rows.
@@ -14,31 +13,19 @@ import type { TimeRow } from './ReportTimesGrid';
  * general call or first call. Finish and break inherit own field → day field
  * only (cast has no department).
  */
-export function castPaidStarts(report: DailyReport | undefined): Map<string, string> {
-  const out = new Map<string, string>();
-  if (!report) return out;
-  for (const row of resolveReportPay(report)) {
-    if (!row.key.startsWith('cast:')) continue;
-    out.set(row.key, row.start || '');
-    if (!row.key.startsWith('cast:removed:')) out.set(row.key.slice('cast:'.length), row.start || '');
-  }
-  return out;
-}
-
 export function buildCastTimeRow(
   element: DailyReportBaselineElement,
   report: DailyReport,
-  paidStart: string | undefined,
+  pay: ReportPayRow | undefined,
   actualOverride?: DailyReportActualFields,
 ): TimeRow {
   const actual = actualOverride ?? report.actuals?.cast?.[element.key];
   const day = report.actuals?.day;
   const override = actual?.call?.trim() || '';
-  const call = override || (paidStart || '');
+  const call = override || pay?.start || '';
   const wrap = actual?.wrap?.trim() || day?.wrap?.trim() || '';
   const meal = actual?.lunch ?? day?.lunch;
-  const lunch = meal ? resolveMealValue(meal, report.baseline.plannedLunchMin).label : '';
-  const span = clockSpanMinutes(call, wrap);
+  const lunch = meal ? resolveMealValue(meal, plannedMealMinutes(report.baseline)).label : '';
   return {
     cells: {
       key: element.key,
@@ -47,7 +34,7 @@ export function buildCastTimeRow(
       call,
       wrap,
       lunch,
-      span: span == null ? '' : formatDuration(span),
+      ...workedCells(pay),
     },
     target: { scope: 'cast', targetId: element.key, own: actual },
   };

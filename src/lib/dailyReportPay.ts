@@ -3,7 +3,7 @@ import type { CapturedPay, PayAssignment, PayProfile, PayRate } from './payTypes
 import { calculateAssignmentPay } from './budget/assignmentPay';
 import { starterPayProfiles } from './payProfiles';
 import { resolveWorkedMinutes } from './dailyReportWorked';
-import { normalizeClockInput, resolveReportFinishAndMeal } from './dailyReport';
+import { normalizeClockInput, plannedMealMinutes, resolveReportFinishAndMeal } from './dailyReport';
 import { removedCastAssignmentKey, removedReportCast, removedReportCrew } from './dailyReportRegeneration';
 
 /** Explicit issue for a Covered disposition that has no separately paid peer. */
@@ -287,7 +287,7 @@ export function resolveReportPay(report: DailyReport): ReportPayRow[] {
       start,
       finish,
       meal,
-      report.baseline?.plannedLunchMin,
+      plannedMealMinutes(report.baseline),
       profile.paidBreaks,
       personalMeal,
     );

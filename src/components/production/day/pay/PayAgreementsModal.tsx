@@ -4,7 +4,6 @@ import type { Project } from '../../../../types';
 import type { PayRate, PaySettings } from '../../../../lib/payTypes';
 import Modal, { ModalFooter } from '../../../Modal';
 import ModalFooterButton from '../../../ModalFooterButton';
-import Button from '../../../Button';
 import { AgreementTargetPicker } from './AgreementTargetPicker';
 import { AgreementEditor } from './AgreementEditor';
 import {
@@ -34,7 +33,6 @@ export function PayAgreementsModal({
   project, settings, locked, onChange, onClose,
 }: PayAgreementsModalProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const pickerRef = React.useRef<HTMLDivElement>(null);
   const targets = useMemo(() => buildAgreementTargets(project, settings), [project, settings]);
   const selected = targets.find(target => target.id === selectedId) ?? null;
 
@@ -56,17 +54,13 @@ export function PayAgreementsModal({
     emit(setPersonRate(settings, target.settingsKey, rate));
   };
 
-  const departmentCount = Object.keys(settings.departments || {}).length;
-  const peopleAgreements = Object.values(settings.people || {}).filter(assignment =>
-    Boolean(assignment?.profileId || assignment?.rate)).length;
-
   return (
     <Modal
       open
       onClose={onClose}
       title="Pay agreements"
       icon={<Handshake className="h-3.5 w-3.5" />}
-      width="max-w-3xl"
+      width="max-w-2xl"
       footer={
         <ModalFooter>
           <ModalFooterButton onClick={onClose}>Done</ModalFooterButton>
@@ -74,8 +68,8 @@ export function PayAgreementsModal({
       }
     >
       <div className="space-y-3 px-5 py-4" data-pay-agreements-modal data-pay-agreements-locked={locked ? 'true' : 'false'}>
-        <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]">
-          Future-capture defaults for a department or person. Confirmed reports keep their captured terms; ordinary prints omit money.
+        <p className="text-xs text-[color:var(--ui-text-muted)]">
+          Changes apply to new reports. Existing reports keep their original rates and profiles.
         </p>
         {locked && (
           <div
@@ -85,17 +79,13 @@ export function PayAgreementsModal({
             View only — pay agreements are locked in this view.
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div ref={pickerRef} className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[color:var(--ui-border)] pb-3">
+          <span className="text-xs font-semibold text-[color:var(--ui-text-strong)]">Department or person</span>
             <AgreementTargetPicker
               targets={targets}
               selectedId={selectedId}
               onSelect={setSelectedId}
             />
-          </div>
-          <span className="shrink-0 text-[10px] tabular-nums text-[color:var(--ui-text-faint)]" data-agreement-counts>
-            {departmentCount} department{departmentCount === 1 ? '' : 's'} · {peopleAgreements} individual{peopleAgreements === 1 ? '' : 's'}
-          </span>
         </div>
 
         {selected ? (
@@ -109,17 +99,9 @@ export function PayAgreementsModal({
             onSetRate={rate => handleSetRate(selected, rate)}
           />
         ) : (
-          <div className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[color:var(--ui-border)] px-4 py-6 text-center text-[11px] leading-relaxed text-[color:var(--ui-text-muted)]" data-agreement-empty>
-            <span>No department or person selected. Pick one to set their overtime profile and personal rate.</span>
-            <Button
-              variant="outline"
-              size="minimal"
-              onClick={() => pickerRef.current?.querySelector<HTMLButtonElement>('button')?.click()}
-              data-agreement-empty-pick
-            >
-              Choose department or person
-            </Button>
-          </div>
+          <p className="text-xs text-[color:var(--ui-text-muted)]" data-agreement-empty>
+            Choose a department to set overtime rules, or a person to set their rate and overtime rules.
+          </p>
         )}
       </div>
     </Modal>

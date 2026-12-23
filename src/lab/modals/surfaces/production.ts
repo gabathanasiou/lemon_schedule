@@ -68,7 +68,7 @@ export const meta = [
   },
   {
     id: 'daily-report-review',
-    title: 'Review & confirm daily report',
+    title: 'Review daily report',
     group: 'Production',
     note: 'RM-361 Waves 4–6 — review a draft report: blocking contradictions, warnings that need acknowledgement, and explicit confirmation.',
     kind: 'modal',
@@ -76,11 +76,27 @@ export const meta = [
   },
   {
     id: 'daily-report-review-confirmed',
-    title: 'Correct confirmed daily report',
+    title: 'Correct daily report',
     group: 'Production',
     note: 'RM-361 Waves 4–6 — confirmed report correction: mandatory reason and preserved confirmed revision until re-confirmed.',
     kind: 'modal',
     sources: ['src/components/production/day/dailyReport/ReportReviewModal.tsx'],
+  },
+  {
+    id: 'daily-report-payroll',
+    title: 'Payroll & overtime',
+    group: 'Production',
+    note: 'Review hours, overtime and optional costs for the selected report.',
+    kind: 'modal',
+    sources: ['src/components/production/day/dailyReport/ReportDetailModal.tsx', 'src/components/production/day/pay/ReportPaySection.tsx'],
+  },
+  {
+    id: 'daily-report-rest',
+    title: 'Turnaround',
+    group: 'Production',
+    note: 'Compare recorded wraps with upcoming calls.',
+    kind: 'modal',
+    sources: ['src/components/production/day/dailyReport/ReportDetailModal.tsx', 'src/components/production/day/dailyReport/DailyReportTurnaroundCard.tsx'],
   },
   {
     id: 'pay-agreements',

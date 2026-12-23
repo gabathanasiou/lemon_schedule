@@ -10,6 +10,8 @@ import {
   removedReportCrew,
 } from '../dailyReportRegeneration';
 import { mergeRegeneratedPay } from '../dailyReportPayRegeneration';
+import { normalizeDailyReportFieldValue, resolveDailyReportCrew } from '../dailyReport';
+import { reviewDailyReport } from '../dailyReportReview';
 
 const GB_DAY_RATE = { unit: 'day' as const, cents: 50000, currency: 'GBP', fx: 1 };
 const GB_HOUR_RATE = { unit: 'hour' as const, cents: 5000, currency: 'GBP', fx: 1 };
@@ -88,6 +90,37 @@ function profileWith(id: string, name = id): PayProfile {
 }
 
 describe('resolveReportPay', () => {
+  it('uses zero for an explicit as-planned meal on a day without lunch, preserving unknowns', () => {
+    const report = makeReport({ crew: [CREW], actuals: { day: { wrap: '13:50', lunch: { kind: 'asPlanned' } } } });
+    delete report.baseline.plannedLunchMin;
+    expect(resolveDailyReportCrew(report, CREW).lunch?.label).toBe('No break');
+    expect(reviewDailyReport(report).rows[0]).toMatchObject({ workedMinutes: 350, deductedMinutes: 0 });
+    report.baseline.plannedLunchLabel = 'Lunch';
+    expect(resolveReportPay(report)[0].workedMinutes).toBeUndefined();
+    delete report.baseline.plannedLunchLabel;
+    delete report.actuals.day!.lunch;
+    expect(resolveReportPay(report)[0].workedMinutes).toBeUndefined();
+  });
+
+  it('keeps a CWD running meal on the clock and deducts only separate unpaid breaks', () => {
+    expect(normalizeDailyReportFieldValue('lunch', { kind: 'cwd' })).toEqual({ kind: 'cwd' });
+    const report = makeReport({
+      crew: [CREW],
+      actuals: {
+        day: { wrap: '13:50', lunch: { kind: 'minutes', minutes: 30 } },
+        departments: { Camera: { lunch: { kind: 'cwd', start: '12:00', end: '12:20' } } },
+      },
+    });
+    const review = reviewDailyReport(report);
+    expect(review.rows[0]).toMatchObject({ workedMinutes: 350, deductedMinutes: 0 });
+    expect(review.rows[0].issues).not.toContain('missed-meal');
+    expect(review.blocking).toEqual([]);
+    report.actuals.departments!.Camera.lunch!.additionalBreaks = [{ id: 'a', minutes: 10 }];
+    expect(resolveReportPay(report)[0].workedMinutes).toBe(340);
+    report.actuals.assignments = { s1: { lunch: { kind: 'minutes', minutes: 45 } } };
+    expect(resolveReportPay(report)[0].workedMinutes).toBe(305);
+  });
+
   it('keeps retained removed crew with recorded work as a priced row', () => {
     const ben: DailyReportBaselineCrew = {
       ...CREW, slotId: 's2', personId: 'p2', name: 'Ben',

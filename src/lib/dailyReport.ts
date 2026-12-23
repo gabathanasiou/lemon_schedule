@@ -246,14 +246,24 @@ export interface ResolvedMeal {
   label: string;
 }
 
+/** An intact plan with no lunch is different from a lunch with an unknown
+ * duration. Only an explicit "As planned" uses this zero; a blank stays unknown. */
+export function plannedMealMinutes(baseline: DailyReportBaseline) {
+  if (baseline.plannedLunchMin !== undefined) return baseline.plannedLunchMin;
+  if (Array.isArray(baseline.breaks) && !baseline.plannedLunchLabel && !baseline.plannedLunchTime &&
+      !baseline.breaks.some(entry => entry.isLunch)) return 0;
+  return undefined;
+}
+
 export function resolveMealValue(meal: DailyReportMealActual, plannedMinutes?: number): ResolvedMeal {
+  if (meal.kind === 'cwd') return { meal, minutes: 0, missed: false, label: 'CWD' };
   if (meal.kind === 'asPlanned') {
     const minutes = plannedMinutes != null ? plannedMinutes : null;
     return {
       meal,
       minutes,
       missed: false,
-      label: plannedMinutes != null ? `As planned (${formatDuration(plannedMinutes)})` : 'As planned',
+      label: plannedMinutes === 0 ? 'No break' : plannedMinutes != null ? `As planned (${formatDuration(plannedMinutes)})` : 'As planned',
     };
   }
   if (meal.kind === 'missed') {
@@ -264,7 +274,7 @@ export function resolveMealValue(meal: DailyReportMealActual, plannedMinutes?: n
     meal,
     minutes: raw,
     missed: false,
-    label: raw != null ? formatDuration(raw) : 'Break',
+    label: raw === 0 ? 'No break' : raw != null ? formatDuration(raw) : 'Break',
   };
 }
 
@@ -306,11 +316,11 @@ export function resolveReportFinishAndMeal(report: DailyReport, department: stri
 
   let lunch: (ResolvedMeal & { source: DailyReportInheritSource }) | null = null;
   if (assignment?.lunch) {
-    lunch = { ...resolveMealValue(assignment.lunch, report.baseline.plannedLunchMin), source: 'assignment' };
+    lunch = { ...resolveMealValue(assignment.lunch, plannedMealMinutes(report.baseline)), source: 'assignment' };
   } else if (dept?.lunch) {
-    lunch = { ...resolveMealValue(dept.lunch, report.baseline.plannedLunchMin), source: 'department' };
+    lunch = { ...resolveMealValue(dept.lunch, plannedMealMinutes(report.baseline)), source: 'department' };
   } else if (day?.lunch) {
-    lunch = { ...resolveMealValue(day.lunch, report.baseline.plannedLunchMin), source: 'day' };
+    lunch = { ...resolveMealValue(day.lunch, plannedMealMinutes(report.baseline)), source: 'day' };
   }
 
   return { wrapTime, wrapSource, lunch };
@@ -349,7 +359,7 @@ export function resolveDailyReportDay(report: DailyReport): ResolvedDayActuals {
   const day = report.actuals?.day;
   const actualCall = day?.call?.trim() || undefined;
   const actualWrap = day?.wrap?.trim() || undefined;
-  const lunch = day?.lunch ? resolveMealValue(day.lunch, report.baseline.plannedLunchMin) : null;
+  const lunch = day?.lunch ? resolveMealValue(day.lunch, plannedMealMinutes(report.baseline)) : null;
   const spanMinutes = clockSpanMinutes(actualCall, actualWrap);
   return {
     plannedCall: report.baseline.generalCall,
@@ -485,7 +495,7 @@ export function normalizeDailyReportFieldValue(
     const v = value as Partial<DailyReportMealActual>;
     const note = trimmedBoundedText(v.note, MAX_BREAK_TEXT);
     let base: DailyReportMealActual;
-    if (v.kind === 'missed' || v.kind === 'asPlanned') {
+    if (v.kind === 'missed' || v.kind === 'asPlanned' || v.kind === 'cwd') {
       base = { kind: v.kind };
     } else if (v.kind === 'minutes') {
       const n = Number(v.minutes);

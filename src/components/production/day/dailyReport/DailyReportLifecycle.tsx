@@ -115,14 +115,12 @@ export function DailyReportStatusBanner({
         data-daily-report-banner
         data-daily-report-confirmed-banner
       >
-        <span className={CONFIRMED_PILL}>Confirmed</span>
         <span>
           Plan: {report.source.scheduleVersionName || report.source.scheduleVersionId}
           {report.source.calendarVersionName ? ` · ${report.source.calendarVersionName}` : ''}
           {' '}· Rev {report.revision}
           {confirmation.confirmedAt ? ` · confirmed ${formatDailyReportCapturedAt(confirmation.confirmedAt)}` : ''}
         </span>
-        <span className="text-emerald-800">Actuals and pay terms are frozen — start a correction to change them.</span>
         {confirmation.reason && (
           <span className="text-emerald-900" data-daily-report-confirmation-reason>Reason: {confirmation.reason}</span>
         )}
@@ -131,6 +129,7 @@ export function DailyReportStatusBanner({
     );
   }
 
+  if (!correctionReason && !locked) return null;
   return (
     <div
       className={`${BANNER_BASE} ${
@@ -141,18 +140,10 @@ export function DailyReportStatusBanner({
       data-daily-report-banner
       data-daily-report-correction-banner={correctionReason ? 'true' : undefined}
     >
-      <span className={correctionReason ? CORRECTION_PILL : DRAFT_PILL}>{correctionReason ? 'Correction draft' : 'Draft'}</span>
-      <span>
-        Plan: {report.source.scheduleVersionName || report.source.scheduleVersionId}
-        {report.source.calendarVersionName ? ` · ${report.source.calendarVersionName}` : ''}
-        {' '}· Rev {report.revision} · captured {formatDailyReportCapturedAt(report.createdAt)}
-      </span>
-      {correctionReason ? (
+      {correctionReason && (
         <span className="text-sky-900" data-daily-report-correction-reason>
           Reason for correction: {correctionReason}
         </span>
-      ) : (
-        <span className="text-[color:var(--ui-text-faint)]">Baseline frozen — later schedule edits don&rsquo;t change it.</span>
       )}
       {locked && <span className="text-[color:var(--ui-text-faint)]" data-daily-report-locked>View only — editing is locked.</span>}
     </div>

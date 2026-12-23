@@ -184,7 +184,7 @@ export function reportedBreaksOf(day: ReportedDay): ReportedBreak[] {
       source: 'reported',
       scope,
       scopeKey,
-      label,
+      label: meal.kind === 'cwd' ? `${label} · CWD` : label,
       meal,
     });
   };

@@ -13,6 +13,7 @@ import RegenerateReportModal from '../../../components/production/day/dailyRepor
 import ReportHistoryModal from '../../../components/production/day/dailyReport/ReportHistoryModal';
 import BreakFactsModal from '../../../components/production/day/dailyReport/BreakFactsModal';
 import ReportReviewModal from '../../../components/production/day/dailyReport/ReportReviewModal';
+import { ReportDetailModal, type ReportDetail } from '../../../components/production/day/dailyReport/ReportDetailModal';
 import { PayAgreementsModal } from '../../../components/production/day/pay/PayAgreementsModal';
 import PayAssignmentModal from '../../../components/production/day/pay/PayAssignmentModal';
 import { applyDailyReportActual, createDailyReport, findDailyReportForDay } from '../../../lib/dailyReport';
@@ -413,7 +414,18 @@ const ReportReviewFixture: React.FC<{ ctx: FixtureContext; confirmed?: boolean }
   );
 };
 
+function ReportDetailFixture({ ctx, detail }: { ctx: FixtureContext; detail: ReportDetail }) {
+  const { existing, preview } = usePreviewReport(ctx);
+  const { days } = useDayViews();
+  const report = existing ?? preview;
+  if (!report) return <NoProductionDays />;
+  return <ReportDetailModal detail={detail} days={days} timezone={ctx.project?.productionInfo?.timezone}
+    report={report} locked onEdit={ctx.close} onCapture={ctx.close} onClose={ctx.close} />;
+}
+
 export const render: Record<Id, SurfaceRender> = {
+  'daily-report-payroll': ctx => <ReportDetailFixture ctx={ctx} detail="payroll" />,
+  'daily-report-rest': ctx => <ReportDetailFixture ctx={ctx} detail="rest" />,
   'production-details': ctx => <ProductionDetailsModal onClose={ctx.close} />,
   'copy-day': ctx => <CopyDayFixture ctx={ctx} />,
   'call-times': ctx => <CallTimesSettingsModal onClose={ctx.close} />,

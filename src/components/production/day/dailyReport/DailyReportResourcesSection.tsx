@@ -16,9 +16,10 @@ import {
   multiActionFieldCell, seededTextCell, sourceStatusTheme, textCell,
 } from '../../../../lib/glideCells';
 import type { GlideColumnEditor } from '../../../../lib/glideEditor';
-import { createDayTimesTheme } from '../../../../lib/glideTheme';
 import InlineGlideTable, { type InlineGlideColumn, type InlineGlideEdit } from '../../../InlineGlideTable';
-import { resolveAbsoluteClock, resolveReportClockInput } from './BreakFactsModal';
+import { resolveAbsoluteClock } from './BreakFactsModal';
+import { DayTable } from '../DayTable';
+import { reportClock } from './reportClock';
 
 /**
  * RM-361 Wave 2b — called-resources factual tracking.
@@ -203,6 +204,8 @@ function resourceVariance(
 }
 
 interface ResourceEntry {
+  plannedCall?: string;
+  untracked?: boolean;
   rowKey: string;
   resource: DailyReportBaselineResource;
   /** Only for removed rows (their recorded facts live on removedResources). */
@@ -268,6 +271,7 @@ function ResourceGrid({
     [entries, stageOrder, report, removed],
   );
   const showBoardId = useMemo(() => entries.some(entry => !!entry.resource.boardId), [entries]);
+  const hasAdded = entries.some(entry => entry.resource.added);
 
   const lines = useMemo<ResourceLine[]>(() => entries.map(entry => {
     const rowKey = entry.rowKey;
@@ -276,14 +280,16 @@ function ResourceGrid({
       rowKey,
       resource: entry.resource,
       actual,
-      editable: !locked && !removed,
+      editable: !locked && !removed && !entry.untracked,
     };
   }), [entries, removed, report, locked]);
 
   const columns = useMemo<InlineGlideColumn[]>(() => {
-    const cols: InlineGlideColumn[] = [{ key: 'name', label: 'Resource', width: 200, identity: true }];
+    const cols: InlineGlideColumn[] = [{ key: 'name', label: 'Element', width: 200, identity: true }];
     if (showBoardId) cols.push({ key: 'id', label: 'ID', width: 56, align: 'center' });
     if (removed) cols.push({ key: 'schedule', label: 'Schedule', width: 140 });
+    else cols.push({ key: 'planned', label: 'Planned call', width: 108, align: 'center' });
+    if (hasAdded) cols.push({ key: 'added', label: 'Added', width: 72 });
     if (!preview) cols.push({ key: 'status', label: 'Status', width: 116 });
     for (const key of stageKeys) {
       cols.push({ key: `stage:${key}`, label: stageLabels.get(key) || key, width: 104, align: 'center' });
@@ -294,19 +300,21 @@ function ResourceGrid({
       cols.push({ key: 'note', label: 'Note', width: 200 });
     }
     return cols;
-  }, [showBoardId, removed, preview, stageKeys, stageLabels]);
+  }, [showBoardId, removed, preview, stageKeys, stageLabels, hasAdded]);
 
-  const rows = useMemo(() => lines.map(line => {
+  const rows = useMemo(() => lines.map((line, index) => {
     const plannedStages = line.resource.plannedStages || {};
     const actual = line.actual;
     const cells: Record<string, string> = {
       key: line.rowKey,
       name: line.resource.name || line.resource.key || '—',
+      planned: entries[index].plannedCall || '',
+      added: line.resource.added ? 'Yes' : '',
     };
     if (showBoardId) cells.id = line.resource.boardId || '';
     if (removed) cells.schedule = 'No longer scheduled';
     if (!preview) {
-      cells.status = statusLabelOf(actual?.status);
+      cells.status = entries[index].untracked ? 'Plan only' : statusLabelOf(actual?.status);
       for (const stageKey of stageKeys) {
         const actualStage = (actual?.stages?.[stageKey] || '').trim();
         const planned = hasOwn(plannedStages, stageKey) ? displayClock(plannedStages[stageKey]) : '';
@@ -322,7 +330,7 @@ function ResourceGrid({
       }
     }
     return cells;
-  }), [lines, showBoardId, removed, preview, stageKeys]);
+  }), [lines, showBoardId, removed, preview, stageKeys, entries]);
 
   const editableKeys = useMemo(() => {
     if (locked || removed) return EMPTY_KEYS;
@@ -331,22 +339,23 @@ function ResourceGrid({
     return keys;
   }, [locked, removed, stageKeys]);
 
-  const editors = useMemo<Record<string, GlideColumnEditor>>(() => {
-    if (preview) return {};
-    const out: Record<string, GlideColumnEditor> = {
-      status: STATUS_EDITOR,
-      released: { kind: 'time', align: 'center' },
-      note: { kind: 'text', align: 'left', placeholder: 'Note' },
-    };
-    for (const stageKey of stageKeys) out[`stage:${stageKey}`] = { kind: 'time', align: 'center' };
-    return out;
-  }, [preview, stageKeys]);
+  const getEditor = useCallback((index: number, key: string): GlideColumnEditor | undefined => {
+    const line = lines[index];
+    if (!report || !line?.editable) return;
+    if (key === 'status') return STATUS_EDITOR;
+    if (key === 'note') return { kind: 'text', align: 'left', placeholder: 'Note' };
+    if (key !== 'released' && !key.startsWith('stage:')) return;
+    const stages = line.resource.plannedStages;
+    const anchor = key === 'released' ? releasedAnchor(stages, stageKeys, baseline.generalCall)
+      : stageAnchor(stages, stageKeys, key.slice(6), baseline.generalCall);
+    return { kind: 'callTime', align: 'center', ...reportClock(report, anchor) };
+  }, [lines, report, stageKeys, baseline.generalCall]);
 
   const getCellContent = useCallback((col: InlineGlideColumn, row: Record<string, string>, rowIndex: number): GridCell => {
     const line = lines[rowIndex];
     const value = row[col.key] || '';
     if (!line) return textCell('', { readonly: true, allowOverlay: false });
-    if (col.key === 'name' || col.key === 'id' || col.key === 'schedule') {
+    if (col.key === 'name' || col.key === 'id' || col.key === 'schedule' || col.key === 'planned' || col.key === 'added') {
       return textCell(value, { readonly: true, allowOverlay: false, align: col.align, displayData: value || '—' });
     }
     if (col.key === 'variance') {
@@ -455,7 +464,7 @@ function ResourceGrid({
           actions.push(resourceAction(report, line, 'released', null));
           continue;
         }
-        const resolved = resolveReportClockInput(input, releasedAnchor(plannedStages, stageKeys, baseline.generalCall));
+        const resolved = reportClock(report, releasedAnchor(plannedStages, stageKeys, baseline.generalCall)).commit(input);
         if (!resolved) continue;
         if (resolved === prior) continue;
         actions.push(resourceAction(report, line, 'released', resolved));
@@ -471,10 +480,7 @@ function ResourceGrid({
           actions.push(resourceAction(report, line, 'stage', null, stageKey));
           continue;
         }
-        const resolved = resolveReportClockInput(
-          input,
-          stageAnchor(plannedStages, stageKeys, stageKey, baseline.generalCall),
-        );
+        const resolved = reportClock(report, stageAnchor(plannedStages, stageKeys, stageKey, baseline.generalCall)).commit(input);
         if (!resolved) continue;
         if (resolved === prior) continue;
         const plannedClock = resolveAbsoluteClock(plannedStages[stageKey]);
@@ -508,11 +514,11 @@ function ResourceGrid({
       columns={columns}
       rows={rows}
       getCellContent={getCellContent}
-      editors={editors}
+      getEditor={getEditor}
+      columnSizing="fill"
       editableKeys={editableKeys}
       readOnly={removed ? true : locked}
       onCommit={onCommit}
-      createTheme={createDayTimesTheme}
       iconTooltip={iconTooltip}
     />
   );
@@ -531,18 +537,25 @@ export default function DailyReportResourcesSection({
   const activeByCategory = useMemo(() => {
     const map = new Map<string, ResourceEntry[]>();
     const seen = new Set<string>();
+    const planned = new Map(baseline.elements.map(el => [resourceKey(el.category, el.key), el]));
     for (const resource of baseline.resources || []) {
       if (!resource || typeof resource.category !== 'string' || typeof resource.key !== 'string') continue;
       const rowKey = resourceKey(resource.category, resource.key);
       if (seen.has(rowKey)) continue;
       seen.add(rowKey);
-      const entry: ResourceEntry = { rowKey, resource };
+      const entry: ResourceEntry = { rowKey, resource, plannedCall: planned.get(rowKey)?.plannedCall };
       const bucket = map.get(resource.category);
       if (bucket) bucket.push(entry);
       else map.set(resource.category, [entry]);
     }
+    for (const [rowKey, element] of planned) {
+      if (seen.has(rowKey)) continue;
+      const entries = map.get(element.category) ?? [];
+      entries.push({ rowKey, resource: { ...element, plannedStages: {} }, plannedCall: element.plannedCall, untracked: true });
+      map.set(element.category, entries);
+    }
     return map;
-  }, [baseline.resources]);
+  }, [baseline.resources, baseline.elements]);
 
   const removedByCategory = useMemo(() => {
     const map = new Map<string, ResourceEntry[]>();
@@ -582,18 +595,10 @@ export default function DailyReportResourcesSection({
 
   return (
     <div className="space-y-3" data-daily-report-resources>
-      {report && !readOnly && (
-        <p className="text-[11px] text-[color:var(--ui-text-faint)]">
-          Record what each called resource actually did. Times accept 12:00 or ±30m from the planned stage
-          (Released anchors to planned On Set or the last stage). Variance compares Released with planned On Set
-          or the last stage, or a reported stage with its own planned time. Clear a cell to remove a recorded value.
-        </p>
-      )}
       {[...activeByCategory.entries()].map(([category, entries]) => (
-        <section key={category} data-daily-report-resource-category={category}>
-          <h4 className="mb-1 text-xs font-semibold text-[color:var(--ui-text)]">
-            {getLabel(category, category, project.categoryLabels)} · {entries.length}
-          </h4>
+        <DayTable key={category} data-daily-report-resource-category={category}
+          title={getLabel(category, category.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase()), project.categoryLabels)}
+          count={entries.length}>
           <ResourceGrid
             baseline={baseline}
             report={report}
@@ -607,7 +612,7 @@ export default function DailyReportResourcesSection({
             stageLabels={stageLabels}
             removed={false}
           />
-        </section>
+        </DayTable>
       ))}
       {removedCount > 0 && (
         <section

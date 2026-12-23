@@ -1,9 +1,10 @@
 import React, { useMemo } from 'react';
-import { SearchMenu } from '@gabriel/ui-kit';
+import { SearchMenu, useKitTheme } from '@gabriel/ui-kit';
 import type { SearchMenuItem } from '@gabriel/ui-kit';
 import type { PayProfile, PaySettings } from '../../../../lib/payTypes';
 import Button from '../../../Button';
 import { activeProfiles, findProfile } from './AgreementModel';
+import { formatDuration } from '../../../../lib/utils';
 
 function defaultBadge(profile: PayProfile): string | null {
   if (profile.id === 'crew') return 'Crew default';
@@ -41,6 +42,7 @@ export function AgreementProfilePicker({
   onClear: () => void;
 }) {
   const current = findProfile(settings, currentProfileId);
+  const theme = useKitTheme()?.mode;
   const items = useMemo<SearchMenuItem[]>(() => {
     const active = activeProfiles(settings);
     const list = [...active];
@@ -56,13 +58,14 @@ export function AgreementProfilePicker({
 
   const triggerLabel = current
     ? `${current.name}${current.retired ? ' (retired)' : ''}`
-    : `Inherit ${resolved.source} (${resolved.profile.name})`;
+    : `${resolved.profile.name} (inherited)`;
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <div className="min-w-0" data-agreement-profile-picker>
           <SearchMenu
+            theme={theme}
             mode="expandable"
             triggerVariant="outline"
             items={items}
@@ -93,13 +96,12 @@ export function AgreementProfilePicker({
             title="Remove the profile override so this inherits from the level above"
             data-agreement-profile-clear
           >
-            Clear to inherit
+            Use default
           </Button>
         )}
       </div>
-      <p className="text-[10px] leading-relaxed text-[color:var(--ui-text-muted)]" data-agreement-profile-effective>
-        Effective profile: <span className="text-[color:var(--ui-text)]">{resolved.profile.name}</span>
-        {' · '}source: {resolved.source}
+      <p className="text-xs text-[color:var(--ui-text-muted)]" data-agreement-profile-effective>
+        {formatDuration(resolved.profile.dayMinutes)} day · {resolved.source}
         {current?.retired && (
           <span className="block text-amber-600">
             This profile is retired. Existing agreements keep it until you choose an active profile or clear to inherit.

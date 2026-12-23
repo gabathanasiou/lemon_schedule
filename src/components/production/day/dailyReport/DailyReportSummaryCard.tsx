@@ -8,7 +8,7 @@ const columns: InlineGlideColumn[] = [
   { key: 'label', label: 'Day', width: 120, identity: true },
   { key: 'call', label: 'General call', width: 140, align: 'center' },
   { key: 'wrap', label: 'Wrap', width: 140, align: 'center' },
-  { key: 'lunch', label: 'Lunch', width: 220, align: 'center' },
+  { key: 'lunch', label: 'Break', width: 220, align: 'center' },
   { key: 'span', label: 'On duty', width: 120, align: 'center', role: 'calculated' },
 ];
 
@@ -37,10 +37,6 @@ export default function DailyReportSummaryCard(props: ReportGridProps) {
   return (
     <div className="space-y-2" data-daily-report-day-summary>
       <ReportTimesGrid {...props} scope={`${props.scope}:summary`} columns={columns} lines={lines} />
-      <p className="text-[11px] leading-relaxed text-[color:var(--ui-text-faint)]">
-        {!report ? 'Start the report to record actual times, meals and crew exceptions.'
-          : 'On duty spans call to wrap before meal deductions. Blank = not reported; clear a cell to reset it.'}
-      </p>
     </div>
   );
 }

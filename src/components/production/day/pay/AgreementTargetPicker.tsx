@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { SearchMenu } from '@gabriel/ui-kit';
+import { SearchMenu, useKitTheme } from '@gabriel/ui-kit';
 import type { SearchMenuGroup, SearchMenuItem } from '@gabriel/ui-kit';
 import { groupLabelOf, type AgreementTarget } from './AgreementModel';
 
@@ -43,9 +43,12 @@ export function AgreementTargetPicker({
   }, [targets]);
 
   const selected = targets.find(target => target.id === selectedId);
+  const theme = useKitTheme()?.mode;
   return (
     <div className="min-w-0" data-agreement-target-picker>
       <SearchMenu
+        theme={theme}
+        browseAll
         mode="expandable"
         triggerVariant="outline"
         items={items}
@@ -53,7 +56,7 @@ export function AgreementTargetPicker({
         selectedId={selectedId ?? undefined}
         triggerLabel={selected ? selected.label : 'Choose department or person…'}
         placeholder="Search departments, crew or cast…"
-        collapsedWidth={260}
+        collapsedWidth={280}
         expandedWidth={340}
         panelWidth={380}
         panelMinWidth={300}

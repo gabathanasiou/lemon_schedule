@@ -6,7 +6,6 @@ import {
   type TurnaroundDayLike,
 } from '../../../../lib/dailyReportTurnaround';
 import { textCell } from '../../../../lib/glideCells';
-import { createDayTimesTheme } from '../../../../lib/glideTheme';
 import InlineGlideTable, { type InlineGlideColumn } from '../../../InlineGlideTable';
 
 const columns: InlineGlideColumn[] = [
@@ -131,7 +130,6 @@ export default function DailyReportTurnaroundCard({
         editableKeys={readOnlyKeys}
         readOnly
         onCommit={onCommit}
-        createTheme={createDayTimesTheme}
       />
       <p className="text-[11px] text-[color:var(--ui-text-faint)]">
         Rest: reported wrap → earliest next planned call on a later live day. Unknown is never a warning; a shortfall

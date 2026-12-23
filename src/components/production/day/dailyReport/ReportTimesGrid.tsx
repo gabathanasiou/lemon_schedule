@@ -3,28 +3,30 @@ import { Info } from 'lucide-react';
 import { useKitTheme } from '@gabriel/ui-kit';
 import type { GridCell } from '@glideapps/glide-data-grid';
 import type { Action } from '../../../../store/reducer';
+import type { ReportPayRow } from '../../../../lib/dailyReportPay';
 import type {
   DailyReport, DailyReportActualFields, DailyReportBaseline, DailyReportMealActual,
 } from '../../../../types';
 import {
-  resolveMealValue, resolveReportFinishAndMeal,
+  plannedMealMinutes, resolveMealValue, resolveReportFinishAndMeal,
   type DailyReportActualScope,
 } from '../../../../lib/dailyReport';
-import { formatDuration, parseDuration } from '../../../../lib/utils';
+import { formatDuration } from '../../../../lib/utils';
+import { reportClock, reportBreakMinutes } from './reportClock';
 import {
   isSeededNoop, multiActionFieldCell, seededTextCell, sourceStatusTheme, textCell,
   SOURCE_STATUS_TONES, type SourceStatusIcon,
 } from '../../../../lib/glideCells';
 import type { GlideColumnEditor } from '../../../../lib/glideEditor';
-import { createDayTimesTheme } from '../../../../lib/glideTheme';
 import InlineGlideTable, { type InlineGlideColumn, type InlineGlideEdit, type InlineGlideRowAction } from '../../../InlineGlideTable';
 import { ContextMenuItem } from '../../../ContextMenu';
 import BreakFactsModal, {
   departmentForAssignment, findReportAssignment, reportActualFieldsFor,
-  resolveAbsoluteClock, resolveReportClockInput,
+  resolveAbsoluteClock,
 } from './BreakFactsModal';
 
 export interface ReportGridProps {
+  payRows?: ReadonlyMap<string, ReportPayRow>;
   baseline: DailyReportBaseline;
   report?: DailyReport;
   readOnly: boolean;
@@ -35,20 +37,29 @@ export interface ReportGridProps {
 export interface TimeRow {
   cells: Record<string, string>;
   target?: { scope: DailyReportActualScope; targetId?: string; own?: DailyReportActualFields };
-  /** Department summary row — painted as a distinct tinted band. */
-  band?: boolean;
+}
+
+export const personTimeColumns: InlineGlideColumn[] = [
+  { key: 'call', label: 'Start', width: 112, align: 'center' },
+  { key: 'wrap', label: 'Wrap', width: 112, align: 'center' },
+  { key: 'lunch', label: 'Break', width: 145, align: 'center' },
+  { key: 'worked', label: 'Worked', width: 90, align: 'center', role: 'calculated' },
+  { key: 'ot', label: 'OT', width: 76, align: 'center', role: 'calculated' },
+];
+
+export function workedCells(row?: ReportPayRow) {
+  const needsBreak = row?.issues.some(issue => issue === 'meal-duration-unknown' || issue === 'unreported-meal');
+  return {
+    worked: row?.workedMinutes != null ? formatDuration(row.workedMinutes)
+      : row?.start && row.finish && needsBreak ? 'Set break' : '',
+    ot: row?.otMinutes == null ? '' : formatDuration(row.otMinutes),
+  };
 }
 
 const editableKeys = new Set(['call', 'wrap', 'lunch']);
-const editors: Record<string, GlideColumnEditor> = {
-  call: { kind: 'time', align: 'center' },
-  wrap: { kind: 'time', align: 'center' },
-  lunch: {
-    kind: 'entity', mode: 'single', displayMode: 'name', uppercase: false,
-    placeholder: 'Pick or type minutes', sortItems: items => items,
-    items: ['As planned', '30m', '45m', '1h', 'Missed'].map(name => ({ id: name, name })),
-  },
-};
+export function breakChoices(plannedMinutes?: number) {
+  return [...(plannedMinutes ? ['As planned'] : []), 'CWD', 'No break', '15m', '30m', '45m', '1h', 'Missed'];
+}
 
 type EditableFieldKey = 'call' | 'wrap' | 'lunch';
 type ClockFieldKey = 'call' | 'wrap';
@@ -62,25 +73,18 @@ const SOURCE_STATUS_LABELS: Record<SourceStatusIcon, string> = {
   calculated: 'Calculated',
 };
 
-/** Department band palette + slightly taller rows: one table per department,
- *  no non-data separator rows (row indices/copy/fill/undo stay exact). */
-const DEPARTMENT_BAND_THEME = {
-  bgCell: '#e8edf5',
-  textDark: '#0f172a',
-  textMedium: '#0f172a',
-  textLight: '#334155',
-} as const;
-const DEPT_BAND_ROW_HEIGHT = 34;
 const MUTED_BLANK_THEME = { textDark: '#71717a', textMedium: '#71717a', textLight: '#71717a' } as const;
 
-function mealInput(value: string, existing?: DailyReportMealActual) {
+export function mealInput(value: string, existing?: DailyReportMealActual, inheritedMinutes?: number) {
   const s = value.trim();
   let base: DailyReportMealActual | undefined;
-  if (/^as planned(?: \(.+\))?$/i.test(s)) base = { kind: 'asPlanned' };
+  if (/^cwd$/i.test(s)) base = { kind: 'cwd' };
+  else if (/^(?:no break|0m?)$/i.test(s)) base = { kind: 'minutes', minutes: 0 };
+  else if (/^as planned(?: \(.+\))?$/i.test(s)) base = { kind: 'asPlanned' };
   else if (/^missed$/i.test(s)) base = { kind: 'missed' };
-  else if (/^(?:\d+\s*h(?:\s*\d+\s*m?)?|\d+\s*m?)$/i.test(s)) {
-    const minutes = parseDuration(s);
-    if (minutes > 0 && Number.isSafeInteger(minutes)) base = { kind: 'minutes', minutes };
+  else {
+    const minutes = reportBreakMinutes(s, inheritedMinutes);
+    if (minutes != null) base = { kind: 'minutes', minutes };
   }
   if (!base) return;
   if (!existing) return base;
@@ -208,15 +212,32 @@ export function plannedTimes(baseline: DailyReportBaseline) {
   };
 }
 
+function clockFor(report: DailyReport, line: TimeRow, field: ClockFieldKey) {
+  return reportClock(report, timeAnchorFor(report, report.baseline, line, field),
+    field === 'wrap' ? line.cells.call : undefined);
+}
+
 export function ReportTimesGrid({ lines, columns, scope, report, dispatch, readOnly, baseline }: ReportGridProps & {
   lines: TimeRow[];
   columns: InlineGlideColumn[];
 }) {
   const locked = !report || readOnly;
+  const breakEditor = useMemo<GlideColumnEditor>(() => ({
+    kind: 'entity', mode: 'single', displayMode: 'name', uppercase: false, allowFreeText: true,
+    placeholder: '45m, 1h 15m, +10m…', sortItems: items => items,
+    items: breakChoices(baseline.plannedLunchMin).map(name => ({ id: name, name })),
+  }), [baseline.plannedLunchMin]);
+  const getEditor = useCallback((index: number, key: string): GlideColumnEditor | undefined => {
+    const line = lines[index];
+    if (locked || !report || !line || !editableTarget(line, key)) return;
+    if (key === 'lunch') return breakEditor;
+    if (key === 'call' || key === 'wrap') {
+      return { kind: 'callTime', align: 'center', ...clockFor(report, line, key) };
+    }
+  }, [lines, report, locked, breakEditor]);
   const gridDark = useKitTheme()?.mode === 'dark';
   const rows = useMemo(() => lines.map(line => line.cells), [lines]);
   const hasFactsRows = useMemo(() => lines.some(line => !!line.target), [lines]);
-  const hasBand = useMemo(() => lines.some(line => line.band), [lines]);
   const [facts, setFacts] = useState<{ scope: DailyReportActualScope; targetId?: string; subject: string } | null>(null);
 
   useEffect(() => {
@@ -272,7 +293,7 @@ export function ReportTimesGrid({ lines, columns, scope, report, dispatch, readO
       return seededTextCell('', {
         readonly: locked,
         align: col.align,
-        displayData: 'Not reported',
+        displayData: '—',
         themeOverride: { ...MUTED_BLANK_THEME },
       });
     }
@@ -290,9 +311,13 @@ export function ReportTimesGrid({ lines, columns, scope, report, dispatch, readO
       const own = reportActualFieldsFor(report, target.scope, target.targetId);
       const input = raw.trim();
       if (field === 'lunch') {
-        const prior = own?.lunch ? resolveMealValue(own.lunch, baseline.plannedLunchMin).label : '';
+        const planned = plannedMealMinutes(baseline);
+        const prior = own?.lunch ? resolveMealValue(own.lunch, planned).label : '';
         if (isSeededNoop(prior, line.cells.lunch, input)) continue;
-        const value = !input ? null : mealInput(input, own?.lunch);
+        const dept = target.scope === 'assignment' ? departmentForAssignment(report, baseline, target.targetId || '') : '';
+        const meal = own?.lunch ?? report.actuals.departments?.[dept]?.lunch ?? report.actuals.day?.lunch;
+        const minutes = meal ? resolveMealValue(meal, planned).minutes : baseline.plannedLunchMin;
+        const value = !input ? null : mealInput(input, own?.lunch, minutes ?? undefined);
         if (value === undefined) continue;
         actions.push({
           type: 'SET_DAILY_REPORT_ACTUAL',
@@ -316,8 +341,7 @@ export function ReportTimesGrid({ lines, columns, scope, report, dispatch, readO
         });
         continue;
       }
-      const anchor = timeAnchorFor(report, baseline, line, clockField);
-      const resolved = resolveReportClockInput(input, anchor);
+      const resolved = clockFor(report, line, clockField).commit(input);
       if (resolved === undefined || resolved === null) continue;
       if (resolved === prior) continue;
       if (!prior && resolved === resolveAbsoluteClock(line.cells[clockField])) continue;
@@ -365,19 +389,14 @@ export function ReportTimesGrid({ lines, columns, scope, report, dispatch, readO
     return kind ? SOURCE_STATUS_LABELS[kind] : null;
   }, [report, baseline, lines]);
 
-  const rowThemeOverride = useCallback((rowIndex: number) => (
-    lines[rowIndex]?.band ? { ...DEPARTMENT_BAND_THEME } : undefined
-  ), [lines]);
-
   return (
     <>
       <InlineGlideTable
         dataAttr="data-daily-report-times" presenceScope={scope}
         columns={columns} rows={rows} getCellContent={getCellContent}
-        editors={editors} editableKeys={editableKeys} readOnly={locked}
-        onCommit={onCommit} createTheme={createDayTimesTheme}
-        baseRowHeight={hasBand ? DEPT_BAND_ROW_HEIGHT : undefined}
-        rowThemeOverride={hasBand ? rowThemeOverride : undefined}
+        columnSizing="fill"
+        getEditor={getEditor} editableKeys={editableKeys} readOnly={locked}
+        onCommit={onCommit}
         rowActions={!locked && hasFactsRows ? rowActions : undefined}
         rowMenuItems={hasFactsRows ? rowMenuItems : undefined}
         iconTooltip={iconTooltip}

@@ -4593,7 +4593,7 @@
       "name": "DailyReportMealKind",
       "kind": "alias",
       "source": "src/types.ts",
-      "declaration": "export type DailyReportMealKind = 'asPlanned' | 'minutes' | 'missed';",
+      "declaration": "export type DailyReportMealKind = 'asPlanned' | 'minutes' | 'missed' | 'cwd';",
       "dependencies": []
     },
     "DailyReportResourceStatus": {
@@ -5917,6 +5917,11 @@
       "source": "src/lib/dailyReportReview.ts",
       "fields": [
         {
+          "name": "detail",
+          "optional": true,
+          "type": "string"
+        },
+        {
           "name": "code",
           "optional": false,
           "type": "string"
@@ -5952,7 +5957,7 @@
           "type": "boolean"
         }
       ],
-      "declaration": "export interface ReviewIssue {\n  code: string;\n  groupKey: string;\n  groupLabel: string;\n  subject?: string;\n  message: string;\n  blocking: boolean;\n  /** True when the issue had no structured cause key (kept in full, never dropped). */\n  unclassified?: boolean;\n}",
+      "declaration": "export interface ReviewIssue {\n  detail?: string;\n  code: string;\n  groupKey: string;\n  groupLabel: string;\n  subject?: string;\n  message: string;\n  blocking: boolean;\n  /** True when the issue had no structured cause key (kept in full, never dropped). */\n  unclassified?: boolean;\n}",
       "dependencies": []
     },
     "ReviewIssueGroup": {

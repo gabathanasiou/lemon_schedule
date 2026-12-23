@@ -19,6 +19,7 @@ import { makeBlankProject, reducer, ACTION_TYPES } from '../../store/reducer';
 import type { State } from '../../store/reducer';
 import { dailyProductionReportDesign } from '../dailyReportTemplate';
 import { getReportFieldDefs } from '../reportFields';
+import { reportBreakMinutes, reportClock } from '../../components/production/day/dailyReport/reportClock';
 
 const SEED = fileURLToPath(new URL('../../../e2e/fixtures/seed.lemon', import.meta.url));
 
@@ -99,6 +100,23 @@ describe('Daily Production Report — inheritance and reset', () => {
     expect(crew).toBeTruthy();
     return { report, crew };
   }
+
+  it('resolves clock shortcuts against the captured report and duration math against the inherited break', () => {
+    const { report, crew } = reportWithCrew();
+    report.actuals = { day: { wrap: '18:30' }, departments: { [crew.dept]: { wrap: '19:00' } } };
+    const clock = reportClock(report, '19:00', '08:00');
+    expect(clock.commit('+30m')).toBe('19:30');
+    expect(clock.commit('@Day wrap - 1h 15m')).toBe('17:15');
+    expect(clock.commit(`@${crew.dept} wrap - 15m`)).toBe('18:45');
+    expect(clock.commit('@Start + 10h')).toBe('18:00');
+    expect(clock.commit('@Unknown + 1h')).toBeUndefined();
+    expect(clock.commit('')).toBeNull();
+    expect(reportBreakMinutes('1h 15m')).toBe(75);
+    expect(reportBreakMinutes('+10m', 30)).toBe(40);
+    expect(reportBreakMinutes('*2', 30)).toBe(60);
+    expect(reportBreakMinutes('-1h', 30)).toBeUndefined();
+    expect(reportBreakMinutes('+10m')).toBeUndefined();
+  });
 
   it('resolves wrap and lunch assignment → department → day, per field', () => {
     const { report, crew } = reportWithCrew();

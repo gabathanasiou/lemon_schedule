@@ -1,7 +1,7 @@
 import type { DailyReport, DailyReportMealActual } from '../types';
 import { resolveWorkedMinutes, type WorkedMinutesIssue } from './dailyReportWorked';
 import { resolveReportPay, type ReportPayRow } from './dailyReportPay';
-import { resolveReportFinishAndMeal } from './dailyReport';
+import { plannedMealMinutes, resolveReportFinishAndMeal } from './dailyReport';
 import { removedCastAssignmentKey, removedReportCast } from './dailyReportRegeneration';
 import { resourceKey } from './dailyReportResources';
 import { normalizeTime } from './timeUtils';
@@ -77,7 +77,7 @@ export interface ReportConfirmation {
 }
 
 function rowLabel(row: ReportPayRow): string {
-  const name = (row.name || '').trim() || row.key;
+  const name = (row.name || '').trim() || row.role || row.key;
   return name;
 }
 
@@ -114,6 +114,7 @@ function hasClock(raw: string | undefined): boolean {
 }
 
 export interface ReviewIssue {
+  detail?: string;
   code: string;
   groupKey: string;
   groupLabel: string;
@@ -135,6 +136,7 @@ export interface ReviewIssueGroup {
 }
 
 export interface ReviewIssueMeta {
+  detail?: string;
   code: string;
   groupKey: string;
   groupLabel: string;
@@ -193,6 +195,7 @@ function resourceReviewWarnings(
         code: 'resource-stage-timing',
         groupKey: 'resource-stage-timing',
         groupLabel: 'Resource stage timings missing',
+        detail: `Missing times: ${missingStages.join(', ')}`,
         subject,
         dedupeKey,
       });
@@ -239,6 +242,7 @@ export function reviewDailyReport(report: DailyReport): {
       groupKey: meta?.groupKey || (isBlocking ? `blocking:${code}` : 'other-warning'),
       groupLabel: meta?.groupLabel || (isBlocking ? 'Other contradictions' : 'Other warnings'),
       ...(meta?.subject ? { subject: meta.subject } : {}),
+      ...(meta?.detail ? { detail: meta.detail } : {}),
       message,
       blocking: isBlocking,
       ...(meta?.unclassified || !meta ? { unclassified: true } : {}),
@@ -254,7 +258,7 @@ export function reviewDailyReport(report: DailyReport): {
       row.start,
       row.finish,
       meal,
-      report.baseline?.plannedLunchMin,
+      plannedMealMinutes(report.baseline),
       false,
       personalMeal,
     );
@@ -294,6 +298,7 @@ export function reviewDailyReport(report: DailyReport): {
           code: 'pay-missing-stage',
           groupKey: 'pay-missing-stage',
           groupLabel: 'Missing paid stages',
+          detail: issue,
           subject: label,
           dedupeKey: `${row.key}:${issue}`,
         });
@@ -321,6 +326,7 @@ export function reviewDailyReport(report: DailyReport): {
           code: 'pay-incomplete',
           groupKey: 'pay-incomplete',
           groupLabel: 'Other pay warnings',
+          detail: issue,
           subject: label,
           // Several distinct pay issues can share this display group; keep each.
           dedupeKey: `${row.key}:${issue}`,

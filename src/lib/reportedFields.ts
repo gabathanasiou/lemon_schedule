@@ -308,7 +308,7 @@ function breakFacts(it: unknown): { label: string; durationMin?: number } | unde
   if (typeof raw.durationMin === 'number' && Number.isFinite(raw.durationMin)) durationMin = raw.durationMin;
   else if (typeof raw.minutes === 'number' && Number.isFinite(raw.minutes)) durationMin = raw.minutes;
   else if (raw.meal && typeof raw.meal === 'object' && typeof raw.meal.minutes === 'number' && Number.isFinite(raw.meal.minutes)) durationMin = raw.meal.minutes;
-  else if (raw.meal?.kind === 'missed') durationMin = 0;
+  else if (raw.meal?.kind === 'missed' || raw.meal?.kind === 'cwd') durationMin = 0;
   else if (typeof raw.start === 'string' && typeof raw.end === 'string' && raw.start && raw.end) {
     const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); };
     const a = toMin(raw.start), b = toMin(raw.end);
