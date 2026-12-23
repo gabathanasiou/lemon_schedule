@@ -10,7 +10,7 @@ import type { BudgetLine, Project } from '../../types';
 import { computeBudget } from '../budget/calc';
 import { formatMoney } from '../budget/format';
 import { formulaSymbols, LINK_QTY_SYMBOL, SYSTEM_GLOBAL_KEYS } from '../budget/formula';
-import { helpModalForTab, searchHelp, type HelpSearchHit } from '../helpSearch';
+import { answerKnowledgeHit, knowledgeChoiceLabel, knowledgeHitById, pickKnowledgeCandidate, resolveKnowledgeQuery } from './knowledge';
 import { calculateBudgetLeft, resolveBudgetLine, resolveFriendlyLineRefs } from './budgetQuery';
 import { calculateBudgetPercent, calculateExpression, calculateProjectFormula, formatMoneyExact, formatNumber, type BudgetBasis } from './calculate';
 import { addDaysToKey, cleanDatePhrase, formatDateKey, localDateKey, resolveDate, resolveTime, type DateResolution } from './dates';
@@ -84,7 +84,6 @@ export interface VioletDeps {
   hasInFlightEdits?: () => boolean;
   /** Canonical selection published by owning views (or injected in tests). */
   getSelection?: () => VioletSelection | undefined;
-  searchHelp?: (query: string, options?: { modal?: string; limit?: number }) => HelpSearchHit[];
 }
 
 const PENDING_TTL_MS = 2 * 60 * 1000;
@@ -145,6 +144,14 @@ type Pending =
       query: VioletReadQuery;
       field: ReadClarificationField;
       question: string;
+      choices?: VioletChoice[];
+    }
+  | {
+      type: 'knowledge';
+      scopeKey: string;
+      createdAt: number;
+      question: string;
+      candidateIds: string[];
       choices?: VioletChoice[];
     };
 
@@ -672,10 +679,13 @@ export class VioletSession {
 
     // Informational/social turns never discard an armed preview, draft or
     // pending question; tell the user the pending state is still waiting.
-    const informational = direct.intent === 'social.greeting' || direct.intent === 'social.thanks'
+    // A new Help/wiki question during a knowledge clarification is handled by
+    // the pending-choice flow (it may rephrase the choice or start a new one).
+    const knowledgeFollowUp = this.pending?.type === 'knowledge' && direct.intent === 'help.search';
+    const informational = !knowledgeFollowUp && (direct.intent === 'social.greeting' || direct.intent === 'social.thanks'
       || direct.intent === 'social.identity' || direct.intent === 'social.frustration'
       || direct.intent === 'capabilities' || direct.intent === 'help.search'
-      || direct.intent === 'paging.next' || direct.intent === 'paging.previous';
+      || direct.intent === 'paging.next' || direct.intent === 'paging.previous');
     if (informational && (this.draft || this.preview || this.pending)) {
       const reply = this.route(direct, normalized, scope, project, key);
       const waiting = this.preview
@@ -1158,7 +1168,7 @@ export class VioletSession {
   private isPurePendingFragment(input: string): boolean {
     const pending = this.pending;
     if (!pending) return false;
-    if (pending.type === 'read') return false;
+    if (pending.type === 'read' || pending.type === 'knowledge') return false;
     if (pending.missing === 'date') {
       const cleaned = cleanDatePhrase(input);
       return /^(?:today|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun|day\s+\d{1,3}|that day|this day|(?:the )?selected day|\d{4}-\d{2}-\d{2}|\d{1,2}[\/-]\d{1,2})$/i.test(cleaned);
@@ -1174,13 +1184,18 @@ export class VioletSession {
     // Resolve a bracketed date/time answer before any arithmetic rule can see
     // it (an ISO date like 2026-12-21 must answer the question, not subtract).
     if (this.isPurePendingFragment(input)) return this.resolvePendingValue(input);
-    const direct = interpretViolet(input, { allowEdits: true, project: this.currentScope().project });
-    if (direct.intent === 'confirm' || direct.intent === 'deny' || direct.intent === 'cancel') return null;
     const choice = this.pending.choices?.find(c =>
       c.id.toLowerCase() === input.toLowerCase()
       || c.label.toLowerCase() === input.toLowerCase()
       || c.value.toLowerCase() === input.toLowerCase());
     if (choice) return this.resolvePendingValue(choice.value);
+    if (this.pending.type === 'knowledge') {
+      const picked = pickKnowledgeCandidate(input, this.pending.candidateIds);
+      if (picked) return this.resolvePendingValue(picked);
+      return null;
+    }
+    const direct = interpretViolet(input, { allowEdits: true, project: this.currentScope().project });
+    if (direct.intent === 'confirm' || direct.intent === 'deny' || direct.intent === 'cancel') return null;
     if (direct.intent !== 'unsupported') return null;
     return this.resolvePendingValue(input);
   }
@@ -1188,6 +1203,21 @@ export class VioletSession {
   private resolvePendingValue(value: string): VioletReply {
     const pending = this.pending;
     if (!pending) return this.unavailable('That question expired. Please ask again.');
+    if (pending.type === 'knowledge') {
+      this.pending = null;
+      if (value === '__rephrase__') {
+        return this.answer('Okay — try asking another way, or ask about a day, scene, cast, crew, schedule or budget.', {
+          examples: VIOLET_EXAMPLES.slice(0, 4),
+        });
+      }
+      const hit = knowledgeHitById(value);
+      if (!hit) return this.unavailable('That answer is no longer available. Ask again.');
+      const answer = answerKnowledgeHit(hit);
+      return this.answer(answer.text, {
+        ...(answer.details.length ? { details: answer.details } : {}),
+        ...(answer.source ? { source: answer.source } : {}),
+      });
+    }
     if (pending.type === 'read') {
       const { project, key } = this.currentScope();
       if (!project) return this.unavailable('Open a project to answer that question.');
@@ -1279,30 +1309,40 @@ export class VioletSession {
       }
       case 'help.search': {
         const rawQuery = direct.slots.query || input;
-        const query = direct.reason === 'help_fallback' ? this.cleanHelpFallbackQuery(rawQuery) : rawQuery;
-        let hits = (this.deps.searchHelp || searchHelp)(query, { modal: helpModalForTab(scope.activeTab), limit: direct.reason === 'help_fallback' ? 5 : 3 });
-        if (direct.reason === 'help_fallback') {
-          const confident = hits.find(hit => this.isConfidentHelpHit(query, hit));
-          if (!confident) {
-            return this.unavailable(`I don’t know “${rawQuery}” in Lemon Help. Ask about a day, scene, cast, crew, schedule or budget.`, {
-              examples: VIOLET_EXAMPLES.slice(0, 4),
-            });
-          }
-          // Prefer the confident dictionary/glossary/Help entry over an
-          // incidental body-word hit.
-          hits = [confident, ...hits.filter(hit => hit !== confident)];
-        }
-        if (hits.length === 0) {
-          return this.answer(`I could not find a Help entry for “${query}”.`, {
-            details: ['Try rephrasing with a term from Lemon, such as “day break”, “LINK_QTY” or “call time”.'],
+        const trimmedInput = input.trim();
+        const definition = /^(?:what\s+(?:is|are|does)|what's|whats|define|explain|tell\s+me\s+about)\b/i.test(trimmedInput)
+          || (trimmedInput.split(/\s+/).filter(Boolean).length <= 2 && !/^(?:how|where|why|can|could|would|should|do|does|is|are|i|please)\b/i.test(trimmedInput));
+        const decision = resolveKnowledgeQuery(rawQuery, { definition });
+        if (decision.kind === 'answer') {
+          const answer = decision.answer;
+          return this.answer(answer.text, {
+            ...(answer.details.length ? { details: answer.details } : {}),
+            ...(answer.source ? { source: answer.source } : {}),
           });
         }
-        const top = hits[0];
-        const others = hits.slice(1).filter(h => h.score >= top.score - 8);
-        const details: string[] = [];
-        if (top.destination) details.push(`Destination: ${placeLabel(top.destination as AppPlace)}`);
-        if (others.length > 0) details.push(`Also: ${others.map(h => `${h.title} — ${h.source}`).join('; ')}`);
-        return this.answer(`${top.title}: ${top.body}`, { source: top.source, ...(details.length ? { details } : {}) });
+        if (decision.kind === 'clarify') {
+          const choices = [
+            ...decision.candidates.map(hit => ({
+              id: this.nextId('choice'),
+              label: knowledgeChoiceLabel(hit),
+              value: hit.id,
+            })),
+            { id: this.nextId('choice'), label: 'Not these — let me rephrase', value: '__rephrase__' },
+          ];
+          const question = 'I found a few possible answers — do you mean:';
+          this.pending = {
+            type: 'knowledge',
+            scopeKey: scope.key,
+            createdAt: this.nowMs(),
+            question,
+            candidateIds: decision.candidates.map(hit => hit.id),
+            choices,
+          };
+          return this.clarify(question, choices);
+        }
+        return this.unavailable(`I don’t know “${rawQuery.trim()}” in Lemon Help. Ask about a day, scene, cast, crew, schedule or budget.`, {
+          examples: VIOLET_EXAMPLES.slice(0, 4),
+        });
       }
       case 'calculate': {
         const split = splitFormulaLineContext(direct.slots.expression || '');
@@ -1787,35 +1827,6 @@ export class VioletSession {
       default:
         return this.unavailable('I cannot help with that yet.', { examples: VIOLET_EXAMPLES.slice(0, 3) });
     }
-  }
-
-  private cleanHelpFallbackQuery(query: string): string {
-    return query.trim().replace(/^(?:the|a|an)\s+/i, '').replace(/[?!.]+$/g, '').trim();
-  }
-
-  private isConfidentHelpHit(query: string, top: { title: string; body?: string; score: number }): boolean {
-    const phrase = query.trim().toLowerCase().replace(/[?!.]+$/g, '');
-    if (!phrase) return false;
-    // Reject general-knowledge / weather / clock questions outright.
-    if (/^(?:time|date|day)\s+is\s+it$|\b(?:weather|forecast|capital\s+of|meaning\s+of\s+life|cryptocurrency)\b/i.test(phrase)) return false;
-    const STOP = new Set(['the', 'a', 'an', 'of', 'is', 'are', 'was', 'were', 'to', 'in', 'on', 'for', 'and', 'or', 'what', 'how', 'why', 'when', 'where', 'who', 'which', 'my', 'our', 'your', 'it', 'this', 'that', 'do', 'does', 'did', 'can', 'with', 'at', 'by', 'from', 'as', 'be', 'i', 'we', 'you', 'me', 'about']);
-    const terms = phrase.split(/[^a-z0-9_]+/).filter(term => term.length >= 2 && !STOP.has(term));
-    if (!terms.length) return false;
-    const title = top.title.trim().toLowerCase().replace(/[’]/g, "'");
-    const titleWords = title.split(/[^a-z0-9_]+/).filter(Boolean);
-    const stem = (word: string) => word.replace(/(?:ies)$/, 'y').replace(/(?:es|s)$/, '');
-    const termInTitle = (term: string) => {
-      const t = stem(term);
-      return titleWords.some(word => word === term || stem(word) === t || (term.length >= 4 && word.startsWith(term)));
-    };
-    if (title === phrase || title.replace(/s$/, '') === phrase.replace(/s$/, '')) return true;
-    if (terms.every(termInTitle)) return true;
-    if (phrase.length >= 4 && title.includes(phrase)) return true;
-    // A full phrase match in the body supports glossary entries whose title is
-    // an acronym (e.g. “DOOD” for “day out of days”).
-    const body = String(top.body || '').toLowerCase().replace(/[’]/g, "'");
-    if (phrase.length >= 5 && body.includes(phrase)) return true;
-    return false;
   }
 
   private shootDaysReply(offset: number, replace: boolean): VioletReply {

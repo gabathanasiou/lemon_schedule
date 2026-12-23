@@ -6,7 +6,7 @@ export const COLLAB_APP_WIKI: WikiArticle[] = [
     id: 'collab-start',
     area: 'collab-app',
     title: 'How do I start collaborating?',
-    aliases: ['multiplayer', 'real-time collaboration', 'share project', 'collaborate', 'start collab'],
+    aliases: ['multiplayer', 'real-time collaboration', 'share project', 'collaborate', 'start collab', 'share a project with a friend'],
     answer: 'Sign in, open the project, then choose Collaborate... in the avatar menu to move it into Shared projects and edit together',
     steps: [
       'Open the project you want to share and pick Collaborate... from your avatar menu',

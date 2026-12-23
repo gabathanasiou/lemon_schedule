@@ -152,7 +152,7 @@ export const DESIGN_REPORTS_WIKI: WikiArticle[] = [
     area: 'design-reports',
     title: 'How do I read DOODs and Element Breakdown?',
     aliases: ['day out of days', 'DOOD', 'element breakdown', 'who works when'],
-    answer: 'Both live in the Reports tab: DOODs show each element’s working days; Element Breakdown totals scenes and pages',
+    answer: 'Day Out of Days lists each element’s working days; Element Breakdown totals scenes and pages',
     steps: [
       'Open the Reports tab and pick a category in the sidebar',
       'Day Out of Days: read W, SW, WF, SWF, H for hold, T for cast travel and day-type letters, with totals',
@@ -190,7 +190,7 @@ export const DESIGN_REPORTS_WIKI: WikiArticle[] = [
     id: 'page-setup-breaks-print-pdf',
     area: 'design-reports',
     title: 'How do I print or save a PDF?',
-    aliases: ['print report', 'print schedule', 'page setup', 'page break', 'export pdf', 'overflow'],
+    aliases: ['print report', 'page setup', 'page break', 'export pdf', 'overflow'],
     answer: 'Use File → Print or a Print button; custom, Daily Report and budget designs open Preview, Print… and Export PDF',
     steps: [
       'View → Page setup sets paper, orientation, margins and scale; Done saves',

@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import { createCorpusHarness, makeCorpusProject } from './violetCorpus';
+import type { VioletReply } from '../violet/types';
+
+/** Fresh session per query so pending state never leaks between cases. */
+function ask(phrase: string): { reply: VioletReply; dispatchCount: number } {
+  const h = createCorpusHarness(makeCorpusProject());
+  const reply = h.session.send(phrase);
+  return { reply, dispatchCount: h.dispatchCount };
+}
+
+describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
+  it.each([
+    ['how do I start collaborating?', 'Collaborate'],
+    ['how to start collab', 'Collaborate'],
+    ['multiplayer', 'Collaborate'],
+    ['how do I do multiplayer', 'Collaborate'],
+    ['what is multiplayer', 'Collaborate'],
+    ['I want to share a project with a friend', 'Collaborate'],
+    ['invite someone to my project', 'Shared Project'],
+    ['what is a color rule?', 'Color rule'],
+    ['what is a colour rule?', 'Color rule'],
+    ['colour rule', 'Color rule'],
+    ['how do I set custom colors for strips?', 'Scene Strip Colors'],
+    ['how do I schedule a scene to a day?', 'Boneyard'],
+    ['how do I change a day call time?', 'START OF DAY'],
+    ['how do I add a day break', 'Day Breaks'],
+    ['how do I use schedule versions', 'Schedule version picker'],
+    ['how do I sort the stripboard', 'Sort criterion'],
+    ['how do I add a banner', 'Banners'],
+    ['how do I save a pdf', 'Export PDF'],
+    ['how do I print the schedule', 'ribbon layout'],
+    ['how do I copy a day to another day', 'source day'],
+    ['how do I undo', 'Trash'],
+    ['restore deleted scene', 'Trash'],
+    ['why cant i edit', 'Read-only'],
+    ['what is a fringe?', 'Fringe'],
+    ['what is a lock', 'Locks a budget version'],
+    ['what is a banner?', 'Banner'],
+    ['what\'s a break?', 'Break'],
+    ['what is a day out of days?', 'Day Out of Days'],
+    ['how do I add a line below?', 'directly below'],
+    ['what does LINK_QTY mean?', 'schedule quantity'],
+  ])('%s → answer containing "%s"', (phrase, expected) => {
+    const { reply, dispatchCount } = ask(phrase);
+    expect(reply.kind, phrase).toBe('answer');
+    expect(reply.text, phrase).toContain(expected);
+    expect(reply.text).not.toContain('Your pending question');
+    expect(dispatchCount).toBe(0);
+  });
+
+  it('shapes wiki answers as answer + numbered steps + source + destination', () => {
+    const { reply } = ask('how do I start collaborating?');
+    expect(reply.source).toContain('Wiki › Collaboration, Projects & App');
+    expect(reply.details?.some(line => line.startsWith('1. '))).toBe(true);
+    expect(reply.text).not.toContain('1. ');
+    const scheduled = ask('how do I schedule a scene to a day?').reply;
+    expect(scheduled.details?.join(' ')).toContain('Destination:');
+  });
+
+  it('answers unknown or general-knowledge questions honestly', () => {
+    for (const phrase of ['What is the capital of France?', 'How do I bake a cake?', 'zzzz not a thing']) {
+      const { reply, dispatchCount } = ask(phrase);
+      expect(reply.kind, phrase).toBe('unavailable');
+      expect(dispatchCount).toBe(0);
+    }
+  });
+
+  it('never turns an edit request into a knowledge answer', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const before = JSON.stringify(h.project);
+    expect(h.session.send('Move scene 1 to Day 2').kind).toBe('preview');
+    expect(h.session.send('no').kind).toBe('outcome');
+    expect(JSON.stringify(h.project)).toBe(before);
+    expect(h.dispatchCount).toBe(0);
+  });
+});
+
+describe('Violet knowledge clarification — “Do you mean…?”', () => {
+  it('asks when two wiki articles are genuinely close, then answers the clicked choice', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const askPrint = h.session.send('how do I print');
+    expect(askPrint.kind).toBe('clarify');
+    const labels = (askPrint.choices || []).map(choice => choice.label);
+    expect(labels).toEqual(['Change the stripboard look or print it', 'Print or save a PDF', 'Not these — let me rephrase']);
+    const pdfChoice = askPrint.choices!.find(choice => choice.label === 'Print or save a PDF')!;
+    const answer = h.session.choose(pdfChoice.id);
+    expect(answer.kind).toBe('answer');
+    expect(answer.source).toContain('Wiki');
+    expect(answer.text).toContain('Export PDF');
+    expect(h.dispatchCount).toBe(0);
+  });
+
+  it('clarifies schedule vs calendar versions and accepts a typed word or ordinal', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    const first = h.session.send('how do I use versions');
+    expect(first.kind).toBe('clarify');
+    expect((first.choices || []).map(c => c.label).slice(0, 2)).toEqual(['Use calendar versions', 'Use schedule versions']);
+    const picked = h.session.send('2');
+    expect(picked.kind).toBe('answer');
+    expect(picked.text).toContain('Schedule version picker');
+
+    const h2 = createCorpusHarness(makeCorpusProject());
+    const second = h2.session.send('how do I use versions');
+    expect(second.kind).toBe('clarify');
+    const typed = h2.session.send('schedule');
+    expect(typed.kind).toBe('answer');
+    expect(typed.text).toContain('Schedule version picker');
+  });
+
+  it('lets a new question cancel the choice and “Not these” hand control back', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    expect(h.session.send('how do I print').kind).toBe('clarify');
+    const newQuestion = h.session.send('how do I add a banner');
+    expect(newQuestion.kind).toBe('answer');
+    expect(newQuestion.text).toContain('Banners');
+    // The clarification is gone after a new question.
+    expect(h.session.send('yes').kind).toBe('unavailable');
+
+    const h2 = createCorpusHarness(makeCorpusProject());
+    const askVersions = h2.session.send('how do I use versions');
+    const none = askVersions.choices!.find(c => c.label === 'Not these — let me rephrase')!;
+    const rephrased = h2.session.choose(none.id);
+    expect(rephrased.kind).toBe('answer');
+    expect(rephrased.text).toContain('another way');
+    const fresh = h2.session.send('how do I add a banner');
+    expect(fresh.kind).toBe('answer');
+    expect(fresh.text).toContain('Banners');
+  });
+
+  it('typed fragments resolve the pending choice instead of becoming a new question', () => {
+    const h = createCorpusHarness(makeCorpusProject());
+    expect(h.session.send('how do I print').kind).toBe('clarify');
+    const viaPdf = h.session.send('pdf');
+    expect(viaPdf.kind).toBe('answer');
+    expect(viaPdf.text).toContain('Export PDF');
+  });
+});

@@ -13,22 +13,29 @@ import { ScheduleEditingSections, ScheduleMovingSections, ScheduleSchedulingSect
 import { CalendarEventsSections, CalendarStripsSections } from '../components/help/CalendarHelp';
 import { BudgetCostSections, BudgetFormulasSections, BudgetLibrarySections, BudgetSheetSections, BudgetShortcutsSections } from '../components/help/BudgetHelp';
 import { buildFormulaBook } from './budget/formulaBook';
-import { WIKI_ARTICLES, wikiArticleBody, wikiAreaTitle, wikiArticleKeywords } from './wiki/registry';
+import { WIKI_ARTICLES, wikiArticleBody, wikiAreaTitle } from './wiki/registry';
 
 export type HelpIndexKind = 'help' | 'dictionary' | 'formula' | 'wiki';
 
-/** Kinds returned by default (the live Help/Help-search/Violet behaviour).
- *  Wiki entries join the same index but stay opt-in until wired (RM-541). */
+/** Kinds returned by default (the live Help/Help-search behaviour).
+ *  Wiki entries join the same index; Violet's knowledge path asks for all kinds. */
+export const ALL_HELP_KINDS: HelpIndexKind[] = ['help', 'dictionary', 'formula', 'wiki'];
 const DEFAULT_KINDS: HelpIndexKind[] = ['help', 'dictionary', 'formula'];
 
 export interface HelpIndexEntry {
   id: string;
   kind: HelpIndexKind;
   title: string;
+  /** Full display body (Help row text, dictionary definition or article text). */
   body: string;
+  /** Short matching summary; wiki entries use their one-line answer. */
+  summary?: string;
+  /** Curated alternatives / glossary terms matched at high weight. */
+  aliases?: string[];
+  terms?: string[];
+  /** Wiki article id for answer shaping. */
+  wikiId?: string;
   shortcut?: string;
-  /** Extra search-only phrasings (wiki aliases/terms) not shown in results. */
-  keywords?: string;
   modal: string;
   tab: string;
   /** Visible grouping path, e.g. Budget Help › Sheet. */
@@ -45,6 +52,10 @@ export interface HelpSearchOptions {
   /** Limit results to these entry kinds (default: help + dictionary + formula;
    *  pass `['wiki']` to search the wiki content layer). */
   kinds?: HelpIndexKind[];
+  /** Restrict to specific entry ids (used to resolve a pending choice). */
+  ids?: string[];
+  /** Hint: query is a "what is X" definition question (prefers the glossary). */
+  definition?: boolean;
   limit?: number;
 }
 
@@ -204,14 +215,17 @@ export function buildHelpIndex(): HelpIndexEntry[] {
       destination: { tab: 'budget', sub: 'budget' },
     });
   }
-  // Wiki how-tos share this ONE index (opt-in via kinds: ['wiki'] until wired).
+  // Wiki how-tos share this ONE index.
   for (const article of WIKI_ARTICLES) {
     entries.push({
       id: `wiki:${article.id}`,
       kind: 'wiki',
       title: article.title,
       body: wikiArticleBody(article),
-      keywords: wikiArticleKeywords(article),
+      summary: article.answer,
+      aliases: article.aliases,
+      terms: article.terms,
+      wikiId: article.id,
       modal: 'Wiki',
       tab: wikiAreaTitle(article.area),
       source: `Wiki › ${wikiAreaTitle(article.area)}`,
@@ -227,57 +241,266 @@ export function resetHelpIndexForTests(): void {
   cachedIndex.value = null;
 }
 
-function wordsOf(text: string): string[] {
-  return normalizeText(text).toLowerCase().replace(/[’]/g, "'").split(/[\s,.;:!?()[\]{}]+/).filter(Boolean);
+// ---------------------------------------------------------------------------
+// Structured matching (RM-542): one scorer decides ranking, confidence and
+// ambiguity. Fields: title/aliases/terms at high weight, short summary/body
+// at low weight; wiki steps never dominate matching.
+// ---------------------------------------------------------------------------
+
+const UK_US: Record<string, string> = {
+  colour: 'color', colours: 'colors', colouring: 'coloring', coloured: 'colored',
+  centre: 'center', centres: 'centers', behaviour: 'behavior', behaviours: 'behaviors',
+  organise: 'organize', organised: 'organized', organisation: 'organization',
+  licence: 'license', favourite: 'favorite', cancelled: 'canceled', travelling: 'traveling',
+  labelled: 'labeled', modelling: 'modeling', grey: 'gray',
+};
+
+const STOPWORDS = new Set([
+  'the', 'a', 'an', 'of', 'is', 'are', 'was', 'were', 'to', 'in', 'on', 'for', 'and', 'or',
+  'what', 'how', 'why', 'when', 'where', 'who', 'which', 'my', 'our', 'your', 'its', 'it',
+  'this', 'that', 'these', 'those', 'do', 'does', 'did', 'can', 'could', 'would', 'should',
+  'will', 'shall', 'may', 'might', 'must', 'be', 'been', 'being', 'have', 'has', 'had',
+  'i', 'we', 'you', 'me', 'us', 'them', 'they', 'he', 'she', 'his', 'her', 'their', 'about',
+  'with', 'at', 'by', 'from', 'as', 'if', 'then', 'so', 'just', 'please', 'pls', 'kindly',
+  'tell', 'show', 'know', 'want', 'need', 'like', 'get', 'got', 'some', 'something', 'any',
+  'anything', 'there', 'here', 'really', 'very', 'able', 'possible', 'way', 'also', 'not',
+  'no', 'yes', 'ok', 'okay', 'thanks', 'thank', 'im', 'ive', 'id', 'ill', 'cant', 'dont',
+  'wont', 'isnt', 'arent', 'wasnt', 'werent', 'didnt', 'doesnt', 'couldnt', 'wouldnt',
+  'shouldnt',
+]);
+
+const QUESTION_PREFIXES: RegExp[] = [
+  /^how\s+(?:do|can|would|should|could)\s+(?:i|you|we)\s+/,
+  /^how\s+to\s+/,
+  /^where\s+(?:do|can|would|should|could)\s+(?:i|you|we)\s+/,
+  /^what\s+does\s+/,
+  /^what\s+do\s+/,
+  /^what\s+is\s+/,
+  /^what\s+are\s+/,
+  /^whats\s+/,
+  /^what\s+/,
+  /^explain\s+/,
+  /^define\s+/,
+  /^tell\s+me\s+about\s+/,
+  /^tell\s+me\s+/,
+  /^i\s+(?:want|need|would\s+like|d\s+like)\s+to\s+/,
+  /^id\s+like\s+to\s+/,
+  /^can\s+you\s+(?:tell\s+me\s+|show\s+me\s+|help\s+me\s+)?/,
+  /^do\s+you\s+know\s+/,
+  /^help\s+me\s+/,
+];
+
+function normalizeTokensText(text: string): string {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[’']/g, '')
+    .replace(/[^a-z0-9_]+/g, ' ')
+    .trim();
 }
 
-function scoreEntry(entry: HelpIndexEntry, phrase: string, terms: string[], modal?: string): number {
-  const title = entry.title.toLowerCase().replace(/[’]/g, "'");
-  const body = entry.body.toLowerCase().replace(/[’]/g, "'");
-  const keywords = (entry.keywords || '').toLowerCase().replace(/[’]/g, "'");
-  let score = 0;
-  if (title === phrase) score += 120;
-  if (title.includes(phrase)) score += 55 + Math.min(phrase.length, 20);
-  if (body.includes(phrase)) score += 25;
-  if (keywords.includes(phrase)) score += 20;
-  let matched = 0;
-  for (const term of terms) {
-    if (title.split(/[\s/—×-]+/).includes(term)) score += 14;
-    else if (title.startsWith(term)) score += 11;
-    else if (title.includes(term)) score += 8;
-    else if (new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(body)) score += 4;
-    else if (new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(keywords)) score += 6;
-    else if (wordsOf(body).some(word => word.startsWith(term) && term.length >= 3)) score += 2;
-    else continue;
-    matched++;
+function stemToken(token: string): string {
+  let t = UK_US[token] || token;
+  if (t.length > 4 && t.endsWith('ies')) t = t.slice(0, -3) + 'y';
+  else if (t.length > 5 && t.endsWith('ing')) t = t.slice(0, -3);
+  else if (t.length > 4 && t.endsWith('ed')) t = t.slice(0, -2);
+  else if (t.length > 3 && t.endsWith('s') && !t.endsWith('ss')) t = t.slice(0, -1);
+  return t;
+}
+
+function tokenize(text: string): string[] {
+  return normalizeTokensText(text).split(' ').filter(Boolean).map(stemToken);
+}
+
+function stripQuestionWords(normalized: string): string {
+  let out = normalized;
+  for (let i = 0; i < 3; i++) {
+    const prev = out;
+    for (const re of QUESTION_PREFIXES) out = out.replace(re, '');
+    out = out.replace(/^(?:please|pls|kindly)\s+/, '');
+    if (out === prev) break;
   }
-  if (terms.length > 1 && matched === terms.length) score += 10;
-  if (terms.length > 0 && matched === 0) return 0;
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+function contentTokens(normalized: string): string[] {
+  return normalized.split(' ').filter(t => t.length >= 2 && !STOPWORDS.has(t)).map(stemToken);
+}
+
+function tokensMatch(a: string, b: string): boolean {
+  if (a === b) return true;
+  return a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a));
+}
+
+function hasToken(tokens: string[], token: string): boolean {
+  return tokens.some(t => tokensMatch(token, t));
+}
+
+function containsPhrase(field: string, phrase: string): boolean {
+  if (!field || !phrase) return false;
+  return ` ${field} `.includes(` ${phrase} `);
+}
+
+interface PreparedQuery {
+  rawNorm: string;
+  queryNorm: string;
+  /** Question-stripped phrase with a leading article removed (for phrase matching). */
+  phraseNorm: string;
+  coreNorm: string;
+  tokens: string[];
+  definition: boolean;
+}
+
+function prepareQuery(query: string): PreparedQuery | null {
+  const rawNorm = normalizeTokensText(query);
+  if (!rawNorm) return null;
+  const queryNorm = stripQuestionWords(rawNorm);
+  const tokens = contentTokens(queryNorm);
+  // Fall back to raw content tokens if the stripped query was only stopwords.
+  const finalTokens = tokens.length > 0 ? tokens : contentTokens(rawNorm);
+  if (finalTokens.length === 0) return null;
+  const coreNorm = tokens.length > 0 ? tokens.join(' ') : finalTokens.join(' ');
+  const phraseNorm = queryNorm.replace(/^(?:the|a|an)\s+/, '').trim();
+  const definition = /^(?:whats|what\s+(?:is|are|does)|define|explain|meaning\s+of|tell\s+me\s+about)\b/.test(rawNorm);
+  return { rawNorm, queryNorm, phraseNorm, coreNorm, tokens: finalTokens, definition };
+}
+
+interface ScoredEntry {
+  score: number;
+  strong: boolean;
+}
+
+function longestPhraseMatch(fields: string[], phrases: string[]): number {
+  let best = 0;
+  for (const field of fields) {
+    for (const phrase of phrases) {
+      if (phrase && containsPhrase(field, phrase)) best = Math.max(best, phrase.length);
+    }
+  }
+  return best;
+}
+
+function scoreEntry(entry: HelpIndexEntry, q: PreparedQuery, modal?: string): ScoredEntry | null {
+  const titleNorm = normalizeTokensText(entry.title);
+  const titleTokens = tokenize(entry.title);
+  const titleStemNorm = titleTokens.join(' ');
+  const queryStemNorm = q.tokens.join(' ');
+  const aliasTexts = entry.aliases || [];
+  const termTexts = entry.terms || [];
+  const aliasTermTokens = [...aliasTexts, ...termTexts].flatMap(tokenize);
+  const matchText = entry.kind === 'wiki' ? (entry.summary || entry.body) : entry.body;
+  const matchNorm = normalizeTokensText(matchText);
+  const matchTokens = tokenize(matchText);
+
+  const phrases = [q.phraseNorm, q.coreNorm].filter(Boolean);
+  const exactTitleRaw = !!q.rawNorm && titleNorm === q.rawNorm;
+  const exactTitleCore = titleStemNorm === queryStemNorm || titleNorm === q.phraseNorm;
+  const exactAliasTerm = [...aliasTexts, ...termTexts].some(field => {
+    const norm = normalizeTokensText(field);
+    return norm === q.phraseNorm || tokenize(field).join(' ') === queryStemNorm || norm === q.rawNorm;
+  });
+  const titlePhraseLength = longestPhraseMatch([titleNorm], phrases);
+  const aliasPhraseLength = longestPhraseMatch(aliasTexts.map(normalizeTokensText).concat(termTexts.map(normalizeTokensText)), phrases);
+  const matchPhraseLength = longestPhraseMatch([matchNorm], phrases);
+
+  let highMatched = 0;
+  let summaryMatched = 0;
+  let tokenScore = 0;
+  for (const token of q.tokens) {
+    if (hasToken(titleTokens, token)) { highMatched++; tokenScore += 10; }
+    else if (hasToken(aliasTermTokens, token)) { highMatched++; tokenScore += 9; }
+    else if (hasToken(matchTokens, token)) { summaryMatched++; tokenScore += 4; }
+  }
+  const total = q.tokens.length;
+  const allHigh = total > 0 && highMatched === total;
+  const coverageHigh = total > 0 ? highMatched / total : 0;
+
+  if (!exactTitleRaw && !exactTitleCore && !exactAliasTerm && titlePhraseLength === 0 && aliasPhraseLength === 0 && highMatched === 0 && summaryMatched === 0 && matchPhraseLength === 0) {
+    return null;
+  }
+
+  let score = 0;
+  if (exactTitleRaw) score += 230;
+  else if (exactTitleCore) score += 200;
+  else if (exactAliasTerm) score += 190;
+  else if (titlePhraseLength > 0) score += 70 + Math.min(titlePhraseLength, 30) * 2;
+  else if (aliasPhraseLength > 0) score += 60 + Math.min(aliasPhraseLength, 30) * 2;
+
+  if (allHigh) score += 45;
+  else if (coverageHigh >= 0.75) score += 28;
+  else if (coverageHigh >= 0.5) score += 14;
+  score += tokenScore;
+
+  if (matchPhraseLength >= 5) score += 25;
+  // Definition questions prefer the glossary's short, exact term.
+  if (q.definition && entry.kind === 'dictionary' && (exactTitleRaw || exactTitleCore || titlePhraseLength > 0)) score += 25;
   if (modal && entry.modal === modal) score += 6;
   if (entry.kind === 'formula' && /[A-Z_]{4,}/.test(entry.title)) score += 2;
-  return score;
+  if (entry.kind === 'formula' && titleNorm === q.rawNorm) score += 30;
+
+  const strong = exactTitleRaw || exactTitleCore || exactAliasTerm || titlePhraseLength > 0 || aliasPhraseLength > 0
+    || allHigh || (highMatched >= 2 && coverageHigh >= 0.66)
+    || (matchPhraseLength >= 5);
+
+  return { score, strong };
 }
 
-/** Search Help cards, Dictionary terms and Formula Book entries. */
-export function searchHelp(query: string, options: HelpSearchOptions = {}): HelpSearchHit[] {
-  const phrase = normalizeText(query).toLowerCase().replace(/[’]/g, "'").replace(/^what\s+(?:is|does)\s+|\s+mean\??$/g, '').replace(/\?$/, '').trim();
-  if (!phrase) return [];
-  const terms = wordsOf(phrase).filter(t => t.length >= 2);
-  if (terms.length === 0) return [];
+/** Ambiguity margin: strong candidates within this many points of the top ask first. */
+const AMBIGUITY_MARGIN = 15;
+
+export interface HelpRankResult {
+  /** Ranked hits (capped by limit). */
+  hits: HelpSearchHit[];
+  /** True when the top hit is a confident title/alias/term/coverage match. */
+  confident: boolean;
+  /** True when 2–3 confident hits are close enough that Violet should ask. */
+  ambiguous: boolean;
+  /** Strong candidates for a clarification (top + close runners-up, max 3). */
+  candidates: HelpSearchHit[];
+}
+
+/** Structured search: rank hits and decide confidence/ambiguity together. */
+export function rankHelp(query: string, options: HelpSearchOptions = {}): HelpRankResult {
+  const prepared = prepareQuery(query);
+  if (!prepared) return { hits: [], confident: false, ambiguous: false, candidates: [] };
+  if (options.definition !== undefined) prepared.definition = options.definition;
   const limit = Math.max(1, Math.min(options.limit ?? 5, options.scopeModal ? 30 : 10));
   const kinds = new Set<HelpIndexKind>(options.kinds ?? DEFAULT_KINDS);
   const entries = (options.scopeModal
     ? buildHelpIndex().filter(entry => helpEntryVisibleInModal(entry, options.scopeModal!))
     : buildHelpIndex()
-  ).filter(entry => kinds.has(entry.kind) && !(options.kinds === undefined && entry.modal === 'App'));
-  const hits: HelpSearchHit[] = [];
+  ).filter(entry => kinds.has(entry.kind)
+    && (!options.ids || options.ids.includes(entry.id))
+    && !(options.kinds === undefined && entry.modal === 'App'));
+
+  const scored: (HelpSearchHit & { strong: boolean })[] = [];
   for (const entry of entries) {
-    let score = scoreEntry(entry, phrase, terms, options.modal);
-    // Formula identifiers are exact technical terms: when someone asks for
-    // one by name, the Formula Book entry should lead the glossary copy.
-    if (score > 0 && entry.kind === 'formula' && phrase === entry.title.toLowerCase()) score += 15;
-    if (score > 0) hits.push({ ...entry, score });
+    const result = scoreEntry(entry, prepared, options.modal);
+    if (result && result.score > 0) scored.push({ ...entry, score: result.score, strong: result.strong });
   }
-  hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
-  return hits.slice(0, limit);
+  scored.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  const hits: HelpSearchHit[] = scored.slice(0, limit).map(({ strong: _strong, ...hit }) => hit);
+  const top = scored[0];
+  if (!top || !top.strong) return { hits, confident: false, ambiguous: false, candidates: [] };
+  const close = scored.filter((hit, i) => i === 0 || (hit.strong && hit.score >= top.score - AMBIGUITY_MARGIN));
+  // The same label in two places (dictionary + Help row) is one answer, not a choice.
+  const seenTitles = new Set<string>();
+  const deduped = close.filter(hit => {
+    const key = normalizeTokensText(hit.title);
+    if (seenTitles.has(key)) return false;
+    seenTitles.add(key);
+    return true;
+  });
+  // Disambiguation stays in one layer: wiki questions offer wiki articles
+  // (not unrelated Help rows sharing a word), definitions offer glossary terms.
+  const relevant = top.kind === 'wiki' ? deduped.filter(hit => hit.kind === 'wiki')
+    : top.kind === 'dictionary' ? deduped.filter(hit => hit.kind === 'dictionary')
+      : deduped;
+  const candidates = relevant.slice(0, 3);
+  const ambiguous = candidates.length > 1;
+  return { hits, confident: true, ambiguous, candidates: candidates.map(({ strong: _strong, ...hit }) => hit) };
+}
+
+/** Search Help cards, Dictionary terms, Formula Book and wiki entries. */
+export function searchHelp(query: string, options: HelpSearchOptions = {}): HelpSearchHit[] {
+  return rankHelp(query, options).hits;
 }

@@ -1,8 +1,8 @@
 # Wiki / how-to knowledge base — content model and authoring rules
 
 Status: **read this before adding or editing wiki articles or glossary terms.**
-Canonical contract for the user-facing how-to layer (RM-541). Content lives in
-`src/lib/wiki/`; the shared glossary stays in
+Canonical contract for the user-facing how-to layer (RM-541 content, RM-542
+Violet wiring). Content lives in `src/lib/wiki/`; the shared glossary stays in
 `src/components/help/dictionaryData.ts`; copy rules for Help rows live in
 `docs/HELP-MODALS.md` and apply here too.
 
@@ -16,9 +16,12 @@ Three separate layers, one source of truth each:
 | **Help modals** | Per-tab control and shortcut reference | `src/components/help/` |
 | **Dictionary** | Every term defined once; wiki articles reference terms, never redefine them | `src/components/help/dictionaryData.ts` |
 
-The wiki is **content only** today: no wiki screen, no change to the live Help
-search, Help modals, MCP `search_help` or Violet answers. It is built so those
-surfaces can consume it later without copying text.
+Wiki content is live in **Violet's knowledge path** (`src/lib/violet/knowledge.ts`):
+how-to and definition questions answer from the one index with the article's
+answer, numbered steps, source and destination, and ambiguous matches ask
+“Do you mean…?” with clickable choices. Header Search Help, in-modal search,
+Help modals, MCP `search_help` and a wiki browser still use the default search
+kinds (no wiki) until wired later.
 
 ## Files
 
@@ -32,7 +35,9 @@ surfaces can consume it later without copying text.
 | `src/lib/wiki/render.tsx` | `WikiArticleView` — renders an article with `HelpCard`/`HelpRow` |
 | `src/lib/wiki/__tests__/wiki.test.ts` | Uniqueness, copy/term/source rules, index opt-in tests |
 | `src/lib/wiki/__tests__/glossary.test.ts` | Unique term names, no trailing full stops, new-group length cap |
-| `src/lib/helpSearch.ts` | ONE search index; wiki entries are `kind: 'wiki'` and returned only when asked |
+| `src/lib/helpSearch.ts` | ONE search index + structured `rankHelp` scorer (ranking, confidence, ambiguity); wiki entries are `kind: 'wiki'` |
+| `src/lib/violet/knowledge.ts` | Violet's knowledge decision, answer shaping and pending-choice matching |
+| `src/lib/__tests__/violetKnowledge.test.ts` | Rephrasing table, ambiguity/choices, unknown and read-only checks |
 | `src/components/help/dictionaryData.ts` | ONE glossary (`schedule`, `budget`, `reports`, `production`, `breakdown`, `design`, `collab`) |
 
 ## Article model
@@ -95,35 +100,47 @@ in `registry.ts` and extend the area floor in the test.
 ## Search index and future wiring
 
 `buildHelpIndex()` includes wiki entries as `kind: 'wiki'` (`modal: 'Wiki'`,
-`tab` = area title, `source: Wiki › <Area>`, body = answer + steps + sections +
-gotchas, `keywords` = title + aliases + terms — aliases and terms are scored, so
-`multiplayer` reaches the collaboration article). `searchHelp` defaults to
-`['help', 'dictionary', 'formula']`; pass `{ kinds: ['wiki'] }` to search the
-wiki. `helpEntryVisibleInModal` always excludes wiki entries.
+`tab` = area title, `source: Wiki › <Area>`, body = full article text,
+`summary` = one-line answer, `aliases`/`terms` = high-weight phrases, `wikiId`
+for answer shaping). `searchHelp` defaults to `['help', 'dictionary', 'formula']`
+and excludes the App-only glossary groups, so header Search Help, in-modal
+search, File → Help fallback, MCP `search_help` and a wiki browser stay
+unchanged; pass `{ kinds: ['wiki'] }` or `ALL_HELP_KINDS` explicitly.
 
-The glossary's four new groups (`production`, `breakdown`, `design`, `collab`)
-are indexed as dictionary entries under `modal: 'App'` and excluded from the
-default `searchHelp` result set until an App Help surface exists (an explicit
-`kinds: ['dictionary']` request still returns them). `helpEntryVisibleInModal`
-also keeps them out of the Schedule/Calendar/Budget Dictionary tabs.
+`rankHelp(query, options)` is the ONE structured scorer: title/aliases/terms
+weigh high, the short summary/body weighs low, and long wiki steps are never
+matched (so a gotcha can't outrank a title). It returns `hits`, `confident` and
+`ambiguous` from the same match — no separate confidence regex. Normalisation
+handles filler words, plurals, simple stemming and UK/US (`colour` → `color`).
+Definition questions prefer an exact glossary term; wiki ambiguity offers only
+wiki articles.
 
-This means today's header Search Help, in-modal search, File → Help fallback,
-MCP `search_help` and Violet's help path are unchanged. When wiring later:
+Violet (`src/lib/violet/knowledge.ts` + `session.ts`):
+- `resolveKnowledgeQuery` uses `ALL_HELP_KINDS` and decides `answer | clarify | unknown`.
+- Wiki answers are `answer`, numbered `steps` in `details`, `source: Wiki › <Area>`
+  and a `Destination:` line; glossary/Help/Formula answers keep `title: body`.
+- Clarify replies reuse existing pending choices: click a choice, type its label
+  or a keyword (`pdf`, `schedule`), or an ordinal (`1`/`first`); “Not these — let
+  me rephrase” clears the question; a new question cancels it.
+- Unmatched question/imperative/bare-topic input reaches the same lookup from
+  `interpret.ts` (generic fallback); the confidence gate decides, not phrasing.
+  Bare crew-role words without a project role and general-knowledge questions
+  stay unavailable. Knowledge answers are read-only and never dispatch.
 
-- Optionally include `'wiki'` in the relevant `searchHelp` call or add a
-  dedicated wiki browser using `WIKI_AREAS` + `WikiArticleView`.
-- New Help modals that render wiki sections should use `HelpCard`/`HelpRow`
-  (or `WikiArticleView`), and widen `HelpOpenTarget['modal']`,
-  `helpModalForTab` and `openHelpHit` in `src/App.tsx`/`HelpSearch.tsx`.
-- Violet's fallback confidence (`isConfidentHelpHit`) and reply shape are
-  calibrated for short rows; re-check `src/lib/__tests__/violet.test.ts` when
-  enabling wiki hits there.
+Still to wire later (RM-542 remainder):
+
+- Help modals / a wiki browser: render `WikiArticleView` or relevant articles
+  inside each tab's modal; widen `HelpOpenTarget['modal']`, `helpModalForTab`
+  and `openHelpHit` (`App.tsx`/`HelpSearch.tsx`), and register new modals in
+  Modals Studio + smart-test rules.
+- Optionally show the new glossary groups (currently `modal: 'App'`) in a
+  dedicated Help surface; Violet's knowledge path already searches them.
 
 ## Verification
 
-- `npx vitest run src/lib/wiki/__tests__/wiki.test.ts` — content rules + index.
+- `npx vitest run src/lib/wiki/__tests__/wiki.test.ts src/lib/wiki/__tests__/glossary.test.ts` — content, terms, index.
+- `npx vitest run src/lib/__tests__/violetKnowledge.test.ts` — rephrasing table,
+  ambiguity choices, typed/ordinal fragments, unknown + read-only checks.
 - `npx vitest run src/lib/__tests__/violet.test.ts` — shared Help index and
-  Violet fallback still behave.
+  existing Violet behaviour.
 - `npm run lint` — types, doc budget, roadmap hygiene, e2e lint.
-- No e2e/UI tests are needed while the wiki is content-only; add them when a
-  wiki browser or Help wiring ships.

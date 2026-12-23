@@ -9,6 +9,7 @@ import { sceneTypeCatalog, type SceneTypeCatalog } from './sceneTypes';
 import { resolveCategoryWord } from './references';
 import type { Project } from '../../types';
 import { LINK_QTY_SYMBOL, SYSTEM_GLOBAL_KEYS } from '../budget/formula';
+import { DEFAULT_CREW_ROLES } from '../crewCatalog';
 
 export { VIOLET_MAX_INPUT, normalizeVioletInput, stripDirectAddress };
 
@@ -575,5 +576,31 @@ export function interpretViolet(raw: string, options: InterpretOptions = {}): In
   const fallback = HELP_FALLBACK.exec(readText);
   if (fallback) return { intent: 'help.search', slots: { query: fallback[1].trim() }, reason: 'help_fallback' };
 
+  if (!unsafeEdit && !knownCrewBareWord(baseText) && looksLikeKnowledgeQuestion(baseText)) {
+    return { intent: 'help.search', slots: { query: baseText.trim() }, reason: 'help_fallback' };
+  }
   return { intent: 'unsupported', slots: {}, reason: 'no_match' };
+}
+
+/** Bare crew-role words without a matching role stay unsupported (no invented lookup). */
+function knownCrewBareWord(text: string): boolean {
+  const word = text.trim().toLowerCase();
+  if (!word || word.includes(' ')) return false;
+  return DEFAULT_CREW_ROLES.some(role => role.label.toLowerCase() === word || role.key.toLowerCase() === word);
+}
+
+/** Generic knowledge-question gate — no per-phrasing rules; the one scorer
+ *  decides whether a confident Lemon Help/wiki answer actually exists. */
+const KNOWLEDGE_START = /^(?:what|how|why|where|who|when|which|can|could|should|would|do|does|is|are|tell\s+me|explain|define|i\s+want|i\s+need|i(?:'|’)?d\s+like|i\s+would\s+like|help\s+me|please|invite|share|start|stop|restore|undo|redo|add|remove|delete|create|link|unlink|edit|change|set|use|open|print|export|import|save|copy|find|show|reset)\b/i;
+const NON_TOPIC = /^(?:h?mm+|huh+|um+|uh+|eh+|meh|ok|okay|yes|no|please|thanks|thank\s+you|never\s?mind|cancel|stop)$/i;
+
+function looksLikeKnowledgeQuestion(text: string): boolean {
+  const trimmed = text.trim();
+  if (/[{}]/.test(trimmed)) return false;
+  if (/^where\s+(?:is|are|am)\b/i.test(trimmed)) return false;
+  if (/\?\s*$/.test(trimmed)) return true;
+  if (KNOWLEDGE_START.test(trimmed)) return true;
+  if (NON_TOPIC.test(trimmed)) return false;
+  if (trimmed.split(/\s+/).filter(Boolean).length <= 3) return /^[a-z0-9][a-z0-9 _-]*$/i.test(trimmed);
+  return false;
 }

@@ -51,6 +51,7 @@ export const GLOSSARY: Record<GlossaryGroupKey, GlossaryGroup> = {
       { term: 'Pinned day break', def: 'The permanent day break at the top; never a production day, and its call time starts Day 1' },
       { term: 'Auto day breaks', def: 'Adds day breaks at a chosen duration or page total; existing day breaks are removed first' },
       { term: 'Banner', def: 'A break or note strip added to every day from the Banners menu; Edit Banner changes a note’s text and color' },
+      { term: 'Break', def: 'A ribbon that pauses the day: a label and duration with no scene fields' },
       { term: 'Cut buffer', def: 'The hidden clipboard container holding cut rows until you paste them below another row' },
       { term: 'Sort lock', def: 'Sort padlock pins it as a fixed ascending key ahead of the picked sort; a locked row can’t be the active sort' },
       { term: 'Custom order', def: 'The drag-to-order list for INT/EXT or Day/Night values used when sorting by that criterion' },
