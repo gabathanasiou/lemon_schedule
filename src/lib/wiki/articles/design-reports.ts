@@ -66,7 +66,7 @@ export const DESIGN_REPORTS_WIKI: WikiArticle[] = [
     id: 'build-custom-report',
     area: 'design-reports',
     title: 'How do I build a custom report?',
-    aliases: ['report designer', 'custom report', 'new report', 'report blocks', 'design a report'],
+    aliases: ['report designer', 'custom report', 'new report', 'report blocks', 'design a report', 'make a report'],
     answer: 'Start from a seeded design in Design → Reports Designer, then add blocks and arrange the page',
     steps: [
       'Open Design → Reports Designer and pick a design in the Editing picker',

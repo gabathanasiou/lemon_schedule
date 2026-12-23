@@ -315,6 +315,14 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
 
   const core = stripReadQuestion(text);
 
+  // ---- First / last day for an element (“first day for cast 1”) ----
+  {
+    const m = /^(?:the\s+)?(first|1st|last)\s+(?:shoot\s+)?day\s+(?:for|of)\s+(.+)$/i.exec(core);
+    if (m) {
+      return { kind: 'elementDayOrdinal', element: m[2].trim(), which: m[1].toLowerCase() === 'last' ? 'last' : 'first' };
+    }
+  }
+
   // ---- Aggregates / counts ----
   {
     const perDay = /^how many scenes does (.+?) have (?:per|by|for each|each) day$/i.exec(core);
@@ -385,6 +393,17 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
       return { kind: 'aggregate', subject: scope.subject, op: op as any, field, ...(scope.filter ? { filter: scope.filter } : {}) };
     }
 
+    const ordinalElement = new RegExp(`^(?:the\\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|ninth|9th|tenth|10th|last|\\d{1,3}(?:st|nd|rd|th)?)\\s+scene\\s+(?:for|of|with|featuring|including)\\s+((?:${CATEGORY_TOKEN})\\s+.+)$`, 'i').exec(core);
+    if (ordinalElement) {
+      const raw = ordinalElement[1].toLowerCase();
+      const which = ORDINAL_WORDS[raw] ?? Number(raw.replace(/(?:st|nd|rd|th)$/, ''));
+      if (typeof which === 'string' || (Number.isInteger(which) && (which as number) > 0)) {
+        return {
+          kind: 'ordinal', subject: 'scene', which: which as 'first' | 'last' | number,
+          filter: { element: ordinalElement[2].trim() },
+        };
+      }
+    }
     const ordinal = new RegExp(`^(?:the\\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|ninth|9th|tenth|10th|last|\\d{1,3}(?:st|nd|rd|th)?)\\s+scene(?:\\s+(?:on|for|in)\\s+(${DATE_REF}))?$`, 'i').exec(core);
     if (ordinal) {
       const raw = ordinal[1].toLowerCase();

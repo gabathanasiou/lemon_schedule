@@ -90,8 +90,8 @@ export function expandReadNumbers(text: string): string {
     const value = numberWordValue(phrase);
     return value != null ? `${noun}${space}${value}` : match;
   });
-  // “2nd day”, “first day”, “the second day”.
-  out = out.replace(/(?<![\w-])(?:the\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|ninth|9th|tenth|10th|eleventh|11th|twelfth|12th)\s+day\b/gi, (match, ordinal: string) => {
+  // “2nd day”, “first day”, “the second day” — but not “first day for cast 1”.
+  out = out.replace(/(?<![\w-])(?:the\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|ninth|9th|tenth|10th|eleventh|11th|twelfth|12th)\s+day\b(?!\s+(?:for|of)\s+(?:cast|crew|prop|props|set|sets|vehicle|vehicles|wardrobe|element|elements)\b)/gi, (match, ordinal: string) => {
     const value = ORDINAL_DAY[ordinal.toLowerCase()];
     return value != null ? `day ${value}` : match;
   });

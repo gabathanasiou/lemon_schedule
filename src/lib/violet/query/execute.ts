@@ -11,7 +11,7 @@ import {
 import { executeBudgetSummary, executeCategorySummary, executeDay, executeDayElements } from './executeDays';
 import {
   departmentResult, executeBudgetAccountRecord, executeBudgetGlobalRecord, executeBudgetLineRecord,
-  executeCast, executeCrewRecord, executeElement, executeFieldRecord, executeLocationRecord,
+  executeCast, executeCrewRecord, executeElement, executeElementDayOrdinal, executeFieldRecord, executeLocationRecord,
   resolveSceneForRecord, roleResult, sceneAttrResult, sceneRecordResult,
 } from './executeRecords';
 import {
@@ -61,6 +61,8 @@ export function executeReadQuery(
       return executeAggregate(ctx, query, options);
     case 'ordinal':
       return executeOrdinal(ctx, query, options);
+    case 'elementDayOrdinal':
+      return executeElementDayOrdinal(ctx, query);
     case 'most':
       return executeMost(ctx, query);
     case 'groupCount':

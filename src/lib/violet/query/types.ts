@@ -36,6 +36,7 @@ export type VioletReadQuery =
   | { kind: 'count'; subject: string; category?: string; filter?: ReadFilter }
   | { kind: 'aggregate'; subject: string; op: 'sum' | 'min' | 'max' | 'avg'; field: string; filter?: ReadFilter }
   | { kind: 'ordinal'; subject: 'scene'; which: 'first' | 'last' | number; filter?: ReadFilter }
+  | { kind: 'elementDayOrdinal'; element: string; which: 'first' | 'last' }
   | { kind: 'most'; subject: string; field: string; order: 'most' | 'fewest'; filter?: ReadFilter }
   | { kind: 'groupCount'; subject: 'scenes' | 'days'; element: string; groupBy: 'day' }
   | { kind: 'compareDays'; aRef: string; bRef: string }

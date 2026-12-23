@@ -77,6 +77,22 @@ describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
     expect(ask('what is a group').reply.kind).toBe('answer');
   });
 
+  it('answers first day and first scene for an element, and "how to make a report"', () => {
+    const day = ask('what is the first day for cast 1').reply;
+    expect(day.kind).toBe('answer');
+    expect(day.text).toContain('first shoot day');
+    expect(day.text).toContain('Day 1');
+    const lastDay = ask('what is the last day for cast 1').reply;
+    expect(lastDay.text).toContain('last shoot day');
+    const scene = ask('what is the first scene for cast 1').reply;
+    expect(scene.kind).toBe('answer');
+    expect(scene.text).toContain('first scheduled scene');
+    const report = ask('how to make a report').reply;
+    expect(report.kind).toBe('answer');
+    expect(report.text).toContain('Reports Designer');
+    expect(report.source).toContain('Wiki');
+  });
+
   it('resolves a bare cast name after a crew-role miss', () => {
     const project = makeCorpusProject();
     project.castMembers = [{ id: '1', name: 'JOEY', performer: 'Ada One' } as never];

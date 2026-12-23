@@ -90,9 +90,7 @@ export default function VioletAnswer({ reply, send, ...controls }: Controls & {
         </details>
       ))}
     </div>}
-    {source && <details className="text-xs text-[color:var(--ui-text-muted)]">
-      <summary>Source</summary>{source}
-    </details>}
+    {source && <p className="text-xs text-[color:var(--ui-text-muted)]">Source: {source}</p>}
     {active && !!proposalId && !card?.actions?.length && <div className="flex gap-2">
       <Button type="button" variant="primary" onClick={() => send('yes')}>Apply change</Button>
       <Button type="button" variant="outline" onClick={() => send('no')}>Cancel</Button>

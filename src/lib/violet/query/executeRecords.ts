@@ -139,6 +139,34 @@ function RowsLabel(count: number): string {
   return plural(count, 'cast member');
 }
 
+export function executeElementDayOrdinal(
+  ctx: VioletQueryContext,
+  query: Extract<VioletReadQuery, { kind: 'elementDayOrdinal' }>,
+): ReadExecutionResult {
+  const resolved = resolveElementReference(ctx.project, query.element);
+  if (resolved.kind !== 'resolved') return { reply: unavailable(resolved.kind === 'ambiguous' ? `“${query.element}” matches more than one element.` : resolved.message) };
+  const ref = resolved.ref;
+  const days = [...daysForElement(ctx.project, ctx.snap, ref)].sort((a, b) => a.date.localeCompare(b.date));
+  if (!days.length) return { reply: unavailable(`${ref.label} is not scheduled on any shoot day.`) };
+  const day = query.which === 'last' ? days[days.length - 1] : days[0];
+  const label = query.which === 'last' ? 'last' : 'first';
+  return {
+    reply: answer(`${ref.label}'s ${label} shoot day is ${dayHeading(day)}.`, {
+      source: `Schedule › ${ctx.snap.versionName}`,
+      card: {
+        kind: 'record',
+        title: `${label} shoot day · ${ref.label}`,
+        facts: [
+          { id: 'day', label: 'Shoot day', value: dayHeading(day) },
+          { id: 'date', label: 'Date', value: formatDateKey(day.date) },
+          { id: 'call', label: 'Call', value: displayTime(day.callTime) },
+        ],
+      },
+    }),
+    ...(day.date ? { dayDate: day.date } : {}),
+  };
+}
+
 export function executeCast(
   ctx: VioletQueryContext,
   query: Extract<VioletReadQuery, { kind: 'castRecord' }>,
