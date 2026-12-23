@@ -97,6 +97,28 @@ describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
     const dayOf = ask('what is day 2 of cast 2').reply;
     expect(dayOf.kind).toBe('answer');
     expect(dayOf.text).toContain('Day 2');
+    const castNameDay = ask('what is day 1 of MARA').reply;
+    expect(castNameDay.kind).toBe('answer');
+    expect(castNameDay.text).toContain('starts at');
+    const castWorkingDay = ask("what is MARA's 1st working day").reply;
+    expect(castWorkingDay.kind).toBe('answer');
+    expect(castWorkingDay.text).toContain('Day 1');
+  });
+
+  it('supports other breakdown elements for working-day and day-of queries', () => {
+    const prop = ask("what is prop 7's 1st working day").reply;
+    expect(prop.kind).toBe('answer');
+    expect(prop.text).toContain('GUN');
+    expect(prop.text).toContain('Day 1');
+    const propOf = ask('what is day 1 of prop 7').reply;
+    expect(propOf.kind).toBe('answer');
+    expect(propOf.text).toContain('GUN');
+    const set = ask('what is the first day for set ROOFTOP').reply;
+    expect(set.kind).toBe('answer');
+    expect(set.text).toContain('ROOFTOP');
+    const outOfRange = ask("what is prop 7's 5th working day").reply;
+    expect(outOfRange.kind).toBe('invalid');
+    expect(outOfRange.text).toContain('out of range');
   });
 
   it('answers first day and first scene for an element, and "how to make a report"', () => {

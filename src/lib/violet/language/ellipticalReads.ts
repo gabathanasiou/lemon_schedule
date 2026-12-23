@@ -323,6 +323,35 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
     }
   }
 
+  // ---- Nth working day for a cast member (“CARLY’s 3rd working day”) ----
+  {
+    const ORD = '(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|ninth|9th|tenth|10th|last|\\d{1,2}(?:st|nd|rd|th)?)';
+    const ordValue = (raw: string): 'first' | 'last' | number | null => {
+      const key = raw.toLowerCase();
+      const value = ORDINAL_WORDS[key] ?? Number(key.replace(/(?:st|nd|rd|th)$/, ''));
+      if (value === 'first' || value === 'last') return value;
+      return Number.isInteger(value) && value > 0 ? value : null;
+    };
+    const possessive = new RegExp(`^(?:(?:what|which)\\s+day\\s+is\\s+|day\\s+is\\s+)?(.+?)['’]s\\s+${ORD}\\s+(?:working|work|shoot)\\s+day$`, 'i').exec(core);
+    if (possessive) {
+      const which = ordValue(possessive[2]);
+      if (which != null) return { kind: 'elementDayOrdinal', element: possessive[1].trim(), which };
+    }
+    const ordinalOf = new RegExp(`^(?:the\\s+)?${ORD}\\s+(?:working|work|shoot)\\s+day\\s+(?:for|of)\\s+(.+)$`, 'i').exec(core);
+    if (ordinalOf) {
+      const which = ordValue(ordinalOf[1]);
+      if (which != null) return { kind: 'elementDayOrdinal', element: ordinalOf[2].trim(), which };
+    }
+    // Other elements: “day 2 of prop 7” = prop 7’s 2nd working day (cast keeps the call/day form).
+    const dayOfElement = new RegExp(`^(${DATE_REF})\\s+(?:for|of)\\s+((?:${CATEGORY_TOKEN})\\s+.+)$`, 'i').exec(core);
+    if (dayOfElement) {
+      const dayNum = /^day\s+(\d{1,3})$/i.exec(dayOfElement[1]);
+      if (dayNum && !/^cast\b/i.test(dayOfElement[2].trim())) {
+        return { kind: 'elementDayOrdinal', element: dayOfElement[2].trim(), which: Number(dayNum[1]) };
+      }
+    }
+  }
+
   // ---- Aggregates / counts ----
   {
     const perDay = /^how many scenes does (.+?) have (?:per|by|for each|each) day$/i.exec(core);
@@ -494,12 +523,14 @@ export function interpretEllipticalRead(input: string, options: EllipticalReadOp
 
   // ---- Cast record / attributes ----
   {
-    const dayForCast = new RegExp(`^(${DATE_REF})\\s+(?:(?:for|of)\\s+)?cast\\s+#?(\\d{1,4})$`, 'i').exec(core);
-    if (dayForCast) return { kind: 'castRecord', id: dayForCast[2], attr: 'call', dateRef: dayForCast[1] };
-    const castOnDay = new RegExp(`^cast\\s+#?(\\d{1,4})\\s+(?:(?:working\\s+)?(?:on|for)\\s+)?(${DATE_REF})$`, 'i').exec(core);
-    if (castOnDay) return { kind: 'castRecord', id: castOnDay[1], attr: 'call', dateRef: castOnDay[2] };
-    const isCastWorking = new RegExp(`^is\\s+cast\\s+#?(\\d{1,4})\\s+working\\s+(?:on\\s+)?(${DATE_REF})$`, 'i').exec(core);
-    if (isCastWorking) return { kind: 'castRecord', id: isCastWorking[1], attr: 'call', dateRef: isCastWorking[2] };
+    const dayForCast = new RegExp(`^(${DATE_REF})\\s+(?:(?:for|of)\\s+)?cast\\s+#?(.+)$`, 'i').exec(core);
+    if (dayForCast) return { kind: 'castRecord', id: dayForCast[2].trim(), attr: 'call', dateRef: dayForCast[1] };
+    const dayForNamed = new RegExp(`^(${DATE_REF})\\s+(?:for|of)\\s+(?!(?:the|a|an|week|shoot|schedule|production|calendar|budget|month|year)\\b)([A-Za-z][A-Za-z .'-]*)$`, 'i').exec(core);
+    if (dayForNamed) return { kind: 'castRecord', id: dayForNamed[2].trim(), attr: 'call', dateRef: dayForNamed[1] };
+    const castOnDay = new RegExp(`^cast\\s+#?(.+?)\\s+(?:(?:working\\s+)?(?:on|for)\\s+)?(${DATE_REF})$`, 'i').exec(core);
+    if (castOnDay) return { kind: 'castRecord', id: castOnDay[1].trim(), attr: 'call', dateRef: castOnDay[2] };
+    const isCastWorking = new RegExp(`^is\\s+cast\\s+#?(.+?)\\s+working\\s+(?:on\\s+)?(${DATE_REF})$`, 'i').exec(core);
+    if (isCastWorking) return { kind: 'castRecord', id: isCastWorking[1].trim(), attr: 'call', dateRef: isCastWorking[2] };
     const castOf = new RegExp(`^(?:the\\s+)?(scenes?|days?|rate|performer|call(?:\\s+(?:on\\s+|for\\s+)?(${DATE_REF}))?)\\s+of\\s+cast\\s+#?(\\d{1,4})$`, 'i').exec(core);
     if (castOf) {
       const attr: CastAttr = /^scene/.test(castOf[1]) ? 'scenes' : /^day/.test(castOf[1]) ? 'days' : /^rate/.test(castOf[1]) ? 'rate' : /^performer/.test(castOf[1]) ? 'performer' : 'call';

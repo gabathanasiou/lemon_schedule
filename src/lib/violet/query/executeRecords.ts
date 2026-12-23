@@ -15,7 +15,7 @@ import type { VioletReadQuery } from './types';
 import type { VioletQueryContext } from './context';
 import { findScopedFieldByDef } from './fieldCatalog';
 import {
-  answer, castRows, categoryCardIcon, clarifyResult, contentNames, dayNoShoot, fromRefError, invalid, plural, resolveRefDate,
+  answer, castRows, categoryCardIcon, clarifyResult, contentNames, dayNoShoot, fromRefError, invalid, ordinalSuffix, plural, resolveRefDate,
   sceneTable, unavailable, type ReadExecuteOptions, type ReadExecutionResult,
 } from './executeShared';
 
@@ -143,19 +143,40 @@ export function executeElementDayOrdinal(
   ctx: VioletQueryContext,
   query: Extract<VioletReadQuery, { kind: 'elementDayOrdinal' }>,
 ): ReadExecutionResult {
-  const resolved = resolveElementReference(ctx.project, query.element);
-  if (resolved.kind !== 'resolved') return { reply: unavailable(resolved.kind === 'ambiguous' ? `“${query.element}” matches more than one element.` : resolved.message) };
-  const ref = resolved.ref;
+  const rawName = query.element.trim();
+  const castMatches = (ctx.project.castMembers || []).filter(member =>
+    String(member.id).toLowerCase() === rawName.toLowerCase()
+    || String(member.name || '').trim().toLowerCase() === rawName.toLowerCase());
+  let ref: ElementReference;
+  if (castMatches.length > 1) return { reply: unavailable(`“${rawName}” matches more than one cast member.`, { details: castMatches.map(member => `${member.id}. ${member.name}`) }) };
+  if (castMatches.length === 1) {
+    ref = toElementReference(ctx.project, 'cast', castMatches[0] as any);
+  } else {
+    const resolved = resolveElementReference(ctx.project, query.element);
+    if (resolved.kind !== 'resolved') return { reply: unavailable(resolved.kind === 'ambiguous' ? `“${query.element}” matches more than one element.` : resolved.message) };
+    ref = resolved.ref;
+  }
   const days = [...daysForElement(ctx.project, ctx.snap, ref)].sort((a, b) => a.date.localeCompare(b.date));
   if (!days.length) return { reply: unavailable(`${ref.label} is not scheduled on any shoot day.`) };
-  const day = query.which === 'last' ? days[days.length - 1] : days[0];
-  const label = query.which === 'last' ? 'last' : 'first';
+  let day = days[0];
+  let label = 'first';
+  if (query.which === 'last') {
+    day = days[days.length - 1];
+    label = 'last';
+  } else if (typeof query.which === 'number') {
+    if (!Number.isInteger(query.which) || query.which < 1 || query.which > days.length) {
+      return { reply: invalid(`${ref.label} has only ${plural(days.length, 'shoot day')}; working day ${query.which} is out of range.`) };
+    }
+    day = days[query.which - 1];
+    label = `${ordinalSuffix(query.which)} working`;
+  }
+  const dayLabel = label === 'first' || label === 'last' ? `${label} shoot day` : label;
   return {
-    reply: answer(`${ref.label}'s ${label} shoot day is ${dayHeading(day)}.`, {
+    reply: answer(`${ref.label}'s ${dayLabel} is ${dayHeading(day)}.`, {
       source: `Schedule › ${ctx.snap.versionName}`,
       card: {
         kind: 'record',
-        title: `${label} shoot day · ${ref.label}`,
+        title: `${dayLabel} · ${ref.label}`,
         facts: [
           { id: 'day', label: 'Shoot day', value: dayHeading(day) },
           { id: 'date', label: 'Date', value: formatDateKey(day.date) },
@@ -172,8 +193,17 @@ export function executeCast(
   query: Extract<VioletReadQuery, { kind: 'castRecord' }>,
   options: ReadExecuteOptions,
 ): ReadExecutionResult {
-  const member = (ctx.project.castMembers || []).find(candidate => String(candidate.id) === String(query.id));
-  if (!member) return { reply: unavailable(`No cast member is numbered ${query.id}.`) };
+  const rawCast = String(query.id).trim();
+  const castMembers = ctx.project.castMembers || [];
+  const byId = castMembers.find(candidate => String(candidate.id).toLowerCase() === rawCast.toLowerCase());
+  const byName = byId ? [] : castMembers.filter(candidate =>
+    String(candidate.name || '').trim().toLowerCase() === rawCast.toLowerCase()
+    || String(candidate.performer || '').trim().toLowerCase() === rawCast.toLowerCase());
+  if (!byId && byName.length > 1) {
+    return { reply: unavailable(`“${rawCast}” matches more than one cast member.`, { details: byName.map(member => `${member.id}. ${member.name}`) }) };
+  }
+  const member = byId || byName[0];
+  if (!member) return { reply: unavailable(`No cast member is numbered or named ${query.id}.`) };
   const label = `${member.id}. ${member.name || 'Cast'}`;
   const ref: ElementReference = toElementReference(ctx.project, 'cast', member as any);
   const scenes = scenesForElement(ctx.project, ctx.snap, ref);
