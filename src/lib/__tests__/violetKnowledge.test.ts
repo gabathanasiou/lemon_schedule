@@ -105,6 +105,8 @@ describe('Violet knowledge answers — wiki + glossary rephrasings', () => {
     expect(reply.text).toMatch(/count 0/i);
     expect(reply.examples).toContain('How do markups and estimated incentives change the total?');
     expect(reply.examples).not.toContain('How do I change a budget cell by a percentage?');
+    expect(reply.examples).toContain('What is Fringe?');
+    expect(reply.examples).toContain('What is Per-unit fringe basis?');
     const next = h.session.send(reply.examples![0]);
     expect(next.kind).toBe('answer');
     expect(next.source).toContain('Wiki');

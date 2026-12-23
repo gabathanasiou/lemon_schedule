@@ -10,7 +10,7 @@ import type { BudgetLine, CrewPerson, Project } from '../../types';
 import { computeBudget } from '../budget/calc';
 import { formatMoney } from '../budget/format';
 import { formulaSymbols, LINK_QTY_SYMBOL, SYSTEM_GLOBAL_KEYS } from '../budget/formula';
-import { answerKnowledgeHit, knowledgeChoiceLabel, knowledgeHitById, pickKnowledgeCandidate, resolveKnowledgeQuery, type KnowledgeAnswer } from './knowledge';
+import { answerKnowledgeHit, definitionPromptsForTerms, definitionPromptsForText, knowledgeChoiceLabel, knowledgeHitById, pickKnowledgeCandidate, resolveKnowledgeQuery, type KnowledgeAnswer } from './knowledge';
 import { calculateBudgetLeft, resolveBudgetLine, resolveFriendlyLineRefs } from './budgetQuery';
 import { calculateBudgetPercent, calculateExpression, calculateProjectFormula, formatMoneyExact, formatNumber, type BudgetBasis } from './calculate';
 import { addDaysToKey, cleanDatePhrase, formatDateKey, localDateKey, resolveDate, resolveTime, type DateResolution } from './dates';
@@ -714,6 +714,19 @@ export class VioletSession {
       if (picked.length >= count) break;
       if (!picked.includes(request)) picked.push(request);
     }
+    if (rotation % 2 === 1) {
+      const related = this.relatedScopeSuggestion(rotation);
+      if (related && !picked.slice(0, count - 1).includes(related)) {
+        if (picked.length < count) picked.push(related);
+        else picked[count - 1] = related;
+      }
+    }
+    const def = this.scopeDefinitionPrompts(rotation)
+      .find(prompt => !seen.has(this.promptKey(prompt)) && !picked.includes(prompt));
+    if (def) {
+      if (picked.length < count) picked.push(def);
+      else if (count > 1) picked[count - 1] = def;
+    }
     return picked.slice(0, count);
   }
 
@@ -729,11 +742,15 @@ export class VioletSession {
         actions.push(this.issueAction(`Do it: ${GUIDED_FLOWS[hintFlow].prompt}`, { kind: 'guided', flow: hintFlow }));
       }
     }
+    const examples = [...new Set([
+      ...answer.related,
+      ...definitionPromptsForTerms(answer.terms || [], 2),
+    ])];
     return this.answer(answer.text, {
       ...(answer.details.length ? { details: answer.details } : {}),
       ...(answer.sections.length ? { sections: answer.sections } : {}),
       ...(actions.length ? { actions } : {}),
-      ...(answer.related.length ? { examples: answer.related } : {}),
+      ...(examples.length ? { examples } : {}),
       ...(answer.source ? { source: answer.source } : {}),
     });
   }
@@ -762,20 +779,141 @@ export class VioletSession {
   }
 
   /** Mini-tab/selection-aware fallback prompts (same builder as starters). */
-  private contextFollowUps(limit = 3): string[] {
+  private contextFollowUps(limit = 4): string[] {
     const { project, scope } = this.currentScope();
     if (!project) return ['What can you do?'];
     const rotation = this.followUpRotation++;
+    const seen = this.seenPromptKeys();
     const suggestions = violetSuggestions(
       scope.activeTab, project, this.deps.now(), scope.activeSubTab, scope.activeSubMode, rotation, this.syncSelection(),
     );
     const useful = suggestions
       .filter(item => !item.prefill && !matchGuidedFlow(item.request))
       .map(item => item.request);
-    const pool = useful.length
+    const pool = [...new Set(useful.length
       ? useful
-      : suggestions.filter(item => !item.prefill).map(item => item.request);
-    return [...new Set(pool)].slice(0, limit);
+      : suggestions.filter(item => !item.prefill).map(item => item.request))];
+    const picked: string[] = [];
+    const definitions = this.scopeDefinitionPrompts(rotation).filter(prompt => !seen.has(this.promptKey(prompt)));
+    const resolveSlots = Math.max(0, limit - Math.min(definitions.length, 2));
+    for (const prompt of pool) {
+      if (picked.length >= resolveSlots) break;
+      if (!seen.has(this.promptKey(prompt)) && !picked.includes(prompt)) picked.push(prompt);
+    }
+    // Most follow-ups stay in the active mini-tab; every other fallback adds
+    // one related suggestion from a neighbouring surface.
+    if (rotation % 2 === 1 && resolveSlots > 1) {
+      const related = this.relatedScopeSuggestion(rotation);
+      if (related && !picked.includes(related)) picked.splice(Math.max(0, picked.length - 1), 1, related);
+    }
+    for (const prompt of definitions) {
+      if (picked.length >= limit) break;
+      if (!picked.includes(prompt)) picked.push(prompt);
+    }
+    for (const prompt of pool) {
+      if (picked.length >= limit) break;
+      if (!picked.includes(prompt)) picked.push(prompt);
+    }
+    return picked.slice(0, limit);
+  }
+
+  /** Contextual glossary terms for the active tab/mini-tab. */
+  private scopeDefinitionPrompts(rotation: number): string[] {
+    const { scope } = this.currentScope();
+    const key = `${scope.activeTab}/${scope.activeSubTab ?? ''}`;
+    const byKey: Record<string, string[]> = {
+      'schedule/': ['Stripboard', 'Boneyard', 'Call time'],
+      'calendar/calendar': ['Day type', 'Calendar version', 'Day break'],
+      'calendar/dayTypes': ['Day type', 'Calendar version'],
+      'breakdown/elements': ['Element Manager', 'Board ID', 'Custom category'],
+      'breakdown/sheet': ['Board ID', 'Eighths', 'Scene split'],
+      'breakdown/glide': ['Glide Breakdown', 'Board ID', 'Tag'],
+      'breakdown/script': ['Script body', 'Scene split', 'Cut scenes'],
+      'budget/budget': ['Fringe', 'Formula', 'Budget version'],
+      'budget/cost': ['Actual', 'ETC', 'Variance'],
+      'budget/expenses': ['Actual', 'Committed', 'Purchase order (PO)'],
+      'budget/library': ['Fringe', 'Markup', 'Contingency'],
+      'design/designer': ['Report block', 'Collection', 'Repeat', 'Free table'],
+      'design/colors': ['Color rule', 'Scene Strip Colors', 'Fallback color'],
+      'design/ribbons': ['Ribbon design', 'Ribbon layout'],
+      'reports/doods': ['DOOD', 'Report design', 'Call sheet'],
+      'reports/elementBreakdown': ['Summary token', 'Report design'],
+      'production/days': ['Day Manager', 'Call-time stage', 'Crew template'],
+      'production/crew': ['Crew template', 'Crew link', 'Department precall'],
+      'production/locations': ['Location type'],
+      'rules/': ['Max Hours', 'Date Restriction', 'Time Window', 'Cast Conflict'],
+    };
+    const terms = byKey[key]
+      || byKey[`${scope.activeTab}/`]
+      || ['Stripboard', 'Call time', 'Board ID', 'Fringe', 'Report block', 'Day Manager'];
+    if (!terms.length) return [];
+    const offset = ((rotation % terms.length) + terms.length) % terms.length;
+    const rotated = [...terms.slice(offset), ...terms.slice(0, offset)];
+    return definitionPromptsForTerms(rotated, 2);
+  }
+
+  /** Adjacent mini-tabs/tabs that make sense as occasional cross-surface suggestions. */
+  private relatedScopeSuggestion(rotation: number): string | undefined {
+    const { project, scope } = this.currentScope();
+    if (!project) return undefined;
+    const sameTabSubs: Record<string, string[]> = {
+      breakdown: ['elements', 'sheet', 'script', 'glide'],
+      calendar: ['calendar', 'dayTypes'],
+      design: ['designer', 'colors', 'ribbons'],
+      reports: ['doods', 'elementBreakdown'],
+      budget: ['budget', 'cost', 'expenses', 'library'],
+      production: ['days', 'crew', 'locations'],
+    };
+    const relatedTabs: Record<string, string[]> = {
+      schedule: ['calendar', 'production', 'breakdown', 'rules'],
+      calendar: ['schedule', 'production', 'rules'],
+      breakdown: ['schedule', 'calendar', 'reports'],
+      budget: ['production', 'breakdown', 'schedule'],
+      design: ['reports', 'production', 'breakdown'],
+      reports: ['design', 'breakdown', 'schedule'],
+      production: ['schedule', 'calendar', 'rules', 'breakdown'],
+      rules: ['calendar', 'schedule', 'production'],
+    };
+    const scopes: { tab: string; sub?: string }[] = [];
+    for (const sub of sameTabSubs[scope.activeTab] || []) {
+      if (scope.activeTab === 'breakdown' && sub === scope.activeSubTab) continue;
+      if (scope.activeTab === 'budget' && sub === scope.activeSubTab) continue;
+      if (scope.activeTab === 'design' && sub === scope.activeSubTab) continue;
+      if (scope.activeTab === 'reports' && sub === scope.activeSubTab) continue;
+      if (scope.activeTab === 'calendar' && sub === scope.activeSubTab) continue;
+      if (scope.activeTab === 'production' && sub === scope.activeSubTab) continue;
+      scopes.push({ tab: scope.activeTab, sub });
+    }
+    for (const tab of relatedTabs[scope.activeTab] || []) {
+      if (tab !== scope.activeTab) scopes.push({ tab });
+    }
+    if (!scopes.length) return undefined;
+    const seen = this.seenPromptKeys();
+    const now = this.deps.now();
+    const selection = this.syncSelection();
+    const currentPool = new Set<string>();
+    for (let r = 0; r < 8; r += 1) {
+      for (const item of violetSuggestions(scope.activeTab, project, now, scope.activeSubTab, scope.activeSubMode, rotation + r, selection)) {
+        currentPool.add(item.request);
+      }
+    }
+    for (let step = 0; step < scopes.length * 2; step += 1) {
+      const item = scopes[(rotation + step) % scopes.length];
+      const suggestions = violetSuggestions(item.tab, project, now, item.sub, undefined, rotation + step, selection);
+      for (const suggestion of suggestions) {
+        if (suggestion.prefill || matchGuidedFlow(suggestion.request)) continue;
+        if (currentPool.has(suggestion.request)) continue;
+        if (!seen.has(this.promptKey(suggestion.request))) return suggestion.request;
+      }
+    }
+    // If everything adjacent was already offered, still fall back to a related one.
+    for (let step = 0; step < scopes.length; step += 1) {
+      const item = scopes[(rotation + step) % scopes.length];
+      const suggestion = violetSuggestions(item.tab, project, now, item.sub, undefined, rotation + step, selection)
+        .find(entry => !entry.prefill && !matchGuidedFlow(entry.request));
+      if (suggestion) return suggestion.request;
+    }
+    return undefined;
   }
 
   private replyDayDate(reply: VioletReply): string | undefined {
@@ -890,15 +1028,17 @@ export class VioletSession {
     // Call-chain sequences and any card that mentions a day.
     if (/call chain/i.test(title)) {
       const fallbackDay = dayDate || this.context?.lastDayDate || nextDate;
-      return fallbackDay ? this.dayFollowUpExamples(fallbackDay).slice(0, 3) : this.contextFollowUps(3);
+      return fallbackDay ? this.dayFollowUpExamples(fallbackDay).slice(0, 3) : this.contextFollowUps(4);
     }
 
     // Everything else respects the current tab/mini-tab and live selection.
-    return this.contextFollowUps(3);
+    return this.contextFollowUps(4);
   }
 
   private promptKey(text: string): string {
-    return text.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').replace(/[?!.]+$/g, '').trim();
+    return text.toLowerCase().replace(/[’']/g, "'")
+      .replace(/\b(?:a|an|the)\b/g, ' ')
+      .replace(/\s+/g, ' ').replace(/[?!.]+$/g, '').trim();
   }
 
   /** Prompts already asked or previously offered as chips in this conversation. */
@@ -927,6 +1067,18 @@ export class VioletSession {
       const inferred = this.inferredFollowUps(reply);
       if (inferred.length) reply.examples = inferred;
     }
+    const knowledgeSource = /^(?:Wiki|.*Help)›|^(?:Wiki ›|.*Help ›)/.test(reply.source || '');
+    if ((reply.kind === 'answer' || reply.kind === 'outcome') && reply.examples?.length && reply.examples.length < 4 && !knowledgeSource) {
+      const contextText = [
+        reply.text,
+        reply.card?.title,
+        ...(reply.card?.kind === 'record' ? reply.card.facts.map(fact => `${fact.label} ${fact.value}`) : []),
+        ...(reply.details || []),
+      ].filter(Boolean).join(' ');
+      for (const prompt of definitionPromptsForText(contextText, 1)) {
+        if (!reply.examples.includes(prompt)) reply.examples = [...reply.examples, prompt];
+      }
+    }
     if (reply.examples?.length) {
       const original = [...new Set(reply.examples)];
       const seen = this.seenPromptKeys();
@@ -938,8 +1090,7 @@ export class VioletSession {
         unique.push(example);
       }
       if (unique.length) reply.examples = unique;
-      else if (reply.kind === 'unavailable' || reply.kind === 'clarify') reply.examples = original.slice(0, 3);
-      else delete reply.examples;
+      else reply.examples = original.slice(0, 2);
     }
     const id = this.nextId('msg');
     this.messages = [...this.messages.slice(-39), { id, role: 'violet', reply }];

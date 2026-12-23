@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createCorpusHarness, makeCorpusProject } from './violetCorpus';
 import { consumeVioletHandoff } from '../violet/handoff';
+const NOW = new Date(2026, 11, 20, 12, 0, 0);
+import { violetSuggestions } from '../violet/suggestions';
 
 function projectWithFirstAd() {
   const p = makeCorpusProject();
@@ -68,6 +70,22 @@ describe('Violet follow-up audit (RM-542)', () => {
     const budget = createCorpusHarness(project, { scope: { activeTab: 'budget', activeSubTab: 'cost' } });
     const sum = budget.session.send("What's our budget?");
     expect(sum.examples?.join(' ')).toMatch(/budget|rate/i);
+
+    // Follow-ups normally stay in the mini-tab but occasionally offer a
+    // related prompt from a neighbouring surface so the row never runs dry.
+    const scriptSuggestions = new Set<string>();
+    for (let rotation = 0; rotation < 8; rotation += 1) {
+      for (const item of violetSuggestions('breakdown', project, NOW, 'script', undefined, rotation)) {
+        scriptSuggestions.add(item.request);
+      }
+    }
+    const calc1 = script.session.send('What is 3 + 3?');
+    const calc2 = script.session.send('What is 4 + 4?');
+    expect(calc1.examples?.length).toBeGreaterThan(0);
+    expect(calc2.examples?.length).toBeGreaterThan(0);
+    expect(calc1.examples?.some(prompt => /^What is (?:Script body|Scene split|Cut scenes)\?$/.test(prompt))).toBe(true);
+    const combined = [...(calc1.examples || []), ...(calc2.examples || [])];
+    expect(combined.some(prompt => !scriptSuggestions.has(prompt) && !prompt.startsWith('What is '))).toBe(true);
   });
 
   it('every common answer type gives at least one sensible follow-up chip', () => {

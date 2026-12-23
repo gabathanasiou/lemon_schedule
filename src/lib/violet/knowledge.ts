@@ -12,6 +12,7 @@ import {
   type HelpSearchHit,
 } from '../helpSearch';
 import { getWikiArticle, WIKI_ARTICLES } from '../wiki/registry';
+import { GLOSSARY } from '../../components/help/dictionaryData';
 import type { VioletSection } from './types';
 
 export interface KnowledgeAnswer {
@@ -24,6 +25,8 @@ export interface KnowledgeAnswer {
   action?: AppPlace;
   /** Related wiki questions shown as clickable chips. */
   related: string[];
+  /** Glossary terms worth offering as definition follow-ups. */
+  terms?: string[];
   source?: string;
 }
 
@@ -127,6 +130,51 @@ function relatedWikiQuestions(hit: HelpIndexEntry): string[] {
   return matches.slice(0, 2).map(article => article.title);
 }
 
+const GLOSSARY_TERMS = [...new Set(
+  Object.values(GLOSSARY).flatMap(group => group.terms.map(entry => entry.term)),
+)].filter(term => term !== 'As of').sort((a, b) => b.length - a.length);
+
+export function definitionPrompt(term: string): string {
+  return `What is ${term}?`;
+}
+
+export function definitionPromptsForTerms(terms: string[], limit = 2): string[] {
+  const out: string[] = [];
+  for (const term of terms) {
+    if (!term || term === 'As of' || !GLOSSARY_TERMS.includes(term)) continue;
+    const prompt = definitionPrompt(term);
+    if (!out.includes(prompt)) out.push(prompt);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** Glossary terms that literally appear in an answer/card, longest first. */
+export function definitionPromptsForText(text: string, limit = 1): string[] {
+  const hay = ` ${text.toLowerCase().replace(/[’']/g, "'")} `;
+  const out: string[] = [];
+  for (const term of GLOSSARY_TERMS) {
+    if (term.length < 5 && !/^[A-Z0-9#/%]+$/.test(term)) continue;
+    const escaped = term.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (!new RegExp(`(^|[^a-z0-9])${escaped}(?=$|[^a-z0-9])`, 'i').test(hay)) continue;
+    const prompt = definitionPrompt(term);
+    if (!out.includes(prompt)) out.push(prompt);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function termsForHit(hit: HelpIndexEntry, relatedTitles: string[]): string[] {
+  if (hit.kind === 'wiki' && hit.wikiId) return getWikiArticle(hit.wikiId)?.terms.slice(0, 2) ?? [];
+  if (hit.kind === 'dictionary') {
+    const term = hit.title.toLowerCase();
+    const articles = WIKI_ARTICLES.filter(article => article.terms.some(item => item.toLowerCase() === term));
+    return [...new Set(articles.flatMap(article => article.terms))].filter(t => t.toLowerCase() !== term).slice(0, 2);
+  }
+  const article = WIKI_ARTICLES.find(candidate => candidate.title === relatedTitles[0]);
+  return article?.terms.slice(0, 2) ?? [];
+}
+
 /** Shape one entry as a Violet answer. Read-only. */
 export function answerKnowledgeHit(hit: HelpIndexEntry): KnowledgeAnswer {
   const related = relatedWikiQuestions(hit);
@@ -143,6 +191,7 @@ export function answerKnowledgeHit(hit: HelpIndexEntry): KnowledgeAnswer {
         wikiId: article.id,
         ...(article.destination ? { action: article.destination as AppPlace } : {}),
         related,
+        terms: article.terms.slice(0, 2),
         source: hit.source,
       };
     }
@@ -158,6 +207,7 @@ export function answerKnowledgeHit(hit: HelpIndexEntry): KnowledgeAnswer {
     sections: [],
     ...(hit.destination ? { action: hit.destination as AppPlace } : {}),
     related: helpRelated,
+    terms: termsForHit(hit, helpRelated),
     source: hit.source,
   };
 }
