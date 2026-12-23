@@ -1,5 +1,6 @@
+import type { ReactNode } from 'react';
 import { Modal as KitModal, ModalFooter } from '@gabriel/ui-kit';
-import type { ModalProps } from '@gabriel/ui-kit';
+import type { ModalProps as KitModalProps } from '@gabriel/ui-kit';
 import { overlayMorphOptIn } from '../lib/overlayMotion';
 import { useLocalOverlaySignal } from '../lib/localOverlaySignal';
 import { getModalThemeOverride } from '../lib/modalDevTheme';
@@ -7,7 +8,7 @@ import { projectModalThemeOf } from '../lib/projectTheme';
 import { useProjectTheme } from '../store';
 
 export { ModalFooter };
-export type { ModalProps };
+export type ModalProps = Omit<KitModalProps, 'title'> & { title: ReactNode };
 
 /* The Modal primitive (draggable, stacked morph/zoom/size transitions) lives
    in @gabriel/ui-kit — this shim carries the app's opt-out flag
@@ -17,12 +18,13 @@ export type { ModalProps };
    (roadmap 333: every app modal is an ACCENT surface — painted inner header,
    neutral body/footer; local resolves to zinc. The explicit dark default keeps
    modals stable inside a light page scope — the two-layer rule). */
-export default function Modal({ accent, surface, theme, ...props }: ModalProps) {
+export default function Modal({ accent, surface, theme, title, ...props }: ModalProps) {
   useLocalOverlaySignal('modal', props.open);
   const projectModalTheme = projectModalThemeOf(useProjectTheme());
   return (
     <KitModal
       {...props}
+      title={title as string}
       theme={theme ?? getModalThemeOverride() ?? modalThemeHarness() ?? 'dark'}
       accent={accent ?? projectModalTheme.accent}
       surface={surface ?? projectModalTheme.surface}

@@ -82,6 +82,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
   const session = sessionRef.current;
 
   const [input, setInput] = useState('');
+  const [showAbout, setShowAbout] = useState(false);
   const [thread, setThread] = useState<VioletThreadItem[]>([]);
   const [announcement, setAnnouncement] = useState({ seq: 0, text: '' });
   const inputRef = useRef<HTMLElement>(null);
@@ -176,6 +177,7 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
     session.resetConversation();
     setThread([]);
     setInput('');
+    setShowAbout(false);
     setAnnouncement({ seq: 0, text: '' });
     onClose();
   }, [onClose, session]);
@@ -202,7 +204,22 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
     <Modal
       open={open}
       onClose={onCloseModal}
-      title="Violet"
+      title={
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <span className="truncate">Violet</span>
+          <button
+            type="button"
+            onClick={() => setShowAbout(open => !open)}
+            aria-label="About Violet — she is not AI"
+            aria-expanded={showAbout}
+            aria-controls="violet-about"
+            title="About Violet — she’s not AI"
+            className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[color:var(--ui-modal-muted)] text-[11px] font-semibold leading-none text-[color:var(--ui-modal-muted)] transition-colors hover:border-[color:var(--ui-modal-title)] hover:text-[color:var(--ui-modal-title)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ui-modal-title)]"
+          >
+            ?
+          </button>
+        </span>
+      }
       icon={<VioletPortrait />}
       width="max-w-[min(36rem,calc(100dvw-1rem))]"
     >
@@ -210,6 +227,16 @@ export default function VioletModal({ open, onClose, activeTab, onNavigate }: Vi
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {announcement.text}
         </div>
+        {showAbout && (
+          <div
+            id="violet-about"
+            role="note"
+            className="mx-4 mt-3 rounded-lg border border-[color:var(--edge)] bg-[var(--wash)] px-3 py-2 text-xs leading-5 text-[color:var(--ui-text-strong)]"
+          >
+            <strong className="font-semibold">Violet isn’t AI.</strong>{' '}
+            She’s a built-in, deterministic assistant that runs locally in Lemon Schedule — no language model or network connection.
+          </div>
+        )}
         <div
           ref={logRef}
           role="log"
