@@ -32,6 +32,17 @@ describe('Violet follow-up audit (RM-542)', () => {
     expect(d.session.send('day 2').text).toContain('Day 2');
   });
 
+  it('answers crew working days with a single reply and no stray element error', () => {
+    const h = createCorpusHarness(projectWithFirstAd());
+    const reply = h.session.send('Which days is SAM PATEL working?');
+    expect(reply.kind).toBe('answer');
+    expect(reply.card?.kind).toBe('collection');
+    const violetReplies = h.session.getHistory().filter(message => message.role === 'violet');
+    expect(violetReplies).toHaveLength(1);
+    expect(violetReplies[0].reply.text).not.toContain('No element matches');
+    expect(violetReplies[0].reply.text).toContain('SAM PATEL works on');
+  });
+
   it('shows department, shoot days, rate and working-day follow-ups on crew cards', () => {
     const h = createCorpusHarness(projectWithFirstAd());
     const reply = h.session.send('1st AD');

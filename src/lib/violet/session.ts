@@ -2902,15 +2902,21 @@ export class VioletSession {
         source: `Breakdown / Schedule › ${snap.versionName}`,
       });
     } else if (query.kind === 'entityDays') {
-      const resolved = this.resolveQueryElement(query.element);
+      // Try a crew person/role quietly before emitting any element error, so a
+      // crew name never leaves a stray “No element matches” reply above its answer.
+      const rawPhrase = query.element.trim();
+      const elementTry = resolveElementReference(project, rawPhrase);
+      const crew = elementTry.kind === 'not_found' && rawPhrase && !DEICTIC_ELEMENT_RE.test(rawPhrase)
+        ? crewWorkingDays(project, snap, rawPhrase)
+        : null;
       let targetLabel: string;
       let days: ReturnType<typeof daysForElement>;
-      if (this.isVioletReply(resolved)) {
-        const crew = crewWorkingDays(project, snap, query.element);
-        if (!crew) return resolved;
+      if (crew) {
         targetLabel = crew.label;
         days = crew.days;
       } else {
+        const resolved = this.resolveQueryElement(query.element);
+        if (this.isVioletReply(resolved)) return resolved;
         targetLabel = resolved.label;
         days = daysForElement(project, snap, resolved);
       }
